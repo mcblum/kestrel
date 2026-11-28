@@ -1,18 +1,18 @@
 // How much of an agent account's plan is used, as the agent's own SDK or program reports it (issue 80;
 // design doc, "Plan usage"). One shape for every agent: named windows, each with the share used and
 // when it resets. Limits are the account's, not a session's: the server holds one copy per agent
-// (plan-usage.ts), merged from what each session's agent reports and pushed to every window when what
-// is shown changes. The words the composer's ring, its popup and Settings use are all here, so they
+// (plan-usage.ts), merged from what each agent answers when Kestrel starts and what each session's agent
+// reports, kept across restarts, and pushed to every window when what is shown changes. The words the composer's ring, its popup and Settings use are all here, so they
 // agree. Pure.
 //
 // What each agent really reports (docs/spike-results.md, "Plan usage"):
 // - Claude: a `rate_limit_event` on the stream as a turn runs (one window at a time, utilization 0-1,
 //   reset in seconds), and the SDK's experimental /usage query (every window, 0-100, ISO resets), asked
-//   once as a turn ends. Nothing for an API key or a cloud provider: no plan limits apply there.
+//   once when Kestrel starts (an idle query, no turn) and once as a turn ends. Nothing for an API key or a cloud provider: no plan limits apply there.
 // - Codex: `account/rateLimits/updated` as a turn runs (sparse, merged) and `account/rateLimits/read`
-//   once when its app-server starts: a primary and a secondary window, percent used, reset in seconds.
+//   once when Kestrel starts (its probe) and when a session's app-server starts: a primary and a secondary window, percent used, reset in seconds.
 // - OpenCode: no plan limits at all; cost and tokens per message only.
-import { AGENT_LABEL, type Agent } from '../model.ts';
+import { AGENT_LABEL, SELECTABLE_AGENTS, type Agent } from '../model.ts';
 
 export interface LimitWindow {
   /** Stable within an agent: `five_hour`, `seven_day`, `primary`, `secondary`… What merging keys on. */
@@ -82,13 +82,24 @@ export function sameShown(a: PlanUsage | null | undefined, b: PlanUsage | null |
 /** A window whose reset time has passed: what it said no longer holds, and nothing newer came. */
 export const isPast = (w: LimitWindow, now: number): boolean => w.resetsAt !== null && w.resetsAt <= now;
 
+const windowScore = (w: LimitWindow): number => w.reached ? 1000 : within(w.usedPercent ?? 0);
+
 /** The window closest to its limit now (used up first, then the highest share), or null when none has a figure. */
 export function tightestWindow(usage: PlanUsage | null | undefined, now: number): LimitWindow | null {
   let best: LimitWindow | null = null;
   for (const w of usage?.windows ?? []) {
     if (isPast(w, now) || (w.usedPercent === null && !w.reached)) continue;
-    const score = (x: LimitWindow) => (x.reached ? 1000 : within(x.usedPercent ?? 0));
-    if (!best || score(w) > score(best)) best = w;
+    if (!best || windowScore(w) > windowScore(best)) best = w;
+  }
+  return best;
+}
+
+/** The tightest current window across the account's agent reports, with the agent that reported it. */
+export function tightestPlanWindow(usage: PlanUsageView, now: number): { agent: Agent; window: LimitWindow } | null {
+  let best: { agent: Agent; window: LimitWindow } | null = null;
+  for (const agent of SELECTABLE_AGENTS) {
+    const window = tightestWindow(usage[agent], now);
+    if (window && (!best || windowScore(window) > windowScore(best.window))) best = { agent, window };
   }
   return best;
 }
@@ -151,14 +162,17 @@ export function planNote(agent: Agent, usage: PlanUsage | null | undefined, now:
   if (elsewhere) return `${name}'s plan usage is reported on ${elsewhere}, where this session runs.`;
   if (!REPORTS_LIMITS[agent]) return `${name} does not report plan limits. Its cost and tokens are shown for each session.`;
   if (usage?.noLimits) return `${name} says no plan limits apply to this sign-in (an API key or a cloud provider).`;
-  if (!usage || usage.windows.length === 0) return `${name} reports its plan usage as a turn runs. None reported since Kestrel started.`;
+  if (!usage || usage.windows.length === 0) return `${name} has not reported its plan usage yet. It is asked when Kestrel starts and as a turn runs.`;
   if (!tightestWindow(usage, now)) return `Every ${name} window has reset since it was last measured. Measured again when a turn runs.`;
   return null;
 }
 
-/** "Reported at 14:05", from the last report. */
-export function reportedText(usage: PlanUsage): string {
-  return `Reported ${new Date(usage.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+/** "Reported 14:05" from the last report; with its day ("Reported 27 Nov, 14:05") when that was not today. */
+export function reportedText(usage: PlanUsage, now: number): string {
+  const at = new Date(usage.at);
+  const time = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (at.toDateString() === new Date(now).toDateString()) return `Reported ${time}`;
+  return `Reported ${at.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${time}`;
 }
 
 /** The tokens a session's turns used, as the agent reported them: input (cached included) and output (reasoning included). */

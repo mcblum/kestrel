@@ -3,7 +3,7 @@
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import type { ModelOption } from '../types.ts';
 import { configuredModel } from './configured-model.ts';
-import { sideQueryOptions } from './side-query.ts';
+import { idle, sideQueryOptions } from './side-query.ts';
 
 export const FALLBACK_MODELS: ModelOption[] = [
   { id: '', label: 'Default' },
@@ -13,11 +13,6 @@ export const FALLBACK_MODELS: ModelOption[] = [
 ];
 
 const TIMEOUT_MS = 20_000;
-
-/** A prompt stream that never yields: enough for the SDK to start, so it can describe itself. */
-async function* idle(): AsyncGenerator<never> {
-  await new Promise<never>(() => undefined);
-}
 
 /** What the SDK says of one model (its ModelInfo), as far as Kestrel reads it. */
 interface SdkModel {

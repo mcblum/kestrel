@@ -38,7 +38,7 @@ export function AgentPlanUsage({ agent, usage, elsewhere, heading = AGENT_LABEL[
         </ul>
       )}
       {note && <p className="plan-usage-note">{note}</p>}
-      {!elsewhere && usage && windows.length > 0 && <div className="plan-usage-foot">{reportedText(usage)}</div>}
+      {!elsewhere && usage && windows.length > 0 && <div className="plan-usage-foot">{reportedText(usage, now)}</div>}
     </div>
   );
 }

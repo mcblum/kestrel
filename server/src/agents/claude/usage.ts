@@ -5,12 +5,15 @@
 //   `unifiedWindows`, every window it knows from the response, which the SDK's types do not list yet
 //   (seen in a captured run: fixtures/write-approval.jsonl). Both are read; a window in both is one.
 // - the experimental `/usage` query (`usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET`), asked
-//   once as a turn ends while its query is open, `skipBehaviors`: every window, 0-100, ISO resets, the
+//   once when Kestrel starts (`claudePlanUsage`: an idle query, which runs no turn; tried against a real
+//   sign-in, 2026-11-28) and once as a turn ends while its query is open, `skipBehaviors`: every window, 0-100, ISO resets, the
 //   plan, and `rate_limits_available: false` for an API key or a cloud provider. The SDK says it may
 //   change or go: it is only ever additive, checked field by field, and its absence costs nothing.
 // - the result message's `modelUsage`: a run's tokens per model (cumulative over the run, as its cost is).
 // Pure, apart from the ask.
+import { query } from '@anthropic-ai/claude-agent-sdk';
 import type { PlanUsage, LimitWindow, TurnTokens } from '../../shared/plan-usage.ts';
+import { idle, sideQueryOptions } from './side-query.ts';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -118,5 +121,25 @@ export async function askPlanUsage(q: unknown, ms: number): Promise<PlanUsage | 
     return null;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/** How long Claude Code may take to start and answer when asked outside a session. */
+const START_WAIT_MS = 20_000;
+
+/** The plan's windows asked outside any session: Claude Code is started idle, asked, and closed. No turn runs. Never throws. */
+export async function claudePlanUsage(runQuery: typeof query = query): Promise<PlanUsage | null> {
+  let q: ReturnType<typeof query> | null = null;
+  try {
+    q = runQuery({ prompt: idle() as never, options: sideQueryOptions() });
+    return await askPlanUsage(q, START_WAIT_MS);
+  } catch {
+    return null;
+  } finally {
+    try {
+      q?.close();
+    } catch {
+      // already gone
+    }
   }
 }

@@ -3,7 +3,7 @@
 // sent while it is quiet on that work goes into the same query (see Run below and run-phase.ts), and
 // so does one sent while it works (`sendNow`, mid-turn.ts): the CLI folds it into the running turn.
 // Tool calls are gated with a PreToolUse hook (sees everything); approvals come from canUseTool.
-import { askPlanUsage } from './usage.ts';
+import { askPlanUsage, claudePlanUsage } from './usage.ts';
 import { readTaskOutput } from './task-output.ts';
 import { stopClaudeTask } from './stop-task.ts';
 import { forkSession, query, type CanUseTool, type HookCallback, type Options, type Query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
@@ -497,6 +497,7 @@ export function claudeAdapter(runQuery: typeof query = query, runFork: typeof fo
     availability: () => claudeAvailability(),
     signIn,
     models: () => claudeModels(runQuery),
+    planUsage: () => claudePlanUsage(runQuery),
     start(options, prompt, emit, attachments) {
       const handle = new ClaudeHandle(null, options, emit, runQuery);
       handle.send(prompt, attachments);

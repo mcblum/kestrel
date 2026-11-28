@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addTokens, levelOf, mergePlanUsage, planNote, readout, realTokens, resetText, sameShown, tightestWindow, windowText, type LimitWindow, type PlanUsage } from './plan-usage.ts';
+import { addTokens, levelOf, mergePlanUsage, planNote, readout, realTokens, reportedText, resetText, sameShown, tightestPlanWindow, tightestWindow, windowText, type LimitWindow, type PlanUsage } from './plan-usage.ts';
 import { addTurnCost, spendText } from './details.ts';
 
 const NOW = Date.UTC(2026, 10, 27, 12, 0);
@@ -47,6 +47,17 @@ describe('what is shown', () => {
     expect(levelOf(win('five_hour', 20, 60, { reached: true }))).toBe('full');
   });
 
+  it('picks the tightest current window across agents and keeps its agent', () => {
+    const claude = report([win('seven_day', 100, -1), win('five_hour', 40, 60)]);
+    const weekly = win('secondary', 82, 6000);
+    const reached = win('five_hour', null, 60, { reached: true });
+    const codex = report([win('primary', null, 60), weekly]);
+    expect(tightestPlanWindow({ claude, codex }, NOW)).toEqual({ agent: 'codex', window: weekly });
+    expect(tightestPlanWindow({ claude: report([reached]), codex }, NOW)).toEqual({ agent: 'claude', window: reached });
+    expect(tightestPlanWindow({ claude, codex }, NOW + 6000 * 60_000)).toBeNull();
+    expect(tightestPlanWindow({}, NOW)).toBeNull();
+  });
+
   it('words the reset the way people say it', () => {
     expect(resetText(NOW + 25 * 60_000, NOW)).toBe('resets in 25 min');
     expect(resetText(NOW + 200 * 60_000, NOW)).toBe('resets in 3 h 20 min');
@@ -67,11 +78,20 @@ describe('what is shown', () => {
 
   it('says plainly what an agent does not report, and where a session elsewhere has its figures', () => {
     expect(planNote('opencode', undefined, NOW)).toMatch(/OpenCode does not report plan limits/);
-    expect(planNote('claude', undefined, NOW)).toMatch(/None reported since Kestrel started/);
+    expect(planNote('claude', undefined, NOW)).toMatch(/has not reported its plan usage yet/);
     expect(planNote('claude', { windows: [], at: NOW, noLimits: true }, NOW)).toMatch(/no plan limits apply/);
     expect(planNote('codex', report([win('five_hour', 10, -1)]), NOW)).toMatch(/reset since/);
     expect(planNote('codex', report([win('five_hour', 10, 60)]), NOW)).toBeNull();
     expect(planNote('codex', report([win('five_hour', 10, 60)]), NOW, 'Mac mini')).toBe("Codex's plan usage is reported on Mac mini, where this session runs.");
+  });
+
+  it('says the day of a report kept from an earlier day, and only the time of one from today', () => {
+    const noon = new Date(2026, 10, 28, 12, 0).getTime();
+    const today = reportedText({ windows: [], at: noon - 3_600_000 }, noon);
+    const earlier = reportedText({ windows: [], at: noon - 26 * 3_600_000 }, noon);
+    expect(today).toMatch(/^Reported \S*11:00/);
+    expect(today).not.toMatch(/27/);
+    expect(earlier).toMatch(/^Reported .*27.*, \S*10:00/);
   });
 });
 

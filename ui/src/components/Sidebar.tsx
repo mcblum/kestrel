@@ -31,6 +31,7 @@ import { UpdateNotice } from './UpdateNotice.tsx';
 import { Heading } from './SidebarHeading.tsx';
 import { SidebarTags } from './SidebarTags.tsx';
 import { SidebarPins } from './SidebarPins.tsx';
+import { SidebarPlanUsage } from './SidebarPlanUsage.tsx';
 import { SidebarTickets } from './SidebarTickets.tsx';
 import { hasTicketSection, ticketsOn } from '@kestrel/server/tickets';
 import { ticketLeadIn } from '../tickets.ts';
@@ -876,10 +877,12 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
     <aside className="studio-sidebar" onContextMenu={onContextMenu}>
       <div className="studio-brand">
         <span className="sidebar-wordmark">kestrel</span>
-        <button className="brand-search" onClick={onSwitch} title={`Search${searchShortcut ? ` ${searchShortcut}` : ''}`}>
-          <Search aria-hidden />
-          <span>Search</span>
-        </button>
+        <div className="brand-actions">
+          <SidebarPlanUsage />
+          <button type="button" className="brand-button brand-search" onClick={onSwitch} title={`Search${searchShortcut ? ` ${searchShortcut}` : ''}`} aria-label="Search">
+            <Search aria-hidden />
+          </button>
+        </div>
       </div>
       {/* The top menu: matching rows, then a gap, then the lists. New session is right below Overview (Matt, 2026-11-21): what is done most is not under the lists of what waits. */}
       <div className="top-menu">

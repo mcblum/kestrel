@@ -5,6 +5,8 @@ import { configuredModel, fastTiers, toOptions } from './models.ts';
 import { CodexUnavailable, NOT_SIGNED_IN, type AppServer, type Launch } from './process.ts';
 import type { RpcConnection } from './rpc.ts';
 import { listSkills, type CodexSkill } from './skills.ts';
+import type { PlanUsage } from '../../shared/plan-usage.ts';
+import { limitsFromRead } from './usage.ts';
 
 /** Starts a throwaway app-server and asks what skills Codex offers a session in `directory`. Always ends the process. No turn runs. */
 export async function probeSkills(launch: Launch, env: Env, version: string, directory: string): Promise<CodexSkill[]> {
@@ -42,6 +44,8 @@ export interface ProbeResult {
   models: ModelOption[];
   /** Each model's fast service tier id ('' for the Default), for `serviceTierForTurn`. */
   fastTiers: Record<string, string>;
+  /** The account's plan usage as `account/rateLimits/read` answered (usage.ts); null when it did not say. */
+  limits: PlanUsage | null;
 }
 
 /** Starts a throwaway app-server: checks Codex is installed and signed in, and lists its models. Always ends the process. */
@@ -60,7 +64,9 @@ export async function probeCodex(launch: Launch, env: Env, version: string): Pro
     // The model in the user's Codex config, which is what Default runs.
     const configured = configuredModel(await server.rpc.request('config/read', {}).catch(() => null));
     const data = isObj(listed) ? listed.data : null;
-    return { models: toOptions(data, configured), fastTiers: fastTiers(data, configured) };
+    // The account's plan usage: a request, no turn (usage.ts).
+    const limits = limitsFromRead(await server.rpc.request('account/rateLimits/read', { excludeResetCreditDetails: true }).catch(() => null));
+    return { models: toOptions(data, configured), fastTiers: fastTiers(data, configured), limits };
   } catch (error) {
     if (error instanceof CodexUnavailable) throw error;
     throw new Error(`Codex did not start: ${error instanceof Error ? error.message : String(error)}${exited ? ` (${exited})` : ''}`);

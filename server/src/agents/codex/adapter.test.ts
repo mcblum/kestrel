@@ -215,6 +215,18 @@ describe('Codex adapter, against a fake app-server', () => {
     expect(await t.adapter.availability!()).toMatchObject({ available: false, reason: expect.stringMatching(/not signed in/), signIn: true, problem: 'auth' });
   });
 
+  it('answers the plan usage with no session and no turn, from the probe; nothing when Codex cannot start', async () => {
+    const t = setup('reply');
+    const usage = await t.adapter.planUsage!();
+    expect(usage?.plan).toBe('plus');
+    expect(usage?.windows.map((w) => [w.id, w.usedPercent])).toEqual([['primary', 37], ['secondary', 12]]);
+    expect(t.events).toEqual([]);
+    const missing: Launch = () => {
+      throw new CodexUnavailable(NOT_INSTALLED, 'missing');
+    };
+    expect(await codexAdapter({ launch: missing, log: () => undefined }).planUsage!()).toBeNull();
+  });
+
   it('not installed: the turn fails saying how to install it, and the agent shows as unavailable', async () => {
     const missing: Launch = () => {
       throw new CodexUnavailable(NOT_INSTALLED, 'missing');

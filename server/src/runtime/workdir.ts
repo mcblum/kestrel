@@ -54,6 +54,8 @@ export interface RuntimeOptions {
   startBase?: { settings?: SettingStore };
   /** Where "Commands kept per session" is kept (commands-kept/prefs.ts). */
   commandsKept?: { settings?: SettingStore };
+  /** Where each agent's last plan usage is kept across restarts (plan-usage.ts). */
+  planUsage?: { settings?: SettingStore };
   /** Where each project's setup and archive scripts are kept, and what runs them (project-scripts/). */
   projectScripts?: { settings?: SettingStore; run?: RunScript };
   /** Where Settings → Workflow → Keep awake is kept, and what holds the Mac awake (keep-awake/hold.ts). */

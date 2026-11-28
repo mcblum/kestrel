@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ClaudeMapper } from './map.ts';
-import { askPlanUsage, limitsFromEvent, limitsFromUsageReport, tokensFromResult } from './usage.ts';
+import { askPlanUsage, claudePlanUsage, limitsFromEvent, limitsFromUsageReport, tokensFromResult } from './usage.ts';
 
 const captured = readFileSync(new URL('./fixtures/write-approval.jsonl', import.meta.url), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>);
 const event = captured.find((m) => m.type === 'rate_limit_event')!;
@@ -90,5 +90,23 @@ describe('the experimental /usage answer', () => {
     const q = { usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: (opts: unknown) => ((asked = opts), Promise.resolve(answer)) };
     expect((await askPlanUsage(q, 50))?.windows).toHaveLength(3);
     expect(asked).toEqual({ skipBehaviors: true });
+  });
+
+  it('is asked outside a session on an idle query that sends no message, which is closed after', async () => {
+    let closed = 0;
+    let sent = 0;
+    const run = ((args: { prompt: AsyncIterable<unknown> }) => {
+      void (async () => {
+        for await (const _ of args.prompt) sent += 1;
+      })();
+      return { usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: () => Promise.resolve(answer), close: () => void (closed += 1) };
+    }) as never;
+    expect((await claudePlanUsage(run))?.windows).toHaveLength(3);
+    expect(closed).toBe(1);
+    expect(sent).toBe(0);
+    const broken = (() => {
+      throw new Error('Claude Code is not installed');
+    }) as never;
+    expect(await claudePlanUsage(broken)).toBeNull();
   });
 });

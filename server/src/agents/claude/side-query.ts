@@ -24,3 +24,8 @@ export const sideQueryOptions = (env: Env = process.env): Options => ({
   strictMcpConfig: true,
   ...claudeExecutable(env),
 });
+
+/** A prompt stream that never yields: enough for the SDK to start, so it can describe itself. No turn runs. */
+export async function* idle(): AsyncGenerator<never> {
+  await new Promise<never>(() => undefined);
+}

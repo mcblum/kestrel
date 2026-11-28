@@ -1,5 +1,5 @@
 // One composer popup for the agent's plan and the session's spend and context window.
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { Agent } from '@kestrel/server/model';
 import { contextNote, percentLabel, shownRows, tokenCount, usedFraction, type ContextUsage } from '@kestrel/server/context-usage';
@@ -13,6 +13,7 @@ import { useMinuteNow } from '../../useNow.ts';
 import { useUsage } from '../details/sources.ts';
 import { Popup } from '../Popup.tsx';
 import { AgentPlanUsage } from './PlanUsage.tsx';
+import { UsageRing, useUsagePopup } from './UsageRing.tsx';
 
 /** GET /api/sessions/:id/context: how full the window is, or, when it cannot be known now, the words shown in its place. */
 interface Asked {
@@ -30,18 +31,6 @@ function compactBlocked(state: string | undefined): string | null {
   if (state === 'attention') return 'Answer the card first, then compact.';
   return null;
 }
-const R = 5.5;
-const CIRCUMFERENCE = 2 * Math.PI * R;
-
-function Ring({ fraction }: { fraction: number }) {
-  return (
-    <svg className="ctx-ring" viewBox="0 0 14 14" aria-hidden>
-      <circle className="ctx-track" cx="7" cy="7" r={R} />
-      {fraction > 0 && <circle className="ctx-fill" cx="7" cy="7" r={R} strokeDasharray={`${Math.max(0.6, fraction * CIRCUMFERENCE)} ${CIRCUMFERENCE}`} transform="rotate(-90 7 7)" />}
-    </svg>
-  );
-}
-
 function Breakdown({ usage }: { usage: ContextUsage }) {
   const { inWindow, deferred } = shownRows(usage);
   return (
@@ -137,9 +126,7 @@ export function ContextRing({ agent, sessionId, reportsContext, elsewhere }: Pro
   const plan = useApp((s) => elsewhere ? undefined : s.planUsage[agent]);
   const asked = useResource(sessionId ? `/api/sessions/${encodeURIComponent(sessionId)}/context` : null, asContextUsage).value;
   const now = useMinuteNow();
-  const [open, setOpen] = useState(false);
-  const host = useRef<HTMLSpanElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
+  const { open, setOpen, host, button } = useUsagePopup<HTMLSpanElement>();
   const usage = live ?? (asked.state === 'ready' ? asked.value.usage : null);
   const agentLabel = AGENT_LABEL[agent];
   const pending = !!sessionId && asked.state === 'loading';
@@ -148,25 +135,6 @@ export function ContextRing({ agent, sessionId, reportsContext, elsewhere }: Pro
     reports: reportsContext, agentLabel, started: !!sessionId, working: state === 'running',
   });
   const blocked = compactBlocked(state);
-
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => {
-      if (!host.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
-      e.stopPropagation();
-      setOpen(false);
-      button.current?.focus();
-    };
-    document.addEventListener('mousedown', away);
-    document.addEventListener('keydown', key);
-    return () => {
-      document.removeEventListener('mousedown', away);
-      document.removeEventListener('keydown', key);
-    };
-  }, [open]);
 
   const fraction = usage ? usedFraction(usage) : 0;
   const shown = readout(agent, plan, now);
@@ -187,7 +155,7 @@ export function ContextRing({ agent, sessionId, reportsContext, elsewhere }: Pro
         aria-haspopup="dialog"
         onClick={() => setOpen((value) => !value)}
       >
-        <Ring fraction={fraction} />
+        <UsageRing fraction={fraction} />
       </button>
       {open && (
         <Popup anchor={button} side="above" align="end" gap={6} className="ctx-pop" role="dialog" aria-label="Usage and context window">

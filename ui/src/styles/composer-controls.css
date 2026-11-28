@@ -78,7 +78,8 @@
 }
 
 /* ---- the composer usage and context popup ----------------------------------------------------- */
-.kestrel .ctl-context { --s-red: light-dark(#b3403a, #e07b74); position: relative; flex-shrink: 0 !important; }
+.kestrel :is(.ctl-context, .brand-actions) { --s-red: light-dark(#b3403a, #e07b74); }
+.kestrel .ctl-context { position: relative; flex-shrink: 0 !important; }
 .kestrel .ctx-button { align-items: center; padding: 3px 5px; }
 .kestrel .ctx-button[aria-expanded='true'] { background: var(--s-soft); }
 .kestrel .ctx-ring { width: 13px; height: 13px; display: block; }

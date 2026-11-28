@@ -520,6 +520,11 @@ export interface AgentAdapter {
   readonly agent: Agent;
   /** The models this agent offers right now, from the agent itself where it can say. */
   models(): Promise<{ models: ModelOption[]; fromSdk: boolean }>;
+  /**
+   * The account's plan limits now, asked of the agent without a session and without running a turn
+   * (shared/plan-usage.ts); null when it cannot say. Absent: the agent reports none this way. Never rejects.
+   */
+  planUsage?(): Promise<PlanUsage | null>;
   /** Begin a new conversation and run its first turn (the prompt and any files attached to it). */
   start(options: StartOptions, prompt: string, emit: (event: AgentEvent) => void, attachments?: readonly AgentAttachment[]): AgentHandle;
   /** Reattach to an earlier conversation (after a restart). Nothing runs until `send`. */

@@ -109,11 +109,14 @@
 .kestrel .studio-sidebar :is(.status-dot, .row-icons, .row-dots).row-dot { margin-right: calc((var(--slot) - 6px) / 2); }
 .kestrel .studio-sidebar :is(.project-block, .tag-block:not(.workstream-block)) > .fold-row .row-dot { margin-right: 0; }
 
-/* A compact wordmark and a real Search button, outside the Mac titlebar drag region. */
+/* A compact wordmark and its icon buttons, outside the Mac titlebar drag region. */
 .kestrel .studio-sidebar .studio-brand { font-size: 18px; letter-spacing: -.6px; padding: 0 var(--edge) 10px; gap: 12px; }
-.kestrel .studio-sidebar .brand-search { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding: 4px 0 4px 6px; flex: none; background: transparent; color: var(--s-muted); font: inherit; font-size: 12px; font-weight: 400; letter-spacing: 0; border-radius: 4px; -webkit-app-region: no-drag; }
-.kestrel .studio-sidebar .brand-search svg { width: var(--slot); height: var(--slot); padding: 1px; box-sizing: border-box; }
-.kestrel .studio-sidebar .brand-search:hover { color: var(--s-ink); }
+.kestrel .brand-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; flex: none; font-size: 11px; font-weight: 400; letter-spacing: normal; -webkit-app-region: no-drag; }
+.kestrel .brand-actions .brand-button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; background: transparent; color: var(--s-muted); border-radius: 5px; }
+.kestrel .brand-actions .brand-button:is(:hover, [aria-expanded='true']) { background: var(--s-soft); color: var(--s-ink); }
+.kestrel .brand-actions .brand-button:focus-visible { outline-offset: -1px; }
+.kestrel .brand-actions .brand-button svg { width: var(--slot); height: var(--slot); }
+.kestrel .brand-usage-pop { white-space: normal; }
 
 /* A project's name is the sidebar's landmark (Matt, 2026-11-22): ink, a touch larger, and a little
    room above every project after the first, so the blocks read apart at a glance. */

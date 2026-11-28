@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AS_OF_REFRESH_MS, PlanUsageStore } from './plan-usage.ts';
+import { AS_OF_REFRESH_MS, PLAN_USAGE_KEY, PlanUsageStore } from './plan-usage.ts';
 import type { PlanUsage } from './shared/plan-usage.ts';
 
 const AT = Date.UTC(2026, 10, 27, 12, 0);
@@ -43,5 +43,52 @@ describe('the one copy per agent, pushed only on change', () => {
     off();
     store.note('claude', at(50));
     expect(told).toBe(1);
+  });
+});
+
+describe('the copy kept across restarts', () => {
+  const settings = () => {
+    const held = new Map<string, string>();
+    return { held, getSetting: async (key: string) => held.get(key) ?? null, putSetting: async (key: string, value: string) => void held.set(key, value) };
+  };
+
+  it('shows the last run’s figures at once, and tells the windows', async () => {
+    const kept = settings();
+    const first = new PlanUsageStore({ settings: kept });
+    first.note('claude', at(41));
+    first.note('codex', at(7));
+    await first.saved();
+
+    const second = new PlanUsageStore({ settings: kept });
+    const pushes: unknown[] = [];
+    second.onChange((view) => pushes.push(view));
+    await second.loaded;
+    expect(second.view().claude?.windows[0]?.usedPercent).toBe(41);
+    expect(second.view().codex?.at).toBe(AT);
+    expect(pushes).toHaveLength(1);
+  });
+
+  it('a report that arrived before the kept copy was read stands over it', async () => {
+    const kept = settings();
+    const first = new PlanUsageStore({ settings: kept });
+    first.note('claude', at(41));
+    first.note('codex', at(7));
+    await first.saved();
+
+    const second = new PlanUsageStore({ settings: kept });
+    second.note('claude', at(60, AT + 60_000));
+    await second.loaded;
+    expect(second.view().claude?.windows[0]?.usedPercent).toBe(60);
+    expect(second.view().codex?.windows[0]?.usedPercent).toBe(7);
+    await second.saved();
+    expect(JSON.parse(kept.held.get(PLAN_USAGE_KEY)!).claude.windows[0].usedPercent).toBe(60);
+  });
+
+  it('starts empty when what was kept cannot be read', async () => {
+    const kept = settings();
+    kept.held.set(PLAN_USAGE_KEY, '{not json');
+    const store = new PlanUsageStore({ settings: kept });
+    await store.loaded;
+    expect(store.view()).toEqual({});
   });
 });

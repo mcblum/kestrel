@@ -89,6 +89,8 @@ export function codexAdapter(options: CodexAdapterOptions = {}): AgentAdapter {
         return { models: FALLBACK_MODELS, fromSdk: false };
       }
     },
+    // From the probe that checks Codex and lists its models: no process of its own.
+    planUsage: () => probed().then((r) => r.limits, () => null),
     async availability() {
       try {
         await probed();

@@ -109,3 +109,22 @@ describe('context usage', () => {
     expect(a.asked).toHaveLength(1);
   });
 });
+
+describe('plan usage asked when Kestrel starts', () => {
+  it('asks each agent that can say, once, with no session, and holds the answers', async () => {
+    const usage = (percent: number) => ({ windows: [{ id: 'five_hour', label: '5-hour', usedPercent: percent, resetsAt: null, order: 0 }], at: 1 });
+    const base = agent().adapter;
+    let asked = 0;
+    const adapters = {
+      claude: { ...base, planUsage: async () => ((asked += 1), usage(29)) },
+      codex: { ...base, agent: 'codex' as const, planUsage: async () => Promise.reject(new Error('not installed')) },
+      opencode: { ...base, agent: 'opencode' as const },
+    };
+    const runtime = new SessionRuntime(new Workspace(memoryPersistence()), adapters, realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-usage-'))));
+    await runtime.askPlanUsage();
+    expect(asked).toBe(1);
+    expect(runtime.planUsage.view().claude?.windows[0]?.usedPercent).toBe(29);
+    expect(runtime.planUsage.view().codex).toBeUndefined();
+    expect(runtime.planUsage.view().opencode).toBeUndefined();
+  });
+});

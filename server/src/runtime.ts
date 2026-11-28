@@ -267,7 +267,7 @@ export class SessionRuntime implements McpSessions {
   /** Models, capabilities, slash commands and context use, asked of the agents (runtime/agent-info.ts). */
   private readonly info: AgentInfo;
   /** Each agent account's plan usage as its sessions last reported it, pushed to every window (plan-usage.ts). */
-  readonly planUsage = new PlanUsageStore();
+  readonly planUsage: PlanUsageStore;
 
   constructor(
     private readonly workspace: Workspace,
@@ -277,6 +277,7 @@ export class SessionRuntime implements McpSessions {
   ) {
     const simulator = opts.simulator ?? new Simulator({ dataDir });
     this.now = opts.now ?? Date.now;
+    this.planUsage = new PlanUsageStore(opts.planUsage);
     this.attachments = new AttachmentStore(dataDir);
     this.background = new BackgroundWork(this.now, (id, patch) => this.emitLive(id, patch));
     this.commandsKept = new CommandsKept(opts.commandsKept);
@@ -1075,6 +1076,21 @@ export class SessionRuntime implements McpSessions {
     if (!session || session.state === 'running' || session.state === 'attention') return null;
     const { env } = await resolveEnv(await this.projectEnv.all(), session.startedIn, state.projects.find((p) => p.id === session.startedIn)?.folders.find((f) => f.id === session.startedFolderId)?.path ?? null);
     return runArchive(this.projectScripts, session, state.projects, env);
+  }
+
+  /**
+   * Asks every agent that can say for its account's plan usage, once, without a session or a turn
+   * (the adapter's `planUsage`), and merges each answer into the one copy (plan-usage.ts). Called when
+   * Kestrel starts; after that the copy follows what sessions report. Never rejects.
+   */
+  async askPlanUsage(): Promise<void> {
+    await this.planUsage.loaded;
+    await Promise.all(
+      (Object.entries(this.adapters) as [Agent, AgentAdapter][]).map(async ([agent, adapter]) => {
+        const usage = await adapter.planUsage?.().catch(() => null);
+        if (usage) this.planUsage.note(agent, usage);
+      }),
+    );
   }
 
   /** After a restart no agent process exists: running sessions are interrupted, open prompts abandoned. */
