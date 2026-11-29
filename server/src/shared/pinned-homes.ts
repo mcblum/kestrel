@@ -6,7 +6,8 @@
 //     everything in it;
 //   - a pinned session that is already inside another pinned item (a pinned group, a pinned
 //     project, a pinned session above it) is drawn there, once, and has no row of its own. Its
-//     pin stays recorded, so it gets its own row again if that item is unpinned;
+//     pin stays recorded, so it gets its own row again if a group or project it was in is unpinned; unpinning the
+//     session above it takes its pin off too (workspace.ts `setPinned`; Matt, 2026-11-28), so it leaves PINNED with it;
 //   - a session drawn under a pinned session's row is left out of a pinned project's list, so
 //     nothing under PINNED shows twice.
 //   - a session that is reviewing a request still waiting on the user (`reviewing`) leaves its usual

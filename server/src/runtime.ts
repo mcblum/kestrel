@@ -149,6 +149,7 @@ import { titleFrom } from './title.ts';
 import { appendOutput, applyToTranscript, outputLine, type TranscriptAction } from './transcript.ts';
 import type { WorktreeList } from './worktree-cleanup.ts';
 import { Refused, type Workspace } from './workspace.ts';
+import { MORE_UNDER_IT } from './shared/session-archive.ts';
 import type { KestrelKind } from './shared/host-kind.ts';
 import { sessionGitEnvFor } from './runtime/session-git.ts';
 import type { NodeProjectsTools } from './project-clone/mirror.ts';
@@ -390,15 +391,16 @@ export class SessionRuntime implements McpSessions {
         archiveKind({
           answer: async () => (await this.reviewPrefs.current()).afterApproval,
           setAnswer: async (afterApproval) => void (await this.reviewPrefs.set({ afterApproval })),
+          // The review's session alone: the card and the stored answer name that session, not what it delegated to.
           archive: async (id) => {
-            const failure = await this.archiveSession(id);
+            const failure = await this.archiveSession(id, false, undefined, true);
             if (failure) throw new Refused(failure.reason);
           },
           restore: (id) => workspace.setArchived('session', id, false),
         }),
         archiveSessionKind({
-          archive: async (id) => {
-            const failure = await this.archiveSession(id);
+          archive: async (id, agreed) => {
+            const failure = await this.archiveSession(id, false, agreed);
             if (failure) throw new Refused(failure.reason);
           },
           restore: (id) => workspace.setArchived('session', id, false),
@@ -454,7 +456,8 @@ export class SessionRuntime implements McpSessions {
       checkoutOf: (id) => this.checkoutOf(id),
       runArchiveScript: (id) => this.runArchiveScript(id),
       discardWorktree: (id, deleteBranch) => this.discardWorktree(id, deleteBranch),
-      archive: (id) => workspace.setArchived('session', id, true),
+      // The merged session alone, as its clean-up's policy says: the sessions under it are not this merge's to put away.
+      archive: (id) => workspace.setArchived('session', id, true, { only: [id] }),
       notice: (id, text) => this.notice(id, text, 'info'),
     });
     this.stopMergeCleanup = workspace.onMerged((id) => void this.cleanUpAfterMerge(id));
@@ -1056,13 +1059,19 @@ export class SessionRuntime implements McpSessions {
    * `skipScript`), then the workspace's archive, whose refusal (still working or waiting) is thrown
    * as it is. A failed script stops it: what failed, and the script's output, are returned.
    */
-  async archiveSession(sessionId: string, skipScript = false): Promise<{ reason: string; output: string } | null> {
-    if (!skipScript) {
-      const outcome = await this.runArchiveScript(sessionId);
+  async archiveSession(sessionId: string, skipScript = false, agreed?: readonly string[], alone = false): Promise<{ reason: string; output: string } | null> {
+    // The sessions under it go with it, by one plan (workspace.ts `archivePlan`): refused while one of them is still at
+    // work, each one's archive script first, and the write archives exactly these. `agreed`: the sessions whoever asked
+    // was told of; more under it since then is refused, not archived unasked.
+    // `alone`: this session and none under it, for an archive that was offered for one session (a review's, after its approval).
+    const { ids } = await this.workspace.archivePlan(sessionId, { alone });
+    if (agreed && ids.some((id) => !agreed.includes(id))) throw new Refused(MORE_UNDER_IT);
+    for (const id of skipScript ? [] : ids) {
+      const outcome = await this.runArchiveScript(id);
       const failure = outcome && scriptFailure('archive', outcome);
-      if (outcome && failure) return { reason: `${failure} The session was not archived.`, output: outcome.tail };
+      if (outcome && failure) return { reason: `${failure} ${id === sessionId ? 'The session was not archived.' : 'Nothing was archived.'}`, output: outcome.tail };
     }
-    await this.workspace.setArchived('session', sessionId, true);
+    await this.workspace.setArchived('session', sessionId, true, { only: ids });
     return null;
   }
 

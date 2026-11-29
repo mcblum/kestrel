@@ -1047,10 +1047,10 @@ body { background: light-dark(#fafbf9, #171a19); }
   background-repeat: no-repeat;
 }
 
-/* Toasts (components/ToastHost.tsx): a stack at the top right, under the tabs, newest lowest, clear of
-   the message box (Matt, 2026-11-22: the inverted note at the bottom centre was too stark). A note is a
+/* Toasts (components/ToastHost.tsx): a stack at the bottom right of the window, newest lowest
+   (Matt, 2026-11-28; it was at the top right, under the tabs). A note is a
    quiet card in the page's own colours; a refused action keeps the warm error look. */
-.kestrel .toast-stack { position: fixed; top: 46px; right: 16px; z-index: 30; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: min(560px, calc(100vw - 32px)); pointer-events: none; }
+.kestrel .toast-stack { position: fixed; bottom: 16px; right: 16px; z-index: 30; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: min(560px, calc(100vw - 32px)); pointer-events: none; }
 .kestrel .toast-stack .toast { position: static; transform: none; max-width: 100%; pointer-events: auto; }
 /* Raised a clear step off the page in both themes (the page's own colour vanished into it): the ink
    mixed into the background, a firmer border and a real shadow. Still grey. */

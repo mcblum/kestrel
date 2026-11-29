@@ -46,7 +46,7 @@ function Items({ line, items }: { line: SetupLine; items: SetupItems }) {
               <code>{n.name}</code>
               {n.done && <span className="setup-items-here"> already here</span>}
               {one && !n.done && (
-                <button type="button" className="link-button setup-item-dismiss" onClick={() => void setupSteps.dismiss([itemId(line.id, n.name)], true, n.name)}>
+                <button type="button" className="link-button setup-item-dismiss" onClick={() => void setupSteps.dismiss([itemId(line.id, n.name)], true)}>
                   Not this one
                 </button>
               )}
@@ -340,10 +340,10 @@ function Line({ line, list, runs }: { line: SetupLine; list: SetupList; runs: Se
             </button>
           )}
           {line.dismissed ? (
-            <ActButton icon={<RotateCcw aria-hidden />} label="Restore" working="Restoring…" onAct={() => setupSteps.dismiss([line.id], false, line.title)} />
+            <ActButton icon={<RotateCcw aria-hidden />} label="Restore" working="Restoring…" onAct={() => setupSteps.dismiss([line.id], false)} />
           ) : (
             !line.done && (
-              <ActButton icon={<X aria-hidden />} label="Dismiss" working="Dismissing…" onAct={() => setupSteps.dismiss([line.id], true, line.title)} />
+              <ActButton icon={<X aria-hidden />} label="Dismiss" working="Dismissing…" onAct={() => setupSteps.dismiss([line.id], true)} />
             )
           )}
         </div>

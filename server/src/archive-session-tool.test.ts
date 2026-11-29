@@ -13,7 +13,7 @@ import { mcpSessionOf, mcpUrl, serveSessionMcp } from './kestrel-mcp.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
 import { sessionToken } from './security.ts';
-import { ALREADY_ARCHIVED, ARCHIVE_SESSION_KIND, archivedElsewhere, archiveScope } from './shared/session-archive.ts';
+import { ALREADY_ARCHIVED, ARCHIVE_SESSION_KIND, archivedElsewhere, archivedLine, archiveScope, archiveSessionAsk, underCount, withUnder } from './shared/session-archive.ts';
 import { suggestionsIn } from './shared/suggestions.ts';
 import { FakeAgents, until, type Turn } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
@@ -174,14 +174,43 @@ describe('whose sessions an agent archives without asking (archiveScope)', () =>
   });
 });
 
+describe('whose an archive is when it takes the sessions under the target along', () => {
+  const link = (parentId: string, childId: string, kind: 'delegate' | 'handoff' = 'delegate') => ({ parentId, childId, kind });
+  it('is the caller’s own only when every session going along is: under it, under one it handed off to, or in a workstream it leads', () => {
+    const links = [link('lead', 'member'), link('member', 'inside'), link('other', 'theirs'), link('theirs', 'outside'), link('lead', 'handed', 'handoff'), link('handed', 'under-handed')];
+    const led = [{ sessionIds: ['lead', 'theirs'] }];
+    expect(archiveScope('lead', 'lead', links, led, ['member', 'inside'])).toBe('self');
+    expect(archiveScope('lead', 'member', links, led, ['inside'])).toBe('started');
+    expect(archiveScope('lead', 'handed', links, led, ['under-handed'])).toBe('started');
+    // A member of the workstream it leads, whose own delegate is in no workstream of the caller's: the user is asked.
+    expect(archiveScope('lead', 'theirs', links, led)).toBe('workstream');
+    expect(archiveScope('lead', 'theirs', links, led, ['outside'])).toBe('ask');
+  });
+  it('names what goes along on the card and in the line', () => {
+    const ask = archiveSessionAsk('Top', 'done', ['One', 'Two']);
+    expect(ask.title).toBe('Archive “Top” and the 2 sessions under it?');
+    expect(ask.detail).toContain('Going with it: “One”, “Two”.');
+    expect(archiveSessionAsk('Top', '').title).toBe('Archive “Top”?');
+    expect([archivedLine('Top', false, '', 1), archivedLine('Top', true, 'done', 2), archivedLine('Top', false, '')]).toEqual(['Archived “Top” and the session under it', 'Archived this session and the 2 sessions under it: done', 'Archived “Top”']);
+  });
+});
+
 describe('the window’s toast for an archive it did not make (archivedElsewhere)', () => {
   const s = (id: string) => ({ id, title: id }) as never;
-  const ws = (sessions: string[], archived: string[], projects = 0) => ({ sessions: sessions.map(s), archived: { sessions: archived.map(s), projects: Array(projects).fill({}), groups: [] } });
+  const link = ([parentId, childId]: [string, string]) => ({ parentId, childId, kind: 'delegate' }) as never;
+  const ws = (sessions: string[], archived: string[], projects = 0, links: [string, string][] = []) => ({ sessions: sessions.map(s), archived: { sessions: archived.map(s), projects: Array(projects).fill({}), groups: [] }, links: links.map(link) });
   it('names a session that was in sight and is now archived, unless this window archived it or its project went with it', () => {
     expect(archivedElsewhere(ws(['a', 'b'], []), ws(['b'], ['a']), new Set())).toEqual([s('a')]);
     expect(archivedElsewhere(ws(['a', 'b'], []), ws(['b'], ['a']), new Set(['a']))).toEqual([]);
     expect(archivedElsewhere(ws(['a', 'b'], []), ws([], ['a', 'b'], 1), new Set())).toEqual([]);
     expect(archivedElsewhere(null, ws([], ['a']), new Set())).toEqual([]);
+  });
+  it('says a session archived with the one above it once, by that one, with how many went along', () => {
+    const before = ws(['a', 'b', 'c'], [], 0, [['a', 'b']]);
+    expect(archivedElsewhere(before, ws(['c'], ['a', 'b']), new Set())).toEqual([s('a')]);
+    expect(underCount('a', before)).toBe(1);
+    expect(underCount('c', before)).toBe(0);
+    expect([withUnder('A', 0), withUnder('A', 1), withUnder('A', 3)]).toEqual(['“A”', '“A” and the session under it', '“A” and the 3 sessions under it']);
   });
 });
 

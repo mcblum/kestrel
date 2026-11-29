@@ -11,7 +11,8 @@ export { ARCHIVE_SESSION_KIND };
 
 export interface ArchiveSessionDeps {
   /** Archive the session as the user's archive does. Throws `Refused` with the reason when it cannot. */
-  archive(sessionId: string): Promise<void>;
+  /** `agreed`: the sessions the archive was agreed for (the session and those under it); it is refused when it would take more. */
+  archive(sessionId: string, agreed?: readonly string[]): Promise<void>;
   restore(sessionId: string): Promise<void>;
 }
 
@@ -19,12 +20,15 @@ interface Payload {
   target: string;
   title: string;
   reason: string;
+  /** The sessions under the target that go with it, as agreed when the line was raised; absent on a line from before they did. */
+  along?: string[];
 }
 
 const payloadOf = (s: Pick<Suggestion, 'payload'>): Payload => ({
   target: String(s.payload.target ?? ''),
   title: String(s.payload.title ?? ''),
   reason: String(s.payload.reason ?? ''),
+  ...(Array.isArray(s.payload.along) ? { along: s.payload.along.filter((id): id is string => typeof id === 'string') } : {}),
 });
 
 export function archiveSessionKind(deps: ArchiveSessionDeps): SuggestionKind {
@@ -40,8 +44,8 @@ export function archiveSessionKind(deps: ArchiveSessionDeps): SuggestionKind {
     async press(ctx, suggestion, button): Promise<Pressed> {
       const p = payloadOf(suggestion);
       if (button === 'skip') return { state: 'dismissed', line: 'Kept the session' };
-      await deps.archive(p.target);
-      return { state: 'answered', line: archivedLine(p.title, p.target === ctx.sessionId, p.reason), undo: { sessionId: p.target } };
+      await deps.archive(p.target, p.along ? [p.target, ...p.along] : undefined);
+      return { state: 'answered', line: archivedLine(p.title, p.target === ctx.sessionId, p.reason, p.along?.length ?? 0), undo: { sessionId: p.target } };
     },
     async undo(ctx, suggestion): Promise<string> {
       const p = payloadOf(suggestion);

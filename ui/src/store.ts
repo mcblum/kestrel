@@ -23,7 +23,8 @@ import type { WhatsNewView } from '@kestrel/server/whats-new';
 import { asReviewRequestsView, NO_REVIEW_REQUESTS, type ReviewRequestsView } from '@kestrel/server/review-requests';
 import { asTicketsView, NO_TICKETS, type TicketsView } from '@kestrel/server/tickets';
 import { counted } from '@kestrel/server/toasts';
-import { archivedElsewhere } from '@kestrel/server/session-archive';
+import { archivedElsewhere, underCount, withUnder } from '@kestrel/server/session-archive';
+import { subtreeIds } from '@kestrel/server/tree';
 import { toasts } from './toasts.ts';
 import { initialTabs } from '@kestrel/server/tabs';
 import { DEFAULT_REMEMBERED } from '@kestrel/server/sticky-controls';
@@ -238,7 +239,7 @@ const archivingHere = new Set<string>();
 
 /** A session archived by something other than this window (an agent, Kestrel's own rule) says so, with Undo. */
 function announceArchivedElsewhere(prev: WorkspaceState | null, next: WorkspaceState): void {
-  for (const session of archivedElsewhere(prev, next, archivingHere)) toasts.show(`Archived “${session.title}”`, () => actions.archive('session', session.id, false, false));
+  for (const session of archivedElsewhere(prev, next, archivingHere)) toasts.show(`Archived ${withUnder(session.title, prev ? underCount(session.id, prev) : 0)}`, () => actions.archive('session', session.id, false, false));
   for (const session of next.archived.sessions) archivingHere.delete(session.id);
 }
 
@@ -440,15 +441,6 @@ async function announced<T>(work: () => Promise<T>, quiet: boolean, message: () 
 
 /** A name in a toast: “name”, or the plain word when it is not known. */
 const quoted = (name: string | undefined, fallback: string): string => (name ? `“${name}”` : fallback);
-
-/** What a pinned thing is called, for its toast. */
-function pinName(kind: PinKind, id: string): string {
-  const ws = current().workspace;
-  if (kind === 'session') return quoted(ws?.sessions.find((s) => s.id === id)?.title, 'the session');
-  if (kind === 'project') return quoted(ws?.projects.find((p) => p.id === id)?.name, 'the project');
-  if (kind === 'group') return quoted(ws?.groups.find((g) => g.id === id)?.name, 'the group');
-  return quoted(current().reviewRequests.requests.find((r) => r.key === id)?.title, 'the review request');
-}
 
 /** Messages with the same id replace each other; others are appended. Unchanged ones keep identity. */
 /** `prev` with each changed message in its place (by id), and the new ones at the end. */
@@ -679,25 +671,12 @@ export const actions = {
   /** "Stop command" from a command's menu: a refusal shows in the error line. */
   stopCommandFromMenu: (id: string, commandId: string) => act(() => call(`/api/sessions/${encodeURIComponent(id)}/commands/${encodeURIComponent(commandId)}/stop`, { method: 'POST', body: '{}' })),
 
-  /** Move a session into a group, or out of one. Undo puts it back where it was; `quiet` when it is itself an undo. */
-  moveSession: (id: string, groupId: string | null, quiet = false): Promise<unknown> => {
-    const session = current().sessionsById.get(id);
-    const from = session?.groupId ?? null;
-    const group = current().workspace?.groups.find((g) => g.id === groupId)?.name;
-    return announced(
-      () => call(`/api/sessions/${encodeURIComponent(id)}/move`, { method: 'POST', body: JSON.stringify({ groupId }) }),
-      quiet || !session || from === groupId,
-      () => (groupId ? `Moved ${quoted(session?.title, 'the session')} to ${quoted(group, 'the group')}` : `Moved ${quoted(session?.title, 'the session')} out of its group`),
-      () => actions.moveSession(id, from, true),
-    );
-  },
+  /** Move a session into a group, or out of one. */
+  moveSession: (id: string, groupId: string | null): Promise<unknown> => act(() => call(`/api/sessions/${encodeURIComponent(id)}/move`, { method: 'POST', body: JSON.stringify({ groupId }) })),
   createGroup: (name: string, projectId?: string) => act(() => call<{ id: string }>('/api/groups', { method: 'POST', body: JSON.stringify({ name, ...(projectId ? { projectId } : {}) }) })),
   /** A Sessions-list group, with its sessions, into a project; refused with the reason when something in it belongs elsewhere. */
   moveGroupToProject: async (groupId: string, projectId: string): Promise<boolean> => (await act(() => call(`/api/groups/${encodeURIComponent(groupId)}/project`, { method: 'POST', body: JSON.stringify({ projectId }) }).then(() => true))) ?? false,
-  renameGroup: (id: string, name: string, quiet = false): Promise<unknown> => {
-    const was = current().workspace?.groups.find((g) => g.id === id)?.name;
-    return announced(() => call(`/api/groups/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) }), quiet || !was || was === name, () => `Renamed the group to “${name}”`, () => actions.renameGroup(id, was!, true));
-  },
+  renameGroup: (id: string, name: string): Promise<unknown> => act(() => call(`/api/groups/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) })),
   deleteGroup: (id: string) => act(() => call(`/api/groups/${encodeURIComponent(id)}`, { method: 'DELETE' })),
   createSession: (input: { prompt: string; agent: Agent; projectId: string | null; groupId: string | null; folderId?: string | null; model?: string; effort?: string; fast?: boolean; modelChosen?: boolean; permission?: PermissionLevel; base?: BaseChoice; rememberBase?: boolean; purpose?: 'setup'; machine?: string | null; startId?: string } & Partial<AttachmentRefs>) => act(() => call<{ id: string }>('/api/sessions', { method: 'POST', body: JSON.stringify(input) })),
   /** Start reviewing a request the user was asked to review, or get the review already started (server review-requests/start.ts). */
@@ -739,10 +718,10 @@ export const actions = {
     return done;
   },
   /** Mark review requests read, or unread again. The server's push says which are new. */
-  /** `announce`: say so in a toast with Undo, for a deliberate marking (not for opening a request, which reads it). */
+  /** `announce`: say so in a toast with Undo, for a deliberate marking of several at once (not one, and not for opening a request, which reads it). */
   markReviewsSeen: async (keys: string[], seen: boolean, announce = false) => {
     const done = await act(() => call('/api/review-requests/seen', { method: 'PUT', body: JSON.stringify({ keys, seen }) }));
-    if (done && announce && keys.length > 0) toasts.show(`Marked ${counted(keys.length, 'review request')} as ${seen ? 'read' : 'unread'}`, () => actions.markReviewsSeen(keys, !seen));
+    if (done && announce && keys.length > 1) toasts.show(`Marked ${counted(keys.length, 'review request')} as ${seen ? 'read' : 'unread'}`, () => actions.markReviewsSeen(keys, !seen));
     return done;
   },
   /** Dismiss tickets, or restore dismissed ones; says so with Undo unless it is itself an undo. Posts nothing to the tracker. */
@@ -751,10 +730,10 @@ export const actions = {
     if (done && announce && keys.length > 0) toasts.show(`${dismissed ? 'Dismissed' : 'Restored'} ${counted(keys.length, 'ticket')}`, () => actions.dismissTickets(keys, !dismissed, false));
     return done;
   },
-  /** Mark tickets read, or unread again; `announce` for a deliberate marking. */
+  /** Mark tickets read, or unread again; `announce` for a deliberate marking of several at once. */
   markTicketsSeen: async (keys: string[], seen: boolean, announce = false) => {
     const done = await act(() => call('/api/tickets/seen', { method: 'PUT', body: JSON.stringify({ keys, seen }) }));
-    if (done && announce && keys.length > 0) toasts.show(`Marked ${counted(keys.length, 'ticket')} as ${seen ? 'read' : 'unread'}`, () => actions.markTicketsSeen(keys, !seen));
+    if (done && announce && keys.length > 1) toasts.show(`Marked ${counted(keys.length, 'ticket')} as ${seen ? 'read' : 'unread'}`, () => actions.markTicketsSeen(keys, !seen));
     return done;
   },
   /** Ask the ticket's tracker for its description and comments; the answer arrives in the push. */
@@ -781,9 +760,8 @@ export const actions = {
   refreshTickets: () => act(() => call('/api/tickets/refresh', { method: 'POST', body: '{}' })),
   /** Work this ticket: its lead session, started now or already at work (server tickets/work.ts). `projectId` null starts it with no project; absent, in the matched one. */
   workTicket: (input: { key: string; agent: Agent; model?: string; effort?: string; fast?: boolean; permission?: PermissionLevel; projectId?: string | null }) => act(() => call<{ id: string }>('/api/tickets/work', { method: 'POST', body: JSON.stringify(input) })),
-  /** Pin to, or unpin from, the top of the sidebar. Undo does the other; `quiet` when it is itself an undo, or part of a larger move. */
-  setPinned: (kind: PinKind, id: string, pinned: boolean, quiet = false): Promise<unknown> =>
-    announced(() => call('/api/pins', { method: 'POST', body: JSON.stringify({ kind, id, pinned }) }), quiet, () => `${pinned ? 'Pinned' : 'Unpinned'} ${pinName(kind, id)}`, () => actions.setPinned(kind, id, !pinned, true)),
+  /** Pin to, or unpin from, the top of the sidebar. */
+  setPinned: (kind: PinKind, id: string, pinned: boolean): Promise<unknown> => act(() => call('/api/pins', { method: 'POST', body: JSON.stringify({ kind, id, pinned }) })),
   /**
    * A row dropped on the PINNED section, beside `target` (or at the end). One already pinned moves;
    * one that is not is pinned there. Shown at once; the server's next state confirms or puts it back.
@@ -804,30 +782,28 @@ export const actions = {
   },
   /** Open (or, with null, close) the tag box in a session's top line. */
   startTagging: (id: string | null) => set({ tagging: id }),
-  /** Adding a tag is typed and needs no toast; taking one off says so, with Undo to put it back. */
+  /** Adding a tag or taking one off shows on the session and needs no toast. */
   addTag: (id: string, tag: string) => act(() => call(`/api/sessions/${encodeURIComponent(id)}/tags`, { method: 'POST', body: JSON.stringify({ tag }) })),
-  removeTag: (id: string, tag: string) => announced(() => call(`/api/sessions/${encodeURIComponent(id)}/tags/${encodeURIComponent(tag)}`, { method: 'DELETE' }), false, () => `Removed the tag “${tag}”`, () => actions.addTag(id, tag)),
-  /** Renaming says so, with Undo back to the old name; `quiet` when it is itself an undo. */
-  renameSession: (id: string, title: string, quiet = false): Promise<unknown> => {
-    const was = current().sessionsById.get(id)?.title;
-    return announced(() => call(`/api/sessions/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ title }) }), quiet || !was || was === title, () => `Renamed the session to “${title}”`, () => actions.renameSession(id, was!, true));
-  },
-  renameProject: (id: string, name: string, quiet = false): Promise<unknown> => {
-    const was = current().workspace?.projects.find((p) => p.id === id)?.name;
-    return announced(() => call(`/api/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) }), quiet || !was || was === name, () => `Renamed the project to “${name}”`, () => actions.renameProject(id, was!, true));
-  },
+  removeTag: (id: string, tag: string) => act(() => call(`/api/sessions/${encodeURIComponent(id)}/tags/${encodeURIComponent(tag)}`, { method: 'DELETE' })),
+  /** Renaming is seen where it was typed and says nothing more (Matt, 2026-11-28). */
+  renameSession: (id: string, title: string): Promise<unknown> => act(() => call(`/api/sessions/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ title }) })),
+  renameProject: (id: string, name: string): Promise<unknown> => act(() => call(`/api/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) })),
   /** Archive or restore a session, a project or a group. */
   /** Archiving says so in a toast with Undo, which restores it; `announce: false` when it is itself an undo. */
   archive: async (kind: 'session' | 'project' | 'group', id: string, archived = true, announce = true) => {
     const ws = current().workspace;
     const name = kind === 'session' ? ws?.sessions.find((s) => s.id === id)?.title : (kind === 'project' ? ws?.projects : ws?.groups)?.find((x) => x.id === id)?.name;
+    // A session takes the sessions under it along, and its toast says so; Undo brings them all back.
+    const under = kind === 'session' && ws ? underCount(id, ws) : 0;
     const done = await actions.sendArchive(kind, id, archived);
-    if (done && archived && announce) toasts.show(`Archived ${name ? `“${name}”` : `the ${kind}`}`, () => actions.archive(kind, id, false, false));
+    if (done && archived && announce) toasts.show(`Archived ${name ? (kind === 'session' ? withUnder(name, under) : `“${name}”`) : `the ${kind}`}`, () => actions.archive(kind, id, false, false));
   },
   /** The archive request itself: true when it was stored. */
   sendArchive: (kind: 'session' | 'project' | 'group', id: string, archived: boolean): Promise<boolean> => {
     const mine = kind === 'session' && archived;
-    if (mine) archivingHere.add(id);
+    // The sessions under it are archived with it by the same click.
+    const mineIds = mine ? subtreeIds(id, current().workspace?.links ?? []) : [];
+    for (const each of mineIds) archivingHere.add(each);
     return act(async () => {
       const send = (skipScript: boolean) => call('/api/archive', { method: 'POST', body: JSON.stringify({ kind, id, archived, ...(skipScript ? { skipScript } : {}) }) });
       try {
@@ -842,7 +818,7 @@ export const actions = {
       }
       return true;
     }).then((done) => {
-      if (mine && done !== true) archivingHere.delete(id);
+      if (done !== true) for (const each of mineIds) archivingHere.delete(each);
       return done === true;
     });
   },
@@ -856,10 +832,7 @@ export const actions = {
     if (window.kestrelShell) await window.kestrelShell.reveal(path);
     else await navigator.clipboard.writeText(path).catch(() => undefined);
   },
-  renameWorkstream: (id: string, name: string, quiet = false): Promise<unknown> => {
-    const was = current().workspace?.workstreams.find((w) => w.id === id)?.name;
-    return announced(() => call(`/api/workstreams/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) }), quiet || !was || was === name, () => `Renamed the workstream to “${name}”`, () => actions.renameWorkstream(id, was!, true));
-  },
+  renameWorkstream: (id: string, name: string): Promise<unknown> => act(() => call(`/api/workstreams/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) })),
   /** Say what a workstream is for; an empty objective clears it. */
   setWorkstreamObjective: (id: string, objective: string) => act(() => call(`/api/workstreams/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ objective }) })),
   /** Take a session out of a workstream. Only the reference goes; the session stays where it is filed. */
@@ -882,14 +855,11 @@ export const actions = {
   /** Undo of `removeFromWorkstream`; itself not announced. */
   addBackToWorkstream: (id: string, sessionId: string, index: number) => act(() => call(`/api/workstreams/${encodeURIComponent(id)}/sessions`, { method: 'POST', body: JSON.stringify({ sessionId, index }) })),
   /** Mark a workstream's work finished, or not finished after all. */
+  /** Marked complete while the sidebar leaves completed ones out, it goes out of sight: that says so, with Undo. */
   setWorkstreamStatus: (id: string, status: 'active' | 'complete', quiet = false): Promise<unknown> => {
     const name = current().workspace?.workstreams.find((w) => w.id === id)?.name;
-    return announced(
-      () => call(`/api/workstreams/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
-      quiet,
-      () => `Marked ${quoted(name, 'the workstream')} ${status === 'complete' ? 'complete' : 'not complete'}`,
-      () => actions.setWorkstreamStatus(id, status === 'complete' ? 'active' : 'complete', true),
-    );
+    const hides = status === 'complete' && !current().tabs.sidebar.showCompleted;
+    return announced(() => call(`/api/workstreams/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status }) }), quiet || !hides, () => `Marked ${quoted(name, 'the workstream')} complete`, () => actions.setWorkstreamStatus(id, 'active', true));
   },
   /** Archive a workstream (out of the sidebar, still searchable) or restore it. Its sessions are not touched. */
   /** `withSessions`: a restore that also brings back the sessions archived with it. */

@@ -67,13 +67,9 @@ export const setupValues = {
     toasts.show(answer.sent ? allowedText(answer.sent) : `Told ${from} no.`);
     if (answer.sent) await refreshSent();
   },
-  /** Clear on Settings → Connections' list; Undo puts it back as it was. */
+  /** Clear on Settings → Connections' list. */
   clearSent: async () => {
-    const answer = await act(() => call<{ undo: string }>(SENT_PATH, { method: 'DELETE' }));
-    if (!answer) return;
+    if (!(await act(() => call<unknown>(SENT_PATH, { method: 'DELETE' })))) return;
     putResource(SENT_PATH, ready([]));
-    toasts.show('Cleared the list of values copied to other computers', () =>
-      void act(() => post<unknown>('sent/restore', { token: answer.undo })).then((list) => list !== undefined && putResource(SENT_PATH, asSent(list))),
-    );
   },
 };

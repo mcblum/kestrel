@@ -19,12 +19,16 @@
 //   - Workstream rows are most recent first where the session order is recent (`byWorkstreamRecency`), and reorder by drag; a dragged one keeps its place. The rows under one are references: each session stays in
 //     its own home too. They take no drops and cannot be reordered; dragging one out to a group, a
 //     project or PINNED moves the session itself, not the reference.
+//   - A workstream marked complete leaves the list (Matt, 2026-11-28), so finished work can be put out of the
+//     way without archiving it. While there is one, the heading's far right says how many ("2 completed"); a click
+//     lists them after the open ones, most recent activity first always, and "Hide completed" leaves them out again (the sidebar's `showCompleted`).
 // Not drawn at all while there is no workstream.
 import { useWorkstreamTint } from '../colours.ts';
 import { useMemo, type ReactNode } from 'react';
 import { Waypoints } from 'lucide-react';
 import type { TreeNode, WorkspaceState, Workstream } from '@kestrel/server/model';
 import { arrange } from '@kestrel/server/sidebar';
+import { counted } from '@kestrel/server/toasts';
 import { orderTree } from '@kestrel/server/session-order';
 import { workstreamDots } from '@kestrel/server/status';
 import { byWorkstreamRecency, delegatedText, isComplete, workstreamShape, workstreamSummary } from '@kestrel/server/workstreams';
@@ -54,6 +58,8 @@ const leadRename = (sessionId: string) => `workstream-lead:${sessionId}`;
 interface BlockProps {
   workstream: Workstream;
   present: readonly string[];
+  /** It can be dragged into place and takes drops: an open one. A complete one is listed by recency and does neither. */
+  reorders: boolean;
   /** The workstream's page is the open page. */
   onPage: boolean;
   activeId: string | null;
@@ -61,7 +67,7 @@ interface BlockProps {
   renderNode: (node: TreeNode) => ReactNode;
 }
 
-function WorkstreamBlock({ workstream, present, onPage, activeId, workspace, renderNode }: BlockProps) {
+function WorkstreamBlock({ workstream, present, reorders, onPage, activeId, workspace, renderNode }: BlockProps) {
   const { id, name, sessionIds } = workstream;
   const { open, toggle } = useFold(foldKey(id));
   const seen = useApp((s) => s.seen);
@@ -80,7 +86,7 @@ function WorkstreamBlock({ workstream, present, onPage, activeId, workspace, ren
   const dots = useMemo(() => workstreamDots(workspace.sessions, sessionIds, shape.leadId, !open, seen).map(rowDotClass), [workspace.sessions, sessionIds, shape.leadId, open, seen]);
   const summary = useMemo(() => workstreamSummary(sessionIds.flatMap((sessionId) => byId.get(sessionId) ?? [])), [sessionIds, byId]);
   const delegated = delegatedText(lead ? sessionIds.length - 1 : sessionIds.length);
-  const reorder = useReorderTarget(WORKSTREAM_MIME, (moving, after) => moving !== id && tabActions.placeWorkstream(present, moving, id, after));
+  const reorder = useReorderTarget(WORKSTREAM_MIME, (moving, after) => reorders && moving !== id && present.includes(moving) && tabActions.placeWorkstream(present, moving, id, after));
   // The row stands for the lead's conversation: it is the highlighted row when that was opened from
   // here (or the workstream's page is open), and only marks it as open when it was opened elsewhere.
   const leadOpen = lead !== undefined && activeId === lead.id;
@@ -93,7 +99,7 @@ function WorkstreamBlock({ workstream, present, onPage, activeId, workspace, ren
     openSession(lead.id, newTab);
   };
   return (
-    <div className={`tag-block workstream-block${reorder.edge ? ` drop-${reorder.edge}` : ''}${tint.className}`} style={tint.style} {...reorder.props}>
+    <div className={`tag-block workstream-block${reorders && reorder.edge ? ` drop-${reorder.edge}` : ''}${tint.className}`} style={tint.style} {...(reorders ? reorder.props : {})}>
       <div className="fold-row">
         <button
           type="button"
@@ -101,8 +107,8 @@ function WorkstreamBlock({ workstream, present, onPage, activeId, workspace, ren
           // One menu for the workstream wherever it is asked for: a right-click here, its …, its tab (Matt, 2026-11-22).
           data-menu-kind="workstream"
           data-menu-id={id}
-          draggable={!renaming && !renamingLead}
-          onDragStart={startDrag(WORKSTREAM_MIME, id)}
+          draggable={reorders && !renaming && !renamingLead}
+          onDragStart={reorders ? startDrag(WORKSTREAM_MIME, id) : undefined}
           {...opener(openLead)}
           // The lead's title renames as a session's does; with no lead the second line names the workstream, renamed only on the computer that holds it.
           onDoubleClick={() => (lead || !workstream.heldOn) && actions.startRename(lead ? leadRename(lead.id) : id)}
@@ -164,13 +170,31 @@ export function SidebarWorkstreams({ workspace, route, activeId, renderNode }: {
   // a workstream the user dragged into place keeps that place either way.
   const workstreams = useMemo(() => arrange(recent ? byWorkstreamRecency(workspace.workstreams, (id) => byId.get(id)) : workspace.workstreams, (w) => w.id, order), [workspace.workstreams, order, recent, byId]);
   const open = useSectionOpen('workstreams');
+  const showCompleted = useTabs((v) => v.sidebar.showCompleted === true);
+  // The complete ones are always most recent first, whatever the session order and wherever one was once dragged.
+  const done = useMemo(() => byWorkstreamRecency(workspace.workstreams.filter(isComplete), (id) => byId.get(id)), [workspace.workstreams, byId]);
+  // Every hook is above this: the section stays mounted while the first workstream appears and the last one goes.
   if (workstreams.length === 0) return null;
   const shown = route?.view.kind === 'workstream' ? route.view.id : null;
-  const present = workstreams.map((w) => w.id);
+  const completed = done.length;
+  // Those still open first, in their order (a drag reorders among them); then, while they are shown, the complete ones.
+  const stillOpen = workstreams.filter((w) => !isComplete(w));
+  const listed = showCompleted ? [...stillOpen, ...done] : stillOpen;
+  const present = stillOpen.map((w) => w.id);
   return (
     <>
-      <Heading title="WORKSTREAMS" id="workstreams" />
-      {open && workstreams.map((w) => <WorkstreamBlock key={w.id} workstream={w} present={present} onPage={shown === w.id} activeId={activeId} workspace={workspace} renderNode={renderNode} />)}
+      <Heading
+        title="WORKSTREAMS"
+        id="workstreams"
+        end={
+          completed > 0 && (
+            <button type="button" className="heading-switch" aria-pressed={showCompleted} title={`${showCompleted ? 'Hide' : 'Show'} the ${counted(completed, 'completed workstream')}`} onClick={tabActions.toggleShowCompleted}>
+              {showCompleted ? 'Hide completed' : `${completed} completed`}
+            </button>
+          )
+        }
+      />
+      {open && listed.map((w) => <WorkstreamBlock key={w.id} workstream={w} present={present} reorders={!isComplete(w)} onPage={shown === w.id} activeId={activeId} workspace={workspace} renderNode={renderNode} />)}
     </>
   );
 }

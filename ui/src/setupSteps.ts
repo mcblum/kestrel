@@ -66,12 +66,11 @@ export const setupSteps = {
   runLine: async (line: string, input: Record<string, string> = {}) => afterRun(await act(() => post<RunReport>('run', { line, input }))),
   /** Runs a section, in need order (18.5). */
   runSection: async (section: SetupGroup) => afterRun(await act(() => post<RunReport>('run', { section }))),
-  /** Dismisses or restores lines on this computer; announced, and Undo is the same action the other way. */
-  dismiss: async (ids: string[], dismissed: boolean, title: string, quiet = false) => {
+  /** Dismisses or restores lines on this computer; the list shows it, and nothing more is said. */
+  dismiss: async (ids: string[], dismissed: boolean) => {
     const list = await act(() => post<SetupList>('dismiss', { ids, dismissed }));
     if (!list) return;
     putResource(SETUP_PATH, asSetupList(list));
-    if (!quiet) toasts.show(`${dismissed ? 'Dismissed' : 'Restored'} ${title}`, () => void setupSteps.dismiss(ids, !dismissed, title, true));
   },
   /** The page was left: results from before go. */
   forget: () => void call(`${SETUP_PATH}/runs`, { method: 'DELETE' }).catch(() => undefined),

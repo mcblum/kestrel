@@ -4,7 +4,7 @@ import { guardLeave } from './unsaved.ts';
 import { DEFAULT_CONTROLS, withScope, activate, openBeside, placement, activateNth, becomeSession, closeTab, isLastOverview, moveTab, openTarget, prune, replaceSession, retargetActive, sanitize, setControls, type Controls, type OpenTarget, type Preselect, type Tab, type TabsState } from '@kestrel/server/tabs';
 import { rememberPick, rememberPreset, rememberSent, startControls, startFromOf, storedRemembered, withFixed, withStartFrom, type Remembered, type StartFrom, type StickyPick } from '@kestrel/server/sticky-controls';
 import { clampChangesListHeight } from '@kestrel/server/changes-split';
-import { clampContextWidth, clampPaneWidth, clampSimWidth, clampWidth, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, type SidebarPrefs } from '@kestrel/server/sidebar';
+import { clampContextWidth, clampPaneWidth, clampSimWidth, clampWidth, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, type SidebarPrefs } from '@kestrel/server/sidebar';
 import { activityAt, parseSessionOrder, type SessionOrder } from '@kestrel/server/session-order';
 import type { StackWeights } from '@kestrel/server/pane-layout';
 import type { ScopeKind } from '@kestrel/server/scope';
@@ -315,6 +315,8 @@ export const tabActions = {
   },
   /** Hide the sidebar, or show it again (⌘B). Remembered across restarts like its width. */
   toggleSidebar: () => update({ sidebar: toggleHidden(tabsView().sidebar) }),
+  /** List the completed workstreams in the sidebar, or leave them out. */
+  toggleShowCompleted: () => update({ sidebar: toggleShowCompleted(tabsView().sidebar) }),
   /** Collapse or expand a sidebar section or group. */
   toggleCollapsed: (key: string) => update({ sidebar: toggleCollapsed(tabsView().sidebar, key) }),
   /** Put a sidebar item beside another (or at the end); `present` is every item shown. */

@@ -77,9 +77,9 @@ function droppedKey(event: DragEvent): string | null {
 /** A row that came from PINNED goes back to this list: its pin, as a request or as a session, is removed. */
 function unpin(event: DragEvent, key: string): void {
   const pins = appStore.get().workspace?.pins ?? [];
-  if (isPinned(pins, 'review', key)) void actions.setPinned('review', key, false, true);
+  if (isPinned(pins, 'review', key)) void actions.setPinned('review', key, false);
   const sessionId = event.dataTransfer.getData(SESSION_MIME);
-  if (sessionId && isPinned(pins, 'session', sessionId)) void actions.setPinned('session', sessionId, false, true);
+  if (sessionId && isPinned(pins, 'session', sessionId)) void actions.setPinned('session', sessionId, false);
 }
 
 /** One row with a drop line above or below it, in a custom order. */

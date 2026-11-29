@@ -2,7 +2,7 @@
 // Depends only on the Persistence facade. Holds the one cached copy of the derived state.
 // Pure derivation is in workspace-derive.ts, the session record and limit checks in
 // workspace-records.ts, and the settings-backed parts (archive, project setup) in workspace-settings.ts.
-import { pruneArchived, setArchived, type ArchiveKind } from './shared/archive.ts';
+import { archiveSessions, pruneArchived, setArchived, type ArchiveKind } from './shared/archive.ts';
 import type { ProjectSetup } from './shared/setup.ts';
 import { randomUUID } from 'node:crypto';
 import { Onboarding } from './onboarding/setup.ts';
@@ -26,10 +26,10 @@ import { AccountProjects, heldProjects } from './account-projects.ts';
 import { AccountOffers } from './account-offers.ts';
 import { RepoKeys } from './repo-keys.ts';
 import { deriveState, trailFor, withoutArchived } from './workspace-derive.ts';
-import { checkLimits, checkLive, copyTags, EMPTY_DETAIL, insertSession, projectNamer, refuseWhileWorking, type DelegateTask, type NewSession } from './workspace-records.ts';
+import { checkLimits, checkLive, copyTags, EMPTY_DETAIL, insertSession, projectNamer, refuseWhileWorking, archivePlanOf, type DelegateTask, type NewSession } from './workspace-records.ts';
 import * as settings from './workspace-settings.ts';
 import type { AutopilotRecord } from './shared/autopilot.ts';
-import type { Agent, Group, PinKind, Project, RequestLink, Session, SessionDetail, SessionRequestLink, SessionState, SessionWait, WorkstreamStatus, WorkspaceState, Workstream } from './model.ts';
+import type { Agent, Group, Link, PinKind, Project, RequestLink, Session, SessionDetail, SessionRequestLink, SessionState, SessionWait, WorkstreamStatus, WorkspaceState, Workstream } from './model.ts';
 import type { Persistence, StoredDetail } from './persistence/types.ts';
 
 export { Refused, deriveState, withoutArchived };
@@ -330,20 +330,41 @@ export class Workspace {
   }
 
   /**
-   * Archive or restore a session, a project or a group. Archiving is out of sight, not deleted.
-   * Something with a session still working cannot be archived: stop it first.
+   * What archiving a session archives (Matt, 2026-11-28): the session and the sessions under it that are not archived
+   * yet and are in sight, found through the stored links, so one under a delegate that is out of sight (its group archived) is not missed; that delegate itself is left as it is. The
+   * one plan: the archive scripts that run first, who is asked, and the write all go by it. Refused while any of
+   * them is still working (`refuse: false` only reads the plan: a session asking to archive itself is on a turn). `links` are the stored ones and `titles` every session's, for whoever must say whose sessions these are.
    */
-  async setArchived(kind: ArchiveKind, id: string, on: boolean): Promise<void> {
+  async archivePlan(id: string, opts: { refuse?: boolean; alone?: boolean } = {}): Promise<{ ids: string[]; links: Link[]; titles: Map<string, string> }> {
+    const [sessions, links, state] = await Promise.all([this.db.listSessions(), this.db.listLinks(), this.state()]);
+    // `alone`: the session and none under it, for an archive that was offered for that one session.
+    const ids = opts.alone ? [id] : archivePlanOf(id, links, new Set(state.sessions.map((s) => s.id)));
+    if (opts.refuse !== false) refuseWhileWorking('session', id, sessions, ids);
+    return { ids, links, titles: new Map(sessions.map((s) => [s.id, s.title])) };
+  }
+
+  /**
+   * Archive or restore a session, a project or a group. Archiving is out of sight, not deleted.
+   * Something with a session still working cannot be archived: stop it first. A session goes with the sessions
+   * under it (`archivePlan`), and comes back with the ones that archive took. `only`: archive exactly these
+   * sessions (the plan the caller already acted on, or the session alone), never more.
+   */
+  async setArchived(kind: ArchiveKind, id: string, on: boolean, opts: { only?: readonly string[] } = {}): Promise<void> {
+    // What is in sight says which sessions under one go with it (`archivePlanOf`); read before the write, as the caller's own plan was.
+    const inSight = kind === 'session' && on && !opts.only ? new Set((await this.state()).sessions.map((s) => s.id)) : null;
     // The three full lists are needed anyway: pruning forgets every id that no longer exists.
     const changed = await this.db.transaction(async (tx) => {
-      const [sessions, projects, groups, current] = await Promise.all([tx.listSessions(), tx.listProjects(), tx.listGroups(), settings.readArchived(tx)]);
+      const [sessions, projects, groups, current, links] = await Promise.all([tx.listSessions(), tx.listProjects(), tx.listGroups(), settings.readArchived(tx), inSight ? tx.listLinks() : []]);
       const exists = kind === 'session' ? sessions.some((s) => s.id === id) : kind === 'project' ? projects.some((p) => p.id === id) : groups.some((g) => g.id === id);
       if (!exists) throw new Refused(`No such ${kind}.`);
-      if (on) refuseWhileWorking(kind, id, sessions);
       const pruned = pruneArchived(current, { sessions: new Set(sessions.map((s) => s.id)), projects: new Set(projects.map((p) => p.id)), groups: new Set(groups.map((g) => g.id)) });
-      const next = setArchived(pruned, kind, id, on);
+      // A session is archived with the sessions under it (Matt, 2026-11-28): nobody expects them left behind.
+      const ids = opts.only ? [id, ...opts.only.filter((each) => each !== id && sessions.some((s) => s.id === each))] : inSight ? archivePlanOf(id, links, inSight) : [id];
+      if (on) refuseWhileWorking(kind, id, sessions, ids);
+      const next = kind === 'session' && on ? archiveSessions(pruned, id, ids) : setArchived(pruned, kind, id, on);
       // Archiving something takes its pin off; restoring it does not pin it again.
-      const unpinned = on && (await tx.deletePin(kind, id));
+      let unpinned = false;
+      if (on) for (const each of ids) unpinned = (await tx.deletePin(kind, each)) || unpinned;
       if (next === current && !unpinned) return false;
       if (next !== current) await settings.saveArchived(tx, next);
       return true;
@@ -379,10 +400,20 @@ export class Workspace {
 
   // ---- pins ---------------------------------------------------------------------------
 
-  /** Pin or unpin a session, a project or a group. Pinning one already pinned keeps its place. */
+  /**
+   * Pin or unpin a session, a project or a group. Pinning one already pinned keeps its place. Unpinning a session
+   * unpins the sessions under it too (Matt, 2026-11-28): one with a pin of its own was drawn under its parent's row,
+   * and would otherwise stay behind under PINNED as a row by itself.
+   */
   async setPinned(kind: PinKind, id: string, on: boolean): Promise<void> {
     if (!on) {
-      if (await this.db.deletePin(kind, id)) this.changed();
+      const removed = await this.db.transaction(async (tx) => {
+        const ids = kind === 'session' ? subtreeIds(id, await tx.listLinks()) : [id];
+        let any = false;
+        for (const each of ids) any = (await tx.deletePin(kind, each)) || any;
+        return any;
+      });
+      if (removed) this.changed();
       return;
     }
     const pinnedAt = this.clock();

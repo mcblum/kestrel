@@ -7,6 +7,7 @@
 // why a session's own work needs no card. Anything else is the user's to say.
 import type { Link, WorkspaceState, Workstream } from '../model.ts';
 import { leadOf } from './workstreams.ts';
+import { isChildLink, subtreeIds } from '../tree.ts';
 
 /** The suggestion kind of the line left when an agent archived a session (suggestions/archive-session-kind.ts). */
 export const ARCHIVE_SESSION_KIND = 'archive-session';
@@ -26,24 +27,46 @@ export function archiveScope(
   targetId: string,
   links: readonly Pick<Link, 'parentId' | 'childId' | 'kind'>[],
   workstreams: readonly Pick<Workstream, 'sessionIds'>[],
+  /** The sessions under the target that its archive takes along (workspace.ts `archivePlan`). */
+  along: readonly string[] = [],
 ): ArchiveScope {
-  if (callerId === targetId) return 'self';
-  if (links.some((l) => l.parentId === callerId && l.childId === targetId && (l.kind === 'delegate' || l.kind === 'handoff'))) return 'started';
-  if (workstreams.some((w) => leadOf(w) === callerId && w.sessionIds.includes(targetId))) return 'workstream';
-  return 'ask';
+  const own = (): ArchiveScope => {
+    if (callerId === targetId) return 'self';
+    if (links.some((l) => l.parentId === callerId && l.childId === targetId && (l.kind === 'delegate' || l.kind === 'handoff'))) return 'started';
+    if (workstreams.some((w) => leadOf(w) === callerId && w.sessionIds.includes(targetId))) return 'workstream';
+    return 'ask';
+  };
+  // An archive is the caller's to make only when every session it puts away is: one going along that is not asks the user.
+  return along.every((id) => isCallersOwn(callerId, id, links, workstreams)) ? own() : 'ask';
 }
+
+/** A session the caller may archive without asking as part of a larger archive: under it, under a session it handed off to, or in a workstream it leads. */
+function isCallersOwn(callerId: string, id: string, links: readonly Pick<Link, 'parentId' | 'childId' | 'kind'>[], workstreams: readonly Pick<Workstream, 'sessionIds'>[]): boolean {
+  const tops = [callerId, ...links.filter((l) => l.parentId === callerId && l.kind === 'handoff').map((l) => l.childId)];
+  if (tops.some((top) => subtreeIds(top, links as readonly Link[]).includes(id))) return true;
+  return workstreams.some((w) => leadOf(w) === callerId && w.sessionIds.includes(id));
+}
+
+/** Said when an archive would take more sessions than were agreed to: some joined under it since. */
+export const MORE_UNDER_IT = 'More sessions are under it now than when the archive was asked for. Nothing was archived; ask again.';
 
 export const ARCHIVE_REASON_MAX = 200;
 
 /** The card the user answers when an agent asks to archive a session that is not its own. */
-export const archiveSessionAsk = (title: string, reason: string): { title: string; detail: string } => ({
-  title: `Archive “${title}”?`,
-  detail: [reason.trim(), 'Another session asks to archive it. Archiving puts it out of sight, with Undo; it is not deleted, and nothing is stopped.'].filter(Boolean).join('\n'),
+export const archiveSessionAsk = (title: string, reason: string, under: readonly string[] = []): { title: string; detail: string } => ({
+  title: `Archive ${withUnder(title, under.length)}?`,
+  detail: [
+    reason.trim(),
+    under.length > 0 ? `Going with it: ${under.map((each) => `“${each}”`).join(', ')}.` : '',
+    `Another session asks to archive ${under.length > 0 ? 'them' : 'it'}. Archiving puts ${under.length > 0 ? 'them' : 'it'} out of sight, with Undo; nothing is deleted, and nothing is stopped.`,
+  ]
+    .filter(Boolean)
+    .join('\n'),
 });
 
 /** The line left in the conversation, with Undo. */
-export const archivedLine = (title: string, self: boolean, reason: string): string =>
-  `${self ? 'Archived this session' : `Archived “${title}”`}${reason.trim() ? `: ${reason.trim()}` : ''}`;
+export const archivedLine = (title: string, self: boolean, reason: string, under = 0): string =>
+  `${self ? `Archived this session${under > 0 ? ` and the ${under === 1 ? 'session' : `${under} sessions`} under it` : ''}` : `Archived ${withUnder(title, under)}`}${reason.trim() ? `: ${reason.trim()}` : ''}`;
 export const restoredLine = (title: string, self: boolean): string => (self ? 'Restored this session: it is back in the sidebar' : `Restored “${title}”: it is back in the sidebar`);
 /** Said in the conversation when a session could not archive itself at the end of its turn. */
 export const notArchivedSelf = (reason: string): string => `This session was not archived: ${reason}`;
@@ -60,7 +83,7 @@ export const NOT_STOPPED =
 
 // ---- the window ------------------------------------------------------------------------------
 
-type Archivable = Pick<WorkspaceState, 'sessions' | 'archived'>;
+type Archivable = Pick<WorkspaceState, 'sessions' | 'archived' | 'links'>;
 
 /**
  * Sessions archived since the last push that this window did not archive itself (`archivingHere`):
@@ -72,5 +95,18 @@ export function archivedElsewhere(prev: Archivable | null, next: Archivable, arc
   if (!prev) return [];
   if (next.archived.projects.length > prev.archived.projects.length || next.archived.groups.length > prev.archived.groups.length) return [];
   const wasInSight = new Set(prev.sessions.map((s) => s.id));
-  return next.archived.sessions.filter((s) => wasInSight.has(s.id) && !archivingHere.has(s.id));
+  const gone = next.archived.sessions.filter((s) => wasInSight.has(s.id) && !archivingHere.has(s.id));
+  // A session archived with the one above it is said once, by that one (`withUnder`).
+  // The links as they were: one between two archived sessions is no longer in sight.
+  const ids = new Set(gone.map((s) => s.id));
+  return gone.filter((s) => !prev.links.some((l) => l.childId === s.id && isChildLink(l) && ids.has(l.parentId)));
 }
+
+/** "“Title”", or "“Title” and the 2 sessions under it": what an archive of a session took with it, for its toast. */
+export const withUnder = (title: string, under: number): string => `“${title}”${under > 0 ? ` and the ${under === 1 ? 'session' : `${under} sessions`} under it` : ''}`;
+
+/** How many sessions in sight are under this one (tree.ts `subtreeIds`): what archiving it takes along. */
+export const underCount = (id: string, state: Pick<WorkspaceState, 'sessions' | 'links'>): number => {
+  const inSight = new Set(state.sessions.map((s) => s.id));
+  return subtreeIds(id, state.links).filter((each) => each !== id && inSight.has(each)).length;
+};

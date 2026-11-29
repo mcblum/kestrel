@@ -698,17 +698,21 @@ export class Delegation {
     if (state.archived.sessions.some((s) => s.id === targetId)) throw new Refused(ALREADY_ARCHIVED);
     const target = state.sessions.find((s) => s.id === targetId);
     if (!target) throw new Refused(`No such session: ${targetId}. session_status lists the sessions you started.`);
-    const scope = archiveScope(callerId, targetId, state.links, state.workstreams);
+    // What the archive would put away: the target and the sessions under it, by the archive's own plan. Whose they are
+    // is asked of all of them, the card names them, and the archive is refused if it would take more than these.
+    const plan = await this.ws.archivePlan(targetId, { refuse: false });
+    const along = plan.ids.filter((id) => id !== targetId);
+    const scope = archiveScope(callerId, targetId, plan.links, [...state.workstreams, ...state.archivedWorkstreams], along);
     if (scope === 'self') {
       this.setAfterTurn(callerId, { archive: { reason } });
       return { text: selfArchiveLater };
     }
     if (scope === 'ask') {
-      const ask = archiveSessionAsk(target.title, reason);
+      const ask = archiveSessionAsk(target.title, reason, along.map((id) => plan.titles.get(id) ?? id));
       if (!(await this.approve(caller, 'archive_session', ask.title, [ask.detail], 'Archive', true))) return { text: ARCHIVE_DECLINED };
     }
     try {
-      await this.archiveNow(callerId, target, reason);
+      await this.archiveNow(callerId, target, reason, along);
     } catch (error) {
       if (error instanceof Refused) throw new Refused(`${error.message} ${NOT_STOPPED}`);
       throw error;
@@ -717,8 +721,8 @@ export class Delegation {
   }
 
   /** Archive `target` through the user's one archive, leaving the line with Undo in `whereId`'s conversation. Throws `Refused` with the archive's own reason. */
-  private async archiveNow(whereId: string, target: Pick<Session, 'id' | 'title'>, reason: string): Promise<void> {
-    await this.rt.suggestions.act(whereId, { kind: ARCHIVE_SESSION_KIND, target: target.id, title: target.title, reason });
+  private async archiveNow(whereId: string, target: Pick<Session, 'id' | 'title'>, reason: string, along?: readonly string[]): Promise<void> {
+    await this.rt.suggestions.act(whereId, { kind: ARCHIVE_SESSION_KIND, target: target.id, title: target.title, reason, ...(along ? { along: [...along] } : {}) });
   }
 
   /** The mode the session that starts a child is in now; the child's own comes from it (`childPermission`). */

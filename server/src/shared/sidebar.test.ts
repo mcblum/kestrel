@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_SIDEBAR, MENU_ITEMS, PANE_WIDTH, SIDEBAR_WIDTH, arrange, clampPaneWidth, clampWidth, menuOrder, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden } from './sidebar.ts';
+import { EMPTY_SIDEBAR, MENU_ITEMS, PANE_WIDTH, SIDEBAR_WIDTH, arrange, clampPaneWidth, clampWidth, menuOrder, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted } from './sidebar.ts';
 
 const id = (x: string) => x;
 
@@ -143,5 +143,19 @@ describe('the top menu order', () => {
   it('ignores anything that is not a menu row', () => {
     expect(placeMenuItem(EMPTY_SIDEBAR, 'nope', 'overview')).toBe(EMPTY_SIDEBAR);
     expect(sanitizeSidebar({ order: [], collapsed: [], menuOrder: ['tickets', 'nope', 3, 'overview'] }).menuOrder).toEqual(['tickets', 'overview']);
+  });
+});
+
+describe('showing completed workstreams', () => {
+  it('toggles, keeping everything else, and is stored only while they are listed', () => {
+    const listed = toggleShowCompleted(EMPTY_SIDEBAR);
+    expect(listed).toEqual({ ...EMPTY_SIDEBAR, showCompleted: true });
+    expect(toggleShowCompleted(listed)).toEqual(EMPTY_SIDEBAR);
+    expect('showCompleted' in toggleShowCompleted(listed)).toBe(false);
+  });
+
+  it('is kept by sanitizeSidebar only when it is true', () => {
+    expect(sanitizeSidebar({ showCompleted: true }).showCompleted).toBe(true);
+    expect(sanitizeSidebar({ showCompleted: 'yes' }).showCompleted).toBeUndefined();
   });
 });

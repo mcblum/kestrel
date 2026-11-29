@@ -865,6 +865,85 @@ describe.each([
       expect((await ws.state()).archived.sessions).toEqual([]);
     });
 
+    test('archiving a session takes the sessions under it along, pins and all, and restoring it brings them back', async () => {
+      await add('o', 'bellbird');
+      const { children } = await ws.delegate('o', [{ projectId: 'bellbird', brief: 'Part one' }]);
+      const child = children[0]!.id;
+      await add('other', 'bellbird');
+      for (const id of ['o', child, 'other']) await ws.setState(id, 'done');
+      await ws.setPinned('session', child, true);
+      await ws.setArchived('session', 'o', true);
+      const gone = await ws.state();
+      expect(gone.sessions.map((s) => s.id)).toEqual(['other']);
+      expect(gone.archived.sessions.map((s) => s.id).sort()).toEqual(['o', child].sort());
+      expect(await db.listPins()).toEqual([]);
+      await ws.setArchived('session', 'o', false);
+      const back = await ws.state();
+      expect(back.archived.sessions).toEqual([]);
+      expect(back.sessions.map((s) => s.id).sort()).toEqual(['o', child, 'other'].sort());
+    });
+
+    test('restoring a session leaves one under it that was archived by itself before', async () => {
+      await add('o', 'bellbird');
+      const { children } = await ws.delegate('o', [{ projectId: 'bellbird', brief: 'Part one' }, { projectId: 'bellbird', brief: 'Part two' }]);
+      const [first, second] = children.map((c) => c.id) as [string, string];
+      for (const id of ['o', first, second]) await ws.setState(id, 'done');
+      await ws.setArchived('session', first, true);
+      await ws.setArchived('session', 'o', true);
+      expect((await ws.state()).sessions).toEqual([]);
+      await ws.setArchived('session', 'o', false);
+      const back = await ws.state();
+      expect(back.sessions.map((s) => s.id).sort()).toEqual(['o', second].sort());
+      expect(back.archived.sessions.map((s) => s.id)).toEqual([first]);
+    });
+
+    test('the archive plan reaches past a delegate that is out of sight and leaves that one as it is, and `only` archives no more than it names', async () => {
+      await add('o', 'bellbird');
+      const { children } = await ws.delegate('o', [{ projectId: 'bellbird', brief: 'Middle' }]);
+      const middle = children[0]!.id;
+      const grandchild = (await ws.delegate(middle, [{ projectId: 'bellbird', brief: 'Leaf' }])).children[0]!.id;
+      for (const id of ['o', middle, grandchild]) await ws.setState(id, 'done');
+      // The middle one goes out of sight with its group; the leaf stays in sight elsewhere.
+      const hidden = await ws.addGroup('Put away');
+      await ws.moveSession(middle, hidden.id);
+      await ws.moveSession(grandchild, null);
+      await ws.setArchived('group', hidden.id, true);
+      expect((await ws.state()).sessions.map((s) => s.id).sort()).toEqual(['o', grandchild].sort());
+      // The middle one is hidden with its group: it is walked through, and gets no flag (or script) of its own.
+      expect((await ws.archivePlan('o')).ids.sort()).toEqual(['o', grandchild].sort());
+      expect((await ws.archivePlan('o', { alone: true })).ids).toEqual(['o']);
+      // The merged session's clean-up archives it alone.
+      await ws.setArchived('session', 'o', true, { only: ['o'] });
+      expect((await ws.state()).sessions.map((s) => s.id)).toEqual([grandchild]);
+      expect((await ws.archivePlan(grandchild)).ids).toEqual([grandchild]);
+      // Archived again in full, the leaf goes too; the middle one still comes back with its group alone.
+      await ws.setArchived('session', 'o', false);
+      await ws.setArchived('session', 'o', true);
+      expect((await ws.state()).sessions).toEqual([]);
+      expect(JSON.parse((await db.getSetting('archived'))!).sessions.sort()).toEqual(['o', grandchild].sort());
+      await ws.setArchived('group', hidden.id, false);
+      expect((await ws.state()).sessions.map((s) => s.id)).toEqual([middle]);
+    });
+
+    test('a session is not archived while one under it is still working, and nothing is', async () => {
+      await add('o', 'bellbird');
+      const { children } = await ws.delegate('o', [{ projectId: 'bellbird', brief: 'Part one' }]);
+      await ws.setState('o', 'done');
+      await ws.setState(children[0]!.id, 'running');
+      await expect(ws.setArchived('session', 'o', true)).rejects.toThrow(/is still working\. Stop it before archiving/);
+      await expect(ws.archivePlan('o')).rejects.toThrow(/is still working\. Stop it before archiving/);
+      expect((await ws.state()).archived.sessions).toEqual([]);
+    });
+
+    test('unpinning a session unpins the sessions under it, and leaves other pins alone', async () => {
+      await add('o', 'bellbird');
+      const { children } = await ws.delegate('o', [{ projectId: 'bellbird', brief: 'Part one' }]);
+      await add('other', 'bellbird');
+      for (const id of ['o', children[0]!.id, 'other']) await ws.setPinned('session', id, true);
+      await ws.setPinned('session', 'o', false);
+      expect((await db.listPins()).map((p) => p.id)).toEqual(['other']);
+    });
+
     test('pinning refuses an unknown item and unpinning one not pinned changes nothing', async () => {
       let changes = 0;
       ws.onChange(() => changes++);

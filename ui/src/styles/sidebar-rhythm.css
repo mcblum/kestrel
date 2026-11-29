@@ -48,6 +48,10 @@
 .kestrel .folder-row > .folder-name::after, .kestrel .side-heading > .heading-toggle::after { content: ''; position: absolute; inset: 0; }
 .kestrel .folder-row > .folder-actions, .kestrel .folder-row > .icon-button, .kestrel .side-heading > .icon-button { position: relative; z-index: 1; }
 .kestrel .folder-row, .kestrel .side-heading { cursor: pointer; }
+/* A switch of the section's own at the heading's far right (WORKSTREAMS' "2 completed"): the heading's own
+   small grey type, lower case so it reads as less than the title, above the heading's whole-row click. */
+.kestrel .side-heading > .heading-switch { position: relative; z-index: 1; flex: none; margin-left: auto; padding: 2px 0; background: none; border: 0; font: inherit; letter-spacing: normal; color: var(--s-muted); cursor: pointer; }
+.kestrel .side-heading > .heading-switch:hover, .kestrel .side-heading > .heading-switch:focus-visible { color: var(--s-ink); }
 
 /* A section heading's + shows only while the heading is hovered or holds keyboard focus, like the
    + of a group or project row. It keeps its place, so nothing moves when it appears. */

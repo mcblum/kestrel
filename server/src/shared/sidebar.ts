@@ -37,6 +37,8 @@ export interface SidebarPrefs {
   stack?: StackSizes;
   /** The sidebar is hidden (⌘B); the main area takes the full width. Absent means shown. */
   hidden?: boolean;
+  /** WORKSTREAMS also lists the workstreams marked complete. Absent means they are left out. */
+  showCompleted?: boolean;
   /**
    * How sessions are ordered inside each list (shared/session-order.ts). Absent means most recent.
    * `order` is kept either way, so choosing custom again brings back the order last dragged.
@@ -78,9 +80,10 @@ export function sanitizeSidebar(value: unknown): SidebarPrefs {
   const workstreamOrder = Array.isArray(v.workstreamOrder) ? { workstreamOrder: strings(v.workstreamOrder) } : {};
   const menuOrder = Array.isArray(v.menuOrder) ? { menuOrder: strings(v.menuOrder).filter(isMenuItem) } : {};
   const hidden = v.hidden === true ? { hidden: true } : {};
+  const showCompleted = v.showCompleted === true ? { showCompleted: true } : {};
   // Checked here rather than with session-order.ts's list, which imports this file.
   const sessionOrder = v.sessionOrder === 'recent' || v.sessionOrder === 'custom' ? { sessionOrder: v.sessionOrder as SessionOrder } : {};
-  return { order: strings(v.order), ...projectOrder, ...tagOrder, ...workstreamOrder, ...menuOrder, collapsed: strings(v.collapsed), ...width, ...paneWidth, ...changesWidth, ...contextWidth, ...changesListHeight, ...simWidth, ...stack, ...hidden, ...sessionOrder };
+  return { order: strings(v.order), ...projectOrder, ...tagOrder, ...workstreamOrder, ...menuOrder, collapsed: strings(v.collapsed), ...width, ...paneWidth, ...changesWidth, ...contextWidth, ...changesListHeight, ...simWidth, ...stack, ...hidden, ...showCompleted, ...sessionOrder };
 }
 
 /** Items in the user's order. Items the order does not know are new: they come first, as given. */
@@ -136,6 +139,12 @@ export function placeWorkstream(prefs: SidebarPrefs, present: readonly string[],
 
 export function toggleCollapsed(prefs: SidebarPrefs, key: string): SidebarPrefs {
   return { ...prefs, collapsed: prefs.collapsed.includes(key) ? prefs.collapsed.filter((k) => k !== key) : [...prefs.collapsed, key] };
+}
+
+/** The prefs with completed workstreams listed if they were left out, left out if they were listed. Left out is stored as no flag. */
+export function toggleShowCompleted(prefs: SidebarPrefs): SidebarPrefs {
+  const { showCompleted, ...rest } = prefs;
+  return showCompleted ? rest : { ...rest, showCompleted: true };
 }
 
 /** The prefs with the sidebar shown if it was hidden, hidden if it was shown. Shown is stored as no flag. */

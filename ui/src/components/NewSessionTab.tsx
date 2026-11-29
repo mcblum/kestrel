@@ -83,7 +83,7 @@ export function NewSessionTab({ tab }: { tab: Extract<Tab, { kind: 'new' }> }) {
     files.sent();
     // Opened from PINNED: pinned the moment it exists. Not one of the choices new sessions remember.
     const { pinned, modelChosen: _chosen, purpose: _purpose, ...sent } = controls;
-    if (pinned) void actions.setPinned('session', created.id, true, true);
+    if (pinned) void actions.setPinned('session', created.id, true);
     tabActions.becomeSession(tab.id, created.id, { ...sent, permission });
   };
 
@@ -95,7 +95,7 @@ export function NewSessionTab({ tab }: { tab: Extract<Tab, { kind: 'new' }> }) {
     startId.current = crypto.randomUUID();
     update('');
     files.sent();
-    if (controls.pinned) void actions.setPinned('session', created.id, true, true);
+    if (controls.pinned) void actions.setPinned('session', created.id, true);
     tabActions.becomeSession(tab.id, created.id, null);
   };
 

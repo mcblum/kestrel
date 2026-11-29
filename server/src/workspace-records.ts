@@ -93,9 +93,20 @@ export function checkLimits(limits: DelegationLimits, parentId: string, adding: 
   checkLive(limits, parentId, adding, sessions, links);
 }
 
+/**
+ * What archiving a session archives: it, and the sessions under it that are in sight. The stored links are walked
+ * through one that is already out of sight (archived itself, or with its group or project), so what is under it is
+ * found; that one is left as it is: it gets no flag of its own and no archive script, and comes back with its group.
+ */
+export function archivePlanOf(id: string, links: readonly Link[], inSight: ReadonlySet<string>): string[] {
+  return subtreeIds(id, links).filter((each) => each === id || inSight.has(each));
+}
+
 /** Refused while a session inside what is being archived (the session, the group's, the project's) is still working. */
-export function refuseWhileWorking(kind: 'session' | 'project' | 'group', id: string, sessions: readonly Session[]): void {
-  const within = sessions.filter((s) => (kind === 'session' ? s.id === id : kind === 'group' ? s.groupId === id : s.startedIn === id || s.landedIn === id));
+export function refuseWhileWorking(kind: 'session' | 'project' | 'group', id: string, sessions: readonly Pick<Session, 'id' | 'title' | 'state' | 'groupId' | 'startedIn' | 'landedIn'>[], along: readonly string[] = []): void {
+  // A session goes with the sessions under it (Matt, 2026-11-28; `along`), so one of those still at work holds it too.
+  const tree = kind === 'session' ? new Set([id, ...along]) : null;
+  const within = sessions.filter((s) => (tree ? tree.has(s.id) : kind === 'group' ? s.groupId === id : s.startedIn === id || s.landedIn === id));
   const busy = within.filter((s) => LIVE.includes(s.state));
   if (busy.length > 0) throw new Refused(busy.length === 1 ? `"${busy[0]!.title}" is still working. Stop it before archiving.` : `${busy.length} sessions here are still working. Stop them before archiving.`);
 }
