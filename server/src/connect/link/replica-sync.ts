@@ -15,7 +15,7 @@
 import { keyOf, newestFirst } from '../../shared/session-order.ts';
 import type { AccountReplica } from '../../account-replica.ts';
 import type { ChatMessage } from '../../model.ts';
-import { asAccountChunk, asHeadRecord, conversationStamp, headLabel, HEADS_LIST, type AccountChunk, type AccountHead, type HeadRecord, type Machine } from '../../shared/machines.ts';
+import { asAccountChunk, asHeadRecord, chunksToRead, conversationStamp, headLabel, HEADS_LIST, type AccountChunk, type AccountHead, type HeadRecord, type Machine } from '../../shared/machines.ts';
 import { openRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi } from './held-api.ts';
@@ -222,11 +222,9 @@ export class ReplicaSync {
     const api = this.deps.api();
     const key = this.deps.key();
     if (!api || !key) return false;
-    const mark = await this.deps.replica.detailMark(head.id);
-    // Messages are added at the end, and the last stored chunk may have been part full or still streaming.
-    const from = mark && mark.chunks <= head.chunks ? Math.max(0, mark.chunks - 1) : 0;
+    // The chunks whose marks changed and the new ones; for an older machine's head, the last stored chunk and the new ones.
     const places = new Map<string, number>();
-    for (let n = from; n < head.chunks; n++) places.set(tagOf(key.idKey, `chunk|${head.runsOn}|${head.id}|${n}`), n);
+    for (const n of chunksToRead(await this.deps.replica.detailMark(head.id), head)) places.set(tagOf(key.idKey, `chunk|${head.runsOn}|${head.id}|${n}`), n);
     const read = places.size > 0 ? await api.readRecords([...places.keys()]) : [];
     const chunks: AccountChunk[] = [];
     for (const record of read) {

@@ -27,6 +27,8 @@ export interface FindingActionsHost {
   showCard(sessionId: string, card: Card): void;
   /** Send a message to the session as the user's own. Throws `Refused` with the reason. */
   send(sessionId: string, text: string): Promise<unknown>;
+  /** A rounds card's findings changed: a review-end card about it may have nothing left to decide (review-end.ts `findingsChanged`). */
+  findingsChanged?(sessionId: string, cardId: string): Promise<void>;
 }
 
 /** A card with findings, and how to put it back with changed findings. */
@@ -80,6 +82,7 @@ export class FindingActions {
     // Read again after sending: the card may have changed while the message went.
     const now = cardOf(this.host.messages(sessionId).find((m) => m.id === cardId)) ?? card;
     this.host.showCard(sessionId, now.with(now.findings.map((f) => (f.id === findingId ? { ...f, ...next, ...(action === 'restore' ? { dismissed: undefined } : {}) } : f)).map(clean)));
+    if (now.kind === 'rounds' && (action === 'fix' || action === 'dismiss')) await this.host.findingsChanged?.(sessionId, cardId);
     return next;
   }
 

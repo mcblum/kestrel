@@ -82,4 +82,9 @@ export const moveOffer = (where: string): { title: string; reason: string } => (
   reason: `It has no project, and what it just did was all in ${where}. Moved there, it keeps this conversation and gets a worktree of its own, so it can make changes; until then it can only read.`,
 });
 export const MOVE_OFFER_SKIPPED = 'Stays with no project';
+/** The offer's line while the move it answered is under way, and once it failed (the reason is a notice of its own, `moveFailed`). */
+export const movingLine = (where: string): string => `Moving to ${where}…`;
+export const movedNotMovedLine = (where: string): string => `Not moved to ${where}`;
+/** The card's line when Kestrel stopped while the move was under way and the session is still where it was. */
+export const moveInterruptedLine = (where: string): string => `${movedNotMovedLine(where)}: Kestrel stopped before the move finished`;
 

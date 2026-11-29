@@ -2,11 +2,13 @@
 // computer, as built"): the laptop's window posts `POST /api/sessions` naming the Mac mini, the laptop asks it
 // `session.start` over a sealed channel, and the Mac mini's dispatcher takes a desktop's start exactly as a phone's,
 // with the same switch. The new session is listed on the laptop at once, from the answer.
+import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SELECTABLE_AGENTS } from '../../model.ts';
 import { BYPASS_FROM_ELSEWHERE } from '../../shared/connect-ops.ts';
+import { SESSION_ID_SHAPE_REFUSAL, SESSION_ID_TAKEN_REFUSAL } from '../../shared/session-id.ts';
 import { until } from '../../test-agent.ts';
 import { account, closeDesks, laptopWindow, remoteSession } from './two-desks.ts';
 
@@ -147,7 +149,7 @@ describe('a start on another computer is asked once and happens once', () => {
     const w = await laptopWindow(a.laptop, true, { startTimeoutMs: 300 });
     const before = await sessionsOn(a.mini);
     const asked = slowStarts(a, 450);
-    const sent = await w.post('/api/sessions', { machine: a.mini.id(), agent: 'claude', projectId: null, prompt: 'hello', permission: 'ask', startId: 'draft-1' });
+    const sent = await w.post('/api/sessions', { machine: a.mini.id(), agent: 'claude', projectId: null, prompt: 'hello', permission: 'ask', startId: randomUUID() });
     expect(sent.status).toBe(201);
     const id = sent.body!.id as string;
     await a.mini.settle();
@@ -160,10 +162,13 @@ describe('a start on another computer is asked once and happens once', () => {
   it('the same id asked twice makes one session; no id behaves as before', async () => {
     const a = await account();
     const w = await laptopWindow(a.laptop, true);
-    const body = { machine: a.mini.id(), agent: 'claude', projectId: null, prompt: 'hello', permission: 'ask', startId: 'draft-2' };
+    const startId = randomUUID();
+    const body = { machine: a.mini.id(), agent: 'claude', projectId: null, prompt: 'hello', permission: 'ask', startId };
     const first = await w.post('/api/sessions', body);
     const second = await w.post('/api/sessions', body);
     expect(first.status).toBe(201);
+    // Made there with the id made here (Option A), and a repeat answers that same session.
+    expect(first.body!.id).toBe(startId);
     expect(second.body).toEqual(first.body);
     await a.mini.settle();
     expect((await sessionsOn(a.mini)).filter((id) => id === first.body!.id)).toHaveLength(1);
@@ -183,10 +188,106 @@ describe('a start on another computer is asked once and happens once', () => {
     const w = await laptopWindow(a.laptop, true, { startTimeoutMs: 200 });
     const before = await sessionsOn(a.mini);
     slowStarts(a, 700);
-    const sent = await w.post('/api/sessions', { machine: a.mini.id(), agent: 'claude', projectId: null, prompt: 'hello', permission: 'ask', startId: 'draft-3' });
+    const sent = await w.post('/api/sessions', { machine: a.mini.id(), agent: 'claude', projectId: null, prompt: 'hello', permission: 'ask', startId: randomUUID() });
     expect(sent).toEqual({ status: 504, body: { error: 'Mac mini did not answer in time. If the session started there it will show in the sidebar.' } });
     await until(async () => (await sessionsOn(a.mini)).length > before.length, 'it starts there after all');
     await a.mini.settle();
     expect((await sessionsOn(a.mini)).filter((s) => !before.includes(s))).toHaveLength(1);
+  });
+});
+
+// Option A (Matt, 2026-11-28): the starting device makes the session's id, so the session is listed and open here
+// before that computer answers, under the id it will have there.
+describe('a start on another computer is listed here before it is answered', () => {
+  const ids = async (d: { workspace: { view: () => Promise<{ sessions: { id: string }[] }> } }) => (await d.workspace.view()).sessions.map((s) => s.id);
+
+  it('is listed here under its own id at once, and that computer makes it with that id', async () => {
+    const a = await account();
+    const w = await laptopWindow(a.laptop, true);
+    const real = a.mini.runtime.start.bind(a.mini.runtime);
+    let letGo!: () => void;
+    const held = new Promise<void>((resolve) => (letGo = resolve));
+    a.mini.runtime.start = async (req) => {
+      await held;
+      return real(req);
+    };
+    const startId = randomUUID();
+    const sent = w.post('/api/sessions', { machine: a.mini.id(), agent: 'codex', projectId: null, prompt: 'fix the build\nand the tests', permission: 'ask', startId });
+    await until(async () => (await ids(a.laptop)).includes(startId), 'the row is listed before the answer');
+    const row = (await a.laptop.workspace.view()).sessions.find((s) => s.id === startId)!;
+    expect(row).toMatchObject({ runsOn: a.mini.id(), agent: 'codex', title: 'fix the build', state: 'running' });
+    expect((await a.mini.workspace.state()).sessions.some((s) => s.id === startId)).toBe(false);
+
+    letGo();
+    expect(await sent).toEqual({ status: 201, body: { id: startId, runsOn: a.mini.id() } });
+    await a.mini.settle();
+    expect((await a.mini.workspace.state()).sessions.find((s) => s.id === startId)).toMatchObject({ agent: 'codex' });
+    expect((await ids(a.laptop)).filter((id) => id === startId)).toHaveLength(1);
+  });
+
+  it('a refused start takes its row back', async () => {
+    const { a, w, project } = await withAwayProject();
+    await a.mini.runtime.remoteStarts.setAllowed(false);
+    const startId = randomUUID();
+    const refused = await w.post('/api/sessions', { machine: a.mini.id(), agent: 'claude', projectId: project.id, prompt: 'hello', permission: 'ask', startId });
+    expect(refused.status).toBe(409);
+    expect(await ids(a.laptop)).not.toContain(startId);
+  });
+
+  it('a start not answered after the retry takes its row back, and its own head lists it when it did start', async () => {
+    const a = await account();
+    const w = await laptopWindow(a.laptop, true, { startTimeoutMs: 150 });
+    const real = a.mini.runtime.start.bind(a.mini.runtime);
+    a.mini.runtime.start = async (req) => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return real(req);
+    };
+    const startId = randomUUID();
+    const sent = await w.post('/api/sessions', { machine: a.mini.id(), agent: 'claude', projectId: null, prompt: 'hello', permission: 'ask', startId });
+    expect(sent.status).toBe(504);
+    expect(await ids(a.laptop)).not.toContain(startId);
+
+    await until(async () => (await a.mini.workspace.state()).sessions.some((s) => s.id === startId), 'it starts there after all');
+    await a.mini.settle();
+    await a.mini.desk.held!.run();
+    await a.laptop.desk.replica!.run();
+    await until(async () => (await ids(a.laptop)).includes(startId), 'its own head lists it');
+  });
+
+  it('a computer from before, which makes an id of its own: the row moves to the id it answered with', async () => {
+    const a = await account();
+    const w = await laptopWindow(a.laptop, true);
+    const real = a.mini.runtime.start.bind(a.mini.runtime);
+    a.mini.runtime.start = ({ id: _given, ...req }) => real(req);
+    const startId = randomUUID();
+    const sent = await w.post('/api/sessions', { machine: a.mini.id(), agent: 'claude', projectId: null, prompt: 'hello', permission: 'ask', startId });
+    expect(sent.status).toBe(201);
+    const theirs = sent.body!.id as string;
+    expect(theirs).not.toBe(startId);
+    const listed = await ids(a.laptop);
+    expect(listed).toContain(theirs);
+    expect(listed).not.toContain(startId);
+  });
+});
+
+describe('an id given with a start is checked by the computer that makes the session', () => {
+  it('refuses one not in the shape ids are made in, and one that names another session there', async () => {
+    const a = await account();
+    const taken = await remoteSession(a, 'claude', 1);
+    const ask = (startId: string) => a.laptop.desk.remote.ask(a.mini.id(), 'session.start', { text: 'hello', mode: 'ask', startId });
+    const count = (await a.mini.workspace.state()).sessions.length;
+
+    const bad = await ask('draft-1');
+    expect(bad).toMatchObject({ ok: false });
+    expect(JSON.stringify(bad)).toContain(SESSION_ID_SHAPE_REFUSAL);
+    const used = await ask(taken.id);
+    expect(used).toMatchObject({ ok: false });
+    expect(JSON.stringify(used)).toContain(SESSION_ID_TAKEN_REFUSAL);
+    expect((await a.mini.workspace.state()).sessions).toHaveLength(count);
+
+    // A good one is used as it is.
+    const fresh = randomUUID();
+    const made = await ask(fresh);
+    expect(made).toMatchObject({ ok: true, result: { sessionId: fresh } });
   });
 });

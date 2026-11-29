@@ -3,7 +3,7 @@
 import type { RuleRow, RuleValue } from '@kestrel/server/tag-rules';
 import type { AnswerSource, StandingAnswer, TicketAnswer, TicketChange } from '@kestrel/server/ticket-changes';
 import type { Suggestion } from '@kestrel/server/suggestions';
-import { act, call } from './store.ts';
+import { act, call, putAwayCard } from './store.ts';
 
 const path = (sessionId: string, suggestionId: string, action: string) => `/api/sessions/${encodeURIComponent(sessionId)}/suggestions/${encodeURIComponent(suggestionId)}/${action}`;
 
@@ -13,7 +13,12 @@ export const suggestionActions = {
   // `picks`: what was chosen on a card that offers names to choose (a tag card's tags).
   answer: (sessionId: string, suggestionId: string, button: string, picks?: readonly string[], toggles?: readonly string[]) =>
     act(() => call<{ suggestion: Suggestion }>(path(sessionId, suggestionId, 'answer'), { method: 'POST', body: JSON.stringify({ button, ...(picks ? { picks } : {}), ...(toggles ? { toggles } : {}) }) })),
-  dismiss: (sessionId: string, suggestionId: string) => act(() => call(path(sessionId, suggestionId, 'dismiss'), { method: 'POST' })),
+  // The x is never refused (the server puts away a card it can no longer take a "not now" on): the card goes here at
+  // once, and what the server answers only settles its line.
+  dismiss: (sessionId: string, suggestionId: string) => {
+    putAwayCard(suggestionId);
+    return act(() => call(path(sessionId, suggestionId, 'dismiss'), { method: 'POST' }));
+  },
   undo: (sessionId: string, suggestionId: string) => act(() => call(path(sessionId, suggestionId, 'undo'), { method: 'POST' })),
 };
 

@@ -11,6 +11,7 @@ import type { PageAsk } from './transcript-page.ts';
 import { SELECTABLE_AGENTS, type Agent } from '../model.ts';
 import { isPermissionLevel, type PermissionLevel } from './permissions.ts';
 import { nodeSettingRefusal, type NodeSettingKey } from './node-settings.ts';
+import { isSessionIdShape, SESSION_ID_SHAPE_REFUSAL } from './session-id.ts';
 
 /**
  * The protocol version this copy of Kestrel speaks, and puts on every frame it sends.
@@ -124,7 +125,10 @@ export interface ConnectOpArgs {
    */
   /**
    * `startId`: made by the starting device, the same on every retry of one start, so a machine that already started it
-   * answers with that session instead of starting another (item 81). `base`: the branch the session starts from, when the
+   * answers with that session instead of starting another (item 81). It is also the session's id there (Matt,
+   * 2026-11-28, Option A): the starting device lists and opens the session under it before the answer comes. It must be
+   * in the shape a computer makes a session id in (shared/session-id.ts), and one that already names another session
+   * there is refused. A machine from before answers with an id of its own, which the starting device follows. `base`: the branch the session starts from, when the
    * starting device names one; a machine that clones the project refuses one that is not on `origin`.
    */
   'session.start': { projectId?: string; folderId?: string; presetId?: string; agent?: Agent; model?: string; mode?: 'ask' | 'auto'; text: string; draftId?: string; attachments?: string[]; startId?: string; base?: string };
@@ -234,6 +238,7 @@ export type ConnectResponse = { ok: true; result: unknown } | { ok: false; reaso
 type Args = Record<string, unknown>;
 const KEY = /^[A-Za-z0-9._:-]{1,200}$/;
 const id = (a: Args, field: string): Checked<string> => (typeof a[field] === 'string' && KEY.test(a[field] as string) ? { ok: true, value: a[field] as string } : fail(`${field} must be an id.`));
+const givenSessionId = (a: Args, field: string): Checked<string> => (isSessionIdShape(a[field]) ? { ok: true, value: a[field] } : fail(SESSION_ID_SHAPE_REFUSAL));
 const optional = <T>(a: Args, field: string, check: (a: Args, f: string) => Checked<T>): Checked<T | undefined> => (a[field] === undefined ? { ok: true, value: undefined } : check(a, field));
 const text = (max: number, allowEmpty = false) => (a: Args, field: string): Checked<string> =>
   typeof a[field] === 'string' && (a[field] as string).length <= max && (allowEmpty || (a[field] as string).trim() !== '') ? { ok: true, value: a[field] as string } : fail(`${field} must be ${allowEmpty ? '' : 'non-empty '}text of at most ${max} characters.`);
@@ -403,7 +408,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
         agent: optional(a, 'agent', oneOf(SELECTABLE_AGENTS)),
         model: optional(a, 'model', modelId),
         mode: optional(a, 'mode', oneOf(['ask', 'auto'] as const)),
-        startId: optional(a, 'startId', id),
+        startId: optional(a, 'startId', givenSessionId),
         base: optional(a, 'base', branchName),
         text: text(MESSAGE_MAX, f.ok && f.value.attachments !== undefined)(a, 'text'),
         ...spread(f),

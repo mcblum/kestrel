@@ -1,7 +1,7 @@
 // handoff, delegate, spawn, add_project, session_status, complete_workstream and wait_for: what Kestrel's tools do, and how a session
 // that delegates hears back. The tool handlers (agents/claude/tools.ts) only translate; the
 // rules are here. Everything an agent is told is plain text; a refusal never throws at it.
-import { reviewComment, sameAgentNote, clipSummary, findingsText, handOverAgainText, guestIntro, guestWrites, handBackText, nextRoundText, REVIEW_ROUNDS, reviewBrief, reviewEndNotice, verdictOf, writerRefusal, type Guest, type Review } from './shared/worktree-guests.ts';
+import { reviewComment, sameAgentNote, clipSummary, findingsText, handOverAgainText, guestIntro, guestWrites, handBackText, nextRoundText, reviewBrief, reviewEndNotice, verdictOf, writerRefusal, type Guest, type Review } from './shared/worktree-guests.ts';
 import { originUrl } from './git.ts';
 import { hostTerms } from './shared/host-terms.ts';
 import { ALREADY_A_REVIEW, CONVERT_DECLINED, convertAsk, converted, noProjectFor, NOT_A_REQUEST, NOT_FIRST_MESSAGE, parseRequestRef, requestHome } from './review-requests/convert.ts';
@@ -916,6 +916,9 @@ export class Delegation {
     const folder = project.folders.find((f) => f.id === author.folderId) ?? null;
     await this.ws.checkLimits(authorId, 1, { depth: true });
     const reviewer = `${preset.name} (${presetSummary(preset)})`;
+    // The rounds in force when it starts (Settings → Workflow → Review rounds); kept on the record, so a change later
+    // leaves it as it began. Read before the reviewer is launched: nothing may wait between its launch and the record.
+    const rounds = await this.ws.reviewRounds.current();
     const { children } = await this.delegateIn(authorId, [{ projectId: project.id, folderId: folder?.id ?? null, brief: `Review: ${author.title}`, agent: preset.agent, title: `Review: ${author.title}`, hostId: authorId }]);
     const child = children[0]!;
     this.noteStarted(authorId, child.id, 'delegate');
@@ -923,9 +926,9 @@ export class Delegation {
     // The reviewer runs its commands without a card each (it cannot change a file): Auto, whatever the author's mode.
     const launched = await this.rt.launchChild(child, project, folder, `${guestIntro('review', author.title)}\n\n${reviewBrief(rec.base)}`, 'delegate', preset.model, 'auto', { effort: preset.effort, fast: preset.fast }, { guest, host: author });
     if (!launched.ok) throw new Refused(`The review could not start: ${launched.reason}`);
-    rec.review = { reviewerId: child.id, reviewer, round: 1, rounds: REVIEW_ROUNDS, status: 'reviewing', ...(opts.comment ? { comment: true } : {}) };
+    rec.review = { reviewerId: child.id, reviewer, round: 1, rounds, status: 'reviewing', ...(opts.comment ? { comment: true } : {}) };
     this.rt.saveRecord(authorId);
-    this.rt.notice(authorId, `${reviewer} is reviewing this work, in this worktree, without changing it (round 1 of ${REVIEW_ROUNDS}).${preset.agent === author.agent ? ` ${sameAgentNote(reviewer, AGENT_LABEL[preset.agent])}` : ''}`, 'info');
+    this.rt.notice(authorId, `${reviewer} is reviewing this work, in this worktree, without changing it (round 1 of ${rounds}).${preset.agent === author.agent ? ` ${sameAgentNote(reviewer, AGENT_LABEL[preset.agent])}` : ''}`, 'info');
     return rec.review;
   }
 

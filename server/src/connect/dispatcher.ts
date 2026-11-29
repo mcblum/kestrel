@@ -539,13 +539,15 @@ export class ConnectDispatcher {
    * with the user's typed message, so a ticket it names is taken up. Only while this computer's switch
    * allows it, and never in Bypass. The project and folder are checked by the runtime, as the box's are.
    * With a start id, a repeat (the starting device did not get the first answer in time) is answered with the
-   * session the first made, never a second one (item 81). The answer comes once the row exists: a clone and the
+   * session the first made, never a second one (item 81), and the session is made with that id (Matt, 2026-11-28,
+   * Option A; shared/session-id.ts), refused when it already names another session here. The answer comes once the row exists: a clone and the
    * agent's start come after it.
    */
   private async startSession({ startId, ...args }: ConnectOpArgs['session.start']): Promise<StartAnswer> {
     if (!startId) return this.startOnce(args);
     let first: StartAnswer | null = null;
-    const { sessionId } = await this.deps.runtime.remoteStarts.ids.once(startId, async () => (first = await this.startOnce(args)).sessionId);
+    // The start id is the session's id here (Option A): the starting device has listed it under that id already.
+    const { sessionId } = await this.deps.runtime.remoteStarts.ids.once(startId, async () => (first = await this.startOnce(args, startId)).sessionId);
     return first ?? (await this.answerFor(sessionId));
   }
 
@@ -556,7 +558,7 @@ export class ConnectDispatcher {
     return session ? { sessionId, title: session.title, agent: session.agent, note: session.note } : { sessionId };
   }
 
-  private async startOnce({ projectId, folderId, presetId, agent, model, mode, text, draftId, attachments, base }: Omit<ConnectOpArgs['session.start'], 'startId'>): Promise<StartAnswer> {
+  private async startOnce({ projectId, folderId, presetId, agent, model, mode, text, draftId, attachments, base }: Omit<ConnectOpArgs['session.start'], 'startId'>, id?: string): Promise<StartAnswer> {
     await this.mayStart();
     const { presets } = await this.deps.runtime.whoDoesWhat.current();
     // The agent's list is asked for only when a model is named, and only the agent named: a start is accepted quickly.
@@ -565,7 +567,7 @@ export class ConnectDispatcher {
     const run = remoteStartRun(pick, presets, await this.deps.workspace.getUiState(), this.deps.here, agents);
     await this.refuseAgentThatCannotRun(run.agent, agents);
     const where = await this.whereToStart(projectId ?? null, base);
-    const session = await this.deps.runtime.start({ ...run, projectId: where.projectId, folderId: where.clone ? null : (folderId ?? null), prompt: text, draft: draftRefs({ draftId, attachments }), byUser: true, ...(where.clone ? { clone: where.clone } : {}) });
+    const session = await this.deps.runtime.start({ ...run, ...(id ? { id } : {}), projectId: where.projectId, folderId: where.clone ? null : (folderId ?? null), prompt: text, draft: draftRefs({ draftId, attachments }), byUser: true, ...(where.clone ? { clone: where.clone } : {}) });
     // The title, agent and note are for a desktop that started it, to draw its row before the head arrives (issue 52).
     return { sessionId: session.id, title: session.title, agent: session.agent, note: session.note };
   }

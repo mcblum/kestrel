@@ -267,6 +267,8 @@ describe('a review of a session’s work', () => {
     expect(author[2]).not.toContain('No test.');
     const round = runtime.overlay(session.id)!.messages.find((m) => m.id === roundId)!.roundFindings!;
     expect(round.findings.filter((f) => f.fixAsked).map((f) => f.id)).toEqual(['f1', 'f2']);
+    // Nothing is left to decide on it (one dismissed, a fix asked for the rest): it left by itself (Matt, 2026-11-28).
+    expect(runtime.overlay(session.id)!.messages.find((m) => m.id === endId)!.reviewEnd!.state).toBe('closed');
     await expect(runtime.reviewEnds.act(session.id, endId, 'fix', ['f1'])).rejects.toThrow('A fix was asked for already');
 
     // Carrying on: the card leaves the foot and the session no longer needs the user for it; Undo brings it back.
@@ -276,6 +278,60 @@ describe('a review of a session’s work', () => {
     expect((await sessions()).find((s) => s.id === session.id)?.state).toBe('done');
     expect(await runtime.reviewEnds.act(session.id, endId, 'reopen')).toMatchObject({ state: 'open' });
     await expect(runtime.reviewEnds.act(session.id, 'nope', 'close')).rejects.toThrow('There is no such review card in this session.');
+  });
+
+  it('leaves by itself once every finding is dismissed or has a fix asked for, from the card or the round card, and stays while one is undecided', async () => {
+    const { claude, codex, runtime, project, sessions, workspace } = await world();
+    codex.script = async (turn) => {
+      if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Three problems.', findings: [{ brief: 'Divides by zero.', priority: 'high', blocking: true }, { brief: 'No test.', priority: 'low', blocking: false }, { brief: 'Logs a secret.', priority: 'medium', blocking: true }] });
+      else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Still there.', earlier: [{ id: 'f1', status: 'open' }, { id: 'f2', status: 'open' }, { id: 'f3', status: 'open' }] });
+      turn.emit({ type: 'message', id: `r${turn.n}`, text: 'Handed over.', delta: '', done: true });
+    };
+    claude.script = (turn) => {
+      if (turn.n > 1) turn.emit({ type: 'message', id: `a${turn.n}`, text: 'On it.', delta: '', done: true });
+    };
+    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the average', permission: 'auto' });
+    await runtime.idle(session.id);
+    await runtime.delegation.startReview(session.id);
+    await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
+    const endId = runtime.overlay(session.id)!.messages.find((m) => m.reviewEnd)!.id!;
+    const roundId = runtime.overlay(session.id)!.messages.findLast((m) => m.roundFindings)!.id!;
+    const state = () => runtime.overlay(session.id)!.messages.find((m) => m.id === endId)!.reviewEnd!.state;
+
+    // One asked for from this card, one on its round's card: one is still undecided, so it stays.
+    expect(await runtime.reviewEnds.act(session.id, endId, 'fix', ['f1'])).toMatchObject({ state: 'open' });
+    await runtime.findingActions.act(session.id, roundId, 'f2', 'fix');
+    expect(state()).toBe('open');
+    // The last undecided one dismissed: it leaves as Carry on makes it, the attention note settled too.
+    await runtime.idle(session.id);
+    await workspace.setState(session.id, 'attention', 'Needs you · Review findings');
+    await runtime.findingActions.act(session.id, roundId, 'f3', 'dismiss');
+    expect(state()).toBe('closed');
+    expect((await sessions()).find((s) => s.id === session.id)?.state).toBe('done');
+    // Its x on a card already gone is not refused.
+    expect(await runtime.reviewEnds.act(session.id, endId, 'close')).toMatchObject({ state: 'closed' });
+  });
+
+  it('runs as many rounds as Settings → Workflow says when it starts, and keeps them when the setting changes meanwhile', async () => {
+    const { claude, codex, runtime, project, workspace, notices } = await world();
+    codex.script = async (turn) => {
+      await turn.options.tools.postReview({ verdict: 'request_changes', summary: `Look ${turn.n}.`, findings: [{ brief: `Problem ${turn.n}.`, priority: 'high', blocking: true }] });
+      turn.emit({ type: 'message', id: `r${turn.n}`, text: 'Handed over.', delta: '', done: true });
+    };
+    claude.script = (turn) => {
+      if (turn.n > 1) turn.emit({ type: 'message', id: `a${turn.n}`, text: 'Fixed some.', delta: '', done: true });
+    };
+    await workspace.reviewRounds.set(3);
+    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the average', permission: 'auto' });
+    await runtime.idle(session.id);
+    expect(await runtime.delegation.startReview(session.id)).toMatchObject({ round: 1, rounds: 3 });
+    expect(notices(session.id).join(' ')).toContain('(round 1 of 3)');
+    // Changed while it runs: this review keeps its three.
+    await workspace.reviewRounds.set(1);
+    await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
+    expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ round: 3, rounds: 3 });
+    const rounds = runtime.overlay(session.id)!.messages.filter((m) => m.roundFindings).map((m) => [m.roundFindings!.round, m.roundFindings!.rounds]);
+    expect(rounds).toEqual([[1, 3], [2, 3], [3, 3]]);
   });
 
   it('ends clean after the author fixed everything: the last round shows what was fixed, and asks nothing', async () => {

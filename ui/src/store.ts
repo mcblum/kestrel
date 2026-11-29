@@ -97,6 +97,11 @@ export interface AppState {
   live: ReadonlyMap<string, LiveState>;
   /** Folder whose name is being edited in its sidebar row. */
   renaming: string | null;
+  /**
+   * How many pages of completed workstreams WORKSTREAMS lists while they are shown (shared/completed-workstreams.ts).
+   * View state of the sidebar, not saved: a restart, or Hide completed, starts again from one page.
+   */
+  completedPages: number;
   /** Session whose tag box is open in its top line. */
   tagging: string | null;
   /**
@@ -140,7 +145,36 @@ export interface AppState {
   setupValueRequests: readonly ValueRequestView[];
   /** The shell's update channel (Settings → General → Get beta versions; UpdateChannelSetting.tsx owns the writes); null in a browser or an older shell. */
   updateChannel: UpdateChannel | null;
+  /**
+   * The cards at the foot of a conversation put away in this window, by id: a suggestion card's x (by suggestion id;
+   * Matt, 2026-11-28: "x should always work on any card"), and a review-end card's Carry on or its last finding
+   * decided (by message id), until it is shown again or the server refused. Not drawn, whatever a push or a stale
+   * copy of another computer's conversation says. Not server data: what the user did here, at once, before the
+   * server answers.
+   */
+  putAway: ReadonlySet<string>;
+  /**
+   * What this window sent to another computer and is waiting for it to answer (Matt, 2026-11-28: optimistic UI): a
+   * start, by `tab:<tab id>`, and a reply, by `session:<session id>`. Not server data: drawn as the message and
+   * "Connecting to …" until the answer, and a start that was refused or not answered keeps its reason here.
+   */
+  sentThere: ReadonlyMap<string, SentThere>;
   error: string | null;
+}
+
+/** A start or reply on its way to another computer (`AppState.sentThere`). */
+export interface SentThere {
+  text: string;
+  /** The computer's name, as the pill shows it. */
+  machine: string;
+  /** A start's id, kept across a second Enter after it failed, so that computer starts it once (item 81). */
+  startId?: string;
+  /** What that start was sent with (`startKeyOf`): its id is used again only for the same submission. */
+  startKey?: string;
+  /** Why the start did not go: shown on its page, the text back in the box. */
+  error?: string;
+  /** A reply: how many messages the conversation had when it was sent, so it is drawn only until it arrives. */
+  after?: number;
 }
 
 type Launch = { port: number; token: string };
@@ -167,7 +201,7 @@ async function refreshLaunch(): Promise<boolean> {
   }
 }
 
-const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, tagging: null, openedFromReference: null, workspace: null, sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, error: null };
+const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), sentThere: new Map(), error: null };
 
 /** The one store (Zustand). Everything the app knows about the server lives here, once. */
 const appStoreApi = createStore<AppState>()(() => initialState);
@@ -181,6 +215,28 @@ function set(patch: Partial<AppState>) {
 /** For the modules that own a slice's writes: the tabs (tabsStore.ts), the simulator (simulatorStore.ts) and agent sign-ins (signIn.ts). */
 export function setApp(patch: Pick<Partial<AppState>, 'tabs' | 'simulator' | 'signIn' | 'connect' | 'setupRuns' | 'setupValueRequests' | 'updateChannel'>) {
   set(patch);
+}
+
+/** A card put away at the foot of a conversation: it goes at once in this window, before the server answers. */
+export function putAwayCard(id: string): void {
+  if (current().putAway.has(id)) return;
+  set({ putAway: new Set([...current().putAway, id]) });
+}
+
+/** A card put away here is drawn again: shown again on purpose, or the server refused what put it away. */
+export function bringBackCard(id: string): void {
+  if (!current().putAway.has(id)) return;
+  set({ putAway: new Set([...current().putAway].filter((x) => x !== id)) });
+}
+
+/** Marks a start or reply as on its way to another computer, or (null) no longer. */
+export function setSentThere(key: string, sent: SentThere | null): void {
+  const was = current().sentThere;
+  if (sent === null && !was.has(key)) return;
+  const next = new Map(was);
+  if (sent) next.set(key, sent);
+  else next.delete(key);
+  set({ sentThere: next });
 }
 
 /** For other stores (tabs) that follow this one. */
@@ -422,6 +478,11 @@ export async function act<T>(work: () => Promise<T>): Promise<T | undefined> {
     set({ error: messageFor(error) });
     return undefined;
   }
+}
+
+/** A refusal that came back to no screen still open (its tab was closed): said in the same stack, until dismissed. */
+export function reportRefusal(reason: string): void {
+  set({ error: reason });
 }
 
 /**
@@ -679,6 +740,14 @@ export const actions = {
   renameGroup: (id: string, name: string): Promise<unknown> => act(() => call(`/api/groups/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) })),
   deleteGroup: (id: string) => act(() => call(`/api/groups/${encodeURIComponent(id)}`, { method: 'DELETE' })),
   createSession: (input: { prompt: string; agent: Agent; projectId: string | null; groupId: string | null; folderId?: string | null; model?: string; effort?: string; fast?: boolean; modelChosen?: boolean; permission?: PermissionLevel; base?: BaseChoice; rememberBase?: boolean; purpose?: 'setup'; machine?: string | null; startId?: string } & Partial<AttachmentRefs>) => act(() => call<{ id: string }>('/api/sessions', { method: 'POST', body: JSON.stringify(input) })),
+  /** A start on another computer: its reason comes back to be shown on the page that waited for it, not in the error line. */
+  startThere: async (input: { machine: string; prompt: string; agent: Agent; projectId: string | null; model?: string; permission: PermissionLevel; startId: string } & Partial<AttachmentRefs>): Promise<{ id: string } | { error: string }> => {
+    try {
+      return await call<{ id: string }>('/api/sessions', { method: 'POST', body: JSON.stringify({ ...input, groupId: null }) });
+    } catch (error) {
+      return { error: messageFor(error) };
+    }
+  },
   /** Start reviewing a request the user was asked to review, or get the review already started (server review-requests/start.ts). */
   startReview: (key: string) => act(() => call<{ id: string }>('/api/review-requests/start', { method: 'POST', body: JSON.stringify({ key }) })),
   stopFolder: (id: string) => act(() => call<{ stopped: number }>(`/api/groups/${encodeURIComponent(id)}/stop`, { method: 'POST', body: '{}' })),
@@ -701,6 +770,8 @@ export const actions = {
   moveToProject: (sessionId: string, projectId: string, summary: string, groupId?: string) => act(() => call<{ id: string }>(`/api/sessions/${encodeURIComponent(sessionId)}/move-to-project`, { method: 'POST', body: JSON.stringify({ projectId, summary, ...(groupId ? { groupId } : {}) }) })),
   removeProject: (id: string) => act(() => call(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' })),
   startRename: (id: string | null) => set({ renaming: id }),
+  /** One more page of completed workstreams in WORKSTREAMS, or (`false`) back to the first. */
+  showMoreCompleted: (more: boolean) => set({ completedPages: more ? current().completedPages + 1 : 1 }),
   /** A session row was used to open its session: remember whether it was a reference row (under a workstream or tag). */
   openedFrom: (sessionId: string, reference: boolean) => set({ openedFromReference: reference ? sessionId : null }),
   /** Pin to, or unpin from, the top of the sidebar. */

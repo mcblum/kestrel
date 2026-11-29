@@ -9,6 +9,7 @@ import { Onboarding } from './onboarding/setup.ts';
 import { addTag, parseTag, removeTag } from './shared/tags.ts';
 import { isPermutation, pinKey, storedPinOrder, visiblePins, type PinRef } from './shared/pins.ts';
 import { DelegationLimitsPrefs, limitMessage } from './limits.ts';
+import { ReviewRoundsPrefs } from './review-rounds.ts';
 import { handoffChain, subtreeIds } from './tree.ts';
 
 /** How many times in a row a task may be handed from session to session before it has to be done where it is. */
@@ -42,6 +43,8 @@ export class Workspace {
   readonly onboarding: Onboarding;
   /** Settings → Workflow → Delegation limits: what delegate, handoff and spawn are checked against. */
   readonly limits: DelegationLimitsPrefs;
+  /** Settings → Workflow → Review rounds (review-rounds.ts). */
+  readonly reviewRounds: ReviewRoundsPrefs;
   /** The one record of what the user has looked at, for every window and a paired phone (seen.ts). */
   readonly seen: SeenStore;
   /** What this computer keeps of the account's other machines' sessions (account-replica.ts). */
@@ -65,6 +68,7 @@ export class Workspace {
   ) {
     this.onboarding = new Onboarding(db);
     this.limits = new DelegationLimitsPrefs({ settings: db });
+    this.reviewRounds = new ReviewRoundsPrefs({ settings: db });
     this.account = new AccountReplica(db, () => this.changed());
     this.accountProjects = new AccountProjects(db, () => this.changed());
     this.accountOffers = new AccountOffers(db);
@@ -576,14 +580,20 @@ export class Workspace {
 
   /**
    * A session with no project moves into one (runtime/move-project.ts): its project, the folder of
-   * it, and the worktree made for it there, in one write. Refused for a session already in a project.
+   * it, and the worktree made for it there, in one write. `detail`: what of its stored conversation changes with the
+   * move (the agent's own conversation as copied to the new folder, and its mode), written in the same transaction, so
+   * a session is never stored in the project with the conversation of the folder it left: stopped part-way, it either
+   * moved whole or did not move. Refused for a session already in a project.
    */
-  async moveToProject(id: string, to: { projectId: string; folderId: string; worktree: { path: string; branch: string } | null }): Promise<void> {
-    const session = await this.db.getSession(id);
-    if (!session) throw new Refused(`No such session: ${id}`);
-    if (session.startedIn) throw new Refused('This session is already in a project.');
+  async moveToProject(id: string, to: { projectId: string; folderId: string; worktree: { path: string; branch: string } | null }, detail?: Partial<StoredDetail>): Promise<void> {
     const now = this.clock();
-    await this.db.updateSession(id, { startedIn: to.projectId, startedFolderId: to.folderId, ...(to.worktree ? { worktreePath: to.worktree.path, branch: to.worktree.branch, worktreeDiscarded: false } : {}), updatedAt: now });
+    await this.db.transaction(async (tx) => {
+      const session = await tx.getSession(id);
+      if (!session) throw new Refused(`No such session: ${id}`);
+      if (session.startedIn) throw new Refused('This session is already in a project.');
+      await tx.updateSession(id, { startedIn: to.projectId, startedFolderId: to.folderId, ...(to.worktree ? { worktreePath: to.worktree.path, branch: to.worktree.branch, worktreeDiscarded: false } : {}), updatedAt: now });
+      if (detail) await tx.putDetail(id, { ...((await tx.getDetail(id)) ?? EMPTY_DETAIL), ...detail });
+    });
     this.changed();
   }
 

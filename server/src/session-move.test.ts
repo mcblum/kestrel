@@ -1,7 +1,7 @@
 // A session gets to where its work belongs (shared/session-move.ts, runtime/move-project.ts,
 // delegation.ts `moveToProject`, `finishTurn`): with no project it asks to move itself into one and
 // keeps its conversation; in the wrong project it hands the task off and offers to archive itself.
-import { existsSync, mkdtempSync, realpathSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -213,8 +213,14 @@ describe('Kestrel’s own offer to move', () => {
     expect((await row(session.id))!.state).toBe('done');
     expect((await row(session.id))!.startedIn).toBeNull();
     const turnsBefore = claude.turns.length;
-    await runtime.suggestions.answer(session.id, offer()!.id, 'move');
-    await until(async () => (await row(session.id))!.startedIn === config.id, 'the session to move');
+    // The answer comes back at once, before the move's slow work (Matt, 2026-11-28: optimistic UI).
+    const answered = await runtime.suggestions.answer(session.id, offer()!.id, 'move');
+    expect(answered).toMatchObject({ state: 'answered', line: 'Moving to configuration-management…', working: true });
+    expect((await row(session.id))!.startedIn).toBeNull();
+    await runtime.suggestions.idle();
+    expect((await row(session.id))!.startedIn).toBe(config.id);
+    expect(offer()!.line).toMatch(/^Moved to configuration-management\./);
+    expect(offer()!.working).toBeUndefined();
     await runtime.idle(session.id);
     // The user moved it, and nothing was asked of the agent: it is not woken to answer a notice.
     expect(claude.turns).toHaveLength(turnsBefore);
@@ -226,6 +232,34 @@ describe('Kestrel’s own offer to move', () => {
     expect(claude.turns.at(-1)!.text).toContain('needs no reply or action');
     expect(claude.turns.at(-1)!.text).toContain('Now fix the tracker');
     expect((await workspace.state()).sessions).toHaveLength(1);
+  });
+
+  it('says on the card and in the conversation when the move it answered could not be made, and leaves the session as it was', async () => {
+    const { claude, runtime, config, row, notices } = await world();
+    const path = config.folders[0]!.path;
+    claude.script = (turn) => {
+      if (turn.text !== 'read it') return;
+      turn.emit({ type: 'tool', id: 't1', name: 'Read', summary: `Read ${path}/README.md`, status: 'started' });
+      turn.emit({ type: 'tool', id: 't1', name: 'Read', summary: `Read ${path}/README.md`, status: 'finished' });
+    };
+    const session = await runtime.start({ agent: 'claude', projectId: null, prompt: 'read it' });
+    const offer = () => runtime.overlay(session.id)?.messages.map((m) => m.suggestion).find((s) => s?.kind === 'move');
+    await until(() => offer() !== undefined, 'the offer');
+    await runtime.idle(session.id);
+    // The repository went away after the offer: making the worktree fails, which is no refusal.
+    rmSync(path, { recursive: true, force: true });
+    const logs = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      await expect(runtime.suggestions.answer(session.id, offer()!.id, 'move')).resolves.toMatchObject({ working: true });
+      await runtime.suggestions.idle();
+    } finally {
+      logs.mockRestore();
+    }
+    expect(offer()).toMatchObject({ state: 'answered', line: 'Not moved to configuration-management' });
+    expect(notices(session.id).some((n) => n.startsWith('This session could not be moved to configuration-management:') && n.endsWith('It is still where it was.'))).toBe(true);
+    expect((await row(session.id))!.startedIn).toBeNull();
+    // The x on it is not refused.
+    await expect(runtime.suggestions.dismiss(session.id, offer()!.id)).resolves.toMatchObject({ state: 'answered' });
   });
 
   it('is asked once in a session, and not for a turn that touched no project or a session that has one', async () => {

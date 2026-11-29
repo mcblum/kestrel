@@ -240,6 +240,36 @@ export function openFindings(messages: Messages, end: Pick<ReviewEnd, 'card'>): 
   return { findings: shown.filter((f) => !f.dismissed), numberOf };
 }
 
+/** Choices on a card's findings that are not saved yet (a click the server has not answered), counted as made. */
+export interface PendingChoices {
+  asked?: readonly string[];
+  dismissed?: readonly string[];
+}
+
+/** The findings of a review-end card the user has not decided on yet: open (not dismissed), and no fix asked for. */
+export function undecidedFindings(messages: Messages, end: Pick<ReviewEnd, 'card'>, pending: PendingChoices = {}): Finding[] {
+  const asked = new Set(pending.asked ?? []);
+  const dismissed = new Set(pending.dismissed ?? []);
+  return openFindings(messages, end).findings.filter((f) => !f.fixAsked && !asked.has(f.id) && !dismissed.has(f.id));
+}
+
+/**
+ * Whether a review-end card leaves by itself (Matt, 2026-11-28): it was about findings, and every one is now
+ * dismissed or has had a fix asked for, so the author is fixing them and the next round brings its own card. The
+ * same rule whether the last was asked for from this card or on its round's card, or dismissed. A card that never
+ * had findings (its review ended early) is left for Carry on.
+ */
+export function reviewEndDecided(messages: Messages, end: Pick<ReviewEnd, 'card'>, pending: PendingChoices = {}): boolean {
+  const round = end.card ? messages.find((m) => m.id === end.card)?.roundFindings : undefined;
+  if (!round || round.findings.length === 0) return false;
+  return undecidedFindings(messages, end, pending).length === 0;
+}
+
+/** The open review-end cards about the round card `roundCard`, by message id: the ones a change to its findings may decide. */
+export function reviewEndsOf(messages: Messages, roundCard: string): { id: string; end: ReviewEnd }[] {
+  return messages.flatMap((m) => (m.id && m.reviewEnd?.state === 'open' && m.reviewEnd.card === roundCard ? [{ id: m.id, end: m.reviewEnd }] : []));
+}
+
 /** The open review-end card of a conversation, the newest: what sits above the message box. */
 export function shownReviewEnd(messages: Messages | undefined): { id: string; end: ReviewEnd } | null {
   for (let i = (messages?.length ?? 0) - 1; i >= 0; i -= 1) {

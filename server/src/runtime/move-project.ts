@@ -61,14 +61,17 @@ export async function moveToProject(host: BringUpHost, session: Session, rec: Li
     const agentSessionId = await fork(rec.agentSessionId, { from, to: directory }).catch((error: unknown) => {
       throw new Refused(`The agent could not carry the conversation over: ${error instanceof Error ? error.message : String(error)}`);
     });
-    await host.workspace.moveToProject(session.id, { projectId: project.id, folderId: source.id, worktree: made ? { path: made.path, branch: made.branch } : null });
+    // With no project it could only read; in one it works as a new session there would.
+    const settings = rec.settings.permission === 'readonly' ? { ...rec.settings, permission: DEFAULT_PERMISSION } : rec.settings;
+    // One write: the project, its worktree, and the conversation as copied there. Stopped before it, the session has
+    // not moved; after it, it has moved whole, and its next turn resumes the copy in the new folder.
+    await host.workspace.moveToProject(session.id, { projectId: project.id, folderId: source.id, worktree: made ? { path: made.path, branch: made.branch } : null }, { agentSessionId, settings });
     // The agent is started again from the copy, in the new folder, with its next turn.
     void rec.handle?.close?.().catch(() => undefined);
     rec.handle = null;
     rec.agentSessionId = agentSessionId;
     rec.base = made?.base ?? null;
-    // With no project it could only read; in one it works as a new session there would.
-    if (rec.settings.permission === 'readonly') rec.settings = { ...rec.settings, permission: DEFAULT_PERMISSION };
+    rec.settings = settings;
     host.endRunning(session.id);
     await host.upkeep.persist(session.id, rec);
     return { directory, branch: made?.branch ?? null };

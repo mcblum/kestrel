@@ -170,6 +170,17 @@ export function becomeSession(s: TabsState, id: string, sessionId: string): Tabs
 }
 
 /**
+ * A session tab goes back to being a New session tab, same tab and position: a start on another computer whose tab
+ * became the session at Enter (Matt, 2026-11-28, Option A) and was then refused or not answered. Unchanged when no
+ * tab shows the session.
+ */
+export function backToNew(s: TabsState, sessionId: string, controls: Controls): { state: TabsState; tabId: string | null } {
+  const tab = s.tabs.find((t) => t.kind === 'session' && t.sessionId === sessionId);
+  if (!tab) return { state: s, tabId: null };
+  return { state: { ...s, tabs: s.tabs.map((t) => (t.id === tab.id ? { id: tab.id, kind: 'new', controls } : t)) }, tabId: tab.id };
+}
+
+/**
  * The page tab in front shows another path, keeping its id and place: a local tab inside the page
  * (a project's Sessions or Settings) changes, the workspace tab does not. Unchanged for a session tab.
  */

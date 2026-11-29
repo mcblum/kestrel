@@ -402,6 +402,21 @@ describe.each(SELECTABLE_AGENTS)('a suggestion card answered from a phone, for a
     expect(openSuggestions(d.runtime.recordOf(sessionId)!.messages)).toHaveLength(1);
   });
 
+  it('pushes a card settled while the session is idle to a device watching it, and the x on a settled card is not refused', async () => {
+    const d = await desk();
+    const { sessionId, card } = await suggested(d);
+    await d.ok('session.watch', { sessionId });
+    d.dispatcher.flush();
+    const before = d.pushes().length;
+    // Answered at the desk, with the session at rest: the watching device gets the settled card.
+    await d.runtime.suggestions.answer(sessionId, card.id, 'tag');
+    d.dispatcher.flush();
+    const live = d.pushes().slice(before).flatMap((p) => p.body.patch.messages ?? []);
+    expect(live.find((m) => m.suggestion?.id === card.id)?.suggestion).toMatchObject({ state: 'answered', line: expect.any(String) });
+    // Its x, from a device whose copy still showed it open: answered with the card as it is, not refused.
+    expect((await d.ok('suggestion.dismiss', { sessionId, suggestionId: card.id })).suggestion).toMatchObject({ state: 'answered' });
+  });
+
   it('dismisses with the x, and refuses a card or session that is not there', async () => {
     const d = await desk();
     const { sessionId, card } = await suggested(d);
@@ -903,7 +918,8 @@ describe('the day’s desk changes on a phone (2026-11-24)', () => {
       expect(await d.ok('reviewEnd.act', { sessionId: session.id, cardId: 'end-1', action: 'close' })).toMatchObject({ reviewEnd: { state: 'closed' } });
       expect(await d.ok('reviewEnd.act', { sessionId: session.id, cardId: 'end-1', action: 'reopen' })).toMatchObject({ reviewEnd: { state: 'open' } });
       const turns = d.fakes[agent].turns.length;
-      await d.ok('reviewEnd.act', { sessionId: session.id, cardId: 'end-1', action: 'fix', findingIds: ['f1'] });
+      // f2 was dismissed, so asking for f1 leaves nothing to decide: the card leaves by itself there (Matt, 2026-11-28).
+      expect(await d.ok('reviewEnd.act', { sessionId: session.id, cardId: 'end-1', action: 'fix', findingIds: ['f1'] })).toMatchObject({ reviewEnd: { state: 'closed' } });
       await d.settle();
       expect(d.fakes[agent].turns.length).toBe(turns + 1);
     });

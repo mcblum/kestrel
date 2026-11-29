@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { withScope, DEFAULT_CONTROLS, OVERVIEW_ID, OVERVIEW_PATH, activate, activateNth, becomeSession, closeTab, initialTabs, isLastOverview, isOnlyTab, moveTab, openTarget, placement, prune, retargetActive, sanitize, scopeOfActive, setControls, type OpenTarget, type TabsState } from './tabs.ts';
+import { withScope, DEFAULT_CONTROLS, OVERVIEW_ID, OVERVIEW_PATH, activate, activateNth, backToNew, becomeSession, closeTab, initialTabs, isLastOverview, isOnlyTab, moveTab, openTarget, placement, prune, retargetActive, sanitize, scopeOfActive, setControls, type OpenTarget, type TabsState } from './tabs.ts';
 
 const ids = (s: TabsState) => s.tabs.map((t) => t.id);
 const session = (sessionId: string): OpenTarget => ({ kind: 'session', sessionId });
@@ -226,5 +226,27 @@ describe('a local tab inside the page in front', () => {
   it('leaves a session tab alone', () => {
     const s: TabsState = { tabs: [{ id: 's', kind: 'session', sessionId: 'x' }], activeId: 's' };
     expect(retargetActive(s, '#/project/p')).toBe(s);
+  });
+});
+
+describe('a start on another computer that failed', () => {
+  it('turns its tab back into the New session tab it was, in place, and leaves the tabs alone when none shows it', () => {
+    let s = openNew(initialTabs(), 'n1');
+    s = becomeSession(s, 'n1', 'started-there');
+    const back = backToNew(s, 'started-there', { ...DEFAULT_CONTROLS, machine: 'mini' });
+    expect(back.tabId).toBe('n1');
+    expect(back.state.tabs.find((t) => t.id === 'n1')).toEqual({ id: 'n1', kind: 'new', controls: { ...DEFAULT_CONTROLS, machine: 'mini' } });
+    expect(back.state.activeId).toBe(s.activeId);
+    expect(backToNew(back.state, 'started-there', DEFAULT_CONTROLS)).toEqual({ state: back.state, tabId: null });
+  });
+  it('keeps the tab of a start not answered yet when its row was listed and then taken back, so the answer still finds it', () => {
+    let s = openNew(initialTabs(), 'n1');
+    s = becomeSession(s, 'n1', 'started-there');
+    // The row was listed at Enter and withdrawn on the refusal, and that push reached the page before the answer did.
+    const listed = new Set<string>();
+    expect(prune(s, listed, new Set(['started-there']))).toBe(s);
+    expect(backToNew(prune(s, listed, new Set(['started-there'])), 'started-there', DEFAULT_CONTROLS).tabId).toBe('n1');
+    // Without that, the tab is gone and the answer has nowhere to put the text back.
+    expect(backToNew(prune(s, listed), 'started-there', DEFAULT_CONTROLS).tabId).toBeNull();
   });
 });

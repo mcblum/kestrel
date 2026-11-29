@@ -1,7 +1,7 @@
 // A rounds review's findings from round to round, and the card that stays when it ends (round-findings.ts).
 import { describe, expect, it } from 'vitest';
 import type { Finding } from './findings.ts';
-import { carryForward, checkEarlier, earlierText, earlierUnknown, fixAllMessage, openFindings, reviewEndLine, roundFindingsText, sanitizeReviewEnd, shownReviewEnd, unstructuredFinding, type ReviewEnd, type RoundFindings } from './round-findings.ts';
+import { carryForward, checkEarlier, earlierText, earlierUnknown, fixAllMessage, openFindings, reviewEndDecided, reviewEndLine, reviewEndsOf, undecidedFindings, roundFindingsText, sanitizeReviewEnd, shownReviewEnd, unstructuredFinding, type ReviewEnd, type RoundFindings } from './round-findings.ts';
 
 const finding = (over: Partial<Finding> = {}): Finding => ({ id: 'f1', brief: 'It drops the draft.', priority: 'medium', blocking: false, refs: [], ...over });
 const round1: RoundFindings = {
@@ -104,5 +104,34 @@ describe('the card that stays when the review ends with findings', () => {
   it('is read back from storage, an unknown state as open', () => {
     expect(sanitizeReviewEnd({ reviewer: 'Critic', reviewerId: 'r', rounds: 2, state: 'weird', card: 'c' })).toEqual({ reviewer: 'Critic', reviewerId: 'r', rounds: 2, card: 'c', state: 'open' });
     expect(sanitizeReviewEnd({ reviewer: 1 })).toBeNull();
+  });
+});
+
+describe('a review-end card with nothing left to decide (Matt, 2026-11-28)', () => {
+  const finding = (id: string, more: Partial<Finding> = {}): Finding => ({ id, brief: `Brief ${id}`, priority: 'high', blocking: true, refs: [], ...more }) as Finding;
+  const messages = (findings: Finding[], state: ReviewEnd['state'] = 'open') => [
+    { id: 'round-2', roundFindings: { reviewer: 'Critic', reviewerId: 'r1', round: 2, rounds: 2, verdict: 'findings', summary: '', findings } as RoundFindings },
+    { id: 'end', reviewEnd: { reviewer: 'Critic', reviewerId: 'r1', rounds: 2, card: 'round-2', state } as ReviewEnd },
+  ];
+  const end = { card: 'round-2' };
+
+  it('leaves once every finding is dismissed or has a fix asked for, and not while one is undecided', () => {
+    expect(reviewEndDecided(messages([finding('f1', { fixAsked: true }), finding('f2')]), end)).toBe(false);
+    expect(undecidedFindings(messages([finding('f1', { fixAsked: true }), finding('f2')]), end).map((f) => f.id)).toEqual(['f2']);
+    expect(reviewEndDecided(messages([finding('f1', { fixAsked: true }), finding('f2', { dismissed: true })]), end)).toBe(true);
+    expect(reviewEndDecided(messages([finding('f1', { dismissed: true })]), end)).toBe(true);
+  });
+
+  it('counts a choice the server has not answered yet, and leaves a card that never had findings for Carry on', () => {
+    expect(reviewEndDecided(messages([finding('f1', { fixAsked: true }), finding('f2')]), end, { asked: ['f2'] })).toBe(true);
+    expect(reviewEndDecided(messages([finding('f1'), finding('f2')]), end, { dismissed: ['f1'] })).toBe(false);
+    expect(reviewEndDecided(messages([]), end)).toBe(false);
+    expect(reviewEndDecided(messages([finding('f1', { fixAsked: true })]), {})).toBe(false);
+  });
+
+  it('finds the open cards about a round card', () => {
+    expect(reviewEndsOf(messages([finding('f1')]), 'round-2').map((c) => c.id)).toEqual(['end']);
+    expect(reviewEndsOf(messages([finding('f1')], 'closed'), 'round-2')).toEqual([]);
+    expect(reviewEndsOf(messages([finding('f1')]), 'round-1')).toEqual([]);
   });
 });

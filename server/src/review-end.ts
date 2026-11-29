@@ -5,7 +5,7 @@
 // it are a finding's own actions on its round's card (finding-actions.ts, asides.ts): the card reads
 // its findings from there, so there is one copy. Nothing here blocks: findings warn, never block.
 import type { ChatMessage, SessionState } from './model.ts';
-import { fixAllMessage, openFindings, REVIEW_END_NOTE, type ReviewEnd } from './shared/round-findings.ts';
+import { fixAllMessage, openFindings, REVIEW_END_NOTE, reviewEndDecided, reviewEndsOf, type ReviewEnd } from './shared/round-findings.ts';
 import type { TranscriptAction } from './transcript.ts';
 import { Refused } from './workspace.ts';
 
@@ -36,10 +36,27 @@ export class ReviewEndActions {
   async act(sessionId: string, cardId: string, action: ReviewEndAction, findingIds: readonly string[] = []): Promise<ReviewEnd> {
     const end = this.endOf(sessionId, cardId);
     if (action === 'fix') return this.fix(sessionId, cardId, end, findingIds);
-    const next: ReviewEnd = { ...end, state: action === 'close' ? 'closed' : 'open' };
+    if (action === 'close') return this.close(sessionId, cardId, end);
+    const next: ReviewEnd = { ...end, state: 'open' };
+    this.put(sessionId, cardId, next);
+    return next;
+  }
+
+  /**
+   * A finding of the round card `roundCard` changed (a fix asked for on that card, or one dismissed): each open
+   * review-end card about it that has nothing left to decide leaves, as Carry on makes it leave (`reviewEndDecided`).
+   */
+  async findingsChanged(sessionId: string, roundCard: string): Promise<void> {
+    const messages = this.host.messages(sessionId);
+    for (const { id, end } of reviewEndsOf(messages, roundCard)) if (reviewEndDecided(messages, end)) await this.close(sessionId, id, end);
+  }
+
+  /** Carry on: the card leaves the foot of the conversation, and the session no longer needs the user for it. Closing one already closed changes nothing and is not refused. */
+  private async close(sessionId: string, cardId: string, end: ReviewEnd): Promise<ReviewEnd> {
+    const next: ReviewEnd = { ...end, state: 'closed' };
     this.put(sessionId, cardId, next);
     // Carrying on is the user acting on what they were told to look at: the session no longer needs them for it.
-    const now = action === 'close' ? await this.host.stateOf(sessionId) : null;
+    const now = await this.host.stateOf(sessionId);
     if (now?.state === 'attention' && now.note === REVIEW_END_NOTE) await this.host.settle(sessionId);
     return next;
   }
@@ -78,6 +95,8 @@ export class ReviewEndActions {
       const roundFindings = { ...round.roundFindings, findings: round.roundFindings.findings.map((f) => (marked.has(f.id) ? { ...f, fixAsked: true } : f)) };
       this.host.showCard(sessionId, { type: 'card', id: end.card, roundFindings, ...(round.at !== undefined ? { at: round.at } : {}) });
     }
-    return this.endOf(sessionId, cardId);
+    // Nothing left to decide on it: the author is fixing them all, and the card leaves as Carry on makes it.
+    const now = this.endOf(sessionId, cardId);
+    return now.state === 'open' && reviewEndDecided(this.host.messages(sessionId), now) ? this.close(sessionId, cardId, now) : now;
   }
 }

@@ -2,13 +2,17 @@
 // computer, as built"). The window's New session box sends `POST /api/sessions` with `machine` naming the computer;
 // http.ts hands it here, and it is asked of that computer as `session.start`, the operation a phone uses (A8), over
 // the caller's sealed channel. That computer checks it as its own box's start is checked, with its switch, and
-// answers with the new session's id or its refusal, which is shown in its words. Nothing is added to the list.
+// answers with the new session's id or its refusal, which is shown in its words.
 //
-// On success the new session is put in this computer's replica at once from the answer (a provisional head), so its
-// page opens here before the service has the head; the head that computer uploads replaces it.
+// The session's id is made here, by the window, and sent as the start id (Matt, 2026-11-28, Option A): that computer
+// makes the session with exactly that id. So the session is put in this computer's replica under it before anything is
+// asked (a provisional head), and its row and page are the real session from the first moment; the head that computer
+// uploads replaces it. A start that is refused, or not answered after the retry, takes the head back, so a failed start
+// never leaves a session listed (if it did start there after all, its own head lists it when it arrives). A computer
+// from before answers with an id of its own: the head made here is taken back and one put under that id instead.
 import { randomUUID } from 'node:crypto';
 import { draftRefs } from './attachments/api.ts';
-import type { Project } from './model.ts';
+import type { Agent, Project } from './model.ts';
 import { asked, failedRemoteAction, sendPictures, type ActionAnswer, type Body, type RemoteActionDeps } from './remote-actions.ts';
 import { BYPASS_FROM_ELSEWHERE, checkRequest } from './shared/connect-ops.ts';
 import type { AccountHead, Machine } from './shared/machines.ts';
@@ -37,6 +41,10 @@ export interface RemoteStartDeps extends RemoteActionDeps {
   reposOf: (project: Project) => Promise<string[]>;
   /** Puts the provisional head in the replica (`AccountReplica.started`). */
   started: (machine: Machine, head: AccountHead) => Promise<void>;
+  /** Takes it back after a start that failed (`AccountReplica.withdraw`); a head that computer uploaded stays. */
+  withdraw: (sessionId: string) => Promise<void>;
+  /** The start was answered: the head is an ordinary one from now on (`AccountReplica.answered`). */
+  answered: (sessionId: string) => void;
   now: () => number;
   /** What that computer published that it offers (its `offers` record), or null: where a project it can clone is found. */
   offersOf?: (machine: Machine) => Promise<RemoteStartChoices | null>;
@@ -117,40 +125,43 @@ export async function remoteStartRoute(body: Body, machine: Machine, deps: Remot
   const theirs = has !== undefined ? has : clone?.id;
   if (theirs === undefined) return refused(409, doesNotHave(machine.name, project!.name));
 
-  if (draftRefs(body)) {
-    const known = await knownRefusal(machine, body, deps);
-    if (known) return known;
-  }
-  const pictures = await sendPictures(machine, body, deps);
-  if (!pictures.ok) return pictures.answer;
   const text = typeof body.prompt === 'string' ? body.prompt.trim() : '';
-  const args: Body = {
-    text,
-    ...(theirs !== null ? { projectId: theirs } : {}),
-    ...(body.agent !== undefined ? { agent: body.agent } : {}),
-    ...(body.agent !== undefined && typeof body.model === 'string' ? { model: body.model } : {}),
-    mode: body.permission,
-    ...(pictures.attached ?? {}),
-    startId: startIdOf(body),
-  };
-  const went = await askStart(machine, args, deps);
-  if (!went.ok) return went.answer;
-  const result = (typeof went.result === 'object' && went.result !== null ? went.result : {}) as Body;
-  const sessionId = result.sessionId;
-  if (typeof sessionId !== 'string' || !sessionId) return refused(502, `${machine.name} started the session but did not say which it is.`);
-  const refs = draftRefs(body);
-  if (refs) deps.drafts?.removeDraft(refs.draftId);
+  const startId = startIdOf(body);
+  const head = await provisionalHead(machine, project ?? null, theirs, body, text, deps);
+  // Listed at once under the id that computer will make it with: the row and the page are there before it answers.
+  await deps.started(machine, { ...head, id: startId });
+  let answer: StartOutcome;
+  try {
+    answer = await startThere(machine, body, text, theirs, startId, deps);
+  } catch (error) {
+    await deps.withdraw(startId);
+    throw error;
+  }
+  if (answer.sessionId === startId) {
+    // Its title and note as that computer answered, until its own head arrives.
+    await deps.started(machine, { ...head, ...answer.shown, id: startId });
+    deps.answered(startId);
+    return answer.answer;
+  }
+  // Refused, not answered, or a computer from before that made an id of its own.
+  await deps.withdraw(startId);
+  if (answer.sessionId) {
+    await deps.started(machine, { ...head, ...answer.shown, id: answer.sessionId });
+    deps.answered(answer.sessionId);
+  }
+  return answer.answer;
+}
 
+/** The head drawn for a start until that computer's own arrives: what the body says, and the project as listed here. */
+async function provisionalHead(machine: Machine, project: Project | null, theirs: string | null, body: Body, text: string, deps: RemoteStartDeps): Promise<Omit<AccountHead, 'id'>> {
   const now = deps.now();
   const repos = project ? (project.away ? (project.elsewhere?.repos ?? []) : await deps.reposOf(project)) : [];
-  await deps.started(machine, {
-    id: sessionId,
+  return {
     runsOn: machine.id,
-    title: provisionalTitle(result.title, text),
-    agent: result.agent === 'claude' || result.agent === 'codex' || result.agent === 'opencode' ? result.agent : body.agent === 'codex' || body.agent === 'opencode' ? body.agent : 'claude',
+    title: provisionalTitle(undefined, text),
+    agent: body.agent === 'codex' || body.agent === 'opencode' ? body.agent : 'claude',
     state: 'running',
-    // What its row says while it starts there ("Cloning acme/shop…"), until its own head arrives.
-    note: typeof result.note === 'string' ? result.note : '',
+    note: '',
     project: project && theirs ? { id: theirs, name: project.name } : null,
     repos,
     filing: project ? 'started' : 'unscoped',
@@ -161,6 +172,48 @@ export async function remoteStartRoute(body: Body, machine: Machine, deps: Remot
     lastActivityAt: now,
     messages: 0,
     chunks: 0,
-  });
-  return { status: 201, body: { id: sessionId, runsOn: machine.id } };
+  };
 }
+
+/** How a start went: the route's answer, the session it made (none when it did not), and what its row shows from the answer. */
+interface StartOutcome {
+  answer: ActionAnswer;
+  sessionId: string | null;
+  shown: Partial<Pick<AccountHead, 'title' | 'agent' | 'note'>>;
+}
+
+/** The pictures sent, then `session.start` asked of `machine`, with `startId` as the session's id there. */
+async function startThere(machine: Machine, body: Body, text: string, theirs: string | null, startId: string, deps: RemoteStartDeps): Promise<StartOutcome> {
+  const failed = (answer: ActionAnswer): StartOutcome => ({ answer, sessionId: null, shown: {} });
+  if (draftRefs(body)) {
+    const known = await knownRefusal(machine, body, deps);
+    if (known) return failed(known);
+  }
+  const pictures = await sendPictures(machine, body, deps);
+  if (!pictures.ok) return failed(pictures.answer);
+  const args: Body = {
+    text,
+    ...(theirs !== null ? { projectId: theirs } : {}),
+    ...(body.agent !== undefined ? { agent: body.agent } : {}),
+    ...(body.agent !== undefined && typeof body.model === 'string' ? { model: body.model } : {}),
+    mode: body.permission,
+    ...(pictures.attached ?? {}),
+    startId,
+  };
+  const went = await askStart(machine, args, deps);
+  if (!went.ok) return failed(went.answer);
+  const result = (typeof went.result === 'object' && went.result !== null ? went.result : {}) as Body;
+  const sessionId = result.sessionId;
+  if (typeof sessionId !== 'string' || !sessionId) return failed(refused(502, `${machine.name} started the session but did not say which it is.`));
+  const refs = draftRefs(body);
+  if (refs) deps.drafts?.removeDraft(refs.draftId);
+  const agent: Agent | undefined = result.agent === 'claude' || result.agent === 'codex' || result.agent === 'opencode' ? result.agent : undefined;
+  const shown: StartOutcome['shown'] = {
+    title: provisionalTitle(result.title, text),
+    ...(agent ? { agent } : {}),
+    // What its row says while it starts there ("Cloning acme/shop…"), until its own head arrives.
+    ...(typeof result.note === 'string' ? { note: result.note } : {}),
+  };
+  return { answer: { status: 201, body: { id: sessionId, runsOn: machine.id } }, sessionId, shown };
+}
+

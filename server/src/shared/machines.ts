@@ -52,6 +52,13 @@ export interface AccountHead {
   messages: number;
   chunks: number;
   /**
+   * Per chunk, a short mark of what it holds (the start of the hash its machine sent it under), so a chunk changed in
+   * place (a card settled, findings edited) is read again though the counts and the activity time stay as they were:
+   * `lastActivityAt` keeps meaning activity, which a settled card is not. Absent from an older machine's head, and for a
+   * conversation of more than `HEAD_MARKS_MAX` chunks; then only the last chunk and new ones are read again.
+   */
+  marks?: string[];
+  /**
    * Its model, effort, fast mode and mode as its machine last said them (issue 79): a window here shows them from the
    * account's copy at once, whether or not that machine can be reached now. Absent from an older machine's head.
    */
@@ -119,9 +126,20 @@ function asHead(raw: unknown, runsOn: string): AccountHead | null {
     lastActivityAt: count(r.lastActivityAt) ?? updatedAt,
     messages: count(r.messages) ?? 0,
     chunks: count(r.chunks) ?? 0,
+    ...marksOf(r.marks, count(r.chunks) ?? 0),
     ...(asSessionSettings(r.settings) ? { settings: asSessionSettings(r.settings)! } : {}),
     ...linkAndWorkstream(r),
   };
+}
+
+/** At most this many chunks carry a mark in a head (20,000 messages); a longer conversation's head carries none. */
+export const HEAD_MARKS_MAX = 400;
+const MARK = /^[\w-]{1,16}$/;
+
+/** A head's chunk marks as sent, or nothing when they are not one short mark per chunk. */
+function marksOf(raw: unknown, chunks: number): Pick<AccountHead, 'marks'> {
+  if (!Array.isArray(raw) || raw.length !== chunks || chunks > HEAD_MARKS_MAX || !raw.every((m) => typeof m === 'string' && MARK.test(m))) return {};
+  return { marks: raw as string[] };
 }
 
 function linkAndWorkstream(r: Record<string, unknown>): Pick<AccountHead, 'link' | 'workstream'> {
@@ -260,9 +278,37 @@ export function notReachedSettings(machineName: string): string {
   return `${machineName} cannot be reached, so this session's model and mode cannot be changed from here now. Try again when it is back.`;
 }
 
-/** What of a head says its conversation changed: kept with the chunks fetched, and compared before fetching again. */
-export function conversationStamp(head: Pick<AccountHead, 'lastActivityAt' | 'messages' | 'chunks'>): string {
-  return `${head.lastActivityAt}|${head.messages}|${head.chunks}`;
+/**
+ * What of a head says its conversation changed: kept with the chunks fetched, and compared before fetching again. Its
+ * chunk marks are part of it, so a message changed in place counts; a head without them (an older machine) compares
+ * as it always did.
+ */
+export function conversationStamp(head: Pick<AccountHead, 'lastActivityAt' | 'messages' | 'chunks' | 'marks'>): string {
+  return `${head.lastActivityAt}|${head.messages}|${head.chunks}${head.marks ? `|${head.marks.join('.')}` : ''}`;
+}
+
+/** The chunk marks a kept stamp was made with (`conversationStamp`); null when it has none. */
+function stampMarks(stamp: string): string[] | null {
+  const marks = stamp.split('|')[3];
+  return marks === undefined ? null : marks === '' ? [] : marks.split('.');
+}
+
+/**
+ * Which chunks of a conversation to read again, given what is kept of it (the stamp and chunk count it was stored with;
+ * null when nothing is): every chunk whose mark differs, and the new ones, when both sides have marks. Without them,
+ * as before: messages are added at the end, so the last kept chunk (it may have been part full or still streaming)
+ * and the new ones.
+ */
+export function chunksToRead(kept: { stamp: string; chunks: number } | null, head: Pick<AccountHead, 'chunks' | 'marks'>): number[] {
+  const all = Array.from({ length: head.chunks }, (_, n) => n);
+  if (!kept || !kept.stamp || kept.chunks > head.chunks) return all;
+  const before = stampMarks(kept.stamp);
+  const marks = head.marks;
+  if (marks && before) return all.filter((n) => n >= before.length || before[n] !== marks[n]);
+  // Kept before heads carried marks: nothing says an earlier chunk is still as kept (a card settled in place since),
+  // and the stamp stored after this read vouches for every chunk, so all of it is read this once.
+  if (marks) return all;
+  return all.filter((n) => n >= Math.max(0, kept.chunks - 1));
 }
 
 /** The machine of that id among those known, or a stand-in that says only that it is another computer. */

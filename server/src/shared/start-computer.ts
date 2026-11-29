@@ -141,8 +141,22 @@ export const doesNotHave = (name: string, project: string): string => `${name} d
 /** Under a project the computer chosen does not have yet but clones when the session starts. */
 export const notThereYet = (name: string): string => `Not on ${name} yet; it is cloned when the session starts.`;
 
-/** What the New session box says while a start waits for the other computer's answer. */
-export const startingOn = (name: string): string => `Starting on ${name}…`;
+
+/**
+ * Where "Thinking" shows, while a start or a reply sent to another computer waits for its answer: the message is on the
+ * page at once (Matt, 2026-11-28: optimistic UI), and this says it is on its way there.
+ */
+/**
+ * What a start on another computer was sent with, as one string: a start id is asked again only for the very same
+ * submission (item 81), since that computer answers a known id with the session it already made and reads nothing
+ * else of the request. Anything changed since (the text, a file, the computer, the project, the agent, model or mode)
+ * is a new start with a new id.
+ */
+export function startKeyOf(sent: { machine: string; prompt: string; agent: string; projectId: string | null; model: string; mode: string; refs: unknown }): string {
+  return JSON.stringify([sent.machine, sent.prompt, sent.agent, sent.projectId, sent.model, sent.mode, sent.refs ?? null]);
+}
+
+export const connectingTo = (name: string): string => `Connecting to ${name}…`;
 
 /** A start that got no answer in time, even asked again: it may have happened there (item 81). */
 export const startMayHaveHappened = (name: string): string => `${name} did not answer in time. If the session started there it will show in the sidebar.`;

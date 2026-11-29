@@ -6,7 +6,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CornerDownLeft } from 'lucide-react';
 import { fitsGroup } from '@kestrel/server/project-groups';
 import type { Controls, Tab } from '@kestrel/server/tabs';
-import { actions, drafts, useApp } from '../store.ts';
+import { actions, drafts, setSentThere, useApp } from '../store.ts';
+import { SentThereMessage } from './SentThere.tsx';
+import { startThere } from '../startThere.ts';
 import { tabActions } from '../tabsStore.ts';
 import { ComposerControls } from './ComposerControls.tsx';
 import { useStartBase } from './StartBaseDialog.tsx';
@@ -15,7 +17,7 @@ import { MessageInput, type MessageInputHandle } from './MessageInput.tsx';
 import { useSlashMenu } from './useSlashMenu.tsx';
 import { useResource } from '../data/resources.ts';
 import { ready, type Sourced } from '@kestrel/server/sourced';
-import { remoteMode, startingOn } from '@kestrel/server/start-computer';
+import { remoteMode } from '@kestrel/server/start-computer';
 import { useOtherComputers } from '../startComputers.ts';
 import type { SlashCommand } from '@kestrel/server/slash-commands';
 
@@ -36,12 +38,13 @@ export function NewSessionTab({ tab }: { tab: Extract<Tab, { kind: 'new' }> }) {
   // A group picked before the project changed no longer fits: the session starts in no group.
   const groupId = groups.some((g) => g.id === controls.groupId) ? controls.groupId : null;
   const onChange = useCallback((next: Controls) => tabActions.setControls(tab.id, next), [tab.id]);
+  // A start sent to another computer that was refused or not answered (startThere.ts): its message and the reason,
+  // the store's, so it outlives this tab being left and come back to. The text is back in the box.
+  const sentKey = `tab:${tab.id}`;
+  const there = useApp((s) => s.sentThere.get(sentKey));
   const [text, setText] = useState(() => drafts.get(`tab:${tab.id}`));
   const [busy, setBusy] = useState(false);
   const input = useRef<MessageInputHandle>(null);
-  // One id per start on another computer, kept across a second Enter after it did not answer in time, so that
-  // computer starts it once (item 81). A new one only once a start went through.
-  const startId = useRef<string>(crypto.randomUUID());
   // Files attached before the session exists are held as a draft and go with the first message.
   const files = useAttachments(`tab:${tab.id}`, busy);
   // A checkout off its default branch asks where the session starts, before it exists.
@@ -69,7 +72,7 @@ export function NewSessionTab({ tab }: { tab: Extract<Tab, { kind: 'new' }> }) {
     const refs = files.refs();
     if ((!prompt && !refs) || busy || files.blocked) return;
     setBusy(true);
-    if (machine && sentMode) return startThere(machine, prompt, refs, sentMode.mode);
+    if (machine && machineName && sentMode) return startOn(machine, machineName, prompt, refs, sentMode.mode);
     const where = await startBase.ask(controls.projectId, chosen.folder?.id ?? null);
     if (!where) {
       setBusy(false);
@@ -79,6 +82,7 @@ export function NewSessionTab({ tab }: { tab: Extract<Tab, { kind: 'new' }> }) {
     const created = await actions.createSession({ prompt, agent: controls.agent, projectId: controls.projectId, groupId, ...(chosen.folder ? { folderId: chosen.folder.id } : {}), model: controls.model || undefined, ...(controls.modelChosen ? { modelChosen: true } : {}), ...(controls.effort ? { effort: controls.effort } : {}), ...(controls.fast !== undefined ? { fast: controls.fast } : {}), ...(controls.purpose && controls.projectId === null ? { purpose: controls.purpose } : {}), permission, ...where, ...refs });
     setBusy(false);
     if (!created) return;
+    setSentThere(sentKey, null);
     update('');
     files.sent();
     // Opened from PINNED: pinned the moment it exists. Not one of the choices new sessions remember.
@@ -87,25 +91,22 @@ export function NewSessionTab({ tab }: { tab: Extract<Tab, { kind: 'new' }> }) {
     tabActions.becomeSession(tab.id, created.id, { ...sent, permission });
   };
 
-  /** Started on another computer: its page opens here at once from the answer, the tab kept while its row arrives. */
-  const startThere = async (id: string, prompt: string, refs: ReturnType<typeof files.refs>, mode: 'ask' | 'auto') => {
-    const created = await actions.createSession({ machine: id, prompt, agent: controls.agent, projectId: controls.projectId, groupId: null, model: controls.model, permission: mode, startId: startId.current, ...refs });
+  /**
+   * Started on another computer (Matt, 2026-11-28, Option A): this tab is that session from Enter, under the id made
+   * here, and its page shows the message with "Connecting to …" (startThere.ts). A refusal or no answer brings this
+   * tab back with the reason and the text in the box, and the same start id, so that computer starts it once (item 81).
+   */
+  const startOn = (id: string, name: string, prompt: string, refs: ReturnType<typeof files.refs>, mode: 'ask' | 'auto') => {
     setBusy(false);
-    if (!created) return input.current?.focus();
-    startId.current = crypto.randomUUID();
-    update('');
-    files.sent();
-    if (controls.pinned) void actions.setPinned('session', created.id, true);
-    tabActions.becomeSession(tab.id, created.id, null);
+    void startThere({ tabId: tab.id, controls, machine: { id, name }, prompt, refs, mode, ...(there?.startId && there.startKey ? { retry: { startId: there.startId, startKey: there.startKey } } : {}) });
   };
 
   const hasProject = controls.projectId !== null;
   return (
     <section className="new-session" aria-label="New session">
-      <div className="new-session-space">
-        <h1>What are we working on?</h1>
+      <div className={`new-session-space${there ? ' has-sent' : ''}`}>
+        {there ? <SentThereMessage sent={there} /> : <h1>What are we working on?</h1>}
         {controls.pinned && <p className="new-session-note muted">This session will be pinned.</p>}
-        {busy && machineName && <p className="new-session-note muted" role="status">{startingOn(machineName)}</p>}
         {controls.purpose && controls.projectId === null && <p className="new-session-note muted">From Set up this computer: it may offer to run a step, and you answer each on a card.</p>}
       </div>
       <div className="composer-wrap" ref={files.anchor}>

@@ -6,20 +6,26 @@
 // chosen ones to be fixed, open the review, carry on). Where the review ended, one quiet line stays,
 // with a link to the review and, once put away, a way to bring the card back. The findings are read
 // from the last round's card, the one copy; nothing here blocks: findings warn, never block.
-import { memo, useMemo, useState } from 'react';
+// A click shows at once (Matt, 2026-11-28): Carry on and the x put the card away before the server answers; asking
+// for fixes marks those rows as asked, and when nothing would be left to decide the card leaves by itself
+// (`reviewEndDecided`), as the server closes it. A refusal brings it back, with the reason in the error line.
+import { memo, useEffect, useMemo, useState } from 'react';
 import { Eye, X } from 'lucide-react';
 import type { ChatMessage } from '@kestrel/server/model';
 import { countLine, findingAsideKey, findingSubject, priorityMark } from '@kestrel/server/findings';
-import { openFindings, reviewEndLine, shownReviewEnd, type ReviewEnd } from '@kestrel/server/round-findings';
+import { openFindings, reviewEndDecided, reviewEndLine, shownReviewEnd, type PendingChoices, type ReviewEnd } from '@kestrel/server/round-findings';
 import { actOnFinding } from '../asides.ts';
 import { OPEN_REVIEW, openReview, reviewEndActions } from '../reviewLinks.ts';
 import { wantsNewTab } from '../route.ts';
 import { AsideStart } from './AsideStart.tsx';
-import { useApp } from '../store.ts';
+import { bringBackCard, useApp } from '../store.ts';
 import { OpenReviewButton } from './RoundFindingsCard.tsx';
 
 function Dock({ sessionId, cardId, end, messages }: { sessionId: string; cardId: string; end: ReviewEnd; messages: readonly ChatMessage[] }) {
-  const { findings, numberOf } = useMemo(() => openFindings(messages, end), [messages, end]);
+  // Choices clicked and not answered yet: drawn as made until the server's card says so (or refuses).
+  const [pending, setPending] = useState<PendingChoices>({});
+  const { findings: all, numberOf } = useMemo(() => openFindings(messages, end), [messages, end]);
+  const findings = useMemo(() => all.filter((f) => !pending.dismissed?.includes(f.id)).map((f) => (pending.asked?.includes(f.id) ? { ...f, fixAsked: true } : f)), [all, pending]);
   // Chosen to be fixed: what blocks, to begin with; a finding already sent to be fixed cannot be chosen again.
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(findings.filter((f) => f.blocking && !f.fixAsked).map((f) => f.id)));
   const [busy, setBusy] = useState(false);
@@ -30,6 +36,12 @@ function Dock({ sessionId, cardId, end, messages }: { sessionId: string; cardId:
     await work();
     setBusy(false);
   };
+  /** A choice shown at once, and forgotten again once the server has answered (its card then says it) or refused. */
+  const choose = async (made: PendingChoices, work: () => Promise<unknown>) => {
+    setPending((was) => ({ asked: [...(was.asked ?? []), ...(made.asked ?? [])], dismissed: [...(was.dismissed ?? []), ...(made.dismissed ?? [])] }));
+    await work();
+    setPending({});
+  };
   return (
     <div className="review-end-card" role="group" aria-label="Review findings still open">
       <div className="suggestion-head">
@@ -37,7 +49,7 @@ function Dock({ sessionId, cardId, end, messages }: { sessionId: string; cardId:
         <span className="suggestion-title">
           {end.reviewer} still has findings
         </span>
-        <button type="button" className="suggestion-x" aria-label="Carry on" title="Carry on: put this card away. The findings stay on the round cards." disabled={busy} onClick={() => void run(() => reviewEndActions.close(sessionId, cardId))}>
+        <button type="button" className="suggestion-x" aria-label="Carry on" title="Carry on: put this card away. The findings stay on the round cards." onClick={() => void reviewEndActions.close(sessionId, cardId)}>
           <X aria-hidden />
         </button>
       </div>
@@ -62,7 +74,7 @@ function Dock({ sessionId, cardId, end, messages }: { sessionId: string; cardId:
                   {f.fixAsked && <span className="finding-done-note">Fix asked for</span>}
                 </span>
                 <span className="review-end-actions">
-                  <button type="button" className="link-button" disabled={busy} onClick={() => void run(() => actOnFinding(sessionId, end.card!, f.id, 'dismiss'))}>
+                  <button type="button" className="link-button" disabled={busy} onClick={() => void choose({ dismissed: [f.id] }, () => actOnFinding(sessionId, end.card!, f.id, 'dismiss'))}>
                     Dismiss
                   </button>
                   <AsideStart sessionId={sessionId} at={end.card!} asideKey={findingAsideKey(end.card!, f.id)} subject={findingSubject(f, number)} />
@@ -77,14 +89,14 @@ function Dock({ sessionId, cardId, end, messages }: { sessionId: string; cardId:
       )}
       <div className="suggestion-buttons">
         {findings.length > 0 && (
-          <button type="button" className="suggestion-primary" disabled={busy || picked.length === 0} onClick={() => void run(() => reviewEndActions.fix(sessionId, cardId, picked))}>
+          <button type="button" className="suggestion-primary" disabled={busy || picked.length === 0} onClick={() => void choose({ asked: picked }, () => run(() => reviewEndActions.fix(sessionId, cardId, picked, reviewEndDecided(messages, end, { ...pending, asked: [...(pending.asked ?? []), ...picked] }))))}>
             {picked.length === 0 ? 'Ask to fix the chosen' : `Ask to fix ${picked.length === 1 ? 'the chosen one' : `these ${picked.length}`}`}
           </button>
         )}
         <button type="button" className="suggestion-quiet" onClick={(e) => openReview(end.reviewerId, end.at, wantsNewTab(e))}>
           {OPEN_REVIEW}
         </button>
-        <button type="button" className="suggestion-quiet" disabled={busy} onClick={() => void run(() => reviewEndActions.close(sessionId, cardId))}>
+        <button type="button" className="suggestion-quiet" onClick={() => void reviewEndActions.close(sessionId, cardId)}>
           Carry on
         </button>
       </div>
@@ -94,8 +106,13 @@ function Dock({ sessionId, cardId, end, messages }: { sessionId: string; cardId:
 
 /** The open review-end card of a session, above the message box; nothing when there is none. */
 export const ReviewEndDock = memo(function ReviewEndDock({ sessionId, messages }: { sessionId: string; messages: readonly ChatMessage[] | undefined }) {
+  const putAway = useApp((s) => s.putAway);
   const shown = useMemo(() => shownReviewEnd(messages), [messages]);
-  if (!shown || !messages) return null;
+  // Once the server holds a card put away here as closed, this window's mark goes: shown again from anywhere, it shows.
+  useEffect(() => {
+    for (const m of messages ?? []) if (m.id && m.reviewEnd?.state === 'closed' && putAway.has(m.id)) bringBackCard(m.id);
+  }, [messages, putAway]);
+  if (!shown || !messages || putAway.has(shown.id)) return null;
   return <Dock key={shown.id} sessionId={sessionId} cardId={shown.id} end={shown.end} messages={messages} />;
 });
 

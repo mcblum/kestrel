@@ -33,7 +33,8 @@ import { MessageList, type MessageListHandle } from './MessageList.tsx';
 import { useFollowEnd } from '../conversationFollow.ts';
 import { ToBottom } from './ToBottom.tsx';
 import { ComposerFoot } from './ComposerFoot.tsx';
-import { act, actions, focusRequests, mergeMessages, messageFocus, useApp, type AttachmentRefs } from '../store.ts';
+import { act, actions, appStore, focusRequests, mergeMessages, messageFocus, setSentThere, useApp, type AttachmentRefs } from '../store.ts';
+import { SentThereMessage, sentUntilShown } from './SentThere.tsx';
 import { notAnsweredText } from '@kestrel/server/machines';
 import { useMachineName } from '../machines.ts';
 import { useBehindRetry } from '../behindRetry.ts';
@@ -182,7 +183,15 @@ export function SessionWorkspace({ id }: { id: string }) {
   asideCalls.current = { show: panes.showAside, put: (text: string) => setInject({ id, text, n: Date.now(), append: true }) };
   const openAsideId = open.aside ? panes.state.asideId : null;
   const asideHost = useMemo<AsideHost>(() => ({ sessionId: id, openId: openAsideId, show: (asideId) => asideCalls.current.show(asideId), putInMessageBox: (text) => asideCalls.current.put(text) }), [id, openAsideId]);
-  if (!session) return <section className="session-workspace"><div className="empty-list pad">{loaded ? 'This session no longer exists.' : 'Loading…'}</div></section>;
+  // Before the return below, as every hook. A start or reply sent to the computer this session runs on, drawn until its conversation here shows it.
+  const sentKey = `session:${id}`;
+  const sentHere = useApp((s) => s.sentThere.get(sentKey));
+  const sentShown = sentHere && (detail?.messages.length ?? 0) <= (sentHere.after ?? 0) ? sentHere : null;
+  useEffect(() => {
+    if (sentHere && !sentShown) setSentThere(sentKey, null);
+  }, [sentHere, sentShown, sentKey]);
+  // A session just started on another computer, in the moment before its row arrives here (startThere.ts): its message, not "no longer exists".
+  if (!session) return <section className="session-workspace">{sentShown ? <div className="pad"><SentThereMessage sent={sentShown} /></div> : <div className="empty-list pad">{loaded ? 'This session no longer exists.' : 'Loading…'}</div>}</section>;
 
   const settings = live?.settings ?? detail?.settings;
   // A session on another computer that could not be asked for its page: said beside its model and mode, until that
@@ -203,8 +212,16 @@ export function SessionWorkspace({ id }: { id: string }) {
   const waiting = waitsOnCard(session.state, detail?.messages);
   const send = async (text: string, files: AttachmentRefs | null = null) => {
     toBottom(); // sending a message always returns to the latest
+    // On another computer the message is drawn at once with "Connecting to …" while that computer is asked (Matt,
+    // 2026-11-28: optimistic UI); not drawn again once the conversation shows it, nor when it did not go.
+    const away = machine ? { text, machine, after: detail?.messages.length ?? 0 } : null;
+    if (away) setSentThere(sentKey, away);
     // Only what differs rides on the message: a session in Bypass on another computer keeps it while its model changes.
     const sent = await actions.reply(id, text, change, files);
+    if (away && appStore.get().sentThere.get(sentKey) === away) {
+      if (sent) sentUntilShown(sentKey, away);
+      else setSentThere(sentKey, null);
+    }
     if (sent) setPending({});
     // Again once the message itself is on the page, in case it arrived after the first jump.
     requestAnimationFrame(toBottom);
@@ -267,9 +284,9 @@ export function SessionWorkspace({ id }: { id: string }) {
           >
            <div className="conversation-inner" ref={setInner} style={{ paddingBottom: composerHeight + 96 }}>
             {!detail ? (
-              <div className="muted">Loading conversation…</div>
+              sentShown ? <SentThereMessage sent={sentShown} /> : <div className="muted">Loading conversation…</div>
             ) : detail.messages.length === 0 ? (
-              <div className="muted">{machine && behind ? 'This computer has no copy of the conversation yet. It is read from Kestrel Connect when this computer is connected.' : 'No messages yet.'}</div>
+              sentShown ? <SentThereMessage sent={sentShown} /> : <div className="muted">{machine && behind ? 'This computer has no copy of the conversation yet. It is read from Kestrel Connect when this computer is connected.' : 'No messages yet.'}</div>
             ) : (
               <>
                 {/* The sub-agent card is part of the conversation: it sits under the message it belongs to. */}
@@ -293,6 +310,7 @@ export function SessionWorkspace({ id }: { id: string }) {
                 />
                 <Lineage sessionId={id} messages={detail.messages} />
                 {anchorAt === -1 && agentCard}
+                {sentShown && <SentThereMessage sent={sentShown} />}
               </>
             )}
            </div>

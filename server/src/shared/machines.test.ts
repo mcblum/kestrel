@@ -1,7 +1,7 @@
 // What another machine sends is read through these parsers only (machines.ts), and the line a remote
 // conversation shows when its copy is behind and its machine did not answer.
 import { describe, expect, it } from 'vitest';
-import { asHeadRecord, asRemotePage, asRemotePatch, notAnsweredText, notReachedSettings, paneThere } from './machines.ts';
+import { asHeadRecord, chunksToRead, conversationStamp, asRemotePage, asRemotePatch, notAnsweredText, notReachedSettings, paneThere } from './machines.ts';
 
 describe('notAnsweredText', () => {
   const at = new Date(2026, 10, 25, 14, 2).getTime();
@@ -45,6 +45,37 @@ describe('a head’s model and mode (issue 79)', () => {
 
   it('says why they cannot be changed while their computer cannot be reached', () => {
     expect(notReachedSettings('Mac mini')).toBe("Mac mini cannot be reached, so this session's model and mode cannot be changed from here now. Try again when it is back.");
+  });
+});
+
+describe('a head’s chunk marks (a message changed in place)', () => {
+  const head = { id: 's1', title: 'Fix it', agent: 'codex', state: 'done', createdAt: 1, updatedAt: 2, lastActivityAt: 2, messages: 120, chunks: 3 };
+  const record = (session: Record<string, unknown>) => asHeadRecord({ kind: 'head', machine: { id: 'mini-1', name: 'Mac mini' }, session })!.head;
+
+  it('keeps one short mark per chunk, and nothing else', () => {
+    expect(record({ ...head, marks: ['a1', 'b2', 'c3'] }).marks).toEqual(['a1', 'b2', 'c3']);
+    expect(record({ ...head, marks: ['a1', 'b2'] })).not.toHaveProperty('marks');
+    expect(record({ ...head, marks: ['a1', 'b|2', 'c3'] })).not.toHaveProperty('marks');
+    expect(record(head)).not.toHaveProperty('marks');
+  });
+
+  it('counts in the stamp, which stays as it was for a head without them', () => {
+    expect(conversationStamp(record(head))).toBe('2|120|3');
+    expect(conversationStamp(record({ ...head, marks: ['a1', 'b2', 'c3'] }))).toBe('2|120|3|a1.b2.c3');
+  });
+
+  it('says which chunks to read again: the changed and the new, or as before without marks on both sides', () => {
+    const marked = { chunks: 3, marks: ['a1', 'XX', 'c3'] };
+    expect(chunksToRead({ stamp: '2|120|3|a1.b2.c3', chunks: 3 }, marked)).toEqual([1]);
+    expect(chunksToRead({ stamp: '2|90|2|a1.b2', chunks: 2 }, marked)).toEqual([1, 2]);
+    // Kept before heads had marks: an early chunk may have changed in place since, so all of it, once.
+    expect(chunksToRead({ stamp: '2|90|2', chunks: 2 }, marked)).toEqual([0, 1, 2]);
+    // A head from an older machine, with no marks: the last kept chunk and the new ones.
+    expect(chunksToRead({ stamp: '2|120|3|a1.b2.c3', chunks: 3 }, { chunks: 3 })).toEqual([2]);
+    // Nothing kept, a part read, or fewer chunks now: all of them.
+    expect(chunksToRead(null, marked)).toEqual([0, 1, 2]);
+    expect(chunksToRead({ stamp: '', chunks: 0 }, marked)).toEqual([0, 1, 2]);
+    expect(chunksToRead({ stamp: '2|200|5', chunks: 5 }, marked)).toEqual([0, 1, 2]);
   });
 });
 

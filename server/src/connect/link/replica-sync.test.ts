@@ -87,7 +87,7 @@ async function mini(service: FakeHeldService, keys: AccountKeys, prefs: () => He
     streamMs: 60_000,
   });
   closing.push(() => held.close());
-  return { workspace, runtime, project, settle, held };
+  return { workspace, runtime, project, settle, held, fakes };
 }
 
 describe.each([
@@ -179,6 +179,46 @@ describe.each([
     expect(after?.current).toBe(true);
     expect(after?.messages.map((x) => x.text)).toEqual(['first', 'answer 1', 'second', 'answer 2']);
     expect((await l.db.listAccountDetails(session.id, 0, 10)).map((c) => c.n)).toEqual([0]);
+  });
+
+  it('reads again a chunk whose message changed in place (a card settled on an idle session), and only that one, without making it more recent', async () => {
+    const { service, keys } = await account();
+    const m = await mini(service, keys);
+    // A card in the first chunk, and enough messages after it for a second chunk.
+    const session = await m.runtime.start({ agent: 'claude', projectId: m.project.id, prompt: 'Fix the upload hang for PROJ-482' });
+    await m.settle();
+    const claude = m.fakes.claude;
+    claude.script = async (turn) => {
+      await turn.options.tools.suggest({ kind: 'tag', tag: 'PROJ-482', category: 'ticket', source: 'Jira', reason: 'The task names PROJ-482.' } as never);
+      for (let i = 0; i < 60; i++) turn.emit({ type: 'message', id: `m${turn.n}-${i}`, text: `line ${i}`, delta: `line ${i}`, done: true });
+    };
+    await m.runtime.reply(session.id, 'Go on with PROJ-482');
+    await m.settle();
+    await m.held.run();
+    const l = laptop(service, keys);
+    await l.sync.run();
+    const cardIn = async () => (await l.sync.conversation(session.id))?.messages.find((x) => x.suggestion?.kind === 'tag')?.suggestion;
+    expect(await cardIn()).toMatchObject({ state: 'open' });
+    const head = async () => (await l.db.listAccountSessions()).find((h) => h.id === session.id)!;
+    const before = await head();
+    expect(before.chunks).toBe(2);
+    const card = (await cardIn())!;
+
+    // Answered on the Mac mini while the session is at rest: nothing but that message changes.
+    await m.runtime.suggestions.answer(session.id, card.id, 'tag');
+    await m.settle();
+    await m.held.run();
+    await l.sync.run();
+    const after = await head();
+    expect(after.lastActivityAt).toBe(before.lastActivityAt);
+    expect(after.messages).toBe(before.messages);
+    expect(after.marks![0]).not.toBe(before.marks![0]);
+    expect(after.marks![1]).toBe(before.marks![1]);
+    const reads = vi.spyOn(HeldApi.prototype, 'readRecords');
+    expect(await cardIn()).toMatchObject({ state: 'answered' });
+    // Only the changed chunk was read.
+    expect(reads.mock.calls.map((c) => c[0].length)).toEqual([1]);
+    reads.mockRestore();
   });
 
   it('reads every conversation that is behind its head in the background, a few at a time', async () => {

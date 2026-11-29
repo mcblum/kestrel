@@ -10,6 +10,21 @@ import { TwoLineMenu } from './controls/TwoLineMenu.tsx';
 import { usePresetText } from './controls/usePresetText.ts';
 import { SettingSection } from './SettingHelp.tsx';
 import '../styles/roles.css';
+import { showLocal } from '../route.ts';
+import { REVIEW_ROUNDS_ANCHOR } from './ReviewRoundsSetting.tsx';
+
+/** Settings → Workflow, at its Review rounds part. */
+function openReviewRounds(): void {
+  showLocal({ kind: 'settings', section: 'workflow' });
+  // The page is drawn on the next frames: the part is scrolled to once it is there.
+  let tries = 0;
+  const scroll = () => {
+    const part = document.getElementById(REVIEW_ROUNDS_ANCHOR);
+    if (part) part.scrollIntoView({ block: 'start' });
+    else if (++tries < 20) requestAnimationFrame(scroll);
+  };
+  requestAnimationFrame(scroll);
+}
 
 const ROW_MORE: Record<RoleRow, string> = {
   orchestrate: 'A session that hands work to other sessions leads them: it moves to the first of these on its own agent, from its next turn. A session keeps its agent, and one whose model you picked yourself keeps that.',
@@ -108,6 +123,15 @@ export function WhoDoesWhatSetting({ value: stored, onChange, onCreate, canCreat
             <input type="checkbox" checked={stored.reviewAuto === true} disabled={rowList(stored, 'review').length === 0} onChange={(e) => onChange({ ...stored, reviewAuto: e.target.checked })} />
             Start a review on its own when a session opens a pull request or asks for one
           </label>
+        </div>
+        <div className="roles-wide">
+          <p className="settings-help">
+            The number of automated review rounds can be changed in{' '}
+            <a href="#/settings/workflow" onClick={(e) => (e.preventDefault(), openReviewRounds())}>
+              Workflow
+            </a>
+            .
+          </p>
         </div>
         <div className="roles-label plain"><label htmlFor="who-instruction">In your own words</label></div>
         <div className="roles-wide">

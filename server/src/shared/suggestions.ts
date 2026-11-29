@@ -95,6 +95,11 @@ export interface Suggestion {
   opens?: string;
   /** A web address the line names (a pull request that was opened): drawn as a link beside the line, not in its text. */
   link?: string;
+  /**
+   * Answered, and its work still under way (a move): `line` says what is being done ("Moving to Docs…") and is drawn as
+   * in progress. It goes once the work ends, and the line then says what happened. Absent from older servers.
+   */
+  working?: true;
 }
 
 /** A suggestion's message id in the conversation. */

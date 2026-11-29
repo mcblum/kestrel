@@ -4,7 +4,7 @@
 // land on the reviewer's message the findings came from.
 import type { ReviewEnd } from '@kestrel/server/round-findings';
 import { openSession } from './route.ts';
-import { act, call, messageFocus } from './store.ts';
+import { act, bringBackCard, call, messageFocus, putAwayCard } from './store.ts';
 import { toasts } from './toasts.ts';
 
 /** Open the reviewer's session, at its message `at` when given. */
@@ -23,13 +23,30 @@ async function endAction(sessionId: string, cardId: string, action: EndAction, f
   return done === true;
 }
 
+/**
+ * The review-end card's actions (Matt, 2026-11-28: optimistic UI). What makes the card leave puts it away here at
+ * once; a refusal brings it back, its reason in the error line.
+ */
 export const reviewEndActions = {
-  /** Ask the author, in one message, to fix the findings chosen. */
-  fix: (sessionId: string, cardId: string, findingIds: readonly string[]) => endAction(sessionId, cardId, 'fix', findingIds),
-  /** Carry on: the card leaves the foot of the conversation. Said in a toast, with Undo. */
+  /**
+   * Ask the author, in one message, to fix the findings chosen. `leaves`: nothing would be left to decide on the card
+   * then (`reviewEndDecided`), so it goes at once, as the server closes it.
+   */
+  async fix(sessionId: string, cardId: string, findingIds: readonly string[], leaves: boolean): Promise<boolean> {
+    if (leaves) putAwayCard(cardId);
+    const done = await endAction(sessionId, cardId, 'fix', findingIds);
+    if (!done) bringBackCard(cardId);
+    return done;
+  },
+  /** Carry on, and the card's x: the card leaves the foot of the conversation at once. Said in a toast, with Undo. */
   async close(sessionId: string, cardId: string): Promise<void> {
-    if (await endAction(sessionId, cardId, 'close')) toasts.show('Review findings put away. They stay on the round cards.', () => void endAction(sessionId, cardId, 'reopen'));
+    putAwayCard(cardId);
+    if (await endAction(sessionId, cardId, 'close')) toasts.show('Review findings put away. They stay on the round cards.', () => void reviewEndActions.reopen(sessionId, cardId));
+    else bringBackCard(cardId);
   },
   /** Bring the card back above the message box. */
-  reopen: (sessionId: string, cardId: string) => endAction(sessionId, cardId, 'reopen'),
+  reopen: (sessionId: string, cardId: string) => {
+    bringBackCard(cardId);
+    return endAction(sessionId, cardId, 'reopen');
+  },
 };

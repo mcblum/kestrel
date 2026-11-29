@@ -51,6 +51,25 @@ export interface Pressed {
   opens?: string;
   /** A web address the line names (`Suggestion.link`). */
   link?: string;
+  /**
+   * Work that carries on after the answer (a move, which fetches, makes a worktree and copies files): the card
+   * settles at once with `line` as its in-progress line (`Suggestion.working`), the press returns, and this runs
+   * behind it (Matt, 2026-11-28: optimistic UI). What `run` resolves with becomes the card's line; when it throws,
+   * Refused or not, `failed` gets the reason and gives the line, and may leave the reason in the conversation.
+   */
+  after?: PressedAfter;
+}
+
+/** What a kind reads of the session to say what became of work that was cut off (`SuggestionKind.interrupted`). */
+export interface InterruptedSession {
+  startedIn: string | null;
+  branch: string | null;
+}
+
+/** The part of a press that carries on after the answer (`Pressed.after`). */
+export interface PressedAfter {
+  run(): Promise<string>;
+  failed(reason: string): string | Promise<string>;
 }
 
 export interface SuggestionKind {
@@ -60,6 +79,11 @@ export interface SuggestionKind {
   /** Raised by Kestrel only: the `suggest` tool refuses it. */
   readonly kestrelOnly?: boolean;
   propose(ctx: KindContext, payload: Record<string, unknown>): Promise<Proposal>;
+  /**
+   * The line of a card whose work (`Pressed.after`) was cut off because Kestrel stopped: what became of it, read from
+   * the session as it is now. Without one the card says only that it was interrupted.
+   */
+  interrupted?(suggestion: Suggestion, session: InterruptedSession): string;
   /**
    * `picks`: what the user chose on a card that has `picks`; absent when the answer sent none. `toggles`: the
    * ids of the pressed button's `toggles` that were ticked; absent when the answer sent none (an older client).

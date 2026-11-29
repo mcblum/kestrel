@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from '../model.ts';
 import { BYPASS_FROM_ELSEWHERE } from './connect-ops.ts';
-import { ASKING, asStartChoices, cannotStartOn, cloneOn, computerOptions, computersOf, defaultComputer, doesNotHave, modelOptionsOf, notThereYet, projectAfterSwitch, projectOn, projectsOn, remoteMode, remoteBypass, remoteRunningModes, remoteRunningNote, startingOn, startMayHaveHappened, statusOf, type ComputerStatus } from './start-computer.ts';
+import { ASKING, asStartChoices, cannotStartOn, cloneOn, computerOptions, computersOf, defaultComputer, doesNotHave, modelOptionsOf, notThereYet, projectAfterSwitch, projectOn, projectsOn, remoteMode, remoteBypass, remoteRunningModes, remoteRunningNote, startMayHaveHappened, statusOf, type ComputerStatus, startKeyOf } from './start-computer.ts';
 import type { RemoteStartChoices } from '../remote-starts/session-start.ts';
 
 const MINI = { id: 'mini', name: 'Mac mini' };
@@ -141,7 +141,6 @@ describe('a project the computer chosen would clone (item 64)', () => {
   it('says each of its words once', () => {
     expect(doesNotHave('Mac mini', 'Docs')).toBe('Mac mini does not have Docs. Clone it there first, or pick a project it has.');
     expect(notThereYet('Worker node 1')).toBe('Not on Worker node 1 yet; it is cloned when the session starts.');
-    expect(startingOn('Worker node 1')).toBe('Starting on Worker node 1…');
     expect(startMayHaveHappened('Worker node 1')).toBe('Worker node 1 did not answer in time. If the session started there it will show in the sidebar.');
   });
 
@@ -173,5 +172,17 @@ describe('a worker node behind its desktops (worker-nodes.md 4.2)', () => {
     const bad = asStartChoices({ ...choices(), version: 'latest', update: { to: 'x', state: 'nonsense' } })!;
     expect('version' in bad).toBe(false);
     expect('update' in bad).toBe(false);
+  });
+});
+
+describe('whether a second Enter is the same start', () => {
+  const sent = { machine: 'mini-1', prompt: 'Fix the build', agent: 'claude', projectId: 'p1', model: 'opus', mode: 'auto', refs: null };
+
+  it('is the same only when nothing of the submission changed', () => {
+    expect(startKeyOf({ ...sent })).toBe(startKeyOf(sent));
+    expect(startKeyOf({ ...sent, refs: undefined })).toBe(startKeyOf(sent));
+    for (const changed of [{ prompt: 'Fix the build and the tests' }, { machine: 'node-2' }, { projectId: null }, { agent: 'codex' }, { model: 'sonnet' }, { mode: 'ask' }, { refs: { draftId: 'd1', attachments: ['a1'] } }]) {
+      expect(startKeyOf({ ...sent, ...changed })).not.toBe(startKeyOf(sent));
+    }
   });
 });

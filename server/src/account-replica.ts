@@ -63,6 +63,13 @@ export function machineCards(records: readonly { key: string; value: string }[])
 
 export class AccountReplica {
   private readonly headListeners = new Set<(heads: readonly AccountHead[]) => void>();
+  /**
+   * Sessions this computer is starting on another computer whose head is still the one it made (`started`), and whose
+   * start is not answered yet (`answered`). In memory: such a head outlasts a whole reading of the feed, which cannot
+   * have that computer's head yet, and one whose start failed is taken back (`withdraw`). Once answered, or after a
+   * restart, it is an ordinary head, replaced by that computer's and dropped by a whole reading without it, as before.
+   */
+  private readonly provisional = new Set<string>();
 
   constructor(
     private readonly db: Persistence,
@@ -103,7 +110,14 @@ export class AccountReplica {
    */
   async apply(batch: ReplicaBatch): Promise<boolean> {
     let written: AccountHead[] = [];
+    // The provisional marks this write clears, given back if it does not commit: the stored row is then still the one
+    // made here, and a withdrawal must still find it its own.
+    const cleared: string[] = [];
+    const giveBack = () => {
+      for (const id of cleared.splice(0)) this.provisional.add(id);
+    };
     const differs = await this.db.transaction(async (tx) => {
+     try {
       const [stored, records] = await Promise.all([tx.listAccountSessions(), tx.listAccountRecords()]);
       const before = new Map(stored.map((h) => [h.id, h]));
       const cards = new Map(machineCards(records).map((c) => [c.id, c]));
@@ -118,6 +132,9 @@ export class AccountReplica {
         // A session belongs to the machine that first said it runs it: another machine never takes it over.
         if (was && was.runsOn !== head.runsOn) continue;
         given.add(head.id);
+        // That computer's own head is here: the one made for the start is an ordinary head from this write on, so a
+        // withdrawal queued behind this transaction finds nothing of its own to take back.
+        if (this.provisional.delete(head.id)) cleared.push(head.id);
         if (!was || JSON.stringify(was) !== JSON.stringify(head)) puts.push(head);
         const card = cards.get(machine.id);
         if (!card || card.name !== machine.name) {
@@ -132,7 +149,8 @@ export class AccountReplica {
         any = true;
       }
       const gone = new Set(batch.gone.filter((id) => before.has(id) && !given.has(id)));
-      for (const was of stored) if (!keep.has(was.runsOn) || (batch.whole && !given.has(was.id))) gone.add(was.id);
+      // A head this computer made for a start not answered yet is not dropped by a whole reading: that computer has not uploaded it yet.
+      for (const was of stored) if (!keep.has(was.runsOn) || (batch.whole && !given.has(was.id) && !this.provisional.has(was.id))) gone.add(was.id);
 
       if (puts.length > 0) await tx.putAccountSessions(puts);
       written = puts;
@@ -142,26 +160,67 @@ export class AccountReplica {
       }
       if (batch.mark) await tx.putAccountRecord(FEED, JSON.stringify(batch.mark));
       return any || puts.length + gone.size > 0;
+     } catch (error) {
+      // Before the transaction ends, so a write waiting its turn behind this one sees the marks as they were.
+      giveBack();
+      throw error;
+     }
+    }).catch((error: unknown) => {
+      // The commit itself failed.
+      giveBack();
+      throw error;
     });
+    // That computer's own head replaced the one made here: it is an ordinary head from now on.
+    for (const { head } of batch.heads) this.provisional.delete(head.id);
+    for (const id of batch.gone) this.provisional.delete(id);
     if (differs) this.changed();
     if (written.length > 0) for (const listener of this.headListeners) listener(written);
     return differs;
   }
 
   /**
-   * A session this computer just started on another computer (remote-start.ts): its head as the start's answer
-   * says, until that computer's own head arrives through the feed and replaces it. Never over a head already held.
+   * A session this computer is starting on another computer (remote-start.ts): its head as made here, from the
+   * moment Enter is pressed under the id this computer made (Matt, 2026-11-28, Option A), and again as the start's
+   * answer says, until that computer's own head arrives through the feed and replaces it. Never over a head that
+   * computer uploaded.
    */
   async started(machine: MachineCard, head: AccountHead): Promise<void> {
-    let written: AccountHead[] = [];
     const differs = await this.db.transaction(async (tx) => {
       const [stored, records] = await Promise.all([tx.listAccountSessions(), tx.listAccountRecords()]);
-      if (stored.some((h) => h.id === head.id)) return false;
+      const held = stored.find((h) => h.id === head.id);
+      if (held && !this.provisional.has(head.id)) return false;
+      if (held && JSON.stringify(held) === JSON.stringify(head)) return false;
       if (!machineCards(records).some((c) => c.id === machine.id)) await tx.putAccountRecord(MACHINE + machine.id, JSON.stringify({ id: machine.id, name: machine.name } satisfies MachineCard));
       await tx.putAccountSessions([head]);
+      this.provisional.add(head.id);
       return true;
     });
     if (differs) this.changed();
+  }
+
+  /**
+   * A start that was refused, or not answered: the head made for it here is taken back, so a failed start never leaves
+   * a session listed. A head that computer uploaded meanwhile (the start did happen) stays.
+   */
+  async withdraw(sessionId: string): Promise<void> {
+    // Decided inside the write, in turn with the feed's own (`apply`): a head that computer uploaded while this waited stays.
+    const taken = await this.db.transaction(async (tx) => {
+      if (!this.provisional.delete(sessionId)) return false;
+      await tx.deleteAccountSessions([sessionId]);
+      await tx.deleteAccountRecord(DETAIL + sessionId);
+      return true;
+    });
+    if (taken) this.changed();
+  }
+
+  /** The start was answered: the head made for it is an ordinary head from now on (see `provisional`). */
+  answered(sessionId: string): void {
+    this.provisional.delete(sessionId);
+  }
+
+  /** Whether the head held for `sessionId` is one this computer made for a start not answered yet. */
+  isProvisional(sessionId: string): boolean {
+    return this.provisional.has(sessionId);
   }
 
   /** Signed out: nothing of the account stays. */

@@ -84,6 +84,7 @@ import { ColourPrefs } from './colours/prefs.ts';
 import { execRunner } from './pull-requests/github.ts';
 import type { ReviewRequest } from './shared/review-requests.ts';
 import { moveKind } from './suggestions/move-kind.ts';
+import { moveFailed } from './shared/session-move.ts';
 import { ARCHIVE_KIND, archiveKind } from './suggestions/archive-kind.ts';
 import { archiveSessionKind } from './suggestions/archive-session-kind.ts';
 import { TICKET_KIND, ticketKind } from './suggestions/ticket-kind.ts';
@@ -314,6 +315,7 @@ export class SessionRuntime implements McpSessions {
       messages: (id) => this.records.get(id)?.messages ?? [],
       showCard: (id, card) => this.showCard(id, card),
       send: (id, text) => this.reply(id, text),
+      findingsChanged: (id, cardId) => this.reviewEnds.findingsChanged(id, cardId),
     });
     this.reviewEnds = new ReviewEndActions({
       messages: (id) => this.records.get(id)?.messages ?? [],
@@ -373,6 +375,7 @@ export class SessionRuntime implements McpSessions {
             return session ? this.moveRefusal(session) : 'No such session.';
           },
           move: (id, projectId, folderId) => this.delegation.moveNow(id, projectId, folderId),
+          failed: (id, where, reason) => this.notice(id, moveFailed(where, reason), 'error'),
         }),
         ticketKind({
           ticketOf: (id) => this.tickets.ticketOf(id),
@@ -1189,7 +1192,12 @@ export class SessionRuntime implements McpSessions {
 
   /** The live record, loaded from storage when the session predates this server run (runtime/bring-up.ts). */
   async recordFor(session: Session): Promise<Live | null> {
-    return this.records.get(session.id) ?? loadRecord(this.host, session);
+    const held = this.records.get(session.id);
+    if (held) return held;
+    const loaded = await loadRecord(this.host, session);
+    // A card whose work was under way when Kestrel last stopped is settled now: nothing is carrying it on.
+    if (loaded) this.suggestions.interrupted(session, loaded.messages);
+    return loaded;
   }
 
   /** A plain folder has no worktree, so two editing sessions would trample each other. */

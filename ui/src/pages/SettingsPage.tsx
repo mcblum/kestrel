@@ -32,6 +32,7 @@ import { GlobalEnvSetting } from '../components/EnvSetting.tsx';
 import { OpenInSetting } from '../components/OpenInSetting.tsx';
 import { SandboxAllowSetting } from '../components/SandboxAllowSetting.tsx';
 import { DelegationLimitsSetting } from '../components/DelegationLimitsSetting.tsx';
+import { ReviewRoundsSetting } from '../components/ReviewRoundsSetting.tsx';
 import { CommitSigningSetting } from '../components/CommitSigningSetting.tsx';
 import { CrashReportsSetting } from '../components/CrashReportsSetting.tsx';
 import { UpdateChannelSetting } from '../components/UpdateChannelSetting.tsx';
@@ -138,6 +139,7 @@ function Workflow() {
       <h1>Workflow</h1>
       <ProjectEditsSetting />
       <DelegationLimitsSetting />
+      <ReviewRoundsSetting />
       <CommandsKeptSetting />
       <TagSuggestionSettings />
       <KnowledgeSetting />

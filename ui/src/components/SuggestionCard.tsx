@@ -7,7 +7,9 @@
 // A card with `picks` (a tag card) also draws the names to choose (SuggestionPicks.tsx) and sends what
 // is chosen with the buttons that take it. A button with `toggles` (Autopilot's Turn on) draws its choices as one
 // group of checkboxes and sends the ticked ones with the answer. A card about a pull request the store already holds as merged
-// or closed is not drawn (shared/request-cards.ts); the server withdraws it.
+// or closed is not drawn (shared/request-cards.ts); the server withdraws it. The x puts the card away at once
+// (the store's `putAway`), before the server answers, and is never refused. A card whose work carries on after
+// the answer (a move) leaves its line drawn as in progress until the work ends.
 import { memo, useMemo, useState } from 'react';
 import { Lightbulb, X } from 'lucide-react';
 import type { ChatMessage } from '@kestrel/server/model';
@@ -50,7 +52,7 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
             +{waiting}
           </span>
         )}
-        <button type="button" className="suggestion-x" aria-label="Not now" title="Not now" disabled={busy} onClick={() => void run(() => suggestionActions.dismiss(sessionId, suggestion.id))}>
+        <button type="button" className="suggestion-x" aria-label="Not now" title="Not now" onClick={() => void suggestionActions.dismiss(sessionId, suggestion.id)}>
           <X aria-hidden />
         </button>
       </div>
@@ -103,7 +105,8 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
 /** The open suggestion of a session, above the message box; nothing when there is none (or the server is older). */
 export const SuggestionDock = memo(function SuggestionDock({ sessionId, messages }: { sessionId: string; messages: readonly ChatMessage[] | undefined }) {
   const pullRequests = useApp((s) => s.pullRequests);
-  const shown = useMemo(() => shownSuggestion(messages, (s) => requestCardGone(s, pullRequests.get(cardSession(s))) === null), [messages, pullRequests]);
+  const putAway = useApp((s) => s.putAway);
+  const shown = useMemo(() => shownSuggestion(messages, (s) => !putAway.has(s.id) && requestCardGone(s, pullRequests.get(cardSession(s))) === null), [messages, pullRequests, putAway]);
   if (!shown) return null;
   return <Card key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} waiting={shown.waiting} />;
 });
@@ -118,8 +121,8 @@ export const SuggestionLine = memo(function SuggestionLine({ sessionId, suggesti
     setBusy(false);
   };
   return (
-    <div className="suggestion-line" role="note">
-      <Lightbulb aria-hidden />
+    <div className={`suggestion-line${suggestion.working ? ' working' : ''}`} role="note" aria-busy={suggestion.working ? true : undefined}>
+      {suggestion.working ? <span className="working-pulse" aria-hidden /> : <Lightbulb aria-hidden />}
       <span>{suggestion.line}</span>
       {suggestion.opens && (
         <button type="button" className="suggestion-undo" onClick={(e) => openSession(suggestion.opens!, e.metaKey || e.ctrlKey)}>

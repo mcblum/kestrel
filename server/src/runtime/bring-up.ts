@@ -13,6 +13,7 @@ import type { DraftRefs } from '../attachments/store.ts';
 import type { ChildOrigin } from '../delegation.ts';
 import { baseOf, type WorktreeStart } from '../git.ts';
 import type { ReviewMark } from '../shared/review-requests.ts';
+import { isSessionIdShape, SESSION_ID_SHAPE_REFUSAL, SESSION_ID_TAKEN_REFUSAL } from '../shared/session-id.ts';
 import { AGENT_LABEL, type Agent, type Project, type ProjectFolder, type Session, type SessionSettings } from '../model.ts';
 import { attachmentsLabel } from '../shared/attachments.ts';
 import { readUsage } from '../shared/details.ts';
@@ -29,6 +30,12 @@ import { newRecord, type Live } from './record.ts';
 import { Abandoned, prepareWorkdir, type CloneStart, type Launch } from './workdir.ts';
 
 export interface StartRequest {
+  /**
+   * The session's id, made by the device that asked for the start (a start from another computer of the account; Matt,
+   * 2026-11-28, Option A): refused when it is not in the shape ids are made in or already names a session here
+   * (shared/session-id.ts). Made here when absent.
+   */
+  id?: string;
   agent: Agent;
   projectId: string | null;
   /** Which of the project's directories; its default when absent. */
@@ -94,7 +101,7 @@ export async function startSession(host: BringUpHost, req: StartRequest): Promis
 
   if (project && req.base && req.rememberBase) await host.startBase.remember(project.id, req.base);
   const base = project ? effectiveBase(req.base, await host.startBase.remembered(project.id), 'current') : undefined;
-  const id = randomUUID();
+  const id = req.id === undefined ? randomUUID() : givenId(req.id, state);
   const attachments = host.attachments.claim(id, req.draft);
   const title = req.title ?? titleFrom(prompt || attachmentsLabel(attachments)); // files alone: titled by their names
   if (req.purpose && project) throw new Refused('A session from Set up this computer starts with no project.');
@@ -116,6 +123,13 @@ export async function startSession(host: BringUpHost, req: StartRequest): Promis
     throw new Refused(`The session was created but the agent could not be started: ${failed}`);
   }
   return session;
+}
+
+/** A session id another device made: used as it is, once it is in the shape ids are made in and names no session here. */
+function givenId(id: string, state: { sessions: readonly { id: string }[]; archived: { sessions: readonly { id: string }[] } }): string {
+  if (!isSessionIdShape(id)) throw new Refused(SESSION_ID_SHAPE_REFUSAL);
+  if ([...state.sessions, ...state.archived.sessions].some((s) => s.id === id)) throw new Refused(SESSION_ID_TAKEN_REFUSAL);
+  return id;
 }
 
 /**

@@ -42,6 +42,7 @@ import type { ProbeResult } from './mcp-servers/probe.ts';
 import { projectScriptsRoute } from './project-scripts/api.ts';
 import { commandsKeptRoute } from './commands-kept/api.ts';
 import { delegationLimitsRoute } from './limits-api.ts';
+import { reviewRoundsRoute } from './review-rounds.ts';
 import { quitCheckNow } from './quit-check-now.ts';
 import { commitSigningRoute } from './commit-signing/api.ts';
 import { crashReportsRoute } from './crash-reports/api.ts';
@@ -297,6 +298,8 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     const title = typeof made.title === 'string' && made.title ? made.title : from.title;
     const { hostId: _guestOf, ...head } = from;
     await workspace.account.started(machine, { ...head, id: made.id, title, state: 'running', note: '', request: null, stopped: undefined, completedAt: undefined, createdAt: now, updatedAt: now, lastActivityAt: now, messages: 0, chunks: 0 });
+    // Made there already: an ordinary head, not one waiting on an answer.
+    workspace.account.answered(made.id);
   }
 
   /** How a session on another computer is acted on there, or null with no account to ask through. */
@@ -319,6 +322,8 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       projects: (await workspace.view()).projects,
       reposOf: (project) => workspace.repos.ofProject(project),
       started: (m, head) => workspace.account.started(m, head),
+      withdraw: (id) => workspace.account.withdraw(id),
+      answered: (id) => workspace.account.answered(id),
       now: Date.now,
       // What it published it offers: where a project it would clone is found (a worker node, item 64).
       offersOf: async (m) => (await workspace.accountOffers.view())[m.id]?.offers ?? null,
@@ -495,6 +500,9 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // Settings → Workflow: the delegation limits (limits-api.ts).
     const limits = await delegationLimitsRoute(parts, method, () => readJson(req), workspace.limits);
     if (limits) return send(req, res, limits.status, limits.body);
+    // Settings → Workflow: how many rounds a review of a session's own work runs (review-rounds.ts).
+    const reviewRounds = await reviewRoundsRoute(parts, method, () => readJson(req), workspace.reviewRounds);
+    if (reviewRounds) return send(req, res, reviewRounds.status, reviewRounds.body);
     // Settings → Workflow: commands and folders always allowed outside the sandbox (sandbox-allow/api.ts).
     const sandboxAllow = runtime ? await sandboxAllowRoute(parts, method, () => readJson(req), runtime.sandboxAllow) : null;
     if (sandboxAllow) return send(req, res, sandboxAllow.status, sandboxAllow.body);

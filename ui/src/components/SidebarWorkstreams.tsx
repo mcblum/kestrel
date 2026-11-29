@@ -22,6 +22,9 @@
 //   - A workstream marked complete leaves the list (Matt, 2026-11-28), so finished work can be put out of the
 //     way without archiving it. While there is one, the heading's far right says how many ("2 completed"); a click
 //     lists them after the open ones, most recent activity first always, and "Hide completed" leaves them out again (the sidebar's `showCompleted`).
+//     They come a page at a time (Matt, 2026-11-29; shared/completed-workstreams.ts): the first page, then a Show more
+//     row that brings in the next in place, as CODE REVIEWS' row looks. One holding the session in front, or whose
+//     page is open, is listed wherever it falls. The heading's count stays the total.
 // Not drawn at all while there is no workstream.
 import { useWorkstreamTint } from '../colours.ts';
 import { useMemo, type ReactNode } from 'react';
@@ -31,6 +34,7 @@ import { arrange } from '@kestrel/server/sidebar';
 import { counted } from '@kestrel/server/toasts';
 import { orderTree } from '@kestrel/server/session-order';
 import { workstreamDots } from '@kestrel/server/status';
+import { COMPLETED_PAGE, completedListed } from '@kestrel/server/completed-workstreams';
 import { byWorkstreamRecency, delegatedText, isComplete, workstreamShape, workstreamSummary } from '@kestrel/server/workstreams';
 import { WORKSTREAM_MIME } from '../labels.ts';
 import { cardTrigger } from '../hoverCardState.ts';
@@ -171,6 +175,7 @@ export function SidebarWorkstreams({ workspace, route, activeId, renderNode }: {
   const workstreams = useMemo(() => arrange(recent ? byWorkstreamRecency(workspace.workstreams, (id) => byId.get(id)) : workspace.workstreams, (w) => w.id, order), [workspace.workstreams, order, recent, byId]);
   const open = useSectionOpen('workstreams');
   const showCompleted = useTabs((v) => v.sidebar.showCompleted === true);
+  const pages = useApp((s) => s.completedPages);
   // The complete ones are always most recent first, whatever the session order and wherever one was once dragged.
   const done = useMemo(() => byWorkstreamRecency(workspace.workstreams.filter(isComplete), (id) => byId.get(id)), [workspace.workstreams, byId]);
   // Every hook is above this: the section stays mounted while the first workstream appears and the last one goes.
@@ -179,7 +184,9 @@ export function SidebarWorkstreams({ workspace, route, activeId, renderNode }: {
   const completed = done.length;
   // Those still open first, in their order (a drag reorders among them); then, while they are shown, the complete ones.
   const stillOpen = workstreams.filter((w) => !isComplete(w));
-  const listed = showCompleted ? [...stillOpen, ...done] : stillOpen;
+  // A page at a time; the one holding the session in front, or whose page is open, wherever it falls.
+  const page = completedListed(done, pages, (w) => w.id === shown || (activeId !== null && w.sessionIds.includes(activeId)));
+  const listed = showCompleted ? [...stillOpen, ...page.shown] : stillOpen;
   const present = stillOpen.map((w) => w.id);
   return (
     <>
@@ -195,6 +202,12 @@ export function SidebarWorkstreams({ workspace, route, activeId, renderNode }: {
         }
       />
       {open && listed.map((w) => <WorkstreamBlock key={w.id} workstream={w} present={present} reorders={!isComplete(w)} onPage={shown === w.id} activeId={activeId} workspace={workspace} renderNode={renderNode} />)}
+      {open && showCompleted && page.left > 0 && (
+        <button type="button" className="side-link review-more" title={`List the next ${counted(Math.min(page.left, COMPLETED_PAGE), 'completed workstream')}`} onClick={() => actions.showMoreCompleted(true)}>
+          <span className="link-label">Show more</span>
+          <span className="link-count">{page.left} more</span>
+        </button>
+      )}
     </>
   );
 }

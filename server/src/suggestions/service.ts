@@ -14,9 +14,12 @@ import { cardSession, isRequestCard } from '../shared/request-cards.ts';
 import { openSuggestions, suggestionsIn, type Suggestion } from '../shared/suggestions.ts';
 import { Refused } from '../workspace.ts';
 import type { SuggestionPrefs } from './prefs.ts';
-import type { Draft, KindContext, Pressed, SuggestionKind, SuggestionRegistry } from './registry.ts';
+import type { Draft, InterruptedSession, KindContext, Pressed, PressedAfter, SuggestionKind, SuggestionRegistry } from './registry.ts';
 
 /** What the model reads when its suggestion is shown. */
+/** The line of a card whose work was cut off by Kestrel stopping, when its kind has nothing more exact to say. */
+export const INTERRUPTED_LINE = 'Interrupted: Kestrel stopped before this finished';
+
 export const SHOWN_TEXT = 'Shown to the user as an optional suggestion. It does not wait for them: carry on with the work, and do not ask about it in your reply.';
 
 /** What the suggestions need from the runtime. */
@@ -44,6 +47,15 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 export class Suggestions {
   private readonly chains = new Map<string, Promise<unknown>>();
+  /**
+   * The cards a button or the x was pressed on in this run, so the other does not press as well. An id leaves only
+   * when the press was refused (the card is still open and may be pressed again).
+   */
+  private readonly pressed = new Set<string>();
+  /** Work that carries on after an answer (`Pressed.after`), until it ends. */
+  private readonly working = new Set<Promise<void>>();
+  /** The cards whose work this server run is carrying on (`carryOn`). */
+  private readonly carrying = new Set<string>();
   private readonly now: () => number;
   private readonly newId: () => string;
   private readonly log: (line: string) => void;
@@ -121,16 +133,35 @@ export class Suggestions {
       if (gone !== null) return this.expire(suggestion, gone);
       if (picks && !suggestion.picks) throw new Refused('That suggestion has nothing to choose from.');
       if (picks && !suggestion.picks!.buttons.includes(button)) throw new Refused('That button does not take a choice.');
-      return this.pressAndShow(ctx, kind, suggestion, button, false, undefined, picks, toggles);
+      // The x was pressed on it meanwhile (it does not wait in line): that answer stands.
+      if (this.pressed.has(suggestion.id)) throw new Refused('That suggestion has already been answered.');
+      return this.pressing(suggestion.id, () => this.pressAndShow(ctx, kind, suggestion, button, false, undefined, picks, toggles));
     });
   }
 
-  /** The card's small x: the kind's "not now". */
-  dismiss(sessionId: string, suggestionId: string): Promise<Suggestion> {
-    return this.serial(sessionId, async () => {
-      const { ctx, suggestion, kind } = await this.open(sessionId, suggestionId);
-      return this.pressAndShow(ctx, kind, suggestion, kind.dismiss, false, 'dismissed');
-    });
+  /**
+   * The card's small x (Matt, 2026-11-28: "x should always work on any card"). On an open card it is the kind's
+   * "not now"; on one already answered, withdrawn or with its work under way it does nothing and is not refused,
+   * so the window just stops showing it. It does not wait behind a button pressed in the same session, and a kind
+   * that cannot take its "not now" still has its card put away. What the card was about is never undone here.
+   */
+  async dismiss(sessionId: string, suggestionId: string): Promise<Suggestion> {
+    const { ctx, suggestion } = await this.find(sessionId, suggestionId);
+    if (suggestion.state !== 'open' || this.pressed.has(suggestion.id)) return suggestion;
+    const kind = this.deps.registry.get(suggestion.kind);
+    if ('reason' in kind) return this.putAway(suggestion, undefined);
+    try {
+      return await this.pressing(suggestion.id, () => this.pressAndShow(ctx, kind, suggestion, kind.dismiss, false, 'dismissed'));
+    } catch (error) {
+      this.log(`the x of a "${kind.kind}" suggestion in session ${sessionId} put it away without its "not now": ${message(error)}`);
+      this.pressed.add(suggestion.id);
+      return this.putAway(suggestion, kind.dismiss);
+    }
+  }
+
+  /** Resolves when the work carried on after answers (`Pressed.after`) has ended. For tests. */
+  async idle(): Promise<void> {
+    while (this.working.size > 0) await Promise.all([...this.working]);
   }
 
   /** Undo on the line an answered suggestion left. */
@@ -203,15 +234,82 @@ export class Suggestions {
       pressed = await kind.press(ctx, suggestion, button, picks, toggles);
     } catch (error) {
       if (error instanceof Refused) throw error;
-      // The kind can no longer do it (the session was archived, say): the card goes, and the user is told.
-      this.host.show(suggestion.sessionId, { ...suggestion, state: 'expired', answeredAt: this.now(), line: 'Suggestion no longer applies' });
-      throw new Refused(`That suggestion no longer applies: ${message(error)}`);
+      // The kind can no longer do it (the session was archived, say): the card goes, and its line says why, so the
+      // reason is not lost when whoever pressed has stopped waiting (another computer's call times out).
+      const reason = `That suggestion no longer applies: ${message(error)}`;
+      this.log(`a "${kind.kind}" suggestion in session ${suggestion.sessionId} could not be answered: ${message(error)}`);
+      this.host.show(suggestion.sessionId, { ...suggestion, state: 'expired', answeredAt: this.now(), line: reason });
+      throw new Refused(reason);
     }
     // A card about another session links to it from its line, unless the kind named one of its own.
     const opens = pressed.opens ?? suggestion.about;
-    const settled: Suggestion = { ...suggestion, state: force ?? pressed.state, answer: button, answeredAt: this.now(), line: pressed.line, ...(pressed.undo && kind.undo ? { undo: pressed.undo } : {}), ...(opens ? { opens } : {}), ...(pressed.link ? { link: pressed.link } : {}), ...(auto ? { auto: true } : {}) };
+    const settled: Suggestion = { ...suggestion, state: force ?? pressed.state, answer: button, answeredAt: this.now(), line: pressed.line, ...(pressed.undo && kind.undo ? { undo: pressed.undo } : {}), ...(opens ? { opens } : {}), ...(pressed.link ? { link: pressed.link } : {}), ...(auto ? { auto: true } : {}), ...(pressed.after ? { working: true as const } : {}) };
     this.host.show(suggestion.sessionId, settled);
+    if (pressed.after) this.carryOn(kind, settled, pressed.after);
     return settled;
+  }
+
+  /**
+   * The part of a press that carries on after the answer, behind it: whatever happens, the card's in-progress line
+   * becomes what was done or why not. Never thrown to anyone: the press has already answered.
+   */
+  private carryOn(kind: SuggestionKind, settled: Suggestion, after: PressedAfter): void {
+    const work = (async () => {
+      let line: string;
+      try {
+        line = await after.run();
+      } catch (error) {
+        const reason = message(error);
+        if (!(error instanceof Refused)) this.log(`the work of a "${kind.kind}" suggestion in session ${settled.sessionId} failed: ${reason}`);
+        line = await Promise.resolve(after.failed(reason)).catch((again: unknown) => {
+          this.log(`a "${kind.kind}" suggestion in session ${settled.sessionId} could not say why its work failed: ${message(again)}`);
+          return reason;
+        });
+      }
+      // As the card is now (a later step may have changed it), without its in-progress mark.
+      const now = suggestionsIn((await this.host.messages(settled.sessionId).catch(() => null)) ?? []).find((s) => s.id === settled.id) ?? settled;
+      const { working: _working, ...done } = now;
+      this.host.show(settled.sessionId, { ...done, line, answeredAt: this.now() });
+    })().catch((error: unknown) => this.log(`a "${kind.kind}" suggestion in session ${settled.sessionId} could not be settled: ${message(error)}`));
+    this.working.add(work);
+    this.carrying.add(settled.id);
+    void work.finally(() => {
+      this.working.delete(work);
+      this.carrying.delete(settled.id);
+    });
+  }
+
+  /**
+   * A stored conversation was loaded (the session predates this server run): a card still marked as working has
+   * nothing working on it any more, since that work ended with the process that carried it. Each is settled, with
+   * what its kind says became of it, so no card is left saying "Moving…" for good.
+   */
+  interrupted(session: InterruptedSession, messages: readonly ChatMessage[]): void {
+    for (const s of suggestionsIn(messages)) {
+      if (!s.working || this.carrying.has(s.id)) continue;
+      const kind = this.deps.registry.get(s.kind);
+      const line = ('reason' in kind ? undefined : kind.interrupted?.(s, session)) ?? INTERRUPTED_LINE;
+      const { working: _working, ...done } = s;
+      this.host.show(s.sessionId, { ...done, line, answeredAt: this.now() });
+    }
+  }
+
+  /** A press on this card, marked so the x and a button never both press: the mark goes again when the press is refused. */
+  private async pressing(id: string, press: () => Promise<Suggestion>): Promise<Suggestion> {
+    this.pressed.add(id);
+    try {
+      return await press();
+    } catch (error) {
+      if (error instanceof Refused) this.pressed.delete(id);
+      throw error;
+    }
+  }
+
+  /** The x on a card whose kind could not take it: the card is put away, with no line. */
+  private putAway(suggestion: Suggestion, button: string | undefined): Suggestion {
+    const away: Suggestion = { ...suggestion, state: 'dismissed', answeredAt: this.now(), ...(button ? { answer: button } : {}) };
+    this.host.show(suggestion.sessionId, away);
+    return away;
   }
 
   /** A card withdrawn: it leaves `line`, with a link to the session it was about when that is another. */

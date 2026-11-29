@@ -8,6 +8,7 @@ import type { Role } from './who-does-what.ts';
 import { checkFindings, type Finding } from './findings.ts';
 import type { EarlierFinding } from './round-findings.ts';
 import { ROLE_LABEL } from './who-does-what.ts';
+import { DEFAULT_REVIEW_ROUNDS } from './review-rounds.ts';
 
 export interface Guest {
   /** The session whose worktree it works in. */
@@ -61,7 +62,8 @@ export function handBackText(guest: { title: string; id: string; role: Role; run
 
 // ---- review ----------------------------------------------------------------------------------
 
-export const REVIEW_ROUNDS = 2;
+/** The rounds a review record from before they were kept is read as. A new review's come from the setting (shared/review-rounds.ts). */
+export const REVIEW_ROUNDS = DEFAULT_REVIEW_ROUNDS;
 
 /** Where a review of a session's work stands. Kept with the session whose work it is. */
 export interface Review {

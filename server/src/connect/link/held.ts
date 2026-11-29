@@ -20,7 +20,7 @@ import type { ContextUsage } from '../../shared/context-usage.ts';
 import type { Attachment } from '../../shared/attachments.ts';
 import type { ConnectHeld } from '../../shared/connect.ts';
 import { projectOfSession } from '../../shared/project-groups.ts';
-import { headLabel, HEADS_LIST } from '../../shared/machines.ts';
+import { HEAD_MARKS_MAX, headLabel, HEADS_LIST } from '../../shared/machines.ts';
 import { headLinkOf, headWorkstreamOf } from '../../shared/account-workstreams.ts';
 import type { Workspace } from '../../workspace.ts';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
@@ -153,6 +153,13 @@ interface HeldEntries {
 const hash = (text: string) => createHash('sha256').update(text).digest('base64url').slice(0, 22);
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const activity = (s: SessionView) => Math.max(s.updatedAt, s.lastActivityAt ?? 0);
+/** How many characters of a chunk's hash its head carries as its mark. */
+const MARK_CHARS = 8;
+/**
+ * A head's chunk marks (shared/machines.ts `AccountHead.marks`): the start of each chunk's hash as it was sent, so another
+ * computer reads again a chunk changed in place. None for a session not held yet or with too many chunks.
+ */
+const marksOf = (held: HeldSession | undefined): { marks?: string[] } => (held && held.chunks.length <= HEAD_MARKS_MAX && held.chunks.length === Math.ceil(held.count / CHUNK_MESSAGES) ? { marks: held.chunks.map((h) => h.slice(0, MARK_CHARS)) } : {});
 
 /** The files a conversation names: attachments by id, pictures by file name. */
 function filesOf(messages: readonly ChatMessage[]): { attachments: Attachment[]; images: string[] } {
@@ -352,7 +359,7 @@ export class HeldConversations {
     // A head names another session (the one that started it, its workstream's) only when that session's head is published too.
     const published = new Set([...wanted, ...archivedIds]);
     const entries = await this.entries(state, want, published);
-    const archivedHeads = (await this.entries(state, archived, published)).sessions.map(({ contextNote: _note, ...head }) => ({ ...head, context: null, messages: 0, chunks: 0, archived: true as const }));
+    const archivedHeads = (await this.entries(state, archived, published)).sessions.map(({ contextNote: _note, marks: _marks, ...head }) => ({ ...head, context: null, messages: 0, chunks: 0, archived: true as const }));
     await this.uploadHeads(api, key, desk, [...entries.sessions, ...archivedHeads], tag);
     await this.uploadIndex(api, key, desk, entries, tag);
     await this.uploadLists(api, key, desk.id, state, want, prefs.keptOff, tag);
@@ -452,7 +459,7 @@ export class HeldConversations {
       const projectId = projectOfSession(s);
       const held = this.q.held[s.id];
       const count = held?.count ?? 0;
-      return { id: s.id, title: s.title, agent: s.agent, state: s.state, note: s.note, project: projectId ? { id: projectId, name: projects.get(projectId) ?? '' } : null, ...(s.hostId ? { hostId: s.hostId } : {}), repos: projectId ? (repos.get(projectId) ?? []) : [], filing: s.filing.status, branch: s.branch, request: s.request, ...(s.stopped ? { stopped: true } : {}), ...(s.completedAt !== undefined ? { completedAt: s.completedAt } : {}), createdAt: s.createdAt, updatedAt: s.updatedAt, lastActivityAt: s.lastActivityAt ?? s.updatedAt, messages: count, chunks: Math.ceil(count / CHUNK_MESSAGES), ...(held?.settings ? { settings: held.settings } : {}), ...this.treeOf(s.id, state, workstreams, published), ...this.contextOf(s, contexts) };
+      return { id: s.id, title: s.title, agent: s.agent, state: s.state, note: s.note, project: projectId ? { id: projectId, name: projects.get(projectId) ?? '' } : null, ...(s.hostId ? { hostId: s.hostId } : {}), repos: projectId ? (repos.get(projectId) ?? []) : [], filing: s.filing.status, branch: s.branch, request: s.request, ...(s.stopped ? { stopped: true } : {}), ...(s.completedAt !== undefined ? { completedAt: s.completedAt } : {}), createdAt: s.createdAt, updatedAt: s.updatedAt, lastActivityAt: s.lastActivityAt ?? s.updatedAt, messages: count, chunks: Math.ceil(count / CHUNK_MESSAGES), ...marksOf(held), ...(held?.settings ? { settings: held.settings } : {}), ...this.treeOf(s.id, state, workstreams, published), ...this.contextOf(s, contexts) };
     });
     return { sessions, contexts };
   }
@@ -498,7 +505,7 @@ export class HeldConversations {
   /** The whole list in one record, which the iPhone app reads until it reads heads. */
   private async uploadIndex(api: HeldApi, key: ReadyKey, desk: { id: string; name: string }, { sessions, contexts }: HeldEntries, tag: (label: string) => string): Promise<void> {
     // The model and mode, the link and the workstream are for the other computers' heads only: the index a phone reads is as it was.
-    const content = { v: 1, kind: 'index', desk, sessions: sessions.map(({ settings: _settings, link: _link, workstream: _workstream, ...entry }) => entry), deliveries: this.q.deliveries };
+    const content = { v: 1, kind: 'index', desk, sessions: sessions.map(({ settings: _settings, link: _link, workstream: _workstream, marks: _marks, ...entry }) => entry), deliveries: this.q.deliveries };
     const h = hash(JSON.stringify(content));
     if (h === this.q.indexHash) return;
     await this.put(api, key, tag(`index|${desk.id}`), { ...content, asOf: this.now() }, null, null);

@@ -1,7 +1,7 @@
 // Open tabs and the composer's last choices. The server keeps them (not localStorage), so the
 // Electron window and a browser tab agree. Everything pure lives in @kestrel/server/tabs.
 import { guardLeave } from './unsaved.ts';
-import { DEFAULT_CONTROLS, withScope, activate, openBeside, placement, activateNth, becomeSession, closeTab, isLastOverview, moveTab, openTarget, prune, replaceSession, retargetActive, sanitize, setControls, type Controls, type OpenTarget, type Preselect, type Tab, type TabsState } from '@kestrel/server/tabs';
+import { DEFAULT_CONTROLS, withScope, activate, backToNew, openBeside, placement, activateNth, becomeSession, closeTab, isLastOverview, moveTab, openTarget, prune, replaceSession, retargetActive, sanitize, setControls, type Controls, type OpenTarget, type Preselect, type Tab, type TabsState } from '@kestrel/server/tabs';
 import { rememberPick, rememberPreset, rememberSent, startControls, startFromOf, storedRemembered, withFixed, withStartFrom, type Remembered, type StartFrom, type StickyPick } from '@kestrel/server/sticky-controls';
 import { clampChangesListHeight } from '@kestrel/server/changes-split';
 import { clampContextWidth, clampPaneWidth, clampSimWidth, clampWidth, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, type SidebarPrefs } from '@kestrel/server/sidebar';
@@ -9,7 +9,7 @@ import { activityAt, parseSessionOrder, type SessionOrder } from '@kestrel/serve
 import type { StackWeights } from '@kestrel/server/pane-layout';
 import type { ScopeKind } from '@kestrel/server/scope';
 import { markSeen } from '@kestrel/server/unread';
-import { appStore, call, drafts, setApp, useApp } from './store.ts';
+import { actions, appStore, call, drafts, setApp, useApp } from './store.ts';
 
 export interface TabsView {
   /** False until the saved tabs have been read from the server. */
@@ -65,6 +65,13 @@ async function load() {
  * includes them. Their tabs are not "for a session that no longer exists" in that moment.
  */
 const awaited = new Set<string>();
+/**
+ * Sessions being started on another computer whose start is not answered yet (startThere.ts). Their row is listed at
+ * Enter and may be taken back before the answer reaches this page (a refusal, or a computer from before answering
+ * with an id of its own), so being listed does not end this: only the answer does, which turns the tab back into the
+ * New session tab or points it at the session that was made.
+ */
+const starting = new Set<string>();
 
 /** Tabs for sessions that no longer exist are dropped once the workspace is known. */
 function pruneMissing() {
@@ -73,7 +80,7 @@ function pruneMissing() {
   const listed = new Set(ws.sessions.map((s) => s.id));
   // Once the workspace lists a session we created, it is an ordinary session again.
   for (const id of awaited) if (listed.has(id)) awaited.delete(id);
-  const next = prune(tabsView().state, listed, awaited);
+  const next = prune(tabsView().state, listed, starting.size > 0 ? new Set([...awaited, ...starting]) : awaited);
   if (next !== tabsView().state) setView({ ...tabsView(), state: next });
 }
 
@@ -273,6 +280,34 @@ export const tabActions = {
     const state = becomeSession(tabsView().state, id, sessionId);
     update(controls ? { state, remembered: remembered(controls) } : { state });
   },
+  /** A start on another computer was sent under this id: its tab is kept until `startAnswered`, `backToNew` or `followStart`. */
+  startSent(sessionId: string) {
+    starting.add(sessionId);
+  },
+  /** That computer made the session under the id sent: an ordinary session from here on (awaited until the list has it). */
+  startAnswered(sessionId: string) {
+    starting.delete(sessionId);
+    awaited.add(sessionId);
+  },
+  /**
+   * A start on another computer whose tab became the session at Enter was refused or not answered: the tab that shows
+   * it is the New session tab again, with the choices it was sent with. Answers that tab's id, or null when it was closed.
+   */
+  backToNew(sessionId: string, controls: Controls): string | null {
+    awaited.delete(sessionId);
+    starting.delete(sessionId);
+    const back = backToNew(tabsView().state, sessionId, controls);
+    if (back.tabId) update({ state: back.state });
+    return back.tabId;
+  },
+  /** A computer from before answered a start with an id of its own: the tab showing the id made here shows that one. */
+  followStart(madeHere: string, answered: string): void {
+    awaited.delete(madeHere);
+    starting.delete(madeHere);
+    awaited.add(answered);
+    const state = replaceSession(tabsView().state, madeHere, answered);
+    if (state !== tabsView().state) update({ state });
+  },
   /**
    * The user picked a model, effort, fast mode or mode by hand (a session's controls, a new-session
    * draft, Settings): new sessions start with it from now on (Bypass excepted, see stickyPermission).
@@ -316,7 +351,11 @@ export const tabActions = {
   /** Hide the sidebar, or show it again (⌘B). Remembered across restarts like its width. */
   toggleSidebar: () => update({ sidebar: toggleHidden(tabsView().sidebar) }),
   /** List the completed workstreams in the sidebar, or leave them out. */
-  toggleShowCompleted: () => update({ sidebar: toggleShowCompleted(tabsView().sidebar) }),
+  toggleShowCompleted: () => {
+    // Shown again, they start from the first page.
+    actions.showMoreCompleted(false);
+    update({ sidebar: toggleShowCompleted(tabsView().sidebar) });
+  },
   /** Collapse or expand a sidebar section or group. */
   toggleCollapsed: (key: string) => update({ sidebar: toggleCollapsed(tabsView().sidebar, key) }),
   /** Put a sidebar item beside another (or at the end); `present` is every item shown. */
