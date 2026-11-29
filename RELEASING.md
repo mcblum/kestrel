@@ -38,13 +38,20 @@ job says "Nothing to release" and passes).
 
 | Job | Runner | Starts | What it does |
 |---|---|---|---|
-| `release-notify` | k3s (Linux) | by itself, after the checks | posts to Slack that a release is waiting, tagging Matt, with a link straight to the `release` job |
+| `release-notify` | k3s (Linux) | by itself, after the checks | posts to Slack that a release is waiting (for a beta: that it is under way), tagging Matt, with a link straight to the job that publishes it |
 | `package-node-x64`, `package-node-arm64` | k3s (Linux, x64) | by themselves | build the worker node's bundles into `dist/node` (below, "The worker node's bundles"); "Nothing to release" and pass when no release is due |
-| `release` | the Mac runner (`macos`) | **by hand** | builds, signs and notarizes the Mac app and publishes it, with the node's bundles when the two jobs above made them (`scripts/release/ci-release.sh`) |
+| `release` | the Mac runner (`macos`) | **by hand** | a release (`0.0.34`): builds, signs and notarizes the Mac app and publishes it, with the node's bundles when the two jobs above made them (`scripts/release/ci-release.sh`) |
+| `release-beta` | the Mac runner (`macos`) | by itself, after the checks | a beta (`0.0.34-beta.6`): the same, with no click (Matt, 2026-11-29) |
+
+Both are in every pipeline that changed `app/package.json`, because `rules:` cannot read the version. Each
+starts by asking the version's channel (`version.mjs channel`) and passes, saying "the job for that channel
+publishes it", when it is the other one's: on a beta's pipeline `release` still shows a play button, which
+does nothing.
 
 So: write or finish `whats-new/<version>.md` (below, "Release notes"), bump `version` in `app/package.json` in a merge request, merge it, wait for the Slack message
 (`scripts/release/notify-slack.sh`; the same shape as configuration-management's Cloudflare review
-message), follow its "Start the release" link and press play. A Slack outage, or no webhook set,
+message), follow its "Start the release" link and press play. A beta needs none of that: it publishes as
+soon as the checks pass, and the Slack message says it is releasing. A Slack outage, or no webhook set,
 never holds a release up: the job says where the button is and passes. One release runs at a time
 (`resource_group: release`) and is never cancelled part-way. Its `dist/release` is kept as an
 artifact only when it fails, so a notarized build that failed to publish can be published by
@@ -58,8 +65,9 @@ after a failure is refused too until the instance's maximum artifact size is rai
 making them part of a release is: have them start by themselves on a version bump, have `release`
 take their artifacts (`needs` with `artifacts: true`), and have `ci-release.sh` require them.
 
-`release` is started by hand on purpose, so a person looks before users get an update. To have a
-version bump release with no click, remove `when: manual` and `allow_failure` from the job.
+`release` is started by hand on purpose, so a person looks before every copy gets an update. A beta
+reaches only copies with Get beta versions on, so `release-beta` does not wait. To have a release
+publish with no click too, remove `when: manual` and `allow_failure` from `release`.
 
 What it needs, once:
 
@@ -224,8 +232,8 @@ is on.
 
 1. In the merge request, set `version` in `app/package.json` to the next version with a beta
    number: `0.0.32-beta.1` (then `0.0.32-beta.2`, …; the release itself is `0.0.32`).
-2. Merge. `release-notify` posts "Kestrel 0.0.32-beta.1 (beta channel only) is ready to release".
-3. Press play on `release`. It builds, signs, notarizes, uploads, commits `beta-mac.yml`, checks the
+2. Merge. `release-notify` posts "Kestrel 0.0.32-beta.1 (beta channel only) is releasing".
+3. `release-beta` starts by itself once the checks pass; there is nothing to press. It builds, signs, notarizes, uploads, commits `beta-mac.yml`, checks the
    public beta feed, and ends with:
 
    ```
