@@ -6,10 +6,14 @@ import { activeSince, activityAt, orderTree } from '@kestrel/server/session-orde
 import { sessionDot } from '@kestrel/server/unread';
 import { useApp } from '../store.ts';
 import { statusOf } from '@kestrel/server/status';
+import { useAttentionPrefs } from '../attentionPrefs.ts';
+import { CardRequestIcon } from '../components/CardRequests.tsx';
 import { age, projectName, statusText } from '../labels.ts';
 import { opener, openSession } from '../route.ts';
+import { openRowMenu } from '../components/sidebarMenuTarget.ts';
+import { leadOf } from '@kestrel/server/workstreams';
 import { useMinuteNow } from '../useNow.ts';
-import { canvasCardState, canvasSizes, readCanvasSize, saveCanvasSize, toggleCanvasFocus, type CanvasFocus } from './canvas-controls.ts';
+import { CANVAS_REQUEST_MARKS, canvasCardState, canvasRequestMarks, canvasRequestState, canvasSizes, matchesCanvasFocus, readCanvasSize, saveCanvasSize, toggleCanvasFocus, type CanvasFocus } from './canvas-controls.ts';
 import './session-canvas.css';
 
 const windows = [
@@ -30,6 +34,8 @@ export function SessionCanvas({ sessions, workspace, needs }: {
   const [size, setSize] = useState(readCanvasSize);
   const [focus, setFocus] = useState<CanvasFocus | null>(null);
   const seen = useApp(state => state.seen);
+  const pullRequests = useApp(state => state.pullRequests);
+  const attentionPrefs = useAttentionPrefs();
   const workers = useMemo(() => sessions.filter(s => statusOf(s) === 'working'), [sessions]);
   const cursor = useRef(0);
   const currentWorkers = useRef(workers);
@@ -50,6 +56,11 @@ export function SessionCanvas({ sessions, workspace, needs }: {
     const simulated = activity.get(s.id);
     return [s.id, simulated && simulated > activityAt(s) && statusOf(s) === 'working' ? { ...s, lastActivityAt: simulated } : s];
   })), [sessions, activity]);
+  // A workstream's lead card opens the workstream's menu, as its row does in the sidebar; any other card its session's.
+  const ledWorkstream = useMemo(() => new Map(workspace.workstreams.flatMap(w => {
+    const lead = leadOf(w);
+    return lead ? [[lead, w.id] as const] : [];
+  })), [workspace.workstreams]);
   const forest = useMemo(() => orderTree(buildTree([...byId.keys()], workspace.links), id => byId.get(id), 'recent', []), [byId, workspace.links]);
   const now = useMinuteNow();
   const [minutes, setMinutes] = useState<number>(() => {
@@ -61,15 +72,34 @@ export function SessionCanvas({ sessions, workspace, needs }: {
     ids.some(id => activeSince(byId.get(id)!, now - minutes * 60_000))), [trees, minutes, now, byId]);
   const visible = new Set(shown.flatMap(tree => tree.ids));
   const attention = new Set(needs.map(s => s.id));
-  const counts = { working: 0, attention: 0 };
+  const counts = { working: 0, attention: 0, checks: 0, failed: 0, ready: 0, merged: 0 };
   for (const id of visible) {
     if (attention.has(id)) counts.attention++;
     else if (statusOf(byId.get(id)!) === 'working') counts.working++;
+    const request = canvasRequestState(pullRequests.get(id));
+    if (request) counts[request]++;
   }
   const activeFocus = focus && counts[focus] > 0 ? focus : null;
   useEffect(() => { if (focus && !activeFocus) setFocus(null); }, [focus, activeFocus]);
 
   const grid = useRef<HTMLUListElement>(null);
+  const canvasArea = useRef<HTMLElement>(null);
+  // The dots fill the whole canvas; their origin is the grid's, so card edges still sit on them.
+  useLayoutEffect(() => {
+    const area = canvasArea.current!;
+    const list = grid.current!;
+    const place = () => {
+      const outer = area.getBoundingClientRect();
+      const inner = list.getBoundingClientRect();
+      area.style.setProperty('--dot-x', `${inner.left - outer.left - area.clientLeft + area.scrollLeft}px`);
+      area.style.setProperty('--dot-y', `${inner.top - outer.top - area.clientTop + area.scrollTop}px`);
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(area);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, []);
   const previousLayout = useRef('');
   const positions = useRef(new Map<string, { x: number; y: number }>());
   useLayoutEffect(() => {
@@ -120,20 +150,38 @@ export function SessionCanvas({ sessions, workspace, needs }: {
     const waiting = attention.has(s.id);
     const running = statusOf(s) === 'working';
     const unread = sessionDot(s, seen) === 'unread';
+    const state = canvasCardState(waiting, running, unread);
+    const lookup = pullRequests.get(s.id);
+    const request = canvasRequestState(lookup);
+    const marks = canvasRequestMarks(lookup, attentionPrefs);
     const Icon = waiting ? CircleHelp : CircleCheck;
     return <li key={s.id} style={treeSize ? { '--tree-size': treeSize } as CSSProperties : undefined}>
-      <button type="button" className="canvas-card" data-session={s.id} data-state={canvasCardState(waiting, running, unread)}
-        title={size === 'compact' ? [s.title, s.note].filter(Boolean).join('\n') : undefined} {...opener(newTab => openSession(s.id, newTab))}>
+      <button type="button" className="canvas-card" data-session={s.id} data-state={state}
+        data-match={activeFocus && matchesCanvasFocus(activeFocus, state, request) ? '' : undefined}
+        title={size === 'compact' ? [s.title, s.note].filter(Boolean).join('\n') : undefined} {...opener(newTab => openSession(s.id, newTab))}
+        onContextMenu={event => {
+          event.preventDefault();
+          const workstream = ledWorkstream.get(s.id);
+          openRowMenu(workstream ? 'workstream' : 'session', workstream ?? s.id, { x: event.clientX, y: event.clientY });
+        }}>
         <span className="canvas-meta"><Folder size={12}/><span className="canvas-project">{projectName(s, workspace.projects)}</span><time title={treeActivity === undefined ? 'Session activity' : 'Latest activity in this tree'}>{latest ? 'Most recent · ' : ''}{age(treeActivity ?? activityAt(s), now)}</time></span>
         <strong title={size === 'comfortable' ? s.title : undefined}>{s.title}</strong>
         {(waiting || running) && s.note && <span className="canvas-note" title={s.note}>{s.note}</span>}
+        <span className="canvas-foot">
         <span className="canvas-state">{running ? <span className="working-pulse" aria-hidden /> : <Icon size={13}/>}{waiting ? 'Needs you' : statusText(s)}{unread && !waiting && ' · Unread'}</span>
+        {marks.length > 0 && <span className="canvas-requests">
+          {marks.slice(0, CANVAS_REQUEST_MARKS).map(mark => <span key={mark.number} role="img" aria-label={mark.label} title={mark.label}>
+            <CardRequestIcon tone={mark.tone} alert={mark.alert} running={mark.running} />
+          </span>)}
+          {marks.length > CANVAS_REQUEST_MARKS && <span className="canvas-requests-more" title={marks.slice(CANVAS_REQUEST_MARKS).map(mark => mark.label).join('\n')}>+{marks.length - CANVAS_REQUEST_MARKS}</span>}
+        </span>}
+        </span>
         {running && <span className="canvas-working-border" aria-hidden />}
       </button>
       {node.children.length > 0 && <ul>{node.children.map(child => branch(child))}</ul>}
     </li>;
   }
-  return <section className="session-canvas">
+  return <section className="session-canvas" ref={canvasArea}>
     <div className="column">
       <div className="canvas-filter">
         <div className="canvas-filter-group" role="group" aria-label="Session tree activity window">
@@ -157,6 +205,14 @@ export function SessionCanvas({ sessions, workspace, needs }: {
           onClick={() => setFocus(current => toggleCanvasFocus(current, 'working'))}>{counts.working} working</button>
         <button type="button" aria-pressed={activeFocus === 'attention'} disabled={counts.attention === 0}
           onClick={() => setFocus(current => toggleCanvasFocus(current, 'attention'))}>{counts.attention} need you</button>
+        <button type="button" aria-pressed={activeFocus === 'checks'} disabled={counts.checks === 0}
+          onClick={() => setFocus(current => toggleCanvasFocus(current, 'checks'))}>{counts.checks} running checks</button>
+        <button type="button" aria-pressed={activeFocus === 'failed'} disabled={counts.failed === 0}
+          onClick={() => setFocus(current => toggleCanvasFocus(current, 'failed'))}>{counts.failed} checks failed</button>
+        <button type="button" aria-pressed={activeFocus === 'ready'} disabled={counts.ready === 0}
+          onClick={() => setFocus(current => toggleCanvasFocus(current, 'ready'))}>{counts.ready} ready to merge</button>
+        <button type="button" aria-pressed={activeFocus === 'merged'} disabled={counts.merged === 0}
+          onClick={() => setFocus(current => toggleCanvasFocus(current, 'merged'))}>{counts.merged} merged</button>
       </div>
       {sessions.length > 0 && !shown.length && <p>No session trees active in this window.</p>}
       {!sessions.length && <p>Your sessions will appear here when you start work.</p>}

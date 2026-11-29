@@ -18,10 +18,12 @@ import { openPullRequest } from '../sessionView.ts';
 /** How many of the brought-in requests a card lists before "and N more". */
 export const CARD_REQUEST_LIMIT = 5;
 
-export function CardRequestIcon({ tone, alert = false }: { tone: RequestTone; alert?: boolean }) {
+/** `running`: its checks are running, and a light wash travels over the icon. */
+export function CardRequestIcon({ tone, alert = false, running = false }: { tone: RequestTone; alert?: boolean; running?: boolean }) {
   return (
     <span className={`card-pr-icon pr-tone-${tone}`} aria-hidden>
       <GitPullRequest />
+      {running && <GitPullRequest className="card-pr-wash" />}
       {alert && <X className="row-icon-alert" />}
     </span>
   );

@@ -1,7 +1,17 @@
 .kestrel .overview-switch { flex: none; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-soft); }
 .kestrel .overview-switch button { border: 0; border-radius: 5px; padding: 3px 12px; font: inherit; font-size: 12px; line-height: 16px; color: var(--s-muted); background: transparent; cursor: pointer; }
 .kestrel .overview-switch [aria-pressed=true] { color: var(--s-ink); background: var(--s-paper); box-shadow: 0 1px 4px #0002; }
-.kestrel .session-canvas { --canvas-dot: 16px; flex: 1; overflow: auto; scrollbar-gutter: stable; background: var(--s-bg); }
+.kestrel .session-canvas {
+  --canvas-dot: 16px;
+  flex: 1;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  /* Dots across the whole canvas, scrolling with it, from the grid's origin (--dot-x, --dot-y, set by SessionCanvas). */
+  background: radial-gradient(circle, var(--s-line) 1px, transparent 1px)
+    calc(var(--dot-x, 0px) - var(--canvas-dot) / 2) calc(var(--dot-y, 0px) - var(--canvas-dot) / 2) / var(--canvas-dot) var(--canvas-dot)
+    local,
+    var(--s-bg);
+}
 .kestrel .session-canvas > .column { padding-block-end: var(--canvas-dot); }
 .canvas-summary, .canvas-meta, .canvas-state { display: flex; align-items: center; gap: 8px; }
 .canvas-summary { flex-wrap: wrap; gap: 4px; margin: 8px 0 var(--canvas-dot); }
@@ -25,15 +35,13 @@
   --canvas-elbow-line: var(--elbow-line);
   --focus-text: color-mix(in srgb, var(--s-ink) 60%, var(--s-muted));
   display: grid;
-  /* The background moves with the grid. Card edges share its dot pitch. */
+  /* Card edges share the canvas's dot pitch. */
   width: round(down, 100%, var(--track));
   grid-template-columns: repeat(auto-fit, min(100%, var(--column-min)));
   grid-auto-flow: row dense;
   grid-auto-rows: var(--track);
   column-gap: var(--gap);
   align-items: start;
-  background: radial-gradient(circle, var(--s-line) 1px, transparent 1px)
-    calc(var(--track) / -2) calc(var(--track) / -2) / var(--track) var(--track);
 }
 @supports (width: calc(1px / 1px * 1px)) {
   .canvas-grid {
@@ -109,23 +117,27 @@
 .canvas-project, .canvas-note { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .canvas-meta time { margin-inline-start: auto; white-space: nowrap; }
 .canvas-note { grid-row: 3; font-size: 12px; line-height: 18px; color: var(--s-muted); }
-.canvas-state { grid-row: -2; box-sizing: border-box; height: 100%; color: var(--tone); background: color-mix(in srgb, var(--tone) 10%, transparent); font-size: 11px; padding: 2px 7px; border-radius: 5px; }
+.canvas-state { box-sizing: border-box; height: 100%; color: var(--tone); background: color-mix(in srgb, var(--tone) 10%, transparent); font-size: 11px; padding: 2px 7px; border-radius: 5px; }
+/* The bottom row: the status takes what the request marks leave, and the marks never shrink. */
+.canvas-foot { grid-row: -2; display: flex; align-items: stretch; gap: 8px; width: 100%; min-width: 0; height: 100%; }
+.canvas-state { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
+/* The card's pull requests: the hover card's icon (CardRequestIcon), one per request, at the row's far end. */
+.canvas-requests { flex: none; margin-inline-start: auto; align-self: center; display: flex; align-items: center; gap: 8px; margin-inline-end: 4px; }
+.canvas-requests > span[role=img] { display: inline-flex; }
+.canvas-requests-more { color: var(--s-muted); font-size: 11px; }
 .canvas-grid[data-size=compact] .canvas-note { display: none; }
 .canvas-grid[data-size=compact] .canvas-card strong { font-size: 13px; }
-.canvas-grid[data-focus=working] .canvas-card:not([data-state=working]),
-.canvas-grid[data-focus=attention] .canvas-card:not([data-state=attention]) {
+.canvas-grid[data-focus] .canvas-card:not([data-match]) {
   opacity: .67;
   --focus-text: var(--s-ink);
   --tone: var(--focus-text);
 }
 .canvas-grid[data-focus] :is(.canvas-meta, .canvas-note) { color: var(--focus-text); }
-.kestrel .canvas-grid[data-focus=working] .canvas-card[data-state=working],
-.kestrel .canvas-grid[data-focus=attention] .canvas-card[data-state=attention] {
+.kestrel .canvas-grid[data-focus] .canvas-card[data-match] {
   border-color: var(--tone);
   box-shadow: 0 0 0 1px var(--tone);
 }
-.canvas-grid[data-focus=working] li:has(> .canvas-card:not([data-state=working])),
-.canvas-grid[data-focus=attention] li:has(> .canvas-card:not([data-state=attention])) {
+.canvas-grid[data-focus] li:has(> .canvas-card:not([data-match])) {
   --elbow-line: color-mix(in srgb, var(--s-muted) 16%, transparent);
 }
 /* Start at the card's outer edge, one pixel outside its padding box. */
