@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld('kestrelShell', {
   restartToUpdate: () => ipcRenderer.invoke('kestrel:update-restart'),
   platform: process.platform,
   pickFolder: () => ipcRenderer.invoke('kestrel:pick-folder'),
+  /** The claude.ai export's zips, or their folder, by path ([] when cancelled). */
+  pickExport: () => ipcRenderer.invoke('kestrel:pick-export'),
   /** Where a File the page got from a drop or the file chooser is on disk ('' when it has no path, e.g. pasted). */
   pathForFile: (file) => {
     try {

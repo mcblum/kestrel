@@ -20,6 +20,8 @@ export interface Live {
   agentOutput: string;
   kestrelTools: SessionDetail['kestrelTools'];
   kestrelMissing: string[];
+  /** What of its project's instructions and files the agent was not given at its last start (project-material/across.ts). */
+  projectMissing: string[];
   /** Kestrel's own MCP servers as the agent reported them at its last start. */
   mcpServers: McpServerState[];
   agentSessionId: string | null;
@@ -119,6 +121,7 @@ export function newRecord(stored: Partial<Live> | null, base: string | null): Li
     agentOutput: '',
     kestrelTools: 'unknown',
     kestrelMissing: [],
+    projectMissing: [],
     mcpServers: [],
     agentSessionId: null,
     handle: null,

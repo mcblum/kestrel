@@ -132,6 +132,7 @@ function deskPart(patch: LivePatch): LivePatch {
     ...(patch.slashCommands ? { slashCommands: patch.slashCommands } : {}),
     ...(patch.kestrelTools ? { kestrelTools: patch.kestrelTools } : {}),
     ...(patch.kestrelMissing ? { kestrelMissing: patch.kestrelMissing } : {}),
+    ...(patch.projectMissing ? { projectMissing: patch.projectMissing } : {}),
     ...(patch.mcpServers ? { mcpServers: patch.mcpServers } : {}),
   };
 }
@@ -375,6 +376,7 @@ export class ConnectDispatcher {
   private async messages(sessionId: string): Promise<{ messages: ChatMessage[]; queue: unknown }> {
     const detail = await this.deps.workspace.detail(sessionId);
     if (!detail) throw new Refused('That session is no longer in Kestrel.');
+    this.deps.runtime.imports?.opened(detail.session);
     const overlay = this.deps.runtime.overlay(sessionId);
     return { messages: overlay?.messages ?? detail.messages, queue: overlay?.queue ?? detail.queue };
   }
@@ -402,12 +404,13 @@ export class ConnectDispatcher {
     return this.deps.runtime.attachments.saveDraft(draftId, { name, mediaType }, bytes);
   }
 
-  private async replyTo({ sessionId, text, draftId, attachments, model, permission, effort, fast }: ConnectOpArgs['session.reply']) {
+  private async replyTo({ sessionId, text, draftId, attachments, model, permission, effort, fast, agent }: ConnectOpArgs['session.reply']) {
     await this.session(sessionId);
     // A desktop's message carries its model, effort, fast mode and mode as the window's route takes them (refused from
     // a phone in `answer`, and Bypass by the list's check); a phone's goes on as the session was set at the desk.
     const settings = { ...(model !== undefined ? { model: model.slice(0, 80) } : {}), ...(permission !== undefined ? { permission } : {}), ...(effort !== undefined ? { effort } : {}), ...(fast !== undefined ? { fast } : {}) };
-    const outcome = await this.deps.runtime.reply(sessionId, text, settings, { draft: draftRefs({ draftId, attachments }) });
+    // `agent` matters only to an imported claude.ai chat's first message, which starts a new session with it (runtime/continue-chat.ts).
+    const outcome = await this.deps.runtime.reply(sessionId, text, settings, { draft: draftRefs({ draftId, attachments }), ...(agent ? { agent } : {}) });
     return { outcome };
   }
 

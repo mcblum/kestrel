@@ -14,3 +14,12 @@ export function dataDir(env: Record<string, string | undefined> = process.env, h
   // The packaged app sets this; nothing run from source does.
   return join(home, env.KESTREL_PACKAGED === '1' ? INSTALLED_DIR : DEV_DIR);
 }
+
+/**
+ * Every data folder a Kestrel on this computer may use (the installed app's, a checkout's, and the one
+ * this server runs with): where its worktrees and scratch folders are, so the Import page never offers a
+ * session Kestrel started (shared/foreign-sessions.ts, `isKestrelOwn`).
+ */
+export function kestrelDataDirs(current: string, home: string = homedir()): string[] {
+  return [...new Set([current, join(home, INSTALLED_DIR), join(home, DEV_DIR)])];
+}

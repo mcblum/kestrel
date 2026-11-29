@@ -2,8 +2,9 @@
 // route.ts builds on these, and the sidebar asks `selectsRow` which row the open page belongs to.
 import { DEFAULT_REQUEST_FILTER, isRequestFilter, type RequestFilter } from './pull-request-list.ts';
 
-/** A project page's local tabs. Sessions is the default and has no path of its own. */
-export type ProjectTab = 'sessions' | 'settings';
+/** A project page's local tabs, in the order of its top bar. Sessions is the default and has no path of its own. */
+export const PROJECT_TABS = ['sessions', 'instructions', 'files', 'settings'] as const;
+export type ProjectTab = (typeof PROJECT_TABS)[number];
 /** The sections of a project's Settings tab, in menu order; a path selects the visible section. */
 export const PROJECT_SECTIONS = ['general', 'folders', 'git', 'actions', 'scripts', 'environment', 'agent-setup'] as const;
 export type ProjectSection = (typeof PROJECT_SECTIONS)[number];
@@ -25,13 +26,19 @@ export type View =
   /** `groupId`: the project's group the session was dropped on, which the new session joins. */
   | { kind: 'move'; sessionId: string; projectId: string; groupId?: string }
   | { kind: 'group'; id: string }
-  /** `tab: 'settings'` is the project's Settings tab, `section` the part of it to show. */
-  | { kind: 'project'; id: string; tab?: 'settings'; section?: ProjectSection }
+  /** `tab`: the project's Instructions, Files or Settings tab (none: Sessions); `section` the part of Settings to show. */
+  | { kind: 'project'; id: string; tab?: Exclude<ProjectTab, 'sessions'>; section?: ProjectSection }
   | { kind: 'tag'; id: string }
   /** A workstream's page: what the work is for, its sessions, and what needs the user. */
   | { kind: 'workstream'; id: string }
   /** The Code reviews page: every request the user was asked to review; `filter: 'dismissed'` is the ones they dismissed. */
   | { kind: 'code-reviews'; filter?: 'dismissed' }
+  /**
+   * The Import page: Found (`#/import`, or opened on one project's sessions, `#/import/project/<id>`) or Imported
+   * (`#/import/imported`, or filtered to one project, `#/import/imported/project/<id>`, or to no project with
+   * `IMPORT_NO_PROJECT`, which the sidebar's IMPORTED opens).
+   */
+  | { kind: 'import'; tab?: 'imported'; project?: string }
   /** A request the user was asked to review, by its key (shared/review-requests.ts). */
   | { kind: 'review-request'; id: string }
   /** The Tickets page: open tickets assigned to the user; `filter: 'dismissed'` is the ones they dismissed, `'done'` the held ones they marked done here, `'closed'` the held ones that closed some other way. */
@@ -52,6 +59,9 @@ export const OVERVIEW_VIEW: View = { kind: 'overview' };
 /** The Pull requests page with a filter chosen; the default filter is no filter in the path. */
 export const pullRequestsView = (filter?: RequestFilter): View => (filter && filter !== DEFAULT_REQUEST_FILTER ? { kind: 'pull-requests', filter } : { kind: 'pull-requests' });
 
+/** One of a project's tabs: Sessions has no `tab`. */
+export const projectTab = (id: string, tab: ProjectTab): ProjectView => (tab === 'sessions' ? { kind: 'project', id } : { kind: 'project', id, tab });
+
 /** A project's Settings tab, optionally at one section. */
 export const projectSettings = (id: string, section?: ProjectSection): ProjectView => (section ? { kind: 'project', id, tab: 'settings', section } : { kind: 'project', id, tab: 'settings' });
 
@@ -64,6 +74,7 @@ function parseProject(id: string, c: string | undefined, d: string | undefined):
   // `…/folders` was the folders page (2026-11-15); it is now the Settings tab's Folders section.
   if (c === 'folders') return projectSettings(id, 'folders');
   if (c === 'settings') return projectSettings(id, isSection(d) ? d : undefined);
+  if (c === 'instructions' || c === 'files') return projectTab(id, c);
   return { kind: 'project', id };
 }
 
@@ -89,20 +100,28 @@ export function parseViewPath(path: string): View {
   if (a === 'whats-new') return b && /^\d+\.\d+\.\d+$/.test(b) ? { kind: 'whats-new', release: b } : { kind: 'whats-new' };
   if (a === 'new-project') return b === 'folder' ? { kind: 'new-project', from: 'folder' } : { kind: 'new-project' };
   if (a === 'pull-requests') return pullRequestsView(isRequestFilter(b) ? b : undefined);
+  if (a === 'import' && b === 'imported') return c === 'project' && d ? { kind: 'import', tab: 'imported', project: decodeURIComponent(d) } : { kind: 'import', tab: 'imported' };
+  if (a === 'import') return b === 'project' && c ? { kind: 'import', project: decodeURIComponent(c) } : { kind: 'import' };
   if (a === 'code-reviews') return b === 'dismissed' ? { kind: 'code-reviews', filter: 'dismissed' } : { kind: 'code-reviews' };
   if (a === 'all' && b === 'done') return { kind: 'all', filter: 'done' };
   if (a === 'attention' || a === 'all' || a === 'unscoped') return { kind: a };
   return OVERVIEW_VIEW;
 }
 
+/** The Import page's project filter for the sessions of no project: what the sidebar's IMPORTED opens its Imported tab on. */
+export const IMPORT_NO_PROJECT = 'none';
+
 /** The path of a view, the inverse of `parseViewPath`. */
 export function viewPath(view: View): string {
   if (view.kind === 'project' && view.tab === 'settings') return `#/project/${encodeURIComponent(view.id)}/settings${view.section ? `/${view.section}` : ''}`;
+  if (view.kind === 'project' && view.tab) return `#/project/${encodeURIComponent(view.id)}/${view.tab}`;
   if (view.kind === 'group' || view.kind === 'project' || view.kind === 'tag' || view.kind === 'workstream' || view.kind === 'review-request' || view.kind === 'ticket') return `#/${view.kind}/${encodeURIComponent(view.id)}`;
   if (view.kind === 'settings') return view.section ? `#/settings/${view.section.split('/').map(encodeURIComponent).join('/')}` : '#/settings';
   if (view.kind === 'move') return `#/move/${encodeURIComponent(view.sessionId)}/${encodeURIComponent(view.projectId)}${view.groupId ? `/${encodeURIComponent(view.groupId)}` : ''}`;
   if (view.kind === 'code') return `#/code/${encodeURIComponent(view.sessionId)}/${encodeURIComponent(view.messageId)}/${view.at}`;
   if ((view.kind === 'all' || view.kind === 'code-reviews' || view.kind === 'tickets') && view.filter) return `#/${view.kind}/${view.filter}`;
+  if (view.kind === 'import' && view.tab === 'imported') return view.project ? `#/import/imported/project/${encodeURIComponent(view.project)}` : '#/import/imported';
+  if (view.kind === 'import' && view.project) return `#/import/project/${encodeURIComponent(view.project)}`;
   if (view.kind === 'pull-requests') return view.filter ? `#/pull-requests/${view.filter}` : '#/pull-requests';
   if (view.kind === 'whats-new' && view.release) return `#/whats-new/${view.release}`;
   if (view.kind === 'new-project' && view.from) return `#/new-project/${view.from}`;
@@ -118,6 +137,7 @@ export function containerOf(view: View): View {
   if (view.kind === 'all') return { kind: 'all' };
   if (view.kind === 'pull-requests') return { kind: 'pull-requests' };
   if (view.kind === 'code-reviews') return { kind: 'code-reviews' };
+  if (view.kind === 'import') return { kind: 'import' };
   if (view.kind === 'tickets') return { kind: 'tickets' };
   if (view.kind === 'new-project') return { kind: 'new-project' };
   if (view.kind === 'whats-new') return { kind: 'whats-new' };
@@ -125,7 +145,7 @@ export function containerOf(view: View): View {
 }
 
 /** The local tab a project view shows. */
-export const projectTabOf = (view: View): ProjectTab => (view.kind === 'project' && view.tab === 'settings' ? 'settings' : 'sessions');
+export const projectTabOf = (view: View): ProjectTab => (view.kind === 'project' && view.tab ? view.tab : 'sessions');
 
 /** Whether the open page `open` makes the sidebar row for `row` look selected. */
 export function selectsRow(open: View | null, row: View): boolean {

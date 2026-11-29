@@ -50,3 +50,12 @@ for (const platform of ['darwin', 'win32', 'linux']) {
     assert.deepEqual(sent, ['whats-new']);
   });
 }
+
+for (const platform of ['darwin', 'win32', 'linux']) {
+  test(`${platform}: File has Import…, which sends the page its command`, () => {
+    const sent = [];
+    const file = menuTemplate((c) => sent.push(c), { devTools: false, checkForUpdates: () => undefined, platform }).find((menu) => menu.label === 'File');
+    file.submenu.find((item) => item.label === 'Import…').click();
+    assert.deepEqual(sent, ['import']);
+  });
+}

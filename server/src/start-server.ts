@@ -13,6 +13,7 @@ import type { AgentAdapter } from './agents/types.ts';
 import type { Agent } from './model.ts';
 import type { ConnectStorage } from './shared/connect.ts';
 import type { KestrelConnect } from './connect/link/connect.ts';
+import { NO_PROJECT as NO_HELD_PROJECT } from './connect/link/held.ts';
 import { notesSource } from './whats-new/notes.ts';
 import { WhatsNew } from './whats-new/store.ts';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -207,6 +208,8 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   void runtime.markLostWorktrees().then(() => runtime.pruneWorktrees()).catch((error) => console.error('[kestrel] worktree check failed', error));
   // Files attached in a composer and never sent: no window from before this start can send them.
   runtime.attachments.cleanDrafts();
+  // A project's files removed long enough ago that no Undo can bring them back, and the folders of projects that are gone.
+  void runtime.projectFiles.purge().catch((error) => console.error('[kestrel] project files clean-up failed', (error as { code?: string }).code ?? 'unknown error'));
   if (interrupted > 0) console.log(`[kestrel] ${interrupted} running session(s) marked interrupted after restart`);
 
   // The Electron shell makes the token itself and passes it in; otherwise the server makes one.
@@ -339,6 +342,15 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   runtime.useNodeSettings(settingsOfNode);
   const connect = await startConnect({ kind, dataDir, settings: db, fake, workspace, runtime, reviewRequests, tickets, ticketsApi, pullRequests: details.store, mcpServers, vaultKey, sessionRoute: sessionPage.route, clones, version });
   connectNow = connect;
+  // Other computers' project files, read from Kestrel Connect when a session or the Files tab needs them (issue 92).
+  runtime.useHeldProjectFiles(connect.projectFiles);
+  // What an imported session's filing line says about Kestrel Connect (import/sort-tools.ts): only while it holds anything.
+  runtime.useHeldKeptOff(() => {
+    const view = connect.view();
+    if (!view.enabled || view.account.state !== 'signed-in') return null;
+    const off = connect.keptOff();
+    return (projectId) => off.includes(projectId ?? NO_HELD_PROJECT);
+  });
   mirror?.start();
   const unfollowUpdates = updates?.follow(connect) ?? (() => undefined);
   // A node renamed from another device's Devices list takes the service's name: its page's record says it too.

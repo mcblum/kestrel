@@ -7,6 +7,7 @@ import { sidebarMenu, type MenuTarget } from '@kestrel/server/menu';
 import { isPinned } from '@kestrel/server/pins';
 import { hostTerms } from '@kestrel/server/host-terms';
 import { fitsGroup } from '@kestrel/server/project-groups';
+import { awaitsContinuing } from '@kestrel/server/imported-sessions';
 import { removeRefusal, workstreamOf } from '@kestrel/server/workstreams';
 import type { Seen } from '@kestrel/server/unread';
 import type { FolderApp } from '@kestrel/server/file-menu';
@@ -51,6 +52,9 @@ function sessionTarget(ws: WorkspaceState, id: string, seen: Seen | null, pinned
     canReveal: canReveal(),
     ...openIn(),
     ...(workstream ? { workstream: { id: workstream.id, name: workstream.name, refusal: remoteWorkstreamRefusal(workstream) ?? removeRefusal(workstream, s.id) } } : {}),
+    // Not yet continued, in a project or not: filed in any project of this computer, its own included, or in none.
+    ...(awaitsContinuing(s) ? { imported: { projects: ws.projects.filter((p) => !p.away).map((p) => ({ id: p.id, name: p.name })) } } : {}),
+    ...(awaitsContinuing(s) ? { notContinued: true as const } : {}),
   };
 }
 

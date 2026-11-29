@@ -32,6 +32,7 @@ import './styles/pull-requests-page.css';
 import './styles/review-requests.css';
 import './styles/asides.css';
 import './styles/inbox-list.css';
+import './styles/import.css';
 import './styles/tickets.css';
 import './styles/scrollbars.css';
 import './styles/crash.css';

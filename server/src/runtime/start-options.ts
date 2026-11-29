@@ -7,11 +7,11 @@ import { kestrelToolName } from '../agents/claude/map.ts';
 import { standingInstruction, type InstructionContext } from '../agents/instruction.ts';
 import type { InputRequest, StartOptions } from '../agents/types.ts';
 import { userMcpServers } from '../claude-config.ts';
-import { sessionServers } from '../mcp-servers/session.ts';
+import { sessionServers, starterOf } from '../mcp-servers/session.ts';
 import type { McpServerStore } from '../mcp-servers/store.ts';
 import type { DiscoveredServer } from '../shared/setup.ts';
 import type { ChildOrigin } from '../delegation.ts';
-import type { Project, ProjectFolder, Session, SessionSettings } from '../model.ts';
+import type { Project, ProjectFolder, Session, SessionSettings, WorkspaceState } from '../model.ts';
 import { folderName, repositoryLabel, resolveStartedFolder } from '../shared/project-folders.ts';
 import type { NotClonedRow } from '../shared/project-clone.ts';
 import { mostUsedTags } from '../shared/tags.ts';
@@ -20,6 +20,7 @@ import { CUT_OFF_STEP, cutOffNews, survives } from '../shared/waiting-steps.ts';
 import { startLinkOf } from '../tree.ts';
 import { Refused, type Workspace } from '../workspace.ts';
 import type { Live } from './record.ts';
+import type { AccountMaterial } from '../project-material/across.ts';
 
 export interface StartRequestParts {
   sessionId: string;
@@ -47,6 +48,50 @@ export interface StartRequestParts {
   notCloned?: readonly NotClonedRow[];
   /** A worker node that pushes each session's branch when a turn ends (runtime/node-push.ts). */
   nodePushes?: boolean;
+  /** The folder the project's files are kept in (project-material/files.ts `projectFilesDir`); absent: it has none to read. */
+  projectFilesDir?: string;
+  /** The project's instructions and files across the account's computers (project-material/across.ts); absent: this computer's own only. */
+  material?: Pick<AccountMaterial, 'brief'>;
+  /** Told what of the project's instructions and files the session is not given, for its header (empty: nothing). */
+  onProjectMissing?(missing: string[]): void;
+}
+
+/** What a session is told of its project's instructions and files, and the folder it may read them in. */
+export interface ProjectBrief {
+  name: string;
+  instructions: string | null;
+  files: { dir: string; names: string[] } | null;
+  /** Another computer's files of the same project, read here from Kestrel Connect. */
+  there?: { machine: string; dir: string; names: string[] }[];
+  /** What of them it is not given, and where it is: said in its standing instruction and its header. */
+  missing?: string[];
+}
+
+/**
+ * Whether the session reviews somebody else's pull request, or was started by one that does: it gets
+ * none of the project's instructions or files, as it gets only the default MCP servers (mcp-servers/session.ts).
+ */
+export function inSomeoneElsesReview(sessionId: string, state: Pick<WorkspaceState, 'sessions' | 'links'>): boolean {
+  const reviews = (id: string) => state.sessions.find((s) => s.id === id)?.review !== undefined;
+  return reviews(sessionId) || reviews(starterOf(sessionId, state.links));
+}
+
+/**
+ * The project's instructions and files as the session is told of them: those of the project it starts
+ * in, whoever started it. Read from the project's own record through the workspace alone, never from a
+ * window, so a worker node's sessions get them the same way. Null for a session with no project or one
+ * reviewing somebody else's pull request.
+ */
+export async function projectBriefOf(workspace: Pick<Workspace, 'projectMaterial'>, sessionId: string, project: Project | null, state: Pick<WorkspaceState, 'sessions' | 'links'>, filesDir: string | undefined, material?: Pick<AccountMaterial, 'brief'>): Promise<ProjectBrief | null> {
+  if (!project || project.away || inSomeoneElsesReview(sessionId, state)) return null;
+  // Across the account (issue 92): the later edit's instructions, and the other computers' files where they are held.
+  if (material) {
+    const brief = await material.brief(project, filesDir);
+    return { name: project.name, instructions: brief.instructions, files: brief.own, ...(brief.there.length ? { there: brief.there } : {}), ...(brief.missing.length ? { missing: brief.missing } : {}) };
+  }
+  const [instructions, files] = await Promise.all([workspace.projectMaterial.instructions(project.id), workspace.projectMaterial.files(project.id)]);
+  const names = files.map((f) => f.name);
+  return { name: project.name, instructions: instructions?.text ?? null, files: filesDir && names.length ? { dir: filesDir, names } : null };
 }
 
 /** Options for an agent: where it works, what it may do, and the tools and instruction Kestrel gives it. */
@@ -66,6 +111,8 @@ export async function agentStartOptions(workspace: Workspace, req: StartRequestP
   // found in the agents' files, follow mcp-servers/session.ts: a child gets its starter's, a review of
   // somebody else's pull request the default set.
   const { setup: chosen } = await workspace.projectSetup(project?.id ?? null);
+  const brief = await projectBriefOf(workspace, sessionId, project, state, req.projectFilesDir, req.material);
+  req.onProjectMissing?.(brief?.missing ?? []);
   const servers = await sessionServers(workspace, req.mcpServers ?? null, sessionId, { project, folder }, req.discover ?? userMcpServers);
   const setup = { loadSettings: chosen.loadSettings, inProject: folder !== null, mcpServers: servers.mcpServers, ...(servers.handed.length ? { kestrelServers: servers.handed } : {}) };
   return {
@@ -82,7 +129,8 @@ export async function agentStartOptions(workspace: Workspace, req: StartRequestP
     // A session with no directory works in a scratch folder and may read every registered project;
     // one in a project with several directories may read the others.
     // Every session may read the files the user attached to its messages.
-    readableDirectories: readableFor(readOnly || folder === null ? everyFolder : siblings.map((f) => f.path), req.attachmentsDir),
+    // So may its project's files: read only, they are outside every worktree (runtime/agent-options.ts refuses an edit there).
+    readableDirectories: readableFor([...(readOnly || folder === null ? everyFolder : siblings.map((f) => f.path)), ...(brief?.files ? [brief.files.dir] : []), ...(brief?.there ?? []).map((t) => t.dir)], req.attachmentsDir),
     instruction: standingInstruction({
       toolName: kestrelToolName,
       projects,
@@ -92,6 +140,7 @@ export async function agentStartOptions(workspace: Workspace, req: StartRequestP
       origin: origin ?? link?.kind,
       ...(req.who ? { who: req.who } : {}),
       ...(req.knowledge ? { knowledge: req.knowledge } : {}),
+      ...(brief && (brief.instructions || brief.files || brief.there || brief.missing) ? { project: brief } : {}),
       // Most used first: the instruction lists only the first few.
       existingTags: mostUsedTags(state.sessions),
       ...(project && siblings.length ? { siblings: { project: project.name, folders: siblings.map((f) => ({ name: folderName(f), path: f.path })) } } : {}),

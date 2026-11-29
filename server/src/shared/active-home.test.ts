@@ -4,7 +4,7 @@ import { activeHome } from './active-home.ts';
 import { sidebarHomes } from './pinned-homes.ts';
 
 const node = (sessionId: string, children: TreeNode[] = []): TreeNode => ({ sessionId, via: null, movedFrom: null, children });
-const filed = (id: string, projectId: string | null) => ({ id, filing: { projectId, status: 'landed' as const } });
+const filed = (id: string, projectId: string | null) => ({ id, startedIn: projectId, filing: { projectId, status: 'landed' as const } });
 
 // Sessions list: loose `a` (with child `a2`), group `g` holding `b`. Project `p`: loose `c`, its group `pg` holding `d`.
 const trees = { ungrouped: [node('a', [node('a2')]), node('c')], g: [node('b')], pg: [node('d')] };
@@ -41,5 +41,22 @@ describe('a delegate drawn under its parent in a project’s list', () => {
     const child: TreeNode = { sessionId: 'kid', via: 'delegate', movedFrom: null, children: [] };
     const homes = sidebarHomes({ pins: [], trees: { ungrouped: [node('parent', [child])] }, sessions: [filed('parent', 'p'), filed('kid', 'p')] });
     expect(activeHome(homes, [], [filed('parent', 'p'), filed('kid', 'p')], 'kid')).toEqual({ section: 'projects', projectId: 'p', groupId: null });
+  });
+});
+
+describe('an imported session, not carried on yet (Matt, 2026-11-29)', () => {
+  const mark = { origin: 'Codex' as const, id: 'src', at: 1, importId: 'imp' };
+  const matched = { ...filed('m', 'p'), filing: { projectId: 'p', status: 'started' as const }, importedFrom: mark };
+  const loose = { ...filed('l', null), filing: { projectId: null, status: 'unscoped' as const }, importedFrom: mark };
+  const list = [...sessions, matched, loose];
+  const homes = sidebarHomes({ pins: [], trees: { ...trees, ungrouped: [...trees.ungrouped, node('m'), node('l')] }, sessions: list });
+
+  it('with a project is drawn in that project’s list, so a folded project still shows it', () => {
+    expect(activeHome(homes, groups, list, 'm')).toEqual({ section: 'projects', projectId: 'p', groupId: null });
+  });
+
+  it('with none is drawn only under IMPORTED, which keeps it in sight by its own rule (importedSidebarRows)', () => {
+    expect(homes.imported.has('l')).toBe(true);
+    expect(activeHome(homes, groups, list, 'l')).toBeNull();
   });
 });

@@ -16,6 +16,9 @@ import type { AccountProjects, HeldProject } from '../../account-projects.ts';
 import type { Project } from '../../model.ts';
 import { asProjectRecord, projectLabel, projectRecordOf, PROJECTS_LIST } from '../../shared/account-projects.ts';
 import type { Machine } from '../../shared/machines.ts';
+import { materialRecordOf, PROJECT_FILES_LIST, projectFileLabel } from '../../shared/project-material-record.ts';
+import type { ProjectInstructions } from '../../shared/project-instructions.ts';
+import type { ProjectFile } from '../../shared/project-files.ts';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi } from './held-api.ts';
@@ -36,7 +39,27 @@ export interface ProjectUpload {
   repos(projectId: string): Promise<string[]>;
   /** Each git folder's `origin` key by path, so the record says which repository each folder is (absent: not said). */
   origins?(projectId: string): Promise<ReadonlyMap<string, string | null>>;
+  /** The project's instructions as stored (a clearing included), its files, and which of them have a key shape in them; absent: none travel. */
+  material?(projectId: string): Promise<ProjectMaterialNow>;
+  /** A file's bytes; null when it is not there. */
+  fileBytes?(projectId: string, fileId: string): Promise<Buffer | null>;
+  /** Whether attachments are held (Settings → Connections): the files' bytes travel only then. */
+  attachments?: boolean;
+  /** The preferences as they are now, read again before each record and file is sent; absent: `keptOff` and `attachments` hold for the whole pass. */
+  prefsNow?(): { keptOff: readonly string[]; attachments: boolean };
+  /** The held pass's own write (held.ts `put`): its usage, its "too big" and its "full". False: skipped. */
+  put?(id: string, value: unknown, project: string, list: string): Promise<boolean>;
 }
+
+/** What of a project's material the held pass reads to seal it. */
+export interface ProjectMaterialNow {
+  instructions: ProjectInstructions | null;
+  files: readonly ProjectFile[];
+  withheld: ReadonlySet<string>;
+}
+
+/** The most one file's bytes can be to be held: the attachment limit. */
+export const HELD_PROJECT_FILE_MAX = 20 * 1024 * 1024;
 
 /**
  * Writes this computer's project records: every one once a run (the first pass after starting, or after
@@ -49,10 +72,14 @@ export class ProjectUploader {
   private reconciled = false;
   /** A service from before the change feed refuses a listed record: not tried again this run. */
   private refused = false;
+  /** The file records this computer holds now, by record id. */
+  private files = new Set<string>();
+  private filesReconciled = false;
 
   constructor(private readonly home: string = homedir()) {}
 
-  async pass({ api, key, desk, projects, keptOff, repos, origins }: ProjectUpload): Promise<void> {
+  async pass(upload: ProjectUpload): Promise<void> {
+    const { api, key, desk, projects, keptOff, repos, origins } = upload;
     if (this.refused) return;
     const tag = (label: string) => tagOf(key.idKey, label);
     const scope = `${desk.id}|${tag('scope')}`;
@@ -60,12 +87,18 @@ export class ProjectUploader {
       this.scope = scope;
       this.sent = new Map();
       this.reconciled = false;
+      this.files = new Set();
+      this.filesReconciled = false;
     }
     const off = new Set(keptOff);
     const want = new Map<string, { project: Project; content: ReturnType<typeof projectRecordOf> }>();
+    const materials = new Map<string, ProjectMaterialNow>();
     for (const project of projects) {
       if (off.has(project.id)) continue;
-      want.set(tag(projectLabel(project.id)), { project, content: projectRecordOf(project, await repos(project.id), desk, this.home, await origins?.(project.id)) });
+      const now = await upload.material?.(project.id);
+      if (now) materials.set(project.id, now);
+      const material = now ? materialRecordOf(now.instructions, now.files, now.withheld, upload.attachments === true) : undefined;
+      want.set(tag(projectLabel(project.id)), { project, content: projectRecordOf(project, await repos(project.id), desk, this.home, await origins?.(project.id), material) });
     }
     const list = tag(PROJECTS_LIST);
     if (!this.reconciled) {
@@ -83,6 +116,7 @@ export class ProjectUploader {
     for (const [id, { project, content }] of want) {
       const h = hash(JSON.stringify(content));
       if (this.sent.get(id) === h) continue;
+      if (upload.prefsNow?.().keptOff.includes(project.id)) continue;
       try {
         await api.putRecord(id, { generation: key.generation, session: null, project: tag(`project|${desk.id}|${project.id}`), list, body: sealRecord(key.adk, 'record', id, key.generation, content) });
       } catch (error) {
@@ -95,6 +129,52 @@ export class ProjectUploader {
       if (want.has(id)) continue;
       await this.remove(api, id);
       this.sent.delete(id);
+    }
+    await this.passFiles(upload, materials, tag);
+  }
+
+  /**
+   * The files' bytes, only while attachments are held: each one once (a file's bytes never change under its id),
+   * none with a key shape in it, none over the attachment limit; the ones this computer holds that are no longer
+   * wanted (removed, the switch turned off, the project kept off or gone) are deleted.
+   */
+  private async passFiles({ api, desk, attachments, fileBytes, put, prefsNow }: ProjectUpload, materials: ReadonlyMap<string, ProjectMaterialNow>, tag: (label: string) => string): Promise<void> {
+    if (!put || !fileBytes) return;
+    const list = tag(PROJECT_FILES_LIST);
+    const want = new Map<string, { projectId: string; file: ProjectFile }>();
+    if (attachments) {
+      for (const [projectId, now] of materials) for (const file of now.files) if (!now.withheld.has(file.id) && file.size <= HELD_PROJECT_FILE_MAX) want.set(tag(projectFileLabel(desk.id, projectId, file.id)), { projectId, file });
+    }
+    if (!this.filesReconciled) {
+      // What this computer held before it started (or before the key changed): kept when still wanted, else deleted.
+      let feed;
+      try {
+        feed = await api.changes(list, 0);
+      } catch (error) {
+        if (this.oldService(error)) return;
+        throw error;
+      }
+      for (const c of feed.changes) {
+        if (c.deleted || c.writer !== desk.id) continue;
+        if (want.has(c.id)) this.files.add(c.id);
+        else await this.remove(api, c.id);
+      }
+      this.filesReconciled = true;
+    }
+    for (const [id, { projectId, file }] of want) {
+      if (this.files.has(id)) continue;
+      const bytes = await fileBytes(projectId, file.id);
+      if (!bytes || bytes.length > HELD_PROJECT_FILE_MAX) continue;
+      // Switched off, or the project kept off, since the pass began: not sent (the next pass deletes what is no longer wanted).
+      const now = prefsNow?.();
+      if (now && (!now.attachments || now.keptOff.includes(projectId))) continue;
+      const body = { v: 1, kind: 'project-file', projectId, id: file.id, name: file.name, type: file.mediaType, sha256: file.sha256, data: bytes.toString('base64') };
+      if (await put(id, body, tag(`project|${desk.id}|${projectId}`), list)) this.files.add(id);
+    }
+    for (const id of [...this.files]) {
+      if (want.has(id)) continue;
+      await this.remove(api, id);
+      this.files.delete(id);
     }
   }
 

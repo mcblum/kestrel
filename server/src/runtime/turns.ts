@@ -2,16 +2,20 @@
 // next turn, a settings change between turns, an answered card, and Stop. A turn's end, the agent's
 // side, is in `events.ts`. The order of side effects when a turn starts is what delegation and the
 // queue tests rely on. Moved out of runtime.ts as it was (0.0.18).
+import { awaitsContinuing, chatWentOnRefusal, isClaudeChat, sessionSource } from '../shared/imported-sessions.ts';
 import { randomUUID } from 'node:crypto';
 import type { InputAnswer } from '../agents/types.ts';
 import type { DraftRefs } from '../attachments/store.ts';
-import { AGENT_LABEL, type Session, type SessionSettings } from '../model.ts';
+import { AGENT_LABEL, type Agent, type Session, type SessionSettings } from '../model.ts';
+import { remoteStartPermission } from '../shared/permissions.ts';
 import { afterTurn, enqueue, removeQueued, takeAll, type OutgoingPart } from '../shared/queue.ts';
 import { anyRunning } from '../shared/subagents.ts';
 import { RESTORED_NOTICE } from '../shared/workstreams.ts';
 import { Refused } from '../workspace.ts';
 import { ALREADY_TAKING, type WaitingStep } from '../shared/waiting-steps.ts';
 import { reattach, restartUnstarted, type BringUpHost } from './bring-up.ts';
+import { continueChat, wentOnIn } from './continue-chat.ts';
+import { continueImported, continuing } from './continue-import.ts';
 import { ACTIVITY, type RuntimeHost } from './host.ts';
 import { deliverHeld, deliverNote, sendDuringTurn } from './mid-turn.ts';
 import type { MessageFrom, NoteOutcome } from '../shared/notes.ts';
@@ -29,14 +33,58 @@ export interface ReplyOptions {
   from?: MessageFrom;
   /** Sent by Autopilot as a round (pull-requests/autopilot.ts): not the user taking over. */
   autopilot?: boolean;
+  /** The agent chosen in the box of an imported claude.ai chat, which its first message starts a new session with (runtime/continue-chat.ts). Ignored otherwise. */
+  agent?: Agent;
 }
 
-/** The session and its live record, refused with the reason when it has no agent behind it. */
-async function liveSession(host: TurnHost, sessionId: string): Promise<{ session: Session; rec: Live }> {
+/**
+ * An imported claude.ai chat takes no turn of its own (design section 8): the user's first message starts a
+ * new session carrying it on, and anything sent after it went on is refused, naming where it went on.
+ */
+async function chatReply(host: TurnHost, sessionId: string, text: string, asked: Partial<SessionSettings>, opts: ReplyOptions, typedByUser: boolean): Promise<'sent' | null> {
+  const session = await host.sessionOrThrow(sessionId);
+  if (!isClaudeChat(session)) return null;
+  if (!awaitsContinuing(session)) throw new Refused(chatWentOnRefusal(session.title, (await wentOnIn(host, session.id))?.title ?? null));
+  if (!typedByUser) throw new Refused(`“${session.title}” is a chat imported from claude.ai: only the user carries it on, with a message of their own.`);
+  await continueChat(host, session, text, { ...(opts.agent ? { agent: opts.agent } : {}), asked, draft: opts.draft ?? null });
+  return 'sent';
+}
+
+/** Why a session with no live record cannot take this, by what stands behind it (shared/imported-sessions.ts). */
+function noAgentReason(session: Session, agentSessionId: string | null | undefined): string {
+  if (sessionSource(session, agentSessionId) === 'imported') return `"${session.title}" was imported and has not been carried on in Kestrel yet: the first message the user sends in it carries it on. Its conversation is kept as it was.`;
+  return `"${session.title}" has no agent behind it (it is sample data, or it never started), so it cannot take a reply.`;
+}
+
+/**
+ * The session and its live record, refused with the reason when it has no agent behind it. `carryOn`: a
+ * message the user sent (here, from a phone or another desktop alike), which carries an imported session
+ * on in Kestrel (runtime/continue-import.ts); anything else waits for one that is under way.
+ */
+async function liveSession(host: TurnHost, sessionId: string, carryOn = false): Promise<{ session: Session; rec: Live; carried?: true }> {
+  const under = continuing(host, sessionId);
+  if (under) {
+    // It waited on the continue, so it is taken by the continue's rule too (`carriedChange`).
+    const rec = await under;
+    return { session: await host.sessionOrThrow(sessionId), rec, carried: true };
+  }
   const session = await host.sessionOrThrow(sessionId);
   const rec = await host.recordFor(session);
-  if (!rec) throw new Refused(`"${session.title}" has no agent behind it (it is sample data, or it never started), so it cannot take a reply.`);
-  return { session, rec };
+  if (rec) return { session, rec };
+  const agentSessionId = (await host.workspace.storedDetail(session.id))?.agentSessionId;
+  if (!carryOn || sessionSource(session, agentSessionId) !== 'imported') throw new Refused(noAgentReason(session, agentSessionId));
+  const carried = await continueImported(host, session);
+  return { session: await host.sessionOrThrow(sessionId), rec: carried, carried: true };
+}
+
+/**
+ * The settings sent with the message that carries an imported session on (runtime/continue-import.ts): it starts as
+ * a new session would, so never in Bypass, and with no project it stays read-only.
+ */
+function carriedChange(asked: Partial<SessionSettings>, session: Pick<Session, 'startedIn'>): Partial<SessionSettings> {
+  const { permission, ...rest } = asked;
+  if (permission === undefined || !session.startedIn) return rest;
+  return { ...rest, permission: remoteStartPermission(permission) };
 }
 
 /**
@@ -45,12 +93,14 @@ async function liveSession(host: TurnHost, sessionId: string): Promise<{ session
  * the turn to end (shared/mid-turn.ts says why). Anything held goes along with the next turn sent.
  * A notice (news from another session, a summary ask) is never held: it is refused while busy.
  */
-export async function reply(host: TurnHost, sessionId: string, text: string, change: Partial<SessionSettings>, opts: ReplyOptions): Promise<'sent' | 'delivered' | 'queued'> {
+export async function reply(host: TurnHost, sessionId: string, text: string, asked: Partial<SessionSettings>, opts: ReplyOptions): Promise<'sent' | 'delivered' | 'queued'> {
   const typedByUser = !opts.notice && !opts.fromAgent;
   if (typedByUser) host.delegation.onUserMessage(sessionId);
   const trimmed = text.trim();
   if (!trimmed && !opts.draft?.ids.length) throw new Refused('Write a message first.');
-  const { session, rec } = await liveSession(host, sessionId);
+  if (!host.records.has(sessionId) && (await chatReply(host, sessionId, trimmed, asked, opts, typedByUser))) return 'sent';
+  const { session, rec, carried } = await liveSession(host, sessionId, typedByUser);
+  const change = carried ? carriedChange(asked, session) : asked;
   // A model, effort or fast mode the user changes here is theirs: Kestrel does not move the session off it.
   if (typedByUser && !sameSettings({ ...rec.settings, ...definedChange({ model: change.model, effort: change.effort, fast: change.fast }) }, rec.settings)) rec.modelChosen = true;
   // Continuing the conversation resumes the effort: a message the user typed brings an archived

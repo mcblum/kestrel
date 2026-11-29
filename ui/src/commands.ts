@@ -17,6 +17,7 @@ import { markCopied } from './copied.ts';
 import { focusAtEnd } from './components/messageInputDom.ts';
 import { setupOpenNow } from './onboarding/data.ts';
 import { setSessionAutopilot } from './autopilotPrefs.ts';
+import { importActions } from './importRuns.ts';
 
 /**
  * Show the New session screen. A plain call shows it in the tab in front (or focuses the unsent one
@@ -92,7 +93,7 @@ async function forkAndOpen(sessionId: string, turn: string | undefined, newTab: 
   focusSessionComposer(fork.id);
 }
 
-export type Command = 'new-session' | 'new-tab' | 'close-tab' | 'switch' | 'next-tab' | 'prev-tab' | 'toggle-sidebar' | 'back' | 'forward' | 'whats-new' | `tab:${number}`;
+export type Command = 'new-session' | 'new-tab' | 'close-tab' | 'switch' | 'next-tab' | 'prev-tab' | 'toggle-sidebar' | 'back' | 'forward' | 'whats-new' | 'import' | `tab:${number}`;
 
 /** Opened by the shell (Electron menu) or by a key press; App provides the switcher. */
 let openSwitcher: () => void = () => undefined;
@@ -125,6 +126,7 @@ export function runCommand(command: Command | string): void {
   else if (command === 'back') goBack();
   else if (command === 'forward') goForward();
   else if (command === 'whats-new') openView({ kind: 'whats-new' });
+  else if (command === 'import') openView({ kind: 'import' });
   else if (command.startsWith('tab:')) tabActions.activateNth(Number(command.slice(4)));
 }
 
@@ -151,6 +153,12 @@ export function onArrowNavKey(event: KeyboardEvent): void {
  */
 export async function runMenuAction(action: MenuAction, newTab = false): Promise<void> {
   switch (action.type) {
+    case 'import-sessions':
+      openView(action.projectId ? { kind: 'import', project: action.projectId } : { kind: 'import' }, newTab);
+      return;
+    case 'file-imported':
+      await importActions.file(action.sessionIds, action.projectId);
+      return;
     case 'new-session':
       openNewSession({ ...(action.projectId ? { projectId: action.projectId } : {}), ...(action.groupId ? { groupId: action.groupId } : {}) }, newTab, action.pinned === true);
       return;

@@ -3,12 +3,14 @@
 import { asReviewMark, type ReviewMark } from '../shared/review-requests.ts';
 import { sanitizeAside, type AsideOf } from '../shared/asides.ts';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
-import type { Group, Link, LinkKind, Pin, PinKind, Project, ProjectFolder, RequestLink, Session, SessionRequestLink, SessionWait, TagRow, Workstream } from '../model.ts';
+import type { Agent, Group, Link, LinkKind, Pin, PinKind, Project, ProjectFolder, RequestLink, Session, SessionRequestLink, SessionWait, TagRow, Workstream } from '../model.ts';
 import type { PullRequestState } from '../shared/details.ts';
 import type { HostKind } from '../shared/host-terms.ts';
 import { isPullRequestState } from '../shared/request-state.ts';
 import type { PinRef } from '../shared/pins.ts';
 import type { AccountChunk, AccountHead } from '../shared/machines.ts';
+import type { ProjectInstructions } from '../shared/project-instructions.ts';
+import type { ProjectFileRow } from '../shared/project-files.ts';
 import { createLocalPersistence } from './local.ts';
 import { foldersByProject, migrateFolders, SETTLE_DEFAULT, SYNC_LEGACY_PATH } from './sqlite-folders.ts';
 import type { LocalDriver, Persistence, SessionPatch, StoredDetail, WorkstreamPatch } from './types.ts';
@@ -32,6 +34,7 @@ const SCHEMA = `
     kind TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS links_parent ON links(parent_id);
   CREATE TABLE IF NOT EXISTS session_detail (session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, json TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS agent_session_ids (id TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS session_tags (
     session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
     position INTEGER NOT NULL, tag TEXT NOT NULL,
@@ -61,8 +64,22 @@ const SCHEMA = `
     n INTEGER NOT NULL, json TEXT NOT NULL,
     PRIMARY KEY (session_id, n));
   CREATE TABLE IF NOT EXISTS account_records (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS project_instructions (project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, text TEXT NOT NULL, updated_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS project_files (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    id TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, media_type TEXT NOT NULL,
+    added_at INTEGER NOT NULL, sha256 TEXT NOT NULL, removed_at INTEGER,
+    PRIMARY KEY (project_id, id));
 `;
 // New tables are added to SCHEMA with IF NOT EXISTS, so a store written before them opens with them empty.
+
+/** Every agent conversation id a session held, read without parsing the conversations (the Import page asks each time it opens). */
+const hasTable = (db: DatabaseSync, name: string): boolean => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined;
+
+/** Stores written before the ids were kept apart: filled once from the stored conversations. */
+function fillAgentSessionIds(db: DatabaseSync): void {
+  db.exec("INSERT OR IGNORE INTO agent_session_ids (id) SELECT json_extract(json, '$.agentSessionId') FROM session_detail WHERE json_type(json, '$.agentSessionId') = 'text'");
+}
 
 /**
  * Stores written before pins could be reordered have no position column: add it and number the
@@ -155,6 +172,29 @@ function addPurposeColumn(db: DatabaseSync): void {
   if (!columns.some((c) => c.name === 'purpose')) db.exec('ALTER TABLE sessions ADD COLUMN purpose TEXT');
 }
 
+/**
+ * Stores written before imported sessions (Session.importedFrom): add the columns, empty. One session
+ * per agent and source id, so importing again can never make a second (docs/designs/import.md, section 5).
+ */
+function addImportColumns(db: DatabaseSync): void {
+  const columns = db.prepare('PRAGMA table_info(sessions)').all() as { name: string }[];
+  for (const [name, type] of [['imported_origin', 'TEXT'], ['imported_id', 'TEXT'], ['imported_at', 'INTEGER'], ['import_id', 'TEXT'], ['import_continued_at', 'INTEGER'], ['import_filed_at', 'INTEGER'], ['imported_folder', 'TEXT'], ['imported_branch', 'TEXT'], ['imported_starred', 'INTEGER'], ['import_compaction_checked', 'INTEGER']] as const)
+    if (!columns.some((c) => c.name === name)) db.exec(`ALTER TABLE sessions ADD COLUMN ${name} ${type}`);
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS sessions_imported ON sessions(agent, imported_id) WHERE imported_id IS NOT NULL');
+  db.exec('CREATE INDEX IF NOT EXISTS sessions_import ON sessions(import_id) WHERE import_id IS NOT NULL');
+}
+
+/** A stored import mark, or none when the row was not imported. */
+function importedFromOf(r: any): Pick<Session, 'importedFrom'> {
+  if (typeof r.imported_id !== 'string' || !r.imported_id || typeof r.import_id !== 'string') return {};
+  const source = {
+    ...(typeof r.imported_folder === 'string' ? { folder: r.imported_folder } : {}),
+    ...(typeof r.imported_branch === 'string' && r.imported_branch ? { branch: r.imported_branch } : {}),
+    ...(r.imported_starred ? { starred: true as const } : {}),
+  };
+  return { importedFrom: { origin: r.imported_origin, id: r.imported_id, ...source, at: r.imported_at ?? 0, importId: r.import_id, ...(typeof r.import_continued_at === 'number' ? { continuedAt: r.import_continued_at } : {}), ...(typeof r.import_filed_at === 'number' ? { filedAt: r.import_filed_at } : {}), ...(typeof r.import_compaction_checked === 'number' ? { compactionChecked: r.import_compaction_checked } : {}) } };
+}
+
 /** A stored sidebar mark (JSON), or null when there is none or it is not one. */
 function asideOf(raw: unknown): AsideOf | null {
   if (typeof raw !== 'string' || !raw) return null;
@@ -203,6 +243,9 @@ const PATCH_COLUMNS: Record<keyof SessionPatch, string> = {
   completedAt: 'completed_at',
   stopped: 'stopped',
   turnByUser: 'turn_by_user',
+  importContinuedAt: 'import_continued_at',
+  importFiledAt: 'import_filed_at',
+  importCompactionChecked: 'import_compaction_checked',
 };
 
 class SqliteDriver implements LocalDriver {
@@ -213,7 +256,9 @@ class SqliteDriver implements LocalDriver {
     this.db = new DatabaseSync(path);
     this.db.exec('PRAGMA foreign_keys = ON;');
     if (path !== ':memory:') this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
+    const hadAgentIds = hasTable(this.db, 'agent_session_ids');
     this.db.exec(SCHEMA);
+    if (!hadAgentIds) fillAgentSessionIds(this.db);
     addPinPositions(this.db);
     addActivityColumn(this.db);
     addCompletionColumn(this.db);
@@ -223,6 +268,7 @@ class SqliteDriver implements LocalDriver {
     addAsideColumn(this.db);
     addHostColumn(this.db);
     addPurposeColumn(this.db);
+    addImportColumns(this.db);
     addGroupProjectColumn(this.db);
     addWorkstreamStateColumns(this.db);
     addRequestStateColumn(this.db);
@@ -284,6 +330,23 @@ class SqliteDriver implements LocalDriver {
   renameProject(id: string, name: string) {
     return this.sql('UPDATE projects SET name = ? WHERE id = ?').run(name, id).changes > 0;
   }
+  projectInstructions(projectId: string): ProjectInstructions | null {
+    const row = this.sql('SELECT text, updated_at FROM project_instructions WHERE project_id = ?').get(projectId) as { text: string; updated_at: number } | undefined;
+    return row ? { text: row.text, updatedAt: row.updated_at } : null;
+  }
+  setProjectInstructions(projectId: string, value: ProjectInstructions | null) {
+    if (!value) return void this.sql('DELETE FROM project_instructions WHERE project_id = ?').run(projectId);
+    this.sql('INSERT INTO project_instructions (project_id, text, updated_at) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM projects WHERE id = ?) ON CONFLICT(project_id) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at').run(projectId, value.text, value.updatedAt, projectId);
+  }
+  listProjectFiles(projectId: string): ProjectFileRow[] {
+    return (this.sql('SELECT * FROM project_files WHERE project_id = ? ORDER BY added_at, rowid').all(projectId) as any[]).map((r) => ({ id: r.id, name: r.name, size: r.size, mediaType: r.media_type, addedAt: r.added_at, sha256: r.sha256, ...(typeof r.removed_at === 'number' ? { removedAt: r.removed_at } : {}) }));
+  }
+  putProjectFile(projectId: string, f: ProjectFileRow) {
+    this.sql('INSERT INTO project_files (project_id, id, name, size, media_type, added_at, sha256, removed_at) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM projects WHERE id = ?) ON CONFLICT(project_id, id) DO UPDATE SET name = excluded.name, size = excluded.size, media_type = excluded.media_type, added_at = excluded.added_at, sha256 = excluded.sha256, removed_at = excluded.removed_at').run(projectId, f.id, f.name, f.size, f.mediaType, f.addedAt, f.sha256, f.removedAt ?? null, projectId);
+  }
+  deleteProjectFile(projectId: string, id: string) {
+    return this.sql('DELETE FROM project_files WHERE project_id = ? AND id = ?').run(projectId, id).changes > 0;
+  }
   /** Links and the stored conversation go with it (ON DELETE CASCADE). */
   deleteSession(id: string) {
     return this.sql('DELETE FROM sessions WHERE id = ?').run(id).changes > 0;
@@ -320,8 +383,8 @@ class SqliteDriver implements LocalDriver {
   }
   insertSession(s: Session) {
     this.sql(
-      'INSERT INTO sessions (id, title, agent, state, note, started_in, started_folder_id, landed_in, worktree_path, branch, worktree_discarded, group_id, created_at, updated_at, last_activity_at, completed_at, stopped, turn_by_user, review, aside, host_id, purpose) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    ).run(s.id, s.title, s.agent, s.state, s.note, s.startedIn, s.startedFolderId ?? null, s.landedIn, s.worktreePath, s.branch, s.worktreeDiscarded ? 1 : 0, s.groupId, s.createdAt, s.updatedAt, s.lastActivityAt ?? null, s.completedAt ?? null, s.stopped ? 1 : 0, s.turnByUser ? 1 : 0, s.review ? JSON.stringify(s.review) : null, s.aside ? JSON.stringify(s.aside) : null, s.hostId ?? null, s.purpose ?? null);
+      'INSERT INTO sessions (id, title, agent, state, note, started_in, started_folder_id, landed_in, worktree_path, branch, worktree_discarded, group_id, created_at, updated_at, last_activity_at, completed_at, stopped, turn_by_user, review, aside, host_id, purpose, imported_origin, imported_id, imported_at, import_id, import_continued_at, import_filed_at, imported_folder, imported_branch, imported_starred, import_compaction_checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(s.id, s.title, s.agent, s.state, s.note, s.startedIn, s.startedFolderId ?? null, s.landedIn, s.worktreePath, s.branch, s.worktreeDiscarded ? 1 : 0, s.groupId, s.createdAt, s.updatedAt, s.lastActivityAt ?? null, s.completedAt ?? null, s.stopped ? 1 : 0, s.turnByUser ? 1 : 0, s.review ? JSON.stringify(s.review) : null, s.aside ? JSON.stringify(s.aside) : null, s.hostId ?? null, s.purpose ?? null, s.importedFrom?.origin ?? null, s.importedFrom?.id ?? null, s.importedFrom?.at ?? null, s.importedFrom?.importId ?? null, s.importedFrom?.continuedAt ?? null, s.importedFrom?.filedAt ?? null, s.importedFrom?.folder ?? null, s.importedFrom?.branch ?? null, s.importedFrom?.starred ? 1 : null, s.importedFrom?.compactionChecked ?? null);
   }
   updateSession(id: string, patch: SessionPatch) {
     const keys = (Object.keys(patch) as (keyof SessionPatch)[]).filter((k) => patch[k] !== undefined);
@@ -337,6 +400,16 @@ class SqliteDriver implements LocalDriver {
   }
   markRunningInterrupted() {
     return Number(this.sql("UPDATE sessions SET state = 'interrupted' WHERE state = 'running'").run().changes);
+  }
+  importedSession(agent: Agent, sourceId: string) {
+    const row = this.sql('SELECT * FROM sessions WHERE agent = ? AND imported_id = ?').get(agent, sourceId);
+    return row ? rowToSession(row) : null;
+  }
+  listAgentSessionIds() {
+    return (this.sql('SELECT id FROM agent_session_ids').all() as { id: string }[]).map((r) => r.id);
+  }
+  rememberAgentSessionId(id: string) {
+    this.sql('INSERT OR IGNORE INTO agent_session_ids (id) VALUES (?)').run(id);
   }
 
   listLinks(): Link[] {
@@ -416,6 +489,7 @@ class SqliteDriver implements LocalDriver {
   }
   putDetail(sessionId: string, detail: StoredDetail) {
     this.sql('INSERT INTO session_detail (session_id, json) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET json = excluded.json').run(sessionId, JSON.stringify(detail));
+    if (typeof detail.agentSessionId === 'string') this.rememberAgentSessionId(detail.agentSessionId);
   }
 
   listRequestLinks(sessionId: string): RequestLink[] {
@@ -508,6 +582,7 @@ function rowToSession(r: any): Session {
     ...(aside ? { aside } : {}),
     ...(typeof r.host_id === 'string' && r.host_id ? { hostId: r.host_id } : {}),
     ...(r.purpose === 'setup' ? { purpose: 'setup' as const } : {}),
+    ...importedFromOf(r),
   };
 }
 

@@ -36,6 +36,12 @@ export class FakeAgents {
   forks: { id: string; from: string; to: string; forkedId: string }[] = [];
   /** Set to make the next `fork` fail with this reason (the agent could not copy it). */
   forkFailure: string | null = null;
+  /** Set to hold every fork until it settles: a continue that is under way. */
+  forkGate: Promise<void> | null = null;
+  /** The sessions of its own store that Kestrel did not start (`foreign`), by id: what `has` finds. */
+  foreignIds = new Set<string>();
+  /** Set to make `availability` say it cannot start, with this reason (not installed, not signed in). */
+  unavailable: string | null = null;
   turns: Turn[] = [];
   /** What the agent does in a turn. Default: finish at once. */
   script: (turn: Turn) => void | Promise<void> = () => undefined;
@@ -127,7 +133,15 @@ export class FakeAgents {
       },
       // Like Codex and OpenCode: nothing to say of an idle conversation; a script reports it with a `context` event.
       contextUsage: async () => null,
+      availability: async () => (this.unavailable ? { available: false, reason: this.unavailable } : { available: true }),
+      foreign: {
+        list: async () => [],
+        read: async () => [],
+        readMany: async () => undefined,
+        has: async (id) => this.foreignIds.has(id),
+      },
       fork: async (id, where) => {
+        if (this.forkGate) await this.forkGate;
         if (this.forkFailure) throw new Error(this.forkFailure);
         const forkedId = `${id}-fork-${++this.counter}`;
         this.forks.push({ id, ...where, forkedId });

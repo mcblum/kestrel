@@ -3,6 +3,7 @@
 // (`loadRecord`, then `reattach`). The order of what happens is what the tests and the UI rely on:
 // the row and the first message first, then the working folder, then the agent. Moved out of
 // runtime.ts as it was (0.0.18).
+import { sessionSource } from '../shared/imported-sessions.ts';
 import { sanitizeGuest, sanitizeReview, type Guest } from '../shared/worktree-guests.ts';
 import { sanitizeRoleRun, type RoleRun } from '../shared/who-does-what.ts';
 import { randomUUID } from 'node:crypto';
@@ -10,6 +11,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { failureKind, type AgentAdapter, type AgentHandle } from '../agents/types.ts';
 import type { DraftRefs } from '../attachments/store.ts';
+import type { TranscriptAction } from '../transcript.ts';
 import type { ChildOrigin } from '../delegation.ts';
 import { baseOf, type WorktreeStart } from '../git.ts';
 import type { ReviewMark } from '../shared/review-requests.ts';
@@ -65,6 +67,8 @@ export interface StartRequest {
   purpose?: 'setup';
   /** What the agent is told before the prompt, not shown as the user's (a ticket the message named). */
   context?: string;
+  /** Shown in the conversation before the first message (the import card of a claude.ai chat it carries on; design section 8). */
+  before?: TranscriptAction[];
   /** The user typed the prompt (the New session box, a phone): a ticket it names is taken up (shared/ticket-mention.ts). */
   byUser?: boolean;
   /**
@@ -110,6 +114,7 @@ export async function startSession(host: BringUpHost, req: StartRequest): Promis
   const settings: SessionSettings = { model: req.model ?? '', permission: req.permission ?? DEFAULT_PERMISSION, ...(req.effort ? { effort: req.effort } : {}), ...(req.fast !== undefined ? { fast: req.fast } : {}) };
   const rec = newRecord({ settings, modelChosen: req.modelChosen === true }, null);
   host.records.set(id, rec);
+  for (const action of req.before ?? []) host.apply(id, rec, action);
   host.apply(id, rec, { type: 'user', id: `user-${randomUUID()}`, text: prompt, attachments });
   host.queue(rec, () => host.upkeep.persist(id, rec));
   const launch: Launch = { agent: req.agent, project, source, folder, prompt, ...(req.context ? { context: req.context } : {}), attachments, title, generateTitle: req.title === undefined, settings, ...(base ? { base } : {}), ...(req.start ? { start: req.start } : {}), ...(req.clone ? { clone: req.clone } : {}) };
@@ -277,9 +282,10 @@ export async function launchChild(host: BringUpHost, child: Session, project: Pr
 /** The live record of a session that predates this server run, loaded from storage; null when it never got an agent. */
 export async function loadRecord(host: Pick<RuntimeHost, 'workspace' | 'records' | 'commands'>, session: Session): Promise<Live | null> {
   const stored = await host.workspace.storedDetail(session.id);
-  if (!stored || stored.agentSessionId === undefined) return null;
+  // Only an agent's own conversation has a live record; an imported one not continued yet, and sample data, have none (shared/imported-sessions.ts).
+  if (!stored || sessionSource(session, stored.agentSessionId) !== 'agent') return null;
   const base = session.worktreePath && session.branch ? await baseOf(session.worktreePath, session.branch) : null;
-  const rec = newRecord({ messages: stored.messages, files: stored.files, agentOutput: stored.agentOutput, kestrelTools: stored.kestrelTools, kestrelMissing: stored.kestrelMissing ?? [], mcpServers: stored.mcpServers ?? [], agentSessionId: stored.agentSessionId, settings: stored.settings ?? { model: '', permission: session.startedIn ? DEFAULT_PERMISSION : 'readonly' }, usage: readUsage(stored.usage),
+  const rec = newRecord({ messages: stored.messages, files: stored.files, agentOutput: stored.agentOutput, kestrelTools: stored.kestrelTools, kestrelMissing: stored.kestrelMissing ?? [], projectMissing: stored.projectMissing ?? [], mcpServers: stored.mcpServers ?? [], agentSessionId: stored.agentSessionId, settings: stored.settings ?? { model: '', permission: session.startedIn ? DEFAULT_PERMISSION : 'readonly' }, usage: readUsage(stored.usage),
     // Queued before the server last stopped: the turn they waited for is gone, so they wait for the user.
     queue: afterTurn(stored.queue ?? EMPTY_QUEUE, 'stopped') }, base);
   // News that was waiting for its next turn when the server last stopped still is.

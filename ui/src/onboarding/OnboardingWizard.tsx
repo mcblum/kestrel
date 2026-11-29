@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Check, Folder, GitBranch, MessageSquare, Terminal } from 'lucide-react';
+import { ArrowRight, Check, Folder, GitBranch, Import, MessageSquare, Terminal } from 'lucide-react';
 import type { OnboardingStep } from '@kestrel/server/onboarding';
 import { reasonOf } from '@kestrel/server/sourced';
 import { useResource } from '../data/resources.ts';
@@ -11,6 +11,7 @@ import { AppearanceStep } from './AppearanceStep.tsx';
 import { NotificationStep } from './NotificationStep.tsx';
 import { ProjectStep } from './ProjectStep.tsx';
 import { useHereProjects } from '../awayProjects.ts';
+import { openView } from '../route.ts';
 
 /** "A", "A and B", "A, B and C". */
 const andList = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
@@ -37,13 +38,15 @@ function Welcome() {
   </div>;
 }
 
-function Ready() {
+/** Ready's offer of the Import page (docs/designs/import.md, section 4): it finishes setup and opens the page; Open overview skips it. */
+function Ready({ onImport, busy }: { onImport: () => void; busy: boolean }) {
   const projects = useHereProjects();
   const { value } = useResource(AGENTS_PATH, asAgentStatus);
   const available = value.state === 'ready' ? value.value.available : [];
   return <div className="setup-ready">
     <div className="setup-ready-row"><span className="setup-icon"><Folder aria-hidden /></span><div><h2>{projects.length ? `${projects.length} project${projects.length === 1 ? '' : 's'} ready` : 'Room for your first project'}</h2><p>{projects.length ? 'Your projects are waiting in the sidebar and on Overview.' : 'Add a project from the sidebar whenever you’re ready to work on files.'}</p></div></div>
     <div className="setup-ready-row"><span className="setup-icon"><Terminal aria-hidden /></span><div><h2>{available.length ? andList(available.map((agent) => AGENT_LABEL[agent])) : 'Connect an agent when you’re ready'}</h2><p>{available.length ? 'Ready for your first task. You can choose an agent for each session.' : 'Install and sign in to Claude Code, Codex or OpenCode before starting a session. Check availability in Settings → Connections.'}</p></div></div>
+    <div className="setup-ready-row"><span className="setup-icon"><Import aria-hidden /></span><div><h2>Bring your earlier work</h2><p>Import the sessions you already have in Claude Code, Claude Desktop, Codex or OpenCode. You choose which; nothing comes in on its own.</p><button type="button" className="secondary-button small" disabled={busy} onClick={onImport}>Import sessions…</button></div></div>
     <div className="setup-next"><MessageSquare aria-hidden /><p><strong>Next, describe what you want to build.</strong><span>Choose a project on Overview and start your first session.</span></p></div>
   </div>;
 }
@@ -56,10 +59,11 @@ export function OnboardingWizard({ step }: { step: Exclude<OnboardingStep, 'comp
   const heading = useRef<HTMLHeadingElement>(null);
   const index = STEPS.indexOf(step);
   const busy = saving || projectBusy;
-  const go = async (next: OnboardingStep) => {
-    if (busy) return;
+  /** True when the step was saved. */
+  const go = async (next: OnboardingStep): Promise<boolean> => {
+    if (busy) return false;
     setSaving(true); setError(null);
-    try { await saveSetup(next); } catch (e) { setError(reasonOf(e)); }
+    try { await saveSetup(next); return true; } catch (e) { setError(reasonOf(e)); return false; }
     finally { setSaving(false); }
   };
   useEffect(() => { heading.current?.focus(); setProjectEditing(false); }, [step]);
@@ -68,7 +72,7 @@ export function OnboardingWizard({ step }: { step: Exclude<OnboardingStep, 'comp
     <ol className="setup-progress" aria-label="Setup progress">{STEPS.map((id, i) => <li key={id} className={i < index ? 'is-done' : i === index ? 'is-current' : ''} aria-current={id === step ? 'step' : undefined}><span>{i < index ? <Check aria-hidden /> : i + 1}</span>{LABELS[i]}</li>)}</ol>
     <div className="form-head"><h1 ref={heading} tabIndex={-1}>{COPY[step][0]}</h1><p className="form-lede">{COPY[step][1]}</p></div>
     <fieldset className="setup-body" disabled={saving}>
-      {step === 'welcome' ? <Welcome /> : step === 'appearance' ? <AppearanceStep /> : step === 'agents' ? <AgentStep /> : step === 'projects' ? <ProjectStep onBusyChange={setProjectBusy} onEditingChange={setProjectEditing} /> : step === 'notifications' ? <NotificationStep /> : <Ready />}
+      {step === 'welcome' ? <Welcome /> : step === 'appearance' ? <AppearanceStep /> : step === 'agents' ? <AgentStep /> : step === 'projects' ? <ProjectStep onBusyChange={setProjectBusy} onEditingChange={setProjectEditing} /> : step === 'notifications' ? <NotificationStep /> : <Ready busy={busy} onImport={() => void go('complete').then((saved) => saved && openView({ kind: 'import' }))} />}
     </fieldset>
     {error && <p className="field-error" role="alert">Could not save setup progress. {error} Try again.</p>}
     <div className="setup-footer">

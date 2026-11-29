@@ -5,7 +5,7 @@ import { projectCardLines } from './project-card.ts';
 
 const web = { id: 'w', path: '/Users/me/code/web', isGit: true };
 const notes = { id: 'n', path: '/Users/me/notes', isGit: false };
-const live = (id: string, projectId: string | null, status: 'started' | 'hidden' = 'started'): HomeSession => ({ id, filing: { projectId, status } });
+const live = (id: string, projectId: string | null, status: 'started' | 'hidden' = 'started'): HomeSession => ({ id, startedIn: projectId, filing: { projectId, status } });
 
 describe('the hover card of a project row', () => {
   it('counts every live session in the project, and only those', () => {

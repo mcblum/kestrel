@@ -51,6 +51,7 @@ export function heldProjects(records: readonly { key: string; value: string }[])
 
 export class AccountProjects {
   private readonly readers = new Set<() => void>();
+  private readonly materials = new Set<() => void>();
 
   constructor(
     private readonly db: Persistence,
@@ -61,6 +62,12 @@ export class AccountProjects {
   onRead(listener: () => void): () => void {
     this.readers.add(listener);
     return () => void this.readers.delete(listener);
+  }
+
+  /** Told when another computer's instructions or file list of a project changed, came or went (issue 92): every window reads its tabs again. Returns the undo. */
+  onMaterial(listener: () => void): () => void {
+    this.materials.add(listener);
+    return () => void this.materials.delete(listener);
   }
 
   async list(): Promise<HeldProject[]> {
@@ -79,6 +86,7 @@ export class AccountProjects {
    * the window draws differs.
    */
   async apply(batch: ProjectBatch): Promise<boolean> {
+    let material = false;
     const differs = await this.db.transaction(async (tx) => {
       const before = new Map(heldProjects(await tx.listAccountRecords()).map((h) => [h.record, h]));
       const keep = new Set(batch.members);
@@ -92,14 +100,17 @@ export class AccountProjects {
         if (was && JSON.stringify(was) === JSON.stringify(held)) continue;
         await tx.putAccountRecord(PROJECT + held.record, JSON.stringify(held));
         any = true;
+        if (JSON.stringify(was?.project.material) !== JSON.stringify(held.project.material)) material = true;
       }
       const gone = new Set(batch.gone.filter((id) => before.has(id) && !given.has(id)));
       for (const was of before.values()) if (!keep.has(was.project.machine.id) || (batch.whole && !given.has(was.record))) gone.add(was.record);
       for (const id of gone) await tx.deleteAccountRecord(PROJECT + id);
+      if ([...gone].some((id) => before.get(id)?.project.material)) material = true;
       if (batch.mark) await tx.putAccountRecord(FEED, JSON.stringify(batch.mark));
       return any || gone.size > 0;
     });
     if (differs) this.changed();
+    if (material) for (const listener of this.materials) listener();
     if (batch.mark) for (const listener of this.readers) listener();
     return differs;
   }

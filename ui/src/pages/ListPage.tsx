@@ -23,8 +23,10 @@ import { SessionTable } from './SessionTable.tsx';
 import { viewTitle } from './viewTitle.ts';
 import { openCreateProject } from '../projectNav.ts';
 import { ProjectFolderLine } from './ProjectFolderLine.tsx';
-import { ProjectPanel, ProjectTabs } from './ProjectTabs.tsx';
+import { AWAY_TABS, ProjectPanel, ProjectTabs } from './ProjectTabs.tsx';
 import { ProjectSettingsTab } from './ProjectSettingsTab.tsx';
+import { ProjectInstructionsTab } from './ProjectInstructionsTab.tsx';
+import { ProjectFilesTab } from './ProjectFilesTab.tsx';
 import { projectTabOf } from '@kestrel/server/routes';
 import { ProjectElsewhereAdd, ProjectElsewhereEmpty, ProjectElsewhereLine } from './ProjectElsewhere.tsx';
 import { notHere } from '../awayProjects.ts';
@@ -32,7 +34,7 @@ import '../styles/away-projects.css';
 
 const sessionCount = (n: number) => `${n} session${n === 1 ? '' : 's'}`;
 
-export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'overview' } | { kind: 'attention' } | { kind: 'pull-requests' } | { kind: 'settings' } | { kind: 'move' } | { kind: 'new-project' } | { kind: 'code' } | { kind: 'workstream' } | { kind: 'review-request' } | { kind: 'code-reviews' } | { kind: 'tickets' } | { kind: 'ticket' } | { kind: 'whats-new' }>; workspace: WorkspaceState }) {
+export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'overview' } | { kind: 'attention' } | { kind: 'pull-requests' } | { kind: 'settings' } | { kind: 'move' } | { kind: 'new-project' } | { kind: 'code' } | { kind: 'workstream' } | { kind: 'review-request' } | { kind: 'code-reviews' } | { kind: 'import' } | { kind: 'tickets' } | { kind: 'ticket' } | { kind: 'whats-new' }>; workspace: WorkspaceState }) {
   const [filters, setFilters] = useState<Filters>(() => view.kind === 'all' && view.filter ? { ...NO_FILTERS, status: view.filter } : NO_FILTERS);
   const [sort, setSort] = useState<Sort>(DEFAULT_SORT);
   const inScope = useMemo(() => workspace.sessions.filter((s) => inView(s, view)), [workspace.sessions, view]);
@@ -101,17 +103,43 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'ove
           <ProjectPanel projectId={project.id} tab="sessions" shown={tab === 'sessions'}>
             {sessions}
           </ProjectPanel>
+          {tab === 'instructions' && (
+            <ProjectPanel projectId={project.id} tab="instructions" shown>
+              <ProjectInstructionsTab project={project} />
+            </ProjectPanel>
+          )}
+          {tab === 'files' && (
+            <ProjectPanel projectId={project.id} tab="files" shown>
+              <ProjectFilesTab project={project} />
+            </ProjectPanel>
+          )}
           {tab === 'settings' && (
             <ProjectPanel projectId={project.id} tab="settings" shown>
               <ProjectSettingsTab project={project} section={view.kind === 'project' ? view.section : undefined} />
             </ProjectPanel>
           )}
         </>
-      ) : (
+      ) : elsewhere ? (
+        // Held on another computer: its instructions and files as published there, read only (issue 92).
         <>
-          {elsewhere && <ProjectElsewhereAdd project={elsewhere} />}
-          {sessions}
+          <ProjectTabs projectId={elsewhere.id} tab={tab === 'settings' ? 'sessions' : tab} tabs={AWAY_TABS} />
+          <ProjectPanel projectId={elsewhere.id} tab="sessions" shown={tab === 'sessions' || tab === 'settings'}>
+            <ProjectElsewhereAdd project={elsewhere} />
+            {sessions}
+          </ProjectPanel>
+          {tab === 'instructions' && (
+            <ProjectPanel projectId={elsewhere.id} tab="instructions" shown>
+              <ProjectInstructionsTab project={elsewhere} />
+            </ProjectPanel>
+          )}
+          {tab === 'files' && (
+            <ProjectPanel projectId={elsewhere.id} tab="files" shown>
+              <ProjectFilesTab project={elsewhere} />
+            </ProjectPanel>
+          )}
         </>
+      ) : (
+        sessions
       )}
     </div>
   );

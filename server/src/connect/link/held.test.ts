@@ -12,7 +12,7 @@ import { memoryPersistence } from '../../persistence/memory.ts';
 import type { ContextUsage } from '../../shared/context-usage.ts';
 import { createProject } from '../../project-store.ts';
 import { SessionRuntime } from '../../runtime.ts';
-import { FakeAgents } from '../../test-agent.ts';
+import { FakeAgents, until } from '../../test-agent.ts';
 import { Workspace } from '../../workspace.ts';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
 import { newIdentity } from '../keys.ts';
@@ -53,7 +53,7 @@ async function openKeys(service: FakeHeldService) {
   return keys;
 }
 
-function uploader(service: FakeHeldService, keys: AccountKeys, source: HeldSource, opts: { prefs?: () => HeldPrefs; queue?: QueueStore; online?: () => boolean } = {}) {
+function uploader(service: FakeHeldService, keys: AccountKeys, source: HeldSource, opts: { prefs?: () => HeldPrefs; queue?: QueueStore; online?: () => boolean; streamMs?: number } = {}) {
   const held = new HeldConversations({
     source,
     api: () => (opts.online?.() ?? true ? new HeldApi((m, p, b) => service.call(MAC, m, p, b)) : null),
@@ -66,7 +66,7 @@ function uploader(service: FakeHeldService, keys: AccountKeys, source: HeldSourc
     changed: () => undefined,
     here: 'your Mac',
     settleMs: 60_000,
-    streamMs: 60_000,
+    streamMs: opts.streamMs ?? 60_000,
   });
   closing.push(() => held.close());
   return held;
@@ -205,11 +205,11 @@ function stubSource(initial: { sessions: { id: string; project: string | null; m
   let tickets: TicketsAnswer = { on: false, reason: TICKETS_OFF_REASON };
   let pullRequests: PullRequestsAnswer = { pullRequests: {}, attention: {}, prefs: DEFAULT_ATTENTION_PREFS };
   const listChanges = new Set<(kind: ListKind) => void>();
-  const lists: ConnectLists = { reviews: async () => reviews, tickets: () => tickets, pullRequests: async () => pullRequests, onChange: (l) => (listChanges.add(l), () => listChanges.delete(l)) };
+  // A pass reads the Code reviews list once, at its end; the state it reads again as it sends each owed conversation.
+  const lists: ConnectLists = { reviews: async () => (counts.passes++, reviews), tickets: () => tickets, pullRequests: async () => pullRequests, onChange: (l) => (listChanges.add(l), () => listChanges.delete(l)) };
   const source: HeldSource = {
     lists,
     state: async () => {
-      counts.passes++;
       return {
         projects: [{ id: 'p1', name: 'Shop', folders: [] }, { id: 'p2', name: 'Secret', folders: [] }],
         sessions: sessions.map((s) => ({ id: s.id, title: `t-${s.id}`, agent: 'claude', state: 'done', note: '', startedIn: s.project, landedIn: s.project, branch: null, request: null, filing: { projectId: s.project, status: s.project ? 'landed' : 'unscoped', discarded: false }, createdAt: 1, updatedAt: stamp, lastActivityAt: stamp, ...s.extra })),
@@ -486,6 +486,75 @@ describe('what is sent, and when', () => {
     expect(opened(service, keys, `attachment|${MAC}|s1|att1`)).toBeUndefined();
   });
 
+  it('a project switched to kept off part-way through a pass sends nothing more of it, and switched back on is sent again in full', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    let prefs: HeldPrefs = DEFAULT_HELD_PREFS;
+    const s = stubSource({ sessions: ['s1', 's2', 's3', 's4'].map((id) => ({ id, project: 'p2', messages: msgs(2) })) });
+    const p2 = () => tagOf(keys.ready()!.idKey, `project|${MAC}|p2`);
+    let switched = false;
+    const sentAfter: unknown[] = [];
+    const call = service.call.bind(service);
+    service.call = async (device, method, path, body) => {
+      if (switched && method === 'PUT' && (body as { project?: string } | undefined)?.project === p2()) sentAfter.push(path);
+      return call(device, method, path, body);
+    };
+    let reads = 0;
+    const source: HeldSource = {
+      ...s.source,
+      async messages(id) {
+        if (++reads === 2) {
+          const before = prefs;
+          prefs = { ...prefs, keptOff: ['p2'] };
+          await held.prefsChanged(before, prefs);
+          switched = true;
+        }
+        return s.source.messages(id);
+      },
+    };
+    const held = uploader(service, keys, source, { prefs: () => prefs });
+    await held.run();
+    expect(sentAfter).toEqual([]);
+    await held.run();
+    expect([...service.records.values()].filter((r) => r.project === p2())).toEqual([]);
+    // Switched back on: every one of them is sent, the one being read at the switch too.
+    switched = false;
+    await held.prefsChanged(prefs, (prefs = DEFAULT_HELD_PREFS));
+    await held.run();
+    for (const id of ['s1', 's2', 's3', 's4']) expect(opened(service, keys, `chunk|${MAC}|${id}|0`)).toBeDefined();
+  });
+
+  it('attachments switched off part-way through a pass are not sent, and none is left on the service', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    let prefs: HeldPrefs = { ...DEFAULT_HELD_PREFS, attachments: true };
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-held-file-')));
+    const path = join(dir, 'a.png');
+    (await import('node:fs')).writeFileSync(path, Buffer.from(PNG, 'base64'));
+    const withFile = (n: string): ChatMessage[] => [{ id: `u-${n}`, author: 'you', time: '', text: 'see', attachments: [{ id: `att-${n}`, name: 'a.png', mediaType: 'image/png', size: 70, kind: 'image' }] }];
+    const s = stubSource({ sessions: ['s1', 's2'].map((id) => ({ id, project: 'p1', messages: withFile(id) })) });
+    s.files.set('att-s1', path);
+    s.files.set('att-s2', path);
+    let switched = false;
+    const source: HeldSource = {
+      ...s.source,
+      async messages(id) {
+        if (!switched) {
+          switched = true;
+          const before = prefs;
+          prefs = { ...prefs, attachments: false };
+          await held.prefsChanged(before, prefs);
+        }
+        return s.source.messages(id);
+      },
+    };
+    const held = uploader(service, keys, source, { prefs: () => prefs });
+    await held.run();
+    await held.run();
+    expect(opened(service, keys, `attachment|${MAC}|s1|att-s1`)).toBeUndefined();
+    expect(opened(service, keys, `attachment|${MAC}|s2|att-s2`)).toBeUndefined();
+  });
+
   it('keeps what it owes across a restart, and sends nothing while offline or with no key', async () => {
     const service = new FakeHeldService();
     const keys = await openKeys(service);
@@ -530,5 +599,150 @@ describe('what is sent, and when', () => {
     const held = uploader(service, keys, s.source);
     await held.run();
     expect(held.view().problem).toMatch(/holds as much as it can/);
+  });
+});
+
+// An import of many (docs/designs/import.md, section 9a): every imported session is held like any other,
+// behind live sessions, newest first; a project kept off sends none; Undo leaves nothing on the service.
+describe('imported sessions, held', () => {
+  const DAY = 86_400_000;
+  const conversation = (text: string) => ({ messages: [{ id: `u-${text}`, author: 'you' as const, time: '', text }], files: [], agentOutput: '', kestrelTools: 'unknown' as const });
+  async function importMany(d: Awaited<ReturnType<typeof desk>>, n: number, projectId: string | null, prefix = 'thread') {
+    const ids: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const session = await d.workspace.addImported({ agent: 'codex', title: `Found ${i}`, startedIn: projectId, startedFolderId: null, createdAt: (10 + i) * DAY, lastActivityAt: (11 + i) * DAY, importedFrom: { origin: 'Codex', id: `${prefix}-${i}`, at: 500 * DAY, importId: 'imp-1' }, archived: false, detail: conversation(`asked ${i}`) });
+      ids.push(session!.id);
+    }
+    return ids;
+  }
+  const heldOf = (service: FakeHeldService, keys: AccountKeys, id: string) => [...service.records.values()].filter((r) => r.session === tagOf(keys.ready()!.idKey, `session|${MAC}|${id}`));
+
+  it('sends a live session first, then the imported ones newest first, and a live change during the import goes ahead of those still owed', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    const d = await desk();
+    const live = await d.runtime.start({ agent: 'claude', projectId: d.project.id, prompt: 'what is the invoice total' });
+    await d.settle();
+    const imported = await importMany(d, 4, d.project.id);
+    const newest = [...imported].reverse();
+    // As the first imported one is read, the live session has a turn: it is sent next, not after the import.
+    let changed = false;
+    let toSendThen: number | null = null;
+    const read: string[] = [];
+    // A turn reaches the uploader as the runtime's live patch of its messages (`onLive`), not only as the
+    // workspace write: the activity time alone has a millisecond's grain, and a write in the same millisecond
+    // as the one already sent keeps it (this test failed about one run in four while it faked the turn with the write alone).
+    const turns: ((sessionId: string, streaming: boolean) => void)[] = [];
+    const source: HeldSource = {
+      ...d.source,
+      onLive(listener) {
+        turns.push(listener);
+        return d.source.onLive(listener);
+      },
+      async messages(id) {
+        read.push(id);
+        if (id === newest[0] && !changed) {
+          changed = true;
+          await d.workspace.setState(live.id, 'done', 'Answered again', { activity: true });
+          for (const told of turns) told(live.id, true);
+        }
+        if (id === newest[2]) toSendThen = held.view().toSend;
+        const messages = (await d.source.messages(id)) ?? [];
+        // The turn it had: one more message in its conversation.
+        return id === live.id && changed ? [...messages, { id: 'again', author: 'agent' as const, time: '', text: 'the total is 4212' }] : messages;
+      },
+    };
+    const held = uploader(service, keys, source, { streamMs: 0 });
+    await held.run();
+    // The live session first, then the newest imported one; the live change goes next, before the three still owed.
+    expect(read).toEqual([live.id, newest[0], live.id, ...newest.slice(1)]);
+    expect(opened(service, keys, `chunk|${MAC}|${live.id}|0`).messages.at(-1).text).toBe('the total is 4212');
+    // Settings → Connections can say how many are still to send.
+    expect(toSendThen).toBe(2);
+    expect(held.view().toSend).toBe(0);
+    // Every imported one is listed on the other devices, as any session is.
+    const index = opened(service, keys, `index|${MAC}`);
+    expect(index.sessions.map((x: { id: string }) => x.id).sort()).toEqual([live.id, ...imported].sort());
+  });
+
+  it('a project kept off sends none of what was imported into it', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    const d = await desk();
+    const imported = await importMany(d, 3, d.project.id);
+    const held = uploader(service, keys, d.source, { prefs: () => ({ ...DEFAULT_HELD_PREFS, keptOff: [d.project.id] }) });
+    await held.run();
+    for (const id of imported) expect(heldOf(service, keys, id)).toEqual([]);
+    expect(held.view().toSend).toBe(0);
+  });
+
+  it('a kept-off project’s imported sessions are never counted as owed nor read, even part-way through a pass', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    const d = await desk();
+    const kept = await importMany(d, 3, d.project.id);
+    const sent = await importMany(d, 2, null, 'loose');
+    const counts: number[] = [];
+    const read: string[] = [];
+    const source: HeldSource = {
+      ...d.source,
+      async messages(id) {
+        read.push(id);
+        counts.push(held.view().toSend);
+        return d.source.messages(id);
+      },
+    };
+    const held = uploader(service, keys, source, { prefs: () => ({ ...DEFAULT_HELD_PREFS, keptOff: [d.project.id] }) });
+    await held.run();
+    for (const id of kept) expect(read).not.toContain(id);
+    for (const id of sent) expect(read).toContain(id);
+    expect(counts.length).toBeGreaterThan(0);
+    expect(Math.max(...counts)).toBeLessThanOrEqual(sent.length);
+    expect(held.view().toSend).toBe(0);
+  });
+
+  // Sorting (docs/designs/import.md, section 5a; issue 96): filing is a change of `startedIn` and nothing else,
+  // so the uploader's change listener alone takes a session off the service when it is filed into a project
+  // kept off, and sends it when the filing is undone; no call from the filing to Kestrel Connect.
+  it('a session filed into a project kept off stops being held, and one moved out of it is held again, from the change alone', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    const d = await desk();
+    const secret = await createProject(d.workspace, { name: 'Private' });
+    const [id] = await importMany(d, 1, null);
+    const held = new HeldConversations({ source: d.source, api: () => new HeldApi((m, p, b) => service.call(MAC, m, p, b)), key: () => keys.ready(), keyFor: (g) => keys.keyFor(g), resync: () => keys.sync(), desk: () => ({ id: MAC, name: 'Studio Mac' }), prefs: () => ({ ...DEFAULT_HELD_PREFS, keptOff: [secret.id] }), queue: memoryQueueStore(), changed: () => undefined, here: 'your Mac', settleMs: 5, streamMs: 5 });
+    closing.push(() => held.close());
+    await held.run();
+    expect(heldOf(service, keys, id!).length).toBeGreaterThan(0);
+
+    const before = await d.workspace.fileImported([id!], secret.id);
+    await until(() => heldOf(service, keys, id!).length === 0, 'the filed session to leave the service');
+    await until(() => !opened(service, keys, `index|${MAC}`).sessions.some((x: { id: string }) => x.id === id), 'the index to drop it');
+
+    await d.workspace.unfileImported(before);
+    await until(() => heldOf(service, keys, id!).length > 0, 'the unfiled session to be held again');
+    // Into a project that is held, it stays held.
+    await d.workspace.fileImported([id!], d.project.id);
+    await until(() => opened(service, keys, `index|${MAC}`).sessions.some((x: { id: string; project: { id: string } | null }) => x.id === id && x.project?.id === d.project.id), 'the index to show it in Shop');
+    expect(heldOf(service, keys, id!).length).toBeGreaterThan(0);
+  });
+
+  it('Undo of an import leaves nothing of it on the service, and the rest as it was', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    const d = await desk();
+    const mine = await d.workspace.addImported({ agent: 'claude', title: 'Other import', startedIn: null, startedFolderId: null, createdAt: DAY, lastActivityAt: DAY, importedFrom: { origin: 'Claude Code', id: 'other', at: 500 * DAY, importId: 'imp-0' }, archived: false, detail: conversation('kept') });
+    const imported = await importMany(d, 3, d.project.id);
+    const held = uploader(service, keys, d.source);
+    await held.run();
+    for (const id of imported) expect(heldOf(service, keys, id).length).toBeGreaterThan(0);
+    const otherBefore = heldOf(service, keys, mine!.id).map((r) => r.id);
+
+    await d.workspace.removeImport('imp-1');
+    await held.run();
+    for (const id of imported) expect(heldOf(service, keys, id)).toEqual([]);
+    expect(heldOf(service, keys, mine!.id).map((r) => r.id)).toEqual(otherBefore);
+    const index = opened(service, keys, `index|${MAC}`);
+    expect(index.sessions.map((x: { id: string }) => x.id)).toEqual([mine!.id]);
   });
 });

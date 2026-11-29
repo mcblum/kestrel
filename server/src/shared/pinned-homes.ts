@@ -18,12 +18,13 @@
 // Pinning changes nothing else: membership and order are untouched, so unpinning puts an item
 // back exactly where it was. Where an unpinned session is drawn (its group, the Sessions list or
 // its project's list, exactly one of them) is decided first, by `sessionHomes` (session-homes.ts).
-import type { FilingStatus, TreeNode } from '../model.ts';
+import { importedIds, inImported } from './imported-sessions.ts';
+import type { FilingStatus, Session, TreeNode } from '../model.ts';
 import type { PinRef } from './pins.ts';
 import { sessionHomes } from './session-homes.ts';
 
 /** What this needs to know about a session. */
-export interface HomeSession {
+export interface HomeSession extends Pick<Session, 'importedFrom' | 'startedIn'> {
   id: string;
   filing: { projectId: string | null; status: FilingStatus };
 }
@@ -84,7 +85,11 @@ export interface SidebarHomes {
   reviewAway: ReadonlySet<string>;
   /** The TICKETS section's lead rows, in the order of `sessions`. */
   tickets: TicketLeadRow[];
-  /** Everything that left its usual home, to PINNED, CODE REVIEWS or TICKETS: a project's list leaves these out. */
+  /** Sessions whose sidebar home is IMPORTED: imported, in no project, and neither continued nor filed (`inImported`), and not pinned. */
+  imported: ReadonlySet<string>;
+  /** Every session `inImported`, pinned or not: no tag section draws one, so it is never drawn twice. One imported into a project is drawn as any session of it. */
+  tagless: ReadonlySet<string>;
+  /** Everything that left its usual home, to PINNED, CODE REVIEWS, TICKETS or IMPORTED: a project's list leaves these out. */
   away: ReadonlySet<string>;
   /** Sessions drawn in a pinned session's own row (it and what hangs under it): a pinned project's list leaves them out. */
   inSessionRows: ReadonlySet<string>;
@@ -127,6 +132,11 @@ export function projectSessionIds(sessions: readonly HomeSession[], projectId: s
   return sessions.filter((s) => s.filing.status !== 'hidden' && s.filing.projectId === projectId && !leaveOut.has(s.id)).map((s) => s.id);
 }
 
+/** How many sessions a group holds, for its "All sessions pinned" and "N more pinned": one drawn under IMPORTED (`inImported`) is drawn there, not here, so it is not counted. */
+export function groupSessionCount(sessions: readonly (Parameters<typeof inImported>[0] & { groupId?: string | null })[], groupId: string): number {
+  return sessions.filter((s) => s.groupId === groupId && !inImported(s)).length;
+}
+
 /** Every session drawn under the rows `ids` of a project's list. */
 export function nestedIds(ids: readonly string[], nestedInProject: ReadonlyMap<string, readonly TreeNode[]>): string[] {
   return ids.flatMap((id) => [...idsOf(nestedInProject.get(id) ?? [])]);
@@ -143,6 +153,7 @@ const flatNode = (sessionId: string): TreeNode => ({ sessionId, via: null, moved
 /** Where everything in the sidebar is drawn, given what is pinned. */
 export function sidebarHomes({ pins, trees: given, sessions, reviewing, reviewKeyOf, listedReviews, reviewsSection, ticketLeads }: HomesInput): SidebarHomes {
   const { trees, inProjectList, nestedInProject: nestedBeforePins } = sessionHomes(given, sessions);
+  const imports = importedIds(sessions);
   const pinnedGroups = new Set(pins.filter((p) => p.kind === 'group').map((p) => p.id));
   const pinnedProjects = new Set(pins.filter((p) => p.kind === 'project').map((p) => p.id));
   const nodes = nodesById(trees);
@@ -164,8 +175,8 @@ export function sidebarHomes({ pins, trees: given, sessions, reviewing, reviewKe
   // Everything drawn inside another pinned item: a pinned group's tree, a pinned project's list,
   // and what hangs under a pinned session.
   const inside = new Set<string>();
-  for (const id of pinnedGroups) idsOf(trees[id] ?? [], inside);
-  for (const id of pinnedProjects) projectRowIds(sessions, id, inProjectList).forEach((s) => inside.add(s));
+  for (const id of pinnedGroups) idsOf(prune(trees[id] ?? [], imports), inside);
+  for (const id of pinnedProjects) projectRowIds(sessions, id, inProjectList, imports).forEach((s) => inside.add(s));
   for (const node of pinnedSessions) idsOf(node.children, inside);
 
   const pinnedAway = new Set<string>();
@@ -210,13 +221,15 @@ export function sidebarHomes({ pins, trees: given, sessions, reviewing, reviewKe
   const leads = ticketCandidates.filter((row) => !belowLead.has(row.id));
   const ticketAway = new Set<string>();
   for (const row of leads) idsOf([row.node], ticketAway);
-  const away = reviewAway.size || ticketAway.size ? new Set([...pinnedAway, ...reviewAway, ...ticketAway]) : pinnedAway;
+  const imported = new Set([...imports].filter((id) => !pinnedAway.has(id) && !reviewAway.has(id) && !ticketAway.has(id)));
+  const away = reviewAway.size || ticketAway.size || imported.size ? new Set([...pinnedAway, ...reviewAway, ...ticketAway, ...imported]) : pinnedAway;
+  const projectList = imports.size ? new Set([...inProjectList].filter((id) => !imports.has(id))) : inProjectList;
   const pruned = Object.fromEntries(Object.entries(trees).map(([key, tree]) => [key, prune(tree, away)]));
   const nestedInProject = new Map([...nestedBeforePins].map(([id, below]) => [id, prune(below, away)] as const).filter(([, below]) => below.length > 0));
   // A review row's own children are what is left of them once pins are cut out.
   const reviewRows = reviews.map((row) => ({ id: row.id, node: prune([row.node], pinnedAway)[0] ?? row.node }));
   const ticketRows = leads.map((row) => ({ id: row.id, key: row.key, node: prune([row.node], pinnedAway)[0] ?? row.node }));
-  return { pinned, trees: pruned, pinnedGroups, pinnedProjects, pinnedAway, reviews: reviewRows, reviewAway, tickets: ticketRows, away, inSessionRows, inProjectList, nestedInProject };
+  return { pinned, imported, tagless: imports, trees: pruned, pinnedGroups, pinnedProjects, pinnedAway, reviews: reviewRows, reviewAway, tickets: ticketRows, away, inSessionRows, inProjectList: projectList, nestedInProject };
 }
 
 /** What an empty list draws: a "Create a session…" row, or a quiet note that its sessions are all pinned. */

@@ -7,7 +7,7 @@ import { openCreateProject } from '../projectNav.ts';
 
 export function ProjectsOnboarding() {
   return (
-    <section className="onboard-projects" aria-label="Add your projects">
+    <section className="onboard-card" aria-label="Add your projects">
       <Folders className="onboard-icon" aria-hidden />
       <div className="onboard-text">
         <h2>Add your projects</h2>

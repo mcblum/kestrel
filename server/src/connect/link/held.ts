@@ -20,6 +20,7 @@ import type { ContextUsage } from '../../shared/context-usage.ts';
 import type { Attachment } from '../../shared/attachments.ts';
 import type { ConnectHeld } from '../../shared/connect.ts';
 import { projectOfSession } from '../../shared/project-groups.ts';
+import { awaitsContinuing, sendOrder } from '../../shared/imported-sessions.ts';
 import { HEAD_MARKS_MAX, headLabel, HEADS_LIST } from '../../shared/machines.ts';
 import { headLinkOf, headWorkstreamOf } from '../../shared/account-workstreams.ts';
 import type { Workspace } from '../../workspace.ts';
@@ -27,13 +28,15 @@ import { openRecord, sealRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi, HeldUsage } from './held-api.ts';
 import { EMPTY_QUEUE, type Delivery, type HeldSession, type QueueState, type QueueStore } from './held-queue.ts';
-import type { ProjectUploader } from './project-sync.ts';
+import type { ProjectMaterialNow, ProjectUploader } from './project-sync.ts';
 import { ServiceRefusal } from './service.ts';
 
 export const CHUNK_MESSAGES = 50;
 export const SETTLE_MS = 1_000;
 export const STREAM_MS = 5_000;
 export const RETRY_MS = 30_000;
+/** How often, at most, a window hears a new count of conversations still to send while a pass sends them. */
+export const TO_SEND_TOLD_MS = 1_000;
 /** Attachments and pictures larger than this are not held. */
 export const HELD_FILE_MAX_BYTES = 20 * 1024 * 1024;
 const DELIVERIES_KEPT = 50;
@@ -73,6 +76,10 @@ export interface HeldSource {
   repos?(projectId: string): Promise<string[]>;
   /** Each git folder's `origin` key by path (repo-keys.ts), for the project's record; none when left out. */
   origins?(projectId: string): Promise<ReadonlyMap<string, string | null>>;
+  /** A project's instructions, files and which of them have a key shape in them, for its record (issue 92); none when left out. */
+  projectMaterial?(projectId: string): Promise<ProjectMaterialNow>;
+  /** A project file's bytes, held only while attachments are. */
+  projectFile?(projectId: string, fileId: string): Promise<Buffer | null>;
 }
 
 export function heldSource(workspace: Workspace, runtime: SessionRuntime, lists: ConnectLists): HeldSource {
@@ -94,7 +101,16 @@ export function heldSource(workspace: Workspace, runtime: SessionRuntime, lists:
       return found && { path: found.path, type: found.attachment.mediaType, name: found.attachment.name };
     },
     media: (sessionId, name) => runtime.display.mediaFile(sessionId, name),
-    onChange: (listener) => workspace.onChange(listener),
+    // A project's instructions and files are not in the workspace state: their own change marks a pass too.
+    onChange: (listener) => {
+      const offs = [workspace.onChange(listener), workspace.projectMaterial.onChange(() => listener())];
+      return () => offs.forEach((off) => off());
+    },
+    async projectMaterial(projectId) {
+      const files = await workspace.projectMaterial.files(projectId);
+      return { instructions: await workspace.projectMaterial.stored(projectId), files, withheld: await runtime.projectFiles.withheld(projectId, files) };
+    },
+    projectFile: (projectId, fileId) => runtime.projectFiles.bytes(projectId, fileId),
     // A change of model or mode is said in the session's head too (issue 79), so it is read again then.
     onLive: (listener) => runtime.onLive((sessionId, patch) => {
       if (patch.messages || patch.removedMessages || patch.settings) listener(sessionId, true);
@@ -161,6 +177,12 @@ const MARK_CHARS = 8;
  */
 const marksOf = (held: HeldSession | undefined): { marks?: string[] } => (held && held.chunks.length <= HEAD_MARKS_MAX && held.chunks.length === Math.ceil(held.count / CHUNK_MESSAGES) ? { marks: held.chunks.map((h) => h.slice(0, MARK_CHARS)) } : {});
 
+/** A session whose project was kept off while it was being sent: its upload stops there (`sendOwed`). */
+class KeptOffNow extends Error {}
+
+/** A sidebar is listed nowhere and drawn only in its pane at the desk: never held (kestrel-connect.md, "Sidebars"); nor is a session of a project kept off. */
+const heldWanted = (state: WorkspaceState, keptOff: ReadonlySet<string>): SessionView[] => state.sessions.filter((s) => !s.aside && !keptOff.has(projectOfSession(s) ?? NO_PROJECT));
+
 /** The files a conversation names: attachments by id, pictures by file name. */
 function filesOf(messages: readonly ChatMessage[]): { attachments: Attachment[]; images: string[] } {
   const attachments = new Map<string, Attachment>();
@@ -185,6 +207,9 @@ export class HeldConversations {
   private problem: string | null = null;
   private usage: HeldUsage | null = null;
   private lastUploadAt: number | null = null;
+  /** Conversations still to send when last counted (`sendOwed`). */
+  private toSend = 0;
+  private toSendToldAt = -Infinity;
   private closed = false;
   /** The service refused a head as a request it does not know (it predates the change feed): not tried again this run. */
   private headsRefused = false;
@@ -222,7 +247,7 @@ export class HeldConversations {
   }
 
   view(): ConnectHeld {
-    return { ...this.deps.prefs(), problem: this.problem, usage: this.usage, lastUploadAt: this.lastUploadAt };
+    return { ...this.deps.prefs(), problem: this.problem, usage: this.usage, lastUploadAt: this.lastUploadAt, toSend: this.toSend };
   }
 
   /** Runs a pass soon: the link came up, the key opened, a setting changed. */
@@ -319,10 +344,25 @@ export class HeldConversations {
     const prefs = this.deps.prefs();
     const state = await this.deps.source.state();
     // Projects first, so another computer lists a project before its sessions arrive.
-    await this.deps.projects?.pass({ api, key, desk, projects: state.projects, keptOff: prefs.keptOff, repos: (id) => this.deps.source.repos?.(id) ?? Promise.resolve([]), origins: (id) => this.deps.source.origins?.(id) ?? Promise.resolve(new Map()) });
+    const source = this.deps.source;
+    await this.deps.projects?.pass({
+      api,
+      key,
+      desk,
+      projects: state.projects,
+      keptOff: prefs.keptOff,
+      repos: (id) => source.repos?.(id) ?? Promise.resolve([]),
+      origins: (id) => source.origins?.(id) ?? Promise.resolve(new Map()),
+      ...(source.projectMaterial ? { material: (id: string) => source.projectMaterial!(id) } : {}),
+      ...(source.projectFile ? { fileBytes: (projectId: string, fileId: string) => source.projectFile!(projectId, fileId) } : {}),
+      attachments: prefs.attachments,
+      // Read again before each record and file: a switch saved during a long pass stops what it now forbids.
+      prefsNow: () => this.deps.prefs(),
+      // A project file's bytes go as an attachment does: this pass's write, its usage and its limits.
+      put: (id, value, project, list) => this.put(api, key, id, value, null, project, list),
+    });
     const keptOff = new Set(prefs.keptOff);
-    // A sidebar is listed nowhere and drawn only in its pane at the desk: never held (kestrel-connect.md, "Sidebars").
-    const want = state.sessions.filter((s) => !s.aside && !keptOff.has(projectOfSession(s) ?? NO_PROJECT));
+    const want = heldWanted(state, keptOff);
     const wanted = new Set(want.map((s) => s.id));
     // An archived session keeps only its head, marked archived, so every device lists it under Archived and can
     // restore it from there (account-sessions.md, "A session on another computer drawn as one here, as built").
@@ -346,24 +386,79 @@ export class HeldConversations {
       this.q = { ...this.q, heads };
       await this.save();
     }
-    for (const session of want) {
+    await this.sendOwed(api, key, desk.id, tag);
+    // Sending can take long (a large import): what follows is by the preferences as they are now.
+    const nowOff = new Set(this.deps.prefs().keptOff);
+    const wantNow = want.filter((s) => !nowOff.has(projectOfSession(s) ?? NO_PROJECT));
+    const archivedNow = archived.filter((s) => !nowOff.has(projectOfSession(s) ?? NO_PROJECT));
+    // A head names another session (the one that started it, its workstream's) only when that session's head is published too.
+    const published = new Set([...wantNow, ...archivedNow].map((s) => s.id));
+    const entries = await this.entries(state, wantNow, published);
+    const archivedHeads = (await this.entries(state, archivedNow, published)).sessions.map(({ contextNote: _note, marks: _marks, ...head }) => ({ ...head, context: null, messages: 0, chunks: 0, archived: true as const }));
+    await this.uploadHeads(api, key, desk, [...entries.sessions, ...archivedHeads], tag);
+    await this.uploadIndex(api, key, desk, entries, tag);
+    await this.uploadLists(api, key, desk.id, state, wantNow, [...nowOff], tag);
+    this.problem = null;
+    this.deps.changed();
+  }
+
+  /** Whether a session's conversation is still to be sent: never held, changed since, or marked by a live change. */
+  private owes(session: SessionView): boolean {
+    const before = this.q.held[session.id];
+    // Held before heads carried the model and mode: read once more for them (the chunks are sent only where they differ).
+    const settingsKnown = before?.settings !== undefined || !this.deps.source.settings;
+    return !(before && before.stamp === activity(session) && !this.dirty.has(session.id) && settingsKnown);
+  }
+
+  /**
+   * Every owed conversation, one at a time, in the one order (`sendOrder`): live sessions first, then
+   * imported ones newest first (docs/designs/import.md, section 9a). What is next is chosen again after
+   * each, from the state as it is then, so a live session's change during an import of many goes ahead
+   * of the imported ones still owed. A live session changed again after it was sent in this pass goes
+   * again once the streaming interval has passed, as it would between passes; an imported one is sent
+   * once a pass.
+   */
+  private async sendOwed(api: HeldApi, key: ReadyKey, deskId: string, tag: (label: string) => string): Promise<void> {
+    const sentAt = new Map<string, number>();
+    const due = (s: SessionView): boolean => {
+      const at = sentAt.get(s.id);
+      return at === undefined || (!awaitsContinuing(s) && this.now() - at >= this.streamMs());
+    };
+    for (;;) {
+      // The preferences are read again before each session: a switch saved during the pass holds from the next one.
+      const keptOff = new Set(this.deps.prefs().keptOff);
+      const owed = heldWanted(await this.deps.source.state(), keptOff).filter((s) => this.owes(s));
+      this.noteToSend(owed.length);
+      const session = owed.filter(due).sort(sendOrder)[0];
+      if (!session) return;
+      sentAt.set(session.id, this.now());
       const before = this.q.held[session.id];
-      // Held before heads carried the model and mode: read once more for them (the chunks are sent only where they differ).
-      const settingsKnown = before?.settings !== undefined || !this.deps.source.settings;
-      if (before && before.stamp === activity(session) && !this.dirty.has(session.id) && settingsKnown) continue;
       this.dirty.delete(session.id);
-      const after = await this.uploadSession(api, key, desk.id, session, before, prefs, tag);
+      let after: HeldSession;
+      try {
+        after = await this.uploadSession(api, key, deskId, session, before, tag);
+      } catch (error) {
+        // Kept off while it was sent: what went is deleted with the project's records; nothing of it is kept as held.
+        if (error instanceof KeptOffNow) continue;
+        throw error;
+      }
+      // Switched off while it was sent: what it sent goes, and is not kept as held (`prefsChanged` cleared the rest).
+      if (after.files.length > 0 && !this.deps.prefs().attachments) {
+        this.q = { ...this.q, deleteRecords: [...new Set([...this.q.deleteRecords, ...after.files])] };
+        after = { ...after, files: [] };
+      }
       this.q = { ...this.q, held: { ...this.q.held, [session.id]: after } };
       await this.save();
     }
-    // A head names another session (the one that started it, its workstream's) only when that session's head is published too.
-    const published = new Set([...wanted, ...archivedIds]);
-    const entries = await this.entries(state, want, published);
-    const archivedHeads = (await this.entries(state, archived, published)).sessions.map(({ contextNote: _note, marks: _marks, ...head }) => ({ ...head, context: null, messages: 0, chunks: 0, archived: true as const }));
-    await this.uploadHeads(api, key, desk, [...entries.sessions, ...archivedHeads], tag);
-    await this.uploadIndex(api, key, desk, entries, tag);
-    await this.uploadLists(api, key, desk.id, state, want, prefs.keptOff, tag);
-    this.problem = null;
+  }
+
+  /** How many conversations are still to send, for Settings → Connections: windows hear of a new count at most once a second, and at the end of a pass. */
+  private noteToSend(count: number): void {
+    if (count === this.toSend) return;
+    this.toSend = count;
+    const now = this.now();
+    if (now - this.toSendToldAt < TO_SEND_TOLD_MS) return;
+    this.toSendToldAt = now;
     this.deps.changed();
   }
 
@@ -397,7 +492,12 @@ export class HeldConversations {
     }
   }
 
-  private async uploadSession(api: HeldApi, key: ReadyKey, deskId: string, session: SessionView, before: HeldSession | undefined, prefs: HeldPrefs, tag: (label: string) => string): Promise<HeldSession> {
+  /** Throws `KeptOffNow` when the session's project is kept off as the preferences are now. */
+  private stillHeld(session: SessionView): void {
+    if (this.deps.prefs().keptOff.includes(projectOfSession(session) ?? NO_PROJECT)) throw new KeptOffNow();
+  }
+
+  private async uploadSession(api: HeldApi, key: ReadyKey, deskId: string, session: SessionView, before: HeldSession | undefined, tag: (label: string) => string): Promise<HeldSession> {
     const messages = (await this.deps.source.messages(session.id)) ?? [];
     const sessionTag = tag(`session|${deskId}|${session.id}`);
     const project = tag(`project|${deskId}|${projectOfSession(session) ?? NO_PROJECT}`);
@@ -408,21 +508,28 @@ export class HeldConversations {
       const h = hash(JSON.stringify(body));
       chunks.push(h);
       if (!moved && before?.chunks[n] === h) continue;
+      this.stillHeld(session);
       await this.put(api, key, tag(`chunk|${deskId}|${session.id}|${n}`), body, sessionTag, project);
     }
     for (let n = chunks.length; n < (before?.chunks.length ?? 0); n++) {
       await api.deleteRecord(tag(`chunk|${deskId}|${session.id}|${n}`)).catch(() => undefined);
     }
-    const files = prefs.attachments ? await this.uploadFiles(api, key, deskId, session.id, messages, moved ? [] : (before?.files ?? []), sessionTag, project, tag) : [];
+    const files = this.deps.prefs().attachments ? await this.uploadFiles(api, key, deskId, session, messages, moved ? [] : (before?.files ?? []), sessionTag, project, tag) : [];
     const dropped = (before?.files ?? []).filter((f) => !files.includes(f));
     for (const id of dropped) await api.deleteRecord(id).catch(() => undefined);
     const settings = this.deps.source.settings ? await this.deps.source.settings(session.id) : undefined;
     return { project, chunks, files, stamp: activity(session), count: messages.length, ...(settings !== undefined ? { settings } : {}) };
   }
 
-  private async uploadFiles(api: HeldApi, key: ReadyKey, deskId: string, sessionId: string, messages: readonly ChatMessage[], sent: readonly string[], sessionTag: string, project: string, tag: (label: string) => string): Promise<string[]> {
+  private async uploadFiles(api: HeldApi, key: ReadyKey, deskId: string, session: SessionView, messages: readonly ChatMessage[], sent: readonly string[], sessionTag: string, project: string, tag: (label: string) => string): Promise<string[]> {
+    const sessionId = session.id;
     const { attachments, images } = filesOf(messages);
     const out: string[] = [];
+    // Read again before each file is sent: attachments switched off, or the project kept off, stops the rest.
+    const mayGo = (): boolean => {
+      this.stillHeld(session);
+      return this.deps.prefs().attachments;
+    };
     for (const a of attachments) {
       const id = tag(`attachment|${deskId}|${sessionId}|${a.id}`);
       if (sent.includes(id)) {
@@ -432,6 +539,7 @@ export class HeldConversations {
       const file = this.deps.source.attachment(sessionId, a.id);
       const data = file && (await readSmall(file.path));
       if (!file || !data) continue;
+      if (!mayGo()) return out;
       if (await this.put(api, key, id, { v: 1, kind: 'attachment', sessionId, id: a.id, name: file.name, type: file.type, data: data.toString('base64') }, sessionTag, project)) out.push(id);
     }
     for (const name of images) {
@@ -443,6 +551,7 @@ export class HeldConversations {
       const file = this.deps.source.media(sessionId, name);
       const data = file && (await readSmall(file.path));
       if (!file || !data) continue;
+      if (!mayGo()) return out;
       if (await this.put(api, key, id, { v: 1, kind: 'media', sessionId, name, type: file.type, data: data.toString('base64') }, sessionTag, project)) out.push(id);
     }
     return out;
@@ -486,6 +595,8 @@ export class HeldConversations {
       const content = { v: 1, kind: 'head', machine: desk, session };
       const h = hash(JSON.stringify(content));
       if (this.q.heads[session.id] === h) continue;
+      // Kept off since the heads were listed: not sent.
+      if (this.deps.prefs().keptOff.includes(session.project?.id ?? NO_PROJECT)) continue;
       const project = tag(`project|${desk.id}|${session.project?.id ?? NO_PROJECT}`);
       let sent: boolean;
       try {

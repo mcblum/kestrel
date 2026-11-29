@@ -98,3 +98,12 @@ describe('archived sessions in search', () => {
     expect(search(data, '').some((h) => 'archived' in h)).toBe(false);
   });
 });
+
+describe('pages to open in search', () => {
+  const withImport = { ...data, commands: [{ id: 'import', title: 'Import sessions…', detail: 'Bring in sessions from other apps', also: 'claude codex opencode' }] };
+  it('finds Import sessions… by its words once something is typed, and never with nothing typed', () => {
+    expect(search(withImport, 'import').map((h) => [h.kind, h.id])).toEqual([['command', 'import']]);
+    expect(search(withImport, 'codex').map((h) => h.id)).toContain('import');
+    expect(search(withImport, '').map((h) => h.kind)).not.toContain('command');
+  });
+});

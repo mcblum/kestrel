@@ -11,6 +11,7 @@ import type { Project } from '../model.ts';
 import { folderName } from './project-folders.ts';
 import type { Machine } from './machines.ts';
 import { homePath } from './setup-record.ts';
+import { asMaterialRecord, type MaterialRecord } from './project-material-record.ts';
 
 /** The list every project record is in, before tagging. */
 export const PROJECTS_LIST = 'projects';
@@ -44,16 +45,21 @@ export interface AccountProject {
   /** Its repository keys; empty for a plain folder or a repository with no `origin`. */
   repos: string[];
   folders: RecordFolder[];
+  /**
+   * Its instructions and file list (shared/project-material-record.ts; issue 92). Absent from a computer from
+   * before they travelled. Never in the state a window is sent: `withRemote` copies no part of it.
+   */
+  material?: MaterialRecord;
 }
 
 /** What is sealed: the project, the computer that wrote it, and nothing else. */
-export function projectRecordOf(project: Project, repos: readonly string[], machine: Machine, home: string, origins?: ReadonlyMap<string, string | null>): { v: 1; kind: 'project'; machine: Machine; project: Omit<AccountProject, 'machine'> } {
+export function projectRecordOf(project: Project, repos: readonly string[], machine: Machine, home: string, origins?: ReadonlyMap<string, string | null>, material?: MaterialRecord): { v: 1; kind: 'project'; machine: Machine; project: Omit<AccountProject, 'machine'> } {
   const folders = project.folders.map((f): RecordFolder => {
     const path = homePath(f.path, home);
     const repo = f.isGit && origins?.has(f.path) ? { repo: origins.get(f.path) ?? null } : {};
     return { name: folderName(f), isGit: f.isGit, ...(path.startsWith('~') ? { path } : {}), ...repo };
   });
-  return { v: 1, kind: 'project', machine: { id: machine.id, name: machine.name }, project: { id: project.id, name: project.name, repos: [...repos], folders } };
+  return { v: 1, kind: 'project', machine: { id: machine.id, name: machine.name }, project: { id: project.id, name: project.name, repos: [...repos], folders, ...(material ? { material } : {}) } };
 }
 
 const obj = (value: unknown): Record<string, unknown> | null => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
@@ -80,12 +86,14 @@ export function asProjectRecord(raw: unknown): AccountProject | null {
   const p = r && obj(r.project);
   const id = p && text(p.id);
   if (!r || r.kind !== 'project' || !machine || !machineId || !p || !id) return null;
+  const material = asMaterialRecord(p.material);
   return {
     id,
     machine: { id: machineId, name: text(machine.name) ?? 'Another computer' },
     name: text(p.name) ?? 'Project',
     repos: Array.isArray(p.repos) ? [...new Set(p.repos.filter((k): k is string => typeof k === 'string' && k.length > 0 && k.length <= 300))].slice(0, MAX_REPOS) : [],
     folders: Array.isArray(p.folders) ? p.folders.slice(0, MAX_FOLDERS).flatMap((f) => asFolder(f) ?? []) : [],
+    ...(material ? { material } : {}),
   };
 }
 

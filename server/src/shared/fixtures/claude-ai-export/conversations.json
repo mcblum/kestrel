@@ -1,0 +1,269 @@
+[
+ {
+  "uuid": "cccccccc-0000-4000-8000-000000000001",
+  "name": "Cafe menu",
+  "summary": "A menu for a small cafe.",
+  "created_at": "2026-05-02T09:00:00.000000Z",
+  "updated_at": "2026-05-02T09:03:05.000000Z",
+  "account": {
+   "uuid": "aaaaaaaa-0000-4000-8000-000000000001"
+  },
+  "chat_messages": [
+   {
+    "uuid": "m1",
+    "text": "Plan a menu for a small cafe.",
+    "content": [
+     {
+      "start_timestamp": null,
+      "stop_timestamp": null,
+      "flags": null,
+      "type": "text",
+      "text": "Plan a menu for a small cafe.",
+      "citations": []
+     }
+    ],
+    "sender": "human",
+    "created_at": "2026-05-02T09:00:00.000000Z",
+    "updated_at": "2026-05-02T09:00:00.000000Z",
+    "attachments": [
+     {
+      "file_name": "notes.txt",
+      "file_size": 24,
+      "file_type": "txt",
+      "extracted_content": "Seats twelve. No fryer."
+     }
+    ],
+    "files": [
+     {
+      "file_uuid": "f1",
+      "file_name": "floor-plan.png"
+     }
+    ],
+    "parent_message_uuid": "00000000-0000-4000-8000-000000000000"
+   },
+   {
+    "uuid": "m2",
+    "text": "Here is a first menu.",
+    "content": [
+     {
+      "start_timestamp": null,
+      "stop_timestamp": null,
+      "flags": null,
+      "type": "injected_prompt_block",
+      "prompt": "Today is Saturday.",
+      "injection_source": "date_note",
+      "initial_turn_only": true,
+      "skip_on_truncated_continuation": false
+     },
+     {
+      "start_timestamp": null,
+      "stop_timestamp": null,
+      "flags": null,
+      "type": "thinking",
+      "thinking": "Keep it short.",
+      "summaries": [],
+      "cut_off": false,
+      "truncated": false,
+      "hidden": false,
+      "thinking_hidden": false,
+      "alternative_display_type": null,
+      "signature": null
+     },
+     {
+      "start_timestamp": "2026-05-02T09:00:05.000000Z",
+      "stop_timestamp": "2026-05-02T09:00:06.000000Z",
+      "flags": null,
+      "type": "text",
+      "text": "Here is a first menu.",
+      "citations": []
+     },
+     {
+      "start_timestamp": null,
+      "stop_timestamp": null,
+      "flags": null,
+      "type": "tool_use",
+      "id": "t1",
+      "name": "create_file",
+      "input": {
+       "path": "menu.md",
+       "file_text": "# Menu\n\nSoup. Toast."
+      },
+      "message": "Creating menu.md",
+      "integration_name": null,
+      "display_content": null
+     },
+     {
+      "start_timestamp": null,
+      "stop_timestamp": null,
+      "flags": null,
+      "type": "tool_result",
+      "tool_use_id": "t1",
+      "name": "create_file",
+      "content": [
+       {
+        "type": "text",
+        "text": "File created."
+       }
+      ],
+      "is_error": false,
+      "structured_content": null,
+      "display_content": null
+     },
+     {
+      "start_timestamp": null,
+      "stop_timestamp": null,
+      "flags": null,
+      "type": "token_budget",
+      "remaining": null
+     }
+    ],
+    "sender": "assistant",
+    "created_at": "2026-05-02T09:00:05.000000Z",
+    "updated_at": "2026-05-02T09:00:05.000000Z",
+    "attachments": [],
+    "files": [],
+    "parent_message_uuid": "m1"
+   },
+   {
+    "uuid": "m3",
+    "text": "Add prices in euros.",
+    "content": [
+     {
+      "start_timestamp": null,
+      "stop_timestamp": null,
+      "flags": null,
+      "type": "text",
+      "text": "Add prices in euros.",
+      "citations": []
+     }
+    ],
+    "sender": "human",
+    "created_at": "2026-05-02T09:02:00.000000Z",
+    "updated_at": "2026-05-02T09:02:00.000000Z",
+    "attachments": [],
+    "files": [],
+    "parent_message_uuid": "m2"
+   },
+   {
+    "uuid": "m3b",
+    "text": "Add prices in euros, and a drinks list.",
+    "content": [
+     {
+      "start_timestamp": null,
+      "stop_timestamp": null,
+      "flags": null,
+      "type": "text",
+      "text": "Add prices in euros, and a drinks list.",
+      "citations": []
+     },
+     {
+      "start_timestamp": null,
+      "stop_timestamp": null,
+      "flags": null,
+      "type": "image",
+      "source": null,
+      "file_uuid": "f2"
+     }
+    ],
+    "sender": "human",
+    "created_at": "2026-05-02T09:03:00.000000Z",
+    "updated_at": "2026-05-02T09:03:00.000000Z",
+    "attachments": [],
+    "files": [],
+    "parent_message_uuid": "m2"
+   },
+   {
+    "uuid": "m4",
+    "text": "Soup 6, toast 4.",
+    "content": [
+     {
+      "start_timestamp": null,
+      "stop_timestamp": null,
+      "flags": null,
+      "type": "text",
+      "text": "Soup 6, toast 4.",
+      "citations": []
+     }
+    ],
+    "sender": "assistant",
+    "created_at": "2026-05-02T09:02:05.000000Z",
+    "updated_at": "2026-05-02T09:02:05.000000Z",
+    "attachments": [],
+    "files": [],
+    "parent_message_uuid": "m3"
+   },
+   {
+    "uuid": "m4b",
+    "text": "Soup 6, toast 4. Tea 3, coffee 3.",
+    "content": [
+     {
+      "start_timestamp": null,
+      "stop_timestamp": null,
+      "flags": null,
+      "type": "text",
+      "text": "Soup 6, toast 4. Tea 3, coffee 3.",
+      "citations": []
+     }
+    ],
+    "sender": "assistant",
+    "created_at": "2026-05-02T09:03:05.000000Z",
+    "updated_at": "2026-05-02T09:03:05.000000Z",
+    "attachments": [],
+    "files": [],
+    "parent_message_uuid": "m3b"
+   }
+  ]
+ },
+ {
+  "uuid": "cccccccc-0000-4000-8000-000000000002",
+  "name": "Cafe name",
+  "summary": "Names for a cafe.",
+  "created_at": "2026-06-10T14:00:00.000000Z",
+  "updated_at": "2026-06-10T14:00:04.000000Z",
+  "account": {
+   "uuid": "aaaaaaaa-0000-4000-8000-000000000001"
+  },
+  "chat_messages": [
+   {
+    "uuid": "n1",
+    "text": "What is a good name for a cafe?",
+    "content": [
+     {
+      "start_timestamp": null,
+      "stop_timestamp": null,
+      "flags": null,
+      "type": "text",
+      "text": "What is a good name for a cafe?",
+      "citations": []
+     }
+    ],
+    "sender": "human",
+    "created_at": "2026-06-10T14:00:00.000000Z",
+    "updated_at": "2026-06-10T14:00:00.000000Z",
+    "attachments": [],
+    "files": [],
+    "parent_message_uuid": "00000000-0000-4000-8000-000000000000"
+   },
+   {
+    "uuid": "n2",
+    "text": "The Corner Table.",
+    "content": [
+     {
+      "start_timestamp": null,
+      "stop_timestamp": null,
+      "flags": null,
+      "type": "text",
+      "text": "The Corner Table.",
+      "citations": []
+     }
+    ],
+    "sender": "assistant",
+    "created_at": "2026-06-10T14:00:04.000000Z",
+    "updated_at": "2026-06-10T14:00:04.000000Z",
+    "attachments": [],
+    "files": [],
+    "parent_message_uuid": "n1"
+   }
+  ]
+ }
+]

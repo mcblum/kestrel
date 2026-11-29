@@ -1,3 +1,5 @@
+import { ImportedCard } from './ImportedCard.tsx';
+import { CompactedCard } from './CompactedCard.tsx';
 import { openFrom } from './controls/anchor.ts';
 import { stepNote, stepsNote, stepsSummary } from '@kestrel/server/steps-summary';
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -104,7 +106,7 @@ export function Steps({ activity, sessionId }: { activity: ChatActivity[]; /** L
 
 /** Whether an agent message has anything to show. A turn where it only thought leaves nothing. */
 function hasContent(m: ChatMessage): boolean {
-  return Boolean(m.text || m.activity?.length || m.input || m.question || m.todos?.length || m.widget || m.file || m.review || m.roundFindings || m.next || m.started || m.images?.length);
+  return Boolean(m.text || m.activity?.length || m.input || m.question || m.todos?.length || m.widget || m.file || m.review || m.roundFindings || m.next || m.started || m.imported || m.compacted || m.images?.length);
 }
 
 interface MessageProps {
@@ -218,6 +220,8 @@ export const Message = memo(function Message({ message, sessionId, onChoice, onR
         </div>
       )}
       {message.started && <StartedHere started={message.started} />}
+      {message.compacted && <CompactedCard card={message.compacted} sessionId={sessionId} />}
+      {message.imported && <ImportedCard {...message.imported} />}
       {message.next && <NextStepBox next={message.next} sessionId={sessionId} onReply={onReply} />}
     </div>
   );

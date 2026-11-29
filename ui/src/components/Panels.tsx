@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Folder, FolderGit2, MessageSquare, Search as SearchIcon, Tag, Waypoints } from 'lucide-react';
+import { Folder, FolderGit2, Import, MessageSquare, Search as SearchIcon, Tag, Waypoints } from 'lucide-react';
 import { search, type SearchHit } from '@kestrel/server/search';
 import { homePath } from '../pages/viewTitle.ts';
 import { AGENT_LABEL, projectName, statusText } from '../labels.ts';
 import { openSession, openView, wantsNewTab } from '../route.ts';
 import { useApp } from '../store.ts';
 import { searchArchivedFor } from '../archivedQuery.ts';
+
+/** Pages the box opens by name once something is typed (shared/search.ts, `commands`). */
+const COMMANDS = [{ id: 'import', title: 'Import sessions…', detail: 'Bring in sessions from Claude Code, Codex and OpenCode', also: 'claude desktop' }];
 
 /** Search: a box in the middle of the window that filters sessions, projects and groups as you type. */
 export function SearchPanel({ onClose }: { onClose: () => void }) {
@@ -17,7 +20,7 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
     if (!workspace) return [];
     const sessions = workspace.sessions.map((s) => ({ id: s.id, title: s.title, detail: `${projectName(s, workspace.projects)} · ${AGENT_LABEL[s.agent]} · ${statusText(s)}`, updatedAt: s.updatedAt, tags: s.tags }));
     const archivedSessions = workspace.archived.sessions.map((s) => ({ id: s.id, title: s.title, project: projectName(s, [...workspace.projects, ...workspace.archived.projects]), updatedAt: s.updatedAt }));
-    return search({ sessions, projects: workspace.projects, groups: workspace.groups, workstreams: workspace.workstreams, archivedWorkstreams: workspace.archivedWorkstreams, archivedSessions }, query);
+    return search({ sessions, projects: workspace.projects, groups: workspace.groups, workstreams: workspace.workstreams, archivedWorkstreams: workspace.archivedWorkstreams, archivedSessions, commands: COMMANDS }, query);
   }, [workspace, query]);
   const at = Math.min(index, Math.max(hits.length - 1, 0));
   // Braces matter: newer Chromium returns a promise from scrollIntoView, and an effect may only return a clean-up function.
@@ -34,6 +37,7 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
       searchArchivedFor(hit.title);
       openView({ kind: 'settings', section: 'archived' }, newTab);
     } else if (hit.kind === 'session') openSession(hit.id, newTab);
+    else if (hit.kind === 'command') openView({ kind: 'import' }, newTab);
     else openView({ kind: hit.kind, id: hit.id }, newTab);
   };
   const onKey = (event: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -43,7 +47,7 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
     } else if (event.key === 'Enter') pick(hits[at], wantsNewTab(event));
     else if (event.key === 'Escape') onClose();
   };
-  const ICON = { session: MessageSquare, project: FolderGit2, group: Folder, tag: Tag, workstream: Waypoints } as const;
+  const ICON = { session: MessageSquare, project: FolderGit2, group: Folder, tag: Tag, workstream: Waypoints, command: Import } as const;
   return (
     <div className="search-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <section className="search-box" role="dialog" aria-modal="true" aria-label="Search">

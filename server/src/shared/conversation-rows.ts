@@ -79,7 +79,7 @@ const sameList = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length 
 
 function sameFooter(a: TurnFooter | undefined, b: TurnFooter | undefined): boolean {
   if (!a || !b) return a === b;
-  const fork = a.fork.turn === b.fork.turn && a.fork.latest === b.fork.latest && a.fork.point === b.fork.point;
+  const fork = a.fork.turn === b.fork.turn && a.fork.latest === b.fork.latest && a.fork.point === b.fork.point && a.fork.imported === b.fork.imported;
   return fork && a.at === b.at && a.markdown === b.markdown && a.timing?.startedAt === b.timing?.startedAt && a.timing?.endedAt === b.timing?.endedAt;
 }
 

@@ -56,23 +56,32 @@ function listen(main: HTMLElement, onActive: (box: Box | null) => void, onFiles:
   };
 }
 
-/** The drop zone for the main area around `anchor` (the composer); render what it returns. */
-export function useDropZone(anchor: RefObject<HTMLElement | null>, onFiles: (files: File[]) => void): ReactNode {
+/** What the drop zone says, and the area around `anchor` it covers: a composer's by default. */
+export interface DropZoneWords {
+  area?: string;
+  title: string;
+  note: string;
+}
+
+const ATTACH: DropZoneWords = { title: 'Drop to attach', note: 'Images and files are added to your message' };
+
+/** The drop zone for the main area around `anchor` (the composer, or `words.area`); render what it returns. */
+export function useDropZone(anchor: RefObject<HTMLElement | null>, onFiles: (files: File[]) => void, words: DropZoneWords = ATTACH): ReactNode {
   const [box, setBox] = useState<Box | null>(null);
   const latest = useRef(onFiles);
   latest.current = onFiles;
   useEffect(() => {
-    const main = anchor.current?.closest<HTMLElement>(MAIN_AREA);
+    const main = anchor.current?.closest<HTMLElement>(words.area ?? MAIN_AREA);
     if (!main) return;
     return listen(main, setBox, (files) => latest.current(files));
-  }, [anchor]);
+  }, [anchor, words.area]);
   if (!box) return null;
   return createPortal(
     <div className="att-dropzone" style={box} aria-hidden>
       <div className="att-dropzone-inner">
         <Paperclip />
-        <strong>Drop to attach</strong>
-        <span>Images and files are added to your message</span>
+        <strong>{words.title}</strong>
+        <span>{words.note}</span>
       </div>
     </div>,
     document.querySelector('.kestrel') ?? document.body,

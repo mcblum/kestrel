@@ -5,7 +5,7 @@ import { memo, createContext, useContext, useMemo, type CSSProperties, type Drag
 import { setupLeftText, useSetupLeft } from '../setupList.ts';
 import { Settings, Folder, FolderOpen, FolderX, GitPullRequest, LayoutDashboard, Search, Plus } from 'lucide-react';
 import type { Group, Project, SessionView, TreeNode, WorkspaceState } from '@kestrel/server/model';
-import { emptyListKind, nestedIds, projectRowIds, sidebarHomes, type PinnedRow, type SidebarHomes } from '@kestrel/server/pinned-homes';
+import { emptyListKind, groupSessionCount, nestedIds, projectRowIds, sidebarHomes, type PinnedRow, type SidebarHomes } from '@kestrel/server/pinned-homes';
 import { EmptyList, RowPlus } from './SidebarCreate.tsx';
 import { SidebarWorkstreams } from './SidebarWorkstreams.tsx';
 import { RenameInput } from './SidebarRename.tsx';
@@ -29,6 +29,8 @@ import { runMenuAction } from '../commands.ts';
 import { StatusArea } from './StatusArea.tsx';
 import { UpdateNotice } from './UpdateNotice.tsx';
 import { Heading } from './SidebarHeading.tsx';
+import { SidebarImported } from './SidebarImported.tsx';
+import { importedMark } from '@kestrel/server/imported-sessions';
 import { SidebarTags } from './SidebarTags.tsx';
 import { SidebarPins } from './SidebarPins.tsx';
 import { SidebarPlanUsage } from './SidebarPlanUsage.tsx';
@@ -75,6 +77,7 @@ function sessionTip(session: SessionView, projects: readonly Project[], dotLabel
   const project = projectName(session, projects);
   const mark = filingMark(session.filing.status, session.filing.discarded);
   const state = statusText(session);
+  const imported = importedMark(session);
   return [
     ...(session.review ? ['Code review'] : []),
     session.title,
@@ -82,6 +85,7 @@ function sessionTip(session: SessionView, projects: readonly Project[], dotLabel
     ...(machine ? [`Runs on ${machine}`] : []),
     dotLabel && dotLabel !== state ? `${state} · ${dotLabel}` : state,
     ...(mark ? [mark.label[0]!.toUpperCase() + mark.label.slice(1)] : []),
+    ...(imported ? [imported] : []),
     ...(lineage ? [lineage] : []),
   ].join(' · ');
 }
@@ -337,7 +341,7 @@ const FolderBlock = memo(function FolderBlock({ group, tree, route, activeId, on
   const view: View = { kind: 'group', id: group.id };
   // The rows drawn here; sessions pinned on their own are drawn under PINNED instead.
   const count = countNodes(tree);
-  const members = useApp((st) => st.workspace?.sessions.filter((x) => x.groupId === group.id).length ?? count);
+  const members = useApp((st) => (st.workspace ? groupSessionCount(st.workspace.sessions, group.id) : count));
   const pinnedAway = members - count;
   // A group shows yellow or green when any session in it does, however deep in its tree.
   const seen = useApp((s) => s.seen);
@@ -781,7 +785,7 @@ function PinnedRequest({ requestKey, route }: { requestKey: string; route: Route
 function pinnedHolder(rows: readonly PinnedRow[], workspace: WorkspaceState, homes: SidebarHomes, id: string): PinnedRow | undefined {
   const projectOf = workspace.sessions.find((s) => s.id === id)?.filing.projectId;
   return rows.find((row) =>
-    row.kind === 'session' || row.kind === 'review' ? (row.node ? treeContains([row.node], id) : false) : row.kind === 'group' ? treeContains(workspace.trees[row.id] ?? [], id) : projectOf === row.id && !homes.inSessionRows.has(id),
+    row.kind === 'session' || row.kind === 'review' ? (row.node ? treeContains([row.node], id) : false) : row.kind === 'group' ? treeContains(workspace.trees[row.id] ?? [], id) : projectOf === row.id && !homes.inSessionRows.has(id) && !homes.imported.has(id),
   );
 }
 
@@ -832,6 +836,7 @@ function MenuSlot({ id, children }: { id: MenuItem; children: React.ReactNode })
 
 function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }: { workspace: WorkspaceState; homes: SidebarHomes; collapsed: readonly string[]; route: Route | null; activeId: string | null; onSwitch: () => void }) {
   const pinnedRows = usePinnedRows(workspace, homes);
+  const tagSessions = useMemo(() => homes.tagless.size ? workspace.sessions.filter((s) => !homes.tagless.has(s.id)) : workspace.sessions, [workspace.sessions, homes.tagless]);
   const searchShortcut = formatBinding(bindingFor(useShortcuts(), 'switch'), isMac());
   // Where review requests are shown (Settings → Code reviews): the section, the row for their page, or both.
   const reviewSettings = useReviewSettings();
@@ -909,7 +914,8 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
         <Heading title="PROJECTS" id="projects" add={item.addProject()} />
         {collapsed.includes('projects') ? <KeptInSection section="projects" workspace={workspace} homes={homes} route={route} activeId={activeId} /> : <ProjectList workspace={workspace} homes={homes} route={route} activeId={activeId} />}
 
-        <SidebarTags sessions={workspace.sessions} route={route} renderSession={(id) => <TreeRow key={id} node={flatNode(id)} depth={0} activeId={activeId} rootId={id} groupId={undefined} />} />
+        <SidebarTags sessions={tagSessions} route={route} renderSession={(id) => <TreeRow key={id} node={flatNode(id)} depth={0} activeId={activeId} rootId={id} groupId={undefined} />} />
+        <SidebarImported activeId={activeId} sessions={workspace.sessions} ids={homes.imported} />
       </nav>
       <StatusArea />
       <UpdateNotice />

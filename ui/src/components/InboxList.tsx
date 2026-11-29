@@ -58,3 +58,15 @@ export function InboxStartButton({ label, reference, onStart }: { label: string;
     </button>
   );
 }
+
+/** One select of the filter row; its first choice is no filter. */
+export function InboxPick({ label, any, value, choices, onChange }: { label: string; any: string; value: string; choices: readonly (string | { value: string; label: string })[]; onChange: (value: string) => void }) {
+  const options = choices.map((choice) => typeof choice === 'string' ? { value: choice, label: choice } : choice);
+  return (
+    <select aria-label={label} className={`form-control inbox-pick${value ? ' set' : ''}`} value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{any}</option>
+      {value && !options.some((option) => option.value === value) && <option value={value}>{value}</option>}
+      {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+    </select>
+  );
+}

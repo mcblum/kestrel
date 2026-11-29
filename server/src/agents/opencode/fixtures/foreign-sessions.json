@@ -1,0 +1,34 @@
+{
+  "_comment": "Made-up OpenCode sessions for the import tests (foreign.test.ts), in @opencode-ai/sdk 1.14.25's Session, Message and Part shapes. No real paths, names or conversations.",
+  "sessions": [
+    { "id": "ses_bakery", "slug": "warm-bread", "projectID": "proj_bakery", "directory": "/work/bakery", "title": "Rename the menu module", "version": "1.14.25", "time": { "created": 1790000000000, "updated": 1790000600000 } },
+    { "id": "ses_child", "slug": "small-crumb", "projectID": "proj_bakery", "directory": "/work/bakery", "parentID": "ses_bakery", "title": "Find the imports (@general subagent)", "version": "1.14.25", "time": { "created": 1790000100000, "updated": 1790000200000 } },
+    { "id": "ses_garden", "slug": "green-leaf", "projectID": "global", "directory": "/work/garden", "title": "Watering notes", "version": "1.14.25", "time": { "created": 1789000000000, "updated": 1789000500000, "archived": 1789100000000 } },
+    { "id": "ses_kestrel_worktree", "slug": "quiet-fox", "projectID": "proj_bakery", "directory": "/data/kestrel/worktrees/bakery-1a2b3c4d", "title": "Kestrel", "version": "1.14.25", "time": { "created": 1790003000000, "updated": 1790003000000 } },
+    { "id": "ses_kestrel_known", "slug": "quiet-owl", "projectID": "global", "directory": "/work/plain-folder", "title": "Kestrel", "version": "1.14.25", "time": { "created": 1790004000000, "updated": 1790004000000 } }
+  ],
+  "messages": {
+    "ses_bakery": [
+      {
+        "info": { "id": "msg_u1", "sessionID": "ses_bakery", "role": "user", "time": { "created": 1790000000000 }, "agent": "build", "model": { "providerID": "fakeprov", "modelID": "fake-1" } },
+        "parts": [
+          { "id": "prt_u1", "sessionID": "ses_bakery", "messageID": "msg_u1", "type": "text", "text": "Rename the menu module to carte." },
+          { "id": "prt_u2", "sessionID": "ses_bakery", "messageID": "msg_u1", "type": "text", "text": "Called the Read tool with the following input: {}", "synthetic": true }
+        ]
+      },
+      {
+        "info": { "id": "msg_a1", "sessionID": "ses_bakery", "role": "assistant", "time": { "created": 1790000010000, "completed": 1790000300000 }, "parentID": "msg_u1", "modelID": "fake-1", "providerID": "fakeprov", "mode": "build", "agent": "build", "path": { "cwd": "/work/bakery", "root": "/work/bakery" }, "cost": 0, "tokens": { "input": 10, "output": 5, "reasoning": 0, "cache": { "read": 0, "write": 0 } } },
+        "parts": [
+          { "id": "prt_s1", "sessionID": "ses_bakery", "messageID": "msg_a1", "type": "step-start" },
+          { "id": "prt_r1", "sessionID": "ses_bakery", "messageID": "msg_a1", "type": "reasoning", "text": "The module is in src/menu.ts.", "time": { "start": 1790000011000, "end": 1790000012000 } },
+          { "id": "prt_t1", "sessionID": "ses_bakery", "messageID": "msg_a1", "type": "text", "text": "I'll find where it is imported.", "time": { "start": 1790000013000, "end": 1790000014000 } },
+          { "id": "prt_b1", "sessionID": "ses_bakery", "messageID": "msg_a1", "type": "tool", "callID": "call_bash", "tool": "bash", "state": { "status": "completed", "input": { "command": "grep -rn menu src", "description": "Find the imports" }, "output": "src/app.ts:1:import menu", "title": "Find the imports", "metadata": {}, "time": { "start": 1790000015000, "end": 1790000016000 } } },
+          { "id": "prt_k1", "sessionID": "ses_bakery", "messageID": "msg_a1", "type": "tool", "callID": "call_task", "tool": "task", "state": { "status": "completed", "input": { "description": "Find the imports", "prompt": "Find every import of the menu module.", "subagent_type": "general" }, "output": "One import, in src/app.ts.", "title": "Find the imports", "metadata": { "sessionId": "ses_child" }, "time": { "start": 1790000100000, "end": 1790000200000 } } },
+          { "id": "prt_e1", "sessionID": "ses_bakery", "messageID": "msg_a1", "type": "tool", "callID": "call_edit", "tool": "edit", "state": { "status": "error", "input": { "filePath": "/work/bakery/src/app.ts", "oldString": "menu", "newString": "carte" }, "error": "File was changed since it was read.", "time": { "start": 1790000210000, "end": 1790000211000 } } },
+          { "id": "prt_t2", "sessionID": "ses_bakery", "messageID": "msg_a1", "type": "text", "text": "Renamed it to carte.", "time": { "start": 1790000290000, "end": 1790000300000 } },
+          { "id": "prt_f1", "sessionID": "ses_bakery", "messageID": "msg_a1", "type": "step-finish", "reason": "stop", "cost": 0, "tokens": { "input": 10, "output": 5, "reasoning": 0, "cache": { "read": 0, "write": 0 } } }
+        ]
+      }
+    ]
+  }
+}

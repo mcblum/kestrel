@@ -25,11 +25,12 @@ const quietConfig = (directory: string, env: Env): Record<string, unknown> => ({
   mcp: Object.fromEntries(configuredServers(directory, env).map((name) => [name, { enabled: false }])),
 });
 
-async function withServer<T>(launch: Launch, env: Env, directory: string, work: (client: OpencodeClient) => Promise<T>): Promise<T> {
+/** Runs `work` against a throwaway server in `directory` (the user's MCP servers off) and always ends it. */
+export async function withServer<T>(launch: Launch, env: Env, directory: string, work: (client: OpencodeClient, server: OpencodeServer) => Promise<T>): Promise<T> {
   let server: OpencodeServer | null = null;
   try {
     server = await launch({ env, config: quietConfig(directory, env), pure: false, onExit: () => undefined });
-    return await work(clientFor(server, directory));
+    return await work(clientFor(server, directory), server);
   } finally {
     server?.kill();
   }

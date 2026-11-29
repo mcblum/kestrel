@@ -4,6 +4,7 @@
 // so memoized rows do not re-render when something unrelated moves.
 import { asPlanUsageView, type PlanUsageView } from '@kestrel/server/plan-usage';
 import type { SetupRuns } from '@kestrel/server/setup-sections';
+import type { ImportRun } from '@kestrel/server/import-runs';
 import type { ValueRequestView } from '@kestrel/server/setup-values';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
@@ -43,6 +44,8 @@ declare global {
       /** The operating system, e.g. `darwin`. */
       platform?: string;
       pickFolder(): Promise<string | null>;
+      /** The claude.ai export's zips, or their folder, by path ([] when cancelled). Absent in older shells. */
+      pickExport?(): Promise<string[]>;
       /** Where a dropped or chosen file is on disk (Electron's webUtils). Absent in older shells. */
       pathForFile?(file: File): string;
       reveal(path: string): Promise<void>;
@@ -141,6 +144,10 @@ export interface AppState {
   connect: ConnectView | null;
   /** Set up this computer's runs, as the server pushes them (setupSteps.ts owns the writes). */
   setupRuns: SetupRuns;
+  /** The imports kept by the server, newest first, as it pushes them (`import-runs`; importRuns.ts owns the writes). */
+  importRuns: readonly ImportRun[];
+  /** An import is being started from this window (importRuns.ts `start`): Import waits until the server accepts or refuses it. */
+  importStarting: boolean;
   /** Other computers' requests for set-up values waiting on this computer's person, names only, as the server pushes them (setupValues.ts owns the writes). */
   setupValueRequests: readonly ValueRequestView[];
   /** The shell's update channel (Settings → General → Get beta versions; UpdateChannelSetting.tsx owns the writes); null in a browser or an older shell. */
@@ -201,7 +208,7 @@ async function refreshLaunch(): Promise<boolean> {
   }
 }
 
-const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), sentThere: new Map(), error: null };
+const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), sentThere: new Map(), error: null };
 
 /** The one store (Zustand). Everything the app knows about the server lives here, once. */
 const appStoreApi = createStore<AppState>()(() => initialState);
@@ -213,7 +220,7 @@ function set(patch: Partial<AppState>) {
 }
 
 /** For the modules that own a slice's writes: the tabs (tabsStore.ts), the simulator (simulatorStore.ts) and agent sign-ins (signIn.ts). */
-export function setApp(patch: Pick<Partial<AppState>, 'tabs' | 'simulator' | 'signIn' | 'connect' | 'setupRuns' | 'setupValueRequests' | 'updateChannel'>) {
+export function setApp(patch: Pick<Partial<AppState>, 'tabs' | 'simulator' | 'signIn' | 'connect' | 'setupRuns' | 'importRuns' | 'importStarting' | 'setupValueRequests' | 'updateChannel'>) {
   set(patch);
 }
 
@@ -264,9 +271,9 @@ function sameShallow(a: object, b: object): boolean {
 const sameStrings = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 function sameSession(a: SessionView, b: SessionView): boolean {
-  const { filing: fa, tags: ta, ...ra } = a;
-  const { filing: fb, tags: tb, ...rb } = b;
-  return sameShallow(ra, rb) && sameShallow(fa, fb) && sameStrings(ta, tb);
+  const { filing: fa, tags: ta, importedFrom: ia, ...ra } = a;
+  const { filing: fb, tags: tb, importedFrom: ib, ...rb } = b;
+  return sameShallow(ra, rb) && sameShallow(fa, fb) && sameStrings(ta, tb) && (ia === ib || (!!ia && !!ib && sameShallow(ia, ib)));
 }
 
 /** Keep the previous array (and items) wherever the incoming data is identical. */
@@ -526,7 +533,7 @@ const NO_QUEUE: SessionQueue = { items: [], held: false };
 const NO_SERVERS: NonNullable<LivePatch['mcpServers']> = [];
 
 function applyLive(id: string, patch: LivePatch) {
-  const prev = current().live.get(id) ?? { messages: [], files: [], filesProblem: null, commands: [], slashCommands: [], agentOutput: '', kestrelTools: 'unknown' as const, kestrelMissing: [] as string[], mcpServers: NO_SERVERS, status: '', subagents: [], subagentsAfter: null, queue: NO_QUEUE, context: null, backgroundTasks: [] };
+  const prev = current().live.get(id) ?? { messages: [], files: [], filesProblem: null, commands: [], slashCommands: [], agentOutput: '', kestrelTools: 'unknown' as const, kestrelMissing: [] as string[], projectMissing: [] as string[], mcpServers: NO_SERVERS, status: '', subagents: [], subagentsAfter: null, queue: NO_QUEUE, context: null, backgroundTasks: [] };
   const next: LiveState = {
     // Removed first, then merged: a message the server both removes and sends again has moved to the end.
     messages: patch.messages ? mergeMessages(withoutRemoved(prev.messages, patch.removedMessages), patch.messages) : withoutRemoved(prev.messages, patch.removedMessages),
@@ -535,6 +542,7 @@ function applyLive(id: string, patch: LivePatch) {
     agentOutput: patch.agentOutput ?? prev.agentOutput,
     kestrelTools: patch.kestrelTools ?? prev.kestrelTools,
     kestrelMissing: patch.kestrelMissing ?? prev.kestrelMissing,
+    projectMissing: patch.projectMissing ?? prev.projectMissing,
     mcpServers: patch.mcpServers ?? prev.mcpServers,
     status: patch.status ?? prev.status,
     subagents: patch.subagents ?? prev.subagents,
@@ -589,6 +597,10 @@ export const connectSocket = featureSocket('connect-');
 /** Set up this computer's run states (`setup-runs`). Its own prefix: a prefix holds one handler, and a second registration replaces the first. */
 export const setupSocket = featureSocket('setup-');
 export const simulatorSocket = featureSocket('sim-');
+/** The imports' runs (`import-runs`; importRuns.ts). */
+export const importSocket = featureSocket('import-');
+/** A project's instructions or files changed (`project-material`; data/projectMaterial.ts reads its tabs again). */
+export const projectMaterialSocket = featureSocket('project-material');
 const handlerFor = (type: unknown) => (typeof type === 'string' ? [...socketHandlers].find(([prefix]) => type.startsWith(prefix))?.[1] : undefined);
 function sendWatch(type: 'watch' | 'unwatch', sessionId: string) {
   if (socketRef?.readyState === WebSocket.OPEN) socketRef.send(JSON.stringify({ type, sessionId }));
@@ -693,7 +705,7 @@ export const actions = {
   ensureProject: (path: string) => act(() => call<{ project: Project; created: boolean }>('/api/projects/ensure', { method: 'POST', body: JSON.stringify({ path }) })),
   registerProject: (path: string, name?: string) => act(() => call<Project>('/api/projects', { method: 'POST', body: JSON.stringify({ path, name }) })),
   /** Send a message; while the agent works it goes into the running turn (or is held, shared/mid-turn.ts). True when it was accepted either way. */
-  reply: async (id: string, text: string, change: Partial<SessionSettings> = {}, files: AttachmentRefs | null = null) => (await act(async () => (await call(`/api/sessions/${encodeURIComponent(id)}/reply`, { method: 'POST', body: JSON.stringify({ text, ...change, ...files }) }), true))) === true,
+  reply: async (id: string, text: string, change: Partial<SessionSettings> & { agent?: Agent } = {}, files: AttachmentRefs | null = null) => (await act(async () => (await call(`/api/sessions/${encodeURIComponent(id)}/reply`, { method: 'POST', body: JSON.stringify({ text, ...change, ...files }) }), true))) === true,
   /** Send what is held now (after a stop, a failure or a restart). */
   sendQueued: (id: string) => act(() => call(`/api/sessions/${encodeURIComponent(id)}/queue/send`, { method: 'POST', body: '{}' })),
   /** Drop one held message. True when it was still held and is gone now. */

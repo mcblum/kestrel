@@ -1,3 +1,4 @@
+import { importedMark } from '@kestrel/server/imported-sessions';
 import { contextMenu } from '../menuState.ts';
 // The one table every session list uses: Session, Status, Updated (Project on lists that span
 // projects; Group when any session in the list is in a group, `showGroup`; Status left out where a section's heading already says it, `showStatus`). Rows are memoized; a push that changes one session re-renders one row.
@@ -76,6 +77,7 @@ const Row = memo(function Row({ session, projects, origin, showProject, showStat
     event.dataTransfer.setData(SESSION_MIME, session.id);
     event.dataTransfer.effectAllowed = 'move';
   };
+  const imported = importedMark(session);
   return (
     <div className={`trow${compact ? ' inbox-row' : ''}${depth > 0 ? ' nested' : ''}`} role="row" aria-level={depth > 0 ? depth + 1 : undefined} draggable onDragStart={onDragStart} onContextMenu={(event) => { if (isTypedText(event.target)) return; event.preventDefault(); openRowMenu('session', session.id, { x: event.clientX, y: event.clientY }); }} {...opener((newTab) => openSession(session.id, newTab))}>
       {branch && <span className="table-guides" aria-hidden>
@@ -90,6 +92,8 @@ const Row = memo(function Row({ session, projects, origin, showProject, showStat
         </span>
         <span className="trow-sub">
           <span>{AGENT_LABEL[session.agent]}</span>
+          {/* Imported and not carried on yet: marked here as in its hover card in the sidebar. */}
+          {imported && <span title={imported}>Imported</span>}
           {compact && showProject && <span className="trow-inline-project">{project}<FilingTag mark={mark} /></span>}
           {update && <span className="trow-update">{update}</span>}
           {/* In a tree the indent already says who started it. */}

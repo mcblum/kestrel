@@ -59,8 +59,12 @@ export const connectActions = {
   },
   /** Not me: the request is refused, and the device is told. */
   refuseRequest: async (id: string) => put(await act(() => call<ConnectView>(`${CONNECT_PATH}/requests/${encodeURIComponent(id)}/refuse`, { method: 'POST' }))),
-  /** Which projects are kept off Kestrel Connect, and whether attachments are held. Saved as changed. */
-  setHeld: async (change: { keptOff?: string[]; attachments?: boolean }) => put(await act(() => call<ConnectView>(`${CONNECT_PATH}/held`, { method: 'PATCH', body: JSON.stringify(change) }))),
+  /** Which projects are kept off Kestrel Connect, and whether attachments are held. Saved as changed; true when it was saved. */
+  setHeld: async (change: { keptOff?: string[]; attachments?: boolean }) => {
+    const view = await act(() => call<ConnectView>(`${CONNECT_PATH}/held`, { method: 'PATCH', body: JSON.stringify(change) }));
+    put(view);
+    return view !== undefined;
+  },
   /** The recovery words: the answer to this one action, kept by the page that asked, never in the store. */
   recoveryWords: async () => (await act(() => call<{ words: string[] }>(`${CONNECT_PATH}/recovery`)))?.words ?? null,
   recoveryPutAway: async () => put(await act(() => call<ConnectView>(`${CONNECT_PATH}/recovery/put-away`, { method: 'POST' }))),

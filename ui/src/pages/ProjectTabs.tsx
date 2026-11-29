@@ -1,21 +1,23 @@
-// A project page's local tabs, Sessions and Settings: quiet underlined labels under the header,
+// A project page's local tabs, Sessions · Instructions · Files · Settings: quiet underlined labels under the header,
 // sections of this one project (not workspace tabs). Switching changes the path of the workspace tab
 // in front and never opens another one; arrow keys, Home and End move between them. Each tab is left
 // at its own scroll position and found there again.
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { rememberScroll, scrollFor, tabForKey, type ScrollMemory } from '@kestrel/server/local-tabs';
-import { projectSettings, type ProjectTab } from '@kestrel/server/routes';
+import { PROJECT_TABS, projectTab, type ProjectTab } from '@kestrel/server/routes';
 import { showLocal } from '../route.ts';
 
-const TABS: readonly ProjectTab[] = ['sessions', 'settings'];
-const LABEL: Record<ProjectTab, string> = { sessions: 'Sessions', settings: 'Settings' };
+const TABS: readonly ProjectTab[] = PROJECT_TABS;
+/** A project only another computer of the account has: its sessions, and its instructions and files as published there (no settings here). */
+export const AWAY_TABS: readonly ProjectTab[] = ['sessions', 'instructions', 'files'];
+const LABEL: Record<ProjectTab, string> = { sessions: 'Sessions', instructions: 'Instructions', files: 'Files', settings: 'Settings' };
 export const tabId = (projectId: string, tab: ProjectTab) => `project-${projectId}-${tab}-tab`;
 export const panelId = (projectId: string, tab: ProjectTab) => `project-${projectId}-${tab}-panel`;
 
 /** The element the page scrolls in (the project page's main pane). */
 const scroller = (el: HTMLElement | null) => el?.closest<HTMLElement>('.pane-main') ?? null;
 
-export function ProjectTabs({ projectId, tab }: { projectId: string; tab: ProjectTab }) {
+export function ProjectTabs({ projectId, tab, tabs = TABS }: { projectId: string; tab: ProjectTab; tabs?: readonly ProjectTab[] }) {
   const list = useRef<HTMLDivElement>(null);
   const memory = useRef<ScrollMemory>({});
   const shown = useRef(tab);
@@ -38,11 +40,11 @@ export function ProjectTabs({ projectId, tab }: { projectId: string; tab: Projec
   }, [tab]);
 
   const go = (next: ProjectTab, focus = false) => {
-    if (next !== tab) showLocal(next === 'settings' ? projectSettings(projectId) : { kind: 'project', id: projectId });
+    if (next !== tab) showLocal(projectTab(projectId, next));
     if (focus) list.current?.querySelector<HTMLElement>(`#${CSS.escape(tabId(projectId, next))}`)?.focus();
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    const next = tabForKey(TABS, tab, event.key);
+    const next = tabForKey(tabs, tab, event.key);
     if (!next) return;
     event.preventDefault();
     go(next, true);
@@ -50,7 +52,7 @@ export function ProjectTabs({ projectId, tab }: { projectId: string; tab: Projec
 
   return (
     <div className="local-tabs" role="tablist" aria-label="Project" ref={list} onKeyDown={onKeyDown}>
-      {TABS.map((t) => (
+      {tabs.map((t) => (
         <button
           key={t}
           type="button"

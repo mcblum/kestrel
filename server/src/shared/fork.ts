@@ -23,12 +23,19 @@ export const NO_FORK_POINT = 'Kestrel has no record of where this turn ends in t
  * to fork from (absent: the end of the conversation, as the session menu forks): an earlier turn
  * needs the agent's own point for it. Said as a menu hint and a tooltip.
  */
-export function forkRefusal(session: { agent: Agent; working: boolean; turn?: TurnFork }): string | null {
+export function forkRefusal(session: { agent: Agent; working: boolean; turn?: TurnFork; notContinued?: boolean }): string | null {
   if (!FORKS[session.agent]) return cannotFork(session.agent);
+  if (session.notContinued) return NOT_CONTINUED;
   if (session.working) return WHILE_WORKING;
   const turn = session.turn;
+  if (turn?.imported) return IMPORTED_TURN;
   return turn && !turn.latest && !turn.point ? NO_FORK_POINT : null;
 }
+
+/** An imported session no agent has yet (shared/imported-sessions.ts `awaitsContinuing`): its first message carries it on. */
+export const NOT_CONTINUED = 'It was imported and has not been carried on in Kestrel yet. Send it a message first, then fork from a turn made here';
+/** A turn that happened before the import: the agent's copy has no point Kestrel knows for it. */
+export const IMPORTED_TURN = 'This turn was imported. Fork from a turn made in Kestrel';
 
 /** What a fork copies of the conversation, and from where the agent copies its own. */
 export interface ForkCut {

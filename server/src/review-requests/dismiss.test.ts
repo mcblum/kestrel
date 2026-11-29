@@ -148,7 +148,7 @@ describe('the Code reviews page', () => {
 
 describe('a review session when the sidebar has no CODE REVIEWS section', () => {
   const node = (sessionId: string): TreeNode => ({ sessionId, via: null, movedFrom: null, children: [] });
-  const input = { pins: [], trees: { ungrouped: [node('a'), node('b')] }, sessions: [{ id: 'a', filing: { projectId: null, status: 'landed' as const } }, { id: 'b', filing: { projectId: null, status: 'landed' as const } }], reviewing: new Set(['a']) };
+  const input = { pins: [], trees: { ungrouped: [node('a'), node('b')] }, sessions: [{ id: 'a', startedIn: null, filing: { projectId: null, status: 'landed' as const } }, { id: 'b', startedIn: null, filing: { projectId: null, status: 'landed' as const } }], reviewing: new Set(['a']) };
 
   it('leaves its home for the section when there is one', () => {
     const homes = sidebarHomes(input);

@@ -5,9 +5,9 @@
 import { hasNoWindow, type KestrelKind } from './host-kind.ts';
 
 /** Everything that needs a window and so a screen. */
-export type WindowThing = 'browser' | 'simulator' | 'open-in' | 'notification' | 'folder-chooser' | 'whats-new';
+export type WindowThing = 'browser' | 'simulator' | 'open-in' | 'notification' | 'folder-chooser' | 'whats-new' | 'import';
 
-export const WINDOW_THINGS: readonly WindowThing[] = ['browser', 'simulator', 'open-in', 'notification', 'folder-chooser', 'whats-new'];
+export const WINDOW_THINGS: readonly WindowThing[] = ['browser', 'simulator', 'open-in', 'notification', 'folder-chooser', 'whats-new', 'import'];
 
 /** What was asked, in plain words, to follow "<name> has no screen." */
 const ASKED: Record<WindowThing, string> = {
@@ -17,6 +17,7 @@ const ASKED: Record<WindowThing, string> = {
   notification: 'A desktop notification needs one. Phones of the account are still notified.',
   'folder-chooser': 'Choosing a folder needs one.',
   'whats-new': "What's new needs one.",
+  import: 'Importing sessions needs one: it is done from the Import page of a computer with a window.',
 };
 
 /** The refusal for each thing on a computer called `name`, or null where nothing is refused (the app refuses none). */
@@ -32,5 +33,6 @@ export function needsWindow(kind: KestrelKind, name: string): WindowRefusals {
     notification: refuse('notification'),
     'folder-chooser': refuse('folder-chooser'),
     'whats-new': refuse('whats-new'),
+    import: refuse('import'),
   };
 }

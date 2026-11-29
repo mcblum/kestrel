@@ -7,6 +7,26 @@ import { describe, expect, it } from 'vitest';
 import { sqlitePersistence } from './sqlite.ts';
 
 describe('an older store', () => {
+  it('keeps the agent ids its conversations held apart, filled once from them, so the Import page reads them without the conversations', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'kestrel-sqlite-')), 'kestrel.db');
+    await sqlitePersistence(path).close();
+    const old = new DatabaseSync(path);
+    old.exec('DROP TABLE agent_session_ids');
+    const insert = old.prepare('INSERT INTO sessions (id, title, agent, state, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    for (const id of ['a', 'b', 'none']) insert.run(id, id, 'claude', 'done', '', 1, 1);
+    const detail = old.prepare('INSERT INTO session_detail (session_id, json) VALUES (?, ?)');
+    detail.run('a', JSON.stringify({ messages: [], agentSessionId: 'agent-a' }));
+    detail.run('b', JSON.stringify({ messages: [], agentSessionId: 'agent-b' }));
+    detail.run('none', JSON.stringify({ messages: [], agentSessionId: null }));
+    old.close();
+    let db = sqlitePersistence(path);
+    expect((await db.listAgentSessionIds()).sort()).toEqual(['agent-a', 'agent-b']);
+    await db.close();
+    db = sqlitePersistence(path);
+    expect((await db.listAgentSessionIds()).sort()).toEqual(['agent-a', 'agent-b']);
+    await db.close();
+  });
+
   it('marks each guest with its host from what its detail kept, once, and keeps the mark after a restart', async () => {
     const path = join(mkdtempSync(join(tmpdir(), 'kestrel-sqlite-')), 'kestrel.db');
     await sqlitePersistence(path).close();

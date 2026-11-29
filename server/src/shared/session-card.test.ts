@@ -12,6 +12,11 @@ describe('sessionCardLines', () => {
     expect(sessionCardLines({ ...base, project: null }, NOW).place).toBe('No project');
   });
 
+  it('says where an imported session came from, beside its project, until it is carried on', () => {
+    expect(sessionCardLines({ ...base, imported: 'Imported from Claude Desktop' }, NOW).place).toBe('Kestrel · Imported from Claude Desktop');
+    expect(sessionCardLines({ ...base, imported: null }, NOW).place).toBe('Kestrel');
+  });
+
   it('puts the agent before the status, and the dot only when it says something else', () => {
     expect(sessionCardLines({ ...base, dot: 'New output' }, NOW).status).toBe('Claude · Working · New output');
     expect(sessionCardLines({ ...base, dot: 'Working' }, NOW).status).toBe('Claude · Working');

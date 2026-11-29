@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { createFolderChooser, readRemembered, rememberFor, startDirectory } from './folder-chooser.mjs';
+import { createExportChooser, createFolderChooser, exportPickProperties, readRemembered, rememberFor, startDirectory } from './folder-chooser.mjs';
 
 const scratch = mkdtempSync(join(tmpdir(), 'kestrel-folder-chooser-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -75,5 +75,24 @@ describe('createFolderChooser', () => {
 
   test('an unreadable state file is the same as none', () => {
     assert.equal(readRemembered(join(scratch, 'missing.json')), null);
+  });
+});
+
+describe('createExportChooser', () => {
+  test('the Mac takes the zips or their folder; elsewhere the zips', () => {
+    assert.deepEqual(exportPickProperties('darwin'), ['openFile', 'openDirectory', 'multiSelections']);
+    assert.deepEqual(exportPickProperties('win32'), ['openFile', 'multiSelections']);
+    assert.deepEqual(exportPickProperties('linux'), ['openFile', 'multiSelections']);
+  });
+  test('answers every picked path, remembers where, and nothing when cancelled', async () => {
+    const file = join(scratch, 'export-chooser.json');
+    const calls = [];
+    const answers = [{ canceled: false, filePaths: ['/Users/me/Downloads/conversations-000.zip', '/Users/me/Downloads/projects-000.zip'] }, { canceled: true, filePaths: [] }];
+    const pick = createExportChooser({ file, platform: 'darwin', exists: () => true, home: '/Users/me', showOpenDialog: async (options) => (calls.push(options), answers.shift()) });
+    assert.deepEqual(await pick(), ['/Users/me/Downloads/conversations-000.zip', '/Users/me/Downloads/projects-000.zip']);
+    assert.equal(readRemembered(file), '/Users/me/Downloads');
+    assert.deepEqual(calls[0].filters, [{ name: 'claude.ai export', extensions: ['zip'] }]);
+    assert.deepEqual(await pick(), []);
+    assert.equal(calls[1].defaultPath, '/Users/me/Downloads');
   });
 });

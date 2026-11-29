@@ -80,6 +80,22 @@ function McpServersMark({ detail }: { detail: SessionDetail | undefined }) {
   );
 }
 
+/**
+ * What of its project's instructions and files the agent was not given, and where it is ("Its files are on Mac
+ * mini."; issue 92): the first line, the rest on hover.
+ */
+function ProjectMissingMark({ detail }: { detail: SessionDetail | undefined }) {
+  const missing = detail?.projectMissing ?? [];
+  if (missing.length === 0) return null;
+  const title = missing.join('\n');
+  return (
+    <span className="bar-item tools-missing" title={title} aria-label={`Project material not here: ${title}`}>
+      <TriangleAlert aria-hidden />
+      {missing.length === 1 ? missing[0] : `${missing[0]} (and ${missing.length - 1} more)`}
+    </span>
+  );
+}
+
 interface Props {
   session: SessionView;
   detail: SessionDetail | undefined;
@@ -127,6 +143,7 @@ export function SessionBar({ session, detail, panes, browserTitle, git, pullRequ
         </span>
         <ToolsMissing detail={detail} />
         <McpServersMark detail={detail} />
+        <ProjectMissingMark detail={detail} />
         {(side.branch || button) && (
           <span className="bar-pr">
             {side.branch && <PullRequestSummary sessionId={session.id} onRefresh={pullRequests.refresh} value={pullRequests.value} onOpen={onOpenPullRequest} />}

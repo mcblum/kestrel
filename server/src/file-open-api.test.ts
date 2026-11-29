@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { detectEditors, detectFolderApps } from './editors.ts';
 import { OpenIn } from './open-in/prefs.ts';
-import { fileOpenRoute, type FileOpenDeps } from './file-open-api.ts';
+import { fileOpenRoute, openInDefaultApp, type FileOpenDeps } from './file-open-api.ts';
 import { openersFor } from './openers.ts';
 
 describe('detectEditors', () => {
@@ -206,5 +206,34 @@ describe('fileOpenRoute off a Mac', () => {
     expect((await fileOpenRoute(['api', 'editors'], 'GET', async () => ({}), deps))?.body).toEqual({ editors: [{ id: 'default', label: 'Default app' }], reveal: true, fileManager: 'File Explorer' });
     const refused = await fileOpenRoute(['api', 'sessions', 's1', 'open-file'], 'POST', async () => ({ path: 'a.ts', editor: 'xcode' }), deps);
     expect(refused).toEqual({ status: 400, body: { error: 'xcode is not an editor Kestrel found on this computer.' } });
+  });
+});
+
+describe('opening one of a project’s files', () => {
+  test('a file that would run when opened is shown in its folder instead, on every platform', async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-open-run-')));
+    try {
+      const plain = join(root, 'spec.md');
+      writeFileSync(plain, '# Spec');
+      const script = join(root, 'build');
+      writeFileSync(script, '#!/bin/sh\necho hi\n', { mode: 0o755 });
+      const typed = ['run.command', 'setup.bat', 'Tool.lnk', 'install.ps1', 'app.desktop', 'thing.AppImage'].map((name) => {
+        writeFileSync(join(root, name), 'x');
+        return join(root, name);
+      });
+      for (const platform of ['mac', 'windows', 'linux'] as const) {
+        const launch = openersFor(platform, { exists: () => true, isFolder: (p) => p === root, env: {}, home: '' });
+        const calls: [string, readonly string[]][] = [];
+        const deps = { canOpen: true, editors: () => launch.editors, platform, launch, run: async (command: string, args: readonly string[]) => void calls.push([command, args]) };
+        expect(await openInDefaultApp(deps, plain)).toEqual({ status: 204 });
+        expect(calls.pop()).toEqual([launch.openFile(launch.editors.find((e) => e.id === 'default')!, plain).command, launch.openFile(launch.editors.find((e) => e.id === 'default')!, plain).args]);
+        for (const path of platform === 'windows' ? typed : [...typed, script]) {
+          expect(await openInDefaultApp(deps, path)).toEqual({ status: 204 });
+          expect(calls.pop()).toEqual([launch.reveal(path).command, launch.reveal(path).args]);
+        }
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

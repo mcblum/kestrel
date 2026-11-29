@@ -18,6 +18,8 @@ import type { Bounds } from '../sandbox-allow/match.ts';
 import type { NodeAgentProblem } from '../shared/node-agents.ts';
 import type { HandedServer, McpServerState } from '../shared/mcp-servers.ts';
 import type { NotClonedRow } from '../shared/project-clone.ts';
+import type { ForeignSession, KestrelOwn } from '../shared/foreign-sessions.ts';
+import type { TranscriptAction } from '../transcript.ts';
 
 // ---- events out -------------------------------------------------------------------
 
@@ -224,6 +226,10 @@ export const KESTREL_TOOLS = [
   'setup_list',
   'setup_run_step',
   'setup_run_command',
+  'imported_list',
+  'imported_read',
+  'imported_file',
+  'imported_propose_project',
   'browser_navigate',
   'browser_read',
   'browser_click',
@@ -323,6 +329,14 @@ export interface KestrelToolHost {
   setupRunStep(args: { line: string }): Promise<ToolResult>;
   /** Run one command the agent worked out, as the user, after the person's yes on a card. Ask the agent's sessions only. */
   setupRunCommand(args: { command: string[]; cwd?: string; why: string }): Promise<ToolResult>;
+  /** The sessions under IMPORTED, those with no project (or, filtered by a project, its imported sessions not carried on; with show 'failed', those the last imports could not read), a page at a time. Read only (import/sort-tools.ts). */
+  importedList(args: { show?: string; filter?: { no_project?: boolean; project?: string; origin?: string; words?: string }; cursor?: string }): Promise<ToolResult>;
+  /** A clipped reading of one imported conversation, marked as information. Read only. */
+  importedRead(args: { session: string; max_chars?: number }): Promise<ToolResult>;
+  /** File imported sessions in projects (or none), through `Workspace.fileImported`: one line with Undo per call. */
+  importedFile(args: { moves: { session: string; project: string | null }[] }): Promise<ToolResult>;
+  /** Propose a new project (no folder) for several imported sessions, on a card that never blocks. */
+  importedProposeProject(args: { name: string; sessions: string[]; reason?: string }): Promise<ToolResult>;
   /** The session's browser pane, which the user watches. See browser-tools.ts. */
   browserNavigate(args: { url: string }): Promise<ToolResult>;
   browserRead(args: { max_chars?: number }): Promise<ToolResult>;
@@ -558,6 +572,65 @@ export interface AgentAdapter {
   contextUsage?(agentSessionId: string, options: StartOptions): Promise<ContextUsage | null>;
   /** The slash commands a session with these options would offer, asked without running a turn. Absent when the agent has none to list. */
   slashCommands?(options: StartOptions): Promise<SlashCommand[] | null>;
+  /** The agent's sessions on this computer that Kestrel did not start, for importing (docs/designs/import.md, section 3). Absent: it cannot list them. */
+  readonly foreign?: AgentForeign;
+}
+
+/**
+ * Finding and reading an agent's own sessions. Read only: nothing is started, resumed, forked or
+ * changed in the agent's store. Both reject with `Refused` and a reason meant for the Import page when
+ * the agent cannot be asked (not installed, will not start), never with an empty answer.
+ */
+export interface AgentForeign {
+  /** Every session of the agent here, less Kestrel's own (`isKestrelOwn`), newest first. */
+  list(own: KestrelOwn): Promise<ForeignSession[]>;
+  /** One session's conversation, ready for `applyToTranscript` (shared/imported-conversation.ts). */
+  read(id: string): Promise<TranscriptAction[]>;
+  /**
+   * Several sessions' conversations, in the order given, through one agent server for the whole batch
+   * (a Codex or OpenCode read is nearly all server start-up; docs/designs/import.md, section 3). `each`
+   * hears every id with its conversation, or the reason that one could not be read; answering false
+   * stops the batch there. Rejects with `Refused` only when the agent cannot be asked at all.
+   */
+  readMany(ids: readonly string[], each: (id: string, read: ForeignRead) => Promise<boolean>): Promise<void>;
+  /**
+   * Whether the agent still has this session here (it was not deleted or cleaned up since it was imported),
+   * asked before an imported session is carried on (step 6). Rejects with `Refused` only when the agent cannot be asked.
+   */
+  has(id: string): Promise<boolean>;
+}
+
+/** One session of a batch read: its conversation, or why it could not be read (it is gone, it would not parse). */
+export type ForeignRead = { actions: TranscriptAction[] } | { refused: string };
+
+/** The reason a batch read gives for one session, from what reading it threw. */
+export const foreignReadRefusal = (error: unknown): ForeignRead => ({ refused: error instanceof Error ? error.message : String(error) });
+
+/** How long one session's read in a batch may take before it fails, so a stuck agent server never holds an import (and its Stop and Undo) for ever. */
+export const FOREIGN_READ_MS = 60_000;
+
+/** Why a session of a batch was not read: the agent's server did not answer in time, so it and the rest of the batch fail. */
+export const foreignReadTimeout = (agent: string, ms: number): string => `${agent} did not answer within ${Math.max(1, Math.round(ms / 1000))} seconds when asked for this session, so it was not imported. Try it again later.`;
+
+/**
+ * A batch read, one session at a time, each within `limitMs`. One that does not answer in time fails with
+ * the reason, and so does every one after it without being asked (the server is stuck); the batch then ends,
+ * and with it the agent's server.
+ */
+export async function readEachWithin(ids: readonly string[], each: (id: string, read: ForeignRead) => Promise<boolean>, read: (id: string) => Promise<TranscriptAction[]>, agent: string, limitMs: number): Promise<void> {
+  let stuck: string | null = null;
+  for (const id of ids) {
+    let answer: ForeignRead;
+    if (stuck) answer = { refused: stuck };
+    else {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), limitMs)));
+      const got = await Promise.race([read(id).then((actions): ForeignRead => ({ actions }), foreignReadRefusal), late]).finally(() => clearTimeout(timer));
+      if (got === 'late') stuck = foreignReadTimeout(agent, limitMs);
+      answer = got === 'late' ? { refused: stuck! } : got;
+    }
+    if (!(await each(id, answer))) return;
+  }
 }
 
 /**

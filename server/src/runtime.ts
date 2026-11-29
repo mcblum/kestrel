@@ -19,6 +19,8 @@
 // (handoff, delegate, spawn), `display.ts` (widgets, files, next steps and pictures shown in the
 // conversation), `suggestions/` (optional actions the agent drops in), `browser-tools.ts` (the browser
 // pane, driven through the window that shows it) and `sim-tools.ts` (the iOS Simulator, driven by the server itself).
+import { Imports } from './import/imports.ts';
+import { kestrelDataDirs } from './data-dir.ts';
 import type { NodeUpdateOps } from './node-update/updater.ts';
 import type { NodeSettingsOps } from './node-settings/service.ts';
 import { PlanUsageStore } from './plan-usage.ts';
@@ -40,6 +42,9 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentAdapter, AgentCapabilities, InputAnswer, InputRequest, Intercept, KestrelToolHost, ToolAction, ToolResult } from './agents/types.ts';
 import { AttachmentStore } from './attachments/store.ts';
+import { ProjectFileStore } from './project-material/files.ts';
+import { AccountMaterial } from './project-material/across.ts';
+import type { HeldProjectFiles } from './connect/link/project-files-held.ts';
 import { BaseRefresh } from './base-refresh.ts';
 import { BrowserBridge } from './browser-bridge.ts';
 import { BrowserTools } from './browser-tools.ts';
@@ -87,6 +92,9 @@ import { moveKind } from './suggestions/move-kind.ts';
 import { moveFailed } from './shared/session-move.ts';
 import { ARCHIVE_KIND, archiveKind } from './suggestions/archive-kind.ts';
 import { archiveSessionKind } from './suggestions/archive-session-kind.ts';
+import { importedFileKind, importedProjectKind, type ImportedKindDeps } from './suggestions/imported-kinds.ts';
+import { importedSortTools, type ImportedSortTools } from './import/sort-tools.ts';
+import { createProject } from './project-store.ts';
 import { TICKET_KIND, ticketKind } from './suggestions/ticket-kind.ts';
 import { TICKET_WORK_KIND, ticketWorkKind } from './suggestions/ticket-work-kind.ts';
 import { REQUEST_KIND, requestKind } from './suggestions/request-kind.ts';
@@ -125,7 +133,7 @@ import { scriptFailure, type ScriptOutcome } from './shared/project-scripts.ts';
 import { clock, isWorking, lastAgentTextOf, noteFromText, type Live } from './runtime/record.ts';
 import { inReplay, WaitingSteps } from './runtime/steps.ts';
 import { SessionWorktrees } from './runtime/session-worktrees.ts';
-import { assertPlainFolderFree, interruptAfterRestart } from './runtime/start-options.ts';
+import { assertPlainFolderFree, inSomeoneElsesReview, interruptAfterRestart } from './runtime/start-options.ts';
 import { WorkStopper } from './runtime/stop-work.ts';
 import { Titler } from './runtime/titling.ts';
 import { answerCard, compactTurn, dropQueued, flushQueue, moveSettings, note, reply, sendQueued, stopTurn, type ReplyOptions } from './runtime/turns.ts';
@@ -167,6 +175,8 @@ export class SessionRuntime implements McpSessions {
   readonly delegation: Delegation;
   /** On a worker node, the account's projects it mirrors (project-clone/mirror.ts), handed over once Kestrel Connect is made; null in the app. */
   nodeProjects: NodeProjectsTools | null = null;
+  /** The projects kept off Kestrel Connect while it holds anything (on and signed in), or null (start-server.ts): what an imported session's filing line says. */
+  private heldKeptOff: () => ((projectId: string | null) => boolean) | null = () => null;
   /** On a worker node, the push of a session's branch when a turn ends (runtime/node-push.ts); null in the app. */
   nodePush: NodePusher | null = null;
   /** On a worker node, its update to the version its desktops run (node-update/updater.ts); null in the app. */
@@ -233,6 +243,12 @@ export class SessionRuntime implements McpSessions {
   readonly sandboxAllow: SandboxAllowList;
   /** Files the user attached to messages (attachments/store.ts). */
   readonly attachments: AttachmentStore;
+  /** Each project's files, kept under the data folder and readable by its sessions (project-material/files.ts). */
+  readonly projectFiles: ProjectFileStore;
+  /** A project's instructions and files across the account's computers (project-material/across.ts). */
+  readonly accountMaterial: AccountMaterial;
+  /** Reads another computer's held project files (Kestrel Connect, start-server.ts); null without it. */
+  private heldProjectFiles: HeldProjectFiles | null = null;
   private readonly simShows = new Set<(sessionId: string, udid: string) => void>();
   private readonly upkeep: Upkeep;
   /** When turns start and end (shared/turns.ts), and when background work was first seen. */
@@ -270,6 +286,8 @@ export class SessionRuntime implements McpSessions {
   private readonly info: AgentInfo;
   /** Each agent account's plan usage as its sessions last reported it, pushed to every window (plan-usage.ts). */
   readonly planUsage: PlanUsageStore;
+  /** Importing sessions made outside Kestrel (import/imports.ts): the Import page's routes. */
+  readonly imports: Imports;
 
   constructor(
     private readonly workspace: Workspace,
@@ -281,6 +299,8 @@ export class SessionRuntime implements McpSessions {
     this.now = opts.now ?? Date.now;
     this.planUsage = new PlanUsageStore(opts.planUsage);
     this.attachments = new AttachmentStore(dataDir);
+    this.projectFiles = new ProjectFileStore(dataDir, workspace.projectMaterial, this.now);
+    this.accountMaterial = new AccountMaterial({ workspace, files: this.projectFiles, held: () => this.heldProjectFiles });
     this.background = new BackgroundWork(this.now, (id, patch) => this.emitLive(id, patch));
     this.commandsKept = new CommandsKept(opts.commandsKept);
     this.commands = new Commands(
@@ -401,6 +421,8 @@ export class SessionRuntime implements McpSessions {
           },
           restore: (id) => workspace.setArchived('session', id, false),
         }),
+        importedFileKind(this.importedKindDeps(workspace)),
+        importedProjectKind(this.importedKindDeps(workspace)),
         archiveSessionKind({
           archive: async (id, agreed) => {
             const failure = await this.archiveSession(id, false, agreed);
@@ -444,6 +466,7 @@ export class SessionRuntime implements McpSessions {
     this.gitPrefs = new GitPrefs(opts.git);
     this.baseRefresh = new BaseRefresh({ enabled: () => this.gitPrefs.startFromLatest(), fetch: opts.baseFetch });
     this.projectEdits = new ProjectEdits(opts.projectEdits);
+    this.imports = new Imports({ workspace, adapters, dataDirs: kestrelDataDirs(dataDir), now: this.now, attachments: this.attachments, projectFiles: this.projectFiles });
     this.knowledge = new Knowledge(async () => (await workspace.state()).projects, { ...opts.knowledge, proposing: opts.knowledge?.proposing ?? { workDir: join(dataDir, 'knowledge') } });
     this.remoteStarts = new RemoteStarts(opts.remoteStarts);
     this.startBase = new StartBase(opts.startBase);
@@ -501,6 +524,8 @@ export class SessionRuntime implements McpSessions {
       background: this.background,
       commands: this.commands,
       attachments: this.attachments,
+      projectFiles: this.projectFiles,
+      accountMaterial: this.accountMaterial,
       delegation: this.delegation,
       steps: this.steps,
       display: this.display,
@@ -669,7 +694,7 @@ export class SessionRuntime implements McpSessions {
     // A session with no agent behind it can still show sample background work. The live state the
     // window builds from this stands in for the stored conversation, so that goes along too.
     if (!(await this.recordFor(session))) return backgroundTasks.length > 0 ? { ...(await this.storedSnapshot(sessionId, backgroundTasks)), commands: this.commands.list(sessionId) } : null;
-    const { messages, files, agentOutput, kestrelTools, kestrelMissing, mcpServers, settings, queue } = this.overlay(sessionId)!;
+    const { messages, files, agentOutput, kestrelTools, kestrelMissing, projectMissing, mcpServers, settings, queue } = this.overlay(sessionId)!;
     const rec = this.records.get(sessionId)!;
     // A session with no command list yet (it last ran before Kestrel kept one, or the list was empty)
     // is asked for one now, without a turn, so "/" works as soon as it is opened.
@@ -677,7 +702,7 @@ export class SessionRuntime implements McpSessions {
     // Opening a session looks at its worktree again: files changed outside a turn (in the terminal,
     // or before a base was recovered for a branch made inside the worktree) show without waiting for one.
     this.upkeep.scheduleRefresh(sessionId, rec);
-    return { messages, files, filesProblem: rec.filesProblem, agentOutput, kestrelTools, kestrelMissing, mcpServers, settings, queue, subagents: rec.subagents, subagentsAfter: rec.subagentsAfter, backgroundTasks, commands: this.commands.list(sessionId), slashCommands: rec.slashCommands };
+    return { messages, files, filesProblem: rec.filesProblem, agentOutput, kestrelTools, kestrelMissing, projectMissing: projectMissing ?? [], mcpServers, settings, queue, subagents: rec.subagents, subagentsAfter: rec.subagentsAfter, backgroundTasks, commands: this.commands.list(sessionId), slashCommands: rec.slashCommands };
   }
 
   /** What is stored for a session with no agent behind it, with its (sample) background work. */
@@ -687,13 +712,13 @@ export class SessionRuntime implements McpSessions {
     const { files, agentOutput, kestrelTools } = stored;
     // Sample messages have no ids; a window that watches twice must replace them, not add them again.
     const messages = stored.messages.map((m, i) => (m.id === undefined ? { ...m, id: `stored-${i}` } : m));
-    return { messages, files, agentOutput, kestrelTools, kestrelMissing: stored.kestrelMissing ?? [], ...(stored.mcpServers ? { mcpServers: stored.mcpServers } : {}), backgroundTasks };
+    return { messages, files, agentOutput, kestrelTools, kestrelMissing: stored.kestrelMissing ?? [], ...(stored.projectMissing?.length ? { projectMissing: stored.projectMissing } : {}), ...(stored.mcpServers ? { mcpServers: stored.mcpServers } : {}), backgroundTasks };
   }
 
   /** The in-memory state of a live session, if it has one; newer than what is stored. */
-  overlay(sessionId: string): Pick<SessionDetail, 'messages' | 'files' | 'agentOutput' | 'kestrelTools' | 'kestrelMissing' | 'mcpServers' | 'agentSessionId' | 'settings' | 'queue' | 'usage'> | null {
+  overlay(sessionId: string): Pick<SessionDetail, 'messages' | 'files' | 'agentOutput' | 'kestrelTools' | 'kestrelMissing' | 'projectMissing' | 'mcpServers' | 'agentSessionId' | 'settings' | 'queue' | 'usage'> | null {
     const rec = this.records.get(sessionId);
-    return rec ? { messages: rec.messages, files: rec.files, agentOutput: rec.agentOutput, kestrelTools: rec.kestrelTools, kestrelMissing: rec.kestrelMissing, mcpServers: rec.mcpServers, agentSessionId: rec.agentSessionId, settings: rec.settings, queue: rec.queue, ...(rec.usage ? { usage: rec.usage } : {}) } : null;
+    return rec ? { messages: rec.messages, files: rec.files, agentOutput: rec.agentOutput, kestrelTools: rec.kestrelTools, kestrelMissing: rec.kestrelMissing, projectMissing: rec.projectMissing, mcpServers: rec.mcpServers, agentSessionId: rec.agentSessionId, settings: rec.settings, queue: rec.queue, ...(rec.usage ? { usage: rec.usage } : {}) } : null;
   }
 
   /** Resolves when every queued side effect for the session has run. For tests and shutdown. */
@@ -1277,6 +1302,40 @@ export class SessionRuntime implements McpSessions {
     this.setupSteps = steps;
   }
 
+  /** What Kestrel Connect holds now: whether a project (null: no project) is kept off it, or null while it holds nothing (start-server.ts). */
+  useHeldKeptOff(keptOff: () => ((projectId: string | null) => boolean) | null): void {
+    this.heldKeptOff = keptOff;
+  }
+
+  /** What the imported sessions' two suggestion kinds do it with: the one filing action, and Kestrel Connect's switch. */
+  private importedKindDeps(workspace: Workspace): ImportedKindDeps {
+    return {
+      fileImported: (ids, projectId) => workspace.fileImported(ids, projectId),
+      unfileImported: (before) => workspace.unfileImported(before),
+      projects: async () => (await workspace.state()).projects,
+      createProject: (name) => createProject(workspace, { name, folders: [] }),
+      removeProject: (id) => workspace.removeProject(id),
+      keptOff: () => this.heldKeptOff(),
+    };
+  }
+
+  /** `imported_list`, `imported_read`, `imported_file`, `imported_propose_project` (import/sort-tools.ts). */
+  private importedTools(sessionId: string): ImportedSortTools {
+    return importedSortTools(sessionId, {
+      state: () => this.workspace.state(),
+      messages: async (id) => (await this.workspace.storedDetail(id))?.messages ?? null,
+      importFailures: () => this.workspace.importFailures(),
+      act: (id, args) => this.suggestions.act(id, args),
+      suggest: (id, args) => this.suggestions.suggest(id, args),
+      inReview: async (id) => inSomeoneElsesReview(id, await this.workspace.state()),
+    });
+  }
+
+  /** Kestrel Connect's reader of other computers' held project files (start-server.ts); null when signed out or absent. */
+  useHeldProjectFiles(reader: HeldProjectFiles | null): void {
+    this.heldProjectFiles = reader;
+  }
+
   /** A worker node's mirror of the account's projects (start-server.ts): what its agents are told, and what their tools clone. */
   useNodeProjects(mirror: NodeProjectsTools | null): void {
     this.nodeProjects = mirror;
@@ -1313,7 +1372,7 @@ export class SessionRuntime implements McpSessions {
 
   /** The Kestrel tools one session gets (delegation, display, suggestions, tickets, knowledge, browser, simulator). */
   private toolHost(sessionId: string): KestrelToolHost {
-    const host: KestrelToolHost = { ...this.delegation.hostFor(sessionId), ...this.display.hostFor(sessionId), ...this.reviewReplies.hostFor(sessionId), ...this.suggestions.hostFor(sessionId), ...this.ticketTools(sessionId), ...this.knowledgeTools(sessionId), ...this.setupTools(sessionId), ...this.browser.hostFor(sessionId), ...this.sim.hostFor(sessionId) };
+    const host: KestrelToolHost = { ...this.delegation.hostFor(sessionId), ...this.display.hostFor(sessionId), ...this.reviewReplies.hostFor(sessionId), ...this.suggestions.hostFor(sessionId), ...this.ticketTools(sessionId), ...this.knowledgeTools(sessionId), ...this.setupTools(sessionId), ...this.importedTools(sessionId), ...this.browser.hostFor(sessionId), ...this.sim.hostFor(sessionId) };
     return this.asideGuard(sessionId, host);
   }
 

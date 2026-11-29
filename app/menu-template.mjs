@@ -51,6 +51,9 @@ export function menuTemplate(send, { devTools, checkForUpdates, accelerators = {
         { type: 'separator' },
         item('Switch Session…', 'switch'),
         { type: 'separator' },
+        // The Import page (docs/designs/import.md, section 4), as the page's own command opens it.
+        { label: 'Import…', click: cmd('import') },
+        { type: 'separator' },
         { role: 'close', label: 'Close Window', accelerator: 'CmdOrCtrl+Shift+W' },
         ...(mac ? [] : [{ type: 'separator' }, { role: 'quit', label: `Quit ${appName}` }]),
       ],

@@ -128,6 +128,8 @@ export interface ConnectHeld {
   problem: string | null;
   usage: { bytes: number; limit: number } | null;
   lastUploadAt: number | null;
+  /** How many sessions' conversations are still to be sent (an import of many is sent behind live sessions), as last counted; 0 when none. */
+  toSend: number;
 }
 
 /** Push notifications from this computer (connect/link/push.ts). */

@@ -6,6 +6,15 @@
   "exports": {
     "./onboarding": "./src/shared/onboarding.ts",
     "./model": "./src/model.ts",
+    "./project-instructions": "./src/shared/project-instructions.ts",
+    "./project-files": "./src/shared/project-files.ts",
+    "./project-material-record": "./src/shared/project-material-record.ts",
+    "./foreign-sessions": "./src/shared/foreign-sessions.ts",
+    "./import-runs": "./src/shared/import-runs.ts",
+    "./import-parts": "./src/shared/import-parts.ts",
+    "./imported-sessions": "./src/shared/imported-sessions.ts",
+    "./claude-ai-export": "./src/shared/claude-ai-export.ts",
+    "./claude-project-merge": "./src/shared/claude-project-merge.ts",
     "./machines": "./src/shared/machines.ts",
     "./remote-carry": "./src/shared/remote-carry.ts",
     "./account-projects": "./src/shared/account-projects.ts",
@@ -196,6 +205,7 @@
     "string-width": "4.2.3",
     "wrap-ansi": "9.0.2",
     "ws": "^8.18.0",
+    "yauzl": "3.2.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -203,6 +213,7 @@
     "@types/node": "^24.0.0",
     "@types/react": "^19.3.0",
     "@types/ws": "^8.5.13",
+    "@types/yauzl": "2.10.3",
     "react-devtools-core": "6.1.5",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0",

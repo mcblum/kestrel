@@ -1,3 +1,4 @@
+import { importRoute } from './import/routes.ts';
 import { autopilotRoute } from './pull-requests/autopilot-api.ts';
 import { WORKSTREAM_NAME_MAX, WORKSTREAM_OBJECTIVE_MAX } from './shared/workstreams.ts';
 import { remoteWorkstreamRefusal } from './shared/account-workstreams.ts';
@@ -13,6 +14,7 @@ import { isPermissionLevel } from './shared/permissions.ts';
 import { sanitize } from './shared/tabs.ts';
 import { readFileSync } from 'node:fs';
 import { attachmentRoute, draftRefs } from './attachments/api.ts';
+import { projectMaterialRoute } from './project-material/api.ts';
 import { Terminals } from './terminals.ts';
 import { terminalFolder } from './scope-folder.ts';
 import { scopeKey } from './shared/scope.ts';
@@ -66,7 +68,7 @@ import { controlsRoute, speedFields } from './controls-api.ts';
 import { signInRoute } from './sign-in-api.ts';
 import { connectRoute } from './connect/link/api.ts';
 import type { KestrelConnect } from './connect/link/connect.ts';
-import { fileOpenRoute, runCommand, type FileOpenDeps } from './file-open-api.ts';
+import { fileOpenRoute, openInDefaultApp, runCommand, type FileOpenDeps } from './file-open-api.ts';
 import { appIcons } from './app-icons.ts';
 import { hostPlatform } from './host.ts';
 import { openersFor, type Openers } from './openers.ts';
@@ -96,6 +98,8 @@ import { BadRequest, decodedSegment, optionalId, str } from './request-fields.ts
 import { scopeFiles, sessionRoutes, type SessionRoutes } from './session-routes.ts';
 
 const MAX_BODY_BYTES = 64 * 1024;
+/** What a body over the cap is refused with: a sentence the page can show as it is. */
+export const BODY_TOO_LARGE = 'That is more than Kestrel takes in one request. Choose fewer and try again.';
 /** Writes that land within this window go out as one broadcast. */
 const BROADCAST_COALESCE_MS = 15;
 
@@ -132,7 +136,7 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY_BYTES) throw new BadRequest('Body too large');
+    if (size > MAX_BODY_BYTES) throw new BadRequest(BODY_TOO_LARGE);
     chunks.push(chunk as Buffer);
   }
   if (size === 0) return {};
@@ -432,6 +436,9 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // The simulator pane (sim-api.ts).
     const sim = runtime ? await simRoute(parts, method, () => readJson(req), runtime) : null;
     if (sim) return send(req, res, sim.status, sim.body);
+    // The Import page (import/routes.ts).
+    const imported = runtime ? await importRoute(parts, method, () => readJson(req), runtime.imports, workspace, url.searchParams) : null;
+    if (imported) return send(req, res, imported.status, imported.body);
     // Tags and pins (organize-api.ts).
     const organized = await organizeRoute(parts, method, () => readJson(req), workspace);
     if (organized) return send(req, res, organized.status, organized.body);
@@ -564,6 +571,16 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // Opening a session's file in an editor, or showing it in Finder (file-open-api.ts).
     const opened = runtime ? await fileOpenRoute(parts, method, () => readJson(req), { ...fileOpen, directoryOf: (id) => runtime.directoryOf(id), folderOf: (scope) => runtime.folderOf(scope), openIn: runtime.openIn }) : null;
     if (opened) return send(req, res, opened.status, opened.body);
+    // A project's instructions and files (project-material/api.ts). A failure is logged without the request's
+    // address or the error's text, which could name a file: nothing from them goes into a log.
+    if (runtime && parts[1] === 'projects' && (parts[3] === 'instructions' || parts[3] === 'files')) {
+      const material = await projectMaterialRoute(parts, method, req, url, () => readJson(req), { material: workspace.projectMaterial, files: runtime.projectFiles, across: runtime.accountMaterial, open: (path) => openInDefaultApp(fileOpen, path) }).catch((error: unknown) => {
+        if (error instanceof Refused || error instanceof BadRequest) throw error;
+        console.error('[kestrel] project files request failed', method, (error as { code?: string }).code ?? 'unknown error');
+        return { status: 500, body: { error: 'Kestrel could not do that with the project’s files.' } };
+      });
+      if (material) return send(req, res, material.status, material.body);
+    }
     // Files the user attaches to messages (attachments/api.ts).
     const attached = runtime ? await attachmentRoute(parts, method, req, url, runtime.attachments) : null;
     if (attached) return 'bytes' in attached ? sendBytes(req, res, attached.type, attached.bytes) : send(req, res, attached.status, attached.body);
@@ -581,6 +598,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         }
         const detail = await workspace.detail(parts[2]!);
         if (!detail) return send(req, res, 404, { error: 'No such session' });
+        runtime?.imports?.opened(detail.session);
         const whole = { ...detail, ...runtime?.overlay(parts[2]!) };
         if (!ask) return send(req, res, 200, whole);
         const refusal = pageRefusal(whole.messages, ask.value);
@@ -664,7 +682,9 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
           const model = typeof body.model === 'string' ? body.model.slice(0, 80) : undefined;
           // 200 with how it went: a message written while the agent works is queued, not refused.
           const draft = draftRefs(body);
-          const outcome = await runtime.reply(id, messageText(body.text, 'text', draft !== null), { model, permission: body.permission as never, ...speed(body) }, { draft });
+          if (body.agent !== undefined && !isSelectableAgent(body.agent)) throw new BadRequest(`agent must be ${SELECTABLE_AGENTS.join(', ')}`);
+          const agent = body.agent as Agent | undefined;
+          const outcome = await runtime.reply(id, messageText(body.text, 'text', draft !== null), { model, permission: body.permission as never, ...speed(body) }, { draft, ...(agent ? { agent } : {}) });
           return send(req, res, 200, { outcome });
         }
         else if (parts[3] === 'stop') await runtime.stop(id);
@@ -942,6 +962,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
     if (options.tickets && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'tickets', view: options.tickets.store.view() }));
     if (options.connect && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'connect-state', view: options.connect.view() }));
     if (options.connect?.steps && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'setup-runs', runs: options.connect.steps.runs() }));
+    if (runtime && runtime.imports.runs().length > 0 && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'import-runs', runs: runtime.imports.runs() }));
     if (options.connect?.values && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'setup-value-requests', requests: options.connect.values.view() }));
     workspace.seen.view().then((seen) => ws.readyState === ws.OPEN && ws.send(JSON.stringify({ type: 'seen', seen })), (error) => console.error('[kestrel] could not send what was seen', error));
     workspace.accountOffers.view().then((offers) => ws.readyState === ws.OPEN && ws.send(JSON.stringify({ type: 'machine-offers', offers })), (error) => console.error('[kestrel] could not send what the other computers offer', error));
@@ -1021,6 +1042,12 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
     for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(json);
   });
 
+  // An import under way and the ones kept, whole, whenever one's count changes: a few small records.
+  const unsubscribeImports = runtime?.imports.onChange((runs) => {
+    const json = JSON.stringify({ type: 'import-runs', runs });
+    for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(json);
+  });
+
   // Other computers' requests for set-up values, waiting on the person here: names only, whole, whenever one comes or goes.
   const unsubscribeValueRequests = options.connect?.values?.onChange((requests) => {
     const json = JSON.stringify({ type: 'setup-value-requests', requests });
@@ -1037,6 +1064,11 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
     const json = JSON.stringify(payload);
     for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(json);
   };
+  // A project's instructions or files changed, here or on another computer of the account (issue 92): every window
+  // reads the tabs it holds again. The text itself is never pushed, and never in the workspace state.
+  const unsubscribeMaterial = workspace.projectMaterial.onChange((projectId) => everyone({ type: 'project-material', projectId }));
+  const unsubscribeHeldMaterial = workspace.accountProjects.onMaterial(() => everyone({ type: 'project-material', projectId: null }));
+
   // A session that gives way to another is deleted next: every window hears which one took its place
   // at once and before the workspace without it, whether or not it was watching (the live channel
   // holds a patch for LIVE_FLUSH_MS and sends it to watchers only), so its tab follows instead of closing.
@@ -1085,12 +1117,15 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
         unsubscribeRemoteRequests?.();
         unsubscribeSeen();
         unsubscribeOffers();
+        unsubscribeMaterial();
+        unsubscribeHeldMaterial();
         unsubscribeWhatsNew?.();
         unsubscribePlanUsage?.();
         unsubscribeReviewRequests?.();
         unsubscribeTickets?.();
         unsubscribeConnect?.();
         unsubscribeSetupRuns?.();
+        unsubscribeImports?.();
         unsubscribeValueRequests?.();
         unsubscribeLive?.();
         unsubscribeRemote?.();

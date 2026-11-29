@@ -65,6 +65,8 @@ interface Props {
   computers?: boolean;
   /** A running session on another computer of the account: that computer's id. */
   runsOn?: string;
+  /** An imported claude.ai chat not carried on yet: its first message starts a new session, so its agent can be chosen. */
+  choosesAgent?: boolean;
 }
 
 /** The models a running session there offers: that computer's published menu for its agent, or its current model alone until it has one. */
@@ -73,7 +75,7 @@ function modelsThere(status: ComputerStatus, agent: Agent, model: string): reado
   return provider ? modelOptionsOf(provider.models) : [{ id: model, label: model || 'Default' }];
 }
 
-export function ComposerControls({ value, mode, onChange, sessionId, computers = true, runsOn }: Props) {
+export function ComposerControls({ value, mode, onChange, sessionId, computers = true, runsOn, choosesAgent = false }: Props) {
   const projects = useApp((s) => s.workspace?.projects) ?? [];
   const caps = useCapabilities(value.agent);
   const fixed = mode === 'running';
@@ -129,7 +131,7 @@ export function ComposerControls({ value, mode, onChange, sessionId, computers =
     <div className="ctl-set">
       {/* The computer first: it decides which agents and projects there are (Matt, 2026-11-26). */}
       {!fixed && computers && others && others.length > 0 && <ComputerControl value={machine} others={others} onChange={switchComputer} />}
-      {machine ? remote('agent') : <ProviderControl value={value.agent} fixed={fixed} onChange={(agent) => onChange(switchAgent(value, agent, tabsView().remembered))} />}
+      {machine ? remote('agent') : <ProviderControl value={value.agent} fixed={fixed && !choosesAgent} onChange={(agent) => onChange(choosesAgent ? { ...value, agent } : switchAgent(value, agent, tabsView().remembered))} />}
       <span className="ctl-where">
         {item('Project', project, hasProject ? projectName : `Unscoped. No repository: it works in a scratch folder${machineName ? ` on ${machineName}` : ''} and hands changes to a project`, 'ctl-project')}
         {!fixed && !machine && <FolderPicker controls={value} onSelect={(folderId) => onChange({ ...value, folderId })} />}

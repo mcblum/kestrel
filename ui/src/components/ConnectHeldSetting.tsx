@@ -104,6 +104,7 @@ export function ConnectHeldSetting({ view }: { view: ConnectView }) {
       <KeyState view={view} />
       {held.problem && <p className="settings-help" role="alert">{held.problem}</p>}
       {held.usage && <p className="settings-help">{formatBytes(held.usage.bytes)} of {formatBytes(held.usage.limit)} held on your account.</p>}
+      {held.toSend > 0 && <p className="settings-help" role="status">{held.toSend} {held.toSend === 1 ? 'conversation is' : 'conversations are'} still to send. Sessions in use go first.</p>}
       <ul className="connect-held-projects">
         {rows.map((row) => (
           <li key={row.id}>

@@ -35,6 +35,7 @@ import { ReplicaSync } from './replica-sync.ts';
 import type { AccountReplica } from '../../account-replica.ts';
 import type { AccountProjects } from '../../account-projects.ts';
 import { ProjectSync, ProjectUploader } from './project-sync.ts';
+import { HeldProjectFiles } from './project-files-held.ts';
 import { SeenSync, type SeenSource } from './seen-sync.ts';
 import { OffersSync, type OffersSyncDeps } from './offers-sync.ts';
 import type { AccountOffers } from '../../account-offers.ts';
@@ -89,6 +90,8 @@ export interface ConnectDeps {
   replica?: AccountReplica;
   /** Where the other computers' projects are kept (account-projects.ts); with it, this computer writes its own. */
   projects?: AccountProjects;
+  /** Kestrel's data folder, where other computers' held project files are read into (project-files-held.ts); with `projects`. */
+  dataDir?: string;
   /** What was seen (seen.ts); with it, this computer's marks are one record of the account's (seen-sync.ts). */
   seen?: SeenSource;
   /** What this computer offers for a new session, where the other computers' records are kept, and what tells of a change (offers-sync.ts). */
@@ -152,7 +155,7 @@ function nameOrRefuse(text: string): string | null {
   }
 }
 
-const NO_HELD: ConnectHeld = { ...DEFAULT_HELD_PREFS, problem: null, usage: null, lastUploadAt: null };
+const NO_HELD: ConnectHeld = { ...DEFAULT_HELD_PREFS, problem: null, usage: null, lastUploadAt: null, toSend: 0 };
 
 export class KestrelConnect {
   private data: VaultData = { tokens: null, device: null };
@@ -198,6 +201,8 @@ export class KestrelConnect {
   readonly replica: ReplicaSync | null;
   /** Reads the account's other computers' projects into the replica (project-sync.ts). */
   readonly projects: ProjectSync | null;
+  /** Reads the other computers' held project files on demand (project-files-held.ts). */
+  readonly projectFiles: HeldProjectFiles | null;
   /** Shares what was seen with the account's other computers (seen-sync.ts). */
   readonly seen: SeenSync | null;
   /** Shares what this computer offers for a new session, and reads the other computers' (offers-sync.ts). */
@@ -338,6 +343,15 @@ export class KestrelConnect {
           machines,
         })
       : null;
+    this.projectFiles =
+      deps.projects && deps.dataDir
+        ? new HeldProjectFiles({
+            api: () => (this.link.link.state === 'connected' ? this.api() : null),
+            key: () => this.keys.ready(),
+            keyFor: (generation) => this.keys.keyFor(generation),
+            dataDir: deps.dataDir,
+          })
+        : null;
     this.link = new RelayLink({
       service: deps.service,
       token: (fresh) => this.accessToken(fresh, DIAL_FRESH_FOR_MS),
@@ -849,6 +863,8 @@ export class KestrelConnect {
     await this.offers?.forget();
     await this.replica?.forget();
     await this.projects?.forget();
+    // Signed out: nothing of the account stays, other computers' files included.
+    this.projectFiles?.prune(new Set());
     // The device keys stay: signing in again to the same account keeps this computer's identity.
     await this.save({ ...this.data, tokens: null });
     this.account = { state: 'signed-out', reason: null };
@@ -918,6 +934,7 @@ export class KestrelConnect {
           await this.offers?.forget();
           await this.replica?.forget();
           await this.projects?.forget();
+          this.projectFiles?.prune(new Set());
         }
         const identity = { signing: keys.signing, agreement: keys.agreement };
         const registered = await this.signedIn((token) => this.deps.service.registerDevice(token, this.name(), deviceKindFor(this.kind), publicIdentity(identity)));

@@ -1,0 +1,427 @@
+{
+  "_comment": "Made-up Claude Code sessions for the import tests (foreign.test.ts): what listSessions and getSessionMessages answer, in their shapes (SDK 0.3.322). No real paths, names or conversations. c-compacted is a compacted session as the SDK gives it (the summary line first); c-tagged has typed text around tags that are not the user's, a paste, and lines from elsewhere.",
+  "sessions": [
+    {
+      "sessionId": "c-bakery",
+      "summary": "Price list for the menu",
+      "firstPrompt": "Add a price list to the menu page.",
+      "cwd": "/work/bakery",
+      "gitBranch": "price-list",
+      "createdAt": 1790000000000,
+      "lastModified": 1790000600000,
+      "fileSize": 4096
+    },
+    {
+      "sessionId": "c-garden",
+      "summary": "Watering schedule",
+      "cwd": "/work/garden",
+      "createdAt": 1790001000000,
+      "lastModified": 1790002000000
+    },
+    {
+      "sessionId": "c-renamed",
+      "summary": "First words",
+      "customTitle": "A name the user gave",
+      "cwd": "/work/bakery",
+      "lastModified": 1789990000000
+    },
+    {
+      "sessionId": "c-nofolder",
+      "summary": "",
+      "firstPrompt": "Tell me a joke.",
+      "lastModified": 1789980000000
+    },
+    {
+      "sessionId": "c-kestrel-worktree",
+      "summary": "Kestrel",
+      "cwd": "/data/kestrel/worktrees/bakery-1a2b3c4d",
+      "lastModified": 1790003000000
+    },
+    {
+      "sessionId": "c-kestrel-scratch",
+      "summary": "Kestrel",
+      "cwd": "/data/kestrel-dev/scratch",
+      "lastModified": 1790003000000
+    },
+    {
+      "sessionId": "c-kestrel-known",
+      "summary": "Kestrel",
+      "cwd": "/work/bakery",
+      "lastModified": 1790004000000
+    }
+  ],
+  "desktop": {
+    "c-garden": {
+      "title": "Garden watering",
+      "starred": true,
+      "archived": true
+    }
+  },
+  "messages": {
+    "c-bakery": [
+      {
+        "type": "user",
+        "uuid": "u1",
+        "session_id": "c-bakery",
+        "parent_tool_use_id": null,
+        "message": {
+          "role": "user",
+          "content": "Add a price list to the menu page."
+        }
+      },
+      {
+        "type": "user",
+        "uuid": "u2",
+        "session_id": "c-bakery",
+        "parent_tool_use_id": null,
+        "message": {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "<system-reminder>The date changed.</system-reminder>"
+            },
+            {
+              "type": "text",
+              "text": "Keep the prices in euros."
+            }
+          ]
+        }
+      },
+      {
+        "type": "assistant",
+        "uuid": "a1",
+        "session_id": "c-bakery",
+        "parent_tool_use_id": null,
+        "message": {
+          "id": "msg_1",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "The menu is in menu.md.",
+              "signature": "x"
+            }
+          ]
+        }
+      },
+      {
+        "type": "assistant",
+        "uuid": "a2",
+        "session_id": "c-bakery",
+        "parent_tool_use_id": null,
+        "message": {
+          "id": "msg_1",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "I'll look at the menu first."
+            }
+          ]
+        }
+      },
+      {
+        "type": "assistant",
+        "uuid": "a3",
+        "session_id": "c-bakery",
+        "parent_tool_use_id": null,
+        "message": {
+          "id": "msg_1",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "toolu_read",
+              "name": "Read",
+              "input": {
+                "file_path": "/work/bakery/menu.md"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "type": "user",
+        "uuid": "u3",
+        "session_id": "c-bakery",
+        "parent_tool_use_id": null,
+        "message": {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_read",
+              "content": "# Menu\nBread\nCake"
+            }
+          ]
+        }
+      },
+      {
+        "type": "assistant",
+        "uuid": "a4",
+        "session_id": "c-bakery",
+        "parent_tool_use_id": null,
+        "message": {
+          "id": "msg_2",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "toolu_task",
+              "name": "Agent",
+              "input": {
+                "description": "Find the prices",
+                "prompt": "Find the prices in the notes folder."
+              }
+            }
+          ]
+        }
+      },
+      {
+        "type": "assistant",
+        "uuid": "s1",
+        "session_id": "c-bakery",
+        "parent_tool_use_id": "toolu_task",
+        "message": {
+          "id": "msg_sub",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Looking in the notes."
+            }
+          ]
+        }
+      },
+      {
+        "type": "user",
+        "uuid": "s2",
+        "session_id": "c-bakery",
+        "parent_tool_use_id": "toolu_task",
+        "message": {
+          "role": "user",
+          "content": "Look in the notes folder."
+        }
+      },
+      {
+        "type": "user",
+        "uuid": "u4",
+        "session_id": "c-bakery",
+        "parent_tool_use_id": null,
+        "message": {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_task",
+              "content": "Bread is 3, cake is 4."
+            }
+          ]
+        }
+      },
+      {
+        "type": "user",
+        "uuid": "u5",
+        "session_id": "c-bakery",
+        "parent_tool_use_id": null,
+        "message": {
+          "role": "user",
+          "content": "<command-message>review is running…</command-message>\n<command-name>/review</command-name>\n<command-args>12</command-args>"
+        }
+      },
+      {
+        "type": "user",
+        "uuid": "u6",
+        "session_id": "c-bakery",
+        "parent_tool_use_id": null,
+        "message": {
+          "role": "user",
+          "content": "<local-command-stdout>Reviewed.</local-command-stdout>"
+        }
+      },
+      {
+        "type": "user",
+        "uuid": "u7",
+        "session_id": "c-bakery",
+        "parent_tool_use_id": null,
+        "is_meta": true,
+        "message": {
+          "role": "user",
+          "content": "Caveat: the messages below were made by a local command."
+        }
+      },
+      {
+        "type": "user",
+        "uuid": "u8",
+        "session_id": "c-bakery",
+        "parent_tool_use_id": null,
+        "message": {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "[Request interrupted by user]"
+            }
+          ]
+        }
+      },
+      {
+        "type": "user",
+        "uuid": "u9",
+        "session_id": "c-bakery",
+        "parent_tool_use_id": null,
+        "message": {
+          "role": "user",
+          "content": "<bash-input>ls</bash-input>"
+        }
+      },
+      {
+        "type": "user",
+        "uuid": "u10",
+        "session_id": "c-bakery",
+        "parent_tool_use_id": null,
+        "message": {
+          "role": "user",
+          "content": "<task-notification><task-id>b1</task-id><status>completed</status></task-notification>"
+        }
+      },
+      {
+        "type": "assistant",
+        "uuid": "a5",
+        "session_id": "c-bakery",
+        "parent_tool_use_id": null,
+        "message": {
+          "id": "msg_3",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Added the price list."
+            }
+          ]
+        }
+      }
+    ],
+    "c-compacted": [
+      {
+        "type": "user",
+        "uuid": "s1",
+        "session_id": "c-compacted",
+        "parent_tool_use_id": null,
+        "isCompactSummary": true,
+        "is_meta": true,
+        "message": {
+          "role": "user",
+          "content": "This session is being continued from a previous conversation that ran out of context.\n\n1. **Prices**: the list is in `menu.md`.\n\n```html\n<ul><li>Bread</li></ul>\n```\n<system-reminder>The date changed.</system-reminder>\n<tools-used-before-summary>Read, Edit</tools-used-before-summary>"
+        }
+      },
+      {
+        "type": "user",
+        "uuid": "u10",
+        "session_id": "c-compacted",
+        "parent_tool_use_id": null,
+        "message": {
+          "role": "user",
+          "content": "Now add the cakes."
+        }
+      },
+      {
+        "type": "assistant",
+        "uuid": "a10",
+        "session_id": "c-compacted",
+        "parent_tool_use_id": null,
+        "message": {
+          "id": "msg_10",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Added the cakes."
+            }
+          ]
+        }
+      }
+    ],
+    "c-tagged": [
+      {
+        "type": "user",
+        "uuid": "t1",
+        "session_id": "c-tagged",
+        "parent_tool_use_id": null,
+        "origin": {
+          "kind": "human"
+        },
+        "message": {
+          "role": "user",
+          "content": "<system-reminder>\nThe date changed.\n</system-reminder>\nStart the opening hours page."
+        }
+      },
+      {
+        "type": "user",
+        "uuid": "t2",
+        "session_id": "c-tagged",
+        "parent_tool_use_id": null,
+        "origin": {
+          "kind": "human"
+        },
+        "message": {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "<pasted_content id=\"p1\">\nMon 8-5\nTue 8-5\n</pasted_content id=\"p1\">\n"
+            },
+            {
+              "type": "text",
+              "text": "Use these hours."
+            }
+          ]
+        }
+      },
+      {
+        "type": "user",
+        "uuid": "t3",
+        "session_id": "c-tagged",
+        "parent_tool_use_id": null,
+        "origin": {
+          "kind": "task-notification"
+        },
+        "message": {
+          "role": "user",
+          "content": "<task-notification><task-id>b1</task-id><status>completed</status></task-notification>"
+        }
+      },
+      {
+        "type": "user",
+        "uuid": "t4",
+        "session_id": "c-tagged",
+        "parent_tool_use_id": null,
+        "is_meta": true,
+        "origin": {
+          "kind": "peer"
+        },
+        "message": {
+          "role": "user",
+          "content": "<agent-message from=\"helper\">Done.</agent-message>\nIt is finished."
+        }
+      },
+      {
+        "type": "assistant",
+        "uuid": "t5",
+        "session_id": "c-tagged",
+        "parent_tool_use_id": null,
+        "message": {
+          "id": "msg_20",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "The page lists the hours."
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

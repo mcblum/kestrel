@@ -3,6 +3,27 @@ import { commandMenu, copyResponseMenu, item, sidebarMenu } from './menu.ts';
 
 const labels = (items: { label: string }[]) => items.map((i) => i.label);
 
+describe('importing', () => {
+  it('the Overview opens the Import page, and a project opens it on its own sessions', () => {
+    expect(sidebarMenu({ kind: 'overview' }).find((m) => m.id === 'import-sessions')!.action).toEqual({ type: 'import-sessions' });
+    expect(sidebarMenu({ kind: 'project', projectId: 'p', name: 'Wren', sessionCount: 0 }).find((m) => m.id === 'import-sessions')!.action).toEqual({ type: 'import-sessions', projectId: 'p' });
+    // Only another computer has it: nothing is imported into it from here.
+    expect(labels(sidebarMenu({ kind: 'project', projectId: 'account|x', name: 'Billing', sessionCount: 0, away: true }))).not.toContain('Import sessions…');
+  });
+  it('an imported session not yet continued is filed by Move to project, in any project or none, never moved as work', () => {
+    const projects = [{ id: 'p1', name: 'Wren' }, { id: 'p2', name: 'Cafe' }];
+    const menu = sidebarMenu({ kind: 'session', sessionId: 's', running: false, groupId: null, groups: [], projects: [projects[1]!], imported: { projects } });
+    const move = menu.find((m) => m.id === 'move-project')!;
+    expect(move.label).toBe('Move to project');
+    expect(move.children!.map((c) => [c.label, c.action])).toEqual([
+      ['Wren', { type: 'file-imported', sessionIds: ['s'], projectId: 'p1' }],
+      ['Cafe', { type: 'file-imported', sessionIds: ['s'], projectId: 'p2' }],
+      ['No project', { type: 'file-imported', sessionIds: ['s'], projectId: null }],
+    ]);
+    expect(menu.filter((m) => m.id === 'move-project')).toHaveLength(1);
+  });
+});
+
 describe('sidebar menu', () => {
   it('on empty space offers new session, new folder, add project', () => {
     expect(labels(sidebarMenu({ kind: 'empty' }))).toEqual(['New session', 'New group', 'Create project…']);
@@ -17,7 +38,7 @@ describe('sidebar menu', () => {
       [sidebarMenu({ kind: 'tag', tag: 'PLAT-1' }), { kind: 'tag', id: 'PLAT-1' }],
     ] as const;
     for (const [menu, open] of cases) expect(menu.find((m) => m.id === 'open-new-tab')!.action).toEqual({ type: 'open-new-tab', item: open });
-    expect(labels(sidebarMenu({ kind: 'overview' }))).toEqual(['Open in new tab']);
+    expect(labels(sidebarMenu({ kind: 'overview' }))).toEqual(['Open in new tab', 'Import sessions…']);
     expect(labels(sidebarMenu({ kind: 'empty' }))).not.toContain('Open in new tab');
   });
   it('on a tag: its page, then a new tab, as on a project', () => {
@@ -39,17 +60,18 @@ describe('sidebar menu', () => {
   });
   it('on a project: new session and group in it, its page, a new tab, rename, on disk, settings, archive, remove', () => {
     const empty = sidebarMenu({ kind: 'project', projectId: 'p', name: 'Wren', sessionCount: 0, path: '/code/p' });
-    expect(labels(empty)).toEqual(['New session in Wren', 'New group in Wren', 'Open project page', 'Open in new tab', 'Rename Wren', 'Show in Finder', 'Copy path', 'Settings…', 'Archive', 'Remove']);
+    expect(labels(empty)).toEqual(['New session in Wren', 'New group in Wren', 'Import sessions…', 'Open project page', 'Open in new tab', 'Rename Wren', 'Show in Finder', 'Copy path', 'Settings…', 'Archive', 'Remove']);
     expect(empty.filter((m) => m.separatorBefore).map((m) => m.label)).toEqual(['Open project page', 'Rename Wren', 'Settings…', 'Archive']);
     expect(empty[0]!.action).toEqual({ type: 'new-session', projectId: 'p' });
     expect(empty[1]!.action).toEqual({ type: 'new-folder', projectId: 'p' });
-    expect(empty[3]!.action).toEqual({ type: 'open-new-tab', item: { kind: 'project', id: 'p' } });
-    expect(empty[4]!.action).toEqual({ type: 'rename', kind: 'project', id: 'p' });
-    expect(empty[6]!.action).toEqual({ type: 'copy', text: '/code/p', what: 'path' });
-    expect(empty[7]!.action).toEqual({ type: 'project-settings', projectId: 'p' });
+    expect(empty[2]!.action).toEqual({ type: 'import-sessions', projectId: 'p' });
+    expect(empty[4]!.action).toEqual({ type: 'open-new-tab', item: { kind: 'project', id: 'p' } });
+    expect(empty[5]!.action).toEqual({ type: 'rename', kind: 'project', id: 'p' });
+    expect(empty[7]!.action).toEqual({ type: 'copy', text: '/code/p', what: 'path' });
+    expect(empty[8]!.action).toEqual({ type: 'project-settings', projectId: 'p' });
     expect(empty.at(-1)!.disabled).toBe(false);
     const busy = sidebarMenu({ kind: 'project', projectId: 'p', name: 'Wren', sessionCount: 2, running: true });
-    expect(labels(busy)).toEqual(['New session in Wren', 'New group in Wren', 'Open project page', 'Open in new tab', 'Rename Wren', 'Settings…', 'Archive', 'Remove']);
+    expect(labels(busy)).toEqual(['New session in Wren', 'New group in Wren', 'Import sessions…', 'Open project page', 'Open in new tab', 'Rename Wren', 'Settings…', 'Archive', 'Remove']);
     expect(busy.find((m) => m.id === 'archive')).toMatchObject({ disabled: true });
     expect(busy.at(-1)).toMatchObject({ disabled: true });
     // Archive, remove and delete carry no helper text; removing asks for confirmation instead.

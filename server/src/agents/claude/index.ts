@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
-import type { AgentAdapter, AgentAttachment, AgentEvent, AgentHandle, InputAnswer, InputRequest, MidTurnMessage, StartOptions } from '../types.ts';
+import type { AgentAdapter, AgentAttachment, AgentEvent, AgentForeign, AgentHandle, AvailabilityAnswer, InputAnswer, InputRequest, MidTurnMessage, StartOptions } from '../types.ts';
 import { MidTurnInput, type MessageUuid } from './mid-turn.ts';
 import { userContent } from './content.ts';
 import { PERMISSION_LEVELS, asksOutsideFolder, claudePermission, type PermissionLevel } from '../../shared/permissions.ts';
@@ -26,6 +26,7 @@ import { baseOptions, isConnectorTool } from './options.ts';
 import { kestrelMcpServer } from './tools.ts';
 import { claudeAvailability, claudeThrown } from './failure.ts';
 import { claudeSignIn } from './sign-in.ts';
+import { claudeForeign } from './foreign.ts';
 import { ALWAYS_CHILDREN, ALWAYS_CHILDREN_LABEL, INHERITED_NOTE } from '../../shared/sandbox-inherit.ts';
 import { cardOffer, isUnconfinedCommand, isUnsandboxed, offersAllowList, ON_LIST_NOTE, onAllowList, rewrittenDetail, shellSandbox, unconfinedNote, unconfinedReason, UNSANDBOXED_NOTE } from './sandbox.ts';
 import { offerOptions } from '../../sandbox-allow/offer.ts';
@@ -489,12 +490,12 @@ function resolution(pending: Pending, answer: InputAnswer): Awaited<ReturnType<C
   return { behavior: 'allow', updatedInput: input };
 }
 
-/** `runQuery` is the SDK's `query` and `runFork` its `forkSession`; tests pass scripted ones. */
-export function claudeAdapter(runQuery: typeof query = query, runFork: typeof forkSession = forkSession): AgentAdapter {
+/** `runQuery` is the SDK's `query` and `runFork` its `forkSession`; tests pass scripted ones, and their own store of sessions and answer to whether Claude can start (`made`). */
+export function claudeAdapter(runQuery: typeof query = query, runFork: typeof forkSession = forkSession, made: { foreign?: AgentForeign; availability?: () => Promise<AvailabilityAnswer> } = {}): AgentAdapter {
   const signIn = claudeSignIn();
   return {
     agent: 'claude',
-    availability: () => claudeAvailability(),
+    availability: made.availability ?? (() => claudeAvailability()),
     signIn,
     models: () => claudeModels(runQuery),
     planUsage: () => claudePlanUsage(runQuery),
@@ -511,5 +512,6 @@ export function claudeAdapter(runQuery: typeof query = query, runFork: typeof fo
     permissions: PERMISSION_LEVELS.map((l) => l.id),
     contextUsage: (agentSessionId, options) => claudeContextUsage(agentSessionId, options, runQuery),
     slashCommands: (options) => claudeSlashCommands(options, runQuery),
+    foreign: made.foreign ?? claudeForeign(),
   };
 }

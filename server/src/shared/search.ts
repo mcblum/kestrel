@@ -10,7 +10,9 @@ export type SearchHit =
   /** `id` is the tag itself; it opens the tag's page. */
   | { kind: 'tag'; id: string; title: string; detail: string }
   /** `archived`: out of the sidebar (Settings → Archived); it still opens its page, which says so. */
-  | { kind: 'workstream'; id: string; title: string; detail: string; archived?: true };
+  | { kind: 'workstream'; id: string; title: string; detail: string; archived?: true }
+  /** A page of the app to open, by its id in `Searchable.commands` (the Import page): found by a typed search only. */
+  | { kind: 'command'; id: string; title: string; detail: string };
 
 export interface Searchable {
   sessions: readonly { id: string; title: string; detail: string; updatedAt: number; tags?: readonly string[] }[];
@@ -22,6 +24,8 @@ export interface Searchable {
   archivedWorkstreams?: readonly SearchableWorkstream[];
   /** Archived sessions, with their project's name: found by a typed search only, at the very end. */
   archivedSessions?: readonly { id: string; title: string; project: string; updatedAt: number }[];
+  /** Pages of the app the box can open (Import sessions…), each with words it is also found by: found by a typed search only. */
+  commands?: readonly { id: string; title: string; detail: string; also?: string }[];
 }
 
 type SearchableWorkstream = { id: string; name: string; objective: string; sessionIds: readonly string[] };
@@ -43,6 +47,7 @@ function candidates(data: Searchable, typed: boolean): Candidate[] {
     ...(data.workstreams ?? []).map((w) => workstreamHit(w, false)),
     // Tags as the sidebar lists them (tags.ts): each once, whatever its case, alphabetical.
     ...tagCounts(data.sessions.map((x) => ({ tags: x.tags ?? [] }))).map(({ tag, count }) => ({ kind: 'tag' as const, id: tag, title: tag, detail: `Tag · ${sessionCount(count)}`, at: 0, also: '' })),
+    ...(typed ? (data.commands ?? []).map((c) => ({ kind: 'command' as const, id: c.id, title: c.title, detail: c.detail, at: 0, also: c.also ?? '' })) : []),
     ...(typed ? (data.archivedWorkstreams ?? []).map((w) => workstreamHit(w, true)) : []),
     ...(typed ? (data.archivedSessions ?? []).map((s) => ({ kind: 'session' as const, id: s.id, title: s.title, detail: `Archived · ${s.project}`, at: s.updatedAt, also: '', archived: true as const })) : []),
   ];

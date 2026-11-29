@@ -2,7 +2,10 @@
 // Depends only on the Persistence facade. Holds the one cached copy of the derived state.
 // Pure derivation is in workspace-derive.ts, the session record and limit checks in
 // workspace-records.ts, and the settings-backed parts (archive, project setup) in workspace-settings.ts.
+import type { FiledBefore } from './shared/import-runs.ts';
 import { archiveSessions, pruneArchived, setArchived, type ArchiveKind } from './shared/archive.ts';
+import { fileRefusal } from './shared/imported-sessions.ts';
+import { defaultFolder } from './shared/project-folders.ts';
 import type { ProjectSetup } from './shared/setup.ts';
 import { randomUUID } from 'node:crypto';
 import { Onboarding } from './onboarding/setup.ts';
@@ -26,18 +29,27 @@ import { withRemote } from './account-view.ts';
 import { AccountProjects, heldProjects } from './account-projects.ts';
 import { AccountOffers } from './account-offers.ts';
 import { RepoKeys } from './repo-keys.ts';
+import { ProjectMaterial } from './project-material/material.ts';
 import { deriveState, trailFor, withoutArchived } from './workspace-derive.ts';
-import { checkLimits, checkLive, copyTags, EMPTY_DETAIL, insertSession, projectNamer, refuseWhileWorking, archivePlanOf, type DelegateTask, type NewSession } from './workspace-records.ts';
+import { checkLimits, checkLive, copyTags, EMPTY_DETAIL, importedRecord, insertSession, projectNamer, refuseWhileWorking, archivePlanOf, type DelegateTask, type ImportedSession, type NewSession } from './workspace-records.ts';
 import * as settings from './workspace-settings.ts';
 import type { AutopilotRecord } from './shared/autopilot.ts';
-import type { Agent, Group, Link, PinKind, Project, RequestLink, Session, SessionDetail, SessionRequestLink, SessionState, SessionWait, WorkstreamStatus, WorkspaceState, Workstream } from './model.ts';
+import { readFailures, withFailures, type ImportFailure } from './shared/import-failures.ts';
+import type { Agent, ChatMessage, Group, Link, PinKind, Project, RequestLink, Session, SessionDetail, SessionRequestLink, SessionSettings, SessionState, SessionWait, WorkstreamStatus, WorkspaceState, Workstream } from './model.ts';
 import type { Persistence, StoredDetail } from './persistence/types.ts';
 
 export { Refused, deriveState, withoutArchived };
-export type { DelegateTask, NewSession };
+export type { DelegateTask, ImportedSession, NewSession };
 
 /** The setting that says `adoptEarlierDelegates` has run. */
 const EARLIER_DELEGATES_ADOPTED = 'workstreams-earlier-delegates-adopted';
+
+export type { FiledBefore } from './shared/import-runs.ts';
+
+/** Continued in Kestrel since it was imported: an ordinary session, which Undo of the import leaves. */
+/** Where the import failures are kept (shared/import-failures.ts). */
+const IMPORT_FAILURES = 'import-failures';
+const wasContinued = (s: Session): boolean => s.importedFrom?.continuedAt !== undefined;
 
 export class Workspace {
   readonly onboarding: Onboarding;
@@ -53,6 +65,8 @@ export class Workspace {
   readonly accountProjects: AccountProjects;
   /** What the account's other machines offer for a new session (account-offers.ts), pushed to the windows. */
   readonly accountOffers: AccountOffers;
+  /** Each project's instructions and what is said about its files (project-material/material.ts); not in the state a window is sent. */
+  readonly projectMaterial: ProjectMaterial;
   /** Which repositories each project is, as every computer of the account names them. */
   readonly repos = new RepoKeys();
   private viewCache: WorkspaceState | null = null;
@@ -72,6 +86,7 @@ export class Workspace {
     this.account = new AccountReplica(db, () => this.changed());
     this.accountProjects = new AccountProjects(db, () => this.changed());
     this.accountOffers = new AccountOffers(db);
+    this.projectMaterial = new ProjectMaterial(db, clock);
     this.seen = new SeenStore({
       settings: db,
       // What is drawn is what can be looked at: another computer's sessions are marked seen here too.
@@ -331,6 +346,194 @@ export class Workspace {
       await settings.unarchive(tx, 'session', id);
     });
     this.changed();
+  }
+
+  // ---- imported sessions (docs/designs/import.md, sections 5 and 9a) ---------------------------
+
+  /**
+   * One imported session and its stored conversation, in one transaction; archived when its source
+   * was. Null when this agent's source session is already in: importing again is a no-op.
+   */
+  async addImported(s: ImportedSession): Promise<Session | null> {
+    const session = await this.db.transaction(async (tx) => {
+      if (await tx.importedSession(s.agent, s.importedFrom.id)) return null;
+      if (s.startedIn !== null && !(await tx.listProjects()).some((p) => p.id === s.startedIn)) throw new Refused(`No such project: ${s.startedIn}`);
+      const row = importedRecord(s);
+      await tx.insertSession(row);
+      await tx.putDetail(row.id, s.detail);
+      if (s.archived) await settings.saveArchived(tx, setArchived(await settings.readArchived(tx), 'session', row.id, true));
+      return row;
+    });
+    if (session) this.changed();
+    return session;
+  }
+
+  /**
+   * Undo of an import: removes exactly its sessions that were not continued since (filed or not), each with its
+   * stored conversation, pin and archived mark, in one transaction. A continued one is an ordinary
+   * session now and stays. Kestrel Connect deletes what it held of them on its next pass, as for any
+   * deleted session.
+   */
+  async removeImport(importId: string): Promise<{ removed: string[]; kept: string[] }> {
+    const result = await this.db.transaction(async (tx) => {
+      const ofImport = (await tx.listSessions()).filter((s) => s.importedFrom?.importId === importId);
+      const removed = ofImport.filter((s) => !wasContinued(s)).map((s) => s.id);
+      for (const id of removed) {
+        await tx.deleteSession(id);
+        await tx.deletePin('session', id);
+        await settings.unarchive(tx, 'session', id);
+      }
+      return { removed, kept: ofImport.filter(wasContinued).map((s) => s.id) };
+    });
+    if (result.removed.length > 0) this.changed();
+    return result;
+  }
+
+  /**
+   * Files imported sessions (issue 96; Matt, 2026-11-28): into a project, in its default folder (or the
+   * folder it was matched to there), or with the sessions of no project; out of IMPORTED, or out of the
+   * project it was imported into (Matt, 2026-11-29: one with a project is listed there from the import).
+   * One transaction for the set; a session that was not imported, or was continued, refuses the whole
+   * set with the reason. Answers what each was before, which `unfileImported` puts back (the toast's Undo).
+   */
+  async fileImported(ids: readonly string[], projectId: string | null): Promise<FiledBefore[]> {
+    const before = await this.db.transaction(async (tx) => {
+      const project = projectId === null ? null : (await tx.listProjects()).find((p) => p.id === projectId);
+      if (projectId !== null && !project) throw new Refused(`No such project: ${projectId}`);
+      const sessions = await this.importedOrRefuse(tx, ids);
+      const now = this.clock();
+      for (const s of sessions) {
+        const folderId = project ? (s.startedIn === project.id && s.startedFolderId ? s.startedFolderId : (defaultFolder(project)?.id ?? null)) : null;
+        await tx.updateSession(s.id, { startedIn: projectId, startedFolderId: folderId, importFiledAt: now, updatedAt: now });
+      }
+      return sessions.map((s): FiledBefore => ({ id: s.id, projectId: s.startedIn, folderId: s.startedFolderId, filedAt: s.importedFrom!.filedAt ?? null }));
+    });
+    this.changed();
+    return before;
+  }
+
+  /** Undo of `fileImported`: each session back where it was, filed or not as it was. Refused as filing is, and for a project that is gone. */
+  async unfileImported(before: readonly FiledBefore[]): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const projects = new Map((await tx.listProjects()).map((p) => [p.id, p]));
+      for (const b of before) if (b.projectId !== null && !projects.has(b.projectId)) throw new Refused(`No such project: ${b.projectId}`);
+      await this.importedOrRefuse(tx, before.map((b) => b.id));
+      const now = this.clock();
+      for (const b of before) {
+        const folderId = b.projectId !== null && b.folderId && projects.get(b.projectId)!.folders.some((f) => f.id === b.folderId) ? b.folderId : null;
+        await tx.updateSession(b.id, { startedIn: b.projectId, startedFolderId: folderId, importFiledAt: b.filedAt, updatedAt: now });
+      }
+    });
+    this.changed();
+  }
+
+  /** These sessions, each imported and not continued; otherwise refused with the first one's reason (shared/imported-sessions.ts). */
+  private async importedOrRefuse(tx: Persistence, ids: readonly string[]): Promise<Session[]> {
+    if (ids.length === 0) throw new Refused('Choose at least one imported session.');
+    const sessions: Session[] = [];
+    for (const id of new Set(ids)) {
+      const session = await tx.getSession(id);
+      if (!session) throw new Refused(`No such session: ${id}`);
+      const refusal = fileRefusal(session);
+      if (refusal) throw new Refused(refusal);
+      sessions.push(session);
+    }
+    return sessions;
+  }
+
+  /** Every stored conversation's `agentSessionId`: what the agents' own stores know as Kestrel's (shared/foreign-sessions.ts). */
+  knownAgentSessionIds(): Promise<string[]> {
+    return this.db.listAgentSessionIds();
+  }
+
+  /** An agent conversation Kestrel just made (a fork) is its own from now on, whatever happens to the session it was made for. */
+  rememberAgentSessionId(id: string): Promise<void> {
+    return this.db.rememberAgentSessionId(id);
+  }
+
+  /**
+   * An imported session was carried on (step 6, runtime/continue-import.ts): the agent's copy of its
+   * conversation, the mode it runs in, the worktree made for it, and `continuedAt`, in one write, so it is
+   * never half-continued. It leaves IMPORTED for good. Refused for a session that was not imported or was
+   * continued already, changing nothing.
+   */
+  async markImportContinued(id: string, carried: { agentSessionId: string; settings: SessionSettings; worktree: { path: string; branch: string } | null; startedIn?: string | null }): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const session = await tx.getSession(id);
+      if (!session) throw new Refused(`No such session: ${id}`);
+      if (!session.importedFrom) throw new Refused(`"${session.title}" was not imported.`);
+      if (session.importedFrom.continuedAt !== undefined) throw new Refused(`"${session.title}" was carried on in Kestrel already.`);
+      // Filed into another project while its folder was being made ready: that folder is not its project's any more.
+      if (carried.startedIn !== undefined && (session.startedIn ?? null) !== carried.startedIn) throw new Refused(`"${session.title}" was moved to another project while it was being carried on, so it was not. Send your message again to carry it on there.`);
+      const detail = (await tx.getDetail(id)) ?? EMPTY_DETAIL;
+      await tx.putDetail(id, { ...detail, agentSessionId: carried.agentSessionId, settings: carried.settings });
+      const now = this.clock();
+      await tx.updateSession(id, { importContinuedAt: now, updatedAt: now, ...(carried.worktree ? { worktreePath: carried.worktree.path, branch: carried.worktree.branch, worktreeDiscarded: false } : {}) });
+    });
+    this.changed();
+  }
+
+  /**
+   * The sessions an import could not read, kept with the last few imports' (shared/import-failures.ts),
+   * local and claude.ai alike. One write; an import with no failures keeps nothing new.
+   */
+  async keepImportFailures(importId: string, failures: readonly Omit<ImportFailure, 'importId'>[]): Promise<void> {
+    if (failures.length === 0) return;
+    await this.db.transaction(async (tx) => {
+      await tx.putSetting(IMPORT_FAILURES, JSON.stringify(withFailures(readFailures(await tx.getSetting(IMPORT_FAILURES)), importId, failures)));
+    });
+  }
+
+  /** The one list of sessions the last few imports could not read: the newest import's first. */
+  async importFailures(): Promise<ImportFailure[]> {
+    return readFailures(await this.db.getSetting(IMPORT_FAILURES));
+  }
+
+  /**
+   * An imported claude.ai chat went on in a new session (design section 8, "Continuing one"): the
+   * `handoff` link from the chat to it (siblings: lineage only), and the chat marked continued and done,
+   * with the card that says where it went on at the end of its conversation, in one write. Refused for a
+   * chat that was carried on already, changing nothing.
+   */
+  async markChatHandedOff(chatId: string, to: { sessionId: string; card: ChatMessage }): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const chat = await tx.getSession(chatId);
+      if (!chat?.importedFrom) throw new Refused(`No such imported chat: ${chatId}`);
+      if (chat.importedFrom.continuedAt !== undefined) throw new Refused(`“${chat.title}” was carried on in Kestrel already.`);
+      if (!(await tx.getSession(to.sessionId))) throw new Refused(`No such session: ${to.sessionId}`);
+      await tx.insertLink({ id: randomUUID(), parentId: chatId, childId: to.sessionId, kind: 'handoff' });
+      await copyTags(tx, chatId, [to.sessionId]);
+      const detail = (await tx.getDetail(chatId)) ?? EMPTY_DETAIL;
+      await tx.putDetail(chatId, { ...detail, messages: [...detail.messages, to.card] });
+      const now = this.clock();
+      await tx.updateSession(chatId, { importContinuedAt: now, state: 'done', note: 'Went on in a new session', updatedAt: now });
+    });
+    this.changed();
+  }
+
+  /**
+   * An imported session's source was looked at for a compaction (import/compaction-summaries.ts): its markers
+   * put at the top of the stored conversation, where the agent's interface begins it, and `compactionChecked`
+   * set, in one write. Answers whether the markers were placed: not when it was looked at already (another
+   * window got there first, and nothing changes), is gone, or its conversation has a marker already.
+   */
+  async addCompactionMarkers(id: string, markers: readonly ChatMessage[], at: number): Promise<boolean> {
+    const done = await this.db.transaction(async (tx) => {
+      const session = await tx.getSession(id);
+      if (!session?.importedFrom || session.importedFrom.compactionChecked !== undefined) return { checked: false, placed: false };
+      const detail = (await tx.getDetail(id)) ?? EMPTY_DETAIL;
+      const placed = markers.length > 0 && !detail.messages.some((m) => m.compacted);
+      if (placed) await tx.putDetail(id, { ...detail, messages: [...markers, ...detail.messages] });
+      await tx.updateSession(id, { importCompactionChecked: at, updatedAt: at });
+      return { checked: true, placed };
+    });
+    if (done.checked) this.changed();
+    return done.placed;
+  }
+
+  /** A stored conversation put back exactly as it was (a continuing that failed part-way, runtime/continue-import.ts). */
+  async restoreDetail(id: string, detail: StoredDetail): Promise<void> {
+    await this.db.putDetail(id, detail);
   }
 
   /**

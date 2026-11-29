@@ -54,3 +54,32 @@ export function createFolderChooser({ file, showOpenDialog, exists = isDirectory
     return chosen;
   };
 }
+
+/**
+ * What the claude.ai export chooser lets the user pick: the export's zips, several at once, and on the
+ * Mac their folder too (only macOS's panel takes files and folders in one; elsewhere the zips).
+ */
+export function exportPickProperties(platform) {
+  return platform === 'darwin' ? ['openFile', 'openDirectory', 'multiSelections'] : ['openFile', 'multiSelections'];
+}
+
+/**
+ * The chooser for claude.ai's export (Import page, "Import from claude.ai…"): the picked zips or folder,
+ * by path, or [] when cancelled. It opens where the last folder chooser was left, and remembers the same way.
+ */
+export function createExportChooser({ file, showOpenDialog, platform = process.platform, exists = isDirectory, home = homedir() }) {
+  return async function pick() {
+    const defaultPath = startDirectory(readRemembered(file), { exists, home });
+    const result = await showOpenDialog({
+      title: 'Choose the claude.ai export',
+      message: 'Pick conversations-000.zip and projects-000.zip, or the folder they are in.',
+      buttonLabel: 'Choose',
+      properties: exportPickProperties(platform),
+      filters: [{ name: 'claude.ai export', extensions: ['zip'] }],
+      defaultPath,
+    });
+    const chosen = result.canceled ? [] : result.filePaths.filter((p) => typeof p === 'string' && p !== '');
+    if (chosen.length > 0) writeRemembered(file, rememberFor(chosen[0]));
+    return chosen;
+  };
+}

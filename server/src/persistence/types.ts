@@ -10,13 +10,15 @@ import type { Guest, Review } from '../shared/worktree-guests.ts';
 import type { RoleRun } from '../shared/who-does-what.ts';
 import type { StoredCommands } from '../shared/commands.ts';
 import type { WaitingStep } from '../shared/waiting-steps.ts';
-import type { Group, Link, Pin, PinKind, Project, ProjectFolder, RequestLink, Session, SessionDetail, SessionRequestLink, SessionWait, TagRow, Workstream } from '../model.ts';
+import type { Agent, Group, Link, Pin, PinKind, Project, ProjectFolder, RequestLink, Session, SessionDetail, SessionRequestLink, SessionWait, TagRow, Workstream } from '../model.ts';
 import type { PullRequestState } from '../shared/details.ts';
 import type { HostKind } from '../shared/host-terms.ts';
 import type { PinRef } from '../shared/pins.ts';
 import type { AccountChunk, AccountHead } from '../shared/machines.ts';
+import type { ProjectInstructions } from '../shared/project-instructions.ts';
+import type { ProjectFileRow } from '../shared/project-files.ts';
 
-export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutput' | 'kestrelTools' | 'kestrelMissing' | 'mcpServers' | 'agentSessionId' | 'settings' | 'queue' | 'usage' | 'slashCommands'> & {
+export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutput' | 'kestrelTools' | 'kestrelMissing' | 'projectMissing' | 'mcpServers' | 'agentSessionId' | 'settings' | 'queue' | 'usage' | 'slashCommands'> & {
   /** News from sessions this one started, waiting for its next turn. Never shown; absent when there is none. */
   inbox?: readonly string[];
   /** Started by `spawn`: it has no link to say so, and it is held to its own worktree like any other child. */
@@ -44,7 +46,14 @@ export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutp
 /** What of a workstream can change in place. Its sessions are set with `setWorkstreamSessions`. */
 export type WorkstreamPatch = Partial<Pick<Workstream, 'name' | 'objective' | 'status' | 'archivedAt'>>;
 
-export type SessionPatch = Partial<Pick<Session, 'title' | 'state' | 'note' | 'startedIn' | 'startedFolderId' | 'landedIn' | 'worktreePath' | 'branch' | 'worktreeDiscarded' | 'groupId' | 'updatedAt' | 'lastActivityAt' | 'completedAt' | 'stopped' | 'turnByUser'>>;
+export type SessionPatch = Partial<Pick<Session, 'title' | 'state' | 'note' | 'startedIn' | 'startedFolderId' | 'landedIn' | 'worktreePath' | 'branch' | 'worktreeDiscarded' | 'groupId' | 'updatedAt' | 'lastActivityAt' | 'completedAt' | 'stopped' | 'turnByUser'>> & {
+  /** An imported session was continued (`ImportedFrom.continuedAt`); ignored on a session that was not imported. */
+  importContinuedAt?: number;
+  /** An imported session was filed (`ImportedFrom.filedAt`), or null: the filing was undone. Ignored on a session that was not imported. */
+  importFiledAt?: number | null;
+  /** Kestrel knew whether an imported session's source was compacted (`ImportedFrom.compactionChecked`); ignored on a session that was not imported. */
+  importCompactionChecked?: number;
+};
 
 export interface Persistence {
   isEmpty(): Promise<boolean>;
@@ -65,6 +74,16 @@ export interface Persistence {
   deleteProject(id: string): Promise<boolean>;
   /** Returns false when the project does not exist. */
   renameProject(id: string, name: string): Promise<boolean>;
+  /** The project's instructions (shared/project-instructions.ts), or null when it has none. They go with the project. */
+  projectInstructions(projectId: string): Promise<ProjectInstructions | null>;
+  /** Stores the project's instructions, or clears them with null. A project that does not exist changes nothing. */
+  setProjectInstructions(projectId: string, value: ProjectInstructions | null): Promise<void>;
+  /** What is said about each of the project's files (shared/project-files.ts), removed ones included, oldest first. Never the bytes. They go with the project. */
+  listProjectFiles(projectId: string): Promise<ProjectFileRow[]>;
+  /** Stores a file's row, replacing the one with its id. A project that does not exist changes nothing. */
+  putProjectFile(projectId: string, row: ProjectFileRow): Promise<void>;
+  /** Returns false when the project had no such file. */
+  deleteProjectFile(projectId: string, id: string): Promise<boolean>;
 
   listGroups(): Promise<Group[]>;
   insertGroup(group: Group): Promise<void>;
@@ -85,6 +104,12 @@ export interface Persistence {
   setSessionsGroup(ids: readonly string[], groupId: string | null, updatedAt: number): Promise<void>;
   /** Marks every running session interrupted; returns how many. */
   markRunningInterrupted(): Promise<number>;
+  /** The session imported from this agent's source session `sourceId` (`Session.importedFrom`), or null. One at most: inserting a second throws. */
+  importedSession(agent: Agent, sourceId: string): Promise<Session | null>;
+  /** Every stored conversation's `agentSessionId`, archived sessions' included: what the agents' own stores know as Kestrel's. */
+  listAgentSessionIds(): Promise<string[]>;
+  /** Notes an agent conversation id as Kestrel's own, before any session holds it (a fork just made). Kept for good, as every id a session held is. */
+  rememberAgentSessionId(id: string): Promise<void>;
 
   listLinks(): Promise<Link[]>;
   insertLink(link: Link): Promise<void>;
@@ -184,6 +209,11 @@ export interface LocalDriver {
   setDefaultFolder(projectId: string, folderId: string): void;
   deleteProject(id: string): boolean;
   renameProject(id: string, name: string): boolean;
+  projectInstructions(projectId: string): ProjectInstructions | null;
+  setProjectInstructions(projectId: string, value: ProjectInstructions | null): void;
+  listProjectFiles(projectId: string): ProjectFileRow[];
+  putProjectFile(projectId: string, row: ProjectFileRow): void;
+  deleteProjectFile(projectId: string, id: string): boolean;
   listGroups(): Group[];
   insertGroup(group: Group): void;
   renameGroup(id: string, name: string): boolean;
@@ -196,6 +226,9 @@ export interface LocalDriver {
   updateSession(id: string, patch: SessionPatch): boolean;
   setSessionsGroup(ids: readonly string[], groupId: string | null, updatedAt: number): void;
   markRunningInterrupted(): number;
+  importedSession(agent: Agent, sourceId: string): Session | null;
+  listAgentSessionIds(): string[];
+  rememberAgentSessionId(id: string): void;
   listLinks(): Link[];
   insertLink(link: Link): void;
   listTags(): TagRow[];

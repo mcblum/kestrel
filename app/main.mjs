@@ -14,7 +14,7 @@ import { existsSync, statSync } from 'node:fs';
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setAppIdentity } from './identity.mjs';
-import { createFolderChooser } from './folder-chooser.mjs';
+import { createExportChooser, createFolderChooser } from './folder-chooser.mjs';
 import { editMenuItems, editMenuTemplate, spellLanguages } from './edit-menu.mjs';
 import { buildMenu, cleanAccelerators } from './menu.mjs';
 import { createFolderQueue, foldersInArgs, foldersOnly } from './open-folders.mjs';
@@ -476,6 +476,14 @@ async function boot() {
   ipcMain.handle('kestrel:pick-folder', (event) => {
     if (!win || event.sender !== win.webContents) return null;
     return pickFolder({ title: 'Choose a folder' });
+  });
+  const pickExport = createExportChooser({
+    file: join(app.getPath('userData'), 'folder-chooser.json'),
+    showOpenDialog: (options) => dialog.showOpenDialog(win, options),
+  });
+  ipcMain.handle('kestrel:pick-export', (event) => {
+    if (!win || event.sender !== win.webContents) return [];
+    return pickExport();
   });
   ipcMain.handle('kestrel:take-open-folders', (event) => (win && event.sender === win.webContents ? openedFolders.take() : []));
   ipcMain.handle('kestrel:capture-browser', (event, id) => {

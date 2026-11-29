@@ -6,8 +6,9 @@ import type { OpencodeServer } from './process.ts';
 
 export type { OpencodeClient };
 
-export function clientFor(server: Pick<OpencodeServer, 'url' | 'authorization'>, directory: string): OpencodeClient {
-  return createOpencodeClient({ baseUrl: server.url, headers: { Authorization: server.authorization }, directory });
+/** A client for `directory`; with none, one bound to no folder (the SDK sends a client's folder with every request, which filters a list to it). */
+export function clientFor(server: Pick<OpencodeServer, 'url' | 'authorization'>, directory?: string): OpencodeClient {
+  return createOpencodeClient({ baseUrl: server.url, headers: { Authorization: server.authorization }, ...(directory === undefined ? {} : { directory }) });
 }
 
 type Obj = Record<string, unknown>;

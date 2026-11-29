@@ -8,6 +8,7 @@ import type { ContextUsage } from '../../shared/context-usage.ts';
 import type { AgentAdapter } from '../types.ts';
 import { forkSession, probeCommands, probeOpencode, type ProbeResult } from './connect.ts';
 import { OpencodeHandle, type HandleDeps } from './handle.ts';
+import { opencodeForeign } from './foreign.ts';
 import { contextWindow, FALLBACK_MODELS } from './models.ts';
 import { OPENCODE_LEVELS } from './policy.ts';
 import { opencodeLocks, startGate } from './one-at-a-time.ts';
@@ -92,6 +93,7 @@ export function opencodeAdapter(options: OpencodeAdapterOptions = {}): AgentAdap
     resume: (sessionId, startOptions, emit) => new OpencodeHandle(sessionId, startOptions, emit, deps),
     // OpenCode copies the conversation itself (`session.fork`); the copy is resumed in `to` on its first message.
     fork: (sessionId, where) => forkSession(launch, env, sessionId, where.from),
+    foreign: opencodeForeign(launch, env, probeDirectory),
   };
 }
 

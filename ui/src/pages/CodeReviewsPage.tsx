@@ -6,7 +6,7 @@ import { asReviewSort, REVIEW_APPROVAL, REVIEW_APPROVAL_LABEL, type ReviewApprov
 import { hostTerms } from '@kestrel/server/host-terms';
 import { askedBy, openedText, repositoryName, requestNumberLabel, requestStatus, type ReviewRequest } from '@kestrel/server/review-requests';
 import { OthersSaidNote } from '../components/OthersSaid.tsx';
-import { InboxReference, InboxRowMenu, InboxSearch, InboxStartButton } from '../components/InboxList.tsx';
+import { InboxPick, InboxReference, InboxRowMenu, InboxSearch, InboxStartButton } from '../components/InboxList.tsx';
 import { statusText } from '../labels.ts';
 import { useRowDot } from '../components/useRowDot.ts';
 import { openRowMenu } from '../components/sidebarMenuTarget.ts';
@@ -76,18 +76,6 @@ const ReviewRow = memo(function ReviewRow({ request, dismissed }: { request: Rev
     </li>
   );
 });
-
-/** One select of the filter row; its first choice is no filter. */
-function Pick({ label, any, value, choices, onChange }: { label: string; any: string; value: string; choices: readonly (string | { value: string; label: string })[]; onChange: (value: string) => void }) {
-  const options = choices.map((choice) => typeof choice === 'string' ? { value: choice, label: choice } : choice);
-  return (
-    <select aria-label={label} className={`form-control inbox-pick${value ? ' set' : ''}`} value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">{any}</option>
-      {value && !options.some((option) => option.value === value) && <option value={value}>{value}</option>}
-      {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-    </select>
-  );
-}
 
 const APPROVAL_CHOICES = REVIEW_APPROVAL.filter((a) => a !== 'any').map((a) => ({ value: a, label: REVIEW_APPROVAL_LABEL[a] }));
 const WITHIN_CHOICES = REVIEW_WITHIN.filter((w) => w !== 'any').map((w) => ({ value: w, label: REVIEW_WITHIN_LABEL[w] }));
@@ -198,10 +186,10 @@ export function CodeReviewsPage({ dismissed }: { dismissed: boolean }) {
         {everything.length > 0 && (
           <div className="inbox-toolbar" role="group" aria-label="Filter and sort reviews">
             <InboxSearch label="Search reviews" value={filters.text} onChange={(text) => setFilters({ ...filters, text })} />
-            <Pick label="Who asked" any="Anyone" value={filters.who} choices={whoChoices(everything)} onChange={(who) => setFilters({ ...filters, who })} />
-            <Pick label="Project" any="Any project" value={filters.place} choices={placeChoices(everything, names)} onChange={(place) => setFilters({ ...filters, place })} />
-            <Pick label="Opened" any={REVIEW_WITHIN_LABEL.any} value={filters.within === 'any' ? '' : filters.within} choices={WITHIN_CHOICES} onChange={(within) => setFilters({ ...filters, within: (within || 'any') as ReviewWithin })} />
-            <Pick label="Approved" any={REVIEW_APPROVAL_LABEL.any} value={filters.approval === 'any' ? '' : filters.approval} choices={APPROVAL_CHOICES} onChange={(approval) => setFilters({ ...filters, approval: (approval || 'any') as ReviewApproval })} />
+            <InboxPick label="Who asked" any="Anyone" value={filters.who} choices={whoChoices(everything)} onChange={(who) => setFilters({ ...filters, who })} />
+            <InboxPick label="Project" any="Any project" value={filters.place} choices={placeChoices(everything, names)} onChange={(place) => setFilters({ ...filters, place })} />
+            <InboxPick label="Opened" any={REVIEW_WITHIN_LABEL.any} value={filters.within === 'any' ? '' : filters.within} choices={WITHIN_CHOICES} onChange={(within) => setFilters({ ...filters, within: (within || 'any') as ReviewWithin })} />
+            <InboxPick label="Approved" any={REVIEW_APPROVAL_LABEL.any} value={filters.approval === 'any' ? '' : filters.approval} choices={APPROVAL_CHOICES} onChange={(approval) => setFilters({ ...filters, approval: (approval || 'any') as ReviewApproval })} />
             {everything.length > 1 && (
               <select
                 aria-label="Sort reviews"

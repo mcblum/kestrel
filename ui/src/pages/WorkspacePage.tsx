@@ -4,6 +4,7 @@ import { useApp } from '../store.ts';
 import { ListPage } from './ListPage.tsx';
 import { WorkstreamPage } from './WorkstreamPage.tsx';
 import { ReviewRequestPage } from './ReviewRequestPage.tsx';
+import { ImportRoute } from './ImportRoute.tsx';
 import { CodeReviewsPage } from './CodeReviewsPage.tsx';
 import { TicketsPage } from './TicketsPage.tsx';
 import { TicketPage } from './TicketPage.tsx';
@@ -30,6 +31,7 @@ export function WorkspacePage({ view }: { view: View }) {
   if (view.kind === 'new-project') return <CreateProjectPage from={view.from} />;
   if (view.kind === 'whats-new') return <WhatsNewPage key={view.release ?? ''} release={view.release} />;
   if (view.kind === 'code') return <CodePage key={`${view.sessionId}:${view.messageId}:${view.at}`} view={view} />;
+  if (view.kind === 'import') return <ImportRoute key={view.project ?? ''} tab={view.tab ?? 'found'} project={view.project} />;
   if (view.kind === 'code-reviews') return <CodeReviewsPage dismissed={view.filter === 'dismissed'} />;
   if (view.kind === 'review-request') return <ReviewRequestPage key={view.id} id={view.id} />;
   if (view.kind === 'tickets') return <TicketsPage list={view.filter ?? 'waiting'} />;

@@ -5,6 +5,7 @@ import { READ_ONLY_OMITTED } from '../../kestrel-mcp.ts';
 import type { ContextUsage } from '../../shared/context-usage.ts';
 import type { AgentAdapter } from '../types.ts';
 import { forkThread, probeCodex, probeSkills, type ProbeResult } from './connect.ts';
+import { codexForeign } from './foreign.ts';
 import { skillCommands } from './skills.ts';
 import { CodexHandle, type HandleDeps } from './handle.ts';
 import { FALLBACK_MODELS } from './models.ts';
@@ -111,6 +112,7 @@ export function codexAdapter(options: CodexAdapterOptions = {}): AgentAdapter {
     resume: (threadId, startOptions, emit) => new CodexHandle(threadId, startOptions, emit, deps),
     // The thread is copied by Codex itself; the fork's handle resumes the copy on its first message.
     fork: (threadId, where) => forkThread(launch, env, version, threadId, where.to, where.at),
+    foreign: codexForeign(launch, env, version),
   };
 }
 

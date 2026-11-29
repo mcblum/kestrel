@@ -15,12 +15,21 @@ describe('windowThingOf', () => {
     expect(of('POST', '/api/sessions/s1/open-file')).toBe('open-in');
     expect(of('POST', '/api/sessions/s1/reveal-file')).toBe('open-in');
     expect(of('POST', '/api/open-folder')).toBe('open-in');
+    expect(of('POST', '/api/projects/p1/files/f1/open')).toBe('open-in');
+    expect(of('POST', '/api/projects/p1/files/elsewhere/mac-1/f1/open')).toBe('open-in');
+    expect(of('GET', '/api/projects/p1/files')).toBeNull();
     expect(of('GET', '/api/editors')).toBeNull();
   });
 
   test('listing folders to choose from is the folder chooser', () => {
     expect(of('POST', '/api/projects/list-folder')).toBe('folder-chooser');
     expect(of('POST', '/api/projects/create')).toBeNull();
+  });
+
+  test('every route of the Import page needs one', () => {
+    expect(of('GET', '/api/import/found')).toBe('import');
+    expect(of('POST', '/api/import')).toBe('import');
+    expect(of('POST', '/api/import/runs/r1/undo')).toBe('import');
   });
 
   test('ordinary routes are none of these', () => {

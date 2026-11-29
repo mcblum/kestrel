@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { containerOf, parseViewPath, projectTabOf, selectsRow, SETTINGS_SECTIONS, viewPath, type View } from './routes.ts';
+import { containerOf, parseViewPath, PROJECT_TABS, projectTab, projectTabOf, selectsRow, SETTINGS_SECTIONS, viewPath, type View } from './routes.ts';
 
 const every: View[] = [
   { kind: 'overview' },
@@ -15,6 +15,8 @@ const every: View[] = [
   { kind: 'group', id: 'g' },
   { kind: 'project', id: 'p/x' },
   { kind: 'project', id: 'p/x', tab: 'settings' },
+  { kind: 'project', id: 'p/x', tab: 'instructions' },
+  { kind: 'project', id: 'p/x', tab: 'files' },
   { kind: 'project', id: 'p/x', tab: 'settings', section: 'folders' },
   { kind: 'tag', id: 'needs review' },
   { kind: 'new-project' },
@@ -23,6 +25,11 @@ const every: View[] = [
   { kind: 'pull-requests', filter: 'draft' },
   { kind: 'code', sessionId: 's/1', messageId: 'm 2', at: 0 },
   { kind: 'code', sessionId: 's/1', messageId: 'm 2', at: 4821 },
+  { kind: 'import' },
+  { kind: 'import', tab: 'imported' },
+  { kind: 'import', tab: 'imported', project: 'none' },
+  { kind: 'import', tab: 'imported', project: 'p/x' },
+  { kind: 'import', project: 'p/x' },
 ];
 
 describe('page routes', () => {
@@ -40,6 +47,16 @@ describe('page routes', () => {
     expect(parseViewPath('#/project/p1')).toEqual({ kind: 'project', id: 'p1' });
     expect(parseViewPath('#/project/p1/other')).toEqual({ kind: 'project', id: 'p1' });
     expect(parseViewPath('#/project/p1/settings/nowhere')).toEqual({ kind: 'project', id: 'p1', tab: 'settings' });
+  });
+
+  it("gives a project's Instructions and Files tabs a path each, and Sessions · Instructions · Files · Settings is the bar's order", () => {
+    expect(PROJECT_TABS).toEqual(['sessions', 'instructions', 'files', 'settings']);
+    expect(viewPath(projectTab('p1', 'instructions'))).toBe('#/project/p1/instructions');
+    expect(viewPath(projectTab('p1', 'files'))).toBe('#/project/p1/files');
+    expect(projectTab('p1', 'sessions')).toEqual({ kind: 'project', id: 'p1' });
+    expect(parseViewPath('#/project/p1/files')).toEqual({ kind: 'project', id: 'p1', tab: 'files' });
+    expect(projectTabOf(parseViewPath('#/project/p1/instructions'))).toBe('instructions');
+    expect(containerOf(projectTab('p1', 'files'))).toEqual({ kind: 'project', id: 'p1' });
   });
 
   it('Create project and adding several from a folder are one page with two ways in', () => {

@@ -25,14 +25,23 @@
 .kestrel .pick-why { font-size: 11px; color: var(--s-muted); }
 .kestrel .pick-summary { margin: 0; color: var(--s-ink); }
 
-/* The Overview's first-run offer, above the starter. */
-.kestrel .onboard-projects { display: flex; align-items: center; gap: var(--space-block); padding: var(--space-block); background: var(--s-paper); border: 1px solid var(--s-line); border-radius: 12px; }
+/* The Overview's first-run cards, above the starter. */
+.kestrel .overview-onboarding { display: grid; gap: var(--space-block); }
+.kestrel .overview-onboarding:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.kestrel .onboard-card { display: flex; align-items: center; gap: var(--space-block); padding: var(--space-block); background: var(--s-paper); border: 1px solid var(--s-line); border-radius: 12px; }
 .kestrel .onboard-icon { flex: none; width: 20px; height: 20px; color: var(--s-muted); }
 .kestrel .onboard-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .kestrel .onboard-text h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--s-ink); }
 .kestrel .onboard-text p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--s-muted); }
-.kestrel .onboard-actions { flex: none; display: inline-flex; align-items: center; gap: 4px; }
-.kestrel .onboard-actions .quiet-button { height: 32px; padding: 0 10px; font-size: 12px; }
+.kestrel .onboard-actions { flex: none; display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: end; gap: 4px; }
+.kestrel .overview-onboarding:has(> :nth-child(2)) .onboard-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  align-items: start;
+}
+.kestrel .overview-onboarding:has(> :nth-child(2)) .onboard-actions { grid-column: 1 / -1; justify-self: end; }
 @media (max-width: 640px) {
-  .kestrel .onboard-projects { flex-wrap: wrap; }
+  .kestrel .overview-onboarding:has(> :nth-child(2)) { grid-template-columns: minmax(0, 1fr); }
+  .kestrel .onboard-card { flex-wrap: wrap; }
 }

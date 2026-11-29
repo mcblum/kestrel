@@ -1,11 +1,17 @@
-import { beforeEach, describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { MAX_HANDOFFS_IN_A_ROW, Refused, Workspace } from './workspace.ts';
 import { DEFAULT_LIMITS } from './limits.ts';
 import { buildTree, rootOf, subtreeIds } from './tree.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { sqlitePersistence } from './persistence/sqlite.ts';
-import type { Persistence } from './persistence/types.ts';
+import type { Persistence, StoredDetail } from './persistence/types.ts';
+import type { ImportedSession } from './workspace.ts';
+import type { ChatMessage } from './model.ts';
+import { importedIds, inImported, isImported } from './shared/imported-sessions.ts';
+import { sanitizeArchived } from './shared/archive.ts';
+import { activityAt, moreRecent, recencyOf } from './shared/session-order.ts';
 import { McpServerStore, MCP_SERVERS_KEY } from './mcp-servers/store.ts';
+import { PROJECT_INSTRUCTIONS_MAX } from './shared/project-instructions.ts';
 import { memorySecrets } from './mcp-servers/secrets.ts';
 import { sessionServers } from './mcp-servers/session.ts';
 
@@ -1001,6 +1007,285 @@ describe('buildTree', () => {
   });
 });
 
+// An imported session (docs/designs/import.md, section 5), the same on every provider.
+describe.each([
+  ['sqlite', () => sqlitePersistence(':memory:')],
+  ['memory', () => memoryPersistence()],
+])('imported sessions on %s', (_name, makeDb) => {
+  const DAY = 86_400_000;
+  const NOW = 400 * DAY;
+  const CARRIED = { agentSessionId: 'copy-1', settings: { model: '', permission: 'ask' as const }, worktree: null };
+  let db: Persistence;
+  let ws: Workspace;
+
+  beforeEach(async () => {
+    db = makeDb();
+    ws = new Workspace(db, () => NOW);
+    await ws.addProject({ id: 'shop', name: 'Shop', path: '/repos/shop', isGit: true });
+  });
+
+  const detail = (text: string): StoredDetail => ({ messages: [{ id: 'u1', author: 'you', time: '', text }], files: [], agentOutput: '', kestrelTools: 'unknown' });
+  const imported = (sourceId: string, extra: Partial<ImportedSession> = {}): ImportedSession => ({
+    agent: 'claude',
+    title: `Found ${sourceId}`,
+    startedIn: 'shop',
+    startedFolderId: null,
+    createdAt: 10 * DAY,
+    lastActivityAt: 12 * DAY,
+    importedFrom: { origin: 'Claude Code', id: sourceId, at: NOW, importId: 'imp-1' },
+    archived: false,
+    detail: detail(`what ${sourceId} asked`),
+    ...extra,
+  });
+  const snapshot = async () => ({
+    sessions: await db.listSessions(),
+    details: await Promise.all((await db.listSessions()).map((s) => db.getDetail(s.id))),
+    pins: await db.listPins(),
+    // What is archived, as it reads: an empty list written back is the same as none.
+    archived: sanitizeArchived(JSON.parse((await db.getSetting('archived')) ?? 'null')),
+  });
+
+  test('keeps where it came from, its own dates, its conversation, and no agent conversation', async () => {
+    const session = (await ws.addImported(imported('src-1')))!;
+    const stored = (await db.getSession(session.id))!;
+    expect(stored.importedFrom).toEqual({ origin: 'Claude Code', id: 'src-1', at: NOW, importId: 'imp-1' });
+    expect(stored).toMatchObject({ agent: 'claude', title: 'Found src-1', state: 'done', startedIn: 'shop', landedIn: null, worktreePath: null, branch: null, createdAt: 10 * DAY, lastActivityAt: 12 * DAY });
+    const conversation = (await db.getDetail(session.id))!;
+    expect(conversation.messages.map((m) => m.text)).toEqual(['what src-1 asked']);
+    expect(conversation.agentSessionId).toBeUndefined();
+    expect(await db.importedSession('claude', 'src-1')).toEqual(stored);
+    expect(await db.importedSession('codex', 'src-1')).toBeNull();
+  });
+
+  test('a compaction’s markers go at the top of the conversation once, with the mark that it was looked at (design section 3)', async () => {
+    const session = (await ws.addImported(imported('src-1')))!;
+    const marker: ChatMessage = { id: 'compacted-s1', author: 'agent', time: '', text: '', compacted: { agent: 'claude' } };
+    expect(await ws.addCompactionMarkers(session.id, [marker], NOW + 5)).toBe(true);
+    expect((await db.getSession(session.id))!.importedFrom).toMatchObject({ compactionChecked: NOW + 5 });
+    expect((await db.getDetail(session.id))!.messages.map((m) => m.id)).toEqual(['compacted-s1', 'u1']);
+    // Looked at already: nothing more, whoever asks.
+    expect(await ws.addCompactionMarkers(session.id, [{ ...marker, id: 'compacted-s2' }], NOW + 9)).toBe(false);
+    expect((await db.getDetail(session.id))!.messages.map((m) => m.id)).toEqual(['compacted-s1', 'u1']);
+    expect((await db.getSession(session.id))!.importedFrom!.compactionChecked).toBe(NOW + 5);
+    // Not compacted: only the mark.
+    const plain = (await ws.addImported(imported('src-2')))!;
+    expect(await ws.addCompactionMarkers(plain.id, [], NOW + 6)).toBe(false);
+    expect((await db.getSession(plain.id))!.importedFrom!.compactionChecked).toBe(NOW + 6);
+    expect((await db.getDetail(plain.id))!.messages.map((m) => m.id)).toEqual(['u1']);
+    // Marked at import: kept as it is.
+    const checked = (await ws.addImported(imported('src-3', { importedFrom: { origin: 'Claude Code', id: 'src-3', at: NOW, importId: 'imp-1', compactionChecked: NOW } })))!;
+    expect((await db.getSession(checked.id))!.importedFrom!.compactionChecked).toBe(NOW);
+    expect(await ws.addCompactionMarkers('mine', [marker], NOW)).toBe(false);
+  });
+
+  test('keeps the source’s folder, branch and star, which the imported rows and the card show', async () => {
+    const source = { origin: 'Codex' as const, id: 'src-9', folder: '/repos/shop/app', branch: 'apple-sign-in', starred: true as const, at: NOW, importId: 'imp-1' };
+    const session = (await ws.addImported(imported('src-9', { agent: 'codex', importedFrom: source })))!;
+    expect((await db.getSession(session.id))!.importedFrom).toEqual(source);
+    // None of them: nothing is stored for them, and nothing reads back.
+    const plain = (await ws.addImported(imported('src-10')))!;
+    expect((await db.getSession(plain.id))!.importedFrom).toEqual({ origin: 'Claude Code', id: 'src-10', at: NOW, importId: 'imp-1' });
+  });
+
+  test('importing twice makes one session, and the store refuses a second of the same agent and source id', async () => {
+    expect(await ws.addImported(imported('src-1'))).not.toBeNull();
+    expect(await ws.addImported(imported('src-1', { title: 'Again', importedFrom: { origin: 'Claude Desktop', id: 'src-1', at: NOW, importId: 'imp-2' } }))).toBeNull();
+    expect((await db.listSessions()).filter((s) => s.importedFrom)).toHaveLength(1);
+    const twin = { ...(await db.importedSession('claude', 'src-1'))!, id: 'other' };
+    await expect(db.insertSession(twin)).rejects.toThrow();
+    // The same source id from another agent is another session.
+    expect(await ws.addImported(imported('src-1', { agent: 'codex' }))).not.toBeNull();
+  });
+
+  test('sorts by its own dates under the recency rule: below a session active since, above one active before', async () => {
+    await ws.addSession({ id: 'today', title: 'Today', agent: 'claude', startedIn: 'shop', state: 'done' });
+    const old = (await ws.addImported(imported('src-old', { lastActivityAt: 12 * DAY })))!;
+    const state = await ws.state();
+    const order = [...state.sessions].sort((a, b) => moreRecent(recencyOf(a), recencyOf(b))).map((s) => s.id);
+    expect(order).toEqual(['today', old.id]);
+    // Its activity is the source's, not the import's.
+    expect(activityAt(state.sessions.find((s) => s.id === old.id)!)).toBe(12 * DAY);
+  });
+
+  test('filing lists it under its project as started, never landed; with no project, unscoped', async () => {
+    const inShop = (await ws.addImported(imported('src-1')))!;
+    const nowhere = (await ws.addImported(imported('src-2', { startedIn: null })))!;
+    const state = await ws.state();
+    expect(state.sessions.find((s) => s.id === inShop.id)!.filing).toEqual({ projectId: 'shop', status: 'started', discarded: false });
+    expect(state.sessions.find((s) => s.id === nowhere.id)!.filing).toEqual({ projectId: null, status: 'unscoped', discarded: false });
+  });
+
+  test('arrives archived when the source says so', async () => {
+    const session = (await ws.addImported(imported('src-1', { archived: true })))!;
+    const state = await ws.state();
+    expect(state.sessions.some((s) => s.id === session.id)).toBe(false);
+    expect(state.archived.sessions.map((s) => s.id)).toEqual([session.id]);
+  });
+
+  test('with no project is drawn under IMPORTED until it is continued, and only once; continuing it is for good', async () => {
+    const session = (await ws.addImported(imported('src-1', { startedIn: null })))!;
+    // Matched to a project at import: under that project from the start (Matt, 2026-11-29).
+    const matched = (await ws.addImported(imported('src-2')))!;
+    await ws.addSession({ id: 'mine', title: 'Mine', agent: 'claude', startedIn: 'shop' });
+    let view = (await ws.state()).sessions.find((s) => s.id === session.id)!;
+    expect(inImported(view)).toBe(true);
+    expect(inImported((await ws.state()).sessions.find((s) => s.id === matched.id)!)).toBe(false);
+    expect([...importedIds((await ws.state()).sessions)]).toEqual([session.id]);
+    await ws.markImportContinued(session.id, CARRIED);
+    view = (await ws.state()).sessions.find((s) => s.id === session.id)!;
+    expect(inImported(view)).toBe(false);
+    expect(isImported(view)).toBe(true);
+    expect(view.importedFrom!.continuedAt).toBe(NOW);
+    expect(importedIds((await ws.state()).sessions).size).toBe(0);
+    // A later call is refused and changes nothing.
+    await expect(ws.markImportContinued(session.id, { ...CARRIED, agentSessionId: 'other' })).rejects.toThrow(/carried on in Kestrel already/);
+    expect((await db.getSession(session.id))!.importedFrom!.continuedAt).toBe(NOW);
+    expect((await db.getDetail(session.id))!.agentSessionId).toBe('copy-1');
+  });
+
+  test('continuing stores the copy, the mode, the worktree and continuedAt in one write, keeping the conversation', async () => {
+    const session = (await ws.addImported(imported('src-1')))!;
+    const before = (await db.getDetail(session.id))!;
+    expect(before.agentSessionId).toBeUndefined();
+    await ws.markImportContinued(session.id, { ...CARRIED, worktree: { path: '/wt/shop-1', branch: 'kestrel/x-1' } });
+    const after = (await db.getDetail(session.id))!;
+    expect(after.messages).toEqual(before.messages);
+    expect(after.agentSessionId).toBe('copy-1');
+    expect(after.settings).toEqual(CARRIED.settings);
+    expect(await db.getSession(session.id)).toMatchObject({ worktreePath: '/wt/shop-1', branch: 'kestrel/x-1' });
+    await ws.addSession({ id: 'mine', title: 'Mine', agent: 'claude', startedIn: 'shop' });
+    await expect(ws.markImportContinued('mine', CARRIED)).rejects.toThrow(/was not imported/);
+  });
+
+  test('Undo leaves the store as it was, and takes nothing of another import', async () => {
+    await ws.addSession({ id: 'mine', title: 'Mine', agent: 'claude', startedIn: 'shop' });
+    const other = (await ws.addImported(imported('src-0', { importedFrom: { origin: 'Codex', id: 'src-0', at: NOW, importId: 'imp-0' }, agent: 'codex' })))!;
+    const before = await snapshot();
+    const a = (await ws.addImported(imported('src-1')))!;
+    const b = (await ws.addImported(imported('src-2', { archived: true })))!;
+    await ws.setPinned('session', a.id, true);
+    expect(await ws.removeImport('imp-1')).toEqual({ removed: [a.id, b.id], kept: [] });
+    expect(await snapshot()).toEqual(before);
+    expect((await ws.state()).sessions.map((s) => s.id).sort()).toEqual(['mine', other.id].sort());
+    // Importing them again after Undo brings them in again.
+    expect(await ws.addImported(imported('src-1'))).not.toBeNull();
+  });
+
+  test('Undo keeps one that was continued: it is an ordinary session now', async () => {
+    const a = (await ws.addImported(imported('src-1')))!;
+    const b = (await ws.addImported(imported('src-2')))!;
+    await ws.markImportContinued(b.id, CARRIED);
+    expect(await ws.removeImport('imp-1')).toEqual({ removed: [a.id], kept: [b.id] });
+    expect(await db.getSession(b.id)).not.toBeNull();
+  });
+
+  test('filing takes one out of IMPORTED, or out of the project it was matched to, into a project or with no project', async () => {
+    await ws.addProject({ id: 'docs', name: 'Docs', path: '/repos/docs', isGit: true });
+    const matched = (await ws.addImported(imported('src-1')))!;
+    const loose = (await ws.addImported(imported('src-2', { startedIn: null })))!;
+    // Being matched by its folder is not filing, but it is a project: only the loose one is under IMPORTED.
+    expect([...importedIds((await ws.state()).sessions)]).toEqual([loose.id]);
+    expect((await db.getSession(matched.id))!.importedFrom!.filedAt).toBeUndefined();
+    const before = await ws.fileImported([matched.id, loose.id], 'docs');
+    expect(before).toEqual([
+      { id: matched.id, projectId: 'shop', folderId: null, filedAt: null },
+      { id: loose.id, projectId: null, folderId: null, filedAt: null },
+    ]);
+    const state = await ws.state();
+    const filed = state.sessions.find((s) => s.id === loose.id)!;
+    expect(filed.importedFrom!.filedAt).toBe(NOW);
+    expect(filed.filing).toEqual({ projectId: 'docs', status: 'started', discarded: false });
+    expect(filed.startedFolderId).toBe((await db.listProjects()).find((p) => p.id === 'docs')!.folders[0]!.id);
+    expect(importedIds(state.sessions).size).toBe(0);
+    // Filed with no project: drawn with the sessions of no project, not under IMPORTED.
+    await ws.fileImported([matched.id], null);
+    const none = (await ws.state()).sessions.find((s) => s.id === matched.id)!;
+    expect(none.filing).toEqual({ projectId: null, status: 'unscoped', discarded: false });
+    expect(inImported(none)).toBe(false);
+  });
+
+  test('matched at import and moved by hand to no project, it is in SESSIONS; Undo puts it back in its project', async () => {
+    const matched = (await ws.addImported(imported('src-1')))!;
+    const before = await ws.fileImported([matched.id], null);
+    expect(before).toEqual([{ id: matched.id, projectId: 'shop', folderId: null, filedAt: null }]);
+    const moved = (await ws.state()).sessions.find((s) => s.id === matched.id)!;
+    expect(moved.startedIn).toBeNull();
+    expect(inImported(moved)).toBe(false);
+    await ws.unfileImported(before);
+    const back = (await ws.state()).sessions.find((s) => s.id === matched.id)!;
+    expect(back.filing).toEqual({ projectId: 'shop', status: 'started', discarded: false });
+    expect(back.importedFrom!.filedAt).toBeUndefined();
+    expect(inImported(back)).toBe(false);
+  });
+
+  test('Undo of filing one from IMPORTED, into a project or none, puts it back under IMPORTED', async () => {
+    await ws.addProject({ id: 'docs', name: 'Docs', path: '/repos/docs', isGit: true });
+    const a = (await ws.addImported(imported('src-1', { startedIn: null })))!;
+    const b = (await ws.addImported(imported('src-2', { startedIn: null })))!;
+    const intoDocs = await ws.fileImported([a.id], 'docs');
+    const intoNone = await ws.fileImported([b.id], null);
+    expect(importedIds((await ws.state()).sessions).size).toBe(0);
+    await ws.unfileImported(intoDocs);
+    await ws.unfileImported(intoNone);
+    expect([...importedIds((await ws.state()).sessions)].sort()).toEqual([a.id, b.id].sort());
+  });
+
+  test('Undo of a filing puts back exactly what was there, project and filed state', async () => {
+    const a = (await ws.addImported(imported('src-1')))!;
+    const b = (await ws.addImported(imported('src-2', { startedIn: null })))!;
+    const was = await db.listSessions();
+    const before = await ws.fileImported([a.id, b.id], null);
+    await ws.unfileImported(before);
+    const after = await db.listSessions();
+    expect(after.map(({ updatedAt: _u, ...rest }) => rest)).toEqual(was.map(({ updatedAt: _u, ...rest }) => rest));
+    // a is back in its project, b back under IMPORTED.
+    expect([...importedIds((await ws.state()).sessions)]).toEqual([b.id]);
+  });
+
+  test('filing refuses, with the reason, a session that was not imported or was continued, and changes none of the set', async () => {
+    const a = (await ws.addImported(imported('src-1')))!;
+    const b = (await ws.addImported(imported('src-2')))!;
+    await ws.addSession({ id: 'mine', title: 'Mine', agent: 'claude', startedIn: 'shop' });
+    await expect(ws.fileImported([a.id, 'mine'], null)).rejects.toThrow(/"Mine" was not imported/);
+    await ws.markImportContinued(b.id, CARRIED);
+    await expect(ws.fileImported([a.id, b.id], null)).rejects.toThrow(/carried on in Kestrel/);
+    await expect(ws.unfileImported([{ id: b.id, projectId: null, folderId: null, filedAt: null }])).rejects.toThrow(/carried on in Kestrel/);
+    await expect(ws.fileImported([a.id], 'gone')).rejects.toThrow(/No such project/);
+    expect((await db.getSession(a.id))!).toMatchObject({ startedIn: 'shop' });
+    expect((await db.getSession(a.id))!.importedFrom!.filedAt).toBeUndefined();
+  });
+
+  test('Undo of the import still removes one that was filed but not continued', async () => {
+    const a = (await ws.addImported(imported('src-1')))!;
+    await ws.fileImported([a.id], null);
+    expect(await ws.removeImport('imp-1')).toEqual({ removed: [a.id], kept: [] });
+  });
+
+  test('lists every agent conversation id it holds, archived sessions included, and none for an imported one', async () => {
+    await ws.addSession({ id: 'mine', title: 'Mine', agent: 'claude', startedIn: 'shop' });
+    await ws.setDetail('mine', { agentSessionId: 'agent-a' });
+    await ws.addSession({ id: 'old', title: 'Old', agent: 'codex', startedIn: 'shop', state: 'done' });
+    await ws.setDetail('old', { agentSessionId: 'agent-b' });
+    await ws.setArchived('session', 'old', true);
+    await ws.addSession({ id: 'none', title: 'None', agent: 'claude', startedIn: 'shop' });
+    await ws.setDetail('none', { agentSessionId: null });
+    await ws.addImported(imported('src-1'));
+    expect((await ws.knownAgentSessionIds()).sort()).toEqual(['agent-a', 'agent-b']);
+  });
+
+  test('keeps every agent id it was given as its own, a fork remembered before any session holds it, and reads them without the conversations', async () => {
+    await ws.addSession({ id: 'mine', title: 'Mine', agent: 'claude', startedIn: 'shop' });
+    await ws.setDetail('mine', { agentSessionId: 'agent-a' });
+    await ws.rememberAgentSessionId('fork-1');
+    await ws.rememberAgentSessionId('fork-1');
+    // A session deleted since was Kestrel's own: its conversation is never offered for import either.
+    await ws.deleteSession('mine');
+    const getDetail = vi.spyOn(db, 'getDetail');
+    expect((await ws.knownAgentSessionIds()).sort()).toEqual(['agent-a', 'fork-1']);
+    expect(getDetail).not.toHaveBeenCalled();
+  });
+});
+
 describe.each([
   ['sqlite', () => sqlitePersistence(':memory:')],
   ['memory', () => memoryPersistence()],
@@ -1172,5 +1457,96 @@ describe.each([
     const handed = await sessionServers(ws, store, inWren.id, { project: wren, folder: wren.folders[0] ?? null }, none);
     expect(handed.mcpServers['wren-db']).toEqual({ command: 'wren-db-mcp', args: [], env: { DB_PASSWORD: 'pw-1234' } });
     expect(JSON.stringify(handed.handed)).not.toContain('pw-1234');
+  });
+});
+
+// A project's instructions and its files' rows (project-material/material.ts), on every provider.
+describe.each([
+  ['sqlite', () => sqlitePersistence(':memory:')],
+  ['memory', () => memoryPersistence()],
+])('project instructions and files on %s', (_name, makeDb) => {
+  let db: Persistence;
+  let ws: Workspace;
+  let tick: number;
+
+  beforeEach(async () => {
+    tick = 1000;
+    db = makeDb();
+    ws = new Workspace(db, () => tick++);
+    for (const id of ['bellbird', 'platform']) await ws.addProject({ id, name: id, path: `/repos/${id}`, isGit: true });
+  });
+
+  const row = (id: string, name: string, addedAt: number, extra: object = {}) => ({ id, name, size: 10, mediaType: 'text/plain', addedAt, sha256: 'a'.repeat(64), ...extra });
+
+  test('keeps instructions per project, with when they changed, and clears them', async () => {
+    expect(await ws.projectMaterial.instructions('bellbird')).toBeNull();
+    expect(await ws.projectMaterial.setInstructions('bellbird', 'Use pnpm.')).toEqual({ text: 'Use pnpm.', updatedAt: 1000 });
+    expect(await db.projectInstructions('bellbird')).toEqual({ text: 'Use pnpm.', updatedAt: 1000 });
+    expect(await db.projectInstructions('platform')).toBeNull();
+    await ws.projectMaterial.setInstructions('bellbird', 'Use pnpm, never npm.');
+    expect(await ws.projectMaterial.instructions('bellbird')).toEqual({ text: 'Use pnpm, never npm.', updatedAt: 1001 });
+    expect(await ws.projectMaterial.setInstructions('bellbird', '   \n')).toBeNull();
+    expect(await ws.projectMaterial.instructions('bellbird')).toBeNull();
+    // Kept as a clearing with its time: on another computer of the account it is the later edit too (issue 92).
+    expect(await db.projectInstructions('bellbird')).toEqual({ text: '', updatedAt: 1002 });
+    expect(await ws.projectMaterial.stored('bellbird')).toEqual({ text: '', updatedAt: 1002 });
+  });
+
+  test('refuses instructions over the limit, for no project, or that are not text, and keeps what was there', async () => {
+    await ws.projectMaterial.setInstructions('bellbird', 'Kept.');
+    await expect(ws.projectMaterial.setInstructions('bellbird', 'x'.repeat(PROJECT_INSTRUCTIONS_MAX + 1))).rejects.toThrow(/at most 8,000/);
+    await expect(ws.projectMaterial.setInstructions('bellbird', 42)).rejects.toThrow(Refused);
+    await expect(ws.projectMaterial.setInstructions('nowhere', 'Hi')).rejects.toThrow(/No such project/);
+    expect((await ws.projectMaterial.instructions('bellbird'))!.text).toBe('Kept.');
+    expect(await ws.projectMaterial.setInstructions('bellbird', 'x'.repeat(PROJECT_INSTRUCTIONS_MAX))).not.toBeNull();
+  });
+
+  test('a provider ignores instructions and file rows for a project it does not have', async () => {
+    await db.setProjectInstructions('nowhere', { text: 'x', updatedAt: 1 });
+    await db.putProjectFile('nowhere', row('f1', 'a.md', 1));
+    expect(await db.projectInstructions('nowhere')).toBeNull();
+    expect(await db.listProjectFiles('nowhere')).toEqual([]);
+  });
+
+  test("keeps file rows apart from the bytes, oldest first, replaced by id, with a removed one's mark", async () => {
+    await db.putProjectFile('bellbird', row('f2', 'b.md', 20));
+    await db.putProjectFile('bellbird', row('f1', 'a.md', 10));
+    await db.putProjectFile('platform', row('f3', 'c.md', 5));
+    expect((await db.listProjectFiles('bellbird')).map((f) => f.id)).toEqual(['f1', 'f2']);
+    await db.putProjectFile('bellbird', row('f2', 'b.md', 20, { removedAt: 30 }));
+    const rows = await db.listProjectFiles('bellbird');
+    expect(rows).toEqual([row('f1', 'a.md', 10), row('f2', 'b.md', 20, { removedAt: 30 })]);
+    expect(await ws.projectMaterial.files('bellbird')).toEqual([row('f1', 'a.md', 10)]);
+    await db.putProjectFile('bellbird', row('f2', 'b.md', 20));
+    expect((await db.listProjectFiles('bellbird'))[1]!.removedAt).toBeUndefined();
+    expect(await db.deleteProjectFile('bellbird', 'f2')).toBe(true);
+    expect(await db.deleteProjectFile('bellbird', 'f2')).toBe(false);
+    expect((await db.listProjectFiles('platform')).map((f) => f.id)).toEqual(['f3']);
+  });
+
+  test('a write in a transaction that fails is not kept', async () => {
+    await expect(db.transaction(async (tx) => {
+      await tx.setProjectInstructions('bellbird', { text: 'x', updatedAt: 1 });
+      await tx.putProjectFile('bellbird', row('f1', 'a.md', 1));
+      throw new Error('no');
+    })).rejects.toThrow('no');
+    expect(await db.projectInstructions('bellbird')).toBeNull();
+    expect(await db.listProjectFiles('bellbird')).toEqual([]);
+  });
+
+  test('instructions and file rows go with their project', async () => {
+    await ws.projectMaterial.setInstructions('platform', 'Gone with it.');
+    await db.putProjectFile('platform', row('f1', 'a.md', 1));
+    await ws.removeProject('platform');
+    expect(await db.projectInstructions('platform')).toBeNull();
+    expect(await db.listProjectFiles('platform')).toEqual([]);
+  });
+
+  test('neither is in the state a window is sent', async () => {
+    await ws.projectMaterial.setInstructions('bellbird', 'Private to the project page.');
+    await db.putProjectFile('bellbird', row('f1', 'secret-plan.md', 1));
+    const sent = JSON.stringify(await ws.view());
+    expect(sent).not.toContain('Private to the project page.');
+    expect(sent).not.toContain('secret-plan.md');
   });
 });

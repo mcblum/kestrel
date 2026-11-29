@@ -17,6 +17,8 @@ import { folderOf } from '../shared/project-folders.ts';
 import { PROTECTED_FILE_NAMES, protectedRefusal } from '../shared/protected-files.ts';
 import { otherProjectHolding, otherProjectRefusal, otherWorktreeHolding, otherWorktreeRefusal, within } from '../shared/project-edits.ts';
 import { Refused } from '../workspace.ts';
+import { PROJECT_FILES_READ_ONLY } from '../shared/project-files.ts';
+import { heldFilesRoot } from '../connect/link/project-files-held.ts';
 import type { RuntimeHost } from './host.ts';
 import type { Live } from './record.ts';
 import { agentStartOptions } from './start-options.ts';
@@ -25,7 +27,7 @@ import { outsideInheritFor } from './outside-inherit.ts';
 /** The file tools whose target is checked before an edit (Claude's names; Codex's changes are asked as Edit). */
 const EDIT_PATH_KEYS: Record<string, string> = { Write: 'file_path', Edit: 'file_path', MultiEdit: 'file_path', NotebookEdit: 'notebook_path' };
 
-export type OptionsHost = Pick<RuntimeHost, 'workspace' | 'dataDir' | 'sessionGitEnv' | 'browser' | 'attachments' | 'sandboxAllow' | 'commitSigning' | 'projectEdits' | 'knowledge' | 'projectEnv' | 'mcpServers' | 'whoDoesWhat' | 'records' | 'mcpAccess' | 'toolHost' | 'checkPlainFolderFree' | 'nodeProjects' | 'nodePushes'>;
+export type OptionsHost = Pick<RuntimeHost, 'workspace' | 'dataDir' | 'sessionGitEnv' | 'browser' | 'attachments' | 'projectFiles' | 'sandboxAllow' | 'commitSigning' | 'projectEdits' | 'knowledge' | 'projectEnv' | 'mcpServers' | 'whoDoesWhat' | 'records' | 'mcpAccess' | 'toolHost' | 'checkPlainFolderFree' | 'nodeProjects' | 'nodePushes' | 'accountMaterial' | 'emitLive'>;
 
 /** Why a session whose worktree cannot be opened cannot go on. */
 function cannotContinue(session: Session, guest: boolean): string {
@@ -57,7 +59,7 @@ export async function optionsFor(host: OptionsHost, session: Session, rec: Live,
 /** Options for an agent (runtime/start-options.ts), with this session's Kestrel tools. */
 export async function startOptions(host: OptionsHost, sessionId: string, directory: string, branch: string | null, project: Project | null, folder: ProjectFolder | null, settings: SessionSettings, origin?: ChildOrigin): Promise<StartOptions> {
   const tools = host.toolHost(sessionId);
-  const options = await agentStartOptions(host.workspace, { sessionId, directory, branch, project, folder, settings, origin, tools, browserElement: (ref) => host.browser.elementName(sessionId, ref), attachmentsDir: host.attachments.readableDir(sessionId), who: await host.whoDoesWhat.current(), mcpServers: host.mcpServers, knowledge: await host.knowledge.briefFor(project).catch(() => null), notCloned: (await host.nodeProjects()?.rows().catch(() => null)) ?? undefined, nodePushes: await host.nodePushes().catch(() => false) });
+  const options = await agentStartOptions(host.workspace, { sessionId, directory, branch, project, folder, settings, origin, tools, browserElement: (ref) => host.browser.elementName(sessionId, ref), attachmentsDir: host.attachments.readableDir(sessionId), ...(project && !project.away ? { projectFilesDir: host.projectFiles.dir(project.id) } : {}), material: host.accountMaterial, onProjectMissing: (missing) => noteProjectMissing(host, sessionId, missing), who: await host.whoDoesWhat.current(), mcpServers: host.mcpServers, knowledge: await host.knowledge.briefFor(project).catch(() => null), notCloned: (await host.nodeProjects()?.rows().catch(() => null)) ?? undefined, nodePushes: await host.nodePushes().catch(() => false) });
   await host.sandboxAllow.entries();
   const signing = options.confineShell ? await host.commitSigning.accessFor(directory) : undefined;
   // On a worker node the agent commits with the identity of its repository's host (runtime/session-git.ts); the
@@ -66,8 +68,10 @@ export async function startOptions(host: OptionsHost, sessionId: string, directo
   const env = { ...((await host.sessionGitEnv?.(directory)) ?? {}), ...projectEnv };
   // A confined session never reaches Kestrel's own credential store (shared/protected-files.ts).
   const secrets = options.confineShell ? protectedPaths(host.dataDir) : [];
+  // No session writes among a project's files: only the user adds and removes them (project-material/files.ts).
+  const filesRoot = join(host.dataDir, 'project-files');
   const intercept = async (action: ToolAction): Promise<Intercept> => {
-    const refusal = protectedRefusal(action, secrets, (path) => resolveReal(path, directory), sep);
+    const refusal = protectedRefusal(action, secrets, (path) => resolveReal(path, directory), sep) ?? projectFilesRefusal(action, filesRoot, directory) ?? projectFilesRefusal(action, heldFilesRoot(host.dataDir), directory);
     return refusal ? { allow: false, message: refusal } : editVerdict(host, sessionId, project?.id ?? null, directory, action);
   };
   // A session another session started may leave its sandbox unasked when the user allowed it and its starter could (issue 74).
@@ -75,6 +79,22 @@ export async function startOptions(host: OptionsHost, sessionId: string, directo
   const guarded: StartOptions = { ...options, ...(Object.keys(env).length > 0 ? { env } : {}), ...(secrets.length ? { protectedFiles: secrets } : {}), intercept, sandboxAllow: host.sandboxAllow.access(), ...(signing ? { commitSigning: signing } : {}), ...(options.confineShell ? { sandboxSupport: hostSandboxSupport() } : {}), ...(inherit ? { outsideInherit: inherit } : {}) };
   const mcpAccess = host.mcpAccess();
   return mcpAccess ? { ...guarded, kestrelMcp: mcpAccess(sessionId) } : guarded;
+}
+
+/** What of its project's material a session's agent was not given: kept on its record and said in its header (SessionBar), only when it changed. */
+function noteProjectMissing(host: Pick<OptionsHost, 'records' | 'emitLive'>, sessionId: string, missing: string[]): void {
+  const rec = host.records.get(sessionId);
+  if (!rec || JSON.stringify(rec.projectMissing) === JSON.stringify(missing)) return;
+  rec.projectMissing = missing;
+  host.emitLive(sessionId, { projectMissing: missing });
+}
+
+/** Why a file edit into a project's files folder is refused, or null when the edit is elsewhere (or no edit). */
+export function projectFilesRefusal(action: ToolAction, filesRoot: string, directory: string): string | null {
+  const key = EDIT_PATH_KEYS[action.tool];
+  const target = key ? action.input[key] : undefined;
+  if (typeof target !== 'string' || !target) return null;
+  return within(resolveReal(target, directory), resolveReal(filesRoot, filesRoot)) ? PROJECT_FILES_READ_ONLY : null;
 }
 
 /** Kestrel's credential files in its data folder, by every spelling a path to them resolves to. */

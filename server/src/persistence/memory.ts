@@ -1,12 +1,14 @@
 // In-memory provider. It exists to keep the facade honest: the same contract tests run against
 // this and SQLite, so nothing above the facade can come to depend on SQL.
 import type { WorkstreamPatch } from './types.ts';
-import type { Group, Link, Pin, PinKind, Project, ProjectFolder, RequestLink, Session, SessionRequestLink, SessionWait, TagRow, Workstream } from '../model.ts';
+import type { Agent, Group, Link, Pin, PinKind, Project, ProjectFolder, RequestLink, Session, SessionRequestLink, SessionWait, TagRow, Workstream } from '../model.ts';
 import type { PullRequestState } from '../shared/details.ts';
 import type { HostKind } from '../shared/host-terms.ts';
 import { withSettledDefault } from '../shared/project-folders.ts';
 import { pinKey, type PinRef } from '../shared/pins.ts';
 import type { AccountChunk, AccountHead } from '../shared/machines.ts';
+import type { ProjectInstructions } from '../shared/project-instructions.ts';
+import type { ProjectFileRow } from '../shared/project-files.ts';
 import { createLocalPersistence } from './local.ts';
 import type { LocalDriver, Persistence, SessionPatch, StoredDetail } from './types.ts';
 
@@ -16,6 +18,8 @@ interface Data {
   sessions: Session[];
   links: Link[];
   details: Map<string, StoredDetail>;
+  /** Every agent conversation id a session held, or a fork was given (`rememberAgentSessionId`). */
+  agentIds: Set<string>;
   settings: Map<string, string>;
   tags: Map<string, readonly string[]>;
   pins: Pin[];
@@ -25,10 +29,20 @@ interface Data {
   accountSessions: Map<string, AccountHead>;
   accountDetails: Map<string, readonly AccountChunk[]>;
   accountRecords: Map<string, string>;
+  instructions: Map<string, ProjectInstructions>;
+  projectFiles: Map<string, readonly ProjectFileRow[]>;
 }
 
-const empty = (): Data => ({ projects: [], groups: [], sessions: [], links: [], details: new Map(), settings: new Map(), tags: new Map(), pins: [], requests: new Map(), workstreams: [], waits: [], accountSessions: new Map(), accountDetails: new Map(), accountRecords: new Map() });
-const copy = (d: Data): Data => ({ projects: [...d.projects], groups: [...d.groups], sessions: [...d.sessions], links: [...d.links], details: new Map(d.details), settings: new Map(d.settings), tags: new Map(d.tags), pins: [...d.pins], requests: new Map(d.requests), workstreams: [...d.workstreams], waits: [...d.waits], accountSessions: new Map(d.accountSessions), accountDetails: new Map(d.accountDetails), accountRecords: new Map(d.accountRecords) });
+const empty = (): Data => ({ projects: [], groups: [], sessions: [], links: [], details: new Map(), agentIds: new Set(), settings: new Map(), tags: new Map(), pins: [], requests: new Map(), workstreams: [], waits: [], accountSessions: new Map(), accountDetails: new Map(), accountRecords: new Map(), instructions: new Map(), projectFiles: new Map() });
+const copy = (d: Data): Data => ({ projects: [...d.projects], groups: [...d.groups], sessions: [...d.sessions], links: [...d.links], details: new Map(d.details), agentIds: new Set(d.agentIds), settings: new Map(d.settings), tags: new Map(d.tags), pins: [...d.pins], requests: new Map(d.requests), workstreams: [...d.workstreams], waits: [...d.waits], accountSessions: new Map(d.accountSessions), accountDetails: new Map(d.accountDetails), accountRecords: new Map(d.accountRecords), instructions: new Map(d.instructions), projectFiles: new Map(d.projectFiles) });
+
+/** An imported session's mark with the patch's continued, filed and compaction-checked times applied, as SQLite's columns would read; nothing for any other session. */
+function importPatch(s: Session, continuedAt: number | undefined, filedAt: number | null | undefined, compactionChecked: number | undefined): Pick<Session, 'importedFrom'> {
+  if (!s.importedFrom || (continuedAt === undefined && filedAt === undefined && compactionChecked === undefined)) return {};
+  const { filedAt: _was, ...rest } = s.importedFrom;
+  const filed = filedAt === undefined ? s.importedFrom.filedAt : (filedAt ?? undefined);
+  return { importedFrom: { ...rest, ...(continuedAt !== undefined ? { continuedAt } : {}), ...(filed !== undefined ? { filedAt: filed } : {}), ...(compactionChecked !== undefined ? { compactionChecked } : {}) } };
+}
 
 class MemoryDriver implements LocalDriver {
   private data = empty();
@@ -63,7 +77,39 @@ class MemoryDriver implements LocalDriver {
   deleteProject(id: string) {
     const before = this.data.projects.length;
     this.data.projects = this.data.projects.filter((p) => p.id !== id);
+    // Its instructions and files go with it, as SQLite's cascade has them.
+    this.data.instructions = new Map([...this.data.instructions].filter(([k]) => k !== id));
+    this.data.projectFiles = new Map([...this.data.projectFiles].filter(([k]) => k !== id));
     return this.data.projects.length < before;
+  }
+  private hasProject(id: string): boolean {
+    return this.data.projects.some((p) => p.id === id);
+  }
+  projectInstructions(projectId: string) {
+    const held = this.data.instructions.get(projectId);
+    return held ? { ...held } : null;
+  }
+  setProjectInstructions(projectId: string, value: ProjectInstructions | null) {
+    const next = new Map(this.data.instructions);
+    if (!value) next.delete(projectId);
+    else if (this.hasProject(projectId)) next.set(projectId, { text: value.text, updatedAt: value.updatedAt });
+    this.data.instructions = next;
+  }
+  listProjectFiles(projectId: string) {
+    return (this.data.projectFiles.get(projectId) ?? []).map((f) => ({ ...f }));
+  }
+  putProjectFile(projectId: string, row: ProjectFileRow) {
+    if (!this.hasProject(projectId)) return;
+    const was = this.data.projectFiles.get(projectId) ?? [];
+    const kept = { ...row };
+    const next = was.some((f) => f.id === row.id) ? was.map((f) => (f.id === row.id ? kept : f)) : [...was, kept];
+    this.data.projectFiles = new Map(this.data.projectFiles).set(projectId, [...next].sort((a, b) => a.addedAt - b.addedAt));
+  }
+  deleteProjectFile(projectId: string, id: string) {
+    const was = this.data.projectFiles.get(projectId) ?? [];
+    if (!was.some((f) => f.id === id)) return false;
+    this.data.projectFiles = new Map(this.data.projectFiles).set(projectId, was.filter((f) => f.id !== id));
+    return true;
   }
   renameProject(id: string, name: string) {
     const found = this.data.projects.some((p) => p.id === id);
@@ -121,13 +167,25 @@ class MemoryDriver implements LocalDriver {
   }
   insertSession(s: Session) {
     if (this.getSession(s.id)) throw new Error(`duplicate session ${s.id}`);
+    // As SQLite's unique index: one session per agent and source id.
+    if (s.importedFrom && this.importedSession(s.agent, s.importedFrom.id)) throw new Error(`duplicate import ${s.agent} ${s.importedFrom.id}`);
     this.data.sessions = [...this.data.sessions, s];
   }
   updateSession(id: string, patch: SessionPatch) {
-    const defined = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+    const { importContinuedAt, importFiledAt, importCompactionChecked, ...rest } = patch;
+    const defined = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
     const found = this.getSession(id) !== null;
-    this.data.sessions = this.data.sessions.map((s) => (s.id === id ? { ...s, ...defined } : s));
+    this.data.sessions = this.data.sessions.map((s) => (s.id === id ? { ...s, ...defined, ...importPatch(s, importContinuedAt, importFiledAt, importCompactionChecked) } : s));
     return found;
+  }
+  importedSession(agent: Agent, sourceId: string) {
+    return this.data.sessions.find((s) => s.agent === agent && s.importedFrom?.id === sourceId) ?? null;
+  }
+  listAgentSessionIds() {
+    return [...this.data.agentIds];
+  }
+  rememberAgentSessionId(id: string) {
+    if (!this.data.agentIds.has(id)) this.data.agentIds = new Set(this.data.agentIds).add(id);
   }
   setSessionsGroup(ids: readonly string[], groupId: string | null, updatedAt: number) {
     const set = new Set(ids);
@@ -181,6 +239,7 @@ class MemoryDriver implements LocalDriver {
   }
   putDetail(sessionId: string, detail: StoredDetail) {
     this.data.details = new Map(this.data.details).set(sessionId, detail);
+    if (typeof detail.agentSessionId === 'string') this.rememberAgentSessionId(detail.agentSessionId);
   }
   listRequestLinks(sessionId: string) {
     return [...(this.data.requests.get(sessionId) ?? [])];

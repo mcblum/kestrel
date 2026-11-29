@@ -123,7 +123,7 @@ describe('the order of the rows', () => {
 
 describe('a pinned review request', () => {
   const node = (sessionId: string): TreeNode => ({ sessionId, via: null, movedFrom: null, children: [] });
-  const session = (id: string) => ({ id, filing: { projectId: null, status: 'unscoped' as const } });
+  const session = (id: string) => ({ id, startedIn: null, filing: { projectId: null, status: 'unscoped' as const } });
   const base = { trees: { ungrouped: [node('s1'), node('s2')] }, sessions: [session('s1'), session('s2')] };
 
   it('is always kept among the pins: the sidebar decides whether it is still listed', () => {

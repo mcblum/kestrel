@@ -9,7 +9,7 @@ const under = (via: LinkKind) => (sessionId: string, children: TreeNode[] = []):
 const delegated = under('delegate');
 /** A session a task was handed off to: a row of its own, beside the one that handed it off, marked with where it came from (tree.ts). */
 const handedOff = (sessionId: string, from: string, children: TreeNode[] = []): TreeNode => ({ sessionId, via: null, movedFrom: from, children });
-const session = (id: string, projectId: string | null = null, status: HomeSession['filing']['status'] = projectId ? 'pending' : 'unscoped'): HomeSession => ({ id, filing: { projectId, status } });
+const session = (id: string, projectId: string | null = null, status: HomeSession['filing']['status'] = projectId ? 'pending' : 'unscoped'): HomeSession => ({ id, startedIn: projectId, filing: { projectId, status } });
 const ids = (nodes: readonly TreeNode[]): string[] => nodes.flatMap((n) => [n.sessionId, ...ids(n.children)]);
 
 /** A project's rows, each followed by what is drawn under it. */

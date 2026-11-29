@@ -156,6 +156,15 @@ export class AttachmentStore {
     });
   }
 
+  /** Remove one of a session's files (one the import kept and then did not use). False when it was not there. */
+  removeFile(sessionId: string, id: string): boolean {
+    if (!SESSION_ID.test(sessionId) || !isSafeId(id)) return false;
+    const dir = join(this.sessionDir(sessionId), id);
+    if (!existsSync(dir)) return false;
+    rmSync(dir, { recursive: true, force: true });
+    return true;
+  }
+
   removeSession(sessionId: string): void {
     if (SESSION_ID.test(sessionId)) rmSync(this.sessionDir(sessionId), { recursive: true, force: true });
   }

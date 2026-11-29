@@ -15,11 +15,13 @@
 // through `run` as an argument array, never a shell string.
 import { execFile } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
+import { basename } from 'node:path';
 import { OutsideFolder, resolveInside } from './files.ts';
 import type { EditorApp, FolderAppEntry } from './editors.ts';
 import { openersFor, type OpenLaunch, type Openers } from './openers.ts';
 import { FILE_MANAGER_NAME, PLATFORM_NAME, thisComputer, type Platform } from './shared/platform.ts';
-import { defaultFolderApp, type FileOpeners, type FolderApp } from './shared/file-menu.ts';
+import { runsWhenOpened } from './shared/runs-when-opened.ts';
+import { DEFAULT_EDITOR_ID, defaultFolderApp, type FileOpeners, type FolderApp } from './shared/file-menu.ts';
 import type { OpenIn } from './open-in/prefs.ts';
 
 export type FileOpenAnswer = { status: number; body?: unknown };
@@ -54,9 +56,9 @@ const MAX_PATH = 4096;
 const MAX_ID = 100;
 
 const macLaunch = openersFor('mac', { exists: () => false, isFolder: () => false, env: {}, home: '' });
-const launchOf = (deps: FileOpenDeps) => deps.launch ?? macLaunch;
-const platformOf = (deps: FileOpenDeps): Platform => deps.platform ?? 'mac';
-const start = (deps: FileOpenDeps, launch: OpenLaunch) => deps.run(launch.command, launch.args, launch.anyExit ? { anyExit: true } : undefined);
+const launchOf = (deps: Pick<FileOpenDeps, 'launch'>) => deps.launch ?? macLaunch;
+const platformOf = (deps: Pick<FileOpenDeps, 'platform'>): Platform => deps.platform ?? 'mac';
+const start = (deps: Pick<FileOpenDeps, 'run'>, launch: OpenLaunch) => deps.run(launch.command, launch.args, launch.anyExit ? { anyExit: true } : undefined);
 
 const bad = (error: string): FileOpenAnswer => ({ status: 400, body: { error } });
 
@@ -115,6 +117,28 @@ export async function fileOpenRoute(parts: readonly string[], method: string, re
     await start(deps, editor ? launchOf(deps).openFile(editor, target) : launchOf(deps).reveal(target));
   } catch (error) {
     return { status: 409, body: { error: `${PLATFORM_NAME[platformOf(deps)]} could not ${opening ? 'open' : 'show'} it: ${error instanceof Error ? error.message : String(error)}` } };
+  }
+  return { status: 204 };
+}
+
+/** Open a file Kestrel keeps itself (one of a project's files) in this computer's default app for it. The path comes from Kestrel, never from a request. */
+export async function openInDefaultApp(deps: Pick<FileOpenDeps, 'canOpen' | 'editors' | 'run' | 'platform' | 'launch'>, path: string): Promise<FileOpenAnswer> {
+  if (!deps.canOpen) return { status: 409, body: { error: 'Kestrel has no way to open files on this computer.' } };
+  const editor = deps.editors().find((e) => e.id === DEFAULT_EDITOR_ID);
+  if (!editor) return { status: 409, body: { error: `Kestrel found no app to open files with on ${thisComputer(platformOf(deps))}.` } };
+  // A file that would run when opened is shown in its folder instead (shared/runs-when-opened.ts).
+  const mode = (() => {
+    try {
+      return statSync(path).mode;
+    } catch {
+      return null;
+    }
+  })();
+  const reveal = runsWhenOpened(basename(path), mode, platformOf(deps));
+  try {
+    await start(deps, reveal ? launchOf(deps).reveal(path) : launchOf(deps).openFile(editor, path));
+  } catch (error) {
+    return { status: 409, body: { error: `${PLATFORM_NAME[platformOf(deps)]} could not open it: ${error instanceof Error ? error.message : String(error)}` } };
   }
   return { status: 204 };
 }

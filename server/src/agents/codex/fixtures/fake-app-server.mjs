@@ -21,6 +21,8 @@
 //              first follows its own rules, as codex-cli 0.167.2 does (`assessPatch` below): the
 //              recorded exchanges in this folder (manual.jsonl, outside.jsonl) show the shapes.
 //              FAKE_CODEX_TMP stands for the system temp folder workspace-write lets it write.
+// FAKE_CODEX_THREADS names a JSON file of stored threads, which `thread/list` (FAKE_CODEX_PAGE a page's
+// largest size) and `thread/read` answer from.
 // A steer when no turn is running is refused, as Codex refuses it; FAKE_CODEX_STEER=refuse refuses
 // every steer (a turn that ended before the steer arrived). A steer that is taken is given to the
 // model at once: a `userMessage` item with the steer's clientUserMessageId as its clientId.
@@ -160,6 +162,25 @@ async function runTurn(turnId, params) {
   complete(turnId, 'completed');
 }
 
+// ---- stored threads (FAKE_CODEX_THREADS: a JSON file of `threads`, each with `archived`, and `turns` by thread id) ----
+
+const storedThreads = () => (process.env.FAKE_CODEX_THREADS ? JSON.parse(readFileSync(process.env.FAKE_CODEX_THREADS, 'utf8')) : { threads: [], turns: {} });
+/** Kinds Codex lists when a request names none: the interactive ones. */
+const INTERACTIVE = ['cli', 'vscode'];
+const sourceKind = (t) => (typeof t.source === 'string' ? t.source : t.source?.subAgent ? 'subAgent' : 'unknown');
+
+/** `thread/list` as codex-cli 0.167.2 answers it: filtered by kind and archived, newest first, paged by an opaque cursor. */
+function threadPage(p) {
+  const kinds = p.sourceKinds?.length ? p.sourceKinds : INTERACTIVE;
+  const all = storedThreads()
+    .threads.filter((t) => kinds.includes(sourceKind(t)) && Boolean(t.archived) === Boolean(p.archived))
+    .sort((a, b) => b.createdAt - a.createdAt);
+  const start = p.cursor ? Number(p.cursor) : 0;
+  const size = Math.min(p.limit ?? 50, Number(process.env.FAKE_CODEX_PAGE ?? 50));
+  const data = all.slice(start, start + size).map(({ archived: _archived, ...t }) => ({ ...t, turns: [] }));
+  return { data, nextCursor: start + size < all.length ? String(start + size) : null, backwardsCursor: null };
+}
+
 createInterface({ input: process.stdin }).on('line', (line) => {
   if (logFile) appendFileSync(logFile, `${line}\n`);
   const msg = JSON.parse(line);
@@ -207,6 +228,15 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       return reply({ thread: { id: `${msg.params?.threadId}-fork` }, model: 'fake-1', cwd: msg.params?.cwd });
     case 'mcpServerStatus/list':
       return reply({ data: [], nextCursor: null });
+    case 'thread/list':
+      return reply(threadPage(msg.params ?? {}));
+    case 'thread/read': {
+      // FAKE_CODEX_STUCK_READ: a thread whose read is never answered (a stuck app-server).
+      if (msg.params?.includeTurns && msg.params?.threadId === process.env.FAKE_CODEX_STUCK_READ) return;
+      const thread = storedThreads().threads.find((t) => t.id === msg.params?.threadId);
+      if (!thread) return send({ id: msg.id, error: { code: -32600, message: `no rollout found for thread ${msg.params?.threadId}` } });
+      return reply({ thread: { ...thread, turns: msg.params?.includeTurns ? (storedThreads().turns[thread.id] ?? []) : [] } });
+    }
     case 'turn/start': {
       const turnId = `turn-${++turnSeq}`;
       currentTurn = turnId;

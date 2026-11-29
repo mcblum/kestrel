@@ -25,7 +25,11 @@ import { serveRuns } from '../codeRun.ts';
 import { usePanes } from '../paneState.ts';
 import { serveChangesFocus } from '../changesFocus.ts';
 import { CameFrom, Lineage } from './Lineage.tsx';
-import type { SessionQueue, SessionSettings } from '@kestrel/server/model';
+import type { Agent, SessionQueue, SessionSettings } from '@kestrel/server/model';
+import { awaitsContinuing, CHAT_CARRY_PLACEHOLDER, isClaudeChat } from '@kestrel/server/imported-sessions';
+import { switchAgent } from '@kestrel/server/model-picker';
+import { openSession, opener } from '../route.ts';
+import { tabsView } from '../tabsStore.ts';
 import type { Controls } from '@kestrel/server/tabs';
 import { ComposerControls } from './ComposerControls.tsx';
 import { Composer, waitsOnCard, type Inject } from './Conversation.tsx';
@@ -119,7 +123,7 @@ export function SessionWorkspace({ id }: { id: string }) {
   const shown = stored ?? lastStored.current;
   // For a session on another computer, what streamed from it replaces the same message of the account's copy, or follows it.
   const elsewhere = machine !== null;
-  const detail = useMemo(() => (shown && live ? { ...shown, messages: elsewhere ? (live.messages.length ? mergeMessages(shown.messages, live.messages) : shown.messages) : live.messages, files: live.files, agentOutput: live.agentOutput, kestrelTools: live.kestrelTools, kestrelMissing: live.kestrelMissing, ...(live.mcpServers.length ? { mcpServers: live.mcpServers } : {}) } : shown), [shown, live, elsewhere]);
+  const detail = useMemo(() => (shown && live ? { ...shown, messages: elsewhere ? (live.messages.length ? mergeMessages(shown.messages, live.messages) : shown.messages) : live.messages, files: live.files, agentOutput: live.agentOutput, kestrelTools: live.kestrelTools, kestrelMissing: live.kestrelMissing, ...(live.projectMissing.length ? { projectMissing: live.projectMissing } : {}), ...(live.mcpServers.length ? { mcpServers: live.mcpServers } : {}) } : shown), [shown, live, elsewhere]);
   // The account's copy is behind its head: read it again a few times; Try again asks its computer afresh.
   const behind = detail?.remote?.current === false;
   const tryAgain = useBehindRetry(id, behind);
@@ -142,7 +146,13 @@ export function SessionWorkspace({ id }: { id: string }) {
   const terms = hostTerms(lookupHost(pullRequests.value));
   // The list draws only the rows near the screen, so a jump to a row goes through it, by index.
   const list = useRef<MessageListHandle>(null);
-  const [pending, setPending] = useState<Partial<SessionSettings>>({});
+  const [pending, setPending] = useState<Partial<SessionSettings> & { agent?: Agent }>({});
+  // An imported claude.ai chat: its first message starts a new session with the agent chosen in its box
+  // (design section 8, "Continuing one"); once it has, the box says where it went on.
+  const claudeChat = session ? isClaudeChat(session) : false;
+  const choosesAgent = claudeChat && session ? awaitsContinuing(session) : false;
+  const wentOnId = useApp((s) => (claudeChat ? s.workspace?.links.find((l) => l.parentId === id && l.kind === 'handoff')?.childId : undefined));
+  const wentOn = useApp((s) => (wentOnId ? (s.sessionsById.get(wentOnId) ?? s.workspace?.archived.sessions.find((x) => x.id === wentOnId)) : undefined));
   const count = detail?.messages.length ?? 0;
   // Opened from the Needs you queue: land on the card that is waiting. The list moves there itself: only the rows
   // near the screen are drawn, and they are measured as they come. Opened from a link to the review: land on the
@@ -197,8 +207,8 @@ export function SessionWorkspace({ id }: { id: string }) {
   // A session on another computer that could not be asked for its page: said beside its model and mode, until that
   // computer has sent them live (it answered then).
   const unreached = machine && !live?.settings ? (live?.unreached ?? null) : null;
-  const current: Controls = { agent: session.agent, model: pending.model ?? settings?.model ?? '', effort: pending.effort ?? settings?.effort ?? '', fast: pending.fast ?? settings?.fast ?? false, permission: pending.permission ?? settings?.permission ?? (session.startedIn ? 'ask' : 'readonly'), projectId: session.startedIn, groupId: session.groupId };
-  const change = changedSettings(pending, settings);
+  const current: Controls = { agent: (choosesAgent ? pending.agent : undefined) ?? session.agent, model: pending.model ?? settings?.model ?? '', effort: pending.effort ?? settings?.effort ?? '', fast: pending.fast ?? settings?.fast ?? false, permission: pending.permission ?? settings?.permission ?? (session.startedIn ? 'ask' : 'readonly'), projectId: session.startedIn, groupId: session.groupId };
+  const change = { ...changedSettings(pending, settings), ...(choosesAgent && pending.agent && pending.agent !== session.agent ? { agent: pending.agent } : {}) };
   const changed = Object.keys(change).length > 0;
   const projectIsPlain = sessionFolder(session, projects.find((p) => p.id === session.startedIn))?.isGit === false;
   const agentCard = <SubAgentList agents={live?.subagents ?? []} openId={open.agent ? panes.state.agentId : null} onOpen={panes.toggleAgent} />;
@@ -318,7 +328,15 @@ export function SessionWorkspace({ id }: { id: string }) {
           {/* Sits just above the message box, whatever height the box is. */}
           <ToBottom away={away} running={session.state === 'running'} workingText={workingText} composerHeight={composerHeight} onClick={toBottom} />
           <div className="composer-dock" ref={setDock}>
+          {claudeChat && !choosesAgent ? (
+            <div className="remote-as-of" role="status">
+              <span>{wentOn
+                ? <>This chat went on in <button type="button" className="link-button" {...opener((newTab) => openSession(wentOn.id, newTab))}>{wentOn.title}</button>. It is kept here as it was.</>
+                : 'This chat was carried on in Kestrel. It is kept here as it was.'}</span>
+            </div>
+          ) : (
           <Composer
+            {...(choosesAgent ? { idlePlaceholder: CHAT_CARRY_PLACEHOLDER } : {})}
             sendTo={sendTo}
             key={id}
             draftKey={id}
@@ -338,12 +356,16 @@ export function SessionWorkspace({ id }: { id: string }) {
                   // for them until it has said, and when it cannot be reached the row says why (issue 79).
                   <span className="ctl-note">{unreached ?? `${machine} has not said this session’s model and mode yet`}</span>
                 ) : (
-                  <ComposerControls value={current} mode="running" sessionId={id} {...(session.runsOn ? { runsOn: session.runsOn } : {})} onChange={(c) => setPending({ model: c.model, effort: c.effort ?? '', fast: c.fast ?? false, permission: c.permission })} />
+                  <ComposerControls value={current} mode="running" sessionId={id} {...(choosesAgent ? { choosesAgent: true } : {})} {...(session.runsOn ? { runsOn: session.runsOn } : {})} onChange={(c) => setPending(c.agent !== current.agent
+                    // Another agent: its own remembered model and mode, as a new session's box would.
+                    ? (({ agent, model, effort, fast, permission }) => ({ agent, model, effort: effort ?? '', fast: fast ?? false, permission }))(switchAgent(current, c.agent, tabsView().remembered))
+                    : { ...(choosesAgent ? { agent: c.agent } : {}), model: c.model, effort: c.effort ?? '', fast: c.fast ?? false, permission: c.permission })} />
                 )}
-                {machine && settings && unreached ? <span className="ctl-note">{unreached}</span> : changed && <span className="ctl-note">Applies from your next message</span>}
+                {machine && settings && unreached ? <span className="ctl-note">{unreached}</span> : changed && !choosesAgent && <span className="ctl-note">Applies from your next message</span>}
               </>
             }
           />
+          )}
           </div>
         </div>
           </div>

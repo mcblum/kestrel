@@ -1,5 +1,5 @@
 /* Project, group and tag pages: one narrower column for header and list; a project page's local tabs
-   (Sessions, Settings) and its Settings tab. The tabs are quiet underlined labels, sections of this
+   (Sessions, Instructions, Files, Settings) and its Settings tab. The tabs are quiet underlined labels, sections of this
    project, nothing like the workspace tab strip at the top. */
 .kestrel { --col-collection: 960px; }
 .kestrel .page.column.collection { max-width: calc(var(--col-collection) + 2 * var(--pad)); }
@@ -16,6 +16,17 @@
 /* The folder count under the title: a link, but as quiet as the line it sits in. */
 .kestrel .page-head-line .quiet-link { flex: none; padding: 0; font-size: inherit; color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
 .kestrel .page-head-line .quiet-link:hover { color: var(--s-ink); text-decoration-color: currentColor; }
+
+/* The Instructions and Files tabs: one column, as wide as a settings section's body. The editor is
+   the review instructions' (review-requests.css), and the list is Settings → Storage's. */
+.kestrel .project-material { --form-control: 36px; min-width: 0; max-width: 720px; padding-top: 4px; }
+.kestrel .project-material .settings-block { gap: 12px; }
+.kestrel .project-material .settings-block-head .secondary-button { flex: none; }
+.kestrel .project-instructions-text { display: block; width: 100%; min-height: 320px; box-sizing: border-box; padding: 12px 14px; font: inherit; font-size: 13px; line-height: 1.6; resize: vertical; }
+.kestrel .project-instructions-text[aria-invalid='true'] { border-color: light-dark(#b3403a, #e07b74); }
+/* Another computer's instructions, read only (issue 92): the same box, as text that wraps, never resized. */
+.kestrel .project-instructions-read { min-height: 0; white-space: pre-wrap; overflow-wrap: anywhere; resize: none; margin: 0; }
+.kestrel .project-material .field-error, .kestrel .project-material .settings-help { margin: 0; }
 
 /* Project settings use a local section menu, with room for more categories. */
 .kestrel .project-settings { --form-control: 36px; min-width: 0; padding-top: 4px; container-type: inline-size; }

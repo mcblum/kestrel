@@ -101,7 +101,11 @@ export type MenuAction =
   /** Take one session out of a workstream: only the reference goes. */
   | { type: 'remove-from-workstream'; workstreamId: string; sessionId: string }
   /** Autopilot for the session's pull request: on or off, Merge when green, or Watch the target branch's pipeline (docs/designs/pr-autopilot.md). */
-  | { type: 'set-autopilot'; sessionId: string; on: boolean; merge?: boolean; watch?: boolean };
+  | { type: 'set-autopilot'; sessionId: string; on: boolean; merge?: boolean; watch?: boolean }
+  /** Opens the Import page, on one project's sessions when `projectId` is given (docs/designs/import.md, section 4). */
+  | { type: 'import-sessions'; projectId?: string }
+  /** Files imported sessions in a project, or in none (null), out of IMPORTED (`Workspace.fileImported`, design section 5a). */
+  | { type: 'file-imported'; sessionIds: string[]; projectId: string | null };
 
 /**
  * The menu of a row in the Commands pane. Its first item is what can be done with the command as
@@ -165,7 +169,21 @@ export const item = {
   addProject: (): MenuItem => ({ id: 'add-project', label: 'Create project…', action: { type: 'add-project' } }),
   /** First on every sidebar item: a plain click replaces the tab in front, this does not. */
   openNewTab: (open: OpenItem): MenuItem => ({ id: 'open-new-tab', label: 'Open in new tab', action: { type: 'open-new-tab', item: open } }),
+  /** The Import page, on one project's sessions when `projectId` is given. */
+  importSessions: (projectId?: string): MenuItem => ({ id: 'import-sessions', label: 'Import sessions…', action: { type: 'import-sessions', ...(projectId ? { projectId } : {}) } }),
 };
+
+/**
+ * Where imported sessions not yet continued can be filed: each project, then no project (design
+ * section 5a). One list for an imported row's menu and the Imported tab's Move to project.
+ */
+export function fileImportedItems(sessionIds: readonly string[], projects: readonly { id: string; name: string }[]): MenuItem[] {
+  const ids = [...sessionIds];
+  return [
+    ...projects.map((p): MenuItem => ({ id: `file-${p.id}`, label: p.name, action: { type: 'file-imported', sessionIds: ids, projectId: p.id } })),
+    { id: 'file-none', label: 'No project', action: { type: 'file-imported', sessionIds: ids, projectId: null }, ...(projects.length > 0 ? { separatorBefore: true } : {}) },
+  ];
+}
 
 /**
  * The copy menu under a finished turn: the agent's response as it wrote it (markdown) or with the
@@ -272,6 +290,13 @@ export type MenuTarget =
       agent?: Agent;
       /** The apps that can open its folder; no Open in items without them. */
       openIn?: OpenInApps;
+      /**
+       * It was imported and not carried on yet (`awaitsContinuing`), in a project or not: Move to project
+       * files it in any of these projects, or in none, in place of moving its work (design section 5a).
+       */
+      imported?: { projects: readonly { id: string; name: string }[] };
+      /** Imported and not carried on yet (`awaitsContinuing`): Fork is offered disabled, with why. */
+      notContinued?: true;
     };
 
 /** The apps that can open a folder on this Mac, and the one "Open in" uses by default (Settings → Workflow). */
@@ -311,8 +336,8 @@ function pathItems(path: string | null | undefined, canReveal = true, scope?: Sc
  * Fork, or why not now (`forkRefusal`). The session menu forks from the end; a turn's foot passes
  * its turn, and forks from it unless it is the last turn (which is the end).
  */
-export function forkItem(sessionId: string, agent: Agent, running: boolean, turn?: TurnFork): MenuItem {
-  const refusal = forkRefusal({ agent, working: running, ...(turn ? { turn } : {}) });
+export function forkItem(sessionId: string, agent: Agent, running: boolean, turn?: TurnFork, notContinued = false): MenuItem {
+  const refusal = forkRefusal({ agent, working: running, ...(turn ? { turn } : {}), notContinued });
   if (refusal) return { id: 'fork', label: 'Fork', disabled: true, hint: refusal };
   const from = turn && !turn.latest && turn.turn ? { turn: turn.turn } : {};
   return { id: 'fork', label: 'Fork', action: { type: 'fork-session', sessionId, ...from } };
@@ -325,7 +350,7 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
     case 'pinned':
       return [item.newPinnedSession()];
     case 'overview':
-      return [item.openNewTab({ kind: 'overview' })];
+      return [item.openNewTab({ kind: 'overview' }), { ...item.importSessions(), separatorBefore: true }];
     case 'project': {
       // Pin is on the hover card; folders and agent setup are under Settings.
       const p = target.projectId;
@@ -338,6 +363,7 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
       return [
         { ...item.newSession({ projectId: p }), label: `New session in ${target.name}` },
         { ...item.newFolder(p), label: `New group in ${target.name}` },
+        item.importSessions(p),
         { ...open[0]!, separatorBefore: true },
         ...open.slice(1),
         { id: 'rename', label: `Rename ${target.name}`, action: { type: 'rename', kind: 'project', id: p }, separatorBefore: true },
@@ -467,10 +493,12 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
         { id: 'tag', label: 'Tag…', action: { type: 'tag-session', sessionId: target.sessionId } },
         // Nowhere to go: the item is dimmed, with no submenu and no reason line (Matt, 2026-11-22).
         destinations.length === 0 ? { id: 'move', label: 'Move to group', disabled: true } : { id: 'move', label: 'Move to group', children: destinations },
-        ...(target.projects
+        ...(target.imported
+          ? [{ id: 'move-project', label: 'Move to project', children: fileImportedItems([target.sessionId], target.imported.projects) } satisfies MenuItem]
+          : target.projects
           ? [{ id: 'move-project', label: 'Move to project…', ...(target.projects.length === 0 ? { disabled: true } : { children: target.projects.map((p) => ({ id: `to-${p.id}`, label: p.name, action: { type: 'move-to-project', sessionId: target.sessionId, projectId: p.id } as MenuAction })) }) }]
           : []),
-        ...(target.agent ? [forkItem(target.sessionId, target.agent, target.running)] : []),
+        ...(target.agent ? [forkItem(target.sessionId, target.agent, target.running, undefined, target.notContinued === true)] : []),
         ...(target.workstream
           ? [
               target.workstream.refusal

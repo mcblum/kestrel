@@ -10,6 +10,8 @@
 //   FAKE_OPENCODE_PROVIDERS "none": no connected provider (not signed in)
 //   FAKE_OPENCODE_MCP       "failed": the kestrel MCP server failed to connect
 //   FAKE_OPENCODE_EDIT_PATH the file the edit scenarios edit (default <directory>/notes.txt)
+//   FAKE_OPENCODE_FOREIGN   a JSON file of stored sessions (`sessions`, and `messages` by session id) that
+//                           `experimental.session.list`, `session.get` and `session.messages` answer from
 import { createServer } from 'node:http';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -327,9 +329,38 @@ const COMMANDS = [
   { name: 'review', description: 'review changes [commit|branch|pr], defaults to uncommitted', source: 'command', template: '', hints: ['$ARGUMENTS'] },
 ];
 
-function route(method, path, body, directory) {
+// ---- stored sessions, for the import (FAKE_OPENCODE_FOREIGN) ------------------------------------
+
+const foreign = () => (env.FAKE_OPENCODE_FOREIGN ? JSON.parse(readFileSync(env.FAKE_OPENCODE_FOREIGN, 'utf8')) : { sessions: [], messages: {} });
+
+/**
+ * `GET /experimental/session` as opencode 1.14.25 answers it: every project's sessions, newest first,
+ * archived ones only when asked, roots only when asked, `cursor` meaning updated before it. A
+ * `directory` in the query (the SDK sends a client's own folder there) filters to that folder.
+ */
+function globalSessions(query) {
+  const limit = Number(query.get('limit') ?? 100);
+  const cursor = query.has('cursor') ? Number(query.get('cursor')) : Infinity;
+  return foreign()
+    .sessions.filter((s) => (query.get('archived') === 'true' || s.time.archived === undefined) && (query.get('roots') !== 'true' || !s.parentID) && (!query.has('directory') || s.directory === query.get('directory')) && s.time.updated < cursor)
+    .sort((a, b) => b.time.updated - a.time.updated)
+    .slice(0, limit);
+}
+
+function route(method, path, body, directory, query = new URLSearchParams()) {
   const m = (re) => re.exec(path);
   let match;
+  if (method === 'GET' && path === '/experimental/session') return globalSessions(query);
+  if (method === 'GET' && (match = m(/^\/session\/([^/]+)\/message$/))) {
+    // FAKE_OPENCODE_STUCK_READ: a session whose conversation is never answered (a stuck server).
+    if (match[1] === env.FAKE_OPENCODE_STUCK_READ) return new Promise(() => undefined);
+    const messages = foreign().messages[match[1]];
+    return messages ?? [404, { name: 'NotFoundError', data: { message: `Session not found: ${match[1]}` } }];
+  }
+  if (method === 'GET' && (match = m(/^\/session\/([^/]+)$/)) && !sessions[match[1]]) {
+    const stored = foreign().sessions.find((s) => s.id === match[1]);
+    if (stored) return stored;
+  }
   if (method === 'GET' && path === '/provider') return env.FAKE_OPENCODE_PROVIDERS === 'none' ? { ...PROVIDERS, connected: [] } : PROVIDERS;
   if (method === 'GET' && path === '/config') return { model: 'fakeprov/fake-1', ...config };
   if (method === 'GET' && path === '/mcp') return mcpStatus();
@@ -343,13 +374,15 @@ function route(method, path, body, directory) {
   }
   if ((match = m(/^\/session\/([^/]+)\/(prompt_async|command|abort|fork|summarize)$/))) {
     const [, sessionID, action] = match;
-    if (!sessions[sessionID]) return [404, { name: 'NotFoundError', data: { message: `Session not found: ${sessionID}` } }];
+    // A stored session (FAKE_OPENCODE_FOREIGN) can be forked as OpenCode forks any of its own: an imported one carried on.
+    const stored = action === 'fork' && !sessions[sessionID] ? foreign().sessions.find((s) => s.id === sessionID) : undefined;
+    if (!sessions[sessionID] && !stored) return [404, { name: 'NotFoundError', data: { message: `Session not found: ${sessionID}` } }];
     if (action === 'summarize') return summarize(sessionID, directory, body);
     if (action === 'prompt_async' && turn?.sessionID === sessionID) return void promptInto(turn, body), [204, null];
     if (action === 'prompt_async') return void runTurn(sessionID, directory, body), [204, null];
     if (action === 'command') return runTurn(sessionID, directory, { agent: body.agent, parts: [{ text: `/${body.command} ${body.arguments}` }] }).then(() => ({ info: { id: 'msg_cmd' }, parts: [] }));
     if (action === 'abort') return turn?.sessionID === sessionID && turn.abort(), true;
-    return newSession(directory, { title: `${sessions[sessionID].title} (fork #1)`, forkedFrom: sessionID });
+    return newSession(directory, { title: `${(sessions[sessionID] ?? stored).title} (fork #1)`, forkedFrom: sessionID });
   }
   if ((match = m(/^\/(permission|question)\/([^/]+)\/(reply|reject)$/))) {
     const resolve = waiting.get(match[2]);
@@ -377,7 +410,7 @@ const server = createServer(async (req, res) => {
     listeners.add(res);
     return req.on('close', () => listeners.delete(res));
   }
-  const answer = await route(req.method, url.pathname, body, directory);
+  const answer = await route(req.method, url.pathname, body, directory, url.searchParams);
   const [status, data] = Array.isArray(answer) && typeof answer[0] === 'number' ? answer : [200, answer];
   if (status === 204) return res.writeHead(204).end();
   res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data));

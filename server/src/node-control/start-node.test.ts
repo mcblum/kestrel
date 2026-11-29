@@ -87,13 +87,14 @@ describe('a worker node, started through the same function as the app', () => {
     const sim = server.runtime.sim.hostFor(session.id);
     const simResults = await Promise.all([sim.simList(), sim.simBoot({ device: 'iPhone' }), sim.simLaunch({ bundle_id: 'com.example.app' }), sim.simScreenshot(), sim.simTap({ x: 1, y: 1 }), sim.simSwipe({ x1: 1, y1: 1, x2: 2, y2: 2 }), sim.simPinch({ x: 1, y: 1, scale: 2 }), sim.simType({ text: 'x' }), sim.simKey({ key: 'return' }), sim.simButton({ button: 'home' }), sim.simOpenUrl({ url: 'https://example.com' }), sim.simAppearance({ mode: 'dark' })]);
     said.simulator = simResults.map((r) => (r.isError ? r.text : 'NOT REFUSED'));
-    const routes: Record<'open-in' | 'folder-chooser' | 'whats-new' | 'simulator', Answer[]> = {
+    const routes: Record<'open-in' | 'folder-chooser' | 'whats-new' | 'simulator' | 'import', Answer[]> = {
       'open-in': [await call(server, 'POST', `/api/sessions/${session.id}/open-file`, { body: { path: 'a.txt', editor: 'code' } }), await call(server, 'POST', `/api/sessions/${session.id}/reveal-file`, { body: { path: 'a.txt' } }), await call(server, 'POST', '/api/open-folder', { body: { scope: session.id, app: 'finder' } })],
       'folder-chooser': [await call(server, 'POST', '/api/projects/list-folder', { body: { path: dir } })],
       'whats-new': [await call(server, 'GET', '/api/whats-new'), await call(server, 'POST', '/api/whats-new/shown', { body: { release: '0.0.34', hash: 'x' } })],
       simulator: [await call(server, 'GET', '/api/simulator')],
+      import: [await call(server, 'GET', '/api/import/found'), await call(server, 'POST', '/api/import', { body: { sessions: [] } })],
     };
-    for (const thing of ['open-in', 'folder-chooser', 'whats-new', 'simulator'] as const) {
+    for (const thing of ['open-in', 'folder-chooser', 'whats-new', 'simulator', 'import'] as const) {
       expect(routes[thing].map((a) => a.status)).toEqual(routes[thing].map(() => 409));
       said[thing] = [...(said[thing] ?? []), ...routes[thing].map((a) => a.body.error ?? 'NOT REFUSED')];
     }

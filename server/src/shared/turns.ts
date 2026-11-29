@@ -28,6 +28,8 @@ export interface TurnFork {
   latest: boolean;
   /** The agent's own point for this turn is known (`ChatMessage.forkPoint`), so an earlier turn can be forked from. */
   point: boolean;
+  /** It happened before the import card (`ChatMessage.imported`): elsewhere, not in Kestrel. Absent on every other turn. */
+  imported?: true;
 }
 
 /** Whether a message starts (or joins the start of) a turn. */
@@ -86,6 +88,7 @@ function timingOf(starters: readonly ChatMessage[]): TurnFooter['timing'] {
 export function turnFooters(messages: readonly ChatMessage[], working: boolean): TurnFooter[] {
   const spans = turnSpans(messages);
   const footers: TurnFooter[] = [];
+  const card = messages.findIndex((m) => m.imported);
   spans.forEach((span, n) => {
     if (span.replies > span.end) return; // the agent has not answered yet
     const starters = startersOf(messages, span);
@@ -97,7 +100,8 @@ export function turnFooters(messages: readonly ChatMessage[], working: boolean):
     const markdown = replies.filter(isResponseText).map((m) => m.text.trim()).join('\n\n');
     const timing = timingOf(starters);
     if (!markdown && !timing) return;
-    footers.push({ at: span.end, ...(timing ? { timing } : {}), markdown, fork: turnFork(starters, last) });
+    const fork = turnFork(starters, last);
+    footers.push({ at: span.end, ...(timing ? { timing } : {}), markdown, fork: card >= 0 && span.start < card ? { ...fork, imported: true } : fork });
   });
   return footers;
 }

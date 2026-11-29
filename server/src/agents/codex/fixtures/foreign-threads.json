@@ -1,0 +1,49 @@
+{
+  "_comment": "Made-up Codex threads for the import tests (foreign.test.ts), in codex-cli 0.167.2's Thread and ThreadItem shapes. `archived` says which list the fake puts each in. No real paths, names or conversations.",
+  "threads": [
+    { "id": "t-bakery", "sessionId": "t-bakery", "forkedFromId": null, "parentThreadId": null, "preview": "Fix the footer on the menu page", "ephemeral": false, "modelProvider": "openai", "model": null, "createdAt": 1790000000, "updatedAt": 1790000600, "status": { "type": "notLoaded" }, "path": null, "cwd": "/work/bakery", "cliVersion": "0.167.2", "originator": "codex_cli_rs", "source": "cli", "gitInfo": { "sha": null, "branch": "footer", "originUrl": null }, "name": null, "turns": [] },
+    { "id": "t-desktop", "sessionId": "t-desktop", "forkedFromId": null, "parentThreadId": null, "preview": "Plan the garden beds", "ephemeral": false, "modelProvider": "openai", "model": null, "createdAt": 1790001000, "updatedAt": 1790002000, "status": { "type": "notLoaded" }, "path": null, "cwd": "/work/garden", "cliVersion": "0.167.2", "originator": "Codex Desktop", "source": "appServer", "gitInfo": null, "name": "Garden beds", "turns": [] },
+    { "id": "t-exec", "sessionId": "t-exec", "forkedFromId": null, "parentThreadId": null, "preview": "Summarise the changelog", "ephemeral": false, "modelProvider": "openai", "model": null, "createdAt": 1789990000, "updatedAt": 1789990100, "status": { "type": "notLoaded" }, "path": null, "cwd": "/work/bakery", "cliVersion": "0.167.2", "originator": "codex_exec", "source": "exec", "gitInfo": null, "name": null, "turns": [] },
+    { "id": "t-old", "sessionId": "t-old", "forkedFromId": null, "parentThreadId": null, "preview": "An old idea", "ephemeral": false, "modelProvider": "openai", "model": null, "createdAt": 1789000000, "updatedAt": 1789000500, "status": { "type": "notLoaded" }, "path": null, "cwd": "/work/garden", "cliVersion": "0.167.2", "originator": "codex_cli_rs", "source": "cli", "gitInfo": null, "name": null, "turns": [], "archived": true },
+    { "id": "t-subagent", "sessionId": "t-bakery", "forkedFromId": null, "parentThreadId": "t-bakery", "preview": "Look through the styles", "ephemeral": false, "modelProvider": "openai", "model": null, "createdAt": 1790000100, "updatedAt": 1790000200, "status": { "type": "notLoaded" }, "path": null, "cwd": "/work/bakery", "cliVersion": "0.167.2", "originator": "codex_cli_rs", "source": { "subAgent": { "thread_spawn": {} } }, "gitInfo": null, "name": null, "turns": [] },
+    { "id": "t-kestrel-originator", "sessionId": "t-kestrel-originator", "forkedFromId": null, "parentThreadId": null, "preview": "Kestrel's own", "ephemeral": false, "modelProvider": "openai", "model": null, "createdAt": 1790003000, "updatedAt": 1790003000, "status": { "type": "notLoaded" }, "path": null, "cwd": "/work/plain-folder", "cliVersion": "0.167.2", "originator": "kestrel", "source": "appServer", "gitInfo": null, "name": null, "turns": [] },
+    { "id": "t-kestrel-worktree", "sessionId": "t-kestrel-worktree", "forkedFromId": null, "parentThreadId": null, "preview": "In a worktree", "ephemeral": false, "modelProvider": "openai", "model": null, "createdAt": 1790003100, "updatedAt": 1790003100, "status": { "type": "notLoaded" }, "path": null, "cwd": "/data/kestrel/worktrees/bakery-1a2b3c4d", "cliVersion": "0.167.2", "originator": "codex_cli_rs", "source": "cli", "gitInfo": null, "name": null, "turns": [] },
+    { "id": "t-kestrel-known", "sessionId": "t-kestrel-known", "forkedFromId": null, "parentThreadId": null, "preview": "Known by id", "ephemeral": false, "modelProvider": "openai", "model": null, "createdAt": 1790003200, "updatedAt": 1790003200, "status": { "type": "notLoaded" }, "path": null, "cwd": "/work/bakery", "cliVersion": "0.167.2", "originator": "codex_cli_rs", "source": "cli", "gitInfo": null, "name": null, "turns": [] }
+  ],
+  "turns": {
+    "t-bakery": [
+      {
+        "id": "turn-1",
+        "rootTurnId": "turn-1",
+        "itemsView": "full",
+        "status": "completed",
+        "error": null,
+        "startedAt": 1790000000,
+        "completedAt": 1790000300,
+        "durationMs": 300000,
+        "items": [
+          { "type": "userMessage", "id": "item-u1", "clientId": null, "content": [{ "type": "text", "text": "Fix the footer on the menu page", "text_elements": [] }, { "type": "localImage", "path": "/work/bakery/footer.png" }] },
+          { "type": "reasoning", "id": "item-r1", "summary": ["Looking at the footer."], "content": [] },
+          { "type": "commandExecution", "id": "item-c1", "command": "/bin/zsh -lc 'grep -n footer menu.html'", "cwd": "/work/bakery", "processId": null, "status": "completed", "commandActions": [{ "type": "search", "command": "grep -n footer menu.html", "query": "footer", "path": "menu.html" }], "aggregatedOutput": "12:<footer>", "exitCode": 0, "durationMs": 20 },
+          { "type": "fileChange", "id": "item-f1", "changes": [{ "path": "/work/bakery/menu.html", "kind": { "type": "update", "move_path": null }, "diff": "@@ -12 +12 @@\n-<footer>\n+<footer class=\"menu\">" }], "status": "completed" },
+          { "type": "agentMessage", "id": "item-a1", "text": "The footer now has its own class.", "phase": null }
+        ]
+      },
+      {
+        "id": "turn-2",
+        "rootTurnId": "turn-2",
+        "itemsView": "full",
+        "status": "completed",
+        "error": null,
+        "startedAt": 1790000400,
+        "completedAt": 1790000600,
+        "durationMs": 200000,
+        "items": [
+          { "type": "userMessage", "id": "item-u2", "clientId": null, "content": [{ "type": "text", "text": "Thanks. Check the styles too.", "text_elements": [] }] },
+          { "type": "collabAgentToolCall", "id": "item-s1", "tool": "spawnAgent", "status": "completed", "senderThreadId": "t-bakery", "receiverThreadIds": ["t-subagent"], "prompt": "Look through the styles", "agentsStates": {} },
+          { "type": "agentMessage", "id": "item-a2", "text": "The styles are fine.", "phase": null }
+        ]
+      }
+    ]
+  }
+}

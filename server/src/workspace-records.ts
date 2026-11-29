@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { limitMessage, type DelegationLimits } from './limits.ts';
 import { Refused } from './refused.ts';
 import { depthOf, rootOf, subtreeIds } from './tree.ts';
-import type { Agent, Link, Project, Session, SessionState } from './model.ts';
+import type { Agent, ImportedFrom, Link, Project, Session, SessionState } from './model.ts';
 import type { Persistence, StoredDetail } from './persistence/types.ts';
 import type { AsideOf } from './shared/asides.ts';
 
@@ -69,6 +69,48 @@ export async function insertSession(tx: Persistence, s: NewSession, now: number)
   };
   await tx.insertSession(session);
   return session;
+}
+
+/**
+ * A session brought in from an agent's own store (docs/designs/import.md, section 5): the source's
+ * title and dates, the matched project or none, no worktree or branch, `landedIn` unset (filing comes
+ * from git evidence, which an import has none of), idle, and its conversation built once.
+ */
+export interface ImportedSession {
+  id?: string;
+  agent: Agent;
+  title: string;
+  startedIn: string | null;
+  startedFolderId: string | null;
+  createdAt: number;
+  lastActivityAt: number;
+  importedFrom: ImportedFrom;
+  /** Archived when the source says so. */
+  archived: boolean;
+  /** The stored conversation, with no `agentSessionId` until it is continued. */
+  detail: StoredDetail;
+}
+
+/** The row of an imported session. Its record changed last when its source did: nothing about the import counts as activity. */
+export function importedRecord(s: ImportedSession): Session {
+  return {
+    id: s.id ?? randomUUID(),
+    title: s.title,
+    agent: s.agent,
+    state: 'done',
+    note: '',
+    startedIn: s.startedIn,
+    startedFolderId: s.startedIn ? s.startedFolderId : null,
+    landedIn: null,
+    worktreePath: null,
+    branch: null,
+    worktreeDiscarded: false,
+    groupId: null,
+    createdAt: s.createdAt,
+    updatedAt: s.lastActivityAt,
+    lastActivityAt: s.lastActivityAt,
+    importedFrom: s.importedFrom,
+  };
 }
 
 /** A child starts with its parent's tags, copied: tagging the parent later does not reach it. */

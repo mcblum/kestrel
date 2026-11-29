@@ -1,4 +1,6 @@
 // The data model from docs/designs/kestrel.md ("Data model"). Types only; shared with the UI.
+import type { NotCarried } from './shared/imported-conversation.ts';
+export type { NotCarried };
 import type { McpServerState } from './shared/mcp-servers.ts';
 import type { ReviewReply } from './shared/review-reply.ts';
 import type { ReviewEnd, RoundFindings } from './shared/round-findings.ts';
@@ -19,6 +21,7 @@ import type { ContextUsage } from './shared/context-usage.ts';
 import type { HostKind } from './shared/host-terms.ts';
 import type { SandboxOffer } from './shared/sandbox-allow.ts';
 import type { AutopilotRecord } from './shared/autopilot.ts';
+import type { ForeignOrigin } from './shared/foreign-sessions.ts';
 
 export type { QueuedMessage, SessionQueue } from './shared/queue.ts';
 export type { Attachment } from './shared/attachments.ts';
@@ -185,11 +188,51 @@ export interface Session {
    */
   purpose?: 'setup';
   /**
+   * Set on a session brought in from an agent's own store (docs/designs/import.md, section 5;
+   * shared/imported-sessions.ts): where it came from, and the import it came in with. Set only at
+   * creation; absent on every other session.
+   */
+  importedFrom?: ImportedFrom;
+  /**
    * Set on a session that runs on another computer of the account (shared/machines.ts): that machine's
    * id. Such a session is never in this computer's `sessions` table or its runtime; it is drawn from
    * the replica, and only in the view a window is sent (`Workspace.view`). Absent on this computer's own.
    */
   runsOn?: string;
+}
+
+/**
+ * Where an imported session came from (docs/designs/import.md, section 5). One session per agent and
+ * source id: importing again is a no-op (the source's `origin` may differ between listings, as Claude
+ * Desktop's metadata comes and goes, so it is not part of what makes one unique).
+ */
+export interface ImportedFrom {
+  /** The app's own name for where it came from (Claude Code, Codex Desktop, ...). */
+  origin: ForeignOrigin;
+  /** The folder and branch at the source, independent of where Kestrel files it. */
+  folder?: string | null;
+  branch?: string;
+  /** Starred in the source. */
+  starred?: true;
+  /** The agent's own id for it, as `AgentForeign.list` gave it. */
+  id: string;
+  /** When it was imported, ms since 1970. */
+  at: number;
+  /** The import it came in with: Undo of that import removes exactly the sessions that carry its id. */
+  importId: string;
+  /** When the user first sent a message in it and it became an ordinary session (step 6); absent until then. */
+  continuedAt?: number;
+  /**
+   * When it was filed: put by the user or an agent into a project, or with the sessions of no project
+   * (issue 96; Matt, 2026-11-28). Being matched to a project by its folder at import is not filing.
+   * Absent until then, and again after the filing is undone.
+   */
+  filedAt?: number;
+  /**
+   * When Kestrel knew whether the source was compacted (the import marks it; a session imported before
+   * 2026-11-29 is looked at once, when it is opened: import/compaction-markers.ts). Absent until then.
+   */
+  compactionChecked?: number;
 }
 
 /**
@@ -403,6 +446,41 @@ export interface StartedSession {
   kind: LinkKind | 'spawn';
 }
 
+/**
+ * The card at the end of what an import brought in (docs/designs/import.md, "The card"): where it came
+ * from, when it was imported, and where it was started. Everything above it happened elsewhere.
+ */
+export interface ImportedCard {
+  origin: ForeignOrigin;
+  /** When it was imported, ms since 1970. */
+  importedAt: number;
+  /** When the source session was started, ms since 1970. */
+  startedAt: number;
+  folder?: string;
+  branch?: string;
+  /** A claude.ai chat: what the export did not carry (shared/imported-conversation.ts). Added 2026-11-28. */
+  notCarried?: NotCarried;
+  /** On the session that carries an imported claude.ai chat on (design section 8): that chat. Added 2026-11-28. */
+  carriesOn?: { sessionId: string; title: string };
+  /** On that session: how many of the chat's first messages were cut from the attached file, too long for one. */
+  cutMessages?: number;
+}
+
+/**
+ * Where an agent compacted an imported conversation (docs/designs/import.md, section 3, "A compacted
+ * conversation"): what the agent's interface gives starts here, and the messages before it were not brought
+ * in. The agent's summary of them is a Markdown file of the session, kept by the import (Matt, 2026-11-29),
+ * which the marker opens in a tab; the marker's message carries it as an attachment, so it is held on
+ * Kestrel Connect as any file of a session is. Drawn grey, as the import card is.
+ */
+export interface CompactedCard {
+  agent: Agent;
+  /** The summary's file on the computer that imported it, as a `send_file` card names one. Absent when it could not be kept. */
+  summary?: FileCard;
+  /** The summary was longer than Kestrel keeps (`COMPACT_SUMMARY_MAX`) and its end was cut. */
+  cut?: true;
+}
+
 export interface ChatMessage {
   /** Present on real sessions; streaming updates replace the message with the same id. */
   id?: string;
@@ -430,6 +508,10 @@ export interface ChatMessage {
   reviewEnd?: ReviewEnd;
   /** A session this one started, at the point it started it; the row shows that session's state as it is now. */
   started?: StartedSession;
+  /** The import card, the last thing an import brought in (`ImportedCard`). Added 2026-11-28; absent from older servers. */
+  imported?: ImportedCard;
+  /** A compaction's marker in an imported conversation (`CompactedCard`). Added 2026-11-29; absent from older servers. */
+  compacted?: CompactedCard;
   /** Pictures a tool returned (a screenshot, an image it read), by file name under the session's media folder. */
   images?: string[];
   /** When a picture message first appeared, ms since 1970: close-together pictures are grouped by it (shared/conversation-folds.ts). Older messages have none. */
@@ -533,6 +615,11 @@ export interface SessionDetail {
   kestrelTools: 'connected' | 'missing' | 'unknown';
   /** Names of Kestrel tools the agent did not have, when `kestrelTools` is `missing`. */
   kestrelMissing?: string[];
+  /**
+   * What of its project's instructions and files the agent was not given at its last start, and where it is
+   * ("Its files are on Mac mini."; project-material/across.ts, issue 92). Absent or empty: nothing is missing.
+   */
+  projectMissing?: string[];
   /** Kestrel's own MCP servers in this session, as the agent reported them at its last start (shared/mcp-servers.ts). Absent when it was handed none. */
   mcpServers?: McpServerState[];
   /** The slash commands the session's agent offers, as it last listed them (shared/slash-commands.ts). Absent until it has. */
@@ -573,6 +660,8 @@ export interface LivePatch {
   agentOutput?: string;
   kestrelTools?: SessionDetail['kestrelTools'];
   kestrelMissing?: string[];
+  /** What of its project's instructions and files the agent was not given (SessionDetail['projectMissing']). */
+  projectMissing?: string[];
   mcpServers?: McpServerState[];
   /** The slash commands the session's agent offers, as it last listed them (shared/slash-commands.ts). Absent until it has. */
   slashCommands?: SlashCommand[];

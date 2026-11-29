@@ -16,6 +16,7 @@ import type { SessionView } from '@kestrel/server/model';
 import { changesIcon, requestIcon } from '@kestrel/server/row-slot';
 import { activityAt } from '@kestrel/server/session-order';
 import { sessionCardLines } from '@kestrel/server/session-card';
+import { importedMark } from '@kestrel/server/imported-sessions';
 import { showChanges } from '../changesFocus.ts';
 import { hoverCard, type CardTarget } from '../hoverCardState.ts';
 import { AGENT_LABEL, filingMark, projectName, statusText, UNSCOPED } from '../labels.ts';
@@ -116,6 +117,7 @@ export function SessionCardBody({ session, lineage }: { session: SessionView; li
         dot: dot.label,
         note: session.note,
         mark: filingMark(session.filing.status, session.filing.discarded)?.label ?? null,
+        imported: importedMark(session),
         branch: tree?.branch ?? null,
         activityAt: activityAt(session),
       },

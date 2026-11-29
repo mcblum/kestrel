@@ -19,6 +19,8 @@ export interface SessionCardInput {
   note: string;
   /** "pending", "handed off" or "discarded" (labels.ts filingMark), or null. */
   mark: string | null;
+  /** "Imported from Claude Desktop" while it was imported and not carried on (`importedMark`), else null. */
+  imported?: string | null;
   branch: string | null;
   /** When it last did something (session-order.ts activityAt). */
   activityAt: number;
@@ -26,7 +28,7 @@ export interface SessionCardInput {
 
 export interface SessionCardLines {
   title: string;
-  /** "Kestrel · November launch", "No project". */
+  /** "Kestrel · November launch", "No project", "Kestrel · Imported from Codex". */
   place: string;
   /** "Claude · Working · New output". */
   status: string;
@@ -41,7 +43,7 @@ export interface SessionCardLines {
 const capital = (s: string): string => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
 export function sessionCardLines(input: SessionCardInput, now: number): SessionCardLines {
-  const place = [input.project ?? 'No project', input.group, input.mark ? capital(input.mark) : null].filter(Boolean).join(' · ');
+  const place = [input.project ?? 'No project', input.group, input.mark ? capital(input.mark) : null, input.imported ?? null].filter(Boolean).join(' · ');
   const dot = input.dot.toLowerCase();
   const repeats = !dot || dot.includes(input.status.toLowerCase()) || input.status.toLowerCase().includes(dot);
   const status = [input.agent, input.status, repeats ? null : input.dot].filter(Boolean).join(' · ');

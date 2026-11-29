@@ -105,7 +105,8 @@ export interface ConnectOpArgs {
    * The model, effort, fast mode and mode ride on the next message, as the window's own reply does; only a desktop may
    * send them (a phone is refused with `NEVER_REMOTE['session.model']` or `['session.permission']`), never Bypass.
    */
-  'session.reply': { sessionId: string; text: string; draftId?: string; attachments?: string[]; model?: string; permission?: PermissionLevel; effort?: string; fast?: boolean };
+  /** `agent`: the agent chosen in the box of an imported claude.ai chat, whose first message starts a new session with it (design import.md, section 8); ignored for any other session. */
+  'session.reply': { sessionId: string; text: string; draftId?: string; attachments?: string[]; model?: string; permission?: PermissionLevel; effort?: string; fast?: boolean; agent?: Agent };
   /** `confirmed`: the person confirmed, on that device, a choice that asks first (issue 74); refused without it. */
   'session.answer': { sessionId: string; requestId: string; optionId?: string; text?: string; answers?: Record<string, string>; confirmed?: boolean };
   'session.stop': { sessionId: string };
@@ -367,7 +368,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   },
   'session.reply': {
     mapsTo: 'POST /api/sessions/:id/reply (the model, effort, fast mode and mode from a desktop only, never Bypass)',
-    fields: ['sessionId', 'text', 'draftId', 'attachments', 'model', 'permission', 'effort', 'fast'],
+    fields: ['sessionId', 'text', 'draftId', 'attachments', 'model', 'permission', 'effort', 'fast', 'agent'],
     check: (a) => {
       if (a.permission === 'bypass') return fail(BYPASS_FROM_ELSEWHERE);
       const f = files(a);
@@ -379,6 +380,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
         permission: optional(a, 'permission', (b, field) => (isPermissionLevel(b[field]) ? { ok: true as const, value: b[field] as PermissionLevel } : fail(`${field} must be a mode: ask, auto, edits, plan or readonly.`))),
         effort: optional(a, 'effort', (b, field) => (typeof b[field] === 'string' && EFFORT.test(b[field] as string) ? { ok: true, value: b[field] as string } : fail(`${field} must be a level name such as low, medium or high, or empty for the default.`))),
         fast: optional(a, 'fast', flag),
+        agent: optional(a, 'agent', oneOf(SELECTABLE_AGENTS)),
       });
     },
   },

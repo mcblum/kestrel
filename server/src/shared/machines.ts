@@ -213,6 +213,7 @@ export function asRemotePatch(raw: unknown): LivePatch | null {
     ...(r.subagentsAfter === null || typeof r.subagentsAfter === 'string' ? { subagentsAfter: r.subagentsAfter } : {}),
     ...(r.kestrelTools === 'connected' || r.kestrelTools === 'missing' || r.kestrelTools === 'unknown' ? { kestrelTools: r.kestrelTools } : {}),
     ...(Array.isArray(r.kestrelMissing) ? { kestrelMissing: r.kestrelMissing.filter((x): x is string => typeof x === 'string') } : {}),
+    ...(Array.isArray(r.projectMissing) ? { projectMissing: r.projectMissing.filter((x): x is string => typeof x === 'string' && x.length <= 1000).slice(0, 20) } : {}),
     ...list('subagents'),
     ...list('backgroundTasks'),
     ...list('commands'),

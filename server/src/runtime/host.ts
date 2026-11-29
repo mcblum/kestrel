@@ -10,6 +10,8 @@ import type { ProjectEnvPrefs } from '../project-env/prefs.ts';
 import type { ScriptsHost } from './project-scripts.ts';
 import type { AgentAdapter, AgentEvent, KestrelToolHost, StartOptions } from '../agents/types.ts';
 import type { AttachmentStore } from '../attachments/store.ts';
+import type { AccountMaterial } from '../project-material/across.ts';
+import type { ProjectFileStore } from '../project-material/files.ts';
 import type { BaseRefresh } from '../base-refresh.ts';
 import type { BrowserTools } from '../browser-tools.ts';
 import type { CommitSigning } from '../commit-signing/prefs.ts';
@@ -50,6 +52,10 @@ export interface RuntimeHost {
   readonly background: BackgroundWork;
   readonly commands: Commands;
   readonly attachments: AttachmentStore;
+  /** Each project's files (project-material/files.ts): readable by its sessions, named in their standing instruction. */
+  readonly projectFiles: ProjectFileStore;
+  /** A project's instructions and files across the account's computers (project-material/across.ts): what a session is told. */
+  readonly accountMaterial: AccountMaterial;
   readonly delegation: Delegation;
   /** Kestrel's own steps waiting on a card, stored so they survive a restart (runtime/steps.ts). */
   readonly steps: WaitingSteps;

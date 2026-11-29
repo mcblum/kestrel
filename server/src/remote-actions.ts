@@ -222,7 +222,8 @@ export const sendPictures = (machine: Machine, body: Body, deps: RemoteActionDep
  * once the message went, so a refused or unreached reply keeps its files in the box.
  */
 async function reply(machine: Machine, sessionId: string, body: Body, deps: RemoteActionDeps): Promise<ActionAnswer> {
-  const change = given(body, ['model', 'permission', 'effort', 'fast']);
+  // `agent`: the box of an imported claude.ai chat there picks the agent of the session its first message starts.
+  const change = given(body, ['model', 'permission', 'effort', 'fast', 'agent']);
   const checked = checkRequest({ op: 'session.reply', args: { sessionId, text: typeof body.text === 'string' && body.text.trim() ? body.text : 'x', ...change } });
   if (!checked.ok) return { status: 400, body: { error: checked.reason } };
   const files = await sendFiles(machine, body, deps, true);

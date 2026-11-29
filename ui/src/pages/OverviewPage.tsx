@@ -22,6 +22,8 @@ import { ActivityGarden } from './ActivityGarden.tsx';
 import { PageHeader } from './PageHeader.tsx';
 import { ProjectTiles } from './ProjectTiles.tsx';
 import { ProjectsOnboarding } from './ProjectsOnboarding.tsx';
+import { ImportOnboarding } from './ImportOnboarding.tsx';
+import { showsImportOnboarding } from './overviewOnboarding.ts';
 import { StarterSurface } from './StarterSurface.tsx';
 import { SessionTable } from './SessionTable.tsx';
 import './overview.css';
@@ -81,6 +83,7 @@ export function OverviewPage({ workspace }: { workspace: WorkspaceState }) {
   </div>;
   const seen = useApp((s) => s.seen);
   const pullRequests = useApp((s) => s.pullRequests);
+  const showImport = useApp((s) => s.workspace !== null && showsImportOnboarding(s.workspace));
   const listed = useMemo(() => workspace.sessions.filter((s) => inView(s, { kind: 'overview' })), [workspace.sessions]);
   // Idle sessions whose pull request needs the user (its checks failed): listed under Needs you.
   const attentionPrefs = useAttentionPrefs();
@@ -94,14 +97,19 @@ export function OverviewPage({ workspace }: { workspace: WorkspaceState }) {
   if (visual) {
     content = <SessionCanvas sessions={listed} workspace={workspace} needs={rows['needs-you']} />;
   } else if (empty === 'first-session') {
+    const showProjects = workspace.projects.length === 0;
     content = (
       <div className="page column">
         <section className="page-section">
           <h2>What will you build today?</h2>
           <div className="page-head-line">Start in a project, or explore an idea without one.</div>
         </section>
-        {/* First run: the projects come first, several at once. */}
-        {workspace.projects.length === 0 && <ProjectsOnboarding />}
+        {(showProjects || showImport) && (
+          <div className="overview-onboarding">
+            {showProjects && <ProjectsOnboarding />}
+            {showImport && <ImportOnboarding />}
+          </div>
+        )}
         <StarterSurface />
         <ProjectTiles projects={workspace.projects} onAddProject={addProject} onAddFromFolder={() => openCreateProject(false, true)} />
       </div>
