@@ -128,6 +128,7 @@ export function SessionCanvas({ sessions, workspace, needs }: {
         <strong title={size === 'comfortable' ? s.title : undefined}>{s.title}</strong>
         {(waiting || running) && s.note && <span className="canvas-note" title={s.note}>{s.note}</span>}
         <span className="canvas-state">{running ? <span className="working-pulse" aria-hidden /> : <Icon size={13}/>}{waiting ? 'Needs you' : statusText(s)}{unread && !waiting && ' · Unread'}</span>
+        {running && <span className="canvas-working-border" aria-hidden />}
       </button>
       {node.children.length > 0 && <ul>{node.children.map(child => branch(child))}</ul>}
     </li>;

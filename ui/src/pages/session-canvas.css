@@ -79,6 +79,7 @@
 }
 .kestrel .canvas-card {
   --tone: var(--s-muted);
+  --card-radius: 12px;
   position: relative;
   box-sizing: border-box;
   width: 100%;
@@ -94,7 +95,7 @@
   color: var(--s-ink);
   padding: var(--card-padding);
   border: 1px solid color-mix(in srgb, var(--tone) 30%, var(--s-line));
-  border-radius: 12px;
+  border-radius: var(--card-radius);
   background: linear-gradient(125deg, color-mix(in srgb, var(--tone) 5%, var(--s-paper)), var(--s-paper) 75%);
   box-shadow: 0 3px 10px #0000000c;
   cursor: pointer;
@@ -127,12 +128,57 @@
 .canvas-grid[data-focus=attention] li:has(> .canvas-card:not([data-state=attention])) {
   --elbow-line: color-mix(in srgb, var(--s-muted) 16%, transparent);
 }
+/* Start at the card's outer edge, one pixel outside its padding box. */
+.canvas-card[data-state=working] > .canvas-working-border {
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+  border: 1px solid var(--s-accent);
+  border-radius: inherit;
+  opacity: .42;
+}
 @media (prefers-reduced-motion: no-preference) {
+  @supports (mask-composite: exclude) and (offset-path: inset(1px round 12px)) {
+    .canvas-card[data-state=working] > .canvas-working-border {
+      --working-stroke: 1.5px;
+      border: 0;
+      padding: var(--working-stroke);
+      mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      mask-composite: exclude;
+    }
+    .canvas-card[data-state=working] > .canvas-working-border::before,
+    .canvas-card[data-state=working] > .canvas-working-border::after {
+      content: "";
+      position: absolute;
+      inset: 0 auto auto 0;
+      width: var(--glow-size, 36px);
+      height: var(--glow-size, 36px);
+      background: radial-gradient(closest-side, var(--s-accent),
+        color-mix(in srgb, var(--s-accent) var(--glow-fade, 32%), transparent) 60%, transparent);
+      /* Travel along the center of the masked stroke. */
+      offset-path: inset(calc(var(--working-stroke) / 2) round calc(var(--card-radius) - var(--working-stroke) / 2));
+      offset-anchor: center;
+      offset-rotate: 0deg;
+      will-change: transform;
+      animation: canvas-working-border 7.2s linear infinite var(--working-delay, 0s);
+    }
+    .canvas-card[data-state=working] > .canvas-working-border::before {
+      /* Keep the softer tail a fixed distance behind the head on either card size. */
+      --glow-size: 52px;
+      --glow-fade: 60%;
+      --working-offset: -22px;
+      opacity: .58;
+    }
+    .canvas-grid li:nth-child(3n + 2) > .canvas-card > .canvas-working-border { --working-delay: -2.4s; }
+    .canvas-grid li:nth-child(3n) > .canvas-card > .canvas-working-border { --working-delay: -4.8s; }
+    @keyframes canvas-working-border {
+      from { offset-distance: var(--working-offset, 0px); }
+      to { offset-distance: calc(100% + var(--working-offset, 0px)); }
+    }
+  }
   .canvas-card { transition: opacity 180ms ease-out, border-color 180ms ease-out, box-shadow 180ms ease-out; }
   .canvas-grid li > ul > li::before, .canvas-grid li > ul > li::after { transition: opacity 180ms ease-out, border-color 180ms ease-out; }
   .canvas-grid > .canvas-tree-moving li::before, .canvas-grid > .canvas-tree-moving li::after { opacity: 0; transition-duration: 80ms; }
-  .canvas-card[data-state=working]::after { content: ""; position: absolute; inset: -1px; pointer-events: none; border-radius: inherit; box-shadow: 0 0 0 2px color-mix(in srgb, var(--s-muted) 22%, transparent); animation: canvas-pulse 3s ease-in-out infinite alternate; }
-  @keyframes canvas-pulse { from { opacity: .05; } to { opacity: .85; } }
 }
 .canvas-filter, .canvas-filter-group { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .canvas-filter { align-items: start; gap: 8px 16px; margin-bottom: 9px; }
