@@ -31,6 +31,8 @@ export interface WatchElsewhereDeps {
 }
 
 export class WatchElsewhere {
+  /** What the server's `Background` names while it is busy (background/registry.ts). */
+  readonly name = 'watch-elsewhere';
   /** Sessions some window watches that run on another computer, whose snapshot was asked. */
   private readonly watched = new Set<string>();
   private readonly pending = new Set<Promise<unknown>>();
@@ -91,9 +93,22 @@ export class WatchElsewhere {
     if (found && this.deps.isWatched(sessionId)) await this.track(this.deps.readConversation(found));
   }
 
-  /** Resolves when the snapshots and reads under way are answered. For tests. */
+  /** Whether a snapshot, a read or a listener's watch is under way. */
+  busy(): boolean {
+    return this.pending.size > 0;
+  }
+
+  /** Resolves when the snapshots, reads and listeners' watches under way are answered (quiesce() waits on it). */
   async settled(): Promise<void> {
-    while (this.pending.size > 0) await Promise.all(this.pending);
+    while (this.pending.size > 0) await Promise.allSettled(this.pending);
+  }
+
+  /**
+   * Work set going by a listener (`made`, `rewatch`), which nobody awaits: tracked until it ends, so quiesce() waits
+   * for it, and a failure is said in the log, never left unhandled.
+   */
+  background(work: Promise<unknown>): void {
+    void this.track(work).catch((error: unknown) => console.error('[kestrel] could not watch a session on another computer', error));
   }
 
   private track<T>(p: Promise<T>): Promise<T> {

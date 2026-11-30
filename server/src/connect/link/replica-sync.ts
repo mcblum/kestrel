@@ -19,6 +19,8 @@ import { asAccountChunk, asHeadRecord, chunksToRead, conversationStamp, headLabe
 import { openRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi } from './held-api.ts';
+import type { Background } from '../../background/registry.ts';
+import { Runner, type Timers } from '../../background/runner.ts';
 
 /** Shorter than the service keeps deletes (30 days), so one is never missed. */
 export const WHOLE_AFTER_MS = 25 * 24 * 60 * 60 * 1000;
@@ -47,6 +49,9 @@ export interface ReplicaSyncDeps {
   now?(): number;
   /** Run before each read of the heads: what was seen is read first, so a session arrives already seen (seen-sync.ts). */
   before?(): Promise<void>;
+  /** The server's background registry (workspace.background); absent in a test of this alone. */
+  registry?: Background | null;
+  timers?: Timers;
 }
 
 /** A remote conversation as it can be shown now. `current` is false when the stored copy may be behind. */
@@ -61,16 +66,32 @@ export interface RemoteConversation {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export class ReplicaSync {
-  private running: Promise<void> | null = null;
-  private again = false;
-  private closed = false;
+  /** One read of the heads at a time; one asked for during one runs after it. */
+  private readonly reader: Runner;
+  /** One prefetch round at a time; one asked for during one runs after it. */
+  private readonly prefetcher: Runner;
   private readonly fetching = new Map<string, Promise<boolean>>();
-  private prefetching: Promise<void> | null = null;
-  private prefetchAgain = false;
   /** A pass has read the heads since this computer started or signed in: the replica says which sessions exist. */
   private current = false;
 
-  constructor(private readonly deps: ReplicaSyncDeps) {}
+  constructor(private readonly deps: ReplicaSyncDeps) {
+    const shared = { registry: deps.registry ?? null, ...(deps.timers ? { timers: deps.timers } : {}) };
+    this.reader = new Runner({
+      ...shared,
+      name: 'replica-sync', answer: 'under-way',
+      // Not tried again on a timer: the next notice, or the link coming back, reads from the same place.
+      failure: "could not read the account's other computers",
+      pass: async (_arg, ctx) => {
+        try {
+          await this.pass();
+        } finally {
+          // Prefetched after a pass that nothing came after; the pass asked for meanwhile prefetches when it ends.
+          if (!ctx.superseded) this.prefetch();
+        }
+      },
+    });
+    this.prefetcher = new Runner({ ...shared, name: 'replica-prefetch', answer: 'under-way', failure: "could not read the account's conversations", pass: () => this.prefetchRound() });
+  }
 
   /** Whether the heads have been read in this run, so what is not among them is really gone. */
   headsRead(): boolean {
@@ -79,27 +100,12 @@ export class ReplicaSync {
 
   /** Reads the feed now: the link came up, the service said something changed, the account's devices changed. */
   kick(): void {
-    if (this.closed) return;
-    void this.run();
+    void this.reader.run();
   }
 
   /** One pass, one at a time; a pass asked for during one runs after it. */
   run(): Promise<void> {
-    if (this.running) {
-      this.again = true;
-      return this.running;
-    }
-    this.running = this.pass()
-      // Not tried again on a timer: the next notice, or the link coming back, reads from the same place.
-      .catch((error: unknown) => console.error(`[kestrel] could not read the account's other computers: ${message(error)}`))
-      .finally(() => {
-        this.running = null;
-        if (this.again) {
-          this.again = false;
-          this.kick();
-        } else this.prefetch();
-      });
-    return this.running;
+    return this.reader.run();
   }
 
   /**
@@ -108,25 +114,12 @@ export class ReplicaSync {
    * the feed: nothing is polled. A conversation whose stamp matches is not read again.
    */
   prefetch(): void {
-    if (this.closed) return;
-    if (this.prefetching) {
-      this.prefetchAgain = true;
-      return;
-    }
-    this.prefetching = this.prefetchRound()
-      .catch((error: unknown) => console.error(`[kestrel] could not read the account's conversations: ${message(error)}`))
-      .finally(() => {
-        this.prefetching = null;
-        if (this.prefetchAgain) {
-          this.prefetchAgain = false;
-          this.prefetch();
-        }
-      });
+    void this.prefetcher.run();
   }
 
   /** Resolves when the background reading under way (and any asked for meanwhile) is done. For tests and the dev seed. */
   async settled(): Promise<void> {
-    while (this.running || this.prefetching) await (this.running ?? this.prefetching);
+    while (this.reader.busy() || this.prefetcher.busy()) await Promise.all([this.reader.settled(), this.prefetcher.settled()]);
   }
 
   private async prefetchRound(): Promise<void> {
@@ -137,7 +130,7 @@ export class ReplicaSync {
     const worker = async () => {
       for (let head = behind.shift(); head; head = behind.shift()) {
         // The link went down or the person signed out: the next pass starts again where the copies stand.
-        if (this.closed || !this.deps.api() || !this.deps.key()) return;
+        if (this.prefetcher.closed || !this.deps.api() || !this.deps.key()) return;
         await this.fetchOnce(head).catch((error: unknown) => console.error(`[kestrel] could not read a conversation from the account: ${message(error)}`));
       }
     };
@@ -245,15 +238,13 @@ export class ReplicaSync {
 
   /** Signed out: nothing of the account stays. */
   async forget(): Promise<void> {
-    await this.running?.catch(() => undefined);
-    await this.prefetching;
+    await this.reader.passEnded();
+    await this.prefetcher.passEnded();
     this.current = false;
     await this.deps.replica.clear();
   }
 
   async close(): Promise<void> {
-    this.closed = true;
-    await this.running?.catch(() => undefined);
-    await this.prefetching;
+    await Promise.all([this.reader.close(), this.prefetcher.close()]);
   }
 }

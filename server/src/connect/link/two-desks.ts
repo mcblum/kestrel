@@ -13,7 +13,7 @@ import { memoryPersistence } from '../../persistence/memory.ts';
 import { createProject } from '../../project-store.ts';
 import { SessionRuntime } from '../../runtime.ts';
 import { memorySettings } from '../../suggestions/prefs.ts';
-import { FakeAgents, until } from '../../test-agent.ts';
+import { FakeAgents, quiesce, quiesceWith, until } from '../../test-agent.ts';
 import { Workspace } from '../../workspace.ts';
 import { detailsSources } from '../../details-api.ts';
 import { sessionRoutes } from '../../session-routes.ts';
@@ -58,6 +58,7 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
   const lists = connectLists(runtime.reviewPrefs, null, null, { store: details.store, prefs: runtime.gitPrefs, workspace });
   await settings.putSetting(CONNECT_PREFS_KEY, JSON.stringify({ enabled: true }));
   const desk = new KestrelConnect({
+    background: workspace.background,
     vault: memoryVault({ tokens: tokensFor(0, Date.now()), device: null }),
     identity: new FakeIdentity(),
     service,
@@ -85,12 +86,8 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
   cleanup.push(wireElsewhere(runtime, workspace, desk));
   // As start-server.ts does: the account's archives of this computer's sessions are carried out by its own archive.
   workspace.arrangement.attachArchives({ archive: (id) => runtime.archiveSession(id), restore: (id) => workspace.setArchived('session', id, false) });
-  const settle = async () => {
-    for (let i = 0; i < 4; i++) {
-      await fake.settled();
-      for (const s of (await workspace.state()).sessions) await runtime.idle(s.id);
-    }
-  };
+  /** This desk's turns and session chains waited out; its debounced uploads are left for the test to run (test-agent.ts `quiesceWith`). */
+  const settle = () => quiesceWith({ debounces: 'leave' }, workspace, fake);
   return { workspace, runtime, fake, desk, settings, settle, page, id: () => desk.device()!.id };
 }
 
@@ -116,7 +113,9 @@ export async function account(setup: { laptop?: ConnectDeps['setup']; mini?: Con
   const second = laptop.desk.view().requests.find((r) => r.id === request.id)!.code!;
   await mini.desk.confirmJoin(second);
   await until(() => mini.desk.keys.ready() !== null && laptop.desk.keys.member(mini.id()) !== null && mini.desk.keys.member(laptop.id()) !== null, 'each is in the other’s keyring');
-  return { service, relay, laptop, mini };
+  /** Both desks' background work waited out together, until neither has any (test-agent.ts `quiesce`). */
+  const quiet = () => quiesce(laptop.workspace, laptop.fake, mini.workspace, mini.fake);
+  return { service, relay, laptop, mini, quiesce: quiet };
 }
 
 export type Desk = Awaited<ReturnType<typeof newDesk>>;

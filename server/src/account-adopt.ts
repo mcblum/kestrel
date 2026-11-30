@@ -7,11 +7,15 @@
 // repositories already added are remembered in a setting.
 import type { Project, WorkspaceState } from './model.ts';
 import type { FolderHere } from './account-project-here.ts';
+import type { Background } from './background/registry.ts';
+import { Runner } from './background/runner.ts';
 
 /** The setting the repositories added this way are kept under: a JSON array of repository keys. */
 export const ADOPTED_KEY = 'account-adopted';
 
 export interface AdoptDeps {
+  /** The server's background registry (workspace.background); absent in a test of this alone. */
+  registry?: Background | null;
   view(): Promise<Pick<WorkspaceState, 'projects'>>;
   find(project: Project): Promise<FolderHere | null>;
   /** Adds the folder as a project of that name; throws when it cannot (the name is taken, the folder is held). */
@@ -41,26 +45,38 @@ function keysOf(json: string | null): string[] {
 
 export class AdoptHere {
   private looked = '';
-  private running: Promise<string[]> | null = null;
-  private again = false;
+  /** One look at a time; one asked for during one runs after it. */
+  private readonly runner: Runner;
+  /** The names the last look added. */
+  private added: string[] = [];
 
-  constructor(private readonly deps: AdoptDeps) {}
-
-  /** Looks again if the projects this computer lacks are not the ones last looked for. The names added. */
-  check(): Promise<string[]> {
-    if (this.running) {
-      this.again = true;
-      return this.running;
-    }
-    const run = this.once().finally(() => {
-      this.running = null;
-      if (this.again) {
-        this.again = false;
-        void this.check().catch(() => undefined);
-      }
+  constructor(private readonly deps: AdoptDeps) {
+    this.runner = new Runner({
+      name: 'adopt-here', answer: 'under-way',
+      failure: 'could not look for projects already on this computer',
+      // Set when the look ends, never at its start: the look queued after this one starts before this one's caller reads it.
+      pass: async () => {
+        try {
+          this.added = await this.once();
+        } catch (error) {
+          this.added = [];
+          throw error;
+        }
+      },
+      onError: (error) => console.error('[kestrel] could not look for projects already on this computer', error),
+      registry: deps.registry ?? null,
     });
-    this.running = run;
-    return run;
+  }
+
+  /** Looks again if the projects this computer lacks are not the ones last looked for. The names the look that answers it added; never rejects. */
+  async check(): Promise<string[]> {
+    await this.runner.run();
+    return this.added;
+  }
+
+  /** Resolves when no look is running or queued. */
+  settled(): Promise<void> {
+    return this.runner.settled();
   }
 
   private async once(): Promise<string[]> {

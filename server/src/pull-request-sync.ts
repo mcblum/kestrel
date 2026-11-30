@@ -14,6 +14,7 @@ import { sessionLookup, type DetailsSources } from './details-api.ts';
 import { LOOKUP_CONCURRENCY, mapLimited } from './pull-request-list-api.ts';
 import type { SessionState } from './model.ts';
 import type { Workspace } from './workspace.ts';
+import { Runner } from './background/runner.ts';
 
 export const CHECK_MS = 5_000;
 /** How soon after a workspace change the sessions are checked: changes come in bursts. */
@@ -27,8 +28,6 @@ export interface PullRequestSync {
 
 export function syncPullRequests(workspace: Workspace, sources: DetailsSources, sample: boolean, watched: () => boolean, watching: (sessionId: string) => boolean = () => false, kept: (sessionId: string) => boolean = () => false): PullRequestSync {
   const seen = new Map<string, { updatedAt: number; state: SessionState }>();
-  let running: Promise<void> | null = null;
-  let again = false;
 
   const once = async () => {
     const state = await workspace.state();
@@ -45,30 +44,17 @@ export function syncPullRequests(workspace: Workspace, sources: DetailsSources, 
     if (watched()) await sources.store.tick(watching, kept);
   };
 
-  const check = (): Promise<void> => {
-    if (running) {
-      again = true;
-      return running;
-    }
-    running = once()
-      .catch((error: unknown) => console.error('[kestrel] could not check pull requests', error))
-      .finally(() => {
-        running = null;
-        if (again) {
-          again = false;
-          void check();
-        }
-      });
-    return running;
-  };
-
-  let soon: NodeJS.Timeout | null = null;
-  const unsubscribe = workspace.onChange(() => {
-    soon ??= setTimeout(() => {
-      soon = null;
-      void check();
-    }, CHANGE_DELAY_MS);
+  // One check at a time; one asked for during one runs after it.
+  const runner = new Runner({
+    name: 'pull-request-sync', answer: 'under-way',
+    failure: 'could not check pull requests',
+    pass: once,
+    onError: (error) => console.error('[kestrel] could not check pull requests', error),
+    registry: workspace.background,
   });
+  const check = (): Promise<void> => runner.run();
+
+  const unsubscribe = workspace.onChange(() => runner.later(CHANGE_DELAY_MS));
   const timer = setInterval(() => void check(), CHECK_MS);
   void check();
 
@@ -76,8 +62,8 @@ export function syncPullRequests(workspace: Workspace, sources: DetailsSources, 
     check,
     stop: () => {
       clearInterval(timer);
-      if (soon) clearTimeout(soon);
       unsubscribe();
+      void runner.close();
     },
   };
 }

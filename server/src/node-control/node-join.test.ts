@@ -20,7 +20,7 @@ import { SessionRuntime } from '../runtime.ts';
 import { JOIN_NEXT } from '../shared/node-commands.ts';
 import { nodeStatusOf, REMOVED_NODE, statusLines } from '../shared/node-status.ts';
 import { memorySettings } from '../suggestions/prefs.ts';
-import { FakeAgents, until } from '../test-agent.ts';
+import { FakeAgents, type Quiescent, until, whenQuiet } from '../test-agent.ts';
 import { Workspace } from '../workspace.ts';
 import { listenControl, type ControlSocket } from './control-socket.ts';
 import { applyNodeDefaults } from './defaults.ts';
@@ -28,6 +28,14 @@ import { runJoinClient, STOPPED_EXIT } from './join-client.ts';
 import { joinFlow } from './join-flow.ts';
 import { nodeSocketPath } from './socket-path.ts';
 import { connectStatusOf } from './start-node.ts';
+
+/** Every server and agent of the test: what `quiet` waits out. */
+let quiets: Quiescent[] = [];
+beforeEach(() => {
+  quiets = [];
+});
+/** The background work waited out, then `check` must hold (test-agent.ts `whenQuiet`). */
+const quiet = (check: () => boolean | Promise<boolean>, what = 'condition') => whenQuiet(check, what, ...quiets);
 
 const NODE = 'Worker node 1';
 let dir: string;
@@ -52,7 +60,7 @@ async function setup() {
   const service = new FakeService();
   const relay = new FakeRelay(service);
   const laptop = await newDesk(service, relay, 'MacBook Pro');
-  await until(() => laptop.desk.keys.ready() !== null, 'the account key is made');
+  await quiet(() => laptop.desk.keys.ready() !== null, 'the account key is made');
   // Every socket the node opens is wired to the relay as it opens.
   wiring = setInterval(() => relay.wire(), 5);
   const identity = new FakeIdentity();
@@ -63,7 +71,8 @@ async function setup() {
   const runtime = new SessionRuntime(workspace, adapters, realpathSync(mkdtempSync(join(tmpdir(), 'kn-run-'))));
   const settings = memorySettings();
   await applyNodeDefaults(settings);
-  const connect = new KestrelConnect({ kind: 'node', vault: memoryVault(undefined, 'file'), identity, service, settings, computerName: NODE, here: NODE, callTimeoutMs: 400, dispatch: (deviceId, send, desk) => new ConnectDispatcher({ workspace, runtime, deviceId, here: NODE, send, desk, keptOff: () => [] }) });
+  quiets.push(laptop.workspace, laptop.fake, workspace, fake);
+  const connect = new KestrelConnect({ background: workspace.background, kind: 'node', vault: memoryVault(undefined, 'file'), identity, service, settings, computerName: NODE, here: NODE, callTimeoutMs: 400, dispatch: (deviceId, send, desk) => new ConnectDispatcher({ workspace, runtime, deviceId, here: NODE, send, desk, keptOff: () => [] }) });
   node = connect;
   await connect.start();
   control = await listenControl(nodeSocketPath(dir), { status: async () => Promise.reject(new Error('not in this test')), stop: () => undefined, join: (io, signal) => joinFlow(connect, io, signal), uninstall: async () => ({ ok: false, reason: 'not in this test' }), agents: async () => [], git: async () => ({ name: 'n', repositories: [], others: [], accountUnknown: null, othersUnknown: null }) });
@@ -94,7 +103,7 @@ async function signInAndAsk(s: Setup, t: ReturnType<typeof terminal>) {
 /** The laptop opens the request and reads the code the node shows in the terminal. */
 async function openAndReadCode(laptop: Desk, id: string, t: ReturnType<typeof terminal>): Promise<string> {
   laptop.desk.openRequest(id);
-  await until(() => t.said(/^ {7}\d{3} \d{3}$/) !== undefined, 'the node shows the first code');
+  await quiet(() => t.said(/^ {7}\d{3} \d{3}$/) !== undefined, 'the node shows the first code');
   return t.said(/^ {7}\d{3} \d{3}$/)!.trim();
 }
 
@@ -104,14 +113,14 @@ describe('kestrel node join', () => {
     const s = await setup();
     let second: string | null = null;
     const t = terminal(s.path, async () => {
-      await until(() => second !== null, 'the laptop shows the second code');
+      await quiet(() => second !== null, 'the laptop shows the second code');
       return second!;
     });
     // Act: sign in, then the person types the node's code on the laptop and the laptop's code on the node.
     const request = await signInAndAsk(s, t);
     const first = await openAndReadCode(s.laptop, request.id, t);
     await s.laptop.desk.typeCode(request.id, first);
-    await until(() => s.laptop.desk.view().requests.find((r) => r.id === request.id)?.code != null, 'the laptop shows the second code');
+    await quiet(() => s.laptop.desk.view().requests.find((r) => r.id === request.id)?.code != null, 'the laptop shows the second code');
     second = s.laptop.desk.view().requests.find((r) => r.id === request.id)!.code;
     const code = await t.done;
     // Assert
@@ -132,8 +141,8 @@ describe('kestrel node join', () => {
     expect(request).toMatchObject({ name: NODE, kind: 'node' });
     expect(s.service.held.devices.get(nodeId)?.kind).toBe('node');
     expect(s.node.inAccount()).toBe(true);
-    await until(() => s.laptop.desk.keys.device(nodeId)?.kind === 'node', 'the laptop’s keyring lists the node as a node');
-    await until(() => s.laptop.desk.view().devices.some((d) => d.id === nodeId && d.kind === 'node' && d.inAccount), 'the laptop’s device list shows the node');
+    await quiet(() => s.laptop.desk.keys.device(nodeId)?.kind === 'node', 'the laptop’s keyring lists the node as a node');
+    await quiet(() => s.laptop.desk.view().devices.some((d) => d.id === nodeId && d.kind === 'node' && d.inAccount), 'the laptop’s device list shows the node');
     expect(s.laptop.desk.otherComputers()).toEqual([{ id: nodeId, name: NODE }]);
     // Nothing secret was printed: only the sign-in code and the two six-digit codes.
     expect(t.lines.join('\n')).not.toMatch(/access-|refresh-|device-code|verifier|PRIVATE KEY/);
@@ -143,15 +152,15 @@ describe('kestrel node join', () => {
     const s = await setup();
     let second: string | null = null;
     const t = terminal(s.path, async () => {
-      await until(() => second !== null, 'second code');
+      await quiet(() => second !== null, 'second code');
       return second!;
     });
     const request = await signInAndAsk(s, t);
     await s.laptop.desk.typeCode(request.id, await openAndReadCode(s.laptop, request.id, t));
-    await until(() => s.laptop.desk.view().requests[0]?.code != null, 'second code');
+    await quiet(() => s.laptop.desk.view().requests[0]?.code != null, 'second code');
     second = s.laptop.desk.view().requests[0]!.code;
     expect(await t.done).toBe(0);
-    await until(() => s.laptop.desk.keys.member(s.node.device()!.id) !== null && s.node.keys.member(s.laptop.id()) !== null, 'each is in the other’s keyring');
+    await quiet(() => s.laptop.desk.keys.member(s.node.device()!.id) !== null && s.node.keys.member(s.laptop.id()) !== null, 'each is in the other’s keyring');
     expect(await s.laptop.desk.remote.ask(s.node.device()!.id, 'state.read', {})).toMatchObject({ ok: true });
     expect(await s.node.remote.ask(s.laptop.id(), 'state.read', {})).toMatchObject({ ok: true });
   });
@@ -160,12 +169,12 @@ describe('kestrel node join', () => {
     const s = await setup();
     let second: string | null = null;
     const t = terminal(s.path, async () => {
-      await until(() => second !== null, 'second code');
+      await quiet(() => second !== null, 'second code');
       return second!;
     });
     const request = await signInAndAsk(s, t);
     await s.laptop.desk.typeCode(request.id, await openAndReadCode(s.laptop, request.id, t));
-    await until(() => s.laptop.desk.view().requests[0]?.code != null, 'second code');
+    await quiet(() => s.laptop.desk.view().requests[0]?.code != null, 'second code');
     second = s.laptop.desk.view().requests[0]!.code;
     expect(await t.done).toBe(0);
     const again = terminal(s.path);
@@ -222,7 +231,7 @@ describe('kestrel node join', () => {
     await until(() => signingIn.said(/WDJB-MJHT/) !== undefined, 'the sign-in code is shown');
     signingIn.stop();
     expect(await signingIn.done).toBe(STOPPED_EXIT);
-    await until(() => s.node.view().account.state === 'signed-out', 'the sign-in is cancelled');
+    await quiet(() => s.node.view().account.state === 'signed-out', 'the sign-in is cancelled');
     const polls = s.identity.polls.length;
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(s.identity.polls.length).toBe(polls);
@@ -231,7 +240,7 @@ describe('kestrel node join', () => {
     await signInAndAsk(s, asking);
     asking.stop();
     expect(await asking.done).toBe(STOPPED_EXIT);
-    await until(() => s.service.held.joins.size === 0, 'the request is withdrawn at the service');
+    await quiet(() => s.service.held.joins.size === 0, 'the request is withdrawn at the service');
   });
 });
 
@@ -241,12 +250,12 @@ describe('a node in the account', () => {
     const s = await setup();
     let second: string | null = null;
     const t = terminal(s.path, async () => {
-      await until(() => second !== null, 'second code');
+      await quiet(() => second !== null, 'second code');
       return second!;
     });
     const request = await signInAndAsk(s, t);
     await s.laptop.desk.typeCode(request.id, await openAndReadCode(s.laptop, request.id, t));
-    await until(() => s.laptop.desk.view().requests[0]?.code != null, 'second code');
+    await quiet(() => s.laptop.desk.view().requests[0]?.code != null, 'second code');
     second = s.laptop.desk.view().requests[0]!.code;
     expect(await t.done).toBe(0);
     const generation = s.service.held.generation;
@@ -267,22 +276,22 @@ describe('a node removed from the account', () => {
     const s = await setup();
     let second: string | null = null;
     const t = terminal(s.path, async () => {
-      await until(() => second !== null, 'second code');
+      await quiet(() => second !== null, 'second code');
       return second!;
     });
     const request = await signInAndAsk(s, t);
     await s.laptop.desk.typeCode(request.id, await openAndReadCode(s.laptop, request.id, t));
-    await until(() => s.laptop.desk.view().requests[0]?.code != null, 'second code');
+    await quiet(() => s.laptop.desk.view().requests[0]?.code != null, 'second code');
     second = s.laptop.desk.view().requests[0]!.code;
     expect(await t.done).toBe(0);
     const nodeId = s.node.device()!.id;
-    await until(() => s.laptop.desk.keys.member(nodeId) !== null, 'the laptop trusts the node');
+    await quiet(() => s.laptop.desk.keys.member(nodeId) !== null, 'the laptop trusts the node');
     // Act: the laptop removes it; the relay closes the node's socket as removed.
     await s.laptop.desk.removeDevice(nodeId);
     const asked = await s.node.remote.ask(s.laptop.id(), 'state.read', {});
     const sockets = s.service.sockets.length;
     s.service.sockets.filter((socket) => socket.deviceId === nodeId).at(-1)!.events.closed(4001, 'removed');
-    await until(() => s.node.wasRemoved(), 'the node hears it was removed');
+    await quiet(() => s.node.wasRemoved(), 'the node hears it was removed');
     // Assert
     expect(asked.ok).toBe(false);
     expect(s.node.inAccount()).toBe(false);
@@ -299,12 +308,12 @@ describe('a node removed from the account', () => {
     const s = await setup();
     let second: string | null = null;
     const t = terminal(s.path, async () => {
-      await until(() => second !== null, 'second code');
+      await quiet(() => second !== null, 'second code');
       return second!;
     });
     const request = await signInAndAsk(s, t);
     await s.laptop.desk.typeCode(request.id, await openAndReadCode(s.laptop, request.id, t));
-    await until(() => s.laptop.desk.view().requests[0]?.code != null, 'second code');
+    await quiet(() => s.laptop.desk.view().requests[0]?.code != null, 'second code');
     second = s.laptop.desk.view().requests[0]!.code;
     expect(await t.done).toBe(0);
     const nodeId = s.node.device()!.id;

@@ -15,6 +15,8 @@ import type { ModelPreset } from '../shared/who-does-what.ts';
 import type { Workspace } from '../workspace.ts';
 import { remoteStartsOff } from './prefs.ts';
 import { rememberedSignature, remoteStartChoices, type AgentModels, type RemoteStartChoices, type RemoteStartProject } from './session-start.ts';
+import type { Background } from '../background/registry.ts';
+import { Runner } from '../background/runner.ts';
 
 /** Everything but the agents: cheap to read, read on every pass. */
 export interface OffersSettings {
@@ -100,36 +102,23 @@ async function nodePublished(runtime: SessionRuntime): Promise<NodePublished | n
 
 /**
  * Watches a value read on each event, and calls `changed` only when it reads differently from last time. One read
- * at a time: events during a read are one more read after it. The first read only sets what "before" is.
+ * at a time: events during a read are one more read after it. The first read only sets what "before" is. A read that
+ * fails is logged and changes nothing.
  */
-function onDifference(read: () => Promise<string>, changed: () => void): () => void {
+function onDifference(name: string, read: () => Promise<string>, changed: () => void, registry: Background): { check: () => void; close: () => void } {
   let last: string | null = null;
-  let reading = false;
-  let again = false;
-  let closed = false;
-  const check = (): void => {
-    if (closed) return;
-    if (reading) {
-      again = true;
-      return;
-    }
-    reading = true;
-    read()
-      .then((now) => {
-        if (last !== null && now !== last && !closed) changed();
-        last = now;
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        reading = false;
-        if (again) {
-          again = false;
-          check();
-        }
-      });
-  };
-  check();
-  return check;
+  const runner: Runner = new Runner({
+    name,
+    failure: 'could not read what this computer offers',
+    pass: async () => {
+      const now = await read();
+      if (last !== null && now !== last && !runner.closed) changed();
+      last = now;
+    },
+    registry,
+  });
+  void runner.run();
+  return { check: () => void runner.run(), close: () => void runner.close() };
 }
 
 /** What of the projects the offers list, as text: the same for a write that changed only a session. */
@@ -146,10 +135,10 @@ export function offersWatch(runtime: SessionRuntime, workspace: Workspace, kind:
     let closed = false;
     const other = () => !closed && changed(false);
     // A worker node's offers name the account's projects it could clone too: read from the view, which has them.
-    const projects = onDifference(async () => projectsSignature((kind === 'node' ? await workspace.view() : await workspace.state()).projects, kind), other);
-    const box = onDifference(async () => rememberedSignature(await workspace.getUiState()), other);
+    const projects = onDifference('offers-projects', async () => projectsSignature((kind === 'node' ? await workspace.view() : await workspace.state()).projects, kind), other, workspace.background);
+    const box = onDifference('offers-remembered', async () => rememberedSignature(await workspace.getUiState()), other, workspace.background);
     // A worker node's update note is part of the record (worker-nodes.md 4.2), and its settings and facts (section 10).
-    const offs = [runtime.onAgentsChange(() => !closed && changed(true)), runtime.whoDoesWhat.onChange(other), runtime.remoteStarts.onChange(other), workspace.onUiState(box), workspace.onChange(projects), runtime.nodeUpdate?.onChange(other) ?? (() => undefined), runtime.nodeSettings?.onChange(other) ?? (() => undefined)];
+    const offs = [runtime.onAgentsChange(() => !closed && changed(true)), runtime.whoDoesWhat.onChange(other), runtime.remoteStarts.onChange(other), workspace.onUiState(box.check), workspace.onChange(projects.check), projects.close, box.close, runtime.nodeUpdate?.onChange(other) ?? (() => undefined), runtime.nodeSettings?.onChange(other) ?? (() => undefined)];
     return () => {
       closed = true;
       offs.forEach((off) => off());

@@ -367,12 +367,14 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     beingMade: (id) => workspace.account.isProvisional(id),
     readConversation: (found) => remoteConversations.follow(found.session, found.machine),
   });
+  // What a test's quiesce() waits out (background/registry.ts): the snapshots and reads it asks, and its listeners' watches.
+  const unregisterWatch = elsewhereWatch ? workspace.background.register(elsewhereWatch) : () => undefined;
   async function watchElsewhere(id: string, watched: boolean): Promise<void> {
     await elsewhereWatch?.watch(id, watched);
   }
   // A start there was made, or taken back: what a window held back is asked now, or nothing is.
   const unsubscribeMade = workspace.account.onMade((id, made) => {
-    if (elsewhereWatch) void elsewhereWatch.made(id, made).catch((error: unknown) => console.error('[kestrel] could not watch a session on another computer', error));
+    elsewhereWatch?.background(elsewhereWatch.made(id, made));
   });
 
   /**
@@ -1129,7 +1131,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
   let pending: NodeJS.Timeout | null = null;
   const unsubscribe = workspace.onChange(() => {
     stateJson = null;
-    if (elsewhereWatch?.any) void elsewhereWatch.rewatch().catch((error: unknown) => console.error('[kestrel] could not watch a session on another computer', error));
+    if (elsewhereWatch?.any) elsewhereWatch.background(elsewhereWatch.rewatch());
     if (pending || sockets.clients.size === 0) return;
     pending = setTimeout(() => {
       pending = null;
@@ -1179,6 +1181,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
         unsubscribeValueRequests?.();
         unsubscribeLive?.();
         unsubscribeMade();
+      unregisterWatch();
         unsubscribeRemote?.();
         unsubscribeSimShow?.();
         unsubscribeReplaced?.();

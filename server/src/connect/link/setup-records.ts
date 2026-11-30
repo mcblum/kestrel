@@ -111,10 +111,16 @@ export class SetupRecords {
     return '';
   }
 
-  /** Writes in the background, saying only in the log when it could not: Kestrel connected, or Connections was opened. */
-  refresh(): void {
-    if (!this.deps.api() || !this.deps.key() || !this.deps.desk()) return;
-    void this.write().catch((error: unknown) => console.error(`[kestrel] could not write this computer's set-up record: ${message(error)}`));
+  /**
+   * Writes in the background, saying only in the log when it could not: Kestrel connected, or Connections was opened.
+   * Never rejects; the caller tracks what it returns (Connect's `Inflight`), so a test's quiesce() waits for the write.
+   */
+  refresh(): Promise<void> | null {
+    if (!this.deps.api() || !this.deps.key() || !this.deps.desk()) return null;
+    return this.write().then(
+      () => undefined,
+      (error: unknown) => console.error(`[kestrel] could not write this computer's set-up record: ${message(error)}`),
+    );
   }
 
   /** This machine's record, read now, and every other computer's record the account holds (a worker node is a computer). */
@@ -144,8 +150,8 @@ export class SetupRecords {
   }
 
   /** Kestrel connected: written once a run (a reconnect does not read the machine again), and again after `reset`. */
-  refreshOnce(): void {
-    if (this.lastHash === null) this.refresh();
+  refreshOnce(): Promise<void> | null {
+    return this.lastHash === null ? this.refresh() : null;
   }
 
   /** Signed out, switched off, or a new account: the next write is made in full. */

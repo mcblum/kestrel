@@ -1,6 +1,7 @@
 // A scripted agent for tests: no model, no timers. Each turn runs `script`, which may call the
 // session's Kestrel tools (options.tools) like a real agent would, then ends the turn.
 import { setImmediate as tick, setTimeout as sleep } from 'node:timers/promises';
+import { quiesceAll, type Background, type QuiesceOptions, type Settles } from './background/registry.ts';
 import type { AgentAdapter, AgentAttachment, AgentEvent, AgentHandle, MidTurnMessage, StartOptions } from './agents/types.ts';
 
 export interface Turn {
@@ -153,6 +154,13 @@ export class FakeAgents {
     };
   }
 
+  readonly name = 'fake agents';
+
+  /** Whether a script is running (background/registry.ts `Settles`, for `quiesce`). */
+  busy(): boolean {
+    return this.running.size > 0;
+  }
+
   /** Waits (in event-loop turns, not time) until every running script has finished. */
   async settled(): Promise<void> {
     for (let i = 0; i < 200; i++) {
@@ -162,6 +170,42 @@ export class FakeAgents {
     }
     throw new Error('scripts did not settle');
   }
+}
+
+/** What `quiesce` waits out: a server's `Workspace` or `KestrelConnect` (its background registry), or the fake agents. */
+export type Quiescent = { background: Background } | FakeAgents;
+
+/**
+ * Resolves when the servers under test have no background work left: every registered runner settled (debounces
+ * flushed), the session chains and step chains idle, the fake agents' scripts finished, and so round after round until
+ * none has work, for one computer or several. Fails, naming what was still busy, when that never comes. Use it instead
+ * of polling with `until` wherever what is awaited is background work Kestrel tracks.
+ */
+export function quiesce(...parts: Quiescent[]): Promise<void> {
+  return quiesceWith({}, ...parts);
+}
+
+/** `quiesce` with its options: `debounces: 'leave'` for a test that runs the debounced passes itself. */
+export function quiesceWith(options: QuiesceOptions, ...parts: Quiescent[]): Promise<void> {
+  const members = (): Settles[] => {
+    const registries = new Set<Background>();
+    const out: Settles[] = [];
+    for (const part of parts) {
+      if (part instanceof FakeAgents) out.push(part);
+      else registries.add(part.background);
+    }
+    return [...out, ...[...registries].flatMap((r) => r.all())];
+  };
+  return quiesceAll(members, options);
+}
+
+/**
+ * What `until` polled for, now awaited: the background work of `parts` is waited out (`quiesce`), and then `check` must
+ * hold. Fails with `what` when it does not, so a missing step is a failure and never a longer wait.
+ */
+export async function whenQuiet(check: () => boolean | Promise<boolean>, what: string, ...parts: Quiescent[]): Promise<void> {
+  await quiesce(...parts);
+  if (!(await check())) throw new Error(`not true once the background work settled: ${what}`);
 }
 
 /** Wait until `check` is true (git subprocesses need real time, so this polls). The generous cap

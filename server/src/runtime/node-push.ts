@@ -64,7 +64,19 @@ export class NodePusher {
   private readonly listeners = new Set<() => void>();
   private readonly idleListeners = new Set<() => void>();
 
+  readonly name = 'node-pushes';
+
   constructor(private readonly deps: NodePushDeps) {}
+
+  /** Whether a push is running or waiting (background/registry.ts `Settles`). */
+  busy(): boolean {
+    return this.chains.size > 0;
+  }
+
+  /** Resolves when no push is running or waiting. */
+  async settled(): Promise<void> {
+    while (this.chains.size > 0) await Promise.all([...this.chains.values()]);
+  }
 
   /** How many sessions have a push running or waiting now: a node's update waits for them (worker-nodes.md 4.2). */
   pushingNow(): number {

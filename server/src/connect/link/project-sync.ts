@@ -24,6 +24,8 @@ import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi } from './held-api.ts';
 import { WHOLE_AFTER_MS } from './replica-sync.ts';
 import { ServiceRefusal } from './service.ts';
+import type { Background } from '../../background/registry.ts';
+import { Runner, type Timers } from '../../background/runner.ts';
 
 const hash = (text: string) => createHash('sha256').update(text).digest('base64url').slice(0, 22);
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -202,36 +204,31 @@ export interface ProjectSyncDeps {
   /** The account's other computers that are in the keyring this computer accepted. */
   machines(): Machine[];
   now?(): number;
+  /** The server's background registry (workspace.background); absent in a test of this alone. */
+  registry?: Background | null;
+  timers?: Timers;
 }
 
 /** Reads the other computers' project records into the replica, as `ReplicaSync` reads heads. */
 export class ProjectSync {
-  private running: Promise<void> | null = null;
-  private again = false;
-  private closed = false;
+  /** One pass at a time; one asked for during one runs after it. */
+  private readonly runner: Runner;
 
-  constructor(private readonly deps: ProjectSyncDeps) {}
+  constructor(private readonly deps: ProjectSyncDeps) {
+    this.runner = new Runner({ name: 'project-sync', answer: 'under-way', failure: "could not read the account's projects", pass: () => this.pass(), registry: deps.registry ?? null, ...(deps.timers ? { timers: deps.timers } : {}) });
+  }
 
   kick(): void {
-    if (this.closed) return;
-    void this.run();
+    void this.runner.run();
   }
 
   run(): Promise<void> {
-    if (this.running) {
-      this.again = true;
-      return this.running;
-    }
-    this.running = this.pass()
-      .catch((error: unknown) => console.error(`[kestrel] could not read the account's projects: ${message(error)}`))
-      .finally(() => {
-        this.running = null;
-        if (this.again) {
-          this.again = false;
-          this.kick();
-        }
-      });
-    return this.running;
+    return this.runner.run();
+  }
+
+  /** Resolves when nothing is running or queued. */
+  settled(): Promise<void> {
+    return this.runner.settled();
   }
 
   private async pass(): Promise<void> {
@@ -273,12 +270,11 @@ export class ProjectSync {
 
   /** Signed out: nothing of the account stays. */
   async forget(): Promise<void> {
-    await this.running?.catch(() => undefined);
+    await this.runner.passEnded();
     await this.deps.store.clear();
   }
 
   async close(): Promise<void> {
-    this.closed = true;
-    await this.running?.catch(() => undefined);
+    await this.runner.close();
   }
 }

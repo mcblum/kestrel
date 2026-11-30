@@ -30,6 +30,8 @@ import type { HeldApi, HeldUsage } from './held-api.ts';
 import { EMPTY_QUEUE, type Delivery, type HeldSession, type QueueState, type QueueStore } from './held-queue.ts';
 import type { ProjectMaterialNow, ProjectUploader } from './project-sync.ts';
 import { ServiceRefusal } from './service.ts';
+import type { Background } from '../../background/registry.ts';
+import { realTimers, Runner, type Timers } from '../../background/runner.ts';
 
 export const CHUNK_MESSAGES = 50;
 export const SETTLE_MS = 1_000;
@@ -156,6 +158,9 @@ export interface HeldDeps {
   streamMs?: number;
   /** Writes this computer's project records (project-sync.ts); none in tests of conversations alone. */
   projects?: ProjectUploader;
+  /** The server's background registry (workspace.background); absent in a test of this alone. */
+  registry?: Background | null;
+  timers?: Timers;
 }
 
 /** One held session as the index and its head say it. */
@@ -201,10 +206,8 @@ export class HeldConversations {
   private q: QueueState = EMPTY_QUEUE;
   private readonly loaded: Promise<void>;
   private readonly dirty = new Set<string>();
-  private timer: NodeJS.Timeout | null = null;
-  private dueAt = Infinity;
-  private running: Promise<void> | null = null;
-  private again = false;
+  /** One pass at a time; one asked for during one runs a settle time after it. */
+  private readonly runner: Runner;
   private delivering: Promise<void> | null = null;
   private lastRunAt = 0;
   private problem: string | null = null;
@@ -213,12 +216,26 @@ export class HeldConversations {
   /** Conversations still to send when last counted (`sendOwed`). */
   private toSend = 0;
   private toSendToldAt = -Infinity;
-  private closed = false;
   /** The service refused a head as a request it does not know (it predates the change feed): not tried again this run. */
   private headsRefused = false;
   private readonly unsubscribe: (() => void)[];
 
   constructor(private readonly deps: HeldDeps) {
+    this.runner = new Runner({
+      name: 'held-conversations',
+      failure: 'could not hold conversations on Kestrel Connect',
+      pass: async () => {
+        try {
+          await this.pass();
+        } finally {
+          this.lastRunAt = this.now();
+        }
+      },
+      onError: (error) => this.failed(error),
+      againAfter: () => this.settleMs(),
+      registry: deps.registry ?? null,
+      timers: { ...(deps.timers ?? realTimers), now: () => this.now() },
+    });
     this.loaded = deps.queue.read().then((q) => {
       this.q = q;
       for (const id of q.dirty) this.dirty.add(id);
@@ -258,48 +275,38 @@ export class HeldConversations {
     this.schedule(delay);
   }
 
+  /** A pass after `delay`; while one waits, the earlier time wins. */
   private schedule(delay: number): void {
-    if (this.closed) return;
-    const at = this.now() + Math.max(0, delay);
-    if (this.timer && at >= this.dueAt) return;
-    if (this.timer) clearTimeout(this.timer);
-    this.dueAt = at;
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      this.dueAt = Infinity;
-      void this.run();
-    }, Math.max(0, delay));
-    this.timer.unref?.();
+    this.runner.later(delay);
   }
 
-  /** One pass, one at a time; a pass asked for during one runs after it. */
+  /** One pass, one at a time; a pass asked for during one runs a settle time after it. */
   run(): Promise<void> {
-    if (this.running) {
-      this.again = true;
-      return this.running;
-    }
-    this.running = this.pass()
-      .catch((error: unknown) => this.failed(error))
-      .finally(() => {
-        this.running = null;
-        this.lastRunAt = this.now();
-        if (this.again) {
-          this.again = false;
-          this.schedule(this.settleMs());
-        }
-      });
-    return this.running;
+    return this.runner.run();
+  }
+
+  /** Resolves when nothing is running or waiting to run (a retry after a failure does not count). */
+  settled(): Promise<void> {
+    return this.runner.settled();
+  }
+
+  /** Runs now what waits to settle. */
+  flush(): void {
+    this.runner.flush();
   }
 
   private failed(error: unknown): void {
     if (error instanceof ServiceRefusal && error.code === 'key-changed') {
-      void this.deps.resync().then(() => this.schedule(0));
+      void this.deps.resync().then(
+        () => this.schedule(0),
+        (resync: unknown) => console.error(`[kestrel] could not read the account key again: ${message(resync)}`),
+      );
       return;
     }
     this.problem = error instanceof ServiceRefusal ? error.message : `Kestrel Connect could not be reached to hold conversations; trying again. (${message(error)})`;
     this.deps.changed();
     // A full account waits for something to change; anything else is tried again.
-    if (!(error instanceof ServiceRefusal && error.code === 'held-full')) this.schedule(RETRY_MS);
+    if (!(error instanceof ServiceRefusal && error.code === 'held-full')) this.runner.later(RETRY_MS, undefined, { retry: true });
   }
 
   /** The settings changed: what is now kept off, or no longer held, is deleted from the service. */
@@ -724,11 +731,8 @@ export class HeldConversations {
   }
 
   async close(): Promise<void> {
-    this.closed = true;
     for (const off of this.unsubscribe) off();
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
-    await this.running?.catch(() => undefined);
+    await this.runner.close();
     await this.delivering;
   }
 }

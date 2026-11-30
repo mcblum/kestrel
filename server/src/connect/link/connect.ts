@@ -45,6 +45,8 @@ import type { SetupRecord } from '../../shared/setup-record.ts';
 import { setupListOf, type SetupChecks, type SetupList } from '../../shared/setup-list.ts';
 import { SetupSteps, type Execute } from '../../setup-actions/steps.ts';
 import type { SetupFileRecord } from '../../shared/setup-files.ts';
+import { Inflight } from '../../background/inflight.ts';
+import { Background } from '../../background/registry.ts';
 
 export const CONNECT_PREFS_KEY = 'kestrel-connect';
 /** The name the user gave this computer, kept here whether or not Connect is on: `{ name, unsent }`. */
@@ -103,6 +105,8 @@ export interface ConnectDeps {
   callTimeoutMs?: number;
   now?(): number;
   random?(): number;
+  /** The server's background registry (workspace.background), which the syncs register with; one of its own when absent. */
+  background?: Background;
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -161,6 +165,10 @@ function nameOrRefuse(text: string): string | null {
 const NO_HELD: ConnectHeld = { ...DEFAULT_HELD_PREFS, problem: null, usage: null, lastUploadAt: null, toSend: 0 };
 
 export class KestrelConnect {
+  /** Where its background passes register (background/registry.ts): the server's, or one of its own. */
+  readonly background: Background;
+  /** What its listeners set going (a frame, the link coming up), tracked so a test can wait it out. */
+  private readonly inflight: Inflight;
   private data: VaultData = { tokens: null, device: null };
   private enabled = false;
   private heldPrefs: HeldPrefs = DEFAULT_HELD_PREFS;
@@ -214,6 +222,8 @@ export class KestrelConnect {
   readonly offers: OffersSync | null;
 
   constructor(private readonly deps: ConnectDeps) {
+    this.background = deps.background ?? new Background();
+    this.inflight = new Inflight('connect', this.background);
     this.kind = deps.kind ?? 'app';
     this.wordsRefusal = recoveryWordsRefusal(this.kind);
     const kind = deviceKindFor(this.kind);
@@ -231,6 +241,7 @@ export class KestrelConnect {
     });
     this.held = deps.held
       ? new HeldConversations({
+          registry: this.background,
           source: deps.held.source,
           queue: deps.held.queue,
           api: () => (this.link.link.state === 'connected' ? this.api() : null),
@@ -250,6 +261,7 @@ export class KestrelConnect {
       : null;
     this.push = deps.push
       ? new PushNotices({
+          registry: this.background,
           source: deps.push.source,
           api: () => (this.link.link.state === 'connected' ? new PushApi(this.call()) : null),
           key: () => this.keys.ready(),
@@ -295,6 +307,7 @@ export class KestrelConnect {
     const machines = () => this.accountDevices.filter((d) => isComputerKind(d.kind) && !this.removedHere.has(d.id) && this.keys.member(d.id) !== null).map((d) => ({ id: d.id, name: d.name }));
     this.seen = deps.seen
       ? new SeenSync({
+          registry: this.background,
           source: deps.seen,
           api: () => (this.link.link.state === 'connected' ? this.api() : null),
           key: () => this.keys.ready(),
@@ -308,6 +321,7 @@ export class KestrelConnect {
       : null;
     this.arrangement = deps.arrangement
       ? new ArrangementSync({
+          registry: this.background,
           source: deps.arrangement,
           api: () => (this.link.link.state === 'connected' ? this.api() : null),
           key: () => this.keys.ready(),
@@ -324,6 +338,7 @@ export class KestrelConnect {
     const offers = deps.offers;
     this.offers = offers
       ? new OffersSync({
+          registry: this.background,
           source: offers.source,
           store: offers.store,
           // The projects kept off are this module's: a change of them is a change of the record too.
@@ -342,6 +357,7 @@ export class KestrelConnect {
       : null;
     this.replica = deps.replica
       ? new ReplicaSync({
+          registry: this.background,
           replica: deps.replica,
           api: () => (this.link.link.state === 'connected' ? this.api() : null),
           key: () => this.keys.ready(),
@@ -354,6 +370,7 @@ export class KestrelConnect {
       : null;
     this.projects = deps.projects
       ? new ProjectSync({
+          registry: this.background,
           store: deps.projects,
           api: () => (this.link.link.state === 'connected' ? this.api() : null),
           key: () => this.keys.ready(),
@@ -382,15 +399,15 @@ export class KestrelConnect {
           this.caller.dropAll();
         } else {
           this.channel.linkBack();
-          void this.linkUp();
+          this.inflight.track(this.linkUp(), 'could not take up the link');
         }
         this.changed();
       },
       notice: (kind, notice) => {
-        if (kind === 'held-messages') void this.held?.deliverWaiting();
-        if (kind === 'push-devices') void this.push?.refreshPhones();
+        if (kind === 'held-messages') this.inflight.track(this.held?.deliverWaiting(), 'could not deliver the held messages');
+        if (kind === 'push-devices') this.inflight.track(this.push?.refreshPhones(), 'could not read the phones');
         // A device of the account was renamed (or added or removed): read the list again.
-        if (kind === 'devices-changed') void this.refreshDevices();
+        if (kind === 'devices-changed') this.inflight.track(this.refreshDevices(), "could not read the account's devices");
         // A session head was written or deleted somewhere in the account: read the change feed.
         if (kind === 'changed') {
           this.seen?.kick();
@@ -400,20 +417,20 @@ export class KestrelConnect {
           this.projects?.kick();
         }
         // Another device rotated the key or this one was given a copy: open it now, not at the next reconnect.
-        if (kind === 'key-changed') void this.linkUp();
+        if (kind === 'key-changed') this.inflight.track(this.linkUp(), 'could not take up the link');
         if (kind === 'join') {
           const request = asJoinRequest(notice.join);
           if (request) this.join.noticed(request);
-          void this.refreshDevices();
+          this.inflight.track(this.refreshDevices(), "could not read the account's devices");
         }
         if (kind === 'join-ended' && typeof notice.id === 'string') this.join.ended(notice.id);
         // The relay could not carry a frame of this computer's (its device is not connected).
         if (kind === 'refused' && typeof notice.id === 'string') this.caller.refused(notice.id, typeof notice.reason === 'string' ? notice.reason : 'That computer cannot be reached.');
       },
       // Answers to this computer's own calls go to the caller, the rest to the channel (caller.ts).
-      frame: (text) => void (routeFrame(text, this.myDevice()?.id ?? null, this.caller) && this.channel.receive(text)),
-      signedOut: (reason) => void this.endSignIn(`the sign-in expired or was ended (${reason}). Sign in again.`),
-      deviceGone: () => void this.dropRemoved(),
+      frame: (text) => this.inflight.track(routeFrame(text, this.myDevice()?.id ?? null, this.caller) && this.channel.receive(text), 'could not take a frame'),
+      signedOut: (reason) => this.inflight.track(this.endSignIn(`the sign-in expired or was ended (${reason}). Sign in again.`), 'could not end the sign-in'),
+      deviceGone: () => this.inflight.track(this.dropRemoved(), 'could not drop this removed device'),
       now: deps.now,
       random: deps.random,
     });
@@ -429,7 +446,7 @@ export class KestrelConnect {
       },
       join: (from, body) => this.join.receive(from, body),
       send: (text) => this.link.send(text),
-      deliver: (frame) => void this.dispatchFor(frame.to)?.receive(frame),
+      deliver: (frame) => this.inflight.track(this.dispatchFor(frame.to)?.receive(frame), 'could not carry out a request'),
       forget: (id) => this.dispatcher?.dispatch.forget(id),
       changed: () => this.changed(),
       here: deps.here ?? 'this computer',
@@ -451,8 +468,8 @@ export class KestrelConnect {
       keys: this.keys,
       hello: (to, body) => this.channel.sendHello(to, body),
       changed: () => this.changed(),
-      joined: () => void this.linkUp(),
-      letIn: () => void this.refreshDevices(),
+      joined: () => this.inflight.track(this.linkUp(), 'could not take up the link'),
+      letIn: () => this.inflight.track(this.refreshDevices(), "could not read the account's devices"),
       now: deps.now,
     });
   }
@@ -498,7 +515,7 @@ export class KestrelConnect {
     // here may register it again).
     if (!up()) return;
     await this.sendName();
-    void this.refreshDevices();
+    this.inflight.track(this.refreshDevices(), "could not read the account's devices");
     this.channel.endStrangers();
     this.caller.endStrangers();
     if (!this.keys.ready()) {
@@ -515,8 +532,8 @@ export class KestrelConnect {
     this.offers?.connected();
     this.replica?.kick();
     this.projects?.kick();
-    this.setup?.refreshOnce();
-    void this.push?.refreshPhones();
+    this.inflight.track(this.setup?.refreshOnce(), "could not write this computer's set-up record");
+    this.inflight.track(this.push?.refreshPhones(), 'could not read the phones');
     // What a window watches on another computer is asked for again over a new channel.
     this.caller.linkBack();
     this.remote.linkBack();
@@ -683,7 +700,7 @@ export class KestrelConnect {
 
   /** Settings → Connections was opened: this computer's set-up record is written again if it changed. */
   setupRefresh(): void {
-    this.setup?.refresh();
+    this.inflight.track(this.setup?.refresh(), "could not write this computer's set-up record");
   }
 
   /**
@@ -746,7 +763,7 @@ export class KestrelConnect {
     if (this.wordsRefusal) throw new Refused(this.wordsRefusal);
     if (this.link.link.state !== 'connected') throw new Refused('Turn Kestrel Connect on, sign in, and wait until it says Connected, then enter the recovery key.');
     await this.keys.recover(words);
-    void this.linkUp();
+    this.inflight.track(this.linkUp(), 'could not take up the link');
     return this.view();
   }
 
@@ -1071,7 +1088,7 @@ export class KestrelConnect {
       // Typed again while it went: the newer one is sent next time.
       if (this.name() === name) await this.saveGiven({ ...this.given, unsent: false });
       this.nameProblem = null;
-      void this.refreshDevices();
+      this.inflight.track(this.refreshDevices(), "could not read the account's devices");
     } catch (error) {
       this.nameProblem = `Kestrel Connect could not take the new name yet: ${message(error)} It is used here, and sent again when Connect reconnects.`;
     }
@@ -1099,7 +1116,7 @@ export class KestrelConnect {
     }
     this.accountDevices = this.accountDevices.map((d) => (d.id === deviceId ? { ...d, name } : d));
     this.changed();
-    void this.refreshDevices();
+    this.inflight.track(this.refreshDevices(), "could not read the account's devices");
     return this.view();
   }
 
@@ -1127,7 +1144,7 @@ export class KestrelConnect {
       this.offers?.kick();
       this.replica?.kick();
       this.projects?.kick();
-      if (this.link.link.state === 'connected') void this.keys.sync().then(() => this.keys.reseal()).catch((error: unknown) => console.error(`[kestrel] could not rotate the account key: ${message(error)}`));
+      if (this.link.link.state === 'connected') this.inflight.track(this.keys.sync().then(() => this.keys.reseal()), 'could not rotate the account key');
     }
     return this.view();
   }

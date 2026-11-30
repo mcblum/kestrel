@@ -8,17 +8,25 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { account, closeDesks, type Desk } from '../connect/link/two-desks.ts';
 import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 import { makeRepo } from '../test-repo.ts';
-import { until, type Turn } from '../test-agent.ts';
+import { type Quiescent, until, whenQuiet, type Turn } from '../test-agent.ts';
 import type { ToolResult } from '../agents/types.ts';
 import { archivesOnAccount } from '../arrange-elsewhere.ts';
 import { archivedField } from '../shared/account-archive.ts';
 import { archivedOnAccountTold, restoredOnAccountTold } from '../shared/archive-refusal.ts';
 import { ARCHIVE_DECLINED, ARCHIVE_SESSION_KIND, archivedLine, restoredLine } from '../shared/session-archive.ts';
 import { suggestionsIn } from '../shared/suggestions.ts';
+
+/** Every server and agent of the test: what `quiet` waits out. */
+let quiets: Quiescent[] = [];
+beforeEach(() => {
+  quiets = [];
+});
+/** The background work waited out, then `check` must hold (test-agent.ts `whenQuiet`). */
+const quiet = (check: () => boolean | Promise<boolean>, what = 'condition') => whenQuiet(check, what, ...quiets);
 
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 afterEach(closeDesks);
@@ -56,12 +64,13 @@ function repos() {
 /** Two desks of one account, each with its clone of Shop registered, the laptop reading the Mac mini's as the same project. */
 async function world() {
   const a = await account({}, { projects: true });
+  quiets.push(a.laptop.workspace, a.laptop.fake, a.mini.workspace, a.mini.fake);
   const r = repos();
   const shopHere = await a.laptop.runtime.registerProject(r.laptop, 'Shop');
   const shopThere = await a.mini.runtime.registerProject(r.mini, 'Shop');
   await a.mini.desk.held!.run();
   await a.laptop.desk.projects!.run();
-  await until(async () => (await a.laptop.workspace.view()).projects.find((p) => p.id === shopHere.id)?.alsoOn?.some((m) => m.id === a.mini.id()) === true, 'the laptop reads the Mac mini\'s Shop as its own');
+  await quiet(async () => (await a.laptop.workspace.view()).projects.find((p) => p.id === shopHere.id)?.alsoOn?.some((m) => m.id === a.mini.id()) === true, 'the laptop reads the Mac mini\'s Shop as its own');
   return { ...a, r, shopHere, shopThere };
 }
 
@@ -110,7 +119,7 @@ describe('delegate naming another computer', () => {
     expect(git(w.r.origin, 'rev-parse', 'refs/heads/main')).not.toBe(pushed);
 
     // There: a session under that id, a child of the caller, its worktree cut from that commit.
-    await until(async () => (await childThere(w.mini, result!.id)) !== undefined, 'the child starts on the Mac mini');
+    await quiet(async () => (await childThere(w.mini, result!.id)) !== undefined, 'the child starts on the Mac mini');
     await w.mini.settle();
     const child = (await childThere(w.mini, result!.id))!;
     const first = w.mini.fake.turns[0]!;
@@ -181,7 +190,7 @@ describe('delegate naming another computer', () => {
     const port = w.mini.runtime.elsewhere!;
     w.mini.runtime.useElsewhere({ ...port, ask: async () => ({ ok: false, reached: false, reason: 'MacBook Pro did not answer.' }) });
     w.mini.fake.turns[0]!.done();
-    await until(async () => (await w.mini.workspace.elsewhere()).outbox.length === 1, 'the report is held there');
+    await quiet(async () => (await w.mini.workspace.elsewhere()).outbox.length === 1, 'the report is held there');
     expect(w.laptop.fake.turns.some((t) => t.text.includes('Your delegated session'))).toBe(false);
     // Asked again while it is still away: the report stays.
     await w.mini.runtime.elsewhereReports.flush();
@@ -280,10 +289,10 @@ async function split(w: World, there: (turn: Turn) => Promise<void> = async () =
   };
   const lead = await w.laptop.runtime.start({ agent: 'claude', projectId: w.shopHere.id, prompt: 'split', permission: 'auto' });
   await w.laptop.settle();
-  await until(async () => (await childThere(w.mini, away))?.state === 'running', 'the screenshots run on the Mac mini');
+  await quiet(async () => (await childThere(w.mini, away))?.state === 'running', 'the screenshots run on the Mac mini');
   await w.mini.desk.held!.run();
   await w.laptop.desk.replica!.run();
-  await until(async () => (await w.laptop.workspace.view()).sessions.find((s) => s.id === away)?.state === 'running', 'the laptop reads its head');
+  await quiet(async () => (await w.laptop.workspace.view()).sessions.find((s) => s.id === away)?.state === 'running', 'the laptop reads its head');
   return { lead, away, docs, tools: () => w.laptop.runtime.delegation.hostFor(lead.id) };
 }
 
@@ -305,7 +314,7 @@ describe('ask_session, send_note, wait_for and stop_session reach a session on a
     const s = await split(w);
     const noted = await s.tools().sendNote({ session: s.away, note: 'Use the dark theme.' });
     expect(noted).toMatchObject({ text: expect.stringMatching(/^Delivered/) });
-    await until(() => w.mini.fake.turns[0]!.midTurn.some((m) => m.text.includes('Use the dark theme.')), 'the note reaches the running turn');
+    await quiet(() => w.mini.fake.turns[0]!.midTurn.some((m) => m.text.includes('Use the dark theme.')), 'the note reaches the running turn');
 
     const waited = await s.tools().waitFor({ session: s.away, reason: 'the screenshots' });
     expect(waited.text).toMatch(/^Recorded: you are waiting on “Screenshots” \(.+\) on Mac mini for the screenshots\./);
@@ -314,10 +323,10 @@ describe('ask_session, send_note, wait_for and stop_session reach a session on a
 
     const stopped = await s.tools().stopSession({ session: s.away, reason: 'the theme changed' });
     expect(stopped.text).toMatch(/^Stopped "Screenshots" \(.+\) on Mac mini: its turn ended/);
-    await until(async () => (await childThere(w.mini, s.away))?.state === 'done', 'its turn ends there');
+    await quiet(async () => (await childThere(w.mini, s.away))?.state === 'done', 'its turn ends there');
     expect(conversation(w.mini, s.away)).toContainEqual(expect.objectContaining({ notice: 'warning', text: `Stopped by the session "${s.lead.title}": the theme changed` }));
     // The stopper knows; its wait ends here, and nothing about the stop is sent back to it.
-    await until(async () => ((await w.laptop.workspace.state()).waits ?? []).length === 0, 'the wait ends');
+    await quiet(async () => ((await w.laptop.workspace.state()).waits ?? []).length === 0, 'the wait ends');
     expect((await w.laptop.workspace.elsewhere()).expects).toEqual([]);
     await w.mini.runtime.elsewhereReports.flush();
     expect((await w.mini.workspace.elsewhere()).outbox).toEqual([]);
@@ -331,11 +340,11 @@ describe('ask_session, send_note, wait_for and stop_session reach a session on a
     });
     w.mini.fake.hold = false;
     w.mini.fake.turns[0]!.done();
-    await until(async () => (await childThere(w.mini, s.away))?.state === 'done', 'its first turn ends there');
-    await until(() => newsFor(w.laptop, 'Your delegated session').length > 0, 'the lead hears its delegated part finished');
+    await quiet(async () => (await childThere(w.mini, s.away))?.state === 'done', 'its first turn ends there');
+    await quiet(() => newsFor(w.laptop, 'Your delegated session').length > 0, 'the lead hears its delegated part finished');
     const asked = await s.tools().askSession({ session: s.away, message: 'Add the dark ones too.' });
     expect(asked.text).toMatch(/^Sent to "Screenshots" \(.+\) on Mac mini\. It makes the change in its own worktree\./);
-    await until(() => newsFor(w.laptop, 'finished the turn you asked it for').length > 0, 'the asker hears back');
+    await quiet(() => newsFor(w.laptop, 'finished the turn you asked it for').length > 0, 'the asker hears back');
     expect(newsFor(w.laptop, 'finished the turn you asked it for')[0]!.text).toContain('Its last message: Added 4 dark screenshots.');
     expect((await w.laptop.workspace.elsewhere()).expects).toEqual([]);
     expect((await w.mini.workspace.elsewhere()).listeners).toEqual([]);
@@ -359,7 +368,7 @@ describe('ask_session, send_note, wait_for and stop_session reach a session on a
     const noted = await w.mini.runtime.delegation.hostFor(s.away).sendNote({ session: s.lead.id, note: 'Found 3 broken pages.' });
     expect(noted.text).toMatch(/^".+" \(.+\) is not working now\. It will get the note with its next turn/);
     await w.laptop.runtime.reply(s.lead.id, 'how is it going?');
-    await until(() => newsFor(w.laptop, 'Found 3 broken pages.').length > 0, 'the note goes with the lead\'s next turn');
+    await quiet(() => newsFor(w.laptop, 'Found 3 broken pages.').length > 0, 'the note goes with the lead\'s next turn');
   });
 
   it('a computer that cannot be reached refuses a note, a work request, a wait and a stop, and keeps nothing to send', async () => {
@@ -381,7 +390,7 @@ describe('ask_session, send_note, wait_for and stop_session reach a session on a
     const w = await world();
     const s = await split(w);
     w.mini.fake.turns[0]!.done();
-    await until(async () => (await childThere(w.mini, s.away))?.state === 'done', 'its turn ends there');
+    await quiet(async () => (await childThere(w.mini, s.away))?.state === 'done', 'its turn ends there');
     const r = await s.tools().stopSession({ session: s.away, reason: 'too late' });
     expect(r).toMatchObject({ isError: true, text: 'Mac mini refused it: "Screenshots" is not running a turn, so there is nothing to stop.' });
   });
@@ -396,7 +405,7 @@ describe('rename_session, restore_session, compact_session, session_commands and
     expect(r).toEqual({ text: `Renamed "Screenshots" (${s.away}) on Mac mini to "Dark screenshots".` });
     // A pass already under way when the change was made does not carry it, and one run before the laptop has
     // stamped the change sends nothing: the passes are asked for until the title has arrived, never only once.
-    await until(async () => {
+    await quiet(async () => {
       await w.laptop.desk.arrangement!.run();
       await w.laptop.desk.arrangement!.settled();
       await w.mini.desk.arrangement!.run();
@@ -411,9 +420,9 @@ describe('rename_session, restore_session, compact_session, session_commands and
     expect(await s.tools().compactSession({ session: s.away })).toEqual({ isError: true, text: 'Mac mini refused it: The agent is working. Compact once this turn ends, or stop it first.' });
     w.mini.fake.hold = false;
     w.mini.fake.turns[0]!.done();
-    await until(async () => (await childThere(w.mini, s.away))?.state === 'done', 'its turn ends there');
+    await quiet(async () => (await childThere(w.mini, s.away))?.state === 'done', 'its turn ends there');
     expect((await s.tools().compactSession({ session: s.away })).text).toMatch(/^Compacting "Screenshots" \(.+\) on Mac mini/);
-    await until(() => w.mini.fake.compactions.length === 1, 'it compacts there');
+    await quiet(() => w.mini.fake.compactions.length === 1, 'it compacts there');
     expect(conversation(w.mini, s.away)).toContainEqual(expect.objectContaining({ notice: 'info', text: `Compacted at the request of the session "${s.lead.title}".` }));
   });
 
@@ -422,7 +431,7 @@ describe('rename_session, restore_session, compact_session, session_commands and
     const s = await split(w, async (turn) => {
       turn.emit({ type: 'background-tasks', tasks: [{ id: 't9', kind: 'command', description: 'pnpm dev' }] });
     });
-    await until(() => w.mini.runtime.background.list(s.away).length === 1, 'the work runs there');
+    await quiet(() => w.mini.runtime.background.list(s.away).length === 1, 'the work runs there');
     const listed = await s.tools().sessionCommands({ session: s.away, action: 'list' });
     expect(JSON.parse(listed.text)).toEqual([expect.objectContaining({ what: 'pnpm dev', status: 'running', background: true })]);
     const stopped = await s.tools().sessionCommands({ session: s.away, action: 'stop_background', reason: 'port clash' });
@@ -436,7 +445,7 @@ describe('rename_session, restore_session, compact_session, session_commands and
     const s = await split(w);
     w.mini.fake.midTurn = 'absent';
     await s.tools().askSession({ session: s.away, message: 'Add the dark ones too.' });
-    await until(() => (w.mini.runtime.recordOf(s.away)?.queue.items ?? []).length === 1, 'queued there');
+    await quiet(() => (w.mini.runtime.recordOf(s.away)?.queue.items ?? []).length === 1, 'queued there');
     const r = await s.tools().takeBackMessages({ session: s.away });
     expect(r.text).toBe(`Took back the message you had queued for "Screenshots" (${s.away}) on Mac mini; it will not get it. You will not be told about a turn you no longer asked for.`);
     expect(w.mini.runtime.recordOf(s.away)!.queue.items).toEqual([]);
@@ -452,7 +461,7 @@ describe('rename_session, restore_session, compact_session, session_commands and
     const s = await split(w);
     w.mini.fake.hold = false;
     w.mini.fake.turns[0]!.done();
-    await until(async () => (await childThere(w.mini, s.away))?.state === 'done', 'its turn ends there');
+    await quiet(async () => (await childThere(w.mini, s.away))?.state === 'done', 'its turn ends there');
     const passes = async () => {
       for (const desk of [w.laptop, w.mini, w.laptop]) {
         await desk.desk.arrangement!.run();

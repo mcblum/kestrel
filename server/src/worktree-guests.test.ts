@@ -3,13 +3,13 @@
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
 import { shownReviewEnd } from './shared/round-findings.ts';
 import { findingsText, guestEditRefusal, handBackText, reviewEndNotice, reviewForRequest, reviewOutcome, reviewPhase, sanitizeGuest, sanitizeReview, verdictOf, writerRefusal } from './shared/worktree-guests.ts';
 import { cleanWhoDoesWhat, noReviewerReason, pickReviewer, reviewersOf, type WhoDoesWhat } from './shared/who-does-what.ts';
-import { FakeAgents, until, type Turn } from './test-agent.ts';
+import { FakeAgents, type Quiescent, until, whenQuiet, type Turn } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
 import { Workspace } from './workspace.ts';
@@ -17,6 +17,14 @@ import type { Agent } from './model.ts';
 import { PullRequestStore } from './pull-requests/store.ts';
 import type { PullRequest } from './shared/details.ts';
 import { ready } from './shared/sourced.ts';
+
+/** Every server and agent of the test: what `quiet` waits out. */
+let quiets: Quiescent[] = [];
+beforeEach(() => {
+  quiets = [];
+});
+/** The background work waited out, then `check` must hold (test-agent.ts `whenQuiet`). */
+const quiet = (check: () => boolean | Promise<boolean>, what = 'condition') => whenQuiet(check, what, ...quiets);
 
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 
@@ -94,6 +102,7 @@ async function world(reviewer: Agent = 'codex') {
   const claude = new FakeAgents();
   const codex = new FakeAgents();
   const opencode = new FakeAgents();
+  quiets.push(workspace, claude, codex, opencode);
   /** Comments Kestrel posted to a pull request: [request number, host, text]. */
   const posted: [number, string, string][] = [];
   const dataDir = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-guests-')));
@@ -165,9 +174,9 @@ describe('a design part in the asking session’s worktree', () => {
       if (turn.text === 'go') done = Boolean(await turn.options.tools.delegate({ tasks: [{ project: 'site', brief: 'Restyle', role: 'design' }] }));
     };
     await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'go', permission: 'auto' });
-    await until(() => done && codex.starts.length === 1, 'the design session');
+    await quiet(() => done && codex.starts.length === 1, 'the design session');
     const guest = (await sessions()).find((s) => s.agent === 'codex')!;
-    await until(async () => (await sessions()).find((s) => s.id === guest.id)!.worktreePath !== null, 'its worktree');
+    await quiet(async () => (await sessions()).find((s) => s.id === guest.id)!.worktreePath !== null, 'its worktree');
     expect(guest.startedIn).toBe(other.id);
   });
 });
@@ -198,7 +207,7 @@ describe('a review of a session’s work', () => {
     const started = await runtime.delegation.startReview(session.id);
     expect(started).toMatchObject({ round: 1, rounds: 2, status: 'reviewing' });
     await expect(runtime.delegation.startReview(session.id)).rejects.toThrow('is already reviewing this work.');
-    await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
+    await quiet(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
 
     const worktree = (await sessions()).find((s) => s.id === session.id)!.worktreePath;
     expect(reviewer.directory).toBe(worktree);
@@ -254,7 +263,7 @@ describe('a review of a session’s work', () => {
     const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the average', permission: 'auto' });
     await runtime.idle(session.id);
     await runtime.delegation.startReview(session.id, { comment: true });
-    await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
+    await quiet(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
 
     expect(JSON.stringify(handed[1])).toContain('Say in earlier what became of f1 (\\"Divides by zero.\\"), f2 (\\"No test.\\") from the round before');
     expect(handed[2]).toMatchObject({ text: expect.stringContaining('Handed over: 2 findings (1 still open from the round before) for round 2 of 2') });
@@ -288,7 +297,7 @@ describe('a review of a session’s work', () => {
     const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the average', permission: 'auto' });
     await runtime.idle(session.id);
     await runtime.delegation.startReview(session.id);
-    await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
+    await quiet(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
     const endId = runtime.overlay(session.id)!.messages.find((m) => m.reviewEnd)!.id!;
     const roundId = runtime.overlay(session.id)!.messages.findLast((m) => m.roundFindings)!.id!;
 
@@ -298,7 +307,7 @@ describe('a review of a session’s work', () => {
     await expect(runtime.reviewEnds.act(session.id, endId, 'fix', ['f3'])).rejects.toThrow('not open on this card any more');
     await expect(runtime.reviewEnds.act(session.id, endId, 'fix', [])).rejects.toThrow('Choose the findings to be fixed first.');
     await runtime.reviewEnds.act(session.id, endId, 'fix', ['f1', 'f2']);
-    await until(() => author.length === 3, 'the author to be asked');
+    await quiet(() => author.length === 3, 'the author to be asked');
     expect(author[2]).toMatch(/^Please fix these 2 findings from Critic \(Codex · gpt-6.2\)'s review:/);
     expect(author[2]).toContain('Finding 1 · High priority · Blocks. Divides by zero.');
     expect(author[2]).toContain('Finding 2 · Medium priority · Blocks. Logs a secret.');
@@ -331,7 +340,7 @@ describe('a review of a session’s work', () => {
     const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the average', permission: 'auto' });
     await runtime.idle(session.id);
     await runtime.delegation.startReview(session.id);
-    await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
+    await quiet(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
     const endId = runtime.overlay(session.id)!.messages.find((m) => m.reviewEnd)!.id!;
     const roundId = runtime.overlay(session.id)!.messages.findLast((m) => m.roundFindings)!.id!;
     const state = () => runtime.overlay(session.id)!.messages.find((m) => m.id === endId)!.reviewEnd!.state;
@@ -472,7 +481,7 @@ describe('a review of a session’s work', () => {
     expect(notices(session.id).join(' ')).toContain('(round 1 of 3)');
     // Changed while it runs: this review keeps its three.
     await workspace.reviewRounds.set(1);
-    await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
+    await quiet(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
     expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ round: 3, rounds: 3 });
     const rounds = runtime.overlay(session.id)!.messages.filter((m) => m.roundFindings).map((m) => [m.roundFindings!.round, m.roundFindings!.rounds]);
     expect(rounds).toEqual([[1, 3], [2, 3], [3, 3]]);
@@ -491,7 +500,7 @@ describe('a review of a session’s work', () => {
     const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the average', permission: 'auto' });
     await runtime.idle(session.id);
     await runtime.delegation.startReview(session.id);
-    await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
+    await quiet(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
     const rounds = runtime.overlay(session.id)!.messages.filter((m) => m.roundFindings).map((m) => m.roundFindings!);
     expect(rounds.map((r) => [r.round, r.verdict, r.final])).toEqual([[1, 'findings', undefined], [2, 'clean', true]]);
     expect(rounds[1]!.earlier).toEqual([expect.objectContaining({ id: 'f1', status: 'fixed', commit: 'abc1234' })]);
@@ -505,7 +514,7 @@ describe('a review of a session’s work', () => {
     const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the average', permission: 'auto' });
     await runtime.idle(session.id);
     await runtime.delegation.startReview(session.id);
-    await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
+    await quiet(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
     expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ round: 1, verdict: 'clean' });
     expect(notices(session.id).at(-1)).toBe('Critic (Codex · gpt-6.2) reviewed this work (1 round) and found nothing that must change before it is merged.');
   });
@@ -523,7 +532,7 @@ describe('a review of a session’s work', () => {
     const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the average', permission: 'auto' });
     await runtime.idle(session.id);
     await runtime.delegation.startReview(session.id);
-    await until(() => author.length > 1, 'the author to be given the findings');
+    await quiet(() => author.length > 1, 'the author to be given the findings');
     expect(handedOver[0]).toMatchObject({ text: expect.stringContaining('Handed over: 1 finding for round 1 of 2') });
     const card = runtime.overlay(session.id)?.messages.find((m) => m.roundFindings)?.roundFindings;
     expect(card).toMatchObject({ reviewer: 'Critic (Codex · gpt-6.2)', round: 1, rounds: 2, verdict: 'findings', summary: 'One bug.' });
@@ -580,10 +589,10 @@ describe('what the delegate parent of a reviewed session hears', () => {
       turn.emit({ type: 'message', id: `a${turn.n}`, text: turn.n === 1 ? 'Added the average.' : `Worked on the findings (turn ${turn.n}).`, delta: '', done: true });
     };
     const orchestrator = await runtime.start({ agent: 'opencode', projectId: project.id, prompt: 'Orchestrate', permission: 'auto' });
-    await until(async () => (await sessions()).some((s) => s.agent === 'claude'), `the delegated session (${JSON.stringify(delegatedAnswer)})`);
+    await quiet(async () => (await sessions()).some((s) => s.agent === 'claude'), `the delegated session (${JSON.stringify(delegatedAnswer)})`);
     const child = (await sessions()).find((s) => s.agent === 'claude')!;
     // The delegated work itself is reported as before: the parent hears it finished.
-    await until(() => parent.length === 1, 'the parent to hear the work finished');
+    await quiet(() => parent.length === 1, 'the parent to hear the work finished');
     expect(parent[0]).toContain('[Kestrel] Your delegated session "Add the average"');
     expect(parent[0]).toContain('Its last message: Added the average.');
     await runtime.idle(child.id);
@@ -594,7 +603,7 @@ describe('what the delegate parent of a reviewed session hears', () => {
   it('hears nothing of a two-round review with findings until the user decided on them, then once, after the fixing turn, with the outcome', async () => {
     const { runtime, parent, author, child, orchestrator } = await delegated('findings');
     await runtime.delegation.startReview(child.id);
-    await until(() => runtime.delegation.reviewOf(child.id)?.status === 'done', 'the review to end');
+    await quiet(() => runtime.delegation.reviewOf(child.id)?.status === 'done', 'the review to end');
     await runtime.idle(child.id);
     expect(author).toHaveLength(2); // the work, then its answer to round 1: a step of the review
     expect(parent).toHaveLength(1);
@@ -602,14 +611,14 @@ describe('what the delegate parent of a reviewed session hears', () => {
 
     // One finding asked for alone: the card still has two undecided, so its turn is a step of the review too.
     await runtime.findingActions.act(child.id, roundId, 'f1', 'fix');
-    await until(() => author.length === 3, 'the fix turn');
+    await quiet(() => author.length === 3, 'the fix turn');
     await runtime.idle(child.id);
     await runtime.idle(orchestrator.id);
     expect(parent).toHaveLength(1);
 
     // The rest in one message: nothing is left to decide, so the parent hears once, when that turn is done.
     await runtime.findingActions.fix(child.id, roundId, ['f2', 'f3']);
-    await until(() => parent.length === 2, 'the one report of how the review ended');
+    await quiet(() => parent.length === 2, 'the one report of how the review ended');
     expect(author).toHaveLength(4);
     expect(author[3]).toContain('Please fix these 2 findings');
     expect(parent[1]).toContain('[Kestrel] Your delegated session "Add the average"');
@@ -621,7 +630,7 @@ describe('what the delegate parent of a reviewed session hears', () => {
     // Over and reported: a later fix the user asks for is theirs, as any turn they start.
     await runtime.findingActions.act(child.id, roundId, 'f1', 'restore').catch(() => undefined);
     await runtime.reply(child.id, 'One more thing.');
-    await until(() => author.length === 5, 'the user\'s own turn');
+    await quiet(() => author.length === 5, 'the user\'s own turn');
     await runtime.idle(child.id);
     await runtime.idle(orchestrator.id);
     expect(parent).toHaveLength(2);
@@ -689,7 +698,7 @@ describe('what the delegate parent of a reviewed session hears', () => {
   it('hears once, at the end, when a review ends clean after a round the author answered', async () => {
     const { runtime, parent, author, child, orchestrator } = await delegated('clean');
     await runtime.delegation.startReview(child.id);
-    await until(() => parent.length === 2, 'the one report of how the review ended');
+    await quiet(() => parent.length === 2, 'the one report of how the review ended');
     expect(runtime.delegation.reviewOf(child.id)).toMatchObject({ status: 'done', verdict: 'clean' });
     expect(runtime.delegation.reviewOf(child.id)?.reportOwed).toBeUndefined();
     expect(author).toHaveLength(2);
@@ -716,12 +725,12 @@ describe('what the delegate parent of a reviewed session hears', () => {
   it('hears once when the user carries on from the card that stays, without asking for a fix', async () => {
     const { runtime, parent, child } = await delegated('findings');
     await runtime.delegation.startReview(child.id);
-    await until(() => runtime.delegation.reviewOf(child.id)?.status === 'done', 'the review to end');
+    await quiet(() => runtime.delegation.reviewOf(child.id)?.status === 'done', 'the review to end');
     await runtime.idle(child.id);
     expect(parent).toHaveLength(1);
     const endId = runtime.overlay(child.id)!.messages.find((m) => m.reviewEnd)!.id!;
     await runtime.reviewEnds.act(child.id, endId, 'close');
-    await until(() => parent.length === 2, 'the one report of how the review ended');
+    await quiet(() => parent.length === 2, 'the one report of how the review ended');
     expect(parent[1]).toContain('with findings: 3 left open: Finding 1 (Divides by zero.); Finding 2 (Logs a secret.); Finding 3 (No test.)');
   });
 });
@@ -732,7 +741,7 @@ describe('a role started by hand', () => {
     const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the settings page', permission: 'ask' });
     await runtime.idle(session.id);
     const child = await runtime.delegation.startRole(session.id, 'design', '  Make the form look right  ');
-    await until(() => codex.turns.length === 1, 'the design session');
+    await quiet(() => codex.turns.length === 1, 'the design session');
     const worktree = (await sessions()).find((s) => s.id === session.id)!.worktreePath;
     expect(codex.turns[0]!.options.directory).toBe(worktree);
     expect(codex.turns[0]!.text).toMatch(/^You are doing the Design part of the task of the session "Add the settings page"[\s\S]*Make the form look right$/);
@@ -763,13 +772,13 @@ describe('a decision left after another session reported', () => {
     };
     const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Fix the inputs', permission: 'auto' });
     const steps = () => runtime.overlay(session.id)?.messages.flatMap((m) => (m.next ? [m.next] : [])) ?? [];
-    await until(() => steps().length === 1, 'the next step');
+    await quiet(() => steps().length === 1, 'the next step');
     const guest = (await sessions()).find((s) => s.id !== session.id)!;
     expect(steps()[0]!.about).toEqual([guest.id]);
 
     await runtime.idle(session.id);
     await runtime.reply(session.id, 'Tokens');
-    await until(() => steps().length === 2, 'the second next step');
+    await quiet(() => steps().length === 2, 'the second next step');
     expect(steps()[1]!.about).toBeUndefined();
   });
 });
@@ -797,7 +806,7 @@ describe('a pull request the agent opened itself', () => {
     expect(cards(session.id)).toHaveLength(1);
 
     await runtime.suggestions.answer(session.id, card.id, 'start');
-    await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
+    await quiet(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
     expect(posted).toEqual([[12, 'github', '**Review by Critic (Codex · gpt-6.2)** (1 round, run in Kestrel): nothing that must change before this is merged.']]);
     expect(notices(session.id).at(-1)).toMatch(/found nothing that must change before it is merged\. Posted to #12\.$/);
   });
@@ -931,7 +940,7 @@ describe('a pull request the agent opened itself', () => {
       expect((await workspace.autopilot(session.id))?.stopped).toBeUndefined();
 
       // Over, the author idle: Autopilot steps on what the request shows now, with its own first round.
-      await until(() => autopilotRounds().length === 1, 'Autopilot’s first round');
+      await quiet(() => autopilotRounds().length === 1, 'Autopilot’s first round');
       expect(autopilotRounds()[0]!.text).toMatch(/^Autopilot, round 1 of 3: #12/);
     });
 
@@ -944,7 +953,7 @@ describe('a pull request the agent opened itself', () => {
       };
       claude.script = (turn) => turn.emit({ type: 'message', id: `a${turn.n}`, text: 'Worked on it.', delta: '', done: true });
       await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'merge']);
-      await until(() => runtime.overlay(session.id)!.messages.some((m) => m.reviewEnd?.state === 'open'), 'the review-end card');
+      await quiet(() => runtime.overlay(session.id)!.messages.some((m) => m.reviewEnd?.state === 'open'), 'the review-end card');
       await runtime.idle(session.id);
       // Ended with findings the user has not decided on: still held, so no round and no merge behind the card.
       expect(runtime.delegation.reviewOf(session.id)?.status).toBe('done');
@@ -959,9 +968,9 @@ describe('a pull request the agent opened itself', () => {
       expect((await workspace.autopilot(session.id))?.stopped).toBeUndefined();
       expect(runtime.autopilot!.isOn(session.id)).toBe(true);
       // Nothing is left to decide: the hold is over, and Autopilot takes the request from here.
-      await until(() => !runtime.reviewUnderWay(session.id), 'the hold to end');
+      await quiet(() => !runtime.reviewUnderWay(session.id), 'the hold to end');
       await runtime.idle(session.id);
-      await until(() => autopilotRounds().length === 1, 'Autopilot’s first round');
+      await quiet(() => autopilotRounds().length === 1, 'Autopilot’s first round');
     });
 
     it('ends the review there when the reviewer is stopped before it finished: the card says why, and Autopilot waits for the user', async () => {
@@ -977,9 +986,9 @@ describe('a pull request the agent opened itself', () => {
       await runtime.stop(reviewerId);
       release();
       // Nothing is left marked as reviewing with nobody at work: it ended, pending the user's decision.
-      await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
+      await quiet(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
       expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ verdict: 'findings', pending: true });
-      await until(() => runtime.overlay(session.id)!.messages.some((m) => m.reviewEnd?.state === 'open'), 'the review-end card');
+      await quiet(() => runtime.overlay(session.id)!.messages.some((m) => m.reviewEnd?.state === 'open'), 'the review-end card');
       const end = runtime.overlay(session.id)!.messages.find((m) => m.reviewEnd)!;
       expect(end.reviewEnd!.problem).toMatch(/was stopped before it finished, so the review ended there/);
       expect(await runtime.reviewStuck(session.id)).toBe(false);
@@ -1018,7 +1027,7 @@ describe('a pull request the agent opened itself', () => {
       };
       claude.script = (turn) => turn.emit({ type: 'message', id: `a${turn.n}`, text: 'Worked on it.', delta: '', done: true });
       await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'merge']);
-      await until(() => runtime.overlay(session.id)!.messages.some((m) => m.reviewEnd?.state === 'open'), 'the review-end card');
+      await quiet(() => runtime.overlay(session.id)!.messages.some((m) => m.reviewEnd?.state === 'open'), 'the review-end card');
       await runtime.idle(session.id);
       await runtime.saveRecordNow(session.id);
       runtime.autopilot?.stop();
@@ -1076,12 +1085,12 @@ describe('a pull request the agent opened itself', () => {
     it('answered without a choice about it, or declined, Autopilot is offered on its own card as before', async () => {
       const first = await withAutopilot();
       await first.runtime.suggestions.answer(first.session.id, first.card.id, 'skip');
-      await until(() => first.cards(first.session.id).some((c) => c.kind === 'autopilot' && c.state === 'open'), 'the Autopilot offer');
+      await quiet(() => first.cards(first.session.id).some((c) => c.kind === 'autopilot' && c.state === 'open'), 'the Autopilot offer');
 
       // A phone draws no ticks and sends none: the review starts, and Autopilot is offered on its own card.
       const second = await withAutopilot();
       await second.runtime.suggestions.answer(second.session.id, second.card.id, 'start');
-      await until(() => second.cards(second.session.id).some((c) => c.kind === 'autopilot' && c.state === 'open'), 'the Autopilot offer');
+      await quiet(() => second.cards(second.session.id).some((c) => c.kind === 'autopilot' && c.state === 'open'), 'the Autopilot offer');
       expect(await second.workspace.autopilot(second.session.id)).toBeNull();
     });
   });
@@ -1143,7 +1152,7 @@ describe('whoever wrote the code does not review it', () => {
     await runtime.idle(session.id);
     expect((await runtime.delegation.reviewerFor(session.id)).reviewer?.name).toBe('Astra'); // Claude wrote it all so far
     await runtime.delegation.startRole(session.id, 'design', 'Make the form look right');
-    await until(() => codex.turns.length === 1, 'the design part');
+    await quiet(() => codex.turns.length === 1, 'the design part');
     await runtime.idle(session.id);
     const answer = await runtime.delegation.reviewerFor(session.id);
     expect(answer.reviewer).toBeNull();

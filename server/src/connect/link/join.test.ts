@@ -6,19 +6,19 @@ import { connectLists } from '../lists.ts';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentAdapter } from '../../agents/types.ts';
 import { memoryPersistence } from '../../persistence/memory.ts';
 import { SessionRuntime } from '../../runtime.ts';
 import { memorySettings } from '../../suggestions/prefs.ts';
-import { FakeAgents, until } from '../../test-agent.ts';
+import { FakeAgents, type Quiescent, until, whenQuiet } from '../../test-agent.ts';
 import { Workspace } from '../../workspace.ts';
 import { ConnectDispatcher } from '../dispatcher.ts';
 import { newIdentity, newJoinNonce, publicIdentity, signJoinWelcome, type Identity } from '../keys.ts';
 import { AccountKeys, type KeysTrust } from './account-keys.ts';
 import { connectRoute } from './api.ts';
 import { FakeIdentity, FakeService, fakeListener, tokensFor, type FakeSocket } from './connect-fakes.ts';
-import { CONNECT_PREFS_KEY, KestrelConnect } from './connect.ts';
+import { CONNECT_PREFS_KEY, KestrelConnect, type ConnectDeps } from './connect.ts';
 import { HeldApi } from './held-api.ts';
 import { AccountJoin } from './join.ts';
 import { JoinApi } from './join-api.ts';
@@ -28,15 +28,21 @@ import { memoryVault } from './vault.ts';
 import { pushSource } from './push.ts';
 import { heldSource } from './held.ts';
 import { memoryQueueStore } from './held-queue.ts';
-import { sealRecord } from '../account-key.ts';
+import { sealRecord, tagOf } from '../account-key.ts';
+import { setupLabel, SETUP_RECORD_VERSION, type SetupRecord } from '../../shared/setup-record.ts';
 import { createProject } from '../../project-store.ts';
 import { keptOffWith, type ConnectJoinRequest } from '../../shared/connect.ts';
 
 const PHONE = 'phone-1';
 let cleanup: Array<() => Promise<void> | void> = [];
+/** Every desk of the test and its agents: what `quiet` waits out. */
+let quiets: Quiescent[] = [];
+/** The desks' background work waited out, then `check` must hold (test-agent.ts `whenQuiet`). */
+const quiet = (check: () => boolean | Promise<boolean>, what = 'condition') => whenQuiet(check, what, ...quiets);
 afterEach(async () => {
   for (const c of cleanup) await c();
   cleanup = [];
+  quiets = [];
 });
 
 /** The relay: every frame goes to the device named in `to`; `tamper` changes the next phone frame on its way. */
@@ -76,7 +82,7 @@ function agents(fake: FakeAgents): Record<'claude' | 'codex' | 'opencode', Agent
   return { claude: fake.adapter(), codex: { ...fake.adapter(), agent: 'codex' }, opencode: { ...fake.adapter(), agent: 'opencode' } } as Record<'claude' | 'codex' | 'opencode', AgentAdapter>;
 }
 
-async function newDesk(service: FakeService, wires: Relay, name = 'Desk') {
+async function newDesk(service: FakeService, wires: Relay, name = 'Desk', setup?: ConnectDeps['setup']) {
   const workspace = new Workspace(memoryPersistence());
   const fake = new FakeAgents();
   const runtime = new SessionRuntime(workspace, agents(fake), realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-join-'))));
@@ -85,6 +91,7 @@ async function newDesk(service: FakeService, wires: Relay, name = 'Desk') {
   const vault = memoryVault({ tokens: tokensFor(0, Date.now()), device: null });
   const here = name === 'Desk' ? 'your Mac' : name;
   const desk = new KestrelConnect({
+    background: workspace.background,
     vault,
     identity: new FakeIdentity(),
     service,
@@ -95,13 +102,15 @@ async function newDesk(service: FakeService, wires: Relay, name = 'Desk') {
     dispatch: (deviceId, send) => new ConnectDispatcher({ workspace, runtime, deviceId, here, send, keptOff: () => [] }),
     held: { source: heldSource(workspace, runtime, connectLists(runtime.reviewPrefs, null, null)), queue: memoryQueueStore() },
     push: { source: pushSource(workspace, runtime, null, null) },
+    ...(setup ? { setup } : {}),
   });
   cleanup.push(() => desk.close());
+  quiets.push(workspace, fake);
   const count = service.sockets.length;
   await desk.start();
-  await until(() => service.sockets.length > count, 'the desk dials');
+  await quiet(() => service.sockets.length > count, 'the desk dials');
   wires.wire();
-  await until(() => desk.view().link.state === 'connected', 'the desk connects');
+  await quiet(() => desk.view().link.state === 'connected', 'the desk connects');
   return { workspace, runtime, fake, settings, vault, desk, socket: service.last(), id: () => desk.device()!.id };
 }
 
@@ -165,12 +174,12 @@ const secondOn = (requests: ConnectJoinRequest[], id: string): string => {
 /** The phone asks, the person opens its request on the desk and types the code; the phone is shown who let it in. */
 async function phoneAsksDesk(desk: Desk, phone: Phone): Promise<string> {
   await phone.joining.ask();
-  await until(() => desk.desk.view().requests.length === 1, 'the desk hears of the request');
+  await quiet(() => desk.desk.view().requests.length === 1, 'the desk hears of the request');
   const request = desk.desk.view().requests[0]!;
   expect(request).toMatchObject({ name: 'Test phone', kind: 'phone', state: 'waiting' });
   await desk.desk.openRequest(request.id);
-  await until(() => phone.joining.joining()?.state === 'code', 'the phone shows a code');
-  await until(() => desk.desk.view().requests[0]?.state === 'typing', 'the desk asks for the code');
+  await quiet(() => phone.joining.joining()?.state === 'code', 'the phone shows a code');
+  await quiet(() => desk.desk.view().requests[0]?.state === 'typing', 'the desk asks for the code');
   return request.id;
 }
 
@@ -189,7 +198,7 @@ async function alone() {
   const service = new FakeService();
   const wires = relay(service);
   const d = await newDesk(service, wires);
-  await until(() => d.desk.keys.ready() !== null, 'the account key is made');
+  await quiet(() => d.desk.keys.ready() !== null, 'the account key is made');
   return { ...d, service, wires, carried: wires.carried, relinked: relinker(service, wires) };
 }
 
@@ -199,11 +208,11 @@ async function joined() {
   const wires = relay(service);
   const tamper = { next: null as ((frame: Record<string, unknown>) => Record<string, unknown>) | null };
   const desk = await newDesk(service, wires);
-  await until(() => desk.desk.keys.ready() !== null, 'the account key is made');
+  await quiet(() => desk.desk.keys.ready() !== null, 'the account key is made');
   const phone = await newPhone(service, wires, PHONE, tamper);
   const id = await phoneAsksDesk(desk, phone);
   await desk.desk.typeCode(id, codeOn(phone.joining));
-  await until(() => phone.joining.joining()?.state === 'confirm', 'the phone asks for the second code');
+  await quiet(() => phone.joining.joining()?.state === 'confirm', 'the phone asks for the second code');
   await phone.joining.confirm(secondOn(desk.desk.view().requests, id));
   expect(phone.joining.joining()).toEqual({ state: 'in', by: 'Desk' });
   const deskKeys: KnownDesk = { id: desk.id(), signing: phone.keys.member(desk.id())! };
@@ -215,10 +224,10 @@ describe('letting a phone in', () => {
   it('the desk types the code the phone shows, and the phone keeps the key once the person says yes', async () => {
     const t = await joined();
     expect(t.member.keys.ready()!.adk.equals(t.desk.keys.ready()!.adk)).toBe(true);
-    await until(() => t.desk.view().devices.find((d) => d.id === PHONE)?.connected === true, 'the channel opens');
+    await quiet(() => t.desk.view().devices.find((d) => d.id === PHONE)?.connected === true, 'the channel opens');
     expect(t.desk.view().devices).toEqual(expect.arrayContaining([expect.objectContaining({ id: PHONE, name: 'Test phone', inAccount: true })]));
     // The phone said it joined: the desk says so until Done (step 8c).
-    await until(() => t.desk.view().requests[0]?.state === 'done', 'the desk hears the phone joined');
+    await quiet(() => t.desk.view().requests[0]?.state === 'done', 'the desk hears the phone joined');
     expect(t.desk.view().requests).toEqual([expect.objectContaining({ name: 'Test phone', state: 'done', code: null, outcome: 'Test phone is in your account.' })]);
     t.desk.dismissRequest(t.desk.view().requests[0]!.id);
     expect(t.desk.view().requests).toEqual([]);
@@ -229,12 +238,12 @@ describe('letting a phone in', () => {
     const service = new FakeService();
     const wires = relay(service);
     const desk = await newDesk(service, wires);
-    await until(() => desk.desk.keys.ready() !== null, 'the account key is made');
+    await quiet(() => desk.desk.keys.ready() !== null, 'the account key is made');
     await desk.desk.setComputerName('Work Laptop');
     const phone = await newPhone(service, wires);
     const id = await phoneAsksDesk(desk, phone);
     await desk.desk.typeCode(id, codeOn(phone.joining));
-    await until(() => phone.joining.joining()?.state === 'confirm', 'the phone asks for the second code');
+    await quiet(() => phone.joining.joining()?.state === 'confirm', 'the phone asks for the second code');
     expect(phone.joining.joining()).toMatchObject({ by: 'Work Laptop' });
     await phone.joining.confirm(secondOn(desk.desk.view().requests, id));
     expect(phone.joining.joining()).toEqual({ state: 'in', by: 'Work Laptop' });
@@ -248,7 +257,7 @@ describe('letting a phone in', () => {
     const service = new FakeService();
     const wires = relay(service);
     const desk = await newDesk(service, wires);
-    await until(() => desk.desk.keys.ready() !== null, 'the account key is made');
+    await quiet(() => desk.desk.keys.ready() !== null, 'the account key is made');
     const phone = await newPhone(service, wires);
     const id = await phoneAsksDesk(desk, phone);
     const right = codeOn(phone.joining).replace(/\D/g, '');
@@ -256,21 +265,21 @@ describe('letting a phone in', () => {
     await expect(desk.desk.typeCode(id, wrong)).rejects.toThrow('2 tries left');
     expect(desk.desk.view().requests[0]).toMatchObject({ wrong: 1, problem: expect.stringContaining('not the code') });
     await desk.desk.typeCode(id, right);
-    await until(() => phone.joining.joining()?.state === 'confirm', 'the welcome');
+    await quiet(() => phone.joining.joining()?.state === 'confirm', 'the welcome');
   });
 
   it('three wrong codes refuse the request, and the phone is told', async () => {
     const service = new FakeService();
     const wires = relay(service);
     const desk = await newDesk(service, wires);
-    await until(() => desk.desk.keys.ready() !== null, 'the account key is made');
+    await quiet(() => desk.desk.keys.ready() !== null, 'the account key is made');
     const phone = await newPhone(service, wires);
     const id = await phoneAsksDesk(desk, phone);
     const wrong = codeOn(phone.joining).replace(/\D/g, '') === '000000' ? '000001' : '000000';
     await expect(desk.desk.typeCode(id, wrong)).rejects.toThrow();
     await expect(desk.desk.typeCode(id, wrong)).rejects.toThrow();
     await expect(desk.desk.typeCode(id, wrong)).rejects.toThrow('third wrong code');
-    await until(() => phone.joining.joining()?.state === 'ended', 'the phone hears');
+    await quiet(() => phone.joining.joining()?.state === 'ended', 'the phone hears');
     expect(phone.joining.joining()).toMatchObject({ reason: expect.stringContaining('Three wrong codes') });
     expect(service.held.copies.has(PHONE)).toBe(false);
     expect(service.held.joins.size).toBe(0);
@@ -280,10 +289,10 @@ describe('letting a phone in', () => {
     const service = new FakeService();
     const wires = relay(service);
     const desk = await newDesk(service, wires);
-    await until(() => desk.desk.keys.ready() !== null, 'the account key is made');
+    await quiet(() => desk.desk.keys.ready() !== null, 'the account key is made');
     const phone = await newPhone(service, wires);
     await phone.joining.ask();
-    await until(() => desk.desk.view().requests.length === 1, 'the request');
+    await quiet(() => desk.desk.view().requests.length === 1, 'the request');
     const answer = await connectRoute(['api', 'connect', 'requests', desk.desk.view().requests[0]!.id, 'refuse'], 'POST', async () => ({}), desk.desk);
     expect(answer).toMatchObject({ status: 200, body: { requests: [] } });
     expect(service.held.copies.has(PHONE)).toBe(false);
@@ -294,17 +303,17 @@ describe('letting a phone in', () => {
     const wires = relay(service);
     const tamper = { next: null as ((frame: Record<string, unknown>) => Record<string, unknown>) | null };
     const desk = await newDesk(service, wires);
-    await until(() => desk.desk.keys.ready() !== null, 'the account key is made');
+    await quiet(() => desk.desk.keys.ready() !== null, 'the account key is made');
     const phone = await newPhone(service, wires, PHONE, tamper);
     await phone.joining.ask();
-    await until(() => desk.desk.view().requests.length === 1, 'the request');
+    await quiet(() => desk.desk.view().requests.length === 1, 'the request');
     const swapped = publicIdentity(newIdentity());
     tamper.next = (frame) => {
       const body = frame.body as { join: Record<string, unknown> };
       return { ...frame, body: { join: { ...body.join, keys: swapped } } };
     };
     await desk.desk.openRequest(desk.desk.view().requests[0]!.id);
-    await until(() => desk.desk.view().requests.length === 0, 'the request is refused');
+    await quiet(() => desk.desk.view().requests.length === 0, 'the request is refused');
     expect(service.held.copies.has(PHONE)).toBe(false);
   });
 
@@ -312,29 +321,29 @@ describe('letting a phone in', () => {
     const service = new FakeService();
     const wires = relay(service);
     const desk = await newDesk(service, wires);
-    await until(() => desk.desk.keys.ready() !== null, 'the account key is made');
+    await quiet(() => desk.desk.keys.ready() !== null, 'the account key is made');
     const other = await newDesk(service, wires, 'Mac mini');
     const phone = await newPhone(service, wires);
     // The Mac mini is let in first, by the desk.
     const miniId = await (async () => {
-      await until(() => desk.desk.view().requests.length === 1, 'the Mac mini asks on its own');
+      await quiet(() => desk.desk.view().requests.length === 1, 'the Mac mini asks on its own');
       const id = desk.desk.view().requests[0]!.id;
       await desk.desk.openRequest(id);
-      await until(() => other.desk.view().joining?.state === 'code', 'the Mac mini shows a code');
+      await quiet(() => other.desk.view().joining?.state === 'code', 'the Mac mini shows a code');
       await desk.desk.typeCode(id, (other.desk.view().joining as { code: string }).code);
-      await until(() => other.desk.view().joining?.state === 'confirm', 'the Mac mini asks');
+      await quiet(() => other.desk.view().joining?.state === 'confirm', 'the Mac mini asks');
       await other.desk.confirmJoin(secondOn(desk.desk.view().requests, id));
       return other.id();
     })();
     expect(other.desk.view().keys.state).toBe('ready');
     await phone.joining.ask();
     const waiting = (d: Desk) => d.desk.view().requests.filter((r) => r.state !== 'showing' && r.state !== 'done');
-    await until(() => waiting(desk).length === 1 && waiting(other).length === 1, 'both hear');
+    await quiet(() => waiting(desk).length === 1 && waiting(other).length === 1, 'both hear');
     const id = waiting(desk)[0]!.id;
     await desk.desk.openRequest(id);
-    await until(() => phone.joining.joining()?.state === 'code', 'the phone revealed to the desk');
+    await quiet(() => phone.joining.joining()?.state === 'code', 'the phone revealed to the desk');
     await other.desk.openRequest(id);
-    await until(() => other.desk.view().requests[0]?.state === 'waiting' && other.desk.view().requests[0]?.problem !== null, 'the Mac mini is told');
+    await quiet(() => other.desk.view().requests[0]?.state === 'waiting' && other.desk.view().requests[0]?.problem !== null, 'the Mac mini is told');
     expect(other.desk.view().requests[0]!.problem).toContain('already being let in');
     void miniId;
   });
@@ -343,7 +352,7 @@ describe('letting a phone in', () => {
     const service = new FakeService();
     const wires = relay(service);
     const desk = await newDesk(service, wires);
-    await until(() => desk.desk.keys.ready() !== null, 'the account key is made');
+    await quiet(() => desk.desk.keys.ready() !== null, 'the account key is made');
     const phone = await newPhone(service, wires);
     await phoneAsksDesk(desk, phone);
     const request = phone.joining.joining();
@@ -355,11 +364,11 @@ describe('letting a phone in', () => {
     const service = new FakeService();
     const wires = relay(service);
     const desk = await newDesk(service, wires);
-    await until(() => desk.desk.keys.ready() !== null, 'the account key is made');
+    await quiet(() => desk.desk.keys.ready() !== null, 'the account key is made');
     const phone = await newPhone(service, wires);
     const id = await phoneAsksDesk(desk, phone);
     await desk.desk.typeCode(id, codeOn(phone.joining));
-    await until(() => phone.joining.joining()?.state === 'confirm', 'the phone asks');
+    await quiet(() => phone.joining.joining()?.state === 'confirm', 'the phone asks');
     const second = secondOn(desk.desk.view().requests, id);
     const wrong = second.replace(/\D/g, '') === '000000' ? '000001' : '000000';
     await expect(phone.joining.confirm(wrong)).rejects.toThrow('2 tries left');
@@ -369,10 +378,10 @@ describe('letting a phone in', () => {
     expect(phone.keys.ready()).toBeNull();
     // Step 8b: the phone deleted its copy, told the desk, and the desk withdrew it from the keyring without a rotation.
     expect(service.held.copies.has(PHONE)).toBe(false);
-    await until(() => service.held.withdrawn.includes(PHONE), 'the desk withdraws the phone');
-    await until(() => desk.desk.keys.member(PHONE) === null, 'the desk no longer trusts the phone');
+    await quiet(() => service.held.withdrawn.includes(PHONE), 'the desk withdraws the phone');
+    await quiet(() => desk.desk.keys.member(PHONE) === null, 'the desk no longer trusts the phone');
     expect(service.held.generation).toBe(1);
-    await until(() => desk.desk.view().requests[0]?.state === 'done', 'the desk says what happened');
+    await quiet(() => desk.desk.view().requests[0]?.state === 'done', 'the desk says what happened');
     expect(desk.desk.view().requests[0]!.outcome).toBe('Test phone was not let in: the second code typed there was wrong.');
     expect(phone.joining.joining()).toMatchObject({ state: 'ended', reason: expect.stringContaining('someone has your sign-in') });
     await expect(phone.joining.confirm(second)).rejects.toThrow('Nothing is waiting');
@@ -385,16 +394,16 @@ describe('letting a phone in', () => {
     const service = new FakeService();
     const wires = relay(service);
     const desk = await newDesk(service, wires);
-    await until(() => desk.desk.keys.ready() !== null, 'the account key is made');
+    await quiet(() => desk.desk.keys.ready() !== null, 'the account key is made');
     const phone = await newPhone(service, wires);
     const id = await phoneAsksDesk(desk, phone);
     await desk.desk.typeCode(id, codeOn(phone.joining));
-    await until(() => phone.joining.joining()?.state === 'confirm', 'the phone asks');
+    await quiet(() => phone.joining.joining()?.state === 'confirm', 'the phone asks');
     await phone.joining.cancel();
     expect(phone.keys.ready()).toBeNull();
     expect(phone.joining.joining()).toMatchObject({ state: 'ended' });
-    await until(() => desk.desk.view().requests[0]?.outcome === 'Test phone was not let in: it was cancelled there.', 'the desk hears');
-    await until(() => service.held.withdrawn.includes(PHONE), 'withdrawn');
+    await quiet(() => desk.desk.view().requests[0]?.outcome === 'Test phone was not let in: it was cancelled there.', 'the desk hears');
+    await quiet(() => service.held.withdrawn.includes(PHONE), 'withdrawn');
     const answer = await connectRoute(['api', 'connect', 'requests', id, 'dismiss'], 'POST', async () => ({}), desk.desk);
     expect(answer).toMatchObject({ status: 200, body: { requests: [] } });
   });
@@ -403,7 +412,7 @@ describe('letting a phone in', () => {
     const service = new FakeService();
     const wires = relay(service);
     const desk = await newDesk(service, wires);
-    await until(() => desk.desk.keys.ready() !== null, 'the account key is made');
+    await quiet(() => desk.desk.keys.ready() !== null, 'the account key is made');
     const phone = await newPhone(service, wires);
     await phone.joining.ask();
     const id = [...service.held.joins.keys()][0]!;
@@ -413,7 +422,7 @@ describe('letting a phone in', () => {
     const sent: Record<string, unknown>[] = [];
     wires.phones.set('rogue', (text) => sent.push(JSON.parse(text)));
     phone.joining.receive('rogue', { step: 'open', id, nonce: rogueNonce.toString('base64url'), keys: publicIdentity(rogue), name: 'Desk' });
-    await until(() => sent.length === 1, 'the phone reveals to whoever opened first');
+    await quiet(() => sent.length === 1, 'the phone reveals to whoever opened first');
     const signature = signJoinWelcome(rogue, id, PHONE, 'rogue', publicIdentity(phone.identity), 1, 2);
     phone.joining.receive('rogue', { step: 'welcome', id, generation: 1, keyringVersion: 2, signature });
     expect(phone.joining.joining()).toMatchObject({ state: 'confirm', by: 'Desk' });
@@ -429,11 +438,11 @@ describe('a grant the new device did not keep (step 8b)', () => {
     const service = new FakeService();
     const wires = relay(service);
     const desk = await newDesk(service, wires);
-    await until(() => desk.desk.keys.ready() !== null, 'the account key is made');
+    await quiet(() => desk.desk.keys.ready() !== null, 'the account key is made');
     const phone = await newPhone(service, wires);
     const id = await phoneAsksDesk(desk, phone);
     await desk.desk.typeCode(id, codeOn(phone.joining));
-    await until(() => phone.joining.joining()?.state === 'confirm', 'the phone asks');
+    await quiet(() => phone.joining.joining()?.state === 'confirm', 'the phone asks');
     wires.deliver(JSON.stringify({ v: 3, from: PHONE, to: desk.id(), kind: 'hello', id: 'forged', body: { join: { step: 'declined', id, reason: 'cancelled', signature: 'A'.repeat(86) } } }));
     await new Promise((r) => setTimeout(r, 20));
     expect(desk.desk.view().requests[0]).toMatchObject({ state: 'showing' });
@@ -444,11 +453,11 @@ describe('a grant the new device did not keep (step 8b)', () => {
     const service = new FakeService();
     const wires = relay(service);
     const desk = await newDesk(service, wires);
-    await until(() => desk.desk.keys.ready() !== null, 'the account key is made');
+    await quiet(() => desk.desk.keys.ready() !== null, 'the account key is made');
     const phone = await newPhone(service, wires);
     const id = await phoneAsksDesk(desk, phone);
     await desk.desk.typeCode(id, codeOn(phone.joining));
-    await until(() => phone.joining.joining()?.state === 'confirm', 'the phone asks');
+    await quiet(() => phone.joining.joining()?.state === 'confirm', 'the phone asks');
     wires.lose(() => true); // the desk hears nothing more
     wires.phones.delete(PHONE);
     await phone.joining.cancel();
@@ -464,25 +473,26 @@ describe('a grant the new device did not keep (step 8b)', () => {
     const wires = relay(service);
     const phone = await newPhone(service, wires);
     const first = await newDesk(service, wires);
-    await until(() => first.desk.keys.ready() !== null, 'the account key is made');
+    await quiet(() => first.desk.keys.ready() !== null, 'the account key is made');
     const mini = await newDesk(service, wires, 'Mac mini');
-    await until(() => first.desk.view().requests.length === 1, 'the Mac mini asks');
+    await quiet(() => first.desk.view().requests.length === 1, 'the Mac mini asks');
     const id = first.desk.view().requests[0]!.id;
     await first.desk.openRequest(id);
-    await until(() => mini.desk.view().joining?.state === 'code', 'a code');
+    await quiet(() => mini.desk.view().joining?.state === 'code', 'a code');
     await first.desk.typeCode(id, (mini.desk.view().joining as { code: string }).code);
-    await until(() => mini.desk.view().joining?.state === 'confirm', 'the Mac mini asks for the second code');
+    await quiet(() => mini.desk.view().joining?.state === 'confirm', 'the Mac mini asks for the second code');
     expect(service.held.copies.has(mini.id())).toBe(true);
     // Closed before the second code was typed: what it was told is gone; it starts again from what the service holds.
     await mini.desk.close();
     const again = new KestrelConnect({ vault: mini.vault, identity: new FakeIdentity(), service, settings: mini.settings, computerName: 'Mac mini', listen: fakeListener().listen, here: 'Mac mini', dispatch: () => null as never });
     cleanup.push(() => again.close());
+    quiets.push(again);
     const count = service.sockets.length;
     await again.start();
-    await until(() => service.sockets.length > count, 'it dials');
+    await quiet(() => service.sockets.length > count, 'it dials');
     wires.wire();
-    await until(() => !service.held.copies.has(mini.id()), 'it deletes the copy it cannot open');
-    await until(() => again.view().joining?.state === 'asking', 'it asks again');
+    await quiet(() => !service.held.copies.has(mini.id()), 'it deletes the copy it cannot open');
+    await quiet(() => again.view().joining?.state === 'asking', 'it asks again');
     expect(again.view().keys.state).toBe('locked');
     await first.desk.keys.sync();
     expect(service.held.withdrawn).toContain(mini.id());
@@ -495,22 +505,22 @@ describe('letting a computer in', () => {
     const service = new FakeService();
     const wires = relay(service);
     const first = await newDesk(service, wires);
-    await until(() => first.desk.keys.ready() !== null, 'the account key is made');
+    await quiet(() => first.desk.keys.ready() !== null, 'the account key is made');
     const phone = await newPhone(service, wires);
     const id = await phoneAsksDesk(first, phone);
     await first.desk.typeCode(id, codeOn(phone.joining));
-    await until(() => phone.joining.joining()?.state === 'confirm', 'the phone asks');
+    await quiet(() => phone.joining.joining()?.state === 'confirm', 'the phone asks');
     await phone.joining.confirm(secondOn(first.desk.view().requests, id));
 
     const mini = await newDesk(service, wires, 'Mac mini');
-    await until(() => mini.desk.view().joining?.state === 'asking', 'the Mac mini asks to join');
+    await quiet(() => mini.desk.view().joining?.state === 'asking', 'the Mac mini asks to join');
     expect(mini.desk.view().keys.state).toBe('locked');
     await phone.joining.refresh();
     const request = phone.joining.requests().find((r) => r.name === 'Mac mini')!;
     phone.joining.open(request.id);
-    await until(() => mini.desk.view().joining?.state === 'code', 'the Mac mini shows a code');
+    await quiet(() => mini.desk.view().joining?.state === 'code', 'the Mac mini shows a code');
     await phone.joining.type(request.id, (mini.desk.view().joining as { code: string }).code);
-    await until(() => mini.desk.view().joining?.state === 'confirm', 'the Mac mini asks');
+    await quiet(() => mini.desk.view().joining?.state === 'confirm', 'the Mac mini asks');
     expect(mini.desk.view().joining).toEqual({ state: 'confirm', by: 'Test phone', wrong: 0, problem: null });
     const second = secondOn(phone.joining.requests(), request.id);
     const answer = await connectRoute(['api', 'connect', 'join', 'confirm'], 'POST', async () => ({ code: second }), mini.desk);
@@ -526,7 +536,7 @@ describe('letting a computer in', () => {
     const service = new FakeService();
     const wires = relay(service);
     const first = await newDesk(service, wires);
-    await until(() => first.desk.keys.ready() !== null, 'the account key is made');
+    await quiet(() => first.desk.keys.ready() !== null, 'the account key is made');
     const mini = await newDesk(service, wires, 'Mac mini');
     const phone = await newPhone(service, wires);
     await expect(phone.channel.open({ id: mini.id(), signing: publicIdentity(newIdentity()).signing })).rejects.toThrow('Mac mini cannot take connections until it is let into your account');
@@ -536,7 +546,7 @@ describe('letting a computer in', () => {
     const service = new FakeService();
     const wires = relay(service);
     const desk = await newDesk(service, wires);
-    await until(() => desk.desk.keys.ready() !== null, 'the account key is made');
+    await quiet(() => desk.desk.keys.ready() !== null, 'the account key is made');
     const route = (parts: string[], body: Record<string, unknown> = {}) => connectRoute(['api', 'connect', ...parts], 'POST', async () => body, desk.desk);
     expect(await route(['join'])).toEqual({ status: 409, body: { error: 'This computer is in your account already.' } });
     expect(await route(['join', 'confirm'], { code: 123456 })).toMatchObject({ status: 400 });
@@ -556,7 +566,7 @@ describe('the channel', () => {
       turn.emit({ type: 'needs-input', request: { id: 'ask-1', kind: 'approval', title: 'Run the secret command', detail: 'make', tool: 'Bash', options: [{ id: 'allow', label: 'Allow', role: 'allow' }, { id: 'deny', label: 'Deny', role: 'deny' }] } });
     };
     const session = await runtime.start({ agent: 'claude', projectId: null, prompt: 'deploy the secret project' });
-    await until(() => runtime.overlay(session.id)?.messages.some((m) => m.input && !m.input.resolved) ?? false, 'a card');
+    await quiet(() => runtime.overlay(session.id)?.messages.some((m) => m.input && !m.input.resolved) ?? false, 'a card');
 
     const state = await phone.request('state.read', {});
     expect(state).toMatchObject({ ok: true, result: { sessions: [expect.objectContaining({ id: session.id })] } });
@@ -587,10 +597,10 @@ describe('the channel', () => {
     const { phone, carried } = await joined();
     const frame = phone.sealedRequest('state.read', {});
     phone.sendRaw(frame);
-    await until(() => carried.some((t) => t.includes('"replyTo"')), 'the first answer');
+    await quiet(() => carried.some((t) => t.includes('"replyTo"')), 'the first answer');
     const answers = carried.length;
     phone.sendRaw(frame);
-    await until(() => carried.length > answers, 'the second answer');
+    await quiet(() => carried.length > answers, 'the second answer');
     expect(JSON.parse(carried.at(-1)!).body).toEqual({ ok: false, reason: 'A frame could not be read and was ignored. Try again.' });
   });
 
@@ -601,7 +611,7 @@ describe('the channel', () => {
     await t.phone.open(t.deskKeys);
     const before = t.carried.length;
     t.wires.deliver(JSON.stringify(hello));
-    await until(() => t.carried.length > before, 'the desk answers');
+    await quiet(() => t.carried.length > before, 'the desk answers');
     expect(t.carried.at(-1)).toContain('stale');
     expect(await t.phone.request('state.read', {})).toMatchObject({ ok: true });
   });
@@ -609,7 +619,7 @@ describe('the channel', () => {
   it('a frame of another protocol version is refused in the clear and never reaches the dispatcher', async () => {
     const { phone, carried } = await joined();
     phone.sendRaw({ v: 99, from: PHONE, to: 'device-1', kind: 'request', id: 'x1', body: { op: 'state.read', args: {} } });
-    await until(() => carried.at(-1)?.includes('"replyTo":"x1"') ?? false, 'the refusal');
+    await quiet(() => carried.at(-1)?.includes('"replyTo":"x1"') ?? false, 'the refusal');
     expect(JSON.parse(carried.at(-1)!).body).toEqual({ ok: false, reason: expect.stringContaining('Update Kestrel on your Mac') });
   });
 
@@ -620,7 +630,7 @@ describe('the channel', () => {
     await expect(stranger.open({ id: t.id(), signing: publicIdentity(newIdentity()).signing })).rejects.toThrow('Your Mac does not know this device');
     const sealed = t.phone.sealedRequest('state.read', {});
     stranger.sendRaw({ ...sealed, from: 'stranger' });
-    await until(() => t.carried.at(-1)?.includes('"to":"stranger"') ?? false, 'the refusal');
+    await quiet(() => t.carried.at(-1)?.includes('"to":"stranger"') ?? false, 'the refusal');
     expect(t.carried.at(-1)).toContain('does not know this device');
   });
 
@@ -632,7 +642,7 @@ describe('the channel', () => {
     };
     for (const agent of ['claude', 'codex', 'opencode'] as const) {
       const session = await t.runtime.start({ agent, projectId: null, prompt: `work in ${agent}` });
-      await until(() => t.runtime.overlay(session.id)?.messages.some((m) => m.input && !m.input.resolved) ?? false, `a ${agent} card`);
+      await quiet(() => t.runtime.overlay(session.id)?.messages.some((m) => m.input && !m.input.resolved) ?? false, `a ${agent} card`);
       const state = await t.phone.request('state.read', {});
       expect(state).toMatchObject({ ok: true, result: { sessions: expect.arrayContaining([expect.objectContaining({ id: session.id, agent })]) } });
       expect(await t.phone.request('session.answer', { sessionId: session.id, requestId: 'ask-1', optionId: 'allow' })).toEqual({ ok: true, result: { answered: true } });
@@ -650,7 +660,7 @@ describe('the desk’s link drops under a live phone channel', () => {
     socket.events.closed(1006, '');
     expect(desk.view().devices.find((d) => d.id === PHONE)?.connected).not.toBe(true);
     await relinked();
-    await until(() => phone.reopening !== null, 'the desk tells the phone');
+    await quiet(() => phone.reopening !== null, 'the desk tells the phone');
     expect(phone.lastBye).toContain('Say hello again');
     await phone.reopening;
     expect(desk.view().devices.find((d) => d.id === PHONE)?.connected).toBe(true);
@@ -669,7 +679,7 @@ describe('the desk’s link drops under a live phone channel', () => {
     await relinked((text) => !lostOne && text.includes('"again":true') && (lostOne = true));
     expect(lostOne).toBe(true);
     expect(await phone.request('state.read', {})).toEqual({ ok: false, reason: 'Say hello again first: the connection to this computer was renewed.' });
-    await until(() => phone.reopening !== null, 'the desk tells the phone');
+    await quiet(() => phone.reopening !== null, 'the desk tells the phone');
     await phone.reopening;
     expect(await phone.request('state.read', {})).toMatchObject({ ok: true });
   });
@@ -710,7 +720,7 @@ describe('a phone comes back on a new socket (2026-11-24: the Mac shows offline 
     await phone.open(deskKeys);
     const before = carried.length;
     phone.sendRaw(replay!);
-    await until(() => toPhone(carried, before).length > 0, 'an answer');
+    await quiet(() => toPhone(carried, before).length > 0, 'an answer');
     expect(toPhone(carried, before).map((f) => [f.kind, f.body])).toEqual([['hello', { refused: 'That connection request is stale. Check the clock on this device and connect again.' }]]);
     await phone.open(deskKeys);
     expect(await phone.request('state.read', {})).toMatchObject({ ok: true });
@@ -726,7 +736,7 @@ describe('a phone comes back on a new socket (2026-11-24: the Mac shows offline 
     await until(() => service.sockets.length > sockets, 'the desk renews');
     const before = carried.length;
     wires.wire();
-    await until(() => socket.closedWith !== null, 'the old socket is let go');
+    await quiet(() => socket.closedWith !== null, 'the old socket is let go');
     clearInterval(stop);
     expect(new Set(states)).toEqual(new Set(['connected']));
     expect(toPhone(carried, before)).toEqual([]);
@@ -744,13 +754,13 @@ describe('a phone comes back on a new socket (2026-11-24: the Mac shows offline 
     service.welcome(socket, Date.now() + 60_000 + 20);
     await until(() => service.sockets.length > sockets, 'the desk renews');
     wires.wire();
-    await until(() => socket.closedWith !== null, 'the desk switched to the new socket');
+    await quiet(() => socket.closedWith !== null, 'the desk switched to the new socket');
     // The relay routed the hello to the old socket before the new one replaced it; it lands now.
     let hello: Record<string, unknown> | null = null;
     tamperNext((frame) => ((hello = frame), { ...frame, to: 'nobody' }));
     const before = carried.length;
     void phone.open(deskKeys).catch(() => undefined);
-    await until(() => hello !== null, 'the phone says hello');
+    await quiet(() => hello !== null, 'the phone says hello');
     socket.events.message(JSON.stringify(hello));
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(toPhone(carried, before).map((f) => f.kind)).toEqual(['hello']);
@@ -769,7 +779,7 @@ describe('removing a device', () => {
     const answer = await connectRoute(['api', 'connect', 'devices', PHONE], 'DELETE', async () => ({}), desk);
     expect(answer?.status).toBe(200);
     expect((answer!.body as { devices: { id: string }[] }).devices.map((d) => d.id)).not.toContain(PHONE);
-    await until(() => phone.lastBye !== null, 'the phone hears');
+    await quiet(() => phone.lastBye !== null, 'the phone hears');
     expect(phone.lastBye).toContain('removed');
     await expect(phone.request('state.read', {})).rejects.toThrow('Open the channel first.');
     await expect(phone.open(deskKeys)).rejects.toThrow('Your Mac does not know this device');
@@ -783,7 +793,7 @@ describe('removing a device', () => {
     await desk.removeDevice(PHONE);
     const before = carried.length;
     phone.sendRaw(frame);
-    await until(() => carried.length > before, 'an answer');
+    await quiet(() => carried.length > before, 'an answer');
     expect(carried.at(-1)).toContain('Your Mac does not know this device');
   });
 });
@@ -791,44 +801,44 @@ describe('removing a device', () => {
 describe('the account data key and held conversations, through the module', () => {
   it('makes the key when connected, and gives it to the phone it lets in', async () => {
     const t = await joined();
-    await until(() => t.service.held.copies.has(PHONE), 'the phone is given the key');
+    await quiet(() => t.service.held.copies.has(PHONE), 'the phone is given the key');
     expect(t.desk.view().keys).toMatchObject({ state: 'ready', generation: 1, wordsToShow: true });
     expect(t.service.held.keyring!.version).toBe(2);
   });
 
   it('removing the phone removes it from the account and rotates the key without it', async () => {
     const t = await joined();
-    await until(() => t.service.held.copies.has(PHONE), 'the phone is given the key');
+    await quiet(() => t.service.held.copies.has(PHONE), 'the phone is given the key');
     await t.desk.recoveryPutAway();
     await t.desk.removeDevice(PHONE);
     expect(t.service.removed).toEqual([PHONE]);
-    await until(() => t.service.held.generation === 2, 'the key is rotated');
+    await quiet(() => t.service.held.generation === 2, 'the key is rotated');
     expect(t.service.held.copies.has(PHONE)).toBe(false);
-    await until(() => t.desk.view().keys.state === 'ready' && (t.desk.view().keys as { generation: number }).generation === 2, 'the new key is open');
+    await quiet(() => t.desk.view().keys.state === 'ready' && (t.desk.view().keys as { generation: number }).generation === 2, 'the new key is open');
     expect(t.desk.view().keys).toMatchObject({ wordsToShow: true, changedBecause: ['Test phone'] });
   });
 
   it('takes a waiting message when the service says one arrived', async () => {
     const t = await alone();
-    await until(() => t.desk.keys.ready() !== null, 'the key is open');
+    await quiet(() => t.desk.keys.ready() !== null, 'the key is open');
     const session = await t.runtime.start({ agent: 'claude', projectId: null, prompt: 'hello' });
-    await until(() => t.fake.turns.length === 1, 'the first turn');
+    await quiet(() => t.fake.turns.length === 1, 'the first turn');
     const key = t.desk.keys.ready()!;
     const deskId = t.desk.device()!.id;
     t.service.held.post({ id: 'w1', from: PHONE, to: deskId, generation: key.generation, body: sealRecord(key.adk, 'message', 'w1', key.generation, { v: 1, sessionId: session.id, text: 'sent while away', sentAt: 1, from: { id: PHONE, name: 'Test phone' } }) });
     t.socket.events.message(JSON.stringify({ service: 'held-messages', count: 1 }));
-    await until(() => t.fake.turns.some((turn) => turn.text.includes('sent while away')), 'the waiting message is sent into its session');
+    await quiet(() => t.fake.turns.some((turn) => turn.text.includes('sent while away')), 'the waiting message is sent into its session');
     expect(t.service.held.messages.size).toBe(0);
   });
 
   it('tells a phone that registered for notifications, read again when the service says one did', async () => {
     const t = await alone();
-    await until(() => t.desk.keys.ready() !== null, 'the key is open');
+    await quiet(() => t.desk.keys.ready() !== null, 'the key is open');
     expect(t.desk.view().push.phones).toEqual([]);
     t.service.held.addDevice(PHONE, 'Test phone', 'phone');
     t.service.held.registerPhone(PHONE, 'token-1');
     t.socket.events.message(JSON.stringify({ service: 'push-devices' }));
-    await until(() => t.desk.view().push.phones.length === 1, 'the phone is read');
+    await quiet(() => t.desk.view().push.phones.length === 1, 'the phone is read');
     expect(t.desk.view().push.phones).toEqual(['Test phone']);
     const session = await t.runtime.start({ agent: 'claude', projectId: null, prompt: 'hello' });
     await until(() => t.fake.turns.length === 1, 'the first turn');
@@ -851,7 +861,7 @@ describe('the account data key and held conversations, through the module', () =
 
   it('removing a device is retried once with a renewed sign-in when the service refuses the old one', async () => {
     const t = await joined();
-    await until(() => t.service.held.copies.has(PHONE), 'the phone is given the key');
+    await quiet(() => t.service.held.copies.has(PHONE), 'the phone is given the key');
     t.service.rejected.add((await t.vault.read()).tokens!.accessToken);
     await t.desk.removeDevice(PHONE);
     expect(t.service.removed).toEqual([PHONE]);
@@ -860,20 +870,20 @@ describe('the account data key and held conversations, through the module', () =
 
   it('opens the key again when the service says its copy changed', async () => {
     const t = await alone();
-    await until(() => t.desk.keys.ready() !== null, 'the key is open');
+    await quiet(() => t.desk.keys.ready() !== null, 'the key is open');
     const reads = () => t.service.held.calls.filter((c) => c === 'GET /keys').length;
     const before = reads();
     t.socket.events.message(JSON.stringify({ service: 'key-changed', generation: 1 }));
-    await until(() => reads() > before, 'the key is read again');
+    await quiet(() => reads() > before, 'the key is read again');
   });
 
   it('keeps a project off from either place through one list, and deletes what was held of it', async () => {
     const t = await alone();
-    await until(() => t.desk.keys.ready() !== null, 'the key is open');
+    await quiet(() => t.desk.keys.ready() !== null, 'the key is open');
     const project = await createProject(t.workspace, { name: 'Shop' });
     await t.runtime.start({ agent: 'claude', projectId: project.id, prompt: 'set it up' });
     // The index and the Code reviews and Tickets lists are always held: three records before any session.
-    await until(() => t.service.held.records.size > 4, 'the session is held');
+    await quiet(() => t.service.held.records.size > 4, 'the session is held');
     const pushed: string[][] = [];
     t.desk.onChange((view) => pushed.push(view.held.keptOff));
     const route = (keptOff: string[]) => connectRoute(['api', 'connect', 'held'], 'PATCH', async () => ({ keptOff }), t.desk);
@@ -881,15 +891,15 @@ describe('the account data key and held conversations, through the module', () =
     await route(keptOffWith(t.desk.view().held.keptOff, project.id, true));
     expect(t.desk.view().held.keptOff).toEqual([project.id]);
     expect(pushed.at(-1)).toEqual([project.id]); // what every window's other place shows
-    await until(() => t.service.held.records.size === 4, 'what was held of it is deleted, the index and the lists alone left');
+    await quiet(() => t.service.held.records.size === 4, 'what was held of it is deleted, the index and the lists alone left');
     await route(keptOffWith(t.desk.view().held.keptOff, project.id, false));
     expect(t.desk.view().held.keptOff).toEqual([]);
-    await until(() => t.service.held.records.size > 4, 'held again');
+    await quiet(() => t.service.held.records.size > 4, 'held again');
   });
 
   it('saves the held-conversation choices as changed, and shows and puts away the recovery words', async () => {
     const t = await alone();
-    await until(() => t.desk.keys.ready() !== null, 'the key is open');
+    await quiet(() => t.desk.keys.ready() !== null, 'the key is open');
     const route = (parts: string[], method: string, body: Record<string, unknown> = {}) => connectRoute(['api', 'connect', ...parts], method, async () => body, t.desk);
     expect(await route(['held'], 'PATCH', { keptOff: 'p1' })).toMatchObject({ status: 400 });
     const changed = await route(['held'], 'PATCH', { keptOff: ['p1'], attachments: true });
@@ -899,5 +909,61 @@ describe('the account data key and held conversations, through the module', () =
     expect((words!.body as { words: string[] }).words).toHaveLength(24);
     expect(await route(['recovery', 'put-away'], 'POST')).toMatchObject({ status: 200, body: { keys: { wordsToShow: false } } });
     expect(await route(['recovery'], 'POST', { words: 'not right' })).toMatchObject({ status: 409, body: { error: expect.stringMatching(/24 recovery words/) } });
+  });
+});
+
+describe('waiting out the link coming up (quiesce)', () => {
+  it('counts the account devices and phones read as the link comes up, even when the service is slow to answer', async () => {
+    const service = new FakeService();
+    const wires = relay(service);
+    const call = service.call.bind(service);
+    let asked = 0;
+    let answered = 0;
+    // Every read of the account's devices is answered late, as a slow service would.
+    vi.spyOn(service, 'call').mockImplementation(async (...args) => {
+      if (args[2] !== 'GET' || args[3] !== '/devices') return call(...args);
+      asked++;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const answer = await call(...args);
+      answered++;
+      return answer;
+    });
+    // newDesk ends by waiting until all is quiet: what the link coming up set going is part of that.
+    const desk = await newDesk(service, wires);
+    expect(asked).toBeGreaterThan(0);
+    expect(answered).toBe(asked);
+    expect(desk.desk.view().link.state).toBe('connected');
+  });
+
+  it('counts this computer\'s set-up record, written as the link comes up, even when reading the machine is slow', async () => {
+    const service = new FakeService();
+    const wires = relay(service);
+    let read = false;
+    // Reading this machine takes a while, as the real inventory does; the record is written to the service after it.
+    const inventory = async (): Promise<SetupRecord> => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      read = true;
+      return {
+        v: SETUP_RECORD_VERSION,
+        kind: 'setup',
+        machine: { id: 'desk', name: 'Desk', platform: 'mac' },
+        readAt: 1,
+        agents: [],
+        hosts: [],
+        git: { name: null, email: null, signs: false, format: null, signingKey: null },
+        ssh: { hosts: [], keyFiles: [] },
+        mcp: [],
+        files: [],
+        tools: [],
+        projects: [],
+        problems: [],
+      };
+    };
+    const desk = await newDesk(service, wires, 'Desk', { inventory, checks: { tool: () => true } });
+    expect(desk.desk.keys.ready()).not.toBeNull();
+    // newDesk ends by waiting until all is quiet: the machine was read and its record written.
+    expect(read).toBe(true);
+    const tag = tagOf(desk.desk.keys.ready()!.idKey, setupLabel(desk.id()));
+    expect(service.held.calls).toContain(`PUT /held/records/${encodeURIComponent(tag)}`);
   });
 });

@@ -12,6 +12,8 @@ import { hostTerms, requestNumber } from '../shared/host-terms.ts';
 import { isIdle, type AttentionPrefs } from '../shared/request-attention.ts';
 import type { Sourced } from '../shared/sourced.ts';
 import { Refused } from '../refused.ts';
+import type { Background } from '../background/registry.ts';
+import { Runner, type Timers } from '../background/runner.ts';
 
 /** How often it looks even when nothing changed: the time limits and the waits are measured on this. */
 export const LOOK_EVERY_MS = 30_000;
@@ -59,13 +61,15 @@ export interface AutopilotDeps {
   lookMs?: number;
   everyMs?: number;
   log?: (line: string) => void;
+  /** The server's background registry (workspace.background); absent in a test of this alone. */
+  registry?: Background | null;
+  timers?: Timers;
 }
 
 export class Autopilot {
-  private timer: NodeJS.Timeout | null = null;
   private readonly every: NodeJS.Timeout;
-  private running: Promise<void> | null = null;
-  private again = false;
+  /** One look at a time; one asked for during one runs after it. */
+  private readonly runner: Runner;
   private readonly off: () => void;
   /** Sessions with it at work at the last look (`isAtWork`), for the PR store's background pace. */
   private on = new Set<string>();
@@ -77,6 +81,14 @@ export class Autopilot {
   private readonly merging = new Set<string>();
 
   constructor(private readonly deps: AutopilotDeps) {
+    this.runner = new Runner({
+      name: 'autopilot',
+      failure: 'the Autopilot look failed',
+      pass: () => this.lookOnce(),
+      ...(deps.log ? { onError: (error: unknown) => deps.log!(`[kestrel] the Autopilot look failed: ${error instanceof Error ? error.message : String(error)}`) } : {}),
+      registry: deps.registry ?? null,
+      ...(deps.timers ? { timers: deps.timers } : {}),
+    });
     this.off = deps.onChange(() => this.soon());
     this.every = setInterval(() => {
       if (this.anyOn()) void this.look();
@@ -207,34 +219,22 @@ export class Autopilot {
 
   /** Look now (tests), and wait for it. */
   look(): Promise<void> {
-    if (this.running) {
-      this.again = true;
-      return this.running;
-    }
-    this.running = (async () => {
-      do {
-        this.again = false;
-        await this.lookOnce().catch((error: unknown) => (this.deps.log ?? console.error)(`[kestrel] the Autopilot look failed: ${error instanceof Error ? error.message : String(error)}`));
-      } while (this.again);
-    })().finally(() => {
-      this.running = null;
-    });
-    return this.running;
+    return this.runner.run();
+  }
+
+  /** Resolves when no look is running, queued or waiting to settle. */
+  settled(): Promise<void> {
+    return this.runner.settled();
   }
 
   stop(): void {
     this.off();
     clearInterval(this.every);
-    if (this.timer) clearTimeout(this.timer);
+    void this.runner.close();
   }
 
   private soon(): void {
-    if (this.timer) return;
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      void this.look();
-    }, this.deps.lookMs ?? AUTOPILOT_LOOK_MS);
-    this.timer.unref?.();
+    this.runner.later(this.deps.lookMs ?? AUTOPILOT_LOOK_MS);
   }
 
   private async lookOnce(): Promise<void> {

@@ -604,3 +604,22 @@ describe('branch name prefix', () => {
     expect(await branchOf(bare.id)).toMatch(/^create-hello-txt-[0-9a-f]{8}$/);
   });
 });
+
+describe('waiting out a session\'s side effects (quiesce)', () => {
+  it('waits for a side effect of a session deleted meanwhile, on the work itself, without spinning', async () => {
+    const { workspace, runtime, script } = await setup();
+    script.turn = (_o, emit) => emit({ type: 'done', reason: 'complete' });
+    const session = await runtime.start({ agent: 'claude', projectId: null, prompt: 'hello' });
+    await runtime.idle(session.id);
+    // A side effect queued on the session's chain, waiting on I/O (a timer here) when the session is deleted.
+    const inner = runtime as unknown as { records: Map<string, unknown>; queue(rec: unknown, work: () => Promise<unknown>): void };
+    let ended = false;
+    inner.queue(inner.records.get(session.id), () => new Promise<void>((resolve) => setTimeout(() => ((ended = true), resolve()), 50)));
+    await runtime.deleteSession(session.id);
+    expect(inner.records.has(session.id)).toBe(false);
+    // Spinning on the live records would starve that timer and quiesce's own time limit alike.
+    await workspace.background.quiesce({ timeoutMs: 5_000 });
+    expect(ended).toBe(true);
+    expect(workspace.background.busy()).toEqual([]);
+  });
+});

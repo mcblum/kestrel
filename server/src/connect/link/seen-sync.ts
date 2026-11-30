@@ -22,6 +22,8 @@ import type { HeldApi } from './held-api.ts';
 import { NO_PROJECT, SETTLE_MS } from './held.ts';
 import { WHOLE_AFTER_MS } from './replica-sync.ts';
 import { ServiceRefusal } from './service.ts';
+import type { Background } from '../../background/registry.ts';
+import { Runner, type Timers } from '../../background/runner.ts';
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -57,6 +59,9 @@ export interface SeenSyncDeps {
   headsRead(): boolean;
   now?(): number;
   settleMs?: number;
+  /** The server's background registry (workspace.background); absent in a test of this alone. */
+  registry?: Background | null;
+  timers?: Timers;
 }
 
 /** Which of this computer's marks may be sent, and which sessions exist at all. Pure. */
@@ -69,10 +74,8 @@ export function seenScope(sessions: Awaited<ReturnType<SeenSource['sessions']>>,
 }
 
 export class SeenSync {
-  private running: Promise<void> | null = null;
-  private again = false;
-  private closed = false;
-  private timer: ReturnType<typeof setTimeout> | null = null;
+  /** One pass at a time; one asked for during one runs after it. */
+  private readonly runner: Runner;
   /** What was last sent, by scope: sent again only when it differs. */
   private sent: { scope: string; json: string } | null = null;
   /** Where the feed was read up to, in this run only: the first pass reads every record. */
@@ -82,46 +85,30 @@ export class SeenSync {
   private readonly unsubscribe: () => void;
 
   constructor(private readonly deps: SeenSyncDeps) {
+    this.runner = new Runner({
+      name: 'seen-sync', answer: 'under-way',
+      failure: 'could not share what was seen with the account',
+      pass: () => this.pass(),
+      registry: deps.registry ?? null,
+      ...(deps.timers ? { timers: deps.timers } : {}),
+    });
     // Cheap on purpose: a mark only schedules the pass.
-    this.unsubscribe = deps.source.store.onOwnChange(() => this.schedule());
+    this.unsubscribe = deps.source.store.onOwnChange(() => this.runner.later(this.deps.settleMs ?? SETTLE_MS));
   }
 
   /** Reads and writes now: the link came up, the service said something changed, the account's devices changed. */
   kick(): void {
-    if (this.closed) return;
-    void this.run();
-  }
-
-  private schedule(): void {
-    if (this.closed || this.timer) return;
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      this.kick();
-    }, this.deps.settleMs ?? SETTLE_MS);
-    this.timer.unref?.();
+    void this.runner.run();
   }
 
   /** One pass, one at a time; a pass asked for during one runs after it. */
   run(): Promise<void> {
-    if (this.running) {
-      this.again = true;
-      return this.running;
-    }
-    this.running = this.pass()
-      .catch((error: unknown) => console.error(`[kestrel] could not share what was seen with the account: ${message(error)}`))
-      .finally(() => {
-        this.running = null;
-        if (this.again) {
-          this.again = false;
-          this.kick();
-        }
-      });
-    return this.running;
+    return this.runner.run();
   }
 
-  /** Resolves when the pass under way (and one asked for meanwhile) is done. */
-  async settled(): Promise<void> {
-    while (this.running) await this.running;
+  /** Resolves when nothing is running, queued or waiting to settle. */
+  settled(): Promise<void> {
+    return this.runner.settled();
   }
 
   private async pass(): Promise<void> {
@@ -186,16 +173,14 @@ export class SeenSync {
 
   /** Signed out, or another account: the other computers' marks go; this computer's own stay. */
   async forget(): Promise<void> {
-    await this.running?.catch(() => undefined);
+    await this.runner.passEnded();
     this.sent = null;
     this.mark = null;
     await this.deps.source.store.forgetAccount();
   }
 
   async close(): Promise<void> {
-    this.closed = true;
     this.unsubscribe();
-    if (this.timer) clearTimeout(this.timer);
-    await this.running?.catch(() => undefined);
+    await this.runner.close();
   }
 }

@@ -12,6 +12,8 @@ import { ready, type Sourced } from '../shared/sourced.ts';
 import type { ReviewRequestLookup } from './github.ts';
 import type { HostReviewRequestLookup } from './gitlab.ts';
 import type { ReviewRequestStore } from './store.ts';
+import type { Background } from '../background/registry.ts';
+import { Runner } from '../background/runner.ts';
 
 export const REVIEW_POLL_MS = 90_000;
 /** How often the sync looks at whether it is time to ask, or the projects changed. */
@@ -70,10 +72,9 @@ export interface ProjectsSource {
   state(): Promise<{ projects: readonly Project[] }>;
 }
 
-export function syncReviewRequests(workspace: ProjectsSource, sources: ReviewRequestSources, store: ReviewRequestStore, watched: () => boolean, now: () => number = Date.now): ReviewRequestSync {
+export function syncReviewRequests(workspace: ProjectsSource, sources: ReviewRequestSources, store: ReviewRequestStore, watched: () => boolean, now: () => number = Date.now, registry: Background | null = null): ReviewRequestSync {
   let askedAt: number | null = null;
   let askedFor = '';
-  let running: Promise<void> | null = null;
 
   const folders = async (): Promise<FolderOwner[]> => (await workspace.state()).projects.flatMap((project) => project.folders.map((folder) => ({ projectId: project.id, folder })));
   const signature = (owners: readonly FolderOwner[]): string => owners.map((o) => `${o.projectId}:${o.folder.path}`).join('\n');
@@ -100,19 +101,23 @@ export function syncReviewRequests(workspace: ProjectsSource, sources: ReviewReq
     );
   };
 
+  // One round at a time; a round asked for while one runs waits for it and asks nothing more.
+  const runner = new Runner<readonly FolderOwner[]>({
+    name: 'review-request-sync',
+    failure: 'could not check review requests',
+    pass: (owners) => ask(owners),
+    covers: () => true,
+    onError: (error) => console.error('[kestrel] could not check review requests', error),
+    registry,
+  });
   const run = (owners: readonly FolderOwner[]): Promise<void> => {
     askedAt = now();
     askedFor = signature(owners);
-    running ??= ask(owners)
-      .catch((error: unknown) => console.error('[kestrel] could not check review requests', error))
-      .finally(() => {
-        running = null;
-      });
-    return running;
+    return runner.run(owners);
   };
 
   const tick = async (): Promise<void> => {
-    if (running || !watched()) return;
+    if (runner.running || !watched()) return;
     const owners = await folders();
     if (askedAt !== null && now() - askedAt < REVIEW_POLL_MS && signature(owners) === askedFor) return;
     await run(owners);
@@ -124,6 +129,9 @@ export function syncReviewRequests(workspace: ProjectsSource, sources: ReviewReq
   return {
     check: async () => run(await folders()),
     tick,
-    stop: () => clearInterval(timer),
+    stop: () => {
+      clearInterval(timer);
+      void runner.close();
+    },
   };
 }

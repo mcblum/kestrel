@@ -33,6 +33,8 @@ import { fetchDue, keptReason, leavingClone, MIRROR_CLONES_AT_ONCE, mirrorOrder 
 import type { Workspace } from '../workspace.ts';
 import { checkClone } from './checks.ts';
 import type { NodeProjectPrefsStore } from './prefs.ts';
+import type { Background } from '../background/registry.ts';
+import { Runner } from '../background/runner.ts';
 
 /** How long one fetch of a mirrored clone may take. */
 export const MIRROR_FETCH_TIMEOUT_MS = 60_000;
@@ -46,6 +48,8 @@ export const fetchOrigin: MirrorFetch = (folder) =>
   });
 
 export interface MirrorDeps {
+  /** The server's background registry (workspace.background); absent in a test of this alone. */
+  registry?: Background | null;
   workspace: Pick<Workspace, 'view' | 'state' | 'repos' | 'removeProject' | 'accountProjects' | 'account'>;
   /** The one cloner and probe this server has: the dispatcher's too (connect/link/start.ts `nodeClones`). */
   clones: NodeClones;
@@ -77,12 +81,20 @@ export class ProjectMirror {
   private readonly fetchedAt = new Map<string, number>();
   private kept: { name: string; why: string }[] = [];
   private lowDisk: string | null = null;
-  private running: Promise<void> | null = null;
-  private again = false;
+  /** One pass at a time; one asked for during one runs after it. */
+  private readonly runner: Runner;
   private offs: (() => void)[] = [];
   private readonly idleListeners = new Set<() => void>();
 
-  constructor(private readonly deps: MirrorDeps) {}
+  constructor(private readonly deps: MirrorDeps) {
+    this.runner = new Runner({
+      name: 'project-mirror',
+      failure: 'the projects pass failed',
+      pass: () => this.pass(),
+      onError: (error) => this.log(`the projects pass failed: ${error instanceof Error ? error.message : String(error)}`),
+      registry: deps.registry ?? null,
+    });
+  }
 
   /** How many clones run now: a node's update waits for them (worker-nodes.md 4.2). */
   cloningNow(): number {
@@ -108,20 +120,12 @@ export class ProjectMirror {
 
   /** One pass, or, while one runs, one more after it. Never throws. */
   reconcile(): Promise<void> {
-    if (this.running) {
-      this.again = true;
-      return this.running;
-    }
-    const run = (async () => {
-      do {
-        this.again = false;
-        await this.pass().catch((error: unknown) => this.log(`the projects pass failed: ${error instanceof Error ? error.message : String(error)}`));
-      } while (this.again);
-    })();
-    this.running = run.finally(() => {
-      this.running = null;
-    });
-    return this.running;
+    return this.runner.run();
+  }
+
+  /** Resolves when no pass is running or queued. */
+  settled(): Promise<void> {
+    return this.runner.settled();
   }
 
   /** What `list_projects` and the standing instruction add on a node: the account projects not cloned here. */

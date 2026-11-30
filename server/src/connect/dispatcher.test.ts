@@ -6,7 +6,7 @@ import { mkdtempSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AgentAdapter, InputAnswer, ModelOption, InputRequest, KestrelToolHost } from '../agents/types.ts';
 import { AGENT_LABEL, SELECTABLE_AGENTS, type Agent, type ChatMessage, type Pin, type Project, type Session } from '../model.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
@@ -21,7 +21,7 @@ import { sessionRoutes } from '../session-routes.ts';
 import { detailsSources } from '../details-api.ts';
 import { ready } from '../shared/sourced.ts';
 import { openSuggestions } from '../shared/suggestions.ts';
-import { COMPACTION, FakeAgents, until } from '../test-agent.ts';
+import { COMPACTION, FakeAgents, type Quiescent, until, whenQuiet } from '../test-agent.ts';
 import type { ContextUsage } from '../shared/context-usage.ts';
 import { makeRepo } from '../test-repo.ts';
 import { Workspace } from '../workspace.ts';
@@ -47,6 +47,14 @@ import { shownReviewEnd, type RoundFindings } from '../shared/round-findings.ts'
 import { NO_REVIEW_REQUESTS, type ReviewRequest, type ReviewRequestsView } from '../shared/review-requests.ts';
 import { REVIEWS_OFF_REASON } from '../shared/review-settings.ts';
 import { NO_TICKETS, TICKETS_OFF_REASON, type Ticket, type TicketsView } from '../shared/tickets.ts';
+
+/** Every server and agent of the test: what `quiet` waits out. */
+let quiets: Quiescent[] = [];
+beforeEach(() => {
+  quiets = [];
+});
+/** The background work waited out, then `check` must hold (test-agent.ts `whenQuiet`). */
+const quiet = (check: () => boolean | Promise<boolean>, what = 'condition') => whenQuiet(check, what, ...quiets);
 
 type LivePush = Extract<ConnectPush, { type: 'live' }>;
 
@@ -93,6 +101,7 @@ async function desk(extra: (workspace: Workspace, runtime: SessionRuntime) => Pa
     }),
   );
   const runtime = new SessionRuntime(workspace, adapters, data);
+  quiets.push(workspace, ...Object.values(fakes));
   const project: Project = await createProject(workspace, { name: 'Shop' });
   const sent: Envelope<ConnectPush | ConnectResponse>[] = [];
   const reviewStore = new FakeStore<ReviewRequestsView>(NO_REVIEW_REQUESTS);
@@ -633,13 +642,13 @@ describe('the Code reviews and Tickets lists on a phone', () => {
     await d.workspace.seen.markUnread([session.id]);
     await d.workspace.seen.mark([session.id]);
     d.dispatcher.flush();
-    await until(() => statePushes().length > 0, 'a state push');
+    await quiet(() => statePushes().length > 0, 'a state push');
     expect(statePushes().map((p) => p.to)).toEqual([PHONE]);
     expect(statePushes()[0]!.body.state).toEqual({ ...(await d.workspace.state()), seen: await d.workspace.seen.view(), orders: await d.workspace.arrangement.orders(), colours: await d.runtime.colours.current(), accountArchive: { archived: [], restored: [], refused: [] } });
 
     await d.workspace.seen.markUnread([session.id]);
     d.dispatcher.flush();
-    await until(() => statePushes().length > 1, 'a second state push');
+    await quiet(() => statePushes().length > 1, 'a second state push');
     expect(statePushes()[1]!.body.state.seen?.[session.id]).toBe(0);
 
     await d.dispatcher.receive({ v: CONNECT_PROTOCOL_VERSION, from: PHONE, to: MAC, kind: 'bye', id: 'b1', body: null });
@@ -661,7 +670,7 @@ describe('the Code reviews and Tickets lists on a phone', () => {
     expect(await d.ok('pins.set', { kind: 'project', id: d.project.id, pinned: true })).toEqual({});
     expect(await d.ok('pins.set', { kind: 'session', id: first.id, pinned: true })).toEqual({});
     d.dispatcher.flush();
-    await until(() => statePushes().length > 0, 'a state push');
+    await quiet(() => statePushes().length > 0, 'a state push');
     const order = [['session', second.id], ['project', d.project.id], ['session', first.id]];
     expect(statePushes().at(-1)!.body.state.pins.map((p) => [p.kind, p.id])).toEqual(order);
     expect((await d.ok('state.read')).pins.map((p: Pin) => [p.kind, p.id])).toEqual(order);
@@ -670,7 +679,7 @@ describe('the Code reviews and Tickets lists on a phone', () => {
 
     expect(await d.ok('pins.set', { kind: 'project', id: d.project.id, pinned: false })).toEqual({});
     d.dispatcher.flush();
-    await until(() => statePushes().at(-1)!.body.state.pins.length === 2, 'the unpin pushed');
+    await quiet(() => statePushes().at(-1)!.body.state.pins.length === 2, 'the unpin pushed');
     // Refused in the workspace's words, as the window is.
     expect(await d.ask('pins.set', { kind: 'session', id: 'nope', pinned: true })).toEqual({ ok: false, reason: 'No such session.' });
     expect(await d.ask('pins.set', { kind: 'tag', id: 'x', pinned: true })).toMatchObject({ ok: false });
@@ -762,7 +771,7 @@ describe('the Code reviews and Tickets lists on a phone', () => {
     d.reviewStore.set(reviews(request(1), request(2)));
     d.ticketStore.set(tickets([ticket(1)]));
     d.dispatcher.flush();
-    await until(() => d.listPushes().length > 0, 'a push');
+    await quiet(() => d.listPushes().length > 0, 'a push');
     expect(d.listPushes().map((p) => [p.to, p.body])).toEqual([[PHONE, { type: 'reviews', reviews: { on: true, view: reviews(request(1), request(2)) } }]]);
 
     await d.dispatcher.receive({ v: CONNECT_PROTOCOL_VERSION, from: PHONE, to: MAC, kind: 'bye', id: 'b1', body: null });
@@ -849,7 +858,7 @@ describe('the Code reviews and Tickets buttons on a phone', () => {
     await d.ok('tickets.comment', { key, body: '  Seen from my phone.  ' });
     expect(d.tracker.comments).toEqual(['Seen from my phone.']);
     expect(await d.ok('tickets.detail', { key })).toEqual({ ok: true });
-    await until(() => d.tracker.reads > 0, 'the tracker is asked');
+    await quiet(() => d.tracker.reads > 0, 'the tracker is asked');
   });
 
   it('refuses each in the desk\'s words: tickets off, a source off, a ticket not held, a request no longer waiting', async () => {
@@ -894,7 +903,7 @@ describe.each(SELECTABLE_AGENTS)('starting from a phone, for a %s lead (A8)', (a
     expect(first.started).toBe(true);
     const session = (await d.workspace.state()).sessions.find((s) => s.id === first.sessionId)!;
     expect(session.agent).toBe(agent);
-    await until(() => d.fakes[agent].starts.length > 0, 'the lead starts');
+    await quiet(() => d.fakes[agent].starts.length > 0, 'the lead starts');
     expect(d.fakes[agent].starts[0]!.options.permission).toBe('ask');
     expect(await d.ok('tickets.work', { key: GH_TICKET(2).key })).toEqual({ sessionId: first.sessionId, started: false });
     await d.settle();
@@ -1129,7 +1138,7 @@ describe.each(SELECTABLE_AGENTS)('a new session from a blank page on a phone, on
     const { sessionId } = await d.ok('session.start', { projectId: d.project.id, text: 'Fix the checkout' });
     const session = (await d.workspace.state()).sessions.find((s) => s.id === sessionId)!;
     expect(session.agent).toBe(agent);
-    await until(() => d.fakes[agent].starts.length > 0, 'the session starts');
+    await quiet(() => d.fakes[agent].starts.length > 0, 'the session starts');
     expect(d.fakes[agent].starts[0]!.prompt).toContain('Fix the checkout');
     expect(d.fakes[agent].starts[0]!.options.permission).toBe('auto');
     await d.settle();
@@ -1139,7 +1148,7 @@ describe.each(SELECTABLE_AGENTS)('a new session from a blank page on a phone, on
     const d = await desk();
     await d.workspace.setUiState(remembered('auto'));
     const { sessionId } = await d.ok('session.start', { projectId: d.project.id, agent, mode: 'ask', text: 'go' });
-    await until(() => d.fakes[agent].starts.length > 0, 'the session starts');
+    await quiet(() => d.fakes[agent].starts.length > 0, 'the session starts');
     expect(d.fakes[agent].starts[0]!.options.permission).toBe('ask');
     expect((await d.workspace.state()).sessions.find((s) => s.id === sessionId)!.agent).toBe(agent);
     await d.settle();
@@ -1151,7 +1160,7 @@ describe.each(SELECTABLE_AGENTS)('a new session from a blank page on a phone, on
     const choices = await d.ok('session.startChoices');
     expect(choices).toMatchObject({ here: 'your Mac', allowed: true, agents: [...SELECTABLE_AGENTS], presets: [expect.objectContaining({ id: 'quick' })] });
     await d.ok('session.start', { projectId: d.project.id, presetId: 'quick', text: 'go' });
-    await until(() => d.fakes[agent].starts.length > 0, 'the session starts');
+    await quiet(() => d.fakes[agent].starts.length > 0, 'the session starts');
     expect(d.fakes[agent].starts[0]!.options.model).toBe('m-preset');
     await d.settle();
   });
@@ -1162,7 +1171,7 @@ describe.each(SELECTABLE_AGENTS)('a new session from a blank page on a phone, on
     expect((await d.ok('session.startChoices')).start.permission).not.toBe('bypass');
     expect(await d.ask('session.start', { projectId: d.project.id, mode: 'bypass', text: 'go' })).toEqual({ ok: false, reason: BYPASS_FROM_ELSEWHERE });
     await d.ok('session.start', { projectId: d.project.id, text: 'go' });
-    await until(() => d.fakes[agent].starts.length > 0, 'the session starts');
+    await quiet(() => d.fakes[agent].starts.length > 0, 'the session starts');
     expect(d.fakes[agent].starts[0]!.options.permission).not.toBe('bypass');
     await d.settle();
   });
@@ -1204,7 +1213,7 @@ describe.each(SELECTABLE_AGENTS)('a provider and a model by name on a phone, on 
     const d = await withModels();
     await d.workspace.setUiState(remembered('wren-3'));
     await d.ok('session.start', { projectId: d.project.id, agent, model: 'kite-1', text: 'go' });
-    await until(() => d.fakes[agent].starts.length > 0, 'the session starts');
+    await quiet(() => d.fakes[agent].starts.length > 0, 'the session starts');
     const { options } = d.fakes[agent].starts[0]!;
     expect(options.model).toBe('kite-1');
     expect(options.effort ?? '').toBe('');

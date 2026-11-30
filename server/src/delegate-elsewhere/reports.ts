@@ -10,8 +10,12 @@ import type { Workspace } from '../workspace.ts';
 import { withHeld, withoutHeld, type HeldReport, type ReportAs } from '../shared/delegate-elsewhere.ts';
 import type { Machine } from '../shared/machines.ts';
 import type { ElsewherePort } from './port.ts';
+import type { Background } from '../background/registry.ts';
+import { Runner } from '../background/runner.ts';
 
 export interface ReportsDeps {
+  /** The server's background registry (workspace.background); absent in a test of this alone. */
+  registry?: Background | null;
   workspace: Pick<Workspace, 'elsewhere' | 'updateElsewhere'>;
   port: () => ElsewherePort | null;
   /** A line in the reporting session's own conversation when the other computer refused its report to its parent. */
@@ -28,10 +32,18 @@ export interface ReportTo {
 }
 
 export class ElsewhereReports {
-  private flushing: Promise<void> | null = null;
-  private again = false;
+  /** One flush at a time; one asked for during one runs after it. */
+  private readonly runner: Runner;
 
-  constructor(private readonly deps: ReportsDeps) {}
+  constructor(private readonly deps: ReportsDeps) {
+    this.runner = new Runner({
+      name: 'elsewhere-reports',
+      failure: 'could not send held reports',
+      pass: () => this.flushOnce(),
+      onError: (error) => console.error('[kestrel] could not send held reports', error),
+      registry: deps.registry ?? null,
+    });
+  }
 
   /** Holds a report about `fromId` for a session on another computer, then tries to send every held report. */
   async send(fromId: string, to: ReportTo, text: string): Promise<void> {
@@ -40,20 +52,14 @@ export class ElsewhereReports {
     await this.flush();
   }
 
-  /** Sends every held report now; one at a time, and a call while one runs makes it run once more after. */
+  /** Sends every held report now; one at a time, and a call while one runs makes it run once more after. Never rejects: a failure is logged. */
   flush(): Promise<void> {
-    if (this.flushing) {
-      this.again = true;
-      return this.flushing;
-    }
-    const run = async (): Promise<void> => {
-      do {
-        this.again = false;
-        await this.flushOnce();
-      } while (this.again);
-    };
-    this.flushing = run().finally(() => (this.flushing = null));
-    return this.flushing;
+    return this.runner.run();
+  }
+
+  /** Resolves when no flush is running or queued. */
+  settled(): Promise<void> {
+    return this.runner.settled();
   }
 
   /** Whether reports are held for `machine`: heads read from it mean it is awake. */

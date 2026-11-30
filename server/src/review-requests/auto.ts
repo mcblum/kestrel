@@ -6,12 +6,16 @@
 import type { ReviewRequest } from '../shared/review-requests.ts';
 import { reviewsToStart, type ReviewAutomation } from '../shared/review-settings.ts';
 import type { ReviewRequestStore } from './store.ts';
+import type { Background } from '../background/registry.ts';
+import { Runner } from '../background/runner.ts';
 
 export interface ReviewStarterDeps {
   settings(): Promise<ReviewAutomation>;
   sessions(): Promise<readonly { state: string; review?: { key: string } }[]>;
   /** Start the review (the runtime's `startReview`); throws with a reason when it cannot. */
   start(request: ReviewRequest): Promise<unknown>;
+  /** The server's background registry (workspace.background); absent in a test of this alone. */
+  registry?: Background | null;
 }
 
 export interface ReviewStarter {
@@ -22,8 +26,6 @@ export interface ReviewStarter {
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export function reviewStarter(deps: ReviewStarterDeps, store: ReviewRequestStore): ReviewStarter {
-  let running: Promise<void> | null = null;
-
   const pass = async (): Promise<void> => {
     const settings = await deps.settings();
     const due = reviewsToStart(settings, store.view().requests, await deps.sessions(), store.noted());
@@ -40,14 +42,14 @@ export function reviewStarter(deps: ReviewStarterDeps, store: ReviewRequestStore
     }
   };
 
-  return {
-    run: () => {
-      running ??= pass()
-        .catch((error: unknown) => console.error('[kestrel] could not start reviews', error))
-        .finally(() => {
-          running = null;
-        });
-      return running;
-    },
-  };
+  // One pass at a time; a call while one runs waits for it and does nothing more.
+  const runner = new Runner({
+    name: 'review-starter',
+    failure: 'could not start reviews',
+    pass,
+    covers: () => true,
+    onError: (error) => console.error('[kestrel] could not start reviews', error),
+    registry: deps.registry ?? null,
+  });
+  return { run: () => runner.run() };
 }

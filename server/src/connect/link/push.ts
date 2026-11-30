@@ -20,6 +20,8 @@ import type { ConnectPush } from '../../shared/connect.ts';
 import { openRecord, sealRecord } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { PushApi } from './push-api.ts';
+import type { Background } from '../../background/registry.ts';
+import { Runner, type Timers } from '../../background/runner.ts';
 
 /** A look runs this long after the change that asked for it, so a burst of writes is one look. */
 export const LOOK_MS = 250;
@@ -117,6 +119,9 @@ export interface PushDeps {
   changed(): void;
   now?(): number;
   lookMs?: number;
+  /** The server's background registry (workspace.background); absent in a test of this alone. */
+  registry?: Background | null;
+  timers?: Timers;
 }
 
 /** A phone and the kinds it wants. */
@@ -146,15 +151,14 @@ export function phoneEvents(sealed: string | null, generation: number | null, de
 export class PushNotices {
   private seen: NotifySeen = NOTHING_SEEN;
   private phones: Phone[] | null = null;
-  private timer: NodeJS.Timeout | null = null;
-  private running: Promise<void> | null = null;
-  private again = false;
+  /** One look at a time; one asked for during one runs after it. */
+  private readonly runner: Runner;
   private problem: string | null = null;
   private lastSentAt: number | null = null;
-  private closed = false;
   private readonly off: () => void;
 
   constructor(private readonly deps: PushDeps) {
+    this.runner = new Runner({ name: 'push-notices', failure: 'the push look failed', pass: () => this.lookOnce(), registry: deps.registry ?? null, ...(deps.timers ? { timers: deps.timers } : {}) });
     // Cheap on purpose: this runs as the workspace broadcasts.
     this.off = deps.source.onChange(() => this.schedule());
     this.schedule();
@@ -180,44 +184,17 @@ export class PushNotices {
 
   /** Runs any look that is due now, and waits for it (tests). */
   async settle(): Promise<void> {
-    if (this.timer) {
-      clearTimeout(this.timer);
-      this.timer = null;
-      await this.look();
-    }
-    await this.running;
+    this.runner.flush();
+    await this.runner.settled();
   }
 
   close(): void {
-    this.closed = true;
     this.off();
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
+    void this.runner.close();
   }
 
   private schedule(): void {
-    if (this.closed || this.timer) return;
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      void this.look();
-    }, this.deps.lookMs ?? LOOK_MS);
-    this.timer.unref?.();
-  }
-
-  private look(): Promise<void> {
-    if (this.running) {
-      this.again = true;
-      return this.running;
-    }
-    this.running = (async () => {
-      do {
-        this.again = false;
-        await this.lookOnce().catch((error: unknown) => console.error(`[kestrel] the push look failed: ${message(error)}`));
-      } while (this.again && !this.closed);
-    })().finally(() => {
-      this.running = null;
-    });
-    return this.running;
+    this.runner.later(this.deps.lookMs ?? LOOK_MS);
   }
 
   private async lookOnce(): Promise<void> {

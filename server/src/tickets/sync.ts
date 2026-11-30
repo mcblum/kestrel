@@ -12,6 +12,8 @@ import { TICKETS_OFF_REASON, ticketSourceOn, ticketsOn } from '../shared/tickets
 import type { TicketSource } from './source.ts';
 import type { Ticket } from '../shared/tickets.ts';
 import type { TicketStore } from './store.ts';
+import type { Background } from '../background/registry.ts';
+import { Runner } from '../background/runner.ts';
 
 export const TICKET_POLL_MS = 120_000;
 export const TICKET_CHECK_MS = 5_000;
@@ -27,10 +29,9 @@ export interface TicketSync {
   stop(): void;
 }
 
-export function syncTickets(allSources: () => Promise<readonly TicketSource[]>, store: TicketStore, watched: () => boolean, now: () => number = Date.now, timers = true): TicketSync {
+export function syncTickets(allSources: () => Promise<readonly TicketSource[]>, store: TicketStore, watched: () => boolean, now: () => number = Date.now, timers = true, registry: Background | null = null): TicketSync {
   let askedAt: number | null = null;
   let askedFor = '';
-  let running: Promise<void> | null = null;
   let held: readonly TicketSource[] = [];
   const sources = async (): Promise<TicketSource[]> => (await allSources()).filter((s) => ticketSourceOn(store.view().settings, s.kind));
 
@@ -63,29 +64,25 @@ export function syncTickets(allSources: () => Promise<readonly TicketSource[]>, 
     );
   };
 
-  /** Sources that changed while a round was running (one connected, one switched on) are asked as soon as it ends. */
-  let again: readonly TicketSource[] | null = null;
-  const run = (list: readonly TicketSource[]): Promise<void> => {
-    const kinds = list.map((s) => s.kind).join('\n');
-    if (running) {
-      if (kinds !== askedFor) again = list;
-      return running;
-    }
-    askedAt = now();
-    askedFor = kinds;
-    running = ask(list)
-      .catch((error: unknown) => console.error('[kestrel] could not check tickets', error))
-      .finally(() => {
-        running = null;
-        const next = again;
-        again = null;
-        if (next) void run(next);
-      });
-    return running;
-  };
+  const kindsOf = (list: readonly TicketSource[]): string => list.map((s) => s.kind).join('\n');
+  // One round at a time. Sources that changed while one was running (one connected, one switched on) are asked as
+  // soon as it ends; the same sources asked for again wait for the round under way.
+  const runner = new Runner<readonly TicketSource[]>({
+    name: 'ticket-sync', answer: 'under-way',
+    failure: 'could not check tickets',
+    pass: (list) => {
+      askedAt = now();
+      askedFor = kindsOf(list);
+      return ask(list);
+    },
+    covers: (running, asked) => kindsOf(running) === kindsOf(asked),
+    onError: (error) => console.error('[kestrel] could not check tickets', error),
+    registry,
+  });
+  const run = (list: readonly TicketSource[]): Promise<void> => runner.run(list);
 
   const tick = async (): Promise<void> => {
-    if (running || !watched() || !ticketsOn(store.view())) return;
+    if (runner.running || !watched() || !ticketsOn(store.view())) return;
     const list = await sources();
     if (askedAt !== null && now() - askedAt < TICKET_POLL_MS && list.map((s) => s.kind).join('\n') === askedFor) return;
     await run(list);
@@ -124,6 +121,7 @@ export function syncTickets(allSources: () => Promise<readonly TicketSource[]>, 
     read,
     stop: () => {
       if (timer) clearInterval(timer);
+      void runner.close();
     },
   };
 }

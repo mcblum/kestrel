@@ -17,6 +17,8 @@
 import type { PullRequestLookup } from '../shared/details.ts';
 import { occurrenceKey, requestAttention, sessionAttention, settledLine, type AttentionPrefs, type AttentionSession, type ReasonDetail, type RequestAttention } from '../shared/request-attention.ts';
 import type { Sourced } from '../shared/sourced.ts';
+import type { Background } from '../background/registry.ts';
+import { Runner, type Timers } from '../background/runner.ts';
 
 /** A look runs this long after the change that asked for it, so a burst of writes is one look. */
 export const ATTENTION_LOOK_MS = 300;
@@ -36,6 +38,9 @@ export interface AttentionWatchDeps {
   autopilotOn?(sessionId: string): boolean;
   lookMs?: number;
   log?: (line: string) => void;
+  /** The server's background registry (workspace.background); absent in a test of this alone. */
+  registry?: Background | null;
+  timers?: Timers;
 }
 
 /** One occurrence of one reason on one request. */
@@ -53,44 +58,39 @@ export class AttentionWatch {
   private held = new Map<string, ReadonlySet<string>>();
   /** Per session, its requests that were open at the last look: one seen ending withdraws its cards. */
   private opened = new Map<string, ReadonlySet<number>>();
-  private timer: NodeJS.Timeout | null = null;
-  private running: Promise<void> | null = null;
-  private again = false;
+  /** One look at a time; one asked for during one runs after it. */
+  private readonly runner: Runner;
   private readonly off: () => void;
 
   constructor(private readonly deps: AttentionWatchDeps) {
+    this.runner = new Runner({
+      name: 'attention-watch',
+      failure: 'the pull-request look failed',
+      pass: () => this.lookOnce(),
+      ...(deps.log ? { onError: (error: unknown) => deps.log!(`[kestrel] the pull-request look failed: ${error instanceof Error ? error.message : String(error)}`) } : {}),
+      registry: deps.registry ?? null,
+      ...(deps.timers ? { timers: deps.timers } : {}),
+    });
     this.off = deps.onChange(() => this.soon());
   }
 
   /** Look now (tests), and wait for it. */
   look(): Promise<void> {
-    if (this.running) {
-      this.again = true;
-      return this.running;
-    }
-    this.running = (async () => {
-      do {
-        this.again = false;
-        await this.lookOnce().catch((error: unknown) => (this.deps.log ?? console.error)(`[kestrel] the pull-request look failed: ${error instanceof Error ? error.message : String(error)}`));
-      } while (this.again);
-    })().finally(() => {
-      this.running = null;
-    });
-    return this.running;
+    return this.runner.run();
+  }
+
+  /** Resolves when no look is running, queued or waiting to settle. */
+  settled(): Promise<void> {
+    return this.runner.settled();
   }
 
   stop(): void {
     this.off();
-    if (this.timer) clearTimeout(this.timer);
+    void this.runner.close();
   }
 
   private soon(): void {
-    if (this.timer) return;
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      void this.look();
-    }, this.deps.lookMs ?? ATTENTION_LOOK_MS);
-    this.timer.unref?.();
+    this.runner.later(this.deps.lookMs ?? ATTENTION_LOOK_MS);
   }
 
   private async lookOnce(): Promise<void> {

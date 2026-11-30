@@ -177,6 +177,11 @@ export const REVIEW_COMING_MS = 2 * 60_000;
 
 export class SessionRuntime implements McpSessions {
   private readonly records = new Map<string, Live>();
+  /**
+   * Side effects queued on the sessions' chains (`queue`) that have not ended: what `quiesce()` waits out. Held apart
+   * from `records`, so one whose session was deleted meanwhile is still waited for, on the work itself.
+   */
+  private readonly sideEffects = new Set<Promise<unknown>>();
   private readonly listeners = new Set<(sessionId: string, patch: LivePatch) => void>();
   readonly delegation: Delegation;
   /** On a worker node, the account's projects it mirrors (project-clone/mirror.ts), handed over once Kestrel Connect is made; null in the app. */
@@ -360,7 +365,22 @@ export class SessionRuntime implements McpSessions {
     });
     this.stopper = new WorkStopper(this.background, this.commands, opts.processes ?? systemProcesses);
     this.steps = new WaitingSteps(workspace, () => this.now());
-    this.elsewhereReports = new ElsewhereReports({ workspace, port: () => this.elsewhere, notice: (id, text, level) => this.notice(id, text, level) });
+    // What a test waits out with quiesce() (background/registry.ts): the step chains, and each session's bring-up and
+    // side effects. Registered, not changed: the serial queues come later.
+    workspace.background.register(this.steps);
+    workspace.background.register({
+      name: 'session-chains',
+      busy: () => this.sideEffects.size > 0 || [...this.records.values()].some((rec) => rec.launching !== null),
+      settled: async () => {
+        for (;;) {
+          const launching = [...this.records.values()].flatMap((rec) => (rec.launching ? [rec.launching] : []));
+          if (this.sideEffects.size === 0 && launching.length === 0) return;
+          await Promise.allSettled([...this.sideEffects, ...launching]);
+        }
+      },
+      describe: () => `session-chains (${this.sideEffects.size} side effects under way)`,
+    });
+    this.elsewhereReports = new ElsewhereReports({ workspace, registry: workspace.background, port: () => this.elsewhere, notice: (id, text, level) => this.notice(id, text, level) });
     this.delegation = new Delegation(this, workspace, dataDir);
     this.display = new Display(
       {
@@ -1195,6 +1215,7 @@ export class SessionRuntime implements McpSessions {
     this.requestStore = store;
     this.attentionWatch?.stop();
     this.attentionWatch = new AttentionWatch({
+      registry: this.workspace.background,
       sessions: async () => (await this.workspace.state()).sessions,
       lookup: (id) => store.peek(id),
       prefs: () => this.gitPrefs.attention(),
@@ -1209,6 +1230,7 @@ export class SessionRuntime implements McpSessions {
     });
     this.autopilot?.stop();
     this.autopilot = new Autopilot({
+      registry: this.workspace.background,
       sessions: async () => (await this.workspace.state()).sessions,
       lookup: (id) => store.peek(id),
       current: (id) => store.current(id),
@@ -1462,7 +1484,12 @@ export class SessionRuntime implements McpSessions {
   }
 
   private queue(rec: Live, work: () => Promise<unknown>): void {
-    rec.chain = rec.chain.then(work).catch((error) => console.error('[kestrel] session side effect failed', error));
+    const effect: Promise<unknown> = rec.chain
+      .then(work)
+      .catch((error) => console.error('[kestrel] session side effect failed', error))
+      .finally(() => void this.sideEffects.delete(effect));
+    this.sideEffects.add(effect);
+    rec.chain = effect;
   }
 
   /** Run an action through the transcript and send what changed on the live channel. */

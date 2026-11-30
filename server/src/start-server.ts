@@ -198,6 +198,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   // A project another computer lists whose folder is already on this disk is added by itself, at start and
   // when such a project first shows up (account-adopt.ts).
   const adoptHere = new AdoptHere({
+    registry: workspace.background,
     view: () => workspace.view(),
     find: async (project) => folderHere(project, (await workspace.state()).projects.flatMap((p) => p.folders.map((f) => f.path))),
     create: (name, path) => createProject(workspace, { name, folders: [path] }),
@@ -206,7 +207,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
     log: (text) => console.error(`[kestrel] ${text}`),
     quiet: kind === 'node',
   });
-  const adoptNow = () => void adoptHere.check().catch((error) => console.error('[kestrel] could not look for projects already on this computer', error));
+  const adoptNow = () => void adoptHere.check();
   workspace.onChange(adoptNow);
   adoptNow();
   const interrupted = await runtime.recoverAfterRestart();
@@ -312,7 +313,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   const noTicketSources = story || sidebarDemo;
   // The sync is made before the server, which hands its routes to it, and asks only while a window is connected.
   let watchedNow: () => boolean = () => false;
-  const ticketSync = syncTickets(async () => (noTicketSources ? [] : sourcesOfTickets.list()), tickets, () => watchedNow());
+  const ticketSync = syncTickets(async () => (noTicketSources ? [] : sourcesOfTickets.list()), tickets, () => watchedNow(), Date.now, true, workspace.background);
   const ticketWork = {
     projects: async () => (await workspace.state()).projects,
     sessions: async () => (await workspace.state()).sessions,
@@ -347,9 +348,10 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   let connectNow: KestrelConnect | null = null;
   const keptOffNow = (): readonly string[] => connectNow?.keptOff() ?? [];
   const nodePrefs = new NodeProjectPrefsStore(db);
-  const mirror = clones ? new ProjectMirror({ workspace, clones, root: join(dataDir, CLONES_FOLDER), here: () => connectNow?.view().computerName || here, keptOff: keptOffNow, prefs: nodePrefs }) : null;
+  const mirror = clones ? new ProjectMirror({ workspace, registry: workspace.background, clones, root: join(dataDir, CLONES_FOLDER), here: () => connectNow?.view().computerName || here, keptOff: keptOffNow, prefs: nodePrefs }) : null;
   runtime.useNodeProjects(mirror);
   const pusher = kind === 'node' ? new NodePusher({ kind, sessions: async () => (await workspace.state()).sessions, prefs: nodePrefs, keptOff: keptOffNow, notice: (id, text, level) => runtime.notice(id, text, level) }) : null;
+  if (pusher) workspace.background.register(pusher);
   runtime.useNodePush(pusher);
   // A worker node follows the account's desktops (worker-nodes.md 4.2): made before Kestrel Connect, whose offers record
   // and dispatcher read it; it follows Connect's changes once Connect is made.
@@ -445,12 +447,12 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
     }
   };
   if (fake && reviewSettings.mode !== 'off') await seedSampleReviews();
-  const reviewRequestSync = fake ? null : syncReviewRequests(workspace, { github: githubReviewRequests(), gitlab: gitlabReviewRequests(), glabSignIn: sharedGlabSignIn, originOf: originUrl }, reviewRequests, () => app.watched() && reviewSettings.mode !== 'off');
+  const reviewRequestSync = fake ? null : syncReviewRequests(workspace, { github: githubReviewRequests(), gitlab: gitlabReviewRequests(), glabSignIn: sharedGlabSignIn, originOf: originUrl }, reviewRequests, () => app.watched() && reviewSettings.mode !== 'off', Date.now, workspace.background);
   // Reviews that start on their own: whenever the list changes, and every few seconds, since a
   // review that finishes frees a place for one that waited.
   runtime.useReviewDismissed((key) => reviewRequests.isDismissed(key));
   // Archived review sessions count: a request whose review was archived after an approval is not started again.
-  const reviewStarts = reviewStarter({ settings: () => reviewPrefs.current(), sessions: async () => { const state = await workspace.state(); return [...state.sessions, ...state.archived.sessions]; }, start: (request) => runtime.startReview(request, { automatic: true }) }, reviewRequests);
+  const reviewStarts = reviewStarter({ settings: () => reviewPrefs.current(), sessions: async () => { const state = await workspace.state(); return [...state.sessions, ...state.archived.sessions]; }, start: (request) => runtime.startReview(request, { automatic: true }), registry: workspace.background }, reviewRequests);
   reviewRequests.onChange(() => void reviewStarts.run());
   const reviewStartTimer = setInterval(() => void reviewStarts.run(), REVIEW_CHECK_MS);
   reviewPrefs.onChange((next) => {

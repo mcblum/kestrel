@@ -41,6 +41,7 @@ export function nodeUpdater(w: NodeUpdateWiring): { updater: NodeUpdater; store:
   const home = homedir();
   const store = new NodeUpdateStore(w.settings);
   const updater = new NodeUpdater({
+    registry: w.workspace.background,
     kind: w.kind,
     version: w.version,
     name: w.name,

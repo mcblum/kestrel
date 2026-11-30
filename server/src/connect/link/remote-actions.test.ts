@@ -3,10 +3,10 @@
 // mini the matching operation of the closed list over a sealed channel. The Mac mini's dispatcher carries it out
 // through what its own routes call, with its own checks; a refusal there comes back with its reason, and an
 // unreachable Mac mini is named.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SELECTABLE_AGENTS, type Agent, type ChatMessage } from '../../model.ts';
 import { openSuggestions } from '../../shared/suggestions.ts';
-import { until } from '../../test-agent.ts';
+import { type Quiescent, until, whenQuiet } from '../../test-agent.ts';
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +14,20 @@ import { createProject } from '../../project-store.ts';
 import { BYPASS_FROM_ELSEWHERE } from '../../shared/connect-ops.ts';
 import { account, closeDesks, laptopWindow, remoteSession, type Desk } from './two-desks.ts';
 import { remoteRunningModes } from '../../shared/start-computer.ts';
+
+/** Every server and agent of the test: what `quiet` waits out. */
+let quiets: Quiescent[] = [];
+beforeEach(() => {
+  quiets = [];
+});
+/** The background work waited out, then `check` must hold (test-agent.ts `whenQuiet`). */
+const quiet = (check: () => boolean | Promise<boolean>, what = 'condition') => whenQuiet(check, what, ...quiets);
+/** The two desks of `account`, their background work what `quiet` waits out. */
+const quietAccount = async (...args: Parameters<typeof account>) => {
+  const a = await account(...args);
+  quiets.push(a.laptop.workspace, a.laptop.fake, a.mini.workspace, a.mini.fake);
+  return a;
+};
 
 afterEach(closeDesks);
 
@@ -25,19 +39,19 @@ const stateThere = async (mini: Desk, sessionId: string) => (await mini.workspac
 
 /** A session on the Mac mini whose next turn raises `request` and waits; the laptop can reach it. */
 async function waitingOnCard(agent: Agent, request: Record<string, unknown>) {
-  const a = await account();
+  const a = await quietAccount();
   const session = await remoteSession(a, agent, 1);
   const w = await laptopWindow(a.laptop);
   a.mini.fake.hold = true;
   a.mini.fake.script = (turn) => turn.emit({ type: 'needs-input', request: request as never });
   await a.mini.runtime.reply(session.id, 'go on');
-  await until(() => cardThere(a.mini, session.id, String(request.id)) !== undefined, 'the card is raised there');
+  await quiet(() => cardThere(a.mini, session.id, String(request.id)) !== undefined, 'the card is raised there');
   return { a, session, w };
 }
 
 describe.each(SELECTABLE_AGENTS)('a %s session on another computer, acted on from this one', (agent) => {
   it('a reply with a picture starts a turn there, and the draft here goes', async () => {
-    const a = await account();
+    const a = await quietAccount();
     const session = await remoteSession(a, agent, 1);
     const w = await laptopWindow(a.laptop, true);
     const photo = await w.upload('draft-here', 'screen.png', 'image/png', PNG);
@@ -56,7 +70,7 @@ describe.each(SELECTABLE_AGENTS)('a %s session on another computer, acted on fro
   it('an approval card answered here is answered there', async () => {
     const { a, session, w } = await waitingOnCard(agent, { id: 'c1', kind: 'approval', title: 'Run a command', detail: 'make', tool: 'Bash', options: [{ id: 'allow', label: 'Allow', role: 'allow' }, { id: 'deny', label: 'Deny', role: 'deny' }] });
     expect(await w.post(`/api/sessions/${session.id}/answer`, { requestId: 'c1', optionId: 'allow' })).toEqual({ status: 204, body: null });
-    await until(() => cardThere(a.mini, session.id, 'c1')?.resolved !== undefined, 'the card is answered there');
+    await quiet(() => cardThere(a.mini, session.id, 'c1')?.resolved !== undefined, 'the card is answered there');
     // Its refusal, said there, is the window's here: the card no longer waits.
     expect(await w.post(`/api/sessions/${session.id}/answer`, { requestId: 'c1', optionId: 'deny' })).toEqual({ status: 409, body: { error: 'That card is no longer waiting for an answer.' } });
   });
@@ -64,25 +78,25 @@ describe.each(SELECTABLE_AGENTS)('a %s session on another computer, acted on fro
   it('a question card answered here is answered there', async () => {
     const { a, session, w } = await waitingOnCard(agent, { id: 'q1', kind: 'question', tool: '', title: 'A question', detail: 'Which?', options: [], questions: [{ question: 'Which?', options: [{ label: 'This' }, { label: 'That' }] }] });
     expect((await w.post(`/api/sessions/${session.id}/answer`, { requestId: 'q1', answers: { 'Which?': 'That' } })).status).toBe(204);
-    await until(() => cardThere(a.mini, session.id, 'q1')?.resolved !== undefined, 'the question is answered there');
+    await quiet(() => cardThere(a.mini, session.id, 'q1')?.resolved !== undefined, 'the question is answered there');
   });
 
   it('Stop ends the turn there', async () => {
-    const a = await account();
+    const a = await quietAccount();
     const session = await remoteSession(a, agent, 1);
     const w = await laptopWindow(a.laptop);
     a.mini.fake.hold = true;
     a.mini.fake.script = () => undefined;
     expect((await w.post(`/api/sessions/${session.id}/reply`, { text: 'a long job' })).body).toEqual({ outcome: 'sent' });
-    await until(async () => (await stateThere(a.mini, session.id)) === 'running', 'the turn runs there');
+    await quiet(async () => (await stateThere(a.mini, session.id)) === 'running', 'the turn runs there');
     expect(await w.post(`/api/sessions/${session.id}/stop`)).toEqual({ status: 204, body: null });
-    await until(async () => (await stateThere(a.mini, session.id)) !== 'running', 'the turn ends there');
+    await quiet(async () => (await stateThere(a.mini, session.id)) !== 'running', 'the turn ends there');
   });
 });
 
 describe('what is asked of the other computer, and what is refused here', () => {
   it('compact and a suggestion card go through their own operations', async () => {
-    const a = await account();
+    const a = await quietAccount();
     a.mini.fake.script = async (turn) => {
       if (turn.n === 1) await turn.options.tools.suggest({ kind: 'tag', tag: 'PROJ-482', category: 'ticket', source: 'Jira', reason: 'The task names PROJ-482.' } as never);
     };
@@ -90,7 +104,7 @@ describe('what is asked of the other computer, and what is refused here', () => 
     await a.mini.settle();
     await a.mini.desk.held!.run();
     await a.laptop.desk.replica!.run();
-    await until(async () => (await a.laptop.workspace.view()).sessions.some((s) => s.id === session.id), 'the laptop lists it');
+    await quiet(async () => (await a.laptop.workspace.view()).sessions.some((s) => s.id === session.id), 'the laptop lists it');
     const w = await laptopWindow(a.laptop);
     const [card] = openSuggestions(a.mini.runtime.recordOf(session.id)!.messages);
     const answered = await w.post(`/api/sessions/${session.id}/suggestions/${card!.id}/answer`, { button: 'tag' });
@@ -102,17 +116,17 @@ describe('what is asked of the other computer, and what is refused here', () => 
   });
 
   it('opening it here marks it seen there too', async () => {
-    const a = await account();
+    const a = await quietAccount();
     const session = await remoteSession(a, 'codex', 1);
     const w = await laptopWindow(a.laptop);
     await a.mini.workspace.seen.markUnread([session.id]);
     expect((await w.post('/api/seen', { sessionIds: [session.id] })).status).toBe(200);
     expect((await a.laptop.workspace.seen.view())[session.id]).toBeGreaterThan(0);
-    await until(async () => ((await a.mini.workspace.seen.view())[session.id] ?? 0) > 0, 'seen there');
+    await quiet(async () => ((await a.mini.workspace.seen.view())[session.id] ?? 0) > 0, 'seen there');
   });
 
   it('refuses here what cannot be sent: Bypass, an empty message, a route with no operation', async () => {
-    const a = await account();
+    const a = await quietAccount();
     const session = await remoteSession(a, 'opencode', 1);
     const w = await laptopWindow(a.laptop, true);
     expect(await w.post(`/api/sessions/${session.id}/reply`, { text: 'go', permission: 'bypass' })).toEqual({ status: 400, body: { error: BYPASS_FROM_ELSEWHERE } });
@@ -122,7 +136,7 @@ describe('what is asked of the other computer, and what is refused here', () => 
   });
 
   it('an unreachable computer is named, and nothing is held for it', async () => {
-    const a = await account();
+    const a = await quietAccount();
     const session = await remoteSession(a, 'claude', 1);
     const w = await laptopWindow(a.laptop);
     await a.mini.desk.setEnabled(false);
@@ -152,13 +166,13 @@ async function inAFolder(a: Awaited<ReturnType<typeof account>>, agent: Agent) {
   await a.mini.settle();
   await a.mini.desk.held!.run();
   await a.laptop.desk.replica!.run();
-  await until(async () => (await a.laptop.workspace.view()).sessions.some((s) => s.id === session.id), 'the laptop lists it');
+  await quiet(async () => (await a.laptop.workspace.view()).sessions.some((s) => s.id === session.id), 'the laptop lists it');
   return session;
 }
 
 describe.each(SELECTABLE_AGENTS)('a %s session on another computer, drawn as one here (Matt, 2026-11-27)', (agent) => {
   it('opens with that computer’s model and mode, and a reply here changes them there', async () => {
-    const a = await account();
+    const a = await quietAccount();
     const session = await remoteSession(a, agent, 1);
     const w = await laptopWindow(a.laptop, true);
     w.send({ type: 'watch', sessionId: session.id });
@@ -171,7 +185,7 @@ describe.each(SELECTABLE_AGENTS)('a %s session on another computer, drawn as one
   });
 
   it('reads the Details sources, the context and the review state there, as its own window does', async () => {
-    const a = await account();
+    const a = await quietAccount();
     const session = await remoteSession(a, agent, 1);
     const w = await laptopWindow(a.laptop, true);
     for (const section of ['git', 'change-counts', 'repository', 'usage', 'pull-requests', 'context', 'review']) {
@@ -183,7 +197,7 @@ describe.each(SELECTABLE_AGENTS)('a %s session on another computer, drawn as one
   });
 
   it('reads a file inside the session’s folder there, refuses one outside it with that computer’s words, and carries a document whole', async () => {
-    const a = await account();
+    const a = await quietAccount();
     const session = await inAFolder(a, agent);
     const w = await laptopWindow(a.laptop, true);
     const file = await w.call('GET', `/api/sessions/${session.id}/file?path=notes.md`);
@@ -202,7 +216,7 @@ describe.each(SELECTABLE_AGENTS)('a %s session on another computer, drawn as one
   });
 
   it('renames and tags here, as the account’s arrangement its computer takes, and carries any file the message box takes, there', async () => {
-    const a = await account();
+    const a = await quietAccount();
     const session = await remoteSession(a, agent, 1);
     const w = await laptopWindow(a.laptop, true);
     // Renamed and tagged here, with nothing asked of the Mac mini (Matt, 2026-11-29: "one account, one view").
@@ -226,7 +240,7 @@ describe.each(SELECTABLE_AGENTS)('a %s session on another computer, drawn as one
   });
 
   it('a command’s output, a held message and a refusal there come back as its own window has them', async () => {
-    const a = await account();
+    const a = await quietAccount();
     const session = await remoteSession(a, agent, 1);
     const w = await laptopWindow(a.laptop, true);
     const missing = await w.call('GET', `/api/sessions/${session.id}/commands/c9/output`);
@@ -244,7 +258,7 @@ describe.each(SELECTABLE_AGENTS)('a %s session on another computer, drawn as one
 // archive is not the account's (no head here) is still asked of its computer, with its refusal and `notReached`.
 describe.each(SELECTABLE_AGENTS)('a %s session on another computer, archived from this one (Matt, 2026-11-27: "Archive should be allowed from anywhere")', (agent) => {
   it('is archived on the account and carried out there; a refusal there comes back as a set-back with its words', async () => {
-    const a = await account();
+    const a = await quietAccount();
     const session = await remoteSession(a, agent, 1);
     const w = await laptopWindow(a.laptop, true);
     a.mini.fake.hold = true;
@@ -280,7 +294,7 @@ describe.each(SELECTABLE_AGENTS)('a %s session on another computer, archived fro
 
 describe('a session on another computer, opened in a window here', () => {
   it('starts from that computer’s page: its files, model and mode, and its pull requests, asked once', async () => {
-    const a = await account();
+    const a = await quietAccount();
     const session = await inAFolder(a, 'claude');
     const w = await laptopWindow(a.laptop, true);
     w.send({ type: 'watch', sessionId: session.id });
@@ -292,7 +306,7 @@ describe('a session on another computer, opened in a window here', () => {
   });
 
   it('a computer that cannot be reached is named in the Changes pane, and nothing is held for it', async () => {
-    const a = await account();
+    const a = await quietAccount();
     const session = await remoteSession(a, 'codex', 1);
     const w = await laptopWindow(a.laptop, true);
     await a.mini.desk.setEnabled(false);
@@ -309,7 +323,7 @@ describe.each(SELECTABLE_AGENTS)('the model and mode of a %s session on another 
   const headHere = async (laptop: Desk, id: string) => (await laptop.workspace.account.head(id))?.settings;
 
   it('are read here from its head, and changed there by a desktop’s reply, every mode its agent has but Bypass', async () => {
-    const a = await account();
+    const a = await quietAccount();
     const session = await remoteSession(a, agent, 1);
     const there = a.mini.runtime.overlay(session.id)!.settings!;
     expect(await headHere(a.laptop, session.id)).toEqual(there);
@@ -325,12 +339,12 @@ describe.each(SELECTABLE_AGENTS)('the model and mode of a %s session on another 
     // Said in its head, so every computer of the account shows it at once.
     await a.mini.desk.held!.run();
     await a.laptop.desk.replica!.run();
-    await until(async () => (await headHere(a.laptop, session.id))?.permission === modes.at(-1), 'the new mode reaches the head here');
+    await quiet(async () => (await headHere(a.laptop, session.id))?.permission === modes.at(-1), 'the new mode reaches the head here');
     expect(await headHere(a.laptop, session.id)).toMatchObject({ model: 'faster-model' });
   });
 
   it('never switches Bypass on from another computer, and a session in Bypass there shows it and may leave it', async () => {
-    const a = await account();
+    const a = await quietAccount();
     const session = await remoteSession(a, agent, 1);
     const refused = await a.laptop.desk.remote.ask(a.mini.id(), 'session.reply', { sessionId: session.id, text: 'go', permission: 'bypass' });
     expect(refused).toEqual({ ok: false, reached: true, reason: BYPASS_FROM_ELSEWHERE });
@@ -342,14 +356,14 @@ describe.each(SELECTABLE_AGENTS)('the model and mode of a %s session on another 
     await a.mini.settle();
     await a.mini.desk.held!.run();
     await a.laptop.desk.replica!.run();
-    await until(async () => (await headHere(a.laptop, session.id))?.permission === 'bypass', 'Bypass shows here');
+    await quiet(async () => (await headHere(a.laptop, session.id))?.permission === 'bypass', 'Bypass shows here');
     expect(await a.laptop.desk.remote.ask(a.mini.id(), 'session.reply', { sessionId: session.id, text: 'calmer', permission: 'auto' })).toMatchObject({ ok: true });
     await a.mini.settle();
     expect(a.mini.runtime.overlay(session.id)!.settings?.permission).toBe('auto');
   });
 
   it('are still shown from the head while that computer cannot be reached, and a change is refused naming it', async () => {
-    const a = await account();
+    const a = await quietAccount();
     const session = await remoteSession(a, agent, 1);
     await a.mini.desk.setEnabled(false);
     expect(await headHere(a.laptop, session.id)).toMatchObject({ permission: a.mini.runtime.overlay(session.id)!.settings!.permission });

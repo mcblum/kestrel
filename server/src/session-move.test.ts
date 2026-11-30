@@ -4,16 +4,24 @@
 import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { standingInstruction } from './agents/instruction.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
 import { projectWorkedIn } from './shared/session-move.ts';
 import type { Project } from './model.ts';
-import { FakeAgents, until } from './test-agent.ts';
+import { FakeAgents, type Quiescent, until, whenQuiet } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
 import { Workspace } from './workspace.ts';
+
+/** Every server and agent of the test: what `quiet` waits out. */
+let quiets: Quiescent[] = [];
+beforeEach(() => {
+  quiets = [];
+});
+/** The background work waited out, then `check` must hold (test-agent.ts `whenQuiet`). */
+const quiet = (check: () => boolean | Promise<boolean>, what = 'condition') => whenQuiet(check, what, ...quiets);
 
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 
@@ -21,6 +29,7 @@ async function world() {
   const workspace = new Workspace(memoryPersistence());
   const claude = new FakeAgents();
   const runtime = new SessionRuntime(workspace, { claude: claude.adapter() }, realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-move-'))));
+  quiets.push(workspace, claude);
   const config = await runtime.registerProject(makeRepo(), 'configuration-management');
   const other = await runtime.registerProject(makeRepo(), 'app');
   const results: { text: string; isError?: boolean }[] = [];
@@ -48,7 +57,7 @@ describe('a session with no project', () => {
     // Nothing moves until the user says so, and then not before the turn has ended.
     expect((await row(session.id))!.startedIn).toBeNull();
     await runtime.answer(session.id, card(session.id)!.id, { optionId: 'allow' });
-    await until(() => claude.turns.some((t) => t.text.includes('You are now in configuration-management')), 'the session woken in the project');
+    await quiet(() => claude.turns.some((t) => t.text.includes('You are now in configuration-management')), 'the session woken in the project');
     expect(results[0]!.text).toContain('The user approved. Kestrel moves this session to configuration-management as soon as this turn ends');
     const moved = (await row(session.id))!;
     expect(moved.startedIn).toBe(config.id);
@@ -69,7 +78,7 @@ describe('a session with no project', () => {
     const stays = await no.start(null, (tools) => tools.moveToProject({ project: 'app' }));
     await until(() => no.card(stays.id) !== undefined, 'the card');
     await no.runtime.answer(stays.id, no.card(stays.id)!.id, { optionId: 'deny' });
-    await until(() => no.results.length === 1, 'the answer');
+    await quiet(() => no.results.length === 1, 'the answer');
     expect(no.results[0]!.text).toContain('The user chose not to move this session.');
     await no.runtime.idle(stays.id);
     expect((await no.row(stays.id))!.startedIn).toBeNull();
@@ -80,7 +89,7 @@ describe('a session with no project', () => {
     const session = await broken.start(null, (tools) => tools.moveToProject({ project: 'app' }));
     await until(() => broken.card(session.id) !== undefined, 'the card');
     await broken.runtime.answer(session.id, broken.card(session.id)!.id, { optionId: 'allow' });
-    await until(() => broken.notices(session.id).some((n) => n.includes('could not be moved')), 'the failure said');
+    await quiet(() => broken.notices(session.id).some((n) => n.includes('could not be moved')), 'the failure said');
     expect(broken.notices(session.id).join('\n')).toContain('This session could not be moved to app: The agent could not carry the conversation over: no such conversation It is still where it was.');
     const row = (await broken.row(session.id))!;
     expect(row.startedIn).toBeNull();
@@ -97,7 +106,7 @@ describe('a session with no project', () => {
 
     const { other, results, start } = await world();
     await start(other.id, (tools) => tools.moveToProject({ project: 'configuration-management' }));
-    await until(() => results.length === 1, 'the refusal');
+    await quiet(() => results.length === 1, 'the refusal');
     expect(results[0]).toMatchObject({ isError: true });
     expect(results[0]!.text).toContain('This session is already in a project. A session in a project stays there: when the task belongs in another project, call handoff (with archive_self when this session has nothing left to do).');
   });
@@ -111,7 +120,7 @@ describe('a card of Kestrel’s own that is still open when its turn ends', () =
       if (turn.text === 'go') void turn.options.tools.moveToProject({ project: 'configuration-management', reason: 'The work is there.' });
     };
     const session = await w.runtime.start({ agent: 'claude', projectId: null, prompt: 'go' });
-    await until(async () => (await w.row(session.id))!.state === 'attention', 'the session to wait on the card');
+    await quiet(async () => (await w.row(session.id))!.state === 'attention', 'the session to wait on the card');
     await w.runtime.idle(session.id);
     return { ...w, session };
   };
@@ -153,7 +162,7 @@ describe('a session in the wrong project', () => {
     expect(card(session.id)!.title).toBe('Hand this task to configuration-management and archive this session?');
     expect(claude.starts).toHaveLength(1);
     await runtime.answer(session.id, card(session.id)!.id, { optionId: 'allow' });
-    await until(async () => (await workspace.state()).archived.sessions.some((s) => s.id === session.id), 'the session archived');
+    await quiet(async () => (await workspace.state()).archived.sessions.some((s) => s.id === session.id), 'the session archived');
     expect(results[0]!.text).toContain('Handed off to configuration-management');
     const child = (await workspace.state()).sessions.find((s) => s.id !== session.id)!;
     expect(child.startedIn).toBe(config.id);
@@ -165,7 +174,7 @@ describe('a session in the wrong project', () => {
     const stays = await no.start(no.other.id, (tools) => tools.handoff({ project: 'configuration-management', summary: 'x', archive_self: true }));
     await until(() => no.card(stays.id) !== undefined, 'the card');
     await no.runtime.answer(stays.id, no.card(stays.id)!.id, { optionId: 'deny' });
-    await until(() => no.results.length === 1, 'the answer');
+    await quiet(() => no.results.length === 1, 'the answer');
     expect(no.results[0]!.text).toContain('The user chose not to hand the task off.');
     await no.runtime.idle(stays.id);
     expect(no.claude.starts).toHaveLength(1);
@@ -173,7 +182,7 @@ describe('a session in the wrong project', () => {
 
     const plain = await world();
     const session = await plain.start(plain.other.id, (tools) => tools.handoff({ project: 'configuration-management', summary: 'x' }));
-    await until(() => plain.results.length === 1, 'the handoff');
+    await quiet(() => plain.results.length === 1, 'the handoff');
     await plain.runtime.idle(session.id);
     expect(plain.card(session.id)).toBeUndefined();
     expect((await plain.workspace.state()).archived.sessions).toHaveLength(0);
@@ -205,7 +214,7 @@ describe('Kestrel’s own offer to move', () => {
     };
     const session = await runtime.start({ agent: 'claude', projectId: null, prompt: 'What trackers do we have?' });
     const offer = () => runtime.overlay(session.id)?.messages.map((m) => m.suggestion).find((s) => s?.kind === 'move');
-    await until(() => offer() !== undefined, 'the offer');
+    await quiet(() => offer() !== undefined, 'the offer');
     expect(offer()).toMatchObject({ title: 'Move this session to configuration-management?', state: 'open' });
     expect(offer()!.reason).toContain('what it just did was all in configuration-management');
     expect(offer()!.buttons.map((b) => b.label)).toEqual(['Move it there', 'Not now']);
@@ -227,7 +236,7 @@ describe('Kestrel’s own offer to move', () => {
     expect((await row(session.id))!.state).toBe('done');
     // It hears where it is with the user's next message.
     await runtime.reply(session.id, 'Now fix the tracker');
-    await until(() => claude.turns.length === turnsBefore + 1, 'the next turn');
+    await quiet(() => claude.turns.length === turnsBefore + 1, 'the next turn');
     expect(claude.turns.at(-1)!.text).toContain('the user moved this session to configuration-management');
     expect(claude.turns.at(-1)!.text).toContain('needs no reply or action');
     expect(claude.turns.at(-1)!.text).toContain('Now fix the tracker');
@@ -244,7 +253,7 @@ describe('Kestrel’s own offer to move', () => {
     };
     const session = await runtime.start({ agent: 'claude', projectId: null, prompt: 'read it' });
     const offer = () => runtime.overlay(session.id)?.messages.map((m) => m.suggestion).find((s) => s?.kind === 'move');
-    await until(() => offer() !== undefined, 'the offer');
+    await quiet(() => offer() !== undefined, 'the offer');
     await runtime.idle(session.id);
     // The repository went away after the offer: making the worktree fails, which is no refusal.
     rmSync(path, { recursive: true, force: true });

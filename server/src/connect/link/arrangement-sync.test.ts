@@ -228,6 +228,8 @@ describe('the arrangement, across the account (Matt, 2026-11-29: "one account, o
     spy.mockRestore();
     release();
     await pass;
+    // The rename asked for a pass after the settle time; run it now rather than wait for it.
+    laptop.sync.flush();
     await laptop.sync.settled();
     expect((await laptop.ws.arrangement.book())?.['s|mini-only|title']?.[1]).toBe('Named on the laptop');
     await laptop.sync.run();
@@ -375,6 +377,8 @@ describe('the arrangement, across the account (Matt, 2026-11-29: "one account, o
     const writes = () => puts.mock.calls.filter(([, method, path]) => method === 'PUT' && String(path).startsWith('/held/records/')).length;
     expect(writes()).toBe(0);
     await vi.advanceTimersByTimeAsync(1000);
+    // settled() waits out a debounce too, and the fake timers stand still: what settles after the write is flushed.
+    mini.sync.flush();
     await mini.sync.settled();
     expect(writes()).toBe(1);
     vi.useRealTimers();
@@ -766,7 +770,7 @@ describe('a session’s archive, across the account (issue 123)', () => {
     script.restoreFails = false;
     at(5000);
     mini.later.shift()!.run();
-    await mini.sync.settled();
+    await mini.sync.idle();
     expect(await archived()).toEqual([]);
     expect(await field(mini)).toEqual([3000, null]);
     expect(mini.later).toEqual([]);
@@ -785,12 +789,12 @@ describe('a session’s archive, across the account (issue 123)', () => {
     for (let i = 1; i < RESTORE_RETRIES_MAX; i++) {
       expect(mini.later).toHaveLength(1);
       mini.later.shift()!.run();
-      await mini.sync.settled();
+      await mini.sync.idle();
     }
     // Used up: it waits for the next reading of the account, where it is still owed.
     expect(mini.later).toHaveLength(1);
     mini.later.shift()!.run();
-    await mini.sync.settled();
+    await mini.sync.idle();
     expect(mini.later).toEqual([]);
     expect(await archived()).toEqual([child, 'top'].sort());
     script.restoreFails = false;

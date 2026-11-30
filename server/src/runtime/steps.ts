@@ -59,10 +59,22 @@ export class WaitingSteps {
   /** Steps being carried out now, so a second answer is refused before the first is written. */
   private readonly taking = new Set<string>();
 
+  readonly name = 'waiting-steps';
+
   constructor(
     private readonly workspace: Pick<Workspace, 'storedDetail' | 'setDetail'>,
     private readonly now: () => number = Date.now,
   ) {}
+
+  /** Whether a write of some session's steps is under way (background/registry.ts `Settles`). */
+  busy(): boolean {
+    return this.chains.size > 0;
+  }
+
+  /** Resolves when no write of steps is under way. */
+  async settled(): Promise<void> {
+    while (this.chains.size > 0) await Promise.all([...this.chains.values()]);
+  }
 
   /** The stored steps of a session. */
   async list(sessionId: string): Promise<readonly WaitingStep[]> {

@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import type { DetectDeps } from './commit-signing/detect.ts';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
 import type { InputRequest } from './agents/types.ts';
 import { DEFAULT_LIMITS } from './limits.ts';
@@ -11,9 +11,17 @@ import type { PermissionLevel } from './shared/permissions.ts';
 import { PROTECTED_REFUSAL } from './shared/protected-files.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
-import { FakeAgents, until, type Turn } from './test-agent.ts';
+import { FakeAgents, type Quiescent, until, whenQuiet, type Turn } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 import { Workspace } from './workspace.ts';
+
+/** Every server and agent of the test: what `quiet` waits out. */
+let quiets: Quiescent[] = [];
+beforeEach(() => {
+  quiets = [];
+});
+/** The background work waited out, then `check` must hold (test-agent.ts `whenQuiet`). */
+const quiet = (check: () => boolean | Promise<boolean>, what = 'condition') => whenQuiet(check, what, ...quiets);
 
 // Every test here makes real repositories and worktrees and starts sessions in them. Alone each
 // takes about a second, but the whole suite runs many files at once and they have gone past the
@@ -32,6 +40,7 @@ async function world(signs = false) {
   const workspace = new Workspace(db);
   const data = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-del-')));
   const agents = new FakeAgents();
+  quiets.push(workspace, agents);
   const runtime = new SessionRuntime(workspace, { claude: agents.adapter() }, data, { commitSigning: { detect: signingMachine(signs) } });
   const a = await runtime.registerProject(makeRepo(), 'repoA');
   const b = await runtime.registerProject(makeRepo(), 'repoB');
@@ -513,7 +522,7 @@ describe('hearing back from children', () => {
     };
     w.agents.hold = true;
     const parent = await w.runtime.start({ agent: 'claude', projectId: w.a.id, prompt: 'both', permission: 'auto' });
-    await until(async () => w.agents.starts.some((s) => s.prompt === 'Child B'));
+    await quiet(async () => w.agents.starts.some((s) => s.prompt === 'Child B'));
     await w.runtime.stop(parent.id);
     const [kid] = await w.children(parent.id);
     w.agents.turns.find((t) => t.text === 'Child B')!.done();
@@ -616,7 +625,7 @@ describe('stopping a workstream', () => {
       if (turn.text === 'both') await turn.options.tools.delegate({ tasks: [{ project: 'repoA', brief: 'Child A' }, { project: 'repoB', brief: 'Child B' }] });
     };
     const parent = await w.runtime.start({ agent: 'claude', projectId: w.a.id, prompt: 'both', permission: 'auto' });
-    await until(async () => w.agents.starts.filter((s) => s.prompt.startsWith('Child')).length === 2);
+    await quiet(async () => w.agents.starts.filter((s) => s.prompt.startsWith('Child')).length === 2);
     const workstream = (await w.workspace.state()).workstreams[0]!.id;
     expect(await w.runtime.delegation.stopWorkstream(workstream)).toBe(3);
     await expect(w.runtime.delegation.stopWorkstream('missing')).rejects.toThrow(/No such workstream/);
@@ -708,7 +717,7 @@ describe('a tree in flight when the server restarts', () => {
       if (turn.text === 'both') await turn.options.tools.delegate({ tasks: [{ project: 'repoA', brief: 'Child A' }, { project: 'repoB', brief: 'Child B' }] });
     };
     const parent = await w.runtime.start({ agent: 'claude', projectId: w.a.id, prompt: 'both', permission: 'auto' });
-    await until(async () => w.agents.starts.filter((s) => s.prompt.startsWith('Child')).length === 2);
+    await quiet(async () => w.agents.starts.filter((s) => s.prompt.startsWith('Child')).length === 2);
     await w.settle();
     await w.runtime.shutdown();
 
@@ -781,7 +790,7 @@ describe('what a restart must not lose', () => {
       if (turn.text === 'spawn one') await turn.options.tools.spawn({ project: 'repoB', brief: 'Unrelated task' });
     };
     const parent = await w.runtime.start({ agent: 'claude', projectId: w.a.id, prompt: 'spawn one', permission: 'auto' });
-    await until(async () => w.agents.starts.some((s) => s.prompt === 'Unrelated task'));
+    await quiet(async () => w.agents.starts.some((s) => s.prompt === 'Unrelated task'));
     await w.settle();
     const spawned = (await w.workspace.state()).sessions.find((s) => s.id !== parent.id)!;
     // No link says another session started it: only its stored record does.
@@ -824,7 +833,7 @@ describe('what a restart must not lose', () => {
       if (turn.text === 'ask them') await turn.options.tools.askSession({ session: target.id, message: 'Rename foo to bar' });
     };
     const asker = await w.runtime.start({ agent: 'claude', projectId: w.a.id, prompt: 'ask them', permission: 'auto' });
-    await until(() => w.agents.turns.some((t) => t.text.includes('Rename foo to bar')), 'the asked turn');
+    await quiet(() => w.agents.turns.some((t) => t.text.includes('Rename foo to bar')), 'the asked turn');
     await w.runtime.shutdown();
     expect((await w.workspace.storedDetail(target.id))?.askers).toEqual([asker.id]);
 
@@ -842,7 +851,7 @@ describe('what a restart must not lose', () => {
       if (turn.text === 'one') await turn.options.tools.delegate({ tasks: [{ project: 'repoB', brief: 'Child B' }] });
     };
     const parent = await w.runtime.start({ agent: 'claude', projectId: w.a.id, prompt: 'one', permission: 'auto' });
-    await until(() => w.agents.turns.some((t) => t.text.includes('Your delegated session')), 'the news turn');
+    await quiet(() => w.agents.turns.some((t) => t.text.includes('Your delegated session')), 'the news turn');
     await w.settle();
     await w.runtime.shutdown();
     expect((await w.workspace.storedDetail(parent.id))?.inbox ?? []).toEqual([]);

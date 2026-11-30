@@ -15,8 +15,12 @@ import type { KestrelKind } from '../shared/host-kind.ts';
 import { isVersion, newestVersion, nodeUpdateLine, nodeUpdateStep, noteOfStep, NOT_BUSY, updatingRefusal, type NodeBusy, type NodeUpdateNote, type NodeUpdateStep, type UpdateNowAnswer } from '../shared/node-update.ts';
 import type { UpdateOutcome } from './runner.ts';
 import type { NodeUpdateStore } from './store.ts';
+import type { Background } from '../background/registry.ts';
+import { Runner } from '../background/runner.ts';
 
 export interface NodeUpdaterDeps {
+  /** The server's background registry (workspace.background); absent in a test of this alone. */
+  registry?: Background | null;
   kind: KestrelKind;
   /** This node's version. */
   version: string;
@@ -44,12 +48,19 @@ export class NodeUpdater {
   private updating: string | null = null;
   /** Update now was asked and has not run yet. */
   private asked = false;
-  private running: Promise<void> | null = null;
-  private again = false;
-  private closed = false;
+  /** One look at a time; one asked for during one runs after it. */
+  private readonly runner: Runner;
   private readonly listeners = new Set<() => void>();
 
-  constructor(private readonly deps: NodeUpdaterDeps) {}
+  constructor(private readonly deps: NodeUpdaterDeps) {
+    this.runner = new Runner({
+      name: 'node-updater',
+      failure: 'could not check for an update',
+      pass: () => this.pass(),
+      onError: (error) => this.log(`could not check for an update: ${error instanceof Error ? error.message : String(error)}`),
+      registry: deps.registry ?? null,
+    });
+  }
 
   /** What the node's offers record says of an update, or null. */
   note(): NodeUpdateNote | null {
@@ -74,20 +85,13 @@ export class NodeUpdater {
 
   /** Something a step depends on changed: look again. One look at a time; one asked for during one runs after it. */
   check(): Promise<void> {
-    if (this.closed || this.deps.kind !== 'node') return Promise.resolve();
-    if (this.running) {
-      this.again = true;
-      return this.running;
-    }
-    this.running = (async () => {
-      do {
-        this.again = false;
-        await this.pass().catch((error: unknown) => this.log(`could not check for an update: ${error instanceof Error ? error.message : String(error)}`));
-      } while (this.again && !this.closed);
-    })().finally(() => {
-      this.running = null;
-    });
-    return this.running;
+    if (this.deps.kind !== 'node') return Promise.resolve();
+    return this.runner.run();
+  }
+
+  /** Resolves when no look is running or queued. */
+  settled(): Promise<void> {
+    return this.runner.settled();
   }
 
   /** Something that may have made the node idle: looked at only while it waits for its work. */
@@ -109,7 +113,7 @@ export class NodeUpdater {
   }
 
   close(): void {
-    this.closed = true;
+    void this.runner.close();
     this.listeners.clear();
   }
 

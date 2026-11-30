@@ -2,6 +2,7 @@
 // Depends only on the Persistence facade. Holds the one cached copy of the derived state.
 // Pure derivation is in workspace-derive.ts, the session record and limit checks in
 // workspace-records.ts, and the settings-backed parts (archive, project setup) in workspace-settings.ts.
+import { Background } from './background/registry.ts';
 import type { FiledBefore } from './shared/import-runs.ts';
 import { archiveSessions, pruneArchived, setArchived, type ArchiveKind } from './shared/archive.ts';
 import { archivedWithOf } from './shared/account-archive.ts';
@@ -94,6 +95,8 @@ export class Workspace {
   readonly projectMaterial: ProjectMaterial;
   /** Which repositories each project is, as every computer of the account names them. */
   readonly repos = new RepoKeys();
+  /** This server's background work (background/registry.ts): every runner registers here, and a test waits it out with `quiesce()`. */
+  readonly background = new Background();
   private viewCache: WorkspaceState | null = null;
   private viewLoading: Promise<WorkspaceState> | null = null;
   private cache: WorkspaceState | null = null;

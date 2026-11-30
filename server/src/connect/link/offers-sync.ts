@@ -26,6 +26,8 @@ import type { HeldApi } from './held-api.ts';
 import { SETTLE_MS } from './held.ts';
 import { WHOLE_AFTER_MS } from './replica-sync.ts';
 import { ServiceRefusal } from './service.ts';
+import type { Background } from '../../background/registry.ts';
+import { Runner, type Timers } from '../../background/runner.ts';
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -45,19 +47,18 @@ export interface OffersSyncDeps {
   keptOff(): readonly string[];
   now?(): number;
   settleMs?: number;
+  /** The server's background registry (workspace.background); absent in a test of this alone. */
+  registry?: Background | null;
+  timers?: Timers;
 }
 
 export class OffersSync {
-  private running: Promise<void> | null = null;
-  private again = false;
-  private closed = false;
-  private timer: ReturnType<typeof setTimeout> | null = null;
+  /** One pass at a time; one asked for during one runs after it, reading the feed too when any asker wanted that. */
+  private readonly runner: Runner<boolean>;
   /** What was last sent, by scope and link-up: sent again only when it differs, or after the link came up again. */
   private sent: { scope: string; epoch: number; json: string } | null = null;
   /** Rises each time the link comes up: a write made before it does not count as the one owed after it. */
   private epoch = 0;
-  /** A pass asked for during one reads the feed too when any asker wanted that. */
-  private againRead = false;
   /** The agents' last answer; null: ask them on the next pass. */
   private agents: AgentModels[] | null = null;
   /** A service from before the change feed refuses a listed record: not tried again this run. */
@@ -67,10 +68,18 @@ export class OffersSync {
   private readonly unwatch: () => void;
 
   constructor(private readonly deps: OffersSyncDeps) {
-    // Cheap on purpose: a change only schedules the pass.
+    this.runner = new Runner<boolean>({
+      name: 'offers-sync', answer: 'under-way',
+      failure: 'could not share what this computer offers with the account',
+      pass: (read) => this.pass(read),
+      merge: (a, b) => a || b,
+      registry: deps.registry ?? null,
+      ...(deps.timers ? { timers: deps.timers } : {}),
+    });
+    // Cheap on purpose: a change only schedules the pass, a write after it settles, with no read of the feed.
     this.unwatch = deps.watch((agents) => {
       if (agents) this.agents = null;
-      this.schedule();
+      this.runner.later(this.deps.settleMs ?? SETTLE_MS, false);
     });
   }
 
@@ -83,44 +92,17 @@ export class OffersSync {
 
   /** Reads the feed and writes now: the service said something changed, the account's devices changed. */
   kick(): void {
-    if (this.closed) return;
-    void this.run(true);
-  }
-
-  /** A change here: a write after it settles, with no read of the feed. */
-  private schedule(): void {
-    if (this.closed || this.timer) return;
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      if (!this.closed) void this.run(false);
-    }, this.deps.settleMs ?? SETTLE_MS);
-    this.timer.unref?.();
+    void this.runner.run(true);
   }
 
   /** One pass, one at a time; a pass asked for during one runs after it. `read`: read the feed first. */
   run(read = true): Promise<void> {
-    if (this.running) {
-      this.again = true;
-      this.againRead ||= read;
-      return this.running;
-    }
-    this.running = this.pass(read)
-      .catch((error: unknown) => console.error(`[kestrel] could not share what this computer offers with the account: ${message(error)}`))
-      .finally(() => {
-        this.running = null;
-        if (this.again && !this.closed) {
-          const next = this.againRead;
-          this.again = false;
-          this.againRead = false;
-          void this.run(next);
-        }
-      });
-    return this.running;
+    return this.runner.run(read);
   }
 
-  /** Resolves when the pass under way (and one asked for meanwhile) is done. */
-  async settled(): Promise<void> {
-    while (this.running) await this.running;
+  /** Resolves when nothing is running, queued or waiting to settle. */
+  settled(): Promise<void> {
+    return this.runner.settled();
   }
 
   private async pass(read: boolean): Promise<void> {
@@ -206,15 +188,13 @@ export class OffersSync {
 
   /** Signed out, or another account: the other computers' records go. */
   async forget(): Promise<void> {
-    await this.running?.catch(() => undefined);
+    await this.runner.passEnded();
     this.sent = null;
     await this.deps.store.clear();
   }
 
   async close(): Promise<void> {
-    this.closed = true;
     this.unwatch();
-    if (this.timer) clearTimeout(this.timer);
-    await this.running?.catch(() => undefined);
+    await this.runner.close();
   }
 }

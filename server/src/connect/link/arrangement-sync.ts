@@ -29,6 +29,8 @@ import { fieldsOfPins, isPinField, pinsOfFields, renamePins, samePins, withShare
 import { ARRANGEMENT_LIST, BEFORE_THE_ACCOUNT, arrangementLabel, arrangementRecordOf, asArrangementRecord, boundFields, keepFields, mergeFields, sameFields, stampChanges, type Fields } from '../../shared/arrangement.ts';
 import type { Machine } from '../../shared/machines.ts';
 import { projectOfSession } from '../../shared/project-groups.ts';
+import type { Background } from '../../background/registry.ts';
+import { Runner, type Timers } from '../../background/runner.ts';
 import type { Workspace } from '../../workspace.ts';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
@@ -117,6 +119,9 @@ export interface ArrangementSyncDeps {
   headsRead(): boolean;
   now?(): number;
   settleMs?: number;
+  /** The server's background registry (workspace.background); absent in a test of this alone. */
+  registry?: Background | null;
+  timers?: Timers;
   /** Calls `run` after `ms`, and returns how to call it off; a test gives its own, so no real timer runs. */
   later?(ms: number, run: () => void): () => void;
 }
@@ -132,11 +137,8 @@ const realLater = (ms: number, run: () => void): (() => void) => {
 };
 
 export class ArrangementSync {
-  private running: Promise<void> | null = null;
-  /** A pass asked for during one; `read` when it must read the account too. */
-  private again: { read: boolean } | null = null;
-  private closed = false;
-  private timer: ReturnType<typeof setTimeout> | null = null;
+  /** One pass at a time; one asked for during one runs after it. Its argument: the account is read too, not only what changed here. */
+  private readonly runner: Runner<boolean>;
   /** What was last sent, by scope: sent again only when it differs. */
   private sent: { scope: string; fields: Fields } | null = null;
   /** Where the feed was read up to, in this run only: the first pass reads every record. */
@@ -150,64 +152,68 @@ export class ArrangementSync {
   private readonly offs: (() => void)[];
 
   constructor(private readonly deps: ArrangementSyncDeps) {
+    this.runner = new Runner<boolean>({
+      name: 'arrangement-sync', answer: 'under-way',
+      failure: 'could not share the arrangement with the account',
+      // As each pass ends, failed or not: a restore still owed asks for its own next pass.
+      pass: async (read) => {
+        try {
+          await this.pass(read);
+        } finally {
+          this.retryOwed();
+        }
+      },
+      merge: (a, b) => a || b,
+      registry: deps.registry ?? null,
+      ...(deps.timers ? { timers: deps.timers } : {}),
+    });
     // Cheap on purpose: a change here only schedules the comparison. One taken from the account is not stamped again.
-    const schedule = () => this.schedule();
+    const schedule = () => this.runner.later(this.deps.settleMs ?? SETTLE_MS, false);
     this.offs = [deps.source.onChange(schedule), deps.source.home.onOwnChange(schedule), deps.source.pins.onPinsChange((own) => own && schedule())];
   }
 
   /** Reads and writes now: the link came up, the service said something changed, the account's devices changed. */
   kick(): void {
-    if (!this.closed) void this.run(true);
+    void this.runner.run(true);
   }
 
   /**
    * A restore the account asked for is still owed (it could not be written, or the account could not be read since):
    * tried again after `RESTORE_RETRY_MS`, at most `RESTORE_RETRIES_MAX` times in a row, with nothing else to prompt a
-   * pass on an idle computer. Past that it waits for the next reading of the account.
+   * pass on an idle computer. Past that it waits for the next reading of the account. Called as each pass ends. Its
+   * timer is a try again, not work owed, so quiesce() does not wait for it (as a runner's `retry` timer).
    */
   private retryOwed(): void {
     if (!this.rereadOwed) {
       this.retries = 0;
       return;
     }
-    if (this.closed || this.cancelRetry || this.retries >= RESTORE_RETRIES_MAX) return;
+    if (this.runner.closed || this.cancelRetry || this.retries >= RESTORE_RETRIES_MAX) return;
     this.retries += 1;
     this.cancelRetry = (this.deps.later ?? realLater)(RESTORE_RETRY_MS, () => {
       this.cancelRetry = null;
-      if (!this.closed) void this.run(true);
+      void this.runner.run(true);
     });
-  }
-
-  private schedule(): void {
-    if (this.closed || this.timer) return;
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      if (!this.closed) void this.run(false);
-    }, this.deps.settleMs ?? SETTLE_MS);
-    this.timer.unref?.();
   }
 
   /** One pass, one at a time; a pass asked for during one runs after it. `read`: the account is read too, not only what changed here. */
   run(read = true): Promise<void> {
-    if (this.running) {
-      this.again = { read: read || (this.again?.read ?? false) };
-      return this.running;
-    }
-    this.running = this.pass(read)
-      .catch((error: unknown) => console.error(`[kestrel] could not share the arrangement with the account: ${message(error)}`))
-      .finally(() => {
-        this.running = null;
-        this.retryOwed();
-        const again = this.again;
-        this.again = null;
-        if (again && !this.closed) void this.run(again.read);
-      });
-    return this.running;
+    return this.runner.run(read);
   }
 
-  /** Resolves when the pass under way (and one asked for meanwhile) is done. */
-  async settled(): Promise<void> {
-    while (this.running) await this.running;
+  /** Resolves when nothing is running, queued or waiting to settle (`flush` first not to wait out the settle time). */
+  settled(): Promise<void> {
+    return this.runner.settled();
+  }
+
+  /** Resolves when no pass is running or queued; a comparison waiting to settle is left waiting. */
+  idle(): Promise<void> {
+    return this.runner.idle();
+  }
+
+  /** Runs a comparison that waits to settle now. */
+  flush(): void {
+    this.runner.flush();
   }
 
   private async pass(read: boolean): Promise<void> {
@@ -332,17 +338,15 @@ export class ArrangementSync {
 
   /** Signed out, or another account: nothing here is forgotten (the arrangement is this computer's too); the next account reads afresh. */
   async forget(): Promise<void> {
-    await this.running?.catch(() => undefined);
+    await this.runner.passEnded();
     this.sent = null;
     this.mark = null;
   }
 
   async close(): Promise<void> {
-    this.closed = true;
     for (const off of this.offs) off();
-    if (this.timer) clearTimeout(this.timer);
     this.cancelRetry?.();
     this.cancelRetry = null;
-    await this.running?.catch(() => undefined);
+    await this.runner.close();
   }
 }
