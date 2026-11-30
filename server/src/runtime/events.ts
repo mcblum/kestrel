@@ -14,7 +14,7 @@ import { appendOutput, liveStatus } from '../transcript.ts';
 import { ACTIVITY, type RuntimeHost } from './host.ts';
 import { imageCard } from './images.ts';
 import { pickedUp, runEnded, unread } from './mid-turn.ts';
-import { noteFromText, trackSubagent, type Live } from './record.ts';
+import { changedFiles, noteFromText, trackSubagent, type Live } from './record.ts';
 
 /** The events `onAgentEvent` deals with before the turn's own (`applyTurnEvent`). */
 type TurnEvent = Exclude<AgentEvent, { type: 'context' | 'limits' | 'picked-up' | 'unread' | 'outside-allowed' | 'slash-commands' | 'tool-output' | 'background-ended' | 'background-tasks' | 'image' | 'mode' | 'subagent-output' }>;
@@ -89,6 +89,8 @@ function applyTurnEvent(host: EventHost, id: string, rec: Live, event: TurnEvent
   if (status !== undefined) host.emitLive(id, { status });
   if (event.type === 'status') return; // live only: nothing to store
   if (event.type === 'needs-input') rec.pendingInput.add(event.request.id);
+  // Who wrote the work in a worktree is read from this when it is reviewed (shared/who-does-what.ts `reviewAuthors`); stored with the transcript below.
+  if (changedFiles(event)) rec.wroteAt = Date.now();
   host.apply(id, rec, event);
   if (event.type === 'tool' && isSubagentTool(event.name)) host.emitLive(id, trackSubagent(rec, event));
   if (event.type === 'files-changed') return host.upkeep.scheduleRefresh(id, rec);

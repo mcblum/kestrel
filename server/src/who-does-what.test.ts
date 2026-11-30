@@ -1,7 +1,7 @@
 // Model presets and the "Who does what" table (shared/who-does-what.ts, who-does-what/*).
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONTROLS } from './shared/tabs.ts';
-import { applyPreset, cannotRunNow, cleanWhoDoesWhat, nextRunner, orchestrateMove, orchestratorsOf, ROLE_ROWS, rowList, withoutPreset, withRowList, runnersOf, whenUnavailable, matchingPreset, missingStarters, modeOfRole, NOBODY, offersReview, presetDetail, presetForRole, STARTER_PRESETS, presetFrom, presetSummary, sanitizeWhoDoesWhat, whoDoesWhatProblem, type ModelPreset } from './shared/who-does-what.ts';
+import { applyPreset, cannotRunNow, cleanWhoDoesWhat, nextRunner, noReviewerReason, pickReviewer, reviewAuthors, reviewersOf, startsReviewAlone, type WhoDoesWhat, orchestrateMove, orchestratorsOf, ROLE_ROWS, rowList, withoutPreset, withRowList, runnersOf, whenUnavailable, matchingPreset, missingStarters, modeOfRole, NOBODY, offersReview, presetDetail, presetForRole, STARTER_PRESETS, presetFrom, presetSummary, sanitizeWhoDoesWhat, whoDoesWhatProblem, type ModelPreset } from './shared/who-does-what.ts';
 import { whoDoesWhatRoute } from './who-does-what/api.ts';
 import { WhoDoesWhatPrefs } from './who-does-what/prefs.ts';
 
@@ -155,5 +155,75 @@ describe('a role’s fallbacks and the Orchestrate role', () => {
     // What the server stores is what the table wrote.
     expect(ROLE_ROWS.map((row) => rowList(cleanWhoDoesWhat(next, () => 'x'), row))).toEqual(ROLE_ROWS.map((row) => rowList(next, row)));
     expect(ROLE_ROWS.map((row) => rowList(withoutPreset(who, 'sonnet'), row))).toEqual([['astra'], ['astra'], [], ['daily']]);
+  });
+});
+
+describe('who reviews the work these authors wrote (issue 139)', () => {
+  const p = (id: string, agent: ModelPreset['agent'], model: string): ModelPreset => ({ id, name: id, agent, model, effort: '', fast: false });
+  const codexX = p('Codex X', 'codex', 'x');
+  const claudeOpus = p('Claude Opus', 'claude', 'opus');
+  const claudeSonnet = p('Claude Sonnet', 'claude', 'sonnet');
+  const far = p('Far', 'opencode', 'big');
+  const by = (preset: ModelPreset) => ({ agent: preset.agent, model: preset.model });
+
+  it('takes the second reviewer when the first wrote the work', () => {
+    expect(pickReviewer([codexX, claudeOpus], [by(codexX)])).toBe(claudeOpus);
+    expect(pickReviewer([claudeOpus, claudeSonnet], [by(claudeOpus)])).toBe(claudeSonnet);
+  });
+
+  it('prefers a reviewer on another agent than every author, then one on another model than every author', () => {
+    expect(pickReviewer([claudeSonnet, codexX, far], [by(codexX), by(claudeOpus)])).toBe(far);
+    expect(pickReviewer([codexX, claudeSonnet], [by(codexX), by(claudeOpus)])).toBe(claudeSonnet);
+  });
+
+  it('when every reviewer wrote some of it, the first that differs from the most recent writer', () => {
+    // Codex wrote last, Claude Opus before it: the latest code is what most needs other eyes.
+    expect(pickReviewer([codexX, claudeOpus], [by(codexX), by(claudeOpus)])).toBe(claudeOpus);
+    expect(pickReviewer([claudeOpus, codexX], [by(codexX), by(claudeOpus)])).toBe(claudeOpus);
+    // The other way round.
+    expect(pickReviewer([claudeOpus, codexX], [by(claudeOpus), by(codexX)])).toBe(codexX);
+  });
+
+  it('goes down the authors by recency, and is never refused while a reviewer differs from some author', () => {
+    expect(pickReviewer([codexX], [by(codexX), by(claudeOpus)])).toBe(codexX);
+    expect(pickReviewer([codexX], [by(codexX), by(codexX), by(far)])).toBe(codexX);
+  });
+
+  it('works for every provider as author and as reviewer', () => {
+    const all = [claudeOpus, codexX, far];
+    for (const author of all) {
+      const others = all.filter((r) => r !== author);
+      expect(pickReviewer([author, ...others], [by(author)])).toBe(others[0]);
+      expect(pickReviewer([author], [by(author)])).toBeNull();
+    }
+  });
+
+  it('refuses only when nobody is set, or every reviewer is the sole author’s agent and model, and says what to do', () => {
+    expect(pickReviewer([], [by(codexX)])).toBeNull();
+    expect(pickReviewer([codexX, { ...codexX, id: 'again', name: 'Again' }], [by(codexX), by(codexX)])).toBeNull();
+    expect(noReviewerReason([], [by(codexX)])).toBe('No agent is set to review. Choose one in Settings → Models & roles → Who does what.');
+    expect(noReviewerReason([codexX], [by(codexX)])).toBe('This work was written by Codex (x), and the only reviewer set, "Codex X", is the same agent and model. Whoever wrote the code does not review it: add a reviewer on a different agent or model in Settings → Models & roles → Who does what.');
+    expect(noReviewerReason([codexX, { ...codexX, id: 'again', name: 'Again' }], [by(codexX)])).toBe('This work was written by Codex (x), and every reviewer set is the same agent and model. Whoever wrote the code does not review it: add a reviewer on a different agent or model in Settings → Models & roles → Who does what.');
+    expect(noReviewerReason([p('Plain', 'claude', '')], [{ agent: 'claude', model: '' }])).toContain('This work was written by Claude (default model)');
+  });
+
+  it('counts as authors those seen editing files in the worktree, most recent first; the worktree’s own session when nobody was', () => {
+    const own = { agent: 'claude' as const, model: 'opus', wroteAt: null };
+    const guest = { agent: 'codex' as const, model: 'x', wroteAt: 20 };
+    expect(reviewAuthors(own, [])).toEqual([by(claudeOpus)]);
+    expect(reviewAuthors(own, [{ ...guest, wroteAt: null }])).toEqual([by(claudeOpus)]);
+    // The host changed no file there: it is not an author.
+    expect(reviewAuthors(own, [guest])).toEqual([by(codexX)]);
+    expect(reviewAuthors({ ...own, wroteAt: 10 }, [guest])).toEqual([by(codexX), by(claudeOpus)]);
+    expect(reviewAuthors({ ...own, wroteAt: 30 }, [guest])).toEqual([by(claudeOpus), by(codexX)]);
+  });
+
+  it('says someone is set to review by the same reading the reviewer is picked from', () => {
+    const listed: WhoDoesWhat = { ...NOBODY, presets: [codexX], reviewers: [codexX.id], roles: { design: null, build: null, review: null } };
+    expect(reviewersOf(listed)).toEqual([codexX]);
+    expect(offersReview(listed)).toBe(true);
+    expect(startsReviewAlone({ ...listed, reviewAuto: true })).toBe(true);
+    const emptied: WhoDoesWhat = { ...listed, reviewers: [], roles: { design: null, build: null, review: codexX.id } };
+    expect(offersReview(emptied)).toBe(reviewersOf(emptied).length > 0);
   });
 });

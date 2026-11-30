@@ -34,9 +34,10 @@ export interface WhoDoesWhat {
   /** The user's own words on who should do what, given to every agent. */
   instruction: string;
   /**
-   * Who may review, in order of preference (preset ids). The one used is the first that did not write
-   * the work (`pickReviewer`): whoever wrote the code does not review it (Matt, 2026-11-20).
-   * `roles.review` is always the first of these. Absent on older records (read as `roles.review` alone).
+   * Who may review, in order of preference (preset ids). Every one is considered, in this order, and the
+   * one used is picked by `pickReviewer` from those who wrote the work: whoever wrote the code does not
+   * review it (Matt, 2026-11-20; issue 139). `roles.review` is always the first of these. Absent on older
+   * records (read as `roles.review` alone).
    */
   reviewers?: string[];
   /** Offer a review when a pull request is created (Matt, 2026-11-20); "Don't ask again" turns it off. Absent on older records (read as on). */
@@ -183,10 +184,10 @@ export function matchingPreset(presets: readonly ModelPreset[], controls: Pick<C
 export const presetFrom = (name: string, controls: Pick<Controls, 'agent' | 'model' | 'effort' | 'fast'>): Omit<ModelPreset, 'id'> => ({ name, agent: controls.agent, model: controls.model, effort: controls.effort ?? '', fast: controls.fast ?? false });
 
 /** Whether the Create pull request form offers a review: someone is set to review, and the user has not said "Don't ask again". */
-export const offersReview = (who: WhoDoesWhat): boolean => who.reviewOffer !== false && presetForRole(who, 'review') !== null;
+export const offersReview = (who: WhoDoesWhat): boolean => who.reviewOffer !== false && reviewersOf(who).length > 0;
 
 /** Whether a review starts without the question: the user chose it, and someone is set to review. */
-export const startsReviewAlone = (who: WhoDoesWhat): boolean => who.reviewAuto === true && presetForRole(who, 'review') !== null;
+export const startsReviewAlone = (who: WhoDoesWhat): boolean => who.reviewAuto === true && reviewersOf(who).length > 0;
 
 /** Who wrote some of the work under review: an agent and the model it ran on ('' for its default). */
 export interface Author {
@@ -194,24 +195,60 @@ export interface Author {
   model: string;
 }
 
+/** A session that may have written in the worktree under review, and when it last changed a file there (null: no file edit of its was seen). */
+export interface Writer extends Author {
+  wroteAt: number | null;
+}
+
+/**
+ * The authors of the work in a worktree, most recent writer first: the sessions seen changing files
+ * there (its own session and the guests that wrote in it). When none was seen (edits made only by
+ * shell commands leave no mark), the worktree's own session; never nobody. A session that changed no
+ * file there, such as a host whose guest did all the writing, is not an author (issue 139).
+ */
+export function reviewAuthors(own: Writer, guests: readonly Writer[]): Author[] {
+  const seen = [own, ...guests].filter((w) => w.wroteAt !== null).sort((a, b) => b.wroteAt! - a.wroteAt!);
+  return (seen.length > 0 ? seen : [own]).map(({ agent, model }) => ({ agent, model }));
+}
+
 /** The presets that may review, in the user's order; none when the Review role is off. */
 export const reviewersOf = (who: WhoDoesWhat): ModelPreset[] => (modeOfRole(who, 'review') === 'off' ? [] : (who.reviewers ?? (who.roles.review ? [who.roles.review] : [])).flatMap((id) => who.presets.filter((p) => p.id === id)));
 
+const sameAs = (reviewer: ModelPreset, author: Author): boolean => reviewer.agent === author.agent && reviewer.model === author.model;
+
 /**
- * The reviewer for work these authors wrote: whoever wrote the code does not review it. The first
- * reviewer on another agent than every author; failing that, the first on another model than every
- * author on its agent. Null when every reviewer wrote some of it.
+ * The reviewer for work these authors wrote (most recent writer first, `reviewAuthors`): whoever wrote
+ * the code does not review it, as far as the reviewers set allow. Every reviewer is considered, in the
+ * user's order: the first on another agent than every author; else the first on another model than
+ * every author; else, when several wrote it and each reviewer is one of them, the first that differs
+ * from the most recent writer, then from the one before, and so on. Null only when there is no reviewer,
+ * or every reviewer is exactly the agent and model of the one author (issue 139).
  */
 export function pickReviewer(reviewers: readonly ModelPreset[], authors: readonly Author[]): ModelPreset | null {
   const otherAgent = reviewers.find((r) => authors.every((a) => a.agent !== r.agent));
-  return otherAgent ?? reviewers.find((r) => authors.every((a) => a.agent !== r.agent || a.model !== r.model)) ?? null;
+  return otherAgent ?? reviewers.find((r) => authors.every((a) => !sameAs(r, a))) ?? notTheLatest(reviewers, authors);
 }
 
-/** Why nobody can review this work, when someone is set to: every reviewer wrote some of it. */
+/**
+ * Every reviewer wrote some of it: the first that differs from the most recent writer, going back.
+ * Most recent rather than most (the lead's choice on issue 139, Matt's to confirm): the latest code is
+ * what most needs other eyes, and when each wrote is plain evidence where how much each wrote is not.
+ */
+function notTheLatest(reviewers: readonly ModelPreset[], authors: readonly Author[]): ModelPreset | null {
+  for (const author of authors) {
+    const other = reviewers.find((r) => !sameAs(r, author));
+    if (other) return other;
+  }
+  return null;
+}
+
+const authorLabel = (a: Author): string => `${AGENT_LABEL[a.agent]} (${a.model || 'default model'})`;
+
+/** Why nobody can review this work (`pickReviewer` found none): no reviewer is set, or each is the agent and model that wrote it. */
 export function noReviewerReason(reviewers: readonly ModelPreset[], authors: readonly Author[]): string {
   if (reviewers.length === 0) return 'No agent is set to review. Choose one in Settings → Models & roles → Who does what.';
-  const wrote = [...new Set(authors.map((a) => `${AGENT_LABEL[a.agent]}${a.model ? ` (${a.model})` : ''}`))].join(' and ');
-  return `This work was written by ${wrote}, and ${reviewers.length === 1 ? `the only reviewer set, "${reviewers[0]!.name}", is the same` : 'every reviewer set is one of them'}. Whoever wrote the code does not review it: add another reviewer, on a different agent or model, in Settings → Models & roles → Who does what.`;
+  const wrote = [...new Set(authors.map(authorLabel))].join(' and ');
+  return `This work was written by ${wrote}, and ${reviewers.length === 1 ? `the only reviewer set, "${reviewers[0]!.name}", is` : 'every reviewer set is'} the same agent and model. Whoever wrote the code does not review it: add a reviewer on a different agent or model in Settings → Models & roles → Who does what.`;
 }
 
 /**
@@ -242,8 +279,11 @@ export function runnersOf(who: WhoDoesWhat, role: Role): ModelPreset[] {
   return [first, ...(who.fallbacks?.[role] ?? []).flatMap((id) => who.presets.filter((p) => p.id === id && p.id !== first.id))];
 }
 
+/** The presets of `runners` whose agent can run now (Kestrel has it connected), in their order. */
+export const runnable = (runners: readonly ModelPreset[], available: readonly Agent[]): ModelPreset[] => runners.filter((p) => available.includes(p.agent));
+
 /** The first of `runners` not tried yet whose agent can run now; null when there is none. */
-export const nextRunner = (runners: readonly ModelPreset[], tried: readonly string[], available: readonly Agent[]): ModelPreset | null => runners.find((p) => !tried.includes(p.id) && available.includes(p.agent)) ?? null;
+export const nextRunner = (runners: readonly ModelPreset[], tried: readonly string[], available: readonly Agent[]): ModelPreset | null => runnable(runners, available).find((p) => !tried.includes(p.id)) ?? null;
 
 /**
  * Whether a failure says the agent cannot go on for now on this account or model: out of usage,

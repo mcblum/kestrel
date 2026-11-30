@@ -295,6 +295,8 @@ export class ConnectDispatcher {
       case 'session.commands':
       case 'session.unqueue':
         return this.controlled(request);
+      case 'session.reviewBy':
+        return this.reviewBy(device, request.args);
       case 'session.start':
         return this.startSession(device, request.args);
       case 'session.report':
@@ -543,6 +545,16 @@ export class ConnectDispatcher {
     await this.session(request.args.toId);
     await this.notAside(request.args.toId);
     return controls.takeBackFor(request.args.toId, { sessionId: request.args.fromId, title: request.args.fromTitle });
+  }
+
+  /**
+   * `delegate` with role "review" naming a session here, from a session on another computer (issue 141): checked there
+   * by `archiveScope`, and again here over this computer's relations; then the start a review asked for here makes,
+   * with this computer's reviewers and checks, each refusal its reason. What `reviewStartedTold` needs comes back.
+   */
+  private async reviewBy(device: string, args: { sessionId: string; by: { sessionId: string; title: string } }) {
+    await this.session(args.sessionId);
+    return this.deps.runtime.delegation.reviewFrom(device, args);
   }
 
   /** `compact_session` from a session on another computer: the Compact button's own refusals, and a line naming who asked. */

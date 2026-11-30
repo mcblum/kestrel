@@ -9,6 +9,7 @@ import { checkFindings, type Finding } from './findings.ts';
 import { reviewEndId, roundNumbered, type EarlierFinding } from './round-findings.ts';
 import { ROLE_LABEL } from './who-does-what.ts';
 import { DEFAULT_REVIEW_ROUNDS } from './review-rounds.ts';
+import type { Machine } from './machines.ts';
 import { roleOpening } from './design-work.ts';
 
 export interface Guest {
@@ -102,6 +103,16 @@ export interface Review {
    * stored never says "over" before the user was shown what it found, whatever happens in between (a restart).
    */
   pending?: true;
+  /**
+   * The session that asked for this review by naming this one (`delegate` with role "review" and `session`; issue 140):
+   * it hears how the review ended in the one report, once, beside the delegate parent and waiters (delegation.ts `tell`).
+   */
+  askedBy?: string;
+  /**
+   * When `askedBy` runs on another computer of the account (issue 141): its title and that computer, so the one report
+   * goes there through the held reports (`session.report` as `review`). Absent for a session of this computer.
+   */
+  askedFrom?: { title: string; machine: Machine };
 }
 
 /** A round's findings as the reviewer hands them over, before Kestrel passes them on. */
@@ -126,7 +137,15 @@ export function sanitizeReview(value: unknown): Review | null {
   const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
   if (typeof v.reviewerId !== 'string' || typeof v.round !== 'number') return null;
   const status = v.status === 'answering' || v.status === 'done' ? v.status : 'reviewing';
-  return { reviewerId: v.reviewerId, reviewer: typeof v.reviewer === 'string' ? v.reviewer : 'The reviewer', round: v.round, rounds: typeof v.rounds === 'number' ? v.rounds : REVIEW_ROUNDS, status, ...(v.verdict === 'clean' || v.verdict === 'findings' ? { verdict: v.verdict } : {}), ...(typeof v.summary === 'string' ? { summary: v.summary } : {}), ...(v.comment === true ? { comment: true } : {}), ...(sanitizeHanded(v.handed) ? { handed: sanitizeHanded(v.handed)! } : {}), ...(typeof v.asked === 'number' ? { asked: v.asked } : {}), ...(typeof v.said === 'string' ? { said: v.said } : {}), ...(typeof v.lastCard === 'string' ? { lastCard: v.lastCard } : {}), ...(v.reportOwed === true ? { reportOwed: true } : {}), ...(v.pending === true && status === 'done' ? { pending: true } : {}) };
+  return { reviewerId: v.reviewerId, reviewer: typeof v.reviewer === 'string' ? v.reviewer : 'The reviewer', round: v.round, rounds: typeof v.rounds === 'number' ? v.rounds : REVIEW_ROUNDS, status, ...(v.verdict === 'clean' || v.verdict === 'findings' ? { verdict: v.verdict } : {}), ...(typeof v.summary === 'string' ? { summary: v.summary } : {}), ...(v.comment === true ? { comment: true } : {}), ...(sanitizeHanded(v.handed) ? { handed: sanitizeHanded(v.handed)! } : {}), ...(typeof v.asked === 'number' ? { asked: v.asked } : {}), ...(typeof v.said === 'string' ? { said: v.said } : {}), ...(typeof v.lastCard === 'string' ? { lastCard: v.lastCard } : {}), ...(v.reportOwed === true ? { reportOwed: true } : {}), ...(v.pending === true && status === 'done' ? { pending: true } : {}), ...(typeof v.askedBy === 'string' && v.askedBy ? { askedBy: v.askedBy, ...askedFromOf(v.askedFrom) } : {}) };
+}
+
+/** A stored `askedFrom`, or nothing when it cannot be read. */
+function askedFromOf(value: unknown): { askedFrom?: { title: string; machine: Machine } } {
+  const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
+  const m = (typeof v.machine === 'object' && v.machine !== null ? v.machine : {}) as Record<string, unknown>;
+  if (typeof m.id !== 'string' || !m.id) return {};
+  return { askedFrom: { title: typeof v.title === 'string' ? v.title : 'Session', machine: { id: m.id, name: typeof m.name === 'string' ? m.name : 'another computer' } } };
 }
 
 /**

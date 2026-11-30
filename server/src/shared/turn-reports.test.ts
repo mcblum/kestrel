@@ -41,5 +41,8 @@ describe('who is told that a turn ended', () => {
     expect(waitsEnd({})).toBe(true);
     expect(reviewOverReports({ parent: 'p', waiters: ['w', 'p'] })).toEqual([{ to: 'p', as: 'parent' }, { to: 'w', as: 'waiter' }]);
     expect(reviewOverReports({ parent: null, waiters: [] })).toEqual([]);
+    // The session that asked for the review by naming this one (issue 140): once, as the asker, whatever else it is.
+    expect(reviewOverReports({ parent: 'p', waiters: ['w'], askedBy: 'lead' })).toEqual([{ to: 'lead', as: 'asker' }, { to: 'p', as: 'parent' }, { to: 'w', as: 'waiter' }]);
+    expect(reviewOverReports({ parent: 'p', waiters: ['p'], askedBy: 'p' })).toEqual([{ to: 'p', as: 'asker' }]);
   });
 });

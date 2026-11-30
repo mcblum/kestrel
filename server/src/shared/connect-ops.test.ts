@@ -1,6 +1,6 @@
 // The closed list of what a phone may ask, and the envelope its frames travel in (shared/connect-ops.ts).
 import { describe, expect, it } from 'vitest';
-import { checkEnvelope, checkRequest, checkRequestFrom, CONNECT_OP_NAMES, CONNECT_OPS, deskOnly, CONNECT_PROTOCOL_MIN, CONNECT_PROTOCOL_VERSION, protocolAccepted, NEVER_REMOTE, PAGE_MAX, phoneRefusal, versionRefusal, BYPASS_FROM_ELSEWHERE } from './connect-ops.ts';
+import { checkEnvelope, checkRequest, checkRequestFrom, CONNECT_OP_NAMES, CONNECT_OPS, deskOnly, CONNECT_PROTOCOL_MIN, CONNECT_PROTOCOL_VERSION, protocolAccepted, NEVER_REMOTE, PAGE_MAX, phoneRefusal, versionRefusal, BYPASS_FROM_ELSEWHERE, unknownThere } from './connect-ops.ts';
 import { CONTROL_REASON_MAX } from './session-controls.ts';
 import { BETWEEN_SESSIONS_FROM_PHONE, DELEGATE_FROM_PHONE, REPORT_TEXT_MAX, STOP_REASON_MAX } from './delegate-elsewhere.ts';
 import { NOTE_MAX } from './notes.ts';
@@ -87,6 +87,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'session.wait': { fromId: 'p1', fromTitle: 'Release', toId: 'c1', reason: 'the screenshots' },
   'session.commands': { sessionId: 'c1', by: { sessionId: 'p1', title: 'Release' }, action: 'stop', commandId: 'k1', reason: 'port clash' },
   'session.unqueue': { fromId: 'p1', fromTitle: 'Release', toId: 'c1' },
+  'session.reviewBy': { sessionId: 'c1', by: { sessionId: 'p1', title: 'Release' } },
   'session.startChoices': {},
   'media.read': { sessionId: 's1', name: 'shot-1.png' },
   'attachment.read': { sessionId: 's1', attachmentId: 'a1' },
@@ -132,7 +133,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
 };
 
 /** Every operation only a desktop of the keyring may ask (Matt, 2026-11-27, and onboarding.md 19.6). */
-const DESK_ONLY = ['setup.values', 'setup.values.withdraw', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'session.report', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue'];
+const DESK_ONLY = ['setup.values', 'setup.values.withdraw', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'session.report', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy'];
 
 describe('the operations', () => {
   it('are the ones in the spec, each saying what it maps to', () => {
@@ -300,9 +301,23 @@ describe('session.report: a delegated child\'s report crossing back (worker-node
 });
 
 describe('one session asking another across computers (Matt, 2026-11-29)', () => {
-  it.each(['session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue'] as const)('%s is desk-only, and refused to a phone in plain words', (op) => {
+  it.each(['session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy'] as const)('%s is desk-only, and refused to a phone in plain words', (op) => {
     expect(checkRequestFrom({ op, args: GOOD[op]! }, false)).toEqual({ ok: false, reason: BETWEEN_SESSIONS_FROM_PHONE });
     expect(checkRequestFrom({ op, args: GOOD[op]! }, true)).toMatchObject({ ok: true });
+  });
+
+  it('a review asked for from another computer names who asked, and nothing else (issue 141)', () => {
+    expect(checkRequestFrom({ op: 'session.reviewBy', args: { sessionId: 'c1' } }, true)).toMatchObject({ ok: false });
+    expect(checkRequestFrom({ op: 'session.reviewBy', args: { ...GOOD['session.reviewBy']!, comment: true } }, true)).toEqual({ ok: false, reason: 'session.reviewBy takes no comment.' });
+    expect(checkRequestFrom({ op: 'session.report', args: { ...GOOD['session.report']!, as: 'review' } }, true)).toMatchObject({ ok: true });
+  });
+
+  it('knows a computer that does not know an operation by its own words for one, and nothing else', () => {
+    // What a computer without the operation answers, as 0.0.34 does: the list's check of an op it does not have.
+    const said = checkRequest({ op: 'session.notYet', args: {} });
+    expect(said.ok).toBe(false);
+    if (!said.ok) expect(unknownThere('session.notYet', said.reason)).toBe(true);
+    expect(unknownThere('session.reviewBy', '"Docs" is still working. Ask for the review when it has finished.')).toBe(false);
   });
 
   it('holds a note to NOTE_MAX, and a wait may be cleared without a reason', () => {

@@ -6,7 +6,7 @@ import { roleOpening, withRoleOpening } from './shared/design-work.ts';
 import { originUrl } from './git.ts';
 import { hostTerms } from './shared/host-terms.ts';
 import { ALREADY_A_REVIEW, CONVERT_DECLINED, convertAsk, converted, noProjectFor, NOT_A_REQUEST, NOT_FIRST_MESSAGE, parseRequestRef, requestHome } from './review-requests/convert.ts';
-import { cannotRunNow, fallbackAsk, fallbackNotice, fallbackTold, modeOfRole, nextRunner, noFallbackLeft, noReviewerReason, NOT_CONNECTED, orchestrateMove, orchestrateNotice, orchestratorsOf, pickReviewer, presetForRole, presetSummary, reviewersOf, ROLE_LABEL, ROLES, runnersOf, takeoverIntro, whenUnavailable, type Author, type ModelPreset, type Role, type RoleRun, type WhoDoesWhat } from './shared/who-does-what.ts';
+import { cannotRunNow, fallbackAsk, fallbackNotice, fallbackTold, modeOfRole, nextRunner, noFallbackLeft, noReviewerReason, NOT_CONNECTED, orchestrateMove, orchestrateNotice, orchestratorsOf, pickReviewer, presetForRole, presetSummary, reviewAuthors, reviewersOf, ROLE_LABEL, ROLES, runnable, runnersOf, takeoverIntro, whenUnavailable, type Author, type Writer, type ModelPreset, type Role, type RoleRun, type WhoDoesWhat } from './shared/who-does-what.ts';
 import { HANDOFF_ARCHIVE_DECLINED, handedOffReason, handoffArchiveAsk, MOVE_DECLINED, moveApproved, moveAsk, movedNotice, movedQuietly, movedTold, moveFailed, projectWorkedIn } from './shared/session-move.ts';
 import { ALREADY_ARCHIVED, ARCHIVE_DECLINED, ARCHIVE_REASON_MAX, ARCHIVE_SESSION_KIND, archivedTold, archiveScope, archiveSessionAsk, NOT_STOPPED, notArchivedSelf, selfArchiveLater } from './shared/session-archive.ts';
 import { MOVE_KIND } from './suggestions/move-kind.ts';
@@ -32,6 +32,7 @@ import { stoppedLine, stoppedPhrase, stoppedTold, stopRefusal, waitsElsewhere, t
 import type { Machine } from './shared/machines.ts';
 import { parentHears, reviewOverReports, turnReports, waitsEnd, type ReportRole } from './shared/turn-reports.ts';
 import { subtreeIds } from './tree.ts';
+import { changesUnknown, namedSession, namedTaskProblem, notThatSessionsProject, nothingToReview, notTheirSessionToReview, notYourSessionToReview, reviewAlreadyUnderWay, reviewAskedReport, reviewStartedTold, writerAtWork } from './shared/review-of-session.ts';
 import { archivesOnAccount } from './arrange-elsewhere.ts';
 import { archivedOnAccountTold, notOnAccount } from './shared/archive-refusal.ts';
 import { titleFrom } from './title.ts';
@@ -81,6 +82,8 @@ const NO_CARD_LEVELS: readonly PermissionLevel[] = ['auto', 'bypass'];
 const SUMMARY_ASK = (project: string) =>
   `Matt wants to move this work to the project "${project}". Reply with ONLY a self-contained summary for the agent that will continue there: the goal, what you found or did so far, and what is left. No preamble, no tool calls.`;
 
+/** A `delegate` task as the agent gives it: `session` names the session whose work a review task reads (issue 140), and then project and brief may be left out. */
+type DelegateTask = Omit<Brief, 'project' | 'brief'> & { project?: string; brief?: string; session?: string };
 type Brief = { project: string; folder?: string; brief: string; agent?: string; /** What the part is, as the user reads it in the sidebar (shared/agent-title.ts); the brief titles it when absent. */ title?: string; /** design, build or review: the agent and model the user chose for that kind of work (shared/who-does-what.ts). */ role?: string; /** Another computer of the account to run it on, by name (shared/delegate-elsewhere.ts); this one when absent. */ machine?: string };
 /** What a task runs on: the agent, and the model, effort and fast mode when a role's preset names them. */
 type Runner = { agent: Agent; preset: ModelPreset | null; role: Role | null; /** The user set this role to start only after they approve. */ ask: boolean; /** The role's first choice, when it cannot run and the work goes to a later one. */ passed?: ModelPreset | null; /** The role's presets tried so far, the one used last. */ tried?: string[] };
@@ -501,9 +504,13 @@ export class Delegation {
     return { text: `Handed off to ${targetName(target)}: session "${child.title}" (${child.id}) is now working on it in its own worktree. That session owns this work now. Stop working on it here: make no further changes for it, tell the user in one sentence where it went, and end your turn.` };
   }
 
-  private async delegate(callerId: string, tasks: Brief[], named: { name?: string; objective?: string } = {}): Promise<ToolResult> {
+  private async delegate(callerId: string, given: DelegateTask[], named: { name?: string; objective?: string } = {}): Promise<ToolResult> {
     const caller = await this.session(callerId);
-    if (tasks.length === 0) throw new Refused(limitMessage.noTasks());
+    if (given.length === 0) throw new Refused(limitMessage.noTasks());
+    // A review task naming a session reads that session's work (issue 140): started at once, or the card for its own.
+    const reviewOf = given.find((t) => namedSession(t));
+    if (reviewOf) return this.reviewNamed(callerId, given, reviewOf);
+    const tasks = given as Brief[];
     const limits = await this.ws.limits.current();
     if (tasks.length > limits.maxChildrenPerDelegate) throw new Refused(limitMessage.tooManyTasks(limits, tasks.length));
     const checked = checkAgentTitles(tasks.map((t) => t.title));
@@ -540,6 +547,110 @@ export class Delegation {
       ...(count === 0 ? { isError: true } : {}),
       text: `Started ${count} session${count === 1 ? '' : 's'}; you are their orchestrator. You will receive a message when each finishes, fails or needs the user. Do not make their changes yourself. Use session_status to check.${here.guestWrites ? ' One of them is working in THIS worktree: change no file here until it hands back, and end your turn once you have nothing else to do; you are woken when it does.' : ''}${elsewhere}${workstream ? ` ${workstream.created ? 'They and you are now listed together for the user in the workstream' : 'They were added to the workstream'} "${workstream.name}"; no session was moved.` : ''} ${JSON.stringify([...here.report, ...away.results])}`,
     };
+  }
+
+  /**
+   * A `delegate` task with role "review" naming a session (issue 140; Matt, 2026-11-30: "If it's going to directly start
+   * it, too, it doesn't need to pop the card up, it can be a direct command"). One of the caller's own sessions
+   * (`archiveScope`, as `stop_session`): its review starts now, with no card, through the one start the user's uses
+   * (`startOwnReview`), and the caller hears once how it ended (`tell`, `askedBy`). Naming itself, or the host it works
+   * in, is asking for a review of its own work: that stays the user's card. Every refusal says why. A session on
+   * another computer of the account is checked here by the same rule and started there by `session.reviewBy`, which
+   * runs `startNamedReview` on that computer (issue 141; Matt, 2026-11-30: "I do think we need to treat a session as a
+   * session, even if it's across workstations.").
+   */
+  private async reviewNamed(callerId: string, tasks: readonly DelegateTask[], task: DelegateTask): Promise<ToolResult> {
+    const problem = namedTaskProblem(tasks, task);
+    if (problem) throw new Refused(problem);
+    const targetId = namedSession(task)!;
+    const hostId = this.rt.recordOf(callerId)?.guest?.hostId ?? callerId;
+    if (targetId === callerId || targetId === hostId) return this.delegate(callerId, [await this.ownReviewTask(hostId, task)]);
+    const away = await this.away.whereRuns(targetId);
+    const target = away ?? (await this.ws.state()).sessions.find((s) => s.id === targetId);
+    if (!target) throw new Refused(`No such session: ${targetId}. session_status lists the sessions you started.`);
+    const { links, workstreams } = await this.away.relations();
+    if (archiveScope(callerId, targetId, links, workstreams) === 'ask') throw new Refused(notYourSessionToReview(target.title));
+    if (away) {
+      if (task.project?.trim()) await this.checkHeadsProject(away, task.project);
+      const caller = await this.session(callerId);
+      const review = await this.away.review(caller, away);
+      return { text: reviewStartedTold({ title: away.title, id: away.id, reviewer: review.reviewer, rounds: review.rounds, machine: away.machine.name }) };
+    }
+    const here = target as Session;
+    if (task.project?.trim()) await this.checkSessionsProject(here, task.project, task.folder);
+    const review = await this.startNamedReview(here, { sessionId: callerId });
+    return { text: reviewStartedTold({ title: here.title, id: here.id, reviewer: review.reviewer, rounds: review.rounds }) };
+  }
+
+  /**
+   * The review of `target`'s work asked for by naming it, once whether the asker may was checked (`archiveScope`): what
+   * there is to read checked, then the one start the user's uses, with this computer's reviewers, Who does what, Review
+   * rounds and the rule on who wrote the work. `from`: the asker's computer, when it is not this one (issue 141).
+   */
+  private async startNamedReview(target: Session, asker: { sessionId: string; from?: { title: string; machine: Machine } }): Promise<Review> {
+    await this.checkSomethingToReview(target);
+    return this.rt.startOwnReview(target.id, { askedBy: asker.sessionId, ...(asker.from ? { askedFrom: asker.from } : {}) });
+  }
+
+  /**
+   * `session.reviewBy` from the computer of a session there (connect/dispatcher.ts; issue 141): a review of the work of
+   * the session here, asked for by naming it. Checked again here that it is the asker's own (`archiveScope` over this
+   * computer's relations, which hold a parent on another computer), then started as one asked here; the asker hears
+   * once how it ended, carried to its computer (`session.report` as `review`). Every refusal is said there as its reason.
+   */
+  async reviewFrom(device: string, a: { sessionId: string; by: { sessionId: string; title: string } }): Promise<{ reviewer: string; rounds: number }> {
+    const target = await this.session(a.sessionId);
+    const { links, workstreams } = await this.away.relations();
+    const scope = archiveScope(a.by.sessionId, target.id, links, workstreams);
+    if (scope !== 'started' && scope !== 'workstream') throw new Refused(notTheirSessionToReview(target.title, a.by.title));
+    const review = await this.startNamedReview(target, { sessionId: a.by.sessionId, from: { title: a.by.title, machine: this.away.machineOf(device) } });
+    return { reviewer: review.reviewer, rounds: review.rounds };
+  }
+
+  /** `project`, when a review task naming a session on another computer gives it, must be that session's (as the account names projects). */
+  private async checkHeadsProject(away: { id: string; title: string }, project: string): Promise<void> {
+    const view = await this.ws.view();
+    const head = view.sessions.find((s) => s.id === away.id) ?? view.archived.sessions.find((s) => s.id === away.id);
+    const found = matchProject(project, view.projects);
+    const own = head ? (head.landedIn ?? head.startedIn) : null;
+    if ('project' in found && own !== null && found.project.id === own) return;
+    throw new Refused(notThatSessionsProject(away.title, view.projects.find((p) => p.id === own)?.name ?? 'another project'));
+  }
+
+  /** A review task naming the caller itself (or its host) as the task it always was: its own project, and a brief when none was given. */
+  private async ownReviewTask(hostId: string, task: DelegateTask): Promise<Brief> {
+    const { session: _own, ...rest } = task;
+    const state = await this.ws.state();
+    const host = state.sessions.find((s) => s.id === hostId);
+    const project = state.projects.find((p) => p.id === host?.startedIn);
+    if (!rest.project?.trim() && (!host || !project)) throw new Refused('This session has no project, so it has no work of its own to review.');
+    const folder = project?.folders.find((f) => f.id === host?.folderId);
+    const where = rest.project?.trim() ? { project: rest.project } : { project: project!.name, ...(folder ? { folder: folder.path } : {}) };
+    return { ...rest, ...where, brief: rest.brief?.trim() || `Review: ${host?.title ?? 'this work'}` };
+  }
+
+  /** `project` (and `folder`), when a review task naming a session gives them, must be that session's. */
+  private async checkSessionsProject(target: Session, project: string, folder?: string): Promise<void> {
+    const found = await this.targetFor(project, folder);
+    const state = await this.ws.state();
+    const folderId = state.sessions.find((s) => s.id === target.id)?.folderId ?? null;
+    if (found.project.id === target.startedIn && (!folder || (found.folder?.id ?? null) === folderId)) return;
+    const own = state.projects.find((p) => p.id === target.startedIn)?.name ?? 'no project';
+    throw new Refused(notThatSessionsProject(target.title, own));
+  }
+
+  /**
+   * A review named by another session needs something to read: what its worktree changes against its base, committed
+   * or not, read again now. A review already under way is refused here; what `startReview` refuses (no worktree, still
+   * working, a writing guest at work, no reviewer) it says itself.
+   */
+  private async checkSomethingToReview(target: Session): Promise<void> {
+    const rec = await this.rt.recordFor(target);
+    if (this.rt.reviewAgreed(target.id) || (rec?.review && rec.review.status !== 'done')) throw new Refused(reviewAlreadyUnderWay(target.title, target.id));
+    const sessions = (await this.ws.state()).sessions;
+    if (!rec || !target.worktreePath || target.worktreeDiscarded || target.state === 'running' || target.state === 'attention' || this.writerIn(target.id, sessions)) return;
+    const changes = await this.rt.changesNow(target.id);
+    if (changes.files === 0) throw new Refused(changes.problem ? changesUnknown(target.title, changes.problem) : nothingToReview(target.title, target.id));
   }
 
   /** The tasks of a `delegate` that start on this computer, started; what the tool answer says of them. */
@@ -1014,15 +1125,19 @@ export class Delegation {
     const said = reportOf(this.rt.lastAgentText(childId));
     const where = state0.projects.find((p) => p.id === (child.landedIn ?? child.startedIn))?.name ?? 'no project';
     const outcome = over ? this.reviewOutcomeOf(childId) : '';
+    // The session that asked for the review by naming this one hears how it ended with the rest, once (issue 140).
+    const askedBy = over ? (this.rt.recordOf(childId)?.review?.askedBy ?? null) : null;
     const waiters = waits.map((w) => w.waiterId);
     const own = new Set(state0.sessions.map((s) => s.id));
-    for (const r of over && !turn ? reviewOverReports({ parent, waiters }) : turnReports({ askers, parent, waiters })) {
+    for (const r of over && !turn ? reviewOverReports({ parent, waiters, askedBy }) : turnReports({ askers: askedBy ? [askedBy, ...askers] : askers, parent, waiters })) {
       // The session that stopped it knows: its tool said so.
       if (stopped && r.to === stopped.sessionId) continue;
-      const text = reportText(r.as, child, { state, detail, said, where, waitReason: reasons.get(r.to) ?? '', stopped, outcome });
+      const text = reportText(r.as, child, { state, detail, said, where, waitReason: reasons.get(r.to) ?? '', stopped, outcome, reviewAsked: r.to === askedBy });
       // A session on another computer hears the same words, carried there (delegate-elsewhere/reports.ts): its parent,
       // or a session there that asked this one for work or waits on it.
-      const away = await this.away.recipient(childId, r.to, r.as, own);
+      // A review asked for from another computer (issue 141): its asker hears there, as `review`, by the same held reports.
+      const askedFrom = r.to === askedBy ? (this.rt.recordOf(childId)?.review?.askedFrom ?? null) : null;
+      const away = askedFrom ? { sessionId: r.to, title: askedFrom.title, machine: askedFrom.machine, as: 'review' as const } : await this.away.recipient(childId, r.to, r.as, own);
       if (away) {
         void this.away.reportTo(child, away, text).catch((error: unknown) => console.error('[kestrel] could not hold the report for the other computer', childId, error));
         continue;
@@ -1327,7 +1442,7 @@ export class Delegation {
    * Start a review of a session's work by the Review role's agent, in that session's worktree,
    * reading only. Asked for by the user (the Create pull request form), so it needs no card.
    */
-  async startReview(authorId: string, opts: { comment?: boolean } = {}): Promise<Review> {
+  async startReview(authorId: string, opts: { comment?: boolean; askedBy?: string; askedFrom?: { title: string; machine: Machine } } = {}): Promise<Review> {
     const state = await this.ws.state();
     const author = state.sessions.find((s) => s.id === authorId);
     if (!author) throw new Refused('No such session.');
@@ -1337,6 +1452,8 @@ export class Delegation {
     if (rec.review && rec.review.status !== 'done') throw new Refused(`${rec.review.reviewer} is already reviewing this work.`);
     if (!author.worktreePath || author.worktreeDiscarded) throw new Refused('A review reads a session\'s worktree, and this session has none.');
     if (author.state === 'running' || author.state === 'attention') throw new Refused(`"${author.title}" is still working. Ask for the review when it has finished.`);
+    const writer = this.writerIn(authorId, state.sessions);
+    if (writer) throw new Refused(writerAtWork(author.title, writer));
     const { reviewer: preset, reason } = await this.reviewerFor(authorId);
     if (!preset) throw new Refused(reason);
     const project = state.projects.find((p) => p.id === author.startedIn);
@@ -1354,34 +1471,45 @@ export class Delegation {
     // The reviewer runs its commands without a card each (it cannot change a file): Auto, whatever the author's mode.
     const launched = await this.rt.launchChild(child, project, folder, `${guestIntro('review', author.title)}\n\n${reviewBrief(rec.base)}`, 'delegate', preset.model, 'auto', { effort: preset.effort, fast: preset.fast }, { guest, host: author });
     if (!launched.ok) throw new Refused(`The review could not start: ${launched.reason}`);
-    rec.review = { reviewerId: child.id, reviewer, round: 1, rounds, status: 'reviewing', ...(opts.comment ? { comment: true } : {}), reportOwed: true };
+    rec.review = { reviewerId: child.id, reviewer, round: 1, rounds, status: 'reviewing', ...(opts.comment ? { comment: true } : {}), reportOwed: true, ...(opts.askedBy ? { askedBy: opts.askedBy, ...(opts.askedFrom ? { askedFrom: opts.askedFrom } : {}) } : {}) };
     this.rt.saveRecord(authorId);
     this.rt.notice(authorId, `${reviewer} is reviewing this work, in this worktree, without changing it (round 1 of ${rounds}).${preset.agent === author.agent ? ` ${sameAgentNote(reviewer, AGENT_LABEL[preset.agent])}` : ''}`, 'info');
     return rec.review;
   }
 
   /**
-   * Who would review a session's work, or why nobody can: the first reviewer the user set that did
-   * not write any of it and whose agent is connected (shared/who-does-what.ts `pickReviewer`). The
-   * authors are the session and every session that wrote in its worktree as its guest.
+   * Who would review a session's work, or why nobody can: `pickReviewer` over every reviewer the user
+   * set whose agent can run (`runnable`, the role fallback's rule), in their order, for the authors of
+   * the work (`authorsOf`).
    */
   async reviewerFor(authorId: string): Promise<{ reviewer: ModelPreset | null; reason: string }> {
-    const state = await this.ws.state();
-    const author = state.sessions.find((s) => s.id === authorId);
-    if (!author) return { reviewer: null, reason: 'No such session.' };
-    const wrote: Author[] = [];
-    const guests = state.links.filter((l) => l.parentId === authorId && l.kind === 'delegate').flatMap((l) => state.sessions.filter((s) => s.id === l.childId));
-    for (const session of [author, ...guests]) {
-      const rec = await this.rt.recordFor(session);
-      if (session.id === authorId || rec?.guest?.writes) wrote.push({ agent: session.agent, model: rec?.settings.model ?? '' });
-    }
+    const wrote = await this.authorsOf(authorId);
+    if (!wrote) return { reviewer: null, reason: 'No such session.' };
     const all = reviewersOf(await this.rt.whoDoesWhat.current());
-    const connected = all.filter((r) => this.rt.availableAgents().includes(r.agent));
-    const reviewer = pickReviewer(connected, wrote);
+    const reviewer = pickReviewer(runnable(all, this.rt.availableAgents()), wrote);
     if (reviewer) return { reviewer, reason: '' };
     // Somebody could have reviewed, were its agent connected: say that, not that everyone wrote it.
     const waiting = pickReviewer(all, wrote);
     return { reviewer: null, reason: waiting ? `Review would go to "${waiting.name}" (${presetSummary(waiting)}), but ${AGENT_LABEL[waiting.agent]} is not connected.` : noReviewerReason(all, wrote) };
+  }
+
+  /**
+   * Who wrote the work in a session's worktree, most recent first (shared/who-does-what.ts
+   * `reviewAuthors`): the session and the guests working there that were seen changing files in it
+   * (`wroteAt`); the session itself when none was. Null when there is no such session.
+   */
+  private async authorsOf(sessionId: string): Promise<Author[] | null> {
+    const state = await this.ws.state();
+    const own = state.sessions.find((s) => s.id === sessionId);
+    if (!own) return null;
+    const writer = async (session: Session): Promise<Writer & { guestOf: string | null }> => {
+      const rec = await this.rt.recordFor(session);
+      return { agent: session.agent, model: rec?.settings.model ?? '', wroteAt: rec?.wroteAt ?? null, guestOf: rec?.guest?.hostId ?? null };
+    };
+    // A guest of this worktree is somewhere under it: a guest's own role part works in its host's worktree too.
+    const under = subtreeIds(sessionId, state.links).filter((id) => id !== sessionId).flatMap((id) => state.sessions.filter((s) => s.id === id));
+    const guests = (await Promise.all(under.map(writer))).filter((w) => w.guestOf === sessionId);
+    return reviewAuthors(await writer(own), guests);
   }
 
   /** Where the review of a session's work stands; null when there has been none. */
@@ -1728,7 +1856,8 @@ function askSent(title: string, id: string, queued: boolean, machine: string | n
 const askText = (fromTitle: string, fromId: string, message: string): string => `[Kestrel] The session "${fromTitle}" (${fromId}) asks you to do this in your worktree, since only you change it:\n\n${message}`;
 
 /** `outcome`: how a review of its work ended, when this is the one report of that (`reviewOutcome`). */
-function reportText(as: ReportRole, child: Session, t: { state: 'done' | 'attention'; detail: string; said: string; where: string; waitReason: string; stopped?: StoppedBy; outcome?: string }): string {
+/** `reviewAsked`: told as the session that asked for the review of its work (`askedBy`). */
+function reportText(as: ReportRole, child: Session, t: { state: 'done' | 'attention'; detail: string; said: string; where: string; waitReason: string; stopped?: StoppedBy; outcome?: string; reviewAsked?: boolean }): string {
   const name = `"${child.title}" (${child.id})`;
   const last = t.said ? ` Its last message: ${t.said}` : '';
   if (t.stopped) {
@@ -1737,6 +1866,7 @@ function reportText(as: ReportRole, child: Session, t: { state: 'done' | 'attent
     if (as === 'asker') return `[Kestrel] The session ${name} that you asked ${by} before it finished.${last}`;
     return `[Kestrel] Your delegated session ${name} in ${t.where} ${by}.${last}`;
   }
+  if (as === 'asker' && t.reviewAsked && t.outcome) return reviewAskedReport(name, t.outcome, last);
   const needs = `needs attention (${t.detail}). The user has to act on it; you cannot answer for it.`;
   const ended = t.outcome ? `, and ${t.outcome}` : '.';
   if (as === 'waiter') return `[Kestrel] The session ${name}, which you were waiting on (${t.waitReason}), finished${ended}${last}`;

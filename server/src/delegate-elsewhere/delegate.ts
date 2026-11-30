@@ -12,13 +12,17 @@ import { childPermission, type PermissionLevel } from '../shared/permissions.ts'
 import { cannotStartOn, cloneOn, doesNotHave, projectOn, remoteMode } from '../shared/start-computer.ts';
 import { modeOfRole, ROLES, type Role, type WhoDoesWhat } from '../shared/who-does-what.ts';
 import { projectComputers, ELSEWHERE_PROJECTS_MAX, type ComputerRow } from '../shared/delegate-computers.ts';
-import { branchLine, childLinks, matchComputer, notAGuest, notReached, reportVerdict, shortSha, withExpect, withListener, withoutExpect, withoutListener, type CallerPlan, type ElsewhereFrom, type ElsewhereLink, type ListenerElsewhere, type ReportAs } from '../shared/delegate-elsewhere.ts';
+import { branchLine, childLinks, matchComputer, notAGuest, notReached, olderThere, reportVerdict, shortSha, withExpect, withListener, withoutExpect, withoutListener, type CallerPlan, type ElsewhereFrom, type ElsewhereLink, type ListenerElsewhere, type ReportAs, type AcrossTool } from '../shared/delegate-elsewhere.ts';
+import { unknownThere } from '../shared/connect-ops.ts';
+import { DEFAULT_REVIEW_ROUNDS } from '../shared/review-rounds.ts';
+// Starting a review launches its reviewer there, as a start does: it gets a start's wait, not a call's.
+import { START_TIMEOUT_MS } from '../remote-start.ts';
 import type { NoteOutcome } from '../shared/notes.ts';
 import type { Link, SessionState } from '../model.ts';
 import type { ReportTo } from './reports.ts';
 import { nodePushStep, pushFailedText } from '../shared/node-push.ts';
 import { realPushGit } from '../runtime/node-push.ts';
-import type { Machine } from '../shared/machines.ts';
+import { refusedThere, type Machine } from '../shared/machines.ts';
 import { depthOf, rootOf } from '../tree.ts';
 import { titleFrom } from '../title.ts';
 import type { Workspace } from '../workspace.ts';
@@ -291,13 +295,15 @@ export class ElsewhereDelegation {
   }
 
   /** One operation asked of the computer `target` runs on; refused with that computer's reason, or `notReached`'s. */
-  private async askThere(tool: 'ask_session' | 'send_note' | 'wait_for' | 'stop_session', target: { title: string; machine: Machine }, op: 'session.ask' | 'session.note' | 'session.wait' | 'session.stop', args: Record<string, unknown>): Promise<unknown> {
+  private async askThere(tool: AcrossTool, target: { title: string; machine: Machine }, op: 'session.ask' | 'session.note' | 'session.wait' | 'session.stop' | 'session.reviewBy', args: Record<string, unknown>, opts: { timeoutMs?: number } = {}): Promise<unknown> {
     const port = this.rt.elsewhere;
     if (!port) throw new Refused(`"${target.title}" runs on ${target.machine.name}, and Kestrel Connect is not connected on this computer, so it cannot be asked. Nothing was sent.`);
-    const answer = await port.ask(target.machine.id, op, args);
+    const answer = await port.ask(target.machine.id, op, args, opts);
     if (answer.ok) return answer.result;
     if (!answer.reached) throw new Refused(notReached(tool, target.title, target.machine.name, answer.reason));
-    throw new Refused(`${target.machine.name} refused it: ${answer.reason}`);
+    // A computer whose Kestrel predates the operation refuses it as one not on its list: said as that.
+    if (unknownThere(op, answer.reason)) throw new Refused(olderThere(tool, target.title, target.machine.name));
+    throw new Refused(`${target.machine.name} refused it: ${refusedThere(target.machine.name, answer.reason)}`);
   }
 
   /** `ask_session` for a session on another computer: expected here first, so its report is accepted, then sent. */
@@ -350,7 +356,27 @@ export class ElsewhereDelegation {
    */
   async stop(caller: Pick<Session, 'id' | 'title'>, target: { id: string; title: string; machine: Machine }, reason: string): Promise<void> {
     await this.askThere('stop_session', target, 'session.stop', { sessionId: target.id, by: { sessionId: caller.id, title: caller.title }, reason });
-    await this.ws.updateElsewhere((r) => (r.expects.some((e) => e.whoId === caller.id && e.targetId === target.id) ? { ...r, expects: r.expects.filter((e) => !(e.whoId === caller.id && e.targetId === target.id)) } : null));
+    // A review it asked for there still ends with one report (a stop cuts it short there, and says so).
+    const stopsNews = (e: { whoId: string; targetId: string; as: string }) => e.whoId === caller.id && e.targetId === target.id && e.as !== 'review';
+    await this.ws.updateElsewhere((r) => (r.expects.some(stopsNews) ? { ...r, expects: r.expects.filter((e) => !stopsNews(e)) } : null));
+  }
+
+  /**
+   * `delegate` with role "review" naming a session on another computer (issue 141): its review started there at once,
+   * by that computer's own start, after its own checks. Expected here first, so the one report of how it ended is
+   * accepted (`review`); an expectation already here for an earlier review it asked for stays when this one is refused.
+   */
+  async review(caller: Pick<Session, 'id' | 'title'>, target: { id: string; title: string; machine: Machine }): Promise<{ reviewer: string; rounds: number }> {
+    const expect = { whoId: caller.id, targetId: target.id, targetTitle: target.title, machine: target.machine, as: 'review' as const, at: Date.now() };
+    const had = (await this.ws.elsewhere()).expects.some((e) => e.whoId === caller.id && e.targetId === target.id && e.as === 'review');
+    if (!had) await this.ws.updateElsewhere((r) => withExpect(r, expect));
+    try {
+      const result = (await this.askThere('delegate', target, 'session.reviewBy', { sessionId: target.id, by: { sessionId: caller.id, title: caller.title } }, { timeoutMs: START_TIMEOUT_MS })) as { reviewer?: unknown; rounds?: unknown } | null;
+      return { reviewer: typeof result?.reviewer === 'string' ? result.reviewer : 'The reviewer', rounds: typeof result?.rounds === 'number' ? result.rounds : DEFAULT_REVIEW_ROUNDS };
+    } catch (error) {
+      if (!had) await this.ws.updateElsewhere((r) => withoutExpect(r, expect));
+      throw error;
+    }
   }
 
   /** `caller` took back the work it asked of `targetId` there (`take_back_messages`): its report is no longer expected. */

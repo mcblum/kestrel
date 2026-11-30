@@ -175,6 +175,20 @@ describe('the records each computer keeps', () => {
     expect(reportVerdict(record, NODE.id, report)).toEqual({ deliver: false, refusal: NOBODY_TO_TELL });
   });
 
+  it('accepts the one report of how a review it asked for there ended, read back from storage, and only as that (issue 141)', () => {
+    const asked: ExpectElsewhere = { ...EXPECT, as: 'review' };
+    const record = asElsewhereRecord(JSON.parse(JSON.stringify(withExpect(NO_ELSEWHERE, asked))));
+    expect(record.expects).toEqual([asked]);
+    const report = { reportId: 'r3', fromId: 't1', toId: 'w1', as: 'review' as const, text: 'the review is over' };
+    const v = reportVerdict(record, MINI.id, report);
+    expect(v.deliver).toBe(true);
+    expect((v as { record: typeof record }).record.expects).toEqual([]);
+    expect(reportVerdict((v as { record: typeof record }).record, MINI.id, report)).toEqual({ deliver: false, already: true });
+    expect(reportVerdict(record, MINI.id, { ...report, as: 'asker' })).toEqual({ deliver: false, refusal: NOBODY_TO_TELL });
+    expect(reportVerdict(withExpect(NO_ELSEWHERE, { ...EXPECT, as: 'asker' }), MINI.id, report)).toEqual({ deliver: false, refusal: NOBODY_TO_TELL });
+    expect(waitsElsewhere(record)).toEqual([]);
+  });
+
   it('links a child here to its parent elsewhere, by an id no stored link has', () => {
     const links = parentLinks(withParent(NO_ELSEWHERE, PARENT), new Set(['c1']));
     expect(links).toEqual([{ id: 'elsewhere|c1', parentId: 'p1', childId: 'c1', kind: 'delegate' }]);

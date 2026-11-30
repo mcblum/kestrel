@@ -273,6 +273,12 @@ export interface ConnectOpArgs {
   'session.commands': { sessionId: string; by: { sessionId: string; title: string }; action: CommandAction; commandId?: string; reason?: string };
   /** Desk only (`take_back_messages` across computers): what the session `fromId` there queued in `toId` here, taken back. */
   'session.unqueue': { fromId: string; fromTitle: string; toId: string };
+  /**
+   * Desk only (`delegate` with role "review" naming a session across computers, issue 141): a review of the work of the
+   * session here, started at once with no card by the session `by` on the asking computer, which hears once how it ended
+   * (a `session.report` as `review`).
+   */
+  'session.reviewBy': { sessionId: string; by: { sessionId: string; title: string } };
 }
 
 /** The Details sources another desktop may ask of a session (details-api.ts's sections). */
@@ -706,6 +712,14 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     fields: ['fromId', 'fromTitle', 'toId'],
     check: (a) => all({ fromId: id(a, 'fromId'), fromTitle: text(200)(a, 'fromTitle'), toId: id(a, 'toId') }),
   },
+  // Matt, 2026-11-30: "I do think we need to treat a session as a session, even if it's across workstations." (issue 141)
+  'session.reviewBy': {
+    mapsTo: 'what delegate with role review and session does for a session here (Delegation.reviewFrom): the user\'s own start of a review, with no card',
+    who: 'desk',
+    never: 'between-sessions',
+    fields: ['sessionId', 'by'],
+    check: (a) => all({ sessionId: id(a, 'sessionId'), by: sessionRef(a.by) }),
+  },
 };
 
 /** Why a phone is refused an operation only a desktop may ask: its `NEVER_REMOTE` reason, or that it is not something Kestrel Connect does. */
@@ -715,6 +729,12 @@ export function phoneRefusal(op: ConnectOp): string {
 }
 
 const notConnect = (op: string): string => `A phone cannot ask for "${op.slice(0, 60)}": it is not something Kestrel Connect does.`;
+
+/**
+ * Whether a refusal is what a computer says of an operation it does not know (`checkRequest`'s words, the same since
+ * 0.0.34): its Kestrel is older than the one asking, and must be updated before it can be asked that.
+ */
+export const unknownThere = (op: string, reason: string): boolean => reason === notConnect(op);
 
 /** Whether only a desktop of the keyring may ask an operation (a phone is refused). */
 export const deskOnly = (op: ConnectOp): boolean => CONNECT_OPS[op].who === 'desk';

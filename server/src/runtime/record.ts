@@ -86,6 +86,12 @@ export interface Live {
   guest: Guest | null;
   /** A review of this session's work, when one was started (shared/worktree-guests.ts). Stored. */
   review: Review | null;
+  /**
+   * When its agent last changed a file in the folder it works in (a file tool that finished with edited
+   * paths there, not refused; `changedFiles`), ms since 1970; null when none was seen. Who wrote the
+   * work under review is read from it (`reviewAuthors`). Stored.
+   */
+  wroteAt: number | null;
   /** It was started for a role: the part it was given and who has been tried, so the part can go to the role's next choice (shared/who-does-what.ts). Stored. */
   roleRun: RoleRun | null;
   /** Its settings were changed by Kestrel while a turn ran (a lead moving to the Orchestrate preset): the agent is rebuilt with them before its next turn. Live only. */
@@ -158,6 +164,7 @@ export function newRecord(stored: Partial<Live> | null, base: string | null): Li
     guest: null,
     review: null,
     roleRun: null,
+    wroteAt: null,
     rebuild: false,
     modelChosen: false,
     orchestrateTold: false,
@@ -183,6 +190,13 @@ export function trackSubagent(rec: Live, event: Extract<AgentEvent, { type: 'too
   if (fresh) rec.subagentsAfter = rec.messages.at(-1)?.id ?? null;
   return { subagents: rec.subagents, subagentsAfter: rec.subagentsAfter };
 }
+
+/**
+ * Whether the agent's event says it changed files in its working folder: a file tool that finished with
+ * edited paths inside it, and was not refused. Every adapter reports such an edit this way
+ * (agents/edited-paths.ts); an edit by a shell command or by a helper the agent started does not.
+ */
+export const changedFiles = (event: AgentEvent): boolean => event.type === 'tool' && event.status === 'finished' && (event.paths?.length ?? 0) > 0 && !event.refusal;
 
 /** The fields of a settings change that are set, so an absent one keeps the session's value. */
 export function definedChange(change: Partial<SessionSettings>): Partial<SessionSettings> {

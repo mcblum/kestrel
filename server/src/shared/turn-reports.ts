@@ -61,6 +61,7 @@ export const waitsEnd = (turn: Pick<EndedTurn, 'inReview'>): boolean => !turn.in
 /**
  * Who hears that a review of a session's own work is over: its delegate parent and whoever waited on it,
  * once each, whether or not the turn it ended with was the user's (a fix asked for from a card is). One
- * report for the whole review, never one per round or per finding.
+ * report for the whole review, never one per round or per finding. The session that asked for the review by naming
+ * this one (`askedBy`, issue 140) hears it too, as its asker: once, even when it is also the parent or a waiter.
  */
-export const reviewOverReports = (c: Omit<ReportCandidates, 'askers'>): { to: string; as: ReportRole }[] => turnReports({ askers: [], ...c });
+export const reviewOverReports = (c: Omit<ReportCandidates, 'askers'> & { askedBy?: string | null }): { to: string; as: ReportRole }[] => turnReports({ askers: c.askedBy ? [c.askedBy] : [], parent: c.parent, waiters: c.waiters });

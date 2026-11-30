@@ -35,6 +35,8 @@ export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutp
   review?: Review;
   /** The role's part it was started for, and who has been tried (shared/who-does-what.ts). */
   roleRun?: RoleRun;
+  /** When its agent last changed a file in the folder it works in (runtime/record.ts `wroteAt`). Absent when none was seen, and on records stored before 0.0.35. */
+  wroteAt?: number;
   /** The user picked its model themselves: Kestrel does not move it to the Orchestrate preset. */
   modelChosen?: boolean;
   /** The Commands pane: what the session's agent ran, and the end of what each printed. Absent when it ran nothing. */

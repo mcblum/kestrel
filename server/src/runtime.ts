@@ -1730,7 +1730,7 @@ export class SessionRuntime implements McpSessions {
    * or a card. While it starts it is under way already (`reviewUnderWay`), so Autopilot never acts in the gap
    * before its record is written.
    */
-  async startOwnReview(sessionId: string, opts: { comment?: boolean } = {}): Promise<Review> {
+  async startOwnReview(sessionId: string, opts: Parameters<Delegation['startReview']>[1] = {}): Promise<Review> {
     this.reviewsStarting.add(sessionId);
     clearTimeout(this.reviewsComing.get(sessionId));
     this.reviewsComing.delete(sessionId);
@@ -1808,6 +1808,14 @@ export class SessionRuntime implements McpSessions {
   changesCounted(sessionId: string, changed: number): void {
     const rec = this.records.get(sessionId);
     if (rec && rec.files.length !== changed) this.upkeep.scheduleRefresh(sessionId, rec);
+  }
+
+  /** What a session's worktree changes against its base, read again now (runtime/upkeep.ts `refreshFiles`): how many files, and why they could not be listed. */
+  async changesNow(sessionId: string): Promise<{ files: number; problem: string | null }> {
+    const rec = this.records.get(sessionId);
+    if (!rec) return { files: 0, problem: null };
+    await this.upkeep.refreshFiles(sessionId, rec);
+    return { files: rec.files.length, problem: rec.filesProblem };
   }
 
   recordOf(sessionId: string): Live | undefined {

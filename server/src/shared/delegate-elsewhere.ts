@@ -172,13 +172,17 @@ export const BETWEEN_SESSIONS_FROM_PHONE = 'What one session asks of another goe
 // - `listeners`: on the computer a session runs on, the sessions on other computers that asked it for work
 //   (`ask_session`) or wait on it (`wait_for`): who is told when its turn ends.
 // - `expects`: on the asker's or waiter's computer, what it expects to hear about, so a report is accepted only for a
-//   relation this computer made.
+//   relation this computer made; also a review one of its sessions started of a session there (`review`, issue 141).
 // - `outbox`: reports held for another computer until it answered; one path for a parent, an asker and a waiter.
 // - `delivered`: the report ids delivered here, so a report sent again is delivered once.
 
-/** Who a report is for, as `turnReports` says it (shared/turn-reports.ts). */
-export type ReportAs = 'parent' | 'asker' | 'waiter';
-export const REPORT_AS: readonly ReportAs[] = ['parent', 'asker', 'waiter'];
+/**
+ * Who a report is for, as `turnReports` says it (shared/turn-reports.ts); `review`: the session that asked for a review
+ * of the work of a session on another computer by naming it (issue 141), told once how the review ended. The computer
+ * the reviewed session runs on knows that asker from the review's own record (`Review.askedFrom`), not a listener.
+ */
+export type ReportAs = 'parent' | 'asker' | 'waiter' | 'review';
+export const REPORT_AS: readonly ReportAs[] = ['parent', 'asker', 'waiter', 'review'];
 
 /** On the caller's computer: a child it started on another computer. */
 export interface ChildElsewhere {
@@ -215,13 +219,13 @@ export interface ListenerElsewhere {
   at: number;
 }
 
-/** On the asker's or waiter's computer: a session on another computer this one asked, or waits on. */
+/** On the asker's or waiter's computer: a session on another computer this one asked, waits on, or asked a review of. */
 export interface ExpectElsewhere {
   whoId: string;
   targetId: string;
   targetTitle: string;
   machine: Machine;
-  as: 'asker' | 'waiter';
+  as: 'asker' | 'waiter' | 'review';
   reason?: string;
   /** For a wait: the workstream it is shown in. */
   workstreamId?: string;
@@ -266,6 +270,7 @@ const machineOf = (v: unknown): Machine | null => {
 const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.flatMap((x) => (obj(x) ? [obj(x)!] : [])) : []);
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const relation = (v: unknown): 'asker' | 'waiter' | null => (v === 'asker' || v === 'waiter' ? v : null);
+const expected = (v: unknown): ExpectElsewhere['as'] | null => (v === 'review' ? v : relation(v));
 const optional = <K extends string>(key: K, v: unknown, max = 500): { [k in K]?: string } => (str(v, max) ? ({ [key]: v } as { [k in K]: string }) : {});
 
 /** The stored record as read back; anything that cannot be read is left out. */
@@ -298,7 +303,7 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     const whoId = str(o.whoId, 200);
     const targetId = str(o.targetId, 200);
     const machine = machineOf(o.machine);
-    const as = relation(o.as);
+    const as = expected(o.as);
     if (!whoId || !targetId || !machine || !as) return [];
     return [{ whoId, targetId, targetTitle: str(o.targetTitle) ?? 'Session', machine, as, ...optional('reason', o.reason), ...optional('workstreamId', o.workstreamId, 200), at: num(o.at) }];
   });
@@ -342,7 +347,8 @@ export const NOBODY_TO_TELL = 'No session here started, asked or waits on that s
 
 /**
  * Whether a report from `device` about `fromId` for `toId` is one this computer asked for: a child it started there
- * (`parent`), a session there one of its sessions asked for work (`asker`) or waits on (`waiter`). Each report id is
+ * (`parent`), a session there one of its sessions asked for work (`asker`), waits on (`waiter`) or asked a review of
+ * (`review`). Each report id is
  * delivered once; an ask or a wait is answered once, so its expectation goes with it. The record after, when it goes.
  */
 export function reportVerdict(record: ElsewhereRecord, device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string }): ReportVerdict {
@@ -440,6 +446,16 @@ export const stoppedTold = (title: string, id: string, machine: string | null): 
 
 // ---- across computers, in words ------------------------------------------------------------
 
+/** A tool that reaches a session on another computer, as its words name it. */
+export type AcrossTool = 'ask_session' | 'send_note' | 'wait_for' | 'stop_session' | 'restore_session' | 'compact_session' | 'session_commands' | 'take_back_messages' | 'delegate';
+
 /** A session on another computer this one cannot ask now: the tool is refused, nothing is queued. */
-export const notReached = (tool: 'ask_session' | 'send_note' | 'wait_for' | 'stop_session' | 'restore_session' | 'compact_session' | 'session_commands' | 'take_back_messages', title: string, machine: string, said: string): string =>
+export const notReached = (tool: AcrossTool, title: string, machine: string, said: string): string =>
   `"${title}" runs on ${machine}, which did not take ${tool}: ${said} Nothing was sent or kept to send later. Try again later, or tell the user.`;
+
+/**
+ * That computer's Kestrel does not know what the tool asks of it (it answered as it does for an operation not on its
+ * list, `unknownThere`): it is older, and must be updated first. Nothing was done there.
+ */
+export const olderThere = (tool: AcrossTool, title: string, machine: string): string =>
+  `"${title}" runs on ${machine}, whose Kestrel is older than this computer's and cannot take ${tool} for a session there. Nothing was sent or done there. Tell the user Kestrel on ${machine} must be updated first.`;

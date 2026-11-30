@@ -81,9 +81,25 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'delegate',
-        'You need work done in ONE OR MORE sessions of their own, in other projects or your own, and you carry on afterwards. Kestrel starts one new session per task (each in its own worktree), and you stay as the orchestrator: you will be told when each finishes. It is how a change to a file in another registered project gets made, even a small one: you do not edit another project from here. Also use it whenever the user asks you to delegate, even to a single project, and whenever you need the result to continue or report back. A file in no registered project you edit yourself instead. When the tasks reach a project other than yours, Kestrel also makes a workstream that lists you and them in one place for the user; give it a name and an objective. Give every task a short title naming its part (the user tells the sessions apart by it in the sidebar), each different. Needs the user\'s approval. At most 5 tasks.',
+        'You need work done in ONE OR MORE sessions of their own, in other projects or your own, and you carry on afterwards. Kestrel starts one new session per task (each in its own worktree), and you stay as the orchestrator: you will be told when each finishes. It is how a change to a file in another registered project gets made, even a small one: you do not edit another project from here. Also use it whenever the user asks you to delegate, even to a single project, and whenever you need the result to continue or report back. A file in no registered project you edit yourself instead. When the tasks reach a project other than yours, Kestrel also makes a workstream that lists you and them in one place for the user; give it a name and an objective. Give every task a short title naming its part (the user tells the sessions apart by it in the sidebar), each different. Needs the user\'s approval. At most 5 tasks. To have the work of one of your own sessions reviewed, give one task with role "review" and its id as `session`: that starts at once.',
         {
-          tasks: z.array(z.object({ project, folder, title: titleField, brief: z.string().describe('A self-contained brief for that project.'), agent: agentField, role: roleField, machine: machineField })).describe('One entry per session to start: usually one per project.'),
+          tasks: z
+            .array(
+              z.object({
+                project: project.optional().describe('A registered project: its name or the path of one of its directories. See list_projects; add a folder that is not there with add_project first. Required, except in a review task that names `session`.'),
+                folder,
+                title: titleField,
+                brief: z.string().optional().describe('A self-contained brief for that project. Required, except in a review task that names `session`.'),
+                agent: agentField,
+                role: roleField,
+                machine: machineField,
+                session: z
+                  .string()
+                  .optional()
+                  .describe('Only with role "review", as the call\'s only task: the id of one of YOUR sessions (one you started, or one in a workstream you lead; session_status gives the ids), here or on another computer of the account, whose finished work is to be reviewed. The review starts at once, with no card, in that session\'s worktree, on the computer it runs on and by that computer\'s reviewers, in rounds with it as the author; project and brief may be left out, machine is left out, and you are told once how it ended. Naming this session itself asks the user whether to review your own work, as a review task without session does.'),
+              }),
+            )
+            .describe('One entry per session to start: usually one per project.'),
           name: z.string().optional().describe('A short name for the whole piece of work, two to four words, from what the user asked for (e.g. "Invoice export"). The user can change it.'),
           objective: z.string().optional().describe('One or two sentences: what the work as a whole is meant to achieve.'),
         },

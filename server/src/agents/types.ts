@@ -303,8 +303,8 @@ export interface KestrelToolHost {
   moveToProject(args: { project: string; folder?: string; reason?: string }): Promise<ToolResult>;
   /** `start_review`: the user's first message asked for a review of a pull request; offer to make this a review session. */
   startReview(args: { pull_request: string }): Promise<ToolResult>;
-  /** Work for one or more sessions of their own, which report back: one child session each; the caller stays as the orchestrator. `name` and `objective` describe the workstream a split across projects makes. */
-  delegate(args: { tasks: { project: string; folder?: string; brief: string; agent?: string; role?: string; title?: string; machine?: string }[]; name?: string; objective?: string }): Promise<ToolResult>;
+  /** Work for one or more sessions of their own, which report back: one child session each; the caller stays as the orchestrator. `name` and `objective` describe the workstream a split across projects makes. A review task's `session` names one of the caller's own sessions, here or on another computer, whose work is reviewed, at once (issues 140, 141). */
+  delegate(args: { tasks: { project?: string; folder?: string; brief?: string; agent?: string; role?: string; title?: string; machine?: string; session?: string }[]; name?: string; objective?: string }): Promise<ToolResult>;
   /** An unrelated new task in a project. No link. */
   spawn(args: { project: string; folder?: string; brief: string; agent?: string; role?: string; title?: string; machine?: string }): Promise<ToolResult>;
   /** Send work to a session that already exists (the one whose worktree needs the change); the caller is told when it finishes its turn. */

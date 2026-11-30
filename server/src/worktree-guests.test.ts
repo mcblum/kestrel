@@ -55,6 +55,15 @@ describe('where a review stands for those who hear of the author\'s turns (Matt,
     expect(sanitizeReview({ reviewerId: 'r', round: 1, reportOwed: 'yes' })?.reportOwed).toBeUndefined();
   });
 
+  it('reads who asked for a review: a session here as issue 140 stored it, or one on another computer (issue 141)', () => {
+    expect(sanitizeReview({ reviewerId: 'r', round: 1, askedBy: 'lead' })).toMatchObject({ askedBy: 'lead' });
+    expect(sanitizeReview({ reviewerId: 'r', round: 1, askedBy: 'lead' })?.askedFrom).toBeUndefined();
+    const from = { title: 'Release', machine: { id: 'd-laptop', name: 'MacBook Pro' } };
+    expect(sanitizeReview({ reviewerId: 'r', round: 1, askedBy: 'lead', askedFrom: from })).toMatchObject({ askedBy: 'lead', askedFrom: from });
+    expect(sanitizeReview({ reviewerId: 'r', round: 1, askedBy: 'lead', askedFrom: { title: 'x', machine: {} } })?.askedFrom).toBeUndefined();
+    expect(sanitizeReview({ reviewerId: 'r', round: 1, askedFrom: from })?.askedFrom).toBeUndefined();
+  });
+
   it('says how it ended: clean, or what became of each finding', () => {
     const f = (id: string, brief: string, more = {}) => ({ id, brief, priority: 'high' as const, blocking: true, refs: [], ...more });
     expect(reviewOutcome({ reviewer: 'Critic', round: 1, verdict: 'clean' }, [])).toBe('the review of its work by Critic is over (1 round): nothing must change.');
@@ -1127,14 +1136,14 @@ describe('whoever wrote the code does not review it', () => {
   it('picks the first reviewer on another agent, else on another model, else nobody', () => {
     expect(pickReviewer([astra, opus], [{ agent: 'codex', model: 'gpt-6.2-astra' }])).toBe(opus);
     expect(pickReviewer([astra, opus], [{ agent: 'claude', model: 'opus' }])).toBe(astra);
-    // Claude asked and Astra did the design part: neither reviews; another Codex model may.
+    // Claude and Astra both wrote: neither reviews while another Codex model may.
     expect(pickReviewer([astra, critic], [{ agent: 'claude', model: '' }, { agent: 'codex', model: 'gpt-6.2-astra' }])).toBe(critic);
     expect(pickReviewer([astra], [{ agent: 'codex', model: 'gpt-6.2-astra' }])).toBeNull();
     expect(pickReviewer([], [{ agent: 'claude', model: '' }])).toBeNull();
   });
 
   it('says why nobody can, and what to add', () => {
-    expect(noReviewerReason([astra], [{ agent: 'codex', model: 'gpt-6.2-astra' }])).toBe('This work was written by Codex (gpt-6.2-astra), and the only reviewer set, "Astra", is the same. Whoever wrote the code does not review it: add another reviewer, on a different agent or model, in Settings → Models & roles → Who does what.');
+    expect(noReviewerReason([astra], [{ agent: 'codex', model: 'gpt-6.2-astra' }])).toBe('This work was written by Codex (gpt-6.2-astra), and the only reviewer set, "Astra", is the same agent and model. Whoever wrote the code does not review it: add a reviewer on a different agent or model in Settings → Models & roles → Who does what.');
     expect(noReviewerReason([], [])).toBe('No agent is set to review. Choose one in Settings → Models & roles → Who does what.');
   });
 
@@ -1159,18 +1168,22 @@ describe('whoever wrote the code does not review it', () => {
     expect((await runtime.delegation.startReview(byCodex.id)).reviewer).toBe('Deep (Claude · opus)');
   });
 
-  it('counts a design part done in the worktree as written by its agent, and refuses when every reviewer wrote some', async () => {
+  it('counts a design part done in the worktree as written by its agent, and refuses when every reviewer is the one who wrote it', async () => {
     const { codex, runtime, project } = await world();
     await runtime.whoDoesWhat.set({ ...who, reviewers: ['astra'] });
     const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the settings page', permission: 'auto' });
     await runtime.idle(session.id);
-    expect((await runtime.delegation.reviewerFor(session.id)).reviewer?.name).toBe('Astra'); // Claude wrote it all so far
-    await runtime.delegation.startRole(session.id, 'design', 'Make the form look right');
+    expect((await runtime.delegation.reviewerFor(session.id)).reviewer?.name).toBe('Astra'); // Claude's worktree, and nobody else wrote in it
+    codex.script = (turn) => turn.emit({ type: 'tool', id: 'e1', name: 'Edit', summary: 'Edit form.tsx', status: 'finished', paths: ['form.tsx'] });
+    const design = await runtime.delegation.startRole(session.id, 'design', 'Make the form look right');
     await quiet(() => codex.turns.length === 1, 'the design part');
+    // Finished: a review is refused while a writing guest is still at work in the worktree.
+    await runtime.idle(design.id);
     await runtime.idle(session.id);
+    // Astra changed the files and Claude changed none: Astra is the one author, and the only reviewer.
     const answer = await runtime.delegation.reviewerFor(session.id);
     expect(answer.reviewer).toBeNull();
-    expect(answer.reason).toContain('This work was written by Claude and Codex (gpt-6.2-astra), and the only reviewer set, "Astra", is the same.');
+    expect(answer.reason).toContain('This work was written by Codex (gpt-6.2-astra), and the only reviewer set, "Astra", is the same agent and model.');
     await expect(runtime.delegation.startReview(session.id)).rejects.toThrow(/Whoever wrote the code does not review it/);
     // With a second reviewer on another model, that one is used.
     await runtime.whoDoesWhat.set({ ...who, reviewers: ['astra', 'critic'] });

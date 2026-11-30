@@ -65,6 +65,17 @@ describe('session MCP endpoint', () => {
     expect([...names].sort()).toEqual([...KESTREL_TOOLS].sort());
   });
 
+  // Issue 140: a review task names whose work it reads by `session`, for every provider from the one definition.
+  it('gives every provider delegate’s per-task session, with project and brief left optional for it', async () => {
+    const port = await serve();
+    const listed = await (await call(port, 'one', rpc(1, 'tools/list'))).json();
+    const task = listed.result.tools.find((t: { name: string }) => t.name === 'delegate').inputSchema.properties.tasks.items;
+    expect(task.properties.session.type).toBe('string');
+    expect(task.properties.session.description).toContain('Only with role "review"');
+    expect(task.required ?? []).not.toContain('project');
+    expect(task.required ?? []).not.toContain('brief');
+  });
+
   it('marks the session tools as always loaded, and leaves the browser and simulator tools to be looked up', async () => {
     const port = await serve();
     const listed = await (await call(port, 'one', rpc(1, 'tools/list'))).json();

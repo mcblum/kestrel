@@ -295,6 +295,7 @@ export async function loadRecord(host: Pick<RuntimeHost, 'workspace' | 'records'
   rec.guest = sanitizeGuest(stored.guest);
   rec.review = sanitizeReview(stored.review);
   rec.roleRun = sanitizeRoleRun(stored.roleRun);
+  rec.wroteAt = typeof stored.wroteAt === 'number' && Number.isFinite(stored.wroteAt) ? stored.wroteAt : null;
   // Kestrel's own cards kept over a restart stay open through later turns until answered.
   rec.keptSteps = new Set((stored.steps ?? []).filter((s) => s.status === 'waiting').map((s) => s.requestId));
   rec.modelChosen = stored.modelChosen === true;
