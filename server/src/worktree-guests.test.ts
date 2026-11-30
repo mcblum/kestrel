@@ -6,13 +6,16 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
-import { findingsText, guestEditRefusal, handBackText, reviewEndNotice, reviewForRequest, sanitizeGuest, verdictOf, writerRefusal } from './shared/worktree-guests.ts';
+import { findingsText, guestEditRefusal, handBackText, reviewEndNotice, reviewForRequest, reviewOutcome, reviewPhase, sanitizeGuest, sanitizeReview, verdictOf, writerRefusal } from './shared/worktree-guests.ts';
 import { cleanWhoDoesWhat, noReviewerReason, pickReviewer, reviewersOf, type WhoDoesWhat } from './shared/who-does-what.ts';
 import { FakeAgents, until, type Turn } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
 import { Workspace } from './workspace.ts';
 import type { Agent } from './model.ts';
+import { PullRequestStore } from './pull-requests/store.ts';
+import type { PullRequest } from './shared/details.ts';
+import { ready } from './shared/sourced.ts';
 
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 
@@ -24,6 +27,31 @@ const who: WhoDoesWhat = {
   roles: { design: 'astra', build: null, review: 'critic' },
   instruction: '',
 };
+
+describe('where a review stands for those who hear of the author\'s turns (Matt, 2026-11-29)', () => {
+  const end = (state: 'open' | 'closed') => [{ id: 'review-end-r', reviewEnd: { state } }];
+  it('is under way while reviewed, answered or left with the user, over once decided, and none once reported, from before, or stuck', () => {
+    const owed = { reviewerId: 'r', reportOwed: true as const };
+    expect(reviewPhase({ ...owed, status: 'reviewing' }, [], true)).toBe('under-way');
+    expect(reviewPhase({ ...owed, status: 'reviewing' }, [], false)).toBe('none'); // no reviewer at work: nobody is stranded
+    expect(reviewPhase({ ...owed, status: 'answering' }, [], false)).toBe('under-way');
+    expect(reviewPhase({ ...owed, status: 'done' }, end('open'), false)).toBe('under-way');
+    expect(reviewPhase({ ...owed, status: 'done' }, end('closed'), false)).toBe('over');
+    expect(reviewPhase({ ...owed, status: 'done' }, [], false)).toBe('over');
+    expect(reviewPhase({ reviewerId: 'r', status: 'done' }, [], false)).toBe('none');
+    expect(reviewPhase({ reviewerId: 'r', status: 'answering' }, [], false)).toBe('none');
+    expect(reviewPhase(null, [], false)).toBe('none');
+    expect(sanitizeReview({ reviewerId: 'r', round: 1, reportOwed: true })?.reportOwed).toBe(true);
+    expect(sanitizeReview({ reviewerId: 'r', round: 1, reportOwed: 'yes' })?.reportOwed).toBeUndefined();
+  });
+
+  it('says how it ended: clean, or what became of each finding', () => {
+    const f = (id: string, brief: string, more = {}) => ({ id, brief, priority: 'high' as const, blocking: true, refs: [], ...more });
+    expect(reviewOutcome({ reviewer: 'Critic', round: 1, verdict: 'clean' }, [])).toBe('the review of its work by Critic is over (1 round): nothing must change.');
+    expect(reviewOutcome({ reviewer: 'Critic', round: 2, verdict: 'clean' }, [f('f1', 'A note.', { blocking: false })])).toBe('the review of its work by Critic is over (2 rounds): nothing must change; it left 1 finding that does not block.');
+    expect(reviewOutcome({ reviewer: 'Critic', round: 2, verdict: 'findings' }, [f('f1', 'Divides by zero.', { fixAsked: true }), f('f2', 'No test.'), f('f3', 'Gone.', { dismissed: true })])).toBe('the review of its work by Critic is over (2 rounds) with findings: the user asked for one to be fixed, and it worked on it: Finding 1 (Divides by zero.). 1 left open: Finding 2 (No test.). 1 dismissed by the user. They warn and never block.');
+  });
+});
 
 describe('the rule in words', () => {
   it('lets a writing guest write and never a reviewer', () => {
@@ -67,14 +95,23 @@ async function world(reviewer: Agent = 'codex') {
   const opencode = new FakeAgents();
   /** Comments Kestrel posted to a pull request: [request number, host, text]. */
   const posted: [number, string, string][] = [];
-  const runtime = new SessionRuntime(workspace, { claude: claude.adapter(), codex: codex.adapter(), opencode: opencode.adapter() }, realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-guests-'))), { requestComment: async (_cwd, number, body, host) => void posted.push([number, host, body]) });
+  const dataDir = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-guests-')));
+  const make = () => new SessionRuntime(workspace, { claude: claude.adapter(), codex: codex.adapter(), opencode: opencode.adapter() }, dataDir, { requestComment: async (_cwd, number, body, host) => void posted.push([number, host, body]) });
+  const runtime = make();
+  /** Kestrel started again over what was stored: a new runtime, with what a start does for sessions and reviews. */
+  const restarted = async () => {
+    const next = make();
+    await next.recoverAfterRestart();
+    await next.delegation.recoverReviews();
+    return next;
+  };
   const project = await runtime.registerProject(makeRepo(), 'app');
   await runtime.whoDoesWhat.set(reviewer === 'codex' ? who : { ...who, presets: [...who.presets, { id: 'other', name: 'Other', agent: reviewer, model: 'm-1', effort: '', fast: false }], roles: { ...who.roles, review: 'other' } });
   const sessions = async () => (await workspace.state()).sessions;
   const notices = (id: string) => runtime.overlay(id)?.messages.filter((m) => m.notice).map((m) => m.text) ?? [];
   const edit = (turn: Turn, file: string) => turn.options.intercept!({ tool: 'Edit', input: { file_path: join(turn.options.directory, file) } });
   const cards = (id: string) => runtime.overlay(id)?.messages.flatMap((m) => (m.suggestion ? [m.suggestion] : [])) ?? [];
-  return { workspace, claude, codex, opencode, runtime, project, sessions, notices, edit, posted, cards };
+  return { workspace, claude, codex, opencode, runtime, project, sessions, notices, edit, posted, cards, restarted };
 }
 
 describe('a design part in the asking session’s worktree', () => {
@@ -411,6 +448,118 @@ describe('a review of a session’s work', () => {
   });
 });
 
+// Matt, 2026-11-29: an orchestrator was woken by every round of its child's review, and each time said nothing was
+// new. A turn of a review under way is a step of it: the delegate parent hears once, when the review is over.
+describe('what the delegate parent of a reviewed session hears', () => {
+  /** An OpenCode orchestrator that delegated "Add the average" to a Claude session; the reviewer is Codex. */
+  async function delegated(rounds: 'findings' | 'clean') {
+    const w = await world();
+    const { claude, codex, opencode, runtime, project, sessions } = w;
+    const parent: string[] = [];
+    let delegatedAnswer: unknown;
+    opencode.script = async (turn) => {
+      if (turn.n === 1) delegatedAnswer = await turn.options.tools.delegate({ tasks: [{ project: 'app', brief: 'Add the average', agent: 'claude' }] });
+      else parent.push(turn.text);
+    };
+    codex.script = async (turn) => {
+      if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Two problems.', findings: [{ brief: 'Divides by zero.', priority: 'high', blocking: true }, { brief: 'No test.', priority: 'low', blocking: false }, { brief: 'Logs a secret.', priority: 'medium', blocking: false }] });
+      else if (rounds === 'clean') await turn.options.tools.postReview({ verdict: 'approve', summary: 'Fixed.', earlier: [{ id: 'f1', status: 'fixed' }, { id: 'f2', status: 'fixed' }, { id: 'f3', status: 'fixed' }] });
+      else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Still there.', earlier: [{ id: 'f1', status: 'open' }, { id: 'f2', status: 'open' }, { id: 'f3', status: 'open' }] });
+      turn.emit({ type: 'message', id: `r${turn.n}`, text: 'Handed over.', delta: '', done: true });
+    };
+    const author: string[] = [];
+    claude.script = (turn) => {
+      author.push(turn.text);
+      turn.emit({ type: 'message', id: `a${turn.n}`, text: turn.n === 1 ? 'Added the average.' : `Worked on the findings (turn ${turn.n}).`, delta: '', done: true });
+    };
+    const orchestrator = await runtime.start({ agent: 'opencode', projectId: project.id, prompt: 'Orchestrate', permission: 'auto' });
+    await until(async () => (await sessions()).some((s) => s.agent === 'claude'), `the delegated session (${JSON.stringify(delegatedAnswer)})`);
+    const child = (await sessions()).find((s) => s.agent === 'claude')!;
+    // The delegated work itself is reported as before: the parent hears it finished.
+    await until(() => parent.length === 1, 'the parent to hear the work finished');
+    expect(parent[0]).toContain('[Kestrel] Your delegated session "Add the average"');
+    expect(parent[0]).toContain('Its last message: Added the average.');
+    await runtime.idle(child.id);
+    await runtime.idle(orchestrator.id);
+    return { ...w, parent, author, child, orchestrator };
+  }
+
+  it('hears nothing of a two-round review with findings until the user decided on them, then once, after the fixing turn, with the outcome', async () => {
+    const { runtime, parent, author, child, orchestrator } = await delegated('findings');
+    await runtime.delegation.startReview(child.id);
+    await until(() => runtime.delegation.reviewOf(child.id)?.status === 'done', 'the review to end');
+    await runtime.idle(child.id);
+    expect(author).toHaveLength(2); // the work, then its answer to round 1: a step of the review
+    expect(parent).toHaveLength(1);
+    const roundId = runtime.overlay(child.id)!.messages.findLast((m) => m.roundFindings)!.id!;
+
+    // One finding asked for alone: the card still has two undecided, so its turn is a step of the review too.
+    await runtime.findingActions.act(child.id, roundId, 'f1', 'fix');
+    await until(() => author.length === 3, 'the fix turn');
+    await runtime.idle(child.id);
+    await runtime.idle(orchestrator.id);
+    expect(parent).toHaveLength(1);
+
+    // The rest in one message: nothing is left to decide, so the parent hears once, when that turn is done.
+    await runtime.findingActions.fix(child.id, roundId, ['f2', 'f3']);
+    await until(() => parent.length === 2, 'the one report of how the review ended');
+    expect(author).toHaveLength(4);
+    expect(author[3]).toContain('Please fix these 2 findings');
+    expect(parent[1]).toContain('[Kestrel] Your delegated session "Add the average"');
+    expect(parent[1]).toContain('finished, and the review of its work by Critic (Codex · gpt-6.2) is over (2 rounds) with findings: the user asked for 3 to be fixed, and it worked on them');
+    expect(parent[1]).toContain('Its last message: Worked on the findings (turn 4).');
+    await runtime.idle(child.id);
+    await runtime.idle(orchestrator.id);
+
+    // Over and reported: a later fix the user asks for is theirs, as any turn they start.
+    await runtime.findingActions.act(child.id, roundId, 'f1', 'restore').catch(() => undefined);
+    await runtime.reply(child.id, 'One more thing.');
+    await until(() => author.length === 5, 'the user\'s own turn');
+    await runtime.idle(child.id);
+    await runtime.idle(orchestrator.id);
+    expect(parent).toHaveLength(2);
+  });
+
+  it('hears once, at the end, when a review ends clean after a round the author answered', async () => {
+    const { runtime, parent, author, child, orchestrator } = await delegated('clean');
+    await runtime.delegation.startReview(child.id);
+    await until(() => parent.length === 2, 'the one report of how the review ended');
+    expect(runtime.delegation.reviewOf(child.id)).toMatchObject({ status: 'done', verdict: 'clean' });
+    expect(runtime.delegation.reviewOf(child.id)?.reportOwed).toBeUndefined();
+    expect(author).toHaveLength(2);
+    expect(parent[1]).toContain('finished, and the review of its work by Critic (Codex · gpt-6.2) is over (2 rounds): nothing must change.');
+    expect(parent[1]).toContain('Its last message: Worked on the findings (turn 2).');
+    await runtime.idle(child.id);
+    await runtime.idle(orchestrator.id);
+    expect(parent).toHaveLength(2);
+  });
+
+  it('is not woken by the turn an agreed review waited for: it hears once, when that review is over', async () => {
+    const { runtime, parent, author, child, orchestrator } = await delegated('clean');
+    // The review was agreed while the child was on a turn (the review card's Start): it starts when the turn ends.
+    (runtime as unknown as { reviewsWaiting: Set<string> }).reviewsWaiting.add(child.id);
+    await runtime.reply(child.id, 'One more change, please.', {}, { fromAgent: true });
+    await until(() => parent.length === 2, 'the one report of how the review ended');
+    expect(parent[1]).toContain('the review of its work by Critic (Codex · gpt-6.2) is over');
+    expect(author.length).toBeGreaterThanOrEqual(3);
+    await runtime.idle(child.id);
+    await runtime.idle(orchestrator.id);
+    expect(parent).toHaveLength(2);
+  });
+
+  it('hears once when the user carries on from the card that stays, without asking for a fix', async () => {
+    const { runtime, parent, child } = await delegated('findings');
+    await runtime.delegation.startReview(child.id);
+    await until(() => runtime.delegation.reviewOf(child.id)?.status === 'done', 'the review to end');
+    await runtime.idle(child.id);
+    expect(parent).toHaveLength(1);
+    const endId = runtime.overlay(child.id)!.messages.find((m) => m.reviewEnd)!.id!;
+    await runtime.reviewEnds.act(child.id, endId, 'close');
+    await until(() => parent.length === 2, 'the one report of how the review ended');
+    expect(parent[1]).toContain('with findings: 3 left open: Finding 1 (Divides by zero.); Finding 2 (Logs a secret.); Finding 3 (No test.)');
+  });
+});
+
 describe('a role started by hand', () => {
   it('runs the typed brief on the role’s agent in this session’s worktree, with no card', async () => {
     const { codex, runtime, project, sessions } = await world();
@@ -549,6 +698,179 @@ describe('a pull request the agent opened itself', () => {
     await workspace.recordRequests(second.id, [{ ...link, number: 13 }]);
     await until(() => runtime.delegation.reviewOf(second.id) !== null, 'the second review to start');
     expect(cards(second.id).filter((c) => c.state === 'open')).toEqual([]);
+  });
+
+  // Matt, 2026-11-29: the review first, then Autopilot; one decision, on the review card.
+  describe('with Autopilot', () => {
+    const failing = (): PullRequest => ({ number: 12, title: 'Add the average', state: 'open', checks: 'failing', failedChecks: [{ name: 'lint', url: 'https://ci/lint' }], review: 'none', url: link.url, headSha: '0123456789abcdef0123456789abcdef01234567', baseBranch: 'main', readiness: 'blocked' }) as PullRequest;
+    async function withAutopilot() {
+      const w = await world();
+      const store = new PullRequestStore(() => 0);
+      w.runtime.watchRequestAttention(store);
+      const session = await w.runtime.start({ agent: 'claude', projectId: w.project.id, prompt: 'Add the average', permission: 'auto' });
+      await w.runtime.idle(session.id);
+      await store.get(session.id, 'k1', async () => ready({ host: 'github' as const, pullRequests: [failing()] }));
+      await w.workspace.recordRequests(session.id, [link]);
+      await until(() => w.cards(session.id).some((c) => c.kind === 'review'), 'the review card');
+      return { ...w, session, card: w.cards(session.id).find((c) => c.kind === 'review')! };
+    }
+
+    it('asks on the review card; ticked, it is on at once, holds through the review’s rounds, then takes over', async () => {
+      const { claude, codex, runtime, workspace, session, card, cards } = await withAutopilot();
+      expect(card.buttons[0]!.toggles).toEqual([
+        { id: 'autopilot', label: 'Then hand it to Autopilot', checked: false },
+        { id: 'merge', label: 'Merge it when it is green', checked: false, under: 'autopilot' },
+      ]);
+      // One decision: Autopilot's own card is not raised beside it.
+      expect(cards(session.id).some((c) => c.kind === 'autopilot')).toBe(false);
+
+      let release: () => void = () => undefined;
+      const reading = new Promise<void>((resolve) => (release = resolve));
+      codex.script = async (turn) => {
+        const tools = turn.options.tools;
+        if (turn.n === 1) {
+          await reading;
+          await tools.postReview({ verdict: 'request_changes', summary: 'One problem.', findings: [{ brief: 'Divides by zero.', priority: 'high', blocking: true }] });
+        } else await tools.postReview({ verdict: 'approve', summary: 'Fixed.', earlier: [{ id: 'f1', status: 'fixed' }], findings: [] });
+        turn.emit({ type: 'message', id: `r${turn.n}`, text: turn.n === 1 ? 'VERDICT: FIX FIRST' : 'VERDICT: NOTHING TO FIX', delta: '', done: true });
+      };
+      const heldWhileAnswering: boolean[] = [];
+      claude.script = (turn) => {
+        if (turn.n === 1) return;
+        heldWhileAnswering.push(runtime.reviewUnderWay(session.id));
+        turn.emit({ type: 'message', id: `a${turn.n}`, text: 'Guarded the division.', delta: '', done: true });
+      };
+      const answered = await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot']);
+      expect(answered.line).toBe('Review started: Critic (Codex · gpt-6.2). Autopilot takes over when it is done');
+      expect(await workspace.autopilot(session.id)).toMatchObject({ number: 12, merge: false, rounds: 0 });
+
+      // The reviewer reads while the author is idle and the checks have failed: Autopilot sends no round of its own.
+      await until(() => codex.turns.length === 1, 'the reviewer to be reading');
+      await runtime.autopilot!.look();
+      const autopilotRounds = () => claude.turns.filter((t) => t.text.startsWith('Autopilot, round'));
+      expect(autopilotRounds()).toEqual([]);
+      release();
+      await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
+      // The author's turn answering the findings came from the review, and did not take Autopilot back.
+      expect(heldWhileAnswering).toEqual([true]);
+      expect((await workspace.autopilot(session.id))?.stopped).toBeUndefined();
+
+      // Over, the author idle: Autopilot steps on what the request shows now, with its own first round.
+      await until(() => autopilotRounds().length === 1, 'Autopilot’s first round');
+      expect(autopilotRounds()[0]!.text).toMatch(/^Autopilot, round 1 of 3: #12/);
+    });
+
+    it('holds until the user decided on the findings, and asking for fixes from the round card does not take it back', async () => {
+      const { claude, codex, runtime, workspace, session, card } = await withAutopilot();
+      codex.script = async (turn) => {
+        if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Two problems.', findings: [{ brief: 'Divides by zero.', priority: 'high', blocking: true }, { brief: 'No test.', priority: 'low', blocking: false }] });
+        else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Still there.', earlier: [{ id: 'f1', status: 'open' }, { id: 'f2', status: 'open' }] });
+        turn.emit({ type: 'message', id: `r${turn.n}`, text: 'VERDICT: FIX FIRST', delta: '', done: true });
+      };
+      claude.script = (turn) => turn.emit({ type: 'message', id: `a${turn.n}`, text: 'Worked on it.', delta: '', done: true });
+      await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'merge']);
+      await until(() => runtime.overlay(session.id)!.messages.some((m) => m.reviewEnd?.state === 'open'), 'the review-end card');
+      await runtime.idle(session.id);
+      // Ended with findings the user has not decided on: still held, so no round and no merge behind the card.
+      expect(runtime.delegation.reviewOf(session.id)?.status).toBe('done');
+      expect(runtime.reviewUnderWay(session.id)).toBe(true);
+      await runtime.autopilot!.look();
+      const autopilotRounds = () => claude.turns.filter((t) => t.text.startsWith('Autopilot, round'));
+      expect(autopilotRounds()).toEqual([]);
+
+      // Both fixes asked for from the round's own card, in one message: a step of the review, Autopilot stays on.
+      const roundId = runtime.overlay(session.id)!.messages.findLast((m) => m.roundFindings)!.id!;
+      await runtime.findingActions.fix(session.id, roundId, ['f1', 'f2']);
+      expect((await workspace.autopilot(session.id))?.stopped).toBeUndefined();
+      expect(runtime.autopilot!.isOn(session.id)).toBe(true);
+      // Nothing is left to decide: the hold is over, and Autopilot takes the request from here.
+      await until(() => !runtime.reviewUnderWay(session.id), 'the hold to end');
+      await runtime.idle(session.id);
+      await until(() => autopilotRounds().length === 1, 'Autopilot’s first round');
+    });
+
+    it('ends the review there when the reviewer is stopped before it finished: the card says why, and Autopilot waits for the user', async () => {
+      const { codex, runtime, workspace, session, card } = await withAutopilot();
+      let release: () => void = () => undefined;
+      const reading = new Promise<void>((resolve) => (release = resolve));
+      codex.script = async () => {
+        await reading;
+      };
+      await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'merge']);
+      await until(() => codex.turns.length === 1, 'the reviewer to be reading');
+      const reviewerId = runtime.delegation.reviewOf(session.id)!.reviewerId;
+      await runtime.stop(reviewerId);
+      release();
+      // Nothing is left marked as reviewing with nobody at work: it ended, pending the user's decision.
+      await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
+      expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ verdict: 'findings', pending: true });
+      await until(() => runtime.overlay(session.id)!.messages.some((m) => m.reviewEnd?.state === 'open'), 'the review-end card');
+      const end = runtime.overlay(session.id)!.messages.find((m) => m.reviewEnd)!;
+      expect(end.reviewEnd!.problem).toMatch(/was stopped before it finished, so the review ended there/);
+      expect(await runtime.reviewStuck(session.id)).toBe(false);
+      // Autopilot is neither stopped nor let loose: it holds until the user decides, then goes on.
+      await runtime.autopilot!.look();
+      expect((await workspace.autopilot(session.id))?.stopped).toBeUndefined();
+      expect(runtime.reviewUnderWay(session.id)).toBe(true);
+      await runtime.reviewEnds.act(session.id, end.id!, 'close');
+      expect(runtime.delegation.reviewOf(session.id)?.pending).toBeUndefined();
+      expect(runtime.reviewUnderWay(session.id)).toBe(false);
+    });
+
+    it('after a restart, a review cut off in its rounds is ended with the reason, and Autopilot still holds', async () => {
+      const { codex, runtime, workspace, session, card, restarted } = await withAutopilot();
+      codex.script = () => new Promise<void>(() => undefined); // reading when Kestrel stops
+      await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'merge']);
+      await until(() => codex.turns.length === 1, 'the reviewer to be reading');
+      await runtime.saveRecordNow(session.id);
+      await runtime.saveRecordNow(runtime.delegation.reviewOf(session.id)!.reviewerId);
+      runtime.autopilot?.stop();
+
+      const next = await restarted();
+      expect(next.delegation.reviewOf(session.id)).toMatchObject({ status: 'done', verdict: 'findings', pending: true });
+      const end = next.overlay(session.id)!.messages.find((m) => m.reviewEnd)!;
+      expect(end.reviewEnd).toMatchObject({ state: 'open', problem: 'Kestrel restarted before the review finished, so it ended there.' });
+      expect(next.reviewUnderWay(session.id)).toBe(true);
+      expect((await workspace.state()).sessions.find((s) => s.id === session.id)!.state).toBe('attention');
+    });
+
+    it('after a restart while a review was being closed, the hold is what was stored and the card it owed is raised', async () => {
+      const { claude, codex, runtime, workspace, session, card, restarted } = await withAutopilot();
+      codex.script = async (turn) => {
+        if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'One problem.', findings: [{ brief: 'Divides by zero.', priority: 'high', blocking: true }] });
+        else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Still there.', earlier: [{ id: 'f1', status: 'open' }] });
+        turn.emit({ type: 'message', id: `r${turn.n}`, text: 'VERDICT: FIX FIRST', delta: '', done: true });
+      };
+      claude.script = (turn) => turn.emit({ type: 'message', id: `a${turn.n}`, text: 'Worked on it.', delta: '', done: true });
+      await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'merge']);
+      await until(() => runtime.overlay(session.id)!.messages.some((m) => m.reviewEnd?.state === 'open'), 'the review-end card');
+      await runtime.idle(session.id);
+      await runtime.saveRecordNow(session.id);
+      runtime.autopilot?.stop();
+      // As stored had Kestrel stopped after "done" was written and before the card was: done, pending, no card.
+      const stored = (await workspace.storedDetail(session.id))!;
+      expect(stored.review).toMatchObject({ status: 'done', pending: true });
+      await workspace.setDetail(session.id, { messages: stored.messages.filter((m) => !m.reviewEnd) });
+      await workspace.setState(session.id, 'done', 'Finished');
+
+      const next = await restarted();
+      // What a restart finds holds Autopilot by itself, and the card the user was owed is there again.
+      expect(next.reviewUnderWay(session.id)).toBe(true);
+      expect(next.overlay(session.id)!.messages.find((m) => m.reviewEnd)?.reviewEnd).toMatchObject({ state: 'open', problem: 'Kestrel restarted while the review was being closed.' });
+      expect((await workspace.state()).sessions.find((s) => s.id === session.id)!.state).toBe('attention');
+    });
+
+    it('answered without a choice about it, or declined, Autopilot is offered on its own card as before', async () => {
+      const first = await withAutopilot();
+      await first.runtime.suggestions.answer(first.session.id, first.card.id, 'skip');
+      await until(() => first.cards(first.session.id).some((c) => c.kind === 'autopilot' && c.state === 'open'), 'the Autopilot offer');
+
+      // A phone draws no ticks and sends none: the review starts, and Autopilot is offered on its own card.
+      const second = await withAutopilot();
+      await second.runtime.suggestions.answer(second.session.id, second.card.id, 'start');
+      await until(() => second.cards(second.session.id).some((c) => c.kind === 'autopilot' && c.state === 'open'), 'the Autopilot offer');
+      expect(await second.workspace.autopilot(second.session.id)).toBeNull();
+    });
   });
 
   it('says so when the reviewer runs on the author’s own agent, and still reviews', async () => {

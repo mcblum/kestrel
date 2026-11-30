@@ -15,7 +15,7 @@ import type { ChatMessage } from '@kestrel/server/model';
 import { countLine, findingAsideKey, findingSubject, priorityMark } from '@kestrel/server/findings';
 import { openFindings, reviewEndDecided, reviewEndLine, shownReviewEnd, type PendingChoices, type ReviewEnd } from '@kestrel/server/round-findings';
 import { actOnFinding } from '../asides.ts';
-import { OPEN_REVIEW, openReview, reviewEndActions } from '../reviewLinks.ts';
+import { askToFixLabel, OPEN_REVIEW, openReview, reviewEndActions } from '../reviewLinks.ts';
 import { wantsNewTab } from '../route.ts';
 import { AsideStart } from './AsideStart.tsx';
 import { bringBackCard, useApp } from '../store.ts';
@@ -90,7 +90,7 @@ function Dock({ sessionId, cardId, end, messages }: { sessionId: string; cardId:
       <div className="suggestion-buttons">
         {findings.length > 0 && (
           <button type="button" className="suggestion-primary" disabled={busy || picked.length === 0} onClick={() => void choose({ asked: picked }, () => run(() => reviewEndActions.fix(sessionId, cardId, picked, reviewEndDecided(messages, end, { ...pending, asked: [...(pending.asked ?? []), ...picked] }))))}>
-            {picked.length === 0 ? 'Ask to fix the chosen' : `Ask to fix ${picked.length === 1 ? 'the chosen one' : `these ${picked.length}`}`}
+            {askToFixLabel(picked.length)}
           </button>
         )}
         <button type="button" className="suggestion-quiet" onClick={(e) => openReview(end.reviewerId, end.at, wantsNewTab(e))}>

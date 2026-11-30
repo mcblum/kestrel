@@ -37,6 +37,17 @@ export interface SuggestionToggle {
   id: string;
   label: string;
   checked: boolean;
+  /**
+   * The id of another choice of the same group this one belongs under (the review card's Merge it when it is green,
+   * under Then hand it to Autopilot): drawn indented, and neither tickable nor sent while that one is not ticked.
+   */
+  under?: string;
+}
+
+/** The ids an answer sends from a group of choices: the ticked ones, less any whose `under` is not ticked. */
+export function tickedChoices<T extends SuggestionToggle>(choices: readonly T[], on: (choice: T) => boolean): string[] {
+  const ticked = new Set(choices.filter(on).map((c) => c.id));
+  return choices.filter((c) => ticked.has(c.id) && (!c.under || ticked.has(c.under))).map((c) => c.id);
 }
 
 /**

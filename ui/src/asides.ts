@@ -7,7 +7,7 @@
 import { createContext, useContext } from 'react';
 import type { Session } from '@kestrel/server/model';
 import type { AsideSubject } from '@kestrel/server/asides';
-import { reviewEndDecided, reviewEndsOf } from '@kestrel/server/round-findings';
+import { reviewEndDecided, reviewEndsOf, type PendingChoices } from '@kestrel/server/round-findings';
 import { act, appStore, bringBackCard, call, putAwayCard } from './store.ts';
 
 /** What the session page gives the cards in its conversation. */
@@ -44,14 +44,23 @@ export async function openAside(sessionId: string, request: AsideRequest): Promi
 }
 
 /** One finding action (server: finding-actions.ts). True when it went; a refusal is shown by `act`. */
-export async function actOnFinding(sessionId: string, cardId: string, findingId: string, action: 'answer' | 'fix' | 'dismiss' | 'restore', text?: string): Promise<boolean> {
+export function actOnFinding(sessionId: string, cardId: string, findingId: string, action: 'answer' | 'fix' | 'dismiss' | 'restore', text?: string): Promise<boolean> {
+  const pending = action === 'fix' ? { asked: [findingId] } : action === 'dismiss' ? { dismissed: [findingId] } : null;
+  return postFindings(sessionId, cardId, pending, { findingId, action, ...(text !== undefined ? { text } : {}) });
+}
+
+/** Ask, in one message, for several of a round card's findings to be fixed (Matt, 2026-11-29). True when it went. */
+export function askToFixFindings(sessionId: string, cardId: string, findingIds: readonly string[]): Promise<boolean> {
+  return postFindings(sessionId, cardId, { asked: findingIds }, { findingIds, action: 'fix' });
+}
+
+async function postFindings(sessionId: string, cardId: string, pending: PendingChoices | null, body: Record<string, unknown>): Promise<boolean> {
   // A fix asked for or a dismissal that leaves a review-end card about this round with nothing to decide: that card
   // goes at once, as the server closes it (`reviewEndDecided`), and comes back if this is refused.
   const messages = appStore.get().details.get(sessionId)?.messages ?? [];
-  const pending = action === 'fix' ? { asked: [findingId] } : action === 'dismiss' ? { dismissed: [findingId] } : null;
   const leaving = pending ? reviewEndsOf(messages, cardId).filter(({ end }) => reviewEndDecided(messages, end, pending)).map((c) => c.id) : [];
   for (const id of leaving) putAwayCard(id);
-  const done = await act(() => call(`/api/sessions/${encodeURIComponent(sessionId)}/findings`, { method: 'POST', body: JSON.stringify({ cardId, findingId, action, ...(text !== undefined ? { text } : {}) }) }).then(() => true));
+  const done = await act(() => call(`/api/sessions/${encodeURIComponent(sessionId)}/findings`, { method: 'POST', body: JSON.stringify({ cardId, ...body }) }).then(() => true));
   if (done !== true) for (const id of leaving) bringBackCard(id);
   return done === true;
 }

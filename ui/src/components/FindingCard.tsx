@@ -35,6 +35,8 @@ interface Props {
   review?: { reviewerId: string; at?: string };
   /** Shown for the record only (a round of a rounds review the reviewer and the author passed between them): no actions, no answer box, no sidebar. */
   readOnly?: boolean;
+  /** A rounds card with several findings to choose from: whether this one is chosen to be fixed, in one message with the others. */
+  choice?: { chosen: boolean; onToggle: () => void; disabled: boolean };
   /** A pull-request review's draft: change the finding before posting. Absent once posted, and on a rounds card. */
   onChange?: (next: Finding) => void;
   disabled?: boolean;
@@ -197,6 +199,9 @@ export const FindingCard = memo(function FindingCard(props: Props) {
   return (
     <li className="finding">
       <div className="finding-title">
+        {props.choice && !finding.fixAsked && (
+          <input type="checkbox" className="finding-choice" aria-label={`Ask to fix finding ${number ?? ''}`.trim()} checked={props.choice.chosen} disabled={props.choice.disabled} onChange={props.choice.onToggle} />
+        )}
         <span className={`finding-priority ${priority.kind}`} title={`${priority.label} priority`}>
           {priority.label}
         </span>

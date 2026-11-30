@@ -23,6 +23,7 @@ describe('a session route as an operation of the list', () => {
     ['autopilot', { on: true, merge: true }, 'autopilot.set', { sessionId: 's1', on: true, merge: true }],
     ['autopilot', { on: true, watch: true }, 'autopilot.set', { sessionId: 's1', on: true, watch: true }],
     ['findings', { cardId: 'c1', findingId: 'f1', action: 'dismiss' }, 'findings.act', { sessionId: 's1', cardId: 'c1', findingId: 'f1', action: 'dismiss' }],
+    ['findings', { cardId: 'c1', findingIds: ['f1', 'f3'], action: 'fix' }, 'findings.act', { sessionId: 's1', cardId: 'c1', findingIds: ['f1', 'f3'], action: 'fix' }],
     ['review-end', { cardId: 'c1', action: 'fix', findingIds: ['f1'] }, 'reviewEnd.act', { sessionId: 's1', cardId: 'c1', action: 'fix', findingIds: ['f1'] }],
     ['review-reply', { cardId: 'c1', verdict: 'approve' }, 'review.post', { sessionId: 's1', cardId: 'c1', verdict: 'approve' }],
     ['suggestions/g1/dismiss', {}, 'suggestion.dismiss', { sessionId: 's1', suggestionId: 'g1' }],

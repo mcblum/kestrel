@@ -30,9 +30,37 @@ export function turnReports(c: ReportCandidates): { to: string; as: ReportRole }
   );
 }
 
+/** A turn that ended, as those who might hear of it see it. */
+export interface EndedTurn {
+  /** The user started it by writing in the session. */
+  byUser: boolean;
+  /**
+   * It was a step of a review of the session's own work that is still under way (`reviewPhase` in
+   * shared/worktree-guests.ts): answering a round of findings, a fix asked for from a findings card or the
+   * review-end card, or any other turn while the review runs.
+   */
+  inReview?: boolean;
+}
+
 /**
  * Whether a delegate parent hears that its child's turn ended. A turn the user started by writing in
- * the child is theirs: the parent did not ask for it and is not woken by it (Matt, 2026-11-18). The
- * delegated work itself, news from other sessions, and a turn someone asked for all report.
+ * the child is theirs: the parent did not ask for it and is not woken by it (Matt, 2026-11-18). A turn
+ * while a review of the child's work is under way is a step of that review, not news: the parent hears
+ * once, when the review is over (`reviewOverReports`; Matt, 2026-11-29). The delegated work itself, news
+ * from other sessions, and a turn someone asked for all report.
  */
-export const parentHears = (turn: { byUser: boolean }): boolean => !turn.byUser;
+export const parentHears = (turn: EndedTurn): boolean => !turn.byUser && !turn.inReview;
+
+/**
+ * Whether the waits on a session (`wait_for`) end with this turn. Not while a review of its work is under
+ * way: the session is not finished in any sense a waiter means, and the review's end releases them, once,
+ * with how it ended (`reviewOverReports`). Askers (`ask_session`) always hear the turn they asked for.
+ */
+export const waitsEnd = (turn: Pick<EndedTurn, 'inReview'>): boolean => !turn.inReview;
+
+/**
+ * Who hears that a review of a session's own work is over: its delegate parent and whoever waited on it,
+ * once each, whether or not the turn it ended with was the user's (a fix asked for from a card is). One
+ * report for the whole review, never one per round or per finding.
+ */
+export const reviewOverReports = (c: Omit<ReportCandidates, 'askers'>): { to: string; as: ReportRole }[] => turnReports({ askers: [], ...c });

@@ -992,6 +992,29 @@ describe('the day’s desk changes on a phone (2026-11-24)', () => {
       await d.settle();
       expect(d.fakes[agent].turns.length).toBe(turns + 1);
     });
+
+    it('asks for several findings of a round card to be fixed in one message, with no review-end card (2026-11-29)', async () => {
+      const d = await desk();
+      const session = await d.start(agent);
+      await d.settle();
+      const findings = [...ROUND.findings, { id: 'f3', brief: 'A log line says too much.', priority: 'medium' as const, blocking: false, refs: [] }];
+      d.runtime.showCard(session.id, { type: 'card', id: 'round-1', roundFindings: { ...ROUND, verdict: 'clean', findings } });
+      const turns = d.fakes[agent].turns.length;
+      // An unknown id, and a request naming its findings wrongly, send nothing.
+      expect(await d.ask('findings.act', { sessionId: session.id, cardId: 'round-1', findingIds: ['f1', 'f9'], action: 'fix' })).toEqual({ ok: false, reason: 'That card has no such finding.' });
+      expect(await d.ask('findings.act', { sessionId: session.id, cardId: 'round-1', findingIds: ['f1'], action: 'dismiss' })).toEqual({ ok: false, reason: 'Only a fix can name several findings: name one with findingId.' });
+      // f2 dismissed: passed over; f1 and f3 go in one message.
+      await d.ok('findings.act', { sessionId: session.id, cardId: 'round-1', findingId: 'f2', action: 'dismiss' });
+      const answer = await d.ok('findings.act', { sessionId: session.id, cardId: 'round-1', findingIds: ['f1', 'f2', 'f3'], action: 'fix' });
+      expect(answer.findings.map((f: { id: string; fixAsked?: boolean; dismissed?: boolean }) => [f.id, f.fixAsked ?? false, f.dismissed ?? false])).toEqual([['f1', true, false], ['f2', false, true], ['f3', true, false]]);
+      await d.settle();
+      expect(d.fakes[agent].turns.length).toBe(turns + 1);
+      expect(d.fakes[agent].turns.at(-1)!.text).toContain("Please fix these 2 findings from Astra's review");
+      // One alone, as before; and all already asked for is refused with the reason.
+      expect(await d.ask('findings.act', { sessionId: session.id, cardId: 'round-1', findingIds: ['f1', 'f3'], action: 'fix' })).toEqual({ ok: false, reason: 'A fix was asked for already for each of those.' });
+      await d.settle();
+      expect(d.fakes[agent].turns.length).toBe(turns + 1);
+    });
   });
 
   it('the action lists are the routes’ own', () => {

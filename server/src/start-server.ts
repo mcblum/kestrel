@@ -210,6 +210,8 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   workspace.onChange(adoptNow);
   adoptNow();
   const interrupted = await runtime.recoverAfterRestart();
+  // A review of a session's own work that the last run left in its rounds, or closing: ended, or its card raised. Not waited for.
+  void runtime.delegation.recoverReviews().catch((error: unknown) => console.error('[kestrel] could not recover the reviews under way', error));
   // Each agent's plan usage, asked once now so Settings → Usage has it before any turn runs. Not waited for.
   if (!fake) void runtime.askPlanUsage();
   // Worktree folders removed by hand since the last run: their sessions say so, then their

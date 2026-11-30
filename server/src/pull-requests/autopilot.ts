@@ -19,6 +19,8 @@ export const LOOK_EVERY_MS = 30_000;
 export const AUTOPILOT_LOOK_MS = 300;
 
 export const USER_TOOK_OVER = 'You sent a message, so it is yours again';
+/** Said when it is turned on while a review of the session's work is under way: it holds until that is done. */
+export const AFTER_REVIEW = 'It waits while the review of this work goes on, and takes over when that is done.';
 
 export type AutopilotSession = Pick<SessionView, 'id' | 'state' | 'note' | 'title'> & Partial<Pick<SessionView, 'stopped' | 'hostId' | 'autopilot' | 'worktreePath' | 'request'>>;
 
@@ -37,6 +39,13 @@ export interface AutopilotDeps {
   notice(sessionId: string, text: string, tone: 'info' | 'warning'): void;
   /** Whether a commit is one this session's worktree has (made here); false when a person pushed it. */
   madeHere(session: AutopilotSession, sha: string): Promise<boolean>;
+  /**
+   * Whether a review of the session's own work is under way (agreed, starting, or in its rounds): it holds
+   * until that is over (`StepInput.reviewing`). Read from the review's own record each look, never kept here.
+   */
+  reviewing?(sessionId: string): boolean | Promise<boolean>;
+  /** Whether that review cannot go on by itself (its reviewer, or the author's answer, failed or was stopped): Autopilot stops and says so. */
+  reviewStuck?(sessionId: string): Promise<boolean>;
   onChange(listener: () => void): () => void;
   /** Have the PR store keep the pipeline on `sha` of `base` current for the session (the same one again changes nothing). */
   watchPipeline?(sessionId: string, base: string, sha: string): Promise<void> | void;
@@ -125,7 +134,7 @@ export class Autopilot {
     const fixing = isWanted(was) && was.waiting && was.round && was.fixing ? was.fixing : null;
     const where = requestNumber(hostTerms(lookup?.state === 'ready' ? lookup.value.host : null), known);
     if (fixing) this.deps.notice(session.id, `Autopilot is looking after ${where}, opened to fix ${pipelineName(fixing.base)} after ${fixing.request}.`, 'info');
-    else this.deps.notice(session.id, `Autopilot is on: ${autopilotText(record).replace(/^On: |^On, /, '')}. Send a message to take over.`, 'info');
+    else this.deps.notice(session.id, `Autopilot is on: ${autopilotText(record).replace(/^On: |^On, /, '')}.${(await this.deps.reviewing?.(session.id)) ? ` ${AFTER_REVIEW}` : ''} Send a message to take over.`, 'info');
     this.soon();
     return record;
   }
@@ -191,6 +200,11 @@ export class Autopilot {
     return this.on.has(sessionId) ? this.turnOff(sessionId, USER_TOOK_OVER) : Promise.resolve();
   }
 
+  /** Something it holds for changed outside what it listens to (a review of the session's work ended): look soon. */
+  nudge(): void {
+    this.soon();
+  }
+
   /** Look now (tests), and wait for it. */
   look(): Promise<void> {
     if (this.running) {
@@ -249,8 +263,11 @@ export class Autopilot {
       if (w) await this.deps.watchPipeline?.(session.id, w.base, w.sha);
       const pipeline = w ? this.deps.pipeline?.(session.id, w.base, w.sha) : undefined;
       const head = !w && lookup?.state === 'ready' ? lookup.value.pullRequests.find((p) => p.number === record.number)?.headSha : undefined;
-      const foreignPush = !record.round && !!head && record.head?.sha !== head ? !(await this.deps.madeHere(session, head)) : false;
-      const step = autopilotStep({ record, lookup, attention, idle: isIdle(session), failed: session.state === 'interrupted' || session.stopped === true, foreignPush, ...(pipeline ? { pipeline } : {}), now: this.now() });
+      // While a review of its work is under way the author pushes its answers: what is pushed then is not asked about.
+      const reviewing = (await this.deps.reviewing?.(session.id)) === true;
+      const reviewStuck = reviewing && (await this.deps.reviewStuck?.(session.id)) === true;
+      const foreignPush = !reviewing && !record.round && !!head && record.head?.sha !== head ? !(await this.deps.madeHere(session, head)) : false;
+      const step = autopilotStep({ record, lookup, attention, idle: isIdle(session), failed: session.state === 'interrupted' || session.stopped === true, foreignPush, reviewing, reviewStuck, ...(pipeline ? { pipeline } : {}), now: this.now() });
       if (step.record !== record) await this.deps.save(session.id, step.record);
       if (w && !step.record.watching) this.deps.unwatchPipeline?.(session.id);
       await this.act(session, step.act, step.record);

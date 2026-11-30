@@ -9,11 +9,17 @@
 // conversation, and each finding can be answered, sent to be fixed, dismissed, or talked over in a
 // sidebar at any time. "Open the review" opens the reviewer's conversation where the round ended.
 // The card is server data from the conversation; every action goes to the server and comes back in it.
-import { memo, useState } from 'react';
+// With two findings or more still to decide and no review-end card above the message box for it (a review that
+// ended clean with notes, or that card put away or replaced), the findings can be chosen and asked for in one
+// message, as on that card (Matt, 2026-11-29: one message naming them all, never one per finding).
+import { memo, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, ExternalLink, Eye } from 'lucide-react';
 import { countLine } from '@kestrel/server/findings';
-import { earlierText, roundNumbered, type RoundFindings } from '@kestrel/server/round-findings';
-import { OPEN_REVIEW, openReview } from '../reviewLinks.ts';
+import type { Finding } from '@kestrel/server/findings';
+import { earlierText, roundNumbered, shownReviewEnd, type RoundFindings } from '@kestrel/server/round-findings';
+import { askToFixFindings } from '../asides.ts';
+import { askToFixLabel, OPEN_REVIEW, openReview } from '../reviewLinks.ts';
+import { useApp } from '../store.ts';
 import { wantsNewTab } from '../route.ts';
 import { FindingCard } from './FindingCard.tsx';
 import { Markdown } from './Markdown.tsx';
@@ -57,9 +63,38 @@ export const RoundFindingsCard = memo(function RoundFindingsCard(props: Props) {
   return props.round.final ? <FinalRound {...props} /> : <PassedRound {...props} />;
 });
 
+/**
+ * Choosing several of a final round's findings and asking for them in one message. Off (null) on a card read only,
+ * with fewer than two to decide, or while the review-end card about this round is above the message box: it is the
+ * place to choose then. A click shows at once; the server's card says it after, or a refusal undoes it.
+ */
+function useFixChoice(sessionId: string, cardId: string, findings: readonly Finding[], off: boolean) {
+  const docked = useApp((s) => {
+    const shown = shownReviewEnd(s.details.get(sessionId)?.messages);
+    return shown !== null && shown.end.card === cardId && !s.putAway.has(shown.id);
+  });
+  const [asked, setAsked] = useState<readonly string[]>([]);
+  const open = useMemo(() => findings.filter((f) => !f.dismissed && !f.fixAsked && !asked.includes(f.id)), [findings, asked]);
+  // What blocks is chosen to begin with, as on the review-end card.
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(open.filter((f) => f.blocking).map((f) => f.id)));
+  const [busy, setBusy] = useState(false);
+  if (off || docked || open.length < 2) return { asked, choice: null };
+  const picked = open.filter((f) => chosen.has(f.id)).map((f) => f.id);
+  const send = async () => {
+    setBusy(true);
+    setAsked((was) => [...was, ...picked]);
+    await askToFixFindings(sessionId, cardId, picked);
+    setAsked([]);
+    setBusy(false);
+  };
+  const toggle = (id: string) => setChosen((was) => (was.has(id) ? new Set([...was].filter((x) => x !== id)) : new Set([...was, id])));
+  return { asked, choice: { picked, busy, send, of: (id: string) => ({ chosen: chosen.has(id), onToggle: () => toggle(id), disabled: busy }) } };
+}
+
 /** The findings as they stand at the end of the review: the full card, with every finding's actions. */
 function FinalRound({ round, sessionId, cardId, readOnly = false }: Props & { readOnly?: boolean }) {
-  const { shown, numberOf } = roundNumbered(round.findings);
+  const { asked, choice } = useFixChoice(sessionId, cardId, round.findings, readOnly);
+  const { shown, numberOf } = roundNumbered(asked.length > 0 ? round.findings.map((f) => (asked.includes(f.id) ? { ...f, fixAsked: true } : f)) : round.findings);
   const fateOf = new Map((round.earlier ?? []).map((e) => [e.id, e]));
   // What became of the round before's findings that are not on this card: fixed or withdrawn.
   const settled = (round.earlier ?? []).filter((e) => e.status === 'fixed' || e.status === 'withdrawn');
@@ -99,9 +134,16 @@ function FinalRound({ round, sessionId, cardId, readOnly = false }: Props & { re
           <ul className="review-reply-findings">
             {shown.map((f) => {
               const fate = fateOf.get(f.id);
-              return <FindingCard key={f.id} finding={f} number={numberOf.get(f.id)} sessionId={sessionId} cardId={cardId} kind="rounds" review={review} readOnly={readOnly} {...(fate ? { note: earlierText(fate) } : {})} />;
+              return <FindingCard key={f.id} finding={f} number={numberOf.get(f.id)} sessionId={sessionId} cardId={cardId} kind="rounds" review={review} readOnly={readOnly} {...(fate ? { note: earlierText(fate) } : {})} {...(choice && !f.dismissed ? { choice: choice.of(f.id) } : {})} />;
             })}
           </ul>
+          {choice && (
+            <div className="suggestion-buttons">
+              <button type="button" className="suggestion-primary" disabled={choice.busy || choice.picked.length === 0} onClick={() => void choice.send()}>
+                {askToFixLabel(choice.picked.length)}
+              </button>
+            </div>
+          )}
         </>
       )}
     </div>

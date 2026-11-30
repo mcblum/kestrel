@@ -132,7 +132,7 @@ function actionRoute({ parts, body, sessionId }: Asked): Mapped | null {
     case 'review-reply':
       return { op: 'review.post', args: { sessionId, ...given(body, ['cardId', 'verdict', 'summary', 'findings', 'withoutComment']) }, shape: (result) => ({ status: 200, body: field(result, 'review') }) };
     case 'findings':
-      return { op: 'findings.act', args: { sessionId, ...given(body, ['cardId', 'findingId', 'action', 'text']) }, shape: asIs };
+      return { op: 'findings.act', args: { sessionId, ...given(body, ['cardId', 'findingId', 'findingIds', 'action', 'text']) }, shape: asIs };
     case 'review-end':
       return { op: 'reviewEnd.act', args: { sessionId, ...given(body, ['cardId', 'action', 'findingIds']) }, shape: asIs };
     case 'tags':

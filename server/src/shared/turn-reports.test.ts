@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parentHears, turnReports } from './turn-reports.ts';
+import { parentHears, reviewOverReports, turnReports, waitsEnd } from './turn-reports.ts';
 
 describe('who is told that a turn ended', () => {
   it('tells each role when they are different sessions', () => {
@@ -32,5 +32,14 @@ describe('who is told that a turn ended', () => {
   it('a turn the user started in the child does not report to its parent; any other turn does', () => {
     expect(parentHears({ byUser: true })).toBe(false);
     expect(parentHears({ byUser: false })).toBe(true);
+  });
+
+  it('holds a parent and waiters while a review of the session\'s own work is under way, and tells them once when it is over (Matt, 2026-11-29)', () => {
+    expect(parentHears({ byUser: false, inReview: true })).toBe(false);
+    expect(parentHears({ byUser: false, inReview: false })).toBe(true);
+    expect(waitsEnd({ inReview: true })).toBe(false);
+    expect(waitsEnd({})).toBe(true);
+    expect(reviewOverReports({ parent: 'p', waiters: ['w', 'p'] })).toEqual([{ to: 'p', as: 'parent' }, { to: 'w', as: 'waiter' }]);
+    expect(reviewOverReports({ parent: null, waiters: [] })).toEqual([]);
   });
 });

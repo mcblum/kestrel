@@ -6,7 +6,7 @@
 // reviewer never writes. Pure and browser-safe: the rule and the words.
 import type { Role } from './who-does-what.ts';
 import { checkFindings, type Finding } from './findings.ts';
-import type { EarlierFinding } from './round-findings.ts';
+import { reviewEndId, roundNumbered, type EarlierFinding } from './round-findings.ts';
 import { ROLE_LABEL } from './who-does-what.ts';
 import { DEFAULT_REVIEW_ROUNDS } from './review-rounds.ts';
 
@@ -88,6 +88,17 @@ export interface Review {
   said?: string;
   /** The message id of the last round's findings card in the author's conversation. */
   lastCard?: string;
+  /**
+   * Its delegate parent and waiters are owed one report of how it ended (`reviewPhase`), set when it starts and
+   * dropped once that report is sent. Absent on a review from before 2026-11-29, which is never reported again.
+   */
+  reportOwed?: true;
+  /**
+   * It ended with findings (or was cut short) and the user has not decided on them yet: set in the same write as
+   * `done`, before anything else is done to close it, and dropped once its review-end card is closed. So what is
+   * stored never says "over" before the user was shown what it found, whatever happens in between (a restart).
+   */
+  pending?: true;
 }
 
 /** A round's findings as the reviewer hands them over, before Kestrel passes them on. */
@@ -112,7 +123,45 @@ export function sanitizeReview(value: unknown): Review | null {
   const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
   if (typeof v.reviewerId !== 'string' || typeof v.round !== 'number') return null;
   const status = v.status === 'answering' || v.status === 'done' ? v.status : 'reviewing';
-  return { reviewerId: v.reviewerId, reviewer: typeof v.reviewer === 'string' ? v.reviewer : 'The reviewer', round: v.round, rounds: typeof v.rounds === 'number' ? v.rounds : REVIEW_ROUNDS, status, ...(v.verdict === 'clean' || v.verdict === 'findings' ? { verdict: v.verdict } : {}), ...(typeof v.summary === 'string' ? { summary: v.summary } : {}), ...(v.comment === true ? { comment: true } : {}), ...(sanitizeHanded(v.handed) ? { handed: sanitizeHanded(v.handed)! } : {}), ...(typeof v.asked === 'number' ? { asked: v.asked } : {}), ...(typeof v.said === 'string' ? { said: v.said } : {}), ...(typeof v.lastCard === 'string' ? { lastCard: v.lastCard } : {}) };
+  return { reviewerId: v.reviewerId, reviewer: typeof v.reviewer === 'string' ? v.reviewer : 'The reviewer', round: v.round, rounds: typeof v.rounds === 'number' ? v.rounds : REVIEW_ROUNDS, status, ...(v.verdict === 'clean' || v.verdict === 'findings' ? { verdict: v.verdict } : {}), ...(typeof v.summary === 'string' ? { summary: v.summary } : {}), ...(v.comment === true ? { comment: true } : {}), ...(sanitizeHanded(v.handed) ? { handed: sanitizeHanded(v.handed)! } : {}), ...(typeof v.asked === 'number' ? { asked: v.asked } : {}), ...(typeof v.said === 'string' ? { said: v.said } : {}), ...(typeof v.lastCard === 'string' ? { lastCard: v.lastCard } : {}), ...(v.reportOwed === true ? { reportOwed: true } : {}), ...(v.pending === true && status === 'done' ? { pending: true } : {}) };
+}
+
+/**
+ * Where a review of a session's own work stands for those who hear of the session's turns (Matt, 2026-11-29: an
+ * orchestrator was woken by every round of its child's review, to say nothing was new). `under-way`: the reviewer
+ * is at work, the author is answering a round, or the review ended with findings and its review-end card is still
+ * open, so the user has not decided on them yet; a turn now is a step of it. `over`: it ended and the user decided
+ * (or nothing was left to decide), and the one report is still owed: it goes when the author is not working.
+ * `none`: no review, one whose report was sent, or one stuck with no reviewer at work, which never strands anyone.
+ */
+export type ReviewPhase = 'none' | 'under-way' | 'over';
+
+export function reviewPhase(review: Pick<Review, 'status' | 'reviewerId' | 'reportOwed'> | null | undefined, messages: readonly { id?: string; reviewEnd?: { state: 'open' | 'closed' } }[], reviewerAtWork: boolean): ReviewPhase {
+  if (!review?.reportOwed) return 'none';
+  if (review.status === 'answering') return 'under-way';
+  if (review.status === 'reviewing') return reviewerAtWork ? 'under-way' : 'none';
+  return messages.find((m) => m.id === reviewEndId(review.reviewerId))?.reviewEnd?.state === 'open' ? 'under-way' : 'over';
+}
+
+/** "Finding 2 (A name is unclear.)": a finding named in a report. */
+const namedFinding = (f: Finding, number: number | undefined): string => `Finding ${number ?? '?'} (${f.brief.length > 80 ? `${f.brief.slice(0, 79)}…` : f.brief})`;
+
+/**
+ * How a review ended, in the words its author's delegate parent and waiters are told once it is over: clean, or
+ * what became of each finding of its last round (sent to be fixed, dismissed, left open).
+ */
+export function reviewOutcome(review: Pick<Review, 'reviewer' | 'round' | 'verdict'>, findings: readonly Finding[]): string {
+  const rounds = review.round === 1 ? '1 round' : `${review.round} rounds`;
+  const head = `the review of its work by ${review.reviewer} is over (${rounds})`;
+  const { shown, numberOf } = roundNumbered(findings);
+  const kept = shown.filter((f) => !f.dismissed);
+  const list = (fs: readonly Finding[]) => fs.map((f) => namedFinding(f, numberOf.get(f.id))).join('; ');
+  if (review.verdict === 'clean') return `${head}: nothing must change${kept.length > 0 ? `; it left ${kept.length === 1 ? '1 finding that does' : `${kept.length} findings that do`} not block` : ''}.`;
+  const fixing = kept.filter((f) => f.fixAsked);
+  const open = kept.filter((f) => !f.fixAsked);
+  const dismissed = findings.length - kept.length;
+  const parts = [fixing.length > 0 ? `the user asked for ${fixing.length === 1 ? 'one' : fixing.length} to be fixed, and it worked on ${fixing.length === 1 ? 'it' : 'them'}: ${list(fixing)}` : '', open.length > 0 ? `${open.length} left open: ${list(open)}` : '', dismissed > 0 ? `${dismissed} dismissed by the user` : ''].filter(Boolean);
+  return `${head} with findings${parts.length > 0 ? `: ${parts.join('. ')}` : ''}. They warn and never block.`;
 }
 
 const VERDICT_CLEAN = 'VERDICT: NOTHING TO FIX';

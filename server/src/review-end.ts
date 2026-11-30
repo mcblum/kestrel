@@ -25,6 +25,8 @@ export interface ReviewEndHost {
   stateOf(sessionId: string): Promise<{ state: SessionState; note?: string } | null>;
   /** The card no longer needs the user: the session reads as finished. */
   settle(sessionId: string): Promise<void>;
+  /** The card closed: the review may be over, and whoever is owed its one report hears (delegation.ts `reviewOver`). */
+  closed?(sessionId: string): Promise<void>;
 }
 
 export class ReviewEndActions {
@@ -58,6 +60,7 @@ export class ReviewEndActions {
     // Carrying on is the user acting on what they were told to look at: the session no longer needs them for it.
     const now = await this.host.stateOf(sessionId);
     if (now?.state === 'attention' && now.note === REVIEW_END_NOTE) await this.host.settle(sessionId);
+    await this.host.closed?.(sessionId);
     return next;
   }
 

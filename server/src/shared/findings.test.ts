@@ -2,7 +2,7 @@
 // and the sidebar's pure rules (asides.ts).
 import { describe, expect, it } from 'vitest';
 import { asideBrief, asideConclusion, asidePlaceholder, asideRefusal, asideTitle, checkSubject, pointSummary, sameAside, sanitizeAside } from './asides.ts';
-import { checkFindings, countLine, findingAsideKey, findingSubject, START_FINDING_ASIDE, findingSummary, findingText, freshFindings, numberedFindings, openQuestion, QUESTION_MAX, type Finding } from './findings.ts';
+import { checkFindings, countLine, FINDING_IDS_MAX, findingTargetsProblem, findingAsideKey, findingSubject, START_FINDING_ASIDE, findingSummary, findingText, freshFindings, numberedFindings, openQuestion, QUESTION_MAX, type Finding } from './findings.ts';
 import { editedFindings } from './review-reply.ts';
 import { answerMessage, fixMessage, roundFindingsText, roundNotice, roundVerdict } from './round-findings.ts';
 
@@ -142,5 +142,19 @@ describe('priority', () => {
     expect(countLine([finding({ priority: 'low' }), finding({ priority: 'high', blocking: true }), finding({ priority: 'high' })])).toBe('3 findings: 2 high, 1 low · 1 blocks');
     expect(countLine([])).toBe('0 findings');
     expect(findingText(finding({ priority: 'high', blocking: true }))).toBe('High priority · Blocks. It drops the draft.');
+  });
+});
+
+describe('which findings one action names (findingTargetsProblem; Matt, 2026-11-29)', () => {
+  it('takes findingId alone for any action, and findingIds for a fix only, 1 to FINDING_IDS_MAX, never both', () => {
+    expect(findingTargetsProblem('dismiss', 'f1', undefined)).toBeNull();
+    expect(findingTargetsProblem('fix', undefined, ['f1', 'f2'])).toBeNull();
+    expect(findingTargetsProblem('fix', undefined, Array.from({ length: FINDING_IDS_MAX }, (_, i) => `f${i}`))).toBeNull();
+    expect(findingTargetsProblem('fix', undefined, undefined)).toBe('Name the finding with findingId.');
+    expect(findingTargetsProblem('fix', 'f1', ['f2'])).toBe('Name one finding with findingId, or several with findingIds, not both.');
+    expect(findingTargetsProblem('restore', undefined, ['f1'])).toBe('Only a fix can name several findings: name one with findingId.');
+    expect(findingTargetsProblem('fix', undefined, [])).toBe(`findingIds must name 1 to ${FINDING_IDS_MAX} findings.`);
+    expect(findingTargetsProblem('fix', undefined, Array.from({ length: FINDING_IDS_MAX + 1 }, (_, i) => `f${i}`))).toBe(`findingIds must name 1 to ${FINDING_IDS_MAX} findings.`);
+    expect(findingTargetsProblem('fix', undefined, 'f1')).toBe(`findingIds must name 1 to ${FINDING_IDS_MAX} findings.`);
   });
 });

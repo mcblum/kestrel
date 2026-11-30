@@ -35,7 +35,7 @@ import { githubCommands } from './pull-requests/github.ts';
 import { gitlabCommands } from './pull-requests/gitlab.ts';
 import { REVIEW_KIND, reviewKind } from './suggestions/review-kind.ts';
 import type { RequestLink } from './model.ts';
-import { REVIEW_ASKED, REVIEW_STARTS, type Guest } from './shared/worktree-guests.ts';
+import { REVIEW_ASKED, REVIEW_STARTS, type Guest, type Review } from './shared/worktree-guests.ts';
 import { presetSummary, type RoleRun } from './shared/who-does-what.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -105,7 +105,7 @@ import { Autopilot } from './pull-requests/autopilot.ts';
 import { mergeWhenGreen } from './pull-requests/merge-api.ts';
 import type { AutopilotChoice } from './pull-requests/create-api.ts';
 import { AUTOPILOT_KIND, autopilotKind } from './suggestions/autopilot-kind.ts';
-import { isWanted } from './shared/autopilot.ts';
+import { isWanted, type AutopilotPrefs } from './shared/autopilot.ts';
 import { pipelineKey, type PullRequestStore } from './pull-requests/store.ts';
 import { unavailable } from './shared/sourced.ts';
 import { requestAttention } from './shared/request-attention.ts';
@@ -170,6 +170,9 @@ export type { ContextShown, ModelList } from './runtime/agent-info.ts';
 export type { ReplyOptions } from './runtime/turns.ts';
 export type { StartRequest } from './runtime/bring-up.ts';
 export { titleFrom, noteFromText };
+
+/** How long a review the Create form asked to start right after its request is waited for before Autopilot stops holding for it. */
+export const REVIEW_COMING_MS = 2 * 60_000;
 
 export class SessionRuntime implements McpSessions {
   private readonly records = new Map<string, Live>();
@@ -340,15 +343,18 @@ export class SessionRuntime implements McpSessions {
     this.findingActions = new FindingActions({
       messages: (id) => this.records.get(id)?.messages ?? [],
       showCard: (id, card) => this.showCard(id, card),
-      send: (id, text) => this.reply(id, text),
+      // Asking for fixes is a step of the review, on this card as on the review-end card: Autopilot stays on.
+      send: (id, text, fix) => this.reply(id, text, {}, fix ? { autopilot: true } : {}),
       findingsChanged: (id, cardId) => this.reviewEnds.findingsChanged(id, cardId),
     });
     this.reviewEnds = new ReviewEndActions({
       messages: (id) => this.records.get(id)?.messages ?? [],
       showCard: (id, card) => this.showCard(id, card),
-      send: (id, text) => this.reply(id, text),
+      // A step of the review the user started, not the user taking the session back: Autopilot stays on (and holds until its turn ends).
+      send: (id, text) => this.reply(id, text, {}, { autopilot: true }),
       stateOf: async (id) => (await workspace.state()).sessions.find((s) => s.id === id) ?? null,
       settle: async (id) => workspace.setState(id, 'done', await this.delegation.doneNote(id, false)),
+      closed: (id) => this.delegation.reviewOver(id),
     });
     this.stopper = new WorkStopper(this.background, this.commands, opts.processes ?? systemProcesses);
     this.steps = new WaitingSteps(workspace, () => this.now());
@@ -390,8 +396,12 @@ export class SessionRuntime implements McpSessions {
         reviewKind({
           who: () => this.whoDoesWhat.current(),
           reviewerFor: async (id) => (await this.delegation.reviewerFor(id)).reviewer,
-          reviewed: (id, ever) => this.reviewsWaiting.has(id) || (ever ? this.delegation.reviewOf(id) !== null : (this.delegation.reviewOf(id)?.status ?? 'done') !== 'done'),
+          reviewed: (id, ever) => this.reviewUnderWay(id) || (ever && this.delegation.reviewOf(id) !== null),
           start: (id) => this.startReviewWhenIdle(id),
+          // One decision for the review and Autopilot (docs/designs/pr-autopilot.md, "Autopilot and a review of the session's own work").
+          autopilotOnCard: (id) => this.autopilotOnReviewCard(id),
+          turnOnAutopilot: (id, merge, number) => this.autopilotWithReview(id, merge, number),
+          offerAutopilot: (id, number) => this.offerAutopilotLater(id, number),
           stopOffering: async () => void (await this.whoDoesWhat.set({ ...(await this.whoDoesWhat.current()), reviewOffer: false })),
           startAlone: async () => void (await this.whoDoesWhat.set({ ...(await this.whoDoesWhat.current()), reviewAuto: true })),
         }),
@@ -466,8 +476,10 @@ export class SessionRuntime implements McpSessions {
       const fromForm = this.formRequests.has(id);
       const formChoice = this.formRequests.get(id) ?? null;
       this.formRequests.delete(id);
-      this.offerReview(id, link, fromForm);
-      void this.offerAutopilot(id, link, fromForm, formChoice).catch((error: unknown) => console.error('[kestrel] could not offer Autopilot', error));
+      // The review card first: when it asks about Autopilot too, Autopilot's own card is not raised now.
+      void this.offerReview(id, link, fromForm)
+        .then((onReviewCard) => (onReviewCard ? undefined : this.offerAutopilot(id, link, fromForm, formChoice)))
+        .catch((error: unknown) => console.error('[kestrel] could not offer a review or Autopilot', error));
       void this.proposeTicketPullRequest(id, link).catch((error: unknown) => console.error('[kestrel] could not propose the ticket’s review', error));
     });
     this.gitPrefs = new GitPrefs(opts.git);
@@ -1189,6 +1201,17 @@ export class SessionRuntime implements McpSessions {
       merge: (id, pr) => (sample ? Promise.reject(new Error('merging is unavailable for sample pull requests')) : mergeWhenGreen(this.workspace, store, id, pr.number)),
       notice: (id, text, level) => this.notice(id, text, level),
       madeHere: (session, sha) => commitIsHere(session.worktreePath, sha),
+      // It holds while a review of the session's own work is under way: read from the review's own record each time.
+      // Read from the session's own record, loaded when this run has not opened it yet: after a restart the hold is
+      // what was stored, never "no review" for want of looking.
+      reviewing: async (id) => {
+        if (!this.records.has(id)) {
+          const session = (await this.workspace.state()).sessions.find((s) => s.id === id);
+          if (session) await this.recordFor(session);
+        }
+        return this.reviewUnderWay(id);
+      },
+      reviewStuck: (id) => this.reviewStuck(id),
       onChange: (listener) => {
         const offs = [this.workspace.onChange(listener), store.onChange(() => listener()), store.onPipelineChange(() => listener())];
         return () => offs.forEach((off) => off());
@@ -1472,16 +1495,63 @@ export class SessionRuntime implements McpSessions {
   /** Sessions whose pull request the Create form just made: the user was asked about a review and Autopilot there, and what they said of Autopilot. */
   private readonly formRequests = new Map<string, AutopilotChoice | null>();
 
-  /** The Create pull request form made a request for this session (pull-requests/create-api.ts). */
-  noteFormRequest(sessionId: string, autopilot: AutopilotChoice | null = null): void {
+  /**
+   * The Create pull request form made a request for this session (pull-requests/create-api.ts). `reviewNext`: the
+   * form's "Open PR and start review", whose review the window starts once the request is made; until it has
+   * (`startOwnReview`), or for `REVIEW_COMING_MS` at most, Autopilot holds as it does during the review.
+   */
+  noteFormRequest(sessionId: string, autopilot: AutopilotChoice | null = null, reviewNext = false): void {
     this.formRequests.set(sessionId, autopilot);
+    if (!reviewNext) return;
+    clearTimeout(this.reviewsComing.get(sessionId));
+    const timer = setTimeout(() => {
+      if (this.reviewsComing.get(sessionId) !== timer) return;
+      this.reviewsComing.delete(sessionId);
+      this.autopilot?.nudge();
+      // A turn that ended meanwhile waited for this review to report: it is reported now.
+      void this.delegation.reviewDidNotStart(sessionId).catch((error: unknown) => console.error('[kestrel] could not report the turn a review was to follow', error));
+    }, REVIEW_COMING_MS);
+    timer.unref?.();
+    this.reviewsComing.set(sessionId, timer);
   }
 
-  /** A request was linked to a session: when its agent opened it, the user is offered a review (suggestions/review-kind.ts). */
-  private offerReview(sessionId: string, link: RequestLink, fromForm: boolean): void {
-    if (fromForm) return;
-    if (link.state !== 'open' && link.state !== 'draft') return;
-    void this.suggestions.suggest(sessionId, { kind: REVIEW_KIND, host: link.host, number: link.number });
+  /**
+   * A request was linked to a session: when its agent opened it, the user is offered a review (suggestions/review-kind.ts).
+   * True when that card was shown asking about Autopilot too, so Autopilot's own card waits for its answer.
+   */
+  private async offerReview(sessionId: string, link: RequestLink, fromForm: boolean): Promise<boolean> {
+    if (fromForm) return false;
+    if (link.state !== 'open' && link.state !== 'draft') return false;
+    const result = await this.suggestions.suggest(sessionId, { kind: REVIEW_KIND, host: link.host, number: link.number });
+    return !result.isError && result.text === SHOWN_TEXT && (await this.autopilotOnReviewCard(sessionId)) !== null;
+  }
+
+  /**
+   * Whether the review card asks about Autopilot as well, and with what settings: for the session's own request,
+   * while Settings → Git → Autopilot offers it and does not turn it on Always, and it is not on for the session already.
+   */
+  private async autopilotOnReviewCard(sessionId: string): Promise<AutopilotPrefs | null> {
+    if (!this.autopilot) return null;
+    const session = (await this.workspace.state()).sessions.find((s) => s.id === sessionId);
+    if (!session || session.hostId || session.review || isWanted(session.autopilot)) return null;
+    const prefs = await this.gitPrefs.autopilot();
+    return prefs.offer && !prefs.always ? prefs : null;
+  }
+
+  /** Then hand it to Autopilot, ticked on the review card: on now, held until the review is over; its own card, if shown, goes. */
+  private async autopilotWithReview(sessionId: string, merge: boolean, number: number): Promise<void> {
+    const session = (await this.workspace.state()).sessions.find((s) => s.id === sessionId);
+    if (!isWanted(session?.autopilot) || session.autopilot.waiting) await this.autopilotOrThrow().turnOn(sessionId, { merge, watch: (await this.gitPrefs.autopilot()).watch }, number);
+    // Not awaited: this runs inside the review card's press, and the cards of a session take turns.
+    void this.suggestions.settle(sessionId, AUTOPILOT_KIND, (payload) => payload.number === number, () => 'Autopilot was turned on with the review').catch((error: unknown) => console.error('[kestrel] could not withdraw the Autopilot offer', error));
+  }
+
+  /** The review card was answered without a choice about Autopilot: Autopilot is offered on its own card, as before. */
+  private offerAutopilotLater(sessionId: string, number: number): void {
+    void (async () => {
+      const link = [...(await this.workspace.requestLinks(sessionId))].reverse().find((l) => l.number === number);
+      if (link) await this.offerAutopilot(sessionId, link, false, null);
+    })().catch((error: unknown) => console.error('[kestrel] could not offer Autopilot', error));
   }
 
   /**
@@ -1576,6 +1646,56 @@ export class SessionRuntime implements McpSessions {
 
   /** Sessions whose review was agreed while they were still on a turn: it starts when that turn ends. */
   private readonly reviewsWaiting = new Set<string>();
+  /** Sessions whose review is being started now: its reviewer is launching, and its record is not written yet. */
+  private readonly reviewsStarting = new Set<string>();
+  /** Sessions whose review the Create form asked to start right after the request it made (`noteFormRequest`), with the timer that gives up on it. */
+  private readonly reviewsComing = new Map<string, NodeJS.Timeout>();
+
+  /**
+   * Whether a review of the session's own work is under way: asked for and about to start, waiting for the
+   * session's turn to end, starting, or in its rounds (the reviewer reading, or the author answering). Autopilot
+   * holds meanwhile (docs/designs/pr-autopilot.md, "Autopilot and a review of the session's own work").
+   */
+  reviewUnderWay(sessionId: string): boolean {
+    return this.reviewAgreed(sessionId) || this.delegation.reviewHolds(sessionId);
+  }
+
+  /** A review of the session's own work was agreed and has not started yet: waiting for its turn to end, starting, or coming from the Create form. */
+  reviewAgreed(sessionId: string): boolean {
+    return this.reviewsWaiting.has(sessionId) || this.reviewsStarting.has(sessionId) || this.reviewsComing.has(sessionId);
+  }
+
+  /** That review cannot go on by itself (delegation.ts `reviewStuck`); never while it is only agreed. */
+  async reviewStuck(sessionId: string): Promise<boolean> {
+    return !this.reviewAgreed(sessionId) && (await this.delegation.reviewStuck(sessionId));
+  }
+
+  /** The review of a session's work ended (delegation.ts `endReview`): Autopilot, held meanwhile, looks at once. */
+  reviewEnded(_sessionId: string): void {
+    this.autopilot?.nudge();
+  }
+
+  /**
+   * Start the review of a session's own work now (delegation.ts `startReview`), from the Create pull request form
+   * or a card. While it starts it is under way already (`reviewUnderWay`), so Autopilot never acts in the gap
+   * before its record is written.
+   */
+  async startOwnReview(sessionId: string, opts: { comment?: boolean } = {}): Promise<Review> {
+    this.reviewsStarting.add(sessionId);
+    clearTimeout(this.reviewsComing.get(sessionId));
+    this.reviewsComing.delete(sessionId);
+    try {
+      return await this.delegation.startReview(sessionId, opts);
+    } catch (error) {
+      this.reviewsStarting.delete(sessionId);
+      // A turn that ended while it was agreed waited for it to report (delegation.ts `reviewPhaseOf`): it is reported now.
+      await this.delegation.reviewDidNotStart(sessionId).catch((failed: unknown) => console.error('[kestrel] could not report the turn a review was to follow', failed));
+      throw error;
+    } finally {
+      this.reviewsStarting.delete(sessionId);
+      this.autopilot?.nudge();
+    }
+  }
 
   /**
    * Start the review of a session's work now, or, while it is still on a turn (a review reads
@@ -1583,7 +1703,7 @@ export class SessionRuntime implements McpSessions {
    */
   private async startReviewWhenIdle(sessionId: string): Promise<{ reviewer: string; waiting: boolean }> {
     const session = (await this.workspace.state()).sessions.find((s) => s.id === sessionId);
-    if (session?.state !== 'running' && session?.state !== 'attention') return { reviewer: (await this.delegation.startReview(sessionId, { comment: true })).reviewer, waiting: false };
+    if (session?.state !== 'running' && session?.state !== 'attention') return { reviewer: (await this.startOwnReview(sessionId, { comment: true })).reviewer, waiting: false };
     const { reviewer, reason } = await this.delegation.reviewerFor(sessionId);
     if (!reviewer) throw new Refused(reason);
     this.reviewsWaiting.add(sessionId);
@@ -1592,9 +1712,12 @@ export class SessionRuntime implements McpSessions {
 
   /** A turn ended: the review that waited for it starts, or the user is told why it could not. */
   private async startWaitingReview(sessionId: string): Promise<void> {
-    if (!this.reviewsWaiting.delete(sessionId)) return;
+    if (!this.reviewsWaiting.has(sessionId)) return;
+    // Marked starting before the waiting mark goes, so the review is never seen as over in between.
+    this.reviewsStarting.add(sessionId);
+    this.reviewsWaiting.delete(sessionId);
     try {
-      await this.delegation.startReview(sessionId, { comment: true });
+      await this.startOwnReview(sessionId, { comment: true });
     } catch (error) {
       this.notice(sessionId, `The review did not start: ${error instanceof Error ? error.message : String(error)}`, 'warning');
     }
@@ -1618,6 +1741,12 @@ export class SessionRuntime implements McpSessions {
   saveRecord(sessionId: string): void {
     const rec = this.records.get(sessionId);
     if (rec) this.upkeep.schedulePersist(sessionId, rec);
+  }
+
+  /** Write a session's record out now, and wait for it: for a state a restart must find (a review's end). */
+  async saveRecordNow(sessionId: string): Promise<void> {
+    const rec = this.records.get(sessionId);
+    if (rec) await this.upkeep.flush(sessionId, rec);
   }
 
   /**

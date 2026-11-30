@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { ALWAYS_WARNING, AUTOPILOT_DISENGAGED, CONTROLS_YOURS, asRecord, autopilotMenu, autopilotText, carriedOver, isAtWork, isDisengagedLine, autopilotLabel, autopilotStep, CHECKS_SETTLE_MS, checkAutopilotChange, DEFAULT_AUTOPILOT_PREFS, NO_PUSH_GRACE_MS, newRecord, recordFor, sanitizeAutopilotPrefs, type AutopilotRecord, type StepInput } from './autopilot.ts';
+import { ALWAYS_WARNING, AUTOPILOT_DISENGAGED, CONTROLS_YOURS, asRecord, autopilotMenu, autopilotText, carriedOver, isAtWork, isDisengagedLine, autopilotLabel, autopilotStep, CHECKS_SETTLE_MS, checkAutopilotChange, DEFAULT_AUTOPILOT_PREFS, NO_PUSH_GRACE_MS, REVIEW_STUCK_GRACE_MS, newRecord, recordFor, sanitizeAutopilotPrefs, type AutopilotRecord, type StepInput } from './autopilot.ts';
 import type { BasePipeline, PullRequest, PullRequestLookup } from './details.ts';
 import { DEFAULT_ATTENTION_PREFS } from './request-attention.ts';
 import type { Sourced } from './sourced.ts';
@@ -175,6 +175,96 @@ describe('when it stops', () => {
   test('a reason the user does not watch is not acted on', () => {
     const attention = { ...DEFAULT_ATTENTION_PREFS, 'checks-failed': { watch: false, card: 'ask' as const } };
     expect(step(start(), failing(1), { attention }).act).toEqual({ type: 'none' });
+  });
+});
+
+describe('while a review of the session’s own work is under way', () => {
+  const reviewing = { reviewing: true } as const;
+
+  test('it holds: no round for failed checks, conflicts or requested changes', () => {
+    expect(step(start(), failing(1), reviewing)).toEqual({ record: start(), act: { type: 'none' } });
+    const p = pr({ readiness: 'conflicts', review: 'changes-requested', changesRequested: { id: 'r1', reviewers: ['sam'], comments: [] } as never });
+    expect(step(start(), p, reviewing).act).toEqual({ type: 'none' });
+    expect(step(start(), pr({ readiness: 'behind' }), reviewing).act).toEqual({ type: 'none' });
+  });
+
+  test('no merge and no green line, even green with Merge when green ticked', () => {
+    expect(step(start(true), pr(), reviewing).act).toEqual({ type: 'none' });
+    expect(step(start(false), pr(), reviewing).act).toEqual({ type: 'none' });
+  });
+
+  test('none of a round’s stops: a round of its own under way is let go, with its rounds count kept', () => {
+    const { record } = step(start(), failing(1));
+    expect(record.rounds).toBe(1);
+    // Hours later, nothing pushed, the turn stopped: the review answers the request now, and nothing is stopped.
+    const held = step(record, failing(1), { ...reviewing, failed: true, now: T0 + 3 * 60 * 60_000 });
+    expect(held.act).toEqual({ type: 'none' });
+    expect(held.record.round).toBeUndefined();
+    expect(held.record.rounds).toBe(1);
+    expect(held.record.stopped).toBeUndefined();
+  });
+
+  test('what a let-go round set out to answer is fresh again: the same failure on the same commit gets a round after the review', () => {
+    const { record } = step(start(), failing(1));
+    expect(record.handled).not.toEqual([]);
+    const held = step(record, failing(1), reviewing).record;
+    expect(held.handled).toEqual([]);
+    // The review is over, nothing was pushed and the same checks still fail: a round, not a wait for ever.
+    const after = step(held, failing(1), { now: T0 + CHECKS_SETTLE_MS * 3 });
+    expect(after.act).toMatchObject({ type: 'round', round: 2 });
+    // A conflict the let-go round never resolved is fresh too, not "still there after its round".
+    const conflicted = pr({ headSha: SHA(1), readiness: 'conflicts', conflictsSince: SHA(1) });
+    const heldConflict = step(step(start(), conflicted).record, conflicted, reviewing).record;
+    expect(step(heldConflict, conflicted, { now: T0 + CHECKS_SETTLE_MS * 3 }).act).toMatchObject({ type: 'round', round: 2 });
+  });
+
+  test('a review that cannot go on stops Autopilot with the reason, once it has stayed so; a step being passed on does not', () => {
+    const first = step(start(true), pr(), { ...reviewing, reviewStuck: true });
+    expect(first.act).toEqual({ type: 'none' });
+    expect(first.record.reviewStuckSince).toBe(T0);
+    // Going again within the grace: the mark is dropped and nothing stopped.
+    const moving = step(first.record, pr(), { ...reviewing, now: T0 + 1000 });
+    expect(moving.record.reviewStuckSince).toBeUndefined();
+    expect(moving.record.stopped).toBeUndefined();
+    const stuck = step(first.record, pr(), { ...reviewing, reviewStuck: true, now: T0 + REVIEW_STUCK_GRACE_MS });
+    expect(stuck.act).toMatchObject({ type: 'stop', stop: { notify: true, why: expect.stringMatching(/the review of this work stopped before it finished/) } });
+  });
+
+  test('a round begun before its keys were kept is let go the same way: what the request shows is fresh again', () => {
+    const { record } = step(start(), failing(1));
+    const { keys: _none, ...old } = record.round!;
+    const held = step({ ...record, round: old }, failing(1), reviewing).record;
+    expect(held.handled).toEqual([]);
+    expect(step(held, failing(1), { now: T0 + CHECKS_SETTLE_MS * 3 }).act).toMatchObject({ type: 'round', round: 2 });
+  });
+
+  test('the author’s pushes are followed, never taken for someone else’s, and settle from when the store saw them', () => {
+    const seen = T0 - 10_000;
+    const held = step(start(), pr({ headSha: SHA(3), headSeenAt: seen }), { ...reviewing, foreignPush: true });
+    expect(held.act).toEqual({ type: 'none' });
+    expect(held.record.head).toEqual({ sha: SHA(3), at: seen });
+    // Over: the head is not new to it, so no push is asked about; its checks settle from when the store saw it.
+    expect(step(held.record, pr({ headSha: SHA(3), headSeenAt: seen }), { foreignPush: true, now: seen + CHECKS_SETTLE_MS - 1 }).act).toEqual({ type: 'none' });
+    expect(step(held.record, pr({ headSha: SHA(3), headSeenAt: seen }), { now: seen + CHECKS_SETTLE_MS }).act).toEqual({ type: 'green', line: '#7 is green: ready to merge' });
+  });
+
+  test('merged or closed is still noticed', () => {
+    expect(step(start(), pr({ state: 'merged' }), reviewing).act).toEqual({ type: 'stop', stop: { at: T0, why: '#7 was merged', notify: false } });
+    expect(step(start(), pr({ state: 'closed' }), reviewing).act).toMatchObject({ stop: { notify: false } });
+  });
+
+  test('once it is over and the author is idle, it steps on what the request shows then, its own rounds untouched', () => {
+    const held = step(start(true), failing(1), reviewing).record;
+    const after = step(held, failing(4, ['test']), { now: T0 + CHECKS_SETTLE_MS * 3 });
+    expect(after.act).toMatchObject({ type: 'round', round: 1 });
+    expect(after.act.type === 'round' && after.act.message).toMatch(/^Autopilot, round 1 of 3/);
+    // Green after the review, with Merge when green: it merges.
+    expect(step(held, pr({ headSha: SHA(4), headSeenAt: T0 }), { now: T0 + CHECKS_SETTLE_MS * 3 }).act).toMatchObject({ type: 'merge' });
+  });
+
+  test('waiting for a request a round is opening to fix the target branch, it holds too', () => {
+    const record: AutopilotRecord = { ...start(), number: 0, waiting: true, rounds: 1, round: { startedAt: T0, head: '', failed: [] } };
+    expect(step(record, pr(), { ...reviewing, now: T0 + NO_PUSH_GRACE_MS * 2 }).act).toEqual({ type: 'none' });
   });
 });
 

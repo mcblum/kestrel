@@ -112,7 +112,8 @@ export function NewPullRequestView({ sessionId, doc, terms, branch, uncommitted,
     if (reviewFirst) return void begin();
     if (asking && choice === 'skip-session') skipReviewFor(sessionId);
     if (asking && choice === 'never') void saveWhoDoesWhat({ ...who, reviewOffer: false });
-    void createNewPullRequest(sessionId, onCreated).then(() => (asking && choice === 'after' ? begin(true) : undefined));
+    const reviewNext = asking && choice === 'after';
+    void createNewPullRequest(sessionId, onCreated, reviewNext).then(() => (reviewNext ? begin(true) : undefined));
   };
   const submit = (e?: FormEvent) => {
     e?.preventDefault();

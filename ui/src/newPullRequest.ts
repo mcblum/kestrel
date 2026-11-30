@@ -72,14 +72,15 @@ async function prepare(sessionId: string, mode: NewPullRequestMode, request: num
 
 /**
  * Sends the form. On success the pull request lookup is asked again (`refresh`), the New PR tab
- * closes and the new pull request's page opens. On failure the reason shows in the form.
+ * closes and the new pull request's page opens. On failure the reason shows in the form. `reviewNext`:
+ * the review is started right after ("Open PR and start review"), so Autopilot waits for it.
  */
-export async function createNewPullRequest(sessionId: string, refresh: () => void): Promise<void> {
+export async function createNewPullRequest(sessionId: string, refresh: () => void, reviewNext = false): Promise<void> {
   const doc = newPullRequestIn(sessionId);
   if (!doc || doc.phase !== 'editing') return;
   creatingNewPullRequestIn(sessionId);
   try {
-    const answer = await call<{ url?: unknown }>(path(sessionId, 'pr-create'), { method: 'POST', body: JSON.stringify({ ...doc.form, autopilot: formAutopilot(doc.form, heldAutopilotPrefs(), appStore.get().sessionsById.get(sessionId)?.autopilot) }) });
+    const answer = await call<{ url?: unknown }>(path(sessionId, 'pr-create'), { method: 'POST', body: JSON.stringify({ ...doc.form, autopilot: formAutopilot(doc.form, heldAutopilotPrefs(), appStore.get().sessionsById.get(sessionId)?.autopilot), ...(reviewNext ? { reviewNext: true } : {}) }) });
     const number = isText(answer?.url) ? pullRequestNumberOf(answer.url) : null;
     refresh();
     if (number !== null) return createdNewPullRequestIn(sessionId, number);

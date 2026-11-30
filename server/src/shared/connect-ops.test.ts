@@ -174,12 +174,23 @@ describe('the operations', () => {
     ['tickets.work', { key: 'x'.repeat(301) }, /key must be a key of at most 300/],
     ['findings.act', { sessionId: 's1', cardId: 'c1', findingId: 'f1', action: 'post' }, /action must be one of: answer, fix, dismiss, restore/],
     ['findings.act', { sessionId: 's1', cardId: 'c1', findingId: 'f1', action: 'answer', text: 'x'.repeat(4_001) }, /at most 4000/],
+    ['findings.act', { sessionId: 's1', cardId: 'c1', action: 'fix' }, /Name the finding with findingId/],
+    ['findings.act', { sessionId: 's1', cardId: 'c1', findingId: 'f1', findingIds: ['f2'], action: 'fix' }, /not both/],
+    ['findings.act', { sessionId: 's1', cardId: 'c1', findingIds: ['f1', 'f2'], action: 'answer', text: 'x' }, /Only a fix can name several findings/],
+    ['findings.act', { sessionId: 's1', cardId: 'c1', findingIds: [], action: 'fix' }, /findingIds must name 1 to 50 findings/],
+    ['findings.act', { sessionId: 's1', cardId: 'c1', findingIds: Array.from({ length: 51 }, (_, i) => `f${i}`), action: 'fix' }, /at most 50 ids/],
+    ['findings.act', { sessionId: 's1', cardId: 'c1', findingIds: ['f1', 'bad id!'], action: 'fix' }, /at most 50 ids/],
     ['reviewEnd.act', { sessionId: 's1', cardId: 'c1', action: 'archive' }, /action must be one of: fix, close, reopen/],
     ['reviewEnd.act', { sessionId: 's1', cardId: 'c1', action: 'fix', findingIds: Array.from({ length: 51 }, (_, i) => `f${i}`) }, /at most 50 ids/],
   ])('%s refuses bad arguments with a reason', (op, args, reason) => {
     const checked = checkRequest({ op, args });
     expect(checked.ok).toBe(false);
     if (!checked.ok) expect(checked.reason).toMatch(reason);
+  });
+
+  it('takes findingIds for a fix of several findings, and findingId alone as before', () => {
+    expect(checkRequest({ op: 'findings.act', args: { sessionId: 's1', cardId: 'c1', findingIds: ['f1', 'f3'], action: 'fix' } })).toEqual({ ok: true, value: { op: 'findings.act', args: { sessionId: 's1', cardId: 'c1', findingIds: ['f1', 'f3'], action: 'fix' } } });
+    expect(checkRequest({ op: 'findings.act', args: { sessionId: 's1', cardId: 'c1', findingId: 'f1', action: 'fix' } }).ok).toBe(true);
   });
 
   it('lets a message with photos have no text', () => {

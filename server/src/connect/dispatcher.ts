@@ -590,10 +590,11 @@ export class ConnectDispatcher {
     return { review: await this.deps.runtime.reviewReplies.post(sessionId, cardId, edit) };
   }
 
-  /** One finding of a review card, as its route does it (finding-actions.ts): the finding as it now is. */
-  private async findingAct({ sessionId, cardId, findingId, action, text }: ConnectOpArgs['findings.act']) {
+  /** One finding of a review card, as its route does it (finding-actions.ts): the finding as it now is; for a fix of several (`findingIds`), one message, and each as it now is. */
+  private async findingAct({ sessionId, cardId, findingId, findingIds, action, text }: ConnectOpArgs['findings.act']) {
     await this.session(sessionId);
-    return { finding: await this.deps.runtime.findingActions.act(sessionId, cardId, findingId, action, text ?? '') };
+    if (findingIds) return { findings: await this.deps.runtime.findingActions.fix(sessionId, cardId, findingIds) };
+    return { finding: await this.deps.runtime.findingActions.act(sessionId, cardId, findingId ?? '', action, text ?? '') };
   }
 
   /** The review-end card, as its route does it (review-end.ts): the card as it now is. */

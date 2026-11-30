@@ -8,9 +8,13 @@
 // the reviewing agent for a pull-request review, the author for a rounds review. A pull-request
 // review's findings are edited and dismissed on the card's own draft before posting
 // (review-requests/reply.ts), so only answering goes through here for it.
+//
+// Asking for several of a rounds card's findings to be fixed is one message naming them all (Matt, 2026-11-29),
+// worded as the review-end card's (`fixAllMessage`): `fix`, from the round card at the desk and a phone's
+// `findings.act` with `findingIds` alike. One finding asked for alone is the same message for one.
 import type { ChatMessage } from './model.ts';
 import { ANSWER_MAX, numberedFindings, type Finding } from './shared/findings.ts';
-import { answerMessage, fixMessage } from './shared/round-findings.ts';
+import { answerMessage, fixAllMessage } from './shared/round-findings.ts';
 import type { TranscriptAction } from './transcript.ts';
 import { Refused } from './workspace.ts';
 
@@ -25,8 +29,12 @@ export interface FindingActionsHost {
   /** The messages of a session's conversation, as they are now. */
   messages(sessionId: string): readonly ChatMessage[];
   showCard(sessionId: string, card: Card): void;
-  /** Send a message to the session as the user's own. Throws `Refused` with the reason. */
-  send(sessionId: string, text: string): Promise<unknown>;
+  /**
+   * Send a message to the session as the user's own. `fix`: it asks for findings of a review to be fixed, a step
+   * of that review and not the user taking the session back, so Autopilot stays on, as for the review-end card's
+   * fix (review-end.ts). Throws `Refused` with the reason.
+   */
+  send(sessionId: string, text: string, fix?: boolean): Promise<unknown>;
   /** A rounds card's findings changed: a review-end card about it may have nothing left to decide (review-end.ts `findingsChanged`). */
   findingsChanged?(sessionId: string, cardId: string): Promise<void>;
 }
@@ -93,14 +101,14 @@ export class FindingActions {
       const answer = text.trim();
       if (!answer) throw new Refused('Write an answer first.');
       if (answer.length > ANSWER_MAX) throw new Refused(`An answer can be at most ${ANSWER_MAX} characters.`);
-      await this.once(sessionId, finding.id, () => this.host.send(sessionId, answerMessage(finding, number, answer)));
+      await this.once(sessionId, [finding.id], () => this.host.send(sessionId, answerMessage(finding, number, answer)));
       return { ...finding, answer };
     }
     if (card.kind === 'review') throw new Refused('Change this review\'s findings on the card itself, before posting it.');
     if (action === 'fix') {
       if (finding.dismissed) throw new Refused('This finding was dismissed. Take it back first.');
       if (finding.fixAsked) throw new Refused('A fix was asked for already.');
-      await this.once(sessionId, finding.id, () => this.host.send(sessionId, fixMessage(finding, number, card.reviewer)));
+      await this.once(sessionId, [finding.id], () => this.host.send(sessionId, fixAllMessage([{ finding, number }], card.reviewer), true));
       return { ...finding, fixAsked: true };
     }
     if (action === 'dismiss') return { ...finding, dismissed: true };
@@ -108,14 +116,41 @@ export class FindingActions {
     return kept;
   }
 
-  private async once(sessionId: string, findingId: string, work: () => Promise<unknown>): Promise<void> {
-    const key = `${sessionId}:${findingId}`;
-    if (this.sending.has(key)) throw new Refused('That is being sent.');
-    this.sending.add(key);
+  /**
+   * Ask, in one message, for the rounds card's findings `findingIds` to be fixed; resolves with each named finding as
+   * it now is. One already asked for or dismissed is passed over; refused when none is left, or an id is not on the card.
+   */
+  async fix(sessionId: string, cardId: string, findingIds: readonly string[]): Promise<Finding[]> {
+    const card = cardOf(this.host.messages(sessionId).find((m) => m.id === cardId));
+    if (!card) throw new Refused('There is no such review card in this session.');
+    if (card.kind === 'review') throw new Refused('Change this review\'s findings on the card itself, before posting it.');
+    const ids = [...new Set(findingIds)];
+    if (ids.length === 0) throw new Refused('Choose the findings to be fixed first.');
+    const named = ids.map((id) => card.findings.find((f) => f.id === id));
+    if (named.some((f) => !f)) throw new Refused('That card has no such finding.');
+    const { numberOf } = numberedFindings(card.findings, true);
+    // In the card's order, so the message numbers them as the card does.
+    const asking = numberedFindings(named as Finding[], true).shown.filter((f) => !f.dismissed && !f.fixAsked);
+    if (asking.length === 0) throw new Refused(named.every((f) => f!.fixAsked && !f!.dismissed) ? 'A fix was asked for already for each of those.' : 'Each of those was dismissed or has had a fix asked for already.');
+    await this.once(sessionId, asking.map((f) => f.id), () => this.host.send(sessionId, fixAllMessage(asking.map((finding) => ({ finding, number: numberOf.get(finding.id) })), card.reviewer), true));
+    // Read again after sending: the card may have changed while the message went.
+    const now = cardOf(this.host.messages(sessionId).find((m) => m.id === cardId)) ?? card;
+    const marked = new Set(asking.map((f) => f.id));
+    const findings = now.findings.map((f) => (marked.has(f.id) ? { ...f, fixAsked: true } : f));
+    this.host.showCard(sessionId, now.with(findings));
+    await this.host.findingsChanged?.(sessionId, cardId);
+    return ids.flatMap((id) => findings.filter((f) => f.id === id));
+  }
+
+  /** `work` once for these findings: refused while a message about any of them is on its way. */
+  private async once(sessionId: string, findingIds: readonly string[], work: () => Promise<unknown>): Promise<void> {
+    const keys = findingIds.map((id) => `${sessionId}:${id}`);
+    if (keys.some((key) => this.sending.has(key))) throw new Refused('That is being sent.');
+    for (const key of keys) this.sending.add(key);
     try {
       await work();
     } finally {
-      this.sending.delete(key);
+      for (const key of keys) this.sending.delete(key);
     }
   }
 }

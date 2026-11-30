@@ -42,8 +42,11 @@ export interface CreateDeps {
   /** Whether glab is signed in to a host; the server's shared lookup when absent. */
   glabSignIn?: GlabSignInCheck;
   wait?: (ms: number) => Promise<void>;
-  /** Told when the form created a request for a session: the user already chose about a review there. */
-  onCreated?: (sessionId: string, autopilot: AutopilotChoice | null) => void;
+  /**
+   * Told when the form created a request for a session: the user already chose about a review there. `reviewNext`:
+   * they chose "Open PR and start review", whose review the window starts next (Autopilot holds for it).
+   */
+  onCreated?: (sessionId: string, autopilot: AutopilotChoice | null, reviewNext: boolean) => void;
   /** The project's Git defaults (git-defaults/prefs.ts): its base branch is the form's base. Automatic when absent. */
   gitDefaults?: (projectId: string | null) => Promise<GitDefaults>;
 }
@@ -116,7 +119,7 @@ export function createPRRoutes(deps: CreateDeps) {
       if (!branch) return refused(400, 'This checkout has no branch.');
       if (action === 'pr-create') {
         const created = await publish(cwd, branch, read, commands);
-        if (created.status === 200) deps.onCreated?.(session.id, autopilotChoice((await read()).autopilot));
+        if (created.status === 200) deps.onCreated?.(session.id, autopilotChoice((await read()).autopilot), (await read()).reviewNext === true);
         return created;
       }
       const generated = (await read()).generated === true;

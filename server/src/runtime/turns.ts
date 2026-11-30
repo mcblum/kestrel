@@ -31,7 +31,10 @@ export interface ReplyOptions {
   fromAgent?: boolean;
   /** Which session sent it, and its own words (shared/notes.ts), kept with it while it is held. */
   from?: MessageFrom;
-  /** Sent by Autopilot as a round (pull-requests/autopilot.ts): not the user taking over. */
+  /**
+   * Not the user taking the session back, so Autopilot stays on: a round Autopilot sent (pull-requests/autopilot.ts),
+   * or the fix asked for from the card that ends a review of the session's work (review-end.ts).
+   */
   autopilot?: boolean;
   /** The agent chosen in the box of an imported claude.ai chat, which its first message starts a new session with (runtime/continue-chat.ts). Ignored otherwise. */
   agent?: Agent;

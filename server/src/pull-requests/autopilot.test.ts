@@ -6,7 +6,7 @@ import { DEFAULT_ATTENTION_PREFS } from '../shared/request-attention.ts';
 import type { Sourced } from '../shared/sourced.ts';
 import { autopilotKind } from '../suggestions/autopilot-kind.ts';
 import { autopilotChange, setAutopilot } from './autopilot-api.ts';
-import { Autopilot, USER_TOOK_OVER, type AutopilotSession } from './autopilot.ts';
+import { AFTER_REVIEW, Autopilot, USER_TOOK_OVER, type AutopilotSession } from './autopilot.ts';
 
 const SHA = (n: number) => String(n).repeat(40).slice(0, 40);
 const pr = (over: Partial<PullRequest> = {}): PullRequest => ({ number: 7, title: 'Polish the form', state: 'open', checks: 'passing', review: 'none', url: 'https://github.com/o/r/pull/7', headSha: SHA(1), baseBranch: 'main', headBranch: 'feat', readiness: 'ready', ...over }) as PullRequest;
@@ -21,6 +21,8 @@ function harness(prefs: AutopilotPrefs = DEFAULT_AUTOPILOT_PREFS, current?: (ses
   const notices: string[] = [];
   const merged: number[] = [];
   let foreign = false;
+  let reviewing = false;
+  const asked: string[] = [];
   let pipeline: Sourced<BasePipeline> | undefined;
   const watched: string[] = [];
   const unwatched: string[] = [];
@@ -39,7 +41,11 @@ function harness(prefs: AutopilotPrefs = DEFAULT_AUTOPILOT_PREFS, current?: (ses
       merged.push(p.number);
     },
     notice: (_id, text) => notices.push(text),
-    madeHere: async () => !foreign,
+    madeHere: async (_session, sha) => {
+      asked.push(sha);
+      return !foreign;
+    },
+    reviewing: () => reviewing,
     onChange: () => () => undefined,
     watchPipeline: (_id, base, sha) => {
       if (!watched.includes(`${base} ${sha}`)) watched.push(`${base} ${sha}`);
@@ -65,6 +71,9 @@ function harness(prefs: AutopilotPrefs = DEFAULT_AUTOPILOT_PREFS, current?: (ses
     tick: (ms: number) => (now += ms),
     now: () => now,
     foreignPush: () => (foreign = true),
+    setReviewing: (on: boolean) => (reviewing = on),
+    /** The commits it asked whether this worktree made. */
+    asked,
   };
 }
 
@@ -80,6 +89,48 @@ const make = (prefs?: AutopilotPrefs, current?: (sessionId: string) => Promise<S
 };
 
 describe('the watcher', () => {
+  test('it holds while a review of the session’s work goes on, then takes over from what the request shows', async () => {
+    const h = make();
+    h.setReviewing(true);
+    // Turned on from the review card: on at once, and it says it waits for the review.
+    await h.autopilot.turnOn('s1', { merge: true, watch: false });
+    expect(h.autopilot.isOn('s1')).toBe(true);
+    expect(h.notices.at(-1)).toContain(AFTER_REVIEW);
+    // The author is idle between rounds; the checks fail: no round of its own.
+    h.setLookup(ready(pr({ checks: 'failing', failedChecks: [{ name: 'lint', url: 'https://ci/lint' }], readiness: 'blocked' } as Partial<PullRequest>)));
+    await h.autopilot.look();
+    expect(h.sent).toEqual([]);
+    // The author pushes its answer and the checks pass: no merge, no green line, and the push is not asked about.
+    h.tick(CHECKS_SETTLE_MS * 2);
+    h.setLookup(ready(pr({ headSha: SHA(2), headSeenAt: h.now() } as Partial<PullRequest>)));
+    h.tick(CHECKS_SETTLE_MS * 2);
+    await h.autopilot.look();
+    expect(h.merged).toEqual([]);
+    expect(h.asked).toEqual([]);
+    expect(h.session.autopilot).toMatchObject({ rounds: 0, head: { sha: SHA(2) } });
+    // Hours of review later, nothing has stopped it.
+    h.tick(3 * 60 * 60_000);
+    await h.autopilot.look();
+    expect(h.session.autopilot?.stopped).toBeUndefined();
+    // The review is over and the author idle: it merges what is green, and the author's push was never someone else's.
+    h.setReviewing(false);
+    await h.autopilot.look();
+    expect(h.merged).toEqual([7]);
+    expect(h.asked).toEqual([]);
+  });
+
+  test('messages of the review’s rounds do not take it back; only the user’s own does', async () => {
+    const h = make();
+    h.setReviewing(true);
+    await h.autopilot.turnOn('s1', { merge: false, watch: false });
+    // The review's messages go to the author as `fromAgent` and never reach `userSpoke`; the user's own does.
+    await h.autopilot.look();
+    expect(h.autopilot.isOn('s1')).toBe(true);
+    await h.autopilot.userSpoke('s1');
+    expect(h.autopilot.isOn('s1')).toBe(false);
+    expect(h.session.autopilot?.stopped?.why).toBe(USER_TOOK_OVER);
+  });
+
   test('turned on before a request is opened, it waits and starts on the first one; a guest is refused', async () => {
     const h = make();
     h.setLookup(ready(pr({ state: 'merged' })));

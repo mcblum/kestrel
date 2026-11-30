@@ -1,7 +1,7 @@
 // handoff, delegate, spawn, add_project, session_status, complete_workstream and wait_for: what Kestrel's tools do, and how a session
 // that delegates hears back. The tool handlers (agents/claude/tools.ts) only translate; the
 // rules are here. Everything an agent is told is plain text; a refusal never throws at it.
-import { reviewComment, sameAgentNote, clipSummary, findingsText, handOverAgainText, guestIntro, guestWrites, handBackText, nextRoundText, reviewBrief, reviewEndNotice, verdictOf, writerRefusal, type Guest, type Review } from './shared/worktree-guests.ts';
+import { reviewComment, sameAgentNote, clipSummary, findingsText, handOverAgainText, guestIntro, guestWrites, handBackText, nextRoundText, reviewBrief, reviewEndNotice, verdictOf, writerRefusal, reviewOutcome, reviewPhase, sanitizeReview, type Guest, type Review, type ReviewPhase } from './shared/worktree-guests.ts';
 import { originUrl } from './git.ts';
 import { hostTerms } from './shared/host-terms.ts';
 import { ALREADY_A_REVIEW, CONVERT_DECLINED, convertAsk, converted, noProjectFor, NOT_A_REQUEST, NOT_FIRST_MESSAGE, parseRequestRef, requestHome } from './review-requests/convert.ts';
@@ -28,7 +28,7 @@ import { checkWait, waitsOnTarget } from './shared/waits.ts';
 import { mayNote, noteRefusal, noteSent, noteText, type NoteOutcome } from './shared/notes.ts';
 import { stoppedLine, stoppedPhrase, stoppedTold, stopRefusal, waitsElsewhere, type ReportAs } from './shared/delegate-elsewhere.ts';
 import type { Machine } from './shared/machines.ts';
-import { parentHears, turnReports, type ReportRole } from './shared/turn-reports.ts';
+import { parentHears, reviewOverReports, turnReports, waitsEnd, type ReportRole } from './shared/turn-reports.ts';
 import { subtreeIds } from './tree.ts';
 import { titleFrom } from './title.ts';
 import { checkAgentTitle, checkAgentTitles } from './shared/agent-title.ts';
@@ -905,6 +905,8 @@ export class Delegation {
    * (`stop_session`), whoever the turn was news for hears that it was stopped, by whom and why, but not the stopper.
    */
   async onStopped(id: string): Promise<void> {
+    // A review it was a step of (its reviewer, or its author answering) ends there: nobody is left to carry it on.
+    await this.reviewCutShort(id, 'stopped');
     const by = this.stoppedBy.get(id);
     if (!by) return;
     this.stoppedBy.delete(id);
@@ -942,11 +944,15 @@ export class Delegation {
    * each (`turnReports`): who asked for it (`ask_session`), its delegate parent (once per state
    * change, and not for a turn the user started there, `parentHears`), and whoever waited on it
    * (`wait_for`, only once it has finished). An idle session told is woken; a busy one hears it with its next turn.
+   * While a review of the session's own work is under way its turns are steps of the review: its parent and waiters
+   * hear once, when the review is over (`reviewPhase`, `reviewOver`).
    */
   async onChildState(childId: string, state: Extract<SessionState, 'done' | 'attention'>, detail: string): Promise<void> {
     const state0 = await this.ws.state();
     const child = state0.sessions.find((s) => s.id === childId);
     if (!child) return;
+    // Read before the step below moves the review on: the turn that answered a round was a step of it.
+    const phase = this.reviewPhaseOf(childId, state0);
     // A review is run by Kestrel: its reviewer's finish, and its author's answer, are steps of it (below).
     if (await this.reviewStep(child, state)) return;
     // What the user approved for after this turn: the session moves into a project, or is archived.
@@ -955,24 +961,35 @@ export class Delegation {
     // A role's part that cannot go on where it is goes to the role's next choice, when there is one.
     const passed = state === 'attention' && detail.startsWith(FAILED) ? await this.passOn(child, detail.slice(FAILED.length), state0) : null;
     if (passed === true) return;
-    return this.tell(child, state, passed ? `${detail}. ${passed}` : detail, state0);
+    // A failed turn that was a step of a review (its reviewer's, or its author's answer) ends that review there.
+    if (state === 'attention' && detail.startsWith(FAILED)) await this.reviewCutShort(childId, 'failed');
+    return this.tell(child, state, passed ? `${detail}. ${passed}` : detail, state0, undefined, phase);
   }
 
-  /** Tell whoever a session's turn is news for (`onChildState`). */
-  private async tell(child: Session, state: 'done' | 'attention', detail: string, state0: Awaited<ReturnType<Workspace['state']>>, stopped?: StoppedBy): Promise<void> {
+  /**
+   * Tell whoever a session's turn is news for (`onChildState`). `phase`: where a review of its own work stood when
+   * the turn ended. Under way, only who asked for the turn hears; over, its parent and waiters hear how the review
+   * ended with it, once (`reviewOverReports`). `turn`: false when no turn ended (`reviewOver` from an idle session).
+   */
+  private async tell(child: Session, state: 'done' | 'attention', detail: string, state0: Awaited<ReturnType<Workspace['state']>>, stopped?: StoppedBy, phase: ReviewPhase = 'none', turn = true): Promise<void> {
     const childId = child.id;
-    const askers = await this.rt.takeAskers(child);
+    // Stopped by another session: said as that, whatever a review of its work was doing.
+    const inReview = !stopped && phase === 'under-way';
+    const over = !stopped && phase === 'over' && state === 'done';
+    const askers = turn ? await this.rt.takeAskers(child) : [];
     // Waits from sessions on other computers end as this computer's own do: when it finished.
-    const waits = [...(await this.endWaits(child)), ...(await this.away.takeWaiters(childId, !isOpenWork(child)))];
-    const parent = this.parentToTell(childId, state, state0);
+    const waits = waitsEnd({ inReview }) ? [...(await this.endWaits(child)), ...(await this.away.takeWaiters(childId, !isOpenWork(child)))] : [];
+    const parent = over ? this.reviewParent(childId, state0) : this.parentToTell(childId, state, state0, inReview);
     const reasons = new Map(waits.map((w) => [w.waiterId, w.reason]));
     const said = reportOf(this.rt.lastAgentText(childId));
     const where = state0.projects.find((p) => p.id === (child.landedIn ?? child.startedIn))?.name ?? 'no project';
+    const outcome = over ? this.reviewOutcomeOf(childId) : '';
+    const waiters = waits.map((w) => w.waiterId);
     const own = new Set(state0.sessions.map((s) => s.id));
-    for (const r of turnReports({ askers, parent, waiters: waits.map((w) => w.waiterId) })) {
+    for (const r of over && !turn ? reviewOverReports({ parent, waiters }) : turnReports({ askers, parent, waiters })) {
       // The session that stopped it knows: its tool said so.
       if (stopped && r.to === stopped.sessionId) continue;
-      const text = reportText(r.as, child, { state, detail, said, where, waitReason: reasons.get(r.to) ?? '', stopped });
+      const text = reportText(r.as, child, { state, detail, said, where, waitReason: reasons.get(r.to) ?? '', stopped, outcome });
       // A session on another computer hears the same words, carried there (delegate-elsewhere/reports.ts): its parent,
       // or a session there that asked this one for work or waits on it.
       const away = await this.away.recipient(childId, r.to, r.as, own);
@@ -982,10 +999,55 @@ export class Delegation {
       }
       const guest = this.rt.recordOf(childId)?.guest;
       // A writing guest hands back to its host: Kestrel says what was made and where what is left goes.
-      const handBack = r.as === 'parent' && state === 'done' && !stopped && guest?.writes ? handBackText({ title: child.title, id: child.id, role: guest.role, runner: await this.runnerName(child, guest.role) }, said, guest.role === 'design' ? await this.buildRunner() : null, 'your delegate tool') : null;
+      const handBack = r.as === 'parent' && state === 'done' && !stopped && guest?.writes && !over ? handBackText({ title: child.title, id: child.id, role: guest.role, runner: await this.runnerName(child, guest.role) }, said, guest.role === 'design' ? await this.buildRunner() : null, 'your delegate tool') : null;
       await this.deliver(r.to, handBack ?? text, child.id);
     }
     await this.away.askersTold(childId, askers);
+    if (over) this.reviewReported(childId);
+  }
+
+  /**
+   * Where the review of `sessionId`'s own work stands for those who hear of its turns (`reviewPhase`). A review
+   * whose reviewer is no longer at work (stopped, failed, gone) strands nobody: it reads as none.
+   */
+  private reviewPhaseOf(sessionId: string, state0: Awaited<ReturnType<Workspace['state']>>): ReviewPhase {
+    // Agreed and about to start (it waited for this very turn to end, say): the turn is already a step of it. Its
+    // report is owed once it starts, and sent as usual if it does not (`reviewDidNotStart`).
+    if (this.rt.reviewAgreed(sessionId)) return 'under-way';
+    const rec = this.rt.recordOf(sessionId);
+    const review = rec?.review;
+    if (!rec || !review) return 'none';
+    const reviewer = state0.sessions.find((s) => s.id === review.reviewerId);
+    const atWork = reviewer?.state === 'running' || (reviewer?.state === 'attention' && (this.rt.recordOf(reviewer.id)?.pendingInput.size ?? 0) > 0);
+    return reviewPhase(review, rec.messages, atWork);
+  }
+
+  /** How the review of `authorId`'s work ended, in the words of its one report (`reviewOutcome`). */
+  private reviewOutcomeOf(authorId: string): string {
+    const review = this.rt.recordOf(authorId)?.review;
+    return review ? reviewOutcome(review, this.lastRound(authorId)?.findings ?? []) : '';
+  }
+
+  /** The one report of how a review ended was sent: nothing more is owed for it. */
+  private reviewReported(authorId: string): void {
+    const rec = this.rt.recordOf(authorId);
+    if (!rec?.review?.reportOwed) return;
+    const { reportOwed: _sent, ...review } = rec.review;
+    rec.review = review;
+    this.rt.saveRecord(authorId);
+  }
+
+  /**
+   * The review of `authorId`'s work may be over (it ended, or its review-end card was closed): when it is and the
+   * author is not working, its parent and waiters hear how it ended now. A working author's turn end says it.
+   */
+  async reviewOver(authorId: string): Promise<void> {
+    this.reviewDecided(authorId);
+    const state0 = await this.ws.state();
+    const author = state0.sessions.find((s) => s.id === authorId);
+    if (!author || author.state === 'running' || isWorking(this.rt.recordOf(authorId))) return;
+    if (this.reviewPhaseOf(authorId, state0) !== 'over') return;
+    await this.tell(author, 'done', '', state0, undefined, 'over', false);
   }
 
   /**
@@ -1095,6 +1157,116 @@ export class Delegation {
 
   /** Authors whose answer to a round of findings is still queued behind a turn they were already on: that turn's end is not the answer. */
   private readonly answerQueued = new Set<string>();
+  /** Authors whose review is being closed now (`endReview`): its last card, its comment and its end card are on their way. */
+  private readonly ending = new Set<string>();
+  /** Authors whose review is being passed on now (to the reviewer, or its findings to the author): nobody is at work for a moment. */
+  private readonly passing = new Set<string>();
+
+  /**
+   * Whether the review of `sessionId`'s own work is still the one answering for it: in its rounds, being closed, or
+   * ended with findings the user has not decided on yet (its review-end card is open). Autopilot holds meanwhile
+   * (`SessionRuntime.reviewUnderWay`), so it never acts between the last round and the card that shows what it found.
+   */
+  reviewHolds(sessionId: string): boolean {
+    if (this.ending.has(sessionId)) return true;
+    const rec = this.rt.recordOf(sessionId);
+    const review = rec?.review;
+    if (!rec || !review) return false;
+    if (review.status !== 'done' || review.pending) return true;
+    return this.endCardOpen(sessionId);
+  }
+
+  /** Whether the review-end card of `sessionId`'s review is in its conversation and still open. */
+  private endCardOpen(sessionId: string): boolean {
+    const rec = this.rt.recordOf(sessionId);
+    return !!rec?.review && rec.messages.find((m) => m.id === reviewEndId(rec.review!.reviewerId))?.reviewEnd?.state === 'open';
+  }
+
+  /** The user decided on what the review found (its review-end card closed): it is no longer pending. */
+  private reviewDecided(sessionId: string): void {
+    const rec = this.rt.recordOf(sessionId);
+    if (!rec?.review?.pending || this.endCardOpen(sessionId) || this.ending.has(sessionId)) return;
+    const { pending: _decided, ...review } = rec.review;
+    rec.review = review;
+    this.rt.saveRecord(sessionId);
+    this.rt.reviewEnded(sessionId);
+  }
+
+  /**
+   * A review cannot go on because whoever its next step waited on was stopped or failed: `sessionId` is its
+   * reviewer while it read, or its author while it answered a round. The review ends there, with the reason on the
+   * card that stays, so the user decides what is next; nothing is left marked as under way with nobody at work.
+   * Nothing is posted to the pull request for a review that did not finish.
+   */
+  private async reviewCutShort(sessionId: string, how: 'stopped' | 'failed'): Promise<void> {
+    const own = this.rt.recordOf(sessionId);
+    if (own?.review?.status === 'answering' && !this.answerQueued.has(sessionId)) {
+      return this.endReview(sessionId, 'findings', how === 'stopped' ? 'This session was stopped while it answered the findings, so the review ended there.' : 'This session\'s turn answering the findings failed, so the review ended there.', false);
+    }
+    const guest = own?.guest;
+    if (guest?.role !== 'review') return;
+    const review = this.rt.recordOf(guest.hostId)?.review;
+    if (!review || review.reviewerId !== sessionId || review.status !== 'reviewing') return;
+    await this.endReview(guest.hostId, 'findings', `${review.reviewer} ${how === 'stopped' ? 'was stopped' : 'failed'} before it finished, so the review ended there.`, false);
+  }
+
+  /**
+   * After a restart nothing carries a review on (its reviewer and its author have no turn): one found in its rounds
+   * is ended with the reason, and one that had ended with findings but whose review-end card was never written
+   * gets that card now. Reads only the sessions a reviewer worked for (`hostId` on the rows).
+   */
+  async recoverReviews(): Promise<void> {
+    const state = await this.ws.state();
+    const all = [...state.sessions, ...state.archived.sessions];
+    const hosts = new Set(all.flatMap((s) => (s.hostId ? [s.hostId] : [])));
+    for (const id of hosts) {
+      const session = state.sessions.find((s) => s.id === id);
+      if (!session) continue;
+      const stored = sanitizeReview((await this.ws.storedDetail(id))?.review);
+      if (!stored || (stored.status === 'done' && !stored.pending)) continue;
+      const rec = await this.rt.recordFor(session);
+      if (!rec?.review) continue;
+      if (rec.review.status !== 'done') await this.endReview(id, 'findings', 'Kestrel restarted before the review finished, so it ended there.', false);
+      else if (!rec.messages.some((m) => m.id === reviewEndId(rec.review!.reviewerId) && m.reviewEnd)) await this.endReview(id, 'findings', 'Kestrel restarted while the review was being closed.', false);
+    }
+  }
+
+  /**
+   * Whether that review cannot go on by itself: whoever its next step waits on (the reviewer while it reads, the
+   * author while it answers) is gone, was stopped or interrupted, or failed. Nothing will end it, so Autopilot
+   * stops and says so rather than wait for ever (`StepInput.reviewStuck`); the user can carry the review on.
+   */
+  async reviewStuck(sessionId: string): Promise<boolean> {
+    const review = this.rt.recordOf(sessionId)?.review;
+    if (!review || review.status === 'done' || this.ending.has(sessionId) || this.passing.has(sessionId)) return false;
+    const whoId = review.status === 'reviewing' ? review.reviewerId : sessionId;
+    const who = (await this.ws.state()).sessions.find((s) => s.id === whoId);
+    if (!who) return true;
+    if (who.state === 'running' || this.passing.has(sessionId)) return false;
+    if (who.state === 'attention') return (this.rt.recordOf(whoId)?.pendingInput.size ?? 0) === 0;
+    return who.state === 'interrupted' || who.stopped === true;
+  }
+
+  /** Pass the review of `authorId`'s work on: while `send` is on its way nobody is at work, and that is not being stuck. */
+  private async pass<T>(authorId: string, send: () => Promise<T>): Promise<T> {
+    this.passing.add(authorId);
+    try {
+      return await send();
+    } finally {
+      this.passing.delete(authorId);
+    }
+  }
+
+  /**
+   * A review that was agreed for `sessionId` did not start after all: the turn whose end waited for it
+   * (`reviewPhaseOf`) is reported now, as it would have been.
+   */
+  async reviewDidNotStart(sessionId: string): Promise<void> {
+    const state0 = await this.ws.state();
+    const child = state0.sessions.find((s) => s.id === sessionId);
+    if (!child || child.state !== 'done' || this.rt.recordOf(sessionId)?.review?.reportOwed) return;
+    await this.tell(child, 'done', '', state0);
+  }
 
   /**
    * Start a review of a session's work by the Review role's agent, in that session's worktree,
@@ -1127,7 +1299,7 @@ export class Delegation {
     // The reviewer runs its commands without a card each (it cannot change a file): Auto, whatever the author's mode.
     const launched = await this.rt.launchChild(child, project, folder, `${guestIntro('review', author.title)}\n\n${reviewBrief(rec.base)}`, 'delegate', preset.model, 'auto', { effort: preset.effort, fast: preset.fast }, { guest, host: author });
     if (!launched.ok) throw new Refused(`The review could not start: ${launched.reason}`);
-    rec.review = { reviewerId: child.id, reviewer, round: 1, rounds, status: 'reviewing', ...(opts.comment ? { comment: true } : {}) };
+    rec.review = { reviewerId: child.id, reviewer, round: 1, rounds, status: 'reviewing', ...(opts.comment ? { comment: true } : {}), reportOwed: true };
     this.rt.saveRecord(authorId);
     this.rt.notice(authorId, `${reviewer} is reviewing this work, in this worktree, without changing it (round 1 of ${rounds}).${preset.agent === author.agent ? ` ${sameAgentNote(reviewer, AGENT_LABEL[preset.agent])}` : ''}`, 'info');
     return rec.review;
@@ -1215,8 +1387,8 @@ export class Delegation {
       const review = { ...own.review, round: own.review.round + 1, status: 'reviewing' as const };
       own.review = review;
       this.rt.saveRecord(session.id);
-      await this.rt.reply(review.reviewerId, nextRoundText(review, reportOf(this.rt.lastAgentText(session.id))), {}, { fromAgent: true }).catch((error: unknown) => this.endReview(session.id, 'findings', `It could not look again: ${error instanceof Error ? error.message : String(error)}`));
-      return false; // the author's own parent, waiters and askers still hear of its turn
+      await this.pass(session.id, () => this.rt.reply(review.reviewerId, nextRoundText(review, reportOf(this.rt.lastAgentText(session.id))), {}, { fromAgent: true })).catch((error: unknown) => this.endReview(session.id, 'findings', `It could not look again: ${error instanceof Error ? error.message : String(error)}`));
+      return false; // who asked for its turn still hears of it; its parent and waiters hear when the review is over (`tell`)
     }
     const guest = own?.guest;
     if (guest?.role !== 'review' || state !== 'done') return false;
@@ -1228,7 +1400,7 @@ export class Delegation {
     if (!handed && verdictOf(said) === 'findings' && review.asked !== review.round) {
       author.review = { ...review, asked: review.round, said };
       this.rt.saveRecord(guest.hostId);
-      await this.rt.reply(session.id, handOverAgainText(review), {}, { fromAgent: true }).catch((error: unknown) => this.endReview(guest.hostId, 'findings', `It could not be asked for its findings: ${error instanceof Error ? error.message : String(error)}`));
+      await this.pass(guest.hostId, () => this.rt.reply(session.id, handOverAgainText(review), {}, { fromAgent: true })).catch((error: unknown) => this.endReview(guest.hostId, 'findings', `It could not be asked for its findings: ${error instanceof Error ? error.message : String(error)}`));
       return true;
     }
     const card = this.roundCard(session.id, review, handed, review.asked === review.round ? (saidBefore ?? said) : null);
@@ -1250,7 +1422,8 @@ export class Delegation {
     author.newsFrom.push(session.id);
     // Sent as a turn of its own, not as news for its next turn: the author is woken even when this
     // Kestrel has no agent process for it yet (after a restart), and a busy author gets it next.
-    await this.rt.reply(guest.hostId, card ? roundNotice(card) : findingsText(author.review, said), {}, { fromAgent: true }).catch((error: unknown) => this.endReview(guest.hostId, 'findings', `The session could not be given the findings: ${error instanceof Error ? error.message : String(error)}`));
+    const answering = author.review;
+    await this.pass(guest.hostId, () => this.rt.reply(guest.hostId, card ? roundNotice(card) : findingsText(answering, said), {}, { fromAgent: true })).catch((error: unknown) => this.endReview(guest.hostId, 'findings', `The session could not be given the findings: ${error instanceof Error ? error.message : String(error)}`));
     return true;
   }
 
@@ -1274,25 +1447,48 @@ export class Delegation {
    * until the user carries on, and the session needs the user until they act (Matt, 2026-11-24: a
    * warning line scrolls away). Findings warn; they never block.
    */
-  private async endReview(authorId: string, verdict: 'clean' | 'findings', problem = ''): Promise<void> {
+  private async endReview(authorId: string, verdict: 'clean' | 'findings', problem = '', post = true): Promise<void> {
+    if (!this.rt.recordOf(authorId)?.review) return;
+    // Held until what it found is in front of the user: Autopilot looks only once this is done (`reviewHolds`).
+    this.ending.add(authorId);
+    try {
+      await this.closeReview(authorId, verdict, problem, post);
+    } finally {
+      this.ending.delete(authorId);
+      // Autopilot held while it went on: it looks now rather than at its next interval.
+      this.rt.reviewEnded(authorId);
+    }
+  }
+
+  private async closeReview(authorId: string, verdict: 'clean' | 'findings', problem: string, post: boolean): Promise<void> {
     const rec = this.rt.recordOf(authorId);
     if (!rec?.review) return;
-    rec.review = { ...rec.review, status: 'done', verdict };
+    // With findings, "the user has not decided" is stored in the same write as "done", and written out before
+    // anything slow (the comment on the request): a restart from here on still holds Autopilot and still owes the card.
+    rec.review = { ...rec.review, status: 'done', verdict, ...(verdict === 'findings' ? { pending: true as const } : {}) };
     this.answerQueued.delete(authorId);
-    this.rt.saveRecord(authorId);
+    await this.rt.saveRecordNow(authorId);
     // The last round's findings are the findings: its card is drawn in full from now on.
     const last = rec.review.lastCard ? rec.messages.find((m) => m.id === rec.review!.lastCard) : undefined;
     if (last?.roundFindings && !last.roundFindings.final) this.rt.showCard(authorId, { type: 'card', id: last.id!, roundFindings: { ...last.roundFindings, final: true }, ...(last.at !== undefined ? { at: last.at } : {}) });
+    if (verdict === 'findings') {
+      // The card first, and stored, then the comment: what it found is in front of the user before anything else.
+      const { reviewer, reviewerId, round, lastCard } = rec.review;
+      const at = this.lastAgentMessage(reviewerId);
+      const end: ReviewEnd = { reviewer, reviewerId, rounds: round, ...(lastCard ? { card: lastCard } : {}), ...(at ? { at } : {}), state: 'open', ...(problem ? { problem } : {}) };
+      this.rt.showCard(authorId, { type: 'card', id: reviewEndId(reviewerId), reviewEnd: end });
+      await this.rt.saveRecordNow(authorId);
+      const now = (await this.ws.state()).sessions.find((s) => s.id === authorId);
+      if (now && now.state !== 'running' && now.state !== 'attention') await this.ws.setState(authorId, 'attention', REVIEW_END_NOTE, { activity: true });
+    }
     // Posted to the pull request when that was asked for; a failure to post is said, and changes nothing else.
-    const posted = rec.review.comment ? await this.rt.postToRequest(authorId, reviewComment(rec.review)).then((where) => (where ? `Posted to ${where}.` : ''), (error: unknown) => `It could not be posted to the pull request: ${error instanceof Error ? error.message : String(error)}`) : '';
-    if (verdict === 'clean') return this.rt.notice(authorId, [reviewEndNotice(rec.review), problem, posted].filter(Boolean).join(' '), 'info');
-    const { reviewer, reviewerId, round, lastCard } = rec.review;
-    const at = this.lastAgentMessage(reviewerId);
-    const end: ReviewEnd = { reviewer, reviewerId, rounds: round, ...(lastCard ? { card: lastCard } : {}), ...(at ? { at } : {}), state: 'open', ...(problem ? { problem } : {}) };
-    this.rt.showCard(authorId, { type: 'card', id: reviewEndId(reviewerId), reviewEnd: end });
+    const posted = post && rec.review.comment ? await this.rt.postToRequest(authorId, reviewComment(rec.review)).then((where) => (where ? `Posted to ${where}.` : ''), (error: unknown) => `It could not be posted to the pull request: ${error instanceof Error ? error.message : String(error)}`) : '';
+    if (verdict === 'clean') {
+      this.rt.notice(authorId, [reviewEndNotice(rec.review), problem, posted].filter(Boolean).join(' '), 'info');
+      // Nothing left for the user to decide: the author's parent and waiters hear now, or when its turn ends.
+      return this.reviewOver(authorId);
+    }
     if (posted) this.rt.notice(authorId, posted, 'info');
-    const now = (await this.ws.state()).sessions.find((s) => s.id === authorId);
-    if (now && now.state !== 'running' && now.state !== 'attention') await this.ws.setState(authorId, 'attention', REVIEW_END_NOTE, { activity: true });
   }
 
   /**
@@ -1331,12 +1527,20 @@ export class Delegation {
     return child;
   }
 
-  /** The delegate parent to tell about this state of its child, or null: none, a turn the user started, or already told. */
-  private parentToTell(childId: string, state: 'done' | 'attention', state0: Awaited<ReturnType<Workspace['state']>>): string | null {
+  /** The delegate parent to tell about this state of its child, or null: none, a turn the user started or one of a review under way, or already told. */
+  private parentToTell(childId: string, state: 'done' | 'attention', state0: Awaited<ReturnType<Workspace['state']>>, inReview = false): string | null {
     const link = state0.links.find((l) => l.childId === childId && l.kind === 'delegate');
-    if (!link || !parentHears({ byUser: this.rt.recordOf(childId)?.turnByUser === true })) return null;
+    if (!link || !parentHears({ byUser: this.rt.recordOf(childId)?.turnByUser === true, inReview })) return null;
     if (this.told.get(childId) === state) return null;
     this.told.set(childId, state);
+    return link.parentId;
+  }
+
+  /** The delegate parent to tell that the review of its child's work is over, whoever started the turn it ended with: owed once (`reviewPhase`). */
+  private reviewParent(childId: string, state0: Awaited<ReturnType<Workspace['state']>>): string | null {
+    const link = state0.links.find((l) => l.childId === childId && l.kind === 'delegate');
+    if (!link) return null;
+    this.told.set(childId, 'done');
     return link.parentId;
   }
 
@@ -1468,7 +1672,8 @@ function askSent(title: string, id: string, queued: boolean, machine: string | n
 /** What the session asked is given: work from a peer, in its own worktree. */
 const askText = (fromTitle: string, fromId: string, message: string): string => `[Kestrel] The session "${fromTitle}" (${fromId}) asks you to do this in your worktree, since only you change it:\n\n${message}`;
 
-function reportText(as: ReportRole, child: Session, t: { state: 'done' | 'attention'; detail: string; said: string; where: string; waitReason: string; stopped?: StoppedBy }): string {
+/** `outcome`: how a review of its work ended, when this is the one report of that (`reviewOutcome`). */
+function reportText(as: ReportRole, child: Session, t: { state: 'done' | 'attention'; detail: string; said: string; where: string; waitReason: string; stopped?: StoppedBy; outcome?: string }): string {
   const name = `"${child.title}" (${child.id})`;
   const last = t.said ? ` Its last message: ${t.said}` : '';
   if (t.stopped) {
@@ -1478,7 +1683,8 @@ function reportText(as: ReportRole, child: Session, t: { state: 'done' | 'attent
     return `[Kestrel] Your delegated session ${name} in ${t.where} ${by}.${last}`;
   }
   const needs = `needs attention (${t.detail}). The user has to act on it; you cannot answer for it.`;
-  if (as === 'waiter') return `[Kestrel] The session ${name}, which you were waiting on (${t.waitReason}), finished.${last}`;
-  if (as === 'asker') return t.state === 'done' ? `[Kestrel] The session ${name} finished the turn you asked it for.${last}` : `[Kestrel] The session ${name} that you asked ${needs}`;
-  return t.state === 'done' ? `[Kestrel] Your delegated session ${name} in ${t.where} finished.${last}` : `[Kestrel] Your delegated session ${name} in ${t.where} ${needs}`;
+  const ended = t.outcome ? `, and ${t.outcome}` : '.';
+  if (as === 'waiter') return `[Kestrel] The session ${name}, which you were waiting on (${t.waitReason}), finished${ended}${last}`;
+  if (as === 'asker') return t.state === 'done' ? `[Kestrel] The session ${name} finished the turn you asked it for${ended}${last}` : `[Kestrel] The session ${name} that you asked ${needs}`;
+  return t.state === 'done' ? `[Kestrel] Your delegated session ${name} in ${t.where} finished${ended}${last}` : `[Kestrel] Your delegated session ${name} in ${t.where} ${needs}`;
 }

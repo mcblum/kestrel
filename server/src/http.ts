@@ -93,6 +93,7 @@ import { mcpSessionOf, serveSessionMcp } from './kestrel-mcp.ts';
 import { LiveChannel } from './live-channel.ts';
 import { ASIDE_KEY_MAX, checkSubject } from './shared/asides.ts';
 import { FINDING_ACTIONS, isFindingAction } from './finding-actions.ts';
+import { FINDING_IDS_MAX, findingTargetsProblem } from './shared/findings.ts';
 import { isReviewEndAction, REVIEW_END_ACTIONS } from './review-end.ts';
 import type { SessionRuntime } from './runtime.ts';
 import { Refused, type Workspace } from './workspace.ts';
@@ -661,13 +662,20 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       if (runtime && parts[3] === 'findings' && parts.length === 4 && method === 'POST') {
         const body = await readJson(req);
         if (!isFindingAction(body.action)) throw new BadRequest(`action must be one of: ${FINDING_ACTIONS.join(', ')}`);
+        // For a fix, `findingIds` names several, asked for in one message (Matt, 2026-11-29); `findingId` alone as before.
+        if (body.findingIds !== undefined) {
+          const problem = findingTargetsProblem(body.action, body.findingId, body.findingIds);
+          if (problem) throw new BadRequest(problem);
+          const ids = (body.findingIds as unknown[]).map((x) => (typeof x === 'string' ? x : ''));
+          return send(req, res, 200, { findings: await runtime.findingActions.fix(parts[2]!, String(body.cardId ?? ''), ids) });
+        }
         return send(req, res, 200, { finding: await runtime.findingActions.act(parts[2]!, String(body.cardId ?? ''), String(body.findingId ?? ''), body.action, typeof body.text === 'string' ? body.text : '') });
       }
       // The card that stays when a review of this session's work ended with findings open: ask for fixes, carry on, or undo that (review-end.ts).
       if (runtime && parts[3] === 'review-end' && parts.length === 4 && method === 'POST') {
         const body = await readJson(req);
         if (!isReviewEndAction(body.action)) throw new BadRequest(`action must be one of: ${REVIEW_END_ACTIONS.join(', ')}`);
-        const ids = Array.isArray(body.findingIds) ? body.findingIds.filter((x): x is string => typeof x === 'string').slice(0, 50) : [];
+        const ids = Array.isArray(body.findingIds) ? body.findingIds.filter((x): x is string => typeof x === 'string').slice(0, FINDING_IDS_MAX) : [];
         return send(req, res, 200, { reviewEnd: await runtime.reviewEnds.act(parts[2]!, String(body.cardId ?? ''), body.action, ids) });
       }
       // A sidebar from one point of the conversation: the one there is with that key, or a new one (asides.ts).

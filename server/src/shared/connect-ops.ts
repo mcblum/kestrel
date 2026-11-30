@@ -3,7 +3,7 @@
 // One definition: the dispatcher (connect/dispatcher.ts) carries out only what is named here, and a
 // request for anything else is refused with a reason the phone shows. Adding an operation is a
 // design change, not a code change. Pure: no Node, so a client written from this file can share it.
-import { ANSWER_MAX, FINDING_ACTIONS, type FindingAction } from './findings.ts';
+import { ANSWER_MAX, FINDING_ACTIONS, FINDING_IDS_MAX, findingTargetsProblem, type FindingAction } from './findings.ts';
 import { REVIEW_END_ACTIONS, type ReviewEndAction } from './round-findings.ts';
 import { isPicks, isToggles } from './suggestions.ts';
 import { VALUE_NAME, VALUE_NAMES_MAX } from './setup-values.ts';
@@ -189,7 +189,8 @@ export interface ConnectOpArgs {
   /** A session's pull request and what needs the user, as the window has them (2026-11-24). */
   'pullRequests.read': Record<string, never>;
   /** One finding of a review card: answer its question, ask for it to be fixed, dismiss it or take it back (2026-11-24). */
-  'findings.act': { sessionId: string; cardId: string; findingId: string; action: FindingAction; text?: string };
+  /** For a fix, `findingIds` in place of `findingId` names several, asked for in one message (2026-11-29). */
+  'findings.act': { sessionId: string; cardId: string; findingId?: string; findingIds?: string[]; action: FindingAction; text?: string };
   /** The card left when a review of a session's own work ended with findings open: fix, carry on, or undo that (2026-11-24). */
   'reviewEnd.act': { sessionId: string; cardId: string; action: ReviewEndAction; findingIds?: string[] };
   // Desk only (`who: 'desk'`): another computer of the keyring, never a phone (onboarding.md section 19; Matt, 2026-11-25).
@@ -280,8 +281,8 @@ export type SessionSection = (typeof SESSION_SECTIONS)[number];
 /** A path inside a session's folder, as the routes take it; the route there confines it to the folder. */
 export const PATH_MAX = 4096;
 
-/** As many findings as one Fix sends (the review-end route's own limit). */
-export const FINDING_IDS_MAX = 50;
+/** As many findings as one Fix sends (shared/findings.ts, the routes' own limit). */
+export { FINDING_IDS_MAX };
 export type ConnectOp = keyof ConnectOpArgs;
 
 /** A decrypted request body: one operation and its arguments. */
@@ -586,8 +587,12 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   // can interact with it"); their buttons are routes of their own, so each op calls what its route calls.
   'findings.act': {
     mapsTo: 'POST /api/sessions/:id/findings',
-    fields: ['sessionId', 'cardId', 'findingId', 'action', 'text'],
-    check: (a) => all({ sessionId: id(a, 'sessionId'), cardId: id(a, 'cardId'), findingId: id(a, 'findingId'), action: oneOf(FINDING_ACTIONS)(a, 'action'), text: optional(a, 'text', text(ANSWER_MAX, true)) }),
+    fields: ['sessionId', 'cardId', 'findingId', 'findingIds', 'action', 'text'],
+    check: (a) => {
+      const checked = all({ sessionId: id(a, 'sessionId'), cardId: id(a, 'cardId'), findingId: optional(a, 'findingId', id), findingIds: optional(a, 'findingIds', ids(FINDING_IDS_MAX)), action: oneOf(FINDING_ACTIONS)(a, 'action'), text: optional(a, 'text', text(ANSWER_MAX, true)) });
+      const problem = checked.ok ? findingTargetsProblem(checked.value.action as FindingAction, checked.value.findingId, checked.value.findingIds) : null;
+      return problem ? fail(problem) : checked;
+    },
   },
   'reviewEnd.act': {
     mapsTo: 'POST /api/sessions/:id/review-end',

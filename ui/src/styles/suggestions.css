@@ -89,6 +89,8 @@
   outline-offset: 2px;
 }
 .kestrel .suggestion-choice-label { min-width: 0; overflow-wrap: anywhere; }
+/* A choice that belongs under the one above it (the review card's Merge it when it is green). */
+.kestrel .suggestion-choice.under { padding-inline-start: 26px; }
 
 /* ---- the line an answered suggestion leaves in the conversation ---- */
 .kestrel .suggestion-line { display: flex; align-items: center; gap: 6px; margin: 2px 0; font-size: 11px; color: var(--s-muted); }

@@ -60,6 +60,21 @@ export const ANSWER_MAX = 4_000;
 /** What the user does to one finding on a card (finding-actions.ts): the window's buttons and a phone's `findings.act`. */
 export const FINDING_ACTIONS = ['answer', 'fix', 'dismiss', 'restore'] as const;
 export type FindingAction = (typeof FINDING_ACTIONS)[number];
+/** As many findings as one Ask to fix names (a phone's `findings.act` and `reviewEnd.act`, and their routes). */
+export const FINDING_IDS_MAX = 50;
+
+/**
+ * Which findings one finding action names, or why the request names none rightly: `findingId` alone, or, for a fix
+ * only, `findingIds`, 1 to FINDING_IDS_MAX of them, asked for in one message (Matt, 2026-11-29: the agent gets one
+ * message naming every finding the user asked to be fixed). Each id's shape is the caller's to check.
+ */
+export function findingTargetsProblem(action: FindingAction, findingId: unknown, findingIds: unknown): string | null {
+  if (findingIds === undefined) return findingId === undefined ? 'Name the finding with findingId.' : null;
+  if (findingId !== undefined) return 'Name one finding with findingId, or several with findingIds, not both.';
+  if (action !== 'fix') return 'Only a fix can name several findings: name one with findingId.';
+  if (!Array.isArray(findingIds) || findingIds.length === 0 || findingIds.length > FINDING_IDS_MAX) return `findingIds must name 1 to ${FINDING_IDS_MAX} findings.`;
+  return null;
+}
 export const FINDINGS_MAX = 50;
 export const REFS_MAX = 5;
 

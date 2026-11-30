@@ -6,14 +6,14 @@
 // where the kind offers it. Any kind is drawn the same way: the server owns titles, buttons and lines.
 // A card with `picks` (a tag card) also draws the names to choose (SuggestionPicks.tsx) and sends what
 // is chosen with the buttons that take it. A button with `toggles` (Autopilot's Turn on) draws its choices as one
-// group of checkboxes and sends the ticked ones with the answer. A card about a pull request the store already holds as merged
+// group of checkboxes and sends the ticked ones with the answer; a choice `under` another is indented and goes with it. A card about a pull request the store already holds as merged
 // or closed is not drawn (shared/request-cards.ts); the server withdraws it. The x puts the card away at once
 // (the store's `putAway`), before the server answers, and is never refused. A card whose work carries on after
 // the answer (a move) leaves its line drawn as in progress until the work ends.
 import { memo, useMemo, useState } from 'react';
 import { Lightbulb, X } from 'lucide-react';
 import type { ChatMessage } from '@kestrel/server/model';
-import { orderedButtons, shownSuggestion, type Suggestion } from '@kestrel/server/suggestions';
+import { orderedButtons, shownSuggestion, tickedChoices, type Suggestion } from '@kestrel/server/suggestions';
 import { cardSession, requestCardGone } from '@kestrel/server/request-cards';
 import { useApp } from '../store.ts';
 import { withTyped } from '@kestrel/server/tag-match';
@@ -72,7 +72,9 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
             // A group of choices answers with the button itself and the ticked choices; else the single toggle picks the button.
             const choices = b.toggles?.map((t) => ({ ...t, key: `${b.id}:${t.id}`, on: ticked[`${b.id}:${t.id}`] ?? t.checked }));
             const sends = !choices && b.toggle && on ? b.toggle.id : b.id;
-            const togglesSent = choices?.filter((c) => c.on).map((c) => c.id);
+            // A choice under another (Merge it when it is green, under Then hand it to Autopilot) is sent only with it.
+            const togglesSent = choices && tickedChoices(choices, (c) => c.on);
+            const offUnder = (under: string | undefined) => !!under && choices?.find((x) => x.id === under)?.on !== true;
             const picksSent = picked(sends);
             return (
               <span key={b.id} className={`suggestion-button-group${(choices?.length ?? b.toggle) ? ' has-choices' : ''}`}>
@@ -82,8 +84,8 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
                 {choices ? (
                   <span className="suggestion-choices" role="group" aria-label={`${b.label}: choices`}>
                     {choices.map((c) => (
-                      <label key={c.key} className="suggestion-choice">
-                        <input type="checkbox" checked={c.on} disabled={busy} onChange={(e) => setTicked((t) => ({ ...t, [c.key]: e.target.checked }))} />
+                      <label key={c.key} className={`suggestion-choice${c.under ? ' under' : ''}`}>
+                        <input type="checkbox" checked={c.on && !offUnder(c.under)} disabled={busy || offUnder(c.under)} onChange={(e) => setTicked((t) => ({ ...t, [c.key]: e.target.checked }))} />
                         <span className="suggestion-choice-label">{c.label}</span>
                       </label>
                     ))}

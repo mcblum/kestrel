@@ -108,6 +108,8 @@ export interface AutopilotRound {
   idleSince?: number;
   /** The checks that had failed when it started, to tell the same failure twice. */
   failed: string[];
+  /** The occurrences it set out to answer (`handled`), given back when a review takes the round over (`heldStep`). */
+  keys?: string[];
 }
 
 /** Why it stopped. `notify`: tell the user (a stop they did not cause themselves). */
@@ -162,6 +164,8 @@ export interface AutopilotRecord {
   green?: string;
   /** Present once it is off. */
   stopped?: AutopilotStop;
+  /** When a review of the work was first seen unable to go on by itself (`StepInput.reviewStuck`); gone once it is not. */
+  reviewStuckSince?: number;
   /** Turned on before the session had an open request: it starts on the request once one is opened (`number` is 0 until then). */
   waiting?: boolean;
 }
@@ -231,6 +235,8 @@ export function asRecord(raw: unknown): AutopilotRecord | null {
 
 /** After a round's turn ends with nothing pushed, this long for the store to see a push before it counts as none. */
 export const NO_PUSH_GRACE_MS = 2 * 60_000;
+/** A review must have been unable to go on for this long before Autopilot stops for it: a step being passed on is not being stuck. */
+export const REVIEW_STUCK_GRACE_MS = 2 * 60_000;
 /** After a new commit is seen, this long for its checks to start before it is taken as clean. */
 export const CHECKS_SETTLE_MS = 90_000;
 
@@ -246,6 +252,13 @@ export interface StepInput {
   foreignPush?: boolean;
   /** While it watches the target branch's pipeline: that pipeline as the PR store holds it. */
   pipeline?: Sourced<BasePipeline>;
+  /**
+   * A review of the session's own work is under way (shared/worktree-guests.ts): agreed and waiting to start,
+   * the reviewer reading, or the author answering a round. Autopilot holds until it is over (`heldStep`).
+   */
+  reviewing?: boolean;
+  /** That review cannot go on by itself: its reviewer, or the author's turn answering it, failed or was stopped. */
+  reviewStuck?: boolean;
   now: number;
 }
 
@@ -317,7 +330,7 @@ export function autopilotStep(input: StepInput): Step {
   let record = input.record;
   if (record.stopped) return { record, act: NONE };
   if (record.watching) return watchStep(input, record, record.watching);
-  if (record.waiting) return record.round ? fixWaitStep(input, record, record.round) : { record, act: NONE };
+  if (record.waiting) return record.round && !input.reviewing ? fixWaitStep(input, record, record.round) : { record, act: NONE };
   if (!input.lookup || input.lookup.state !== 'ready') return { record, act: NONE };
   const pr = input.lookup.value.pullRequests.find((p) => p.number === record.number) ?? null;
   if (!pr) return { record, act: NONE };
@@ -328,6 +341,20 @@ export function autopilotStep(input: StepInput): Step {
   const moved = !!head && record.head?.sha !== head;
   // A commit's checks are given time to start from when the store first saw it, not from when Autopilot did.
   if (moved) record = { ...record, head: { sha: head, at: seenAt(pr, now) } };
+  // A review that stopped before it finished (its reviewer, or the author's answer, failed or was stopped) will
+  // not end by itself: Autopilot neither waits for ever nor acts on work nobody finished reviewing.
+  // Only once it has stayed so for `REVIEW_STUCK_GRACE_MS`: between two steps of a review nobody is at work for a moment.
+  if (input.reviewing && input.reviewStuck) {
+    const since = record.reviewStuckSince ?? now;
+    if (now - since >= REVIEW_STUCK_GRACE_MS) return stopped(record, now, `${AUTOPILOT_DISENGAGED} ${where}: the review of this work stopped before it finished`);
+    const held = heldStep(record, input, pr, head).record;
+    return { record: held.reviewStuckSince === since ? held : { ...held, reviewStuckSince: since }, act: NONE };
+  }
+  if (record.reviewStuckSince !== undefined) {
+    const { reviewStuckSince: _moved, ...rest } = record;
+    record = rest;
+  }
+  if (input.reviewing) return heldStep(record, input, pr, head);
 
   const round = record.round;
   if (round) {
@@ -368,7 +395,7 @@ export function autopilotStep(input: StepInput): Step {
     const n = record.rounds + 1;
     const { reasons: _all, ...request } = attention!;
     return {
-      record: { ...record, rounds: n, handled: [...record.handled, ...fresh.map(occurrenceKey)].slice(-50), round: { startedAt: now, head, failed: failedNow } },
+      record: { ...record, rounds: n, handled: [...record.handled, ...fresh.map(occurrenceKey)].slice(-50), round: { startedAt: now, head, failed: failedNow, keys: fresh.map(occurrenceKey) } },
       act: { type: 'round', message: roundMessage(request, fresh, n, record.maxRounds), round: n },
     };
   }
@@ -383,7 +410,7 @@ export function autopilotStep(input: StepInput): Step {
     const n = record.rounds + 1;
     const request = { host: input.lookup.value.host, number: pr.number, title: pr.title, url: pr.url, commit: head || `#${pr.number}` };
     return {
-      record: { ...record, rounds: n, handled: [...record.handled, key].slice(-50), round: { startedAt: now, head, failed: [] } },
+      record: { ...record, rounds: n, handled: [...record.handled, key].slice(-50), round: { startedAt: now, head, failed: [], keys: [key] } },
       act: { type: 'round', message: roundText(request, [catchUpMessage(request, base)], n, record.maxRounds), round: n },
     };
   }
@@ -392,6 +419,26 @@ export function autopilotStep(input: StepInput): Step {
   if (record.merge) return { record, act: { type: 'merge', pr } };
   if (record.green === head) return { record, act: NONE };
   return { record: { ...record, green: head }, act: { type: 'green', line: `${where} is green: ready to merge` } };
+}
+
+/**
+ * While a review of the session's own work is under way, Autopilot holds (Matt, 2026-11-29): the reviewer and
+ * the author have their rounds first, and Autopilot takes over from what the request shows when they are done.
+ * No round, no merge, no green line, and none of a round's stops (its time limit, nothing pushed, a failed
+ * turn); a round of its own under way is let go, since the review's rounds answer the request now, and its
+ * rounds count is left as it was. What that round set out to answer is no longer taken as handled: if the same
+ * failure or conflict is still there when the review is over, it is fresh, and gets a round then. The head commit
+ * is still followed (the caller), so what the author pushed meanwhile is never taken for someone else's push
+ * afterwards, and its checks settle from when it was seen.
+ */
+function heldStep(record: AutopilotRecord, input: StepInput, pr: PullRequest, head: string): Step {
+  if (!record.round) return { record, act: NONE };
+  const { round, ...rest } = record;
+  // Its own keys, and (for a round begun before they were kept) whatever the request shows now, which is what it was sent for.
+  const attention = requestAttention(input.lookup, input.attention);
+  const showing = attention && attention.number === pr.number ? attention.reasons.map(occurrenceKey) : [];
+  const given = new Set([...(round.keys ?? []), ...showing, `behind\n${round.head}`, `behind\n${head}`]);
+  return { record: { ...rest, handled: record.handled.filter((key) => !given.has(key)) }, act: NONE };
 }
 
 // ---- after the merge: the target branch's pipeline ------------------------------------------------
@@ -428,8 +475,8 @@ function watchStep(input: StepInput, record: AutopilotRecord, w: AutopilotWatch)
 /** The watched pipeline failed: a round that fixes it in a new request, unless the same jobs failed last time or no rounds are left. */
 function pipelineFailedStep(input: StepInput, record: AutopilotRecord, w: AutopilotWatch, p: BasePipeline): Step {
   const { now } = input;
-  // A turn already on its way (the user's, say) finishes first; the time limit no longer applies, the pipeline did finish.
-  if (!input.idle) return { record, act: NONE };
+  // A turn already on its way (the user's, say), or a review of the work, finishes first; the time limit no longer applies, the pipeline did finish.
+  if (!input.idle || input.reviewing) return { record, act: NONE };
   const names = (p.failedChecks ?? []).map((c) => c.name).sort();
   const listed = names.length > 0 ? ` (${names.join(', ')})` : '';
   if (sameList(names, record.pipelineFailed ?? [])) return stopped(record, now, `${AUTOPILOT_DISENGAGED} The same jobs failed again on ${branchName(w.base)} after ${w.request}${listed}`);

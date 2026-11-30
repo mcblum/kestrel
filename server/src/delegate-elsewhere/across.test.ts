@@ -366,12 +366,15 @@ describe('rename_session, restore_session, compact_session, session_commands and
     const s = await split(w);
     const r = await s.tools().renameSession({ session: s.away, title: 'Dark screenshots' });
     expect(r).toEqual({ text: `Renamed "Screenshots" (${s.away}) on Mac mini to "Dark screenshots".` });
-    // A pass already under way when the change was made does not carry it; the one asked for meanwhile does.
-    await w.laptop.desk.arrangement!.run();
-    await w.laptop.desk.arrangement!.settled();
-    await w.mini.desk.arrangement!.run();
-    await w.mini.desk.arrangement!.settled();
-    await until(async () => (await childThere(w.mini, s.away))?.title === 'Dark screenshots', 'the Mac mini takes the title');
+    // A pass already under way when the change was made does not carry it, and one run before the laptop has
+    // stamped the change sends nothing: the passes are asked for until the title has arrived, never only once.
+    await until(async () => {
+      await w.laptop.desk.arrangement!.run();
+      await w.laptop.desk.arrangement!.settled();
+      await w.mini.desk.arrangement!.run();
+      await w.mini.desk.arrangement!.settled();
+      return (await childThere(w.mini, s.away))?.title === 'Dark screenshots';
+    }, 'the Mac mini takes the title');
   });
 
   it('compact is refused with that computer\'s reason while it works, and done there once its turn ended, with a line naming who', async () => {

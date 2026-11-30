@@ -1,6 +1,7 @@
 // A sidebar about a finding (asides.ts) and what the user does to a finding (finding-actions.ts),
 // through a real runtime with a scripted agent and a real repository and worktree.
 import { mkdtempSync, realpathSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -10,9 +11,10 @@ import { SessionRuntime } from './runtime.ts';
 import { FakeAgents, type Turn } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 import { Workspace } from './workspace.ts';
+import { createKestrelServer } from './http.ts';
 import { asideCut } from './asides.ts';
 import { ASIDE_TOOL_REFUSAL } from './shared/asides.ts';
-import { findingAsideKey, findingSubject } from './shared/findings.ts';
+import { findingAsideKey, findingSubject, type Finding } from './shared/findings.ts';
 import type { RoundFindings } from './shared/round-findings.ts';
 
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
@@ -158,6 +160,127 @@ describe('acting on a finding', () => {
     await w.runtime.findingActions.act(main.id, CARD, 'f1', 'restore');
     expect((await w.cardOf(main.id))?.findings[0]?.dismissed).toBeUndefined();
     expect(w.turns.length).toBe(sent);
+  });
+});
+
+/** A round card with three findings to choose from, for asking several to be fixed at once. */
+const THREE = 'round-three';
+const three: RoundFindings = {
+  ...round,
+  verdict: 'clean',
+  findings: [
+    { id: 'f1', brief: 'Drafts are deleted after a week.', priority: 'high', blocking: false, refs: [] },
+    { id: 'f2', brief: 'A name is unclear.', priority: 'low', blocking: false, refs: [] },
+    { id: 'f3', brief: 'A log line says too much.', priority: 'medium', blocking: false, refs: [] },
+  ],
+};
+
+describe('asking for several findings to be fixed in one message (Matt, 2026-11-29)', () => {
+  const withThree = async (w: Awaited<ReturnType<typeof world>>) => {
+    const main = await w.withCard();
+    w.runtime.showCard(main.id, { type: 'card', id: THREE, roundFindings: three });
+    return main;
+  };
+  const threeOf = (w: Awaited<ReturnType<typeof world>>, id: string) => w.runtime.overlay(id)?.messages.find((m) => m.id === THREE)?.roundFindings;
+
+  it('sends one message naming every finding, in the card\'s order and numbers, and marks each', async () => {
+    const w = await world();
+    const main = await withThree(w);
+    const sent = w.turns.length;
+    const now = await w.runtime.findingActions.fix(main.id, THREE, ['f2', 'f1', 'f3']);
+    await w.settle();
+    expect(w.turns.length).toBe(sent + 1);
+    const text = w.turns.at(-1)!.text;
+    expect(text).toContain("Please fix these 3 findings from Astra's review");
+    expect(text.indexOf('Finding 1 · High')).toBeLessThan(text.indexOf('Finding 3 · Medium'));
+    expect(text.indexOf('Finding 3 · Medium')).toBeLessThan(text.indexOf('Finding 2 · Low'));
+    expect(now.map((f) => [f.id, f.fixAsked])).toEqual([['f2', true], ['f1', true], ['f3', true]]);
+    expect(threeOf(w, main.id)?.findings.every((f) => f.fixAsked)).toBe(true);
+  });
+
+  it('asks for one alone in the same words as the finding\'s own Ask to fix', async () => {
+    const w = await world();
+    const main = await withThree(w);
+    await w.runtime.findingActions.fix(main.id, THREE, ['f3']);
+    await w.settle();
+    expect(w.turns.at(-1)!.text).toContain("Please fix this finding from Astra's review:\n\nFinding 3 · Medium priority. A log line says too much.");
+  });
+
+  it('passes over one dismissed or already asked for, and refuses when none is left', async () => {
+    const w = await world();
+    const main = await withThree(w);
+    await w.runtime.findingActions.act(main.id, THREE, 'f1', 'fix');
+    await w.runtime.findingActions.act(main.id, THREE, 'f2', 'dismiss');
+    await w.settle();
+    const sent = w.turns.length;
+    const now = await w.runtime.findingActions.fix(main.id, THREE, ['f1', 'f2', 'f3']);
+    await w.settle();
+    expect(w.turns.length).toBe(sent + 1);
+    expect(w.turns.at(-1)!.text).toContain('Please fix this finding');
+    expect(w.turns.at(-1)!.text).toContain('A log line says too much.');
+    expect(w.turns.at(-1)!.text).not.toContain('A name is unclear.');
+    expect(now.find((f) => f.id === 'f2')).toMatchObject({ dismissed: true });
+    expect(now.find((f) => f.id === 'f2')?.fixAsked).toBeUndefined();
+    await expect(w.runtime.findingActions.fix(main.id, THREE, ['f1', 'f3'])).rejects.toThrow('A fix was asked for already for each of those.');
+    await expect(w.runtime.findingActions.fix(main.id, THREE, ['f1', 'f2'])).rejects.toThrow('Each of those was dismissed or has had a fix asked for already.');
+    await w.settle();
+    expect(w.turns.length).toBe(sent + 1);
+  });
+
+  it('refuses an id not on the card, an empty list and a card that is not there, sending nothing', async () => {
+    const w = await world();
+    const main = await withThree(w);
+    const sent = w.turns.length;
+    await expect(w.runtime.findingActions.fix(main.id, THREE, ['f1', 'f9'])).rejects.toThrow('That card has no such finding.');
+    await expect(w.runtime.findingActions.fix(main.id, THREE, [])).rejects.toThrow('Choose the findings to be fixed first.');
+    await expect(w.runtime.findingActions.fix(main.id, 'nope', ['f1'])).rejects.toThrow('There is no such review card in this session.');
+    await w.settle();
+    expect(w.turns.length).toBe(sent);
+    expect(threeOf(w, main.id)?.findings.some((f) => f.fixAsked)).toBe(false);
+  });
+
+  it('closes the review-end card about the round once nothing is left to decide on it', async () => {
+    const w = await world();
+    const main = await withThree(w);
+    w.runtime.showCard(main.id, { type: 'card', id: 'end-1', reviewEnd: { reviewer: 'Astra', reviewerId: 'reviewer', rounds: 2, card: THREE, state: 'open' } });
+    await w.runtime.findingActions.fix(main.id, THREE, ['f1', 'f2', 'f3']);
+    expect(w.runtime.overlay(main.id)?.messages.find((m) => m.id === 'end-1')?.reviewEnd?.state).toBe('closed');
+  });
+
+  it('goes through the findings route with findingIds, and the route refuses a request that names them wrongly', async () => {
+    const w = await world();
+    const main = await withThree(w);
+    const policy = { token: 'test-token', allowedOrigins: ['http://localhost:5173'], port: 0 };
+    const app = createKestrelServer(w.workspace, policy, w.runtime);
+    await app.listen();
+    try {
+      policy.port = (app.server.address() as AddressInfo).port;
+      const post = (body: unknown) => fetch(`http://127.0.0.1:${policy.port}/api/sessions/${main.id}/findings`, { method: 'POST', headers: { Authorization: 'Bearer test-token', Origin: 'http://localhost:5173', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const sent = w.turns.length;
+      for (const [body, reason] of [
+        [{ cardId: THREE, findingIds: ['f1'], action: 'dismiss' }, 'Only a fix can name several findings'],
+        [{ cardId: THREE, findingId: 'f1', findingIds: ['f2'], action: 'fix' }, 'not both'],
+        [{ cardId: THREE, findingIds: [], action: 'fix' }, 'findingIds must name 1 to 50 findings.'],
+        [{ cardId: THREE, findingIds: Array.from({ length: 51 }, (_, i) => `f${i}`), action: 'fix' }, 'findingIds must name 1 to 50 findings.'],
+      ] as const) {
+        const answer = await post(body);
+        expect(answer.status).toBe(400);
+        expect(JSON.stringify(await answer.json())).toContain(reason);
+      }
+      const unknown = await post({ cardId: THREE, findingIds: ['f1', 'f7'], action: 'fix' });
+      expect(unknown.status).toBe(409);
+      const answer = await post({ cardId: THREE, findingIds: ['f1', 'f3'], action: 'fix' });
+      expect(answer.status).toBe(200);
+      const { findings } = (await answer.json()) as { findings: Finding[] };
+      expect(findings.map((f) => [f.id, f.fixAsked])).toEqual([['f1', true], ['f3', true]]);
+      // One finding by findingId, as today's phones and window send it.
+      expect((await post({ cardId: THREE, findingId: 'f2', action: 'dismiss' })).status).toBe(200);
+      await w.settle();
+      expect(w.turns.length).toBe(sent + 1);
+      expect(w.turns.at(-1)!.text).toContain('Please fix these 2 findings');
+    } finally {
+      await app.close();
+    }
   });
 });
 

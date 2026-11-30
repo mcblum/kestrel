@@ -121,6 +121,8 @@
    never a hue: High is filled ink, Medium outlined, Low soft. Red on a finding means only that it blocks. */
 .kestrel .finding-title { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
 .kestrel .finding-title .finding-brief { flex: 1; min-width: 0; }
+.kestrel .finding-title .finding-choice { flex: none; margin: 6px 0 0; }
+.kestrel .review-reply > .suggestion-buttons { margin-inline-start: 0; }
 .kestrel .finding-priority { flex: none; margin-top: 2px; padding: 2px 8px; border: 1px solid transparent; border-radius: 4px; font-size: 11px; font-weight: 600; line-height: 1.5; text-transform: uppercase; letter-spacing: .04em; }
 .kestrel .finding-priority.high { color: var(--s-paper); background: var(--s-ink); }
 .kestrel .finding-priority.medium { color: var(--s-ink); border-color: var(--s-ink); }
