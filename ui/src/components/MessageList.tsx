@@ -52,8 +52,12 @@ interface Props {
 export interface MessageListHandle {
   /** Bring the card that waits for an answer into view. False when there is none. */
   scrollToPendingCard: () => boolean;
-  /** Bring one message into view, by its id, wherever it is drawn (a folded stretch included). False when it is not in the list. */
-  scrollToMessage: (id: string) => boolean;
+  /**
+   * Bring one message into view, by its id, wherever it is drawn (a folded stretch included). With `focus`, a selector
+   * of an element in it (a finding on a review card), that element is then brought to the middle, once it is drawn.
+   * False when the message is not in the list.
+   */
+  scrollToMessage: (id: string, focus?: string) => boolean;
 }
 
 /** The rows, keeping the object of every row that draws the same as last time. */
@@ -81,9 +85,19 @@ function useListOffset(scrollRef: RefObject<HTMLDivElement | null>, list: RefObj
 /** Frames for the list to draw and measure the rows around a jump before the card in it is centred. */
 const CARD_SETTLE_FRAMES = 3;
 
+/** Frames to wait, at most, for an element of a row jumped to to be drawn: the list measures the rows on the way. */
+const FOCUS_WAIT_FRAMES = 30;
+
 /** Runs `fn` after `frames` animation frames. */
 function afterFrames(frames: number, fn: () => void): void {
   requestAnimationFrame(() => (frames <= 1 ? fn() : afterFrames(frames - 1, fn)));
+}
+
+/** Bring `selector`'s element in the scroll area to the middle once it is drawn, trying each frame for `frames` more. */
+function centreWhenDrawn(scroller: HTMLElement | null, selector: string, frames: number): void {
+  const el = scroller?.querySelector(selector);
+  if (el) return void el.scrollIntoView({ block: 'center' });
+  if (frames > 0) afterFrames(1, () => centreWhenDrawn(scroller, selector, frames - 1));
 }
 
 const isPendingCard = (row: ConversationRow) => row.kind === 'message' && Boolean(row.message.input && !row.message.input.resolved);
@@ -147,10 +161,13 @@ function useListHandle(ref: ForwardedRef<MessageListHandle>, rows: readonly Conv
         });
         return true;
       },
-      scrollToMessage: (id) => {
+      scrollToMessage: (id, focus) => {
         const at = rows.findIndex(drawsMessage(id));
         if (at < 0) return false;
-        afterFrames(1, () => virtualizer.scrollToIndex(at + 1, { align: 'center' }));
+        afterFrames(1, () => {
+          virtualizer.scrollToIndex(at + 1, { align: 'center' });
+          if (focus) afterFrames(CARD_SETTLE_FRAMES, () => centreWhenDrawn(scrollRef.current, focus, FOCUS_WAIT_FRAMES));
+        });
         return true;
       },
     }),

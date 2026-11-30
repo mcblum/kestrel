@@ -200,13 +200,25 @@
 
 /* The card above the message box: the suggestion card's frame, with the open findings as rows. */
 .kestrel .review-end-card { display: grid; gap: 4px; margin-bottom: 8px; padding: 8px 8px 8px 10px; background: var(--s-paper); border: 1px solid var(--s-line); border-radius: 10px; font-size: 12px; }
-.kestrel .review-end-findings { display: grid; gap: 2px; max-height: 30vh; overflow-y: auto; margin: 2px 0 0 21px; padding: 0; list-style: none; }
+.kestrel .review-end-findings { container-type: inline-size; min-width: 0; display: grid; gap: 2px; max-height: 30vh; overflow-y: auto; margin: 2px 0 0 21px; padding: 0; list-style: none; }
 .kestrel .review-end-finding { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 3px 0; border-top: 1px solid var(--s-line); }
 .kestrel .review-end-finding:first-child { border-top: 0; }
 .kestrel .review-end-finding input { flex: none; margin: 0; }
 .kestrel .review-end-brief { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--s-ink); }
 .kestrel .review-end-marks, .kestrel .review-end-actions { display: inline-flex; flex: none; align-items: center; gap: 8px; color: var(--s-muted); font-size: 11px; }
 .kestrel .review-end-actions .link-button { font-size: 11px; }
+.kestrel .review-end-actions { flex-wrap: wrap; max-width: 100%; }
+.kestrel .review-end-actions .link-button { white-space: nowrap; }
+.kestrel .review-end-unavailable { color: var(--s-muted); }
+.kestrel .review-finding-arrival { outline: 2px solid var(--s-muted); outline-offset: -2px; }
+@container (max-width: 42rem) {
+  .kestrel .review-end-finding { flex-wrap: wrap; }
+  .kestrel .review-end-actions { flex-basis: 100%; }
+}
+@container (max-width: 24rem) {
+  .kestrel .review-end-brief { flex-basis: 60%; }
+  .kestrel .review-end-marks { flex-basis: 100%; flex-wrap: wrap; }
+}
 .kestrel .review-end-line .link-button { font-size: 11px; }
 /* A round passed between reviewer and author: one quiet line that unfolds for the record. */
 .kestrel .review-round-line { margin: 2px 0; }

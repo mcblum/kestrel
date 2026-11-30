@@ -70,6 +70,10 @@ export class AccountReplica {
    * restart, it is an ordinary head, replaced by that computer's and dropped by a whole reading without it, as before.
    */
   private readonly provisional = new Set<string>();
+  /** Told when a start's provisional mark ends: made there (answered, or its own head arrived), or taken back. */
+  private readonly madeListeners = new Set<(sessionId: string, made: boolean) => void>();
+  /** Those waiting, per session, for its start to be made there or taken back (`made`). */
+  private readonly waiting = new Map<string, ((made: boolean) => void)[]>();
 
   constructor(
     private readonly db: Persistence,
@@ -110,6 +114,8 @@ export class AccountReplica {
    */
   async apply(batch: ReplicaBatch): Promise<boolean> {
     let written: AccountHead[] = [];
+    // The heads this write deleted, once it committed: a start among them was taken back with its head.
+    let dropped: string[] = [];
     // The provisional marks this write clears, given back if it does not commit: the stored row is then still the one
     // made here, and a withdrawal must still find it its own.
     const cleared: string[] = [];
@@ -158,6 +164,7 @@ export class AccountReplica {
         await tx.deleteAccountSessions([...gone]);
         for (const id of gone) await tx.deleteAccountRecord(DETAIL + id);
       }
+      dropped = [...gone];
       if (batch.mark) await tx.putAccountRecord(FEED, JSON.stringify(batch.mark));
       return any || puts.length + gone.size > 0;
      } catch (error) {
@@ -170,11 +177,16 @@ export class AccountReplica {
       giveBack();
       throw error;
     });
-    // That computer's own head replaced the one made here: it is an ordinary head from now on.
-    for (const { head } of batch.heads) this.provisional.delete(head.id);
-    for (const id of batch.gone) this.provisional.delete(id);
+    // That computer's own head replaced the one made here: it is an ordinary head from now on. Only a head this write
+    // took (its machine a member, and the one that runs the session) says so: one it passed over makes nothing.
+    const made = [...cleared];
+    // A head made for a start that this write deleted (the id gone, its computer out of the account, signed out): the
+    // start is taken back with it, so nothing waits on a session that is no longer listed.
+    const gone = dropped.filter((id) => this.provisional.delete(id));
     if (differs) this.changed();
     if (written.length > 0) for (const listener of this.headListeners) listener(written);
+    this.settle(made, true);
+    this.settle(gone, false);
     return differs;
   }
 
@@ -204,23 +216,58 @@ export class AccountReplica {
    */
   async withdraw(sessionId: string): Promise<void> {
     // Decided inside the write, in turn with the feed's own (`apply`): a head that computer uploaded while this waited stays.
-    const taken = await this.db.transaction(async (tx) => {
-      if (!this.provisional.delete(sessionId)) return false;
-      await tx.deleteAccountSessions([sessionId]);
-      await tx.deleteAccountRecord(DETAIL + sessionId);
-      return true;
-    });
-    if (taken) this.changed();
+    let released = false;
+    try {
+      const taken = await this.db.transaction(async (tx) => {
+        if (!this.provisional.delete(sessionId)) return false;
+        released = true;
+        await tx.deleteAccountSessions([sessionId]);
+        await tx.deleteAccountRecord(DETAIL + sessionId);
+        return true;
+      });
+      if (taken) this.changed();
+    } finally {
+      // Taken back: whatever waited on it asks nothing.
+      if (released) this.settle([sessionId], false);
+    }
   }
 
   /** The start was answered: the head made for it is an ordinary head from now on (see `provisional`). */
   answered(sessionId: string): void {
-    this.provisional.delete(sessionId);
+    if (this.provisional.delete(sessionId)) this.settle([sessionId], true);
   }
 
-  /** Whether the head held for `sessionId` is one this computer made for a start not answered yet. */
+  /**
+   * The one rule for "still being made there": the head held for `sessionId` is one this computer made for a start
+   * not answered yet. While it is, nothing is asked of that computer about the session (issue 126): it has not made
+   * it, and would answer that it does not exist.
+   */
   isProvisional(sessionId: string): boolean {
     return this.provisional.has(sessionId);
+  }
+
+  /**
+   * Resolves once `sessionId` is no longer being made there (`isProvisional`): true when it was made (the start was
+   * answered, or that computer's own head arrived), false when the start was taken back. At once for any other session.
+   */
+  made(sessionId: string): Promise<boolean> {
+    if (!this.provisional.has(sessionId)) return Promise.resolve(true);
+    return new Promise((resolve) => this.waiting.set(sessionId, [...(this.waiting.get(sessionId) ?? []), resolve]));
+  }
+
+  /** Told when a start's provisional mark ends, as `made` resolves. Returns the undo. */
+  onMade(listener: (sessionId: string, made: boolean) => void): () => void {
+    this.madeListeners.add(listener);
+    return () => void this.madeListeners.delete(listener);
+  }
+
+  private settle(sessionIds: readonly string[], made: boolean): void {
+    for (const id of sessionIds) {
+      const waiters = this.waiting.get(id) ?? [];
+      this.waiting.delete(id);
+      for (const resolve of waiters) resolve(made);
+      for (const listener of this.madeListeners) listener(id, made);
+    }
   }
 
   /** Signed out: nothing of the account stays. */

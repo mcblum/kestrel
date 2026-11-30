@@ -7,8 +7,9 @@
 import { createContext, useContext } from 'react';
 import type { Session } from '@kestrel/server/model';
 import type { AsideSubject } from '@kestrel/server/asides';
-import { reviewEndDecided, reviewEndsOf, type PendingChoices } from '@kestrel/server/round-findings';
+import { reviewEndDecided, reviewEndMark, reviewEndsOf, type PendingChoices } from '@kestrel/server/round-findings';
 import { act, appStore, bringBackCard, call, putAwayCard } from './store.ts';
+import { settleMark } from './reviewLinks.ts';
 
 /** What the session page gives the cards in its conversation. */
 export interface AsideHost {
@@ -58,9 +59,12 @@ async function postFindings(sessionId: string, cardId: string, pending: PendingC
   // A fix asked for or a dismissal that leaves a review-end card about this round with nothing to decide: that card
   // goes at once, as the server closes it (`reviewEndDecided`), and comes back if this is refused.
   const messages = appStore.get().details.get(sessionId)?.messages ?? [];
-  const leaving = pending ? reviewEndsOf(messages, cardId).filter(({ end }) => reviewEndDecided(messages, end, pending)).map((c) => c.id) : [];
-  for (const id of leaving) putAwayCard(id);
+  const leaving = pending ? reviewEndsOf(messages, cardId).filter(({ end }) => reviewEndDecided(messages, end, pending)).map((c) => ({ id: c.id, mark: reviewEndMark(c.id, c.end) })) : [];
+  for (const { mark } of leaving) putAwayCard(mark);
   const done = await act(() => call(`/api/sessions/${encodeURIComponent(sessionId)}/findings`, { method: 'POST', body: JSON.stringify({ cardId, ...body }) }).then(() => true));
-  if (done !== true) for (const id of leaving) bringBackCard(id);
+  for (const { id, mark } of leaving) {
+    if (done === true) settleMark(sessionId, id, mark);
+    else bringBackCard(mark);
+  }
   return done === true;
 }

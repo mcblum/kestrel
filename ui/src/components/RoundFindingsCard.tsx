@@ -70,8 +70,10 @@ export const RoundFindingsCard = memo(function RoundFindingsCard(props: Props) {
  */
 function useFixChoice(sessionId: string, cardId: string, findings: readonly Finding[], off: boolean) {
   const docked = useApp((s) => {
+    // By what the server holds, not this window's put-away marks: a card hidden at the click is still being answered
+    // (its fix is on its way), and choosing here meanwhile could ask for the same finding twice.
     const shown = shownReviewEnd(s.details.get(sessionId)?.messages);
-    return shown !== null && shown.end.card === cardId && !s.putAway.has(shown.id);
+    return shown !== null && shown.end.card === cardId;
   });
   const [asked, setAsked] = useState<readonly string[]>([]);
   const open = useMemo(() => findings.filter((f) => !f.dismissed && !f.fixAsked && !asked.includes(f.id)), [findings, asked]);
@@ -100,7 +102,7 @@ function FinalRound({ round, sessionId, cardId, readOnly = false }: Props & { re
   const settled = (round.earlier ?? []).filter((e) => e.status === 'fixed' || e.status === 'withdrawn');
   const review = { reviewerId: round.reviewerId, ...(round.at ? { at: round.at } : {}) };
   return (
-    <div className="review-reply" role="group" aria-label="Review findings">
+    <div className="review-reply" role="group" aria-label="Review findings" data-card={cardId}>
       <div className="review-reply-head">
         <Eye aria-hidden />
         <span className="review-reply-title">Review by {round.reviewer}</span>

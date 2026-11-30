@@ -400,5 +400,9 @@ else
   echo "Published Kestrel $VERSION"
   for name in $COMMITTED; do echo "    feed:     $RAW$name"; done
   for u in $permalinks; do echo "    download: $u"; done
-  for name in $INSTALLERS; do echo "    worker node$(case "$name" in *-beta.sh) echo ' (beta)' ;; esac): curl -fsSL $RAW$name | sh"; done
+  # No case inside $(...): macOS's bash 3.2 cannot parse its pattern's unbalanced ")".
+  for name in $INSTALLERS; do
+    case "$name" in *-beta.sh) beta=' (beta)' ;; *) beta='' ;; esac
+    echo "    worker node$beta: curl -fsSL $RAW$name | sh"
+  done
 fi

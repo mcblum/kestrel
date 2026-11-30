@@ -344,17 +344,18 @@ export class SessionRuntime implements McpSessions {
       messages: (id) => this.records.get(id)?.messages ?? [],
       showCard: (id, card) => this.showCard(id, card),
       // Asking for fixes is a step of the review, on this card as on the review-end card: Autopilot stays on.
-      send: (id, text, fix) => this.reply(id, text, {}, fix ? { autopilot: true } : {}),
+      send: (id, text, fix) => (fix ? this.sendFix(id, text) : this.reply(id, text)),
       findingsChanged: (id, cardId) => this.reviewEnds.findingsChanged(id, cardId),
     });
     this.reviewEnds = new ReviewEndActions({
       messages: (id) => this.records.get(id)?.messages ?? [],
       showCard: (id, card) => this.showCard(id, card),
       // A step of the review the user started, not the user taking the session back: Autopilot stays on (and holds until its turn ends).
-      send: (id, text) => this.reply(id, text, {}, { autopilot: true }),
+      send: (id, text) => this.sendFix(id, text),
       stateOf: async (id) => (await workspace.state()).sessions.find((s) => s.id === id) ?? null,
       settle: async (id) => workspace.setState(id, 'done', await this.delegation.doneNote(id, false)),
       closed: (id) => this.delegation.reviewOver(id),
+      once: (id, findingIds, work) => this.findingActions.once(id, findingIds, work),
     });
     this.stopper = new WorkStopper(this.background, this.commands, opts.processes ?? systemProcesses);
     this.steps = new WaitingSteps(workspace, () => this.now());
@@ -862,6 +863,17 @@ export class SessionRuntime implements McpSessions {
       throw error;
     }
     if (mention) await this.suggestions.suggest(sessionId, { kind: TICKET_WORK_KIND, ...mention.payload });
+    return outcome;
+  }
+
+  /**
+   * A fix the user asked for from a review's card, as their message. A step of the review, not the user taking the
+   * session back: Autopilot stays on. One that had to wait in the queue keeps the review under way until its turn
+   * has ended (delegation.ts `fixSent`).
+   */
+  private async sendFix(sessionId: string, text: string): Promise<'sent' | 'delivered' | 'queued'> {
+    const outcome = await this.reply(sessionId, text, {}, { autopilot: true });
+    this.delegation.fixSent(sessionId, text, outcome);
     return outcome;
   }
 

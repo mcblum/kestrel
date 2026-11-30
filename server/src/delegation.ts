@@ -20,6 +20,7 @@ import { defaultFolder, folderName, projectPath } from './shared/project-folders
 import { isWorking, lastAgentTextOf } from './runtime/record.ts';
 import { freshFindings } from './shared/findings.ts';
 import { summaryProblem, verdictProblem, type ReviewVerdict } from './shared/review-reply.ts';
+import { shouldFlush, type SessionQueue } from './shared/queue.ts';
 import { carryForward, checkEarlier, earlierUnknown, REVIEW_END_NOTE, reviewEndId, roundFindingsText, roundNews, roundNotice, roundVerdict, unstructuredFinding, type ReviewEnd, type RoundFindings } from './shared/round-findings.ts';
 import type { PermissionLevel } from './shared/permissions.ts';
 import { matchProject, type Match } from './shared/projects.ts';
@@ -1019,7 +1020,32 @@ export class Delegation {
     if (!rec || !review) return 'none';
     const reviewer = state0.sessions.find((s) => s.id === review.reviewerId);
     const atWork = reviewer?.state === 'running' || (reviewer?.state === 'attention' && (this.rt.recordOf(reviewer.id)?.pendingInput.size ?? 0) > 0);
-    return reviewPhase(review, rec.messages, atWork);
+    const phase = reviewPhase(review, rec.messages, atWork);
+    // Over, but a fix the user asked for still waits to go as the author's next turn when this one ends (its agent
+    // took nothing mid-turn): that turn is a step of the review, so its parent and waiters hear once it has ended, not
+    // before the author has even been given the findings. Only that message counts: anything else queued (a peer's
+    // note kept for the next turn, say) starts no turn and holds nothing back.
+    return phase === 'over' && this.fixWaits(sessionId, rec.queue) ? 'under-way' : phase;
+  }
+
+  /** Fixes asked for that were queued behind the author's running turn, by author: the queued messages' ids. */
+  private readonly queuedFixes = new Map<string, Set<string>>();
+
+  /** A fix asked for (review-end.ts, finding-actions.ts) was sent to `authorId` as `text`: remembered when it had to wait in the queue. */
+  fixSent(authorId: string, text: string, outcome: 'sent' | 'delivered' | 'queued'): void {
+    if (outcome !== 'queued') return;
+    const item = this.rt.recordOf(authorId)?.queue.items.findLast((m) => !m.fromAgent && m.text === text.trim());
+    if (item) this.queuedFixes.set(authorId, new Set([...(this.queuedFixes.get(authorId) ?? []), item.id]));
+  }
+
+  /** Whether a queued fix of `authorId` is still in its queue and will go by itself when the turn ends. Forgets those that left the queue. */
+  private fixWaits(authorId: string, queue: SessionQueue): boolean {
+    const ids = this.queuedFixes.get(authorId);
+    if (!ids) return false;
+    const waiting = queue.items.filter((m) => ids.has(m.id)).map((m) => m.id);
+    if (waiting.length === 0) this.queuedFixes.delete(authorId);
+    else this.queuedFixes.set(authorId, new Set(waiting));
+    return waiting.length > 0 && shouldFlush(queue, 'complete');
   }
 
   /** How the review of `authorId`'s work ended, in the words of its one report (`reviewOutcome`). */

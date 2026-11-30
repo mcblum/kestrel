@@ -169,6 +169,11 @@ export interface AppState {
    */
   archiving: ReadonlySet<string>;
   /**
+   * The finding of a review card just scrolled to by Show in thread (issue 138): by the card's message id and the
+   * finding's id, for `FINDING_ARRIVAL_MS`, while it wears its arrival mark. Not server data: where this window went.
+   */
+  findingArrival: { card: string; finding: string } | null;
+  /**
    * What this window sent to another computer and is waiting for it to answer (Matt, 2026-11-28: optimistic UI): a
    * start, by `tab:<tab id>`, and a reply, by `session:<session id>`. Not server data: drawn as the message and
    * "Connecting to …" until the answer, and a start that was refused or not answered keeps its reason here.
@@ -216,7 +221,7 @@ async function refreshLaunch(): Promise<boolean> {
   }
 }
 
-const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), archiving: new Set(), sentThere: new Map(), error: null };
+const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
 
 /** The one store (Zustand). Everything the app knows about the server lives here, once. */
 const appStoreApi = createStore<AppState>()(() => initialState);
@@ -242,6 +247,17 @@ export function putAwayCard(id: string): void {
 export function bringBackCard(id: string): void {
   if (!current().putAway.has(id)) return;
   set({ putAway: new Set([...current().putAway].filter((x) => x !== id)) });
+}
+
+/** How long a finding scrolled to by Show in thread wears its arrival mark. */
+export const FINDING_ARRIVAL_MS = 2000;
+let arrivalTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Mark the finding `finding` of the review card `card` as just arrived at, for `FINDING_ARRIVAL_MS`. */
+export function markFindingArrival(card: string, finding: string): void {
+  clearTimeout(arrivalTimer);
+  set({ findingArrival: { card, finding } });
+  arrivalTimer = setTimeout(() => set({ findingArrival: null }), FINDING_ARRIVAL_MS);
 }
 
 /** This window's archive requests of sessions still on their way, by session: an Undo's restore waits for its archive. */

@@ -14,8 +14,8 @@
 // the same finding with the same number (`carryForward`), not a new one.
 //
 // When the review ends with findings still open, the author's conversation gets a card that stays
-// above the message box until the user carries on (`ReviewEnd`). It reads the findings from the last
-// round's card, so there is one copy of them, and every action on it is a finding's own.
+// above the message box until the user asks for fixes from it or carries on (`ReviewEnd`). It reads the
+// findings from the last round's card, so there is one copy of them, and every action on it is a finding's own.
 import { blockingFindings, BRIEF_MAX, DETAIL_MAX, findingText, FINDING_PRIORITIES, idNumber, keptFindings, numberedFindings, orderFindings, type Finding, type FindingPriority } from './findings.ts';
 import type { ReviewVerdict } from './review-reply.ts';
 
@@ -198,7 +198,7 @@ export function unstructuredFinding(said: string, reviewer: string, previous: Ro
 
 // ---- after the review ---------------------------------------------------------------------------
 
-/** How the review of this session's work ended with findings still open: a card that stays until the user carries on. Added 2026-11-24. */
+/** How the review of this session's work ended with findings still open: a card that stays until the user asks for fixes from it or carries on. Added 2026-11-24. */
 export interface ReviewEnd {
   reviewer: string;
   reviewerId: string;
@@ -208,7 +208,7 @@ export interface ReviewEnd {
   card?: string;
   /** The reviewer's message its last round ended on. */
   at?: string;
-  /** `open`: shown above the message box, and the session needs the user. `closed`: the user carried on. */
+  /** `open`: shown above the message box, and the session needs the user. `closed`: the user asked for fixes from it, carried on, or decided every finding on its round's card. */
   state: 'open' | 'closed';
   /** Why it ended early, when it did (the reviewer could not look again). */
   problem?: string;
@@ -254,10 +254,11 @@ export function undecidedFindings(messages: Messages, end: Pick<ReviewEnd, 'card
 }
 
 /**
- * Whether a review-end card leaves by itself (Matt, 2026-11-28): it was about findings, and every one is now
- * dismissed or has had a fix asked for, so the author is fixing them and the next round brings its own card. The
- * same rule whether the last was asked for from this card or on its round's card, or dismissed. A card that never
- * had findings (its review ended early) is left for Carry on.
+ * Whether a review-end card leaves by itself after a finding changed on its round's card (Matt, 2026-11-28): it was
+ * about findings, and every one is now dismissed or has had a fix asked for, so the author is fixing them and the next
+ * round brings its own card. A fix asked for from the review-end card itself always closes it, chosen or not (Matt,
+ * 2026-11-30, issue 138; review-end.ts `fix`): this rule is for its round's card only. A card that never had findings
+ * (its review ended early) is left for Carry on.
  */
 export function reviewEndDecided(messages: Messages, end: Pick<ReviewEnd, 'card'>, pending: PendingChoices = {}): boolean {
   const round = end.card ? messages.find((m) => m.id === end.card)?.roundFindings : undefined;
@@ -270,13 +271,30 @@ export function reviewEndsOf(messages: Messages, roundCard: string): { id: strin
   return messages.flatMap((m) => (m.id && m.reviewEnd?.state === 'open' && m.reviewEnd.card === roundCard ? [{ id: m.id, end: m.reviewEnd }] : []));
 }
 
-/** The open review-end card of a conversation, the newest: what sits above the message box. */
-export function shownReviewEnd(messages: Messages | undefined): { id: string; end: ReviewEnd } | null {
+/**
+ * The mark a window puts on a review-end card it put away before the server answered: the card's id and which ending
+ * it is (its round card and the reviewer's last message). A later review by the same reviewer gets a card with the
+ * same id (`reviewEndId`) but another ending, so a mark left over from the one before never hides it.
+ */
+export const reviewEndMark = (id: string, end: Pick<ReviewEnd, 'card' | 'at'>): string => `${id}|${end.card ?? ''}|${end.at ?? ''}`;
+
+/**
+ * The open review-end card of a conversation, the newest: what sits above the message box. The one rule for whether
+ * it shows, for the window and a phone; `putAway` is a window's marks (`reviewEndMark`) for cards it put away at a click.
+ */
+export function shownReviewEnd(messages: Messages | undefined, putAway?: ReadonlySet<string>): { id: string; end: ReviewEnd } | null {
   for (let i = (messages?.length ?? 0) - 1; i >= 0; i -= 1) {
     const m = messages![i]!;
-    if (m.reviewEnd && m.id) return m.reviewEnd.state === 'open' ? { id: m.id, end: m.reviewEnd } : null;
+    if (!m.reviewEnd || !m.id) continue;
+    return m.reviewEnd.state === 'open' && !putAway?.has(reviewEndMark(m.id, m.reviewEnd)) ? { id: m.id, end: m.reviewEnd } : null;
   }
   return null;
+}
+
+/** The toast after a fix asked for from the review-end card, when it left findings undecided on the round's card; null when none. */
+export function fixLeftText(left: number): string | null {
+  if (left === 0) return null;
+  return `Fix asked for. ${left === 1 ? 'The finding not chosen stays' : `The ${left} findings not chosen stay`} on the round card.`;
 }
 
 /** The line the conversation keeps where the review ended with findings. */

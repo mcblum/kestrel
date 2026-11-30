@@ -2,9 +2,9 @@
 // card that stays when the review ended with findings open (server: shared/round-findings.ts,
 // review-end.ts). Opening the review is the app's own way of opening a session, with a request to
 // land on the reviewer's message the findings came from.
-import type { ReviewEnd } from '@kestrel/server/round-findings';
+import { fixLeftText, reviewEndMark, type ReviewEnd } from '@kestrel/server/round-findings';
 import { openSession } from './route.ts';
-import { act, bringBackCard, call, messageFocus, putAwayCard } from './store.ts';
+import { act, appStore, bringBackCard, call, messageFocus, putAwayCard } from './store.ts';
 import { toasts } from './toasts.ts';
 
 /** Open the reviewer's session, at its message `at` when given. */
@@ -26,30 +26,62 @@ async function endAction(sessionId: string, cardId: string, action: EndAction, f
   return done === true;
 }
 
+/** How long a put-away mark is kept after the server agreed, when its closed card has not been seen here: then it goes anyway. */
+export const MARK_SETTLE_MS = 5000;
+
+/**
+ * The server closed a review-end card this window had put away (`mark`, `reviewEndMark`): the mark goes once this
+ * window's copy of the card is no longer that open ending (the push arrived), or after `MARK_SETTLE_MS` whatever is
+ * drawn, so a card shown again later, from here or another device, is never hidden by a mark left behind. Held by the
+ * request, not by the card's component: the conversation may not be on screen when the push comes.
+ */
+export function settleMark(sessionId: string, cardId: string, mark: string): void {
+  const stillOpen = (): boolean => {
+    const end = appStore.get().details.get(sessionId)?.messages.find((m) => m.id === cardId)?.reviewEnd;
+    return end?.state === 'open' && reviewEndMark(cardId, end) === mark;
+  };
+  if (!stillOpen()) return bringBackCard(mark);
+  const done = (): void => {
+    clearTimeout(timer);
+    stop();
+    bringBackCard(mark);
+  };
+  const stop = appStore.subscribe(() => {
+    if (!stillOpen()) done();
+  });
+  const timer = setTimeout(done, MARK_SETTLE_MS);
+}
+
 /**
  * The review-end card's actions (Matt, 2026-11-28: optimistic UI). What makes the card leave puts it away here at
- * once; a refusal brings it back, its reason in the error line.
+ * once, by its mark (`reviewEndMark`, so a later review's card is never hidden by it); a refusal brings it back, its
+ * reason in the error line.
  */
 export const reviewEndActions = {
   /**
-   * Ask the author, in one message, to fix the findings chosen. `leaves`: nothing would be left to decide on the card
-   * then (`reviewEndDecided`), so it goes at once, as the server closes it.
+   * Ask the author, in one message, to fix the findings chosen. The card leaves at once, as the server closes it,
+   * whether or not every finding was chosen (Matt, 2026-11-30, issue 138). `left`: how many findings that leaves
+   * undecided; they stay on the round's card, and a toast says so, with Undo to bring the card back.
    */
-  async fix(sessionId: string, cardId: string, findingIds: readonly string[], leaves: boolean): Promise<boolean> {
-    if (leaves) putAwayCard(cardId);
+  async fix(sessionId: string, cardId: string, end: ReviewEnd, findingIds: readonly string[], left: number): Promise<boolean> {
+    putAwayCard(reviewEndMark(cardId, end));
     const done = await endAction(sessionId, cardId, 'fix', findingIds);
-    if (!done) bringBackCard(cardId);
+    if (done) settleMark(sessionId, cardId, reviewEndMark(cardId, end));
+    else bringBackCard(reviewEndMark(cardId, end));
+    const said = done ? fixLeftText(left) : null;
+    if (said) toasts.show(said, () => void reviewEndActions.reopen(sessionId, cardId, end));
     return done;
   },
   /** Carry on, and the card's x: the card leaves the foot of the conversation at once. Said in a toast, with Undo. */
-  async close(sessionId: string, cardId: string): Promise<void> {
-    putAwayCard(cardId);
-    if (await endAction(sessionId, cardId, 'close')) toasts.show('Review findings put away. They stay on the round cards.', () => void reviewEndActions.reopen(sessionId, cardId));
-    else bringBackCard(cardId);
+  async close(sessionId: string, cardId: string, end: ReviewEnd): Promise<void> {
+    putAwayCard(reviewEndMark(cardId, end));
+    if (!(await endAction(sessionId, cardId, 'close'))) return bringBackCard(reviewEndMark(cardId, end));
+    settleMark(sessionId, cardId, reviewEndMark(cardId, end));
+    toasts.show('Review findings put away. They stay on the round cards.', () => void reviewEndActions.reopen(sessionId, cardId, end));
   },
   /** Bring the card back above the message box. */
-  reopen: (sessionId: string, cardId: string) => {
-    bringBackCard(cardId);
+  reopen: (sessionId: string, cardId: string, end: ReviewEnd) => {
+    bringBackCard(reviewEndMark(cardId, end));
     return endAction(sessionId, cardId, 'reopen');
   },
 };

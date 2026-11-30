@@ -29,6 +29,8 @@ export interface FollowEnd {
   /** The reader has scrolled up: the page offers a way back down. */
   away: boolean;
   toBottom: () => void;
+  /** The page jumped somewhere of its own (a message linked to): stop following the end, so growth does not pull it back. */
+  letGo: () => void;
   onScroll: (e: UIEvent<HTMLDivElement>) => void;
   /** Where the list starts: where the session was left, or (undefined) at the end. */
   initialTop: number | undefined;
@@ -68,6 +70,10 @@ export function useFollowEnd(id: string, count: number, land?: () => boolean): F
     setAway(false);
     el.scrollTop = el.scrollHeight;
   };
+  const [letGo] = useState(() => () => {
+    follow.current = false;
+    setAway(true);
+  });
   // Come back to where this session was left the first time there is something to show.
   useEffect(() => {
     if (!bodyRef.current || count === 0 || restored.current === id) return;
@@ -106,5 +112,5 @@ export function useFollowEnd(id: string, count: number, land?: () => boolean): F
     setAway(!follow.current);
   };
 
-  return { bodyRef, setInner, setDock, composerHeight, isFollowing, away, toBottom, onScroll, initialTop: scrollMemory.get(id) };
+  return { bodyRef, setInner, setDock, composerHeight, isFollowing, away, toBottom, letGo, onScroll, initialTop: scrollMemory.get(id) };
 }

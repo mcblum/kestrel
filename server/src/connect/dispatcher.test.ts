@@ -41,7 +41,7 @@ import { ARCHIVE_KIND } from '../shared/archive-approved.ts';
 import { reviewRequestKey } from '../shared/review-requests.ts';
 import { FINDING_ACTIONS } from '../finding-actions.ts';
 import { REVIEW_END_ACTIONS } from '../review-end.ts';
-import type { RoundFindings } from '../shared/round-findings.ts';
+import { shownReviewEnd, type RoundFindings } from '../shared/round-findings.ts';
 import { NO_REVIEW_REQUESTS, type ReviewRequest, type ReviewRequestsView } from '../shared/review-requests.ts';
 import { REVIEWS_OFF_REASON } from '../shared/review-settings.ts';
 import { NO_TICKETS, TICKETS_OFF_REASON, type Ticket, type TicketsView } from '../shared/tickets.ts';
@@ -991,6 +991,24 @@ describe('the day’s desk changes on a phone (2026-11-24)', () => {
       expect(await d.ok('reviewEnd.act', { sessionId: session.id, cardId: 'end-1', action: 'fix', findingIds: ['f1'] })).toMatchObject({ reviewEnd: { state: 'closed' } });
       await d.settle();
       expect(d.fakes[agent].turns.length).toBe(turns + 1);
+    });
+
+    it('puts the card left when the review ended away once a fix is asked for, though a finding was not chosen (issue 138)', async () => {
+      const d = await desk();
+      const session = await d.start(agent);
+      await d.settle();
+      d.runtime.showCard(session.id, { type: 'card', id: 'round-1', roundFindings: ROUND });
+      d.runtime.showCard(session.id, { type: 'card', id: 'end-1', reviewEnd: { reviewer: 'Astra', reviewerId: 'reviewer', rounds: 2, card: 'round-1', state: 'open' } });
+      const messages = () => d.runtime.overlay(session.id)!.messages;
+      const turns = d.fakes[agent].turns.length;
+      expect(await d.ok('reviewEnd.act', { sessionId: session.id, cardId: 'end-1', action: 'fix', findingIds: ['f1'] })).toMatchObject({ reviewEnd: { state: 'closed' } });
+      expect(shownReviewEnd(messages())).toBeNull();
+      // The one not chosen stays open on the round's card.
+      expect(messages().find((m) => m.id === 'round-1')!.roundFindings!.findings.map((f) => [f.id, f.fixAsked ?? false, f.dismissed ?? false])).toEqual([['f1', true, false], ['f2', false, false]]);
+      // The fix's turn runs and ends: the card stays gone.
+      await d.settle();
+      expect(d.fakes[agent].turns.length).toBe(turns + 1);
+      expect(shownReviewEnd(messages())).toBeNull();
     });
 
     it('asks for several findings of a round card to be fixed in one message, with no review-end card (2026-11-29)', async () => {

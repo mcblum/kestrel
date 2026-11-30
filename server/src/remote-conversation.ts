@@ -47,6 +47,11 @@ export interface RemoteConversationDeps {
   kept(sessionId: string): Promise<Kept>;
   /** Lays newer messages over what a window shows, on the session's own live channel. */
   publish(sessionId: string, messages: ChatMessage[]): void;
+  /**
+   * Still being made on its computer (`AccountReplica.isProvisional`, issue 126): it is not asked, and the copy is what
+   * there is until `follow`. None: always asked as below.
+   */
+  beingMade?: (sessionId: string) => boolean;
 }
 
 export type RemoteAnswer = { status: 200; body: SessionDetail & { page?: { before: string | null; total: number } } } | { status: 404; body: { error: string } };
@@ -116,8 +121,9 @@ export class RemoteConversations {
     const laid = asked?.reached && asked.newer && asked.stamp === (kept.stamp ?? '') ? overKept(kept.messages, asked.newer) : null;
     // Archived there: its conversation is no longer held or followed, and what is kept here is all there is to show.
     const current = kept.current || laid !== null || archived;
-    // Asked when the copy lacks something its head says, or a turn or card there may be ahead of the head.
-    if (!current || mayBeAhead(session) || again) this.askInBackground(session.id, machine.id, kept, again);
+    // Asked when the copy lacks something its head says, or a turn or card there may be ahead of the head; never while
+    // that computer is still making it (`follow` asks then).
+    if ((!current || mayBeAhead(session) || again) && !this.beingMade(session.id)) this.askInBackground(session.id, machine.id, kept, again);
     // Said only when it is true and matters: the copy is behind and that computer did not answer.
     const reachable = current || (this.deps.read !== null && asked?.reached !== false);
     return { status: 200, body: { ...base, messages: laid ?? kept.messages, remote: { machine, current, reachable, asOf: kept.readAt } } };
@@ -129,9 +135,24 @@ export class RemoteConversations {
       const page = transcriptPage(kept.messages, ask);
       return { status: 200, body: { ...base, messages: page.messages, page: { before: page.before, total: page.total }, remote: { machine, current: kept.current, reachable: true, asOf: kept.readAt } } };
     }
-    const answer = this.deps.read ? await this.deps.read(machine.id, session.id, ask) : null;
+    const answer = this.deps.read && !this.beingMade(session.id) ? await this.deps.read(machine.id, session.id, ask) : null;
     if (answer?.ok) return { status: 200, body: { ...base, messages: answer.page.messages, page: { before: answer.page.before, total: answer.page.total }, remote: { machine, current: true, reachable: true, asOf: null } } };
     return { status: 404, body: { error: pageRefusal(kept.messages, ask)! } };
+  }
+
+  /**
+   * A session this computer started there was made (`AccountReplica.onMade`): what `detail` held back while it was being
+   * made is asked now, as `detail` would ask it. Resolves once it is answered.
+   */
+  async follow(session: SessionView, machine: Machine): Promise<void> {
+    const kept = await this.deps.kept(session.id);
+    if (kept.current && !mayBeAhead(session)) return;
+    this.askInBackground(session.id, machine.id, kept, false);
+    await this.asking.get(session.id);
+  }
+
+  private beingMade(sessionId: string): boolean {
+    return this.deps.beingMade?.(sessionId) ?? false;
   }
 
   /** Asks the machine for what the copy lacks, once at a time per session; nothing waits for it. */

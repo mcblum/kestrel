@@ -1,7 +1,7 @@
 // A rounds review's findings from round to round, and the card that stays when it ends (round-findings.ts).
 import { describe, expect, it } from 'vitest';
 import type { Finding } from './findings.ts';
-import { carryForward, checkEarlier, earlierText, earlierUnknown, fixAllMessage, openFindings, reviewEndDecided, reviewEndLine, reviewEndsOf, undecidedFindings, roundFindingsText, sanitizeReviewEnd, shownReviewEnd, unstructuredFinding, type ReviewEnd, type RoundFindings } from './round-findings.ts';
+import { carryForward, checkEarlier, earlierText, earlierUnknown, fixAllMessage, openFindings, fixLeftText, reviewEndDecided, reviewEndLine, reviewEndMark, reviewEndsOf, undecidedFindings, roundFindingsText, sanitizeReviewEnd, shownReviewEnd, unstructuredFinding, type ReviewEnd, type RoundFindings } from './round-findings.ts';
 
 const finding = (over: Partial<Finding> = {}): Finding => ({ id: 'f1', brief: 'It drops the draft.', priority: 'medium', blocking: false, refs: [], ...over });
 const round1: RoundFindings = {
@@ -93,6 +93,22 @@ describe('the card that stays when the review ends with findings', () => {
     expect(shownReviewEnd(undefined)).toBeNull();
   });
 
+  it('is hidden by this window\'s mark only for the ending it was put away at, never a later review\'s card with the same id (issue 138)', () => {
+    const mark = reviewEndMark('end', end);
+    expect(shownReviewEnd(messages, new Set([mark]))).toBeNull();
+    expect(shownReviewEnd(messages, new Set(['other']))).toEqual({ id: 'end', end });
+    // A later review by the same reviewer: the same id, another round card and message, open again.
+    const later: ReviewEnd = { ...end, card: 'round-1b', at: 'r9' };
+    expect(shownReviewEnd([...messages.slice(0, 1), { id: 'end', reviewEnd: later }], new Set([mark]))).toEqual({ id: 'end', end: later });
+    expect(reviewEndMark('end', { ...end, at: 'r1' })).not.toBe(reviewEndMark('end', { ...end, at: 'r2' }));
+  });
+
+  it('says in a toast what a fix asked for from it left on the round card, and nothing when none is left', () => {
+    expect(fixLeftText(0)).toBeNull();
+    expect(fixLeftText(1)).toBe('Fix asked for. The finding not chosen stays on the round card.');
+    expect(fixLeftText(2)).toBe('Fix asked for. The 2 findings not chosen stay on the round card.');
+  });
+
   it('says how it ended in a line, and asks for several fixes in one message', () => {
     expect(reviewEndLine(end, 2)).toBe('Critic reviewed this work (2 rounds): 2 findings are still open. They warn and never block.');
     expect(reviewEndLine({ ...end, rounds: 1, problem: 'It could not look again.' }, 1)).toBe('Critic reviewed this work (1 round): 1 finding is still open. They warn and never block. It could not look again.');
@@ -107,7 +123,7 @@ describe('the card that stays when the review ends with findings', () => {
   });
 });
 
-describe('a review-end card with nothing left to decide (Matt, 2026-11-28)', () => {
+describe('a review-end card with nothing left to decide on its round card (Matt, 2026-11-28)', () => {
   const finding = (id: string, more: Partial<Finding> = {}): Finding => ({ id, brief: `Brief ${id}`, priority: 'high', blocking: true, refs: [], ...more }) as Finding;
   const messages = (findings: Finding[], state: ReviewEnd['state'] = 'open') => [
     { id: 'round-2', roundFindings: { reviewer: 'Critic', reviewerId: 'r1', round: 2, rounds: 2, verdict: 'findings', summary: '', findings } as RoundFindings },

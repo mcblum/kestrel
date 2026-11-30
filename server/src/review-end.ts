@@ -1,7 +1,8 @@
 // What the user does with the card that stays when the review of a session's own work ended with
 // findings still open (shared/round-findings.ts `ReviewEnd`, Matt 2026-11-24): ask the author to fix
-// the findings they chose, in one message, or carry on (the card leaves the foot of the conversation;
-// Undo brings it back). Dismissing one finding, answering its question and starting a sidebar about
+// the findings they chose, in one message, or carry on. Either way the card leaves the foot of the
+// conversation (Matt, 2026-11-30, issue 138: whether or not every finding was chosen); the findings not
+// chosen stay on the round's card, and Show the card again (or Undo) brings it back. Dismissing one finding, answering its question and starting a sidebar about
 // it are a finding's own actions on its round's card (finding-actions.ts, asides.ts): the card reads
 // its findings from there, so there is one copy. Nothing here blocks: findings warn, never block.
 import type { ChatMessage, SessionState } from './model.ts';
@@ -27,6 +28,11 @@ export interface ReviewEndHost {
   settle(sessionId: string): Promise<void>;
   /** The card closed: the review may be over, and whoever is owed its one report hears (delegation.ts `reviewOver`). */
   closed?(sessionId: string): Promise<void>;
+  /**
+   * `work` once for these findings, by the guard the round card's own fix uses (finding-actions.ts `once`): a fix asked
+   * for from this card and from the round's card at the same moment is sent once, and the other is refused.
+   */
+  once?(sessionId: string, findingIds: readonly string[], work: () => Promise<unknown>): Promise<void>;
 }
 
 export class ReviewEndActions {
@@ -47,6 +53,7 @@ export class ReviewEndActions {
   /**
    * A finding of the round card `roundCard` changed (a fix asked for on that card, or one dismissed): each open
    * review-end card about it that has nothing left to decide leaves, as Carry on makes it leave (`reviewEndDecided`).
+   * A fix asked for from the review-end card itself always closes it (`fix`).
    */
   async findingsChanged(sessionId: string, roundCard: string): Promise<void> {
     const messages = this.host.messages(sessionId);
@@ -75,7 +82,11 @@ export class ReviewEndActions {
     this.host.showCard(sessionId, { type: 'card', id: cardId, reviewEnd: end, ...(message?.at !== undefined ? { at: message.at } : {}) });
   }
 
-  /** One message to the author asking for the chosen findings to be fixed; each is marked on its round's card. */
+  /**
+   * One message to the author asking for the chosen findings to be fixed; each is marked on its round's card, and the
+   * card leaves as Carry on makes it, whether or not every finding was chosen (Matt, 2026-11-30, issue 138). The
+   * session is at work on the fix by then, so it is not settled; whoever is owed the review's report hears when that turn ends.
+   */
   private async fix(sessionId: string, cardId: string, end: ReviewEnd, ids: readonly string[]): Promise<ReviewEnd> {
     if (ids.length === 0) throw new Refused('Choose the findings to be fixed first.');
     const messages = this.host.messages(sessionId);
@@ -86,20 +97,23 @@ export class ReviewEndActions {
     if (asking.length === 0) throw new Refused('A fix was asked for already for each of those.');
     if (this.sending.has(cardId)) throw new Refused('That is being sent.');
     this.sending.add(cardId);
-    try {
+    // Sent and marked under one guard, shared with the round card's own fix (`once`): the same finding is never asked for twice.
+    const sendAndMark = async (): Promise<void> => {
       await this.host.send(sessionId, fixAllMessage(asking, end.reviewer));
-    } finally {
-      this.sending.delete(cardId);
-    }
-    // Read again after sending: the round's card may have changed while the message went.
-    const round = end.card ? this.host.messages(sessionId).find((m) => m.id === end.card) : undefined;
-    if (round?.roundFindings && end.card) {
+      // Read again after sending: the round's card may have changed while the message went.
+      const round = end.card ? this.host.messages(sessionId).find((m) => m.id === end.card) : undefined;
+      if (!round?.roundFindings || !end.card) return;
       const marked = new Set(asking.map((a) => a.finding.id));
       const roundFindings = { ...round.roundFindings, findings: round.roundFindings.findings.map((f) => (marked.has(f.id) ? { ...f, fixAsked: true } : f)) };
       this.host.showCard(sessionId, { type: 'card', id: end.card, roundFindings, ...(round.at !== undefined ? { at: round.at } : {}) });
+    };
+    try {
+      if (this.host.once) await this.host.once(sessionId, asking.map((a) => a.finding.id), sendAndMark);
+      else await sendAndMark();
+    } finally {
+      this.sending.delete(cardId);
     }
-    // Nothing left to decide on it: the author is fixing them all, and the card leaves as Carry on makes it.
-    const now = this.endOf(sessionId, cardId);
-    return now.state === 'open' && reviewEndDecided(this.host.messages(sessionId), now) ? this.close(sessionId, cardId, now) : now;
+    // Read again: the card may have changed while the message went (closed meanwhile is not refused).
+    return this.close(sessionId, cardId, this.endOf(sessionId, cardId));
   }
 }

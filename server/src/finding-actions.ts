@@ -41,6 +41,7 @@ export interface FindingActionsHost {
 
 /** A card with findings, and how to put it back with changed findings. */
 interface FindingsCard {
+  id: string;
   findings: readonly Finding[];
   kind: 'review' | 'rounds';
   reviewer: string;
@@ -52,11 +53,11 @@ function cardOf(message: ChatMessage | undefined): FindingsCard | null {
   if (!id) return null;
   if (message.review) {
     const review = message.review;
-    return { findings: review.findings ?? [], kind: 'review', reviewer: 'the reviewer', with: (findings) => ({ type: 'card', id, review: { ...review, findings }, ...(message.at !== undefined ? { at: message.at } : {}) }) };
+    return { id, findings: review.findings ?? [], kind: 'review', reviewer: 'the reviewer', with: (findings) => ({ type: 'card', id, review: { ...review, findings }, ...(message.at !== undefined ? { at: message.at } : {}) }) };
   }
   if (message.roundFindings) {
     const round = message.roundFindings;
-    return { findings: round.findings, kind: 'rounds', reviewer: round.reviewer, with: (findings) => ({ type: 'card', id, roundFindings: { ...round, findings }, ...(message.at !== undefined ? { at: message.at } : {}) }) };
+    return { id, findings: round.findings, kind: 'rounds', reviewer: round.reviewer, with: (findings) => ({ type: 'card', id, roundFindings: { ...round, findings }, ...(message.at !== undefined ? { at: message.at } : {}) }) };
   }
   return null;
 }
@@ -108,7 +109,12 @@ export class FindingActions {
     if (action === 'fix') {
       if (finding.dismissed) throw new Refused('This finding was dismissed. Take it back first.');
       if (finding.fixAsked) throw new Refused('A fix was asked for already.');
-      await this.once(sessionId, [finding.id], () => this.host.send(sessionId, fixAllMessage([{ finding, number }], card.reviewer), true));
+      await this.once(sessionId, [finding.id], async () => {
+        await this.host.send(sessionId, fixAllMessage([{ finding, number }], card.reviewer), true);
+        // Marked under the same guard, so no other request reads it as not asked for meanwhile (`act` writes it again, the same).
+        const now = cardOf(this.host.messages(sessionId).find((m) => m.id === card.id));
+        if (now) this.host.showCard(sessionId, now.with(now.findings.map((f) => (f.id === finding.id ? { ...f, fixAsked: true } : f))));
+      });
       return { ...finding, fixAsked: true };
     }
     if (action === 'dismiss') return { ...finding, dismissed: true };
@@ -132,18 +138,23 @@ export class FindingActions {
     // In the card's order, so the message numbers them as the card does.
     const asking = numberedFindings(named as Finding[], true).shown.filter((f) => !f.dismissed && !f.fixAsked);
     if (asking.length === 0) throw new Refused(named.every((f) => f!.fixAsked && !f!.dismissed) ? 'A fix was asked for already for each of those.' : 'Each of those was dismissed or has had a fix asked for already.');
-    await this.once(sessionId, asking.map((f) => f.id), () => this.host.send(sessionId, fixAllMessage(asking.map((finding) => ({ finding, number: numberOf.get(finding.id) })), card.reviewer), true));
-    // Read again after sending: the card may have changed while the message went.
-    const now = cardOf(this.host.messages(sessionId).find((m) => m.id === cardId)) ?? card;
-    const marked = new Set(asking.map((f) => f.id));
-    const findings = now.findings.map((f) => (marked.has(f.id) ? { ...f, fixAsked: true } : f));
-    this.host.showCard(sessionId, now.with(findings));
+    // Sent and marked under one guard (`once`), which the review-end card's fix shares: no other request can read
+    // these findings as not asked for between the message going and the card saying so.
+    let findings: Finding[] = [];
+    await this.once(sessionId, asking.map((f) => f.id), async () => {
+      await this.host.send(sessionId, fixAllMessage(asking.map((finding) => ({ finding, number: numberOf.get(finding.id) })), card.reviewer), true);
+      // Read again after sending: the card may have changed while the message went.
+      const now = cardOf(this.host.messages(sessionId).find((m) => m.id === cardId)) ?? card;
+      const marked = new Set(asking.map((f) => f.id));
+      findings = now.findings.map((f) => (marked.has(f.id) ? { ...f, fixAsked: true } : f));
+      this.host.showCard(sessionId, now.with(findings));
+    });
     await this.host.findingsChanged?.(sessionId, cardId);
     return ids.flatMap((id) => findings.filter((f) => f.id === id));
   }
 
   /** `work` once for these findings: refused while a message about any of them is on its way. */
-  private async once(sessionId: string, findingIds: readonly string[], work: () => Promise<unknown>): Promise<void> {
+  async once(sessionId: string, findingIds: readonly string[], work: () => Promise<unknown>): Promise<void> {
     const keys = findingIds.map((id) => `${sessionId}:${id}`);
     if (keys.some((key) => this.sending.has(key))) throw new Refused('That is being sent.');
     for (const key of keys) this.sending.add(key);

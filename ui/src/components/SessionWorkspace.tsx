@@ -38,6 +38,7 @@ import { useFollowEnd } from '../conversationFollow.ts';
 import { ToBottom } from './ToBottom.tsx';
 import { ComposerFoot } from './ComposerFoot.tsx';
 import { act, actions, appStore, focusRequests, mergeMessages, messageFocus, setSentThere, useApp, type AttachmentRefs } from '../store.ts';
+import { listenForJumps } from '../messageJumps.ts';
 import { SentThereMessage, sentUntilShown } from './SentThere.tsx';
 import { notAnsweredText } from '@kestrel/server/machines';
 import { useMachineName } from '../machines.ts';
@@ -157,11 +158,17 @@ export function SessionWorkspace({ id }: { id: string }) {
   // Opened from the Needs you queue: land on the card that is waiting. The list moves there itself: only the rows
   // near the screen are drawn, and they are measured as they come. Opened from a link to the review: land on the
   // reviewer's message the findings came from.
-  const { bodyRef, setInner, setDock, composerHeight, isFollowing, away, toBottom, onScroll, initialTop } = useFollowEnd(id, count, () => {
+  const { bodyRef, setInner, setDock, composerHeight, isFollowing, away, toBottom, letGo, onScroll, initialTop } = useFollowEnd(id, count, () => {
     const at = messageFocus.get(id);
     messageFocus.delete(id);
     return (at !== undefined && (list.current?.scrollToMessage(at) ?? false)) || (focusRequests.delete(id) && (list.current?.scrollToPendingCard() ?? false));
   });
+  // Already open: a jump asked of this conversation (Show in thread on a review finding) goes through the list too.
+  useEffect(() => listenForJumps(id, (at, focus) => {
+    const jumped = list.current?.scrollToMessage(at, focus) ?? false;
+    if (jumped) letGo();
+    return jumped;
+  }), [id, letGo]);
 
   // What every turn foot's Fork needs of the session (each foot makes the menu's own item, `forkItem`,
   // for its turn). Kept while it says the same, so no row is drawn again as text streams.

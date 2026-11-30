@@ -10,6 +10,7 @@ import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
 import { ANSWER_MAX, BRIEF_MAX, findingAsideKey, findingSubject, FINDING_PRIORITIES, PRIORITY_LABEL, priorityMark, START_FINDING_ASIDE, type Finding, type FindingPriority } from '@kestrel/server/findings';
 import { refText } from '@kestrel/server/diff-anchors';
 import { actOnFinding, useAsideHost } from '../asides.ts';
+import { useApp } from '../store.ts';
 import { AsideStart } from './AsideStart.tsx';
 import { openReview } from '../reviewLinks.ts';
 import { wantsNewTab } from '../route.ts';
@@ -174,6 +175,8 @@ export const FindingCard = memo(function FindingCard(props: Props) {
   const [editing, setEditing] = useState(false);
   // A sidebar opens in the pane column of the page this conversation is on; elsewhere there is none.
   const asideHere = useAsideHost()?.sessionId === sessionId;
+  // Just scrolled to by Show in thread (issue 138): marked for a moment. A boolean per card, so only this one draws again.
+  const arrived = useApp((s) => s.findingArrival?.card === cardId && s.findingArrival.finding === finding.id);
   if (finding.dismissed) {
     const restore = kind === 'review' ? (onChange ? () => onChange({ ...finding, dismissed: false }) : null) : () => void actOnFinding(sessionId, cardId, finding.id, 'restore');
     return (
@@ -197,7 +200,7 @@ export const FindingCard = memo(function FindingCard(props: Props) {
   }
   const priority = priorityMark(finding.priority);
   return (
-    <li className="finding">
+    <li className={`finding${arrived ? ' review-finding-arrival' : ''}`} data-finding={finding.id}>
       <div className="finding-title">
         {props.choice && !finding.fixAsked && (
           <input type="checkbox" className="finding-choice" aria-label={`Ask to fix finding ${number ?? ''}`.trim()} checked={props.choice.chosen} disabled={props.choice.disabled} onChange={props.choice.onToggle} />

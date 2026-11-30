@@ -148,6 +148,7 @@
     "./review-reply": "./src/shared/review-reply.ts",
     "./findings": "./src/shared/findings.ts",
     "./round-findings": "./src/shared/round-findings.ts",
+    "./finding-thread": "./src/shared/finding-thread.ts",
     "./asides": "./src/shared/asides.ts",
     "./code-excerpt": "./src/shared/code-excerpt.ts",
     "./local-tabs": "./src/shared/local-tabs.ts",

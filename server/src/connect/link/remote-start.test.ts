@@ -291,3 +291,45 @@ describe('an id given with a start is checked by the computer that makes the ses
     expect(made).toMatchObject({ ok: true, result: { sessionId: fresh } });
   });
 });
+
+// Issue 126: the session's page is open from Enter, and what it reads beside the conversation was asked of that
+// computer before it had made the session, which refused ("That session is no longer in Kestrel."). Such a read waits
+// until the start is answered, and is then asked there.
+describe.each(SELECTABLE_AGENTS)('a %s session read while it is still being made on another computer', (agent) => {
+  it('is asked there only once the start is answered, and answered as for any session there', async () => {
+    const a = await account();
+    const w = await laptopWindow(a.laptop, true);
+    const real = a.mini.runtime.start.bind(a.mini.runtime);
+    let arrived!: () => void;
+    const startArrived = new Promise<void>((resolve) => (arrived = resolve));
+    let letGo!: () => void;
+    const held = new Promise<void>((resolve) => (letGo = resolve));
+    a.mini.runtime.start = async (req) => {
+      arrived();
+      await held;
+      return real(req);
+    };
+    // Told when a read waits for the start to be made, rather than going to the Mac mini at once.
+    const account_ = a.laptop.workspace.account;
+    const made = account_.made.bind(account_);
+    let waiting!: () => void;
+    const waits = new Promise<void>((resolve) => (waiting = resolve));
+    account_.made = (id) => {
+      waiting();
+      return made(id);
+    };
+    const startId = randomUUID();
+    const sent = w.post('/api/sessions', { machine: a.mini.id(), agent, projectId: null, prompt: 'fix the build', permission: 'ask', startId });
+    await startArrived;
+
+    const context = w.call('GET', `/api/sessions/${startId}/context`);
+    // Answered before the start was, it was asked too early: say what it answered.
+    await Promise.race([waits, context.then((r) => Promise.reject(new Error(`answered while being made: ${r.status} ${JSON.stringify(r.body)}`)))]);
+
+    letGo();
+    expect(await sent).toEqual({ status: 201, body: { id: startId, runsOn: a.mini.id() } });
+    const answer = await context;
+    expect(answer.status).toBe(200);
+    await a.mini.settle();
+  });
+});

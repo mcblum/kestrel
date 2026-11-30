@@ -8,7 +8,7 @@ import { landingRoute, worktreesRoute } from './landing-api.ts';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { isSelectableAgent, SELECTABLE_AGENTS, type Agent, type ChatMessage, type Project, type SessionView } from './model.ts';
-import { conversationStamp, notReachedRead, notReachedSettings, remoteRefusal, whereIsMachine, type Machine } from './shared/machines.ts';
+import { conversationStamp, remoteRefusal, whereIsMachine, type Machine } from './shared/machines.ts';
 import { notChangedHereRefusal, notHereRefusal } from './shared/account-projects.ts';
 import { thisComputer } from './shared/platform.ts';
 import { isPermissionLevel } from './shared/permissions.ts';
@@ -82,7 +82,8 @@ import { switchableServers } from './shared/mcp-servers.ts';
 import { sanitizeSidebar } from './shared/sidebar.ts';
 import { checkPage } from './shared/connect-ops.ts';
 import { pageRefusal, transcriptPage, type PageAsk } from './shared/transcript-page.ts';
-import { mayBeAhead, RemoteConversations } from './remote-conversation.ts';
+import { RemoteConversations } from './remote-conversation.ts';
+import { WatchElsewhere } from './watch-elsewhere.ts';
 import { chosenFolderHere, folderHere } from './account-project-here.ts';
 import { createProject, existingFolder } from './project-store.ts';
 import { remoteActionRoute, type ActionAnswer, type RemoteActionDeps } from './remote-actions.ts';
@@ -287,6 +288,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       return { messages: await workspace.account.messages(id), current: stamp !== undefined && mark?.stamp === stamp, readAt: mark?.readAt ?? null, ...(stamp ? { stamp } : {}), ...(head?.settings ? { settings: head.settings } : {}) };
     },
     publish: (id, messages) => live.publish(id, { messages }),
+    beingMade: (id) => workspace.account.isProvisional(id),
   });
 
   /** Its conversation, whole or a page; `again` when the person pressed Try again. */
@@ -352,41 +354,35 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     return choices ? { ok: true, choices } : { ok: false, reason: `${machine.name} answered with something Kestrel cannot read. Update Kestrel there.` };
   }
 
-  /** Sessions some window watches that run on another computer: their machine is asked to send live output while they may. */
-  const watchedElsewhere = new Set<string>();
+  /**
+   * Sessions some window watches that run on another computer: their machine is asked to send live output while they
+   * may, and nothing is asked of it about one it is still making (watch-elsewhere.ts).
+   */
+  const elsewhereRemote = options.connect?.remote;
+  const elsewhereWatch = elsewhereRemote && new WatchElsewhere({
+    remote: elsewhereRemote,
+    find: (id) => remoteSession(id),
+    isWatched: (id) => live.isWatched(id),
+    publish: (id, patch) => live.publish(id, patch),
+    beingMade: (id) => workspace.account.isProvisional(id),
+    readConversation: (found) => remoteConversations.follow(found.session, found.machine),
+  });
+  async function watchElsewhere(id: string, watched: boolean): Promise<void> {
+    await elsewhereWatch?.watch(id, watched);
+  }
+  // A start there was made, or taken back: what a window held back is asked now, or nothing is.
+  const unsubscribeMade = workspace.account.onMade((id, made) => {
+    if (elsewhereWatch) void elsewhereWatch.made(id, made).catch((error: unknown) => console.error('[kestrel] could not watch a session on another computer', error));
+  });
 
   /**
-   * The first window began watching a session, or the last stopped: when another computer runs it, it is told. That
-   * computer is asked only while the session runs or waits on the person (the rule: it is asked only for what only it
-   * has); a finished one is read from the account's copy, and asked again when a turn starts (`rewatchElsewhere`).
+   * A session on another computer, once it is made there: one still being made (`isProvisional`) is asked nothing until
+   * it is, and is then found again, so a start taken back meanwhile is no session of another computer any more.
    */
-  async function watchElsewhere(id: string, watched: boolean): Promise<void> {
-    const remote = options.connect?.remote;
-    if (!remote) return;
-    if (!watched) {
-      watchedElsewhere.delete(id);
-      return remote.unwatch(id);
-    }
-    const found = await remoteSession(id);
-    if (!found) return;
-    const first = !watchedElsewhere.has(id);
-    watchedElsewhere.add(id);
-    // Opened in a window: what its page draws beside the conversation, and that computer's pull requests, asked once.
-    if (first) {
-      void remote.readPullRequests(found.machine.id);
-      void remote.snapshot(found.machine.id, id).then((answer) => {
-        // The model and mode row says why too, rather than vanishing (issue 79); null once that computer answered.
-        if (answer.ok) live.publish(id, { unreached: null });
-        else live.publish(id, { filesProblem: answer.reached ? answer.reason : notReachedRead('its changes', found.machine.name), unreached: answer.reached ? answer.reason : notReachedSettings(found.machine.name) });
-      });
-    }
-    // Still watched once found: a window that closed meanwhile asks for nothing.
-    if (live.isWatched(id) && !remote.watching(id) && mayBeAhead(found.session)) remote.watch(found.machine.id, id);
-  }
-
-  /** The account's sessions changed: a watched one whose turn started there is asked for its live output now. */
-  async function rewatchElsewhere(): Promise<void> {
-    for (const id of watchedElsewhere) await watchElsewhere(id, true);
+  async function madeElsewhere(found: Awaited<ReturnType<typeof remoteSession>>): Promise<Awaited<ReturnType<typeof remoteSession>>> {
+    if (!found || !workspace.account.isProvisional(found.session.id)) return found;
+    await workspace.account.made(found.session.id);
+    return remoteSession(found.session.id);
   }
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -403,11 +399,15 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // A session another computer runs is read here and acted on there (remote-actions.ts): a route with an
     // operation of the closed list is asked of that computer, anything else is refused saying where it runs
     // (shared/machines.ts), before any route can take its id for one of this computer's.
-    const elsewhere = parts[1] === 'sessions' && parts[2] ? await remoteSession(decodedSegment(parts[2])) : null;
-    if (elsewhere && !(method === 'GET' && parts.length === 3)) {
+    const listedElsewhere = parts[1] === 'sessions' && parts[2] ? await remoteSession(decodedSegment(parts[2])) : null;
+    if (listedElsewhere && !(method === 'GET' && parts.length === 3)) {
       // Its group, tags and title are the account's arrangement: changed here, nothing asked of its computer (arrange-elsewhere.ts).
-      const arranged = await arrangeElsewhereRoute(parts, method, () => readJson(req), elsewhere.session, workspace);
+      const arranged = await arrangeElsewhereRoute(parts, method, () => readJson(req), listedElsewhere.session, workspace);
       if (arranged) return arranged.body === undefined ? send(req, res, arranged.status) : send(req, res, arranged.status, arranged.body);
+    }
+    // Asked of that computer only once it has made the session (issue 126).
+    const elsewhere = listedElsewhere && !(method === 'GET' && parts.length === 3) ? await madeElsewhere(listedElsewhere) : listedElsewhere;
+    if (elsewhere && !(method === 'GET' && parts.length === 3)) {
       const deps = remoteDeps();
       if (!deps) return send(req, res, 409, { error: remoteRefusal(elsewhere.machine.name) });
       const answer = await remoteActionRoute(parts, method, () => readJson(req), elsewhere.session.id, elsewhere.machine, deps, url);
@@ -759,7 +759,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       if (!isArchiveKind(body.kind)) throw new BadRequest('kind must be session, project or group');
       const id = str(body.id, 'id', 100);
       // A session on another computer of the account is archived or restored there, as one here is (session.archive).
-      const away = body.kind === 'session' ? await remoteSession(id) : null;
+      const away = body.kind === 'session' ? await madeElsewhere(await remoteSession(id)) : null;
       if (away) {
         const deps = remoteDeps();
         if (!deps) return send(req, res, 409, { error: remoteRefusal(away.machine.name) });
@@ -1112,7 +1112,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
   let pending: NodeJS.Timeout | null = null;
   const unsubscribe = workspace.onChange(() => {
     stateJson = null;
-    if (watchedElsewhere.size > 0) void rewatchElsewhere().catch((error: unknown) => console.error('[kestrel] could not watch a session on another computer', error));
+    if (elsewhereWatch?.any) void elsewhereWatch.rewatch().catch((error: unknown) => console.error('[kestrel] could not watch a session on another computer', error));
     if (pending || sockets.clients.size === 0) return;
     pending = setTimeout(() => {
       pending = null;
@@ -1161,6 +1161,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
         unsubscribeImports?.();
         unsubscribeValueRequests?.();
         unsubscribeLive?.();
+        unsubscribeMade();
         unsubscribeRemote?.();
         unsubscribeSimShow?.();
         unsubscribeReplaced?.();
