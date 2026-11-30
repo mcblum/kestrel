@@ -38,6 +38,7 @@ import type { NodeSettingsOps } from '../node-settings/service.ts';
 import { doesNotHave } from '../shared/start-computer.ts';
 import { noRunnerThere, startLine, withoutParent, withParent } from '../shared/delegate-elsewhere.ts';
 import { nextRunner, ROLE_LABEL, runnersOf, type WhoDoesWhat } from '../shared/who-does-what.ts';
+import { withRoleOpening } from '../shared/design-work.ts';
 import { startAt } from '../delegate-elsewhere/carry.ts';
 import { chosenFolder } from '../runtime/projects.ts';
 import type { CloneStart } from '../runtime/workdir.ts';
@@ -718,7 +719,9 @@ export class ConnectDispatcher {
       await this.deps.workspace.updateElsewhere((r) => withParent(r, { childId: id, parentId: link.parentId, parentTitle: link.parentTitle, machine: { id: device, name: link.computer }, depth: link.depth }));
     }
     try {
-      const prompt = a.link ? `${startLine(a.link, a.from ?? null)}\n\n${a.text}` : a.text;
+      // A role's own opening (shared/design-work.ts) is said here, where the child starts, as for one started here.
+      const text = withRoleOpening(a.role, a.text);
+      const prompt = a.link ? `${startLine(a.link, a.from ?? null)}\n\n${text}` : text;
       const session = await this.deps.runtime.start({ ...run, id, projectId: where.projectId, folderId: where.clone ? null : (a.folderId ?? null), prompt, byUser: false, ...(a.title ? { title: a.title } : {}), ...(start ? { start } : {}), ...(where.clone ? { clone: where.clone } : {}) });
       return { sessionId: session.id, title: session.title, agent: session.agent, note: session.note };
     } catch (error) {

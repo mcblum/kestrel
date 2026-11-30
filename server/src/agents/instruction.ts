@@ -5,6 +5,7 @@ import type { KestrelToolName } from './types.ts';
 import { defaultFolder } from '../shared/project-folders.ts';
 import { NOTE_MAX } from '../shared/notes.ts';
 import { AGENT_TITLE_MAX } from '../shared/agent-title.ts';
+import { designBriefingText } from '../shared/design-work.ts';
 import { instructionsText } from '../shared/project-instructions.ts';
 import { filesText, filesThereText, materialMissingText } from '../shared/project-files.ts';
 
@@ -144,6 +145,8 @@ export function rolesText(who: WhoDoesWhat | undefined, t: InstructionContext['t
       `Who does what: the user has chosen which agent does some kinds of work, whichever agent you are. When part of what you are asked for is that kind of work, do not do that part yourself: call \`${t('delegate')}\` with a task for it and the role below, and Kestrel starts it on the right agent and model (do not pass \`agent\` as well). Give that session exactly its part and nothing more; you are told when it finishes, and you carry on with the rest from what it made.`,
       ...assigned,
     );
+    // How Design work is briefed (shared/design-work.ts, issue 145): only when someone does it, and bounded.
+    if (presetForRole(who, 'design')) lines.push(designBriefingText());
   }
   if (own) lines.push(`${assigned.length > 0 ? 'The user adds, in their own words' : 'On who does what, the user says, in their own words'}: ${own}`);
   return lines.join('\n');

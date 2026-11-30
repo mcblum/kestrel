@@ -9,6 +9,7 @@ import { rolesText, standingInstruction } from './agents/instruction.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
 import { NOBODY, type WhoDoesWhat } from './shared/who-does-what.ts';
+import { designBriefingText, designerText } from './shared/design-work.ts';
 import { FakeAgents, until } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
@@ -40,6 +41,14 @@ describe('what every agent is told', () => {
     expect(rolesText({ ...NOBODY, instruction: 'Keep changes small.' }, t)).toBe('On who does what, the user says, in their own words: Keep changes small.');
     expect(rolesText(NOBODY, t)).toBe('');
     expect(rolesText(undefined, t)).toBe('');
+  });
+
+  it('says once how to brief Design work when Design has an agent, and not otherwise', () => {
+    const count = (text: string) => text.split(designBriefingText()).length - 1;
+    expect(count(rolesText(who, t))).toBe(1);
+    expect(count(standingInstruction({ toolName: t, projects: [], workspace: { kind: 'scratch' as const }, who }))).toBe(1);
+    expect(count(rolesText({ ...who, roles: { design: null, build: null, review: 'quick' } }, t))).toBe(0);
+    expect(count(rolesText({ ...NOBODY, instruction: 'Keep changes small.' }, t))).toBe(0);
   });
 
   it('is part of the standing instruction, after where changes are made', () => {
@@ -79,6 +88,7 @@ describe('a delegate with a role', () => {
     expect(codex.starts[0]!.options).toMatchObject({ model: 'gpt-6.2-astra', effort: 'high' });
     // In the caller's own project the part is done in the caller's worktree, and is told so before its brief (worktree-guests.test.ts).
     expect(codex.starts[0]!.prompt).toMatch(/Restyle the inputs$/);
+    expect(codex.starts[0]!.prompt.split(designerText()).length - 1).toBe(1);
     const child = (await workspace.state()).sessions.find((s) => s.id !== parent.id)!;
     expect(child.agent).toBe('codex');
   });

@@ -9,6 +9,7 @@ import { checkFindings, type Finding } from './findings.ts';
 import { reviewEndId, roundNumbered, type EarlierFinding } from './round-findings.ts';
 import { ROLE_LABEL } from './who-does-what.ts';
 import { DEFAULT_REVIEW_ROUNDS } from './review-rounds.ts';
+import { roleOpening } from './design-work.ts';
 
 export interface Guest {
   /** The session whose worktree it works in. */
@@ -46,7 +47,9 @@ export function writerRefusal(busy: { title: string; role: Role } | null, starti
 /** What a guest is told about where it is, before its brief. */
 export function guestIntro(role: Role, hostTitle: string): string {
   if (role === 'review') return `You are reviewing the work of the session "${hostTitle}", in its worktree. You can read everything here and run its tests, and you change no file.`;
-  return `You are doing the ${ROLE_LABEL[role]} part of the task of the session "${hostTitle}", in its worktree, while it waits: your changes are made here, in its branch, and it carries on from them. Do exactly your part and nothing more, do not commit unless the brief asks, and end by saying what you made and what is left for the rest of the task.`;
+  const part = `You are doing the ${ROLE_LABEL[role]} part of the task of the session "${hostTitle}", in its worktree, while it waits: your changes are made here, in its branch, and it carries on from them. Do exactly your part and nothing more, do not commit unless the brief asks, and end by saying what you made and what is left for the rest of the task.`;
+  const opening = roleOpening(role);
+  return opening ? `${part}\n\n${opening}` : part;
 }
 
 /** What the host is told when a writing guest hands back: Kestrel's routing of what is left. */

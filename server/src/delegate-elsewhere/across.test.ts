@@ -19,6 +19,7 @@ import { archivedField } from '../shared/account-archive.ts';
 import { archivedOnAccountTold, restoredOnAccountTold } from '../shared/archive-refusal.ts';
 import { ARCHIVE_DECLINED, ARCHIVE_SESSION_KIND, archivedLine, restoredLine } from '../shared/session-archive.ts';
 import { suggestionsIn } from '../shared/suggestions.ts';
+import { designerText } from '../shared/design-work.ts';
 
 /** Every server and agent of the test: what `quiet` waits out. */
 let quiets: Quiescent[] = [];
@@ -142,6 +143,24 @@ describe('delegate naming another computer', () => {
     // session_status reads it from its head here.
     const status = await w.laptop.runtime.delegation.hostFor(session.id).sessionStatus({});
     expect(JSON.parse(status.text)).toContainEqual(expect.objectContaining({ id: child.id, runsOn: 'Mac mini' }));
+  });
+
+  it('a Design part there is told how to do Design work, after where it starts and before its brief', async () => {
+    const w = await world();
+    w.mini.fake.script = async (turn) => {
+      turn.emit({ type: 'message', id: 'd1', text: 'Drawn.', delta: 'Drawn.', done: true });
+    };
+    let answer = '';
+    await caller(w, async (turn) => {
+      answer = (await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Redraw the checkout page.', title: 'Checkout look', role: 'design', machine: 'mac mini' }] })).text;
+    });
+    const [result] = JSON.parse(answer.slice(answer.indexOf('['))) as { id: string; started: boolean }[];
+    expect(result).toMatchObject({ started: true });
+    await quiet(() => w.mini.fake.turns.length === 1, 'the design part starts on the Mac mini');
+    const first = w.mini.fake.turns[0]!.text;
+    expect(first).toMatch(/^\[Kestrel\] You start from /);
+    expect(first.split(designerText()).length - 1).toBe(1);
+    expect(first.endsWith(`\n\n${designerText()}\n\nRedraw the checkout page.`)).toBe(true);
   });
 
   it('a child there whose computer has something archived is still its parent\'s child: its head says so and its report comes back', async () => {

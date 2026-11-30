@@ -2,6 +2,7 @@
 // that delegates hears back. The tool handlers (agents/claude/tools.ts) only translate; the
 // rules are here. Everything an agent is told is plain text; a refusal never throws at it.
 import { reviewComment, sameAgentNote, clipSummary, findingsText, handOverAgainText, guestIntro, guestWrites, handBackText, nextRoundText, reviewBrief, reviewEndNotice, verdictOf, writerRefusal, reviewOutcome, reviewPhase, sanitizeReview, type Guest, type Review, type ReviewPhase } from './shared/worktree-guests.ts';
+import { roleOpening, withRoleOpening } from './shared/design-work.ts';
 import { originUrl } from './git.ts';
 import { hostTerms } from './shared/host-terms.ts';
 import { ALREADY_A_REVIEW, CONVERT_DECLINED, convertAsk, converted, noProjectFor, NOT_A_REQUEST, NOT_FIRST_MESSAGE, parseRequestRef, requestHome } from './review-requests/convert.ts';
@@ -547,7 +548,7 @@ export class Delegation {
     // The user sees, where they are, that the work now has one place to follow it. Nothing moved.
     if (workstream) this.rt.notice(callerId, workstreamNotice(workstream.name, created, children.map((c, i) => `${targetName(resolved[i]!)} · ${c.title}`)), 'info');
     for (const child of children) this.noteStarted(callerId, child.id, 'delegate');
-    const results = await Promise.all(children.map((child, i) => this.rt.launchChild(child, resolved[i]!.project, resolved[i]!.folder, resolved[i]!.hosted ? `${guestIntro(resolved[i]!.hosted!.guest.role, resolved[i]!.hosted!.host.title)}\n\n${resolved[i]!.brief}` : resolved[i]!.brief, 'delegate', this.modelOf(callerId, caller, resolved[i]!), this.modeOf(callerId), speedOf(resolved[i]!), resolved[i]!.hosted ?? undefined, roleRunOf(resolved[i]!, resolved[i]!.brief))));
+    const results = await Promise.all(children.map((child, i) => this.rt.launchChild(child, resolved[i]!.project, resolved[i]!.folder, resolved[i]!.hosted ? `${guestIntro(resolved[i]!.hosted!.guest.role, resolved[i]!.hosted!.host.title)}\n\n${resolved[i]!.brief}` : withRoleOpening(resolved[i]!.role, resolved[i]!.brief), 'delegate', this.modelOf(callerId, caller, resolved[i]!), this.modeOf(callerId), speedOf(resolved[i]!), resolved[i]!.hosted ?? undefined, roleRunOf(resolved[i]!, resolved[i]!.brief))));
     for (const t of resolved) if (t.passed && t.preset && t.role) this.rt.notice(callerId, fallbackNotice(t.role, t.passed, NOT_CONNECTED, t.preset, false), 'warning');
     const report = children.map((c, i) => ({ id: c.id, title: c.title, project: targetName(resolved[i]!), agent: c.agent, ...(results[i]!.ok ? { started: true } : { started: false, error: (results[i] as { reason: string }).reason }) }));
     return { report, workstream: workstream ? { name: workstream.name, created } : null, guestWrites: resolved.some((t) => t.hosted?.guest.writes) };
@@ -563,7 +564,7 @@ export class Delegation {
     if (!(await this.approve(caller, 'spawn', 'Start a new session', [`• ${named ? `${named} · ` : ''}${targetName(task!)} · ${runnerText(task!)}\n  ${task!.brief}`]))) return { text: 'The user declined. Nothing was started.' };
     const child = await this.ws.spawn(callerId, { projectId: task!.project.id, folderId: task!.folder?.id ?? null, title: named ?? titleFrom(task!.brief), agent: task!.agent });
     this.noteStarted(callerId, child.id, 'spawn');
-    const launched = await this.rt.launchChild(child, task!.project, task!.folder, task!.brief, 'spawn', this.modelOf(callerId, caller, task!), this.modeOf(callerId), speedOf(task!), undefined, roleRunOf(task!, task!.brief), callerId);
+    const launched = await this.rt.launchChild(child, task!.project, task!.folder, withRoleOpening(task!.role, task!.brief), 'spawn', this.modelOf(callerId, caller, task!), this.modeOf(callerId), speedOf(task!), undefined, roleRunOf(task!, task!.brief), callerId);
     if (!launched.ok) return { isError: true, text: `The session was created (${child.id}) but could not start: ${launched.reason}` };
     return { text: `Started a separate session "${child.title}" (${child.id}) in ${targetName(task!)}. It is not linked to you and you will not hear back from it.` };
   }
@@ -1173,7 +1174,7 @@ export class Delegation {
     const { children } = await this.delegateIn(parentId, [{ projectId: project.id, folderId: folder?.id ?? null, brief: run.brief, agent: to.agent, title: child.title, ...(guest && host ? { hostId: host.id } : {}) }]);
     const next = children[0]!;
     this.noteStarted(parentId, next.id, 'delegate');
-    const prompt = [guest && host ? guestIntro(guest.role, host.title) : '', takeoverIntro(from, guest !== null), run.brief].filter(Boolean).join('\n\n');
+    const prompt = [guest && host ? guestIntro(guest.role, host.title) : roleOpening(run.role), takeoverIntro(from, guest !== null), run.brief].filter(Boolean).join('\n\n');
     const launched = await this.rt.launchChild(next, project, folder, prompt, 'delegate', to.model, this.modeOf(parentId), { effort: to.effort, fast: to.fast }, guest && host ? { guest, host } : undefined, { ...run, tried });
     if (!launched.ok) throw new Refused(launched.reason);
     return next.id;

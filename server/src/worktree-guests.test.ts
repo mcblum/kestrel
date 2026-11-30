@@ -7,7 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
 import { shownReviewEnd } from './shared/round-findings.ts';
-import { findingsText, guestEditRefusal, handBackText, reviewEndNotice, reviewForRequest, reviewOutcome, reviewPhase, sanitizeGuest, sanitizeReview, verdictOf, writerRefusal } from './shared/worktree-guests.ts';
+import { findingsText, guestEditRefusal, guestIntro, handBackText, reviewEndNotice, reviewForRequest, reviewOutcome, reviewPhase, sanitizeGuest, sanitizeReview, verdictOf, writerRefusal } from './shared/worktree-guests.ts';
+import { designerText } from './shared/design-work.ts';
 import { cleanWhoDoesWhat, noReviewerReason, pickReviewer, reviewersOf, type WhoDoesWhat } from './shared/who-does-what.ts';
 import { FakeAgents, type Quiescent, until, whenQuiet, type Turn } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
@@ -68,6 +69,15 @@ describe('the rule in words', () => {
     expect(guestEditRefusal({ hostId: 'h', role: 'review', writes: false }, '/wt/a.css')).toMatch(/a reviewer does not change files/);
     expect(sanitizeGuest({ hostId: 'h', role: 'review', writes: true })).toEqual({ hostId: 'h', role: 'review', writes: false });
     expect(sanitizeGuest({ hostId: 'h', role: 'boss' })).toBeNull();
+  });
+
+  it('tells a Design guest how to do Design work once, after where it is, and a Build or Review guest only where it is', () => {
+    const design = guestIntro('design', 'Fix the inputs');
+    expect(design).toMatch(/^You are doing the Design part of the task of the session "Fix the inputs", in its worktree/);
+    expect(design.split(designerText()).length - 1).toBe(1);
+    expect(design.endsWith(`\n\n${designerText()}`)).toBe(true);
+    expect(guestIntro('build', 'Fix the inputs')).toBe('You are doing the Build part of the task of the session "Fix the inputs", in its worktree, while it waits: your changes are made here, in its branch, and it carries on from them. Do exactly your part and nothing more, do not commit unless the brief asks, and end by saying what you made and what is left for the rest of the task.');
+    expect(guestIntro('review', 'Fix the inputs')).toBe('You are reviewing the work of the session "Fix the inputs", in its worktree. You can read everything here and run its tests, and you change no file.');
   });
 
   it('allows one writer in a worktree at a time', () => {
@@ -157,6 +167,8 @@ describe('a design part in the asking session’s worktree', () => {
     expect(codex.starts[0]!.options).toMatchObject({ model: 'gpt-6.2-astra', effort: 'high' });
     expect(seen.guestPrompt).toMatch(/^You are doing the Design part of the task of the session "Fix the inputs", in its worktree, while it waits/);
     expect(seen.guestPrompt).toMatch(/Restyle the text inputs$/);
+    // How to do Design work (shared/design-work.ts), once, between where it is and its brief.
+    expect((seen.guestPrompt as string).split(designerText()).length - 1).toBe(1);
     expect((seen.delegated as { text: string }).text).toContain('One of them is working in THIS worktree: change no file here until it hands back');
     expect(seen.guestEdit).toEqual({ allow: true });
     expect(seen.hostEdit).toMatchObject({ allow: false, message: expect.stringContaining('is doing the Design part in this worktree now, and one session writes here at a time') });
@@ -175,6 +187,8 @@ describe('a design part in the asking session’s worktree', () => {
     };
     await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'go', permission: 'auto' });
     await quiet(() => done && codex.starts.length === 1, 'the design session');
+    // Not a guest, so not told where it is; still told how to do Design work, before its brief.
+    expect(codex.starts[0]!.prompt).toBe(`${designerText()}\n\nRestyle`);
     const guest = (await sessions()).find((s) => s.agent === 'codex')!;
     await quiet(async () => (await sessions()).find((s) => s.id === guest.id)!.worktreePath !== null, 'its worktree');
     expect(guest.startedIn).toBe(other.id);
