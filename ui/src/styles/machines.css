@@ -6,6 +6,10 @@
 .kestrel .studio-sidebar :is(.tree-row-box, .workstream-block) { --machine-slot-offset: calc(var(--slot) + 8px); }
 .kestrel .studio-sidebar .session-row-marks { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; gap: inherit; }
 .kestrel .studio-sidebar .session-row-marks:empty:not(:has(+ .row-machine)) { display: none; }
+/* A row with a fold chevron after its title keeps the slot, empty or not, as wide as the Archive button, so a cut
+   title stops early enough that the chevron ends left of the button's place and the two never cover each other
+   (issue 125). More specific than the rule above, so it wins wherever this file lands in the cascade. */
+.kestrel .studio-sidebar .tree-row-box > .tree-row:has(.fold-toggle) > .session-row-marks { display: inline-flex; min-width: var(--slot); }
 .kestrel .studio-sidebar .session-row-marks:has(+ .row-machine) { min-width: var(--slot); }
 .kestrel .studio-sidebar .workstream-marks:has(+ .row-machine) > .brought-in-mark { order: -1; }
 .kestrel .studio-sidebar .tree-row-box:has(.row-machine) > .row-archive,
