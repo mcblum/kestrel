@@ -22,11 +22,12 @@ const set = (next: readonly Toast[]) => {
 };
 
 export const toasts = {
-  /** Say what was just done; with `undo`, offer to take it back. */
-  show(message: string, undo?: Toast['undo']): void {
+  /** Say what was just done; with `undo`, offer to take it back. Answers its id, so it can be taken away if what it said was refused. */
+  show(message: string, undo?: Toast['undo']): number {
     const toast: Toast = { id: nextId++, message, ...(undo ? { undo } : {}) };
     set(withToast(list, toast));
     timers.set(toast.id, setTimeout(() => toasts.dismiss(toast.id), toastDuration(toast)));
+    return toast.id;
   },
   dismiss(id: number): void {
     set(withoutToast(list, id));

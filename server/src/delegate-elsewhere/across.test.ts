@@ -130,6 +130,29 @@ describe('delegate naming another computer', () => {
     expect(JSON.parse(status.text)).toContainEqual(expect.objectContaining({ id: child.id, runsOn: 'Mac mini' }));
   });
 
+  it('a child there whose computer has something archived is still its parent\'s child: its head says so and its report comes back', async () => {
+    const w = await world();
+    // Anything archived on the Mac mini: its state then keeps only the links between sessions it shows.
+    const old = await w.mini.runtime.registerProject(makeRepo(), 'Old');
+    await w.mini.workspace.setArchived('project', old.id, true);
+    w.mini.fake.script = async (turn) => {
+      turn.emit({ type: 'message', id: 'r1', text: 'The simulator would not start.', delta: 'The simulator would not start.', done: true });
+    };
+    let id = '';
+    const session = await caller(w, async (turn) => {
+      const text = (await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Run the simulator tests.', title: 'Simulator tests', machine: 'Mac mini' }] })).text;
+      id = (JSON.parse(text.slice(text.indexOf('['))) as { id: string }[])[0]!.id;
+    });
+    await until(async () => (await childThere(w.mini, id)) !== undefined, 'the child starts on the Mac mini');
+    await w.mini.settle();
+    expect((await w.mini.workspace.state()).links.find((l) => l.childId === id)).toMatchObject({ parentId: session.id, kind: 'delegate' });
+    await until(() => w.laptop.fake.turns.some((t) => t.text.includes('Your delegated session')), 'the caller hears back');
+    expect(w.laptop.fake.turns.find((t) => t.text.includes('Your delegated session'))!.text).toContain('Its last message: The simulator would not start.');
+    // Its published head carries the link, so the laptop draws it under its caller.
+    await w.mini.desk.held!.run();
+    await until(async () => (await w.laptop.workspace.view()).links.some((l) => l.childId === id && l.parentId === session.id), 'the laptop reads the child\'s link from its head');
+  });
+
   it('lists which computers have each project, and whether they take work', async () => {
     const w = await world();
     let listed: unknown[] = [];

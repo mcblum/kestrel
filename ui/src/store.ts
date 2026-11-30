@@ -26,6 +26,7 @@ import { asTicketsView, NO_TICKETS, type TicketsView } from '@kestrel/server/tic
 import { counted } from '@kestrel/server/toasts';
 import { archivedElsewhere, underCount, withUnder } from '@kestrel/server/session-archive';
 import { subtreeIds } from '@kestrel/server/tree';
+import { stillArchiving, withArchiving } from '@kestrel/server/archiving';
 import { toasts } from './toasts.ts';
 import { initialTabs } from '@kestrel/server/tabs';
 import { DEFAULT_REMEMBERED } from '@kestrel/server/sticky-controls';
@@ -162,6 +163,12 @@ export interface AppState {
    */
   putAway: ReadonlySet<string>;
   /**
+   * Sessions this window asked to archive and the server does not show archived yet (Matt, 2026-11-30: "remove it
+   * from the sidebar right away"): the sidebar is drawn without them from the click on (`sidebarWorkspace`), and they
+   * come back only if the archive is refused. Not server data: what the user did here, before the server answers.
+   */
+  archiving: ReadonlySet<string>;
+  /**
    * What this window sent to another computer and is waiting for it to answer (Matt, 2026-11-28: optimistic UI): a
    * start, by `tab:<tab id>`, and a reply, by `session:<session id>`. Not server data: drawn as the message and
    * "Connecting to …" until the answer, and a start that was refused or not answered keeps its reason here.
@@ -209,7 +216,7 @@ async function refreshLaunch(): Promise<boolean> {
   }
 }
 
-const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), sentThere: new Map(), error: null };
+const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), archiving: new Set(), sentThere: new Map(), error: null };
 
 /** The one store (Zustand). Everything the app knows about the server lives here, once. */
 const appStoreApi = createStore<AppState>()(() => initialState);
@@ -235,6 +242,34 @@ export function putAwayCard(id: string): void {
 export function bringBackCard(id: string): void {
   if (!current().putAway.has(id)) return;
   set({ putAway: new Set([...current().putAway].filter((x) => x !== id)) });
+}
+
+/** This window's archive requests of sessions still on their way, by session: an Undo's restore waits for its archive. */
+const archivesGoing = new Map<string, Promise<void>>();
+
+/** Sessions leaving the sidebar at once, by this window's archive; or (`false`) back in it, refused or undone. */
+function setArchiving(ids: readonly string[], on: boolean): void {
+  const was = current().archiving;
+  const next = new Set(was);
+  for (const id of ids) {
+    if (on) next.add(id);
+    else next.delete(id);
+  }
+  if (next.size !== was.size) set({ archiving: next });
+}
+
+let sidebarCache: { workspace: WorkspaceState | null; archiving: ReadonlySet<string>; shown: WorkspaceState | null } | null = null;
+
+/**
+ * The workspace as the sidebar draws it: the server's, less the sessions this window is archiving (shared/archiving.ts).
+ * A selector: the same object for the same two inputs, and the server's own when nothing is being archived.
+ */
+export function sidebarWorkspace(s: Pick<AppState, 'workspace' | 'archiving'>): WorkspaceState | null {
+  if (s.archiving.size === 0 || !s.workspace) return s.workspace;
+  if (sidebarCache && sidebarCache.workspace === s.workspace && sidebarCache.archiving === s.archiving) return sidebarCache.shown;
+  const shown = withArchiving(s.workspace, s.archiving);
+  sidebarCache = { workspace: s.workspace, archiving: s.archiving, shown };
+  return shown;
 }
 
 /** Marks a start or reply as on its way to another computer, or (null) no longer. */
@@ -298,13 +333,15 @@ function shareJson<T>(prev: T | undefined, next: T): T {
 /** Same name and the same directories in the same order. */
 const sameProject = (a: Project, b: Project) => a.name === b.name && (a.defaultFolderId ?? null) === (b.defaultFolderId ?? null) && JSON.stringify(a.folders) === JSON.stringify(b.folders);
 
-/** Sessions this window asked to archive and has not yet seen archived: their toast is the click's own. */
-const archivingHere = new Set<string>();
-
-/** A session archived by something other than this window (an agent, Kestrel's own rule) says so, with Undo. */
+/**
+ * A session archived by something other than this window (an agent, Kestrel's own rule) says so, with Undo. One this
+ * window is archiving (`archiving`) has the click's own toast; once the server shows it archived it leaves that slice.
+ */
 function announceArchivedElsewhere(prev: WorkspaceState | null, next: WorkspaceState): void {
-  for (const session of archivedElsewhere(prev, next, archivingHere)) toasts.show(`Archived ${withUnder(session.title, prev ? underCount(session.id, prev) : 0)}`, () => actions.archive('session', session.id, false, false));
-  for (const session of next.archived.sessions) archivingHere.delete(session.id);
+  const archiving = current().archiving;
+  for (const session of archivedElsewhere(prev, next, archiving)) toasts.show(`Archived ${withUnder(session.title, prev ? underCount(session.id, prev) : 0)}`, () => actions.archive('session', session.id, false, false));
+  const still = stillArchiving(archiving, next);
+  if (still !== archiving) set({ archiving: still });
 }
 
 function applyWorkspace(next: WorkspaceState) {
@@ -900,22 +937,43 @@ export const actions = {
   /** Renaming is seen where it was typed and says nothing more (Matt, 2026-11-28). */
   renameSession: (id: string, title: string): Promise<unknown> => act(() => call(`/api/sessions/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ title }) })),
   renameProject: (id: string, name: string): Promise<unknown> => act(() => call(`/api/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) })),
-  /** Archive or restore a session, a project or a group. */
-  /** Archiving says so in a toast with Undo, which restores it; `announce: false` when it is itself an undo. */
+  /**
+   * Archive or restore a session, a project or a group. Archiving says so in a toast with Undo, which restores it;
+   * `announce: false` when it is itself an undo. A session and the sessions under it leave the sidebar at the click
+   * and the toast shows at once (Matt, 2026-11-30); a refusal brings them back, takes the toast away and says why in
+   * the same stack, where it stays until dismissed.
+   */
   archive: async (kind: 'session' | 'project' | 'group', id: string, archived = true, announce = true) => {
     const ws = current().workspace;
     const name = kind === 'session' ? ws?.sessions.find((s) => s.id === id)?.title : (kind === 'project' ? ws?.projects : ws?.groups)?.find((x) => x.id === id)?.name;
+    if (kind !== 'session') {
+      const done = await actions.sendArchive(kind, id, archived);
+      if (done && archived && announce) toasts.show(`Archived ${name ? `“${name}”` : `the ${kind}`}`, () => actions.archive(kind, id, false, false));
+      return;
+    }
+    // Undo or Restore: the rows are back at once, and the restore goes after this window's archive of it has gone.
+    if (!archived) {
+      setArchiving(subtreeIds(id, ws?.links ?? []), false);
+      await archivesGoing.get(id);
+      await actions.sendArchive(kind, id, false);
+      return;
+    }
     // A session takes the sessions under it along, and its toast says so; Undo brings them all back.
-    const under = kind === 'session' && ws ? underCount(id, ws) : 0;
-    const done = await actions.sendArchive(kind, id, archived);
-    if (done && archived && announce) toasts.show(`Archived ${name ? (kind === 'session' ? withUnder(name, under) : `“${name}”`) : `the ${kind}`}`, () => actions.archive(kind, id, false, false));
+    const going = actions.sendArchive(kind, id, true);
+    const under = ws ? underCount(id, ws) : 0;
+    const toast = announce ? toasts.show(`Archived ${name ? withUnder(name, under) : 'the session'}`, () => actions.archive(kind, id, false, false)) : null;
+    archivesGoing.set(id, going.then(() => undefined));
+    const done = await going.finally(() => archivesGoing.delete(id));
+    if (!done && toast !== null) toasts.dismiss(toast);
   },
-  /** The archive request itself: true when it was stored. */
+  /**
+   * The archive request itself: true when it was stored. A session's archive takes it and the sessions under it out of
+   * the sidebar before it is sent (`archiving`), and brings them back when it is refused.
+   */
   sendArchive: (kind: 'session' | 'project' | 'group', id: string, archived: boolean): Promise<boolean> => {
-    const mine = kind === 'session' && archived;
-    // The sessions under it are archived with it by the same click.
-    const mineIds = mine ? subtreeIds(id, current().workspace?.links ?? []) : [];
-    for (const each of mineIds) archivingHere.add(each);
+    const ws = current().workspace;
+    const mine = kind === 'session' && archived ? subtreeIds(id, ws?.links ?? []).filter((each) => each === id || !ws || ws.sessions.some((s) => s.id === each)) : [];
+    setArchiving(mine, true);
     return act(async () => {
       const send = (skipScript: boolean) => call('/api/archive', { method: 'POST', body: JSON.stringify({ kind, id, archived, ...(skipScript ? { skipScript } : {}) }) });
       try {
@@ -930,7 +988,7 @@ export const actions = {
       }
       return true;
     }).then((done) => {
-      if (done !== true) for (const each of mineIds) archivingHere.delete(each);
+      if (done !== true) setArchiving(mine, false);
       return done === true;
     });
   },

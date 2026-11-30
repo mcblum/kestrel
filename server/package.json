@@ -28,6 +28,7 @@
     "./others-said": "./src/shared/others-said.ts",
     "./archive-approved": "./src/shared/archive-approved.ts",
     "./session-archive": "./src/shared/session-archive.ts",
+    "./archiving": "./src/shared/archiving.ts",
     "./working-tree": "./src/shared/working-tree.ts",
     "./request-attention": "./src/shared/request-attention.ts",
     "./request-cards": "./src/shared/request-cards.ts",

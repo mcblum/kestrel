@@ -25,7 +25,7 @@ import { inSidebarOrder, openedText, placeReview, requestNumberLabel, requestSta
 import { REVIEW_MIME, SESSION_MIME } from '../labels.ts';
 import { ApprovedMark, OthersSaidNote } from './OthersSaid.tsx';
 import { openView, opener, type Route } from '../route.ts';
-import { actions, appStore, useApp } from '../store.ts';
+import { actions, appStore, sidebarWorkspace, useApp } from '../store.ts';
 import { useSessionOrder } from '../tabsStore.ts';
 import { useMinuteNow } from '../useNow.ts';
 import { Heading, useSectionOpen } from './SidebarHeading.tsx';
@@ -142,8 +142,8 @@ export function ReviewsLink({ active }: { active: boolean }) {
 export function SidebarReviews({ route, rows, activeId, limit, renderSession }: Props) {
   const requests = useApp((s) => s.reviewRequests.requests);
   const order = useApp((s) => s.reviewRequests.order);
-  const sessions = useApp((s) => s.workspace?.sessions);
-  const pins = useApp((s) => s.workspace?.pins);
+  const sessions = useApp((s) => sidebarWorkspace(s)?.sessions);
+  const pins = useApp((s) => sidebarWorkspace(s)?.pins);
   const open = useSectionOpen('reviews');
   const reorders = useSessionOrder() === 'custom';
   // In the section's order: the session reviewing each request when it is drawn here, its request

@@ -22,7 +22,7 @@ import { railSessions, type RailSession } from '@kestrel/server/sidebar-mode';
 import { sessionDot } from '@kestrel/server/unread';
 import { runMenuAction } from '../commands.ts';
 import { opener, openSession, openView, type Route } from '../route.ts';
-import { useApp } from '../store.ts';
+import { sidebarWorkspace, useApp } from '../store.ts';
 import { useSessionOrder, useTabs } from '../tabsStore.ts';
 import { openRowMenu } from './sidebarMenuTarget.ts';
 import { rowDotClass } from './useRowDot.ts';
@@ -34,7 +34,7 @@ const DOT_LABEL: Record<RailSession['dot'], string> = { 'needs-you': 'Needs your
 
 /** The sessions the rail lists, in PINNED's order and then newest first (shared/sidebar-mode.ts). */
 function useRailSessions(): RailSession[] {
-  const workspace = useApp((s) => s.workspace);
+  const workspace = useApp(sidebarWorkspace);
   const byId = useApp((s) => s.sessionsById);
   const seen = useApp((s) => s.seen);
   const mode = useSessionOrder();

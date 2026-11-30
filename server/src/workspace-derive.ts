@@ -4,6 +4,7 @@ import type { Archived } from './shared/archive.ts';
 import { sessionHidden } from './shared/archive.ts';
 import { fileSession } from './filing.ts';
 import { buildTree } from './tree.ts';
+import { isElsewhereLink } from './shared/delegate-elsewhere.ts';
 import { resolveStartedFolder } from './shared/project-folders.ts';
 import { requestStatesBySession } from './shared/request-state.ts';
 import type { Group, Link, LinkKind, Project, Session, SessionRequestLink, SessionView, TagRow, TrailEntry, TreeNode, WorkspaceState } from './model.ts';
@@ -78,7 +79,8 @@ export function withoutArchived(state: Omit<WorkspaceState, 'archived' | 'pins' 
   const groups = state.groups.filter((g) => !archived.groups.includes(g.id) && !(g.projectId && archived.projects.includes(g.projectId)));
   const projects = state.projects.filter((p) => !archived.projects.includes(p.id));
   const shown = new Set(sessions.map((s) => s.id));
-  const links = state.links.filter((l) => shown.has(l.parentId) && shown.has(l.childId));
+  // A child whose parent runs on another computer (`parentLinks`) keeps its link: that parent is never a session here.
+  const links = state.links.filter((l) => shown.has(l.childId) && (shown.has(l.parentId) || isElsewhereLink(l)));
   const ids = (groupId: string | null) => sessions.filter((s) => s.groupId === groupId && !s.aside).map((s) => s.id);
   const trees: Record<string, TreeNode[]> = { ungrouped: buildTree(ids(null), links) };
   for (const g of groups) trees[g.id] = buildTree(ids(g.id), links);

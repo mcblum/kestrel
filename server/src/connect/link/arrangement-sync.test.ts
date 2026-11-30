@@ -192,6 +192,38 @@ describe('the arrangement, across the account (Matt, 2026-11-29: "one account, o
     expect([there.groupId, there.tags, there.title]).toEqual([group.id, ['far'], 'Named on the laptop']);
   });
 
+  it('a session arranged here while a pass is reading the account is not erased when that pass keeps its book', async () => {
+    const { service, keys } = await account();
+    const mini = await computer(service, keys, MINI, 'shop-mini', { own: 'mini-only' });
+    const laptop = await computer(service, keys, LAPTOP, 'shop-laptop');
+    await both(mini, laptop);
+    // Something for the laptop's next pass to take from the account, so it writes its book.
+    await mini.ws.tagSession('mini-only', 'far');
+    await mini.sync.run();
+    // The laptop's pass has read its book and is held on the service when the rename is made.
+    const call = service.call.bind(service);
+    let reached = () => undefined as void;
+    let release = () => undefined as void;
+    const asked = new Promise<void>((resolve) => (reached = resolve));
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const spy = vi.spyOn(service, 'call').mockImplementation(async (...args) => {
+      reached();
+      await held;
+      return call(...args);
+    });
+    const pass = laptop.sync.run();
+    await asked;
+    await laptop.ws.arrangement.setElsewhere({ 's|mini-only|title': 'Named on the laptop' });
+    spy.mockRestore();
+    release();
+    await pass;
+    await laptop.sync.settled();
+    expect((await laptop.ws.arrangement.book())?.['s|mini-only|title']?.[1]).toBe('Named on the laptop');
+    await laptop.sync.run();
+    await mini.sync.run();
+    expect((await mini.session('mini-only')).title).toBe('Named on the laptop');
+  });
+
   // A session made on the Mac mini at 1000 and renamed from the laptop, with nothing asked of the Mac mini: a stamp says
   // when a value was set, not when a pass found it, so the rename wins whichever comes first. One clock for both
   // computers, every pass run by hand, and no timer (settleMs is a minute).

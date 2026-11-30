@@ -68,6 +68,9 @@ export function sameFields(a: Fields, b: Fields): boolean {
   return keys.every((k) => b[k] !== undefined && a[k]![0] === b[k]![0] && json(a[k]![1]) === json(b[k]![1]));
 }
 
+/** The same stamp and value; an absent field is the same only as an absent field. */
+export const sameStamped = (a: Stamped | undefined, b: Stamped | undefined): boolean => (!a || !b ? a === b : a[0] === b[0] && json(a[1]) === json(b[1]));
+
 /** Whether two values are the same; a field absent and a field cleared are the same. */
 export const sameValue = (a: FieldValue | undefined, b: FieldValue | undefined): boolean => json(a ?? null) === json(b ?? null);
 

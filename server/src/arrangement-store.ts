@@ -13,7 +13,7 @@
 import type { Group } from './model.ts';
 import type { Persistence } from './persistence/types.ts';
 import { ORDER_FIELDS, type ArrangementPlan, type LocalArrangement, type SidebarOrders } from './shared/account-arrangement.ts';
-import { asFields, stampSet, type FieldValue, type Fields } from './shared/arrangement.ts';
+import { asFields, keepFields, mergeFields, NO_FIELDS, sameStamped, stampSet, type FieldValue, type Fields } from './shared/arrangement.ts';
 import { setArchived } from './shared/archive.ts';
 import type { ColourSettings } from './shared/colours.ts';
 import { sanitizeSidebar, type SidebarPrefs } from './shared/sidebar.ts';
@@ -99,12 +99,30 @@ export class ArrangementStore {
     }
   }
 
-  /** Keeps the book; the view is drawn again when it changed, as another computer's sessions are drawn by it. */
-  async saveBook(fields: Fields): Promise<void> {
-    const json = JSON.stringify(fields);
-    if ((await this.db.getSetting(ARRANGEMENT_KEY)) === json) return;
-    await this.db.putSetting(ARRANGEMENT_KEY, json);
-    this.changed();
+  /** The book's writes, one at a time: a pass keeping what it worked out never interleaves with a field set here. */
+  private bookWrites: Promise<unknown> = Promise.resolve();
+
+  private writeBook(work: () => Promise<void>): Promise<void> {
+    const next = this.bookWrites.then(work, work);
+    this.bookWrites = next.catch(() => undefined);
+    return next;
+  }
+
+  /**
+   * Keeps the book; the view is drawn again when it changed, as another computer's sessions are drawn by it. `read`:
+   * the book as the pass that worked `fields` out read it. What was set here since (`setElsewhere`, while the pass
+   * was reading the account) is laid over `fields`, the later stamp winning, so a pass under way never erases it.
+   */
+  saveBook(fields: Fields, read?: Fields | null): Promise<void> {
+    return this.writeBook(async () => {
+      const raw = await this.db.getSetting(ARRANGEMENT_KEY);
+      const latest = read === undefined || raw === null ? null : await this.book();
+      const since = latest ? keepFields(latest, (key, stamped) => !sameStamped(read?.[key], stamped)) : NO_FIELDS;
+      const json = JSON.stringify(Object.keys(since).length > 0 ? mergeFields([fields, since]) : fields);
+      if (raw === json) return;
+      await this.db.putSetting(ARRANGEMENT_KEY, json);
+      this.changed();
+    });
   }
 
   /**
@@ -112,8 +130,12 @@ export class ArrangementStore {
    * takes them from the account when it next reads it. Only with an account (a book).
    */
   async setElsewhere(values: Readonly<Record<string, FieldValue>>): Promise<void> {
-    const book = (await this.book()) ?? {};
-    await this.saveBook(stampSet(book, values, this.clock()));
+    await this.writeBook(async () => {
+      const book = (await this.book()) ?? {};
+      const json = JSON.stringify(stampSet(book, values, this.clock()));
+      await this.db.putSetting(ARRANGEMENT_KEY, json);
+      this.changed();
+    });
     this.ownChange();
   }
 

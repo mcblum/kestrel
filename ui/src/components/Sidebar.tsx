@@ -54,7 +54,7 @@ import { filingMark, GROUP_MIME, MENU_MIME, projectName, PROJECT_MIME, SESSION_M
 import { opener, openSession, openView, type Route, type View } from '../route.ts';
 import { selectsRow } from '@kestrel/server/routes';
 import { useProjectTint, useSessionTint } from '../colours.ts';
-import { actions, appStore, useApp } from '../store.ts';
+import { actions, appStore, sidebarWorkspace, useApp } from '../store.ts';
 import { notHere } from '../awayProjects.ts';
 import { tabActions, useSessionOrder, useTabs } from '../tabsStore.ts';
 import { isTypedText } from '../typed-text.ts';
@@ -850,7 +850,8 @@ function SetupLeft() {
 }
 
 export function Sidebar({ route, activeId, onSwitch }: { route: Route | null; activeId: string | null; onSwitch: () => void }) {
-  const workspace = useApp((s) => s.workspace);
+  // Less the sessions this window is archiving: they leave at the click (shared/archiving.ts).
+  const workspace = useApp(sidebarWorkspace);
   const collapsed = useTabs((v) => v.sidebar.collapsed);
   const seen = useApp((s) => s.seen);
   const homes = useHomes(workspace, hasReviewSection(useReviewSettings()));

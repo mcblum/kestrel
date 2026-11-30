@@ -36,7 +36,8 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 /** Where this computer keeps the arrangement, and what it is now. A test stands in for the parts it needs. */
 export interface ArrangementHome {
   book(): Promise<Fields | null>;
-  saveBook(fields: Fields): Promise<void>;
+  /** `read`: the book as the pass read it; what was set here since is laid over `fields`, never erased. */
+  saveBook(fields: Fields, read?: Fields | null): Promise<void>;
   local(): Promise<LocalArrangement>;
   take(plan: ReturnType<typeof arrangementPlan>): Promise<void>;
   onOwnChange(listener: () => void): () => void;
@@ -174,7 +175,7 @@ export class ArrangementSync {
     const ownPins = fieldsOfPins(travellingPins(own, names));
     // Offline: what changed here is kept, stamped when it was found, to be sent when the link is up.
     if (!api) {
-      if (book !== stored) await home.saveBook(book);
+      if (book !== stored) await home.saveBook(book, stored);
       return;
     }
     const mustRead = read || this.sent?.scope !== scope;
@@ -189,14 +190,14 @@ export class ArrangementSync {
       // tables as the account has them and stamps nothing new, where the other way round it would clear a group.
       const plan = arrangementPlan(arranged, local, names);
       if (!emptyPlan(plan)) await home.take(plan);
-      if (stored === null || !sameFields(arranged, stored)) await home.saveBook(arranged);
+      if (stored === null || !sameFields(arranged, stored)) await home.saveBook(arranged, stored);
       const pins = pinsAfter(own, merged, names);
       if (pins) await this.deps.source.pins.takePins(pins);
       await this.write(api, key, desk, scope, list, tag, keepFields(merged, (k, s) => sendable(k, s, names)));
     } catch (error) {
       if (!(error instanceof ServiceRefusal && (error.status === 400 || error.status === 404))) throw error;
       this.refused = true;
-      await home.saveBook(book);
+      await home.saveBook(book, stored);
       console.error(`[kestrel] Kestrel Connect does not take a record of the arrangement yet, so each computer keeps its own: ${message(error)}`);
     }
   }
