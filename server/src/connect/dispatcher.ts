@@ -3,6 +3,7 @@
 // It is never reached through the HTTP listener and adds none: the loopback, token, Origin and Host
 // checks in security.ts are untouched. What a phone may ask is the closed list in shared/connect-ops.ts;
 // anything else is refused with a reason. Nothing here knows which agent a session runs on.
+import { arrangeElsewhereRoute } from '../arrange-elsewhere.ts';
 import { readFile } from 'node:fs/promises';
 import { draftRefs, servedType } from '../attachments/api.ts';
 import { LIVE_FLUSH_MS, mergePatch } from '../live-channel.ts';
@@ -34,6 +35,10 @@ import type { UpdateNowAnswer } from '../shared/node-update.ts';
 import { notANode } from '../shared/node-settings.ts';
 import type { NodeSettingsOps } from '../node-settings/service.ts';
 import { doesNotHave } from '../shared/start-computer.ts';
+import { noRunnerThere, startLine, withoutParent, withParent } from '../shared/delegate-elsewhere.ts';
+import { nextRunner, ROLE_LABEL, runnersOf, type WhoDoesWhat } from '../shared/who-does-what.ts';
+import { startAt } from '../delegate-elsewhere/carry.ts';
+import { chosenFolder } from '../runtime/projects.ts';
 import type { CloneStart } from '../runtime/workdir.ts';
 import { startRequestedReview } from '../review-requests/start-requested.ts';
 import type { ReviewRequestStore } from '../review-requests/store.ts';
@@ -157,10 +162,20 @@ export class ConnectDispatcher {
     const offLists = this.lists.onChange((kind) => this.listChanged(kind));
     // A session read on any window, phone or computer of the account: a phone's unread dots follow at once.
     const offSeen = deps.workspace.seen.onChange(() => this.listChanged('state'));
+    // Pinned or unpinned on any window, phone or computer of the account: a phone's PINNED follows at once.
+    const offPins = deps.workspace.onPinsChange(() => this.listChanged('state'));
+    // The account's sidebar orders or colours changed, here or taken from another computer: a phone's sidebar follows.
+    const offOwn = deps.workspace.arrangement.onOwnChange(() => this.listChanged('state'));
+    const offOrders = deps.workspace.arrangement.onOrders(() => this.listChanged('state'));
+    const offColours = deps.runtime.colours.onChange(() => this.listChanged('state'));
     this.unsubscribe = () => {
       offLive();
       offLists();
       offSeen();
+      offPins();
+      offOwn();
+      offOrders();
+      offColours();
     };
   }
 
@@ -231,6 +246,18 @@ export class ConnectDispatcher {
   private async run(device: string, request: ConnectRequest): Promise<unknown> {
     // A sidebar is used only beside its conversation at the desk: no op acts on one (kestrel-connect.md, "Sidebars").
     if ('sessionId' in request.args) await this.notAside(request.args.sessionId);
+    // restore_session from a session on another computer: the user's Restore, with the line naming who and why.
+    if (request.op === 'session.archive' && request.args.by) {
+      await this.session(request.args.sessionId);
+      await this.deps.runtime.delegation.controls.restoreFor(request.args.sessionId, request.args.by, request.args.reason);
+      return { restored: true };
+    }
+    // Tagging a session another computer runs, or moving it into a group, is the account's arrangement: carried out
+    // here, as the window does it, with nothing asked of that computer (arrange-elsewhere.ts; Matt, 2026-11-29).
+    if (request.op === 'session.tag' || request.op === 'session.group') {
+      const arranged = await this.arrangeElsewhere(request);
+      if (arranged !== null) return arranged;
+    }
     // A session's page as another desktop shows it: the route's own function (desk-session.ts).
     if (isDeskSessionRequest(request)) {
       await this.session(request.args.sessionId);
@@ -254,15 +281,28 @@ export class ConnectDispatcher {
       case 'session.answer':
         return this.answerCard(request.args);
       case 'session.stop':
-        return this.stop(request.args.sessionId);
+        return request.args.by ? this.stopBy(device, request.args.sessionId, request.args.by, request.args.reason ?? '') : this.stop(request.args.sessionId);
       case 'session.compact':
-        return this.compact(request.args.sessionId);
+        return request.args.by ? this.compactBy(request.args.sessionId, request.args.by) : this.compact(request.args.sessionId);
+      case 'session.commands':
+      case 'session.unqueue':
+        return this.controlled(request);
       case 'session.start':
-        return this.startSession(request.args);
+        return this.startSession(device, request.args);
+      case 'session.report':
+        return this.deps.runtime.delegation.reportFromElsewhere(device, request.args);
+      case 'session.ask':
+      case 'session.note':
+      case 'session.wait':
+        return this.betweenSessions(device, request);
       case 'session.startChoices':
         return this.startChoices();
       case 'session.seen':
         return this.seen(request.args.sessionId);
+      case 'pins.set':
+        return this.pin(request.args);
+      case 'session.group':
+        return this.group(request.args);
       case 'media.read':
         return this.media(request.args);
       case 'attachment.read':
@@ -364,6 +404,31 @@ export class ConnectDispatcher {
     if (session?.aside) throw new Refused(ASIDE_REFUSAL);
   }
 
+  /**
+   * `session.tag` and `session.group` for a session another computer of the account runs: the same routes the window's
+   * Tag and Move to group call for one (arrange-elsewhere.ts), stamping its fields in the account's arrangement, so a
+   * phone need not reach the computer it runs on. Null when the session is this computer's (or nowhere): the op's own
+   * check then answers.
+   */
+  private async arrangeElsewhere(request: Extract<ConnectRequest, { op: 'session.tag' | 'session.group' }>): Promise<unknown> {
+    const id = request.args.sessionId;
+    const state = await this.deps.workspace.state();
+    if (state.sessions.some((s) => s.id === id) || state.archived.sessions.some((s) => s.id === id)) return null;
+    const session = (await this.deps.workspace.view()).sessions.find((s) => s.id === id && s.runsOn);
+    if (!session) return null;
+    const call =
+      request.op === 'session.group'
+        ? { parts: ['api', 'sessions', id, 'move'], method: 'POST', body: { groupId: request.args.groupId } }
+        : request.args.on
+          ? { parts: ['api', 'sessions', id, 'tags'], method: 'POST', body: { tag: request.args.tag } }
+          : { parts: ['api', 'sessions', id, 'tags', encodeURIComponent(request.args.tag)], method: 'DELETE', body: {} };
+    const answer = await arrangeElsewhereRoute(call.parts, call.method, async () => call.body, session, this.deps.workspace);
+    if (!answer) return null;
+    const error = typeof answer.body === 'object' && answer.body !== null ? (answer.body as { error?: unknown }).error : undefined;
+    if (answer.status >= 400) throw new Refused(typeof error === 'string' ? error : 'That could not be done.');
+    return answer.body ?? {};
+  }
+
   /** A session anywhere in the workspace, archived ones too, or refused. */
   private async session(sessionId: string): Promise<Session> {
     const state = await this.deps.workspace.state();
@@ -431,6 +496,54 @@ export class ConnectDispatcher {
     return { autopilot: await setAutopilot(this.deps.runtime.autopilot, sessionId, { on, ...(merge === undefined ? {} : { merge }), ...(watch === undefined ? {} : { watch }) }) };
   }
 
+  /**
+   * `stop_session` from a session on another computer: whether that session may stop this one was checked there, by
+   * the same rule as here (`archiveScope`); this stops it as the user's Stop does, with the line saying who and why.
+   */
+  private async stopBy(device: string, sessionId: string, by: { sessionId: string; title: string }, reason: string) {
+    await this.session(sessionId);
+    await this.deps.runtime.delegation.stopFor(sessionId, { ...by, device }, reason);
+    return { stopped: true };
+  }
+
+  /**
+   * `ask_session`, `send_note` and `wait_for` from a session on another computer, for a session here: who may ask whom
+   * was checked there by the same rules as here (the asking computer holds both sides' relations); here the session
+   * must exist, not be a sidebar, and be able to take it.
+   */
+  private async betweenSessions(device: string, request: Extract<ConnectRequest, { op: 'session.ask' | 'session.note' | 'session.wait' }>) {
+    await this.session(request.args.toId);
+    await this.notAside(request.args.toId);
+    const delegation = this.deps.runtime.delegation;
+    if (request.op === 'session.ask') return delegation.askFrom(device, request.args);
+    if (request.op === 'session.note') return delegation.noteFrom(device, request.args);
+    return delegation.waitFrom(device, request.args);
+  }
+
+  /**
+   * `session_commands` and `take_back_messages` from a session on another computer: whose session this is was checked
+   * there (`archiveScope`; a queued message is the asker's own), and here it is done by the function the window's own
+   * buttons call (session-controls.ts), with the line naming who did it.
+   */
+  private async controlled(request: Extract<ConnectRequest, { op: 'session.commands' | 'session.unqueue' }>) {
+    const controls = this.deps.runtime.delegation.controls;
+    if (request.op === 'session.commands') {
+      const { sessionId, by, action, commandId, reason } = request.args;
+      await this.session(sessionId);
+      return controls.commandsFor(sessionId, by, { action, ...(commandId ? { commandId } : {}), ...(reason ? { reason } : {}) });
+    }
+    await this.session(request.args.toId);
+    await this.notAside(request.args.toId);
+    return controls.takeBackFor(request.args.toId, { sessionId: request.args.fromId, title: request.args.fromTitle });
+  }
+
+  /** `compact_session` from a session on another computer: the Compact button's own refusals, and a line naming who asked. */
+  private async compactBy(sessionId: string, by: { sessionId: string; title: string }) {
+    await this.session(sessionId);
+    await this.deps.runtime.delegation.controls.compactFor(sessionId, by);
+    return { compacting: true };
+  }
+
   private async stop(sessionId: string) {
     await this.session(sessionId);
     await this.deps.runtime.stop(sessionId);
@@ -449,6 +562,20 @@ export class ConnectDispatcher {
     await this.session(sessionId);
     await this.deps.workspace.seen.mark([sessionId]);
     return { seen: true };
+  }
+
+  /** As the window's Pin and Unpin (POST /api/pins): the same call, the same refusals. The new pins reach every window and phone by the state push. */
+  private async pin({ kind, id, pinned }: ConnectOpArgs['pins.set']) {
+    // A sidebar is listed nowhere, so it is never pinned (kestrel-connect.md, "Sidebars").
+    if (kind === 'session') await this.notAside(id);
+    await this.deps.workspace.setPinned(kind, id, pinned);
+    return {};
+  }
+
+  /** As the sidebar's Move to group (POST /api/sessions/:id/move): the same call, the same refusals; the sessions moved with it come back. */
+  private async group({ sessionId, groupId }: ConnectOpArgs['session.group']) {
+    await this.session(sessionId);
+    return { moved: await this.deps.workspace.moveSession(sessionId, groupId) };
   }
 
   /** A suggestion card's button, x or Undo, as the suggestion route does them (suggestions/api.ts): the settled card comes back. */
@@ -495,8 +622,10 @@ export class ConnectDispatcher {
 
   /** The state as GET /api/state gives it, with the seen record as GET /api/seen gives it. */
   private async stateAnswer(): Promise<StateAnswer> {
-    const [state, seen] = await Promise.all([this.deps.workspace.state(), this.deps.workspace.seen.view()]);
-    return { ...state, seen };
+    const [state, seen, view, orders, colours] = await Promise.all([this.deps.workspace.state(), this.deps.workspace.seen.view(), this.deps.workspace.view(), this.deps.workspace.arrangement.orders(), this.deps.runtime.colours.current()]);
+    // The pins in sight in the window's view, in the account's order: a pinned session of another computer is listed too.
+    // The sidebar's orders and colours are the account's arrangement, so a phone draws the same sidebar.
+    return { ...state, pins: view.pins, seen, orders, colours };
   }
 
   /** The list as the window's page has it, or off in the desk's words; and the device is sent it again when it changes. */
@@ -546,12 +675,67 @@ export class ConnectDispatcher {
    * Option A; shared/session-id.ts), refused when it already names another session here. The answer comes once the row exists: a clone and the
    * agent's start come after it.
    */
-  private async startSession({ startId, ...args }: ConnectOpArgs['session.start']): Promise<StartAnswer> {
+  private async startSession(device: string, { startId, ...args }: ConnectOpArgs['session.start']): Promise<StartAnswer> {
     if (!startId) return this.startOnce(args);
     let first: StartAnswer | null = null;
     // The start id is the session's id here (Option A): the starting device has listed it under that id already.
-    const { sessionId } = await this.deps.runtime.remoteStarts.ids.once(startId, async () => (first = await this.startOnce(args, startId)).sessionId);
+    const { sessionId } = await this.deps.runtime.remoteStarts.ids.once(startId, async () => (first = await (args.link || args.role || args.title !== undefined ? this.startDelegated(device, args, startId) : this.startOnce(args, startId))).sessionId);
     return first ?? (await this.answerFor(sessionId));
+  }
+
+  /**
+   * Work another computer's session sent here (worker-nodes.md section 11, "As built"): `delegate` (with `link`, and
+   * `from` when it carries the caller's branch) or `spawn` (a role and a title, no link). The same checks as any start
+   * (this computer's switch, never Bypass, the project here or cloned); the role resolved by this computer's own Who
+   * does what (refused when none of its presets can run here); with `from`, the branch fetched and the commit checked to
+   * be on it before anything is made, and the worktree cut from that commit. A delegated child's parent is recorded
+   * first, so it is filed and confined as a child from its first moment (`startLinkOf`), and its first message says
+   * where it starts and who asked. Its turns are never the user's: its parent hears them.
+   */
+  private async startDelegated(device: string, a: Omit<ConnectOpArgs['session.start'], 'startId'>, id: string): Promise<StartAnswer> {
+    await this.mayStart();
+    const who = await this.deps.runtime.whoDoesWhat.current();
+    const pick = this.delegatedPick(a, who);
+    const agents = pick.agent !== undefined ? await agentModels(this.deps.runtime, pick.agent) : [];
+    const run = remoteStartRun(pick, who.presets, await this.deps.workspace.getUiState(), this.deps.here, agents);
+    await this.refuseAgentThatCannotRun(run.agent, agents);
+    const where = await this.whereToStart(a.projectId ?? null, a.from?.branch);
+    // A project cloned for this start has every branch `origin` has: its worktree is cut from the commit once it arrives.
+    const start = !a.from ? undefined : where.clone ? { head: a.from.sha, base: a.from.sha, baseRef: a.from.branch } : await startAt(await this.repoOf(where.projectId, a.folderId), a.from, this.deps.here);
+    if (a.link) {
+      const link = a.link;
+      await this.deps.workspace.updateElsewhere((r) => withParent(r, { childId: id, parentId: link.parentId, parentTitle: link.parentTitle, machine: { id: device, name: link.computer }, depth: link.depth }));
+    }
+    try {
+      const prompt = a.link ? `${startLine(a.link, a.from ?? null)}\n\n${a.text}` : a.text;
+      const session = await this.deps.runtime.start({ ...run, id, projectId: where.projectId, folderId: where.clone ? null : (a.folderId ?? null), prompt, byUser: false, ...(a.title ? { title: a.title } : {}), ...(start ? { start } : {}), ...(where.clone ? { clone: where.clone } : {}) });
+      return { sessionId: session.id, title: session.title, agent: session.agent, note: session.note };
+    } catch (error) {
+      if (a.link) await this.deps.workspace.updateElsewhere((r) => withoutParent(r, id));
+      throw error;
+    }
+  }
+
+  /** What runs delegated work here: the role's first preset that can run (refused when it has some and none can), else the agent named. */
+  private delegatedPick(a: Omit<ConnectOpArgs['session.start'], 'startId'>, who: WhoDoesWhat): { presetId?: string; agent?: Agent; mode?: 'ask' | 'auto' } {
+    const mode = a.mode ? { mode: a.mode } : {};
+    if (a.role) {
+      const runners = runnersOf(who, a.role);
+      const preset = nextRunner(runners, [], this.deps.runtime.availableAgents());
+      if (preset) return { presetId: preset.id, ...mode };
+      if (runners.length > 0) throw new Refused(noRunnerThere(ROLE_LABEL[a.role], runners[0]!.name, this.deps.here, runners.length > 1));
+    }
+    if (a.presetId !== undefined) return { presetId: a.presetId, ...mode };
+    return { ...(a.agent ? { agent: a.agent } : {}), ...mode };
+  }
+
+  /** The repository a delegated start's commit is checked in: the folder named, else the project's default. */
+  private async repoOf(projectId: string | null, folderId: string | undefined): Promise<string> {
+    const project = projectId ? (await this.deps.workspace.state()).projects.find((p) => p.id === projectId) : undefined;
+    const folder = project ? chosenFolder(project, folderId) : null;
+    if (!project || !folder) throw new Refused(`${this.deps.here} has no such project, so nothing was started.`);
+    if (!folder.isGit) throw new Refused(`${project.name} is a plain folder on ${this.deps.here}, so it cannot start from a pushed branch. Nothing was started.`);
+    return folder.path;
   }
 
   /** What a repeated start answers: the session it started, as it is now. */

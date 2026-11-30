@@ -13,10 +13,14 @@
 //   shared/account-workstreams.ts): its start link joins `links`, so the sidebar, a workstream's page and the
 //   session map draw its tree, and the workstreams other computers hold are listed beside this computer's own,
 //   each marked with the computer that holds it.
+// - A remote session is arranged as the account arranges it (shared/account-arrangement.ts): its group, its tags and
+//   the title set for it come from the account's fields this computer holds (`arranged`), changed from any device.
 // - Objects this computer already had keep their identity, so a row that did not change is not redrawn.
 import type { Project, SessionView, WorkspaceState } from './model.ts';
 import { awayIdOfFolder, awayIdOfRepo, type AccountProject } from './shared/account-projects.ts';
 import { remoteLinks, remoteWorkstreams } from './shared/account-workstreams.ts';
+import { arrangedElsewhere } from './shared/account-arrangement.ts';
+import type { Fields } from './shared/arrangement.ts';
 import type { AccountHead, Machine } from './shared/machines.ts';
 import { buildTree } from './tree.ts';
 
@@ -31,10 +35,10 @@ export function awayProjectId(head: Pick<AccountHead, 'runsOn' | 'project' | 're
   return head.repos[0] ? awayIdOfRepo(head.repos[0]) : awayIdOfFolder(head.runsOn, head.project.id);
 }
 
-function viewOf(head: AccountHead, projectId: string | null): SessionView {
+function viewOf(head: AccountHead, projectId: string | null, arranged: ReturnType<typeof arrangedElsewhere>): SessionView {
   return {
     id: head.id,
-    title: head.title,
+    title: arranged.title ?? head.title,
     agent: head.agent,
     state: head.state,
     note: head.note,
@@ -44,7 +48,7 @@ function viewOf(head: AccountHead, projectId: string | null): SessionView {
     worktreePath: null,
     branch: head.branch,
     worktreeDiscarded: false,
-    groupId: null,
+    groupId: arranged.groupId ?? null,
     createdAt: head.createdAt,
     updatedAt: head.updatedAt,
     lastActivityAt: head.lastActivityAt,
@@ -54,7 +58,7 @@ function viewOf(head: AccountHead, projectId: string | null): SessionView {
     runsOn: head.runsOn,
     filing: { projectId: head.filing === 'unscoped' ? null : projectId, status: projectId === null && head.filing !== 'hidden' ? 'unscoped' : head.filing, discarded: false },
     folderId: null,
-    tags: NO_TAGS,
+    tags: arranged.tags ?? NO_TAGS,
     request: head.request,
   };
 }
@@ -95,7 +99,7 @@ class AwayProjects {
  * A computer that has not updated sends no project records: a project of its is still listed from its
  * sessions' heads, as before.
  */
-export function withRemote(state: WorkspaceState, heads: readonly AccountHead[], machines: readonly Machine[], keys: ReadonlyMap<string, readonly string[]>, projects: readonly AccountProject[] = []): WorkspaceState {
+export function withRemote(state: WorkspaceState, heads: readonly AccountHead[], machines: readonly Machine[], keys: ReadonlyMap<string, readonly string[]>, projects: readonly AccountProject[] = [], arranged: Fields | null = null): WorkspaceState {
   if (heads.length === 0 && projects.length === 0) return state;
   const own = new Set([...state.sessions, ...state.archived.sessions].map((s) => s.id));
   const byKey = new Map<string, string>();
@@ -121,6 +125,9 @@ export function withRemote(state: WorkspaceState, heads: readonly AccountHead[],
 
   const remote: SessionView[] = [];
   const remoteArchived: SessionView[] = [];
+  // A group in sight holds it; in an archived group it is out of sight with the group; any other group is none.
+  const groupsShown = new Set(state.groups.map((g) => g.id));
+  const groupsArchived = new Set(state.archived.groups.map((g) => g.id));
   for (const head of heads) {
     // A session this computer has is its own, whatever another machine says.
     if (own.has(head.id)) continue;
@@ -130,11 +137,16 @@ export function withRemote(state: WorkspaceState, heads: readonly AccountHead[],
     const projectId = here ?? away.find(head.repos) ?? awayProjectId(head);
     const machine = machines.find((m) => m.id === head.runsOn);
     if (!here && projectId && head.project) away.add(projectId, head.project.name, machine ? { ...machine, projectId: head.project.id } : null, head.repos, []);
-    (head.archived ? remoteArchived : remote).push(viewOf(head, projectId));
+    const said = arranged ? arrangedElsewhere(arranged, head.id) : {};
+    const inArchivedGroup = said.groupId ? groupsArchived.has(said.groupId) : false;
+    const groupId = said.groupId && (groupsShown.has(said.groupId) || inArchivedGroup) ? said.groupId : null;
+    (head.archived || inArchivedGroup ? remoteArchived : remote).push(viewOf(head, projectId, { ...said, groupId }));
   }
   if (remote.length === 0 && remoteArchived.length === 0 && away.byId.size === 0 && alsoOn.size === 0) return state;
   const sessions = remote.length > 0 ? [...state.sessions, ...remote] : state.sessions;
-  const ungrouped = sessions.filter((s) => s.groupId === null && !s.aside).map((s) => s.id);
+  const inGroup = (groupId: string | null) => sessions.filter((s) => s.groupId === groupId && !s.aside).map((s) => s.id);
+  // Every list a remote session joined is drawn again: the sessions with no group, and each group one is in.
+  const regrouped = [...new Set(remote.flatMap((s) => (s.groupId ? [s.groupId] : [])))];
   const ownProjects = alsoOn.size > 0 ? state.projects.map((p) => (alsoOn.has(p.id) ? { ...p, alsoOn: alsoOn.get(p.id)! } : p)) : state.projects;
   const listed = new Set([...remote, ...remoteArchived].map((s) => s.id));
   const shownHeads = heads.filter((h) => listed.has(h.id));
@@ -147,7 +159,7 @@ export function withRemote(state: WorkspaceState, heads: readonly AccountHead[],
     projects: away.byId.size > 0 ? [...ownProjects, ...away.byId.values()] : ownProjects,
     sessions,
     links,
-    trees: remote.length > 0 ? { ...state.trees, ungrouped: buildTree(ungrouped, links) } : state.trees,
+    trees: remote.length > 0 ? { ...state.trees, ungrouped: buildTree(inGroup(null), links), ...Object.fromEntries(regrouped.map((g) => [g, buildTree(inGroup(g), links)])) } : state.trees,
     ...(elsewhere.active.length > 0 ? { workstreams: [...state.workstreams, ...elsewhere.active] } : {}),
     ...(elsewhere.archived.length > 0 ? { archivedWorkstreams: [...state.archivedWorkstreams, ...elsewhere.archived] } : {}),
     ...(remoteArchived.length > 0 ? { archived: { ...state.archived, sessions: [...state.archived.sessions, ...remoteArchived] } } : {}),

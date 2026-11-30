@@ -7,7 +7,8 @@ import { Settings, Folder, FolderOpen, FolderX, GitPullRequest, LayoutDashboard,
 import type { Group, Project, SessionView, TreeNode, WorkspaceState } from '@kestrel/server/model';
 import { emptyListKind, groupSessionCount, nestedIds, projectRowIds, sidebarHomes, type PinnedRow, type SidebarHomes } from '@kestrel/server/pinned-homes';
 import { EmptyList, RowPlus } from './SidebarCreate.tsx';
-import { SidebarWorkstreams } from './SidebarWorkstreams.tsx';
+import { SidebarWorkstreams, WorkstreamBlock } from './SidebarWorkstreams.tsx';
+import { openPath, pathOf, pathStep } from './sidebarPath.ts';
 import { RenameInput } from './SidebarRename.tsx';
 import { SIDEBAR_WIDTH, arrange, menuOrder, type MenuItem } from '@kestrel/server/sidebar';
 import { activityAt, orderSessions, orderTree } from '@kestrel/server/session-order';
@@ -129,7 +130,7 @@ function useFoldedDots(node: TreeNode, folded: boolean): readonly string[] {
   return useMemo(() => (dots ? dots.split(' ') : []), [dots]);
 }
 
-const TreeRow = memo(function TreeRow({ node, depth, activeId, rootId, groupId, parentId }: { node: TreeNode; depth: number; activeId: string | null; /** The top session of this row's tree. */ rootId: string; /** The group this row is listed in; `undefined` in a project's list, where a drop only reorders. */ groupId: string | null | undefined; /** The row this one is drawn under, if any. */ parentId?: string }) {
+const TreeRow = memo(function TreeRow({ node, depth, activeId, rootId, groupId, parentId, path }: { node: TreeNode; depth: number; activeId: string | null; /** The top session of this row's tree. */ rootId: string; /** The group this row is listed in; `undefined` in a project's list, where a drop only reorders. */ groupId: string | null | undefined; /** The row this one is drawn under, if any. */ parentId?: string; /** Drawn alone below folded containers to keep it in sight: their path (sidebarPath.ts). It is drawn folded, and its chevron opens the whole way to it. */ path?: string }) {
   const [edge, setEdge] = useDragHighlight<Edge>(null);
   const session = useApp((s) => s.sessionsById.get(node.sessionId));
   const projects = useApp((s) => s.workspace?.projects);
@@ -154,7 +155,9 @@ const TreeRow = memo(function TreeRow({ node, depth, activeId, rootId, groupId, 
   // A coloured tag or group colours the title, over the review colour (Settings → Colours; colours.ts).
   const tint = useSessionTint(session);
   const hasUnder = node.children.length > 0;
-  const fold = useFold(sessionFoldKey(node.sessionId));
+  const ownFold = useFold(sessionFoldKey(node.sessionId));
+  // Kept in sight below folded containers: folded here, and its chevron opens them all (Matt, 2026-11-29).
+  const fold = path === undefined ? ownFold : { open: false, toggle: () => openPath({ kind: 'session', id: node.sessionId }, [path, pathStep('session', node.sessionId)]) };
   const folded = hasUnder && !fold.open;
   const foldedDots = useFoldedDots(node, folded);
   if (!session || !projects) return null;
@@ -278,6 +281,19 @@ function countNodes(nodes: readonly TreeNode[]): number {
   return nodes.reduce((n, node) => n + 1 + countNodes(node.children), 0);
 }
 
+/** Session `id`'s node in the tree, with what hangs under it; undefined when it is not there. */
+function findNode(nodes: readonly TreeNode[], id: string): TreeNode | undefined {
+  for (const n of nodes) {
+    if (n.sessionId === id) return n;
+    const below = findNode(n.children, id);
+    if (below) return below;
+  }
+  return undefined;
+}
+
+/** A session under a workstream's row: a reference, a level in. */
+const renderWorkstreamNode = (activeId: string | null) => (node: TreeNode) => <TreeRow key={node.sessionId} node={node} depth={1} activeId={activeId} rootId={node.sessionId} groupId={undefined} />;
+
 /** A drop target for dragged sessions. Returns the props to spread and whether a drag is over it. */
 function useDrop(groupId: string) {
   const [over, setOver] = useDragHighlight(false);
@@ -319,11 +335,12 @@ function useDrop(groupId: string) {
  * row. `only`: drawn folded with just that session, whatever its own fold (a folded section or
  * project that holds the open session keeps the group's row: active-home.ts).
  */
-const FolderBlock = memo(function FolderBlock({ group, tree, route, activeId, only }: { group: Group; tree: readonly TreeNode[]; route: Route | null; activeId: string | null; only?: string }) {
+const FolderBlock = memo(function FolderBlock({ group, tree, route, activeId, only, path = '' }: { group: Group; tree: readonly TreeNode[]; route: Route | null; activeId: string | null; only?: string; /** The containers above it (sidebarPath.ts): drawn with `only`, its click opens them all. */ path?: string }) {
   const unfolded = useTabs((v) => !v.sidebar.collapsed.includes(group.id));
   const open = unfolded && !only;
   const kept = only ?? (!open && activeId && treeContains(tree, activeId) ? activeId : null);
-  const setOpen = (_next: boolean) => tabActions.toggleCollapsed(group.id);
+  // Drawn only to keep the session in front in sight (a container above is folded): a click opens the whole way here.
+  const setOpen = (_next: boolean) => (only ? openPath({ kind: 'group', id: group.id }, [path, pathStep('group', group.id)]) : tabActions.toggleCollapsed(group.id));
   const [before, setBefore] = useDragHighlight(false);
   // The top edge of a group's row means "put it above this group", not "into it".
   const nearTop = (event: DragEvent) => event.clientY < event.currentTarget.getBoundingClientRect().top + 7;
@@ -432,7 +449,7 @@ const FolderBlock = memo(function FolderBlock({ group, tree, route, activeId, on
       </div>
       {!open && kept && (
         <ul className="tree">
-          <TreeRow node={flatNode(kept)} depth={0} activeId={activeId} rootId={kept} groupId={group.id} />
+          <TreeRow node={findNode(tree, kept) ?? flatNode(kept)} depth={0} activeId={activeId} rootId={kept} groupId={group.id} path={pathOf(path, pathStep('group', group.id))} />
         </ul>
       )}
       {open &&
@@ -518,18 +535,19 @@ function SessionList({ workspace, homes, route, activeId }: { workspace: Workspa
 // ---- projects: derived from where work landed -------------------------------------------
 
 /** A folded project still shows the open session if it is in it: alone, or below its group's folded row. */
-function KeptInProject({ activeId, rows, groups, homes, route }: { activeId: string; rows: readonly SessionView[]; groups: readonly Group[]; homes: SidebarHomes; route: Route | null }) {
+function KeptInProject({ activeId, rows, groups, homes, route, path }: { activeId: string; rows: readonly SessionView[]; groups: readonly Group[]; homes: SidebarHomes; route: Route | null; /** The way to the project's list, the project included. */ path: string }) {
   // One of the list's rows, or a session drawn under one (a delegate in the same project).
-  if (rows.some((x) => x.id === activeId || treeContains(homes.nestedInProject.get(x.id) ?? [], activeId))) return <KeptRow id={activeId} />;
+  const row = rows.find((x) => x.id === activeId || treeContains(homes.nestedInProject.get(x.id) ?? [], activeId));
+  if (row) return <KeptRow id={activeId} node={findNode([projectNode(row.id, homes)], activeId)} path={path} />;
   const group = groups.find((g) => treeContains(homes.trees[g.id] ?? [], activeId));
-  return group ? <FolderBlock group={group} tree={homes.trees[group.id] ?? []} route={route} activeId={activeId} only={activeId} /> : null;
+  return group ? <FolderBlock group={group} tree={homes.trees[group.id] ?? []} route={route} activeId={activeId} only={activeId} path={path} /> : null;
 }
 
-/** The open session's row on its own, below the folded thing that holds it. */
-function KeptRow({ id }: { id: string }) {
+/** The open session's row on its own, below the folded thing that holds it: with its chevron when sessions hang under it, which opens `path` and it. */
+function KeptRow({ id, node, path }: { id: string; node?: TreeNode; path: string }) {
   return (
     <ul className="tree flat">
-      <TreeRow node={flatNode(id)} depth={0} activeId={id} rootId={id} groupId={undefined} />
+      <TreeRow node={node ?? flatNode(id)} depth={0} activeId={id} rootId={id} groupId={undefined} path={path} />
     </ul>
   );
 }
@@ -538,7 +556,7 @@ function KeptRow({ id }: { id: string }) {
  * A project and, when opened, the sessions at home in its list (filed under it, in no group, not
  * nested under a parent in the Sessions list: sidebarHomes). Clicking the name opens or folds it.
  */
-function ProjectBlock({ project, workspace, homes, leaveOut, route, activeId, only }: { project: Project; workspace: WorkspaceState; homes: SidebarHomes; /** Sessions drawn under PINNED instead. */ leaveOut: ReadonlySet<string>; route: Route | null; activeId: string | null; /** Drawn folded with only the open session's row (and its group's): its section is folded. */ only?: boolean }) {
+function ProjectBlock({ project, workspace, homes, leaveOut, route, activeId, only, path = '' }: { project: Project; workspace: WorkspaceState; homes: SidebarHomes; /** Sessions drawn under PINNED instead. */ leaveOut: ReadonlySet<string>; route: Route | null; activeId: string | null; /** Drawn folded with only the open session's row (and its group's): its section is folded. */ only?: boolean; /** The containers above it (sidebarPath.ts): drawn with `only`, its click opens them all. */ path?: string }) {
   const key = `open:${project.id}`;
   const unfolded = useTabs((v) => v.sidebar.collapsed.includes(key));
   const open = unfolded && !only;
@@ -624,7 +642,7 @@ function ProjectBlock({ project, workspace, homes, leaveOut, route, activeId, on
           data-menu-id={project.id}
           draggable={!renaming}
           onDragStart={startDrag(PROJECT_MIME, project.id)}
-          {...foldClick(view, () => tabActions.toggleCollapsed(key))}
+          {...foldClick(view, () => (only ? openPath({ kind: 'project', id: project.id }, [path, pathStep('project', project.id)]) : tabActions.toggleCollapsed(key)))}
           onDoubleClick={() => !elsewhere && actions.startRename(project.id)}
         >
           <span className="repo-icon">{project.name[0]}</span>
@@ -642,7 +660,7 @@ function ProjectBlock({ project, workspace, homes, leaveOut, route, activeId, on
         {!renaming && !elsewhere && <RowPlus container={{ projectId: project.id }} name={project.name} />}
       </div>
       {open && groups.map((group) => <FolderBlock key={group.id} group={group} tree={orderTree(homes.trees[group.id] ?? [], lookup, mode, order)} route={route} activeId={activeId} />)}
-      {!open && activeId && <KeptInProject activeId={activeId} rows={rows} groups={groups} homes={homes} route={route} />}
+      {!open && activeId && <KeptInProject activeId={activeId} rows={rows} groups={groups} homes={homes} route={route} path={pathOf(path, pathStep('project', project.id))} />}
       {open &&
         (rows.length > 0 ? (
           <ul className="tree flat">
@@ -741,7 +759,7 @@ function useHomes(workspace: WorkspaceState | null, reviewsSection: boolean): Si
     const reviewKeyOf = new Map(workspace.sessions.flatMap((s) => (s.review && reviewing.has(s.id) ? [[s.id, s.review.key] as const] : [])));
     const ticketLeads = new Map(ticketLeadsKey ? ticketLeadsKey.split(' ').map((pair) => pair.split('=') as [string, string]) : []);
     return sidebarHomes({ ...workspace, reviewing, reviewKeyOf, listedReviews: new Set(listedKey ? listedKey.split(' ') : []), reviewsSection, ticketLeads });
-  }, [workspace?.pins, workspace?.trees, workspace?.sessions, reviewingKey, listedKey, reviewsSection, ticketLeadsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [workspace?.pins, workspace?.trees, workspace?.sessions, workspace?.workstreams, reviewingKey, listedKey, reviewsSection, ticketLeadsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** PINNED's rows in the session order: dragged, or newest activity first (shared/pinned-order.ts). */
@@ -752,11 +770,18 @@ function usePinnedRows(workspace: WorkspaceState, homes: SidebarHomes): PinnedRo
 }
 
 /** One row of PINNED, drawn as the same item is drawn in its own list. */
+const PINNED_PATH = pathStep('section', 'pinned');
+
 function PinnedItem({ row, workspace, homes, route, activeId, only }: { row: PinnedRow; workspace: WorkspaceState; homes: SidebarHomes; route: Route | null; activeId: string | null; /** PINNED is folded: draw only what keeps the open session in sight. */ only?: string }) {
   const order = useTabs((v) => v.sidebar.order);
   const mode = useSessionOrder();
   const lookup = useLookup();
-  if (only && (row.kind === 'session' || row.kind === 'review')) return <KeptRow id={only} />;
+  // A pinned lead is drawn as its workstream (shared/workstream-homes.ts), with the workstream's menu and chevron.
+  if (row.kind === 'session' && row.workstream) {
+    const workstream = workspace.workstreams.find((w) => w.id === row.workstream);
+    return workstream ? <WorkstreamBlock workstream={workstream} present={NO_ORDER} pinned kept={!!only} path={PINNED_PATH} reorders={false} onPage={route?.view.kind === 'workstream' && route.view.id === workstream.id} activeId={activeId} workspace={workspace} renderNode={renderWorkstreamNode(activeId)} /> : null;
+  }
+  if (only && (row.kind === 'session' || row.kind === 'review')) return <KeptRow id={only} node={row.node ? findNode([row.node], only) : undefined} path={PINNED_PATH} />;
   // A pinned request with no review yet is its request row; with one, it is that session's row.
   if (row.kind === 'review' && !row.node) return <PinnedRequest requestKey={row.id} route={route} />;
   // The pinned row's own place comes from PINNED's order (usePinnedRows); what hangs under it follows the session order.
@@ -768,11 +793,11 @@ function PinnedItem({ row, workspace, homes, route, activeId, only }: { row: Pin
     );
   if (row.kind === 'group') {
     const group = workspace.groups.find((g) => g.id === row.id);
-    return group ? <FolderBlock group={group} tree={orderTree(workspace.trees[group.id] ?? [], lookup, mode, order)} route={route} activeId={activeId} only={only} /> : null;
+    return group ? <FolderBlock group={group} tree={orderTree(homes.groupTrees[group.id] ?? [], lookup, mode, order)} route={route} activeId={activeId} only={only} path={PINNED_PATH} /> : null;
   }
   const project = workspace.projects.find((p) => p.id === row.id);
   // A pinned project leaves out what pinned session rows already draw.
-  return project ? <ProjectBlock project={project} workspace={workspace} homes={homes} leaveOut={homes.inSessionRows} route={route} activeId={activeId} only={!!only} /> : null;
+  return project ? <ProjectBlock project={project} workspace={workspace} homes={homes} leaveOut={homes.inSessionRows} route={route} activeId={activeId} only={!!only} path={PINNED_PATH} /> : null;
 }
 
 /** A pinned request nobody has started on, drawn as it is under CODE REVIEWS. */
@@ -785,7 +810,15 @@ function PinnedRequest({ requestKey, route }: { requestKey: string; route: Route
 function pinnedHolder(rows: readonly PinnedRow[], workspace: WorkspaceState, homes: SidebarHomes, id: string): PinnedRow | undefined {
   const projectOf = workspace.sessions.find((s) => s.id === id)?.filing.projectId;
   return rows.find((row) =>
-    row.kind === 'session' || row.kind === 'review' ? (row.node ? treeContains([row.node], id) : false) : row.kind === 'group' ? treeContains(workspace.trees[row.id] ?? [], id) : projectOf === row.id && !homes.inSessionRows.has(id) && !homes.imported.has(id),
+    row.kind === 'session' && row.workstream
+      ? row.id === id || homes.workstreams.drawnBy.get(id) === row.workstream
+      : row.kind === 'session' || row.kind === 'review'
+        ? row.node
+          ? treeContains([row.node], id)
+          : false
+        : row.kind === 'group'
+          ? treeContains(homes.groupTrees[row.id] ?? [], id)
+          : projectOf === row.id && !homes.inSessionRows.has(id) && !homes.imported.has(id),
   );
 }
 
@@ -796,12 +829,13 @@ function pinnedHolder(rows: readonly PinnedRow[], workspace: WorkspaceState, hom
 function KeptInSection({ section, workspace, homes, route, activeId }: { section: 'sessions' | 'projects'; workspace: WorkspaceState; homes: SidebarHomes; route: Route | null; activeId: string | null }) {
   const home = activeHome(homes, workspace.groups, workspace.sessions, activeId);
   if (!activeId || !home || home.section !== section) return null;
+  const path = pathStep('section', section);
   if (home.section === 'projects') {
     const project = workspace.projects.find((p) => p.id === home.projectId);
-    return project ? <ProjectBlock project={project} workspace={workspace} homes={homes} leaveOut={homes.away} route={route} activeId={activeId} only /> : null;
+    return project ? <ProjectBlock project={project} workspace={workspace} homes={homes} leaveOut={homes.away} route={route} activeId={activeId} only path={path} /> : null;
   }
   const group = home.groupId ? workspace.groups.find((g) => g.id === home.groupId) : undefined;
-  return group ? <FolderBlock group={group} tree={homes.trees[group.id] ?? []} route={route} activeId={activeId} only={activeId} /> : <KeptRow id={activeId} />;
+  return group ? <FolderBlock group={group} tree={homes.trees[group.id] ?? []} route={route} activeId={activeId} only={activeId} path={path} /> : <KeptRow id={activeId} node={findNode(homes.trees.ungrouped ?? [], activeId)} path={path} />;
 }
 
 /** What is left of Set up this computer, as a number at the far right of the Settings row; nothing when nothing is. */
@@ -902,7 +936,7 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
         {reviewsSection && <SidebarReviews route={route} rows={homes.reviews} activeId={activeId} limit={reviewSettings.sidebarLimit} renderSession={(node) => <TreeRow node={node} depth={0} activeId={activeId} rootId={node.sessionId} groupId={undefined} />} />}
         <SidebarTickets route={route} rows={homes.tickets} activeId={activeId} renderSession={(node) => <TreeRow node={node} depth={0} activeId={activeId} rootId={node.sessionId} groupId={undefined} />} />
         {/* What the user is in the middle of comes first: the work that reaches across projects, then the directory. */}
-        <SidebarWorkstreams workspace={workspace} route={route} activeId={activeId} renderNode={(node) => <TreeRow key={node.sessionId} node={node} depth={1} activeId={activeId} rootId={node.sessionId} groupId={undefined} />} />
+        <SidebarWorkstreams workspace={workspace} homes={homes.workstreams} route={route} activeId={activeId} renderNode={renderWorkstreamNode(activeId)} />
         {/* Groups that span projects and sessions with no project. Not drawn while there are none: a new group is made from the sidebar's right-click menu. */}
         {hasSessionsSection(workspace, homes) && (
           <>

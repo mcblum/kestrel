@@ -1,4 +1,5 @@
 import { AGENT_LABEL as SERVER_AGENT_LABEL, SELECTABLE_AGENTS, type Agent, type FilingStatus, type Project, type Session, type SessionView, type TrailEntry } from '@kestrel/server/model';
+import { tagKey } from '@kestrel/server/tags';
 import { STATUS_DOT, STATUS_LABEL, statusOf, type Statused } from '@kestrel/server/status';
 
 /** The agents the pickers offer. */
@@ -79,3 +80,6 @@ export const TAG_MIME = 'application/x-kestrel-tag';
 export const MENU_MIME = 'application/x-kestrel-menu-item';
 /** A workstream's row, dragged to reorder the WORKSTREAMS section. */
 export const WORKSTREAM_MIME = 'application/x-kestrel-workstream';
+
+/** What the store's `renaming` holds while a tag's row is renamed in place: by `tagKey`, so a tag in another case is the same row. */
+export const tagRenameKey = (tag: string): string => `tag:${tagKey(tag)}`;

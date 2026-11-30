@@ -1,22 +1,23 @@
 // The sidebar's context menu, as data. One definition feeds the right-click menu and the "+"
 // buttons, so they can never disagree about what exists or what it is called.
-import { archiveRefusal } from './workstreams.ts';
+import { archiveBlockedShort } from './workstreams.ts';
 import { showInFileManager } from './platform.ts';
 
 /** The id of every "Show in Finder" item, so the page can word it for its platform. */
 export const REVEAL_ID = 'reveal';
 import { openInMenu, type FolderApp } from './file-menu.ts';
-import { forkRefusal } from './fork.ts';
+import { forkBlockedShort, forkRefusal } from './fork.ts';
 import type { TurnFork } from './turns.ts';
 import { scopeKey, type Scope } from './scope.ts';
 import type { Agent, Session } from '../model.ts';
 
 /**
  * Archive workstream, and Archive (or Delete) workstream and sessions, the full clean-up when the work
- * is done (Matt, 2026-11-22): disabled, with the reason, while any of its sessions is still at work.
+ * is done (Matt, 2026-11-22): dimmed while any of its sessions is still at work, with two words of why
+ * (Matt, 2026-11-29: "dimming the menu item is enough"; `archiveBlockedShort`).
  */
-function cleanUpItems(name: string, workstreamId: string, members: readonly Pick<Session, 'id' | 'title' | 'state'>[]): MenuItem[] {
-  const refusal = archiveRefusal({ name, sessionIds: members.map((s) => s.id) }, members);
+function cleanUpItems(workstreamId: string, members: readonly Pick<Session, 'id' | 'title' | 'state'>[]): MenuItem[] {
+  const refusal = archiveBlockedShort({ sessionIds: members.map((s) => s.id) }, members);
   const item = (id: string, label: string, action: MenuAction, separatorBefore = false): MenuItem =>
     refusal ? { id, label, disabled: true, hint: refusal, separatorBefore } : { id, label, action, separatorBefore };
   return [
@@ -37,6 +38,10 @@ export type MenuAction =
   | { type: 'open-group'; groupId: string }
   /** The page of every session with a tag. */
   | { type: 'open-tag'; tag: string }
+  /** Rename a tag in place, in its sidebar row; the new name reaches every session that has it. */
+  | { type: 'rename-tag'; tag: string }
+  /** Take a tag off every session that has it (a toast with Undo puts it back). */
+  | { type: 'remove-tag'; tag: string }
   /** Go to the project page's list of directories, to add one. */
   | { type: 'add-folder'; projectId: string }
   /** The project's settings page. */
@@ -61,6 +66,8 @@ export type MenuAction =
   | { type: 'open-ticket'; key: string }
   | { type: 'delete-session'; sessionId: string }
   | { type: 'mark-unread'; sessionId: string; unread: boolean }
+  /** Mark these sessions read at once: a row's Mark as read, which takes along what is drawn under it (`unreadAlong`). */
+  | { type: 'mark-read'; sessionIds: readonly string[] }
   /** Show a folder in Finder (or copy its path where there is no Finder). */
   | { type: 'reveal'; path: string }
   /** `key`: who to tell it was copied (the button that opened the menu shows a tick). */
@@ -155,6 +162,20 @@ export interface MenuItem {
 }
 
 // ---- the items themselves: used by the menu and by the "+" buttons --------------------------
+
+/** Mark as read for a row: shown only while something it takes along is unread. */
+const markReadItem = (ids: readonly string[]): MenuItem[] => (ids.length > 0 ? [{ id: 'mark-read', label: 'Mark as read', action: { type: 'mark-read', sessionIds: ids } }] : []);
+
+/**
+ * A session's read state: Mark as read while it or anything drawn under it is unread (Matt, 2026-11-29), else Mark as
+ * unread for the session alone. Nothing while what was seen is not known yet (`unread` absent).
+ */
+function sessionReadItems(target: { sessionId: string; unread?: boolean; unreadAlong?: readonly string[] }): MenuItem[] {
+  if (target.unread === undefined) return [];
+  const along = target.unreadAlong ?? (target.unread ? [target.sessionId] : []);
+  if (along.length > 0) return markReadItem(along);
+  return [{ id: 'mark-unread', label: 'Mark as unread', action: { type: 'mark-unread', sessionId: target.sessionId, unread: true } }];
+}
 
 export const item = {
   /** PINNED's own way to start a session: it is pinned the moment it exists. */
@@ -259,14 +280,18 @@ export type MenuTarget =
       running?: boolean;
       /** Opened from the workstream's own page: "Open workstream page" would go nowhere. */
       onPage?: boolean;
+      /** The unread sessions of it, which its Mark as read marks (shared/read-along.ts). */
+      unreadAlong?: readonly string[];
       /** Its sessions in sight: archiving waits until none is still at work (`archiveRefusal`). */
       members?: readonly Pick<Session, 'id' | 'title' | 'state'>[];
       /** Its work is marked finished. */
       complete?: boolean;
       /** It is archived: the menu offers Restore. */
       archived?: boolean;
-      /** Another computer holds it (`remoteWorkstreamRefusal`): why it is only opened from here, each change dimmed with this. */
+      /** Another computer holds it: where, in a few words (`remoteWorkstreamShort`), each change dimmed with this. */
       elsewhere?: string | null;
+      /** Its lead, and whether it is pinned: a workstream is pinned by its lead's pin (shared/workstream-homes.ts). */
+      lead?: { sessionId: string; pinned: boolean };
     }
   | {
       kind: 'session';
@@ -281,6 +306,8 @@ export type MenuTarget =
       path?: string | null;
       /** It has output the user has not looked at. */
       unread?: boolean;
+      /** The unread sessions its Mark as read marks: itself and what is drawn under it (shared/read-along.ts). */
+      unreadAlong?: readonly string[];
       pinned?: boolean;
       /** False where nothing can show a folder (the browser build): only Copy path is offered. */
       canReveal?: boolean;
@@ -336,8 +363,9 @@ function pathItems(path: string | null | undefined, canReveal = true, scope?: Sc
  * Fork, or why not now (`forkRefusal`). The session menu forks from the end; a turn's foot passes
  * its turn, and forks from it unless it is the last turn (which is the end).
  */
-export function forkItem(sessionId: string, agent: Agent, running: boolean, turn?: TurnFork, notContinued = false): MenuItem {
-  const refusal = forkRefusal({ agent, working: running, ...(turn ? { turn } : {}), notContinued });
+export function forkItem(sessionId: string, agent: Agent, running: boolean, turn?: TurnFork, notContinued = false, /** A sidebar menu: the reason in a few words (`forkBlockedShort`). */ brief = false): MenuItem {
+  const session = { agent, working: running, ...(turn ? { turn } : {}), notContinued };
+  const refusal = brief ? forkBlockedShort(session) : forkRefusal(session);
   if (refusal) return { id: 'fork', label: 'Fork', disabled: true, hint: refusal };
   const from = turn && !turn.latest && turn.turn ? { turn: turn.turn } : {};
   return { id: 'fork', label: 'Fork', action: { type: 'fork-session', sessionId, ...from } };
@@ -439,10 +467,22 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
       ];
     }
     case 'tag':
-      return [{ id: 'open-tag', label: 'Open tag page', action: { type: 'open-tag', tag: target.tag } }, item.openNewTab({ kind: 'tag', id: target.tag })];
+      // Like a group's: open · its name · take it away (Matt, 2026-11-29: tags are the account's, every view sees the change).
+      return [
+        { id: 'open-tag', label: 'Open tag page', action: { type: 'open-tag', tag: target.tag } },
+        item.openNewTab({ kind: 'tag', id: target.tag }),
+        { id: 'rename-tag', label: `Rename ${target.tag}`, action: { type: 'rename-tag', tag: target.tag }, separatorBefore: true },
+        { id: 'remove-tag', label: 'Remove tag', action: { type: 'remove-tag', tag: target.tag }, separatorBefore: true },
+      ];
     case 'workstream': {
       const w = target.workstreamId;
-      const open: MenuItem[] = [...(target.onPage ? [] : [{ id: 'open-workstream', label: 'Open workstream page', action: { type: 'open-workstream', workstreamId: w } as MenuAction }]), item.openNewTab({ kind: 'workstream', id: w })];
+      const open: MenuItem[] = [
+        ...(target.onPage ? [] : [{ id: 'open-workstream', label: 'Open workstream page', action: { type: 'open-workstream', workstreamId: w } as MenuAction }]),
+        item.openNewTab({ kind: 'workstream', id: w }),
+        // Pinning a workstream pins its lead, which is then drawn under PINNED as the workstream (Matt, 2026-11-29).
+        ...(target.lead ? pinItem('session', target.lead.sessionId, target.lead.pinned) : []),
+        ...markReadItem(target.unreadAlong ?? []),
+      ];
       // One another computer holds (issue 83): opened from here, changed only there, each change dimmed with the reason.
       if (target.elsewhere) {
         const hint = target.elsewhere;
@@ -456,8 +496,7 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
       }
       // Like a group's: open · rename · stop · delete. No "New session": a session joins by being delegated to.
       return [
-        ...(target.onPage ? [] : [{ id: 'open-workstream', label: 'Open workstream page', action: { type: 'open-workstream', workstreamId: w } as MenuAction }]),
-        item.openNewTab({ kind: 'workstream', id: w }),
+        ...open,
         { id: 'rename-workstream', label: `Rename ${target.name}`, action: { type: 'rename-workstream', workstreamId: w }, separatorBefore: true },
         ...(target.running ? [{ id: 'stop-workstream', label: 'Stop all sessions', action: { type: 'stop-workstream', workstreamId: w } as MenuAction, separatorBefore: true }] : []),
         // Complete records the outcome; archiving controls whether it is still in the sidebar.
@@ -469,7 +508,7 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
               { id: 'restore-workstream', label: 'Restore workstream', action: { type: 'archive-workstream', workstreamId: w, archived: false } as MenuAction },
               { id: 'delete-workstream', label: 'Delete workstream', action: { type: 'delete-workstream', workstreamId: w } as MenuAction, separatorBefore: true },
             ]
-          : cleanUpItems(target.name, w, target.members ?? [])),
+          : cleanUpItems(w, target.members ?? [])),
       ];
     }
     case 'session': {
@@ -488,7 +527,7 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
         // A workstream's row and tab stand for its lead, so they open this menu: its page is reached from here too (Matt, 2026-11-22).
         ...(target.workstream ? [{ id: 'open-workstream', label: 'Open workstream page', action: { type: 'open-workstream', workstreamId: target.workstream.id } as MenuAction }] : []),
         ...pinItem('session', target.sessionId, target.pinned),
-        ...(target.unread !== undefined ? [{ id: 'mark-unread', label: target.unread ? 'Mark as read' : 'Mark as unread', action: { type: 'mark-unread', sessionId: target.sessionId, unread: !target.unread } as MenuAction }] : []),
+        ...sessionReadItems(target),
         { id: 'rename', label: 'Rename', action: { type: 'rename', kind: 'session', id: target.sessionId }, separatorBefore: true },
         { id: 'tag', label: 'Tag…', action: { type: 'tag-session', sessionId: target.sessionId } },
         // Nowhere to go: the item is dimmed, with no submenu and no reason line (Matt, 2026-11-22).
@@ -498,7 +537,7 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
           : target.projects
           ? [{ id: 'move-project', label: 'Move to project…', ...(target.projects.length === 0 ? { disabled: true } : { children: target.projects.map((p) => ({ id: `to-${p.id}`, label: p.name, action: { type: 'move-to-project', sessionId: target.sessionId, projectId: p.id } as MenuAction })) }) }]
           : []),
-        ...(target.agent ? [forkItem(target.sessionId, target.agent, target.running, undefined, target.notContinued === true)] : []),
+        ...(target.agent ? [forkItem(target.sessionId, target.agent, target.running, undefined, target.notContinued === true, true)] : []),
         ...(target.workstream
           ? [
               target.workstream.refusal

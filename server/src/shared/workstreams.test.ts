@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byWorkstreamRecency, workstreamRecency, afterUserMessage, archiveRefusal, completeRefusal, isOpenWork, leadOf, childGroupId, delegatedText, isArchived, isComplete, shownWorkstreams, splitArchived, workstreamRows, workstreamShape, delegateWorkstream, visibleWorkstreams, waitingOn, workstreamName, workstreamNotice, workstreamObjective, workstreamOf, workstreamSummary, WORKSTREAM_NAME_MAX } from './workstreams.ts';
+import { archiveBlockedShort, removeBlockedShort, byWorkstreamRecency, workstreamRecency, afterUserMessage, archiveRefusal, completeRefusal, isOpenWork, leadOf, childGroupId, delegatedText, isArchived, isComplete, shownWorkstreams, splitArchived, workstreamRows, workstreamShape, delegateWorkstream, visibleWorkstreams, waitingOn, workstreamName, workstreamNotice, workstreamObjective, workstreamOf, workstreamSummary, WORKSTREAM_NAME_MAX } from './workstreams.ts';
 
 const s = (startedIn: string | null, landedIn: string | null = null) => ({ startedIn, landedIn });
 const w = (id: string, sessionIds: string[]) => ({ id, name: id, objective: '', createdAt: 1, sessionIds });
@@ -232,5 +232,16 @@ describe('how recent a workstream is', () => {
     expect(workstreamRecency({ sessionIds: ['old', 'going'] }, lookup)).toEqual({ working: true, at: 10 });
     const order = byWorkstreamRecency([{ id: 'a', sessionIds: ['done-late'] }, { id: 'none', sessionIds: ['gone'] }, { id: 'b', sessionIds: ['old', 'going'] }], lookup);
     expect(order.map((w) => w.id)).toEqual(['b', 'a', 'none']);
+  });
+});
+
+describe('short reasons for a dimmed menu item (Matt, 2026-11-29)', () => {
+  it('says agents working, waiting on you, or nothing', () => {
+    const w = { sessionIds: ['a', 'b'] };
+    expect(archiveBlockedShort(w, [{ id: 'a', state: 'running' }, { id: 'b', state: 'attention' }])).toBe('agents working');
+    expect(archiveBlockedShort(w, [{ id: 'b', state: 'attention' }])).toBe('waiting on you');
+    expect(archiveBlockedShort(w, [{ id: 'a', state: 'done' }, { id: 'z', state: 'running' }])).toBeNull();
+    expect(removeBlockedShort(w, 'a')).toBe('it leads it');
+    expect(removeBlockedShort(w, 'b')).toBeNull();
   });
 });

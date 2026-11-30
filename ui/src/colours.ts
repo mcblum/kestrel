@@ -5,7 +5,7 @@ import type { CSSProperties } from 'react';
 import { DEFAULT_COLOURS, sanitizeColours, projectColour, sessionColour, tagColour, workstreamColour, type ColouredSession, type ColourSettings, type PaletteColour } from '@kestrel/server/colours';
 import { ready, type Sourced } from '@kestrel/server/sourced';
 import { useResource } from './data/resources.ts';
-import { act, call, putResource } from './store.ts';
+import { act, call, coloursSocket, putResource } from './store.ts';
 
 export const COLOURS_PATH = '/api/colours';
 const asColours = (raw: unknown): Sourced<ColourSettings> => ready(sanitizeColours(raw));
@@ -15,6 +15,14 @@ export function useColours(): ColourSettings {
   const loaded = useResource(COLOURS_PATH, asColours).value;
   return loaded.state === 'ready' ? loaded.value : DEFAULT_COLOURS;
 }
+
+// Changed in another window, or taken from the account: held as pushed.
+coloursSocket.register({
+  message(message) {
+    putResource(COLOURS_PATH, ready(sanitizeColours(message.colours)));
+  },
+  opened() {},
+});
 
 async function save(body: Record<string, unknown>): Promise<void> {
   const stored = await act(() => call<ColourSettings>(COLOURS_PATH, { method: 'PUT', body: JSON.stringify(body) }));

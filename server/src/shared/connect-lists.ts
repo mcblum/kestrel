@@ -1,6 +1,8 @@
 // What a phone reads of the Code reviews and Tickets pages (kestrel-connect.md, "The Code reviews and
 // Tickets pages on a phone"): the views the window's pushes carry, or off in the desk's words. One
 // definition for the dispatcher's reads, its pushes and the held records. Pure.
+import type { SidebarOrders } from './account-arrangement.ts';
+import type { ColourSettings } from './colours.ts';
 import { broughtInByLead, type BroughtInRequests, type BroughtInState } from './brought-in-requests.ts';
 import type { SessionView, WorkspaceState } from '../model.ts';
 import type { PullRequestLookup } from './details.ts';
@@ -19,7 +21,17 @@ export type TicketsAnswer = { on: false; reason: string } | { on: true; view: Ti
  * record (session id -> the activity time looked at; the same map as GET /api/seen), so a phone draws the same
  * unread dots. `seen` is optional for a phone's sake: a desk older than it sends none.
  */
-export type StateAnswer = WorkspaceState & { seen?: Seen };
+export type StateAnswer = WorkspaceState & {
+  seen?: Seen;
+  /**
+   * The sidebar's orders, the account's (arrangement-store.ts): groups and top-level sessions (`order`), projects,
+   * tags, workstreams, the top menu, and whether sessions go by most recent or the dragged order. Absent from a desk
+   * older than them.
+   */
+  orders?: SidebarOrders;
+  /** Settings → Colours, the account's. Absent from a desk older than them. */
+  colours?: ColourSettings;
+};
 
 export function reviewsAnswer(view: ReviewRequestsView, mode: ReviewMode): ReviewsAnswer {
   return mode === 'off' ? { on: false, reason: REVIEWS_OFF_REASON } : { on: true, view };

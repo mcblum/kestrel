@@ -1,0 +1,461 @@
+// The caller's side of delegating to another computer, and the child's side of reporting back (worker-nodes.md
+// section 11, "As built"). `Delegation` (delegation.ts) calls into this for a task that names a `machine` and for a
+// session whose parent or child is on another computer; the rules (which computer, what the worktree needs, the words)
+// are in shared/delegate-elsewhere.ts and the git in carry.ts. Every agent gets this through the same tool handlers.
+import { randomUUID } from 'node:crypto';
+import { isSelectableAgent, type Agent, type Project, type Session } from '../model.ts';
+import { Refused } from '../refused.ts';
+import type { SessionRuntime } from '../runtime.ts';
+import { matchProject } from '../shared/projects.ts';
+import { defaultFolder } from '../shared/project-folders.ts';
+import { childPermission, type PermissionLevel } from '../shared/permissions.ts';
+import { cannotStartOn, cloneOn, doesNotHave, projectOn, remoteMode } from '../shared/start-computer.ts';
+import { modeOfRole, ROLES, type Role, type WhoDoesWhat } from '../shared/who-does-what.ts';
+import { projectComputers, ELSEWHERE_PROJECTS_MAX, type ComputerRow } from '../shared/delegate-computers.ts';
+import { branchLine, childLinks, matchComputer, notAGuest, notReached, reportVerdict, shortSha, withExpect, withListener, withoutExpect, withoutListener, type CallerPlan, type ElsewhereFrom, type ElsewhereLink, type ListenerElsewhere, type ReportAs } from '../shared/delegate-elsewhere.ts';
+import type { NoteOutcome } from '../shared/notes.ts';
+import type { Link, SessionState } from '../model.ts';
+import type { ReportTo } from './reports.ts';
+import { nodePushStep, pushFailedText } from '../shared/node-push.ts';
+import { realPushGit } from '../runtime/node-push.ts';
+import type { Machine } from '../shared/machines.ts';
+import { depthOf, rootOf } from '../tree.ts';
+import { titleFrom } from '../title.ts';
+import type { Workspace } from '../workspace.ts';
+import { carryOut, childBranch, planFor } from './carry.ts';
+import { startThere } from './start.ts';
+
+/** A task as the agent gave it (delegation.ts's `Brief`), with the computer it names. */
+export interface ElsewhereBrief {
+  project: string;
+  folder?: string;
+  brief: string;
+  agent?: string;
+  role?: string;
+  title?: string;
+  machine?: string;
+}
+
+/** A task for another computer, resolved: where it goes, what runs it there, and what the caller's worktree needs. */
+export interface RemoteTask {
+  machine: Machine;
+  project: Project;
+  projectThere: string;
+  brief: string;
+  agent: Agent;
+  role: Role | null;
+  plan: CallerPlan & { kind: 'base' | 'push' };
+  /** A role task for the caller's own project: here it would have been a guest in the caller's worktree. */
+  wasGuest: boolean;
+}
+
+/** What the tool answer says of one task sent to another computer. */
+export interface RemoteResult {
+  id: string;
+  title: string;
+  project: string;
+  agent: Agent;
+  on: string;
+  started: boolean;
+  error?: string;
+  from?: string;
+  note?: string;
+}
+
+export class ElsewhereDelegation {
+  constructor(
+    private readonly rt: SessionRuntime,
+    private readonly ws: Workspace,
+  ) {}
+
+  /**
+   * The computer each task names: null for this computer (none named, or its own name). Every name that matches no
+   * computer, or several, is refused at once with the list, so the agent can fix all of them in one retry.
+   */
+  place(tasks: readonly ElsewhereBrief[]): (Machine | null)[] {
+    const port = this.rt.elsewhere;
+    const problems: string[] = [];
+    const placed = tasks.map((t) => {
+      if (t.machine === undefined || t.machine.trim() === '') return null;
+      const m = matchComputer(t.machine, port?.here()?.name ?? null, port?.computers() ?? []);
+      if ('refusal' in m) problems.push(m.refusal);
+      return 'machine' in m ? m.machine : null;
+    });
+    if (problems.length > 0) throw new Refused([...new Set(problems)].join(' '));
+    return placed;
+  }
+
+  /** Every task for another computer resolved, or all their problems refused at once. */
+  async resolve(caller: Session, tasks: readonly { task: ElsewhereBrief; machine: Machine }[]): Promise<RemoteTask[]> {
+    const port = this.rt.elsewhere;
+    if (!port) throw new Refused('Kestrel Connect is not connected on this computer, so no other computer can be asked. Run the work here.');
+    const [view, offers, state] = await Promise.all([this.ws.view(), this.ws.accountOffers.view(), this.ws.state()]);
+    const home = caller.landedIn ?? caller.startedIn;
+    const homeProject = state.projects.find((p) => p.id === home) ?? null;
+    const homeFolder = homeProject ? (homeProject.folders.find((f) => f.id === state.sessions.find((x) => x.id === caller.id)?.folderId) ?? defaultFolder(homeProject) ?? null) : null;
+    const problems: string[] = [];
+    const out: RemoteTask[] = [];
+    for (const { task: t, machine: m } of tasks) {
+      const brief = (t.brief ?? '').trim();
+      if (!brief) {
+        problems.push(`The brief for ${m.name} is empty.`);
+        continue;
+      }
+      if (t.folder?.trim()) {
+        problems.push(`On ${m.name} the work starts in the project's default folder there: leave folder out for that task.`);
+        continue;
+      }
+      const found = matchProject(t.project ?? '', view.projects);
+      if ('error' in found) {
+        problems.push(found.error);
+        continue;
+      }
+      const held = offers[m.id]?.offers ?? null;
+      const there = projectOn(found.project, m.id) ?? cloneOn(found.project, held)?.id;
+      if (there === undefined) {
+        problems.push(doesNotHave(m.name, found.project.name));
+        continue;
+      }
+      const cannot = held ? cannotStartOn(m.name, { state: 'ready', choices: held }) : null;
+      if (cannot) {
+        problems.push(cannot);
+        continue;
+      }
+      if (t.role !== undefined && !(ROLES as readonly string[]).includes(t.role)) {
+        problems.push(`Unknown role "${t.role}". Use one of: ${ROLES.join(', ')}; or leave it out.`);
+        continue;
+      }
+      if (t.agent !== undefined && t.agent !== '' && !isSelectableAgent(t.agent)) {
+        problems.push(`Unknown agent "${t.agent}".`);
+        continue;
+      }
+      const role = (t.role as Role | undefined) ?? null;
+      const agent = (t.agent ? t.agent : caller.agent) as Agent;
+      const missing = !role && held ? held.missing.find((x) => x.agent === agent) : undefined;
+      if (missing) {
+        problems.push(missing.reason);
+        continue;
+      }
+      const sameProject = home !== null && found.project.id === home;
+      const plan = await planFor({ sameProject, project: found.project.name, machine: m.name, keptOff: home !== null && port.keptOff().includes(home), plainFolder: homeFolder ? !homeFolder.isGit : false, worktreePath: caller.worktreePath && !caller.worktreeDiscarded ? caller.worktreePath : null });
+      if (plan.kind === 'refused') {
+        problems.push(plan.reason);
+        continue;
+      }
+      out.push({ machine: m, project: found.project, projectThere: there, brief, agent, role, plan, wasGuest: role !== null && sameProject });
+    }
+    if (problems.length > 0) throw new Refused([...new Set(problems)].join(' '));
+    return out;
+  }
+
+  /** Whether the user set any of these tasks' roles to start only after they approve (Who does what here). */
+  asks(tasks: readonly RemoteTask[], who: WhoDoesWhat | null): boolean {
+    return who !== null && tasks.some((t) => t.role !== null && modeOfRole(who, t.role) === 'ask');
+  }
+
+  /** The approval card's line for a task sent to another computer. */
+  line(t: RemoteTask, title: string | null): string {
+    const from = t.plan.kind === 'push' ? ` · from \`${t.plan.branch}\`${t.plan.commit ? ' (changed files committed first)' : ''}` : '';
+    return `• ${title ? `${title} · ` : ''}${t.project.name} · on ${t.machine.name} · ${t.role ? `${t.role} (as set up there)` : t.agent}${from}\n  ${t.brief}`;
+  }
+
+  /**
+   * Starts each task on its computer: the caller's branch pushed once (committed first when files are changed), the
+   * child recorded here under the caller (and in the workstream, `delegateElsewhere`) and started there. A task whose
+   * computer cannot take it is refused with that computer's reason; Kestrel never runs it here instead.
+   */
+  async start(callerId: string, caller: Session, tasks: readonly RemoteTask[], titles: readonly (string | null)[], named: { name?: string; objective?: string }, started: (childId: string) => void): Promise<{ results: RemoteResult[]; workstream: { name: string; created: boolean } | null }> {
+    const port = this.rt.elsewhere!;
+    const state = await this.ws.state();
+    const record = await this.ws.elsewhere();
+    const root = rootOf(callerId, state.links);
+    const depth = depthOf(callerId, state.links) + (record.parents.find((p) => p.childId === root)?.depth ?? 0);
+    const mode = (m: Machine) => remoteMode(childPermission(this.rt.recordOf(callerId)?.settings.permission as PermissionLevel | undefined), m.name).mode;
+    const computer = port.here()?.name ?? 'another computer';
+    const pushes = new Map<string, Promise<ElsewhereFrom>>();
+    const results: RemoteResult[] = [];
+    let workstream = null as { name: string; created: boolean } | null;
+    for (const [i, t] of tasks.entries()) {
+      const title = titles[i] ?? titleFrom(t.brief);
+      const base = { id: '', title, project: t.project.name, agent: t.agent, on: t.machine.name, ...(t.wasGuest ? { note: notAGuest(t.machine.name) } : {}) };
+      let from: ElsewhereFrom | null = null;
+      if (t.plan.kind === 'push') {
+        const key = t.plan.branch;
+        if (!pushes.has(key)) pushes.set(key, carryOut(caller.worktreePath!, t.plan, title, t.machine.name));
+        try {
+          from = await pushes.get(key)!;
+        } catch (error) {
+          if (!(error instanceof Refused)) throw error;
+          results.push({ ...base, started: false, error: error.message });
+          continue;
+        }
+      }
+      const startId = randomUUID();
+      const link: ElsewhereLink = { parentId: callerId, parentTitle: caller.title, computer, kind: 'delegate', depth };
+      const joined = await this.ws.delegateElsewhere(callerId, [{ childId: startId, projectId: t.project.id, machine: t.machine, title, project: t.project.name, startedAt: Date.now() }], named);
+      if (joined.workstream) workstream = { name: joined.workstream.name, created: workstream?.created === true || joined.created };
+      const reason = await startThere(
+        { machine: t.machine, project: t.project, projectThere: t.projectThere, repos: t.project.away ? (t.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(t.project), startId, title, text: t.brief, agent: t.agent, role: t.role, mode: mode(t.machine), link, from },
+        this.startDeps(),
+      ).catch(async (error: unknown) => {
+        await this.ws.dropChildElsewhere(startId);
+        throw error;
+      });
+      if (reason) {
+        await this.ws.dropChildElsewhere(startId);
+        results.push({ ...base, started: false, error: reason, ...(from ? { from: `${from.branch} @ ${shortSha(from.sha)}` } : {}) });
+        continue;
+      }
+      started(startId);
+      results.push({ ...base, id: startId, started: true, ...(from ? { from: `${from.branch} @ ${shortSha(from.sha)}` } : {}) });
+    }
+    return { results, workstream };
+  }
+
+  /** A `spawn` on another computer: an unrelated session there, from its project's base, not linked to the caller. */
+  async spawn(callerId: string, caller: Session, task: RemoteTask, title: string | null): Promise<RemoteResult> {
+    const shown = title ?? titleFrom(task.brief);
+    const startId = randomUUID();
+    const reason = await startThere(
+      { machine: task.machine, project: task.project, projectThere: task.projectThere, repos: task.project.away ? (task.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(task.project), startId, title: shown, text: task.brief, agent: task.agent, role: task.role, mode: remoteMode(childPermission(this.rt.recordOf(callerId)?.settings.permission), task.machine.name).mode, from: null },
+      this.startDeps(),
+    );
+    void caller;
+    return { id: reason ? '' : startId, title: shown, project: task.project.name, agent: task.agent, on: task.machine.name, started: reason === null, ...(reason ? { error: reason } : {}) };
+  }
+
+  private startDeps() {
+    return { port: this.rt.elsewhere!, started: (m: Machine, head: Parameters<Workspace['account']['started']>[1]) => this.ws.account.started(m, head), withdraw: (id: string) => this.ws.account.withdraw(id), answered: (id: string) => this.ws.account.answered(id), now: Date.now };
+  }
+
+  // ---- list_projects and session_status ------------------------------------------------------
+
+  /** For `list_projects`: each project's other computers, and the projects only other computers have. Bounded. */
+  async computersOf(projects: readonly Project[]): Promise<{ computers: Map<string, ComputerRow[]>; elsewhere: { name: string; here: false; computers: ComputerRow[] }[] }> {
+    const port = this.rt.elsewhere;
+    const others = port?.computers() ?? [];
+    if (others.length === 0) return { computers: new Map(), elsewhere: [] };
+    const [view, offers] = await Promise.all([this.ws.view(), this.ws.accountOffers.view()]);
+    const own = new Set(projects.map((p) => p.id));
+    const computers = new Map<string, ComputerRow[]>();
+    const elsewhere: { name: string; here: false; computers: ComputerRow[] }[] = [];
+    for (const p of view.projects) {
+      const rows = projectComputers(p, others, offers);
+      if (own.has(p.id)) {
+        if (rows.length > 0) computers.set(p.id, rows);
+      } else if (rows.length > 0 && elsewhere.length < ELSEWHERE_PROJECTS_MAX) elsewhere.push({ name: p.name, here: false, computers: rows });
+    }
+    return { computers, elsewhere };
+  }
+
+  /** `session_status` rows for the caller's children on other computers, from their heads here. */
+  async statusRows(callerId: string, id?: string): Promise<object[]> {
+    const record = await this.ws.elsewhere();
+    const mine = record.children.filter((c) => c.parentId === callerId && (id === undefined || c.childId === id));
+    if (mine.length === 0) return [];
+    const view = await this.ws.view();
+    return mine.map((c) => {
+      const s = view.sessions.find((x) => x.id === c.childId);
+      return { id: c.childId, title: s?.title ?? c.title, project: c.project, runsOn: c.machine.name, agent: s?.agent ?? null, state: s?.state ?? 'unknown', note: s?.note ?? `Not heard from ${c.machine.name} yet.`, filesChanged: null, lastMessage: c.lastReport ?? '' };
+    });
+  }
+
+  /** Whether `id` is a child of the caller on another computer. */
+  async isChildElsewhere(callerId: string, id: string): Promise<boolean> {
+    return (await this.ws.elsewhere()).children.some((c) => c.parentId === callerId && c.childId === id);
+  }
+
+  // ---- one session asking another on another computer (ask_session, send_note, wait_for, stop_session) --------
+
+  /**
+   * Where a session that is not this computer's runs, as this computer knows it: a child it started there, a parent
+   * that started one here, or a head another computer published. Null for a session of this computer, or one no
+   * computer of the account has.
+   */
+  async whereRuns(sessionId: string): Promise<{ id: string; title: string; machine: Machine; state: SessionState | null } | null> {
+    const [state, view, record] = await Promise.all([this.ws.state(), this.ws.view(), this.ws.elsewhere()]);
+    if (state.sessions.some((s) => s.id === sessionId) || state.archived.sessions.some((s) => s.id === sessionId)) return null;
+    const head = view.sessions.find((s) => s.id === sessionId) ?? view.archived.sessions.find((s) => s.id === sessionId);
+    const known = record.children.find((c) => c.childId === sessionId)?.machine ?? record.parents.find((p) => p.parentId === sessionId)?.machine ?? null;
+    const runsOn = known?.id ?? head?.runsOn ?? null;
+    if (!runsOn) return null;
+    const machine = known ?? this.rt.elsewhere?.computers().find((m) => m.id === runsOn) ?? (await this.ws.account.machines()).find((m) => m.id === runsOn) ?? { id: runsOn, name: 'another computer' };
+    const title = head?.title ?? record.children.find((c) => c.childId === sessionId)?.title ?? record.parents.find((p) => p.parentId === sessionId)?.parentTitle ?? 'Session';
+    return { id: sessionId, title, machine, state: head?.state ?? null };
+  }
+
+  /** The links across computers this computer made (its children elsewhere), with the view's: for who may note or stop whom. */
+  async relations(): Promise<{ links: Link[]; workstreams: Awaited<ReturnType<Workspace['view']>>['workstreams'] }> {
+    const [view, record] = await Promise.all([this.ws.view(), this.ws.elsewhere()]);
+    return { links: [...view.links, ...childLinks(record)], workstreams: [...view.workstreams, ...view.archivedWorkstreams] };
+  }
+
+  /** One operation asked of the computer `target` runs on; refused with that computer's reason, or `notReached`'s. */
+  private async askThere(tool: 'ask_session' | 'send_note' | 'wait_for' | 'stop_session', target: { title: string; machine: Machine }, op: 'session.ask' | 'session.note' | 'session.wait' | 'session.stop', args: Record<string, unknown>): Promise<unknown> {
+    const port = this.rt.elsewhere;
+    if (!port) throw new Refused(`"${target.title}" runs on ${target.machine.name}, and Kestrel Connect is not connected on this computer, so it cannot be asked. Nothing was sent.`);
+    const answer = await port.ask(target.machine.id, op, args);
+    if (answer.ok) return answer.result;
+    if (!answer.reached) throw new Refused(notReached(tool, target.title, target.machine.name, answer.reason));
+    throw new Refused(`${target.machine.name} refused it: ${answer.reason}`);
+  }
+
+  /** `ask_session` for a session on another computer: expected here first, so its report is accepted, then sent. */
+  async ask(caller: Pick<Session, 'id' | 'title'>, target: { id: string; title: string; machine: Machine }, message: string): Promise<{ queued: boolean }> {
+    const expect = { whoId: caller.id, targetId: target.id, targetTitle: target.title, machine: target.machine, as: 'asker' as const, at: Date.now() };
+    await this.ws.updateElsewhere((r) => withExpect(r, expect));
+    try {
+      const result = (await this.askThere('ask_session', target, 'session.ask', { fromId: caller.id, fromTitle: caller.title, toId: target.id, message })) as { queued?: boolean } | null;
+      return { queued: result?.queued === true };
+    } catch (error) {
+      await this.ws.updateElsewhere((r) => withoutExpect(r, expect));
+      throw error;
+    }
+  }
+
+  /** `send_note` for a session on another computer: what it did there (into the running turn, or held for the next). */
+  async note(caller: Pick<Session, 'id' | 'title'>, target: { id: string; title: string; machine: Machine }, note: string): Promise<NoteOutcome> {
+    const result = (await this.askThere('send_note', target, 'session.note', { fromId: caller.id, fromTitle: caller.title, toId: target.id, note })) as { outcome?: NoteOutcome } | null;
+    return result?.outcome ?? 'next-turn';
+  }
+
+  /** `wait_for` on a session on another computer: recorded here (shown on the workstream page), and there, so it tells this one. */
+  async wait(caller: Pick<Session, 'id' | 'title'>, target: { id: string; title: string; machine: Machine }, reason: string, workstreamId: string): Promise<void> {
+    const expect = { whoId: caller.id, targetId: target.id, targetTitle: target.title, machine: target.machine, as: 'waiter' as const, reason, workstreamId, at: Date.now() };
+    await this.ws.updateElsewhere((r) => withExpect(r, expect));
+    try {
+      await this.askThere('wait_for', target, 'session.wait', { fromId: caller.id, fromTitle: caller.title, toId: target.id, reason });
+    } catch (error) {
+      await this.ws.updateElsewhere((r) => withoutExpect(r, expect));
+      throw error;
+    }
+  }
+
+  /**
+   * `wait_for` with `clear` on a session on another computer: false when this session does not wait on it. The other
+   * computer is told when it can be; when it cannot, its report later finds no wait here and is refused there.
+   */
+  async clearWait(callerId: string, targetId: string): Promise<boolean> {
+    const record = await this.ws.elsewhere();
+    const expect = record.expects.find((e) => e.whoId === callerId && e.targetId === targetId && e.as === 'waiter');
+    if (!expect) return false;
+    await this.ws.updateElsewhere((r) => withoutExpect(r, expect));
+    await this.rt.elsewhere?.ask(expect.machine.id, 'session.wait', { fromId: callerId, fromTitle: 'Session', toId: targetId, clear: true }).catch(() => undefined);
+    return true;
+  }
+
+  /**
+   * `stop_session` for a session on another computer: its Stop there, with who stopped it and why. The stopper is not
+   * told of the stop it made, so what it expected to hear about that session (its ask, its wait) ends here now.
+   */
+  async stop(caller: Pick<Session, 'id' | 'title'>, target: { id: string; title: string; machine: Machine }, reason: string): Promise<void> {
+    await this.askThere('stop_session', target, 'session.stop', { sessionId: target.id, by: { sessionId: caller.id, title: caller.title }, reason });
+    await this.ws.updateElsewhere((r) => (r.expects.some((e) => e.whoId === caller.id && e.targetId === target.id) ? { ...r, expects: r.expects.filter((e) => !(e.whoId === caller.id && e.targetId === target.id)) } : null));
+  }
+
+  /** `caller` took back the work it asked of `targetId` there (`take_back_messages`): its report is no longer expected. */
+  async forgetAsk(callerId: string, targetId: string): Promise<void> {
+    await this.ws.updateElsewhere((r) => (r.expects.some((e) => e.whoId === callerId && e.targetId === targetId && e.as === 'asker') ? { ...r, expects: r.expects.filter((e) => !(e.whoId === callerId && e.targetId === targetId && e.as === 'asker')) } : null));
+  }
+
+  // ---- the session here that another computer's session asked or waits on ---------------------
+
+  /** The computer `device` as this one names it. */
+  machineOf(device: string): Machine {
+    return this.rt.elsewhere?.computers().find((m) => m.id === device) ?? { id: device, name: 'another computer' };
+  }
+
+  /** A session on another computer to tell when `targetId`'s turn ends (it asked for work) or when it finishes (it waits). */
+  async listen(listener: Omit<ListenerElsewhere, 'at'>): Promise<void> {
+    await this.ws.updateElsewhere((r) => withListener(r, { ...listener, at: Date.now() }));
+  }
+
+  /** A wait from a session on another computer cleared: false when there was none. */
+  async unlisten(l: Pick<ListenerElsewhere, 'targetId' | 'whoId' | 'as'>): Promise<boolean> {
+    return (await this.ws.updateElsewhere((r) => (r.listeners.some((x) => x.targetId === l.targetId && x.whoId === l.whoId && x.as === l.as) ? withoutListener(r, l) : null))) !== null;
+  }
+
+  /**
+   * A session's turn ended: the sessions on other computers that wait on it, when it finished (each told once, so their
+   * relation goes now), with what each waits for. Askers are taken by the runtime's own list (`takeAskers`).
+   */
+  async takeWaiters(targetId: string, finished: boolean): Promise<{ waiterId: string; reason: string }[]> {
+    if (!finished) return [];
+    const waiters = (await this.ws.elsewhere()).listeners.filter((l) => l.targetId === targetId && l.as === 'waiter');
+    if (waiters.length === 0) return [];
+    await this.ws.updateElsewhere((r) => waiters.reduce((next, l) => withoutListener(next, l), r));
+    return waiters.map((w) => ({ waiterId: w.whoId, reason: w.reason ?? '' }));
+  }
+
+  /**
+   * Who `toId` is when a turn of `fromId` is news for it as `as` and it runs on another computer: the parent that started
+   * it there, or a session there that asked it or waits on it. Null when `toId` is a session of this computer.
+   */
+  async recipient(fromId: string, toId: string, as: ReportAs, own: ReadonlySet<string>): Promise<ReportTo | null> {
+    if (own.has(toId)) return null;
+    const record = await this.ws.elsewhere();
+    const parent = record.parents.find((p) => p.childId === fromId && p.parentId === toId);
+    if (parent) return { sessionId: toId, title: parent.parentTitle, machine: parent.machine, as };
+    const listener = record.listeners.find((l) => l.targetId === fromId && l.whoId === toId) ?? null;
+    if (listener) return { sessionId: toId, title: listener.whoTitle, machine: listener.machine, as };
+    return null;
+  }
+
+  /** The askers on other computers of `targetId` were told: their relation goes. */
+  async askersTold(targetId: string, whoIds: readonly string[]): Promise<void> {
+    if (whoIds.length === 0) return;
+    await this.ws.updateElsewhere((r) => (r.listeners.some((l) => l.targetId === targetId && l.as === 'asker' && whoIds.includes(l.whoId)) ? { ...r, listeners: r.listeners.filter((l) => !(l.targetId === targetId && l.as === 'asker' && whoIds.includes(l.whoId))) } : null));
+  }
+
+  // ---- the report ----------------------------------------------------------------------------
+
+  /**
+   * On the computer of the session told: a report from the computer the reporting session runs on, delivered as a
+   * local one is (`deliver`), once per report id. Refused unless this computer made that relation with that computer:
+   * a child it started there, or a session there one of its sessions asked or waits on (`reportVerdict`).
+   */
+  async receive(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string }, deliver: (toId: string, text: string, fromId: string) => Promise<void>): Promise<{ delivered: boolean }> {
+    let refusal: string | null = null;
+    let already = false;
+    await this.ws.updateElsewhere((r) => {
+      const verdict = reportVerdict(r, device, a);
+      if (verdict.deliver) return verdict.record;
+      if ('refusal' in verdict) refusal = verdict.refusal;
+      else already = true;
+      return null;
+    });
+    if (refusal) throw new Refused(refusal);
+    if (already) return { delivered: false };
+    await deliver(a.toId, a.text, a.fromId);
+    return { delivered: true };
+  }
+
+  /**
+   * On the reporting session's computer: the report for a session on another computer. To a parent, after the
+   * session's branch was pushed when it has commits `origin` lacks, with a line naming the branch and commit. Not
+   * awaited by the turn: it is held until delivered.
+   */
+  async reportTo(session: Session, to: ReportTo, text: string): Promise<void> {
+    const branch = to.as !== 'parent' ? null : await childBranch(session.worktreeDiscarded ? null : session.worktreePath, session.branch, (worktree, b) => this.pushChild(session, worktree, b)).catch(() => null);
+    const line = branch ? branchLine(branch.branch, branch.sha, branch.made && !branch.failed, branch.failed) : null;
+    await this.rt.elsewhereReports.send(session.id, to, line ? `${text}\n${line}` : text);
+  }
+
+  /** The child's branch pushed as a node pushes a session's (`nodePushStep`, never forced, never a base branch): null, or why not. */
+  private async pushChild(child: Session, worktree: string, branch: string): Promise<string | null> {
+    // On a node that pushes by itself, its pusher does it, after any push of this session it is already making.
+    if (this.rt.nodePush && (await this.rt.nodePush.on())) {
+      await this.rt.nodePush.turnOver(child.id);
+      return (await realPushGit.ahead(worktree, branch)) > 0 ? pushFailedText(branch, 'the push did not go through; the line above in that session says why.') : null;
+    }
+    const g = realPushGit;
+    const origin = await g.hasOrigin(worktree);
+    const step = nodePushStep({ kind: 'node', on: true, session: { branch, ...(child.hostId ? { hostId: child.hostId } : {}) }, base: origin ? await g.originDefault(worktree) : null, origin, keptOff: child.startedIn !== null && (this.rt.elsewhere?.keptOff() ?? []).includes(child.startedIn), ahead: origin ? await g.ahead(worktree, branch) : 0 });
+    if (!step.push) return step.why === 'nothing' ? null : pushFailedText(branch, step.why === 'no-origin' ? 'this project has no `origin` here.' : step.why === 'base' ? 'it is the base branch, which Kestrel never pushes.' : step.why === 'kept-off' ? 'this project is kept off Kestrel Connect here.' : 'it is not this session\'s own branch.');
+    const pushed = await g.push(worktree, step.refspec);
+    if (pushed.ok) return null;
+    const failed = pushFailedText(branch, pushed.said);
+    this.rt.notice(child.id, failed, 'warning');
+    return failed;
+  }
+}

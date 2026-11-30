@@ -53,6 +53,8 @@ export class FakeAgents {
   canCompact = true;
   /** The conversations compacted, by agent session id. */
   compactions: string[] = [];
+  /** The background tasks stopped through a handle (`AgentHandle.stopBackgroundTask`), by task id. */
+  stoppedTasks: string[] = [];
   private running = new Set<Promise<void>>();
   private counter = 0;
 
@@ -95,6 +97,7 @@ export class FakeAgents {
         if (busy) end({ type: 'done', reason: 'stopped' });
       },
     };
+    handle.stopBackgroundTask = async (taskId) => void this.stoppedTasks.push(taskId);
     if (this.canCompact) {
       handle.compact = () => {
         if (busy) throw new Error('The agent is still working on the previous message.');

@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentAdapter, InputAnswer, ModelOption, InputRequest, KestrelToolHost } from '../agents/types.ts';
-import { AGENT_LABEL, SELECTABLE_AGENTS, type Agent, type ChatMessage, type Project, type Session } from '../model.ts';
+import { AGENT_LABEL, SELECTABLE_AGENTS, type Agent, type ChatMessage, type Pin, type Project, type Session } from '../model.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { createProject } from '../project-store.ts';
 import { ReviewReplies } from '../review-requests/reply.ts';
@@ -78,7 +78,8 @@ afterEach(() => {
 
 /** A desktop with one fake agent per provider, one registered project, and a phone talking to it. */
 async function desk(extra: (workspace: Workspace, runtime: SessionRuntime) => Partial<ConnectDeps> = () => ({})) {
-  const workspace = new Workspace(memoryPersistence());
+  const db = memoryPersistence();
+  const workspace = new Workspace(db);
   const data = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-connect-')));
   const fakes = Object.fromEntries(SELECTABLE_AGENTS.map((a) => [a, new FakeAgents()])) as Record<Agent, FakeAgents>;
   /** What each agent was answered, as the runtime passed it on. */
@@ -126,7 +127,7 @@ async function desk(extra: (workspace: Workspace, runtime: SessionRuntime) => Pa
     await until(() => runtime.overlay(sessionId)?.messages.some((m) => m.input && !m.input.resolved) ?? false, 'a card');
     return runtime.overlay(sessionId)!.messages.find((m) => m.input && !m.input.resolved)!.input!;
   };
-  return { workspace, runtime, fakes, answered, project, dispatcher, sent, ask, ok, settle, pushes, listPushes, start, waiting, reviewStore, ticketStore };
+  return { db, workspace, runtime, fakes, answered, project, dispatcher, sent, ask, ok, settle, pushes, listPushes, start, waiting, reviewStore, ticketStore };
 }
 type Desk = Awaited<ReturnType<typeof desk>>;
 
@@ -145,7 +146,7 @@ describe.each(SELECTABLE_AGENTS)('every operation, for a %s session', (agent) =>
     await d.settle();
 
     const state = await d.ok('state.read');
-    expect(state).toEqual({ ...(await d.workspace.state()), seen: await d.workspace.seen.view() });
+    expect(state).toEqual({ ...(await d.workspace.state()), seen: await d.workspace.seen.view(), orders: await d.workspace.arrangement.orders(), colours: await d.runtime.colours.current() });
 
     const first = await d.ok('session.read', { sessionId: session.id, last: 1 });
     expect(first.total).toBe(2);
@@ -179,7 +180,7 @@ describe.each(SELECTABLE_AGENTS)('every operation, for a %s session', (agent) =>
     // Seen from the phone is seen everywhere: the one record the server keeps, not the window's ui-state.
     const pushed: unknown[] = [];
     d.workspace.seen.onChange((seen) => pushed.push(seen));
-    await d.workspace.seen.markUnread(session.id);
+    await d.workspace.seen.markUnread([session.id]);
     expect(await d.ok('session.seen', { sessionId: session.id })).toEqual({ seen: true });
     expect((await d.workspace.seen.view())[session.id]).toBeGreaterThan(0);
     expect(pushed).toHaveLength(2);
@@ -627,14 +628,14 @@ describe('the Code reviews and Tickets lists on a phone', () => {
     expect(read.seen[session.id]).toBeGreaterThan(0);
 
     // A burst of changes (unread on another window, then read again) is one push, with the record as it ends.
-    await d.workspace.seen.markUnread(session.id);
+    await d.workspace.seen.markUnread([session.id]);
     await d.workspace.seen.mark([session.id]);
     d.dispatcher.flush();
     await until(() => statePushes().length > 0, 'a state push');
     expect(statePushes().map((p) => p.to)).toEqual([PHONE]);
-    expect(statePushes()[0]!.body.state).toEqual({ ...(await d.workspace.state()), seen: await d.workspace.seen.view() });
+    expect(statePushes()[0]!.body.state).toEqual({ ...(await d.workspace.state()), seen: await d.workspace.seen.view(), orders: await d.workspace.arrangement.orders(), colours: await d.runtime.colours.current() });
 
-    await d.workspace.seen.markUnread(session.id);
+    await d.workspace.seen.markUnread([session.id]);
     d.dispatcher.flush();
     await until(() => statePushes().length > 1, 'a second state push');
     expect(statePushes()[1]!.body.state.seen?.[session.id]).toBe(0);
@@ -644,6 +645,71 @@ describe('the Code reviews and Tickets lists on a phone', () => {
     d.dispatcher.flush();
     await Promise.resolve();
     expect(statePushes()).toHaveLength(2);
+  });
+
+  it('pins and unpins from a phone as the window does, and sends the state again with the pins in order (Matt, 2026-11-29)', async () => {
+    const d = await desk();
+    const first = await d.start('claude', 'fix the build');
+    const second = await d.start('claude', 'write the docs');
+    await d.settle();
+    const statePushes = () => d.listPushes().filter((p) => p.body.type === 'state') as Envelope<Extract<ConnectPush, { type: 'state' }>>[];
+    expect((await d.ok('state.read')).pins).toEqual([]);
+
+    expect(await d.ok('pins.set', { kind: 'session', id: second.id, pinned: true })).toEqual({});
+    expect(await d.ok('pins.set', { kind: 'project', id: d.project.id, pinned: true })).toEqual({});
+    expect(await d.ok('pins.set', { kind: 'session', id: first.id, pinned: true })).toEqual({});
+    d.dispatcher.flush();
+    await until(() => statePushes().length > 0, 'a state push');
+    const order = [['session', second.id], ['project', d.project.id], ['session', first.id]];
+    expect(statePushes().at(-1)!.body.state.pins.map((p) => [p.kind, p.id])).toEqual(order);
+    expect((await d.ok('state.read')).pins.map((p: Pin) => [p.kind, p.id])).toEqual(order);
+    // The window's own list is the same one.
+    expect((await d.workspace.view()).pins.map((p) => [p.kind, p.id])).toEqual(order);
+
+    expect(await d.ok('pins.set', { kind: 'project', id: d.project.id, pinned: false })).toEqual({});
+    d.dispatcher.flush();
+    await until(() => statePushes().at(-1)!.body.state.pins.length === 2, 'the unpin pushed');
+    // Refused in the workspace's words, as the window is.
+    expect(await d.ask('pins.set', { kind: 'session', id: 'nope', pinned: true })).toEqual({ ok: false, reason: 'No such session.' });
+    expect(await d.ask('pins.set', { kind: 'tag', id: 'x', pinned: true })).toMatchObject({ ok: false });
+  });
+
+  it('tags a session and moves it into a group from a phone, and its state carries the sidebar’s orders and colours (Matt, 2026-11-29: "one account, one view")', async () => {
+    const d = await desk((workspace, runtime) => ({ sessionRoute: sessionRoutes({ workspace, runtime, details: { sources: detailsSources(true), sample: true } }).route }));
+    const session = await d.start('claude', 'fix the build');
+    await d.settle();
+    const group = await d.workspace.addGroup('Release');
+
+    expect(await d.ok('session.tag', { sessionId: session.id, tag: 'release', on: true })).toEqual({ tags: ['release'] });
+    expect(await d.ok('session.group', { sessionId: session.id, groupId: group.id })).toEqual({ moved: [session.id] });
+    const view = await d.workspace.view();
+    expect(view.sessions.find((s) => s.id === session.id)).toMatchObject({ groupId: group.id, tags: ['release'] });
+    expect(await d.ok('session.tag', { sessionId: session.id, tag: 'release', on: false })).toEqual({ tags: [] });
+    expect(await d.ok('session.group', { sessionId: session.id, groupId: null })).toEqual({ moved: [session.id] });
+    expect(await d.ask('session.group', { sessionId: session.id, groupId: 'nope' })).toMatchObject({ ok: false });
+    // Renaming stays at the desk.
+    expect(await d.ask('session.rename', { sessionId: session.id, title: 'x' })).toEqual({ ok: false, reason: phoneRefusal('session.rename') });
+
+    const state = await d.ok('state.read');
+    expect(state.orders).toEqual(await d.workspace.arrangement.orders());
+    expect(state.colours).toEqual(await d.runtime.colours.current());
+  });
+
+  it('tags a session another computer runs, and moves it into a group, from a phone: the account’s arrangement, nothing asked of that computer', async () => {
+    const d = await desk();
+    const head = { id: 'far', runsOn: 'mini', title: 'On the mini', agent: 'claude' as const, state: 'done' as const, note: '', project: null, repos: [], filing: 'unscoped' as const, branch: null, request: null, createdAt: 1, updatedAt: 1, lastActivityAt: 1, messages: 0, chunks: 0 };
+    await d.db.putAccountSessions([head]);
+    const group = await d.workspace.addGroup('Release');
+
+    expect(await d.ok('session.tag', { sessionId: 'far', tag: 'release', on: true })).toEqual({ tags: ['release'] });
+    expect(await d.ok('session.group', { sessionId: 'far', groupId: group.id })).toEqual({ moved: ['far'] });
+    expect((await d.workspace.view()).sessions.find((s) => s.id === 'far')).toMatchObject({ groupId: group.id, tags: ['release'] });
+    expect(await d.ok('session.tag', { sessionId: 'far', tag: 'release', on: false })).toEqual({ tags: [] });
+    expect(await d.ok('session.group', { sessionId: 'far', groupId: null })).toEqual({ moved: ['far'] });
+    expect((await d.workspace.view()).sessions.find((s) => s.id === 'far')).toMatchObject({ groupId: null, tags: [] });
+    // Refused in the window's words; and a session nowhere in the account is still refused as before.
+    expect(await d.ask('session.group', { sessionId: 'far', groupId: 'nope' })).toEqual({ ok: false, reason: 'No such group.' });
+    expect(await d.ask('session.tag', { sessionId: 'nowhere', tag: 'x', on: true })).toMatchObject({ ok: false });
   });
 
   it('pushes a changed list, once per burst, only to a device that read it, until it says bye', async () => {
@@ -851,9 +917,12 @@ describe('the day’s desk changes on a phone (2026-11-24)', () => {
     await sleep(PULL_REQUESTS_LOOK_MS * 2);
     await d.ok('pullRequests.read');
     await d.answer(session.id, [failing()]);
+    // The look is on a timer and reads the answer; how long that takes is the machine's, so this waits for the push, not a time.
+    const pushes = () => d.listPushes().filter((f) => (f.body as ConnectPush).type === 'pull-requests');
+    await until(() => (d.dispatcher.flush(), pushes().length > 0), 'the changed answer is pushed');
     await sleep(PULL_REQUESTS_LOOK_MS * 2);
     d.dispatcher.flush();
-    const pushed = d.listPushes().filter((f) => (f.body as ConnectPush).type === 'pull-requests');
+    const pushed = pushes();
     expect(pushed).toHaveLength(1);
     expect((pushed[0]!.body as Extract<ConnectPush, { type: 'pull-requests' }>).pullRequests.attention[session.id]).toBeDefined();
     // A workspace change that does not change the answer is not pushed.
@@ -949,6 +1018,7 @@ describe('the day’s desk changes on a phone (2026-11-24)', () => {
     ] as const) {
       expect(await d.ask(op, { sessionId: aside.id, ...args })).toEqual({ ok: false, reason: ASIDE_REFUSAL });
     }
+    expect(await d.ask('pins.set', { kind: 'session', id: aside.id, pinned: true })).toEqual({ ok: false, reason: ASIDE_REFUSAL });
     expect(await d.ok('session.read', { sessionId: main.id })).toMatchObject({ sessionId: main.id });
   });
 });

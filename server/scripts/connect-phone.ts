@@ -9,6 +9,9 @@
 //   pnpm --filter @kestrel/server exec tsx scripts/connect-phone.ts state
 //   pnpm --filter @kestrel/server exec tsx scripts/connect-phone.ts cards
 //   pnpm --filter @kestrel/server exec tsx scripts/connect-phone.ts answer <sessionId> <requestId> <optionId>
+//   pnpm --filter @kestrel/server exec tsx scripts/connect-phone.ts pin|unpin <session|project|group|review> <id>
+//   pnpm --filter @kestrel/server exec tsx scripts/connect-phone.ts tag|untag <sessionId> <tag>
+//   pnpm --filter @kestrel/server exec tsx scripts/connect-phone.ts group <sessionId> [groupId]
 //   pnpm --filter @kestrel/server exec tsx scripts/connect-phone.ts sign-out
 //
 // Signs in as the desktop's public client (the phone's own client redirects to the app's URL
@@ -32,6 +35,7 @@ import { serviceUrl } from '../src/connect/link/start.ts';
 import { plainFileVault, type StoredTokens } from '../src/connect/link/vault.ts';
 import { CONNECT_DESKTOP_CLIENT } from '../src/shared/connect.ts';
 import type { ChatMessage, SessionView, WorkspaceState } from '../src/model.ts';
+import type { StateAnswer } from '../src/shared/connect-lists.ts';
 import { statusOf } from '../src/shared/status.ts';
 
 interface PhoneFile {
@@ -220,10 +224,42 @@ try {
   } else if (command === 'join') await joinAccount(rest.join(' '));
   else if (command === 'state')
     await withDesk(async (phone) => {
-      const state = (await ok(phone, 'state.read')) as WorkspaceState;
-      console.log(`${state.projects.length} projects, ${state.sessions.length} sessions:`);
-      for (const s of state.sessions.slice(0, 30)) console.log(`  ${s.id}  ${statusOf(s).padEnd(9)}  ${s.title}`);
+      const state = (await ok(phone, 'state.read')) as StateAnswer;
+      console.log(`${state.projects.length} projects, ${state.groups.length} groups, ${state.sessions.length} sessions:`);
+      const groupName = new Map(state.groups.map((g) => [g.id, g.name]));
+      for (const s of state.sessions.slice(0, 30)) {
+        const where = [s.groupId ? `[${groupName.get(s.groupId) ?? s.groupId}]` : '', ...s.tags.map((t) => `#${t}`)].filter(Boolean).join(' ');
+        console.log(`  ${s.id}  ${statusOf(s).padEnd(9)}  ${s.title}${where ? `  ${where}` : ''}`);
+      }
+      if (state.pins.length > 0) console.log(`Pinned: ${state.pins.map((p) => `${p.kind} ${p.id}`).join(', ')}`);
+      if (state.orders) console.log(`Session order: ${state.orders.sessionOrder ?? 'recent'}`);
     });
+  else if (command === 'tag' || command === 'untag') {
+    const [sessionId, tag] = rest;
+    if (!sessionId || !tag) fail(`${command} <sessionId> <tag>`);
+    await withDesk(async (phone) => {
+      const answer = await phone.request('session.tag', { sessionId, tag, on: command === 'tag' });
+      if (!answer.ok) fail(`${command} was refused: ${answer.reason}`);
+      console.log(command === 'tag' ? 'Tagged.' : 'Untagged.');
+    });
+  } else if (command === 'group') {
+    const [sessionId, groupId] = rest;
+    if (!sessionId) fail('group <sessionId> [groupId]  (no group id takes it out of its group)');
+    await withDesk(async (phone) => {
+      const answer = await phone.request('session.group', { sessionId, groupId: groupId ?? null });
+      if (!answer.ok) fail(`group was refused: ${answer.reason}`);
+      console.log(groupId ? 'Moved into the group.' : 'Taken out of its group.');
+    });
+  }
+  else if (command === 'pin' || command === 'unpin') {
+    const [kind, id] = rest;
+    if (!kind || !id || !['session', 'project', 'group', 'review'].includes(kind)) fail(`${command} <session|project|group|review> <id>`);
+    await withDesk(async (phone) => {
+      const answer = await phone.setPinned(kind as 'session', id, command === 'pin');
+      if (!answer.ok) fail(`${command} was refused: ${answer.reason}`);
+      console.log(command === 'pin' ? 'Pinned.' : 'Unpinned.');
+    });
+  }
   else if (command === 'cards')
     await withDesk(async (phone) => {
       const cards = await waitingCards(phone, (await ok(phone, 'state.read')) as WorkspaceState);
@@ -238,7 +274,7 @@ try {
     const [sessionId, requestId, optionId] = rest;
     if (!sessionId || !requestId || !optionId) fail('answer <sessionId> <requestId> <optionId>');
     await withDesk(async (phone) => console.log(JSON.stringify(await ok(phone, 'session.answer', { sessionId, requestId, optionId }))));
-  } else fail('Commands: sign-in, join [computer name], state, cards, answer <sessionId> <requestId> <optionId>, sign-out');
+  } else fail('Commands: sign-in, join [computer name], state, cards, answer <sessionId> <requestId> <optionId>, pin|unpin <kind> <id>, tag|untag <sessionId> <tag>, group <sessionId> [groupId], sign-out');
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));
 }

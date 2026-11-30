@@ -37,6 +37,7 @@ import type { AccountProjects } from '../../account-projects.ts';
 import { ProjectSync, ProjectUploader } from './project-sync.ts';
 import { HeldProjectFiles } from './project-files-held.ts';
 import { SeenSync, type SeenSource } from './seen-sync.ts';
+import { ArrangementSync, type ArrangementSource } from './arrangement-sync.ts';
 import { OffersSync, type OffersSyncDeps } from './offers-sync.ts';
 import type { AccountOffers } from '../../account-offers.ts';
 import type { OffersSource } from '../../remote-starts/offers.ts';
@@ -94,6 +95,8 @@ export interface ConnectDeps {
   dataDir?: string;
   /** What was seen (seen.ts); with it, this computer's marks are one record of the account's (seen-sync.ts). */
   seen?: SeenSource;
+  /** The arrangement (arrangement-store.ts) and the pins; with them, this computer's arrangement is one record of the account's (arrangement-sync.ts). */
+  arrangement?: ArrangementSource;
   /** What this computer offers for a new session, where the other computers' records are kept, and what tells of a change (offers-sync.ts). */
   offers?: { source: OffersSource; store: AccountOffers; watch: OffersSyncDeps['watch'] };
   /** How long a call to another computer waits for its answer (caller.ts); tests make it short. */
@@ -205,6 +208,8 @@ export class KestrelConnect {
   readonly projectFiles: HeldProjectFiles | null;
   /** Shares what was seen with the account's other computers (seen-sync.ts). */
   readonly seen: SeenSync | null;
+  /** Shares the arrangement, pins included, with the account's other computers (arrangement-sync.ts). */
+  readonly arrangement: ArrangementSync | null;
   /** Shares what this computer offers for a new session, and reads the other computers' (offers-sync.ts). */
   readonly offers: OffersSync | null;
 
@@ -301,6 +306,21 @@ export class KestrelConnect {
           now: deps.now,
         })
       : null;
+    this.arrangement = deps.arrangement
+      ? new ArrangementSync({
+          source: deps.arrangement,
+          api: () => (this.link.link.state === 'connected' ? this.api() : null),
+          key: () => this.keys.ready(),
+          keyFor: (generation) => this.keys.keyFor(generation),
+          desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
+          machines,
+          keptOff: () => this.heldPrefs.keptOff,
+          headsRead: () => this.replica?.headsRead() ?? true,
+          now: deps.now,
+        })
+      : null;
+    // A project kept off, or put back on: what travels changes, and a group of it is cleared on the account or comes back.
+    if (this.arrangement) this.onKeptOff(() => this.arrangement?.kick());
     const offers = deps.offers;
     this.offers = offers
       ? new OffersSync({
@@ -374,6 +394,7 @@ export class KestrelConnect {
         // A session head was written or deleted somewhere in the account: read the change feed.
         if (kind === 'changed') {
           this.seen?.kick();
+          this.arrangement?.kick();
           this.offers?.kick();
           this.replica?.kick();
           this.projects?.kick();
@@ -490,6 +511,7 @@ export class KestrelConnect {
     await this.join.refresh().catch((error: unknown) => console.error(`[kestrel] could not read requests to join the account: ${message(error)}`));
     this.held?.kick();
     this.seen?.kick();
+    this.arrangement?.kick();
     this.offers?.connected();
     this.replica?.kick();
     this.projects?.kick();
@@ -523,6 +545,7 @@ export class KestrelConnect {
       // A computer joined or left: its sessions arrive, or go.
       if (this.keys.ready()) {
         this.seen?.kick();
+        this.arrangement?.kick();
         this.offers?.kick();
         this.replica?.kick();
         this.projects?.kick();
@@ -860,6 +883,7 @@ export class KestrelConnect {
     this.join.reset();
     this.setup?.reset();
     await this.seen?.forget();
+    await this.arrangement?.forget();
     await this.offers?.forget();
     await this.replica?.forget();
     await this.projects?.forget();
@@ -931,6 +955,7 @@ export class KestrelConnect {
         // Another account than the one this computer was in: nothing of the old one stays.
         if (device) {
           await this.seen?.forget();
+          await this.arrangement?.forget();
           await this.offers?.forget();
           await this.replica?.forget();
           await this.projects?.forget();
@@ -1098,6 +1123,7 @@ export class KestrelConnect {
       }
       this.accountDevices = this.accountDevices.filter((d) => d.id !== deviceId);
       this.seen?.kick();
+      this.arrangement?.kick();
       this.offers?.kick();
       this.replica?.kick();
       this.projects?.kick();
@@ -1114,6 +1140,7 @@ export class KestrelConnect {
     this.dispatcher = null;
     await this.held?.close();
     await this.seen?.close();
+    await this.arrangement?.close();
     await this.offers?.close();
     await this.replica?.close();
     await this.projects?.close();

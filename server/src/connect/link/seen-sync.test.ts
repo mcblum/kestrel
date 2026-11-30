@@ -121,7 +121,7 @@ describe('what was seen, across the account', () => {
     await laptop.sync.run();
 
     laptop.at(2000);
-    await laptop.store.markUnread('s1');
+    await laptop.store.markUnread(['s1']);
     await laptop.sync.run();
     await mini.sync.run();
     expect((await mini.store.view()).s1).toBe(0);

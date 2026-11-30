@@ -45,6 +45,8 @@ import { AttachmentStore } from './attachments/store.ts';
 import { ProjectFileStore } from './project-material/files.ts';
 import { AccountMaterial } from './project-material/across.ts';
 import type { HeldProjectFiles } from './connect/link/project-files-held.ts';
+import type { ElsewherePort } from './delegate-elsewhere/port.ts';
+import { ElsewhereReports } from './delegate-elsewhere/reports.ts';
 import { BaseRefresh } from './base-refresh.ts';
 import { BrowserBridge } from './browser-bridge.ts';
 import { BrowserTools } from './browser-tools.ts';
@@ -179,6 +181,10 @@ export class SessionRuntime implements McpSessions {
   private heldKeptOff: () => ((projectId: string | null) => boolean) | null = () => null;
   /** On a worker node, the push of a session's branch when a turn ends (runtime/node-push.ts); null in the app. */
   nodePush: NodePusher | null = null;
+  /** The account's other computers (`useElsewhere`); null with no account. */
+  elsewhere: ElsewherePort | null = null;
+  /** A delegated child's reports for its parent on another computer, held until delivered (delegate-elsewhere/reports.ts). */
+  readonly elsewhereReports: ElsewhereReports;
   /** On a worker node, its update to the version its desktops run (node-update/updater.ts); null in the app. */
   nodeUpdate: NodeUpdateOps | null = null;
   /** On a worker node, the settings another computer may change and its Restart (node-settings/service.ts); null in the app. */
@@ -346,6 +352,7 @@ export class SessionRuntime implements McpSessions {
     });
     this.stopper = new WorkStopper(this.background, this.commands, opts.processes ?? systemProcesses);
     this.steps = new WaitingSteps(workspace, () => this.now());
+    this.elsewhereReports = new ElsewhereReports({ workspace, port: () => this.elsewhere, notice: (id, text, level) => this.notice(id, text, level) });
     this.delegation = new Delegation(this, workspace, dataDir);
     this.display = new Display(
       {
@@ -928,6 +935,14 @@ export class SessionRuntime implements McpSessions {
     this.upkeep.schedulePersist(session.id, rec);
   }
 
+  /** `asker` took back the work it asked of this session (`take_back_messages`): it is not told how the turn ends. */
+  async dropAsker(session: Session, askerId: string): Promise<void> {
+    const rec = await this.recordFor(session);
+    if (!rec || !rec.askers.includes(askerId)) return;
+    rec.askers = rec.askers.filter((id) => id !== askerId);
+    this.upkeep.schedulePersist(session.id, rec);
+  }
+
   /** Who asked this session for work and has not been told: each is told once, so the list empties. */
   async takeAskers(session: Session): Promise<string[]> {
     const rec = await this.recordFor(session);
@@ -980,6 +995,11 @@ export class SessionRuntime implements McpSessions {
   /** The user answered a card (runtime/turns.ts). */
   answer(sessionId: string, requestId: string, answer: InputAnswer): Promise<void> {
     return answerCard(this.host, sessionId, requestId, answer);
+  }
+
+  /** Whether a session is running a turn now (or starting one): what its Stop would stop. */
+  isRunning(sessionId: string): boolean {
+    return isWorking(this.records.get(sessionId));
   }
 
   /** Stop a running turn, or abandon a start still under way (runtime/turns.ts). */
@@ -1344,6 +1364,14 @@ export class SessionRuntime implements McpSessions {
   /** A worker node's push of each session's branch when a turn ends (start-server.ts). */
   useNodePush(pusher: NodePusher | null): void {
     this.nodePush = pusher;
+  }
+
+  /**
+   * The account's other computers, through Kestrel Connect (delegate-elsewhere/port.ts): where `delegate` and `spawn` may
+   * send work, and where a delegated child's report goes back. Null with no account: naming a computer is refused.
+   */
+  useElsewhere(port: ElsewherePort | null): void {
+    this.elsewhere = port;
   }
 
   /** A worker node's updater (start-server.ts): what its offers record says, and what a start is refused with while it updates. */

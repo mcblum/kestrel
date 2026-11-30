@@ -1,3 +1,4 @@
+import type { ComputerRow } from '../shared/delegate-computers.ts';
 // The one interface every agent implements (Claude, Codex and OpenCode).
 // Designed against the capability table in docs/spike-results.md:
 //   - Claude: one in-process query() per run with its input kept open (streaming input), resumed by session id.
@@ -212,6 +213,12 @@ export const KESTREL_TOOLS = [
   'complete_workstream',
   'wait_for',
   'archive_session',
+  'stop_session',
+  'rename_session',
+  'restore_session',
+  'compact_session',
+  'session_commands',
+  'take_back_messages',
   'show_widget',
   'send_file',
   'next_step',
@@ -273,12 +280,21 @@ export interface ProjectInfo {
   isGit: boolean;
   /** Every directory, the default first. */
   folders: { name: string; path: string; isGit: boolean }[];
+  /** The account's other computers that have it or would clone it, and whether each takes work now (shared/delegate-computers.ts). */
+  computers?: ComputerRow[];
+}
+
+/** A project only other computers of the account have: work goes there with `delegate`'s or `spawn`'s `machine`. */
+export interface ElsewhereProjectInfo {
+  name: string;
+  here: false;
+  computers: ComputerRow[];
 }
 
 /** What an agent may ask Kestrel for, on behalf of one session. Built per session by the runtime. */
 export interface KestrelToolHost {
   /** The registered projects; on a worker node, then the account's projects it has not cloned (`cloned: false`, worker-nodes.md 9.3). */
-  listProjects(): Promise<(ProjectInfo | NotClonedRow)[]>;
+  listProjects(): Promise<(ProjectInfo | NotClonedRow | ElsewhereProjectInfo)[]>;
   /** Register a folder the agent found on disk as a project, after the user approves. */
   addProject(args: { path: string; name?: string }): Promise<ToolResult>;
   /** The caller is finished with this work and all of it belongs in another project: start a linked session there and stop here. It does not report back. */
@@ -288,9 +304,9 @@ export interface KestrelToolHost {
   /** `start_review`: the user's first message asked for a review of a pull request; offer to make this a review session. */
   startReview(args: { pull_request: string }): Promise<ToolResult>;
   /** Work for one or more sessions of their own, which report back: one child session each; the caller stays as the orchestrator. `name` and `objective` describe the workstream a split across projects makes. */
-  delegate(args: { tasks: { project: string; folder?: string; brief: string; agent?: string; role?: string; title?: string }[]; name?: string; objective?: string }): Promise<ToolResult>;
+  delegate(args: { tasks: { project: string; folder?: string; brief: string; agent?: string; role?: string; title?: string; machine?: string }[]; name?: string; objective?: string }): Promise<ToolResult>;
   /** An unrelated new task in a project. No link. */
-  spawn(args: { project: string; folder?: string; brief: string; agent?: string; role?: string; title?: string }): Promise<ToolResult>;
+  spawn(args: { project: string; folder?: string; brief: string; agent?: string; role?: string; title?: string; machine?: string }): Promise<ToolResult>;
   /** Send work to a session that already exists (the one whose worktree needs the change); the caller is told when it finishes its turn. */
   askSession(args: { session: string; message: string }): Promise<ToolResult>;
   /** A note for a session of the same workstream, or one linked to this one: information for the turn it is on (shared/notes.ts). */
@@ -303,6 +319,18 @@ export interface KestrelToolHost {
   waitFor(args: { session?: string; reason?: string; clear?: boolean }): Promise<ToolResult>;
   /** Archive a session: this one when its turn ends, one it started or one of a workstream it leads at once, any other on the user's yes. Never stops, deletes or restores. */
   archiveSession(args: { session?: string; reason?: string }): Promise<ToolResult>;
+  /** Stop the running turn of one of the caller's own sessions (started by it, or in a workstream it leads), as the user's Stop does; any other is refused. Never the sessions under it. */
+  stopSession(args: { session: string; reason: string }): Promise<ToolResult>;
+  /** Rename one of the caller's own sessions (session-controls.ts); its title is checked as a delegate task's is. */
+  renameSession(args: { session: string; title: string }): Promise<ToolResult>;
+  /** Restore one of the caller's own archived sessions as the user's Restore does, with what its archive took along. */
+  restoreSession(args: { session: string; reason?: string }): Promise<ToolResult>;
+  /** Compact the conversation of one of the caller's own sessions, as the context popup's Compact does. */
+  compactSession(args: { session: string }): Promise<ToolResult>;
+  /** List, stop or retry the commands of one of the caller's own sessions, or stop all its background work. */
+  sessionCommands(args: { session: string; action: string; command?: string; reason?: string }): Promise<ToolResult>;
+  /** Take back the messages the caller queued in a session (ask_session, send_note) that it has not been given yet. */
+  takeBackMessages(args: { session: string }): Promise<ToolResult>;
   /** Draw something in the conversation: an SVG picture or a small HTML page. */
   showWidget(args: WidgetCard): Promise<ToolResult>;
   /** Put a file the agent made in front of the user. */

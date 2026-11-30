@@ -32,6 +32,18 @@ export function forkRefusal(session: { agent: Agent; working: boolean; turn?: Tu
   return turn && !turn.latest && !turn.point ? NO_FORK_POINT : null;
 }
 
+/**
+ * The same reason in two or three words, for a dimmed menu item (Matt, 2026-11-29: "dimming the menu item is enough");
+ * null when it can be forked. `forkRefusal` stays the full reason, for a tooltip and the server's refusal.
+ */
+export function forkBlockedShort(session: Parameters<typeof forkRefusal>[0]): string | null {
+  if (!forkRefusal(session)) return null;
+  if (!FORKS[session.agent]) return 'not supported';
+  if (session.notContinued) return 'not carried on';
+  if (session.working) return 'agent working';
+  return session.turn?.imported ? 'imported turn' : 'no fork point';
+}
+
 /** An imported session no agent has yet (shared/imported-sessions.ts `awaitsContinuing`): its first message carries it on. */
 export const NOT_CONTINUED = 'It was imported and has not been carried on in Kestrel yet. Send it a message first, then fork from a turn made here';
 /** A turn that happened before the import: the agent's copy has no point Kestrel knows for it. */

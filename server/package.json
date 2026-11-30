@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./onboarding": "./src/shared/onboarding.ts",
+    "./read-along": "./src/shared/read-along.ts",
     "./model": "./src/model.ts",
     "./project-instructions": "./src/shared/project-instructions.ts",
     "./project-files": "./src/shared/project-files.ts",
@@ -105,6 +106,7 @@
     "./tag-rules": "./src/shared/tag-rules.ts",
     "./pins": "./src/shared/pins.ts",
     "./pinned-homes": "./src/shared/pinned-homes.ts",
+    "./workstream-homes": "./src/shared/workstream-homes.ts",
     "./active-home": "./src/shared/active-home.ts",
     "./pinned-order": "./src/shared/pinned-order.ts",
     "./overview": "./src/shared/overview.ts",

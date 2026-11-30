@@ -105,7 +105,7 @@ describe('what is asked of the other computer, and what is refused here', () => 
     const a = await account();
     const session = await remoteSession(a, 'codex', 1);
     const w = await laptopWindow(a.laptop);
-    await a.mini.workspace.seen.markUnread(session.id);
+    await a.mini.workspace.seen.markUnread([session.id]);
     expect((await w.post('/api/seen', { sessionIds: [session.id] })).status).toBe(200);
     expect((await a.laptop.workspace.seen.view())[session.id]).toBeGreaterThan(0);
     await until(async () => ((await a.mini.workspace.seen.view())[session.id] ?? 0) > 0, 'seen there');
@@ -201,14 +201,24 @@ describe.each(SELECTABLE_AGENTS)('a %s session on another computer, drawn as one
     expect(a.relay.carried.some((f) => f.includes('Written on the Mac mini'))).toBe(false);
   });
 
-  it('renames, tags, and carries any file the message box takes, there', async () => {
+  it('renames and tags here, as the account’s arrangement its computer takes, and carries any file the message box takes, there', async () => {
     const a = await account();
     const session = await remoteSession(a, agent, 1);
     const w = await laptopWindow(a.laptop, true);
+    // Renamed and tagged here, with nothing asked of the Mac mini (Matt, 2026-11-29: "one account, one view").
     expect((await w.call('PATCH', `/api/sessions/${session.id}`, { title: 'Checkout flow' })).status).toBe(204);
-    expect((await a.mini.workspace.state()).sessions.find((s) => s.id === session.id)!.title).toBe('Checkout flow');
+    expect((await a.laptop.workspace.view()).sessions.find((s) => s.id === session.id)!.title).toBe('Checkout flow');
     expect(await w.call('POST', `/api/sessions/${session.id}/tags`, { tag: 'release' })).toMatchObject({ status: 200, body: { tags: ['release'] } });
-    expect(await w.call('DELETE', `/api/sessions/${session.id}/tags/release`)).toMatchObject({ status: 200, body: { tags: [] } });
+    expect(await w.call('POST', `/api/sessions/${session.id}/tags`, { tag: 'checkout' })).toMatchObject({ status: 200, body: { tags: ['release', 'checkout'] } });
+    expect(await w.call('DELETE', `/api/sessions/${session.id}/tags/release`)).toMatchObject({ status: 200, body: { tags: ['checkout'] } });
+    // The Mac mini takes them from the account when it next reads it.
+    // A pass already under way when the change was made does not carry it; the one asked for meanwhile does.
+    await a.laptop.desk.arrangement!.run();
+    await a.laptop.desk.arrangement!.settled();
+    await a.mini.desk.arrangement!.run();
+    await a.mini.desk.arrangement!.settled();
+    const there = (await a.mini.workspace.state()).sessions.find((s) => s.id === session.id)!;
+    expect([there.title, there.tags]).toEqual(['Checkout flow', ['checkout']]);
     const script = await w.upload('draft-2', 'run.sh', 'text/x-sh', Buffer.from('echo hi'));
     expect(await w.post(`/api/sessions/${session.id}/reply`, { text: 'run it', draftId: 'draft-2', attachments: [script.id] })).toEqual({ status: 200, body: { outcome: 'sent' } });
     await a.mini.settle();

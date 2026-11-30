@@ -253,6 +253,22 @@ export function removeRefusal(workstream: Pick<Workstream, 'sessionIds'>, sessio
   return leadOf(workstream) === sessionId ? 'It leads this workstream: delete the workstream instead' : null;
 }
 
+/** `removeRefusal` in a few words, for a dimmed menu item; null when it can be taken out. */
+export const removeBlockedShort = (workstream: Pick<Workstream, 'sessionIds'>, sessionId: string): string | null => (removeRefusal(workstream, sessionId) ? 'it leads it' : null);
+
+/**
+ * `archiveRefusal` in two or three words, for a dimmed menu item (Matt, 2026-11-29: "dimming the menu item is enough,
+ * and if we really think we should put something there, just keep it simple like 'agents working'"): "agents working"
+ * while one of its sessions is working, else "waiting on you"; null when it may be archived. The full reason stays
+ * the server's refusal and an agent's.
+ */
+export function archiveBlockedShort(workstream: Pick<Workstream, 'sessionIds'>, sessions: readonly Pick<Session, 'id' | 'state'>[]): string | null {
+  const members = new Set(workstream.sessionIds);
+  const open = sessions.filter((s) => members.has(s.id) && isOpenWork(s));
+  if (open.length === 0) return null;
+  return open.some((s) => s.state === 'running') ? 'agents working' : 'waiting on you';
+}
+
 export function archiveRefusal(workstream: Pick<Workstream, 'name' | 'sessionIds'>, sessions: readonly Pick<Session, 'id' | 'title' | 'state'>[]): string | null {
   const members = new Set(workstream.sessionIds);
   const open = sessions.filter((s) => members.has(s.id) && isOpenWork(s));

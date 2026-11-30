@@ -994,6 +994,32 @@ describe.each([
       expect(changes).toBe(0);
     });
   });
+
+  test('the account’s arrangement is kept and taken through the facade: the book, groups, membership, tags, titles and orders (Matt, 2026-11-29)', async () => {
+    await add('garden', 'bellbird');
+    await add('lawn', 'bellbird');
+    expect(await ws.arrangement.book()).toBeNull();
+    await ws.arrangement.setElsewhere({ 's|away|title': 'On the laptop' });
+    expect((await ws.arrangement.book())!['s|away|title']![1]).toBe('On the laptop');
+
+    const group = { id: 'g-release', name: 'Release', auto: false, createdAt: 5, projectId: 'bellbird', archived: true };
+    await ws.arrangement.take({
+      groups: { put: [group], remove: [] },
+      sessions: [{ id: 'garden', groupId: 'g-release', tags: ['release'], title: 'Checkout' }, { id: 'nowhere', title: 'x' }],
+      orders: { order: ['lawn', 'g-release'], projectOrder: ['docs', 'bellbird'] },
+      colours: null,
+      dismissed: null,
+    });
+    const state = await ws.state();
+    expect(state.archived.groups.map((g) => g.id)).toEqual(['g-release']);
+    expect(state.archived.sessions.find((s) => s.id === 'garden')).toMatchObject({ groupId: 'g-release', tags: ['release'], title: 'Checkout' });
+    expect(await ws.arrangement.orders()).toMatchObject({ order: ['lawn', 'g-release'], projectOrder: ['docs', 'bellbird'] });
+    expect((await ws.arrangement.local()).groups).toEqual([group]);
+
+    await ws.arrangement.take({ groups: { put: [], remove: ['g-release'] }, sessions: [], orders: null, colours: null, dismissed: null });
+    expect((await ws.state()).groups).toEqual([]);
+    expect((await ws.arrangement.local()).sessions.find((s) => s.id === 'garden')!.groupId).toBeNull();
+  });
 });
 
 describe('buildTree', () => {

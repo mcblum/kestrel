@@ -1,0 +1,445 @@
+// Delegating to another computer of the account (Matt, 2026-11-29; docs/designs/worker-nodes.md section 11, "As
+// built"): a `delegate` task, or a `spawn`, may name a `machine`. Kestrel, not the agent, makes the caller's work
+// reachable first (commit, push, read the SHA), the child starts there through `session.start` carrying the link, the
+// branch and the exact commit, and when its turn ends the computer it runs on tells the caller's computer, which
+// delivers the report as a local child's is delivered.
+//
+// Everything decided here is pure: which computer a name means, what the caller's worktree needs before the start,
+// the records both computers keep, the lines the agents read and every refusal's words. The carriers
+// (server/src/delegate-elsewhere/) only read facts from git and the account and carry the step out.
+import type { Link, SessionState } from '../model.ts';
+import type { Machine } from './machines.ts';
+
+// ---- naming a computer ---------------------------------------------------------------------
+
+/** Letters and digits only, lower case: "Mac mini", "mac-mini" and "MacMini" are one name. */
+const plain = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+export type ComputerMatch = { here: true } | { machine: Machine } | { refusal: string };
+
+/** "Mac mini, Worker node 1" */
+const namesOf = (machines: readonly Machine[]): string => machines.map((m) => m.name).join(', ');
+
+/**
+ * Which computer `given` names, forgivingly: by its name as the account shows it, ignoring case, spaces and
+ * punctuation; failing that, the one computer whose name contains it (or is contained in it). This computer's own name
+ * means here. Refused, with the list of names, when it matches none or several. `others`: the account's other
+ * computers this one can ask; `here`: this computer's name, null with no account.
+ */
+export function matchComputer(given: string, here: string | null, others: readonly Machine[]): ComputerMatch {
+  const wanted = plain(given);
+  if (!wanted) return { refusal: `machine is empty. Name one of your account's computers${others.length ? `: ${namesOf(others)}` : ''}, or leave it out to run the work here.` };
+  if (here === null) return { refusal: NOT_CONNECTED_HERE };
+  if (plain(here) === wanted) return { here: true };
+  const exact = others.filter((m) => plain(m.name) === wanted);
+  if (exact.length === 1) return { machine: exact[0]! };
+  const near = exact.length > 1 ? exact : others.filter((m) => plain(m.name).includes(wanted) || wanted.includes(plain(m.name)));
+  if (near.length === 1) return { machine: near[0]! };
+  if (near.length > 1) return { refusal: `"${given}" could be ${near.map((m) => m.name).join(' or ')}. Name one of them exactly.` };
+  if (others.length === 0) return { refusal: `No other computer of your account can be asked from ${here}, so there is nowhere else to run it. Run it here.` };
+  return { refusal: `No computer of your account is called "${given}". Its other computers: ${namesOf(others)}.` };
+}
+
+export const NOT_CONNECTED_HERE = 'Kestrel Connect is not connected on this computer, so no other computer can be asked. Run the work here, or tell the user to switch Kestrel Connect on.';
+
+// ---- what the caller's worktree needs before the start --------------------------------------
+
+/** What the plan is decided from, read from the caller's worktree and settings by the carrier. */
+export interface CallerFacts {
+  /** The task is for the caller's own project: its work goes along. Another project starts from its base there. */
+  sameProject: boolean;
+  project: string;
+  machine: string;
+  /** The caller's project is kept off Kestrel Connect. */
+  keptOff: boolean;
+  /** The caller works in a plain folder, not a git repository. */
+  plainFolder: boolean;
+  /** The caller has a worktree of its own that still exists. */
+  worktree: boolean;
+  /** The branch its worktree is on; null when on none. */
+  branch: string | null;
+  /** The branch `origin`'s HEAD names, and the branch its worktree was cut from: both are base branches. */
+  bases: readonly string[];
+  origin: boolean;
+  /** A merge, rebase, cherry-pick or revert under way in the worktree. */
+  underWay: 'merge' | 'rebase' | 'cherry-pick' | 'revert' | null;
+  /** Files changed and not committed. */
+  dirty: boolean;
+}
+
+export type CallerPlan = { kind: 'base' } | { kind: 'push'; branch: string; commit: boolean } | { kind: 'refused'; reason: string };
+
+/**
+ * What Kestrel does before a task starts on another computer. Another project: nothing; it starts from that project's
+ * base there, as the New session box would. The caller's own project: the caller's branch goes to `origin` (committed
+ * first when files are changed), never forced and never a base branch, and the child starts at that commit. Each case
+ * that cannot be carried out is refused with what to do.
+ */
+export function callerPlan(f: CallerFacts): CallerPlan {
+  if (!f.sameProject) return { kind: 'base' };
+  const refused = (reason: string): CallerPlan => ({ kind: 'refused', reason });
+  if (f.keptOff) return refused(`${f.project} is kept off Kestrel Connect, so its work does not go to other computers. Do this part here, or tell the user it can only run on ${f.machine} once that is changed on the project's Settings tab.`);
+  if (f.plainFolder) return refused(`${f.project} is a plain folder here, not a git repository, so there is no branch to send to ${f.machine}. Do this part here.`);
+  if (!f.worktree) return refused(`This session has no worktree of its own, so there is no branch of its work to send to ${f.machine}. Do this part here.`);
+  if (!f.origin) return refused(`${f.project} has no \`origin\` here, so ${f.machine} cannot get this session's work. Do this part here, or tell the user to add an \`origin\` and push.`);
+  if (f.underWay) return refused(`A ${f.underWay} is under way in this worktree. Finish it or abort it, then delegate again.`);
+  if (!f.branch) return refused(`This worktree is on no branch, so there is nothing Kestrel can push for ${f.machine}. Check out a branch of your own, then delegate again.`);
+  if (f.bases.includes(f.branch)) return refused(`This session is on \`${f.branch}\`, a base branch of ${f.project}, and Kestrel never pushes a base branch for another computer. Work on a branch of your own, or do this part here.`);
+  return { kind: 'push', branch: f.branch, commit: f.dirty };
+}
+
+/** The commit Kestrel makes of the caller's changed files before pushing: a plain conventional message naming the task. */
+export function commitMessage(title: string, machine: string): string {
+  const what = title.replace(/\s+/g, ' ').trim().slice(0, 60);
+  return `chore: work so far, before "${what}" runs on ${machine.replace(/\s+/g, ' ').trim().slice(0, 40)}`;
+}
+
+/** A push `origin` refused: nothing was started. */
+export const pushRefused = (branch: string, machine: string, said: string): string =>
+  `Could not push \`${branch}\` to \`origin\` for ${machine}: ${said.trim() || 'git did not say why.'} Nothing was started there. Bring the branch up to date with \`origin/${branch}\` and delegate again, or do this part here.`;
+
+/** A commit git refused: nothing was pushed or started. */
+export const commitRefused = (said: string): string => `Kestrel could not commit this session's changes before sending them: ${said.trim() || 'git did not say why.'} Nothing was pushed or started. Commit them yourself, then delegate again.`;
+
+// ---- the start there -------------------------------------------------------------------------
+
+/** The link a start carries: the session that asked for it, on the computer that sent the request. */
+export interface ElsewhereLink {
+  parentId: string;
+  parentTitle: string;
+  /** The caller's computer, as the account names it: for the child's first line and its report's words. */
+  computer: string;
+  kind: 'delegate';
+  /** How many delegate links are above the caller on its computer: the depth limit counts across computers. */
+  depth: number;
+}
+
+/** Where a child starts when it carries its caller's work: the branch and the exact commit pushed to `origin`. */
+export interface ElsewhereFrom {
+  branch: string;
+  sha: string;
+}
+
+export const SHA = /^[0-9a-f]{40,64}$/;
+export const shortSha = (sha: string): string => sha.slice(0, 7);
+
+/** The `[Kestrel]` line before the child's brief: where it starts from and who asked for it. */
+export function startLine(link: Pick<ElsewhereLink, 'parentTitle' | 'computer'>, from: ElsewhereFrom | null): string {
+  const who = `"${link.parentTitle}" on ${link.computer}`;
+  return from
+    ? `[Kestrel] You start from \`${from.branch}\` at ${shortSha(from.sha)}, which ${who} pushed to \`origin\` just before starting you; your worktree is a branch of your own cut from that commit. When you finish, commit your work: Kestrel pushes your branch and tells ${who}.`
+    : `[Kestrel] ${who} started you from this project's base. When you finish, commit your work: Kestrel pushes your branch and tells ${who}.`;
+}
+
+/** The commit a start names is not on that branch on `origin` as the receiving computer fetched it. */
+export const notOnBranch = (from: ElsewhereFrom, here: string): string => `${shortSha(from.sha)} is not on \`${from.branch}\` on \`origin\` as ${here} fetched it, so nothing was started. Push it there and delegate again.`;
+
+/** The branch could not be fetched there. */
+export const fetchFailed = (branch: string, here: string, said: string): string => `${here} could not fetch \`${branch}\` from \`origin\`: ${said.trim() || 'git did not say why.'} Nothing was started.`;
+
+/** A role the receiving computer has presets for, none of which can run there now. */
+export const noRunnerThere = (role: string, first: string, here: string, more: boolean): string =>
+  `${role} work on ${here} is set to run on "${first}", but its agent cannot run there now${more ? ', and neither can any of its fallbacks' : ''}. Nothing was started. Do this part here, or tell the user to sign that agent in on ${here}.`;
+
+/** What the tool says of a role task sent to another computer: never a guest there. */
+export const notAGuest = (machine: string): string => `It runs on ${machine} in a worktree of its own, not in this session's worktree: it starts from what Kestrel pushed and its own commits come back as a branch.`;
+
+/** Desk only: a phone's start never carries a link, a branch, a role or a title. */
+export const DELEGATE_FROM_PHONE = 'Work is delegated to another computer by a session at a desk, not from a phone.';
+
+// ---- the report back -------------------------------------------------------------------------
+
+/** What the report adds when the child made commits: the branch and commit the parent fetches. */
+export function branchLine(branch: string, sha: string, pushed: boolean, failed: string | null): string {
+  if (failed) return `Its commits are on \`${branch}\` at ${shortSha(sha)} on the computer it ran on, not on \`origin\`: ${failed}`;
+  return pushed ? `Its commits are on \`${branch}\` at ${shortSha(sha)} on \`origin\`: fetch that branch and merge it to take them.` : `It made no commits.`;
+}
+
+/** Most report text a `session.report` carries: a report (REPORT_MAX) and its lines. */
+export const REPORT_TEXT_MAX = 8000;
+
+/** What a phone is told when it asks what one session asks of another (`ask_session`, `send_note`, `wait_for`, `stop_session`). */
+export const BETWEEN_SESSIONS_FROM_PHONE = 'What one session asks of another goes between the computers of the account, never from a phone.';
+
+// ---- the records each computer keeps --------------------------------------------------------
+//
+// Links and waits between sessions are stored with foreign keys to both sessions, so one to a session on another
+// computer is not one of them. Each computer keeps its side of every relation across computers in this one record
+// (the setting `delegates-elsewhere`, through the Persistence facade), bounded:
+//
+// - `children`: on a caller's computer, the children it started on other computers.
+// - `parents`: on a child's computer, the session on another computer that started it.
+// - `listeners`: on the computer a session runs on, the sessions on other computers that asked it for work
+//   (`ask_session`) or wait on it (`wait_for`): who is told when its turn ends.
+// - `expects`: on the asker's or waiter's computer, what it expects to hear about, so a report is accepted only for a
+//   relation this computer made.
+// - `outbox`: reports held for another computer until it answered; one path for a parent, an asker and a waiter.
+// - `delivered`: the report ids delivered here, so a report sent again is delivered once.
+
+/** Who a report is for, as `turnReports` says it (shared/turn-reports.ts). */
+export type ReportAs = 'parent' | 'asker' | 'waiter';
+export const REPORT_AS: readonly ReportAs[] = ['parent', 'asker', 'waiter'];
+
+/** On the caller's computer: a child it started on another computer. */
+export interface ChildElsewhere {
+  childId: string;
+  parentId: string;
+  machine: Machine;
+  title: string;
+  project: string;
+  startedAt: number;
+  /** The workstream it joined here, when the split made or joined one; drawn in it from this record. */
+  workstreamId?: string;
+  /** The last report's text, for `session_status`. */
+  lastReport?: string;
+}
+
+/** On the child's computer: the session on another computer that started it. */
+export interface ParentElsewhere {
+  childId: string;
+  parentId: string;
+  parentTitle: string;
+  machine: Machine;
+  depth: number;
+}
+
+/** On the computer `targetId` runs on: a session on another computer to tell when its turn ends. */
+export interface ListenerElsewhere {
+  targetId: string;
+  whoId: string;
+  whoTitle: string;
+  machine: Machine;
+  as: 'asker' | 'waiter';
+  /** What the waiter waits for. */
+  reason?: string;
+  at: number;
+}
+
+/** On the asker's or waiter's computer: a session on another computer this one asked, or waits on. */
+export interface ExpectElsewhere {
+  whoId: string;
+  targetId: string;
+  targetTitle: string;
+  machine: Machine;
+  as: 'asker' | 'waiter';
+  reason?: string;
+  /** For a wait: the workstream it is shown in. */
+  workstreamId?: string;
+  at: number;
+}
+
+/** A report held for a session on another computer until that computer answered. */
+export interface HeldReport {
+  id: string;
+  /** The session the report is about (here). */
+  fromId: string;
+  /** The session it is for, and the computer that session runs on. */
+  toId: string;
+  machine: Machine;
+  as: ReportAs;
+  text: string;
+  at: number;
+}
+
+export interface ElsewhereRecord {
+  children: ChildElsewhere[];
+  parents: ParentElsewhere[];
+  listeners: ListenerElsewhere[];
+  expects: ExpectElsewhere[];
+  outbox: HeldReport[];
+  delivered: string[];
+}
+
+export const NO_ELSEWHERE: ElsewhereRecord = { children: [], parents: [], listeners: [], expects: [], outbox: [], delivered: [] };
+/** Entries kept per list, oldest dropped first; report ids remembered; reports held. */
+export const ELSEWHERE_MAX = 500;
+const DELIVERED_MAX = 500;
+const OUTBOX_MAX = 200;
+
+const obj = (v: unknown): Record<string, unknown> | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+const str = (v: unknown, max = 500): string | null => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : null);
+const machineOf = (v: unknown): Machine | null => {
+  const r = obj(v);
+  const id = r && str(r.id, 200);
+  return r && id ? { id, name: str(r.name, 200) ?? 'another computer' } : null;
+};
+const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.flatMap((x) => (obj(x) ? [obj(x)!] : [])) : []);
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+const relation = (v: unknown): 'asker' | 'waiter' | null => (v === 'asker' || v === 'waiter' ? v : null);
+const optional = <K extends string>(key: K, v: unknown, max = 500): { [k in K]?: string } => (str(v, max) ? ({ [key]: v } as { [k in K]: string }) : {});
+
+/** The stored record as read back; anything that cannot be read is left out. */
+export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
+  const r = obj(raw);
+  if (!r) return NO_ELSEWHERE;
+  const children = list(r.children).flatMap((o): ChildElsewhere[] => {
+    const childId = str(o.childId, 200);
+    const parentId = str(o.parentId, 200);
+    const machine = machineOf(o.machine);
+    if (!childId || !parentId || !machine) return [];
+    return [{ childId, parentId, machine, title: str(o.title) ?? 'Session', project: str(o.project) ?? '', startedAt: num(o.startedAt), ...optional('workstreamId', o.workstreamId, 200), ...(typeof o.lastReport === 'string' ? { lastReport: o.lastReport.slice(0, REPORT_TEXT_MAX) } : {}) }];
+  });
+  const parents = list(r.parents).flatMap((o): ParentElsewhere[] => {
+    const childId = str(o.childId, 200);
+    const parentId = str(o.parentId, 200);
+    const machine = machineOf(o.machine);
+    if (!childId || !parentId || !machine) return [];
+    return [{ childId, parentId, parentTitle: str(o.parentTitle) ?? 'Session', machine, depth: typeof o.depth === 'number' && Number.isInteger(o.depth) && o.depth >= 0 ? Math.min(o.depth, 20) : 0 }];
+  });
+  const listeners = list(r.listeners).flatMap((o): ListenerElsewhere[] => {
+    const targetId = str(o.targetId, 200);
+    const whoId = str(o.whoId, 200);
+    const machine = machineOf(o.machine);
+    const as = relation(o.as);
+    if (!targetId || !whoId || !machine || !as) return [];
+    return [{ targetId, whoId, whoTitle: str(o.whoTitle) ?? 'Session', machine, as, ...optional('reason', o.reason), at: num(o.at) }];
+  });
+  const expects = list(r.expects).flatMap((o): ExpectElsewhere[] => {
+    const whoId = str(o.whoId, 200);
+    const targetId = str(o.targetId, 200);
+    const machine = machineOf(o.machine);
+    const as = relation(o.as);
+    if (!whoId || !targetId || !machine || !as) return [];
+    return [{ whoId, targetId, targetTitle: str(o.targetTitle) ?? 'Session', machine, as, ...optional('reason', o.reason), ...optional('workstreamId', o.workstreamId, 200), at: num(o.at) }];
+  });
+  const outbox = list(r.outbox).flatMap((o): HeldReport[] => {
+    const id = str(o.id, 200);
+    const fromId = str(o.fromId, 200);
+    const toId = str(o.toId, 200);
+    const machine = machineOf(o.machine);
+    const as = REPORT_AS.find((x) => x === o.as);
+    if (!id || !fromId || !toId || !machine || !as || typeof o.text !== 'string') return [];
+    return [{ id, fromId, toId, machine, as, text: o.text.slice(0, REPORT_TEXT_MAX), at: num(o.at) }];
+  });
+  const delivered = (Array.isArray(r.delivered) ? r.delivered : []).filter((d): d is string => typeof d === 'string').slice(-DELIVERED_MAX);
+  return { children: children.slice(-ELSEWHERE_MAX), parents: parents.slice(-ELSEWHERE_MAX), listeners: listeners.slice(-ELSEWHERE_MAX), expects: expects.slice(-ELSEWHERE_MAX), outbox: outbox.slice(-OUTBOX_MAX), delivered };
+}
+
+/** `record` with a child added (replacing one of the same id), the oldest dropped past `ELSEWHERE_MAX`. */
+export const withChild = (record: ElsewhereRecord, child: ChildElsewhere): ElsewhereRecord => ({ ...record, children: [...record.children.filter((c) => c.childId !== child.childId), child].slice(-ELSEWHERE_MAX) });
+export const withParent = (record: ElsewhereRecord, parent: ParentElsewhere): ElsewhereRecord => ({ ...record, parents: [...record.parents.filter((p) => p.childId !== parent.childId), parent].slice(-ELSEWHERE_MAX) });
+export const withoutChild = (record: ElsewhereRecord, childId: string): ElsewhereRecord => ({ ...record, children: record.children.filter((c) => c.childId !== childId) });
+export const withoutParent = (record: ElsewhereRecord, childId: string): ElsewhereRecord => ({ ...record, parents: record.parents.filter((p) => p.childId !== childId) });
+
+const sameListener = (a: Pick<ListenerElsewhere, 'targetId' | 'whoId' | 'as'>, b: Pick<ListenerElsewhere, 'targetId' | 'whoId' | 'as'>) => a.targetId === b.targetId && a.whoId === b.whoId && a.as === b.as;
+const sameExpect = (a: Pick<ExpectElsewhere, 'targetId' | 'whoId' | 'as'>, b: Pick<ExpectElsewhere, 'targetId' | 'whoId' | 'as'>) => a.targetId === b.targetId && a.whoId === b.whoId && a.as === b.as;
+
+/** A session elsewhere to tell about `targetId` (replacing the same relation), the oldest dropped past the limit. */
+export const withListener = (record: ElsewhereRecord, l: ListenerElsewhere): ElsewhereRecord => ({ ...record, listeners: [...record.listeners.filter((x) => !sameListener(x, l)), l].slice(-ELSEWHERE_MAX) });
+export const withoutListener = (record: ElsewhereRecord, l: Pick<ListenerElsewhere, 'targetId' | 'whoId' | 'as'>): ElsewhereRecord => ({ ...record, listeners: record.listeners.filter((x) => !sameListener(x, l)) });
+export const withExpect = (record: ElsewhereRecord, e: ExpectElsewhere): ElsewhereRecord => ({ ...record, expects: [...record.expects.filter((x) => !sameExpect(x, e)), e].slice(-ELSEWHERE_MAX) });
+export const withoutExpect = (record: ElsewhereRecord, e: Pick<ExpectElsewhere, 'targetId' | 'whoId' | 'as'>): ElsewhereRecord => ({ ...record, expects: record.expects.filter((x) => !sameExpect(x, e)) });
+
+/** A report held for another computer, until it answered. At most `OUTBOX_MAX`: the oldest goes first. */
+export const withHeld = (record: ElsewhereRecord, report: HeldReport): ElsewhereRecord => ({ ...record, outbox: [...record.outbox.filter((x) => x.id !== report.id), report].slice(-OUTBOX_MAX) });
+export const withoutHeld = (record: ElsewhereRecord, reportId: string): ElsewhereRecord => ({ ...record, outbox: record.outbox.filter((x) => x.id !== reportId) });
+
+/** What a `session.report` from `device` is, by what this computer made: who it goes to, or why it is refused. */
+export type ReportVerdict = { deliver: true; record: ElsewhereRecord } | { deliver: false; already: true } | { deliver: false; refusal: string };
+
+/** The words for a report no relation here asked for. */
+export const NOBODY_TO_TELL = 'No session here started, asked or waits on that session, so there is nobody here to tell.';
+
+/**
+ * Whether a report from `device` about `fromId` for `toId` is one this computer asked for: a child it started there
+ * (`parent`), a session there one of its sessions asked for work (`asker`) or waits on (`waiter`). Each report id is
+ * delivered once; an ask or a wait is answered once, so its expectation goes with it. The record after, when it goes.
+ */
+export function reportVerdict(record: ElsewhereRecord, device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string }): ReportVerdict {
+  if (record.delivered.includes(a.reportId)) return { deliver: false, already: true };
+  const done = (next: ElsewhereRecord): ReportVerdict => ({ deliver: true, record: { ...next, delivered: [...next.delivered, a.reportId].slice(-DELIVERED_MAX) } });
+  if (a.as === 'parent') {
+    const child = record.children.find((c) => c.childId === a.fromId && c.parentId === a.toId && c.machine.id === device);
+    if (!child) return { deliver: false, refusal: NOBODY_TO_TELL };
+    return done({ ...record, children: record.children.map((c) => (c === child ? { ...c, lastReport: a.text } : c)) });
+  }
+  const expect = record.expects.find((e) => e.as === a.as && e.targetId === a.fromId && e.whoId === a.toId && e.machine.id === device);
+  if (!expect) return { deliver: false, refusal: NOBODY_TO_TELL };
+  return done(withoutExpect(record, expect));
+}
+
+/** The id the link to a session on another computer is known by in this computer's links: never a stored link's. */
+export const ELSEWHERE_LINK = 'elsewhere|';
+export const isElsewhereLink = (link: Pick<Link, 'id'>): boolean => link.id.startsWith(ELSEWHERE_LINK);
+
+/**
+ * The links to parents on other computers, for this computer's sessions that have them (`own`): each child is drawn,
+ * filed and confined as a delegate child, and its head names its parent.
+ */
+export function parentLinks(record: ElsewhereRecord, own: ReadonlySet<string>): Link[] {
+  return record.parents.filter((p) => own.has(p.childId)).map((p) => ({ id: `${ELSEWHERE_LINK}${p.childId}`, parentId: p.parentId, childId: p.childId, kind: 'delegate' }));
+}
+
+/** The links to this computer's children on other computers: for who may note, stop or archive whom, never stored or filed. */
+export function childLinks(record: ElsewhereRecord): Link[] {
+  return record.children.map((c): Link => ({ id: `${ELSEWHERE_LINK}child|${c.childId}`, parentId: c.parentId, childId: c.childId, kind: 'delegate' }));
+}
+
+/** Each workstream with the children on other computers that joined it, after its own sessions. */
+export function withChildrenElsewhere<W extends { id: string; sessionIds: string[] }>(workstreams: readonly W[], record: ElsewhereRecord): W[] {
+  if (!record.children.some((c) => c.workstreamId)) return [...workstreams];
+  return workstreams.map((w) => {
+    const added = record.children.filter((c) => c.workstreamId === w.id && !w.sessionIds.includes(c.childId)).map((c) => c.childId);
+    return added.length > 0 ? { ...w, sessionIds: [...w.sessionIds, ...added] } : w;
+  });
+}
+
+/** The waits on sessions on other computers that sessions here declared, as the workstream page shows waits. */
+export function waitsElsewhere(record: ElsewhereRecord): { workstreamId: string; waiterId: string; targetId: string; reason: string; createdAt: number }[] {
+  return record.expects.flatMap((e) => (e.as === 'waiter' && e.workstreamId ? [{ workstreamId: e.workstreamId, waiterId: e.whoId, targetId: e.targetId, reason: e.reason ?? '', createdAt: e.at }] : []));
+}
+
+/**
+ * What the delegation limits are counted over, across computers: this computer's sessions and links, its children on
+ * other computers (live while their head says so), and above a child whose parent is elsewhere as many levels as that
+ * parent had there.
+ */
+export function limitsOver<S extends { id: string; state: SessionState }>(sessions: readonly S[], links: readonly Link[], record: ElsewhereRecord, headState: (id: string) => SessionState | null): { sessions: (S | { id: string; state: SessionState })[]; links: Link[] } {
+  const own = new Set(sessions.map((s) => s.id));
+  const children = record.children.filter((c) => !own.has(c.childId));
+  const up = record.parents.filter((p) => own.has(p.childId)).flatMap((p) => {
+    const chain: Link[] = [{ id: `${ELSEWHERE_LINK}${p.childId}`, parentId: p.parentId, childId: p.childId, kind: 'delegate' }];
+    let below = p.parentId;
+    for (let i = 0; i < p.depth; i++) {
+      const above = `${ELSEWHERE_LINK}up|${p.parentId}|${i}`;
+      chain.push({ id: `${above}|link`, parentId: above, childId: below, kind: 'delegate' });
+      below = above;
+    }
+    return chain;
+  });
+  return {
+    sessions: [...sessions, ...children.map((c) => ({ id: c.childId, state: headState(c.childId) ?? 'done' }))],
+    links: [...links, ...children.filter((c) => !links.some((l) => l.childId === c.childId)).map((c): Link => ({ id: `${ELSEWHERE_LINK}child|${c.childId}`, parentId: c.parentId, childId: c.childId, kind: 'delegate' })), ...up],
+  };
+}
+
+// ---- stopping a session ----------------------------------------------------------------------
+
+/** Longest reason a `stop_session` carries: one line the user reads. */
+export const STOP_REASON_MAX = 200;
+
+/** Why `stop_session` refuses before anything is stopped, or null when it may go. `scope`: `archiveScope`'s answer. */
+export function stopRefusal(a: { reason: string; scope: 'self' | 'started' | 'workstream' | 'ask'; title: string; running: boolean }): string | null {
+  if (a.scope === 'self') return 'That is this session. To stop, end your turn.';
+  if (a.scope === 'ask') return `"${a.title}" is not one of your sessions (you did not start it, and it is not in a workstream you lead), so you cannot stop it. Tell the user; they can stop it themselves.`;
+  if (!a.reason) return 'Say in a few words why it is stopped (reason): the user reads it in that session.';
+  if (a.reason.length > STOP_REASON_MAX) return `The reason is ${a.reason.length} characters; keep it to ${STOP_REASON_MAX}.`;
+  if (!a.running) return `"${a.title}" is not running a turn, so there is nothing to stop.`;
+  return null;
+}
+
+/** The line in the stopped session's conversation: who stopped it, and why. */
+export const stoppedLine = (byTitle: string, reason: string): string => `Stopped by the session "${byTitle}": ${reason}`;
+
+/** How a report says the turn was stopped by a session (`stop_session`), not finished: by whom and why. */
+export const stoppedPhrase = (byTitle: string, reason: string): string => `was stopped by the session "${byTitle}" (${reason})`;
+
+/** What the stopper is told. */
+export const stoppedTold = (title: string, id: string, machine: string | null): string =>
+  `Stopped "${title}" (${id})${machine ? ` on ${machine}` : ''}: its turn ended, as the user's Stop ends one, and its conversation says you stopped it and why. Nothing under it was stopped. Send it work with ask_session to carry on.`;
+
+// ---- across computers, in words ------------------------------------------------------------
+
+/** A session on another computer this one cannot ask now: the tool is refused, nothing is queued. */
+export const notReached = (tool: 'ask_session' | 'send_note' | 'wait_for' | 'stop_session' | 'restore_session' | 'compact_session' | 'session_commands' | 'take_back_messages', title: string, machine: string, said: string): string =>
+  `"${title}" runs on ${machine}, which did not take ${tool}: ${said} Nothing was sent or kept to send later. Try again later, or tell the user.`;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage } from '../model.ts';
 import { forkItem } from './menu.ts';
-import { FORKS, forkCut, forkRefusal, forkTitle, NO_FORK_POINT, uncommittedNotice } from './fork.ts';
+import { FORKS, forkBlockedShort, forkCut, forkRefusal, forkTitle, NO_FORK_POINT, uncommittedNotice } from './fork.ts';
 
 describe('who may fork', () => {
   it('a Claude or Codex session between turns', () => {
@@ -72,5 +72,14 @@ describe('forking from a turn', () => {
   it('refuses a turn with no point, and one that is not there', () => {
     expect(() => forkCut(messages, 'u2', refuse)).toThrow(NO_FORK_POINT);
     expect(() => forkCut(messages, 'a1', refuse)).toThrow('That turn is not in the conversation');
+  });
+});
+
+describe('forkBlockedShort', () => {
+  it('says why in a few words, or nothing when it can fork', () => {
+    expect(forkBlockedShort({ agent: 'claude', working: false })).toBeNull();
+    expect(forkBlockedShort({ agent: 'claude', working: true })).toBe('agent working');
+    expect(forkBlockedShort({ agent: 'opencode', working: false })).toBe('not supported');
+    expect(forkBlockedShort({ agent: 'claude', working: false, notContinued: true })).toBe('not carried on');
   });
 });

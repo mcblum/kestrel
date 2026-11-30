@@ -8,10 +8,16 @@ import { REVIEW_END_ACTIONS, type ReviewEndAction } from './round-findings.ts';
 import { isPicks, isToggles } from './suggestions.ts';
 import { VALUE_NAME, VALUE_NAMES_MAX } from './setup-values.ts';
 import type { PageAsk } from './transcript-page.ts';
-import { SELECTABLE_AGENTS, type Agent } from '../model.ts';
+import { SELECTABLE_AGENTS, type Agent, type PinKind } from '../model.ts';
 import { isPermissionLevel, type PermissionLevel } from './permissions.ts';
 import { nodeSettingRefusal, type NodeSettingKey } from './node-settings.ts';
 import { isSessionIdShape, SESSION_ID_SHAPE_REFUSAL } from './session-id.ts';
+import { MAX_PIN_ID_LENGTH, PIN_KINDS } from './pins.ts';
+import { COMMAND_ACTIONS, CONTROL_REASON_MAX, commandRefusal, type CommandAction } from './session-controls.ts';
+import { BETWEEN_SESSIONS_FROM_PHONE, DELEGATE_FROM_PHONE, REPORT_AS, REPORT_TEXT_MAX, SHA, STOP_REASON_MAX, type ElsewhereFrom, type ElsewhereLink, type ReportAs } from './delegate-elsewhere.ts';
+import { NOTE_MAX } from './notes.ts';
+import { WAIT_REASON_MAX } from './waits.ts';
+import { ROLES, type Role } from './who-does-what.ts';
 
 /**
  * The protocol version this copy of Kestrel speaks, and puts on every frame it sends.
@@ -109,16 +115,28 @@ export interface ConnectOpArgs {
   'session.reply': { sessionId: string; text: string; draftId?: string; attachments?: string[]; model?: string; permission?: PermissionLevel; effort?: string; fast?: boolean; agent?: Agent };
   /** `confirmed`: the person confirmed, on that device, a choice that asks first (issue 74); refused without it. */
   'session.answer': { sessionId: string; requestId: string; optionId?: string; text?: string; answers?: Record<string, string>; confirmed?: boolean };
-  'session.stop': { sessionId: string };
+  /**
+   * Stop a session's running turn, as its Stop does. From another computer's session (`stop_session`), `by` names the
+   * session that stopped it and `reason` says why, for the line in its conversation; desk only, a phone sends neither.
+   */
+  'session.stop': { sessionId: string; by?: { sessionId: string; title: string }; reason?: string };
   /**
    * Archive or restore a session, from any device of the account (Matt, 2026-11-27: "Archive should be allowed from
    * anywhere"). `skipScript`: archive without its project's archive script, after that script failed and the person
    * chose to archive anyway.
    */
-  'session.archive': { sessionId: string; archived: boolean; skipScript?: boolean };
+  /** With `by` (a desktop only, and only to restore): `restore_session`, the user's Restore with a line naming who and why. */
+  'session.archive': { sessionId: string; archived: boolean; skipScript?: boolean; by?: { sessionId: string; title: string }; reason?: string };
   /** Compact the conversation (Matt, 2026-11-24): what the window's Compact button does. */
-  'session.compact': { sessionId: string };
+  /** With `by` (a desktop only): `compact_session`, the user's Compact with a line naming who asked. */
+  'session.compact': { sessionId: string; by?: { sessionId: string; title: string } };
   'session.seen': { sessionId: string };
+  /**
+   * Pin or unpin a session, a project, a group or a review request, as the sidebar's Pin does (Matt, 2026-11-29: "In the
+   * iOS app, I should be able to long press and pin / unpin an item"). Pins are the account's: the change reaches every
+   * computer and phone of it (shared/account-pins.ts).
+   */
+  'pins.set': { kind: PinKind; id: string; pinned: boolean };
   /**
    * A new session on this computer, from a blank page (A8; account-sessions.md section 11, stage 6). The phone
    * picks the machine by which desk it sends this to. A preset or an agent, else the New session box's choices
@@ -132,7 +150,13 @@ export interface ConnectOpArgs {
    * there is refused. A machine from before answers with an id of its own, which the starting device follows. `base`: the branch the session starts from, when the
    * starting device names one; a machine that clones the project refuses one that is not on `origin`.
    */
-  'session.start': { projectId?: string; folderId?: string; presetId?: string; agent?: Agent; model?: string; mode?: 'ask' | 'auto'; text: string; draftId?: string; attachments?: string[]; startId?: string; base?: string };
+  /**
+   * Desk only, from a session delegating to this computer (Matt, 2026-11-29; worker-nodes.md section 11, "As built"):
+   * `link` (who started it: that session, its title, its computer, `kind: 'delegate'`, how deep it is there; needs
+   * `startId`), `from` (the branch and exact commit on `origin` its worktree starts at), `role` (resolved by this
+   * computer's own Who does what) and `title`. A phone's start never carries them (`DELEGATE_FROM_PHONE`).
+   */
+  'session.start': { projectId?: string; folderId?: string; presetId?: string; agent?: Agent; model?: string; mode?: 'ask' | 'auto'; text: string; draftId?: string; attachments?: string[]; startId?: string; base?: string; link?: ElsewhereLink; from?: ElsewhereFrom; role?: Role; title?: string };
   /** What `session.start` may pick from here: this computer's switch, its agents and presets, and what its New session box starts with. */
   'session.startChoices': Record<string, never>;
   'media.read': { sessionId: string; name: string };
@@ -191,6 +215,8 @@ export interface ConnectOpArgs {
   'session.rename': { sessionId: string; title: string };
   'session.delete': { sessionId: string };
   'session.tag': { sessionId: string; tag: string; on: boolean };
+  /** Into a group, or out of every group (null): the sidebar menu's Move to group (Matt, 2026-11-29: "one account, one view"). */
+  'session.group': { sessionId: string; groupId: string | null };
   'session.role': { sessionId: string; role: 'design' | 'build'; brief?: string };
   'session.reviewOf': { sessionId: string };
   'session.review': { sessionId: string; comment?: boolean };
@@ -219,6 +245,33 @@ export interface ConnectOpArgs {
   'node.settings.set': { key: NodeSettingKey; value: unknown };
   /** Restart a worker node's service; refused while a turn runs there, naming the sessions. Desk only. */
   'node.restart': Record<string, never>;
+  /**
+   * Desk only: the computer a delegated child runs on tells the computer of the session that started it that the
+   * child's turn ended (finished,
+   * failed, needs the user), with the report as that computer's parent is to read it. Accepted only from the computer
+   * the child runs on and only for a link this computer made (delegate-elsewhere/reports.ts); `reportId` makes a report
+   * sent again delivered once.
+   */
+  'session.report': { reportId: string; fromId: string; toId: string; as: ReportAs; text: string };
+  /**
+   * Desk only (`ask_session` across computers): work for a session that runs on the computer asked, as a turn from the
+   * session `fromId` on the asking computer, which is told when that turn ends (a `session.report` as `asker`).
+   */
+  'session.ask': { fromId: string; fromTitle: string; toId: string; message: string };
+  /** Desk only (`send_note` across computers): a note into the session's running turn at its next step, or its next turn. */
+  'session.note': { fromId: string; fromTitle: string; toId: string; note: string };
+  /**
+   * Desk only (`wait_for` across computers): the session `fromId` on the asking computer waits on `toId` here and is told
+   * when it finishes (a `session.report` as `waiter`); `clear` ends the wait.
+   */
+  'session.wait': { fromId: string; fromTitle: string; toId: string; reason?: string; clear?: boolean };
+  /**
+   * Desk only (`session_commands` across computers): the Commands pane's list, Stop and Retry, or the background strip's
+   * Stop for all, done by the session `by` on the asking computer to one of its own sessions here.
+   */
+  'session.commands': { sessionId: string; by: { sessionId: string; title: string }; action: CommandAction; commandId?: string; reason?: string };
+  /** Desk only (`take_back_messages` across computers): what the session `fromId` there queued in `toId` here, taken back. */
+  'session.unqueue': { fromId: string; fromTitle: string; toId: string };
 }
 
 /** The Details sources another desktop may ask of a session (details-api.ts's sections). */
@@ -252,6 +305,8 @@ const count = (a: Args, field: string): Checked<number> =>
 const RECORD_KEY_MAX = 300;
 /** As many keys as one Dismiss all or Mark read sends. */
 export const KEYS_MAX = 200;
+/** A pin's id: a session's, project's or group's id, or a review request's key (host, repository and number). */
+const pinId = (a: Args, field: string): Checked<string> => (typeof a[field] === 'string' && (a[field] as string).length > 0 && (a[field] as string).length <= MAX_PIN_ID_LENGTH ? { ok: true, value: a[field] as string } : fail(`${field} must be the pinned item's id, at most ${MAX_PIN_ID_LENGTH} characters.`));
 const recordKey = (a: Args, field: string): Checked<string> => (typeof a[field] === 'string' && (a[field] as string).length > 0 && (a[field] as string).length <= RECORD_KEY_MAX ? { ok: true, value: a[field] as string } : fail(`${field} must be a key of at most ${RECORD_KEY_MAX} characters.`));
 const recordKeys = (a: Args, field: string): Checked<string[]> => {
   const v = a[field];
@@ -268,6 +323,30 @@ const ids = (max: number) => (a: Args, field: string): Checked<string[]> => {
 /** A branch as git would take it: no `..`, no leading `-` or `/`, no trailing `/`, `.` or `.lock`. */
 const BRANCH = /^(?![-/])(?!.*\.\.)(?!.*\/\/)(?!.*(?:\/|\.|\.lock)$)[A-Za-z0-9._/-]{1,200}$/;
 const branchName = (a: Args, field: string): Checked<string> => (typeof a[field] === 'string' && BRANCH.test(a[field] as string) ? { ok: true, value: a[field] as string } : fail(`${field} must be a branch name.`));
+/** A delegated start's link (shared/delegate-elsewhere.ts): the session that asked, its title and computer, and how deep it is there. */
+const LINK_FIELDS = ['parentId', 'parentTitle', 'computer', 'kind', 'depth'];
+function elsewhereLink(a: Args, field: string): Checked<ElsewhereLink> {
+  const v = a[field];
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return fail(`${field} must be an object: parentId, parentTitle, computer, kind and depth.`);
+  const l = v as Args;
+  const extra = Object.keys(l).find((k) => !LINK_FIELDS.includes(k));
+  if (extra) return fail(`${field} has nothing called ${extra.slice(0, 60)}.`);
+  if (l.kind !== 'delegate') return fail(`${field}.kind must be delegate.`);
+  if (!Number.isInteger(l.depth) || (l.depth as number) < 0 || (l.depth as number) > 20) return fail(`${field}.depth must be a whole number from 0 to 20.`);
+  const checked = all({ parentId: id(l, 'parentId'), parentTitle: text(200)(l, 'parentTitle'), computer: text(200)(l, 'computer') });
+  return checked.ok ? { ok: true, value: { parentId: checked.value.parentId as string, parentTitle: checked.value.parentTitle as string, computer: checked.value.computer as string, kind: 'delegate', depth: l.depth as number } } : checked;
+}
+/** A delegated start's branch and exact commit on `origin`. */
+function elsewhereFrom(a: Args, field: string): Checked<ElsewhereFrom> {
+  const v = a[field];
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return fail(`${field} must be an object: branch and sha.`);
+  const f = v as Args;
+  const extra = Object.keys(f).find((k) => k !== 'branch' && k !== 'sha');
+  if (extra) return fail(`${field} has nothing called ${extra.slice(0, 60)}.`);
+  const branch = branchName(f, 'branch');
+  if (!branch.ok) return branch;
+  return typeof f.sha === 'string' && SHA.test(f.sha) ? { ok: true, value: { branch: branch.value, sha: f.sha } } : fail(`${field}.sha must be a full commit id.`);
+}
 /** As controls-api.ts: an effort is a short word, empty for the model's default. */
 const EFFORT = /^[a-z]{0,16}$/;
 /** A path inside a session's folder ('' is the folder itself); the route there confines it. */
@@ -276,6 +355,14 @@ const path = (a: Args, field: string): Checked<string> => (typeof a[field] === '
 const fileData = (a: Args, field: string): Checked<string> => (typeof a[field] === 'string' && (a[field] as string).length > 0 && (a[field] as string).length <= PHOTO_MAX_BASE64 && /^[A-Za-z0-9+/]*={0,2}$/.test(a[field] as string) ? { ok: true, value: a[field] as string } : fail(`${field} must be the file in base64, at most 20 MB.`));
 const asIs = (a: Args, field: string): Checked<unknown> => ({ ok: true, value: a[field] });
 const flag = (a: Args, field: string): Checked<boolean> => (typeof a[field] === 'boolean' ? { ok: true, value: a[field] as boolean } : fail(`${field} must be true or false.`));
+/** A session named by another computer's session: its id and its title, as `stop_session`'s `by`. */
+const sessionRef = (v: unknown): Checked<{ sessionId: string; title: string }> => {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return fail('by must be { sessionId, title }.');
+  const r = v as Args;
+  if (Object.keys(r).some((k) => k !== 'sessionId' && k !== 'title')) return fail('by takes only sessionId and title.');
+  const c = all({ sessionId: id(r, 'sessionId'), title: text(200)(r, 'title') });
+  return c.ok ? { ok: true, value: c.value as { sessionId: string; title: string } } : c;
+};
 
 /** The files a message names: `draftId` and the ids uploaded to it with `session.attach`. Checked again by the runtime. */
 function files(a: Args): Checked<{ draftId?: string; attachments?: string[] }> {
@@ -389,21 +476,50 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     fields: ['sessionId', 'requestId', 'optionId', 'text', 'answers', 'confirmed'],
     check: (a) => all({ sessionId: id(a, 'sessionId'), requestId: id(a, 'requestId'), optionId: optional(a, 'optionId', id), text: optional(a, 'text', text(2000, true)), answers: answers(a), confirmed: optional(a, 'confirmed', flag) }),
   },
-  'session.stop': { mapsTo: 'POST /api/sessions/:id/stop', fields: ['sessionId'], check: (a) => all({ sessionId: id(a, 'sessionId') }) },
-  'session.archive': { mapsTo: 'POST /api/archive (kind session)', fields: ['sessionId', 'archived', 'skipScript'], check: (a) => all({ sessionId: id(a, 'sessionId'), archived: flag(a, 'archived'), skipScript: optional(a, 'skipScript', flag) }) },
+  'session.stop': {
+    mapsTo: 'POST /api/sessions/:id/stop; with by and reason (a desktop only), stop_session\'s own stop (Delegation.stopFor)',
+    fields: ['sessionId', 'by', 'reason'],
+    check: (a) => {
+      if ((a.by === undefined) !== (a.reason === undefined)) return fail('by and reason go together: who stopped it and why.');
+      const by = a.by === undefined ? { ok: true as const, value: undefined } : sessionRef(a.by);
+      return all({ sessionId: id(a, 'sessionId'), by, reason: optional(a, 'reason', text(STOP_REASON_MAX)) });
+    },
+  },
+  'session.archive': {
+    mapsTo: 'POST /api/archive (kind session); with by (a desktop only, restoring), restore_session\'s own restore (SessionControls.restoreFor)',
+    fields: ['sessionId', 'archived', 'skipScript', 'by', 'reason'],
+    check: (a) => {
+      if (a.by !== undefined && a.archived !== false) return fail('by goes only with a restore (archived false).');
+      if (a.reason !== undefined && a.by === undefined) return fail('reason goes with by: who restored it and why.');
+      const by = a.by === undefined ? { ok: true as const, value: undefined } : sessionRef(a.by);
+      return all({ sessionId: id(a, 'sessionId'), archived: flag(a, 'archived'), skipScript: optional(a, 'skipScript', flag), by, reason: optional(a, 'reason', text(CONTROL_REASON_MAX)) });
+    },
+  },
   // Matt, 2026-11-24: "Within the context stuff, there should be a button to trigger compacting the convo"
   // (kestrel-connect.md, "The context window, and Compact"). The same call the window's button makes.
-  'session.compact': { mapsTo: 'POST /api/sessions/:id/compact', fields: ['sessionId'], check: (a) => all({ sessionId: id(a, 'sessionId') }) },
+  'session.compact': {
+    mapsTo: 'POST /api/sessions/:id/compact; with by (a desktop only), compact_session\'s own (SessionControls.compactFor)',
+    fields: ['sessionId', 'by'],
+    check: (a) => all({ sessionId: id(a, 'sessionId'), by: a.by === undefined ? { ok: true as const, value: undefined } : sessionRef(a.by) }),
+  },
   // Matt, 2026-11-24: "add the ability for the phone to start a new session on any worker" (A8, stage 6).
   'session.start': {
     mapsTo: 'POST /api/sessions (A8: this computer\'s switch, never Bypass)',
-    fields: ['projectId', 'folderId', 'presetId', 'agent', 'model', 'mode', 'text', 'draftId', 'attachments', 'startId', 'base'],
+    fields: ['projectId', 'folderId', 'presetId', 'agent', 'model', 'mode', 'text', 'draftId', 'attachments', 'startId', 'base', 'link', 'from', 'role', 'title'],
     check: (a) => {
       if (a.mode === 'bypass') return fail(BYPASS_FROM_ELSEWHERE);
       if (a.presetId !== undefined && (a.agent !== undefined || a.model !== undefined)) return fail('Give a preset or an agent, not both.');
       if (a.model !== undefined && a.agent === undefined) return fail('Say which agent the model is for.');
+      if (a.link !== undefined && a.startId === undefined) return fail('A start that carries a link needs startId.');
+      // A spawn on another computer carries a role and a title without a link; a branch and commit go only with one.
+      if (a.from !== undefined && a.link === undefined) return fail('from goes with link: it is a delegated start\'s.');
+      if (a.role !== undefined && a.presetId !== undefined) return fail('Give a role or a preset, not both.');
       const f = files(a);
       return all({
+        link: optional(a, 'link', elsewhereLink),
+        from: optional(a, 'from', elsewhereFrom),
+        role: optional(a, 'role', oneOf(ROLES)),
+        title: optional(a, 'title', text(200)),
         projectId: optional(a, 'projectId', id),
         folderId: optional(a, 'folderId', id),
         presetId: optional(a, 'presetId', id),
@@ -419,6 +535,12 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   },
   'session.startChoices': { mapsTo: 'the New session box\'s choices and Settings → Workflow\'s switch', fields: [], check: () => ({ ok: true, value: {} }) },
   'session.seen': { mapsTo: 'POST /api/seen (the one seen map, pushed to every window)', fields: ['sessionId'], check: (a) => all({ sessionId: id(a, 'sessionId') }) },
+  // Matt, 2026-11-29: "one account, one view": a phone pins and unpins as a window does, the same call, the same refusals.
+  'pins.set': {
+    mapsTo: 'POST /api/pins (Workspace.setPinned; the account\'s pins, pushed to every window and phone)',
+    fields: ['kind', 'id', 'pinned'],
+    check: (a) => all({ kind: oneOf(PIN_KINDS)(a, 'kind'), id: pinId(a, 'id'), pinned: flag(a, 'pinned') }),
+  },
   'media.read': { mapsTo: 'GET /api/sessions/:id/media/:name', fields: ['sessionId', 'name'], check: (a) => all({ sessionId: id(a, 'sessionId'), name: id(a, 'name') }) },
   'attachment.read': { mapsTo: 'GET /api/sessions/:id/attachments/:id', fields: ['sessionId', 'attachmentId'], check: (a) => all({ sessionId: id(a, 'sessionId'), attachmentId: id(a, 'attachmentId') }) },
   'review.post': {
@@ -495,7 +617,10 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   },
   'session.rename': { mapsTo: 'PATCH /api/sessions/:id', who: 'desk', never: 'session.rename', fields: ['sessionId', 'title'], check: (a) => all({ sessionId: id(a, 'sessionId'), title: text(200)(a, 'title') }) },
   'session.delete': { mapsTo: 'DELETE /api/sessions/:id', who: 'desk', fields: ['sessionId'], check: (a) => all({ sessionId: id(a, 'sessionId') }) },
-  'session.tag': { mapsTo: 'POST /api/sessions/:id/tags, DELETE /api/sessions/:id/tags/:tag', who: 'desk', fields: ['sessionId', 'tag', 'on'], check: (a) => all({ sessionId: id(a, 'sessionId'), tag: text(200)(a, 'tag'), on: flag(a, 'on') }) },
+  // Matt, 2026-11-29: "one account, one view": a phone arranges as the sidebar's session menu does in one click, tagging
+  // and moving into a group, the same calls and refusals. Renaming stays at a computer (`NEVER_REMOTE['session.rename']`).
+  'session.tag': { mapsTo: 'POST /api/sessions/:id/tags, DELETE /api/sessions/:id/tags/:tag', fields: ['sessionId', 'tag', 'on'], check: (a) => all({ sessionId: id(a, 'sessionId'), tag: text(200)(a, 'tag'), on: flag(a, 'on') }) },
+  'session.group': { mapsTo: 'POST /api/sessions/:id/move (Workspace.moveSession: with the sessions under it in the same group)', fields: ['sessionId', 'groupId'], check: (a) => all({ sessionId: id(a, 'sessionId'), groupId: a.groupId === null ? { ok: true, value: null } : id(a, 'groupId') }) },
   'session.role': { mapsTo: 'POST /api/sessions/:id/role', who: 'desk', fields: ['sessionId', 'role', 'brief'], check: (a) => all({ sessionId: id(a, 'sessionId'), role: oneOf(['design', 'build'] as const)(a, 'role'), brief: optional(a, 'brief', text(MESSAGE_MAX, true)) }) },
   'session.reviewOf': { mapsTo: 'GET /api/sessions/:id/review', who: 'desk', fields: ['sessionId'], check: (a) => all({ sessionId: id(a, 'sessionId') }) },
   'session.review': { mapsTo: 'POST /api/sessions/:id/review', who: 'desk', fields: ['sessionId', 'comment'], check: (a) => all({ sessionId: id(a, 'sessionId'), comment: optional(a, 'comment', flag) }) },
@@ -527,6 +652,55 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     },
   },
   'node.restart': { mapsTo: 'the node page\'s Restart (node-settings/service.ts)', who: 'desk', never: 'node.restart', fields: [], check: () => ({ ok: true, value: {} }) },
+  // Matt, 2026-11-29 (worker-nodes.md section 11): a delegated child's report crossing back to its parent's computer.
+  'session.report': {
+    mapsTo: 'what a local child\'s turn end does for its delegate parent (Delegation.deliver), from the computer the child runs on',
+    who: 'desk',
+    never: 'delegate',
+    fields: ['reportId', 'fromId', 'toId', 'as', 'text'],
+    check: (a) => all({ reportId: id(a, 'reportId'), fromId: id(a, 'fromId'), toId: id(a, 'toId'), as: oneOf(REPORT_AS)(a, 'as'), text: text(REPORT_TEXT_MAX)(a, 'text') }),
+  },
+  // Matt, 2026-11-29: "Why not? Isn't it basically just a session?" ask_session, send_note and wait_for across computers.
+  'session.ask': {
+    mapsTo: 'what ask_session does for a session here (Delegation.askFrom), from a session on the asking computer',
+    who: 'desk',
+    never: 'between-sessions',
+    fields: ['fromId', 'fromTitle', 'toId', 'message'],
+    check: (a) => all({ fromId: id(a, 'fromId'), fromTitle: text(200)(a, 'fromTitle'), toId: id(a, 'toId'), message: text(MESSAGE_MAX)(a, 'message') }),
+  },
+  'session.note': {
+    mapsTo: 'what send_note does for a session here (Delegation.noteFrom), from a session on the asking computer',
+    who: 'desk',
+    never: 'between-sessions',
+    fields: ['fromId', 'fromTitle', 'toId', 'note'],
+    check: (a) => all({ fromId: id(a, 'fromId'), fromTitle: text(200)(a, 'fromTitle'), toId: id(a, 'toId'), note: text(NOTE_MAX)(a, 'note') }),
+  },
+  'session.wait': {
+    mapsTo: 'what wait_for records for a session here (Delegation.waitFrom), from a session on the asking computer',
+    who: 'desk',
+    never: 'between-sessions',
+    fields: ['fromId', 'fromTitle', 'toId', 'reason', 'clear'],
+    check: (a) => all({ fromId: id(a, 'fromId'), fromTitle: text(200)(a, 'fromTitle'), toId: id(a, 'toId'), reason: optional(a, 'reason', text(WAIT_REASON_MAX)), clear: optional(a, 'clear', flag) }),
+  },
+  // Matt, 2026-11-29: "The orchestrator is the boss and should be able to rename things / compact / tweak".
+  'session.commands': {
+    mapsTo: 'what session_commands does for a session here (SessionControls.commandsFor): the Commands pane\'s list, Stop and Retry, the background Stop',
+    who: 'desk',
+    never: 'between-sessions',
+    fields: ['sessionId', 'by', 'action', 'commandId', 'reason'],
+    check: (a) => {
+      const refusal = commandRefusal(String(a.action ?? ''), typeof a.commandId === 'string' ? a.commandId : undefined);
+      if (refusal) return fail(refusal);
+      return all({ sessionId: id(a, 'sessionId'), by: sessionRef(a.by), action: oneOf(COMMAND_ACTIONS)(a, 'action'), commandId: optional(a, 'commandId', id), reason: optional(a, 'reason', text(CONTROL_REASON_MAX)) });
+    },
+  },
+  'session.unqueue': {
+    mapsTo: 'what take_back_messages does for a session here (SessionControls.takeBackFor): the queue\'s remove, for what that session queued',
+    who: 'desk',
+    never: 'between-sessions',
+    fields: ['fromId', 'fromTitle', 'toId'],
+    check: (a) => all({ fromId: id(a, 'fromId'), fromTitle: text(200)(a, 'fromTitle'), toId: id(a, 'toId') }),
+  },
 };
 
 /** Why a phone is refused an operation only a desktop may ask: its `NEVER_REMOTE` reason, or that it is not something Kestrel Connect does. */
@@ -568,6 +742,8 @@ export const NEVER_REMOTE: Readonly<Record<string, string>> = {
   'node.update': 'A worker node is updated from a desktop or its own terminal, not from a phone.',
   'node.settings': 'A worker node\'s settings are changed from a desktop, not from a phone.',
   'node.restart': 'A worker node is restarted from a desktop or its own terminal, not from a phone.',
+  delegate: DELEGATE_FROM_PHONE,
+  'between-sessions': BETWEEN_SESSIONS_FROM_PHONE,
 };
 
 /** Bypass is never chosen from another device (A8). */
@@ -594,6 +770,14 @@ export function checkRequest(raw: unknown): Checked<ConnectRequest> {
   return { ok: true, value: { op, args: value } as ConnectRequest };
 }
 
+/** The fields of `session.start` only a computer of the keyring may send: a delegated start's. */
+const DELEGATED_FIELDS = ['link', 'from', 'role', 'title'];
+/**
+ * The fields only a computer of the keyring may send: one session acting on another (`stop_session`, `restore_session`,
+ * `compact_session`). A phone asks these as the user, with none of them.
+ */
+const BY_FIELDS: Partial<Record<ConnectOp, readonly string[]>> = { 'session.stop': ['by', 'reason'], 'session.archive': ['by', 'reason'], 'session.compact': ['by'] };
+
 /** Which change a reply carries, if any: the mode is named apart from the model, effort and fast mode. */
 export function replyChanges(args: ConnectOpArgs['session.reply']): 'permission' | 'model' | null {
   if (args.permission !== undefined) return 'permission';
@@ -608,6 +792,8 @@ export function replyChanges(args: ConnectOpArgs['session.reply']): 'permission'
 export function checkRequestFrom(raw: unknown, desktop: boolean): Checked<ConnectRequest> {
   const op = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as { op?: unknown }).op : undefined;
   if (!desktop && isConnectOp(op) && deskOnly(op)) return fail(phoneRefusal(op));
+  if (!desktop && op === 'session.start' && DELEGATED_FIELDS.some((k) => k in ((raw as { args?: object }).args ?? {}))) return fail(DELEGATE_FROM_PHONE);
+  if (!desktop && isConnectOp(op) && BY_FIELDS[op]?.some((k) => k in ((raw as { args?: object }).args ?? {}))) return fail(BETWEEN_SESSIONS_FROM_PHONE);
   const checked = checkRequest(raw);
   if (!checked.ok || desktop || checked.value.op !== 'session.reply') return checked;
   const change = replyChanges(checked.value.args);

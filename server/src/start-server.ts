@@ -26,6 +26,7 @@ import { scriptedAdapter } from './agents/scripted.ts';
 import { titleProviders } from './agents/title-providers.ts';
 import { createKestrelServer } from './http.ts';
 import { computerName, nodeClones, startConnect } from './connect/link/start.ts';
+import { wireElsewhere } from './delegate-elsewhere/wire.ts';
 import { ProjectMirror } from './project-clone/mirror.ts';
 import { NodeProjectPrefsStore } from './project-clone/prefs.ts';
 import { NodePusher } from './runtime/node-push.ts';
@@ -70,6 +71,7 @@ import { sampleBackgroundTasks, sampleCommands, seedFakeWorkspace } from './seed
 import { makeDemoProjects, makeStoryProjects, seedDemoExtras } from './seed-demo.ts';
 import { seedStory } from './seed-story.ts';
 import { seedSidebar } from './seed-sidebar.ts';
+import { RELEASE_TRY, seedRelease } from './seed-release.ts';
 import { LOOPBACK_HOST, newLaunchToken, sessionToken } from './security.ts';
 import { mcpUrl } from './kestrel-mcp.ts';
 import { previewStartComputers, seedAccountPreview } from './seed-account.ts';
@@ -135,6 +137,9 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   // KESTREL_DEMO_SCENE=tickets (`pnpm demo --tickets`) is the demo in a store of its own, for showing
   // tickets: the sample tracker's sprint (tickets/sources/fake.ts), which every fake run but the story
   // and sidebar scenes lists once tickets are turned on. This scene starts with them on.
+  // KESTREL_DEMO_SCENE=release (`pnpm demo --release`) is the demo with this release's sidebar changes laid
+  // out to try by hand (seed-release.ts): unread delegate trees, a project with 64 sessions, five workstreams.
+  const releaseDemo = demo && env.KESTREL_DEMO_SCENE === 'release';
   const sidebarDemo = demo && env.KESTREL_DEMO_SCENE === 'sidebar';
   const storyReviews = demo && env.KESTREL_DEMO_SCENE === 'story-reviews';
   const story = storyReviews || (demo && env.KESTREL_DEMO_SCENE === 'story');
@@ -158,6 +163,10 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   await workspace.adoptEarlierDelegates();
   const seeded = fake && (await db.isEmpty());
   if (seeded && sidebarDemo) await seedSidebar(db, dataDir);
+  else if (seeded && releaseDemo) {
+    await seedRelease(db, dataDir);
+    console.log(`[kestrel] release demo, what to try:\n${RELEASE_TRY.map((line) => `  - ${line}`).join('\n')}`);
+  }
   else if (seeded && story) await seedStory(workspace, makeStoryProjects(dataDir));
   else if (seeded) await seedFakeWorkspace(workspace, demo ? makeDemoProjects(dataDir) : {});
   // KESTREL_SCRIPTED_AGENT=1 (with fake data only) puts a scripted stand-in behind "Claude", for
@@ -174,7 +183,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   // Kestrel's own MCP servers: definitions in the database, secret values sealed like the tracker keys (mcp-servers/).
   const mcpServers = new McpServerStore(db, vaultKey ? sealedSecrets(join(dataDir, PROTECTED_FILES.mcpSealed), vaultKey) : plainSecrets(join(dataDir, PROTECTED_FILES.mcpPlain)));
   const runtime = new SessionRuntime(workspace, options.adapters ?? (scripted ? { claude: scriptedAdapter() } : { claude: claudeAdapter(), codex: codexAdapter(), opencode: opencodeAdapter({ dataDir }) }), dataDir, { window: { kind, name: here }, titleProviders: titles, suggestions: { settings: db, testKinds: scripted }, git: { settings: db, username: fake ? sampleUsername : undefined }, projectEdits: { settings: db }, knowledge: { settings: db }, remoteStarts: { settings: db }, startBase: { settings: db }, projectScripts: { settings: db }, projectEnv: { settings: db }, mcpServers, savedActions: { settings: db }, gitDefaults: { settings: db }, notifications: { settings: db }, cleanup: { settings: db }, whoDoesWhat: { settings: db }, keepAwake: { settings: db }, commandsKept: { settings: db }, planUsage: { settings: db }, openIn: { settings: db }, sandboxAllow: { settings: db }, commitSigning: { settings: db }, crashReports: { settings: db }, reviewPrefs: { settings: db }, colours: { settings: db }, reviewing: fake ? null : reviewingComments(), ...(fake ? { reviewRunner: async () => ({ stdout: '' }) } : {}) });
-  if (demo && seeded && !story && !sidebarDemo) await seedDemoExtras(workspace, runtime.savedActions);
+  if (demo && seeded && !story && !sidebarDemo && !releaseDemo) await seedDemoExtras(workspace, runtime.savedActions);
   // SAMPLE: with fake data, one running session shows background work left running (seed.ts).
   if (fake && !story && !sidebarDemo) {
     const sample = sampleBackgroundTasks(Date.now());
@@ -243,6 +252,12 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
     saveDismissed: (keys) => void db.putSetting(REVIEW_DISMISSED_KEY, JSON.stringify(keys)).catch((error: unknown) => console.error('[kestrel] could not store the dismissed reviews', error)),
     order: storedReviewOrder ?? [],
     saveOrder: (order) => void db.putSetting(REVIEW_ORDER_KEY, JSON.stringify(order)).catch((error: unknown) => console.error('[kestrel] could not store the review order', error)),
+  });
+  // Colours and the review requests dismissed are parts of the account's arrangement (arrangement-store.ts): a change of
+  // either here travels, and the account's are taken here, as groups and tags are.
+  workspace.arrangement.attach({
+    colours: { current: () => runtime.colours.current(), take: async (next) => void (await runtime.colours.take(next)), onChange: (listener) => runtime.colours.onChange((_c, own) => own && listener()) },
+    dismissed: { current: async () => reviewRequests.dismissedNow(), take: async (next) => reviewRequests.takeDismissed(next), onChange: (listener) => reviewRequests.onDismiss(listener) },
   });
   // Settings → Git → Review requests: off, listed, or started on their own, and in which projects.
   const reviewPrefs = runtime.reviewPrefs;
@@ -364,6 +379,8 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
     : () => undefined;
   // The agent's set-up tools read and run the same checklist as the page (onboarding.md 18.14).
   runtime.useSetupSteps(connect.steps);
+  // Work delegated to the account's other computers, and their children's reports back (delegate-elsewhere/).
+  const unwireElsewhere = wireElsewhere(runtime, workspace, connect);
   // A worker node names itself, as other devices see it, when it says an agent cannot run there (runtime/agent-trouble.ts).
   runtime.nameAgentsBy(() => connect.view().computerName || here);
   // What's new: the notes shipped with this copy (the repository's whats-new/ from a checkout; the shell
@@ -469,6 +486,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
           unfollowName();
           settingsOfNode?.close();
         }],
+        ['delegate-elsewhere', () => unwireElsewhere()],
         ['connect', () => connect.close()],
         ['http', () => app.close()],
         ['store', () => db.close()],

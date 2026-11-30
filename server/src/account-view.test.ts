@@ -208,12 +208,10 @@ describe('a remote session over HTTP', () => {
   });
 
   test.each([
-    ['PATCH', '/api/sessions/r1', { title: 'x' }],
     ['DELETE', '/api/sessions/r1', undefined],
     ['POST', '/api/sessions/r1/reply', { text: 'x' }],
     ['POST', '/api/sessions/r1/stop', undefined],
     ['POST', '/api/sessions/r1/fork', {}],
-    ['POST', '/api/sessions/r1/tags', { tag: 'x' }],
     ['GET', '/api/sessions/r1/files', undefined],
     ['GET', '/api/sessions/r1/git', undefined],
     ['POST', '/api/archive', { kind: 'session', id: 'r1' }],
@@ -223,6 +221,24 @@ describe('a remote session over HTTP', () => {
     expect(answer.status).toBe(409);
     expect(await answer.json()).toEqual({ error: 'This session runs on Mac mini. That can only be done there.' });
     expect((await ws.view()).sessions.map((s) => s.title)).toEqual(['Own', 'R1']);
+  });
+
+  test('it is renamed, tagged and moved into a group here, with nothing asked of its computer (the arrangement)', async () => {
+    const { ws, call } = await served();
+    const group = await ws.addGroup('Launch');
+    expect((await call('PATCH', '/api/sessions/r1', { title: 'Named here' })).status).toBe(204);
+    expect(await (await call('POST', '/api/sessions/r1/tags', { tag: 'PLAT-1' })).json()).toEqual({ tags: ['PLAT-1'] });
+    expect(await (await call('POST', '/api/sessions/r1/move', { groupId: group.id })).json()).toEqual({ moved: ['r1'] });
+    const view = await ws.view();
+    const r1 = view.sessions.find((s) => s.id === 'r1')!;
+    expect([r1.title, r1.tags, r1.groupId]).toEqual(['Named here', ['PLAT-1'], group.id]);
+    expect(view.trees[group.id]!.map((n) => n.sessionId)).toEqual(['r1']);
+    expect(view.trees.ungrouped!.map((n) => n.sessionId)).toEqual(['own']);
+    expect(await (await call('DELETE', '/api/sessions/r1/tags/plat-1')).json()).toEqual({ tags: [] });
+    expect((await call('POST', '/api/sessions/r1/move', { groupId: 'nope' })).status).toBe(400);
+    // Archived with its group: out of sight with it.
+    await ws.setArchived('group', group.id, true);
+    expect((await ws.view()).archived.sessions.map((s) => s.id)).toContain('r1');
   });
 
   test('a project only another computer has is listed, and starting, renaming or archiving it here is refused with the reason', async () => {

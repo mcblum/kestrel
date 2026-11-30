@@ -15,6 +15,7 @@
 import type { Link, LinkKind, Workstream, WorkstreamStatus } from '../model.ts';
 import type { AccountHead, Machine } from './machines.ts';
 import { shownWorkstreams, WORKSTREAM_NAME_MAX, WORKSTREAM_OBJECTIVE_MAX } from './workstreams.ts';
+import { isElsewhereLink } from './delegate-elsewhere.ts';
 
 /** How a session was started, as its head says it: the session that started it and how. */
 export interface HeadLink {
@@ -41,10 +42,14 @@ const obj = (value: unknown): Record<string, unknown> | null => (typeof value ==
 const id = (value: unknown): string | null => (typeof value === 'string' && value.length > 0 && value.length <= 200 ? value : null);
 const time = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null);
 
-/** The link that started `sessionId`, as its head says it: none when it was not started by a session, or its parent's head is not published. */
-export function headLinkOf(sessionId: string, links: readonly Pick<Link, 'parentId' | 'childId' | 'kind'>[], published: ReadonlySet<string>): HeadLink | null {
+/**
+ * The link that started `sessionId`, as its head says it: none when it was not started by a session, or its parent's
+ * head is not published. A parent on another computer (a delegated start, shared/delegate-elsewhere.ts) is published
+ * there, so its link is said.
+ */
+export function headLinkOf(sessionId: string, links: readonly (Pick<Link, 'parentId' | 'childId' | 'kind'> & { id?: string })[], published: ReadonlySet<string>): HeadLink | null {
   const link = links.find((l) => l.childId === sessionId);
-  return link && published.has(link.parentId) ? { parentId: link.parentId, kind: link.kind } : null;
+  return link && (published.has(link.parentId) || (link.id !== undefined && isElsewhereLink({ id: link.id }))) ? { parentId: link.parentId, kind: link.kind } : null;
 }
 
 /** The workstream `sessionId` is in, as its head says it: only its sessions whose heads are published. None when it is in none. */
@@ -112,6 +117,9 @@ export function remoteWorkstreams(heads: readonly Pick<AccountHead, 'id' | 'runs
 }
 
 /** Why a workstream another computer holds is not changed from here (renamed, completed, archived, deleted, its sessions moved). Null for one of this computer's. */
+/** `remoteWorkstreamRefusal` in a few words, for a dimmed menu item: "on Mac mini". */
+export const remoteWorkstreamShort = (w: Pick<Workstream, 'heldOn'>): string | null => (w.heldOn ? `on ${w.heldOn.name}` : null);
+
 export function remoteWorkstreamRefusal(w: Pick<Workstream, 'name' | 'heldOn'>): string | null {
   return w.heldOn ? `“${w.name}” is on ${w.heldOn.name}, so it can only be changed there.` : null;
 }

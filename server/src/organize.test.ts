@@ -152,6 +152,54 @@ describe.each([
       expect(await pins()).toEqual(['project:bellbird', 'session:in', 'session:p']);
     });
 
+    test('remembers when each was taken off and when the order was set, for the account’s merge', async () => {
+      const own: boolean[] = [];
+      ws.onPinsChange((mine) => own.push(mine));
+      await ws.setPinned('session', 'p', true);
+      await ws.setPinned('project', 'platform', true);
+      const before = await ws.pinsState();
+      expect(before.orderAt).toBe(0);
+      await ws.setPinOrder([{ kind: 'project', id: 'platform' }, { kind: 'session', id: 'p' }]);
+      expect((await ws.pinsState()).orderAt).toBeGreaterThan(0);
+      await ws.setPinned('session', 'p', false);
+      const pinnedAt = before.pins.find((x) => x.kind === 'session')!.pinnedAt;
+      expect((await ws.pinsState()).unpinned['session:p']).toBeGreaterThan(pinnedAt);
+      // Archiving takes a pin off the same way.
+      await ws.setArchived('project', 'platform', true);
+      expect(Object.keys((await ws.pinsState()).unpinned).sort()).toEqual(['project:platform', 'session:p']);
+      // Pinned again: the unpin is forgotten, and the pin is later than it.
+      await ws.setArchived('project', 'platform', false);
+      await ws.setPinned('session', 'p', true);
+      const after = await ws.pinsState();
+      expect(after.unpinned['session:p']).toBeUndefined();
+      expect(after.pins.find((x) => x.id === 'p')!.pinnedAt).toBeGreaterThan(before.unpinned['session:p'] ?? 0);
+      expect(own.every(Boolean)).toBe(true);
+    });
+
+    test('takes the account’s pins as they are, telling the windows but not as a change made here', async () => {
+      const g = await ws.addGroup('Launch', { id: 'g' });
+      await ws.setPinned('group', g.id, true);
+      await ws.setPinned('session', 'p', true);
+      const heard: boolean[] = [];
+      ws.onPinsChange((mine) => heard.push(mine));
+      const next = { pins: [{ kind: 'project' as const, id: 'bellbird', pinnedAt: 50 }, { kind: 'group' as const, id: 'g', pinnedAt: 1 }], unpinned: { 'session:p': 60 }, orderAt: 70 };
+      await ws.takePins(next);
+      expect(await pins()).toEqual(['project:bellbird', 'group:g']);
+      expect(await ws.pinsState()).toEqual(next);
+      expect(heard).toEqual([false]);
+      // The same again: nothing changes, nobody is told.
+      await ws.takePins(await ws.pinsState());
+      expect(heard).toEqual([false]);
+    });
+
+    test('pins kept before they were the account’s count as ordered when the last was pinned', async () => {
+      await db.putPin({ kind: 'session', id: 'p', pinnedAt: 10 });
+      await db.putPin({ kind: 'project', id: 'bellbird', pinnedAt: 20 });
+      expect((await ws.pinsState()).orderAt).toBe(20);
+      await ws.setPinned('project', 'bellbird', false);
+      expect((await ws.pinsState()).orderAt).toBe(20);
+    });
+
     test('a pin inside an archived project is out of sight until the project is restored', async () => {
       await ws.addSession({ id: 'in', title: 'In', agent: 'claude', startedIn: 'platform', state: 'done' });
       await ws.setPinned('session', 'in', true);

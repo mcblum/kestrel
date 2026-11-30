@@ -10,6 +10,8 @@ import { NOTE_MAX } from '../../shared/notes.ts';
 import { AGENT_TITLE_MAX } from '../../shared/agent-title.ts';
 import { WAIT_REASON_MAX } from '../../shared/waits.ts';
 import { ARCHIVE_REASON_MAX } from '../../shared/session-archive.ts';
+import { STOP_REASON_MAX } from '../../shared/delegate-elsewhere.ts';
+import { COMMAND_ACTIONS, COMMANDS_LISTED_MAX, CONTROL_REASON_MAX } from '../../shared/session-controls.ts';
 import { IMPORTED_FILE_MAX, IMPORTED_PAGE, IMPORTED_READ_DEFAULT, IMPORTED_READ_MAX, IMPORTED_REASON_MAX, IMPORTED_WORDS_MAX } from '../../shared/imported-sorting.ts';
 import { loadsWithSession, type KestrelToolHost, type ToolResult } from '../types.ts';
 import { KESTREL_SERVER } from './map.ts';
@@ -26,6 +28,10 @@ const titleField = z
   .describe(`Always give one: what this part is, in a few words, as the user reads it in the sidebar, e.g. "Terraform: Cognito OAuth client". Name the part; do not repeat the ticket key or paste an address. At most ${AGENT_TITLE_MAX} characters. Tasks of one call need different titles.`);
 const project = z.string().describe('A registered project: its name or the path of one of its directories. See list_projects; add a folder that is not there with add_project first.');
 const folder = z.string().optional().describe("For a project with several directories: which one, by name or path. Defaults to the project's default directory (or the one whose path you gave as project).");
+const machineField = z
+  .string()
+  .optional()
+  .describe("Run it on another computer of the user's account, by its name as list_projects shows it (for example when the project's instructions say to run tests there). Leave it out to run it on this computer. For your own project, Kestrel first commits your changed files on your branch and pushes it, and the session there starts from that commit; when it finishes you are told, with the branch and commit of its work. If that computer cannot take it, the task is refused with the reason and nothing runs here instead: then decide yourself, for example by doing it here.");
 
 const reply = (result: ToolResult) => ({
   ...(result.isError ? { isError: true } : {}),
@@ -49,7 +55,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
     name: KESTREL_SERVER,
     version: '0.2.0',
     tools: [
-      tool('list_projects', 'List the projects registered in Kestrel: name, its directories (path, and whether each is a git repository), and the default directory\'s path. Use it to see where work may happen. On a worker node it then lists the account\'s projects not cloned there yet (cloned: false, with a note saying when or why not); naming one to handoff, delegate, spawn or move_to_project clones it first.', {}, () =>
+      tool('list_projects', 'List the projects registered in Kestrel: name, its directories (path, and whether each is a git repository), and the default directory\'s path. Use it to see where work may happen. On a worker node it then lists the account\'s projects not cloned there yet (cloned: false, with a note saying when or why not); naming one to handoff, delegate, spawn or move_to_project clones it first. With other computers in the account, each project says which of them have it (or would clone it) and which take work now (`computers`), and the projects only other computers have are listed after (`here: false`): name one of those computers as `machine` in delegate or spawn to run work there.', {}, () =>
         guarded(async () => ({ text: JSON.stringify(await host.listProjects()) })),
       ),
       tool(
@@ -77,7 +83,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
         'delegate',
         'You need work done in ONE OR MORE sessions of their own, in other projects or your own, and you carry on afterwards. Kestrel starts one new session per task (each in its own worktree), and you stay as the orchestrator: you will be told when each finishes. It is how a change to a file in another registered project gets made, even a small one: you do not edit another project from here. Also use it whenever the user asks you to delegate, even to a single project, and whenever you need the result to continue or report back. A file in no registered project you edit yourself instead. When the tasks reach a project other than yours, Kestrel also makes a workstream that lists you and them in one place for the user; give it a name and an objective. Give every task a short title naming its part (the user tells the sessions apart by it in the sidebar), each different. Needs the user\'s approval. At most 5 tasks.',
         {
-          tasks: z.array(z.object({ project, folder, title: titleField, brief: z.string().describe('A self-contained brief for that project.'), agent: agentField, role: roleField })).describe('One entry per session to start: usually one per project.'),
+          tasks: z.array(z.object({ project, folder, title: titleField, brief: z.string().describe('A self-contained brief for that project.'), agent: agentField, role: roleField, machine: machineField })).describe('One entry per session to start: usually one per project.'),
           name: z.string().optional().describe('A short name for the whole piece of work, two to four words, from what the user asked for (e.g. "Invoice export"). The user can change it.'),
           objective: z.string().optional().describe('One or two sentences: what the work as a whole is meant to achieve.'),
         },
@@ -86,7 +92,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       tool(
         'spawn',
         'Start an UNRELATED new session in a project: a separate task, not part of your own work. It is not linked to you. Give it a short title naming the task. Needs the user\'s approval.',
-        { project, folder, title: titleField, brief: z.string().describe('A self-contained brief.'), agent: agentField, role: roleField },
+        { project, folder, title: titleField, brief: z.string().describe('A self-contained brief.'), agent: agentField, role: roleField, machine: machineField },
         (args) => guarded(() => host.spawn(args)),
       ),
       tool(
@@ -137,6 +143,56 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
           reason: z.string().optional().describe(`Why, in a few words the user reads beside it (at most ${ARCHIVE_REASON_MAX} characters).`),
         },
         (args) => guarded(() => host.archiveSession(args)),
+      ),
+      tool(
+        'stop_session',
+        'Stop the running turn of a session you started (delegate, handoff, spawn by link) or one in a workstream you lead, here or on another computer of the account, as the user\'s Stop button does: say why in a few words, which the user reads in that session. Its conversation and worktree stay; send it work with ask_session to carry on. The sessions under it keep running. Any other session is refused (tell the user; they can stop it), and so is one that is not running a turn.',
+        {
+          session: z.string().describe('The id of the session to stop, as session_status gives it.'),
+          reason: z.string().describe(`Why, in a few words the user reads in that session (at most ${STOP_REASON_MAX} characters).`),
+        },
+        (args) => guarded(() => host.stopSession(args)),
+      ),
+      tool(
+        'rename_session',
+        `Rename a session you started (delegate, handoff, spawn by link) or one in a workstream you lead, here or on another computer of the account, as the user's rename does: the new title is what the user reads in the sidebar, a few words naming the part (at most ${AGENT_TITLE_MAX} characters, not only a ticket key, no address). That session's conversation says you renamed it. Any other session, and this one, is refused (tell the user; they can rename it).`,
+        {
+          session: z.string().describe('The id of the session to rename, as session_status gives it.'),
+          title: z.string().describe(`The new title, a few words (at most ${AGENT_TITLE_MAX} characters).`),
+        },
+        (args) => guarded(() => host.renameSession(args)),
+      ),
+      tool(
+        'restore_session',
+        'Bring back a session you started, or one in a workstream you lead, that was archived, as the user\'s Restore does: it returns to the sidebar with the sessions its archive took along. Nothing is started; send it work with ask_session. Any other session is refused (tell the user).',
+        {
+          session: z.string().describe('The id of the archived session to restore.'),
+          reason: z.string().optional().describe(`Why, in a few words the user reads in that session (at most ${CONTROL_REASON_MAX} characters).`),
+        },
+        (args) => guarded(() => host.restoreSession(args)),
+      ),
+      tool(
+        'compact_session',
+        'Compact the conversation of a session you started, or one in a workstream you lead, as the user\'s Compact does: its agent summarizes it as a turn of its own, so it has room to go on. Refused while it cannot be (it is working, a card waits on the user, or its agent cannot compact), with the reason. Any other session is refused (tell the user).',
+        { session: z.string().describe('The id of the session to compact.') },
+        (args) => guarded(() => host.compactSession(args)),
+      ),
+      tool(
+        'session_commands',
+        `The commands of a session you started, or one in a workstream you lead, as its Commands pane shows them. action "list": its commands, newest first (at most ${COMMANDS_LISTED_MAX}), each with id, what, status and whether it runs in the background. "stop": stop one (command is its id). "retry": run one again, as the pane's Retry does. "stop_background": stop all the work it left running in the background. The user reads in that session what you stopped or retried, and why when you say. Any other session is refused (tell the user).`,
+        {
+          session: z.string().describe('The id of the session.'),
+          action: z.enum(COMMAND_ACTIONS).describe('list, stop, retry or stop_background.'),
+          command: z.string().optional().describe('For stop and retry: the command\'s id, as list gives it.'),
+          reason: z.string().optional().describe(`Why, in a few words the user reads in that session (at most ${CONTROL_REASON_MAX} characters).`),
+        },
+        (args) => guarded(() => host.sessionCommands(args)),
+      ),
+      tool(
+        'take_back_messages',
+        'Take back what you sent a session (ask_session, send_note) that is still queued there, not yet given to it: it will not get them, and you are not told about a turn you no longer asked for. What was already delivered cannot be taken back; send a note instead. Works for any session you queued a message to, here or on another computer.',
+        { session: z.string().describe('The id of the session you sent the message to.') },
+        (args) => guarded(() => host.takeBackMessages(args)),
       ),
       tool(
         'show_widget',

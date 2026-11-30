@@ -31,6 +31,7 @@ import { initialTabs } from '@kestrel/server/tabs';
 import { DEFAULT_REMEMBERED } from '@kestrel/server/sticky-controls';
 import { EMPTY_SIDEBAR } from '@kestrel/server/sidebar';
 import type { TabsView } from './tabsStore.ts';
+import type { TagRemoval } from '@kestrel/server/tags';
 import type { SimulatorState } from './simulatorStore.ts';
 /** The reason given when the server predates a route. */
 export const RESTART_REASON = 'restart Kestrel to load this';
@@ -601,6 +602,10 @@ export const simulatorSocket = featureSocket('sim-');
 export const importSocket = featureSocket('import-');
 /** A project's instructions or files changed (`project-material`; data/projectMaterial.ts reads its tabs again). */
 export const projectMaterialSocket = featureSocket('project-material');
+/** The account's sidebar orders, taken from another computer (`sidebar-orders`; tabsStore.ts holds them). */
+export const sidebarOrdersSocket = featureSocket('sidebar-orders');
+/** Settings → Colours, changed here or taken from the account (`colours`; colours.ts holds them). */
+export const coloursSocket = featureSocket('colours');
 const handlerFor = (type: unknown) => (typeof type === 'string' ? [...socketHandlers].find(([prefix]) => type.startsWith(prefix))?.[1] : undefined);
 function sendWatch(type: 'watch' | 'unwatch', sessionId: string) {
   if (socketRef?.readyState === WebSocket.OPEN) socketRef.send(JSON.stringify({ type, sessionId }));
@@ -800,6 +805,15 @@ export const actions = {
     if (done && announce && keys.length > 0) toasts.show(`${dismissed ? 'Dismissed' : 'Restored'} ${counted(keys.length, 'review request')}`, () => actions.dismissReviews(keys, !dismissed, false));
     return done;
   },
+  /**
+   * Mark sessions read, or unread again, in the one seen record. `announce`: marking several at once says so in a
+   * toast whose Undo marks exactly those unread again (a session row's Mark as read, which takes along what is under it).
+   */
+  markSessionsSeen: async (sessionIds: readonly string[], seen: boolean, announce = false) => {
+    const done = await act(() => call('/api/seen', { method: 'POST', body: JSON.stringify(seen ? { sessionIds } : { sessionIds, unread: true }) }));
+    if (done && announce && sessionIds.length > 1) toasts.show(`Marked ${counted(sessionIds.length, 'session')} as ${seen ? 'read' : 'unread'}`, () => actions.markSessionsSeen(sessionIds, !seen));
+    return done;
+  },
   /** Mark review requests read, or unread again. The server's push says which are new. */
   /** `announce`: say so in a toast with Undo, for a deliberate marking of several at once (not one, and not for opening a request, which reads it). */
   markReviewsSeen: async (keys: string[], seen: boolean, announce = false) => {
@@ -868,6 +882,21 @@ export const actions = {
   /** Adding a tag or taking one off shows on the session and needs no toast. */
   addTag: (id: string, tag: string) => act(() => call(`/api/sessions/${encodeURIComponent(id)}/tags`, { method: 'POST', body: JSON.stringify({ tag }) })),
   removeTag: (id: string, tag: string) => act(() => call(`/api/sessions/${encodeURIComponent(id)}/tags/${encodeURIComponent(tag)}`, { method: 'DELETE' })),
+  /**
+   * Rename a tag on every session that has it, in one action (tag-actions.ts); onto another tag's name, the two merge.
+   * A rename shows where it was done and gets no toast. True when it was done.
+   */
+  renameTagEverywhere: async (tag: string, name: string): Promise<boolean> => {
+    if (name === tag) return false;
+    return (await act(() => call(`/api/tags/${encodeURIComponent(tag)}`, { method: 'PATCH', body: JSON.stringify({ name }) }))) !== undefined;
+  },
+  /** Take a tag off every session that has it, with a toast whose Undo puts it back on exactly those (`putTagBack`). */
+  removeTagEverywhere: async (tag: string) => {
+    const removed = await act(() => call<TagRemoval>(`/api/tags/${encodeURIComponent(tag)}`, { method: 'DELETE' }));
+    if (removed) toasts.show(`Removed the tag “${removed.tag}” from ${counted(removed.sessionIds.length, 'session')}`, () => actions.putTagBack(removed));
+  },
+  /** Undo of Remove tag: the same action the other way, on exactly the sessions it was taken from, with its colour and place. Not announced. */
+  putTagBack: (removed: TagRemoval) => act(() => call(`/api/tags/${encodeURIComponent(removed.tag)}`, { method: 'POST', body: JSON.stringify({ sessionIds: removed.sessionIds, colour: removed.colour, place: removed.place }) })),
   /** Renaming is seen where it was typed and says nothing more (Matt, 2026-11-28). */
   renameSession: (id: string, title: string): Promise<unknown> => act(() => call(`/api/sessions/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ title }) })),
   renameProject: (id: string, name: string): Promise<unknown> => act(() => call(`/api/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) })),

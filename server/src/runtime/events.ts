@@ -167,6 +167,8 @@ async function turnEnded(host: EventHost, id: string, rec: Live, reason: 'comple
   await host.upkeep.flush(id, rec);
   releaseWaiters(rec);
   if (reason !== 'stopped') await host.delegation.onChildState(id, 'done', '');
+  // Stopped by another session (`stop_session`): whoever the turn was news for hears it was stopped, and why.
+  else await host.delegation.onStopped(id);
   if (end === 'complete') host.turnComplete(id);
   host.turnOver(id);
   await awaitOwnCards(host, id, rec);

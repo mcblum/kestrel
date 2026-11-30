@@ -141,6 +141,36 @@ export function toggleCollapsed(prefs: SidebarPrefs, key: string): SidebarPrefs 
   return { ...prefs, collapsed: prefs.collapsed.includes(key) ? prefs.collapsed.filter((k) => k !== key) : [...prefs.collapsed, key] };
 }
 
+/**
+ * One step of the way to a row of the sidebar, for `unfoldPath`: a section, a project, a group, a session with sessions
+ * under it, or a workstream, as `kind:id`. Several steps may be joined with `|` into one path string.
+ */
+export type PathKind = 'section' | 'project' | 'group' | 'session' | 'workstream';
+export const pathStep = (kind: PathKind, id: string): string => `${kind}:${id}`;
+
+/**
+ * The prefs with every row on the way open (Matt, 2026-11-29: a chevron in the path that keeps the session in front in
+ * sight opens that row and everything above it). Each fold is stored as the sidebar stores it: a section, a group, a
+ * session's or workstream's rows are open while their key is NOT in `collapsed`; a project is open while `open:<id>`
+ * IS. The same prefs when everything was open already.
+ */
+export function unfoldPath(prefs: SidebarPrefs, path: readonly string[]): SidebarPrefs {
+  const remove = new Set<string>();
+  const add: string[] = [];
+  for (const step of path.flatMap((p) => p.split('|')).filter(Boolean)) {
+    const at = step.indexOf(':');
+    const kind = step.slice(0, at) as PathKind;
+    const id = step.slice(at + 1);
+    if (kind === 'project') add.push(`open:${id}`);
+    else if (kind === 'section' || kind === 'group') remove.add(id);
+    else if (kind === 'session' || kind === 'workstream') remove.add(`${kind}:${id}`);
+  }
+  const kept = prefs.collapsed.filter((k) => !remove.has(k));
+  const added = add.filter((k) => !kept.includes(k));
+  if (kept.length === prefs.collapsed.length && added.length === 0) return prefs;
+  return { ...prefs, collapsed: [...kept, ...new Set(added)] };
+}
+
 /** The prefs with completed workstreams listed if they were left out, left out if they were listed. Left out is stored as no flag. */
 export function toggleShowCompleted(prefs: SidebarPrefs): SidebarPrefs {
   const { showCompleted, ...rest } = prefs;

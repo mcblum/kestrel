@@ -1,5 +1,6 @@
 // Things the user can do from a shortcut, a menu, or the Electron app menu. One place, so the
 // page and the native menu can never disagree.
+import { tagRenameKey } from './labels.ts';
 import { bindingOf, handleArrowNavKey, commandFor, browserNavCommand } from '@kestrel/server/shortcuts';
 import { goBack, goForward } from './navHistory.ts';
 import { isMac, shortcuts } from './shortcuts.ts';
@@ -174,6 +175,13 @@ export async function runMenuAction(action: MenuAction, newTab = false): Promise
     case 'open-tag':
       openView({ kind: 'tag', id: action.tag }, newTab);
       return;
+    case 'rename-tag':
+      revealSidebar();
+      actions.startRename(tagRenameKey(action.tag));
+      return;
+    case 'remove-tag':
+      await actions.removeTagEverywhere(action.tag);
+      return;
     case 'rename':
       // Named in its own sidebar row, not in a dialog; from a page's … menu the sidebar may be hidden or a rail.
       revealSidebar();
@@ -221,6 +229,9 @@ export async function runMenuAction(action: MenuAction, newTab = false): Promise
     }
     case 'mark-unread':
       tabActions.setUnread(action.sessionId, action.unread);
+      return;
+    case 'mark-read':
+      await actions.markSessionsSeen(action.sessionIds, true, true);
       return;
     case 'set-autopilot':
       await setSessionAutopilot(action.sessionId, { on: action.on, ...(action.merge === undefined ? {} : { merge: action.merge }), ...(action.watch === undefined ? {} : { watch: action.watch }) });

@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { Onboarding } from './onboarding/setup.ts';
 import { addTag, parseTag, removeTag } from './shared/tags.ts';
 import { isPermutation, pinKey, storedPinOrder, visiblePins, type PinRef } from './shared/pins.ts';
+import { asPinsState, samePins, type PinsState } from './shared/account-pins.ts';
 import { DelegationLimitsPrefs, limitMessage } from './limits.ts';
 import { ReviewRoundsPrefs } from './review-rounds.ts';
 import { handoffChain, subtreeIds } from './tree.ts';
@@ -26,8 +27,10 @@ import { Refused } from './refused.ts';
 import { SeenStore } from './seen.ts';
 import { AccountReplica, machineCards } from './account-replica.ts';
 import { withRemote } from './account-view.ts';
+import { limitsOver, parentLinks, waitsElsewhere, withChild, withChildrenElsewhere, withoutChild, type ChildElsewhere, type ElsewhereRecord } from './shared/delegate-elsewhere.ts';
 import { AccountProjects, heldProjects } from './account-projects.ts';
 import { AccountOffers } from './account-offers.ts';
+import { ArrangementStore } from './arrangement-store.ts';
 import { RepoKeys } from './repo-keys.ts';
 import { ProjectMaterial } from './project-material/material.ts';
 import { deriveState, trailFor, withoutArchived } from './workspace-derive.ts';
@@ -35,7 +38,7 @@ import { checkLimits, checkLive, copyTags, EMPTY_DETAIL, importedRecord, insertS
 import * as settings from './workspace-settings.ts';
 import type { AutopilotRecord } from './shared/autopilot.ts';
 import { readFailures, withFailures, type ImportFailure } from './shared/import-failures.ts';
-import type { Agent, ChatMessage, Group, Link, PinKind, Project, RequestLink, Session, SessionDetail, SessionRequestLink, SessionSettings, SessionState, SessionWait, WorkstreamStatus, WorkspaceState, Workstream } from './model.ts';
+import type { Agent, ChatMessage, Group, Link, Pin, PinKind, Project, RequestLink, Session, SessionDetail, SessionRequestLink, SessionSettings, SessionState, SessionWait, WorkstreamStatus, WorkspaceState, Workstream } from './model.ts';
 import type { Persistence, StoredDetail } from './persistence/types.ts';
 
 export { Refused, deriveState, withoutArchived };
@@ -49,6 +52,24 @@ export type { FiledBefore } from './shared/import-runs.ts';
 /** Continued in Kestrel since it was imported: an ordinary session, which Undo of the import leaves. */
 /** Where the import failures are kept (shared/import-failures.ts). */
 const IMPORT_FAILURES = 'import-failures';
+/** When this computer's pins were taken off and its order last set by hand, for the account's merge (shared/account-pins.ts). */
+const PIN_TIMES_KEY = 'pins-times';
+type PinTimes = Pick<PinsState, 'unpinned' | 'orderAt'>;
+/**
+ * The times as stored. Pins kept before they were the account's have none: their order counts as set when the last of
+ * them was pinned, so a computer's order from before is not lost to one that never had any.
+ */
+const pinTimesOf = (json: string | null, pins: readonly Pin[]): PinTimes => {
+  if (json === null) return { unpinned: {}, orderAt: Math.max(0, ...pins.map((p) => p.pinnedAt)) };
+  let raw: unknown = null;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    raw = null;
+  }
+  const { unpinned, orderAt } = asPinsState(raw);
+  return { unpinned, orderAt };
+};
 const wasContinued = (s: Session): boolean => s.importedFrom?.continuedAt !== undefined;
 
 export class Workspace {
@@ -65,6 +86,8 @@ export class Workspace {
   readonly accountProjects: AccountProjects;
   /** What the account's other machines offer for a new session (account-offers.ts), pushed to the windows. */
   readonly accountOffers: AccountOffers;
+  /** The account's arrangement as this computer holds it (arrangement-store.ts): groups, tags, titles, orders, colours, dismissals. */
+  readonly arrangement: ArrangementStore;
   /** Each project's instructions and what is said about its files (project-material/material.ts); not in the state a window is sent. */
   readonly projectMaterial: ProjectMaterial;
   /** Which repositories each project is, as every computer of the account names them. */
@@ -86,6 +109,9 @@ export class Workspace {
     this.account = new AccountReplica(db, () => this.changed());
     this.accountProjects = new AccountProjects(db, () => this.changed());
     this.accountOffers = new AccountOffers(db);
+    this.arrangement = new ArrangementStore(db, () => this.changed(), clock, () => {
+      for (const listener of this.uiStateListeners) listener();
+    });
     this.projectMaterial = new ProjectMaterial(db, clock);
     this.seen = new SeenStore({
       settings: db,
@@ -123,13 +149,22 @@ export class Workspace {
     if (this.cache) return Promise.resolve(this.cache);
     if (this.loading) return this.loading;
     const version = this.version;
-    const load = Promise.all([this.db.listProjects(), this.db.listGroups(), this.db.listSessions(), this.db.listLinks(), settings.readArchived(this.db), this.db.listTags(), this.db.listPins(), this.db.listAllRequestLinks(), this.db.listWorkstreams(), this.db.listWaits(), settings.readAutopilot(this.db)]).then(([projects, groups, sessions, links, archived, tags, pins, requests, workstreams, waits, autopilot]) => {
+    const load = Promise.all([this.db.listProjects(), this.db.listGroups(), this.db.listSessions(), this.db.listLinks(), settings.readArchived(this.db), this.db.listTags(), this.db.listPins(), this.db.listAllRequestLinks(), this.db.listWorkstreams(), this.db.listWaits(), settings.readAutopilot(this.db), settings.readElsewhere(this.db)]).then(([projects, groups, sessions, stored, archived, tags, pins, requests, workstreams, waits, autopilot, elsewhere]) => {
+      // A session started by a session on another computer is that session's delegate child here too (shared/delegate-elsewhere.ts).
+      const links = elsewhere.parents.length > 0 ? [...stored, ...parentLinks(elsewhere, new Set(sessions.map((x) => x.id)))] : stored;
       const derived = withoutArchived(deriveState(projects, groups, sessions, links, tags, worktreeRepo, requests, autopilot), archived);
       const shown = { sessions: new Set(derived.sessions.map((x) => x.id)), projects: new Set(derived.projects.map((x) => x.id)), groups: new Set(derived.groups.map((x) => x.id)) };
-      // An archived workstream is out of the sidebar's list and kept apart, still pointing at its sessions.
-      const split = shownWorkstreams(workstreams, shown.sessions);
-      // A wait shows only between sessions in sight, whether or not their workstream is archived.
-      const state: WorkspaceState = { ...derived, workstreams: split.active, archivedWorkstreams: split.archived, waits: visibleWaits(waits, visibleWorkstreams(workstreams, shown.sessions)), pins: visiblePins(pins, shown) };
+      // An archived workstream is out of the sidebar's list and kept apart, still pointing at its sessions; a child on
+      // another computer stays in it (the view draws it from its head).
+      // Those children are kept in this computer's record, never in its workstream tables (which hold only its own sessions).
+      const away = elsewhere.children.length > 0 ? new Set(elsewhere.children.map((c) => c.childId)) : null;
+      const inWorkstreams = away ? new Set([...shown.sessions, ...away]) : shown.sessions;
+      const all = withChildrenElsewhere(workstreams, elsewhere);
+      const split = shownWorkstreams(all, inWorkstreams);
+      // A wait shows only between sessions in sight, whether or not their workstream is archived; one on a session on
+      // another computer is this computer's record's.
+      const allWaits = elsewhere.expects.length > 0 ? [...waits, ...waitsElsewhere(elsewhere)] : waits;
+      const state: WorkspaceState = { ...derived, workstreams: split.active, archivedWorkstreams: split.archived, waits: visibleWaits(allWaits, visibleWorkstreams(all, inWorkstreams)), pins: visiblePins(pins, shown) };
       if (version === this.version) this.cache = state;
       if (this.loading === load) this.loading = null;
       return state;
@@ -148,10 +183,10 @@ export class Workspace {
     if (this.viewCache) return Promise.resolve(this.viewCache);
     if (this.viewLoading) return this.viewLoading;
     const version = this.version;
-    const load = Promise.all([this.state(), this.db.listAccountSessions(), this.db.listAccountRecords()]).then(async ([state, heads, records]) => {
+    const load = Promise.all([this.state(), this.db.listAccountSessions(), this.db.listAccountRecords(), this.arrangement.book()]).then(async ([state, heads, records, arranged]) => {
       const projects = heldProjects(records).map((h) => h.project);
       const keys = heads.length > 0 || projects.length > 0 ? new Map(await Promise.all(state.projects.map(async (p) => [p.id, await this.repos.ofProject(p)] as const))) : new Map<string, string[]>();
-      const view = await this.withViewPins(withRemote(state, heads, machineCards(records), keys, projects), state);
+      const view = await this.withViewPins(withRemote(state, heads, machineCards(records), keys, projects, arranged), state);
       if (version === this.version) this.viewCache = view;
       if (this.viewLoading === load) this.viewLoading = null;
       return view;
@@ -287,20 +322,18 @@ export class Workspace {
 
   /** A project can go only when no session was started in it or landed in it. */
   async removeProject(id: string): Promise<void> {
-    await this.db.transaction(async (tx) => {
+    const unpinned = await this.db.transaction(async (tx) => {
       const project = (await tx.listProjects()).find((p) => p.id === id);
       if (!project) throw new Refused('No such project.');
       const used = (await tx.listSessions()).filter((s) => s.startedIn === id || s.landedIn === id).length;
       if (used > 0) throw new Refused(`${project.name} still has ${used} session${used === 1 ? '' : 's'}. Remove or move them first.`);
       // Its groups hold nothing (it has no sessions) and belong nowhere else: they go with it.
-      for (const g of (await tx.listGroups()).filter((g) => g.projectId === id)) {
-        await tx.deleteGroup(g.id);
-        await tx.deletePin('group', g.id);
-      }
+      const groups = (await tx.listGroups()).filter((g) => g.projectId === id);
+      for (const g of groups) await tx.deleteGroup(g.id);
       await tx.deleteProject(id);
-      await tx.deletePin('project', id);
+      return this.takePinsOff(tx, [...groups.map((g) => ({ kind: 'group' as const, id: g.id })), { kind: 'project', id }]);
     });
-    this.changed();
+    this.wrote(unpinned);
   }
 
   // ---- rename, archive, delete --------------------------------------------------------
@@ -338,14 +371,14 @@ export class Workspace {
 
   /** Removes the session's record, its conversation and its links. The caller has already stopped it and dealt with its worktree. */
   async deleteSession(id: string): Promise<void> {
-    await this.db.transaction(async (tx) => {
+    const unpinned = await this.db.transaction(async (tx) => {
       // Its sidebars go with it: they are about its conversation and drawn only beside it (shared/asides.ts).
       for (const aside of (await tx.listSessions()).filter((s) => s.aside?.sessionId === id)) await tx.deleteSession(aside.id);
       if (!(await tx.deleteSession(id))) throw new Refused('No such session.');
-      await tx.deletePin('session', id);
       await settings.unarchive(tx, 'session', id);
+      return this.takePinsOff(tx, [{ kind: 'session', id }]);
     });
-    this.changed();
+    this.wrote(unpinned);
   }
 
   // ---- imported sessions (docs/designs/import.md, sections 5 and 9a) ---------------------------
@@ -380,13 +413,13 @@ export class Workspace {
       const removed = ofImport.filter((s) => !wasContinued(s)).map((s) => s.id);
       for (const id of removed) {
         await tx.deleteSession(id);
-        await tx.deletePin('session', id);
         await settings.unarchive(tx, 'session', id);
       }
-      return { removed, kept: ofImport.filter(wasContinued).map((s) => s.id) };
+      const unpinned = await this.takePinsOff(tx, removed.map((id) => ({ kind: 'session' as const, id })));
+      return { removed, kept: ofImport.filter(wasContinued).map((s) => s.id), unpinned };
     });
-    if (result.removed.length > 0) this.changed();
-    return result;
+    if (result.removed.length > 0) this.wrote(result.unpinned);
+    return { removed: result.removed, kept: result.kept };
   }
 
   /**
@@ -570,13 +603,12 @@ export class Workspace {
       if (on) refuseWhileWorking(kind, id, sessions, ids);
       const next = kind === 'session' && on ? archiveSessions(pruned, id, ids) : setArchived(pruned, kind, id, on);
       // Archiving something takes its pin off; restoring it does not pin it again.
-      let unpinned = false;
-      if (on) for (const each of ids) unpinned = (await tx.deletePin(kind, each)) || unpinned;
-      if (next === current && !unpinned) return false;
+      const unpinned = on ? await this.takePinsOff(tx, ids.map((each) => ({ kind, id: each }))) : false;
+      if (next === current && !unpinned) return { changed: false, unpinned };
       if (next !== current) await settings.saveArchived(tx, next);
-      return true;
+      return { changed: true, unpinned };
     });
-    if (changed) this.changed();
+    if (changed.changed) this.wrote(changed.unpinned);
   }
 
   // ---- tags ---------------------------------------------------------------------------
@@ -605,6 +637,31 @@ export class Workspace {
     return tags;
   }
 
+  /**
+   * Changes the tags of this computer's sessions in one write (a tag renamed or removed everywhere: tag-actions.ts),
+   * archived ones too. `change` gets each session's tags (`ids` limits it to those) and returns them, the same array
+   * when they stay. Returns the sessions whose tags changed.
+   */
+  async retagSessions(change: (sessionId: string, tags: readonly string[]) => readonly string[], ids?: readonly string[]): Promise<string[]> {
+    const changed = await this.db.transaction(async (tx) => {
+      const tagsOf = new Map<string, string[]>();
+      for (const { sessionId, tag } of await tx.listTags()) tagsOf.set(sessionId, [...(tagsOf.get(sessionId) ?? []), tag]);
+      const known = new Set((await tx.listSessions()).map((s) => s.id));
+      const out: string[] = [];
+      for (const id of ids ?? [...tagsOf.keys()]) {
+        if (!known.has(id)) continue;
+        const before = tagsOf.get(id) ?? [];
+        const after = change(id, before);
+        if (after === before) continue;
+        await tx.setTags(id, after);
+        out.push(id);
+      }
+      return out;
+    });
+    if (changed.length > 0) this.changed();
+    return changed;
+  }
+
   // ---- pins ---------------------------------------------------------------------------
 
   /**
@@ -616,31 +673,118 @@ export class Workspace {
     if (!on) {
       const removed = await this.db.transaction(async (tx) => {
         const ids = kind === 'session' ? subtreeIds(id, await tx.listLinks()) : [id];
-        let any = false;
-        for (const each of ids) any = (await tx.deletePin(kind, each)) || any;
-        return any;
+        return this.takePinsOff(tx, ids.map((each) => ({ kind, id: each })));
       });
-      if (removed) this.changed();
+      if (removed) this.pinsChanged(true);
       return;
     }
-    const pinnedAt = this.clock();
-    await this.db.transaction(async (tx) => {
+    const at = this.clock();
+    const added = await this.db.transaction(async (tx) => {
       // One row for a session; there is no single-row read for a project or a group.
       // A review request is not the workspace's to check (review-requests/store.ts holds them): its key is taken as given.
       // A session another computer of the account runs (the replica's head) is pinned here like this computer's own.
       const exists = kind === 'review' || (kind === 'session' ? (await tx.getSession(id)) !== null || (await tx.listAccountSessions()).some((h) => h.id === id) : (await (kind === 'project' ? tx.listProjects() : tx.listGroups())).some((x) => x.id === id));
       if (!exists) throw new Refused(`No such ${kind}.`);
-      await tx.putPin({ kind, id, pinnedAt });
+      if ((await tx.listPins()).some((p) => p.kind === kind && p.id === id)) return false;
+      const key = pinKey({ kind, id });
+      let unpinnedAt = -1;
+      await this.putPinTimes(tx, (t) => {
+        unpinnedAt = t.unpinned[key] ?? -1;
+        return key in t.unpinned ? { ...t, unpinned: Object.fromEntries(Object.entries(t.unpinned).filter(([k]) => k !== key)) } : t;
+      });
+      // Later than the unpin it undoes, whatever this computer's clock says, so the account's merge keeps it.
+      await tx.putPin({ kind, id, pinnedAt: Math.max(at, unpinnedAt + 1) });
+      return true;
     });
-    this.changed();
+    if (added) this.pinsChanged(true);
   }
 
   /** Put the pins in sight in this order. Refused unless it lists exactly those pins, each once. In sight is what a window draws: the view. */
   async setPinOrder(order: readonly PinRef[]): Promise<void> {
     const shown = (await this.view()).pins;
     if (!isPermutation(shown, order)) throw new Refused('The pinned items changed. Try again.');
-    await this.db.transaction(async (tx) => tx.setPinOrder(storedPinOrder(await tx.listPins(), order)));
+    const at = this.clock();
+    await this.db.transaction(async (tx) => {
+      await tx.setPinOrder(storedPinOrder(await tx.listPins(), order));
+      // The latest order set by hand is the account's (shared/account-pins.ts).
+      await this.putPinTimes(tx, (t) => ({ ...t, orderAt: Math.max(at, t.orderAt + 1) }));
+    });
+    this.pinsChanged(true);
+  }
+
+  /** This computer's pins as its account record is made from them (shared/account-pins.ts): every pin in order, the unpins remembered, and when the order was set by hand. */
+  async pinsState(): Promise<PinsState> {
+    const [pins, times] = await Promise.all([this.db.listPins(), this.db.getSetting(PIN_TIMES_KEY)]);
+    return { pins, ...pinTimesOf(times, pins) };
+  }
+
+  /**
+   * The pins after the account's other computers' were merged in (connect/link/pins-sync.ts): stored exactly so, and
+   * every window and phone told. Not a change made here, so it is not sent on by itself.
+   */
+  async takePins(next: PinsState): Promise<void> {
+    const changed = await this.db.transaction(async (tx) => {
+      const pins = await tx.listPins();
+      const before: PinsState = { pins, ...pinTimesOf(await tx.getSetting(PIN_TIMES_KEY), pins) };
+      if (samePins(before, next)) return false;
+      const wanted = new Map(next.pins.map((p) => [pinKey(p), p]));
+      for (const p of before.pins) {
+        const keep = wanted.get(pinKey(p));
+        if (!keep || keep.pinnedAt !== p.pinnedAt) await tx.deletePin(p.kind, p.id);
+      }
+      const have = new Set((await tx.listPins()).map(pinKey));
+      for (const p of next.pins) if (!have.has(pinKey(p))) await tx.putPin(p);
+      await tx.setPinOrder(next.pins.map((p) => ({ kind: p.kind, id: p.id })));
+      await tx.putSetting(PIN_TIMES_KEY, JSON.stringify({ unpinned: next.unpinned, orderAt: next.orderAt }));
+      return true;
+    });
+    if (changed) this.pinsChanged(false);
+  }
+
+  private readonly pinListeners = new Set<(own: boolean) => void>();
+  /** Told after the pins change: `own` when the change was made here (a window or a phone), not taken from the account. Returns the undo. */
+  onPinsChange(listener: (own: boolean) => void): () => void {
+    this.pinListeners.add(listener);
+    return () => this.pinListeners.delete(listener);
+  }
+
+  private pinsChanged(own: boolean): void {
     this.changed();
+    for (const listener of this.pinListeners) listener(own);
+  }
+
+  /** Changes the times inside a pin write; the first change stores them, so what they were before it is kept. */
+  /**
+   * Takes these pins off inside a write, remembering when, so the unpin travels to the account's other computers
+   * (shared/account-pins.ts). True when any was pinned.
+   */
+  private async takePinsOff(tx: Persistence, refs: readonly PinRef[]): Promise<boolean> {
+    if (refs.length === 0) return false;
+    // Stored before anything goes, so the order's time from before is kept (pinTimesOf).
+    await this.putPinTimes(tx, (t) => t);
+    const pinned = new Map((await tx.listPins()).map((p) => [pinKey(p), p.pinnedAt]));
+    const at = this.clock();
+    const gone: [string, number][] = [];
+    for (const ref of refs) {
+      const key = pinKey(ref);
+      // Later than the pin it takes off, whatever this computer's clock says, so the account's merge keeps it.
+      if (await tx.deletePin(ref.kind, ref.id)) gone.push([key, Math.max(at, (pinned.get(key) ?? 0) + 1)]);
+    }
+    if (gone.length > 0) await this.putPinTimes(tx, (t) => ({ ...t, unpinned: { ...t.unpinned, ...Object.fromEntries(gone) } }));
+    return gone.length > 0;
+  }
+
+  /** After a write: every window is told, and when it took a pin off, the account's pins too. */
+  private wrote(unpinned: boolean): void {
+    if (unpinned) this.pinsChanged(true);
+    else this.changed();
+  }
+
+  private async putPinTimes(tx: Persistence, change: (times: PinTimes) => PinTimes): Promise<void> {
+    const stored = await tx.getSetting(PIN_TIMES_KEY);
+    const before = pinTimesOf(stored, await tx.listPins());
+    const after = change(before);
+    if (after !== before || stored === null) await tx.putSetting(PIN_TIMES_KEY, JSON.stringify(after));
   }
 
   // ---- what of the user's agent setup each project's sessions get -------------------------
@@ -725,12 +869,12 @@ export class Workspace {
    * clears their group with the record). Its pin and its place in the archive go with it.
    */
   async deleteGroup(id: string): Promise<void> {
-    await this.db.transaction(async (tx) => {
+    const unpinned = await this.db.transaction(async (tx) => {
       await tx.deleteGroup(id);
-      await tx.deletePin('group', id);
       await settings.unarchive(tx, 'group', id);
+      return this.takePinsOff(tx, [{ kind: 'group', id }]);
     });
-    this.changed();
+    this.wrote(unpinned);
   }
 
   async addSession(s: NewSession): Promise<Session> {
@@ -951,10 +1095,84 @@ export class Workspace {
 
   /** The limit checks of `delegate`/`handoff`/`spawn`, without writing: ask before showing a card for a call that would be refused. */
   async checkLimits(callerId: string, adding: number, opts: { depth: boolean }): Promise<void> {
-    const [sessions, links, limits] = await Promise.all([this.db.listSessions(), this.db.listLinks(), this.limits.current()]);
-    if (!sessions.some((s) => s.id === callerId)) throw new Refused(`No such session: ${callerId}`);
+    const [stored, storedLinks, limits] = await Promise.all([this.db.listSessions(), this.db.listLinks(), this.limits.current()]);
+    if (!stored.some((s) => s.id === callerId)) throw new Refused(`No such session: ${callerId}`);
+    const { sessions, links } = await this.acrossComputers(this.db, stored, storedLinks);
     if (opts.depth) return checkLimits(limits, callerId, adding, sessions, links);
     checkLive(limits, callerId, adding, sessions, links);
+  }
+
+  /** The sessions and links the delegation limits count, with the children and parents on other computers (`limitsOver`). */
+  private async acrossComputers(db: Persistence, sessions: readonly Session[], links: readonly Link[]): Promise<{ sessions: Session[]; links: Link[] }> {
+    const record = await settings.readElsewhere(db);
+    if (record.children.length === 0 && record.parents.length === 0) return { sessions: [...sessions], links: [...links] };
+    const heads = new Map((await db.listAccountSessions()).map((h) => [h.id, h.state]));
+    const over = limitsOver(sessions, links, record, (id) => heads.get(id) ?? null);
+    // A child elsewhere is counted by its id and state alone: nothing else of it is read.
+    return { sessions: over.sessions as Session[], links: over.links };
+  }
+
+  /** A child that did not start on the other computer after all: off the record, and so out of the workstream it joined. */
+  async dropChildElsewhere(childId: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await settings.saveElsewhere(tx, withoutChild(await settings.readElsewhere(tx), childId));
+    });
+    this.changed();
+  }
+
+  /** Delegation across computers, as stored (shared/delegate-elsewhere.ts). */
+  elsewhere(): Promise<ElsewhereRecord> {
+    return settings.readElsewhere(this.db);
+  }
+
+  /** Changes the record in one write; `change` returns null to leave it as it is. Parents here change links, so the state is recomputed. */
+  async updateElsewhere(change: (record: ElsewhereRecord) => ElsewhereRecord | null): Promise<ElsewhereRecord | null> {
+    const next = await this.db.transaction(async (tx) => {
+      const updated = change(await settings.readElsewhere(tx));
+      if (updated) await settings.saveElsewhere(tx, updated);
+      return updated;
+    });
+    if (next) this.changed();
+    return next;
+  }
+
+  /**
+   * Children started on other computers (delegate-elsewhere/): recorded here, under the orchestrator, and in the
+   * workstream as `delegate` puts a local child: joined when the orchestrator is in one, made when the split reaches
+   * another project. `projectId` is the project as this computer lists it (an away project's id when only other
+   * computers have it). The limits are checked across computers first.
+   */
+  async delegateElsewhere(orchestratorId: string, children: readonly (Omit<ChildElsewhere, 'parentId' | 'workstreamId'> & { projectId: string })[], named: { name?: string; objective?: string } = {}): Promise<{ workstream: Workstream | null; created: boolean }> {
+    const limits = await this.limits.current();
+    const result = await this.db.transaction(async (tx) => {
+      const [stored, storedLinks, workstreams] = await Promise.all([tx.listSessions(), tx.listLinks(), tx.listWorkstreams()]);
+      const orchestrator = stored.find((s) => s.id === orchestratorId);
+      if (!orchestrator) throw new Refused(`No such session: ${orchestratorId}`);
+      const { sessions, links } = await this.acrossComputers(tx, stored, storedLinks);
+      checkLimits(limits, orchestratorId, children.length, sessions, links);
+      // The workstream tables hold this computer's sessions only (their rows point at sessions here): a child on another
+      // computer joins it by its record, and `state()` draws it in.
+      let record = await settings.readElsewhere(tx);
+      const merged = withChildrenElsewhere(workstreams, record);
+      const current = workstreamOf(merged, orchestratorId);
+      const plan = delegateWorkstream(orchestrator, children.map((c) => c.projectId), current);
+      const added = children.map((c) => c.childId);
+      let workstream: Workstream | null = null;
+      if (plan === 'create') {
+        const own = [orchestratorId, ...earlierDelegates(orchestratorId, storedLinks, merged)].filter((id) => stored.some((s) => s.id === id));
+        workstream = { id: randomUUID(), name: workstreamName(named.name ?? '') || workstreamName(orchestrator.title) || 'Workstream', objective: workstreamObjective(named.objective ?? ''), createdAt: this.clock(), sessionIds: own, status: 'active', archivedAt: null };
+        await tx.insertWorkstream(workstream);
+        // What it had delegated to other computers before joins too, as `earlierDelegates` brings in the local ones.
+        const ws = workstream;
+        record = { ...record, children: record.children.map((c) => (c.parentId === orchestratorId && !c.workstreamId ? { ...c, workstreamId: ws.id } : c)) };
+      } else if (plan !== 'none') workstream = current!;
+      for (const { projectId: _projectId, ...c } of children) record = withChild(record, { ...c, parentId: orchestratorId, ...(workstream ? { workstreamId: workstream.id } : {}) });
+      await settings.saveElsewhere(tx, record);
+      if (!workstream) return { workstream: null, created: false };
+      return { workstream: { ...workstream, sessionIds: [...workstream.sessionIds, ...added.filter((id) => !workstream.sessionIds.includes(id))] }, created: plan === 'create' };
+    });
+    this.changed();
+    return result;
   }
 
   /**
@@ -975,7 +1193,8 @@ export class Workspace {
       if (tasks.length > limits.maxChildrenPerDelegate) throw new Refused(limitMessage.tooManyTasks(limits, tasks.length));
       const known = new Set(projects.map((p) => p.id));
       for (const t of tasks) if (!known.has(t.projectId)) throw new Refused(`No such project: ${t.projectId}. Call list_projects to see where you may work.`);
-      checkLimits(limits, orchestratorId, tasks.length, sessions, links);
+      const across = await this.acrossComputers(tx, sessions, links);
+      checkLimits(limits, orchestratorId, tasks.length, across.sessions, across.links);
 
       const group = groups.find((g) => g.id === orchestrator.groupId) ?? null;
       const children: Session[] = [];

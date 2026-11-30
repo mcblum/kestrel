@@ -19,9 +19,10 @@
 // back exactly where it was. Where an unpinned session is drawn (its group, the Sessions list or
 // its project's list, exactly one of them) is decided first, by `sessionHomes` (session-homes.ts).
 import { importedIds, inImported } from './imported-sessions.ts';
-import type { FilingStatus, Session, TreeNode } from '../model.ts';
+import type { FilingStatus, Session, TreeNode, Workstream } from '../model.ts';
 import type { PinRef } from './pins.ts';
 import { sessionHomes } from './session-homes.ts';
+import { workstreamHomes, type WorkstreamHomes } from './workstream-homes.ts';
 
 /** What this needs to know about a session. */
 export interface HomeSession extends Pick<Session, 'importedFrom' | 'startedIn'> {
@@ -45,6 +46,8 @@ export interface HomesInput {
   reviewsSection?: boolean;
   /** The sessions leading the work on a listed ticket, each with the ticket's key; given only while the sidebar has a TICKETS section. */
   ticketLeads?: ReadonlyMap<string, string>;
+  /** The workstreams listed (not archived): a listed one's lead is drawn as its row, not in its project (workstream-homes.ts). None when absent. */
+  workstreams?: readonly Pick<Workstream, 'id' | 'sessionIds' | 'status'>[];
 }
 
 /** One session row of the CODE REVIEWS section, with what hangs under it. */
@@ -63,7 +66,8 @@ export interface TicketLeadRow {
 
 /** One row of the PINNED section. A session row carries its tree node, so what hangs under it is drawn with it. */
 export type PinnedRow =
-  | { kind: 'session'; id: string; node: TreeNode }
+  /** `workstream`: the session leads that workstream and is drawn as it (workstream-homes.ts); `node` then holds its members, for the order only. */
+  | { kind: 'session'; id: string; node: TreeNode; workstream?: string }
   | { kind: 'group'; id: string }
   | { kind: 'project'; id: string }
   /** A pinned review request, by its key: its review session's row (`node`) once it has one, else its request row. */
@@ -97,6 +101,10 @@ export interface SidebarHomes {
   inProjectList: ReadonlySet<string>;
   /** What is drawn under a row of a project's list (the sessions it delegated to in that project), minus what went to PINNED. */
   nestedInProject: ReadonlyMap<string, TreeNode[]>;
+  /** Each group's tree with workstream leads lifted out (`liftOut`) but pinned sessions kept: what a pinned group draws. */
+  groupTrees: Readonly<Record<string, TreeNode[]>>;
+  /** Where workstreams and their leads are drawn (workstream-homes.ts). */
+  workstreams: WorkstreamHomes;
 }
 
 const idsOf = (nodes: readonly TreeNode[], into: Set<string> = new Set()): Set<string> => {
@@ -116,6 +124,26 @@ function prune(nodes: readonly TreeNode[], cut: ReadonlySet<string>): TreeNode[]
     if (children.length === n.children.length && children.every((c, i) => c === n.children[i])) return n;
     changed = true;
     return { ...n, children };
+  });
+  return changed ? out : (nodes as TreeNode[]);
+}
+
+/**
+ * The tree without the sessions in `lift`, each replaced by what hung under it, a level up, marked as moved from it
+ * (a workstream's lead is drawn as the workstream's row: workstream-homes.ts). Untouched subtrees keep their identity.
+ */
+export function liftOut(nodes: readonly TreeNode[], lift: ReadonlySet<string>): TreeNode[] {
+  if (lift.size === 0) return nodes as TreeNode[];
+  let changed = false;
+  const out = nodes.flatMap((n): TreeNode[] => {
+    const children = liftOut(n.children, lift);
+    if (lift.has(n.sessionId)) {
+      changed = true;
+      return children.map((c) => ({ ...c, via: null, movedFrom: c.movedFrom ?? n.sessionId }));
+    }
+    if (children === n.children) return [n];
+    changed = true;
+    return [{ ...n, children }];
   });
   return changed ? out : (nodes as TreeNode[]);
 }
@@ -151,7 +179,12 @@ export function projectRowIds(sessions: readonly HomeSession[], projectId: strin
 const flatNode = (sessionId: string): TreeNode => ({ sessionId, via: null, movedFrom: null, children: [] });
 
 /** Where everything in the sidebar is drawn, given what is pinned. */
-export function sidebarHomes({ pins, trees: given, sessions, reviewing, reviewKeyOf, listedReviews, reviewsSection, ticketLeads }: HomesInput): SidebarHomes {
+export function sidebarHomes({ pins, trees: raw, sessions, reviewing, reviewKeyOf, listedReviews, reviewsSection, ticketLeads, workstreams: listed }: HomesInput): SidebarHomes {
+  const present = new Set(sessions.map((s) => s.id));
+  const ws = workstreamHomes(pins, listed ?? [], (id) => present.has(id));
+  // A listed workstream's lead (and a pinned member of a pinned one) is drawn as the workstream's row: its project's
+  // tree goes on without it, what hung under it a level up.
+  const given = ws.lifted.size ? Object.fromEntries(Object.entries(raw).map(([key, tree]) => [key, liftOut(tree, ws.lifted)])) : raw;
   const { trees, inProjectList, nestedInProject: nestedBeforePins } = sessionHomes(given, sessions);
   const imports = importedIds(sessions);
   const pinnedGroups = new Set(pins.filter((p) => p.kind === 'group').map((p) => p.id));
@@ -181,6 +214,8 @@ export function sidebarHomes({ pins, trees: given, sessions, reviewing, reviewKe
 
   const pinnedAway = new Set<string>();
   for (const node of pinnedSessions) idsOf([node], pinnedAway);
+  // A pinned lead and the pinned members drawn in its row are under PINNED too.
+  for (const id of [...ws.pinnedLeads.keys(), ...ws.absorbed]) pinnedAway.add(id);
 
   const sessionPinned = new Set(pins.filter((p) => p.kind === 'session').map((p) => p.id));
   const pinned: PinnedRow[] = pins.flatMap((p): PinnedRow[] => {
@@ -192,11 +227,21 @@ export function sidebarHomes({ pins, trees: given, sessions, reviewing, reviewKe
       return sessionPinned.has(sessionId) || inside.has(sessionId) ? [] : [{ kind: 'review', id: p.id, node: nodes.get(sessionId)! }];
     }
     if (p.kind !== 'session') return [{ kind: p.kind, id: p.id }];
+    // A pinned lead is drawn as its workstream; a pinned member of a pinned workstream inside that row.
+    const workstream = ws.pinnedLeads.get(p.id);
+    if (workstream) return [{ kind: 'session', id: p.id, node: { ...flatNode(p.id), children: listed!.find((w) => w.id === workstream)!.sessionIds.filter((m) => m !== p.id && present.has(m)).map(flatNode) }, workstream }];
+    if (ws.absorbed.has(p.id)) return [];
     const node = nodes.get(p.id);
     return node && !inside.has(p.id) ? [{ kind: 'session', id: p.id, node }] : [];
   });
   const inSessionRows = new Set<string>();
-  for (const row of pinned) if ((row.kind === 'session' || row.kind === 'review') && row.node) idsOf([row.node], inSessionRows);
+  for (const row of pinned) {
+    if (row.kind === 'session' && row.workstream) {
+      // Its members are drawn in their projects too; only the lead and what it absorbed are drawn there alone.
+      inSessionRows.add(row.id);
+      for (const id of ws.absorbed) if (ws.drawnBy.get(id) === row.workstream) inSessionRows.add(id);
+    } else if ((row.kind === 'session' || row.kind === 'review') && row.node) idsOf([row.node], inSessionRows);
+  }
   // What PINNED already draws: a review session there stays there.
   const underPinned = new Set([...pinnedAway, ...inside]);
   const candidates = (reviewing?.size && reviewsSection !== false ? sessions : []).flatMap((session) => {
@@ -229,7 +274,8 @@ export function sidebarHomes({ pins, trees: given, sessions, reviewing, reviewKe
   // A review row's own children are what is left of them once pins are cut out.
   const reviewRows = reviews.map((row) => ({ id: row.id, node: prune([row.node], pinnedAway)[0] ?? row.node }));
   const ticketRows = leads.map((row) => ({ id: row.id, key: row.key, node: prune([row.node], pinnedAway)[0] ?? row.node }));
-  return { pinned, imported, tagless: imports, trees: pruned, pinnedGroups, pinnedProjects, pinnedAway, reviews: reviewRows, reviewAway, tickets: ticketRows, away, inSessionRows, inProjectList: projectList, nestedInProject };
+  const groupTrees = Object.fromEntries(Object.entries(trees).filter(([key]) => key !== 'ungrouped'));
+  return { pinned, imported, tagless: imports, trees: pruned, pinnedGroups, pinnedProjects, pinnedAway, reviews: reviewRows, reviewAway, tickets: ticketRows, away, inSessionRows, inProjectList: projectList, nestedInProject, groupTrees, workstreams: ws };
 }
 
 /** What an empty list draws: a "Create a session…" row, or a quiet note that its sessions are all pinned. */

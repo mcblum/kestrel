@@ -25,12 +25,16 @@ import type { PermissionLevel } from './shared/permissions.ts';
 import { matchProject, type Match } from './shared/projects.ts';
 import { ALREADY_COMPLETE, completeRefusal, isComplete, isOpenWork, workstreamNotice, workstreamOf } from './shared/workstreams.ts';
 import { checkWait, waitsOnTarget } from './shared/waits.ts';
-import { mayNote, noteRefusal, noteSent, noteText } from './shared/notes.ts';
+import { mayNote, noteRefusal, noteSent, noteText, type NoteOutcome } from './shared/notes.ts';
+import { stoppedLine, stoppedPhrase, stoppedTold, stopRefusal, waitsElsewhere, type ReportAs } from './shared/delegate-elsewhere.ts';
+import type { Machine } from './shared/machines.ts';
 import { parentHears, turnReports, type ReportRole } from './shared/turn-reports.ts';
 import { subtreeIds } from './tree.ts';
 import { titleFrom } from './title.ts';
 import { checkAgentTitle, checkAgentTitles } from './shared/agent-title.ts';
 import { Refused, type Workspace } from './workspace.ts';
+import { SessionControls } from './session-controls.ts';
+import { ElsewhereDelegation, type RemoteResult } from './delegate-elsewhere/delegate.ts';
 import { asStep, inReplay, replaying, type Replay } from './runtime/steps.ts';
 import { isStepTool, stepNews, type StepCall, type StepTool, type WaitingStep } from './shared/waiting-steps.ts';
 
@@ -51,7 +55,7 @@ const NO_LONGER_ASKS = 'This no longer asks for your approval, so nothing was do
 
 export type ChildOrigin = 'handoff' | 'delegate' | 'spawn';
 /** The tools this file answers; the display tools come from `display.ts`. */
-export type DelegationTools = Pick<KestrelToolHost, 'listProjects' | 'addProject' | 'handoff' | 'moveToProject' | 'startReview' | 'delegate' | 'spawn' | 'sessionStatus' | 'askSession' | 'sendNote' | 'completeWorkstream' | 'waitFor' | 'archiveSession'>;
+export type DelegationTools = Pick<KestrelToolHost, 'listProjects' | 'addProject' | 'handoff' | 'moveToProject' | 'startReview' | 'delegate' | 'spawn' | 'sessionStatus' | 'askSession' | 'sendNote' | 'completeWorkstream' | 'waitFor' | 'archiveSession' | 'stopSession' | 'renameSession' | 'restoreSession' | 'compactSession' | 'sessionCommands' | 'takeBackMessages'>;
 /**
  * How much of a session's last message another session is told. It was 400 characters, which cut
  * every real report short: the asker then asked for a shorter one, again and again (2026-11-18).
@@ -73,7 +77,7 @@ const NO_CARD_LEVELS: readonly PermissionLevel[] = ['auto', 'bypass'];
 const SUMMARY_ASK = (project: string) =>
   `Matt wants to move this work to the project "${project}". Reply with ONLY a self-contained summary for the agent that will continue there: the goal, what you found or did so far, and what is left. No preamble, no tool calls.`;
 
-type Brief = { project: string; folder?: string; brief: string; agent?: string; /** What the part is, as the user reads it in the sidebar (shared/agent-title.ts); the brief titles it when absent. */ title?: string; /** design, build or review: the agent and model the user chose for that kind of work (shared/who-does-what.ts). */ role?: string };
+type Brief = { project: string; folder?: string; brief: string; agent?: string; /** What the part is, as the user reads it in the sidebar (shared/agent-title.ts); the brief titles it when absent. */ title?: string; /** design, build or review: the agent and model the user chose for that kind of work (shared/who-does-what.ts). */ role?: string; /** Another computer of the account to run it on, by name (shared/delegate-elsewhere.ts); this one when absent. */ machine?: string };
 /** What a task runs on: the agent, and the model, effort and fast mode when a role's preset names them. */
 type Runner = { agent: Agent; preset: ModelPreset | null; role: Role | null; /** The user set this role to start only after they approve. */ ask: boolean; /** The role's first choice, when it cannot run and the work goes to a later one. */ passed?: ModelPreset | null; /** The role's presets tried so far, the one used last. */ tried?: string[] };
 /** A task that runs in its caller's worktree, as its guest (shared/worktree-guests.ts). */
@@ -105,6 +109,8 @@ const speedOf = (r: Runner): { effort?: string; fast?: boolean } => (r.preset ? 
 export class Delegation {
   /** The last state of each child its parent was told about: one message per state change. */
   private readonly told = new Map<string, string>();
+  /** Sessions stopped by another session (`stop_session`) whose stop has not ended yet: who stopped each and why. */
+  private readonly stoppedBy = new Map<string, StoppedBy>();
   /** How many times each session has asked each other session since the user last wrote to it (`asker>target`). */
   private readonly askCount = new Map<string, number>();
   /** What the user approved for a session that can only be done once its turn has ended: moving it into a project, or archiving it after a handoff. Live only. */
@@ -132,10 +138,26 @@ export class Delegation {
     private readonly dataDir: string,
   ) {}
 
+  private awayCache: ElsewhereDelegation | null = null;
+  /** Work on the account's other computers (delegate-elsewhere/): the tasks that name a `machine`, and reports across. */
+  private get away(): ElsewhereDelegation {
+    return (this.awayCache ??= new ElsewhereDelegation(this.rt, this.ws));
+  }
+
+  private controlsCache: SessionControls | null = null;
+  /** rename_session, restore_session, compact_session, session_commands, take_back_messages (session-controls.ts). */
+  get controls(): SessionControls {
+    return (this.controlsCache ??= new SessionControls(this.rt, this.ws, this.away));
+  }
+
   /** The tools one session is given. Every call runs as that session. */
   hostFor(callerId: string): DelegationTools {
     return {
-      listProjects: async () => [...(await this.ws.state()).projects.map(projectInfo), ...((await this.rt.nodeProjects?.rows()) ?? [])],
+      listProjects: async () => {
+        const projects = (await this.ws.state()).projects;
+        const { computers, elsewhere } = await this.away.computersOf(projects);
+        return [...projects.map((p) => ({ ...projectInfo(p), ...(computers.has(p.id) ? { computers: computers.get(p.id)! } : {}) })), ...((await this.rt.nodeProjects?.rows()) ?? []), ...elsewhere];
+      },
       addProject: (a) => this.guard(callerId, 'add_project', () => this.addProject(callerId, a), a),
       handoff: (a) => this.guard(callerId, 'handoff', () => this.handoff(callerId, a), a),
       moveToProject: (a) => this.guard(callerId, 'move_to_project', () => this.moveToProject(callerId, a), a),
@@ -148,6 +170,12 @@ export class Delegation {
       completeWorkstream: () => this.guard(callerId, 'complete_workstream', () => this.completeWorkstream(callerId)),
       waitFor: (a) => this.guard(callerId, 'wait_for', () => this.waitFor(callerId, a)),
       archiveSession: (a) => this.guard(callerId, 'archive_session', () => this.archiveSession(callerId, a)),
+      stopSession: (a) => this.guard(callerId, 'stop_session', () => this.stopSession(callerId, a)),
+      renameSession: (a) => this.guard(callerId, 'rename_session', async () => this.controls.rename(await this.session(callerId), a)),
+      restoreSession: (a) => this.guard(callerId, 'restore_session', async () => this.controls.restore(await this.session(callerId), a)),
+      compactSession: (a) => this.guard(callerId, 'compact_session', async () => this.controls.compact(await this.session(callerId), a)),
+      sessionCommands: (a) => this.guard(callerId, 'session_commands', async () => this.controls.commands(await this.session(callerId), a)),
+      takeBackMessages: (a) => this.guard(callerId, 'take_back_messages', async () => this.controls.takeBack(await this.session(callerId), a)),
     };
   }
 
@@ -476,31 +504,57 @@ export class Delegation {
     if (tasks.length > limits.maxChildrenPerDelegate) throw new Refused(limitMessage.tooManyTasks(limits, tasks.length));
     const checked = checkAgentTitles(tasks.map((t) => t.title));
     if ('refusal' in checked) throw new Refused(checked.refusal);
-    const resolved = await this.resolveTasks(caller, tasks);
+    // A task that names another computer goes there (delegate-elsewhere/); the rest start here, as always.
+    const placed = this.away.place(tasks);
+    const hereAt = tasks.flatMap((_, i) => (placed[i] ? [] : [i]));
+    const awayAt = tasks.flatMap((_, i) => (placed[i] ? [i] : []));
+    const resolved = await this.resolveTasks(caller, hereAt.map((i) => tasks[i]!));
+    const remote = awayAt.length > 0 ? await this.away.resolve(caller, awayAt.map((i) => ({ task: tasks[i]!, machine: placed[i]! }))) : [];
+    const titles = hereAt.map((i) => checked.titles[i] ?? null);
+    const awayTitles = awayAt.map((i) => checked.titles[i] ?? null);
     // A review of the work in this worktree is the user's to start: it goes to the one question
     // (suggestions/review-kind.ts), and never starts beside it.
     const ownReview = resolved.find((t) => t.hosted?.guest.role === 'review');
-    if (ownReview && resolved.length > 1) throw new Refused('A review of this session\'s work is asked for on its own: call delegate again with only that task, after the others.');
+    if (ownReview && tasks.length > 1) throw new Refused('A review of this session\'s work is asked for on its own: call delegate again with only that task, after the others.');
     if (ownReview) return this.rt.reviewAsked(ownReview.hosted!.host.id);
     await this.ws.checkLimits(callerId, tasks.length, { depth: true });
-    const lines = resolved.map((t, i) => `• ${checked.titles[i] ? `${checked.titles[i]} · ` : ''}${targetName(t)} · ${runnerText(t)}${t.hosted ? ' · in this session\'s worktree' : ''}\n  ${t.brief}`);
-    if (!(await this.approve(caller, 'delegate', `Start ${resolved.length} session${resolved.length === 1 ? '' : 's'}`, lines, 'Start', resolved.some((t) => t.ask)))) {
+    const lines = [...resolved.map((t, i) => `• ${titles[i] ? `${titles[i]} · ` : ''}${targetName(t)} · ${runnerText(t)}${t.hosted ? ' · in this session\'s worktree' : ''}\n  ${t.brief}`), ...remote.map((t, i) => this.away.line(t, awayTitles[i] ?? null))];
+    const who = remote.some((t) => t.role) ? await this.rt.whoDoesWhat.current() : null;
+    if (!(await this.approve(caller, 'delegate', `Start ${tasks.length} session${tasks.length === 1 ? '' : 's'}`, lines, 'Start', resolved.some((t) => t.ask) || this.away.asks(remote, who)))) {
       return { text: 'The user declined. Nothing was started. Ask what they would like instead, or do the part that belongs here yourself.' };
     }
-    const { children, workstream, created } = await this.delegateIn(callerId, resolved.map((t, i) => ({ projectId: t.project.id, folderId: t.folder?.id ?? null, brief: t.brief, agent: t.agent, title: checked.titles[i] ?? titleFrom(t.brief), ...(t.hosted ? { hostId: t.hosted.guest.hostId } : {}) })), named);
+    const here = resolved.length > 0 ? await this.startHere(callerId, caller, resolved, titles, named) : { report: [] as object[], workstream: null, guestWrites: false };
+    const away = remote.length > 0 ? await this.away.start(callerId, caller, remote, awayTitles, named, (id) => this.noteStarted(callerId, id, 'delegate')) : { results: [] as RemoteResult[], workstream: null };
+    // The user sees, where they are, that the work now has one place to follow it. Nothing moved.
+    if (away.workstream && !here.workstream) this.rt.notice(callerId, workstreamNotice(away.workstream.name, away.workstream.created, away.results.filter((r) => r.started).map((r) => `${r.project} · ${r.title} · on ${r.on}`)), 'info');
+    await this.lead(callerId, caller);
+    const workstream = here.workstream ?? away.workstream;
+    const startedAway = away.results.filter((r) => r.started);
+    const elsewhere = startedAway.length > 0 ? ` ${startedAway.length === 1 ? 'One runs' : `${startedAway.length} run`} on another computer (${[...new Set(startedAway.map((r) => r.on))].join(', ')}): its report reaches you the same way, with the branch and commit of its work; ask_session, send_note and wait_for do not reach it.` : '';
+    const count = here.report.length + startedAway.length;
+    return {
+      ...(count === 0 ? { isError: true } : {}),
+      text: `Started ${count} session${count === 1 ? '' : 's'}; you are their orchestrator. You will receive a message when each finishes, fails or needs the user. Do not make their changes yourself. Use session_status to check.${here.guestWrites ? ' One of them is working in THIS worktree: change no file here until it hands back, and end your turn once you have nothing else to do; you are woken when it does.' : ''}${elsewhere}${workstream ? ` ${workstream.created ? 'They and you are now listed together for the user in the workstream' : 'They were added to the workstream'} "${workstream.name}"; no session was moved.` : ''} ${JSON.stringify([...here.report, ...away.results])}`,
+    };
+  }
+
+  /** The tasks of a `delegate` that start on this computer, started; what the tool answer says of them. */
+  private async startHere(callerId: string, caller: Session, resolved: Awaited<ReturnType<Delegation['resolveTasks']>>, titles: readonly (string | null)[], named: { name?: string; objective?: string }): Promise<{ report: object[]; workstream: { name: string; created: boolean } | null; guestWrites: boolean }> {
+    const { children, workstream, created } = await this.delegateIn(callerId, resolved.map((t, i) => ({ projectId: t.project.id, folderId: t.folder?.id ?? null, brief: t.brief, agent: t.agent, title: titles[i] ?? titleFrom(t.brief), ...(t.hosted ? { hostId: t.hosted.guest.hostId } : {}) })), named);
     // The user sees, where they are, that the work now has one place to follow it. Nothing moved.
     if (workstream) this.rt.notice(callerId, workstreamNotice(workstream.name, created, children.map((c, i) => `${targetName(resolved[i]!)} · ${c.title}`)), 'info');
     for (const child of children) this.noteStarted(callerId, child.id, 'delegate');
     const results = await Promise.all(children.map((child, i) => this.rt.launchChild(child, resolved[i]!.project, resolved[i]!.folder, resolved[i]!.hosted ? `${guestIntro(resolved[i]!.hosted!.guest.role, resolved[i]!.hosted!.host.title)}\n\n${resolved[i]!.brief}` : resolved[i]!.brief, 'delegate', this.modelOf(callerId, caller, resolved[i]!), this.modeOf(callerId), speedOf(resolved[i]!), resolved[i]!.hosted ?? undefined, roleRunOf(resolved[i]!, resolved[i]!.brief))));
     for (const t of resolved) if (t.passed && t.preset && t.role) this.rt.notice(callerId, fallbackNotice(t.role, t.passed, NOT_CONNECTED, t.preset, false), 'warning');
-    await this.lead(callerId, caller);
     const report = children.map((c, i) => ({ id: c.id, title: c.title, project: targetName(resolved[i]!), agent: c.agent, ...(results[i]!.ok ? { started: true } : { started: false, error: (results[i] as { reason: string }).reason }) }));
-    return { text: `Started ${children.length} session${children.length === 1 ? '' : 's'}; you are their orchestrator. You will receive a message when each finishes, fails or needs the user. Do not make their changes yourself. Use session_status to check.${resolved.some((t) => t.hosted?.guest.writes) ? ' One of them is working in THIS worktree: change no file here until it hands back, and end your turn once you have nothing else to do; you are woken when it does.' : ''}${workstream ? ` ${created ? 'They and you are now listed together for the user in the workstream' : 'They were added to the workstream'} "${workstream.name}"; no session was moved.` : ''} ${JSON.stringify(report)}` };
+    return { report, workstream: workstream ? { name: workstream.name, created } : null, guestWrites: resolved.some((t) => t.hosted?.guest.writes) };
   }
 
   private async spawn(callerId: string, a: Brief): Promise<ToolResult> {
     const caller = await this.session(callerId);
     const named = titleGiven(a.title);
+    const [machine] = this.away.place([a]);
+    if (machine) return this.spawnAway(callerId, caller, a, machine, named);
     const [task] = await this.resolveTasks(caller, [a]);
     await this.ws.checkLimits(callerId, 1, { depth: false });
     if (!(await this.approve(caller, 'spawn', 'Start a new session', [`• ${named ? `${named} · ` : ''}${targetName(task!)} · ${runnerText(task!)}\n  ${task!.brief}`]))) return { text: 'The user declined. Nothing was started.' };
@@ -509,6 +563,19 @@ export class Delegation {
     const launched = await this.rt.launchChild(child, task!.project, task!.folder, task!.brief, 'spawn', this.modelOf(callerId, caller, task!), this.modeOf(callerId), speedOf(task!), undefined, roleRunOf(task!, task!.brief), callerId);
     if (!launched.ok) return { isError: true, text: `The session was created (${child.id}) but could not start: ${launched.reason}` };
     return { text: `Started a separate session "${child.title}" (${child.id}) in ${targetName(task!)}. It is not linked to you and you will not hear back from it.` };
+  }
+
+  /** A `spawn` naming another computer: an unrelated session there, from its project's base; nothing of this worktree goes with it. */
+  private async spawnAway(callerId: string, caller: Session, a: Brief, machine: NonNullable<ReturnType<ElsewhereDelegation['place']>[number]>, named: string | null): Promise<ToolResult> {
+    const [task] = await this.away.resolve(caller, [{ task: a, machine }]);
+    // An unrelated task: it starts from the base there, whatever this worktree holds.
+    const plain = { ...task!, plan: { kind: 'base' as const }, wasGuest: false };
+    await this.ws.checkLimits(callerId, 1, { depth: false });
+    const who = plain.role ? await this.rt.whoDoesWhat.current() : null;
+    if (!(await this.approve(caller, 'spawn', 'Start a new session', [this.away.line(plain, named)], 'Start', this.away.asks([plain], who)))) return { text: 'The user declined. Nothing was started.' };
+    const r = await this.away.spawn(callerId, caller, plain, named);
+    if (!r.started) return { isError: true, text: `${machine.name} did not start it: ${r.error}` };
+    return { text: `Started a separate session "${r.title}" (${r.id}) in ${r.project} on ${r.on}. It is not linked to you and you will not hear back from it.` };
   }
 
   /**
@@ -520,25 +587,74 @@ export class Delegation {
     const caller = await this.session(callerId);
     const message = (a.message ?? '').trim();
     if (!message) throw new Refused('Say what the session should do: message is empty.');
+    if (a.session === callerId) throw new Refused('That is this session. Make the change yourself.');
+    // A session on another computer of the account is asked there, by the same rules (delegate-elsewhere/).
+    const away = await this.away.whereRuns(a.session);
+    if (away) {
+      const { pair, asks } = this.asksOf(callerId, away);
+      if (!(await this.approve(caller, 'ask_session', `Ask “${away.title}” on ${away.machine.name} to do this`, [message], 'Send'))) return { text: 'The user declined. Nothing was sent. Ask what they would like instead.' };
+      const { queued } = await this.away.ask(caller, away, message);
+      this.askCount.set(pair, asks + 1);
+      return { text: askSent(away.title, away.id, queued, away.machine.name) };
+    }
     const target = (await this.ws.state()).sessions.find((s) => s.id === a.session);
     if (!target) throw new Refused(`No such session: ${a.session}. Use the id from the refusal that named it, or from session_status.`);
-    if (target.id === callerId) throw new Refused('That is this session. Make the change yourself.');
-    if (target.worktreeDiscarded) throw new Refused(`The worktree of "${target.title}" was removed, so it can do no more work. Delegate to its project instead.`);
     const { pair, asks } = this.asksOf(callerId, target);
     if (!(await this.approve(caller, 'ask_session', `Ask “${target.title}” to do this`, [message], 'Send'))) return { text: 'The user declined. Nothing was sent. Ask what they would like instead.' };
-    const text = `[Kestrel] The session "${caller.title}" (${callerId}) asks you to do this in your worktree, since only you change it:\n\n${message}`;
-    const outcome = await this.rt.reply(target.id, text, {}, { fromAgent: true, from: { sessionId: callerId, title: caller.title, body: message, kind: 'work' } });
+    const outcome = await this.workFor(target, { sessionId: callerId, title: caller.title }, message);
     this.askCount.set(pair, asks + 1);
-    // Kept with the target session (runtime, `addAsker`), so the caller still hears after a restart.
-    await this.rt.addAsker(target, callerId);
-    return { text: `Sent to "${target.title}" (${target.id})${outcome === 'queued' ? '; it is busy and gets the message when its turn ends' : ''}. It makes the change in its own worktree. You will be told when it finishes that turn; do not make the change yourself.` };
+    return { text: askSent(target.title, target.id, outcome === 'queued', null) };
+  }
+
+  /**
+   * Work from another session as a turn of `target`'s, after the one it is on when it is busy; the asker is kept with
+   * the target (runtime, `addAsker`), so it still hears after a restart. The asker may be on another computer.
+   */
+  private async workFor(target: Session, from: { sessionId: string; title: string }, message: string): Promise<'sent' | 'queued'> {
+    if (target.worktreeDiscarded) throw new Refused(`The worktree of "${target.title}" was removed, so it can do no more work. Delegate to its project instead.`);
+    const outcome = await this.rt.reply(target.id, askText(from.title, from.sessionId, message), {}, { fromAgent: true, from: { ...from, body: message, kind: 'work' } });
+    await this.rt.addAsker(target, from.sessionId);
+    return outcome === 'queued' ? 'queued' : 'sent';
+  }
+
+  /** `session.ask` from the computer of a session there (connect/dispatcher.ts): its work, as a turn here; it is told when that turn ends. */
+  async askFrom(device: string, a: { fromId: string; fromTitle: string; toId: string; message: string }): Promise<{ queued: boolean }> {
+    const target = await this.session(a.toId);
+    const machine = this.away.machineOf(device);
+    await this.away.listen({ targetId: target.id, whoId: a.fromId, whoTitle: a.fromTitle, machine, as: 'asker' });
+    try {
+      return { queued: (await this.workFor(target, { sessionId: a.fromId, title: a.fromTitle }, a.message)) === 'queued' };
+    } catch (error) {
+      await this.away.unlisten({ targetId: target.id, whoId: a.fromId, as: 'asker' });
+      throw error;
+    }
+  }
+
+  /** `session.note` from the computer of a session there: into this session's running turn, or held for its next. */
+  async noteFrom(_device: string, a: { fromId: string; fromTitle: string; toId: string; note: string }): Promise<{ outcome: NoteOutcome }> {
+    const target = await this.session(a.toId);
+    const body = a.note.trim();
+    if (!body) throw new Refused('The note is empty.');
+    return { outcome: await this.rt.note(target.id, noteText(a.fromTitle, a.fromId, body), { sessionId: a.fromId, title: a.fromTitle, body, kind: 'note' }) };
+  }
+
+  /** `session.wait` from the computer of a session there: told when this session finishes; `clear` ends it. */
+  async waitFrom(device: string, a: { fromId: string; fromTitle: string; toId: string; reason?: string; clear?: boolean }): Promise<{ waiting: boolean }> {
+    const target = await this.session(a.toId);
+    if (a.clear) {
+      await this.away.unlisten({ targetId: target.id, whoId: a.fromId, as: 'waiter' });
+      return { waiting: false };
+    }
+    if (!isOpenWork(target)) throw new Refused(`“${target.title}” (${target.id}) has already finished, so there is nothing to wait for. Its last message: ${(await this.lastReport(target.id)) || '(none)'}`);
+    await this.away.listen({ targetId: target.id, whoId: a.fromId, whoTitle: a.fromTitle, machine: this.away.machineOf(device), as: 'waiter', ...(a.reason ? { reason: a.reason } : {}) });
+    return { waiting: true };
   }
 
   /**
    * Two agents must not keep each other busy: after a few asks (work and notes alike) the user decides
    * what happens next. The pair's key and how many it has used; refused at the limit.
    */
-  private asksOf(callerId: string, target: Session): { pair: string; asks: number } {
+  private asksOf(callerId: string, target: Pick<Session, 'id' | 'title'>): { pair: string; asks: number } {
     const pair = `${callerId}>${target.id}`;
     const asks = this.askCount.get(pair) ?? 0;
     if (asks >= ASKS_PER_USER_MESSAGE) throw new Refused(`You have sent "${target.title}" ${asks} messages since the user last wrote to you, which is the limit. Do not send it more. Tell the user what you have and what you still need from that session; they can open it or reply to you.`);
@@ -553,6 +669,16 @@ export class Delegation {
   private async sendNote(callerId: string, a: { session: string; note: string }): Promise<ToolResult> {
     const caller = await this.session(callerId);
     const body = (a.note ?? '').trim();
+    const away = await this.away.whereRuns(a.session);
+    if (away) {
+      // Who may note whom is the same rule across computers: the view's workstreams and links, with this computer's children there.
+      const refusal = noteRefusal(body, mayNote(await this.away.relations(), callerId, away.id), away.title);
+      if (refusal) throw new Refused(refusal);
+      const { pair, asks } = this.asksOf(callerId, away);
+      const outcome = await this.away.note(caller, away, body);
+      this.askCount.set(pair, asks + 1);
+      return { text: noteSent(outcome, away.title, away.id) };
+    }
     const state = await this.ws.state();
     const target = state.sessions.find((s) => s.id === a.session);
     if (!target) throw new Refused(`No such session: ${a.session}. Use an id from session_status or from the workstream.`);
@@ -632,16 +758,18 @@ export class Delegation {
   private async sessionStatus(callerId: string, id?: string): Promise<ToolResult> {
     const state = await this.ws.state();
     const mine = new Set(subtreeIds(callerId, state.links));
-    if (id && !mine.has(id)) throw new Refused(`${id} is not one of your sessions. You can check sessions you started with handoff or delegate.`);
-    const wanted = id ? [id] : [...mine].filter((x) => x !== callerId);
-    if (wanted.length === 0) return { text: 'You have not started any sessions.' };
+    // Children on other computers, from their heads here (delegate-elsewhere/).
+    const away = await this.away.statusRows(callerId, id);
+    if (id && !mine.has(id) && away.length === 0) throw new Refused(`${id} is not one of your sessions. You can check sessions you started with handoff or delegate.`);
+    const wanted = id ? (mine.has(id) ? [id] : []) : [...mine].filter((x) => x !== callerId);
+    if (wanted.length === 0 && away.length === 0) return { text: 'You have not started any sessions.' };
     const rows = wanted.flatMap((sid) => {
       const s = state.sessions.find((x) => x.id === sid);
       if (!s) return [];
       const files = this.rt.recordOf(sid)?.files.length;
       return [{ id: s.id, title: s.title, project: state.projects.find((p) => p.id === (s.landedIn ?? s.startedIn))?.name ?? null, agent: s.agent, state: s.state, note: s.note, filesChanged: files ?? null, lastMessage: reportOf(this.rt.lastAgentText(sid)) }];
     });
-    return { text: JSON.stringify(rows) };
+    return { text: JSON.stringify([...rows, ...away]) };
   }
 
   /** The workstream a session is in, archived or not. */
@@ -653,9 +781,11 @@ export class Delegation {
     const targetId = a.session?.trim();
     if (!targetId) throw new Refused('Name the session to wait on: session is its id (session_status, or the workstream Kestrel told you about, lists them).');
     if (a.clear) {
-      if (!(await this.ws.dropWait(callerId, targetId))) throw new Refused(`You are not waiting on ${targetId}, so there is nothing to clear. Only the session that declared a wait can clear it, and it ends by itself when that session finishes.`);
+      if (!(await this.ws.dropWait(callerId, targetId)) && !(await this.away.clearWait(callerId, targetId))) throw new Refused(`You are not waiting on ${targetId}, so there is nothing to clear. Only the session that declared a wait can clear it, and it ends by itself when that session finishes.`);
       return { text: `You are no longer waiting on ${targetId}.` };
     }
+    const away = await this.away.whereRuns(targetId);
+    if (away) return this.waitThere(callerId, away, a.reason ?? '');
     const state = await this.ws.state();
     const workstreams = [...state.workstreams, ...state.archivedWorkstreams];
     const check = checkWait({ waiterId: callerId, targetId, reason: a.reason ?? '', workstreams, sessions: state.sessions, waits: await this.ws.listWaits() });
@@ -663,6 +793,15 @@ export class Delegation {
     await this.ws.putWait({ workstreamId: check.workstreamId, waiterId: callerId, targetId, reason: check.reason });
     const title = state.sessions.find((s) => s.id === targetId)?.title ?? targetId;
     return { text: `Recorded: you are waiting on “${title}” (${targetId}) for ${check.reason}. The user sees it on the workstream page. You will be told when it finishes, with its last message. Do not poll: end your turn now, or carry on with what you can do without it.` };
+  }
+
+  /** `wait_for` on a session on another computer: the same check, over the view (its workstreams and heads), then recorded on both. */
+  private async waitThere(callerId: string, target: { id: string; title: string; machine: Machine }, reason: string): Promise<ToolResult> {
+    const [caller, view, record] = await Promise.all([this.session(callerId), this.ws.view(), this.ws.elsewhere()]);
+    const check = checkWait({ waiterId: callerId, targetId: target.id, reason, workstreams: [...view.workstreams, ...view.archivedWorkstreams], sessions: view.sessions, waits: [...(await this.ws.listWaits()), ...waitsElsewhere(record)] });
+    if (!check.ok) throw new Refused(check.reason);
+    await this.away.wait(caller, target, check.reason, check.workstreamId);
+    return { text: `Recorded: you are waiting on “${target.title}” (${target.id}) on ${target.machine.name} for ${check.reason}. The user sees it on the workstream page. You will be told when it finishes, with its last message. Do not poll: end your turn now, or carry on with what you can do without it.` };
   }
 
   private async workstreamOf(sessionId: string) {
@@ -725,6 +864,55 @@ export class Delegation {
     await this.rt.suggestions.act(whereId, { kind: ARCHIVE_SESSION_KIND, target: target.id, title: target.title, reason, ...(along ? { along: [...along] } : {}) });
   }
 
+  /**
+   * stop_session (Matt, 2026-11-29: "in the event that a user likes to interact with an orchestrator like I do, it's
+   * nice to be able to do everything there"): stop a session's running turn as the user's Stop does. Its own sessions
+   * only, by the rule `archive_session` uses (`archiveScope`: those it started, those of a workstream it leads); any
+   * other is refused, with no card. Across computers, the `session.stop` the window sends. Nothing under it is stopped.
+   */
+  private async stopSession(callerId: string, a: { session?: string; reason?: string }): Promise<ToolResult> {
+    const caller = await this.session(callerId);
+    const targetId = (a.session ?? '').trim();
+    if (!targetId) throw new Refused('Name the session to stop: session is its id (session_status lists the sessions you started).');
+    const reason = (a.reason ?? '').trim();
+    const away = await this.away.whereRuns(targetId);
+    const target = away ?? (await this.ws.state()).sessions.find((s) => s.id === targetId);
+    if (!target) throw new Refused(`No such session: ${targetId}. session_status lists the sessions you started.`);
+    const { links, workstreams } = await this.away.relations();
+    const scope = archiveScope(callerId, targetId, links, workstreams);
+    // Running is the other computer's to say: its own Stop refuses when nothing runs.
+    const refusal = stopRefusal({ reason, scope, title: target.title, running: away ? true : this.rt.isRunning(targetId) });
+    if (refusal) throw new Refused(refusal);
+    if (away) await this.away.stop(caller, away, reason);
+    else await this.stopFor(targetId, { sessionId: callerId, title: caller.title }, reason);
+    return { text: stoppedTold(target.title, target.id, away?.machine.name ?? null) };
+  }
+
+  /**
+   * A session stopped by another session (`stop_session`, here or from another computer): the user's Stop, with a line
+   * in its conversation saying who and why, and its report to whoever it tells saying it was stopped (`onStopped`).
+   */
+  async stopFor(sessionId: string, by: { sessionId: string; title: string; device?: string }, reason: string): Promise<void> {
+    const target = await this.session(sessionId);
+    if (!this.rt.isRunning(sessionId)) throw new Refused(`"${target.title}" is not running a turn, so there is nothing to stop.`);
+    this.stoppedBy.set(sessionId, { sessionId: by.sessionId, title: by.title, reason });
+    this.rt.notice(sessionId, stoppedLine(by.title, reason), 'warning');
+    await this.rt.stop(sessionId);
+  }
+
+  /**
+   * A turn was stopped (runtime/events.ts). Stopped by the user, nobody is told, as before; stopped by a session
+   * (`stop_session`), whoever the turn was news for hears that it was stopped, by whom and why, but not the stopper.
+   */
+  async onStopped(id: string): Promise<void> {
+    const by = this.stoppedBy.get(id);
+    if (!by) return;
+    this.stoppedBy.delete(id);
+    const state0 = await this.ws.state();
+    const child = state0.sessions.find((s) => s.id === id);
+    if (child) await this.tell(child, 'done', '', state0, by);
+  }
+
   /** The mode the session that starts a child is in now; the child's own comes from it (`childPermission`). */
   private modeOf(sessionId: string): PermissionLevel | undefined {
     return this.rt.recordOf(sessionId)?.settings.permission;
@@ -771,20 +959,33 @@ export class Delegation {
   }
 
   /** Tell whoever a session's turn is news for (`onChildState`). */
-  private async tell(child: Session, state: 'done' | 'attention', detail: string, state0: Awaited<ReturnType<Workspace['state']>>): Promise<void> {
+  private async tell(child: Session, state: 'done' | 'attention', detail: string, state0: Awaited<ReturnType<Workspace['state']>>, stopped?: StoppedBy): Promise<void> {
     const childId = child.id;
     const askers = await this.rt.takeAskers(child);
-    const waits = await this.endWaits(child);
+    // Waits from sessions on other computers end as this computer's own do: when it finished.
+    const waits = [...(await this.endWaits(child)), ...(await this.away.takeWaiters(childId, !isOpenWork(child)))];
     const parent = this.parentToTell(childId, state, state0);
     const reasons = new Map(waits.map((w) => [w.waiterId, w.reason]));
     const said = reportOf(this.rt.lastAgentText(childId));
     const where = state0.projects.find((p) => p.id === (child.landedIn ?? child.startedIn))?.name ?? 'no project';
+    const own = new Set(state0.sessions.map((s) => s.id));
     for (const r of turnReports({ askers, parent, waiters: waits.map((w) => w.waiterId) })) {
+      // The session that stopped it knows: its tool said so.
+      if (stopped && r.to === stopped.sessionId) continue;
+      const text = reportText(r.as, child, { state, detail, said, where, waitReason: reasons.get(r.to) ?? '', stopped });
+      // A session on another computer hears the same words, carried there (delegate-elsewhere/reports.ts): its parent,
+      // or a session there that asked this one for work or waits on it.
+      const away = await this.away.recipient(childId, r.to, r.as, own);
+      if (away) {
+        void this.away.reportTo(child, away, text).catch((error: unknown) => console.error('[kestrel] could not hold the report for the other computer', childId, error));
+        continue;
+      }
       const guest = this.rt.recordOf(childId)?.guest;
       // A writing guest hands back to its host: Kestrel says what was made and where what is left goes.
-      const handBack = r.as === 'parent' && state === 'done' && guest?.writes ? handBackText({ title: child.title, id: child.id, role: guest.role, runner: await this.runnerName(child, guest.role) }, said, guest.role === 'design' ? await this.buildRunner() : null, 'your delegate tool') : null;
-      await this.deliver(r.to, handBack ?? reportText(r.as, child, { state, detail, said, where, waitReason: reasons.get(r.to) ?? '' }), child.id);
+      const handBack = r.as === 'parent' && state === 'done' && !stopped && guest?.writes ? handBackText({ title: child.title, id: child.id, role: guest.role, runner: await this.runnerName(child, guest.role) }, said, guest.role === 'design' ? await this.buildRunner() : null, 'your delegate tool') : null;
+      await this.deliver(r.to, handBack ?? text, child.id);
     }
+    await this.away.askersTold(childId, askers);
   }
 
   /**
@@ -1158,6 +1359,14 @@ export class Delegation {
     this.rt.showCard(callerId, { type: 'card', id: `started-${childId}`, started: { sessionId: childId, kind } });
   }
 
+  /**
+   * `session.report` from the computer a child of a session here runs on (connect/dispatcher.ts): delivered as a child's
+   * report on this computer is, once per report id; refused unless this computer started that child there.
+   */
+  reportFromElsewhere(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string }): Promise<{ delivered: boolean }> {
+    return this.away.receive(device, a, (toId, text, fromId) => this.deliver(toId, text, fromId));
+  }
+
   private async deliver(parentId: string, text: string, fromId?: string): Promise<void> {
     const parent = (await this.ws.state()).sessions.find((s) => s.id === parentId);
     if (!parent) return;
@@ -1244,9 +1453,30 @@ export class Delegation {
 }
 
 /** What a session is told about another's turn, by why it is told (`turnReports`). */
-function reportText(as: ReportRole, child: Session, t: { state: 'done' | 'attention'; detail: string; said: string; where: string; waitReason: string }): string {
+/** Who stopped a session with `stop_session`, and why. */
+interface StoppedBy {
+  sessionId: string;
+  title: string;
+  reason: string;
+}
+
+/** What `ask_session` tells the caller once the work is sent. */
+function askSent(title: string, id: string, queued: boolean, machine: string | null): string {
+  return `Sent to "${title}" (${id})${machine ? ` on ${machine}` : ''}${queued ? '; it is busy and gets the message when its turn ends' : ''}. It makes the change in its own worktree. You will be told when it finishes that turn; do not make the change yourself.`;
+}
+
+/** What the session asked is given: work from a peer, in its own worktree. */
+const askText = (fromTitle: string, fromId: string, message: string): string => `[Kestrel] The session "${fromTitle}" (${fromId}) asks you to do this in your worktree, since only you change it:\n\n${message}`;
+
+function reportText(as: ReportRole, child: Session, t: { state: 'done' | 'attention'; detail: string; said: string; where: string; waitReason: string; stopped?: StoppedBy }): string {
   const name = `"${child.title}" (${child.id})`;
   const last = t.said ? ` Its last message: ${t.said}` : '';
+  if (t.stopped) {
+    const by = stoppedPhrase(t.stopped.title, t.stopped.reason);
+    if (as === 'waiter') return `[Kestrel] The session ${name}, which you were waiting on (${t.waitReason}), ${by}.${last}`;
+    if (as === 'asker') return `[Kestrel] The session ${name} that you asked ${by} before it finished.${last}`;
+    return `[Kestrel] Your delegated session ${name} in ${t.where} ${by}.${last}`;
+  }
   const needs = `needs attention (${t.detail}). The user has to act on it; you cannot answer for it.`;
   if (as === 'waiter') return `[Kestrel] The session ${name}, which you were waiting on (${t.waitReason}), finished.${last}`;
   if (as === 'asker') return t.state === 'done' ? `[Kestrel] The session ${name} finished the turn you asked it for.${last}` : `[Kestrel] The session ${name} that you asked ${needs}`;

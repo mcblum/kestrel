@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commandMenu, copyResponseMenu, item, sidebarMenu } from './menu.ts';
+import { commandMenu, copyResponseMenu, forkItem, item, sidebarMenu } from './menu.ts';
 
 const labels = (items: { label: string }[]) => items.map((i) => i.label);
 
@@ -41,10 +41,12 @@ describe('sidebar menu', () => {
     expect(labels(sidebarMenu({ kind: 'overview' }))).toEqual(['Open in new tab', 'Import sessions…']);
     expect(labels(sidebarMenu({ kind: 'empty' }))).not.toContain('Open in new tab');
   });
-  it('on a tag: its page, then a new tab, as on a project', () => {
+  it('on a tag: its page, then a new tab, as on a project; then Rename and Remove tag', () => {
     const menu = sidebarMenu({ kind: 'tag', tag: 'PLAT-1' });
-    expect(labels(menu)).toEqual(['Open tag page', 'Open in new tab']);
+    expect(labels(menu)).toEqual(['Open tag page', 'Open in new tab', 'Rename PLAT-1', 'Remove tag']);
     expect(menu[0]!.action).toEqual({ type: 'open-tag', tag: 'PLAT-1' });
+    expect(menu.find((m) => m.id === 'rename-tag')!.action).toEqual({ type: 'rename-tag', tag: 'PLAT-1' });
+    expect(menu.find((m) => m.id === 'remove-tag')!.action).toEqual({ type: 'remove-tag', tag: 'PLAT-1' });
   });
   it('offers Show in Finder only where something can show a folder; Copy path everywhere', () => {
     const browser = labels(sidebarMenu({ kind: 'project', projectId: 'p', name: 'Wren', sessionCount: 0, path: '/code/p', canReveal: false }));
@@ -103,7 +105,24 @@ describe('sidebar menu', () => {
     expect(move.children![1]!.action).toEqual({ type: 'move-session', sessionId: 's', groupId: 'g2' });
     expect(idle.find((m) => m.id === 'mark-unread')!.action).toEqual({ type: 'mark-unread', sessionId: 's', unread: true });
     expect(idle.find((m) => m.id === 'copy-branch')!.action).toEqual({ type: 'copy', text: 'kestrel/x', what: 'branch name' });
-    expect(sidebarMenu({ kind: 'session', sessionId: 's', running: false, groupId: null, groups, unread: true }).find((m) => m.id === 'mark-unread')!.label).toBe('Mark as read');
+    expect(sidebarMenu({ kind: 'session', sessionId: 's', running: false, groupId: null, groups, unread: true }).find((m) => m.id === 'mark-read')!.action).toEqual({ type: 'mark-read', sessionIds: ['s'] });
+  });
+  it('Mark as read on a session takes along what is under it, and shows while any of it is unread', () => {
+    const base = { kind: 'session', sessionId: 's', running: false, groupId: null, groups: [] } as const;
+    // Read itself, a child unread: Mark as read, for the child, in Mark as unread's place.
+    const menu = sidebarMenu({ ...base, unread: false, unreadAlong: ['child'] });
+    expect(labels(menu).filter((l) => l.startsWith('Mark'))).toEqual(['Mark as read']);
+    expect(menu.find((m) => m.id === 'mark-read')!.action).toEqual({ type: 'mark-read', sessionIds: ['child'] });
+    // Nothing unread: Mark as unread, for the session alone.
+    expect(sidebarMenu({ ...base, unread: false, unreadAlong: [] }).find((m) => m.id === 'mark-unread')!.action).toEqual({ type: 'mark-unread', sessionId: 's', unread: true });
+    // What was seen is not known yet: neither.
+    expect(labels(sidebarMenu({ ...base, unreadAlong: ['child'] })).some((l) => l.startsWith('Mark'))).toBe(false);
+  });
+  it('a workstream’s menu marks its unread sessions read, here or held elsewhere', () => {
+    const w = { kind: 'workstream', workstreamId: 'w', name: 'Launch' } as const;
+    expect(sidebarMenu({ ...w, unreadAlong: ['a', 'b'] }).find((m) => m.id === 'mark-read')!.action).toEqual({ type: 'mark-read', sessionIds: ['a', 'b'] });
+    expect(sidebarMenu({ ...w, unreadAlong: ['a'], elsewhere: 'Changed on Mac mini.' }).find((m) => m.id === 'mark-read')!.disabled).toBeUndefined();
+    expect(sidebarMenu({ ...w, unreadAlong: [] }).some((m) => m.id === 'mark-read')).toBe(false);
   });
   it('a working session can be stopped, but not archived or deleted', () => {
     const running = sidebarMenu({ kind: 'session', sessionId: 's', running: true, groupId: null, groups: [{ id: 'g1', name: 'One' }] });
@@ -196,7 +215,10 @@ describe('a workstream’s menu', () => {
     const busy = find({ ...base, running: true, members: [{ id: 'a', title: 'Export', state: 'running' }, { id: 'b', title: 'Button', state: 'done' }] }, 'archive-workstream')!;
     expect(busy).toMatchObject({ label: 'Archive workstream', disabled: true });
     expect(busy.action).toBeUndefined();
-    expect(busy.hint).toContain('“Export” is still working or waiting on you');
+    // Dimmed with two words, not the full reason (Matt, 2026-11-29); one waiting on the user says so.
+    expect(busy.hint).toBe('agents working');
+    expect(find({ ...base, members: [{ id: 'a', title: 'Export', state: 'attention' }] }, 'archive-workstream')!.hint).toBe('waiting on you');
+    expect(sidebarMenu({ ...base, running: true, members: [{ id: 'a', title: 'Export', state: 'running' }] }).every((i) => !i.hint || i.hint.split(' ').length <= 3)).toBe(true);
     // Nothing is archived or deleted with its sessions while one is still at work; the grouping alone can go.
     const busyBase = { ...base, running: true, members: [{ id: 'a', title: 'Export', state: 'running' as const }] };
     expect(find(busyBase, 'archive-workstream-all')).toMatchObject({ disabled: true });
@@ -221,6 +243,13 @@ describe('a workstream’s menu', () => {
     expect(leave.action).toBeUndefined();
   });
 
+  it('pins and unpins a workstream by its lead', () => {
+    const base = { kind: 'workstream' as const, workstreamId: 'w', name: 'Invoices' };
+    expect(sidebarMenu(base).map((i) => i.id)).not.toContain('pin');
+    expect(sidebarMenu({ ...base, lead: { sessionId: 'o', pinned: false } }).find((i) => i.id === 'pin')).toMatchObject({ label: 'Pin', action: { type: 'pin', kind: 'session', id: 'o', pinned: true } });
+    expect(sidebarMenu({ ...base, lead: { sessionId: 'o', pinned: true } }).find((i) => i.id === 'pin')).toMatchObject({ label: 'Unpin', action: { type: 'pin', kind: 'session', id: 'o', pinned: false } });
+  });
+
   it("opens the workstream's page from a session in one (its row, its tab), right after the session's own opening items", () => {
     const base = { kind: 'session' as const, sessionId: 's', running: false, groupId: null, groups: [] };
     expect(ids(base)).not.toContain('open-workstream');
@@ -241,8 +270,10 @@ describe('Fork in a session’s menu', () => {
     expect(fork({ agent: 'codex', workstream: { id: 'w', name: 'Invoices' } })).toMatchObject({ action: { type: 'fork-session', sessionId: 's' } });
   });
   it('is disabled with the reason while a turn runs, and for an agent that cannot fork', () => {
-    expect(fork({ agent: 'claude', running: true })).toEqual({ id: 'fork', label: 'Fork', disabled: true, hint: 'Wait for the turn to end' });
-    expect(fork({ agent: 'opencode' })).toEqual({ id: 'fork', label: 'Fork', disabled: true, hint: 'OpenCode cannot fork a conversation' });
+    // The sidebar's menu says it in a few words; the full reason stays the turn foot's (forkItem without `brief`).
+    expect(fork({ agent: 'claude', running: true })).toEqual({ id: 'fork', label: 'Fork', disabled: true, hint: 'agent working' });
+    expect(fork({ agent: 'opencode' })).toEqual({ id: 'fork', label: 'Fork', disabled: true, hint: 'not supported' });
+    expect(forkItem('s', 'claude', true)).toEqual({ id: 'fork', label: 'Fork', disabled: true, hint: 'Wait for the turn to end' });
   });
   it('is not offered where the agent is not known', () => {
     expect(fork({})).toBeUndefined();

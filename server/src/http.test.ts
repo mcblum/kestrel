@@ -92,7 +92,8 @@ describe('what the user has looked at', () => {
 
   test('refuses a malformed change, and is never kept in the window\'s ui-state again', async () => {
     expect((await post({ sessionIds: 's1' })).status).toBe(400);
-    expect((await post({ sessionIds: ['s1', 's2'], unread: true })).status).toBe(400);
+    expect((await post({ sessionIds: ['s1'], unread: 'yes' })).status).toBe(400);
+    expect((await post({ sessionIds: Array.from({ length: 501 }, (_, i) => `s${i}`) })).status).toBe(400);
     await ws.setUiState(JSON.stringify({ seen: { s1: 7 } }));
     const put = await fetch(`${base}/api/ui-state`, { method: 'PUT', headers: { ...auth, 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify({ tabs: {}, seen: { s1: 1 } }) });
     expect(put.status).toBe(204);

@@ -1,15 +1,16 @@
 // Which context menu a sidebar row gets. One place for the right-click on a row and the row's …
 // button, so the two always open the same menu (menu.ts holds the items themselves).
-import { remoteWorkstreamRefusal } from '@kestrel/server/account-workstreams';
-import { isArchived, isComplete, isOpenWork } from '@kestrel/server/workstreams';
+import { remoteWorkstreamShort } from '@kestrel/server/account-workstreams';
+import { isArchived, isComplete, isOpenWork, leadOf } from '@kestrel/server/workstreams';
 import type { PinKind, WorkspaceState } from '@kestrel/server/model';
 import { sidebarMenu, type MenuTarget } from '@kestrel/server/menu';
 import { isPinned } from '@kestrel/server/pins';
 import { hostTerms } from '@kestrel/server/host-terms';
 import { fitsGroup } from '@kestrel/server/project-groups';
 import { awaitsContinuing } from '@kestrel/server/imported-sessions';
-import { removeRefusal, workstreamOf } from '@kestrel/server/workstreams';
+import { removeBlockedShort, workstreamOf } from '@kestrel/server/workstreams';
 import type { Seen } from '@kestrel/server/unread';
+import { readAlong, unreadAlong, unreadOf } from '@kestrel/server/read-along';
 import type { FolderApp } from '@kestrel/server/file-menu';
 import { contextMenu } from '../menuState.ts';
 import { heldFolderApps, loadFolderApps } from './folderApps.ts';
@@ -45,13 +46,15 @@ function sessionTarget(ws: WorkspaceState, id: string, seen: Seen | null, pinned
     branch: s.branch,
     path: s.worktreePath,
     unread: seen ? dotFor(s, seen) === 'unread' : undefined,
+    // Mark as read takes along what is drawn under the row; another computer's sessions too, the record being the account's.
+    ...(seen ? { unreadAlong: unreadAlong(id, { sessions: ws.sessions, links: ws.links, workstreams: ws.workstreams }, seen) } : {}),
     // Only groups it may join: a project's group takes only that project's sessions.
     groups: ws.groups.filter((g) => fitsGroup(g, s)).map((g) => ({ id: g.id, name: g.name })),
     projects: elsewhere.map((p) => ({ id: p.id, name: p.name })),
     pinned,
     canReveal: canReveal(),
     ...openIn(),
-    ...(workstream ? { workstream: { id: workstream.id, name: workstream.name, refusal: remoteWorkstreamRefusal(workstream) ?? removeRefusal(workstream, s.id) } } : {}),
+    ...(workstream ? { workstream: { id: workstream.id, name: workstream.name, refusal: remoteWorkstreamShort(workstream) ?? removeBlockedShort(workstream, s.id) } } : {}),
     // Not yet continued, in a project or not: filed in any project of this computer, its own included, or in none.
     ...(awaitsContinuing(s) ? { imported: { projects: ws.projects.filter((p) => !p.away).map((p) => ({ id: p.id, name: p.name })) } } : {}),
     ...(awaitsContinuing(s) ? { notContinued: true as const } : {}),
@@ -115,7 +118,10 @@ export function menuTargetFor(ws: WorkspaceState, kind: string | undefined, id: 
     if (!workstream) return { kind: 'empty' };
     const members = new Set(workstream.sessionIds);
     const inSight = ws.sessions.filter((s) => members.has(s.id));
-    return { kind: 'workstream', workstreamId: id, name: workstream.name, running: inSight.some(busy), members: inSight, complete: isComplete(workstream), archived: isArchived(workstream), elsewhere: remoteWorkstreamRefusal(workstream) };
+    // Pinned by its lead's pin, while it is listed (an archived one is not drawn in the sidebar).
+    const lead = leadOf(workstream);
+    const pinsLead = lead !== null && !isArchived(workstream) && ws.sessions.some((s) => s.id === lead);
+    return { kind: 'workstream', workstreamId: id, name: workstream.name, running: inSight.some(busy), members: inSight, ...(seen ? { unreadAlong: unreadOf([...new Set(workstream.sessionIds.flatMap((m) => readAlong(m, { links: ws.links, workstreams: [] })))], ws.sessions, seen) } : {}), complete: isComplete(workstream), archived: isArchived(workstream), elsewhere: remoteWorkstreamShort(workstream), ...(pinsLead ? { lead: { sessionId: lead, pinned: isPinned(ws.pins, 'session', lead) } } : {}) };
   }
   if (kind === 'folder') {
     const inFolder = ws.sessions.filter((x) => x.groupId === id);

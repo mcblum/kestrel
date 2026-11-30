@@ -1,0 +1,399 @@
+// What of this computer's arrangement is the account's, under what names, and how the account's comes back here
+// (docs/designs/account-sessions.md, 6.2 "as built"; shared/arrangement.ts has the record and the merge). Pure.
+//
+// The fields, one per thing arranged:
+//   g|<group>                {createdAt, auto}; null once deleted       g|<group>|name, |project, |archived
+//   s|<session>|group        the group it is in, null for none           s|<session>|tags, |title
+//   o|order, o|projects, o|tags, o|workstreams, o|menu, o|mode           the sidebar's orders, each one value
+//   c|p|<project>, c|t|<tag>, c|w|<workstream>, c|ws                    Settings → Colours
+//   d|<request key>          true while a review request is dismissed
+//   p|<kind>:<id>, o|pins    the pins (shared/account-pins.ts)
+//
+// Ids: sessions and groups are UUIDs made once, the same on every computer, so a group is one group everywhere: two
+// groups of the same name made on two computers stay two groups (nothing merges by name). A project travels under the
+// name every computer draws it by (account-projects.ts): `account|<repository key>`, or `machine|<computer>|<id>` for a
+// plain folder; this computer's own project of that repository is its own id here.
+//
+// Kept off Kestrel Connect stays put: a session of a project kept off (or of no project, when that is kept off) and a
+// sidebar have no field; a project kept off has no colour, no place in an order and no pin; a review request of its
+// repository no dismissal. A group of a project kept off is cleared on the account (its id alone travels, as cleared),
+// and never changed here by what the account says. Text with a key shape in it (a title, a group's name, a tag) is not
+// sent; it stays as this computer has it.
+import type { Group } from '../model.ts';
+import { awayIdOfFolder, awayIdOfRepo, isAwayProjectId } from './account-projects.ts';
+import type { FieldValue, Fields, Stamped } from './arrangement.ts';
+import { sanitizeColours, type ColourSettings } from './colours.ts';
+import type { PinRef } from './pins.ts';
+import { holdsKey } from './project-material-record.ts';
+import type { SessionOrder } from './session-order.ts';
+import { parseTag, tagKey } from './tags.ts';
+
+/** The project id a session with none is kept off under (connect/link/held.ts's `NO_PROJECT`). */
+const NO_PROJECT = 'none';
+/** The longest title or group name taken from the account. */
+const TEXT_MAX = 200;
+
+/** What of this computer the names depend on. */
+export interface ArrangementPlaces {
+  /** This computer's sessions, archived ones included: the project each is in, and whether it is a sidebar. */
+  sessions: readonly { id: string; project: string | null; aside: boolean }[];
+  /** This computer's own projects (not another computer's drawn here), archived ones included, with their repository keys. */
+  projects: readonly { id: string; repos: readonly string[] }[];
+  /** The groups this computer holds: the project each names, if any. */
+  groups: readonly { id: string; projectId: string | null }[];
+}
+
+/** How this computer's things are named on the account, and back. */
+export interface AccountNames {
+  /** The name a project travels under; null when it stays here (kept off, or not a project this computer knows). */
+  project(id: string): string | null;
+  /** A travelling project name as this computer has it: a repository this computer has is its own project's id. */
+  projectIn(name: string): string;
+  /** A session of this computer's that is not on the account: a sidebar, or kept off. */
+  sessionStays(id: string): boolean;
+  /** A group of a project kept off. */
+  groupStays(id: string): boolean;
+  /** A review request of a repository kept off. */
+  reviewStays(key: string): boolean;
+  /** The name a pin travels under, or null when it stays here. */
+  pin(ref: PinRef): string | null;
+  /** A pin's travelling name as this computer has it. */
+  pinIn(ref: PinRef): string;
+}
+
+/** A review request's key is its host, repository and number: the repository, as a project's repository keys name it. */
+const reviewRepository = (key: string): string => key.slice(0, key.lastIndexOf('/')).toLowerCase();
+
+export function accountNames(places: ArrangementPlaces, me: string, keptOff: readonly string[]): AccountNames {
+  const off = new Set(keptOff);
+  const sessions = new Map(places.sessions.map((s) => [s.id, s]));
+  const projects = new Map(places.projects.map((p) => [p.id, p]));
+  const groups = new Map(places.groups.map((g) => [g.id, g]));
+  const byRepo = new Map<string, string>();
+  for (const p of places.projects) for (const key of p.repos) if (!byRepo.has(key)) byRepo.set(key, p.id);
+  const offRepos = new Set(places.projects.filter((p) => off.has(p.id)).flatMap((p) => p.repos));
+  const project = (id: string): string | null => {
+    const p = projects.get(id);
+    if (!p) return isAwayProjectId(id) ? id : null;
+    if (off.has(p.id)) return null;
+    return p.repos[0] ? awayIdOfRepo(p.repos[0]) : awayIdOfFolder(me, p.id);
+  };
+  const projectIn = (name: string): string => {
+    if (name.startsWith('account|')) return byRepo.get(name.slice('account|'.length)) ?? name;
+    const mine = `machine|${me}|`;
+    return name.startsWith(mine) && projects.has(name.slice(mine.length)) ? name.slice(mine.length) : name;
+  };
+  const sessionStays = (id: string): boolean => {
+    const s = sessions.get(id);
+    return Boolean(s && (s.aside || off.has(s.project ?? NO_PROJECT)));
+  };
+  const groupStays = (id: string): boolean => {
+    const projectId = groups.get(id)?.projectId;
+    return Boolean(projectId && projects.has(projectId) && project(projectId) === null);
+  };
+  const reviewStays = (key: string): boolean => offRepos.has(reviewRepository(key));
+  const pin = (ref: PinRef): string | null => {
+    if (ref.kind === 'group') return groupStays(ref.id) ? null : ref.id;
+    if (ref.kind === 'review') return reviewStays(ref.id) ? null : ref.id;
+    if (ref.kind === 'session') return sessionStays(ref.id) ? null : ref.id;
+    return project(ref.id);
+  };
+  const pinIn = (ref: PinRef): string => (ref.kind === 'project' ? projectIn(ref.id) : ref.id);
+  return { project, projectIn, sessionStays, groupStays, reviewStays, pin, pinIn };
+}
+
+/** The sidebar's orders that are the account's (shared/sidebar.ts): the rest of the sidebar is this window's. */
+export interface SidebarOrders {
+  order?: string[];
+  projectOrder?: string[];
+  tagOrder?: string[];
+  workstreamOrder?: string[];
+  menuOrder?: string[];
+  sessionOrder?: SessionOrder;
+}
+export const ORDER_FIELDS = { order: 'o|order', projectOrder: 'o|projects', tagOrder: 'o|tags', workstreamOrder: 'o|workstreams', menuOrder: 'o|menu' } as const;
+export const MODE_FIELD = 'o|mode';
+
+/** One group as this computer holds it, with whether it is archived. */
+export interface LocalGroup extends Omit<Group, 'projectId'> {
+  projectId: string | null;
+  archived: boolean;
+}
+
+/** This computer's arrangement, as it is now. A part that is null is not known here yet and is left alone. */
+export interface LocalArrangement {
+  groups: readonly LocalGroup[];
+  /** This computer's own sessions, archived ones included. */
+  sessions: readonly { id: string; groupId: string | null; tags: readonly string[]; title: string }[];
+  orders: SidebarOrders | null;
+  colours: ColourSettings | null;
+  dismissed: readonly string[] | null;
+}
+
+export const groupField = (id: string, field?: 'name' | 'project' | 'archived'): string => (field ? `g|${id}|${field}` : `g|${id}`);
+export const sessionField = (id: string, field: 'group' | 'tags' | 'title'): string => `s|${id}|${field}`;
+const COLOUR_PROJECT = 'c|p|';
+const COLOUR_TAG = 'c|t|';
+const COLOUR_WORKSTREAM = 'c|w|';
+const COLOURS_ON = 'c|ws';
+const DISMISSED = 'd|';
+
+/** The id a `g|` or `s|` field is about. */
+const idOf = (key: string): string => key.split('|')[1] ?? '';
+
+/** Every field this computer has now, as it travels: what is kept off is not among them. */
+export function fieldsOfLocal(local: LocalArrangement, names: AccountNames): Record<string, FieldValue> {
+  const out: Record<string, FieldValue> = {};
+  for (const g of local.groups) {
+    if (names.groupStays(g.id)) {
+      out[groupField(g.id)] = null;
+      continue;
+    }
+    out[groupField(g.id)] = { createdAt: g.createdAt, auto: g.auto };
+    out[groupField(g.id, 'name')] = g.name;
+    out[groupField(g.id, 'project')] = g.projectId ? names.project(g.projectId) : null;
+    out[groupField(g.id, 'archived')] = g.archived ? true : null;
+  }
+  for (const s of local.sessions) {
+    if (names.sessionStays(s.id)) continue;
+    out[sessionField(s.id, 'group')] = s.groupId;
+    out[sessionField(s.id, 'tags')] = s.tags.length > 0 ? [...s.tags] : null;
+    out[sessionField(s.id, 'title')] = s.title;
+  }
+  if (local.orders) {
+    const o = local.orders;
+    const stays = (id: string) => names.sessionStays(id) || names.groupStays(id);
+    if (o.order) out[ORDER_FIELDS.order] = o.order.filter((id) => !stays(id));
+    if (o.projectOrder) out[ORDER_FIELDS.projectOrder] = o.projectOrder.flatMap((id) => names.project(id) ?? []);
+    for (const key of ['tagOrder', 'workstreamOrder', 'menuOrder'] as const) if (o[key]) out[ORDER_FIELDS[key]] = [...o[key]!];
+    if (o.sessionOrder) out[MODE_FIELD] = o.sessionOrder;
+  }
+  if (local.colours) {
+    const c = local.colours;
+    for (const [id, colour] of Object.entries(c.projects)) {
+      const name = names.project(id);
+      if (name) out[COLOUR_PROJECT + name] = colour;
+    }
+    for (const [tag, colour] of Object.entries(c.tags)) out[COLOUR_TAG + tag] = colour;
+    for (const [id, colour] of Object.entries(c.workstreams)) out[COLOUR_WORKSTREAM + id] = colour;
+    out[COLOURS_ON] = c.workstreamColours;
+  }
+  if (local.dismissed) for (const key of local.dismissed) if (!names.reviewStays(key)) out[DISMISSED + key] = true;
+  return out;
+}
+
+/** Whether a field is this computer's to clear when it no longer has it: what it holds and is on the account. */
+export function ownsField(key: string, local: LocalArrangement, names: AccountNames): boolean {
+  // Every computer holds every group of the account: one the book has and this computer does not, it deleted.
+  if (key.startsWith('g|')) return true;
+  if (key.startsWith('s|')) {
+    const id = idOf(key);
+    return local.sessions.some((s) => s.id === id) && !names.sessionStays(id);
+  }
+  if (key.startsWith(COLOUR_PROJECT)) return local.colours !== null && !stayingProjectName(key.slice(COLOUR_PROJECT.length), names);
+  if (key.startsWith('c|')) return local.colours !== null;
+  if (key.startsWith(DISMISSED)) return local.dismissed !== null && !names.reviewStays(key.slice(DISMISSED.length));
+  return false;
+}
+
+/** A travelling project name that is this computer's project kept off. */
+const stayingProjectName = (name: string, names: AccountNames): boolean => {
+  const here = names.projectIn(name);
+  return here !== name && names.project(here) === null;
+};
+
+const texts = (value: FieldValue): string[] => (typeof value === 'string' ? [value] : Array.isArray(value) ? value.flatMap((v) => texts(v as FieldValue)) : []);
+
+/** Whether a field may go into this computer's record: nothing of what stays here, and no text with a key shape in it. */
+export function sendable(key: string, stamped: Stamped, names: AccountNames): boolean {
+  if (key.startsWith('s|') && names.sessionStays(idOf(key))) return false;
+  if (key.startsWith(COLOUR_PROJECT) && stayingProjectName(key.slice(COLOUR_PROJECT.length), names)) return false;
+  if (key.startsWith(DISMISSED) && names.reviewStays(key.slice(DISMISSED.length))) return false;
+  if (key.startsWith('p|session:') && names.sessionStays(key.slice('p|session:'.length))) return false;
+  return !texts(stamped[1]).some(holdsKey) && !holdsKey(key);
+}
+
+/**
+ * The account's fields without what is no longer anything: the fields of a group cleared but the clear itself, and,
+ * once it is known which sessions exist (`sessions`), the fields of a session that is nowhere.
+ */
+export function withoutGone(fields: Fields, sessions: ReadonlySet<string> | null): Fields {
+  const entries = Object.entries(fields);
+  const kept = entries.filter(([key]) => {
+    if (key.startsWith('g|')) {
+      const parts = key.split('|');
+      return parts.length === 2 || fields[groupField(parts[1]!)]?.[1] !== null;
+    }
+    if (key.startsWith('s|') && sessions) return sessions.has(idOf(key));
+    return true;
+  });
+  return kept.length === entries.length ? fields : Object.fromEntries(kept);
+}
+
+/** What this computer changes to hold the account's arrangement. Every part is null or empty when nothing changes. */
+export interface ArrangementPlan {
+  /** Groups to make or change to exactly this, and groups to delete. */
+  groups: { put: LocalGroup[]; remove: string[] };
+  /** This computer's sessions whose group, tags or title change, with only what changes. */
+  sessions: { id: string; groupId?: string | null; tags?: string[]; title?: string }[];
+  orders: SidebarOrders | null;
+  colours: ColourSettings | null;
+  dismissed: string[] | null;
+}
+
+const value = (fields: Fields, key: string): FieldValue | undefined => fields[key]?.[1];
+const text = (v: FieldValue | undefined): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, TEXT_MAX) : null);
+const strings = (v: FieldValue | undefined): string[] | null => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length < 300))] : null);
+/** JSON with every object's keys sorted, so two maps holding the same compare the same. */
+const canonical = (v: unknown): string => JSON.stringify(v, (_k, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b))) : x));
+const same = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
+
+/** Tags as the account has them, each a tag (shared/tags.ts), once in any case. */
+export function tagsOf(v: FieldValue | undefined): string[] | null {
+  if (v === null) return [];
+  const list = strings(v);
+  if (!list) return null;
+  const out: string[] = [];
+  for (const raw of list) {
+    const parsed = parseTag(raw);
+    if ('tag' in parsed && !out.some((t) => tagKey(t) === tagKey(parsed.tag))) out.push(parsed.tag);
+  }
+  return out;
+}
+
+/**
+ * `shared` in the places such ids held in `local`, an id new to this computer going at the end; an id that stays here
+ * (`stays`) keeps its place. The same array when nothing moves.
+ */
+export function placeShared(local: readonly string[], shared: readonly string[], stays: (id: string) => boolean): string[] {
+  const travelling = shared.filter((id) => !stays(id));
+  let next = 0;
+  const placed: string[] = [];
+  for (const id of local) {
+    if (stays(id)) placed.push(id);
+    else if (next < travelling.length) placed.push(travelling[next++]!);
+  }
+  return [...placed, ...travelling.slice(next)];
+}
+
+function groupsPlan(merged: Fields, local: LocalArrangement, names: AccountNames): { put: LocalGroup[]; remove: string[]; live: Set<string> } {
+  const byId = new Map(local.groups.map((g) => [g.id, g]));
+  const live = new Set(local.groups.map((g) => g.id));
+  const put: LocalGroup[] = [];
+  const remove: string[] = [];
+  for (const [key, [, v]] of Object.entries(merged)) {
+    if (!key.startsWith('g|') || key.split('|').length !== 2) continue;
+    const id = idOf(key);
+    const here = byId.get(id);
+    // A group of a project kept off is this computer's alone.
+    if (here && names.groupStays(id)) continue;
+    if (v === null) {
+      if (here) {
+        remove.push(id);
+        live.delete(id);
+      }
+      continue;
+    }
+    const head = typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, FieldValue>) : {};
+    const projectName = value(merged, groupField(id, 'project'));
+    const want: LocalGroup = {
+      id,
+      name: text(value(merged, groupField(id, 'name'))) ?? here?.name ?? 'Group',
+      auto: head.auto === true,
+      createdAt: typeof head.createdAt === 'number' ? head.createdAt : (here?.createdAt ?? 0),
+      projectId: typeof projectName === 'string' ? names.projectIn(projectName) : null,
+      archived: value(merged, groupField(id, 'archived')) === true,
+    };
+    live.add(id);
+    const unchanged = here && here.name === want.name && here.auto === want.auto && here.createdAt === want.createdAt && (here.projectId ?? null) === want.projectId && here.archived === want.archived;
+    if (!unchanged) put.push(want);
+  }
+  return { put, remove, live };
+}
+
+function ordersPlan(merged: Fields, local: SidebarOrders | null, names: AccountNames): SidebarOrders | null {
+  if (!local) return null;
+  const next: SidebarOrders = {};
+  const order = strings(value(merged, ORDER_FIELDS.order));
+  if (order) next.order = placeShared(local.order ?? [], order, (id) => names.sessionStays(id) || names.groupStays(id));
+  const projects = strings(value(merged, ORDER_FIELDS.projectOrder));
+  if (projects) next.projectOrder = placeShared(local.projectOrder ?? [], projects.map(names.projectIn), (id) => names.project(id) === null);
+  for (const key of ['tagOrder', 'workstreamOrder', 'menuOrder'] as const) {
+    const list = strings(value(merged, ORDER_FIELDS[key]));
+    if (list) next[key] = list;
+  }
+  const mode = value(merged, MODE_FIELD);
+  if (mode === 'recent' || mode === 'custom') next.sessionOrder = mode;
+  const changed = (Object.keys(next) as (keyof SidebarOrders)[]).filter((k) => !same(next[k], local[k]));
+  return changed.length > 0 ? Object.fromEntries(changed.map((k) => [k, next[k]])) : null;
+}
+
+function coloursPlan(merged: Fields, local: ColourSettings | null, names: AccountNames): ColourSettings | null {
+  if (!local) return null;
+  const projects: Record<string, unknown> = Object.fromEntries(Object.entries(local.projects).filter(([id]) => names.project(id) === null));
+  const tags: Record<string, unknown> = {};
+  const workstreams: Record<string, unknown> = {};
+  let any = false;
+  for (const [key, [, v]] of Object.entries(merged)) {
+    if (!key.startsWith('c|')) continue;
+    any = true;
+    if (v === null) continue;
+    if (key.startsWith(COLOUR_PROJECT)) projects[names.projectIn(key.slice(COLOUR_PROJECT.length))] = v;
+    else if (key.startsWith(COLOUR_TAG)) tags[key.slice(COLOUR_TAG.length)] = v;
+    else if (key.startsWith(COLOUR_WORKSTREAM)) workstreams[key.slice(COLOUR_WORKSTREAM.length)] = v;
+  }
+  if (!any) return null;
+  const on = value(merged, COLOURS_ON);
+  const next = sanitizeColours({ projects, tags, workstreams, workstreamColours: typeof on === 'boolean' ? on : local.workstreamColours });
+  return same(next, local) ? null : next;
+}
+
+function dismissedPlan(merged: Fields, local: readonly string[] | null, names: AccountNames): string[] | null {
+  if (!local) return null;
+  let any = false;
+  const on = new Set<string>();
+  for (const [key, [, v]] of Object.entries(merged)) {
+    if (!key.startsWith(DISMISSED)) continue;
+    any = true;
+    if (v === true) on.add(key.slice(DISMISSED.length));
+  }
+  if (!any) return null;
+  const kept = local.filter((key) => names.reviewStays(key) || on.has(key));
+  const next = [...kept, ...[...on].filter((key) => !local.includes(key))];
+  return same(next, local) ? null : next;
+}
+
+/** What this computer changes to hold the account's arrangement `merged`. */
+export function arrangementPlan(merged: Fields, local: LocalArrangement, names: AccountNames): ArrangementPlan {
+  const groups = groupsPlan(merged, local, names);
+  const sessions: ArrangementPlan['sessions'] = [];
+  for (const s of local.sessions) {
+    if (names.sessionStays(s.id)) continue;
+    const change: ArrangementPlan['sessions'][number] = { id: s.id };
+    const group = value(merged, sessionField(s.id, 'group'));
+    if (group !== undefined) {
+      const groupId = typeof group === 'string' && groups.live.has(group) ? group : null;
+      if (groupId !== s.groupId) change.groupId = groupId;
+    } else if (s.groupId && !groups.live.has(s.groupId)) change.groupId = null;
+    const tags = tagsOf(value(merged, sessionField(s.id, 'tags')));
+    if (tags && !same(tags, s.tags)) change.tags = tags;
+    const title = text(value(merged, sessionField(s.id, 'title')));
+    if (title && title !== s.title) change.title = title;
+    if (Object.keys(change).length > 1) sessions.push(change);
+  }
+  return { groups: { put: groups.put, remove: groups.remove }, sessions, orders: ordersPlan(merged, local.orders, names), colours: coloursPlan(merged, local.colours, names), dismissed: dismissedPlan(merged, local.dismissed, names) };
+}
+
+export const emptyPlan = (plan: ArrangementPlan): boolean => plan.groups.put.length === 0 && plan.groups.remove.length === 0 && plan.sessions.length === 0 && !plan.orders && !plan.colours && !plan.dismissed;
+
+/** How the account arranges a session another computer runs: its group, tags and the title set for it, where it says. */
+export function arrangedElsewhere(fields: Fields, sessionId: string): { groupId?: string | null; tags?: string[]; title?: string } {
+  const out: { groupId?: string | null; tags?: string[]; title?: string } = {};
+  const group = value(fields, sessionField(sessionId, 'group'));
+  if (group !== undefined) out.groupId = typeof group === 'string' ? group : null;
+  const tags = tagsOf(value(fields, sessionField(sessionId, 'tags')));
+  if (tags && tags.length > 0) out.tags = tags;
+  const title = text(value(fields, sessionField(sessionId, 'title')));
+  if (title) out.title = title;
+  return out;
+}

@@ -102,9 +102,18 @@ export class SeenStore {
     });
   }
 
-  /** Marked unread by hand: the session's dot comes back until it is looked at again, on every computer. */
-  markUnread(sessionId: string): Promise<Seen> {
-    return this.changeOwn(async (own, seen) => ((await this.deps.sessions()).some((s) => s.id === sessionId) && seen[sessionId] !== 0 ? { ...own, [sessionId]: [0, this.now()] } : own));
+  /**
+   * Marked unread by hand: the sessions' dots come back until they are looked at again, on every computer. Several at
+   * once is the Undo of marking several read (a session row's Mark as read). Unknown ids are skipped.
+   */
+  markUnread(sessionIds: readonly string[]): Promise<Seen> {
+    return this.changeOwn(async (own, seen) => {
+      const wanted = new Set(sessionIds);
+      const by = this.now();
+      const marks: Record<string, SeenMark> = {};
+      for (const s of await this.deps.sessions()) if (wanted.has(s.id) && seen[s.id] !== 0) marks[s.id] = [0, by];
+      return Object.keys(marks).length === 0 ? own : { ...own, ...marks };
+    });
   }
 
   /**

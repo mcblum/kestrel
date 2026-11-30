@@ -169,6 +169,31 @@ status and the cards that propose a change (`KESTREL_DEMO_SCENE=tickets`, data i
 restarts. `pnpm demo --sidebar` seeds a busy organization's workspace, for looking at the sidebar
 with many projects, colours and pins.
 
+`pnpm demo --release` is the demo with 0.0.34's sidebar changes laid out to try by hand
+(`KESTREL_DEMO_SCENE=release`, `server/src/seed-release.ts`, data in `~/.kestrel-demo-release`; add
+`--fresh` to make it again). The server log prints the same list when it makes the scene:
+
+- **Caret opens the path:** the window opens on "Upgrade to Node 24" with PROJECTS, Platform and
+  its group "Runtime upgrades" folded, so only the kept path shows; click each caret on it.
+- **Mark as read for a subtree:** right-click "Redesign the settings pages" (Bellbird): it and three
+  sessions under it are unread, two levels deep. Mark as read, then Undo in the toast. "Upgrade to
+  Node 24" has one unread under it.
+- **Project page scrollbar:** open Harbor (64 sessions over two months) and click through Sessions,
+  Instructions (four lines) and Files (two); the gutter should not jump.
+- **Workstreams:** "Search relevance" has a session working and "Account deletion" one waiting on you
+  (their Archive items are dimmed with a short reason); "Dark mode" is idle, so Archive works;
+  "Release 2.4" is pinned by its lead and drawn under PINNED; "Pricing page refresh" is complete
+  (WORKSTREAMS says "2 completed", with the demo's "New onboarding").
+- **Lead in one place:** each lead above is drawn only as its workstream, not in Bellbird, Platform or
+  Docs, and its own child there is drawn a level up; the complete one's lead is back in Docs.
+- **Pins:** "Version bump in the app" is pinned and inside the pinned "Release 2.4"; "Auth flow polish"
+  is a plain pinned session, Docs a pinned project, "November launch" a pinned group.
+- **Tags:** v2.3 and perf are on many sessions; rename "front-end" to "frontend" to merge the two;
+  spike is on one session.
+
+`pnpm demo` clears the variables a Kestrel session's shell carries (`ELECTRON_RUN_AS_NODE` and every
+`KESTREL_*` but the demo's own), so it can be started from inside Kestrel and opens a window beside it.
+
 To start again from clean fake data, run with `KESTREL_FAKE=1` and delete
 `~/.kestrel-dev/kestrel-fake.sqlite*`. Worktrees live in `~/.kestrel-dev/worktrees/`.
 

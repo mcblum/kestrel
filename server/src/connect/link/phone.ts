@@ -115,6 +115,11 @@ export class PhoneChannel {
   }
 
   /** The sealed frame `request` would send, without sending it (tests change it on the way). */
+  /** Pin or unpin an item, as a long press on the phone does (`pins.set`; Matt, 2026-11-29). The new pins arrive in the state push. */
+  setPinned(kind: 'session' | 'project' | 'group' | 'review', id: string, pinned: boolean): Promise<ConnectResponse> {
+    return this.request('pins.set', { kind, id, pinned });
+  }
+
   sealedRequest(op: string, args: Record<string, unknown> = {}): Envelope<string> {
     if (!this.channel) throw new Error('Open the channel first.');
     const head = { v: CONNECT_PROTOCOL_VERSION, from: this.deps.id, to: this.channel.desk, kind: 'request' as const, id: this.newId() };

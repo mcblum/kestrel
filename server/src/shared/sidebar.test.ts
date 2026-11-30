@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_SIDEBAR, MENU_ITEMS, PANE_WIDTH, SIDEBAR_WIDTH, arrange, clampPaneWidth, clampWidth, menuOrder, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted } from './sidebar.ts';
+import { EMPTY_SIDEBAR, MENU_ITEMS, PANE_WIDTH, SIDEBAR_WIDTH, arrange, clampPaneWidth, clampWidth, menuOrder, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, pathStep } from './sidebar.ts';
 
 const id = (x: string) => x;
 
@@ -157,5 +157,17 @@ describe('showing completed workstreams', () => {
   it('is kept by sanitizeSidebar only when it is true', () => {
     expect(sanitizeSidebar({ showCompleted: true }).showCompleted).toBe(true);
     expect(sanitizeSidebar({ showCompleted: 'yes' }).showCompleted).toBeUndefined();
+  });
+});
+
+describe('unfoldPath', () => {
+  const folded = { ...EMPTY_SIDEBAR, collapsed: ['projects', 'g1', 'session:s1', 'workstream:w1', 'other'] };
+  it('opens a section, a group, a session and a workstream by taking their keys out, and a project by putting its key in', () => {
+    const path = [[pathStep('section', 'projects'), pathStep('project', 'p1'), pathStep('group', 'g1')].join('|'), pathStep('session', 's1'), pathStep('workstream', 'w1')];
+    expect(unfoldPath(folded, path).collapsed).toEqual(['other', 'open:p1']);
+  });
+  it('is the same prefs when everything on the way is open', () => {
+    const open = { ...EMPTY_SIDEBAR, collapsed: ['open:p1'] };
+    expect(unfoldPath(open, [pathStep('project', 'p1'), pathStep('section', 'projects')])).toBe(open);
   });
 });

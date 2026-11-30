@@ -1,6 +1,9 @@
 // The closed list of what a phone may ask, and the envelope its frames travel in (shared/connect-ops.ts).
 import { describe, expect, it } from 'vitest';
 import { checkEnvelope, checkRequest, checkRequestFrom, CONNECT_OP_NAMES, CONNECT_OPS, deskOnly, CONNECT_PROTOCOL_MIN, CONNECT_PROTOCOL_VERSION, protocolAccepted, NEVER_REMOTE, PAGE_MAX, phoneRefusal, versionRefusal, BYPASS_FROM_ELSEWHERE } from './connect-ops.ts';
+import { CONTROL_REASON_MAX } from './session-controls.ts';
+import { BETWEEN_SESSIONS_FROM_PHONE, DELEGATE_FROM_PHONE, REPORT_TEXT_MAX, STOP_REASON_MAX } from './delegate-elsewhere.ts';
+import { NOTE_MAX } from './notes.ts';
 
 const frame = (over: Record<string, unknown> = {}) => ({ v: CONNECT_PROTOCOL_VERSION, from: 'phone-1', to: 'mac-1', kind: 'request', id: 'f1', body: 'ciphertext', ...over });
 
@@ -76,7 +79,14 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'tickets.detail': { key: 'jira:acme/PLAT-1' },
   'tickets.work': { key: 'jira:acme/PLAT-1' },
   'session.seen': { sessionId: 's1' },
+  'pins.set': { kind: 'review', id: 'github.com/acme/shop/412', pinned: true },
   'session.start': { projectId: 'p1', text: 'go' },
+  'session.report': { reportId: 'r1', fromId: 'c1', toId: 'p1', as: 'parent', text: '[Kestrel] Your delegated session finished.' },
+  'session.ask': { fromId: 'p1', fromTitle: 'Release', toId: 'c1', message: 'Add the dark ones too.' },
+  'session.note': { fromId: 'p1', fromTitle: 'Release', toId: 'c1', note: 'Use the dark theme.' },
+  'session.wait': { fromId: 'p1', fromTitle: 'Release', toId: 'c1', reason: 'the screenshots' },
+  'session.commands': { sessionId: 'c1', by: { sessionId: 'p1', title: 'Release' }, action: 'stop', commandId: 'k1', reason: 'port clash' },
+  'session.unqueue': { fromId: 'p1', fromTitle: 'Release', toId: 'c1' },
   'session.startChoices': {},
   'media.read': { sessionId: 's1', name: 'shot-1.png' },
   'attachment.read': { sessionId: 's1', attachmentId: 'a1' },
@@ -101,6 +111,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'session.rename': { sessionId: 's1', title: 'Fix the login' },
   'session.delete': { sessionId: 's1' },
   'session.tag': { sessionId: 's1', tag: 'release', on: true },
+  'session.group': { sessionId: 's1', groupId: 'g1' },
   'session.role': { sessionId: 's1', role: 'build', brief: 'Wire it in.' },
   'session.reviewOf': { sessionId: 's1' },
   'session.review': { sessionId: 's1', comment: true },
@@ -121,7 +132,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
 };
 
 /** Every operation only a desktop of the keyring may ask (Matt, 2026-11-27, and onboarding.md 19.6). */
-const DESK_ONLY = ['setup.values', 'setup.values.withdraw', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.tag', 'session.role', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart'];
+const DESK_ONLY = ['setup.values', 'setup.values.withdraw', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'session.report', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue'];
 
 describe('the operations', () => {
   it('are the ones in the spec, each saying what it maps to', () => {
@@ -208,6 +219,117 @@ describe('session.archive: from anywhere (Matt, 2026-11-27: "Archive should be a
     expect(checkRequest({ op: 'session.archive', args: { sessionId: 's1' } })).toEqual({ ok: false, reason: 'archived must be true or false.' });
     expect(checkRequest({ op: 'session.archive', args: { sessionId: 's1', archived: 'yes' } })).toEqual({ ok: false, reason: 'archived must be true or false.' });
     expect(checkRequest({ op: 'session.archive', args: { sessionId: 's1', archived: true, skipScript: 1 } })).toEqual({ ok: false, reason: 'skipScript must be true or false.' });
+  });
+});
+
+describe('pins.set: a phone pins and unpins (Matt, 2026-11-29: "one account, one view")', () => {
+  it('is open to a phone as to a desktop', () => {
+    for (const desktop of [false, true]) {
+      for (const kind of ['session', 'project', 'group', 'review']) {
+        expect(checkRequestFrom({ op: 'pins.set', args: { kind, id: 'x1', pinned: false } }, desktop)).toEqual({ ok: true, value: { op: 'pins.set', args: { kind, id: 'x1', pinned: false } } });
+      }
+    }
+  });
+
+  it('says what is wrong with a kind, an id or pinned', () => {
+    expect(checkRequest({ op: 'pins.set', args: { kind: 'tag', id: 'x1', pinned: true } })).toEqual({ ok: false, reason: 'kind must be one of: session, project, group, review.' });
+    expect(checkRequest({ op: 'pins.set', args: { kind: 'session', id: '', pinned: true } })).toEqual({ ok: false, reason: 'id must be the pinned item\'s id, at most 300 characters.' });
+    expect(checkRequest({ op: 'pins.set', args: { kind: 'session', id: 'x'.repeat(301), pinned: true } })).toMatchObject({ ok: false });
+    expect(checkRequest({ op: 'pins.set', args: { kind: 'session', id: 'x1' } })).toEqual({ ok: false, reason: 'pinned must be true or false.' });
+  });
+});
+
+const SHA40 = 'a'.repeat(40);
+const START = '3f2b8c1e-7d4a-4c9e-9a1b-2c3d4e5f6a7b';
+const LINK = { parentId: 'p1', parentTitle: 'Run the tests', computer: 'MacBook Pro', kind: 'delegate', depth: 0 };
+
+describe('session.start for work delegated from another computer (worker-nodes.md section 11, Matt 2026-11-29)', () => {
+  it('takes a link, the branch and commit, a role and a title from a desktop', () => {
+    const args = { projectId: 'p1', text: 'run the tests', startId: START, link: LINK, from: { branch: 'kestrel/run-tests', sha: SHA40 }, role: 'build', title: 'Run the suite' };
+    expect(checkRequestFrom({ op: 'session.start', args }, true)).toEqual({ ok: true, value: { op: 'session.start', args } });
+  });
+
+  it('takes a role and a title without a link: a spawn there', () => {
+    expect(checkRequestFrom({ op: 'session.start', args: { projectId: 'p1', text: 'go', startId: START, role: 'review', title: 'Look' } }, true)).toMatchObject({ ok: true });
+  });
+
+  it('refuses any of them from a phone, in words saying work is delegated from a desk', () => {
+    for (const extra of [{ link: LINK, startId: START }, { role: 'build' }, { title: 'x' }, { from: { branch: 'b', sha: SHA40 }, link: LINK, startId: START }]) {
+      expect(checkRequestFrom({ op: 'session.start', args: { text: 'go', ...extra } }, false)).toEqual({ ok: false, reason: DELEGATE_FROM_PHONE });
+    }
+  });
+
+  it.each([
+    [{ text: 'go', link: LINK }, 'A start that carries a link needs startId.'],
+    [{ text: 'go', startId: START, from: { branch: 'b', sha: SHA40 } }, /from goes with link/],
+    [{ text: 'go', startId: START, link: LINK, role: 'build', presetId: 'p' }, 'Give a role or a preset, not both.'],
+    [{ text: 'go', startId: START, link: { ...LINK, kind: 'handoff' } }, /link/],
+    [{ text: 'go', startId: START, link: { ...LINK, depth: 99 } }, /depth/],
+    [{ text: 'go', startId: START, link: LINK, from: { branch: 'b', sha: 'abc' } }, /sha/],
+    [{ text: 'go', startId: START, link: LINK, from: { branch: '-x', sha: SHA40 } }, /branch/],
+    [{ text: 'go', startId: START, role: 'boss' }, /role must be one of/],
+  ])('refuses %j', (args, reason) => {
+    const checked = checkRequestFrom({ op: 'session.start', args }, true);
+    expect(checked.ok).toBe(false);
+    if (!checked.ok) expect(checked.reason).toMatch(reason);
+  });
+});
+
+describe('session.report: a delegated child\'s report crossing back (worker-nodes.md section 11)', () => {
+  it('is desk-only, and refused to a phone in the words for delegating', () => {
+    expect(checkRequestFrom({ op: 'session.report', args: GOOD['session.report']! }, false)).toEqual({ ok: false, reason: DELEGATE_FROM_PHONE });
+    expect(checkRequestFrom({ op: 'session.report', args: GOOD['session.report']! }, true)).toMatchObject({ ok: true });
+  });
+
+  it('refuses a report longer than its limit, or one missing an id', () => {
+    expect(checkRequestFrom({ op: 'session.report', args: { ...GOOD['session.report']!, text: 'x'.repeat(REPORT_TEXT_MAX + 1) } }, true)).toMatchObject({ ok: false });
+    expect(checkRequestFrom({ op: 'session.report', args: { childId: 'c1', parentId: 'p1', text: 'x' } }, true)).toMatchObject({ ok: false });
+    expect(checkRequestFrom({ op: 'session.report', args: { ...GOOD['session.report']!, as: 'boss' } }, true)).toMatchObject({ ok: false });
+  });
+});
+
+describe('one session asking another across computers (Matt, 2026-11-29)', () => {
+  it.each(['session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue'] as const)('%s is desk-only, and refused to a phone in plain words', (op) => {
+    expect(checkRequestFrom({ op, args: GOOD[op]! }, false)).toEqual({ ok: false, reason: BETWEEN_SESSIONS_FROM_PHONE });
+    expect(checkRequestFrom({ op, args: GOOD[op]! }, true)).toMatchObject({ ok: true });
+  });
+
+  it('holds a note to NOTE_MAX, and a wait may be cleared without a reason', () => {
+    expect(checkRequestFrom({ op: 'session.note', args: { ...GOOD['session.note']!, note: 'x'.repeat(NOTE_MAX + 1) } }, true)).toMatchObject({ ok: false });
+    expect(checkRequestFrom({ op: 'session.wait', args: { fromId: 'p1', fromTitle: 'Release', toId: 'c1', clear: true } }, true)).toMatchObject({ ok: true });
+  });
+
+  it('a stop from another computer\'s session names who and why; a phone\'s Stop names neither', () => {
+    const by = { sessionId: 's1', by: { sessionId: 'p1', title: 'Release' }, reason: 'the theme changed' };
+    expect(checkRequestFrom({ op: 'session.stop', args: by }, true)).toMatchObject({ ok: true, value: { args: by } });
+    expect(checkRequestFrom({ op: 'session.stop', args: by }, false)).toEqual({ ok: false, reason: BETWEEN_SESSIONS_FROM_PHONE });
+    expect(checkRequestFrom({ op: 'session.stop', args: { sessionId: 's1' } }, false)).toMatchObject({ ok: true });
+    expect(checkRequestFrom({ op: 'session.stop', args: { sessionId: 's1', by: by.by } }, true)).toMatchObject({ ok: false });
+    expect(checkRequestFrom({ op: 'session.stop', args: { ...by, reason: 'x'.repeat(STOP_REASON_MAX + 1) } }, true)).toMatchObject({ ok: false });
+    expect(checkRequestFrom({ op: 'session.stop', args: { ...by, by: { sessionId: 'p1', title: 'R', extra: 1 } } }, true)).toMatchObject({ ok: false });
+  });
+
+  it('a restore or compact from another computer\'s session names who; a phone\'s Restore and Compact name nobody', () => {
+    const by = { sessionId: 'p1', title: 'Release' };
+    const restore = { sessionId: 's1', archived: false, by, reason: 'one more fix' };
+    expect(checkRequestFrom({ op: 'session.archive', args: restore }, true)).toMatchObject({ ok: true, value: { args: restore } });
+    expect(checkRequestFrom({ op: 'session.archive', args: restore }, false)).toEqual({ ok: false, reason: BETWEEN_SESSIONS_FROM_PHONE });
+    expect(checkRequestFrom({ op: 'session.archive', args: { sessionId: 's1', archived: false } }, false)).toMatchObject({ ok: true });
+    // by goes only with a restore, and a reason only with by.
+    expect(checkRequestFrom({ op: 'session.archive', args: { ...restore, archived: true } }, true)).toEqual({ ok: false, reason: 'by goes only with a restore (archived false).' });
+    expect(checkRequestFrom({ op: 'session.archive', args: { sessionId: 's1', archived: false, reason: 'x' } }, true)).toMatchObject({ ok: false });
+    expect(checkRequestFrom({ op: 'session.archive', args: { ...restore, reason: 'x'.repeat(CONTROL_REASON_MAX + 1) } }, true)).toMatchObject({ ok: false });
+    expect(checkRequestFrom({ op: 'session.compact', args: { sessionId: 's1', by } }, true)).toMatchObject({ ok: true });
+    expect(checkRequestFrom({ op: 'session.compact', args: { sessionId: 's1', by } }, false)).toEqual({ ok: false, reason: BETWEEN_SESSIONS_FROM_PHONE });
+  });
+
+  it('session.commands takes the tool\'s actions only, and a command for stop and retry', () => {
+    const base = { sessionId: 'c1', by: { sessionId: 'p1', title: 'Release' } };
+    expect(checkRequestFrom({ op: 'session.commands', args: { ...base, action: 'list' } }, true)).toMatchObject({ ok: true });
+    expect(checkRequestFrom({ op: 'session.commands', args: { ...base, action: 'stop_background' } }, true)).toMatchObject({ ok: true });
+    expect(checkRequestFrom({ op: 'session.commands', args: { ...base, action: 'kill' } }, true)).toMatchObject({ ok: false, reason: expect.stringMatching(/^Unknown action "kill"/) });
+    expect(checkRequestFrom({ op: 'session.commands', args: { ...base, action: 'retry' } }, true)).toMatchObject({ ok: false, reason: expect.stringMatching(/^Name the command to retry/) });
+    expect(checkRequestFrom({ op: 'session.commands', args: { sessionId: 'c1', action: 'list' } }, true)).toMatchObject({ ok: false });
   });
 });
 

@@ -47,6 +47,7 @@
 /* ---- a project or group page: the top line, then the page beside its panes -------------------- */
 .kestrel .scope-page { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .kestrel .scope-page .pane-main { overflow-y: auto; container-type: inline-size; }
+.kestrel .project-scope-page > .pane-layout > .pane-main { scrollbar-gutter: stable; }
 /* Beside open panes the page can be narrow: the session table drops its Project column first. */
 @container (max-width: 640px) {
   .kestrel .stable.with-project .thead, .kestrel .stable.with-project .trow { grid-template-columns: minmax(0, 1fr) 110px minmax(90px, 160px) 56px; }

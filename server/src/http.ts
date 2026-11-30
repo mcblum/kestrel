@@ -1,3 +1,4 @@
+import { arrangeElsewhereRoute } from './arrange-elsewhere.ts';
 import { importRoute } from './import/routes.ts';
 import { autopilotRoute } from './pull-requests/autopilot-api.ts';
 import { WORKSTREAM_NAME_MAX, WORKSTREAM_OBJECTIVE_MAX } from './shared/workstreams.ts';
@@ -61,6 +62,7 @@ import type { ReviewRequestStore } from './review-requests/store.ts';
 import { ticketsRoute, type TicketsApi } from './tickets/api.ts';
 import { reviewSettingsRoute } from './review-settings/api.ts';
 import { coloursRoute } from './colours/api.ts';
+import { tagRoute } from './tag-actions.ts';
 import { pullRequestListRoute } from './pull-request-list-api.ts';
 import type { TitleProvider } from './agents/title-providers.ts';
 import { onboardingRoute } from './onboarding/api.ts';
@@ -402,6 +404,9 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // (shared/machines.ts), before any route can take its id for one of this computer's.
     const elsewhere = parts[1] === 'sessions' && parts[2] ? await remoteSession(decodedSegment(parts[2])) : null;
     if (elsewhere && !(method === 'GET' && parts.length === 3)) {
+      // Its group, tags and title are the account's arrangement: changed here, nothing asked of its computer (arrange-elsewhere.ts).
+      const arranged = await arrangeElsewhereRoute(parts, method, () => readJson(req), elsewhere.session, workspace);
+      if (arranged) return arranged.body === undefined ? send(req, res, arranged.status) : send(req, res, arranged.status, arranged.body);
       const deps = remoteDeps();
       if (!deps) return send(req, res, 409, { error: remoteRefusal(elsewhere.machine.name) });
       const answer = await remoteActionRoute(parts, method, () => readJson(req), elsewhere.session.id, elsewhere.machine, deps, url);
@@ -487,6 +492,9 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // Settings → Colours: the review and workstream colours, and each tag's (colours/api.ts).
     const colours = runtime ? await coloursRoute(parts, method, () => readJson(req), runtime.colours) : null;
     if (colours) return send(req, res, colours.status, colours.body);
+    // A tag renamed, removed from every session, or put back by Undo, with its colour and place (tag-actions.ts).
+    const tagged = await tagRoute(parts, method, () => readJson(req), { workspace, colours: runtime?.colours ?? null });
+    if (tagged) return send(req, res, tagged.status, tagged.body);
     // Settings → Workflow: keeping each project's edits in its own session (project-edits/api.ts).
     const projectEdits = runtime ? await projectEditsRoute(parts, method, () => readJson(req), runtime.projectEdits) : null;
     if (projectEdits) return send(req, res, projectEdits.status, projectEdits.body);
@@ -786,7 +794,11 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         // What was looked at is the server's own record now (seen.ts): read it first, so one kept here
         // by an older window is moved out before this write, and never kept here again.
         await workspace.seen.view();
-        await workspace.setUiState(JSON.stringify({ tabs, remembered, sidebar: sanitizeSidebar(body.sidebar) }));
+        // The sidebar's orders are the account's (arrangement-store.ts): a window's are kept only when it changed them itself.
+        const ordersChanged = body.ordersChanged === true;
+        const sidebar = await workspace.arrangement.sidebarToStore(sanitizeSidebar(body.sidebar), ordersChanged);
+        await workspace.setUiState(JSON.stringify({ tabs, remembered, sidebar }));
+        workspace.arrangement.ordersStored(ordersChanged);
         return send(req, res, 204);
       }
     }
@@ -797,8 +809,8 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       if (method === 'POST') {
         const body = await readJson(req);
         const ids = Array.isArray(body.sessionIds) && body.sessionIds.length <= 500 && body.sessionIds.every((x: unknown) => typeof x === 'string' && x.length < 200) ? (body.sessionIds as string[]) : null;
-        if (!ids || (body.unread !== undefined && typeof body.unread !== 'boolean') || (body.unread === true && ids.length !== 1)) return send(req, res, 400, { error: 'Give sessionIds, a list of session ids, and unread: true only with one of them.' });
-        const seen = body.unread === true ? await workspace.seen.markUnread(ids[0]!) : await workspace.seen.mark(ids);
+        if (!ids || (body.unread !== undefined && typeof body.unread !== 'boolean')) return send(req, res, 400, { error: 'Give sessionIds, a list of at most 500 session ids, and unread: true to mark them unread.' });
+        const seen = body.unread === true ? await workspace.seen.markUnread(ids) : await workspace.seen.mark(ids);
         // Another computer's session too: the mark is this computer's, and travels as the account's record (seen-sync.ts).
         return send(req, res, 200, { seen });
       }
@@ -982,6 +994,17 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
     for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(json);
   });
 
+  // The account's sidebar orders, when they were taken here from another computer (arrangement-store.ts): each window holds them.
+  const unsubscribeOrders = workspace.arrangement.onOrders((orders) => {
+    const json = JSON.stringify({ type: 'sidebar-orders', orders });
+    for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(json);
+  });
+  // Settings → Colours, whenever they change, here or taken from the account.
+  const unsubscribeColours = runtime?.colours.onChange((colours) => {
+    const json = JSON.stringify({ type: 'colours', colours });
+    for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(json);
+  });
+
   // What was looked at, whole, whenever it changes: from this window, another, or a phone.
   const unsubscribeSeen = workspace.seen.onChange((seen) => {
     const json = JSON.stringify({ type: 'seen', seen });
@@ -1116,6 +1139,8 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
         unsubscribeDeleted();
         unsubscribeRemoteRequests?.();
         unsubscribeSeen();
+        unsubscribeOrders();
+        unsubscribeColours?.();
         unsubscribeOffers();
         unsubscribeMaterial();
         unsubscribeHeldMaterial();

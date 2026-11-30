@@ -63,9 +63,21 @@ describe('the seen record', () => {
 
   it('marks a session unread by hand until it is looked at again', async () => {
     const s = store();
-    expect((await s.seen.markUnread('s2')).s2).toBe(0);
+    expect((await s.seen.markUnread(['s2'])).s2).toBe(0);
     expect((await s.seen.mark(['s2'])).s2).toBe(20);
-    expect(await s.seen.markUnread('gone')).toEqual({ s1: 10, s2: 20 });
+    expect(await s.seen.markUnread(['gone'])).toEqual({ s1: 10, s2: 20 });
+  });
+
+  it('marks several unread at once, as the Undo of marking several read, and tells the account once', async () => {
+    const s = store();
+    await s.seen.mark(['s1', 's2']);
+    let own = 0;
+    s.seen.onOwnChange(() => own++);
+    expect(await s.seen.markUnread(['s1', 's2', 'gone'])).toEqual({ s1: 0, s2: 0 });
+    expect(own).toBe(1);
+    // Already unread: nothing changes, nothing is sent.
+    await s.seen.markUnread(['s1', 's2']);
+    expect(own).toBe(1);
   });
 
   it('loses neither of two marks made at once', async () => {

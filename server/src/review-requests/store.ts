@@ -74,6 +74,30 @@ export class ReviewRequestStore {
     // Dismissed is looked at: restored later, it does not come back as new.
     if (on) this.keepSeen(withDismissed(this.seenKeys, keys, true));
     this.replace(this.hosts);
+    for (const listener of this.dismissedListeners) listener();
+  }
+
+  private readonly dismissedListeners = new Set<() => void>();
+  /** Told after the user dismissed or restored a request here (not when the account's were taken). Returns the undo. */
+  onDismiss(listener: () => void): () => void {
+    this.dismissedListeners.add(listener);
+    return () => void this.dismissedListeners.delete(listener);
+  }
+
+  /** The keys dismissed now. */
+  dismissedNow(): readonly string[] {
+    return this.dismissedKeys;
+  }
+
+  /** The account's dismissals, taken here (arrangement-store.ts): kept exactly so. Not sent on by itself. */
+  takeDismissed(keys: readonly string[]): void {
+    const next = withDismissed([], keys, true);
+    if (next.length === this.dismissedKeys.length && next.every((key, i) => key === this.dismissedKeys[i])) return;
+    const added = next.filter((key) => !this.dismissedKeys.includes(key));
+    this.dismissedKeys = next;
+    this.options.saveDismissed?.(next);
+    if (added.length > 0) this.keepSeen(withDismissed(this.seenKeys, added, true));
+    this.replace(this.hosts);
   }
 
   /** Whether the user dismissed this request. */

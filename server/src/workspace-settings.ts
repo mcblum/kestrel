@@ -4,8 +4,24 @@ import { sanitizeSetup, type ProjectSetup } from './shared/setup.ts';
 import { Refused } from './refused.ts';
 import type { Persistence } from './persistence/types.ts';
 import { asRecord, type AutopilotRecord } from './shared/autopilot.ts';
+import { asElsewhereRecord, NO_ELSEWHERE, type ElsewhereRecord } from './shared/delegate-elsewhere.ts';
 
 export const AUTOPILOT_KEY = 'autopilot';
+/** Delegation across computers (shared/delegate-elsewhere.ts): children this computer started elsewhere, and parents elsewhere of its own sessions. */
+export const ELSEWHERE_KEY = 'delegates-elsewhere';
+
+export async function readElsewhere(db: Persistence): Promise<ElsewhereRecord> {
+  const raw = await db.getSetting(ELSEWHERE_KEY);
+  try {
+    return asElsewhereRecord(raw ? JSON.parse(raw) : null);
+  } catch {
+    return NO_ELSEWHERE;
+  }
+}
+
+export function saveElsewhere(db: Persistence, next: ElsewhereRecord): Promise<void> {
+  return db.putSetting(ELSEWHERE_KEY, JSON.stringify(next));
+}
 
 /** Each session's Autopilot (shared/autopilot.ts), by session id; what cannot be read is left out. */
 export async function readAutopilot(db: Persistence): Promise<ReadonlyMap<string, AutopilotRecord>> {

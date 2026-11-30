@@ -8,6 +8,8 @@ import type { HomeSession, SidebarHomes } from './pinned-homes.ts';
 export type ActiveHome =
   /** Under PINNED: pinned itself, or inside a pinned session, group or project. */
   | { section: 'pinned' }
+  /** Under WORKSTREAMS: the lead of a listed workstream, drawn as its row and not in its project (workstream-homes.ts). */
+  | { section: 'workstreams'; workstreamId: string }
   /** Under CODE REVIEWS: a review session, or one hanging under it. */
   | { section: 'reviews' }
   /** In the Sessions list: loose (`groupId` null) or in a Sessions-list group. */
@@ -24,6 +26,8 @@ const UNGROUPED = 'ungrouped';
 export function activeHome(homes: SidebarHomes, groups: readonly Pick<Group, 'id' | 'projectId'>[], sessions: readonly HomeSession[], id: string | null): ActiveHome | null {
   if (!id) return null;
   if (homes.pinnedAway.has(id)) return { section: 'pinned' };
+  const workstreamId = homes.workstreams.drawnBy.get(id);
+  if (workstreamId) return { section: 'workstreams', workstreamId };
   if (homes.reviewAway.has(id)) return { section: 'reviews' };
   const groupId = Object.keys(homes.trees).find((key) => key !== UNGROUPED && treeContains(homes.trees[key]!, id));
   if (groupId) {

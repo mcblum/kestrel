@@ -4,6 +4,9 @@
 // most recent first when the sidebar sorts that way (shared/session-order.ts) and otherwise in the
 // tag page's order (`tagSessionIds`), with the sidebar's own session rows; its dot is the
 // group roll-up over those sessions (`tagDot`); its … and its right-click menu open the tag page.
+// A double-click on its name renames it in place, on every session that has it; onto another tag's name the two
+// merge. Its menu's Remove tag takes it off every session, with a toast whose Undo puts it back (tag-actions.ts).
+// Tags are the account's (Matt, 2026-11-29): every computer and the phone see both.
 // Tags are additional, unlike pins: a session listed under a tag stays in its own home too. Tags
 // reorder by drag as every sidebar list does; a session dropped on a tag's row gets that tag. Not
 // drawn at all while no session has a tag.
@@ -14,7 +17,8 @@ import { arrange } from '@kestrel/server/sidebar';
 import { orderSessions } from '@kestrel/server/session-order';
 import { tagDot, tagSessionIds } from '@kestrel/server/status';
 import { hasTag, sameTag, tagCounts, tagKey, type TagCount } from '@kestrel/server/tags';
-import { SESSION_MIME, TAG_MIME } from '../labels.ts';
+import { SESSION_MIME, TAG_MIME, tagRenameKey } from '../labels.ts';
+import { RenameInput } from './SidebarRename.tsx';
 import { useTagTint } from '../colours.ts';
 import type { Route } from '../route.ts';
 import { actions, useApp } from '../store.ts';
@@ -80,6 +84,8 @@ function TagBlock({ entry, present, active, sessions, renderSession }: TagProps)
   const reorder = useReorderTarget(TAG_MIME, (moving, after) => moving !== key && tabActions.placeTag(present, moving, key, after));
   const drop = useTagDrop(tag, sessions);
   const tint = useTagTint(tag);
+  const renaming = useApp((s) => s.renaming === tagRenameKey(tag));
+  const rename = (name: string) => void actions.renameTagEverywhere(tag, name).then((done) => done && tabActions.renameTagFold(tag, name));
   return (
     <div className={`tag-block${reorder.edge ? ` drop-${reorder.edge}` : ''}${tint.className}`} style={tint.style} {...reorder.props}>
       <div className="fold-row">
@@ -91,13 +97,15 @@ function TagBlock({ entry, present, active, sessions, renderSession }: TagProps)
           title={`${tag} · ${count} session${count === 1 ? '' : 's'}`}
           data-menu-kind="tag"
           data-menu-id={tag}
-          draggable
+          draggable={!renaming}
           onDragStart={startDrag(TAG_MIME, key)}
           {...drop.props}
           {...foldClick({ kind: 'tag', id: tag }, () => tabActions.toggleCollapsed(fold))}
+          // A single click folds; a double-click renames, as a session row does.
+          onDoubleClick={() => actions.startRename(tagRenameKey(tag))}
         >
           <Tag aria-hidden />
-          <span className="fold-label">{tag}</span>
+          <span className="fold-label">{renaming ? <RenameInput label="Tag name" value={tag} onDone={rename} /> : tag}</span>
           <FoldChevron open={open} />
           {dot !== 'none' && <span className={`status-dot row-dot ${dot}`} title={rollupLabel(dot)} />}
         </button>

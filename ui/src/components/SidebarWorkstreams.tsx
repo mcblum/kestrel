@@ -25,6 +25,11 @@
 //     They come a page at a time (Matt, 2026-11-29; shared/completed-workstreams.ts): the first page, then a Show more
 //     row that brings in the next in place, as CODE REVIEWS' row looks. One holding the session in front, or whose
 //     page is open, is listed wherever it falls. The heading's count stays the total.
+//   - A workstream whose lead is pinned is drawn under PINNED instead (shared/workstream-homes.ts; Matt, 2026-11-29):
+//     the same block, dragged as its lead's pin. While a workstream is listed here or there, its lead is not drawn
+//     under its project: this row is where it is.
+//   - Folded, the section still shows the workstream whose lead is the session in front (`kept`), as a folded
+//     project shows the session in front.
 // Not drawn at all while there is no workstream.
 import { useWorkstreamTint } from '../colours.ts';
 import { useMemo, type ReactNode } from 'react';
@@ -48,6 +53,9 @@ import { RowIcons } from './RowIcons.tsx';
 import { RowMachine } from './RowMachine.tsx';
 import { useMachineName } from '../machines.ts';
 import { InTag, InWorkstream, startDrag, useReorderTarget } from './sidebarDrag.ts';
+import { listedWorkstreams, type WorkstreamHomes } from '@kestrel/server/workstream-homes';
+import { SESSION_MIME } from '../labels.ts';
+import { openPath, pathStep } from './sidebarPath.ts';
 import { rowDotClass } from './useRowDot.ts';
 import { useBroughtIn } from '../broughtIn.ts';
 import { BroughtInMark } from './BroughtInRequests.tsx';
@@ -62,6 +70,12 @@ const leadRename = (sessionId: string) => `workstream-lead:${sessionId}`;
 interface BlockProps {
   workstream: Workstream;
   present: readonly string[];
+  /** Drawn under PINNED by its lead's pin: dragged as that session, and reordered by PINNED. */
+  pinned?: boolean;
+  /** Drawn alone because its section is folded and its lead is the session in front: what is under it stays hidden, and the chevron opens the whole way to it (`path`, sidebarPath.ts). */
+  kept?: boolean;
+  /** The containers above it, as sidebarPath steps, for a chevron that opens the way to it. */
+  path?: string;
   /** It can be dragged into place and takes drops: an open one. A complete one is listed by recency and does neither. */
   reorders: boolean;
   /** The workstream's page is the open page. */
@@ -71,9 +85,12 @@ interface BlockProps {
   renderNode: (node: TreeNode) => ReactNode;
 }
 
-function WorkstreamBlock({ workstream, present, reorders, onPage, activeId, workspace, renderNode }: BlockProps) {
+export function WorkstreamBlock({ workstream, present, pinned = false, kept = false, path = '', reorders, onPage, activeId, workspace, renderNode }: BlockProps) {
   const { id, name, sessionIds } = workstream;
-  const { open, toggle } = useFold(foldKey(id));
+  const fold = useFold(foldKey(id));
+  // Kept below a folded section: drawn folded, and its chevron opens the section too.
+  const open = fold.open && !kept;
+  const toggle = kept ? () => openPath({ kind: 'workstream', id }, [path, pathStep('workstream', id)]) : fold.toggle;
   const seen = useApp((s) => s.seen);
   const renaming = useApp((s) => s.renaming === id);
   const byId = useApp((s) => s.sessionsById);
@@ -111,8 +128,9 @@ function WorkstreamBlock({ workstream, present, reorders, onPage, activeId, work
           // One menu for the workstream wherever it is asked for: a right-click here, its …, its tab (Matt, 2026-11-22).
           data-menu-kind="workstream"
           data-menu-id={id}
-          draggable={reorders && !renaming && !renamingLead}
-          onDragStart={reorders ? startDrag(WORKSTREAM_MIME, id) : undefined}
+          // Under PINNED it is its lead's pin: dragged as that session, so PINNED reorders it and a drop elsewhere unpins it.
+          draggable={(pinned ? !!lead : reorders) && !renaming && !renamingLead}
+          onDragStart={pinned && lead ? startDrag(SESSION_MIME, lead.id) : reorders ? startDrag(WORKSTREAM_MIME, id) : undefined}
           {...opener(openLead)}
           // The lead's title renames as a session's does; with no lead the second line names the workstream, renamed only on the computer that holds it.
           onDoubleClick={() => (lead || !workstream.heldOn) && actions.startRename(lead ? leadRename(lead.id) : id)}
@@ -166,18 +184,20 @@ function WorkstreamBlock({ workstream, present, reorders, onPage, activeId, work
   );
 }
 
-export function SidebarWorkstreams({ workspace, route, activeId, renderNode }: { workspace: WorkspaceState; route: Route | null; activeId: string | null; renderNode: (node: TreeNode) => ReactNode }) {
+export function SidebarWorkstreams({ workspace, homes, route, activeId, renderNode }: { workspace: WorkspaceState; /** Which are drawn under PINNED instead (shared/workstream-homes.ts). */ homes: WorkstreamHomes; route: Route | null; activeId: string | null; renderNode: (node: TreeNode) => ReactNode }) {
   const order = useTabs((v) => v.sidebar.workstreamOrder ?? NO_ORDER);
   const recent = useSessionOrder() === 'recent';
   const byId = useApp((s) => s.sessionsById);
+  // Those drawn under PINNED (their lead is pinned) are not listed here too.
+  const here = useMemo(() => listedWorkstreams(workspace.workstreams, homes), [workspace.workstreams, homes]);
   // Most recent first (its most recent session's, working now first: `byWorkstreamRecency`) where the order is recent;
   // a workstream the user dragged into place keeps that place either way.
-  const workstreams = useMemo(() => arrange(recent ? byWorkstreamRecency(workspace.workstreams, (id) => byId.get(id)) : workspace.workstreams, (w) => w.id, order), [workspace.workstreams, order, recent, byId]);
+  const workstreams = useMemo(() => arrange(recent ? byWorkstreamRecency(here, (id) => byId.get(id)) : here, (w) => w.id, order), [here, order, recent, byId]);
   const open = useSectionOpen('workstreams');
   const showCompleted = useTabs((v) => v.sidebar.showCompleted === true);
   const pages = useApp((s) => s.completedPages);
   // The complete ones are always most recent first, whatever the session order and wherever one was once dragged.
-  const done = useMemo(() => byWorkstreamRecency(workspace.workstreams.filter(isComplete), (id) => byId.get(id)), [workspace.workstreams, byId]);
+  const done = useMemo(() => byWorkstreamRecency(here.filter(isComplete), (id) => byId.get(id)), [here, byId]);
   // Every hook is above this: the section stays mounted while the first workstream appears and the last one goes.
   if (workstreams.length === 0) return null;
   const shown = route?.view.kind === 'workstream' ? route.view.id : null;
@@ -188,6 +208,9 @@ export function SidebarWorkstreams({ workspace, route, activeId, renderNode }: {
   const page = completedListed(done, pages, (w) => w.id === shown || (activeId !== null && w.sessionIds.includes(activeId)));
   const listed = showCompleted ? [...stillOpen, ...page.shown] : stillOpen;
   const present = stillOpen.map((w) => w.id);
+  // Folded, the workstream drawn in place of the session in front (its lead) stays in sight.
+  const keptId = !open && activeId ? homes.drawnBy.get(activeId) : undefined;
+  const kept = keptId && !homes.pinnedWorkstreams.has(keptId) ? workstreams.find((w) => w.id === keptId) : undefined;
   return (
     <>
       <Heading
@@ -201,6 +224,7 @@ export function SidebarWorkstreams({ workspace, route, activeId, renderNode }: {
           )
         }
       />
+      {kept && <WorkstreamBlock workstream={kept} present={present} kept path={pathStep('section', 'workstreams')} reorders={false} onPage={shown === kept.id} activeId={activeId} workspace={workspace} renderNode={renderNode} />}
       {open && listed.map((w) => <WorkstreamBlock key={w.id} workstream={w} present={present} reorders={!isComplete(w)} onPage={shown === w.id} activeId={activeId} workspace={workspace} renderNode={renderNode} />)}
       {open && showCompleted && page.left > 0 && (
         <button type="button" className="side-link review-more" title={`List the next ${counted(Math.min(page.left, COMPLETED_PAGE), 'completed workstream')}`} onClick={() => actions.showMoreCompleted(true)}>

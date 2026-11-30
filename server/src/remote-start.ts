@@ -63,7 +63,7 @@ const startIdOf = (body: Body): string => (typeof body.startId === 'string' && c
  * answer came in time: that computer answers a repeat with the session the first made. When the last try is late
  * too, it may have started there, and the words say so.
  */
-async function askStart(machine: Machine, args: Body, deps: RemoteStartDeps): Promise<{ ok: true; result: unknown } | { ok: false; answer: ActionAnswer }> {
+export async function askStart(machine: Machine, args: Body, deps: Pick<RemoteStartDeps, 'ask' | 'startTimeoutMs'>): Promise<{ ok: true; result: unknown } | { ok: false; answer: ActionAnswer }> {
   const checked = checkRequest({ op: 'session.start', args });
   if (!checked.ok) return { ok: false, answer: { status: 400, body: { error: checked.reason } } };
   for (let tries = 1; ; tries++) {

@@ -1,7 +1,8 @@
 // What another device of the account asks of a session this computer runs, so its window draws the session as one of
-// its own (account-sessions.md, "A session on another computer drawn as one here, as built"). All but archiving are
-// desk only: the dispatcher refuses those to a phone before it gets here; archiving (`session.archive`) any device may
-// ask (Matt, 2026-11-27: "Archive should be allowed from anywhere"). Each operation is one route of the session's page, and is
+// its own (account-sessions.md, "A session on another computer drawn as one here, as built"). All but archiving and
+// tagging are desk only: the dispatcher refuses those to a phone before it gets here; archiving (`session.archive`) any
+// device may ask (Matt, 2026-11-27: "Archive should be allowed from anywhere"), and tagging (`session.tag`) too, since
+// tags are the account's arrangement (Matt, 2026-11-29: "one account, one view"). Each operation is one route of the session's page, and is
 // carried out by calling the route's own function (session-routes.ts) in process, never through the HTTP listener, so
 // the checks are this computer's: the session must be here, a path stays inside its folder, a merge checks the commit.
 import type { LivePatch } from '../model.ts';

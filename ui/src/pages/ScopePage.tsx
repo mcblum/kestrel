@@ -45,7 +45,7 @@ export function ScopePage({ scope, bar, changes, context, children, noDirectory 
   // A group's Files and Changes cannot be turned on, whatever was remembered.
   const toggle = (pane: PaneId) => pane !== 'commands' && !(noFolder && (pane === 'files' || pane === 'changes')) && panes.toggle(pane);
   return (
-    <div className="scope-page">
+    <div className={`scope-page${group ? '' : ' project-scope-page'}`}>
       <header className="session-bar scope-bar">
         {bar}
         <PaneToolbar open={panes.state.open} onToggle={toggle} extras={extras} />

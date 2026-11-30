@@ -23,9 +23,11 @@ import { FakeIdentity, FakeRelay, FakeService, fakeListener, tokensFor } from '.
 import { CONNECT_PREFS_KEY, KestrelConnect, type ConnectDeps } from './connect.ts';
 import { heldSource } from './held.ts';
 import { seenSource } from './seen-sync.ts';
+import { arrangementSource } from './arrangement-sync.ts';
 import { memoryQueueStore } from './held-queue.ts';
 import { pushSource } from './push.ts';
 import { memoryVault } from './vault.ts';
+import { wireElsewhere } from '../../delegate-elsewhere/wire.ts';
 
 const TOKEN = 'test-token';
 let cleanup: Array<() => Promise<void> | void> = [];
@@ -36,8 +38,14 @@ export async function closeDesks(): Promise<void> {
   cleanup = [];
 }
 
+/** What a desk is built with beyond the defaults. */
+export interface DeskOptions {
+  /** Writes and reads the account's projects (project-sync.ts), so another computer's clone of a repository is this one's project too. */
+  projects?: boolean;
+}
+
 /** A desk of the account: the real Connect module with a dispatcher over a real runtime, every agent a fake. */
-export async function newDesk(service: FakeService, relay: FakeRelay, name: string, setup?: ConnectDeps['setup']) {
+export async function newDesk(service: FakeService, relay: FakeRelay, name: string, setup?: ConnectDeps['setup'], opts: DeskOptions = {}) {
   const workspace = new Workspace(memoryPersistence());
   const fake = new FakeAgents();
   const adapters = Object.fromEntries(SELECTABLE_AGENTS.map((a): [Agent, AgentAdapter] => [a, { ...fake.adapter(), agent: a }])) as Record<Agent, AgentAdapter>;
@@ -62,6 +70,9 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
     push: { source: pushSource(workspace, runtime, null, null) },
     replica: workspace.account,
     seen: seenSource(workspace),
+    arrangement: arrangementSource(workspace),
+    // Each computer's projects, written and read as the app does: only for the tests that need them (delegate-elsewhere/).
+    ...(opts.projects ? { projects: workspace.accountProjects } : {}),
     callTimeoutMs: 400,
     ...(setup ? { setup } : {}),
   });
@@ -71,6 +82,7 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
   await until(() => service.sockets.length > count, `${name} dials`);
   relay.wire();
   await until(() => desk.view().link.state === 'connected', `${name} connects`);
+  cleanup.push(wireElsewhere(runtime, workspace, desk));
   const settle = async () => {
     for (let i = 0; i < 4; i++) {
       await fake.settled();
@@ -87,12 +99,12 @@ export interface Posted {
 }
 
 /** The laptop makes the account; the Mac mini asks to join and the laptop lets it in with both codes. */
-export async function account(setup: { laptop?: ConnectDeps['setup']; mini?: ConnectDeps['setup'] } = {}) {
+export async function account(setup: { laptop?: ConnectDeps['setup']; mini?: ConnectDeps['setup'] } = {}, opts: DeskOptions = {}) {
   const service = new FakeService();
   const relay = new FakeRelay(service);
-  const laptop = await newDesk(service, relay, 'MacBook Pro', setup.laptop);
+  const laptop = await newDesk(service, relay, 'MacBook Pro', setup.laptop, opts);
   await until(() => laptop.desk.keys.ready() !== null, 'the account key is made');
-  const mini = await newDesk(service, relay, 'Mac mini', setup.mini);
+  const mini = await newDesk(service, relay, 'Mac mini', setup.mini, opts);
   await until(() => laptop.desk.view().requests.length === 1, 'the laptop hears the Mac mini ask');
   const request = laptop.desk.view().requests[0]!;
   laptop.desk.openRequest(request.id);

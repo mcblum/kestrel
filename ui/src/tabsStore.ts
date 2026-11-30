@@ -4,12 +4,13 @@ import { guardLeave } from './unsaved.ts';
 import { DEFAULT_CONTROLS, withScope, activate, backToNew, openBeside, placement, activateNth, becomeSession, closeTab, isLastOverview, moveTab, openTarget, prune, replaceSession, retargetActive, sanitize, setControls, type Controls, type OpenTarget, type Preselect, type Tab, type TabsState } from '@kestrel/server/tabs';
 import { rememberPick, rememberPreset, rememberSent, startControls, startFromOf, storedRemembered, withFixed, withStartFrom, type Remembered, type StartFrom, type StickyPick } from '@kestrel/server/sticky-controls';
 import { clampChangesListHeight } from '@kestrel/server/changes-split';
-import { clampContextWidth, clampPaneWidth, clampSimWidth, clampWidth, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, type SidebarPrefs } from '@kestrel/server/sidebar';
+import { tagKey } from '@kestrel/server/tags';
+import { clampContextWidth, clampPaneWidth, clampSimWidth, clampWidth, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, type SidebarPrefs } from '@kestrel/server/sidebar';
 import { activityAt, parseSessionOrder, type SessionOrder } from '@kestrel/server/session-order';
 import type { StackWeights } from '@kestrel/server/pane-layout';
 import type { ScopeKind } from '@kestrel/server/scope';
 import { markSeen } from '@kestrel/server/unread';
-import { actions, appStore, call, drafts, setApp, useApp } from './store.ts';
+import { actions, appStore, call, drafts, setApp, sidebarOrdersSocket, useApp } from './store.ts';
 
 export interface TabsView {
   /** False until the saved tabs have been read from the server. */
@@ -32,19 +33,41 @@ export function useTabs<T>(select: (v: TabsView) => T): T {
 // ---- persistence ---------------------------------------------------------------------------
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+/**
+ * The sidebar's orders were changed in this window since it last saved. The orders are the account's
+ * (server: arrangement-store.ts): the server keeps its own unless this window says it changed them, so a save of a
+ * width does not put back orders older than the account's.
+ */
+let ordersChanged = false;
+const ORDER_KEYS = ['order', 'projectOrder', 'tagOrder', 'workstreamOrder', 'menuOrder', 'sessionOrder'] as const;
+const ordersDiffer = (a: SidebarPrefs, b: SidebarPrefs) => ORDER_KEYS.some((key) => JSON.stringify(a[key]) !== JSON.stringify(b[key]));
+
 function save() {
   if (!tabsView().loaded) return;
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveTimer = null;
-    void call('/api/ui-state', { method: 'PUT', body: JSON.stringify({ tabs: tabsView().state, remembered: tabsView().remembered, sidebar: tabsView().sidebar }) }).catch(() => undefined);
+    const changed = ordersChanged;
+    ordersChanged = false;
+    void call('/api/ui-state', { method: 'PUT', body: JSON.stringify({ tabs: tabsView().state, remembered: tabsView().remembered, sidebar: tabsView().sidebar, ordersChanged: changed }) }).catch(() => undefined);
   }, 300);
 }
 
 function update(patch: Partial<TabsView>) {
+  if (patch.sidebar && ordersDiffer(patch.sidebar, tabsView().sidebar)) ordersChanged = true;
   setView({ ...tabsView(), ...patch });
   save();
 }
+
+// The account's orders, taken from another computer: held as they are, unless this window has a drag of its own on the way.
+sidebarOrdersSocket.register({
+  message(message) {
+    if (!tabsView().loaded || ordersChanged) return;
+    const orders = sanitizeSidebar({ ...tabsView().sidebar, ...(typeof message.orders === 'object' && message.orders !== null ? message.orders : {}) });
+    if (ordersDiffer(orders, tabsView().sidebar)) setView({ ...tabsView(), sidebar: orders });
+  },
+  opened() {},
+});
 
 let loading = false;
 async function load() {
@@ -358,6 +381,18 @@ export const tabActions = {
   },
   /** Collapse or expand a sidebar section or group. */
   toggleCollapsed: (key: string) => update({ sidebar: toggleCollapsed(tabsView().sidebar, key) }),
+  /** A tag renamed (store.ts `renameTagEverywhere`): this window's fold of its list follows it. */
+  renameTagFold: (from: string, to: string) => {
+    const [before, after] = [`open:tag:${tagKey(from)}`, `open:tag:${tagKey(to)}`];
+    const sidebar = tabsView().sidebar;
+    if (before === after || !sidebar.collapsed.includes(before)) return;
+    update({ sidebar: { ...sidebar, collapsed: [...new Set(sidebar.collapsed.map((k) => (k === before ? after : k)))] } });
+  },
+  /** Open every row on the way to one (sections, projects, groups, sessions, workstreams: `unfoldPath`). */
+  unfoldPath: (path: readonly string[]) => {
+    const next = unfoldPath(tabsView().sidebar, path);
+    if (next !== tabsView().sidebar) update({ sidebar: next });
+  },
   /** Put a sidebar item beside another (or at the end); `present` is every item shown. */
   placeInSidebar: (present: readonly string[], moving: string, target: string | null, after = false) => update({ sidebar: { ...tabsView().sidebar, order: place(tabsView().sidebar.order, present, moving, target, after) } }),
   /** Put a project beside another (or at the end); `present` is every project shown. */

@@ -31,6 +31,42 @@ export function removeTag(tags: readonly string[], tag: string): readonly string
   return hasTag(tags, tag) ? tags.filter((t) => !sameTag(t, tag)) : tags;
 }
 
+/**
+ * `tags` with `from` renamed to `to`, in its place; a session that has `to` already ends with it once (the two tags
+ * merge). The same array when it does not have `from`.
+ */
+export function renameTag(tags: readonly string[], from: string, to: string): readonly string[] {
+  const at = tags.findIndex((t) => sameTag(t, from));
+  if (at === -1) return tags;
+  if (!sameTag(from, to) && hasTag(tags, to)) return tags.filter((_, i) => i !== at);
+  return tags.map((t, i) => (i === at ? to : t));
+}
+
+/** The tag order (by `tagKey`) after `from` is renamed `to`: `to` takes its place, unless `to` has a place of its own. */
+export function renamedOrder(order: readonly string[], from: string, to: string): string[] {
+  const [f, t] = [tagKey(from), tagKey(to)];
+  if (f === t) return [...order];
+  return order.includes(t) ? order.filter((k) => k !== f) : order.map((k) => (k === f ? t : k));
+}
+
+/** The tag order with `tag` put back at `place` (where it was before it was removed), or as it is when it has a place. */
+export function orderWithTag(order: readonly string[], tag: string, place: number | null): string[] {
+  const key = tagKey(tag);
+  if (place === null || order.includes(key)) return [...order];
+  const at = Math.max(0, Math.min(place, order.length));
+  return [...order.slice(0, at), key, ...order.slice(at)];
+}
+
+/** What Remove tag took away (tag-actions.ts), which its Undo hands back as it was. */
+export interface TagRemoval {
+  tag: string;
+  sessionIds: string[];
+  /** Its colour (Settings → Colours), by palette name, or null when it had none. */
+  colour: string | null;
+  /** Its place in the tag order, or null when it had none. */
+  place: number | null;
+}
+
 export interface TagCount {
   /** As first typed, on the earliest session that has it. */
   tag: string;

@@ -6,6 +6,8 @@
 #
 #   pnpm demo                 open the demo (made on the first run, kept afterwards)
 #   pnpm demo --sidebar      busy organization workspace for sidebar demos
+#   pnpm demo --release       the demo with this release's sidebar changes laid out to try by hand
+#                             (its own data, ~/.kestrel-demo-release; what to try is printed when made)
 #   pnpm demo --fresh         throw the demo's data away first and make it again
 #   pnpm demo --story         the one-moment scene instead: one task across three projects, one
 #                             question waiting, the rest folded (its own data, ~/.kestrel-demo-story)
@@ -16,11 +18,25 @@
 #   pnpm demo --light|--dark  force the theme
 #
 # KESTREL_DEMO_DIR puts the data somewhere else.
+#
+# Started from a shell inside Kestrel (a session's terminal or agent), the environment carries that
+# Kestrel's own variables: ELECTRON_RUN_AS_NODE would run Electron as plain Node (no window) and
+# KESTREL_PORT, KESTREL_PACKAGED and the rest would point the demo's server at the wrong things. They
+# are cleared here; only the demo's own (KESTREL_DEMO_DIR and the KESTREL_APP_* screenshot switches)
+# are kept.
 set -euo pipefail
+unset ELECTRON_RUN_AS_NODE
+for var in $(compgen -e); do
+  case "$var" in
+    KESTREL_DEMO_DIR|KESTREL_APP_THEME|KESTREL_APP_DEBUG_PORT|KESTREL_APP_CAPTURE|KESTREL_APP_DEVTOOLS) ;;
+    KESTREL_*) unset "$var" ;;
+  esac
+done
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 fresh=0
 story=0
 sidebar=0
+release=0
 reviews=0
 tickets=0
 for arg in "$@"; do
@@ -28,11 +44,12 @@ for arg in "$@"; do
     --fresh) fresh=1 ;;
     --story) story=1 ;;
     --sidebar) sidebar=1 ;;
+    --release) release=1 ;;
     --reviews) story=1; reviews=1 ;;
     --tickets) tickets=1 ;;
     --light) export KESTREL_APP_THEME=light ;;
     --dark) export KESTREL_APP_THEME=dark ;;
-    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $arg (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -40,6 +57,9 @@ done
 if [ "$tickets" = 1 ]; then
   export KESTREL_DEMO_SCENE=tickets
   DIR="${KESTREL_DEMO_DIR:-$HOME/.kestrel-demo-tickets}"
+elif [ "$release" = 1 ]; then
+  export KESTREL_DEMO_SCENE=release
+  DIR="${KESTREL_DEMO_DIR:-$HOME/.kestrel-demo-release}"
 elif [ "$sidebar" = 1 ]; then
   export KESTREL_DEMO_SCENE=sidebar
   DIR="${KESTREL_DEMO_DIR:-$HOME/.kestrel-demo-sidebar}"
