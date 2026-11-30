@@ -1073,10 +1073,18 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
     for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(json);
   });
 
-  // An import under way and the ones kept, whole, whenever one's count changes: a few small records.
-  const unsubscribeImports = runtime?.imports.onChange((runs) => {
-    const json = JSON.stringify({ type: 'import-runs', runs });
-    for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(json);
+  // An import under way and the ones kept, whole, at most once a burst: its count changes with every session, and
+  // each run carries the ids it brought in, so a push per change was quadratic in bytes (issue 143). The latest runs
+  // are read when the push goes, so the last change (the run's end) is always sent; a window that connects later is
+  // sent them on connecting.
+  let importsPending: NodeJS.Timeout | null = null;
+  const unsubscribeImports = runtime?.imports.onChange(() => {
+    if (importsPending || sockets.clients.size === 0) return;
+    importsPending = setTimeout(() => {
+      importsPending = null;
+      const json = JSON.stringify({ type: 'import-runs', runs: runtime.imports.runs() });
+      for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(json);
+    }, BROADCAST_COALESCE_MS);
   });
 
   // Other computers' requests for set-up values, waiting on the person here: names only, whole, whenever one comes or goes.
@@ -1170,6 +1178,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
         live.close();
         terminals.closeAll();
         if (pending) clearTimeout(pending);
+        if (importsPending) clearTimeout(importsPending);
         for (const ws of sockets.clients) ws.terminate();
         sockets.close();
         server.close(() => resolve());

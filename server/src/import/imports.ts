@@ -30,6 +30,14 @@ const RUNS_KEPT = 10;
 export const FOUND_KEPT_MAX = 20_000;
 /** How many filings are kept for their toast's Undo. */
 export const FILINGS_KEPT = 20;
+/**
+ * The most imported sessions marked read at once. Each mark reads the whole workspace view (just invalidated by the
+ * import's own write), stores the whole record and pushes it to the windows, so one mark per session made a bulk
+ * import quadratic: 2,000 sessions took 3.9 s against 0.34 s with no marking (issue 143). By the hundred it is linear.
+ */
+export const MARK_READ_BATCH = 100;
+/** The longest an imported session waits to be marked read when they come in slowly: a real import still marks each about as it arrives. */
+export const MARK_READ_WITHIN_MS = 250;
 
 /** A session as an agent listed it: what an import of it needs. */
 type ListedSession = ForeignSession & { agent: Agent };
@@ -68,6 +76,35 @@ const logCode = (error: unknown): string => {
 };
 const sourceKey = (agent: Agent, id: string): string => `${agent}\u0000${id}`;
 const latestFirst = (a: Pick<ListedSession, 'updatedAt'>, b: Pick<ListedSession, 'updatedAt'>): number => b.updatedAt - a.updatedAt;
+
+/**
+ * The sessions of one run waiting to be marked read (`MARK_READ_BATCH`, `MARK_READ_WITHIN_MS`): marked together
+ * when there are enough or the oldest has waited long enough, checked as each comes in, and the rest when the run
+ * ends. A mark that fails is logged; the sessions are in, only left unread, never counted as failed.
+ */
+class ReadMarks {
+  private ids: string[] = [];
+  private since = 0;
+
+  constructor(
+    private readonly mark: (ids: readonly string[]) => Promise<unknown>,
+    private readonly now: () => number,
+  ) {}
+
+  async add(sessionId: string): Promise<void> {
+    const at = this.now();
+    if (this.ids.length === 0) this.since = at;
+    this.ids = [...this.ids, sessionId];
+    if (this.ids.length >= MARK_READ_BATCH || at - this.since >= MARK_READ_WITHIN_MS) await this.flush();
+  }
+
+  async flush(): Promise<void> {
+    if (this.ids.length === 0) return;
+    const ids = this.ids;
+    this.ids = [];
+    await this.mark(ids).catch((error: unknown) => console.error(`[kestrel] imported sessions were not marked read: ${logCode(error)}`));
+  }
+}
 
 /** The id of the import card in an imported conversation: one per session. */
 export const IMPORTED_CARD_ID = 'imported';
@@ -331,12 +368,15 @@ export class Imports {
   }
 
   private async execute(id: string, selection: readonly SessionRef[], claude?: ClaudeSelection): Promise<ImportRun> {
+    const marks = new ReadMarks((ids) => this.deps.workspace.seen.mark(ids), () => this.now());
     try {
-      if (selection.length > 0) await this.executeLocal(id, await this.resolve(id, selection));
-      if (claude && !this.stopping.has(id)) await this.executeClaude(id, claude);
+      if (selection.length > 0) await this.executeLocal(id, await this.resolve(id, selection), marks);
+      if (claude && !this.stopping.has(id)) await this.executeClaude(id, claude, marks);
     } catch (error) {
       console.error(`[kestrel] an import ended early: ${logCode(error)}`);
     }
+    // However the run ended, every session it brought in is read before it settles.
+    await marks.flush();
     const stopped = this.stopping.delete(id);
     this.change(id, (r) => ({ ...r, state: r.state === 'running' ? (stopped ? 'stopped' : 'done') : r.state, endedAt: this.now() }));
     const ended = this.records.get(id)!;
@@ -346,7 +386,7 @@ export class Imports {
   }
 
   /** The sessions found on this computer, one agent server per agent for the batch. */
-  private async executeLocal(id: string, selection: readonly ListedSession[]): Promise<void> {
+  private async executeLocal(id: string, selection: readonly ListedSession[], marks: ReadMarks): Promise<void> {
     const place = await this.places(selection.map((s) => s.folder));
     const importedAs = await this.importedAs();
     const fail = (s: ListedSession, why: string) => this.fail(id, s, why);
@@ -365,11 +405,11 @@ export class Imports {
       }
       const tried = new Set<string>();
       try {
-        await foreign.readMany([...pending.keys()], async (sourceId, read) => {
+        await foreign.readMany([...pending.keys()], async (sourceId, answer) => {
           const selected = pending.get(sourceId)!;
           tried.add(sourceId);
-          if ('refused' in read) fail(selected, read.refused);
-          else await this.bringIn(id, selected, read.actions, place(selected.folder)).catch((error: unknown) => fail(selected, reason(error)));
+          if ('refused' in answer) fail(selected, answer.refused);
+          else await this.bringIn(id, selected, answer.actions, place(selected.folder), marks).catch((error: unknown) => fail(selected, reason(error)));
           return !this.stopping.has(id);
         });
       } catch (error) {
@@ -384,7 +424,7 @@ export class Imports {
    * a new project or merged into the one chosen, then the chats, newest first, each an imported session of
    * agent `claude` with no project. The same count, Stop, uniqueness and Undo as any import.
    */
-  private async executeClaude(id: string, claude: ClaudeSelection): Promise<void> {
+  private async executeClaude(id: string, claude: ClaudeSelection, marks: ReadMarks): Promise<void> {
     const chatAs = (chatId: string, title: string) => ({ agent: 'claude' as const, origin: CLAUDE_AI_ORIGIN, id: chatId, title });
     let read: ClaudeExport;
     try {
@@ -430,7 +470,7 @@ export class Imports {
           this.change(id, (r) => ({ ...r, skipped: r.skipped + 1 }));
           continue;
         }
-        await this.markRead(session.id);
+        await marks.add(session.id);
         this.change(id, (r) => ({ ...r, imported: r.imported + 1, sessionIds: [...r.sessionIds, session.id] }));
       } catch (error) {
         this.fail(id, chatAs(chat.id, chat.title || 'Chat'), reason(error));
@@ -443,7 +483,7 @@ export class Imports {
    * A compaction's summary is kept as a file of the session first (compaction-summaries.ts), and removed again
    * when the session does not come in.
    */
-  private async bringIn(runId: string, s: ListedSession, actions: readonly TranscriptAction[], place: FoundSession['place']): Promise<void> {
+  private async bringIn(runId: string, s: ListedSession, actions: readonly TranscriptAction[], place: FoundSession['place'], marks: ReadMarks): Promise<void> {
     const where = projectOfPlace(place);
     const at = this.now();
     const id = randomUUID();
@@ -475,12 +515,8 @@ export class Imports {
       this.change(runId, (r) => ({ ...r, skipped: r.skipped + 1 }));
       return;
     }
-    await this.markRead(session.id);
+    // Read, as the user left it; marked with others of the run (`ReadMarks`).
+    await marks.add(session.id);
     this.change(runId, (r) => ({ ...r, imported: r.imported + 1, sessionIds: [...r.sessionIds, session.id] }));
-  }
-
-  /** A session brought in is read (as the user left it). It is in already: a mark that fails leaves it unread, never counted as failed. */
-  private async markRead(sessionId: string): Promise<void> {
-    await this.deps.workspace.seen.mark([sessionId]).catch((error: unknown) => console.error(`[kestrel] an imported session was not marked read: ${logCode(error)}`));
   }
 }

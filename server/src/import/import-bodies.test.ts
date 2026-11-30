@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { WebSocket } from 'ws';
 import type { AgentAdapter, AgentForeign, ForeignRead } from '../agents/types.ts';
 import { createKestrelServer, type KestrelServer } from '../http.ts';
 import type { Agent } from '../model.ts';
@@ -84,7 +85,12 @@ async function serve(stores: Partial<Record<Agent, ReturnType<typeof store>>>, o
     return call<T>(path, { ...last(final), ...(part ? { part } : {}) });
   };
   const settled = (id: string) => runtime.imports.settled(id);
-  return { workspace, runtime, call, parted, settled, sent };
+  /** Every imported session of `run` is read (marked in batches as it came in, import/imports.ts). */
+  const allRead = async (run: ImportRun) => {
+    const seen = await workspace.seen.view();
+    return run.sessionIds.every((id) => (seen[id] ?? 0) > 0);
+  };
+  return { workspace, runtime, call, parted, settled, sent, allRead, port: policy.port };
 }
 
 const refsOf = (agent: Agent, sessions: readonly ForeignSession[]): SessionRef[] => sessions.map((s) => ({ agent, id: s.id }));
@@ -106,6 +112,7 @@ describe('importing a large selection over HTTP', () => {
     expect(started.status).toBe(202);
     const done = await d.settled(started.body.id);
     expect(done).toMatchObject({ state: 'done', total: 1000, imported: 1000, failed: [] });
+    expect(await d.allRead(done)).toBe(true);
     // Found in the kept listing: the agent was not listed again.
     expect(claude.counts.lists).toBe(1);
     // What the listing said is what came in.
@@ -129,7 +136,7 @@ describe('importing a large selection over HTTP', () => {
     expect(done).toMatchObject({ imported: 1800, failed: [] });
     expect(d.runtime.imports.parts.size()).toBe(0);
     expect(await d.runtime.imports.undo(done.id)).toMatchObject({ removed: 1800 });
-  }, 20_000);
+  });
 
   it('refuses a request naming parts it does not hold, in words', async () => {
     const d = await serve({ claude: store(made(1)) });
@@ -169,7 +176,37 @@ describe('importing a large selection over HTTP', () => {
     const started = await d.parted<ImportRun>('/api/import', { chats: chats.map((c) => c.id) }, (last) => ({ claude: { paths, chats: last.chats ?? [], projects: last.projects ?? [] } }));
     expect(started.status).toBe(202);
     for (const size of d.sent) expect(size).toBeLessThan(CAP);
-    expect(await d.settled(started.body.id)).toMatchObject({ total: 1000, imported: 1000, failed: [] });
+    const done = await d.settled(started.body.id);
+    expect(done).toMatchObject({ total: 1000, imported: 1000, failed: [] });
+    expect(await d.allRead(done)).toBe(true);
+  });
+
+  it('pushes an import’s count to a window at most once a burst, the last push saying it is done', async () => {
+    // Arrange: a window connected, and every change of the run counted.
+    const claude = store(made(300));
+    const d = await serve({ claude });
+    await d.call('/api/import/found');
+    const socket = new WebSocket(`ws://127.0.0.1:${d.port}/ws?token=${TOKEN}`);
+    const pushes: ImportRun[][] = [];
+    let ended!: () => void;
+    const end = new Promise<void>((resolve) => (ended = resolve));
+    socket.on('message', (raw) => {
+      const message = JSON.parse(String(raw));
+      if (message.type !== 'import-runs') return;
+      pushes.push(message.runs);
+      if (message.runs[0]?.state === 'done') ended();
+    });
+    await new Promise((resolve) => socket.once('message', resolve));
+    let changes = 0;
+    d.runtime.imports.onChange(() => changes++);
+    // Act
+    const started = await d.call<ImportRun>('/api/import', { sessions: refsBody(refsOf('claude', claude.sessions)) });
+    await d.settled(started.body.id);
+    await end;
+    socket.close();
+    // Assert: fewer pushes than changes, and the last is the run's end.
+    expect(pushes.at(-1)![0]).toMatchObject({ state: 'done', imported: 300 });
+    expect(pushes.length).toBeLessThan(changes);
   });
 });
 

@@ -19,7 +19,7 @@ import { Workspace } from '../workspace.ts';
 import { SessionRuntime } from '../runtime.ts';
 import { FakeAgents } from '../test-agent.ts';
 import { folderFacts } from './folders.ts';
-import { Imports } from './imports.ts';
+import { Imports, MARK_READ_BATCH, MARK_READ_WITHIN_MS } from './imports.ts';
 import { importRoute } from './routes.ts';
 
 const DAY = 86_400_000;
@@ -71,11 +71,11 @@ const FACTS: Record<string, FolderFacts> = {
   '/notes': { path: '/notes', exists: true, root: null, repository: null },
 };
 
-async function desk(stores: Partial<Record<Agent, ReturnType<typeof fakeForeign>>>) {
+async function desk(stores: Partial<Record<Agent, ReturnType<typeof fakeForeign>>>, now: () => number = () => 500 * DAY) {
   const workspace = new Workspace(memoryPersistence(), () => 500 * DAY);
   const project = await workspace.addProject({ id: 'shop', name: 'Shop', path: '/code/shop', isGit: true });
   const adapters = Object.fromEntries(Object.entries(stores).map(([agent, store]) => [agent, { agent, foreign: store!.foreign } as unknown as AgentAdapter]));
-  const imports = new Imports({ workspace, adapters, dataDirs: ['/data/kestrel'], now: () => 500 * DAY, facts: async (path) => FACTS[path] ?? { path, exists: false, root: null, repository: null } });
+  const imports = new Imports({ workspace, adapters, dataDirs: ['/data/kestrel'], now, facts: async (path) => FACTS[path] ?? { path, exists: false, root: null, repository: null } });
   return { workspace, imports, project };
 }
 
@@ -230,6 +230,90 @@ describe('an import', () => {
     expect(after.archived.sessions).toEqual([]);
     expect(d.imports.run(run.id)!.state).toBe('undone');
     expect(d.imports.run(first.id)!.state).toBe('done');
+  });
+});
+
+describe('marking imported sessions read', () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i) => found(`c${i}`, 10 * DAY + i, null));
+  /** The Kestrel sessions an import brought in, and whether each is read: at its activity, as the user left it. */
+  const unreadOf = async (d: Awaited<ReturnType<typeof desk>>) => {
+    const [state, seen] = await Promise.all([d.workspace.state(), d.workspace.seen.view()]);
+    const all = [...state.sessions, ...state.archived.sessions];
+    return { count: all.length, unread: all.filter((s) => seen[s.id] !== s.lastActivityAt).map((s) => s.importedFrom?.id) };
+  };
+  /** Wraps a store's reads: `after` runs once each session it hands over is taken in, before the next. */
+  const eachRead = (store: ReturnType<typeof fakeForeign>, after: (taken: number) => Promise<void> | void) => {
+    const inner = store.foreign.readMany.bind(store.foreign);
+    let taken = 0;
+    store.foreign.readMany = (ids, each) => inner(ids, async (id, read) => {
+      const more = await each(id, read);
+      await after(++taken);
+      return more;
+    });
+  };
+
+  it('marks a bulk import read by the hundred, not one session at a time, and every one is read once it settles', async () => {
+    // Arrange
+    const sessions = many(250);
+    const d = await desk({ codex: fakeForeign(sessions) });
+    const mark = vi.spyOn(d.workspace.seen, 'mark');
+    // Act
+    const done = await d.imports.settled(d.imports.start(sessions.map((s) => select('codex', s))).id);
+    // Assert
+    expect(done).toMatchObject({ state: 'done', imported: 250 });
+    expect(mark.mock.calls.length).toBeLessThanOrEqual(Math.ceil(250 / MARK_READ_BATCH) + 1);
+    expect(await unreadOf(d)).toEqual({ count: 250, unread: [] });
+  });
+
+  it('marks each session of a slow import read by the time the next one has come in', async () => {
+    // Arrange: the clock moves on by the wait allowed before each session comes in.
+    let clock = 500 * DAY;
+    const codex = fakeForeign(many(5));
+    const d = await desk({ codex }, () => clock);
+    const unreadAfter: (string | undefined)[][] = [];
+    eachRead(codex, async () => {
+      unreadAfter.push((await unreadOf(d)).unread);
+      clock += MARK_READ_WITHIN_MS;
+    });
+    // Act
+    const done = await d.imports.settled(d.imports.start(many(5).map((s) => select('codex', s))).id);
+    // Assert: after each came in, at most that one is still waiting to be marked; at the end none is.
+    expect(done).toMatchObject({ imported: 5 });
+    for (const unread of unreadAfter) expect(unread.length).toBeLessThanOrEqual(1);
+    expect(await unreadOf(d)).toEqual({ count: 5, unread: [] });
+  });
+
+  it('leaves what came in read when the import is stopped part-way', async () => {
+    // Arrange
+    const sessions = many(250);
+    const codex = fakeForeign(sessions);
+    const d = await desk({ codex });
+    let run: ImportRun | null = null;
+    eachRead(codex, (taken) => {
+      if (taken === 150) d.imports.stop(run!.id);
+    });
+    // Act
+    run = d.imports.start(sessions.map((s) => select('codex', s)));
+    const done = await d.imports.settled(run.id);
+    // Assert: the one already asked for when Stop came still comes in; past a batch of a hundred, and all read.
+    expect(done).toMatchObject({ state: 'stopped', imported: 151 });
+    expect(await unreadOf(d)).toEqual({ count: 151, unread: [] });
+  });
+
+  it('leaves what came in read when the agent fails part-way', async () => {
+    // Arrange
+    const sessions = many(250);
+    const codex = fakeForeign(sessions);
+    const d = await desk({ codex });
+    eachRead(codex, (taken) => {
+      if (taken === 120) throw new Refused('The agent stopped answering.');
+    });
+    // Act
+    const done = await d.imports.settled(d.imports.start(sessions.map((s) => select('codex', s))).id);
+    // Assert
+    expect(done).toMatchObject({ state: 'done', imported: 120 });
+    expect(done.failed).toHaveLength(130);
+    expect(await unreadOf(d)).toEqual({ count: 120, unread: [] });
   });
 });
 

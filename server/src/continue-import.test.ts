@@ -209,7 +209,16 @@ describe('the first message in an imported session', () => {
   it('keeps the one write once it is made: a later step that fails is said, and the copy, its worktree and continuedAt stay', async () => {
     const w = await world();
     const session = await w.imported();
-    vi.spyOn(w.workspace, 'setDetail').mockRejectedValueOnce(new Error('disk full'));
+    // Every save fails from the one write on, and none before: when git is slow the debounced save a notice
+    // schedules can come before the continue's own, and would take a one-time failure instead (issue 143).
+    let written = false;
+    const markContinued = w.workspace.markImportContinued.bind(w.workspace);
+    vi.spyOn(w.workspace, 'markImportContinued').mockImplementation(async (...args) => {
+      await markContinued(...args);
+      written = true;
+    });
+    const setDetail = w.workspace.setDetail.bind(w.workspace);
+    vi.spyOn(w.workspace, 'setDetail').mockImplementation((...args) => (written ? Promise.reject(new Error('disk full')) : setDetail(...args)));
     expect(await w.runtime.reply(session.id, 'Go on.')).toBe('sent');
     await w.claude.settled();
     await w.runtime.idle(session.id);

@@ -67,7 +67,8 @@ describe.each([
   test('refuses an empty file, one over the attachment limit, and one past the project total, with the reason', async () => {
     await expect(store.add('bellbird', { name: 'empty.md', bytes: Buffer.alloc(0) })).rejects.toThrow(/empty/);
     await expect(store.add('bellbird', { name: 'big.bin', bytes: Buffer.alloc(PROJECT_FILE_MAX + 1) })).rejects.toThrow(/at most 20 MB/);
-    for (let i = 0; i < 10; i++) await store.add('bellbird', { name: `part-${i}.bin`, bytes: Buffer.alloc(PROJECT_FILE_MAX) });
+    // The total is read from the rows, so they are seeded without bytes: ten real 20 MB files took 1 s per provider and timed out under load (issue 143).
+    for (let i = 0; i < 10; i++) await ws.projectMaterial.putRow('bellbird', { id: `part-${i}`, name: `part-${i}.bin`, size: PROJECT_FILE_MAX, mediaType: 'application/octet-stream', addedAt: now, sha256: '0'.repeat(64) });
     expect((await store.view('bellbird')).total).toBe(PROJECT_FILES_MAX);
     await expect(store.add('bellbird', { name: 'one-more.md', bytes: bytes('x') })).rejects.toThrow(/at most 200 MB\. Remove some first/);
     // Another project has its own total.
