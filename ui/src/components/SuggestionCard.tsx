@@ -6,14 +6,16 @@
 // where the kind offers it. Any kind is drawn the same way: the server owns titles, buttons and lines.
 // A card with `picks` (a tag card) also draws the names to choose (SuggestionPicks.tsx) and sends what
 // is chosen with the buttons that take it. A button with `toggles` (Autopilot's Turn on) draws its choices as one
-// group of checkboxes and sends the ticked ones with the answer; a choice `under` another is indented and goes with it. A card about a pull request the store already holds as merged
+// group of checkboxes and sends the ticked ones with the answer; a choice `under` another is indented and goes with it.
+// A button `menuOf` another (the review card's Always start reviews) is an item of that button's menu, opened by a caret
+// beside it (the app's one menu, ContextMenu), and one `choicesOf` another answers with that one's ticks. A card about a pull request the store already holds as merged
 // or closed is not drawn (shared/request-cards.ts); the server withdraws it. The x puts the card away at once
 // (the store's `putAway`), before the server answers, and is never refused. A card whose work carries on after
 // the answer (a move) leaves its line drawn as in progress until the work ends.
-import { memo, useMemo, useState } from 'react';
-import { Lightbulb, X } from 'lucide-react';
+import { memo, useMemo, useRef, useState } from 'react';
+import { ChevronDown, Lightbulb, X } from 'lucide-react';
 import type { ChatMessage } from '@kestrel/server/model';
-import { orderedButtons, shownSuggestion, tickedChoices, type Suggestion } from '@kestrel/server/suggestions';
+import { orderedButtons, shownSuggestion, tickedChoices, type Suggestion, type SuggestionButton } from '@kestrel/server/suggestions';
 import { cardSession, requestCardGone } from '@kestrel/server/request-cards';
 import { useApp } from '../store.ts';
 import { withTyped } from '@kestrel/server/tag-match';
@@ -22,6 +24,38 @@ import { SuggestionPicks } from './SuggestionPicks.tsx';
 import { openSession } from '../route.ts';
 import { Markdown } from './Markdown.tsx';
 import { suggestionActions } from '../suggestionsApi.ts';
+import { menuOpenFrom } from './controls/anchor.ts';
+import { contextMenu } from '../menuState.ts';
+import { opensUpward } from './usePopupPlacement.ts';
+
+type Choice = NonNullable<SuggestionButton['toggles']>[number] & { key: string; on: boolean };
+
+/** The caret beside a button with a menu (the review card's Start review): the app's one menu, with the buttons that are its items. */
+function SplitCaret({ button, items, disabled, onPick }: { button: SuggestionButton; items: readonly SuggestionButton[]; disabled: boolean; onPick: (id: string) => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  // The menu closes on any press outside it, this caret's own included: that click must not open it again.
+  const wasOpen = useRef(false);
+  return (
+    <button
+      ref={ref}
+      type="button"
+      className={`suggestion-caret ${button.primary ? 'suggestion-primary' : 'suggestion-quiet'}`}
+      aria-label={`More ways to ${button.label.toLowerCase()}`}
+      title={items.map((i) => i.label).join(', ')}
+      aria-haspopup="menu"
+      disabled={disabled}
+      onPointerDown={() => void (wasOpen.current = menuOpenFrom(ref.current))}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (wasOpen.current) wasOpen.current = false;
+        // Hung from the whole split button, so it lines up under the button's label; focus comes back to the caret.
+        else if (ref.current) contextMenu.openFrom(ref.current.parentElement ?? ref.current, items.map((i) => ({ id: i.id, label: i.label })), { onPick: (item) => onPick(item.id), above: opensUpward(ref.current), returnFocus: ref.current });
+      }}
+    >
+      <ChevronDown aria-hidden />
+    </button>
+  );
+}
 
 function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestion: Suggestion; waiting: number }) {
   const [busy, setBusy] = useState(false);
@@ -42,6 +76,15 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
     await work();
     setBusy(false);
   };
+  /** Drawn in another button's menu rather than as a button of its own (when that button is on the card). */
+  const inMenu = (b: SuggestionButton) => !!b.menuOf && suggestion.buttons.some((o) => o.id === b.menuOf);
+  /** The group of choices a button answers with, each as ticked now: its own, or the one of the button its `choicesOf` names. */
+  const choicesOf = (b: SuggestionButton): Choice[] | undefined => {
+    const owner = b.toggles ? b : suggestion.buttons.find((o) => o.id === b.choicesOf);
+    return owner?.toggles?.map((t) => ({ ...t, key: `${owner.id}:${t.id}`, on: ticked[`${owner.id}:${t.id}`] ?? t.checked }));
+  };
+  /** Answers with `id`, and the ticked choices of its group (a choice under another, such as Merge it when it is green, only with it). */
+  const press = (id: string, choices: Choice[] | undefined) => void run(() => suggestionActions.answer(sessionId, suggestion.id, id, picked(id), choices && tickedChoices(choices, (c) => c.on)));
   return (
     <div className="suggestion-card" role="group" aria-label={`Suggestion: ${suggestion.title}`}>
       <div className="suggestion-head">
@@ -66,21 +109,30 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
       {picks && <SuggestionPicks picks={picks} known={known} chosen={chosen} untouched={choice.untouched} typing={typing} disabled={busy} onChosen={setChosen} onTyping={setTyping} />}
       <div className="suggestion-buttons">
         {orderedButtons(suggestion.buttons)
-          .filter((b) => !b.folded)
+          .filter((b) => !b.folded && !inMenu(b))
           .map((b) => {
             const on = b.toggle ? (ticked[b.id] ?? b.toggle.checked) : false;
+            const choices = choicesOf(b);
             // A group of choices answers with the button itself and the ticked choices; else the single toggle picks the button.
-            const choices = b.toggles?.map((t) => ({ ...t, key: `${b.id}:${t.id}`, on: ticked[`${b.id}:${t.id}`] ?? t.checked }));
             const sends = !choices && b.toggle && on ? b.toggle.id : b.id;
-            // A choice under another (Merge it when it is green, under Then hand it to Autopilot) is sent only with it.
-            const togglesSent = choices && tickedChoices(choices, (c) => c.on);
             const offUnder = (under: string | undefined) => !!under && choices?.find((x) => x.id === under)?.on !== true;
             const picksSent = picked(sends);
+            const menu = suggestion.buttons.filter((m) => m.menuOf === b.id && !m.folded);
+            const main = (
+              <button type="button" className={b.primary ? 'suggestion-primary' : 'suggestion-quiet'} disabled={busy || picksSent?.length === 0} title={picksSent?.length === 0 ? 'Choose a tag first' : undefined} onClick={() => press(sends, choices)}>
+                {b.label}
+              </button>
+            );
             return (
               <span key={b.id} className={`suggestion-button-group${(choices?.length ?? b.toggle) ? ' has-choices' : ''}`}>
-                <button type="button" className={b.primary ? 'suggestion-primary' : 'suggestion-quiet'} disabled={busy || picksSent?.length === 0} title={picksSent?.length === 0 ? 'Choose a tag first' : undefined} onClick={() => void run(() => suggestionActions.answer(sessionId, suggestion.id, sends, picksSent, togglesSent))}>
-                  {b.label}
-                </button>
+                {menu.length ? (
+                  <span className="suggestion-split">
+                    {main}
+                    <SplitCaret button={b} items={menu} disabled={busy} onPick={(id) => press(id, choicesOf(menu.find((m) => m.id === id)!))} />
+                  </span>
+                ) : (
+                  main
+                )}
                 {choices ? (
                   <span className="suggestion-choices" role="group" aria-label={`${b.label}: choices`}>
                     {choices.map((c) => (

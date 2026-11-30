@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { accountNames, arrangedElsewhere, arrangementPlan, emptyPlan, fieldsOfLocal, ownsField, placeShared, sendable, withoutGone, type LocalArrangement } from './account-arrangement.ts';
-import { mergeFields, stampChanges, type Fields } from './arrangement.ts';
+import { accountNames, arrangedElsewhere, arrangementPlan, emptyPlan, fieldsOfLocal, ownsField, placeShared, sendable, setAtOf, withoutGone, type LocalArrangement } from './account-arrangement.ts';
+import { mergeFields, stampChanges, stampSet, type Fields } from './arrangement.ts';
 import { DEFAULT_COLOURS } from './colours.ts';
 
 const REPO = 'github.com/acme/shop';
@@ -28,9 +28,9 @@ const local = (over: Partial<LocalArrangement> = {}): LocalArrangement => ({
     { id: 'gs', name: 'Secret plans', auto: false, createdAt: 6, projectId: 'secret', archived: false },
   ],
   sessions: [
-    { id: 's1', groupId: 'g1', tags: ['PLAT-1'], title: 'Fix the cart' },
-    { id: 'hidden', groupId: 'gs', tags: ['secret'], title: 'Secret work' },
-    { id: 'side', groupId: null, tags: [], title: 'A sidebar' },
+    { id: 's1', groupId: 'g1', tags: ['PLAT-1'], title: 'Fix the cart', createdAt: 100 },
+    { id: 'hidden', groupId: 'gs', tags: ['secret'], title: 'Secret work', createdAt: 101 },
+    { id: 'side', groupId: null, tags: [], title: 'A sidebar', createdAt: 102 },
   ],
   orders: { order: ['g1', 'hidden', 's1'], projectOrder: ['secret', 'shop', 'notes'], sessionOrder: 'custom' },
   colours: { ...DEFAULT_COLOURS, projects: { shop: 'blue', secret: 'pink' }, tags: { 'plat-1': 'teal' } },
@@ -130,6 +130,53 @@ describe('the account’s arrangement, taken here', () => {
   it('changes nothing when the account says what this computer has', () => {
     const own = stampChanges({}, fieldsOfLocal(local(), names), () => true, 10);
     expect(emptyPlan(arrangementPlan(mergeFields([own]), local(), names))).toBe(true);
+  });
+});
+
+describe('when this computer’s fields were set', () => {
+  it('everything before the account; a session or group the book never saw, when it was made; anything else, now', () => {
+    const l = local();
+    expect(setAtOf(l, null)('s|s1|title')).toBe(1);
+    expect(setAtOf(l, null)('o|order')).toBe(1);
+    const fresh = setAtOf(l, {});
+    expect(fresh('s|s1|title')).toBe(100);
+    expect(fresh('s|s1|tags')).toBe(100);
+    expect(fresh('g|g1|name')).toBe(5);
+    expect(fresh('g|g1')).toBe(5);
+    expect(fresh('o|order')).toBeUndefined();
+    expect(fresh('c|t|plat-1')).toBeUndefined();
+    expect(fresh('s|elsewhere|title')).toBeUndefined();
+    // A first tag on a session the book knows (by any field, a clear included) is a change found now.
+    const known = setAtOf(l, { 's|s1|title': [100, 'Fix the cart'], 'g|g1': [5, { createdAt: 5, auto: false }] });
+    expect(known('s|s1|tags')).toBeUndefined();
+    expect(known('g|g1|archived')).toBeUndefined();
+    expect(setAtOf(l, { 's|s1|group': [3, null] })('s|s1|tags')).toBeUndefined();
+  });
+
+  // The Mac mini runs s1, made at 100. The laptop renames it at 200, with nothing asked of the Mac mini. However late
+  // the Mac mini's pass first finds the title it has had since 100, the rename is the later change.
+  const renamedElsewhere = stampSet({}, { 's|s1|title': 'Checkout' }, 200);
+  const minisPass = (book: Fields, l: LocalArrangement, now: number) => stampChanges(book, fieldsOfLocal(l, names), (k) => ownsField(k, l, names), now, setAtOf(l, book));
+  const titleAfter = (book: Fields) => arrangementPlan(mergeFields([book, renamedElsewhere]), local(), names).sessions.find((s) => s.id === 's1')?.title;
+
+  it('the rename wins when the Mac mini stamped its title before it', () => {
+    const book = minisPass({}, local(), 150);
+    expect(book['s|s1|title']).toEqual([100, 'Fix the cart']);
+    expect(titleAfter(book)).toBe('Checkout');
+  });
+
+  it('the rename wins when the Mac mini first stamps its title after it', () => {
+    const book = minisPass({}, local(), 300);
+    expect(book['s|s1|title']).toEqual([100, 'Fix the cart']);
+    expect(titleAfter(book)).toBe('Checkout');
+  });
+
+  it('a change made on the Mac mini after the rename still wins, once the book knows the session', () => {
+    const before = minisPass({}, local(), 150);
+    const renamedHere = local({ sessions: local().sessions.map((s) => (s.id === 's1' ? { ...s, title: 'Local name' } : s)) });
+    const book = minisPass(before, renamedHere, 400);
+    expect(book['s|s1|title']).toEqual([400, 'Local name']);
+    expect(mergeFields([book, renamedElsewhere])['s|s1|title']).toEqual([400, 'Local name']);
   });
 });
 

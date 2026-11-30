@@ -71,19 +71,30 @@ export function sameFields(a: Fields, b: Fields): boolean {
 /** Whether two values are the same; a field absent and a field cleared are the same. */
 export const sameValue = (a: FieldValue | undefined, b: FieldValue | undefined): boolean => json(a ?? null) === json(b ?? null);
 
+/** When a field the book has no entry for got the value this computer has, where that is known; see `stampChanges`. */
+export type SetAt = (key: string) => number | undefined;
+
+/** The stamp of what a computer had before it knew the account: older than anything the account changed since. */
+export const BEFORE_THE_ACCOUNT = 1;
+
 /**
  * `book` with what changed here stamped: every field of `current` whose value differs from the book's is stamped
  * `now` (past its stamp before); every field the book has with a value, that this computer `owns` and `current` no
  * longer has, is stamped cleared. A field this computer does not own and does not have (another computer's session)
- * is left as the book has it. On the first stamping of all (`first`), what this computer had before it knew the
- * account is stamped 1, so anything the account has changed since wins over it. The same object when nothing changed.
+ * is left as the book has it. The same object when nothing changed.
+ *
+ * A stamp says when the value was set, not when a pass noticed it. A field the book has no entry for (not even a
+ * clear) is stamped by `setAt` where it knows when its value was set (never later than `now`): a session or group the
+ * book has never seen has had its values since it was made (`setAtOf` in account-arrangement.ts), and everything a
+ * computer had before it knew the account is stamped `BEFORE_THE_ACCOUNT`. So a value this computer has had all along
+ * never beats a change another computer made after it was set, however late a pass first finds it.
  */
-export function stampChanges(book: Fields, current: Readonly<Record<string, FieldValue>>, owns: (key: string) => boolean, now: number, first = false): Fields {
+export function stampChanges(book: Fields, current: Readonly<Record<string, FieldValue>>, owns: (key: string) => boolean, now: number, setAt: SetAt = () => undefined): Fields {
   let out: Record<string, Stamped> | null = null;
   const put = (key: string, value: FieldValue) => {
     const before = book[key];
     out ??= { ...book };
-    out[key] = [first && !before ? 1 : Math.max(now, (before?.[0] ?? 0) + 1), value];
+    out[key] = [before ? Math.max(now, before[0] + 1) : Math.min(setAt(key) ?? now, now), value];
   };
   for (const [key, value] of Object.entries(current)) if (!sameValue(book[key]?.[1], value)) put(key, value);
   for (const [key, stamped] of Object.entries(book)) if (stamped[1] !== null && !(key in current) && owns(key)) put(key, null);

@@ -131,7 +131,7 @@ export class ArrangementStore {
     const state = uiState(raw);
     return {
       groups: groups.map((g) => ({ ...g, projectId: g.projectId ?? null, archived: archivedGroups.has(g.id) })),
-      sessions: sessions.map((s) => ({ id: s.id, groupId: s.groupId, tags: tagsOf.get(s.id) ?? [], title: s.title })),
+      sessions: sessions.map((s) => ({ id: s.id, groupId: s.groupId, tags: tagsOf.get(s.id) ?? [], title: s.title, createdAt: s.createdAt })),
       orders: ordersOf(sanitizeSidebar(state.sidebar)),
       colours,
       dismissed,

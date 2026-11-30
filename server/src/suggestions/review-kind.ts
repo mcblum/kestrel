@@ -1,14 +1,15 @@
-// The review offer as an optional action (shared/worktree-guests.ts): raised by Kestrel when a
-// session's agent opened a pull request itself, where the Create pull request form's question was
-// never asked. Start review, Not now, or Don't ask again. An agent may also suggest it; what the
-// buttons do is Kestrel's. About a session's open request, Start review also carries the Autopilot choice
-// (docs/designs/pr-autopilot.md, "Autopilot and a review of the session's own work"; Matt, 2026-11-29): Then
-// hand it to Autopilot, with Merge it when it is green under it. Ticked, Autopilot is turned on at once and
-// holds until the review is over; answered any other way, Autopilot is offered on its own card as before.
+// The review offer as an optional action (shared/worktree-guests.ts): raised by Kestrel when a session's agent opened a
+// pull request itself, where the Create pull request form's question was never asked. Start review (with Always start
+// reviews in the menu under its caret), Not now, or Don't ask again. An agent may also suggest it; what the buttons do
+// is Kestrel's. About a session's open request, Start review also carries the Autopilot choice
+// (docs/designs/pr-autopilot.md, "Autopilot and a review of the session's own work"; Matt, 2026-11-29): Then hand it
+// to Autopilot, with Merge it when it is green and Watch the target branch's pipeline after merging under it. Ticked,
+// Autopilot is turned on at once and holds until the review is over; answered any other way, Autopilot is offered on
+// its own card as before. The ticks begin as they were last answered on this card (Matt, 2026-11-30).
 import { offersReview, presetSummary, startsReviewAlone, type ModelPreset, type WhoDoesWhat } from '../shared/who-does-what.ts';
 import { REVIEW_CARD } from '../shared/worktree-guests.ts';
 import { isHostKind } from '../shared/host-terms.ts';
-import type { AutopilotPrefs } from '../shared/autopilot.ts';
+import { watchLabel, type AutopilotChoice, type AutopilotPrefs } from '../shared/autopilot.ts';
 import type { Pressed, Proposal, SuggestionKind } from './registry.ts';
 
 export interface ReviewKindDeps {
@@ -35,8 +36,15 @@ export interface ReviewKindDeps {
    * offered and not on Always, not already on for it); null when it should not.
    */
   autopilotOnCard?(sessionId: string): Promise<AutopilotPrefs | null>;
-  /** Turn Autopilot on for the session's request, the watch as Settings says: it holds while the review goes on. */
-  turnOnAutopilot?(sessionId: string, merge: boolean, number: number): Promise<unknown>;
+  /** The request's target branch, when known: the watch's choice names it. */
+  requestBase?(sessionId: string, number: number): Promise<string | undefined>;
+  /** Turn Autopilot on for the session's request with the card's ticks: it holds while the review goes on. */
+  turnOnAutopilot?(sessionId: string, choice: AutopilotChoice, number: number): Promise<unknown>;
+  /**
+   * The ticks the card was answered with, so the next card begins with them: whether Then hand it to Autopilot was
+   * ticked, and, only when it was, Merge and Watch (`AutopilotPrefs.afterReview`, `merge`, `watch`).
+   */
+  rememberTicks?(ticks: { afterReview: boolean } & Partial<AutopilotChoice>): Promise<unknown>;
   /**
    * The card asked about Autopilot and was answered without a choice about it (declined, or from a client that
    * draws no ticks): Autopilot is offered on its own card, as when there is no review. Never awaited by a press.
@@ -45,8 +53,20 @@ export interface ReviewKindDeps {
 }
 
 /** The ids of Start review's Autopilot choices. */
-export const REVIEW_AUTOPILOT = { on: 'autopilot', merge: 'merge' } as const;
+export const REVIEW_AUTOPILOT = { on: 'autopilot', merge: 'merge', watch: 'watch' } as const;
 export const REVIEW_AUTOPILOT_LABEL = 'Then hand it to Autopilot';
+
+/** What the ticks chose about Autopilot: null when Then hand it to Autopilot is not ticked. */
+function autopilotChoiceOf(toggles: readonly string[]): AutopilotChoice | null {
+  if (!toggles.includes(REVIEW_AUTOPILOT.on)) return null;
+  return { merge: toggles.includes(REVIEW_AUTOPILOT.merge), watch: toggles.includes(REVIEW_AUTOPILOT.watch) };
+}
+
+/** What Autopilot will do besides its rounds, as a line's tail: ", and merges it when it is green and watches the main pipeline after merging". */
+function doesToo(choice: AutopilotChoice, base: string | undefined): string {
+  const parts = [choice.merge ? 'merges it when it is green' : '', choice.watch ? `watches ${base ? `the ${base}` : 'the target branch’s'} pipeline after merging` : ''].filter(Boolean);
+  return parts.length ? `, and ${parts.join(' and ')}` : '';
+}
 
 export const REVIEW_KIND = 'review';
 const WHERE = 'Settings → Models & roles → Who does what';
@@ -75,13 +95,14 @@ export function reviewKind(deps: ReviewKindDeps): SuggestionKind {
       const request = typeof payload.number === 'number' && isHostKind(payload.host) ? { host: payload.host, number: payload.number } : null;
       // Asked here, Autopilot is one decision with the review; nothing is asked when the review starts by itself.
       const autopilot = request && !alone ? await deps.autopilotOnCard?.(ctx.sessionId) : null;
+      const base = autopilot && request ? await deps.requestBase?.(ctx.sessionId, request.number) : undefined;
       return {
         type: 'show',
         draft: {
           title: `Have ${reviewer} review this ${payload.asked === true ? 'work' : 'pull request'}?`,
           reason: `It reads the work in this worktree without changing it, the session answers its findings, and the result is posted to the pull request. Findings warn; they never block.${autopilot ? ' Autopilot, if ticked, takes over once the review is done.' : ''}`,
           // The request it is about, where there is one: the card goes once that is merged or closed (shared/request-cards.ts).
-          payload: { reviewer, ...(request ?? {}), ...(autopilot ? { autopilot: true } : {}) },
+          payload: { reviewer, ...(request ?? {}), ...(autopilot ? { autopilot: true } : {}), ...(base ? { base: base.slice(0, 200) } : {}) },
           buttons: [
             {
               id: 'start',
@@ -90,49 +111,55 @@ export function reviewKind(deps: ReviewKindDeps): SuggestionKind {
               ...(autopilot
                 ? {
                     toggles: [
-                      { id: REVIEW_AUTOPILOT.on, label: REVIEW_AUTOPILOT_LABEL, checked: false },
+                      { id: REVIEW_AUTOPILOT.on, label: REVIEW_AUTOPILOT_LABEL, checked: autopilot.afterReview },
                       { id: REVIEW_AUTOPILOT.merge, label: 'Merge it when it is green', checked: autopilot.merge, under: REVIEW_AUTOPILOT.on },
+                      { id: REVIEW_AUTOPILOT.watch, label: watchLabel(base), checked: autopilot.watch, under: REVIEW_AUTOPILOT.on },
                     ],
                   }
                 : {}),
             },
-            { id: 'always', label: REVIEW_CARD.always },
+            // In Start review's menu, answering with its ticks; a client that draws no menu shows it as a button.
+            { id: 'always', label: REVIEW_CARD.always, menuOf: 'start', ...(autopilot ? { choicesOf: 'start' } : {}) },
             { id: 'skip', label: REVIEW_CARD.skip },
             { id: 'never', label: REVIEW_CARD.never },
           ],
         },
-        // The user's standing "Always start reviews": nothing is asked.
+        // The user's standing "start reviews on their own": nothing is asked.
         ...(alone ? { apply: 'start' } : {}),
       };
     },
     async press(ctx, suggestion, button, _picks, toggles): Promise<Pressed> {
       // The card asked about Autopilot: answered without a choice about it, Autopilot is offered on its own card.
       const number = suggestion.payload.autopilot === true && typeof suggestion.payload.number === 'number' ? suggestion.payload.number : null;
+      const base = typeof suggestion.payload.base === 'string' ? suggestion.payload.base : undefined;
       const offerLater = () => {
         if (number !== null) deps.offerAutopilot?.(ctx.sessionId, number);
       };
-      if (button === 'start') {
+      /** Start review with the ticks sent: Autopilot turned on as ticked, held through the review, and the ticks kept for the next card. */
+      const startWith = async (): Promise<string> => {
         const line = await started(ctx.sessionId);
-        if (number === null) return { state: 'answered', line };
+        if (number === null) return line;
         if (!toggles) {
           offerLater();
-          return { state: 'answered', line };
+          return line;
         }
-        if (!toggles.includes(REVIEW_AUTOPILOT.on) || !deps.turnOnAutopilot) return { state: 'answered', line };
-        const merge = toggles.includes(REVIEW_AUTOPILOT.merge);
+        const choice = autopilotChoiceOf(toggles);
+        // The next card begins as this one was answered; Merge and Watch only when they were part of the answer. Never in the way of the review.
+        await deps.rememberTicks?.(choice ? { afterReview: true, ...choice } : { afterReview: false }).catch((error: unknown) => console.error('[kestrel] could not keep the review card’s choices', error));
+        if (!choice || !deps.turnOnAutopilot) return line;
         // The review has started whatever becomes of Autopilot: a refusal is said on the line, not thrown.
-        const failed = await deps.turnOnAutopilot(ctx.sessionId, merge, number).then(
+        const failed = await deps.turnOnAutopilot(ctx.sessionId, choice, number).then(
           () => null,
           (error: unknown) => (error instanceof Error ? error.message : String(error)),
         );
-        if (failed !== null) return { state: 'answered', line: `${line}. Autopilot was not turned on: ${failed}` };
-        return { state: 'answered', line: `${line}. Autopilot takes over when it is done${merge ? ', and merges it when it is green' : ''}` };
-      }
+        if (failed !== null) return `${line}. Autopilot was not turned on: ${failed}`;
+        return `${line}. Autopilot takes over when it is done${doesToo(choice, base)}`;
+      };
+      if (button === 'start') return { state: 'answered', line: await startWith() };
       if (button === 'always') {
-        // Started first: a review that cannot start leaves the setting as it was.
-        const line = await started(ctx.sessionId);
+        // Started first, exactly as Start review: a review that cannot start leaves the setting as it was.
+        const line = await startWith();
         await deps.startAlone();
-        offerLater();
         return { state: 'answered', line: `${line}. Reviews now start on their own; change that in ${WHERE}.` };
       }
       if (button === 'never') {

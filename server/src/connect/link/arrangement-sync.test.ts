@@ -69,8 +69,8 @@ function part<T>(initial: T): ArrangementPart<T> & { value: () => T; set: (next:
  * repository is `REPO`), its own session `own`, a secret project kept off with a session and a group in it, a group
  * in the Sessions list; its colours and dismissals; and its arrangement's sync.
  */
-async function computer(service: FakeHeldService, keys: AccountKeys, me: Machine, project: string, opts: { settleMs?: number; own?: string } = {}) {
-  const ws = new Workspace(memoryPersistence());
+async function computer(service: FakeHeldService, keys: AccountKeys, me: Machine, project: string, opts: { settleMs?: number; own?: string; clock?: () => number } = {}) {
+  const ws = new Workspace(memoryPersistence(), opts.clock);
   await ws.addProject({ id: project, name: 'Shop', path: `/repos/${project}`, isGit: true });
   await ws.addProject({ id: 'secret', name: 'Secret', path: '/repos/secret', isGit: true });
   for (const id of ['s1', 's2']) await ws.addSession({ id, title: id, agent: 'claude', startedIn: project });
@@ -101,6 +101,7 @@ async function computer(service: FakeHeldService, keys: AccountKeys, me: Machine
     keptOff: () => ['secret'],
     headsRead: () => false,
     settleMs: opts.settleMs ?? 60_000,
+    ...(opts.clock ? { now: opts.clock } : {}),
   });
   closing.push(() => sync.close());
   const pins = async () => (await ws.pinsState()).pins.map((p) => `${p.kind}:${p.id}`);
@@ -189,6 +190,57 @@ describe('the arrangement, across the account (Matt, 2026-11-29: "one account, o
     await mini.sync.run();
     const there = await mini.session('mini-only');
     expect([there.groupId, there.tags, there.title]).toEqual([group.id, ['far'], 'Named on the laptop']);
+  });
+
+  // A session made on the Mac mini at 1000 and renamed from the laptop, with nothing asked of the Mac mini: a stamp says
+  // when a value was set, not when a pass found it, so the rename wins whichever comes first. One clock for both
+  // computers, every pass run by hand, and no timer (settleMs is a minute).
+  async function renamedFromTheLaptop() {
+    let t = 500;
+    const clock = () => t;
+    const { service, keys } = await account();
+    const mini = await computer(service, keys, MINI, 'shop-mini', { clock });
+    const laptop = await computer(service, keys, LAPTOP, 'shop-laptop', { clock });
+    await both(mini, laptop);
+    t = 1000;
+    await mini.ws.addSession({ id: 'shots', title: 'Screenshots', agent: 'claude', startedIn: 'shop-mini' });
+    const at = (ms: number) => void (t = ms);
+    const rename = async () => {
+      await laptop.ws.arrangement.setElsewhere({ 's|shots|title': 'Dark screenshots' });
+      await laptop.sync.run();
+    };
+    return { mini, laptop, at, rename };
+  }
+
+  it('a rename from another computer wins over a title that computer stamped before it', async () => {
+    const { mini, laptop, at, rename } = await renamedFromTheLaptop();
+    at(1100);
+    await mini.sync.run();
+    expect((await mini.ws.arrangement.book())!['s|shots|title']).toEqual([1000, 'Screenshots']);
+    at(1200);
+    await rename();
+    at(1300);
+    await mini.sync.run();
+    expect((await mini.session('shots')).title).toBe('Dark screenshots');
+    await laptop.sync.run();
+    expect((await laptop.ws.arrangement.book())!['s|shots|title']).toEqual([1200, 'Dark screenshots']);
+  });
+
+  it('a rename from another computer wins over a title that computer had all along but first stamps after it', async () => {
+    const { mini, laptop, at, rename } = await renamedFromTheLaptop();
+    at(1100);
+    await rename();
+    // The Mac mini's first pass since the session was made: it stamps the title as of when the session was made.
+    at(1300);
+    await mini.sync.run();
+    expect((await mini.session('shots')).title).toBe('Dark screenshots');
+    expect((await mini.ws.arrangement.book())!['s|shots|title']).toEqual([1100, 'Dark screenshots']);
+    // A rename made on the Mac mini after that is found now, and is the later change.
+    at(1400);
+    await mini.ws.renameSession('shots', 'Light screenshots');
+    await mini.sync.run();
+    await laptop.sync.run();
+    expect((await laptop.ws.arrangement.book())!['s|shots|title']).toEqual([1400, 'Light screenshots']);
   });
 
   it('pins travel as fields of it: a session, a project by its repository, a group, the order last set', async () => {

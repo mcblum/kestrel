@@ -15,7 +15,7 @@ const step = (record: AutopilotRecord, p: PullRequest, over: Partial<StepInput> 
 
 describe('settings', () => {
   test('defaults: offered, never always, 3 rounds of an hour', () => {
-    expect(sanitizeAutopilotPrefs(undefined)).toEqual({ offer: true, always: false, merge: false, rounds: 3, roundMinutes: 60, watch: false, watchMinutes: 60 });
+    expect(sanitizeAutopilotPrefs(undefined)).toEqual({ offer: true, always: false, merge: false, rounds: 3, roundMinutes: 60, watch: false, watchMinutes: 60, afterReview: false });
     expect(sanitizeAutopilotPrefs({ rounds: 99, roundMinutes: 5 })).toMatchObject({ rounds: 3, roundMinutes: 60 });
     // Stored before the watch existed: watch off, its limit the default.
     expect(sanitizeAutopilotPrefs({ offer: true, always: false, merge: true, rounds: 2, roundMinutes: 30 })).toMatchObject({ merge: true, watch: false, watchMinutes: 60 });
@@ -28,6 +28,15 @@ describe('settings', () => {
     const refused = checkAutopilotChange({ watchMinutes: 5 });
     expect(!refused.ok && refused.reason).toMatch(/pipeline watch's time limit must be from 10 minutes to 24 hours/);
     expect(ALWAYS_WARNING).toMatch(/fixes it in a new pull request/);
+  });
+
+  test('the review card’s last Then hand it to Autopilot is kept, off to begin with, and is not Always', () => {
+    expect(sanitizeAutopilotPrefs({ offer: true })).toMatchObject({ afterReview: false });
+    expect(sanitizeAutopilotPrefs({ afterReview: true })).toMatchObject({ afterReview: true, always: false });
+    expect(sanitizeAutopilotPrefs({ afterReview: 'yes' })).toMatchObject({ afterReview: false });
+    expect(checkAutopilotChange({ afterReview: true, merge: true, watch: false })).toEqual({ ok: true, change: { afterReview: true, merge: true, watch: false } });
+    const refused = checkAutopilotChange({ afterReview: 1 });
+    expect(!refused.ok && refused.reason).toBe('afterReview must be true or false.');
   });
 
   test('Always is stored only once its warning is confirmed', () => {

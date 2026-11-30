@@ -28,8 +28,24 @@ export interface SuggestionButton {
    * of `toggle` and sends the ticked ones' ids with the answer (`toggles`); one that does not uses `toggle`.
    */
   toggles?: SuggestionToggle[];
+  /**
+   * The id of another button of the card whose group of choices this one answers with too (the review card's Always
+   * start reviews, with Start review's ticks): one group is drawn, and pressing either sends what is ticked.
+   */
+  choicesOf?: string;
+  /**
+   * The id of another button this one is an item of the menu of (the review card's Always start reviews, under Start
+   * review's caret): a window draws that button with a caret that opens the menu. A client that does not know it
+   * (a phone) draws it as a button of its own, which answers the same way.
+   */
+  menuOf?: string;
   /** Not drawn as a button of its own in the window: it is reached through another's `toggle`. */
   folded?: boolean;
+}
+
+/** The group of choices a button answers with: its own, or the one of the button its `choicesOf` names. */
+export function choicesOfButton(buttons: readonly SuggestionButton[], button: SuggestionButton): SuggestionToggle[] | undefined {
+  return button.toggles ?? (button.choicesOf ? buttons.find((b) => b.id === button.choicesOf)?.toggles : undefined);
 }
 
 /** One checkbox of a button's group of choices (`SuggestionButton.toggles`). */

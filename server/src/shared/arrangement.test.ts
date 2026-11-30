@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrangementRecordOf, asArrangementRecord, asFields, boundFields, later, MAX_CLEARED, mergeFields, sameFields, stampChanges, stampSet, type Fields } from './arrangement.ts';
+import { arrangementRecordOf, asArrangementRecord, asFields, BEFORE_THE_ACCOUNT, boundFields, later, MAX_CLEARED, mergeFields, sameFields, stampChanges, stampSet, type Fields } from './arrangement.ts';
 
 describe('the arrangement, merged per field', () => {
   it('keeps per field the later change, a value and a clear alike', () => {
@@ -40,9 +40,24 @@ describe('stamping what changed here', () => {
   });
 
   it('stamps what a computer had before it knew the account at 1, so the account’s changes win over it', () => {
-    const first = stampChanges({}, { 'o|projects': ['a'] }, () => true, 500, true);
+    const first = stampChanges({}, { 'o|projects': ['a'] }, () => true, 500, () => BEFORE_THE_ACCOUNT);
     expect(first).toEqual({ 'o|projects': [1, ['a']] });
     expect(mergeFields([first, { 'o|projects': [2, ['b']] }])['o|projects']).toEqual([2, ['b']]);
+  });
+
+  it('stamps a field the book has no entry for by when its value was set, where that is known, never later than now', () => {
+    const setAt = (key: string) => (key.startsWith('s|new|') ? 40 : key === 's|future|title' ? 900 : undefined);
+    const next = stampChanges({ 's|old|title': [10, 'Old'], 's|new|tags': [20, null] }, { 's|old|title': 'Renamed', 's|new|title': 'Made', 's|new|tags': ['a'], 's|future|title': 'Skewed', 'o|tags': ['a'] }, () => true, 70, setAt);
+    expect(next).toEqual({
+      // Changed since the book had it: found now.
+      's|old|title': [70, 'Renamed'],
+      // No entry yet: as of when it was set.
+      's|new|title': [40, 'Made'],
+      // A clear is an entry: a value after it is a change found now.
+      's|new|tags': [70, ['a']],
+      's|future|title': [70, 'Skewed'],
+      'o|tags': [70, ['a']],
+    });
   });
 
   it('sets fields of another computer’s session now', () => {

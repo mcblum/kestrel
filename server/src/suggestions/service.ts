@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import type { KestrelToolHost, ToolResult } from '../agents/types.ts';
 import type { ChatMessage } from '../model.ts';
 import { cardSession, isRequestCard } from '../shared/request-cards.ts';
-import { openSuggestions, suggestionsIn, type Suggestion } from '../shared/suggestions.ts';
+import { choicesOfButton, openSuggestions, suggestionsIn, type Suggestion } from '../shared/suggestions.ts';
 import { Refused } from '../workspace.ts';
 import type { SuggestionPrefs } from './prefs.ts';
 import type { Draft, InterruptedSession, KindContext, Pressed, PressedAfter, SuggestionKind, SuggestionRegistry } from './registry.ts';
@@ -126,8 +126,9 @@ export class Suggestions {
       const { ctx, suggestion, kind } = await this.open(sessionId, suggestionId);
       const pressed = suggestion.buttons.find((b) => b.id === button);
       if (!pressed) throw new Refused('That suggestion has no such button.');
-      if (toggles && !pressed.toggles) throw new Refused('That button has nothing to tick.');
-      if (toggles && !toggles.every((t) => pressed.toggles!.some((o) => o.id === t))) throw new Refused('That button has no such choice to tick.');
+      const group = choicesOfButton(suggestion.buttons, pressed);
+      if (toggles && !group) throw new Refused('That button has nothing to tick.');
+      if (toggles && !toggles.every((t) => group!.some((o) => o.id === t))) throw new Refused('That button has no such choice to tick.');
       // Its request was merged or closed since it was raised (and the withdrawal was missed, across a restart say): it goes, and nothing is done.
       const gone = this.deps.gone?.(suggestion) ?? null;
       if (gone !== null) return this.expire(suggestion, gone);

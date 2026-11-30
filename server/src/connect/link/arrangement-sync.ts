@@ -8,7 +8,9 @@
 //   into its tables, its windows' orders, its colours and its dismissals, and keeps it as its own; so every window and
 //   phone of every computer comes to show the same arrangement.
 // - A change here is found by comparing what this computer has with what it last knew (`stampChanges`), after
-//   `settleMs`, whether or not the link is up, so an edit made offline carries the time it was made. Only a change
+//   `settleMs`, whether or not the link is up, so an edit made offline carries the time it was made. A session or group
+//   the book has never seen is stamped by when it was made, not when it was found (`setAtOf`), so a change another
+//   computer made to it since wins. Only a change
 //   found sends the record; reading runs when the link comes up, when the service says `changed`, and when the
 //   account's devices change. With no account nothing is read, stamped or written.
 // - Only a computer in the keyring this one accepted counts, only under the record id its own id makes, and only as
@@ -16,7 +18,7 @@
 // - What is kept off Kestrel Connect never travels (`sendable`, `accountNames`), and a field of a session that is
 //   nowhere is dropped once the other computers' sessions have been read in this run.
 import type { SessionView } from '../../model.ts';
-import { accountNames, arrangementPlan, emptyPlan, fieldsOfLocal, ownsField, sendable, withoutGone, type AccountNames, type ArrangementPlaces, type LocalArrangement } from '../../shared/account-arrangement.ts';
+import { accountNames, arrangementPlan, emptyPlan, fieldsOfLocal, ownsField, sendable, setAtOf, withoutGone, type AccountNames, type ArrangementPlaces, type LocalArrangement } from '../../shared/account-arrangement.ts';
 import { fieldsOfPins, isPinField, pinsOfFields, renamePins, samePins, withShared, type PinsState } from '../../shared/account-pins.ts';
 import { ARRANGEMENT_LIST, arrangementLabel, arrangementRecordOf, asArrangementRecord, boundFields, keepFields, mergeFields, sameFields, stampChanges, type Fields } from '../../shared/arrangement.ts';
 import type { Machine } from '../../shared/machines.ts';
@@ -163,7 +165,7 @@ export class ArrangementSync {
     const { home } = this.deps.source;
     const names = accountNames(await this.deps.source.places(), desk.id, this.deps.keptOff());
     const [stored, local] = await Promise.all([home.book(), home.local()]);
-    const book = stampChanges(stored ?? {}, fieldsOfLocal(local, names), (k) => ownsField(k, local, names), this.now(), stored === null);
+    const book = stampChanges(stored ?? {}, fieldsOfLocal(local, names), (k) => ownsField(k, local, names), this.now(), setAtOf(local, stored));
     const api = this.refused ? null : this.deps.api();
     const tag = (label: string) => tagOf(key.idKey, label);
     const scope = `${desk.id}|${tag('scope')}`;

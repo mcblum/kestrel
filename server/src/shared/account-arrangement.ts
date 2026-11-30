@@ -21,7 +21,7 @@
 // sent; it stays as this computer has it.
 import type { Group } from '../model.ts';
 import { awayIdOfFolder, awayIdOfRepo, isAwayProjectId } from './account-projects.ts';
-import type { FieldValue, Fields, Stamped } from './arrangement.ts';
+import { BEFORE_THE_ACCOUNT, type FieldValue, type Fields, type SetAt, type Stamped } from './arrangement.ts';
 import { sanitizeColours, type ColourSettings } from './colours.ts';
 import type { PinRef } from './pins.ts';
 import { holdsKey } from './project-material-record.ts';
@@ -124,7 +124,7 @@ export interface LocalGroup extends Omit<Group, 'projectId'> {
 export interface LocalArrangement {
   groups: readonly LocalGroup[];
   /** This computer's own sessions, archived ones included. */
-  sessions: readonly { id: string; groupId: string | null; tags: readonly string[]; title: string }[];
+  sessions: readonly { id: string; groupId: string | null; tags: readonly string[]; title: string; createdAt: number }[];
   orders: SidebarOrders | null;
   colours: ColourSettings | null;
   dismissed: readonly string[] | null;
@@ -181,6 +181,30 @@ export function fieldsOfLocal(local: LocalArrangement, names: AccountNames): Rec
   if (local.dismissed) for (const key of local.dismissed) if (!names.reviewStays(key)) out[DISMISSED + key] = true;
   return out;
 }
+
+/**
+ * When a field the book has no entry for got the value this computer has (`stampChanges`): everything, when this
+ * computer never knew the account (`book` null); a field of a session or group the book holds no field of at all, when
+ * that session or group was made, since every value it has it has had from then (or from moments after, before the
+ * first pass found it). A new field of a session or group the book already knows (a first tag, a first group) is a
+ * change found now, and so is everything else.
+ */
+export function setAtOf(local: LocalArrangement, book: Fields | null): SetAt {
+  if (book === null) return () => BEFORE_THE_ACCOUNT;
+  const known = new Set<string>();
+  for (const key of Object.keys(book)) if (key.startsWith('s|') || key.startsWith('g|')) known.add(thingOf(key));
+  const made = new Map<string, number>();
+  for (const s of local.sessions) made.set(`s|${s.id}`, s.createdAt);
+  for (const g of local.groups) made.set(`g|${g.id}`, g.createdAt);
+  return (key) => {
+    if (!key.startsWith('s|') && !key.startsWith('g|')) return undefined;
+    const thing = thingOf(key);
+    return known.has(thing) ? undefined : made.get(thing);
+  };
+}
+
+/** The session or group a `s|` or `g|` field is about, as `s|<id>` or `g|<id>`. */
+const thingOf = (key: string): string => key.split('|', 2).join('|');
 
 /** Whether a field is this computer's to clear when it no longer has it: what it holds and is on the account. */
 export function ownsField(key: string, local: LocalArrangement, names: AccountNames): boolean {

@@ -29,9 +29,14 @@ export interface AutopilotPrefs {
   watch: boolean;
   /** How long that pipeline may take, from the merge being seen until it has passed or failed. */
   watchMinutes: number;
+  /**
+   * The review card's "Then hand it to Autopilot" ticked to begin with: the card repeats the last answer given on it
+   * (suggestions/review-kind.ts), as `merge` and `watch` do when it was ticked. Not Always: it only ticks a box.
+   */
+  afterReview: boolean;
 }
 
-export const DEFAULT_AUTOPILOT_PREFS: AutopilotPrefs = { offer: true, always: false, merge: false, rounds: 3, roundMinutes: 60, watch: false, watchMinutes: 60 };
+export const DEFAULT_AUTOPILOT_PREFS: AutopilotPrefs = { offer: true, always: false, merge: false, rounds: 3, roundMinutes: 60, watch: false, watchMinutes: 60, afterReview: false };
 
 /** What the user chose beside Autopilot itself: Merge when green, and Watch the target branch's pipeline after merging. */
 export interface AutopilotChoice {
@@ -63,6 +68,7 @@ export function sanitizeAutopilotPrefs(raw: unknown): AutopilotPrefs {
     roundMinutes: whole(v.roundMinutes, ROUND_MINUTES_MIN, ROUND_MINUTES_MAX, d.roundMinutes),
     watch: typeof v.watch === 'boolean' ? v.watch : d.watch,
     watchMinutes: whole(v.watchMinutes, ROUND_MINUTES_MIN, ROUND_MINUTES_MAX, d.watchMinutes),
+    afterReview: typeof v.afterReview === 'boolean' ? v.afterReview : d.afterReview,
   };
 }
 
@@ -73,7 +79,7 @@ export function checkAutopilotChange(raw: unknown): { ok: true; change: Partial<
   const change: Partial<AutopilotPrefs> = {};
   for (const key of Object.keys(v)) {
     const value = v[key];
-    if (key === 'offer' || key === 'always' || key === 'merge' || key === 'watch') {
+    if (key === 'offer' || key === 'always' || key === 'merge' || key === 'watch' || key === 'afterReview') {
       if (typeof value !== 'boolean') return { ok: false, reason: `${key} must be true or false.` };
       change[key] = value;
     } else if (key === 'rounds') {

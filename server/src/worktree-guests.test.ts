@@ -623,6 +623,8 @@ describe('a pull request the agent opened itself', () => {
     const card = cards(session.id)[0]!;
     expect(card).toMatchObject({ kind: 'review', title: 'Have Critic (Codex · gpt-6.2) review this pull request?', state: 'open' });
     expect(card.buttons.map((b) => b.label)).toEqual(['Start review', 'Always start reviews', 'Not now', "Don't ask again"]);
+    // Always start reviews is an item of Start review's menu; a client with no menu draws it as a button.
+    expect(card.buttons.find((b) => b.id === 'always')).toEqual({ id: 'always', label: 'Always start reviews', menuOf: 'start' });
     expect(allCards(session.id).find((c) => c.kind === 'autopilot')).toMatchObject({ title: 'Look after pull request #12?', state: 'open' });
     // Seen again by a later lookup: not offered twice.
     await workspace.recordRequests(session.id, [link]);
@@ -707,12 +709,16 @@ describe('a pull request the agent opened itself', () => {
       const w = await world();
       const store = new PullRequestStore(() => 0);
       w.runtime.watchRequestAttention(store);
-      const session = await w.runtime.start({ agent: 'claude', projectId: w.project.id, prompt: 'Add the average', permission: 'auto' });
-      await w.runtime.idle(session.id);
-      await store.get(session.id, 'k1', async () => ready({ host: 'github' as const, pullRequests: [failing()] }));
-      await w.workspace.recordRequests(session.id, [link]);
-      await until(() => w.cards(session.id).some((c) => c.kind === 'review'), 'the review card');
-      return { ...w, session, card: w.cards(session.id).find((c) => c.kind === 'review')! };
+      /** Another session whose agent opened a request: its review card. */
+      const another = async (prompt: string, number: number) => {
+        const session = await w.runtime.start({ agent: 'claude', projectId: w.project.id, prompt, permission: 'auto' });
+        await w.runtime.idle(session.id);
+        await store.get(session.id, `k${number}`, async () => ready({ host: 'github' as const, pullRequests: [{ ...failing(), number }] }));
+        await w.workspace.recordRequests(session.id, [{ ...link, number }]);
+        await until(() => w.cards(session.id).some((c) => c.kind === 'review'), 'the review card');
+        return { session, card: w.cards(session.id).find((c) => c.kind === 'review')! };
+      };
+      return { ...w, another, ...(await another('Add the average', 12)) };
     }
 
     it('asks on the review card; ticked, it is on at once, holds through the review’s rounds, then takes over', async () => {
@@ -720,7 +726,10 @@ describe('a pull request the agent opened itself', () => {
       expect(card.buttons[0]!.toggles).toEqual([
         { id: 'autopilot', label: 'Then hand it to Autopilot', checked: false },
         { id: 'merge', label: 'Merge it when it is green', checked: false, under: 'autopilot' },
+        { id: 'watch', label: 'Watch the main pipeline after merging', checked: false, under: 'autopilot' },
       ]);
+      // Always start reviews, in Start review's menu, answers with the same ticks.
+      expect(card.buttons.find((b) => b.id === 'always')).toMatchObject({ menuOf: 'start', choicesOf: 'start' });
       // One decision: Autopilot's own card is not raised beside it.
       expect(cards(session.id).some((c) => c.kind === 'autopilot')).toBe(false);
 
@@ -858,6 +867,44 @@ describe('a pull request the agent opened itself', () => {
       expect(next.reviewUnderWay(session.id)).toBe(true);
       expect(next.overlay(session.id)!.messages.find((m) => m.reviewEnd)?.reviewEnd).toMatchObject({ state: 'open', problem: 'Kestrel restarted while the review was being closed.' });
       expect((await workspace.state()).sessions.find((s) => s.id === session.id)!.state).toBe('attention');
+    });
+
+    it('takes the watch from its own tick, not from Settings, and says so', async () => {
+      const { runtime, workspace, session, card } = await withAutopilot();
+      await runtime.gitPrefs.setAutopilot({ watch: false });
+      const answered = await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'merge', 'watch']);
+      expect(answered.line).toBe('Review started: Critic (Codex · gpt-6.2). Autopilot takes over when it is done, and merges it when it is green and watches the main pipeline after merging');
+      expect(await workspace.autopilot(session.id)).toMatchObject({ number: 12, merge: true, watch: true });
+
+      // Ticked in Settings but not on the card: not watched.
+      const { runtime: other, workspace: otherWorkspace, session: second, card: secondCard } = await withAutopilot();
+      await other.gitPrefs.setAutopilot({ watch: true });
+      await other.suggestions.answer(second.id, secondCard.id, 'start', undefined, ['autopilot']);
+      expect(await otherWorkspace.autopilot(second.id)).toMatchObject({ merge: false, watch: false });
+    });
+
+    it('begins the next card with the ticks it was last answered with; Merge and Watch are kept only when Autopilot was ticked', async () => {
+      const { runtime, session, card, another } = await withAutopilot();
+      await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'watch']);
+      expect(await runtime.gitPrefs.autopilot()).toMatchObject({ afterReview: true, merge: false, watch: true, always: false });
+      const next = await another('Add the median', 13);
+      expect(next.card.buttons[0]!.toggles!.map((t) => [t.id, t.checked])).toEqual([['autopilot', true], ['merge', false], ['watch', true]]);
+
+      // Answered with Autopilot unticked: only that is kept, and Merge and Watch stay as they were.
+      await runtime.suggestions.answer(next.session.id, next.card.id, 'start', undefined, []);
+      expect(await runtime.gitPrefs.autopilot()).toMatchObject({ afterReview: false, merge: false, watch: true });
+      const third = await another('Add the mode', 14);
+      expect(third.card.buttons[0]!.toggles!.map((t) => [t.id, t.checked])).toEqual([['autopilot', false], ['merge', false], ['watch', true]]);
+    });
+
+    it('Always start reviews from the menu starts this review with the ticks, as Start review does, and reviews start on their own after', async () => {
+      const { runtime, workspace, session, card } = await withAutopilot();
+      const answered = await runtime.suggestions.answer(session.id, card.id, 'always', undefined, ['autopilot', 'merge']);
+      expect(answered.line).toBe('Review started: Critic (Codex · gpt-6.2). Autopilot takes over when it is done, and merges it when it is green. Reviews now start on their own; change that in Settings → Models & roles → Who does what.');
+      expect(await workspace.autopilot(session.id)).toMatchObject({ number: 12, merge: true, watch: false });
+      expect((await runtime.whoDoesWhat.current()).reviewAuto).toBe(true);
+      // Not Autopilot's Always: that is only ever turned on in Settings, after its warning.
+      expect(await runtime.gitPrefs.autopilot()).toMatchObject({ always: false, afterReview: true, merge: true });
     });
 
     it('answered without a choice about it, or declined, Autopilot is offered on its own card as before', async () => {

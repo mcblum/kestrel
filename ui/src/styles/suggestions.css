@@ -23,10 +23,20 @@
 .kestrel .suggestion-quiet:hover { color: var(--s-ink); background: var(--s-soft); }
 .kestrel .suggestion-buttons button:disabled, .kestrel .suggestion-x:disabled { opacity: .5; cursor: default; }
 .kestrel .suggestion-button-group { display: inline-flex; align-items: center; gap: 8px; }
+/* A button with a menu (the review card's Start review): the button and its caret as one, split by a hairline. */
+.kestrel .suggestion-split { display: inline-flex; flex: none; }
+.kestrel .suggestion-split > button:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
+.kestrel .suggestion-buttons .suggestion-caret { display: inline-grid; place-items: center; padding: 4px 5px; border-start-start-radius: 0; border-end-start-radius: 0; border-inline-start-color: color-mix(in srgb, var(--s-bg) 35%, transparent); }
+.kestrel .suggestion-buttons .suggestion-caret.suggestion-quiet { border-inline-start-color: var(--s-line); }
+.kestrel .suggestion-caret svg { width: 12px; height: 12px; }
 .kestrel .suggestion-card:has(.has-choices) .suggestion-title { font-weight: 600; }
 .kestrel .suggestion-buttons:has(> .has-choices) {
   container-type: inline-size;
   margin-top: 6px;
+  /* The quiet buttons beside a group of choices sit at its foot, level with its last row, not adrift at its middle. */
+  align-items: flex-end;
+  --choices-pad-block: 4px;
+  --choices-border: 1px;
 }
 .kestrel .suggestion-buttons:has(> .has-choices) > :not(.has-choices) .suggestion-quiet {
   border-color: transparent;
@@ -37,16 +47,20 @@
 .kestrel .suggestion-button-group.has-choices {
   min-width: 0;
   max-width: 100%;
-  padding: 4px 8px;
+  padding: var(--choices-pad-block) 8px;
   gap: 10px;
   background: var(--s-bg);
-  border: 1px solid var(--s-line);
+  border: var(--choices-border) solid var(--s-line);
   border-radius: 8px;
 }
-.kestrel .suggestion-button-group.has-choices > button { flex: none; }
+.kestrel .suggestion-button-group.has-choices > :is(button, .suggestion-split) { flex: none; }
 .kestrel .has-choices > :is(.suggestion-choices, .suggestion-toggle) {
   border-inline-start: 1px solid var(--s-line);
   padding-inline-start: 8px;
+}
+/* Beside the group (not wrapped under it): lifted by the group's padding and border, so they end where its content ends. */
+@container (min-width: 501px) {
+  .kestrel .suggestion-buttons > .has-choices ~ :not(.has-choices) { margin-block-end: calc(var(--choices-pad-block) + var(--choices-border)); }
 }
 @container (max-width: 500px) {
   .kestrel .suggestion-buttons > .has-choices { flex-basis: 100%; }
@@ -54,7 +68,7 @@
 }
 @container (max-width: 315px) {
   .kestrel .suggestion-buttons > .has-choices { flex-direction: column; align-items: stretch; gap: 5px; }
-  .kestrel .has-choices > button { align-self: flex-start; }
+  .kestrel .has-choices > :is(button, .suggestion-split) { align-self: flex-start; }
   .kestrel .has-choices > :is(.suggestion-choices, .suggestion-toggle) {
     border-inline-start: 0;
     border-top: 1px solid var(--s-line);
@@ -89,8 +103,17 @@
   outline-offset: 2px;
 }
 .kestrel .suggestion-choice-label { min-width: 0; overflow-wrap: anywhere; }
-/* A choice that belongs under the one above it (the review card's Merge it when it is green). */
-.kestrel .suggestion-choice.under { padding-inline-start: 26px; }
+/* A choice that belongs under the one above it (the review card's Merge it when it is green and Watch the target
+   branch's pipeline): drawn by the sub-session elbow (session-connectors.css), a tee for each but the last, which
+   is the corner. */
+.kestrel .suggestion-choice.under {
+  position: relative;
+  padding-inline-start: 26px;
+  --elbow-x: 12px;
+  --elbow-start: -6px;
+  --elbow-mid: 11px;
+  --elbow-width: 14px;
+}
 
 /* ---- the line an answered suggestion leaves in the conversation ---- */
 .kestrel .suggestion-line { display: flex; align-items: center; gap: 6px; margin: 2px 0; font-size: 11px; color: var(--s-muted); }

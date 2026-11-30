@@ -400,7 +400,10 @@ export class SessionRuntime implements McpSessions {
           start: (id) => this.startReviewWhenIdle(id),
           // One decision for the review and Autopilot (docs/designs/pr-autopilot.md, "Autopilot and a review of the session's own work").
           autopilotOnCard: (id) => this.autopilotOnReviewCard(id),
-          turnOnAutopilot: (id, merge, number) => this.autopilotWithReview(id, merge, number),
+          requestBase: (id, number) => this.requestBase(id, number),
+          turnOnAutopilot: (id, choice, number) => this.autopilotWithReview(id, choice, number),
+          // The card's ticks begin as last answered: kept through Settings → Git → Autopilot's own store.
+          rememberTicks: (ticks) => this.gitPrefs.setAutopilot(ticks),
           offerAutopilot: (id, number) => this.offerAutopilotLater(id, number),
           stopOffering: async () => void (await this.whoDoesWhat.set({ ...(await this.whoDoesWhat.current()), reviewOffer: false })),
           startAlone: async () => void (await this.whoDoesWhat.set({ ...(await this.whoDoesWhat.current()), reviewAuto: true })),
@@ -1538,12 +1541,18 @@ export class SessionRuntime implements McpSessions {
     return prefs.offer && !prefs.always ? prefs : null;
   }
 
-  /** Then hand it to Autopilot, ticked on the review card: on now, held until the review is over; its own card, if shown, goes. */
-  private async autopilotWithReview(sessionId: string, merge: boolean, number: number): Promise<void> {
+  /** Then hand it to Autopilot, ticked on the review card: on now with the card's Merge and Watch, held until the review is over; its own card, if shown, goes. */
+  private async autopilotWithReview(sessionId: string, choice: { merge: boolean; watch: boolean }, number: number): Promise<void> {
     const session = (await this.workspace.state()).sessions.find((s) => s.id === sessionId);
-    if (!isWanted(session?.autopilot) || session.autopilot.waiting) await this.autopilotOrThrow().turnOn(sessionId, { merge, watch: (await this.gitPrefs.autopilot()).watch }, number);
+    if (!isWanted(session?.autopilot) || session.autopilot.waiting) await this.autopilotOrThrow().turnOn(sessionId, choice, number);
     // Not awaited: this runs inside the review card's press, and the cards of a session take turns.
     void this.suggestions.settle(sessionId, AUTOPILOT_KIND, (payload) => payload.number === number, () => 'Autopilot was turned on with the review').catch((error: unknown) => console.error('[kestrel] could not withdraw the Autopilot offer', error));
+  }
+
+  /** A request's target branch, which names the watch's choice: from the lookup that linked it, once that is in. */
+  private async requestBase(sessionId: string, number: number): Promise<string | undefined> {
+    const lookup = await this.requestStore?.settled(sessionId).catch(() => undefined);
+    return lookup?.state === 'ready' ? lookup.value.pullRequests.find((p) => p.number === number)?.baseBranch : undefined;
   }
 
   /** The review card was answered without a choice about Autopilot: Autopilot is offered on its own card, as before. */
@@ -1580,9 +1589,7 @@ export class SessionRuntime implements McpSessions {
       return;
     }
     if (!prefs.offer || fromForm) return;
-    // The request's target branch names the watch's choice: from the lookup that linked it, once that is in.
-    const lookup = await this.requestStore?.settled(sessionId).catch(() => undefined);
-    const base = lookup?.state === 'ready' ? lookup.value.pullRequests.find((p) => p.number === link.number)?.baseBranch : undefined;
+    const base = await this.requestBase(sessionId, link.number);
     await this.suggestions.suggest(sessionId, { kind: AUTOPILOT_KIND, host: link.host, number: link.number, ...(base ? { base } : {}) });
   }
 

@@ -8,7 +8,7 @@
 //   PATCH /api/request-attention  { reason, watch?, card? }        200 { prefs } | 400 { error }
 //     Settings → Git → Pull requests that need you. Its own path so reading it never asks who gh is signed in as.
 //   GET   /api/autopilot-settings                                 200 { prefs: AutopilotPrefs }
-//   PATCH /api/autopilot-settings  { offer?, always?, confirmed?, merge?, rounds?, roundMinutes? }  200 { prefs } | 400 { error }
+//   PATCH /api/autopilot-settings  { offer?, always?, confirmed?, merge?, rounds?, roundMinutes?, watch?, watchMinutes?, afterReview? }  200 { prefs } | 400 { error }
 //     Settings → Git → Autopilot (shared/autopilot.ts). "Always" is refused unless `confirmed` says its warning was shown.
 import { GitPrefsRefused, type GitPrefs } from './prefs.ts';
 
