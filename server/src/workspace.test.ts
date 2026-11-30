@@ -1009,6 +1009,7 @@ describe.each([
       orders: { order: ['lawn', 'g-release'], projectOrder: ['docs', 'bellbird'] },
       colours: null,
       dismissed: null,
+      archives: [],
     });
     const state = await ws.state();
     expect(state.archived.groups.map((g) => g.id)).toEqual(['g-release']);
@@ -1016,7 +1017,7 @@ describe.each([
     expect(await ws.arrangement.orders()).toMatchObject({ order: ['lawn', 'g-release'], projectOrder: ['docs', 'bellbird'] });
     expect((await ws.arrangement.local()).groups).toEqual([group]);
 
-    await ws.arrangement.take({ groups: { put: [], remove: ['g-release'] }, sessions: [], orders: null, colours: null, dismissed: null });
+    await ws.arrangement.take({ groups: { put: [], remove: ['g-release'] }, sessions: [], orders: null, colours: null, dismissed: null, archives: [] });
     expect((await ws.state()).groups).toEqual([]);
     expect((await ws.arrangement.local()).sessions.find((s) => s.id === 'garden')!.groupId).toBeNull();
   });

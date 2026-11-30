@@ -179,6 +179,52 @@ describe('putting remote sessions beside this computer’s own', () => {
   });
 });
 
+// A session's archive is the account's (issue 123): drawn by the field where the account says one, else by its head,
+// and the sessions under it go with it.
+describe('another computer’s session archived, as the account says', () => {
+  const state = async () => {
+    const ws = new Workspace(memoryPersistence());
+    await ws.addProject({ id: 'shop', name: 'Shop here', path: '/repos/shop', isGit: true });
+    return ws.state();
+  };
+  const keys = new Map([['shop', ['example.test/acme/shop']]]);
+  const ids = (list: readonly { id: string }[]) => list.map((s) => s.id);
+
+  test('archived from another device before its computer acted: it and the sessions under it are out of sight at once', async () => {
+    const heads = [head('top'), head('child', { link: { parentId: 'top', kind: 'delegate' } }), head('handed', { link: { parentId: 'top', kind: 'handoff' } })];
+    const before = withRemote(await state(), heads, [MINI], keys, [], { 's|top|archived': [10, null], 's|child|archived': [10, null] });
+    expect(ids(before.sessions)).toEqual(['top', 'child', 'handed']);
+    const view = withRemote(await state(), heads, [MINI], keys, [], { 's|top|archived': [20, true], 's|child|archived': [10, null] });
+    expect(ids(view.sessions)).toEqual(['handed']);
+    expect(ids(view.archived.sessions)).toEqual(['top', 'child']);
+    // Out of sight, it is no one's child or parent in the drawing.
+    expect(view.links.some((l) => l.childId === 'child')).toBe(false);
+    expect(view.trees.ungrouped!.map((n) => n.sessionId)).toEqual(['handed']);
+  });
+
+  test('restored before its computer acted: the sessions its archive took come back with it, one archived on its own stays archived', async () => {
+    const heads = [head('top', { archived: true }), head('child', { archived: true, archivedWith: 'top' }), head('alone', { archived: true })];
+    const fields = { 's|top|archived': [20, true], 's|alone|archived': [10, true], 's|child|archived': [5, null] } as const;
+    expect(ids(withRemote(await state(), heads, [MINI], keys, [], fields).archived.sessions)).toEqual(['top', 'child', 'alone']);
+    const view = withRemote(await state(), heads, [MINI], keys, [], { ...fields, 's|top|archived': [30, null] });
+    expect(ids(view.sessions)).toEqual(['top', 'child']);
+    expect(ids(view.archived.sessions)).toEqual(['alone']);
+  });
+
+  test('a head from a 0.0.34 computer says nothing of which archive took it: its own `archived` decides, even with its top restored', async () => {
+    const heads = [head('top', { archived: true }), head('child', { archived: true })];
+    const view = withRemote(await state(), heads, [MINI], keys, [], { 's|top|archived': [30, null] });
+    expect(ids(view.sessions)).toEqual(['top']);
+    expect(ids(view.archived.sessions)).toEqual(['child']);
+  });
+
+  test('set back by its computer: in sight, as before; with no field at all, as its head says', async () => {
+    const back = { refused: '"Child" is still working. Stop it before archiving.', by: 'Mac mini' };
+    expect(ids(withRemote(await state(), [head('top')], [MINI], keys, [], { 's|top|archived': [30, back] }).sessions)).toEqual(['top']);
+    expect(ids(withRemote(await state(), [head('a', { archived: true }), head('b')], [MINI], keys).archived.sessions)).toEqual(['a']);
+  });
+});
+
 describe('a remote session over HTTP', () => {
   const TOKEN = 'test-token';
   let app: KestrelServer;
@@ -214,12 +260,19 @@ describe('a remote session over HTTP', () => {
     ['POST', '/api/sessions/r1/fork', {}],
     ['GET', '/api/sessions/r1/files', undefined],
     ['GET', '/api/sessions/r1/git', undefined],
-    ['POST', '/api/archive', { kind: 'session', id: 'r1' }],
   ])('%s %s is refused, saying where it runs', async (method, path, body) => {
     const { ws, call } = await served();
     const answer = await call(method, path, body);
     expect(answer.status).toBe(409);
     expect(await answer.json()).toEqual({ error: 'This session runs on Mac mini. That can only be done there.' });
+    expect((await ws.view()).sessions.map((s) => s.title)).toEqual(['Own', 'R1']);
+  });
+
+  test('it is archived and restored here, with nothing asked of its computer: its archive is the account’s (issue 123)', async () => {
+    const { ws, call } = await served();
+    expect((await call('POST', '/api/archive', { kind: 'session', id: 'r1' })).status).toBe(204);
+    expect((await ws.view()).archived.sessions.map((s) => s.id)).toEqual(['r1']);
+    expect((await call('POST', '/api/archive', { kind: 'session', id: 'r1', archived: false })).status).toBe(204);
     expect((await ws.view()).sessions.map((s) => s.title)).toEqual(['Own', 'R1']);
   });
 

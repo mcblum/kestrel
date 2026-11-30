@@ -4,6 +4,7 @@
 // The fields, one per thing arranged:
 //   g|<group>                {createdAt, auto}; null once deleted       g|<group>|name, |project, |archived
 //   s|<session>|group        the group it is in, null for none           s|<session>|tags, |title
+//   s|<session>|archived     true archived in its own right, null not, or set back (shared/account-archive.ts)
 //   o|order, o|projects, o|tags, o|workstreams, o|menu, o|mode           the sidebar's orders, each one value
 //   c|p|<project>, c|t|<tag>, c|w|<workstream>, c|ws                    Settings → Colours
 //   d|<request key>          true while a review request is dismissed
@@ -20,6 +21,7 @@
 // and never changed here by what the account says. Text with a key shape in it (a title, a group's name, a tag) is not
 // sent; it stays as this computer has it.
 import type { Group } from '../model.ts';
+import { archiveActions, archivedField, ARCHIVES_COMPARED, ownArchiveValue, type ArchiveAction } from './account-archive.ts';
 import { awayIdOfFolder, awayIdOfRepo, isAwayProjectId } from './account-projects.ts';
 import { BEFORE_THE_ACCOUNT, type FieldValue, type Fields, type SetAt, type Stamped } from './arrangement.ts';
 import { sanitizeColours, type ColourSettings } from './colours.ts';
@@ -123,15 +125,23 @@ export interface LocalGroup extends Omit<Group, 'projectId'> {
 /** This computer's arrangement, as it is now. A part that is null is not known here yet and is left alone. */
 export interface LocalArrangement {
   groups: readonly LocalGroup[];
-  /** This computer's own sessions, archived ones included. */
-  sessions: readonly { id: string; groupId: string | null; tags: readonly string[]; title: string; createdAt: number }[];
+  /**
+   * This computer's own sessions, archived ones included: `archived` here, and `archivedWith` the top session whose
+   * archive took it along (shared/archive.ts, `along`).
+   */
+  sessions: readonly { id: string; groupId: string | null; tags: readonly string[]; title: string; createdAt: number; archived?: boolean; archivedWith?: string }[];
+  /**
+   * Whether this computer carries out the account's archives of its sessions (a runtime is attached). When not, its
+   * sessions' archives are neither stamped nor taken: the field is left as the account has it.
+   */
+  takesArchives?: boolean;
   orders: SidebarOrders | null;
   colours: ColourSettings | null;
   dismissed: readonly string[] | null;
 }
 
 export const groupField = (id: string, field?: 'name' | 'project' | 'archived'): string => (field ? `g|${id}|${field}` : `g|${id}`);
-export const sessionField = (id: string, field: 'group' | 'tags' | 'title'): string => `s|${id}|${field}`;
+export const sessionField = (id: string, field: 'group' | 'tags' | 'title' | 'archived'): string => (field === 'archived' ? archivedField(id) : `s|${id}|${field}`);
 const COLOUR_PROJECT = 'c|p|';
 const COLOUR_TAG = 'c|t|';
 const COLOUR_WORKSTREAM = 'c|w|';
@@ -159,7 +169,11 @@ export function fieldsOfLocal(local: LocalArrangement, names: AccountNames): Rec
     out[sessionField(s.id, 'group')] = s.groupId;
     out[sessionField(s.id, 'tags')] = s.tags.length > 0 ? [...s.tags] : null;
     out[sessionField(s.id, 'title')] = s.title;
+    const archived = local.takesArchives ? ownArchiveValue(s) : undefined;
+    if (archived !== undefined) out[archivedField(s.id)] = archived;
   }
+  // This computer has compared its archives with the book: its own mark, never sent (`sendable`).
+  if (local.takesArchives) out[ARCHIVES_COMPARED] = true;
   if (local.orders) {
     const o = local.orders;
     const stays = (id: string) => names.sessionStays(id) || names.groupStays(id);
@@ -212,7 +226,10 @@ export function ownsField(key: string, local: LocalArrangement, names: AccountNa
   if (key.startsWith('g|')) return true;
   if (key.startsWith('s|')) {
     const id = idOf(key);
-    return local.sessions.some((s) => s.id === id) && !names.sessionStays(id);
+    const session = local.sessions.find((s) => s.id === id);
+    if (!session || names.sessionStays(id)) return false;
+    // An archive is this computer's to clear only while it takes them, and not for a session another's archive took along.
+    return key !== archivedField(id) || (Boolean(local.takesArchives) && ownArchiveValue(session) !== undefined);
   }
   if (key.startsWith(COLOUR_PROJECT)) return local.colours !== null && !stayingProjectName(key.slice(COLOUR_PROJECT.length), names);
   if (key.startsWith('c|')) return local.colours !== null;
@@ -226,10 +243,11 @@ const stayingProjectName = (name: string, names: AccountNames): boolean => {
   return here !== name && names.project(here) === null;
 };
 
-const texts = (value: FieldValue): string[] => (typeof value === 'string' ? [value] : Array.isArray(value) ? value.flatMap((v) => texts(v as FieldValue)) : []);
+const texts = (value: FieldValue): string[] => (typeof value === 'string' ? [value] : Array.isArray(value) ? value.flatMap((v) => texts(v as FieldValue)) : value !== null && typeof value === 'object' ? Object.values(value).flatMap(texts) : []);
 
 /** Whether a field may go into this computer's record: nothing of what stays here, and no text with a key shape in it. */
 export function sendable(key: string, stamped: Stamped, names: AccountNames): boolean {
+  if (key === ARCHIVES_COMPARED) return false;
   if (key.startsWith('s|') && names.sessionStays(idOf(key))) return false;
   if (key.startsWith(COLOUR_PROJECT) && stayingProjectName(key.slice(COLOUR_PROJECT.length), names)) return false;
   if (key.startsWith(DISMISSED) && names.reviewStays(key.slice(DISMISSED.length))) return false;
@@ -263,6 +281,8 @@ export interface ArrangementPlan {
   orders: SidebarOrders | null;
   colours: ColourSettings | null;
   dismissed: string[] | null;
+  /** This computer's sessions archived or restored to hold the account's archives, carried out by the runtime (shared/account-archive.ts). */
+  archives: ArchiveAction[];
 }
 
 const value = (fields: Fields, key: string): FieldValue | undefined => fields[key]?.[1];
@@ -405,10 +425,11 @@ export function arrangementPlan(merged: Fields, local: LocalArrangement, names: 
     if (title && title !== s.title) change.title = title;
     if (Object.keys(change).length > 1) sessions.push(change);
   }
-  return { groups: { put: groups.put, remove: groups.remove }, sessions, orders: ordersPlan(merged, local.orders, names), colours: coloursPlan(merged, local.colours, names), dismissed: dismissedPlan(merged, local.dismissed, names) };
+  const archives = local.takesArchives ? archiveActions(merged, local.sessions, names.sessionStays) : [];
+  return { groups: { put: groups.put, remove: groups.remove }, sessions, orders: ordersPlan(merged, local.orders, names), colours: coloursPlan(merged, local.colours, names), dismissed: dismissedPlan(merged, local.dismissed, names), archives };
 }
 
-export const emptyPlan = (plan: ArrangementPlan): boolean => plan.groups.put.length === 0 && plan.groups.remove.length === 0 && plan.sessions.length === 0 && !plan.orders && !plan.colours && !plan.dismissed;
+export const emptyPlan = (plan: ArrangementPlan): boolean => plan.groups.put.length === 0 && plan.groups.remove.length === 0 && plan.sessions.length === 0 && !plan.orders && !plan.colours && !plan.dismissed && plan.archives.length === 0;
 
 /** How the account arranges a session another computer runs: its group, tags and the title set for it, where it says. */
 export function arrangedElsewhere(fields: Fields, sessionId: string): { groupId?: string | null; tags?: string[]; title?: string } {

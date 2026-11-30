@@ -2,8 +2,12 @@
 // away"): the sessions it asked to archive leave the sidebar the moment it is clicked, while the request goes, and come
 // back only if it is refused. Pure and browser-safe: the window keeps the ids in one store slice (ui/src/store.ts,
 // `archiving`) and draws the sidebar from `withArchiving`; once the server's state has them archived they leave the
-// slice (`stillArchiving`).
+// slice (`stillArchiving`). What one push of the workspace says about archives to the window that takes it is one step,
+// `archivePush`.
 import type { TreeNode, WorkspaceState } from '../model.ts';
+import { subtreeIds } from '../tree.ts';
+import { archiveRefusalsSince, type ArchiveRefusalNotice } from './archive-refusal.ts';
+import { archivedElsewhere } from './session-archive.ts';
 
 /** `nodes` without the rows of `ids` (and what hangs under them); the same array, and the same rows, where nothing went. */
 function pruned(nodes: TreeNode[], ids: ReadonlySet<string>): TreeNode[] {
@@ -48,4 +52,32 @@ export function stillArchiving(ids: ReadonlySet<string>, next: Pick<WorkspaceSta
   const inSight = new Set(next.sessions.map((s) => s.id));
   const kept = [...ids].filter((id) => inSight.has(id));
   return kept.length === ids.size ? ids : new Set(kept);
+}
+
+/** What one push of the workspace says about archives to the window that takes it. */
+export interface ArchivePush {
+  /** Archived since the last push by something other than this window (`archivedElsewhere`): a toast with Undo each. */
+  archived: WorkspaceState['sessions'];
+  /** Archives set back since the last push (`archiveRefusalsSince`): a toast each, until dismissed. */
+  refused: ArchiveRefusalNotice[];
+  /** The ids still being archived here: the same set when none is done. */
+  archiving: ReadonlySet<string>;
+}
+
+/**
+ * One push's step for the window's archives (issue 123). `prev` is the window's held copy of the workspace (null before
+ * the first push, so nothing that was already there is news; a reconnect keeps the copy, so a replay of the same state
+ * is not news either), `archiving` the ids this window is archiving. A session this window is archiving is never
+ * announced again by `archivedElsewhere` (its click had the toast), and leaves the slice once the push shows it archived
+ * or, when its computer set the archive back, once the set-back arrives: then it and the sessions under it are back in
+ * the sidebar at once, whether or not a push showed them archived in between.
+ */
+export function archivePush(prev: WorkspaceState | null, next: WorkspaceState, archiving: ReadonlySet<string>): ArchivePush {
+  const archived = archivedElsewhere(prev, next, archiving);
+  const refused = archiveRefusalsSince(prev, next);
+  const still = stillArchiving(archiving, next);
+  if (refused.length === 0 || still.size === 0) return { archived, refused, archiving: still };
+  const back = new Set(refused.flatMap((r) => subtreeIds(r.sessionId, next.links)));
+  const kept = [...still].filter((id) => !back.has(id));
+  return { archived, refused, archiving: kept.length === still.size ? still : new Set(kept) };
 }

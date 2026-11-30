@@ -15,16 +15,45 @@
 //   each marked with the computer that holds it.
 // - A remote session is arranged as the account arranges it (shared/account-arrangement.ts): its group, its tags and
 //   the title set for it come from the account's fields this computer holds (`arranged`), changed from any device.
+// - Whether a remote session is archived is the account's (shared/account-archive.ts, `accountArchive`): its archive
+//   field where the account says one, else what its computer says, and a session under an archived one goes with it.
 // - Objects this computer already had keep their identity, so a row that did not change is not redrawn.
 import type { Project, SessionView, WorkspaceState } from './model.ts';
 import { awayIdOfFolder, awayIdOfRepo, type AccountProject } from './shared/account-projects.ts';
 import { remoteLinks, remoteWorkstreams } from './shared/account-workstreams.ts';
 import { arrangedElsewhere } from './shared/account-arrangement.ts';
+import { accountArchive, type ArchiveFact } from './shared/account-archive.ts';
+import { ACCOUNT_ARCHIVE_LISTED_MAX, refusalsOf, type AccountArchiveView } from './shared/archive-refusal.ts';
 import type { Fields } from './shared/arrangement.ts';
 import type { AccountHead, Machine } from './shared/machines.ts';
 import { buildTree } from './tree.ts';
 
 const NO_TAGS: readonly string[] = [];
+
+/** One rule says whether each remote session is archived, from the account's fields, the heads and how they were started. */
+function archivedOnAccountOf(heads: readonly AccountHead[], own: ReadonlySet<string>, arranged: Fields | null): (id: string) => boolean {
+  const facts = new Map<string, ArchiveFact>(heads.map((h) => [h.id, { archived: Boolean(h.archived), on: h.runsOn, ...(h.archivedWith ? { archivedWith: h.archivedWith } : {}), ...(h.archivedWithContainer ? { withContainer: true } : {}) }]));
+  return accountArchive(arranged, facts, remoteLinks(heads, own));
+}
+
+/**
+ * What a phone draws the account's archives by (shared/archive-refusal.ts, `AccountArchiveView`): of the sessions other
+ * computers run, those the account draws archived that their computer lists in sight, and those it draws not archived
+ * that their computer lists archived, by the same rule the view draws them by; and every set-back `view` carries. `own`:
+ * this computer's sessions, which are never listed (their computer is this one).
+ */
+export function accountArchiveView(view: Pick<WorkspaceState, 'sessions' | 'archived'>, heads: readonly AccountHead[], own: ReadonlySet<string>, arranged: Fields | null): AccountArchiveView {
+  const drawn = archivedOnAccountOf(heads, own, arranged);
+  const archived: string[] = [];
+  const restored: string[] = [];
+  for (const head of heads) {
+    if (own.has(head.id)) continue;
+    const onAccount = drawn(head.id);
+    if (onAccount && !head.archived && archived.length < ACCOUNT_ARCHIVE_LISTED_MAX) archived.push(head.id);
+    if (!onAccount && head.archived && restored.length < ACCOUNT_ARCHIVE_LISTED_MAX) restored.push(head.id);
+  }
+  return { archived, restored, refused: refusalsOf(view).slice(0, ACCOUNT_ARCHIVE_LISTED_MAX) };
+}
 
 /**
  * The id a project only another computer has is listed under: by its repository when it has one, so two machines' clones are one project.
@@ -128,6 +157,7 @@ export function withRemote(state: WorkspaceState, heads: readonly AccountHead[],
   // A group in sight holds it; in an archived group it is out of sight with the group; any other group is none.
   const groupsShown = new Set(state.groups.map((g) => g.id));
   const groupsArchived = new Set(state.archived.groups.map((g) => g.id));
+  const archivedOnAccount = archivedOnAccountOf(heads, own, arranged);
   for (const head of heads) {
     // A session this computer has is its own, whatever another machine says.
     if (own.has(head.id)) continue;
@@ -140,7 +170,7 @@ export function withRemote(state: WorkspaceState, heads: readonly AccountHead[],
     const said = arranged ? arrangedElsewhere(arranged, head.id) : {};
     const inArchivedGroup = said.groupId ? groupsArchived.has(said.groupId) : false;
     const groupId = said.groupId && (groupsShown.has(said.groupId) || inArchivedGroup) ? said.groupId : null;
-    (head.archived || inArchivedGroup ? remoteArchived : remote).push(viewOf(head, projectId, { ...said, groupId }));
+    (archivedOnAccount(head.id) || inArchivedGroup ? remoteArchived : remote).push(viewOf(head, projectId, { ...said, groupId }));
   }
   if (remote.length === 0 && remoteArchived.length === 0 && away.byId.size === 0 && alsoOn.size === 0) return state;
   const sessions = remote.length > 0 ? [...state.sessions, ...remote] : state.sessions;
@@ -150,7 +180,9 @@ export function withRemote(state: WorkspaceState, heads: readonly AccountHead[],
   const ownProjects = alsoOn.size > 0 ? state.projects.map((p) => (alsoOn.has(p.id) ? { ...p, alsoOn: alsoOn.get(p.id)! } : p)) : state.projects;
   const listed = new Set([...remote, ...remoteArchived].map((s) => s.id));
   const shownHeads = heads.filter((h) => listed.has(h.id));
-  const extraLinks = remoteLinks(shownHeads, own);
+  // As this computer's own: a session out of sight is no one's child or parent in the drawing.
+  const hiddenIds = new Set(remoteArchived.map((s) => s.id));
+  const extraLinks = remoteLinks(shownHeads, own).filter((l) => !hiddenIds.has(l.childId) && !hiddenIds.has(l.parentId));
   const links = extraLinks.length > 0 ? [...state.links, ...extraLinks] : state.links;
   const ownWorkstreams = new Set([...state.workstreams, ...state.archivedWorkstreams].map((w) => w.id));
   const elsewhere = remoteWorkstreams(shownHeads, machines, ownWorkstreams, new Set(sessions.map((s) => s.id)));

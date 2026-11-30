@@ -4,6 +4,8 @@
 import { useSyncExternalStore } from 'react';
 import { toastDuration, undoable, withoutToast, withToast, type Toast } from '@kestrel/server/toasts';
 
+import { archiveRefusedBody, type ArchiveRefusalNotice } from '@kestrel/server/archive-refusal';
+
 let list: readonly Toast[] = [];
 let nextId = 1;
 const timers = new Map<number, ReturnType<typeof setTimeout>>();
@@ -28,6 +30,9 @@ export const toasts = {
     set(withToast(list, toast));
     timers.set(toast.id, setTimeout(() => toasts.dismiss(toast.id), toastDuration(toast)));
     return toast.id;
+  },
+  showArchiveRefusal({ sessionId, title, reason, by }: ArchiveRefusalNotice): void {
+    set(withToast(list, { id: nextId++, message: archiveRefusedBody(reason, by), archiveRefusal: { sessionId, title } }));
   },
   dismiss(id: number): void {
     set(withoutToast(list, id));

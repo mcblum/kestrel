@@ -1062,6 +1062,9 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel .toast.note .toast-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kestrel .toast.note .icon-button { color: var(--s-muted); }
 .kestrel .toast.note .icon-button:hover { color: var(--s-ink); background: color-mix(in srgb, var(--s-ink) 12%, transparent); }
+.kestrel .toast-stack:has(.archive-refusal) { max-height: calc(100vh - 32px); overflow-y: auto; pointer-events: auto; }
+.kestrel .archive-refusal .toast-text { overflow-wrap: anywhere; }
+.kestrel .archive-refusal .refusal-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: underline; }
 .kestrel .toast-undo { flex: none; padding: 3px 8px; font: inherit; font-weight: 500; color: var(--s-ink); background: color-mix(in srgb, var(--s-ink) 8%, transparent); border: 1px solid color-mix(in srgb, var(--s-ink) 22%, transparent); border-radius: 5px; cursor: pointer; }
 .kestrel .toast-undo:hover { background: color-mix(in srgb, var(--s-ink) 16%, transparent); }
 .kestrel .toast-undo:focus-visible { outline: 2px solid var(--s-muted); outline-offset: 1px; }

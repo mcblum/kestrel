@@ -45,6 +45,18 @@ export interface AccountHead {
    * Archived, not in the sidebar, and can restore it. Its conversation is no longer held; only this head is.
    */
   archived?: true;
+  /**
+   * Archived along with another session (issue 123): the top session whose archive took it (shared/archive.ts, `along`),
+   * when that session's head is published too. Absent for one archived in its own right, and from an older machine's
+   * head; then its own `archived` decides how it is drawn.
+   */
+  archivedWith?: string;
+  /**
+   * Set on an archived head whose session is out of sight there with its project or group, which is archived (whether
+   * or not it is archived itself too). No field of the session brings it back into sight (shared/account-archive.ts). Absent from an
+   * older machine's head.
+   */
+  archivedWithContainer?: true;
   createdAt: number;
   updatedAt: number;
   lastActivityAt: number;
@@ -90,6 +102,7 @@ export type Whereabouts = { here: true } | { here: false; machine: Machine; onli
 
 const obj = (value: unknown): Record<string, unknown> | null => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+const headId = (value: unknown): boolean => typeof value === 'string' && value.length > 0 && value.length <= 200;
 const count = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null);
 
 function asHead(raw: unknown, runsOn: string): AccountHead | null {
@@ -121,6 +134,8 @@ function asHead(raw: unknown, runsOn: string): AccountHead | null {
     ...(r.stopped === true ? { stopped: true } : {}),
     ...(count(r.completedAt) !== null ? { completedAt: r.completedAt as number } : {}),
     ...(r.archived === true ? { archived: true as const } : {}),
+    ...(r.archived === true && headId(r.archivedWith) ? { archivedWith: r.archivedWith as string } : {}),
+    ...(r.archived === true && r.archivedWithContainer === true ? { archivedWithContainer: true as const } : {}),
     createdAt,
     updatedAt,
     lastActivityAt: count(r.lastActivityAt) ?? updatedAt,

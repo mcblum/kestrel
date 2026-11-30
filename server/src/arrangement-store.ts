@@ -10,11 +10,19 @@
 //   state, and the parts the runtime owns (colours, review requests dismissed), attached when it starts.
 // - Taking the account's arrangement (`take`): one write of the tables, then the orders, colours and dismissals; a
 //   window is pushed what changed. Not a change made here, so the sync does not stamp it again.
+// - Archives (issue 123): a session's archive is the account's too, but carrying it out is the runtime's (its plan, each
+//   archive script first, refused while one under it is working), so the runtime attaches the carrier
+//   (`attachArchives`) and the sync asks it (`takeArchives`) inside its pass. Without one nothing is carried out and this
+//   computer's archives are neither stamped nor taken. An archive refused is set back on the account by the sync and
+//   told to whoever listens (`onArchiveRefused`).
 import type { Group } from './model.ts';
 import type { Persistence } from './persistence/types.ts';
 import { ORDER_FIELDS, type ArrangementPlan, type LocalArrangement, type SidebarOrders } from './shared/account-arrangement.ts';
 import { asFields, keepFields, mergeFields, NO_FIELDS, sameStamped, stampSet, type FieldValue, type Fields } from './shared/arrangement.ts';
-import { setArchived } from './shared/archive.ts';
+import { archivedWithOf, type ArchiveAction, type ArchiveRefusal } from './shared/account-archive.ts';
+import { archivedInOwnRight, setArchived } from './shared/archive.ts';
+import { Refused } from './refused.ts';
+import { SCRIPT_TIMEOUT_MS } from './shared/project-scripts.ts';
 import type { ColourSettings } from './shared/colours.ts';
 import { sanitizeSidebar, type SidebarPrefs } from './shared/sidebar.ts';
 import { readArchived, saveArchived } from './workspace-settings.ts';
@@ -48,11 +56,61 @@ function uiState(raw: string | null): Record<string, unknown> {
   }
 }
 
+/** How this computer carries out the account's archives of its own sessions: the runtime's own archive and restore. */
+export interface ArchiveCarrier {
+  /**
+   * Archives a session as the user's archive does (`SessionRuntime.archiveSession`: its plan, each archive script first,
+   * never skipped). A refusal is thrown as `Refused`; a failing archive script is returned, as nobody is there to
+   * choose to archive it anyway. `agreed`: the sessions the archive was agreed for; refused when its plan takes more.
+   */
+  archive(sessionId: string, agreed?: readonly string[]): Promise<{ reason: string } | null>;
+  /** Restores a session as the workspace's restore does, with exactly what its archive took along. */
+  restore(sessionId: string): Promise<void>;
+}
+
+/** An archive this computer could not carry out: the session, its title, and the reason, to be set back on the account. */
+export interface ArchiveNotDone {
+  id: string;
+  title: string;
+  reason: string;
+  /** A restore that could not be written: not set back, kept as the account's to carry out on the next reading. */
+  restore?: true;
+}
+
+/** Said when the archive failed for a reason that is not a refusal; the detail goes to the log only. */
+export const ARCHIVE_FAILED = 'Kestrel could not archive it there.';
+/** Why a restore is among what was not done; never shown: the restore stays the account's and is tried again. */
+const RESTORE_FAILED = 'The restore could not be written.';
+
+/**
+ * How long the sync's pass waits for one archive the account asked for. Each archive script already ends after
+ * `SCRIPT_TIMEOUT_MS.archive` (2 minutes, shared/project-scripts.ts), but a session with several under it runs one per
+ * session, and the pass must never be held by them: past this it stops waiting and sets the field back. An archive that
+ * finishes afterwards is this computer's own change, stamped by the next comparison as the later one.
+ */
+export const ARCHIVE_TAKE_LIMIT_MS = SCRIPT_TIMEOUT_MS.archive + 60_000;
+export const ARCHIVE_TOO_SLOW = `Archiving it there took longer than ${Math.round(ARCHIVE_TAKE_LIMIT_MS / 60_000)} minutes, so it was not waited for. It shows as archived if it finishes.`;
+
+/** A wait that can be called off; a test gives its own, so no real timer runs. */
+export type ArchiveTimer = (ms: number) => { done: Promise<void>; cancel(): void };
+
+const realTimer: ArchiveTimer = (ms) => {
+  let handle: ReturnType<typeof setTimeout> | undefined;
+  const done = new Promise<void>((resolve) => {
+    handle = setTimeout(resolve, ms);
+    handle.unref?.();
+  });
+  return { done, cancel: () => clearTimeout(handle) };
+};
+
 export class ArrangementStore {
   private colours: ArrangementPart<ColourSettings> | null = null;
   private dismissed: ArrangementPart<readonly string[]> | null = null;
   private readonly ownListeners = new Set<() => void>();
   private readonly orderListeners = new Set<(orders: SidebarOrders) => void>();
+  private archives: ArchiveCarrier | null = null;
+  private archiveTimer: ArchiveTimer = realTimer;
+  private readonly refusalListeners = new Set<(refusals: readonly ArchiveRefusal[]) => void>();
   private readonly detach: (() => void)[] = [];
 
   constructor(
@@ -70,6 +128,83 @@ export class ArrangementStore {
     this.colours = parts.colours ?? null;
     this.dismissed = parts.dismissed ?? null;
     for (const part of [this.colours, this.dismissed]) if (part) this.detach.push(part.onChange(() => this.ownChange()));
+  }
+
+  /** The runtime's archive and restore, once it has them; null takes them away. `timer`: a test's own wait. */
+  attachArchives(carrier: ArchiveCarrier | null, opts: { timer?: ArchiveTimer } = {}): void {
+    this.archives = carrier;
+    this.archiveTimer = opts.timer ?? realTimer;
+  }
+
+  /** Told each archive of this computer's sessions that the account asked for and that could not be done, once it is set back. Returns the undo. */
+  onArchiveRefused(listener: (refusals: readonly ArchiveRefusal[]) => void): () => void {
+    this.refusalListeners.add(listener);
+    return () => void this.refusalListeners.delete(listener);
+  }
+
+  /** The sync set these refusals back on the account: whoever listens is told. */
+  archiveRefused(refusals: readonly ArchiveRefusal[]): void {
+    if (refusals.length === 0) return;
+    for (const listener of this.refusalListeners) listener(refusals);
+  }
+
+  /**
+   * Carries out the account's archives and restores of this computer's sessions, archives first, each only while it is
+   * still needed (an archive above took a session along already). The archives not done, with the reason; null when no
+   * carrier is attached, and nothing was done.
+   */
+  async takeArchives(actions: readonly ArchiveAction[]): Promise<ArchiveNotDone[] | null> {
+    const carrier = this.archives;
+    if (!carrier) return null;
+    const notDone: ArchiveNotDone[] = [];
+    for (const action of [...actions].sort((a, b) => Number(b.on) - Number(a.on))) {
+      const [archived, sessions] = await Promise.all([readArchived(this.db), this.db.listSessions()]);
+      const session = sessions.find((s) => s.id === action.id);
+      if (!session) continue;
+      if (action.on && archived.sessions.includes(action.id)) {
+        // Archived already, by an archive above that took it along, and the account archives it in its own right too.
+        await this.ownRight(action.id);
+        continue;
+      }
+      if (archived.sessions.includes(action.id) === action.on) continue;
+      if (!action.on) {
+        // Not lost and not answered with an archive: the sync keeps the restore as the account's and tries again.
+        const failed = await carrier.restore(action.id).then(
+          () => false,
+          (error: unknown) => {
+            console.error(`[kestrel] could not restore a session the account restored: ${error instanceof Error ? error.message : String(error)}`);
+            return true;
+          },
+        );
+        if (failed) notDone.push({ id: action.id, title: session.title, reason: RESTORE_FAILED, restore: true });
+        continue;
+      }
+      const archiving = carrier.archive(action.id, action.agreed).then(
+        (failure) => failure?.reason ?? null,
+        (error: unknown) => {
+          if (error instanceof Refused) return error.message;
+          console.error(`[kestrel] could not archive a session the account archived: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+          return ARCHIVE_FAILED;
+        },
+      );
+      // Bounded: the pass is never held by a slow script; past the limit it is a refusal, set back like any other.
+      const limit = this.archiveTimer(ARCHIVE_TAKE_LIMIT_MS);
+      const reason = await Promise.race([archiving, limit.done.then(() => ARCHIVE_TOO_SLOW)]);
+      limit.cancel();
+      if (reason !== null) notDone.push({ id: action.id, title: session.title, reason });
+    }
+    return notDone;
+  }
+
+  /** A session an archive above took along is archived in its own right from now (shared/archive.ts). */
+  private async ownRight(sessionId: string): Promise<void> {
+    const changed = await this.db.transaction(async (tx) => {
+      const before = await readArchived(tx);
+      const next = archivedInOwnRight(before, sessionId);
+      if (next !== before) await saveArchived(tx, next);
+      return next !== before;
+    });
+    if (changed) this.changed();
   }
 
   /** Told after a change of the arrangement made here that no table holds: another computer's session arranged, an order, a colour, a dismissal. Returns the undo. */
@@ -150,10 +285,16 @@ export class ArrangementStore {
     const tagsOf = new Map<string, string[]>();
     for (const { sessionId, tag } of tags) tagsOf.set(sessionId, [...(tagsOf.get(sessionId) ?? []), tag]);
     const archivedGroups = new Set(archived.groups);
+    const archivedSessions = new Set(archived.sessions);
+    const archivedWith = archivedWithOf(archived.along);
     const state = uiState(raw);
     return {
       groups: groups.map((g) => ({ ...g, projectId: g.projectId ?? null, archived: archivedGroups.has(g.id) })),
-      sessions: sessions.map((s) => ({ id: s.id, groupId: s.groupId, tags: tagsOf.get(s.id) ?? [], title: s.title, createdAt: s.createdAt })),
+      sessions: sessions.map((s) => {
+        const top = archivedSessions.has(s.id) ? archivedWith.get(s.id) : undefined;
+        return { id: s.id, groupId: s.groupId, tags: tagsOf.get(s.id) ?? [], title: s.title, createdAt: s.createdAt, archived: archivedSessions.has(s.id), ...(top ? { archivedWith: top } : {}) };
+      }),
+      takesArchives: this.archives !== null,
       orders: ordersOf(sanitizeSidebar(state.sidebar)),
       colours,
       dismissed,

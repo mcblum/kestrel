@@ -24,9 +24,9 @@ import type { WhatsNewView } from '@kestrel/server/whats-new';
 import { asReviewRequestsView, NO_REVIEW_REQUESTS, type ReviewRequestsView } from '@kestrel/server/review-requests';
 import { asTicketsView, NO_TICKETS, type TicketsView } from '@kestrel/server/tickets';
 import { counted } from '@kestrel/server/toasts';
-import { archivedElsewhere, underCount, withUnder } from '@kestrel/server/session-archive';
+import { underCount, withUnder } from '@kestrel/server/session-archive';
 import { subtreeIds } from '@kestrel/server/tree';
-import { stillArchiving, withArchiving } from '@kestrel/server/archiving';
+import { archivePush, withArchiving } from '@kestrel/server/archiving';
 import { toasts } from './toasts.ts';
 import { initialTabs } from '@kestrel/server/tabs';
 import { DEFAULT_REMEMBERED } from '@kestrel/server/sticky-controls';
@@ -323,9 +323,9 @@ function sameShallow(a: object, b: object): boolean {
 const sameStrings = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 function sameSession(a: SessionView, b: SessionView): boolean {
-  const { filing: fa, tags: ta, importedFrom: ia, ...ra } = a;
-  const { filing: fb, tags: tb, importedFrom: ib, ...rb } = b;
-  return sameShallow(ra, rb) && sameShallow(fa, fb) && sameStrings(ta, tb) && (ia === ib || (!!ia && !!ib && sameShallow(ia, ib)));
+  const { filing: fa, tags: ta, importedFrom: ia, archiveRefused: xa, ...ra } = a;
+  const { filing: fb, tags: tb, importedFrom: ib, archiveRefused: xb, ...rb } = b;
+  return sameShallow(ra, rb) && sameShallow(fa, fb) && sameStrings(ta, tb) && (ia === ib || (!!ia && !!ib && sameShallow(ia, ib))) && (xa === xb || (!!xa && !!xb && sameShallow(xa, xb)));
 }
 
 /** Keep the previous array (and items) wherever the incoming data is identical. */
@@ -350,14 +350,28 @@ function shareJson<T>(prev: T | undefined, next: T): T {
 const sameProject = (a: Project, b: Project) => a.name === b.name && (a.defaultFolderId ?? null) === (b.defaultFolderId ?? null) && JSON.stringify(a.folders) === JSON.stringify(b.folders);
 
 /**
- * A session archived by something other than this window (an agent, Kestrel's own rule) says so, with Undo. One this
- * window is archiving (`archiving`) has the click's own toast; once the server shows it archived it leaves that slice.
+ * The "Archived …" toast with Undo on screen for a session, by session: a set-back of that archive takes it away, as a
+ * refusal of the window's own archive does. View state, not server data; a stale id dismisses nothing.
  */
-function announceArchivedElsewhere(prev: WorkspaceState | null, next: WorkspaceState): void {
+const archiveToasts = new Map<string, number>();
+
+/**
+ * What a push says about archives (shared/archiving.ts, `archivePush`). A session archived by something other than this
+ * window (an agent, Kestrel's own rule, another device) says so, with Undo; one this window is archiving (`archiving`)
+ * has the click's own toast, and leaves that slice once the server shows it archived. An archive its computer set back
+ * (issue 123) takes that toast away, says why in a toast that stays until dismissed, and brings the session back.
+ */
+function announceArchives(prev: WorkspaceState | null, next: WorkspaceState): void {
   const archiving = current().archiving;
-  for (const session of archivedElsewhere(prev, next, archiving)) toasts.show(`Archived ${withUnder(session.title, prev ? underCount(session.id, prev) : 0)}`, () => actions.archive('session', session.id, false, false));
-  const still = stillArchiving(archiving, next);
-  if (still !== archiving) set({ archiving: still });
+  const news = archivePush(prev, next, archiving);
+  for (const session of news.archived) archiveToasts.set(session.id, toasts.show(`Archived ${withUnder(session.title, prev ? underCount(session.id, prev) : 0)}`, () => actions.archive('session', session.id, false, false)));
+  for (const notice of news.refused) {
+    const shown = archiveToasts.get(notice.sessionId);
+    if (shown !== undefined) toasts.dismiss(shown);
+    archiveToasts.delete(notice.sessionId);
+    toasts.showArchiveRefusal(notice);
+  }
+  if (news.archiving !== archiving) set({ archiving: news.archiving });
 }
 
 function applyWorkspace(next: WorkspaceState) {
@@ -392,7 +406,7 @@ function applyWorkspace(next: WorkspaceState) {
     }
   }
   set({ workspace, sessionsById, details, connection: 'live', error: null });
-  announceArchivedElsewhere(prev, workspace);
+  announceArchives(prev, workspace);
 }
 
 /**
@@ -978,6 +992,7 @@ export const actions = {
     const going = actions.sendArchive(kind, id, true);
     const under = ws ? underCount(id, ws) : 0;
     const toast = announce ? toasts.show(`Archived ${name ? withUnder(name, under) : 'the session'}`, () => actions.archive(kind, id, false, false)) : null;
+    if (toast !== null) archiveToasts.set(id, toast);
     archivesGoing.set(id, going.then(() => undefined));
     const done = await going.finally(() => archivesGoing.delete(id));
     if (!done && toast !== null) toasts.dismiss(toast);

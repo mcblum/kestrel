@@ -4,6 +4,8 @@
 // workspace-records.ts, and the settings-backed parts (archive, project setup) in workspace-settings.ts.
 import type { FiledBefore } from './shared/import-runs.ts';
 import { archiveSessions, pruneArchived, setArchived, type ArchiveKind } from './shared/archive.ts';
+import { archivedWithOf } from './shared/account-archive.ts';
+import { withArchiveRefusals } from './shared/archive-refusal.ts';
 import { fileRefusal } from './shared/imported-sessions.ts';
 import { defaultFolder } from './shared/project-folders.ts';
 import type { ProjectSetup } from './shared/setup.ts';
@@ -186,7 +188,8 @@ export class Workspace {
     const load = Promise.all([this.state(), this.db.listAccountSessions(), this.db.listAccountRecords(), this.arrangement.book()]).then(async ([state, heads, records, arranged]) => {
       const projects = heldProjects(records).map((h) => h.project);
       const keys = heads.length > 0 || projects.length > 0 ? new Map(await Promise.all(state.projects.map(async (p) => [p.id, await this.repos.ofProject(p)] as const))) : new Map<string, string[]>();
-      const view = await this.withViewPins(withRemote(state, heads, machineCards(records), keys, projects, arranged), state);
+      // An archive the account asked for and a session's computer set back carries why, on every device (issue 123).
+      const view = withArchiveRefusals(await this.withViewPins(withRemote(state, heads, machineCards(records), keys, projects, arranged), state), arranged);
       if (version === this.version) this.viewCache = view;
       if (this.viewLoading === load) this.viewLoading = null;
       return view;
@@ -581,6 +584,11 @@ export class Workspace {
     const ids = opts.alone ? [id] : archivePlanOf(id, links, new Set(state.sessions.map((s) => s.id)));
     if (opts.refuse !== false) refuseWhileWorking('session', id, sessions, ids);
     return { ids, links, titles: new Map(sessions.map((s) => [s.id, s.title])) };
+  }
+
+  /** Who took each archived session along: session id -> the top session whose archive took it (shared/archive.ts, `along`). */
+  async archivedWith(): Promise<Map<string, string>> {
+    return archivedWithOf((await settings.readArchived(this.db)).along);
   }
 
   /**

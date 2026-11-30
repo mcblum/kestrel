@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { notificationsRoute } from './notifications/api.ts';
 import { NotifyPrefsStore } from './notifications/prefs.ts';
+import { archiveRefusedBody, archiveRefusedTitle } from './shared/archive-refusal.ts';
 import { deskOnlyEvent, NOTHING_SEEN, notificationsOf, silentReason, tellsSomehow, bannerProblem, DEFAULT_NOTIFY, NOTIFY_KIND_LABEL, notifies, notifyEvents, notifyProblem, parseTarget, reviewNotifyEvents, sanitizeNotify, targetOf, ticketNotifyEvents, ticketsBefore, type Looking } from './shared/notifications.ts';
 
 type S = Parameters<typeof notifyEvents>[1][number];
@@ -277,6 +278,38 @@ describe('a worker node that could not push a session’s branch (worker-nodes.m
     const off = { ...DEFAULT_NOTIFY, events: { ...DEFAULT_NOTIFY.events, failed: false } };
     expect(notificationsOf(NOTHING_SEEN, { ...none, pushFailures: [refused] }, off, AWAY).events).toEqual([]);
     expect(notificationsOf(NOTHING_SEEN, none, DEFAULT_NOTIFY, AWAY).seen.pushFailures).toBeNull();
+  });
+});
+
+describe('an archive the session’s computer set back (issue 123)', () => {
+  const none = { sessions: [], links: [], pullRequests: new Map(), reviewRequests: { requests: [], unread: [] }, tickets: { tickets: [], unread: [], sources: [], settings: { on: false, off: [], show: 'page' as const } } };
+  const refused = { reason: 'A session under it is still working.', by: 'Mac mini', at: 100 };
+  type R = S & { archiveRefused?: typeof refused };
+  const refusedOne = (id: string, archiveRefused: typeof refused, extra: Partial<S> = {}): R => ({ ...session(id, 'done', '', extra), archiveRefused });
+  const plain = session('a', 'done');
+  const back = refusedOne('a', refused);
+  const look = (seen: typeof NOTHING_SEEN, sessions: R[], prefs = DEFAULT_NOTIFY, looking = AWAY) => notificationsOf(seen, { ...none, sessions }, prefs, looking);
+
+  it('is told once, as a session that failed, when it arrives; not on the first look, and not again', () => {
+    expect(look(NOTHING_SEEN, [back]).events).toEqual([]);
+    const before = look(NOTHING_SEEN, [plain]).seen;
+    const arrived = look(before, [back]);
+    expect(arrived.events).toEqual([{ kind: 'failed', sessionId: 'a', title: archiveRefusedTitle('Session a'), body: archiveRefusedBody(refused.reason, 'Mac mini') }]);
+    expect(look(arrived.seen, [back]).events).toEqual([]);
+    // A later set-back of the same session is news again.
+    expect(look(arrived.seen, [refusedOne('a', { ...refused, at: 200 })]).events).toHaveLength(1);
+  });
+
+  it('not once the user overrode it, with the setting for a failed session off, for a sidebar, or for the session in front of a focused window', () => {
+    const before = look(NOTHING_SEEN, [plain]).seen;
+    expect(look(before, [plain]).events).toEqual([]);
+    expect(look(before, [back], { ...DEFAULT_NOTIFY, events: { ...DEFAULT_NOTIFY.events, failed: false } }).events).toEqual([]);
+    expect(look(before, [refusedOne('a', refused, { aside: { sessionId: 'p', at: 'm1' } as S['aside'] })]).events).toEqual([]);
+    expect(look(before, [back], DEFAULT_NOTIFY, { focused: true, openSessionId: 'a' }).events).toEqual([]);
+    expect(look(before, [back], DEFAULT_NOTIFY, { focused: true, openSessionId: 'b' }).events).toHaveLength(1);
+    // Seen whatever the settings said: turning the event on later brings no backlog.
+    const off = look(before, [back], { ...DEFAULT_NOTIFY, enabled: false });
+    expect(look(off.seen, [back]).events).toEqual([]);
   });
 });
 

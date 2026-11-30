@@ -239,49 +239,42 @@ describe.each(SELECTABLE_AGENTS)('a %s session on another computer, drawn as one
   });
 });
 
+// Archiving a session another computer runs from here is the account's archive (issue 123): the window's route sets its
+// field and that computer carries it out when it next reads the account (archive-on-account.test.ts). A session whose
+// archive is not the account's (no head here) is still asked of its computer, with its refusal and `notReached`.
 describe.each(SELECTABLE_AGENTS)('a %s session on another computer, archived from this one (Matt, 2026-11-27: "Archive should be allowed from anywhere")', (agent) => {
-  /** The Mac mini holds what changed, and the laptop reads it. */
-  const sync = async (a: Awaited<ReturnType<typeof account>>) => {
-    await a.mini.desk.held!.run();
-    await a.laptop.desk.replica!.run();
-  };
-
-  it('archives it there through the window’s own archive, lists it under Archived here, and restores it there', async () => {
-    const a = await account();
-    const session = await remoteSession(a, agent, 1);
-    const w = await laptopWindow(a.laptop, true);
-    expect(await w.post('/api/archive', { kind: 'session', id: session.id, archived: true })).toMatchObject({ status: 204 });
-    expect((await a.mini.workspace.state()).archived.sessions.map((s) => s.id)).toEqual([session.id]);
-    await sync(a);
-    const view = await a.laptop.workspace.view();
-    expect(view.sessions.some((s) => s.id === session.id)).toBe(false);
-    expect(view.archived.sessions.find((s) => s.id === session.id)?.runsOn).toBe(a.mini.id());
-
-    // Undo, or Restore in Settings → Archived: the same action the other way, and it is back in the sidebar here.
-    expect(await w.post('/api/archive', { kind: 'session', id: session.id, archived: false })).toMatchObject({ status: 204 });
-    expect((await a.mini.workspace.state()).sessions.map((s) => s.id)).toEqual([session.id]);
-    await sync(a);
-    await until(async () => (await a.laptop.workspace.view()).sessions.some((s) => s.id === session.id), 'it is listed again here');
-  });
-
-  it('a refusal there comes back in its words, and an unreachable computer is named; nothing is held', async () => {
+  it('is archived on the account and carried out there; a refusal there comes back as a set-back with its words', async () => {
     const a = await account();
     const session = await remoteSession(a, agent, 1);
     const w = await laptopWindow(a.laptop, true);
     a.mini.fake.hold = true;
     await a.mini.runtime.reply(session.id, 'keep going');
     await until(async () => (await stateThere(a.mini, session.id)) === 'running', 'it works there');
-    const refused = await w.post('/api/archive', { kind: 'session', id: session.id, archived: true });
-    expect(refused.status).toBe(409);
-    await expect(a.mini.workspace.setArchived('session', session.id, true)).rejects.toThrow(refused.body!.error!);
+    expect(await w.post('/api/archive', { kind: 'session', id: session.id, archived: true })).toMatchObject({ status: 204 });
+    const run = async () => {
+      for (const desk of [a.laptop, a.mini, a.laptop]) {
+        await desk.desk.arrangement!.run();
+        await desk.desk.arrangement!.settled();
+      }
+    };
+    await until(async () => {
+      await run();
+      return (await a.laptop.workspace.view()).sessions.find((s) => s.id === session.id)?.archiveRefused !== undefined;
+    }, 'set back with why');
+    const why = (await a.laptop.workspace.view()).sessions.find((s) => s.id === session.id)!.archiveRefused!.reason;
+    await expect(a.mini.workspace.setArchived('session', session.id, true)).rejects.toThrow(why);
     a.mini.fake.turns.at(-1)!.done();
     await a.mini.settle();
 
-    await a.mini.desk.setEnabled(false);
-    const away = await w.post('/api/archive', { kind: 'session', id: session.id, archived: true });
-    expect(away.status).toBe(503);
-    expect(away.body?.error).toMatch(/^Mac mini cannot be reached, so nothing was done there\./);
-    expect((await a.mini.workspace.state()).archived.sessions).toEqual([]);
+    // Once it has finished there, the same click archives it there.
+    expect(await w.post('/api/archive', { kind: 'session', id: session.id, archived: true })).toMatchObject({ status: 204 });
+    await until(async () => {
+      await run();
+      return (await a.mini.workspace.state()).archived.sessions.some((s) => s.id === session.id);
+    }, 'archived there');
+    await a.mini.desk.held!.run();
+    await a.laptop.desk.replica!.run();
+    expect((await a.laptop.workspace.view()).archived.sessions.find((s) => s.id === session.id)?.runsOn).toBe(a.mini.id());
   });
 });
 

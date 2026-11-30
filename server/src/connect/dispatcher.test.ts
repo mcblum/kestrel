@@ -25,6 +25,8 @@ import { COMPACTION, FakeAgents, until } from '../test-agent.ts';
 import type { ContextUsage } from '../shared/context-usage.ts';
 import { makeRepo } from '../test-repo.ts';
 import { Workspace } from '../workspace.ts';
+import { archivedField } from '../shared/account-archive.ts';
+import { setBack } from '../shared/arrangement-setback.ts';
 import { ConnectDispatcher, type ConnectDeps, type ConnectPush } from './dispatcher.ts';
 import { ReviewRequestStore } from '../review-requests/store.ts';
 import type { StartReviewOptions } from '../review-requests/start.ts';
@@ -146,7 +148,7 @@ describe.each(SELECTABLE_AGENTS)('every operation, for a %s session', (agent) =>
     await d.settle();
 
     const state = await d.ok('state.read');
-    expect(state).toEqual({ ...(await d.workspace.state()), seen: await d.workspace.seen.view(), orders: await d.workspace.arrangement.orders(), colours: await d.runtime.colours.current() });
+    expect(state).toEqual({ ...(await d.workspace.state()), seen: await d.workspace.seen.view(), orders: await d.workspace.arrangement.orders(), colours: await d.runtime.colours.current(), accountArchive: { archived: [], restored: [], refused: [] } });
 
     const first = await d.ok('session.read', { sessionId: session.id, last: 1 });
     expect(first.total).toBe(2);
@@ -633,7 +635,7 @@ describe('the Code reviews and Tickets lists on a phone', () => {
     d.dispatcher.flush();
     await until(() => statePushes().length > 0, 'a state push');
     expect(statePushes().map((p) => p.to)).toEqual([PHONE]);
-    expect(statePushes()[0]!.body.state).toEqual({ ...(await d.workspace.state()), seen: await d.workspace.seen.view(), orders: await d.workspace.arrangement.orders(), colours: await d.runtime.colours.current() });
+    expect(statePushes()[0]!.body.state).toEqual({ ...(await d.workspace.state()), seen: await d.workspace.seen.view(), orders: await d.workspace.arrangement.orders(), colours: await d.runtime.colours.current(), accountArchive: { archived: [], restored: [], refused: [] } });
 
     await d.workspace.seen.markUnread([session.id]);
     d.dispatcher.flush();
@@ -710,6 +712,47 @@ describe('the Code reviews and Tickets lists on a phone', () => {
     // Refused in the window's words; and a session nowhere in the account is still refused as before.
     expect(await d.ask('session.group', { sessionId: 'far', groupId: 'nope' })).toEqual({ ok: false, reason: 'No such group.' });
     expect(await d.ask('session.tag', { sessionId: 'nowhere', tag: 'x', on: true })).toMatchObject({ ok: false });
+  });
+
+  it('archives and restores a session another computer runs, from a phone: the account’s archive, nothing asked of that computer, and the phone’s state carries it (issue 123)', async () => {
+    const d = await desk();
+    const head = { id: 'far', runsOn: 'mini', title: 'On the mini', agent: 'claude' as const, state: 'done' as const, note: '', project: null, repos: [], filing: 'unscoped' as const, branch: null, request: null, createdAt: 1, updatedAt: 1, lastActivityAt: 1, messages: 0, chunks: 0 };
+    await d.db.putAccountSessions([head]);
+    expect((await d.ok('state.read')).accountArchive).toEqual({ archived: [], restored: [], refused: [] });
+
+    // Archived here: drawn archived at once, and a phone that reads the desk learns it though the Mac mini still lists it.
+    expect(await d.ok('session.archive', { sessionId: 'far', archived: true })).toEqual({});
+    expect((await d.workspace.arrangement.book())?.[archivedField('far')]?.[1]).toBe(true);
+    expect((await d.workspace.view()).archived.sessions.map((s) => s.id)).toEqual(['far']);
+    expect((await d.ok('state.read')).accountArchive).toEqual({ archived: ['far'], restored: [], refused: [] });
+
+    // Undo, the same field the other way.
+    expect(await d.ok('session.archive', { sessionId: 'far', archived: false })).toEqual({});
+    expect((await d.workspace.view()).sessions.some((s) => s.id === 'far')).toBe(true);
+    expect((await d.ok('state.read')).accountArchive).toEqual({ archived: [], restored: [], refused: [] });
+
+    // Restored here while the Mac mini still lists it archived: a phone is told it is back.
+    await d.db.putAccountSessions([{ ...head, archived: true }]);
+    await d.workspace.arrangement.setElsewhere({ [archivedField('far')]: true });
+    expect(await d.ok('session.archive', { sessionId: 'far', archived: false })).toEqual({});
+    expect((await d.ok('state.read')).accountArchive).toMatchObject({ archived: [], restored: ['far'] });
+
+    // Set back by the Mac mini: the reason, the computer and the stamp, for the phone and on the view.
+    const book = (await d.workspace.arrangement.book())!;
+    await d.workspace.arrangement.saveBook(setBack(book, archivedField('far'), 'A session under it is still working.', 'Mac mini', Date.now()));
+    const refused = (await d.ok('state.read')).accountArchive.refused;
+    expect(refused).toEqual([{ sessionId: 'far', title: 'On the mini', reason: 'A session under it is still working.', by: 'Mac mini', at: expect.any(Number) }]);
+    expect((await d.workspace.view()).sessions.find((s) => s.id === 'far')?.archiveRefused).toEqual({ reason: 'A session under it is still working.', by: 'Mac mini', at: refused[0].at });
+  });
+
+  it('a phone archiving a session of this computer’s keeps its own archive; a session nowhere is refused as before', async () => {
+    const d = await desk((workspace, runtime) => ({ sessionRoute: sessionRoutes({ workspace, runtime, details: { sources: detailsSources(true), sample: true } }).route }));
+    const session = await d.start('claude');
+    await d.settle();
+    expect(await d.ok('session.archive', { sessionId: session.id, archived: true })).toEqual({});
+    expect((await d.workspace.state()).archived.sessions.map((s) => s.id)).toEqual([session.id]);
+    expect(await d.workspace.arrangement.book()).toBeNull();
+    expect(await d.ask('session.archive', { sessionId: 'nowhere', archived: true })).toEqual({ ok: false, reason: 'That session is no longer in Kestrel.' });
   });
 
   it('pushes a changed list, once per burst, only to a device that read it, until it says bye', async () => {

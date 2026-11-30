@@ -31,6 +31,8 @@ import { stoppedLine, stoppedPhrase, stoppedTold, stopRefusal, waitsElsewhere, t
 import type { Machine } from './shared/machines.ts';
 import { parentHears, reviewOverReports, turnReports, waitsEnd, type ReportRole } from './shared/turn-reports.ts';
 import { subtreeIds } from './tree.ts';
+import { archivesOnAccount } from './arrange-elsewhere.ts';
+import { archivedOnAccountTold, notOnAccount } from './shared/archive-refusal.ts';
 import { titleFrom } from './title.ts';
 import { checkAgentTitle, checkAgentTitles } from './shared/agent-title.ts';
 import { Refused, type Workspace } from './workspace.ts';
@@ -837,6 +839,9 @@ export class Delegation {
     const targetId = (a.session ?? '').trim() || callerId;
     if (state.archived.sessions.some((s) => s.id === targetId)) throw new Refused(ALREADY_ARCHIVED);
     const target = state.sessions.find((s) => s.id === targetId);
+    // A session another computer of the account runs: its archive is the account's (issue 123).
+    const away = target ? null : await this.away.whereRuns(targetId);
+    if (away) return this.archiveOnAccount(caller, away, reason);
     if (!target) throw new Refused(`No such session: ${targetId}. session_status lists the sessions you started.`);
     // What the archive would put away: the target and the sessions under it, by the archive's own plan. Whose they are
     // is asked of all of them, the card names them, and the archive is refused if it would take more than these.
@@ -858,6 +863,29 @@ export class Delegation {
       throw error;
     }
     return { text: archivedTold(target.title, target.id) };
+  }
+
+  /**
+   * archive_session for a session another computer runs (issue 123; Matt, 2026-11-30): by the same rule, checked here
+   * (`archiveScope`, with the sessions under it in the view going along), and on the same card where the rule asks the
+   * user, the account's archive field is set, through the same line with Undo (the field set back); that computer carries
+   * it out when it next reads the account, or sets it back with the reason. A session whose archive is not the account's
+   * (its project kept off Kestrel Connect there) is refused, as before.
+   */
+  private async archiveOnAccount(caller: Session, away: { id: string; title: string; machine: { name: string } }, reason: string): Promise<ToolResult> {
+    if (!(await archivesOnAccount(this.ws, away.id))) throw new Refused(notOnAccount(away.title, away.machine.name));
+    const view = await this.ws.view();
+    if (view.archived.sessions.some((s) => s.id === away.id)) throw new Refused(ALREADY_ARCHIVED);
+    const titles = new Map(view.sessions.map((s) => [s.id, s.title]));
+    const along = subtreeIds(away.id, view.links).filter((id) => id !== away.id && titles.has(id));
+    const { links, workstreams } = await this.away.relations();
+    const scope = archiveScope(caller.id, away.id, links, workstreams, along);
+    if (scope === 'ask') {
+      const ask = archiveSessionAsk(away.title, reason, along.map((id) => titles.get(id) ?? id));
+      if (!(await this.approve(caller, 'archive_session', ask.title, [ask.detail], 'Archive', true))) return { text: ARCHIVE_DECLINED };
+    }
+    await this.archiveNow(caller.id, away, reason, along);
+    return { text: archivedOnAccountTold(away.title, away.id, away.machine.name) };
   }
 
   /** Archive `target` through the user's one archive, leaving the line with Undo in `whereId`'s conversation. Throws `Refused` with the archive's own reason. */

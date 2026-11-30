@@ -83,6 +83,8 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
   relay.wire();
   await until(() => desk.view().link.state === 'connected', `${name} connects`);
   cleanup.push(wireElsewhere(runtime, workspace, desk));
+  // As start-server.ts does: the account's archives of this computer's sessions are carried out by its own archive.
+  workspace.arrangement.attachArchives({ archive: (id) => runtime.archiveSession(id), restore: (id) => workspace.setArchived('session', id, false) });
   const settle = async () => {
     for (let i = 0; i < 4; i++) {
       await fake.settled();

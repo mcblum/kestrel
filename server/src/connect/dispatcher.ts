@@ -3,7 +3,8 @@
 // It is never reached through the HTTP listener and adds none: the loopback, token, Origin and Host
 // checks in security.ts are untouched. What a phone may ask is the closed list in shared/connect-ops.ts;
 // anything else is refused with a reason. Nothing here knows which agent a session runs on.
-import { arrangeElsewhereRoute } from '../arrange-elsewhere.ts';
+import { archiveElsewhere, archivesOnAccount, arrangeElsewhereRoute } from '../arrange-elsewhere.ts';
+import { accountArchiveView } from '../account-view.ts';
 import { readFile } from 'node:fs/promises';
 import { draftRefs, servedType } from '../attachments/api.ts';
 import { LIVE_FLUSH_MS, mergePatch } from '../live-channel.ts';
@@ -257,6 +258,12 @@ export class ConnectDispatcher {
     if (request.op === 'session.tag' || request.op === 'session.group') {
       const arranged = await this.arrangeElsewhere(request);
       if (arranged !== null) return arranged;
+    }
+    // Archiving or restoring a session another computer runs is the account's too (issue 123): set here, as the window's
+    // Archive does it, with nothing asked of that computer; a session of this computer's keeps its own archive below.
+    if (request.op === 'session.archive' && !request.args.by && (await archivesOnAccount(this.deps.workspace, request.args.sessionId))) {
+      await archiveElsewhere(this.deps.workspace, request.args.sessionId, request.args.archived);
+      return {};
     }
     // A session's page as another desktop shows it: the route's own function (desk-session.ts).
     if (isDeskSessionRequest(request)) {
@@ -623,10 +630,13 @@ export class ConnectDispatcher {
 
   /** The state as GET /api/state gives it, with the seen record as GET /api/seen gives it. */
   private async stateAnswer(): Promise<StateAnswer> {
-    const [state, seen, view, orders, colours] = await Promise.all([this.deps.workspace.state(), this.deps.workspace.seen.view(), this.deps.workspace.view(), this.deps.workspace.arrangement.orders(), this.deps.runtime.colours.current()]);
+    const ws = this.deps.workspace;
+    const [state, seen, view, orders, colours, heads, book] = await Promise.all([ws.state(), ws.seen.view(), ws.view(), ws.arrangement.orders(), this.deps.runtime.colours.current(), ws.account.heads(), ws.arrangement.book()]);
     // The pins in sight in the window's view, in the account's order: a pinned session of another computer is listed too.
-    // The sidebar's orders and colours are the account's arrangement, so a phone draws the same sidebar.
-    return { ...state, pins: view.pins, seen, orders, colours };
+    // The sidebar's orders and colours are the account's arrangement, so a phone draws the same sidebar, and so are the
+    // archives: those of other computers' sessions it would not learn from their sleeping computer, and why one was set back.
+    const own = new Set([...state.sessions, ...state.archived.sessions].map((s) => s.id));
+    return { ...state, pins: view.pins, seen, orders, colours, accountArchive: accountArchiveView(view, heads, own, book) };
   }
 
   /** The list as the window's page has it, or off in the desk's words; and the device is sent it again when it changes. */

@@ -66,6 +66,19 @@ export function restoreSession(archived: Archived, id: string): Archived {
   return withAlong({ ...archived, sessions: archived.sessions.filter((each) => !back.has(each)) }, Object.fromEntries(along));
 }
 
+/**
+ * A session an archive above took along becomes archived in its own right: no longer anyone's to bring back, so a
+ * Restore of the one above leaves it archived. Returns the same object when it is not one taken along.
+ */
+export function archivedInOwnRight(archived: Archived, id: string): Archived {
+  if (!archived.sessions.includes(id) || !Object.values(archived.along ?? {}).some((list) => list.includes(id))) return archived;
+  const along = Object.entries(archived.along ?? {}).flatMap(([top, list]): [string, string[]][] => {
+    const kept = list.filter((each) => each !== id);
+    return kept.length > 0 ? [[top, kept]] : [];
+  });
+  return withAlong(archived, Object.fromEntries(along));
+}
+
 /** Archive or restore one thing. Returns the same object when nothing changes. A session restored takes along what its archive did (`restoreSession`). */
 export function setArchived(archived: Archived, kind: ArchiveKind, id: string, on: boolean): Archived {
   if (kind === 'session' && !on) return restoreSession(archived, id);

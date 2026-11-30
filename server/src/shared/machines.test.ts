@@ -48,6 +48,18 @@ describe('a head’s model and mode (issue 79)', () => {
   });
 });
 
+describe('a head archived along with another (issue 123)', () => {
+  const base = { id: 's1', title: 'Hi', agent: 'claude', state: 'done', project: null, repos: [], createdAt: 1, updatedAt: 2 };
+  const record = (session: Record<string, unknown>) => asHeadRecord({ kind: 'head', machine: { id: 'mini-1', name: 'Mac mini' }, session })!.head;
+
+  it('says which archive took it, only on an archived head and only as an id', () => {
+    expect(record({ ...base, archived: true, archivedWith: 'top' })).toMatchObject({ archived: true, archivedWith: 'top' });
+    expect(record({ ...base, archivedWith: 'top' })).not.toHaveProperty('archivedWith');
+    expect(record({ ...base, archived: true, archivedWith: 7 })).not.toHaveProperty('archivedWith');
+    expect(record({ ...base, archived: true })).not.toHaveProperty('archivedWith');
+  });
+});
+
 describe('a head’s chunk marks (a message changed in place)', () => {
   const head = { id: 's1', title: 'Fix it', agent: 'codex', state: 'done', createdAt: 1, updatedAt: 2, lastActivityAt: 2, messages: 120, chunks: 3 };
   const record = (session: Record<string, unknown>) => asHeadRecord({ kind: 'head', machine: { id: 'mini-1', name: 'Mac mini' }, session })!.head;

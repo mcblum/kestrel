@@ -5,6 +5,7 @@
 export interface Toast {
   id: number;
   message: string;
+  archiveRefusal?: { sessionId: string; title: string };
   /** What Undo does, when the thing can be undone. Run at most once. */
   undo?: () => void | Promise<unknown>;
 }
@@ -20,7 +21,8 @@ export const toastDuration = (toast: Pick<Toast, 'undo'>): number => (toast.undo
 /** The list with a toast added at its end, the oldest dropped past MAX_TOASTS. Pure. */
 export function withToast(list: readonly Toast[], toast: Toast): Toast[] {
   const next = [...list, toast];
-  return next.slice(Math.max(0, next.length - MAX_TOASTS));
+  const notes = next.filter((entry) => !entry.archiveRefusal).slice(-MAX_TOASTS);
+  return next.filter((entry) => entry.archiveRefusal || notes.includes(entry));
 }
 
 export const withoutToast = (list: readonly Toast[], id: number): Toast[] => list.filter((t) => t.id !== id);

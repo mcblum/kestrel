@@ -1,4 +1,4 @@
-import { arrangeElsewhereRoute } from './arrange-elsewhere.ts';
+import { archiveElsewhere, archivesOnAccount, arrangeElsewhereRoute } from './arrange-elsewhere.ts';
 import { importRoute } from './import/routes.ts';
 import { autopilotRoute } from './pull-requests/autopilot-api.ts';
 import { WORKSTREAM_NAME_MAX, WORKSTREAM_OBJECTIVE_MAX } from './shared/workstreams.ts';
@@ -759,7 +759,16 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       if (!isArchiveKind(body.kind)) throw new BadRequest('kind must be session, project or group');
       const id = str(body.id, 'id', 100);
       // A session on another computer of the account is archived or restored there, as one here is (session.archive).
-      const away = body.kind === 'session' ? await madeElsewhere(await remoteSession(id)) : null;
+      const found = body.kind === 'session' ? await remoteSession(id) : null;
+      // With an account its archive is the account's: set here, every device draws it at once, and that computer carries
+      // it out when it next reads the account, or sets it back with why (issue 123). Nothing is asked of it, so there
+      // is no wait for a session whose start it has not answered yet: its field is set at once like any other.
+      if (found && (await archivesOnAccount(workspace, id))) {
+        await archiveElsewhere(workspace, id, body.archived !== false);
+        return send(req, res, 204);
+      }
+      // What is still asked of that computer waits until it has made the session (issue 126).
+      const away = await madeElsewhere(found);
       if (away) {
         const deps = remoteDeps();
         if (!deps) return send(req, res, 409, { error: remoteRefusal(away.machine.name) });

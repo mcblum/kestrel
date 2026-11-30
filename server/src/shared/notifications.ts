@@ -17,6 +17,7 @@ import { statusOf, type StatusKey } from './status.ts';
 import { ticketsOn, type TicketsView } from './tickets.ts';
 import type { ValueRequestView } from './setup-values.ts';
 import { joinRequestTitle, type ConnectJoinRequest } from './connect.ts';
+import { archiveRefusedBody, archiveRefusedTitle, refusalKey } from './archive-refusal.ts';
 
 export type NotifyKind = 'done' | 'failed' | 'needs-you' | 'review-request' | 'ticket' | 'pull-request';
 export const NOTIFY_KINDS: readonly NotifyKind[] = ['needs-you', 'failed', 'done', 'pull-request', 'review-request', 'ticket'];
@@ -221,7 +222,7 @@ export interface RequestsSeenBefore {
 /** How many occurrences per session are remembered as told. */
 export const TOLD_KEPT = 20;
 
-type RequestSession = Notified & Partial<Pick<SessionView, 'hostId' | 'autopilot'>>;
+type RequestSession = Notified & Partial<Pick<SessionView, 'hostId' | 'autopilot' | 'archiveRefused'>>;
 
 /**
  * The sessions to tell about because their pull request needs the user (shared/request-attention.ts):
@@ -273,6 +274,8 @@ export interface NotifySeen {
   joinRequests?: readonly string[] | null;
   /** The keys of a worker node's refused pushes already told (worker-nodes.md 9.3); absent where none are handed in (the window). */
   pushFailures?: readonly string[] | null;
+  /** The set-backs of archives already seen (shared/archive-refusal.ts, `refusalKey`); absent before the first look at them. */
+  archiveRefusals?: readonly string[] | null;
 }
 
 export const NOTHING_SEEN: NotifySeen = { sessions: null, requests: null, tickets: null, checks: null };
@@ -335,6 +338,25 @@ function pushFailureEvents(before: readonly string[] | null | undefined, now: re
   return { events, seen: now.map((f) => f.key) };
 }
 
+/**
+ * An archive the account asked for and the session's computer set back (issue 123) is news once, as a session that
+ * failed: the user's own action did not happen there, and the setting for a failed session says whether they hear it.
+ * Each set-back once by its key (the session and the set-back's stamp), on every device that has it: the computer that
+ * set it back and every other one when it arrives through the account. Nothing on the first look (what a device already
+ * held when it started is not news twice), for one the user overrode since (the session no longer carries it), for a
+ * sidebar, or for the session in front of a focused window. What is seen moves on whatever the settings say. Pure.
+ */
+function archiveRefusalEvents(before: readonly string[] | null | undefined, sessions: readonly RequestSession[], prefs: NotifyPrefs, looking: Looking): { events: NotifyEvent[]; seen: readonly string[] } {
+  const now = sessions.filter((s) => s.archiveRefused);
+  const seen = now.map((s) => refusalKey(s.id, s.archiveRefused!.at));
+  if (!before || !prefs.enabled || !prefs.events.failed) return { events: [], seen };
+  const had = new Set(before);
+  const events = now
+    .filter((s) => !had.has(refusalKey(s.id, s.archiveRefused!.at)) && !s.aside && !(looking.focused && looking.openSessionId === s.id))
+    .map((s): NotifyEvent => ({ kind: 'failed', sessionId: s.id, title: archiveRefusedTitle(s.title), body: archiveRefusedBody(s.archiveRefused!.reason, s.archiveRefused!.by) }));
+  return { events, seen };
+}
+
 /** What is there now: the workspace's sessions and links, their pull requests (the PR store's, by session), the review requests and the tickets. */
 export interface NotifyNow {
   sessions: readonly RequestSession[];
@@ -370,7 +392,11 @@ export function notificationsOf(seen: NotifySeen, now: NotifyNow, prefs: NotifyP
   const setup = setupValueEvents(seen.setupRequests, now.setupRequests);
   const joins = joinRequestEvents(seen.joinRequests, now.joinRequests, looking);
   const pushes = pushFailureEvents(seen.pushFailures, now.pushFailures, prefs);
-  return { events: [...joins.events, ...setup.events, ...events, ...pushes.events], seen: { sessions: now.sessions, requests: now.reviewRequests.requests.map((r) => r.key), tickets: ticketsBefore(now.tickets), checks: checks.seen, setupRequests: setup.seen, joinRequests: joins.seen, pushFailures: pushes.seen } };
+  const refusals = archiveRefusalEvents(seen.archiveRefusals, now.sessions, prefs, looking);
+  return {
+    events: [...joins.events, ...setup.events, ...events, ...pushes.events, ...refusals.events],
+    seen: { sessions: now.sessions, requests: now.reviewRequests.requests.map((r) => r.key), tickets: ticketsBefore(now.tickets), checks: checks.seen, setupRequests: setup.seen, joinRequests: joins.seen, pushFailures: pushes.seen, archiveRefusals: refusals.seen },
+  };
 }
 
 /** A banner's click target as the desktop shell carries it back: a session's id, or a review request's key behind this mark. */

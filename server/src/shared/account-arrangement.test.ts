@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { accountNames, arrangedElsewhere, arrangementPlan, emptyPlan, fieldsOfLocal, ownsField, placeShared, sendable, setAtOf, withoutGone, type LocalArrangement } from './account-arrangement.ts';
-import { mergeFields, stampChanges, stampSet, type Fields } from './arrangement.ts';
+import { BEFORE_THE_ACCOUNT, mergeFields, stampChanges, stampSet, type Fields } from './arrangement.ts';
+import { keepSetBacks, setBackValue } from './arrangement-setback.ts';
 import { DEFAULT_COLOURS } from './colours.ts';
 
 const REPO = 'github.com/acme/shop';
@@ -190,5 +191,65 @@ describe('what is gone, and another computer’s sessions', () => {
   it('says how the account arranges a session another computer runs', () => {
     expect(arrangedElsewhere({ 's|r|group': [1, 'g1'], 's|r|tags': [1, ['x']], 's|r|title': [1, 'Named'] }, 'r')).toEqual({ groupId: 'g1', tags: ['x'], title: 'Named' });
     expect(arrangedElsewhere({}, 'r')).toEqual({});
+  });
+});
+
+// A session's archive as a field of it (issue 123): stamped by the same comparison as everything else, through
+// `fieldsOfLocal`, with `stampChanges` and `setAtOf` as they are.
+describe('a session’s archive, from the computer it runs on', () => {
+  const archiving = (sessions: Partial<LocalArrangement['sessions'][number]>[] = []): LocalArrangement =>
+    local({ takesArchives: true, sessions: local().sessions.map((s) => ({ ...s, ...(sessions.find((x) => x.id === s.id) ?? {}) })) });
+  const pass = (book: Fields | null, l: LocalArrangement, now: number) => stampChanges(book ?? {}, keepSetBacks(fieldsOfLocal(l, names), book), (k) => ownsField(k, l, names), now, setAtOf(l, book));
+
+  it('is true archived in its own right, null when not, nothing when another archive took it along; never for what is kept off', () => {
+    expect(fieldsOfLocal(archiving([{ id: 's1', archived: true }]), names)['s|s1|archived']).toBe(true);
+    expect(fieldsOfLocal(archiving(), names)['s|s1|archived']).toBeNull();
+    expect('s|s1|archived' in fieldsOfLocal(archiving([{ id: 's1', archived: true, archivedWith: 'top' }]), names)).toBe(false);
+    const fields = fieldsOfLocal(archiving([{ id: 'hidden', archived: true }, { id: 'side', archived: true }]), names);
+    expect(['s|hidden|archived', 's|side|archived'].some((k) => k in fields)).toBe(false);
+    expect(ownsField('s|hidden|archived', archiving(), names)).toBe(false);
+    expect(sendable('s|hidden|archived', [1, true], names)).toBe(false);
+    expect(sendable('p|session:hidden', [1, 1], names)).toBe(false);
+  });
+
+  it('is neither stamped nor cleared where nothing carries out the account’s archives', () => {
+    expect('s|s1|archived' in fieldsOfLocal(local({ sessions: [{ ...local().sessions[0]!, archived: true }] }), names)).toBe(false);
+    expect(ownsField('s|s1|archived', local(), names)).toBe(false);
+    const book: Fields = { 's|s1|archived': [50, true] };
+    expect(pass(book, local(), 500)['s|s1|archived']).toEqual([50, true]);
+  });
+
+  it('a Restore from elsewhere taken at t1, then an archive here later, is stamped later and wins', () => {
+    const book: Fields = { ...pass({}, archiving(), 150), 's|s1|archived': [300, null] };
+    const archivedHere = pass(book, archiving([{ id: 's1', archived: true }]), 400);
+    expect(archivedHere['s|s1|archived']).toEqual([400, true]);
+    expect(mergeFields([archivedHere, { 's|s1|archived': [300, null] }])['s|s1|archived']).toEqual([400, true]);
+  });
+
+  it('a session the book never saw, already archived, is stamped as of when it was made; with no book, before the account', () => {
+    expect(pass({ 'o|mode': [1, 'recent'] }, archiving([{ id: 's1', archived: true }]), 500)['s|s1|archived']).toEqual([100, true]);
+    expect(pass(null, archiving([{ id: 's1', archived: true }]), 500)['s|s1|archived']).toEqual([BEFORE_THE_ACCOUNT, true]);
+  });
+
+  it('a set-back is not stamped over with a clear on later passes', () => {
+    const back = setBackValue('"Fix the cart" is still working. Stop it before archiving.', 'Mac mini');
+    const book: Fields = { ...pass({}, archiving(), 150), 's|s1|archived': [300, back] };
+    expect(pass(book, archiving(), 900)).toBe(book);
+  });
+
+  it('the plan says what to carry out, only where this computer carries out archives', () => {
+    const merged: Fields = { 's|s1|archived': [300, true] };
+    expect(arrangementPlan(merged, archiving(), names).archives).toEqual([{ id: 's1', on: true }]);
+    expect(arrangementPlan(merged, local(), names).archives).toEqual([]);
+    expect(emptyPlan(arrangementPlan(merged, archiving(), names))).toBe(false);
+    expect(arrangementPlan({ 's|hidden|archived': [300, true] }, archiving(), names).archives).toEqual([]);
+  });
+});
+
+describe('a value of the arrangement that is not text', () => {
+  it('is checked for a key shape too', () => {
+    const key = ['sk', 'ant', 'api03', 'A'.repeat(40)].join('-');
+    expect(sendable('s|s1|archived', [1, { refused: `failed: ${key}`, by: 'Mac mini' }], names)).toBe(false);
+    expect(sendable('s|s1|archived', [1, { refused: 'Busy.', by: 'Mac mini' }], names)).toBe(true);
   });
 });

@@ -12,11 +12,15 @@ import { DEFAULT_COLOURS, type ColourSettings } from '../../shared/colours.ts';
 import type { Machine } from '../../shared/machines.ts';
 import { until } from '../../test-agent.ts';
 import { Workspace } from '../../workspace.ts';
-import type { ArrangementPart } from '../../arrangement-store.ts';
+import { ARCHIVE_FAILED, ARCHIVE_TAKE_LIMIT_MS, ARCHIVE_TOO_SLOW, type ArchiveCarrier, type ArrangementPart } from '../../arrangement-store.ts';
+import { archiveElsewhere } from '../../arrange-elsewhere.ts';
+import { agreedOf, ARCHIVE_AGREED_MAX, ARCHIVES_COMPARED, tooManyAgreed, type ArchiveRefusal } from '../../shared/account-archive.ts';
+import { MORE_UNDER_IT } from '../../shared/session-archive.ts';
+import { Refused } from '../../refused.ts';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
 import { newIdentity } from '../keys.ts';
 import { AccountKeys, type KeysTrust } from './account-keys.ts';
-import { arrangementSource, ArrangementSync } from './arrangement-sync.ts';
+import { arrangementSource, ArrangementSync, RESTORE_RETRIES_MAX, RESTORE_RETRY_MS } from './arrangement-sync.ts';
 import { FakeHeldService } from './connect-fakes.ts';
 import { HeldApi } from './held-api.ts';
 
@@ -70,6 +74,7 @@ function part<T>(initial: T): ArrangementPart<T> & { value: () => T; set: (next:
  * in the Sessions list; its colours and dismissals; and its arrangement's sync.
  */
 async function computer(service: FakeHeldService, keys: AccountKeys, me: Machine, project: string, opts: { settleMs?: number; own?: string; clock?: () => number } = {}) {
+  const later: { ms: number; run: () => void }[] = [];
   const ws = new Workspace(memoryPersistence(), opts.clock);
   await ws.addProject({ id: project, name: 'Shop', path: `/repos/${project}`, isGit: true });
   await ws.addProject({ id: 'secret', name: 'Secret', path: '/repos/secret', isGit: true });
@@ -101,12 +106,18 @@ async function computer(service: FakeHeldService, keys: AccountKeys, me: Machine
     keptOff: () => ['secret'],
     headsRead: () => false,
     settleMs: opts.settleMs ?? 60_000,
+    // No real timer: a test runs what was asked for later by hand.
+    later: (ms, run) => {
+      const entry = { ms, run };
+      later.push(entry);
+      return () => void later.splice(later.indexOf(entry), 1);
+    },
     ...(opts.clock ? { now: opts.clock } : {}),
   });
   closing.push(() => sync.close());
   const pins = async () => (await ws.pinsState()).pins.map((p) => `${p.kind}:${p.id}`);
   const session = async (id: string) => (await ws.state()).sessions.find((s) => s.id === id)!;
-  return { ws, sync, pins, session, colours, dismissed, offline: (off: boolean) => (online = !off) };
+  return { ws, sync, pins, session, colours, dismissed, later, offline: (off: boolean) => (online = !off) };
 }
 
 const records = (service: FakeHeldService, keys: AccountKeys) => {
@@ -395,6 +406,431 @@ describe('the arrangement, across the account (Matt, 2026-11-29: "one account, o
     await ws.tagSession('s1', 'x');
     await sync.run();
     expect(calls).not.toHaveBeenCalled();
+    expect(await ws.arrangement.book()).toBeNull();
+  });
+});
+
+// A session's archive is a field of the arrangement (issue 123). The Mac mini runs `top`, with `child` delegated under
+// it; the laptop archives and restores them with nothing asked of the Mac mini (`archiveElsewhere`), and the Mac mini
+// carries it out when it next reads the account, as the user's own archive would, or sets it back with the reason. One
+// clock for both computers, every pass run by hand, no timer.
+describe('a session’s archive, across the account (issue 123)', () => {
+  const FIELD = 's|top|archived';
+
+  /** The runtime's archive as `SessionRuntime.archiveSession` does it: the plan (refused while one is working), each archive script, the write. */
+  function carrier(ws: Workspace, script: { fails: string | null; throws?: Error; restoreFails?: boolean } = { fails: null }): ArchiveCarrier {
+    return {
+      async archive(id, agreed) {
+        if (script.throws) throw script.throws;
+        const { ids } = await ws.archivePlan(id);
+        if (agreed && ids.some((each) => !agreed.includes(each))) throw new Refused(MORE_UNDER_IT);
+        if (script.fails) return { reason: script.fails };
+        await ws.setArchived('session', id, true, { only: ids });
+        return null;
+      },
+      async restore(id) {
+        if (script.restoreFails) throw new Error('disk full');
+        await ws.setArchived('session', id, false);
+      },
+    };
+  }
+
+  async function setUp() {
+    let t = 1000;
+    const clock = () => t;
+    const { service, keys } = await account();
+    const mini = await computer(service, keys, MINI, 'shop-mini', { own: 'top', clock });
+    const laptop = await computer(service, keys, LAPTOP, 'shop-laptop', { own: 'lap', clock });
+    await mini.ws.setState('top', 'done');
+    const delegated = async () => {
+      const { children } = await mini.ws.delegate('top', [{ projectId: 'shop-mini', brief: 'Child' }]);
+      await mini.ws.setState(children[0]!.id, 'done');
+      return children[0]!.id;
+    };
+    const child = await delegated();
+    const script: { fails: string | null; throws?: Error; restoreFails?: boolean } = { fails: null };
+    mini.ws.arrangement.attachArchives(carrier(mini.ws, script));
+    const refusals: ArchiveRefusal[] = [];
+    mini.ws.arrangement.onArchiveRefused((list) => refusals.push(...list));
+    t = 2000;
+    await both(mini, laptop);
+    const at = (ms: number) => void (t = ms);
+    /** Archives or restores from the laptop, the Mac mini away, and the laptop's pass sends it. */
+    const fromLaptop = async (id: string, on: boolean) => {
+      mini.offline(true);
+      await archiveElsewhere(laptop.ws, id, on);
+      await laptop.sync.run();
+      mini.offline(false);
+    };
+    const archived = async () => (await mini.ws.state()).archived.sessions.map((s) => s.id).sort();
+    const field = async (c: { ws: Workspace }, key = FIELD) => (await c.ws.arrangement.book())?.[key];
+    return { service, keys, mini, laptop, child, delegated, script, refusals, at, fromLaptop, archived, field };
+  }
+
+  it('archived from the laptop while the Mac mini is away: it reads the account and archives it there, with the sessions under it', async () => {
+    const { mini, laptop, child, at, fromLaptop, archived, field } = await setUp();
+    at(3000);
+    await fromLaptop('top', true);
+    expect(await archived()).toEqual([]);
+    at(4000);
+    await mini.sync.run();
+    expect(await archived()).toEqual([child, 'top'].sort());
+    expect((await mini.ws.archivedWith()).get(child)).toBe('top');
+    // What it did is what the account said: nothing new is stamped, and the field is the laptop's.
+    expect(await field(mini)).toEqual([3000, true]);
+    at(5000);
+    await mini.sync.run();
+    await laptop.sync.run();
+    expect(await field(mini)).toEqual([3000, true]);
+    expect(await field(laptop)).toEqual([3000, true]);
+  });
+
+  it('restored from the laptop before the Mac mini woke: nothing is archived there', async () => {
+    const { mini, at, fromLaptop, archived, field } = await setUp();
+    at(3000);
+    await fromLaptop('top', true);
+    at(3500);
+    await fromLaptop('top', false);
+    at(4000);
+    await mini.sync.run();
+    expect(await archived()).toEqual([]);
+    expect(await field(mini)).toEqual([3500, null]);
+  });
+
+  it('restored from the laptop after: the Mac mini restores it with exactly what its archive took', async () => {
+    const { mini, child, at, fromLaptop, archived, field } = await setUp();
+    at(2500);
+    await mini.ws.setArchived('session', 'top', true);
+    await mini.sync.run();
+    expect(await archived()).toEqual([child, 'top'].sort());
+    expect(await field(mini)).toEqual([2500, true]);
+    at(3000);
+    await fromLaptop('top', false);
+    at(4000);
+    await mini.sync.run();
+    expect(await archived()).toEqual([]);
+  });
+
+  it('a session under it still working: the Mac mini refuses, and the field is set back everywhere with the reason and the computer', async () => {
+    const { mini, laptop, child, at, fromLaptop, archived, field, refusals } = await setUp();
+    await mini.ws.setState(child, 'running');
+    at(3000);
+    await fromLaptop('top', true);
+    at(4000);
+    await mini.sync.run();
+    expect(await archived()).toEqual([]);
+    const back = { refused: '"Child" is still working. Stop it before archiving.', by: MINI.name };
+    expect(await field(mini)).toEqual([4000, back]);
+    expect(refusals).toEqual([{ sessionId: 'top', title: 'top', reason: back.refused, by: MINI.name, at: 4000 }]);
+    await laptop.sync.run();
+    expect(await field(laptop)).toEqual([4000, back]);
+    // Never stamped again by a later pass of the Mac mini.
+    at(6000);
+    await mini.sync.run();
+    await mini.sync.run(false);
+    expect(await field(mini)).toEqual([4000, back]);
+    expect(refusals).toHaveLength(1);
+    // The later stamp wins: archived again from the laptop once it has finished, it is archived.
+    await mini.ws.setState(child, 'done');
+    at(7000);
+    await fromLaptop('top', true);
+    at(8000);
+    await mini.sync.run();
+    expect(await archived()).toEqual([child, 'top'].sort());
+  });
+
+  it('a failing archive script is a refusal: nothing is archived, and the field is set back with what failed', async () => {
+    const { mini, at, fromLaptop, archived, field, script } = await setUp();
+    script.fails = 'The archive script failed (exit 1). The session was not archived.';
+    at(3000);
+    await fromLaptop('top', true);
+    at(4000);
+    await mini.sync.run();
+    expect(await archived()).toEqual([]);
+    expect(await field(mini)).toEqual([4000, { refused: script.fails, by: MINI.name }]);
+  });
+
+  it('an unexpected failure is set back with a plain reason, never half taken', async () => {
+    const { mini, at, fromLaptop, archived, field, script } = await setUp();
+    script.throws = new Error('disk I/O error at /some/path');
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    at(3000);
+    await fromLaptop('top', true);
+    at(4000);
+    await mini.sync.run();
+    expect(await archived()).toEqual([]);
+    expect(await field(mini)).toEqual([4000, { refused: ARCHIVE_FAILED, by: MINI.name }]);
+    expect(logged).toHaveBeenCalled();
+    logged.mockRestore();
+  });
+
+  it('an archive that does not finish never holds the pass: past the limit it is set back, and if it finishes later that is the later change', async () => {
+    const { mini, laptop, child, at, fromLaptop, archived, field } = await setUp();
+    // The archive scripts hang; the limit is this test's own wait, fired by hand.
+    let finish = () => undefined as void;
+    const hanging = new Promise<void>((resolve) => (finish = resolve));
+    let asked = (_ms: number) => undefined as void;
+    const timerAsked = new Promise<number>((resolve) => (asked = resolve));
+    let fire = () => undefined as void;
+    let running: Promise<null> = Promise.resolve(null);
+    mini.ws.arrangement.attachArchives(
+      {
+        archive(id) {
+          running = (async () => {
+            const { ids } = await mini.ws.archivePlan(id);
+            await hanging;
+            await mini.ws.setArchived('session', id, true, { only: ids });
+            return null;
+          })();
+          return running;
+        },
+        restore: (id) => mini.ws.setArchived('session', id, false),
+      },
+      { timer: (ms) => (asked(ms), { done: new Promise<void>((resolve) => (fire = resolve)), cancel: () => undefined }) },
+    );
+    at(3000);
+    await fromLaptop('top', true);
+    at(4000);
+    const pass = mini.sync.run();
+    expect(await timerAsked).toBe(ARCHIVE_TAKE_LIMIT_MS);
+    at(4000 + ARCHIVE_TAKE_LIMIT_MS);
+    fire();
+    await pass;
+    expect(await archived()).toEqual([]);
+    expect(await field(mini)).toEqual([4000 + ARCHIVE_TAKE_LIMIT_MS, { refused: ARCHIVE_TOO_SLOW, by: MINI.name }]);
+    // It finishes after all: archived here, and the next comparison stamps it as the later change.
+    finish();
+    await running;
+    at(9_000_000);
+    await mini.sync.run();
+    await laptop.sync.run();
+    expect(await archived()).toEqual([child, 'top'].sort());
+    expect(await field(laptop)).toEqual([9_000_000, true]);
+  });
+
+  it('the Mac mini’s own archive after an earlier Restore from the laptop is the later change, and wins', async () => {
+    const { mini, laptop, at, fromLaptop, field } = await setUp();
+    at(3000);
+    await fromLaptop('top', false);
+    await mini.sync.run();
+    at(5000);
+    await mini.ws.setArchived('session', 'top', true);
+    await mini.sync.run();
+    await laptop.sync.run();
+    expect(await field(mini)).toEqual([5000, true]);
+    expect(await field(laptop)).toEqual([5000, true]);
+  });
+
+  it('a child that joined under it since goes along when it is idle', async () => {
+    const { mini, child, delegated, at, fromLaptop, archived } = await setUp();
+    at(3000);
+    await fromLaptop('top', true);
+    const joined = await delegated();
+    at(4000);
+    await mini.sync.run();
+    expect(await archived()).toEqual([child, joined, 'top'].sort());
+  });
+
+  it('a child that joined under it since and is working refuses the whole archive, set back', async () => {
+    const { mini, delegated, at, fromLaptop, archived, field } = await setUp();
+    at(3000);
+    await fromLaptop('top', true);
+    const joined = await delegated();
+    await mini.ws.setState(joined, 'running');
+    at(4000);
+    await mini.sync.run();
+    expect(await archived()).toEqual([]);
+    expect((await field(mini))?.[1]).toMatchObject({ by: MINI.name });
+  });
+
+  it('a child archived on its own stays archived when the top is restored', async () => {
+    const { mini, child, at, fromLaptop, archived } = await setUp();
+    at(2500);
+    await mini.ws.setArchived('session', child, true, { only: [child] });
+    await mini.sync.run();
+    at(3000);
+    await fromLaptop('top', true);
+    at(4000);
+    await mini.sync.run();
+    expect(await archived()).toEqual([child, 'top'].sort());
+    at(5000);
+    await fromLaptop('top', false);
+    at(6000);
+    await mini.sync.run();
+    expect(await archived()).toEqual([child]);
+  });
+
+  it('one under it restored alone from the laptop after the top was archived there: the Mac mini archives the top and keeps that one in sight', async () => {
+    const { mini, child, at, fromLaptop, archived } = await setUp();
+    at(3000);
+    await fromLaptop('top', true);
+    at(3500);
+    await fromLaptop(child, false);
+    at(4000);
+    await mini.sync.run();
+    expect(await archived()).toEqual(['top']);
+  });
+
+  it('an agent’s archive is for the sessions it was agreed for: one more under it there refuses it, set back; exactly those archives, and is not stamped again', async () => {
+    const { mini, laptop, child, refusals, at, archived, field } = await setUp();
+    at(3000);
+    mini.offline(true);
+    await archiveElsewhere(laptop.ws, 'top', true, ['top']);
+    await laptop.sync.run();
+    mini.offline(false);
+    at(4000);
+    await mini.sync.run();
+    expect(await archived()).toEqual([]);
+    expect(await field(mini)).toEqual([4000, { refused: MORE_UNDER_IT, by: 'Mac mini' }]);
+    expect(refusals.map((r) => r.reason)).toEqual([MORE_UNDER_IT]);
+    at(5000);
+    mini.offline(true);
+    await laptop.sync.run();
+    await archiveElsewhere(laptop.ws, 'top', true, ['top', child]);
+    await laptop.sync.run();
+    mini.offline(false);
+    at(6000);
+    await mini.sync.run();
+    expect(await archived()).toEqual([child, 'top'].sort());
+    at(7000);
+    await mini.sync.run();
+    expect(await field(mini)).toEqual([5000, { agreed: ['top', child] }]);
+  });
+
+  it('an archive agreed for as many sessions as the limit is sent whole; one over it is refused with the limit and the count, and nothing is set', async () => {
+    const { laptop, field } = await setUp();
+    const ids = (n: number) => ['top', ...Array.from({ length: n - 1 }, (_, i) => `under-${i}`)];
+    await expect(archiveElsewhere(laptop.ws, 'top', true, ids(ARCHIVE_AGREED_MAX + 1))).rejects.toThrow(tooManyAgreed(ARCHIVE_AGREED_MAX + 1));
+    expect(await field(laptop)).toBeUndefined();
+    await archiveElsewhere(laptop.ws, 'top', true, ids(ARCHIVE_AGREED_MAX));
+    expect(agreedOf((await field(laptop))![1])).toEqual(ids(ARCHIVE_AGREED_MAX));
+  });
+
+  it('two archives waiting, of a session and of one under it: restoring the top afterwards leaves the one under it archived, its own field kept', async () => {
+    const { mini, child, at, fromLaptop, archived, field } = await setUp();
+    at(3000);
+    await fromLaptop('top', true);
+    at(3100);
+    await fromLaptop(child, true);
+    at(4000);
+    await mini.sync.run();
+    expect(await archived()).toEqual([child, 'top'].sort());
+    expect((await mini.ws.archivedWith()).has(child)).toBe(false);
+    at(5000);
+    await fromLaptop('top', false);
+    at(6000);
+    await mini.sync.run();
+    expect(await archived()).toEqual([child]);
+    at(7000);
+    await mini.sync.run();
+    expect(await field(mini, `s|${child}|archived`)).toEqual([3100, true]);
+  });
+
+  it('a computer that archived a session before it took the account’s archives does not beat a Restore set meanwhile', async () => {
+    const { mini, at, fromLaptop, archived, field, script } = await setUp();
+    // As it was before the update: it carries nothing out, and its book has the session's fields but no archive of it.
+    mini.ws.arrangement.attachArchives(null);
+    const { [ARCHIVES_COMPARED]: _mark, ...before } = (await mini.ws.arrangement.book())!;
+    await mini.ws.arrangement.saveBook(before);
+    at(2500);
+    await mini.ws.setArchived('session', 'top', true);
+    await mini.sync.run();
+    expect(await field(mini)).toBeUndefined();
+    at(3000);
+    await fromLaptop('top', false);
+    // Updated, it compares its archives for the first time, after the Restore was set.
+    at(4000);
+    mini.ws.arrangement.attachArchives(carrier(mini.ws, script));
+    await mini.sync.run();
+    expect(await archived()).toEqual([]);
+    expect(await field(mini)).toEqual([3000, null]);
+  });
+
+  it('a restore that could not be written is not answered with an archive: it stays the account’s and is done on the next pass', async () => {
+    const { mini, laptop, child, script, at, fromLaptop, archived, field } = await setUp();
+    at(2500);
+    await mini.ws.setArchived('session', 'top', true);
+    await mini.sync.run();
+    at(3000);
+    await fromLaptop('top', false);
+    script.restoreFails = true;
+    at(4000);
+    await mini.sync.run();
+    expect(await archived()).toEqual([child, 'top'].sort());
+    expect(await field(mini)).toEqual([2500, true]);
+    at(4500);
+    await laptop.sync.run();
+    expect(await field(laptop)).toEqual([3000, null]);
+    // Nothing else prompts a pass on an idle computer: it asked to be run again, once, after the retry wait.
+    expect(mini.later.map((l) => l.ms)).toEqual([RESTORE_RETRY_MS]);
+    script.restoreFails = false;
+    at(5000);
+    mini.later.shift()!.run();
+    await mini.sync.settled();
+    expect(await archived()).toEqual([]);
+    expect(await field(mini)).toEqual([3000, null]);
+    expect(mini.later).toEqual([]);
+  });
+
+  it('a restore still owed is tried a bounded number of times in a row, and stays owed while the account cannot be read', async () => {
+    const { mini, child, script, at, fromLaptop, archived } = await setUp();
+    at(2500);
+    await mini.ws.setArchived('session', 'top', true);
+    await mini.sync.run();
+    at(3000);
+    await fromLaptop('top', false);
+    script.restoreFails = true;
+    at(4000);
+    await mini.sync.run();
+    for (let i = 1; i < RESTORE_RETRIES_MAX; i++) {
+      expect(mini.later).toHaveLength(1);
+      mini.later.shift()!.run();
+      await mini.sync.settled();
+    }
+    // Used up: it waits for the next reading of the account, where it is still owed.
+    expect(mini.later).toHaveLength(1);
+    mini.later.shift()!.run();
+    await mini.sync.settled();
+    expect(mini.later).toEqual([]);
+    expect(await archived()).toEqual([child, 'top'].sort());
+    script.restoreFails = false;
+    await mini.sync.run();
+    expect(await archived()).toEqual([]);
+  });
+
+  it('a session kept off has no field, and is never archived by the account', async () => {
+    const { service, keys, mini, at } = await setUp();
+    at(3000);
+    await mini.ws.setState('hidden', 'done');
+    await mini.ws.setArchived('session', 'hidden', true);
+    await mini.sync.run();
+    expect(JSON.stringify(opened(service, keys))).not.toContain('hidden');
+    expect((await mini.ws.arrangement.book())?.['s|hidden|archived']).toBeUndefined();
+  });
+
+  it('with no runtime attached nothing is carried out and nothing set back: the field is left as the account has it', async () => {
+    const { mini, laptop, at, archived } = await setUp();
+    at(3000);
+    await archiveElsewhere(mini.ws, 'lap', true);
+    await mini.sync.run();
+    at(4000);
+    await laptop.sync.run();
+    at(5000);
+    await laptop.sync.run();
+    expect((await laptop.ws.state()).archived.sessions.map((s) => s.id)).toEqual([]);
+    expect((await laptop.ws.arrangement.book())?.['s|lap|archived']).toEqual([3000, true]);
+    expect(await archived()).toEqual([]);
+  });
+
+  it('with no account nothing is stamped, archived or set back', async () => {
+    const ws = new Workspace(memoryPersistence());
+    await ws.addSession({ id: 's1', title: 's1', agent: 'claude', startedIn: null });
+    await ws.setState('s1', 'done');
+    ws.arrangement.attachArchives(carrier(ws));
+    const sync = new ArrangementSync({ source: arrangementSource(ws), api: () => null, key: () => null, keyFor: () => Buffer.alloc(32), desk: () => null, machines: () => [], keptOff: () => [], headsRead: () => true, settleMs: 0 });
+    closing.push(() => sync.close());
+    await ws.setArchived('session', 's1', true);
+    await sync.run();
     expect(await ws.arrangement.book()).toBeNull();
   });
 });

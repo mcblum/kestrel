@@ -2,8 +2,8 @@
 // orchestrator is the boss and should be able to rename things / compact / tweak"). Each is the user's own action, by
 // the function the window's button calls, done to one of the caller's own sessions (`archiveScope`, as for
 // `archive_session` and `stop_session`); any other is refused with the reason and no card. A session on another
-// computer of the account is reached as the window reaches it: its title through the account's arrangement (nothing
-// asked of that computer), the rest by the same desk-only operation the window sends, carrying who asked (`by`), so
+// computer of the account is reached as the window reaches it: its title and its archive through the account's
+// arrangement (nothing asked of that computer), the rest by the same desk-only operation the window sends, carrying who asked (`by`), so
 // that computer does it with the same function and leaves the line saying who did it. The rules and the words are in
 // shared/session-controls.ts.
 import type { Session, SessionView } from './model.ts';
@@ -15,7 +15,9 @@ import type { ElsewhereDelegation } from './delegate-elsewhere/delegate.ts';
 import { checkAgentTitle } from './shared/agent-title.ts';
 import { sessionField } from './shared/account-arrangement.ts';
 import { notReached } from './shared/delegate-elsewhere.ts';
-import { archiveScope } from './shared/session-archive.ts';
+import { archiveScope, restoredLine as backInTheSidebar } from './shared/session-archive.ts';
+import { archiveElsewhere, archivesOnAccount } from './arrange-elsewhere.ts';
+import { restoredOnAccountTold } from './shared/archive-refusal.ts';
 import type { Machine } from './shared/machines.ts';
 import {
   backgroundStoppedLine,
@@ -82,9 +84,23 @@ export class SessionControls {
   async restore(caller: Session, a: { session?: string; reason?: string }): Promise<ToolResult> {
     const reason = this.reasonOf(a.reason);
     const target = await this.target(caller.id, a.session, 'restore', { archived: true });
+    if (target.machine && (await archivesOnAccount(this.ws, target.id))) return this.restoreOnAccount(caller, { ...target, machine: target.machine });
     if (target.machine) await this.there('restore_session', target, 'session.archive', { sessionId: target.id, archived: false, by: by(caller), ...(reason ? { reason } : {}) });
     else await this.restoreFor(target.id, by(caller), reason);
     return { text: `Restored "${target.title}" (${target.id})${target.machine ? ` on ${target.machine.name}` : ''}, with the sessions its archive took along. It is back in the user's sidebar; nothing was started.` };
+  }
+
+  /**
+   * restore_session for a session another computer runs whose archive is the account's (issue 123): the account's archive
+   * field set back to not archived, here, as the window's Restore does it; that computer carries it out when it next reads
+   * the account. The line is left in the caller's conversation, as nothing can be written into that session from here. Not
+   * refused when this computer draws it in sight: what it holds of that computer may be behind, and "not archived" is
+   * always a value the account may say.
+   */
+  private async restoreOnAccount(caller: Session, target: Target & { machine: Machine }): Promise<ToolResult> {
+    await archiveElsewhere(this.ws, target.id, false);
+    this.rt.notice(caller.id, backInTheSidebar(target.title, false), 'info');
+    return { text: restoredOnAccountTold(target.title, target.id, target.machine.name) };
   }
 
   async compact(caller: Session, a: { session?: string }): Promise<ToolResult> {

@@ -94,6 +94,7 @@ import { moveKind } from './suggestions/move-kind.ts';
 import { moveFailed } from './shared/session-move.ts';
 import { ARCHIVE_KIND, archiveKind } from './suggestions/archive-kind.ts';
 import { archiveSessionKind } from './suggestions/archive-session-kind.ts';
+import { archiveElsewhere, archivesOnAccount } from './arrange-elsewhere.ts';
 import { importedFileKind, importedProjectKind, type ImportedKindDeps } from './suggestions/imported-kinds.ts';
 import { importedSortTools, type ImportedSortTools } from './import/sort-tools.ts';
 import { createProject } from './project-store.ts';
@@ -445,11 +446,14 @@ export class SessionRuntime implements McpSessions {
         importedFileKind(this.importedKindDeps(workspace)),
         importedProjectKind(this.importedKindDeps(workspace)),
         archiveSessionKind({
+          // A session another computer runs whose archive is the account's (issue 123): its field set, that computer
+          // carries it out (arrange-elsewhere.ts); Undo sets it back the same way.
           archive: async (id, agreed) => {
+            if (await archivesOnAccount(workspace, id)) return archiveElsewhere(workspace, id, true, agreed);
             const failure = await this.archiveSession(id, false, agreed);
             if (failure) throw new Refused(failure.reason);
           },
-          restore: (id) => workspace.setArchived('session', id, false),
+          restore: async (id) => ((await archivesOnAccount(workspace, id)) ? archiveElsewhere(workspace, id, false) : workspace.setArchived('session', id, false)),
         }),
         requestKind({
           send: (id, text) => this.reply(id, text),

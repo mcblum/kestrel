@@ -261,6 +261,9 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
     colours: { current: () => runtime.colours.current(), take: async (next) => void (await runtime.colours.take(next)), onChange: (listener) => runtime.colours.onChange((_c, own) => own && listener()) },
     dismissed: { current: async () => reviewRequests.dismissedNow(), take: async (next) => reviewRequests.takeDismissed(next), onChange: (listener) => reviewRequests.onDismiss(listener) },
   });
+  // A session's archive is the account's (issue 123): when the account archives or restores one of this computer's
+  // sessions, it is carried out by the user's own archive (its plan and archive scripts, never skipped) and restore.
+  workspace.arrangement.attachArchives({ archive: (id, agreed) => runtime.archiveSession(id, false, agreed), restore: (id) => workspace.setArchived('session', id, false) });
   // Settings → Git → Review requests: off, listed, or started on their own, and in which projects.
   const reviewPrefs = runtime.reviewPrefs;
   let reviewSettings = await reviewPrefs.current();

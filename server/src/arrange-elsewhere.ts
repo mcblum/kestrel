@@ -10,9 +10,11 @@
 //   POST   /api/sessions/:id/move        { groupId }    into a group, or none; 200 { moved }
 import type { SessionView, WorkspaceState } from './model.ts';
 import { sessionField } from './shared/account-arrangement.ts';
+import { ARCHIVE_AGREED_MAX, archivedField, archivedValue, tooManyAgreed } from './shared/account-archive.ts';
 import { addTag, parseTag, removeTag } from './shared/tags.ts';
 import { joinRefusal } from './shared/project-groups.ts';
 import { decodedSegment } from './request-fields.ts';
+import { Refused } from './refused.ts';
 import type { Workspace } from './workspace.ts';
 
 export type ArrangeAnswer = { status: number; body?: unknown };
@@ -29,6 +31,32 @@ function movingWith(id: string, state: WorkspaceState): string[] {
     for (const l of state.links) if (l.parentId === out[i] && l.kind === 'delegate' && byId.get(l.childId)?.runsOn && (byId.get(l.childId)?.groupId ?? null) === group && !out.includes(l.childId)) out.push(l.childId);
   }
   return out;
+}
+
+/**
+ * Archives or restores a session another computer runs, here (issue 123): its archive field set, stamped now. Every device
+ * draws it so at once, and that computer carries it out when it next reads the account, or sets it back with the reason.
+ * Refuses nothing itself: whoever calls it says what may be archived. Only with an account (a book).
+ */
+export function archiveElsewhere(workspace: Pick<Workspace, 'arrangement'>, sessionId: string, on: boolean, agreed?: readonly string[]): Promise<void> {
+  // `agreed`: an agent's archive is for exactly the sessions its rule and its card named; that computer refuses more.
+  // A list past the limit is refused here with the reason, never sent shortened.
+  const asked = new Set(agreed ?? []).size;
+  if (on && asked > ARCHIVE_AGREED_MAX) return Promise.reject(new Refused(tooManyAgreed(asked)));
+  return workspace.arrangement.setElsewhere({ [archivedField(sessionId)]: on ? archivedValue(agreed) : null });
+}
+
+/**
+ * Whether a session's archive is the account's from here (issue 123), so it is set with `archiveElsewhere` and nothing is
+ * asked of its computer: it runs on another computer and its head is held here. A session of a project kept off Kestrel
+ * Connect there publishes no head (only a link this computer made names it), and with no account no head is held, so
+ * either is asked of its computer directly, as before. A session just started there and not yet answered has the head
+ * this computer made for it, so its archive is the account's too; its computer takes it once it has made the session.
+ */
+export async function archivesOnAccount(workspace: Pick<Workspace, 'state' | 'account'>, sessionId: string): Promise<boolean> {
+  const [state, heads] = await Promise.all([workspace.state(), workspace.account.heads()]);
+  if (state.sessions.some((s) => s.id === sessionId) || state.archived.sessions.some((s) => s.id === sessionId)) return false;
+  return heads.some((h) => h.id === sessionId);
 }
 
 /** The answer to an arranging route for a session another computer runs, or null when the route is not one. */

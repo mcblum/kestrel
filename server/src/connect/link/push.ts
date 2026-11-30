@@ -82,9 +82,11 @@ function cardOf(sessionId: string, input: InputCard): PushCard | null {
 export function pushSource(workspace: Workspace, runtime: SessionRuntime, reviewRequests: ReviewRequestStore | null, tickets: TicketStore | null, pullRequests: PullRequestStore | null = null): PushSource {
   return {
     async now() {
-      const state = await workspace.state();
+      // This computer's own sessions as the view draws them, so each carries an archive its computer set back (issue
+      // 123): another computer's are that computer's to push, so a phone hears each once.
+      const [state, view] = await Promise.all([workspace.state(), workspace.view()]);
       return {
-        sessions: state.sessions,
+        sessions: view === state ? state.sessions : view.sessions.filter((s) => !s.runsOn),
         links: state.links,
         pullRequests: new Map(Object.entries(pullRequests?.all() ?? {})),
         attention: await runtime.gitPrefs.attention(),

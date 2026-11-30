@@ -17,10 +17,16 @@
 //   the writer the service names. Opening it at all proves the key.
 // - What is kept off Kestrel Connect never travels (`sendable`, `accountNames`), and a field of a session that is
 //   nowhere is dropped once the other computers' sessions have been read in this run.
+// - A session's archive is a field too (issue 123, shared/account-archive.ts). The account's archives and restores of
+//   this computer's sessions are carried out inside the pass, after the merge and before the book is kept
+//   (`takeArchives`), so no comparison runs between the account's intent arriving and it being carried out; one that
+//   cannot be done is set back (`setBack`) and the set-back saved and sent in the same pass.
 import type { SessionView } from '../../model.ts';
+import { archiveActions, archivedField, archiveSetAt, keepArchivedValues, type ArchiveAction, type ArchiveRefusal } from '../../shared/account-archive.ts';
+import { asSetBack, keepSetBacks, setBack } from '../../shared/arrangement-setback.ts';
 import { accountNames, arrangementPlan, emptyPlan, fieldsOfLocal, ownsField, sendable, setAtOf, withoutGone, type AccountNames, type ArrangementPlaces, type LocalArrangement } from '../../shared/account-arrangement.ts';
 import { fieldsOfPins, isPinField, pinsOfFields, renamePins, samePins, withShared, type PinsState } from '../../shared/account-pins.ts';
-import { ARRANGEMENT_LIST, arrangementLabel, arrangementRecordOf, asArrangementRecord, boundFields, keepFields, mergeFields, sameFields, stampChanges, type Fields } from '../../shared/arrangement.ts';
+import { ARRANGEMENT_LIST, BEFORE_THE_ACCOUNT, arrangementLabel, arrangementRecordOf, asArrangementRecord, boundFields, keepFields, mergeFields, sameFields, stampChanges, type Fields } from '../../shared/arrangement.ts';
 import type { Machine } from '../../shared/machines.ts';
 import { projectOfSession } from '../../shared/project-groups.ts';
 import type { Workspace } from '../../workspace.ts';
@@ -41,6 +47,10 @@ export interface ArrangementHome {
   local(): Promise<LocalArrangement>;
   take(plan: ReturnType<typeof arrangementPlan>): Promise<void>;
   onOwnChange(listener: () => void): () => void;
+  /** Carries out archives and restores of this computer's sessions (arrangement-store.ts); the archives not done, or null when nothing here can. */
+  takeArchives?(actions: readonly ArchiveAction[]): Promise<{ id: string; title: string; reason: string; restore?: true }[] | null>;
+  /** Told the archives set back in a pass. */
+  archiveRefused?(refusals: readonly ArchiveRefusal[]): void;
 }
 
 /** What of the workspace this reads and writes, so a test can stand in for it. */
@@ -75,6 +85,13 @@ export function arrangementSource(workspace: Workspace): ArrangementSource {
   };
 }
 
+/** An archive not done, as its set-back says it on the account. */
+function refusalOf(notDone: { id: string; title: string }, fields: Fields): ArchiveRefusal {
+  const [at, value] = fields[archivedField(notDone.id)]!;
+  const back = asSetBack(value)!;
+  return { sessionId: notDone.id, title: notDone.title, reason: back.refused, by: back.by, at };
+}
+
 /** This computer's pins as they travel: renamed to the account's names, without what stays here. */
 export const travellingPins = (state: PinsState, names: AccountNames): PinsState => renamePins(state, names.pin);
 
@@ -100,7 +117,19 @@ export interface ArrangementSyncDeps {
   headsRead(): boolean;
   now?(): number;
   settleMs?: number;
+  /** Calls `run` after `ms`, and returns how to call it off; a test gives its own, so no real timer runs. */
+  later?(ms: number, run: () => void): () => void;
 }
+
+/** How long after a restore could not be written it is tried again, and how many times in a row. */
+export const RESTORE_RETRY_MS = 30_000;
+export const RESTORE_RETRIES_MAX = 5;
+
+const realLater = (ms: number, run: () => void): (() => void) => {
+  const handle = setTimeout(run, ms);
+  handle.unref?.();
+  return () => clearTimeout(handle);
+};
 
 export class ArrangementSync {
   private running: Promise<void> | null = null;
@@ -114,6 +143,10 @@ export class ArrangementSync {
   private mark: { scope: string; seq: number; at: number; members: string[] } | null = null;
   /** A service from before the change feed refuses a listed record: not tried again this run. */
   private refused = false;
+  /** A restore the account asked for could not be written here: the next pass reads the account whole and tries again. */
+  private rereadOwed = false;
+  private retries = 0;
+  private cancelRetry: (() => void) | null = null;
   private readonly offs: (() => void)[];
 
   constructor(private readonly deps: ArrangementSyncDeps) {
@@ -125,6 +158,24 @@ export class ArrangementSync {
   /** Reads and writes now: the link came up, the service said something changed, the account's devices changed. */
   kick(): void {
     if (!this.closed) void this.run(true);
+  }
+
+  /**
+   * A restore the account asked for is still owed (it could not be written, or the account could not be read since):
+   * tried again after `RESTORE_RETRY_MS`, at most `RESTORE_RETRIES_MAX` times in a row, with nothing else to prompt a
+   * pass on an idle computer. Past that it waits for the next reading of the account.
+   */
+  private retryOwed(): void {
+    if (!this.rereadOwed) {
+      this.retries = 0;
+      return;
+    }
+    if (this.closed || this.cancelRetry || this.retries >= RESTORE_RETRIES_MAX) return;
+    this.retries += 1;
+    this.cancelRetry = (this.deps.later ?? realLater)(RESTORE_RETRY_MS, () => {
+      this.cancelRetry = null;
+      if (!this.closed) void this.run(true);
+    });
   }
 
   private schedule(): void {
@@ -146,6 +197,7 @@ export class ArrangementSync {
       .catch((error: unknown) => console.error(`[kestrel] could not share the arrangement with the account: ${message(error)}`))
       .finally(() => {
         this.running = null;
+        this.retryOwed();
         const again = this.again;
         this.again = null;
         if (again && !this.closed) void this.run(again.read);
@@ -166,7 +218,11 @@ export class ArrangementSync {
     const { home } = this.deps.source;
     const names = accountNames(await this.deps.source.places(), desk.id, this.deps.keptOff());
     const [stored, local] = await Promise.all([home.book(), home.local()]);
-    const book = stampChanges(stored ?? {}, fieldsOfLocal(local, names), (k) => ownsField(k, local, names), this.now(), setAtOf(local, stored));
+    // A set-back already says this computer has not archived it: compared as it is, never stamped over with a clear.
+    // And an archive this computer has had since before it took the account's archives is stamped as from before the
+    // account (`archiveSetAt`), so a Restore set meanwhile on another device is not beaten by an archive older than it.
+    const current = keepArchivedValues(keepSetBacks(fieldsOfLocal(local, names), stored), stored);
+    const book = stampChanges(stored ?? {}, current, (k) => ownsField(k, local, names), this.now(), archiveSetAt(stored, BEFORE_THE_ACCOUNT, setAtOf(local, stored)));
     const api = this.refused ? null : this.deps.api();
     const tag = (label: string) => tagOf(key.idKey, label);
     const scope = `${desk.id}|${tag('scope')}`;
@@ -178,19 +234,36 @@ export class ArrangementSync {
       if (book !== stored) await home.saveBook(book, stored);
       return;
     }
-    const mustRead = read || this.sent?.scope !== scope;
+    const mustRead = read || this.rereadOwed || this.sent?.scope !== scope;
     // Nothing new here (another computer's session arranged here is in the book already) and no reason to read.
     if (!mustRead && book === stored && sameFields(this.sent!.fields, keepFields(mergeFields([book, ownPins]), (k, s) => sendable(k, s, names)))) return;
     try {
+      // A restore not written last time is still the account's: every record is read again, so it is tried again.
+      if (this.rereadOwed) this.mark = null;
       const records = mustRead ? await this.read(api, desk, scope, list, tag) : [];
+      // Only once the account was read: a read that failed leaves the restore owed.
+      this.rereadOwed = false;
       const known = this.deps.headsRead() ? await this.deps.source.sessions() : null;
-      const merged = boundFields(withoutGone(mergeFields([book, ownPins, ...records]), known));
-      const arranged = keepFields(merged, (k) => !isPinField(k));
+      const combined = boundFields(withoutGone(mergeFields([book, ownPins, ...records]), known));
       // Taken first, then kept as what this computer knows: stopped between the two, the next comparison finds the
       // tables as the account has them and stamps nothing new, where the other way round it would clear a group.
-      const plan = arrangementPlan(arranged, local, names);
+      const accounts = keepFields(combined, (k) => !isPinField(k));
+      const plan = arrangementPlan(accounts, local, names);
       if (!emptyPlan(plan)) await home.take(plan);
+      // The archives that could not be done are set back, stamped now, before anything is kept or sent.
+      const all = await this.takeArchives(plan.archives, accounts, names);
+      const notDone = all.filter((r) => !r.restore);
+      const unrestored = new Set(all.filter((r) => r.restore).map((r) => archivedField(r.id)));
+      const now = this.now();
+      const setBacks = notDone.reduce((fields, r) => setBack(fields, archivedField(r.id), r.reason, desk.name, now), combined);
+      // A restore that could not be written is neither kept nor answered: this computer goes on holding what it has (the
+      // archive, as its book had it), so the next comparison stamps nothing, and the account is read whole again next
+      // time, where the restore still stands and is tried again.
+      const merged = unrestored.size > 0 ? { ...keepFields(setBacks, (k) => !unrestored.has(k)), ...Object.fromEntries([...unrestored].flatMap((k) => (book[k] ? [[k, book[k]]] : []))) } : setBacks;
+      if (unrestored.size > 0) this.rereadOwed = true;
+      const arranged = all.length > 0 ? keepFields(merged, (k) => !isPinField(k)) : accounts;
       if (stored === null || !sameFields(arranged, stored)) await home.saveBook(arranged, stored);
+      if (notDone.length > 0) home.archiveRefused?.(notDone.map((r) => refusalOf(r, merged)));
       const pins = pinsAfter(own, merged, names);
       if (pins) await this.deps.source.pins.takePins(pins);
       await this.write(api, key, desk, scope, list, tag, keepFields(merged, (k, s) => sendable(k, s, names)));
@@ -200,6 +273,22 @@ export class ArrangementSync {
       await home.saveBook(book, stored);
       console.error(`[kestrel] Kestrel Connect does not take a record of the arrangement yet, so each computer keeps its own: ${message(error)}`);
     }
+  }
+
+  /**
+   * The account's archives and restores of this computer's sessions, carried out (`home.takeArchives`); the archives
+   * not done. An archive takes the sessions under it by its own plan, and one of them the account draws restored (a
+   * Restore of it alone, later) is then restored: so once more, restores only.
+   */
+  private async takeArchives(actions: readonly ArchiveAction[], arranged: Fields, names: AccountNames): Promise<{ id: string; title: string; reason: string; restore?: true }[]> {
+    const { home } = this.deps.source;
+    if (actions.length === 0 || !home.takeArchives) return [];
+    const notDone = (await home.takeArchives(actions)) ?? [];
+    if (!actions.some((a) => a.on)) return notDone;
+    const local = await home.local();
+    const restores = archiveActions(arranged, local.sessions, names.sessionStays).filter((a) => !a.on);
+    const again = restores.length > 0 ? ((await home.takeArchives(restores)) ?? []) : [];
+    return [...notDone, ...again.filter((r) => r.restore)];
   }
 
   private now(): number {
@@ -252,6 +341,8 @@ export class ArrangementSync {
     this.closed = true;
     for (const off of this.offs) off();
     if (this.timer) clearTimeout(this.timer);
+    this.cancelRetry?.();
+    this.cancelRetry = null;
     await this.running?.catch(() => undefined);
   }
 }

@@ -137,7 +137,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'archive_session',
-        'Archive a Kestrel session: it leaves the user\'s sidebar and is kept, with Undo; nothing is deleted or stopped. Leave out `session` to archive THIS session, which happens when this turn ends: use it when this conversation is finished and nothing is left for the user to read here. A session you started (delegate, handoff) or one in a workstream you lead is archived at once; any other only after the user says yes on a card. A session still working or waiting on the user is not archived (the reason comes back). It never stops, deletes or restores a session.',
+        'Archive a Kestrel session: it leaves the user\'s sidebar and is kept, with Undo; nothing is deleted or stopped. Leave out `session` to archive THIS session, which happens when this turn ends: use it when this conversation is finished and nothing is left for the user to read here. A session you started (delegate, handoff) or one in a workstream you lead is archived at once; any other only after the user says yes on a card. A session still working or waiting on the user is not archived (the reason comes back). A session on another computer of the account is archived on the account at once and that computer carries it out when it next reads the account; if it cannot, it sets it back with the reason and the user is told. It never stops, deletes or restores a session.',
         {
           session: z.string().optional().describe('The id of the session to archive, as session_status gives it. Leave it out for this session.'),
           reason: z.string().optional().describe(`Why, in a few words the user reads beside it (at most ${ARCHIVE_REASON_MAX} characters).`),
@@ -164,7 +164,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'restore_session',
-        'Bring back a session you started, or one in a workstream you lead, that was archived, as the user\'s Restore does: it returns to the sidebar with the sessions its archive took along. Nothing is started; send it work with ask_session. Any other session is refused (tell the user).',
+        'Bring back a session you started, or one in a workstream you lead, that was archived, here or on another computer of the account, as the user\'s Restore does: it returns to the sidebar with the sessions its archive took along (on another computer, on the account at once, and that computer carries it out when it next reads the account). Nothing is started; send it work with ask_session. Any other session is refused (tell the user).',
         {
           session: z.string().describe('The id of the archived session to restore.'),
           reason: z.string().optional().describe(`Why, in a few words the user reads in that session (at most ${CONTROL_REASON_MAX} characters).`),

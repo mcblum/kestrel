@@ -14,6 +14,11 @@ import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 import { makeRepo } from '../test-repo.ts';
 import { until, type Turn } from '../test-agent.ts';
 import type { ToolResult } from '../agents/types.ts';
+import { archivesOnAccount } from '../arrange-elsewhere.ts';
+import { archivedField } from '../shared/account-archive.ts';
+import { archivedOnAccountTold, restoredOnAccountTold } from '../shared/archive-refusal.ts';
+import { ARCHIVE_DECLINED, ARCHIVE_SESSION_KIND, archivedLine, restoredLine } from '../shared/session-archive.ts';
+import { suggestionsIn } from '../shared/suggestions.ts';
 
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 afterEach(closeDesks);
@@ -440,12 +445,77 @@ describe('rename_session, restore_session, compact_session, session_commands and
     expect(conversation(w.mini, s.away)).toContainEqual(expect.objectContaining({ text: `The session "${s.lead.title}" took back the message it had queued.` }));
   });
 
-  it('an archived child there is restored as the user\'s Restore does there, with who and why', async () => {
+  // Archive and restore are the account's (issue 123; Matt, 2026-11-30): set here by the rule checked here, the line in
+  // the caller's conversation, and carried out there when it next reads the account.
+  it('archive_session and restore_session set the account\'s field for a child there, with the line here; it is carried out there', async () => {
     const w = await world();
     const s = await split(w);
     w.mini.fake.hold = false;
     w.mini.fake.turns[0]!.done();
     await until(async () => (await childThere(w.mini, s.away))?.state === 'done', 'its turn ends there');
+    const passes = async () => {
+      for (const desk of [w.laptop, w.mini, w.laptop]) {
+        await desk.desk.arrangement!.run();
+        await desk.desk.arrangement!.settled();
+      }
+    };
+    const archivedThere = async () => (await w.mini.workspace.state()).archived.sessions.some((x) => x.id === s.away);
+
+    const archived = await s.tools().archiveSession({ session: s.away, reason: 'done with it' });
+    expect(archived).toEqual({ text: archivedOnAccountTold('Screenshots', s.away, 'Mac mini') });
+    expect((await w.laptop.workspace.view()).archived.sessions.some((x) => x.id === s.away)).toBe(true);
+    const [line] = suggestionsIn(conversation(w.laptop, s.lead.id)).filter((x) => x.kind === ARCHIVE_SESSION_KIND);
+    expect(line).toMatchObject({ state: 'answered', line: archivedLine('Screenshots', false, 'done with it'), undo: { sessionId: s.away } });
+    await until(async () => {
+      await passes();
+      return archivedThere();
+    }, 'archived there');
+    // Undo on the line is the same field set back: drawn in sight here at once, and restored there at its next read.
+    await w.laptop.runtime.suggestions.undo(s.lead.id, line!.id);
+    expect((await w.laptop.workspace.arrangement.book())?.[archivedField(s.away)]?.[1]).toBeNull();
+    await until(async () => {
+      await passes();
+      return !(await archivedThere());
+    }, 'restored there by the Undo');
+    expect((await s.tools().archiveSession({ session: s.away })).text).toBe(archivedOnAccountTold('Screenshots', s.away, 'Mac mini'));
+    await until(async () => {
+      await passes();
+      return archivedThere();
+    }, 'archived there again');
+
+    const restored = await s.tools().restoreSession({ session: s.away, reason: 'one more shot' });
+    expect(restored).toEqual({ text: restoredOnAccountTold('Screenshots', s.away, 'Mac mini') });
+    expect(conversation(w.laptop, s.lead.id)).toContainEqual(expect.objectContaining({ notice: 'info', text: restoredLine('Screenshots', false) }));
+    await until(async () => {
+      await passes();
+      return !(await archivedThere());
+    }, 'restored there');
+  });
+
+  it('a session there that is not the caller\'s own is refused restore with no card; one whose archive is not the account\'s is asked of its computer, or refused', async () => {
+    const w = await world();
+    const s = await split(w);
+    // The Docs child on the laptop did not start the screenshots and leads nothing.
+    const docsChild = (await w.laptop.workspace.state()).links.find((l) => l.parentId === s.lead.id && l.kind === 'delegate')!.childId;
+    const other = w.laptop.runtime.delegation.hostFor(docsChild);
+    expect(await other.restoreSession({ session: s.away })).toMatchObject({ isError: true, text: expect.stringMatching(/is not one of your sessions/) });
+    expect((await w.laptop.workspace.arrangement.book())?.[archivedField(s.away)]).toBeUndefined();
+    // archive_session asks the user on the card the local rule shows, naming it; a no sets nothing.
+    const asking = other.archiveSession({ session: s.away, reason: 'a duplicate' });
+    const card = () => w.laptop.runtime.overlay(docsChild)?.messages.map((m) => m.input).find((i) => i && !i.resolved);
+    await until(() => card() !== undefined, 'the card');
+    expect(card()).toMatchObject({ title: 'Archive “Screenshots”?' });
+    await w.laptop.runtime.answer(docsChild, card()!.id, { optionId: 'deny' });
+    expect((await asking).text).toBe(ARCHIVE_DECLINED);
+    expect((await w.laptop.workspace.arrangement.book())?.[archivedField(s.away)]).toBeUndefined();
+
+    // No head here (its project kept off there): archive_session says why; restore_session asks that computer, as before.
+    w.mini.fake.hold = false;
+    w.mini.fake.turns[0]!.done();
+    await until(async () => (await childThere(w.mini, s.away))?.state === 'done', 'its turn ends there');
+    await w.laptop.workspace.account.apply({ heads: [], gone: [s.away], members: [w.mini.id(), w.laptop.id()], whole: false, mark: null });
+    expect(await archivesOnAccount(w.laptop.workspace, s.away)).toBe(false);
+    expect(await s.tools().archiveSession({ session: s.away })).toMatchObject({ isError: true, text: expect.stringContaining('kept off Kestrel Connect there') });
     await w.mini.workspace.setArchived('session', s.away, true);
     const r = await s.tools().restoreSession({ session: s.away, reason: 'one more shot' });
     expect(r.text).toMatch(/^Restored "Screenshots" \(.+\) on Mac mini/);
@@ -468,11 +538,13 @@ describe('rename_session, restore_session, compact_session, session_commands and
     const s = await split(w);
     const port = w.laptop.runtime.elsewhere!;
     w.laptop.runtime.useElsewhere({ ...port, ask: async () => ({ ok: false, reached: false, reason: 'Mac mini did not answer.' }) });
-    const results = [await s.tools().compactSession({ session: s.away }), await s.tools().restoreSession({ session: s.away }), await s.tools().sessionCommands({ session: s.away, action: 'list' }), await s.tools().takeBackMessages({ session: s.away })];
+    const results = [await s.tools().compactSession({ session: s.away }), await s.tools().sessionCommands({ session: s.away, action: 'list' }), await s.tools().takeBackMessages({ session: s.away })];
     for (const r of results) {
       expect(r.isError).toBe(true);
-      expect(r.text).toMatch(/^"Screenshots" runs on Mac mini, which did not take (compact_session|restore_session|session_commands|take_back_messages): Mac mini did not answer\. Nothing was sent or kept to send later\./);
+      expect(r.text).toMatch(/^"Screenshots" runs on Mac mini, which did not take (compact_session|session_commands|take_back_messages): Mac mini did not answer\. Nothing was sent or kept to send later\./);
     }
+    // A restore is the account's: set here, and that computer carries it out when it can (issue 123).
+    expect((await s.tools().restoreSession({ session: s.away })).isError).toBeUndefined();
     expect((await w.laptop.workspace.elsewhere()).outbox).toEqual([]);
   });
 });

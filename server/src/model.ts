@@ -313,6 +313,19 @@ export interface SessionView extends Session {
   request: PullRequestState | null;
   /** Its Autopilot (shared/autopilot.ts), on or stopped; absent when it was never turned on. */
   autopilot?: AutopilotRecord;
+  /**
+   * The account's archive of it set back by the computer it runs on (issue 123; shared/archive-refusal.ts): why, which
+   * computer, and the set-back's stamp. Present while its archive field is a set-back; on the view only.
+   */
+  archiveRefused?: ArchiveRefused;
+}
+
+/** An archive set back, as a session's view carries it (shared/archive-refusal.ts). */
+export interface ArchiveRefused {
+  reason: string;
+  /** The computer that could not archive it, as the set-back names it. */
+  by: string;
+  at: number;
 }
 
 /** Something the user pinned to the top of the sidebar. */

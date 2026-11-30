@@ -3,6 +3,7 @@
 // definition for the dispatcher's reads, its pushes and the held records. Pure.
 import type { SidebarOrders } from './account-arrangement.ts';
 import type { ColourSettings } from './colours.ts';
+import type { AccountArchiveView } from './archive-refusal.ts';
 import { broughtInByLead, type BroughtInRequests, type BroughtInState } from './brought-in-requests.ts';
 import type { SessionView, WorkspaceState } from '../model.ts';
 import type { PullRequestLookup } from './details.ts';
@@ -31,6 +32,8 @@ export type StateAnswer = WorkspaceState & {
   orders?: SidebarOrders;
   /** Settings → Colours, the account's. Absent from a desk older than them. */
   colours?: ColourSettings;
+  /** The account's archives of other computers' sessions and every set-back held (issue 123). Absent from a desk older than them. */
+  accountArchive?: AccountArchiveView;
 };
 
 export function reviewsAnswer(view: ReviewRequestsView, mode: ReviewMode): ReviewsAnswer {

@@ -407,6 +407,33 @@ describe('what is sent, and when', () => {
     expect(s.counts.passes).toBe(passes + 1);
   });
 
+  it('says in an archived head which archive took it along, only when that session is published too (issue 123)', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    const prefs: HeldPrefs = { ...DEFAULT_HELD_PREFS, keptOff: ['p2'] };
+    const s = stubSource({ sessions: [{ id: 'top', project: 'p1', messages: msgs(1) }, { id: 'child', project: 'p1', messages: msgs(1) }, { id: 'under-secret', project: 'p1', messages: msgs(1) }, { id: 'secret', project: 'p2', messages: msgs(1) }, { id: 'alone', project: 'p1', messages: msgs(1) }] });
+    // Everything archived: `child` went along with `top`, `under-secret` with `secret` (kept off), `alone` by itself.
+    const source: HeldSource = {
+      ...s.source,
+      state: async () => {
+        const state = await s.source.state();
+        // `alone` is out of sight with its archived group.
+        const sessions = state.sessions.map((each) => (each.id === 'alone' ? { ...each, groupId: 'g-off' } : each));
+        return { ...state, sessions: [], archived: { ...state.archived, sessions, groups: [{ id: 'g-off', name: 'Old', auto: false, createdAt: 1 }] } };
+      },
+      archivedWith: async () => new Map([['child', 'top'], ['under-secret', 'secret']]),
+    };
+    await uploader(service, keys, source, { prefs: () => prefs }).run();
+    const head = (id: string) => opened(service, keys, `head|${id}`).session;
+    expect(head('child')).toMatchObject({ archived: true, archivedWith: 'top' });
+    expect(head('top')).not.toHaveProperty('archivedWith');
+    expect(head('alone')).not.toHaveProperty('archivedWith');
+    expect(head('alone')).toMatchObject({ archived: true, archivedWithContainer: true });
+    expect(head('top')).not.toHaveProperty('archivedWithContainer');
+    expect(head('under-secret')).toMatchObject({ archived: true });
+    expect(head('under-secret')).not.toHaveProperty('archivedWith');
+  });
+
   it('says in each head how the session was started and its workstream, naming only sessions whose heads are published (issue 83)', async () => {
     const service = new FakeHeldService();
     const keys = await openKeys(service);

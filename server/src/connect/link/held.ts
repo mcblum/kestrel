@@ -72,6 +72,8 @@ export interface HeldSource {
   reply(sessionId: string, text: string, files: { name: string; mediaType: string; data: Buffer }[], draftId: string): Promise<void>;
   /** The Code reviews and Tickets lists, as a phone reads them (`connect/lists.ts`). */
   lists: ConnectLists;
+  /** Who took each archived session along: session id -> the top session whose archive took it (shared/archive.ts); none when left out. */
+  archivedWith?(): Promise<ReadonlyMap<string, string>>;
   /** The repository keys of a project (repo-keys.ts), for its sessions' heads; none when left out. */
   repos?(projectId: string): Promise<string[]>;
   /** Each git folder's `origin` key by path (repo-keys.ts), for the project's record; none when left out. */
@@ -86,6 +88,7 @@ export function heldSource(workspace: Workspace, runtime: SessionRuntime, lists:
   return {
     lists,
     state: () => workspace.state(),
+    archivedWith: () => workspace.archivedWith(),
     async messages(sessionId) {
       const overlay = runtime.overlay(sessionId);
       if (overlay) return overlay.messages;
@@ -394,7 +397,18 @@ export class HeldConversations {
     // A head names another session (the one that started it, its workstream's) only when that session's head is published too.
     const published = new Set([...wantNow, ...archivedNow].map((s) => s.id));
     const entries = await this.entries(state, wantNow, published);
-    const archivedHeads = (await this.entries(state, archivedNow, published)).sessions.map(({ contextNote: _note, marks: _marks, ...head }) => ({ ...head, context: null, messages: 0, chunks: 0, archived: true as const }));
+    // One archived along with another says which, when that one is published too, so a Restore of it from another device draws them back together.
+    const withTop = (await this.deps.source.archivedWith?.()) ?? new Map<string, string>();
+    // Out of sight with an archived group or project, whether or not it is archived itself too (workspace-derive.ts).
+    const groupsOff = new Set((state.archived.groups ?? []).map((g) => g.id));
+    const projectsOff = new Set((state.archived.projects ?? []).map((p) => p.id));
+    const inContainer = new Set(archivedNow.filter((s) => (s.groupId != null && groupsOff.has(s.groupId)) || projectsOff.has(s.filing?.projectId ?? s.startedIn ?? '')).map((s) => s.id));
+    const archivedHeads = (await this.entries(state, archivedNow, published)).sessions.map(({ contextNote: _note, marks: _marks, ...head }) => {
+      const top = withTop.get(head.id);
+      // Out of sight with its archived project or group only: said, so a field of the session never draws it back elsewhere.
+      const withContainer = inContainer.has(head.id);
+      return { ...head, context: null, messages: 0, chunks: 0, archived: true as const, ...(top && published.has(top) ? { archivedWith: top } : {}), ...(withContainer ? { archivedWithContainer: true as const } : {}) };
+    });
     await this.uploadHeads(api, key, desk, [...entries.sessions, ...archivedHeads], tag);
     await this.uploadIndex(api, key, desk, entries, tag);
     await this.uploadLists(api, key, desk.id, state, wantNow, [...nowOff], tag);

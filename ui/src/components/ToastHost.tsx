@@ -3,6 +3,7 @@
 // it is dismissed. ⌘Z (Ctrl+Z) undoes the newest undoable one, unless the cursor is in something
 // that is typed into, where it is the text's own undo.
 import { useEffect } from 'react';
+import { opener, openSession } from '../route.ts';
 import { X } from 'lucide-react';
 import { actions, useApp } from '../store.ts';
 import { toasts, useToasts } from '../toasts.ts';
@@ -24,8 +25,14 @@ export function ToastHost() {
   return (
     <div className="toast-stack">
       {list.map((toast) => (
-        <div key={toast.id} className="toast note" role="status">
-          <span className="toast-text" title={toast.message}>{toast.message}</span>
+        <div key={toast.id} className={toast.archiveRefusal ? "toast archive-refusal" : "toast note"} role="status">
+          {toast.archiveRefusal ? (
+            <div className="toast-text">
+              <button type="button" className="link-button refusal-title" title={toast.archiveRefusal.title}
+                {...opener((newTab) => openSession(toast.archiveRefusal!.sessionId, newTab))}>{toast.archiveRefusal.title}</button>
+              <div>{toast.message}</div>
+            </div>
+          ) : <span className="toast-text" title={toast.message}>{toast.message}</span>}
           {toast.undo && (
             <button type="button" className="toast-undo" onClick={() => toasts.undo(toast.id)}>
               Undo
