@@ -60,11 +60,16 @@ function holder() {
 function harness() {
   const store = memoryPersistence();
   const holdMoments = holder();
+  let objectiveReads = 0;
   const holdSpend = holder();
   // The store as Bearings sees it: its moments and tally lists can be held, so a view build is still in flight when a pass ends.
   const db = new Proxy(store, {
     get(target, key) {
-      if (key === 'listMoments') return async (limit: number) => holdMoments.pass(await target.listMoments(limit));
+      if (key === 'listMoments') return async (limit: number) => {
+        if (limit === 40) objectiveReads += 1;
+        const rows = await target.listMoments(limit);
+        return limit === Number.MAX_SAFE_INTEGER ? holdMoments.pass(rows) : rows;
+      };
       if (key === 'listSpend') return async (from: string) => holdSpend.pass(await target.listSpend(from));
       const value = Reflect.get(target, key) as unknown;
       return typeof value === 'function' ? value.bind(target) : value;
@@ -84,7 +89,7 @@ function harness() {
     const keys = [...request.input.matchAll(/\[key=([^\]]+)\] agent:/g)].map((m) => m[1]!);
     const key = keys.at(-1)!;
     const quote = byId().get(key)!.text.slice(0, 12);
-    return { text: JSON.stringify({ moments: [{ kind: 'decision', text: `Decided in ${key}.`, quote, ref: { at: key } }] }), tokens };
+    return { text: JSON.stringify({ moments: [{ kind: 'decision', text: `Decided in ${key}.`, objective: `Decide ${key}`, completed: false, quote, ref: { at: key } }] }), tokens };
   };
   const claude = scriptedSideAsk('claude', [(r) => answerFor(r)]);
   const sideAsks: Partial<Record<Agent, SideAsk>> = { claude, codex: codexSideAsk() };
@@ -129,6 +134,7 @@ function harness() {
     db,
     background,
     holdMoments,
+    objectiveReads: () => objectiveReads,
     holdSpend,
     clock,
     sessions,
@@ -229,7 +235,7 @@ describe('Bearings: when a session is read', () => {
     await tick();
     await h.fire();
     expect(h.claude.requests).toHaveLength(2);
-    expect(h.claude.requests[1]!.input).not.toContain('s1-a1');
+    expect(h.claude.requests[1]!.input).not.toContain('[key=s1-a1]');
     expect(h.claude.requests[1]!.input).toContain('s1-a2');
     expect((await h.db.getMoments('s1'))?.moments.map((m) => m.id)).toEqual(['s1:s1-a1:0', 's1:s1-a2:0']);
   });
@@ -517,6 +523,7 @@ describe('Bearings: the view is never older than what is stored', () => {
 
   test('a view build still in flight when a pass ends is not kept or pushed: the stored moments show, with nothing more asked', async () => {
     const h = harness();
+    h.holdMoments.arm();
     const pushed: BearingsView[] = [];
     h.service.onChange((json) => pushed.push(JSON.parse(json) as BearingsView));
     await h.service.setOn(true);
@@ -525,8 +532,8 @@ describe('Bearings: the view is never older than what is stored', () => {
     await h.service.settled();
     await flush();
 
-    // Every view build from here on is held at its moments list, which answers what was stored when it was asked.
-    h.holdMoments.arm();
+    // The cold view started a read before Refresh wrote the first moment.
+    expect(h.holdMoments.count).toBeGreaterThan(0);
     await h.service.refresh();
     await h.service.settled();
     await flush();
@@ -680,6 +687,155 @@ describe('Bearings: routes', () => {
     expect(JSON.parse(stopped!.body as string).status.since).toBe(T0);
     expect(await route(h, 'DELETE', '/api/bearings')).toBeNull();
     expect(await route(h, 'GET', '/api/state')).toBeNull();
+  });
+
+  test('one objective spans source sessions and keeps its hidden state across service restarts', async () => {
+    const h = harness();
+    const objective = 'Ship the staging rollback policy';
+    const ask = scriptedSideAsk('claude', [(request) => {
+      const answer = h.answerFor(request);
+      const { moments } = JSON.parse(answer.text);
+      return { ...answer, text: JSON.stringify({ moments: moments.map((moment: object) => ({
+        ...moment, objective, completed: request.input.includes('[key=a-a1]'),
+      })) }) };
+    }]);
+    h.sideAsks.claude = ask;
+    await h.service.setOn(true);
+    await h.add(sessionOf('a', T0 + 1_000), turn('a', 1, T0 + 500));
+    await h.add(sessionOf('b', T0 + 2_000), turn('b', 1, T0 + 1_500));
+    h.clock.now = T0 + 10 * MINUTE;
+    await h.service.refresh();
+    await h.service.settled();
+
+    const { moments } = await h.view();
+    expect(moments.map((m) => [m.sessionId, m.completed])).toEqual([['b', false], ['a', true]]);
+    const id = moments[0]!.bearingId!;
+    expect(id).toMatch(/^[a-f0-9]{64}$/);
+    expect(moments[1]!.bearingId).toBe(id);
+    expect(ask.requests[1]!.input).toContain(objective);
+    expect(h.objectiveReads()).toBe(1);
+
+    expect((await route(h, 'PUT', '/api/bearings/hidden', { id, hidden: true }))?.status).toBe(200);
+    h.service.close();
+    const restarted = h.make();
+    expect((await h.view(restarted)).hiddenBearings).toEqual([id]);
+    const restored = await bearingsRoute(['api', 'bearings', 'hidden'], 'PUT', async () => ({ id, hidden: false }), new URLSearchParams(), restarted);
+    expect(JSON.parse(restored!.body as string)).toMatchObject({ hiddenBearings: [], moments });
+    restarted.close();
+  });
+
+  test('startup classifies saved history in place and carries legacy hides onto the shared objective', async () => {
+    const h = harness();
+    await h.service.setOn(true);
+    await h.service.settled();
+    const at = T0 - DAY;
+    const rows = [
+      ['followup', 'deferred', 'Check comments on PR #123 after the rollout.'],
+      ['review', 'change', 'Posted a review on PR #123 and asked for comments.'],
+      ['private', 'change', 'Private deployment details.'],
+    ] as const;
+    for (const [sessionId, kind, text] of rows) {
+      await h.add(sessionOf(sessionId, at, sessionId === 'private' ? { startedIn: 'secret-project' } : {}), []);
+      await h.db.putMoments(sessionId, {
+        mark: 'old-answer', through: at, moments: [{
+          id: sessionId + ':saved', session: sessionId, project: null, kind, text, quote: text, at,
+          ref: { at: 'old-answer', from: 'old-question', place: 1 },
+        }],
+      });
+    }
+    h.source.keptOff = ['secret-project'];
+    const legacy = (await h.view()).moments.find((moment) => moment.sessionId === 'review')!;
+    await route(h, 'PUT', '/api/bearings/hidden', { id: legacy.bearingId, hidden: true });
+    h.service.close();
+
+    const ask = scriptedSideAsk('claude', [(request) => {
+      expect(request.instruction).toContain('A posted review is completed');
+      expect(request.input).not.toContain('Private deployment details.');
+      const evidence = JSON.parse(request.input.split('<conversation>')[1]!.split('</conversation>')[0]!);
+      return { tokens: TOKENS, text: JSON.stringify({ moments: evidence.map((row: { index: number; kind: string }) => ({
+        index: row.index, objective: 'Close out the rollout review on PR #123', completed: row.kind === 'change',
+      })) }) };
+    }]);
+    h.sideAsks.claude = ask;
+    const restarted = h.make();
+    h.source.planUsage = {
+      claude: { windows: [{ id: 'five_hour', label: 'Five hours', usedPercent: 85, resetsAt: T0 + MINUTE, order: 0 }], at: T0 },
+    };
+    await restarted.resumeHistory();
+    expect(ask.requests).toHaveLength(0);
+    expect((await h.view(restarted)).status.paused?.kind).toBe('plan');
+    h.source.planUsage = {};
+    await h.fire(restarted);
+    const view = await h.view(restarted);
+    const review = view.moments.find((moment) => moment.sessionId === 'review')!;
+    const followup = view.moments.find((moment) => moment.sessionId === 'followup')!;
+    expect(review).toMatchObject({ id: legacy.id, ref: legacy.ref, completed: true });
+    expect(followup).toMatchObject({ bearingId: review.bearingId, completed: false });
+    expect(view.hiddenBearings).toEqual([review.bearingId]);
+    expect(await h.db.getMoments('review')).toMatchObject({ mark: 'old-answer', through: at });
+    expect((await h.db.getMoments('private'))!.moments[0]!.objective).toBeUndefined();
+    expect(view.spend.today.byKind.read).toMatchObject({ asks: 1, moments: 0 });
+    await restarted.setHidden(legacy.bearingId!, false);
+    expect((await h.view(restarted)).hiddenBearings).toEqual([]);
+    await restarted.resumeHistory();
+    expect(ask.requests).toHaveLength(1);
+    restarted.close();
+  });
+
+  test('history persists valid rows and stops retrying invalid rows across restarts', async () => {
+    const h = harness();
+    await h.service.setOn(true);
+    await h.service.settled();
+    const at = T0 - DAY;
+    for (const sessionId of ['valid', 'invalid', 'unrelated']) {
+      await h.add(sessionOf(sessionId, at), []);
+      await h.db.putMoments(sessionId, { mark: 'answer', through: at, moments: [{
+        id: sessionId, session: sessionId, project: null, kind: 'decision', text: sessionId, quote: sessionId, at,
+        ref: { from: 'question', at: 'answer', place: 1 },
+      }] });
+    }
+    await h.service.setSettings({ limits: { momentsAnAsk: 2 } });
+    const ask = scriptedSideAsk('claude', [(request) => {
+      const evidence = JSON.parse(request.input.split('<conversation>')[1]!.split('</conversation>')[0]!);
+      return { tokens: TOKENS, text: JSON.stringify({ moments: evidence.map((row: { index: number; text: string }) => ({
+        index: row.index, objective: row.text === 'invalid' ? '' : 'Publish the release notes', completed: true,
+      })) }) };
+    }]);
+    h.sideAsks.claude = ask;
+    await h.service.resumeHistory();
+    expect(await h.db.listUnclassifiedSessionIds()).toEqual(['invalid']);
+    expect((await h.db.getMoments('valid'))?.moments[0]).toMatchObject({ completed: true });
+    expect((await h.db.getMoments('unrelated'))?.moments[0]).toMatchObject({ completed: true });
+    expect((await h.view()).status.lastFailure).toBeNull();
+    h.service.close();
+    const restarted = h.make();
+    await restarted.resumeHistory();
+    await restarted.resumeHistory();
+    expect((await h.db.getMoments('invalid'))?.moments[0]).toMatchObject({ classificationAttempts: 2 });
+    expect(await h.db.listUnclassifiedSessionIds()).toEqual([]);
+    expect(ask.requests).toHaveLength(3);
+    expect((await h.view(restarted)).status.lastFailure).toBeNull();
+    restarted.close();
+  });
+
+  test('the live route retains older moments and can restore their bearing', async () => {
+    const h = harness();
+    await h.add(sessionOf('release', T0), []);
+    await h.db.putMoments('release', {
+      mark: 'answer', through: T0, moments: Array.from({ length: 203 }, (_, index) => ({
+        id: String(index), session: 'release', project: null, kind: index === 202 ? 'change' : 'deferred',
+        objective: index === 202 ? 'Ship the release' : 'Prepare the next release', completed: index === 202,
+        text: String(index), quote: String(index), at: T0 - index, ref: { from: 'question', at: 'answer', place: 1 },
+      })),
+    });
+    const initial = await route(h, 'GET', '/api/bearings');
+    const { moments } = JSON.parse(initial!.body as string) as BearingsView;
+    expect(moments).toHaveLength(203);
+    const id = moments.at(-1)!.bearingId!;
+    const hidden = await route(h, 'PUT', '/api/bearings/hidden', { id, hidden: true });
+    expect(JSON.parse(hidden!.body as string)).toMatchObject({ hiddenBearings: [id], moments });
+    const restored = await route(h, 'PUT', '/api/bearings/hidden', { id, hidden: false });
+    expect(JSON.parse(restored!.body as string)).toMatchObject({ hiddenBearings: [], moments });
   });
 
   test('refusals carry a reason', async () => {

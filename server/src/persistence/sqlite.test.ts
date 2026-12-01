@@ -7,6 +7,31 @@ import { describe, expect, it } from 'vitest';
 import { sqlitePersistence } from './sqlite.ts';
 
 describe('an older store', () => {
+  it('indexes only history that can still be classified when opening an older store', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'kestrel-sqlite-')), 'kestrel.db');
+    await sqlitePersistence(path).close();
+    const old = new DatabaseSync(path);
+    old.exec('DROP INDEX bearings_history_pending; ALTER TABLE bearings_moments DROP COLUMN history_pending');
+    const session = old.prepare('INSERT INTO sessions (id, title, agent, state, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const record = old.prepare('INSERT INTO bearings_moments (session_id, mark, through, newest, json) VALUES (?, ?, ?, ?, ?)');
+    for (const [id, metadata] of [
+      ['pending', {}], ['complete', { objective: 'Ship release', completed: false }], ['exhausted', { classificationAttempts: 2 }],
+    ] as const) {
+      session.run(id, id, 'claude', 'done', '', 1, 1);
+      record.run(id, 'answer', 1, 1, JSON.stringify({ mark: 'answer', through: 1, moments: [{ id, at: 1, ...metadata }] }));
+    }
+    old.close();
+    const db = sqlitePersistence(path);
+    expect(await db.listUnclassifiedSessionIds()).toEqual(['pending']);
+    const pending = (await db.getMoments('pending'))!;
+    await db.putMoments('pending', { ...pending, moments: pending.moments.map((moment) => ({ ...moment, classificationAttempts: 2 })) });
+    expect(await db.listUnclassifiedSessionIds()).toEqual([]);
+    await db.close();
+    const reopened = sqlitePersistence(path);
+    expect(await reopened.listUnclassifiedSessionIds()).toEqual([]);
+    await reopened.close();
+  });
+
   it('keeps the agent ids its conversations held apart, filled once from them, so the Import page reads them without the conversations', async () => {
     const path = join(mkdtempSync(join(tmpdir(), 'kestrel-sqlite-')), 'kestrel.db');
     await sqlitePersistence(path).close();

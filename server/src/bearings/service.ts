@@ -19,9 +19,10 @@ import { checkBearingsLimits } from '../shared/bearings-limits.ts';
 import { sinceOf, type BackfillChoice, type BearingsSettings } from '../shared/bearings-settings.ts';
 import { addAsk, asksOn, lastDays, localDay, SPEND_DAYS_KEPT, spendRowOf, spendSummary, type AskSpent, type SpendRow, type SpendSummary } from '../shared/bearings-spend.ts';
 import { firstInScope, firstPastMark, readingPlan, type MomentMark, type SessionMoments } from '../shared/bearings.ts';
-import { BEARINGS_MOMENTS_SHOWN, KEPT_OFF_NOTE, type BackfillCount, type BearingsMomentRow, type BearingsPause, type BearingsStatus, type BearingsView } from '../shared/bearings-status.ts';
+import { KEPT_OFF_NOTE, type BackfillCount, type BearingsMomentRow, type BearingsPause, type BearingsStatus, type BearingsView } from '../shared/bearings-status.ts';
 import { readableSessions, hasNew, owedSessions } from './owed.ts';
-import { bearingsPass, type PassReport } from './pass.ts';
+import { bearingsPass, historySessionIds } from './pass.ts';
+import { bearingAlias, bearingId, hiddenBearings, HIDDEN_BEARINGS } from './objectives.ts';
 import type { BearingsSettingsStore } from './settings-store.ts';
 
 /** One wake at a time, for a known reason: never a polling loop. Returns a cancel. */
@@ -54,7 +55,7 @@ export interface BearingsSource {
 }
 
 export interface BearingsDeps {
-  db: Pick<Persistence, 'getMoments' | 'putMoments' | 'listMoments' | 'listMomentMarks' | 'listSpend' | 'putSpend' | 'deleteSpendBefore' | 'transaction'>;
+  db: Pick<Persistence, 'getMoments' | 'putMoments' | 'listMoments' | 'listMomentMarks' | 'listUnclassifiedSessionIds' | 'listSpend' | 'putSpend' | 'deleteSpendBefore' | 'transaction' | 'getSetting'>;
   settings: BearingsSettingsStore;
   source: BearingsSource;
   sideAsks: Partial<Record<Agent, SideAsk>>;
@@ -69,9 +70,6 @@ export interface BearingsDeps {
   /** The server's registry of background work (`workspace.background`), so `quiesce()` waits for a pass; absent in a unit test. */
   registry?: Background | null;
 }
-
-/** Sessions whose moments the view is built from (newest first): enough for `BEARINGS_MOMENTS_SHOWN` moments in practice. */
-const VIEW_SESSIONS = 200;
 
 const localMidnight = (now: number): number => {
   const d = new Date(now);
@@ -106,11 +104,11 @@ export class BearingsService implements Settles {
   private lastRead: BearingsStatus['lastRead'] = null;
   private lastChecked: number | null = null;
   private paused: BearingsPause | null = null;
+  private historyHeld = false;
   private lastFailure: BearingsStatus['lastFailure'] = null;
-  // Kept between changes: read again only when something here wrote, or a session they name has gone. Each cache has a
-  // generation, bumped by every invalidation: a read that began before the latest invalidation is never kept, so an
-  // answer still in flight when the data changed cannot put the old data back.
-  private recent: { sessionId: string; record: SessionMoments }[] | null = null;
+  // Update cached records after writes and reload after a session disappears. An in-flight read from an older
+  // generation cannot replace newer data.
+  private savedMoments: { sessionId: string; record: SessionMoments }[] | null = null;
   private marks: Map<string, MomentMark> | null = null;
   private momentsGen = 0;
   private spend: { rows: SpendRow[]; at: string } | null = null;
@@ -194,21 +192,23 @@ export class BearingsService implements Settles {
   }
   private lastPushed: string | null = null;
 
-  /** Moments or marks were written: what was kept of them is read again, and the view is built again. */
-  private momentsChanged(): void {
+  /** Update the cached moment record and invalidate the view and reading marks. */
+  private momentsChanged(sessionId: string, record: SessionMoments): void {
     this.momentsGen += 1;
-    this.recent = null;
+    if (this.savedMoments !== null) {
+      this.savedMoments = [...this.savedMoments.filter((entry) => entry.sessionId !== sessionId), { sessionId, record }];
+    }
     this.marks = null;
     this.changed();
   }
 
-  /** The recent sessions' moments, kept until they change; read again when one they name has gone. */
-  private async recentMoments(sessions: ReadonlyMap<string, unknown>) {
-    const kept = this.recent;
+  /** The stored sessions' moments, kept until they change; read again when one they name has gone. */
+  private async storedMoments(sessions: ReadonlyMap<string, unknown>) {
+    const kept = this.savedMoments;
     if (kept && kept.every((r) => sessions.has(r.sessionId))) return kept;
     const gen = this.momentsGen;
-    const read = await this.deps.db.listMoments(VIEW_SESSIONS);
-    if (gen === this.momentsGen) this.recent = read;
+    const read = await this.deps.db.listMoments(Number.MAX_SAFE_INTEGER);
+    if (gen === this.momentsGen) this.savedMoments = read;
     return read;
   }
 
@@ -220,21 +220,33 @@ export class BearingsService implements Settles {
     return read;
   }
 
+  async setHidden(id: string, hidden: boolean): Promise<void> {
+    await this.deps.db.transaction(async (tx) => {
+      const ids = new Set(await hiddenBearings(tx));
+      const current = await tx.getSetting(bearingAlias(id)) ?? id;
+      if (hidden) ids.add(current);
+      else ids.delete(current);
+      await tx.putSetting(HIDDEN_BEARINGS, JSON.stringify([...ids]));
+    });
+    this.changed();
+  }
+
   private async buildView(): Promise<BearingsView> {
     const [settings, state] = await Promise.all([this.deps.settings.read(), this.deps.source.state()]);
     const sessions = new Map([...state.sessions, ...state.archived.sessions].map((s) => [s.id, s]));
     const archived = new Set(state.archived.sessions.map((s) => s.id));
     // A deleted session's moments went with it: they are read again.
-    const recent = await this.recentMoments(sessions);
-    const rows: BearingsMomentRow[] = recent
+    const stored = await this.storedMoments(sessions);
+    const rows: BearingsMomentRow[] = stored
       .flatMap(({ sessionId, record }) => {
         const session = sessions.get(sessionId);
         if (!session) return [];
-        return record.moments.map((m) => ({ id: m.id, sessionId, title: session.title, projectId: projectOfSession(session), kind: m.kind, text: m.text, quote: m.quote, at: m.at, ref: m.ref, archived: archived.has(sessionId) }));
+        return record.moments.map((m) => ({ id: m.id, sessionId, title: session.title, projectId: projectOfSession(session), kind: m.kind, objective: m.objective,
+          bearingId: bearingId(m),
+          completed: m.completed ?? m.kind === 'change', text: m.text, quote: m.quote, at: m.at, ref: m.ref, archived: archived.has(sessionId) }));
       })
-      .sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1))
-      .slice(0, BEARINGS_MOMENTS_SHOWN);
-    return { status: await this.status(settings, state), moments: rows, spend: await this.spendSummary() };
+      .sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : Number(a.id !== b.id)));
+    return { status: await this.status(settings, state), moments: rows, hiddenBearings: await hiddenBearings(this.deps.db), spend: await this.spendSummary() };
   }
 
   private async status(settings: BearingsSettings, state: WorkspaceState): Promise<BearingsStatus> {
@@ -251,7 +263,7 @@ export class BearingsService implements Settles {
       reading: this.running !== null,
       lastRead: this.lastRead,
       lastChecked: this.lastChecked,
-      paused: owed.pending.length > 0 ? this.paused : null,
+      paused: settings.on && (owed.pending.length > 0 || this.historyHeld) ? this.paused : null,
       lastFailure: this.lastFailure,
       reader: await this.reader(settings),
       keptOffNote: keptOff.length > 0 ? KEPT_OFF_NOTE : null,
@@ -358,6 +370,15 @@ export class BearingsService implements Settles {
     return this.running;
   }
 
+  async resumeHistory(): Promise<void> {
+    const settings = await this.deps.settings.read();
+    if (!settings.on) return;
+    const ids = await this.deps.db.listUnclassifiedSessionIds();
+    if (!ids.length) return;
+    const state = await this.deps.source.state();
+    if (historySessionIds(state, settings, this.deps.source.keptOff(), this.deps.now(), ids).length) await this.pass();
+  }
+
   /** One pass; true when it ended on a failed ask or was held back. */
   private async passOnce(): Promise<boolean> {
     const settings = await this.deps.settings.read();
@@ -365,27 +386,23 @@ export class BearingsService implements Settles {
     const choice = await this.reader(settings);
     if (choice.agent === null) return false;
     const ask = this.deps.sideAsks[choice.agent]!;
-    let report: PassReport;
-    try {
-      report = await bearingsPass({
-        db: this.deps.db,
-        settings,
-        state: () => this.deps.source.state(),
-        messages: (id) => this.deps.source.messages(id),
-        ask,
-        model: choice.model,
-        keptOff: this.deps.source.keptOff(),
-        projectName: (p) => this.deps.source.projectName(p),
-        now: this.deps.now,
-        gate: () => this.gate(choice.agent, choice.model, settings),
-        spent: (a) => this.spent(a),
-        stored: () => this.momentsChanged(),
-        stopped: () => this.stopAsked || this.closed,
-        ...(this.deps.timeoutMs ? { timeoutMs: this.deps.timeoutMs } : {}),
-      });
-    } finally {
-      this.momentsChanged();
-    }
+    const report = await bearingsPass({
+      db: this.deps.db,
+      settings,
+      state: () => this.deps.source.state(),
+      messages: (id) => this.deps.source.messages(id),
+      ask,
+      model: choice.model,
+      keptOff: () => this.deps.source.keptOff(),
+      projectName: (p) => this.deps.source.projectName(p),
+      now: this.deps.now,
+      gate: () => this.gate(choice.agent, choice.model, settings),
+      spent: (a) => this.spent(a),
+      stored: (id, record) => this.momentsChanged(id, record),
+      stopped: () => this.stopAsked || this.closed,
+      ...(this.deps.timeoutMs ? { timeoutMs: this.deps.timeoutMs } : {}),
+    });
+    this.historyHeld = report.historyHeld === true;
     if (report.held === null) this.paused = null;
     const at = this.deps.now();
     if (report.asks > 0) this.lastRead = { at, sessions: report.sessions, moments: report.moments, asks: report.asks };
@@ -453,6 +470,7 @@ export class BearingsService implements Settles {
     const before = await this.deps.settings.read();
     await this.deps.settings.write({ ...before, since: before.on ? this.deps.now() : before.since, includeImported: false });
     this.stopAsked = this.running !== null;
+    this.historyHeld = false;
     this.changed();
   }
 

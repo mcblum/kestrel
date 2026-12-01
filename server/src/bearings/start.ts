@@ -35,7 +35,7 @@ function realSideAsks(dataDir: string): Partial<Record<Agent, SideAsk>> {
 
 export function startBearings({ db, workspace, runtime, connect, dataDir, noAsks }: StartBearings): BearingsService {
   const now = () => Date.now();
-  return new BearingsService({
+  const service = new BearingsService({
     db,
     settings: storedBearingsSettings(db),
     source: {
@@ -61,4 +61,6 @@ export function startBearings({ db, workspace, runtime, connect, dataDir, noAsks
     turnEnds: (listener) => onTurnEnd(runtime, listener),
     registry: workspace.background,
   });
+  if (!noAsks) void service.resumeHistory().catch(() => console.error('[kestrel] Could not resume Bearings history.'));
+  return service;
 }

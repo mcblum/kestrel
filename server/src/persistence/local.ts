@@ -70,6 +70,7 @@ const DATA_METHODS = [
   'getMoments',
   'putMoments',
   'listMoments',
+  'listUnclassifiedSessionIds',
   'listMomentMarks',
   'listSpend',
   'putSpend',

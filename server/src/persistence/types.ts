@@ -205,6 +205,7 @@ export interface Persistence {
   /** At most `limit` sessions' moments, the session with the newest moment first. */
   listMoments(limit: number): Promise<{ sessionId: string; record: SessionMoments }[]>;
   /** Every read session's mark, without its moments. */
+  listUnclassifiedSessionIds(): Promise<string[]>;
   listMomentMarks(): Promise<MomentMark[]>;
   /** The tally of what Bearings spent, from `fromDay` (`YYYY-MM-DD`) on. */
   listSpend(fromDay: string): Promise<SpendRow[]>;
@@ -298,6 +299,7 @@ export interface LocalDriver {
   getMoments(sessionId: string): SessionMoments | null;
   putMoments(sessionId: string, record: SessionMoments): boolean;
   listMoments(limit: number): { sessionId: string; record: SessionMoments }[];
+  listUnclassifiedSessionIds(): string[];
   listMomentMarks(): MomentMark[];
   listSpend(fromDay: string): SpendRow[];
   putSpend(row: SpendRow): void;

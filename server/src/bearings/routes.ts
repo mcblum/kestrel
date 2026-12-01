@@ -5,6 +5,7 @@
 //   PUT   /api/bearings/on        { on, backfill? }            200 BearingsView | 400 { error }
 //                                  backfill: { days: '7' | '30' | '90' | 'all', includeImported? }
 //   PATCH /api/bearings/settings  { reading?, placing?, limits? } 200 BearingsView | 400 | 409 { error }
+//   PUT   /api/bearings/hidden    { id, hidden }                200 BearingsView | 400 { error }
 //   POST  /api/bearings/refresh                                200 BearingsView | 409 { error }
 //   GET   /api/bearings/backfill?days=30&includeImported=1     200 BackfillCount | 400 { error }
 //   POST  /api/bearings/backfill  { days, includeImported? }   200 BearingsView | 400 | 409 { error }
@@ -51,6 +52,13 @@ export async function bearingsRoute(parts: readonly string[], method: string, re
     const choice = typeof backfill === 'object' ? choiceOf(backfill.days) : null;
     if (!choice) return bad(BACKFILL_WORDS);
     return act(service, () => service.setOn(true, { choice, includeImported: backfill.includeImported === true }));
+  }
+  if (what === 'hidden' && method === 'PUT') {
+    const { id, hidden } = await readBody();
+    if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id) || typeof hidden !== 'boolean') {
+      return bad('A bearing id and hidden state are required.');
+    }
+    return act(service, () => service.setHidden(id, hidden));
   }
   if (what === 'settings' && method === 'PATCH') {
     const body = await readBody();

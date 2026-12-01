@@ -9,7 +9,7 @@ import { pinKey, type PinRef } from '../shared/pins.ts';
 import type { AccountChunk, AccountHead } from '../shared/machines.ts';
 import type { ProjectInstructions } from '../shared/project-instructions.ts';
 import type { ProjectFileRow } from '../shared/project-files.ts';
-import type { MomentMark, SessionMoments } from '../shared/bearings.ts';
+import { needsClassification, type MomentMark, type SessionMoments } from '../shared/bearings.ts';
 import type { SpendRow } from '../shared/bearings-spend.ts';
 import { createLocalPersistence } from './local.ts';
 import type { LocalDriver, Persistence, SessionPatch, StoredDetail } from './types.ts';
@@ -358,6 +358,9 @@ class MemoryDriver implements LocalDriver {
       .sort(([a, ra], [b, rb]) => newest(rb) - newest(ra) || (a < b ? -1 : 1))
       .slice(0, limit)
       .map(([sessionId, record]) => ({ sessionId, record }));
+  }
+  listUnclassifiedSessionIds() {
+    return [...this.data.moments].filter(([, record]) => record.moments.some(needsClassification)).map(([id]) => id);
   }
   listMomentMarks(): MomentMark[] {
     return [...this.data.moments].sort(([a], [b]) => (a < b ? -1 : 1)).map(([sessionId, r]) => ({ sessionId, mark: r.mark, through: r.through }));

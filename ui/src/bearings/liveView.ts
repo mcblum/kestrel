@@ -1,7 +1,7 @@
 // What the live Bearings page and Settings → Bearings draw from the view the server pushes (server:
 // shared/bearings-status.ts; docs/designs/bearings.md, sections 6, 7 and 9, stage 1). Pure: the store's slice keeps
 // identity through `shareBearingsView`, and the page and Settings ask these functions what to say.
-import type { BearingsStatus, BearingsView, BackfillCount } from '@kestrel/server/bearings-status';
+import type { BearingsMomentRow, BearingsStatus, BearingsView, BackfillCount } from '@kestrel/server/bearings-status';
 import { ASK_KINDS, type AskKind, type SpendPeriod, type SpendSummary, type SpendTotals } from '@kestrel/server/bearings-spend';
 import type { ModelPreset } from '@kestrel/server/who-does-what';
 import { BEARINGS_LIMIT_KEYS, BEARINGS_LIMIT_TABLE, bearingsLimitProblem, type BearingsLimitKey, type BearingsLimits } from '@kestrel/server/bearings-limits';
@@ -37,7 +37,8 @@ export function shareBearingsView(prev: BearingsView | null, next: BearingsView)
   const settings = limits === prev.status.settings.limits && sameJson(prev.status.settings, next.status.settings) ? prev.status.settings : { ...next.status.settings, limits };
   const status = settings === prev.status.settings && sameJson(prev.status, next.status) ? prev.status : { ...next.status, settings };
   const spend = kept(prev.spend, next.spend);
-  return moments === prev.moments && status === prev.status && spend === prev.spend ? prev : { status, moments, spend };
+  const hiddenBearings = kept(prev.hiddenBearings, next.hiddenBearings);
+  return hiddenBearings === prev.hiddenBearings && moments === prev.moments && status === prev.status && spend === prev.spend ? prev : { status, moments, spend, hiddenBearings };
 }
 
 /** The view with the switch shown as clicked, before the server answers (optimistic UI). */
@@ -74,6 +75,29 @@ export function statusLineOf(status: BearingsStatus): string | null {
   if (status.backfilling) return `Reading earlier sessions.${sessionsWait(status.waiting)}`;
   if (status.reading) return `Reading.${sessionsWait(status.waiting)}`;
   return null;
+}
+
+export type MomentStatus = 'open' | 'completed' | 'hidden';
+
+export function matchingMoments(view: BearingsView, status: MomentStatus, kind: string): BearingsMomentRow[] {
+  const hidden = new Set(view.hiddenBearings);
+  return view.moments.filter((moment) => {
+    const isHidden = moment.bearingId !== undefined && hidden.has(moment.bearingId);
+    const completed = moment.completed ?? moment.kind === 'change';
+    return (!kind || kind === moment.kind) &&
+      (status === 'hidden' ? isHidden : !isHidden && completed === (status === 'completed'));
+  });
+}
+
+export function momentsByBearing(moments: readonly BearingsMomentRow[]): [string, BearingsMomentRow[]][] {
+  const groups = new Map<string, BearingsMomentRow[]>();
+  for (const moment of moments) {
+    const id = moment.bearingId ?? moment.id;
+    const group = groups.get(id);
+    if (group) group.push(moment);
+    else groups.set(id, [moment]);
+  }
+  return [...groups];
 }
 
 /** The moments on the pages shown so far, `size` a page, and whether there are more. */

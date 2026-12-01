@@ -1,12 +1,10 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Compass, RotateCw } from 'lucide-react';
-import type { BearingsMomentRow } from '@kestrel/server/bearings-status';
+import { BearingsFeed } from '../bearings/BearingsFeed.tsx';
 import { useApp } from '../store.ts';
 import { BearingsFrame } from '../bearings/BearingsFrame.tsx';
 import { bearingsActions, useBackfillCount, useBearings } from '../bearings/actions.ts';
-import { backfillOffer, momentsShown, OFF_STATE_TEXT, pageStateOf, statusLineOf } from '../bearings/liveView.ts';
-import { MomentItem } from '../bearings/MomentItem.tsx';
-import { openExchange } from '../bearings/openExchange.ts';
+import { backfillOffer, OFF_STATE_TEXT, pageStateOf, statusLineOf } from '../bearings/liveView.ts';
 import { openBearingsSettings } from '../bearings/settingsLink.ts';
 import '../bearings/bearings.css';
 
@@ -23,12 +21,13 @@ export function BearingsPage({ threadId }: { threadId?: string }) {
 
 function LivePage() {
   const view = useBearings();
+  const [grouped, setGrouped] = useState(false);
   const hasSessions = useApp((s) => (s.workspace?.sessions.length ?? 0) + (s.workspace?.archived.sessions.length ?? 0) > 0);
   const state = pageStateOf(view, hasSessions);
   const line = view ? statusLineOf(view.status) : null;
   return (
     <BearingsFrame
-      title={state === 'moments' ? 'Recent moments' : undefined}
+      title={state === 'moments' ? (grouped ? 'Bearings' : 'Recent moments') : undefined}
       actions={view?.status.on && <RefreshButton />}
       line={line}
     >
@@ -37,7 +36,7 @@ function LivePage() {
       ) : state === 'off' ? (
         <SwitchedOff keptOffNote={view!.status.keptOffNote} />
       ) : state === 'moments' ? (
-        <Moments moments={view!.moments} pageSize={view!.status.settings.limits.threadsAPage} />
+        <BearingsFeed view={view!} grouped={grouped} setGrouped={setGrouped} />
       ) : (
         <div className="empty">
           <h2>Nothing to show yet.</h2>
@@ -91,23 +90,5 @@ function SwitchedOff({ keptOffNote }: { keptOffNote: string | null }) {
       </button>
       {keptOffNote && <p>{keptOffNote}</p>}
     </div>
-  );
-}
-
-/** The recent moments by time, `pageSize` a page; how many pages are shown is this view's alone and not saved. */
-function Moments({ moments, pageSize }: { moments: readonly BearingsMomentRow[]; pageSize: number }) {
-  const [pages, setPages] = useState(1);
-  const { shown, more } = useMemo(() => momentsShown(moments, pages, pageSize), [moments, pages, pageSize]);
-  return (
-    <section className="br-content">
-      <div className="br-feed">
-        {shown.map((m) => <MomentItem key={m.id} moment={m} open={openExchange} />)}
-      </div>
-      {more && (
-        <button className="secondary-button small br-more" onClick={() => setPages((n) => n + 1)}>
-          Show more
-        </button>
-      )}
-    </section>
   );
 }

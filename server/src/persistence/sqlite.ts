@@ -11,7 +11,7 @@ import type { PinRef } from '../shared/pins.ts';
 import type { AccountChunk, AccountHead } from '../shared/machines.ts';
 import type { ProjectInstructions } from '../shared/project-instructions.ts';
 import type { ProjectFileRow } from '../shared/project-files.ts';
-import type { MomentMark, SessionMoments } from '../shared/bearings.ts';
+import { HISTORY_CLASSIFICATION_ATTEMPTS, needsClassification, type MomentMark, type SessionMoments } from '../shared/bearings.ts';
 import type { SpendRow } from '../shared/bearings-spend.ts';
 import { createLocalPersistence } from './local.ts';
 import { foldersByProject, migrateFolders, SETTLE_DEFAULT, SYNC_LEGACY_PATH } from './sqlite-folders.ts';
@@ -80,6 +80,24 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS bearings_settings (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL);
 `;
 // New tables are added to SCHEMA with IF NOT EXISTS, so a store written before them opens with them empty.
+
+/** Index eligible history once on upgrade. Subsequent moment writes maintain membership. */
+function addBearingsHistoryIndex(db: DatabaseSync): void {
+  const columns = db.prepare('PRAGMA table_info(bearings_moments)').all() as { name: string }[];
+  if (!columns.some((column) => column.name === 'history_pending')) {
+    db.exec(`
+      BEGIN;
+      ALTER TABLE bearings_moments ADD COLUMN history_pending INTEGER NOT NULL DEFAULT 0;
+      UPDATE bearings_moments SET history_pending = 1 WHERE EXISTS (
+        SELECT 1 FROM json_each(bearings_moments.json, '$.moments') AS moment
+        WHERE (moment.value ->> '$.objective' IS NULL OR moment.value ->> '$.completed' IS NULL)
+          AND coalesce(moment.value ->> '$.classificationAttempts', 0) < ${HISTORY_CLASSIFICATION_ATTEMPTS}
+      );
+      COMMIT;
+    `);
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS bearings_history_pending ON bearings_moments(session_id) WHERE history_pending = 1');
+}
 
 /** Every agent conversation id a session held, read without parsing the conversations (the Import page asks each time it opens). */
 const hasTable = (db: DatabaseSync, name: string): boolean => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined;
@@ -280,6 +298,7 @@ class SqliteDriver implements LocalDriver {
     addGroupProjectColumn(this.db);
     addWorkstreamStateColumns(this.db);
     addRequestStateColumn(this.db);
+    addBearingsHistoryIndex(this.db);
     migrateFolders(this.db);
     // Older stores may have a groups.allow_auto column (a removed per-folder setting): it is left in place and never read or written.
   }
@@ -557,12 +576,15 @@ class SqliteDriver implements LocalDriver {
   putMoments(sessionId: string, record: SessionMoments) {
     const newest = record.moments.reduce((n, m) => Math.max(n, m.at), record.through);
     return (
-      this.sql('INSERT INTO bearings_moments (session_id, mark, through, newest, json) SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM sessions WHERE id = ?) ON CONFLICT(session_id) DO UPDATE SET mark = excluded.mark, through = excluded.through, newest = excluded.newest, json = excluded.json')
-        .run(sessionId, record.mark, record.through, newest, JSON.stringify(record), sessionId).changes > 0
+      this.sql('INSERT INTO bearings_moments (session_id, mark, through, newest, json, history_pending) SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM sessions WHERE id = ?) ON CONFLICT(session_id) DO UPDATE SET mark = excluded.mark, through = excluded.through, newest = excluded.newest, json = excluded.json, history_pending = excluded.history_pending')
+        .run(sessionId, record.mark, record.through, newest, JSON.stringify(record), Number(record.moments.some(needsClassification)), sessionId).changes > 0
     );
   }
   listMoments(limit: number) {
     return (this.sql('SELECT session_id, json FROM bearings_moments ORDER BY newest DESC, session_id LIMIT ?').all(limit) as { session_id: string; json: string }[]).map((r) => ({ sessionId: r.session_id, record: JSON.parse(r.json) as SessionMoments }));
+  }
+  listUnclassifiedSessionIds(): string[] {
+    return (this.sql('SELECT session_id FROM bearings_moments WHERE history_pending = 1 ORDER BY session_id').all() as { session_id: string }[]).map((r) => r.session_id);
   }
   listMomentMarks(): MomentMark[] {
     return (this.sql('SELECT session_id, mark, through FROM bearings_moments ORDER BY session_id').all() as { session_id: string; mark: string | null; through: number }[]).map((r) => ({ sessionId: r.session_id, mark: r.mark, through: r.through }));

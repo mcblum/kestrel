@@ -12,6 +12,7 @@ import type { SideAsk } from '../agents/side-ask.ts';
 import { SideAskFailed } from '../agents/side-ask.ts';
 import { firstInScope, firstPastMark, mergeMoments, readingPlan, readInstruction, readMoments, triesOf, UNREADABLE_TRIES, type Moment, type SessionMoments, type SpanHeader } from '../shared/bearings.ts';
 import { ASKS_A_SESSION_A_PASS, type BearingsLimits } from '../shared/bearings-limits.ts';
+import { objectiveCatalog } from './objectives.ts';
 import type { AskSpent } from '../shared/bearings-spend.ts';
 
 /** How long one reading ask may take. */
@@ -32,6 +33,8 @@ export interface ReaderDeps {
   messages(sessionId: string): Promise<readonly ChatMessage[] | null>;
   ask: SideAsk;
   model: string;
+  objectives?: readonly (string | undefined)[];
+  stored?(record: SessionMoments): void;
   limits: BearingsLimits;
   /** The scope: a session never read starts at its first turn at or after it. */
   since: number;
@@ -71,7 +74,11 @@ export async function readSession(session: SessionToRead, deps: ReaderDeps): Pro
     }
     asks += 1;
     try {
-      const answer = await deps.ask.ask({ instruction, input: span.input, model: deps.model, timeoutMs: deps.timeoutMs ?? READ_TIMEOUT_MS });
+      const catalog = objectiveCatalog(
+        [...fresh.map((moment) => moment.objective), ...(deps.objectives ?? [])],
+        Math.min(10_000, deps.limits.charsAnAsk - span.input.length),
+      );
+      const answer = await deps.ask.ask({ instruction, input: catalog + span.input, model: deps.model, timeoutMs: deps.timeoutMs ?? READ_TIMEOUT_MS });
       const result = readMoments(answer.text, { sessionId: session.id, project: session.project, messages, span, limit: deps.limits.momentsAnAsk, fallbackAt: session.activity });
       const passedOver = result.invalid !== null && tries >= UNREADABLE_TRIES;
       await deps.spent({ kind: 'read', agent: deps.ask.agent, model: deps.model, tokens: answer.tokens, failed: false, moments: result.moments.length, ...(passedOver ? { passedOver } : {}) });
@@ -104,6 +111,6 @@ export async function readSession(session: SessionToRead, deps: ReaderDeps): Pro
     ...(stopped?.kind === 'failed' ? { failed: { at: deps.now(), agent: deps.ask.agent, reason: stopped.reason } } : {}),
     ...(tries > 0 ? { tries } : {}),
   };
-  await deps.db.putMoments(session.id, record);
+  if (await deps.db.putMoments(session.id, record)) deps.stored?.(record);
   return stopped ?? { kind: 'read', asks, moments: fresh.length, complete: plan.complete };
 }

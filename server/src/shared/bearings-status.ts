@@ -15,6 +15,9 @@ export interface BearingsMomentRow {
   /** The project the session is filed under on this computer, for its chip; null for none. */
   projectId: string | null;
   kind: MomentKind;
+  objective?: string;
+  bearingId?: string;
+  completed?: boolean;
   text: string;
   quote: string;
   at: number;
@@ -59,9 +62,10 @@ export interface BearingsStatus {
 
 export interface BearingsView {
   status: BearingsStatus;
-  /** Newest first, at most `BEARINGS_MOMENTS_SHOWN`. */
+  /** All retained moments, newest first. The page filters before paginating. */
   moments: BearingsMomentRow[];
   spend: SpendSummary;
+  hiddenBearings?: string[];
 }
 
 /** What "Read earlier sessions" would read, for its confirmation. */
@@ -72,8 +76,5 @@ export interface BackfillCount {
   /** Imported sessions in that range, read only when included. */
   imported: number;
 }
-
-/** The most moments the view carries. */
-export const BEARINGS_MOMENTS_SHOWN = 200;
 
 export const KEPT_OFF_NOTE = 'Projects kept off Kestrel Connect are not considered.';

@@ -13,6 +13,8 @@ import {
   backfillOffer,
   backfillOfferText,
   bearingsPresets,
+  matchingMoments,
+  momentsByBearing,
   momentsShown,
   NO_SESSIONS_IN_7_DAYS,
   NOT_REPORTED,
@@ -48,6 +50,17 @@ const view = (moments: BearingsMomentRow[], extra: Partial<BearingsStatus> = {})
 
 /** The same view as the server would send it again: every object new. */
 const again = (v: BearingsView): BearingsView => JSON.parse(JSON.stringify(v)) as BearingsView;
+
+test('filters and grouped counts include matching records beyond the first 200 moments', () => {
+  const active = Array.from({ length: 201 }, (_, i) => moment(String(i), { kind: 'deferred', bearingId: 'rollout', completed: false }));
+  const reviewed = moment('review', { kind: 'change', bearingId: 'rollout', completed: true });
+  const separate = moment('old', { kind: 'decision', bearingId: 'legacy', completed: false });
+  const all = view([...active, reviewed, separate]);
+  assert.deepEqual(matchingMoments(all, 'completed', 'change'), [reviewed]);
+  assert.equal(momentsByBearing(matchingMoments(all, 'open', 'deferred'))[0]?.[1].length, 201);
+  assert.deepEqual(matchingMoments({ ...all, hiddenBearings: ['legacy'] }, 'hidden', 'decision'), [separate]);
+  assert.deepEqual(matchingMoments(all, 'open', 'decision'), [separate]);
+});
 
 test('a view pushed again unchanged keeps the held one, whole', () => {
   const held = view([moment('a'), moment('b')]);
