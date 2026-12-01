@@ -45,7 +45,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 export interface ArrangementHome {
   book(): Promise<Fields | null>;
   /** `read`: the book as the pass read it; what was set here since is laid over `fields`, never erased. */
-  saveBook(fields: Fields, read?: Fields | null): Promise<void>;
+  saveBook(fields: Fields | null, read?: Fields | null): Promise<void>;
   local(): Promise<LocalArrangement>;
   take(plan: ReturnType<typeof arrangementPlan>): Promise<void>;
   onOwnChange(listener: () => void): () => void;
@@ -114,7 +114,7 @@ export interface ArrangementSyncDeps {
   /** The account's other computers that are in the keyring this computer accepted. */
   machines(): Machine[];
   /** Project ids kept off Kestrel Connect; `none` for sessions with no project. */
-  keptOff(): readonly string[];
+  keptOff(): readonly string[] | Promise<readonly string[]>;
   /** Whether the other computers' sessions have been read in this run; until then none of their fields is dropped. */
   headsRead(): boolean;
   now?(): number;
@@ -222,7 +222,7 @@ export class ArrangementSync {
     // No account: nothing is stamped, read or written.
     if (!key || !desk) return;
     const { home } = this.deps.source;
-    const names = accountNames(await this.deps.source.places(), desk.id, this.deps.keptOff());
+    const names = accountNames(await this.deps.source.places(), desk.id, await this.deps.keptOff());
     const [stored, local] = await Promise.all([home.book(), home.local()]);
     // A set-back already says this computer has not archived it: compared as it is, never stamped over with a clear.
     // And an archive this computer has had since before it took the account's archives is stamped as from before the
@@ -246,11 +246,14 @@ export class ArrangementSync {
     try {
       // A restore not written last time is still the account's: every record is read again, so it is tried again.
       if (this.rereadOwed) this.mark = null;
-      const records = mustRead ? await this.read(api, desk, scope, list, tag) : [];
+      const records = mustRead ? await this.read(api, desk, scope, list, tag, stored === null) : [];
       // Only once the account was read: a read that failed leaves the restore owed.
       this.rereadOwed = false;
       const known = this.deps.headsRead() ? await this.deps.source.sessions() : null;
-      const combined = boundFields(withoutGone(mergeFields([book, ownPins, ...records]), known));
+      const incoming = mergeFields(records);
+      // Before this account has a book, its records take priority over local defaults even at the same stamp.
+      const baseline = stored === null ? keepFields(book, (field) => !(field in incoming)) : book;
+      const combined = boundFields(withoutGone(mergeFields([baseline, ownPins, incoming]), known));
       // Taken first, then kept as what this computer knows: stopped between the two, the next comparison finds the
       // tables as the account has them and stamps nothing new, where the other way round it would clear a group.
       const accounts = keepFields(combined, (k) => !isPinField(k));
@@ -302,16 +305,17 @@ export class ArrangementSync {
   }
 
   /** The other computers' records changed since the last read (every one on a whole read), as opened. */
-  private async read(api: HeldApi, desk: Machine, scope: string, list: string, tag: (label: string) => string): Promise<Fields[]> {
+  private async read(api: HeldApi, desk: Machine, scope: string, list: string, tag: (label: string) => string, includeOwn: boolean): Promise<Fields[]> {
     const now = this.now();
     const members = this.deps.machines().filter((m) => m.id !== desk.id).map((m) => m.id);
+    if (includeOwn) members.push(desk.id);
     const known = new Set(this.mark?.members ?? []);
     const joined = members.some((id) => !known.has(id));
     const since = this.mark && this.mark.scope === scope && now - this.mark.at < WHOLE_AFTER_MS && !joined ? this.mark.seq : 0;
     const feed = await api.changes(list, since);
     const last = new Map(feed.changes.map((c) => [c.id, c]));
     const byRecord = new Map(members.map((id) => [tag(arrangementLabel(id)), id]));
-    const written = [...last.values()].filter((c) => !c.deleted && c.writer !== desk.id && byRecord.get(c.id) === c.writer);
+    const written = [...last.values()].filter((c) => !c.deleted && byRecord.get(c.id) === c.writer);
     const out: Fields[] = [];
     for (const record of written.length > 0 ? await api.readRecords(written.map((c) => c.id)) : []) {
       if (!record.body) continue;
@@ -323,7 +327,7 @@ export class ArrangementSync {
         // Not something this account's key opens: left out.
       }
     }
-    this.mark = { scope, seq: feed.next, at: now, members };
+    this.mark = { scope, seq: feed.next, at: now, members: members.filter((id) => id !== desk.id) };
     return out;
   }
 
@@ -343,7 +347,7 @@ export class ArrangementSync {
     this.mark = null;
     this.rereadOwed = false;
     this.refused = false;
-    await this.deps.source.home.saveBook({});
+    await this.deps.source.home.saveBook(null);
   }
 
   async close(): Promise<void> {

@@ -50,7 +50,10 @@ describe("the node's part of kestrel node git", () => {
     expect(facts.accountUnknown).toBe('The account’s projects are not read yet: the node reads them shortly after it connects.');
     expect(accountUnknownOf({ state: 'signed-out', reason: null }, { state: 'off' }, false)).toBe('This node is not in an account yet (`kestrel node join`), so the account’s projects are not known.');
     expect(accountUnknownOf({ state: 'signed-in', email: 'e' }, { state: 'offline', reason: 'the service did not answer', retryAt: 1 }, false)).toBe(
-      'The account’s projects are not known yet: Kestrel Connect is offline: the service did not answer.',
+      'The account’s projects are not known yet: Kestrel Connect is reconnecting… the service did not answer.',
+    );
+    expect(accountUnknownOf({ state: 'signed-in', email: 'e' }, { state: 'offline', reason: 'the device was removed', retryAt: null }, false)).toBe(
+      'The account’s projects are not known yet: Kestrel Connect is offline: the device was removed.',
     );
     expect(accountUnknownOf({ state: 'signed-in', email: 'e' }, { state: 'offline', reason: 'x', retryAt: 1 }, true)).toBeNull();
   });

@@ -19,7 +19,7 @@ function realm(tokenAnswers: { status: number; body: object }[], discovery: obje
   const fetcher = (async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
     const json = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-    if (url.endsWith('/.well-known/openid-configuration')) return json(200, { authorization_endpoint: `${ISSUER}/auth`, token_endpoint: `${ISSUER}/token`, device_authorization_endpoint: `${ISSUER}/device`, ...discovery });
+    if (url.endsWith('/.well-known/openid-configuration')) return json(200, { issuer: ISSUER, authorization_endpoint: `${ISSUER}/auth`, token_endpoint: `${ISSUER}/token`, device_authorization_endpoint: `${ISSUER}/device`, ...discovery });
     const form = new URLSearchParams(String(init?.body ?? ''));
     calls.push({ url, form });
     if (url.endsWith('/device')) return json(200, { device_code: 'the-device-code', user_code: 'WDJB-MJHT', verification_uri: `${ISSUER}/device`, verification_uri_complete: `${ISSUER}/device?user_code=WDJB-MJHT`, expires_in: 600, interval: 5 });
@@ -90,4 +90,10 @@ describe('the device authorization grant', () => {
     const { provider } = realm([], { device_authorization_endpoint: undefined });
     await expect(provider.deviceAuthorize()).rejects.toThrow('does not offer signing in with a code');
   });
+});
+
+test.each([undefined, 'https://untrusted.example.test'])('rejects a missing or mismatched discovery issuer (%s)', async (issuer) => {
+  const { provider, calls } = realm([], { issuer });
+  await expect(provider.deviceAuthorize()).rejects.toThrow(/issuer/);
+  expect(calls).toEqual([]);
 });

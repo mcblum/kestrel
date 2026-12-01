@@ -9,7 +9,7 @@ import { accountArchiveView } from '../account-view.ts';
 import { readFile } from 'node:fs/promises';
 import { draftRefs, servedType } from '../attachments/api.ts';
 import { LIVE_FLUSH_MS, mergePatch } from '../live-channel.ts';
-import { AGENT_LABEL, type Agent, type ChatMessage, type LivePatch, type Session } from '../model.ts';
+import { AGENT_LABEL, type Agent, type ChatMessage, type LivePatch, type Session, type TreeNode, type WorkspaceState } from '../model.ts';
 import type { KestrelKind } from '../shared/host-kind.ts';
 import { isSetupRunTool, SETUP_AT_DESK } from '../shared/setup-agent.ts';
 import { Refused } from '../refused.ts';
@@ -20,7 +20,8 @@ import { carriedFiles } from '../shared/remote-carry.ts';
 import type { SessionRoute } from '../session-routes.ts';
 import { deskSessionOp, isDeskSessionRequest } from './desk-session.ts';
 import { pageRefusal, transcriptPage } from '../shared/transcript-page.ts';
-import type { PullRequestsAnswer, ReviewsAnswer, StateAnswer, TicketsAnswer } from '../shared/connect-lists.ts';
+import { heldLists, heldPullRequests, type PullRequestsAnswer, type ReviewsAnswer, type StateAnswer, type TicketsAnswer } from '../shared/connect-lists.ts';
+import { projectOfSession } from '../shared/project-groups.ts';
 import { ASIDE_REFUSAL } from '../shared/connect-ops.ts';
 import { isComputerKind, type DeviceKind } from '../shared/connect.ts';
 import type { Workspace } from '../workspace.ts';
@@ -76,6 +77,7 @@ export interface ConnectDeps {
   desk?: DeskOps | null;
   /** Projects kept off Kestrel Connect: left out of what this computer offers, as its record leaves them out. */
   keptOff: () => readonly string[];
+  projectKeptOff?(project: string | null): boolean;
   /** Which kind of server carries the requests out (default the app): a worker node refuses a start its agent cannot take. */
   kind?: KestrelKind;
   /** The session page's routes (session-routes.ts), which another desktop's desk-only operations call; absent, those are refused. */
@@ -414,6 +416,7 @@ export class ConnectDispatcher {
     const state = await this.deps.workspace.state();
     const session = state.sessions.find((s) => s.id === sessionId) ?? state.archived.sessions.find((s) => s.id === sessionId);
     if (session?.aside) throw new Refused(ASIDE_REFUSAL);
+    if (session && this.deps.projectKeptOff?.(projectOfSession(session))) throw new Refused('That session is kept off Kestrel Connect.');
   }
 
   /**
@@ -446,6 +449,7 @@ export class ConnectDispatcher {
     const state = await this.deps.workspace.state();
     const session = state.sessions.find((s) => s.id === sessionId) ?? state.archived.sessions.find((s) => s.id === sessionId);
     if (!session) throw new Refused('That session is no longer in Kestrel.');
+    if (this.deps.projectKeptOff?.(projectOfSession(session))) throw new Refused('That session is kept off Kestrel Connect.');
     return session;
   }
 
@@ -653,15 +657,63 @@ export class ConnectDispatcher {
     // The sidebar's orders and colours are the account's arrangement, so a phone draws the same sidebar, and so are the
     // archives: those of other computers' sessions it would not learn from their sleeping computer, and why one was set back.
     const own = new Set([...state.sessions, ...state.archived.sessions].map((s) => s.id));
-    return { ...state, pins: view.pins, seen, orders, colours, accountArchive: accountArchiveView(view, heads, own, book) };
+    const archive = accountArchiveView(view, heads, own, book);
+    const allowed = this.deps.projectKeptOff;
+    if (!allowed || !this.hasPrivateProjects(state)) return { ...state, pins: view.pins, seen, orders, colours, accountArchive: archive };
+    const keep = (session: Session) => !allowed(projectOfSession(session));
+    const sessions = state.sessions.filter(keep);
+    const archivedSessions = state.archived.sessions.filter(keep);
+    const hidden = new Set([...state.sessions, ...state.archived.sessions].filter((s) => !keep(s)).map((s) => s.id));
+    const show = (id: string) => !hidden.has(id);
+    const projects = state.projects.filter((p) => !allowed(p.id));
+    const groups = state.groups.filter((g) => !allowed(g.projectId ?? null));
+    const archivedGroups = state.archived.groups.filter((g) => !allowed(g.projectId ?? null));
+    const visibleGroups = new Set([...groups, ...archivedGroups].map((g) => g.id));
+    const links = state.links.filter((l) => show(l.parentId) && show(l.childId));
+    const tree = (rows: TreeNode[]): TreeNode[] => rows.flatMap((row) => {
+      const children = tree(row.children);
+      return show(row.sessionId) ? [{ ...row, children, movedFrom: row.movedFrom && show(row.movedFrom) ? row.movedFrom : null }] : children;
+    });
+    const workstreams = state.workstreams.filter((w) => w.sessionIds.every(show));
+    const archivedWorkstreams = state.archivedWorkstreams.filter((w) => w.sessionIds.every(show));
+    return {
+      ...state, projects, groups, sessions, links, workstreams, archivedWorkstreams,
+      trees: Object.fromEntries(Object.entries(state.trees).filter(([id]) => id === 'ungrouped' || visibleGroups.has(id)).map(([id, rows]) => [id, tree(rows)])),
+      waits: state.waits?.filter((w) => show(w.waiterId) && show(w.targetId) && workstreams.some((s) => s.id === w.workstreamId)),
+      archived: { sessions: archivedSessions, projects: state.archived.projects.filter((p) => !allowed(p.id)), groups: archivedGroups },
+      pins: view.pins.filter((p) => p.kind === 'session' ? show(p.id) : p.kind === 'project' ? !allowed(p.id) : p.kind === 'group' && visibleGroups.has(p.id)),
+      seen: Object.fromEntries(Object.entries(seen).filter(([id]) => show(id))),
+      accountArchive: { archived: archive.archived.filter(show), restored: archive.restored.filter(show), refused: archive.refused.filter((r) => show(r.sessionId)) },
+    };
   }
 
   /** The list as the window's page has it, or off in the desk's words; and the device is sent it again when it changes. */
   private readList(device: string, kind: ListKind): Promise<ReviewsAnswer | TicketsAnswer | PullRequestsAnswer> {
     this.markRead(device, kind);
-    if (kind === 'reviews') return this.lists.reviews();
-    if (kind === 'pull-requests') return this.lists.pullRequests();
-    return Promise.resolve(this.lists.tickets());
+    return this.listAnswer(kind);
+  }
+
+  private hasPrivateProjects(state: WorkspaceState): boolean {
+    return Boolean(this.deps.projectKeptOff?.(null) || [...state.projects, ...state.archived.projects].some((p) => this.deps.projectKeptOff?.(p.id)));
+  }
+
+  private async listAnswer(kind: ListKind): Promise<ReviewsAnswer | TicketsAnswer | PullRequestsAnswer> {
+    const ws = this.deps.workspace;
+    const state = await ws.state();
+    if (!this.hasPrivateProjects(state)) {
+      if (kind === 'reviews') return this.lists.reviews();
+      if (kind === 'pull-requests') return this.lists.pullRequests();
+      return this.lists.tickets();
+    }
+    const projectOf = new Map([...state.sessions, ...state.archived.sessions].map((s) => [s.id, projectOfSession(s) ?? 'none']));
+    if (kind === 'pull-requests') {
+      const allowed = new Set([...projectOf].filter(([, project]) => !this.deps.projectKeptOff?.(project)).map(([id]) => id));
+      return heldPullRequests(await this.lists.pullRequests(), allowed);
+    }
+    const off = [...state.projects, ...state.archived.projects].filter((p) => this.deps.projectKeptOff?.(p.id)).map((p) => p.id);
+    if (this.deps.projectKeptOff?.(null)) off.push('none');
+    const lists = heldLists(await this.lists.reviews(), this.lists.tickets(), off, (id) => projectOf.get(id) ?? null);
+    return kind === 'reviews' ? lists.reviews : lists.tickets;
   }
 
   // ---- the pages' buttons (Matt, 2026-11-24; kestrel-connect.md, "Actions") ---------------------
@@ -690,8 +742,10 @@ export class ConnectDispatcher {
   }
 
   /** What a phone may start a session here with: the same value this computer holds as its `offers` record (remote-starts/offers.ts). */
-  private startChoices() {
-    return offersNow(offersSource(this.deps.runtime, this.deps.workspace, this.deps.here, undefined, undefined, this.deps.kind ?? 'app', this.deps.version), this.deps.keptOff());
+  private async startChoices() {
+    const { projects } = await this.deps.workspace.state();
+    const off = this.deps.projectKeptOff ? projects.filter((p) => this.deps.projectKeptOff!(p.id)).map((p) => p.id) : this.deps.keptOff();
+    return offersNow(offersSource(this.deps.runtime, this.deps.workspace, this.deps.here, undefined, undefined, this.deps.kind ?? 'app', this.deps.version), off);
   }
 
   /**
@@ -799,11 +853,16 @@ export class ConnectDispatcher {
    * comes before anything is made (worker-nodes.md section 9). An id it knows nothing of goes to the runtime, which says so.
    */
   private async whereToStart(projectId: string | null, base: string | undefined): Promise<{ projectId: string | null; clone?: CloneStart }> {
-    if (projectId === null) return { projectId };
+    if (projectId === null) {
+      if (this.deps.projectKeptOff?.(null)) throw new Refused('Sessions with no project are kept off Kestrel Connect.');
+      return { projectId };
+    }
     const { projects } = await this.deps.workspace.view();
-    if (projects.some((p) => p.id === projectId && !p.away)) return { projectId };
-    const mine = projects.find((p) => !p.away && p.alsoOn?.some((m) => m.projectId === projectId));
-    if (mine) return { projectId: mine.id };
+    const mine = projects.find((p) => !p.away && (p.id === projectId || p.alsoOn?.some((m) => m.projectId === projectId)));
+    if (mine) {
+      if (this.deps.projectKeptOff?.(mine.id)) throw new Refused('That project is kept off Kestrel Connect.');
+      return { projectId: mine.id };
+    }
     const target = cloneTargetOf(projects, projectId);
     if (!target) return { projectId };
     const clones = this.deps.clones;
@@ -826,7 +885,10 @@ export class ConnectDispatcher {
   /** The request's Start review button: restored, read, and its review started (or given back), never in Bypass. */
   private async startReview(key: string) {
     const before = await this.mayStart();
-    const session = await startRequestedReview(this.reviewStore(), (request, opts) => this.deps.runtime.startReview(request, opts), key, { remote: true });
+    const session = await startRequestedReview(this.reviewStore(), (request, opts) => {
+      if (this.deps.projectKeptOff?.(request.projectId)) throw new Refused('That project is kept off Kestrel Connect.');
+      return this.deps.runtime.startReview(request, opts);
+    }, key, { remote: true });
     return { sessionId: session.id, started: !before.has(session.id) };
   }
 
@@ -863,7 +925,17 @@ export class ConnectDispatcher {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.flushLists();
-    for (const [sessionId, gathered] of this.pending) {
+    const pending = [...this.pending];
+    this.pending.clear();
+    if (!this.deps.projectKeptOff) this.sendLive(pending);
+    else void this.deps.workspace.state().then((state) => {
+      const allowed = new Set(state.sessions.filter((s) => !this.deps.projectKeptOff!(projectOfSession(s))).map((s) => s.id));
+      this.sendLive(pending.filter(([id]) => allowed.has(id)));
+    }).catch((error) => console.error('[kestrel] connect live push failed', error));
+  }
+
+  private sendLive(pending: [string, LivePatch][]): void {
+    for (const [sessionId, gathered] of pending) {
       // Shaped once per kind of device: a phone gets the conversation's part, a desktop the page's too.
       const shaped = new Map<boolean, LivePatch | null>();
       for (const [device, ids] of this.watching) {
@@ -874,7 +946,6 @@ export class ConnectDispatcher {
         if (patch) this.deps.send({ v: CONNECT_PROTOCOL_VERSION, from: this.deps.deviceId, to: device, kind: 'push', id: this.newId(), body: { type: 'live', sessionId, patch } });
       }
     }
-    this.pending.clear();
   }
 
   /** Each changed list (or the state) once, from the view the store already built, to every device that read it. */
@@ -887,10 +958,11 @@ export class ConnectDispatcher {
       const send = (body: ConnectPush) => {
         for (const device of devices) if (this.reading.get(device)?.has(kind)) this.deps.send({ v: CONNECT_PROTOCOL_VERSION, from: this.deps.deviceId, to: device, kind: 'push', id: this.newId(), body });
       };
-      if (kind === 'tickets') send({ type: 'tickets', tickets: this.lists.tickets() });
+      if (kind === 'tickets' && !this.deps.projectKeptOff) send({ type: 'tickets', tickets: this.lists.tickets() });
+      else if (kind === 'tickets') void this.listAnswer(kind).then((tickets) => send({ type: 'tickets', tickets: tickets as TicketsAnswer }), (error) => console.error('[kestrel] connect tickets push failed', error));
       else if (kind === 'state') void this.stateAnswer().then((state) => send({ type: 'state', state }), (error) => console.error('[kestrel] connect state push failed', error));
-      else if (kind === 'pull-requests') void this.lists.pullRequests().then((pullRequests) => send({ type: 'pull-requests', pullRequests }), (error) => console.error('[kestrel] connect pull-requests push failed', error));
-      else void this.lists.reviews().then((reviews) => send({ type: 'reviews', reviews }), (error) => console.error('[kestrel] connect reviews push failed', error));
+      else if (kind === 'pull-requests') void this.listAnswer(kind).then((pullRequests) => send({ type: 'pull-requests', pullRequests: pullRequests as PullRequestsAnswer }), (error) => console.error('[kestrel] connect pull-requests push failed', error));
+      else void this.listAnswer(kind).then((reviews) => send({ type: 'reviews', reviews: reviews as ReviewsAnswer }), (error) => console.error('[kestrel] connect reviews push failed', error));
     }
   }
 }

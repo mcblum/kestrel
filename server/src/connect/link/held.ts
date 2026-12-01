@@ -151,7 +151,7 @@ export interface HeldDeps {
   /** The account key changed under the uploader: read it again. */
   resync(): Promise<void>;
   desk(): { id: string; name: string } | null;
-  prefs(): HeldPrefs;
+  prefs(projectIds?: readonly string[]): HeldPrefs;
   queue: QueueStore;
   changed(): void;
   /** How a delivery refusal names this computer. */
@@ -221,6 +221,7 @@ export class HeldConversations {
   private toSendToldAt = -Infinity;
   /** The service refused a head as a request it does not know (it predates the change feed): not tried again this run. */
   private headsRefused = false;
+  private reconcileProjectPrefs = false;
   private readonly unsubscribe: (() => void)[];
 
   constructor(private readonly deps: HeldDeps) {
@@ -352,10 +353,14 @@ export class HeldConversations {
     const scope = `${desk.id}|${tag('scope')}`;
     if (this.q.scope !== scope) this.q = { ...EMPTY_QUEUE, scope, taken: this.q.taken, deliveries: this.q.deliveries, contexts: this.q.contexts, listHashes: {} };
 
-    await this.deletions(api, desk.id, tag);
-
-    const prefs = this.deps.prefs();
     const state = await this.deps.source.state();
+    const projectIds = [...state.projects, ...(state.archived.projects ?? [])].map(({ id }) => id);
+    const prefs = this.deps.prefs(projectIds);
+    if (this.reconcileProjectPrefs) {
+      this.q = { ...this.q, deleteProjects: [...new Set([...this.q.deleteProjects, ...prefs.keptOff])] };
+      this.reconcileProjectPrefs = false;
+    }
+    await this.deletions(api, desk.id, tag);
     // Projects first, so another computer lists a project before its sessions arrive.
     const source = this.deps.source;
     await this.deps.projects?.pass({
@@ -370,7 +375,7 @@ export class HeldConversations {
       ...(source.projectFile ? { fileBytes: (projectId: string, fileId: string) => source.projectFile!(projectId, fileId) } : {}),
       attachments: prefs.attachments,
       // Read again before each record and file: a switch saved during a long pass stops what it now forbids.
-      prefsNow: () => this.deps.prefs(),
+      prefsNow: () => this.deps.prefs(projectIds),
       // A project file's bytes go as an attachment does: this pass's write, its usage and its limits.
       put: (id, value, project, list) => this.put(api, key, id, value, null, project, list),
     });
@@ -401,7 +406,7 @@ export class HeldConversations {
     }
     await this.sendOwed(api, key, desk.id, tag);
     // Sending can take long (a large import): what follows is by the preferences as they are now.
-    const nowOff = new Set(this.deps.prefs().keptOff);
+    const nowOff = new Set(this.deps.prefs(projectIds).keptOff);
     const wantNow = want.filter((s) => !nowOff.has(projectOfSession(s) ?? NO_PROJECT));
     const archivedNow = archived.filter((s) => !nowOff.has(projectOfSession(s) ?? NO_PROJECT));
     // A head names another session (the one that started it, its workstream's) only when that session's head is published too.
@@ -450,8 +455,10 @@ export class HeldConversations {
     };
     for (;;) {
       // The preferences are read again before each session: a switch saved during the pass holds from the next one.
-      const keptOff = new Set(this.deps.prefs().keptOff);
-      const owed = heldWanted(await this.deps.source.state(), keptOff).filter((s) => this.owes(s));
+      const state = await this.deps.source.state();
+      const ids = [...state.projects, ...(state.archived.projects ?? [])].map(({ id }) => id);
+      const keptOff = new Set(this.deps.prefs(ids).keptOff);
+      const owed = heldWanted(state, keptOff).filter((s) => this.owes(s));
       this.noteToSend(owed.length);
       const session = owed.filter(due).sort(sendOrder)[0];
       if (!session) return;
@@ -518,7 +525,7 @@ export class HeldConversations {
 
   /** Throws `KeptOffNow` when the session's project is kept off as the preferences are now. */
   private stillHeld(session: SessionView): void {
-    if (this.deps.prefs().keptOff.includes(projectOfSession(session) ?? NO_PROJECT)) throw new KeptOffNow();
+    if (this.deps.prefs([projectOfSession(session) ?? NO_PROJECT]).keptOff.includes(projectOfSession(session) ?? NO_PROJECT)) throw new KeptOffNow();
   }
 
   private async uploadSession(api: HeldApi, key: ReadyKey, deskId: string, session: SessionView, before: HeldSession | undefined, tag: (label: string) => string): Promise<HeldSession> {
@@ -644,7 +651,7 @@ export class HeldConversations {
       const h = hash(JSON.stringify(content));
       if (this.q.heads[session.id] === h) continue;
       // Kept off since the heads were listed: not sent.
-      if (this.deps.prefs().keptOff.includes(session.project?.id ?? NO_PROJECT)) continue;
+      if (this.deps.prefs([session.project?.id ?? NO_PROJECT]).keptOff.includes(session.project?.id ?? NO_PROJECT)) continue;
       const project = tag(`project|${desk.id}|${session.project?.id ?? NO_PROJECT}`);
       let sent: boolean;
       try {
@@ -748,7 +755,10 @@ export class HeldConversations {
       const text = typeof body.text === 'string' ? body.text : '';
       const files = Array.isArray(body.attachments) ? body.attachments.flatMap((a: Record<string, unknown>) => (typeof a?.name === 'string' && typeof a.mediaType === 'string' && typeof a.data === 'string' ? [{ name: a.name, mediaType: a.mediaType, data: Buffer.from(a.data, 'base64') }] : [])) : [];
       const state = await this.deps.source.state();
-      if (!state.sessions.some((s) => s.id === sessionId) && !state.archived.sessions.some((s) => s.id === sessionId)) throw new Refused('That session is no longer in Kestrel.');
+      const session = state.sessions.find((s) => s.id === sessionId) ?? state.archived.sessions.find((s) => s.id === sessionId);
+      if (!session) throw new Refused('That session is no longer in Kestrel.');
+      const project = projectOfSession(session) ?? NO_PROJECT;
+      if (this.deps.prefs([project]).keptOff.includes(project)) throw new Refused('That session is kept off Kestrel Connect.');
       if (!text.trim() && files.length === 0) throw new Refused('The message was empty.');
       await this.deps.source.reply(sessionId, text, files, `held-${createHash('sha256').update(waiting.id).digest('hex').slice(0, 32)}`);
       return { id: waiting.id, ok: true, at };
@@ -757,11 +767,18 @@ export class HeldConversations {
     }
   }
 
+  /** A returning device may have pending removals from before its upload queue was cleared. */
+  reconcileSharing(): void {
+    this.reconcileProjectPrefs = true;
+  }
+
   async forget(): Promise<void> {
     await this.loaded;
     await this.runner.passEnded();
     await this.delivering;
     this.q = EMPTY_QUEUE;
+    this.reconcileProjectPrefs = false;
+    this.dirty.clear();
     this.usage = null;
     this.problem = null;
     this.lastUploadAt = null;

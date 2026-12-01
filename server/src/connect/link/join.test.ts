@@ -904,7 +904,7 @@ describe('the account data key and held conversations, through the module', () =
     expect(await route(['held'], 'PATCH', { keptOff: 'p1' })).toMatchObject({ status: 400 });
     const changed = await route(['held'], 'PATCH', { keptOff: ['p1'], attachments: true });
     expect(changed).toMatchObject({ status: 200, body: { held: { keptOff: ['p1'], attachments: true } } });
-    expect(JSON.parse((await t.settings.getSetting(CONNECT_PREFS_KEY))!)).toEqual({ enabled: true, keptOff: ['p1'], attachments: true });
+    expect(t.vault.current().sharing).toEqual({ keptOff: ['p1'], attachments: true });
     const words = await route(['recovery'], 'GET');
     expect((words!.body as { words: string[] }).words).toHaveLength(24);
     expect(await route(['recovery', 'put-away'], 'POST')).toMatchObject({ status: 200, body: { keys: { wordsToShow: false } } });

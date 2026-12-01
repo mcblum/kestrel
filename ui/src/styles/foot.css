@@ -103,9 +103,26 @@
 }
 .kestrel .sidebar-account-popover button:hover, .kestrel .sidebar-account-popover button:focus-visible { background: var(--s-warm); }
 .kestrel .sidebar-account-popover [role="menuitem"] { justify-content: flex-start; border-top: 1px solid var(--s-line); margin-top: 5px; }
+.kestrel .sidebar-account-row { display: flex; align-items: stretch; }
+.kestrel .sidebar-account-row [role="menuitemradio"] { min-width: 0; }
+.kestrel .sidebar-account-popover .sidebar-account-row [role="menuitem"] { width: auto; margin: 0; border: 0; font-size: 11px; }
 .kestrel .sidebar-account-popover small { display: block; color: var(--s-muted); }
 .kestrel .sidebar-account-note { display: grid; gap: 6px; padding: 6px; font-size: 12px; overflow-wrap: anywhere; }
 .kestrel .account-announcement { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 .kestrel .sidebar-rail-footer { flex: none; margin-top: auto; }
 .kestrel .sidebar-rail-bar:has(.sidebar-account-popover) { position: relative; z-index: 26; overflow: visible; }
 .kestrel .kept-pin { display: contents; }
+
+.kestrel .account-attention-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--s-amber);
+}
+.kestrel .sidebar-account-rail .rail-button .account-attention-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}

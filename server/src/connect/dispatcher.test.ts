@@ -1306,3 +1306,16 @@ describe('a design card answered from a phone (issue 145)', () => {
     expect(await d.ask('session.reply', { sessionId: d.designer.id, text: 'x', relay: true })).toMatchObject({ ok: false });
   });
 });
+
+it('a kept-off project and its local sessions stay out of phone state and direct reads', async () => {
+  let shared = true;
+  const d = await desk(() => ({ projectKeptOff: (projectId) => projectId !== null && !shared }));
+  const session = await d.workspace.addSession({ id: 'private-session', title: 'Private session', agent: 'claude', startedIn: d.project.id });
+  expect((await d.ok('state.read')).sessions.map((s: { id: string }) => s.id)).toContain(session.id);
+  shared = false;
+  const result = await d.ok('state.read');
+  expect(result.projects).toEqual([]);
+  expect(result.sessions).toEqual([]);
+  expect(JSON.stringify(result)).not.toContain(session.id);
+  expect(await d.ask('session.read', { sessionId: session.id, last: 10 })).toMatchObject({ ok: false, reason: expect.stringMatching(/kept off/) });
+});

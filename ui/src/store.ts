@@ -699,6 +699,7 @@ export interface SocketHandler {
   binary?(data: ArrayBuffer): void;
   /** The socket (re)connected: say again what the server needs to know. */
   opened(): void;
+  closed?(): void;
 }
 const socketHandlers = new Map<string, SocketHandler>();
 
@@ -796,6 +797,7 @@ function connect() {
     for (const handler of socketHandlers.values()) handler.opened();
   };
   socket.onclose = () => {
+    for (const handler of socketHandlers.values()) handler.closed?.();
     set({ connection: 'offline' });
     const delay = retry;
     retry = Math.min(retry * 2, 8000);

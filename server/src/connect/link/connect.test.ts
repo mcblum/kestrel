@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { OidcProvider } from './identity.ts';
 import { memorySettings } from '../../suggestions/prefs.ts';
 import { connectRoute } from './api.ts';
 import { FakeIdentity, FakeService, fakeListener, tokensFor } from './connect-fakes.ts';
@@ -12,14 +13,14 @@ const flush = async () => {
   for (let i = 0; i < 50; i++) await Promise.resolve();
 };
 
-function setup(opts: { vault?: VaultData; enabled?: boolean; unavailable?: string } = {}) {
+function setup(opts: { vault?: VaultData; enabled?: boolean; unavailable?: string; projectIds?(): Promise<readonly string[]> } = {}) {
   const identity = new FakeIdentity();
-  const service = new FakeService();
+  const service = new FakeService() as FakeService & { readAttention?: (token: string) => Promise<boolean | null> };
   const vault = memoryVault(opts.vault);
   const settings = memorySettings();
   const listener = fakeListener();
   if (opts.enabled) void settings.putSetting(CONNECT_PREFS_KEY, JSON.stringify({ enabled: true }));
-  const connect = new KestrelConnect({ vault, identity, service, settings, computerName: 'Desk', listen: listener.listen, unavailable: opts.unavailable ?? null, random: () => 1 });
+  const connect = new KestrelConnect({ vault, identity, service, settings, computerName: 'Desk', projectIds: opts.projectIds, listen: listener.listen, unavailable: opts.unavailable ?? null, random: () => 1 });
   const views: string[] = [];
   connect.onChange((v) => views.push(`${v.account.state}/${v.link.state}`));
   return { identity, service, vault, settings, listener, connect, views };
@@ -472,4 +473,259 @@ describe('every call to the service renews the sign-in once when it is refused (
     await expect(call('GET', '/devices')).rejects.toThrow(/expired/);
     expect(service.seen.filter((c) => c.startsWith('GET /devices'))).toHaveLength(2);
   });
+});
+
+test('saved-account attention uses its dedicated bearer, follows switches and forgets revoked subscriptions', async () => {
+  const previous = { id: '["","sub-2"]', email: 'other@example.com', data: {
+    tokens: tokensFor(2, Date.now(), 'sub-2', 'other@example.com'), device: null, attentionToken: 'receive-only',
+  } };
+  const { connect, service, vault, identity } = setup({ vault: { ...signedIn(), accounts: [previous] } });
+  const read = vi.fn(async (_token: string): Promise<boolean | null> => true);
+  service.readAttention = read;
+  await connect.start();
+  await flush();
+  expect(read.mock.calls).toEqual([['receive-only']]);
+  expect(service.seen).toEqual([]);
+  expect(identity.refreshes).toBe(0);
+  expect(connect.view().accounts?.find(({ id }) => id === previous.id)?.needsAttention).toBe(true);
+
+  read.mockRejectedValueOnce(new Error('offline'));
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(connect.view().accounts?.find(({ id }) => id === previous.id)?.needsAttention).toBeUndefined();
+
+  let finish!: (value: boolean) => void;
+  read.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  await vi.advanceTimersByTimeAsync(20_000);
+  await connect.selectAccount(previous.id);
+  finish(true);
+  await flush();
+  expect(connect.view().accounts?.some(({ needsAttention }) => needsAttention)).toBe(false);
+
+  read.mockResolvedValueOnce(null);
+  await connect.selectAccount('["","sub-1"]');
+  await flush();
+  expect(vault.current().accounts?.[0]?.data.attentionToken).toBeUndefined();
+  expect(connect.view().accounts?.some(({ needsAttention }) => needsAttention)).toBe(false);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(read).toHaveBeenCalledTimes(4);
+  await connect.close();
+});
+
+test('publishes only current-account join requests and revokes on sign-out', async () => {
+  const { connect, service, vault } = setup({ vault: signedIn(), enabled: true });
+  service.readAttention = async () => false;
+  const call = service.call.bind(service);
+  const writes: unknown[][] = [];
+  vi.spyOn(service, 'call').mockImplementation(async (token, device, method, path, body) => {
+    if (!path.startsWith('/attention')) return call(token, device, method, path, body);
+    writes.push([token, device, method, path, body]);
+    return method === 'POST' ? { token: 'receive-only' } : null;
+  });
+  await connect.start();
+  await flush();
+  service.welcome(service.last(), Date.now() + 300_000);
+  await flush();
+  expect(connect.keys.ready()).not.toBeNull();
+  const device = connect.device()!.id;
+  expect(vault.current().attentionToken).toBe('receive-only');
+
+  connect.join.noticed({
+    id: 'join-other',
+    device: { id: 'other-device', name: 'Other desktop', kind: 'desktop' },
+    commitment: 'commitment',
+    createdAt: Date.now(),
+    expiresAt: Date.now() + 25_000,
+  });
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(writes.at(-1)).toEqual(['access-0', device, 'PUT', '/attention', { needsAttention: true }]);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(writes.at(-1)).toEqual(['access-0', device, 'PUT', '/attention', { needsAttention: false }]);
+  const publications = () => writes.filter((write) => write[2] === 'PUT').map((write) => write[4]);
+  expect(publications()).toEqual([{ needsAttention: true }, { needsAttention: false }]);
+  connect.join.noticed({
+    id: 'join-lease',
+    device: { id: 'lease-device', name: 'Other desktop', kind: 'desktop' },
+    commitment: 'commitment',
+    createdAt: Date.now(),
+    expiresAt: Date.now() + 80_000,
+  });
+  await flush();
+  await vi.advanceTimersByTimeAsync(29_999);
+  expect(publications()).toHaveLength(3);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(publications()).toEqual([{ needsAttention: true }, { needsAttention: false }, { needsAttention: true }, { needsAttention: true }]);
+  await connect.signOut();
+  expect(publications().at(-1)).toEqual({ needsAttention: false });
+  expect(writes.at(-1)).toEqual(['access-0', device, 'DELETE', '/attention/subscription', undefined]);
+  expect(vault.current().attentionToken).toBeUndefined();
+  await connect.close();
+});
+
+test.each([
+  [undefined, true],
+  ['["","sub-1"]', true],
+  ['["https://other.example","sub-1"]', false],
+  ['["","other-subject"]', false],
+])('reuses a signed-out device only for matching legacy ownership (%s)', async (deviceAccount, reuse) => {
+  const pair = { publicKey: 'public', privateKey: 'private' };
+  const device = { subject: 'sub-1', id: 'legacy', name: 'Desk', signing: pair, agreement: pair };
+  const { connect, listener, vault } = setup({ vault: { tokens: null, device, deviceAccount, keysPut: device.id } });
+  await connect.start();
+  await connect.signIn();
+  listener.complete({ code: 'good-code' });
+  await flush();
+  if (reuse) {
+    expect(vault.current().device).toEqual(device);
+    expect(vault.current().keysPut).toBe(device.id);
+  } else {
+    expect(vault.current().device?.id).not.toBe(device.id);
+    expect(vault.current().device?.signing).not.toEqual(device.signing);
+  }
+  expect(vault.current().deviceAccount).toBe('["","sub-1"]');
+  await connect.close();
+});
+
+test('removes saved and expired accounts without activating them or reviving an in-flight attention read', async () => {
+  const pair = { publicKey: 'public', privateKey: 'private' };
+  const device = { subject: 'sub-2', id: 'other-device', name: 'Desk', signing: pair, agreement: pair };
+  const id = '["","sub-2"]';
+  const expired = '["","sub-3"]';
+  const active = signedIn();
+  const { connect, service, vault, identity } = setup({ vault: { ...active, accounts: [
+    { id, email: 'other@example.com', data: { tokens: tokensFor(2, Date.now(), 'sub-2'), device, attentionToken: 'reader' } },
+    { id: expired, email: 'expired@example.com', data: { tokens: null, device: null } },
+  ] } });
+  let finish!: (result: boolean) => void;
+  service.readAttention = () => new Promise((resolve) => { finish = resolve; });
+  const revoke = vi.spyOn(service, 'call').mockResolvedValue(null);
+  await connect.start();
+  await expect(connect.removeAccount('["","sub-1"]')).rejects.toThrow(/active account/);
+  await connect.removeAccount(id);
+  await connect.removeAccount(expired);
+  finish(true);
+  await flush();
+  expect(revoke.mock.calls).toEqual([['access-2', device.id, 'DELETE', '/attention/subscription']]);
+  expect(identity.refreshes).toBe(0);
+  expect(vault.current()).toMatchObject({ ...active, accounts: [] });
+  expect(connect.view().accounts).toMatchObject([{ id: '["","sub-1"]', active: true }]);
+  await connect.close();
+});
+
+test('migrates the original choices and turns on a new account without sharing projects', async () => {
+  let projects = ['shop', 'private'];
+  const { connect, identity, listener, settings, vault } = setup({ vault: signedIn(), projectIds: async () => projects });
+  await settings.putSetting(CONNECT_PREFS_KEY, JSON.stringify({ enabled: false, keptOff: ['private'], attachments: true }));
+  await connect.start();
+  expect(connect.view()).toMatchObject({ enabled: false, held: { keptOff: ['private'], attachments: true } });
+  expect(vault.current().sharing).toEqual({ keptOff: ['private'], attachments: true });
+
+  identity.subject = 'second';
+  await connect.signIn(true);
+  listener.complete({ code: 'good-code' });
+  await flush();
+  const second = '["","second"]';
+  expect(connect.view()).toMatchObject({ enabled: true, held: { keptOff: ['shop', 'private', 'none'], attachments: false } });
+  projects = [...projects, 'newly-created'];
+  expect(await connect.currentKeptOff()).toContain('newly-created');
+  expect(connect.projectKeptOff('newly-created')).toBe(true);
+
+  await connect.setHeld({ projectSharing: { private: true } });
+  await connect.setEnabled(false);
+  expect(connect.projectKeptOff('private')).toBe(false);
+  expect(connect.projectKeptOff('shop')).toBe(true);
+
+  await connect.selectAccount('["","sub-1"]');
+  expect(connect.view()).toMatchObject({ enabled: false, held: { keptOff: ['private'], attachments: true } });
+  expect(connect.projectKeptOff('shop')).toBe(false);
+  await connect.setEnabled(true);
+  await connect.selectAccount(second);
+  expect(connect.view()).toMatchObject({ enabled: false, held: { keptOff: ['shop', 'newly-created', 'none'], attachments: false } });
+  expect(connect.projectKeptOff('private')).toBe(false);
+  await connect.signOut();
+  await connect.signIn();
+  listener.complete({ code: 'good-code' });
+  await flush();
+  expect(connect.view()).toMatchObject({ enabled: false, held: { keptOff: ['shop', 'newly-created', 'none'] } });
+  await connect.close();
+});
+
+test('switching drains outstanding writes and never uses the incoming account for an outgoing handle', async () => {
+  const next = { id: '["","next"]', email: 'next@example.com', data: { tokens: tokensFor(2, Date.now(), 'next'), device: null, enabled: false } };
+  const { connect, service } = setup({ vault: { ...signedIn(), accounts: [next] } });
+  const writes: string[] = [];
+  let finish!: () => void;
+  service.call = (token, _device, method) => {
+    expect(method).toBe('PUT');
+    writes.push(token);
+    return new Promise((resolve) => { finish = () => resolve(null); });
+  };
+  await connect.start();
+  const oldCall = (connect as unknown as { call(): (method: string, path: string) => Promise<unknown> }).call();
+  const writing = expect(oldCall('PUT', '/held/record')).rejects.toThrow(/account changed/);
+  await flush();
+  expect(writes).toEqual(['access-0']);
+  const switched = vi.fn();
+  const selecting = connect.selectAccount(next.id).then(switched);
+  await flush();
+  expect(switched).not.toHaveBeenCalled();
+  finish();
+  await writing;
+  await selecting;
+  expect(switched).toHaveBeenCalledOnce();
+  await expect(oldCall('PUT', '/held/record')).rejects.toThrow(/account changed/);
+  expect(writes).toEqual(['access-0']);
+  await connect.close();
+});
+
+test('discovery mismatch prevents refresh without expiring the saved account', async () => {
+  const id = '["https://id.example.test","other"]';
+  const tokens = { ...tokensFor(2, Date.now() - 1_000_000, 'other'), issuer: 'https://id.example.test' };
+  const vault = memoryVault({ ...signedIn(), accounts: [{ id, email: tokens.email, data: { tokens, device: null } }] });
+  const fetcher = vi.fn(async (_url: RequestInfo | URL) => Response.json({
+    issuer: 'https://untrusted.example.test',
+    authorization_endpoint: 'https://untrusted.example.test/auth',
+    token_endpoint: 'https://untrusted.example.test/token',
+  }));
+  const identity = new OidcProvider(async () => tokens.issuer, 'kestrel-desktop', fetcher);
+  const connect = new KestrelConnect({ vault, identity, service: new FakeService(), settings: memorySettings(), computerName: 'Desk' });
+  await connect.start();
+  await expect(connect.selectAccount(id)).rejects.toThrow(/issuer/);
+  expect(vault.current().accounts?.[0]?.data.tokens).toEqual(tokens);
+  expect(connect.view().accounts?.[0]?.active).toBe(true);
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual(['https://id.example.test/.well-known/openid-configuration']);
+  await connect.close();
+});
+
+test('attention batches changes, and quiesce waits for a poll without forcing the next poll', async () => {
+  const accounts = ['second', 'third'].map((subject) => ({
+    id: JSON.stringify(['', subject]), email: subject,
+    data: { tokens: tokensFor(2, Date.now(), subject), device: null, attentionToken: subject },
+  }));
+  const { connect, service } = setup({ vault: { ...signedIn(), accounts } });
+  const pending: ((result: boolean) => void)[] = [];
+  const read = vi.fn(() => new Promise<boolean>((resolve) => pending.push(resolve)));
+  service.readAttention = read;
+  const changed = vi.fn();
+  connect.onChange(changed);
+  await connect.start();
+  changed.mockClear();
+  const runner = connect.background.all().find((part) => part.name === 'connect-attention')!;
+  expect(runner.busy()).toBe(true);
+  const quiesced = vi.fn();
+  const quiet = connect.background.quiesce().then(quiesced);
+  pending.shift()!(true);
+  await flush();
+  expect(changed).not.toHaveBeenCalled();
+  expect(quiesced).not.toHaveBeenCalled();
+  pending.shift()!(true);
+  await flush();
+  await vi.advanceTimersByTimeAsync(0);
+  await quiet;
+  expect(changed).toHaveBeenCalledTimes(1);
+  expect(connect.view().accounts?.filter((account) => account.needsAttention)).toHaveLength(2);
+  expect(read).toHaveBeenCalledTimes(2);
+  read.mockResolvedValue(true);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(changed).toHaveBeenCalledTimes(1);
+  await connect.close();
 });

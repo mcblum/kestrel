@@ -2,6 +2,7 @@
 // relay socket. Behind interfaces so tests never reach the network (connect-fakes.ts). The wire
 // contract is the service's (kestrel/connect, ARCHITECTURE.md): `GET /api/v1/config`, `POST
 // /api/v1/devices`, and the relay at `/api/v1/relay` with `Authorization` and `Kestrel-Device`.
+import { readAttention } from './attention-reader.ts';
 import WebSocket from 'ws';
 import type { PublicIdentity } from '../keys.ts';
 import type { DeviceKind } from '../../shared/connect.ts';
@@ -29,6 +30,7 @@ export class ServiceRefusal extends Error {
 
 export interface ConnectService {
   config(): Promise<ServiceConfig>;
+  readAttention?(token: string): Promise<boolean | null>;
   /** Registers a device with its public keys (shown to whoever lets it in; trusted by nobody for being there). */
   registerDevice(accessToken: string, name: string, kind?: DeviceKind, keys?: PublicIdentity): Promise<RegisteredDevice>;
   /**
@@ -91,6 +93,10 @@ export class HttpConnectService implements ConnectService {
     return this.found;
   }
 
+  readAttention(token: string): Promise<boolean | null> {
+    return readAttention(this.baseUrl, token, this.fetcher);
+  }
+
   async registerDevice(accessToken: string, name: string, kind: DeviceKind = 'desktop', keys?: PublicIdentity): Promise<RegisteredDevice> {
     const res = await this.fetcher(`${this.baseUrl}/api/v1/devices`, { method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ name, kind, ...(keys ? { keys } : {}) }), signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (res.status !== 201 && res.status !== 200) throw await refusalOf(res);
@@ -102,7 +108,8 @@ export class HttpConnectService implements ConnectService {
   async call(accessToken: string, deviceId: string, method: ServiceMethod, path: string, body?: unknown): Promise<unknown> {
     const headers: Record<string, string> = { Authorization: `Bearer ${accessToken}`, 'Kestrel-Device': deviceId };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    const res = await this.fetcher(`${this.baseUrl}/api/v1${path}`, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(CALL_TIMEOUT_MS) });
+    const attention = path === '/attention' || path === '/attention/subscription';
+    const res = await this.fetcher(`${this.baseUrl}/api/v1${path}`, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}), ...(attention ? { redirect: 'error' } : {}), signal: AbortSignal.timeout(attention ? TIMEOUT_MS : CALL_TIMEOUT_MS) });
     if (!res.ok) throw await refusalOf(res);
     return res.status === 204 ? null : res.json();
   }

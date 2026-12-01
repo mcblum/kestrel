@@ -93,13 +93,13 @@ export const importActions = {
    * click meanwhile does nothing. Null when nothing was started (a step was refused, and said so).
    */
   start: async (selection: ImportSelection, destinations: readonly ImportDestination[]): Promise<ImportRun | null> => {
+    const connect = appStore.get().connect;
+    const accountId = connect?.accounts?.find((account) => account.active)?.id ?? null;
     const run = await startImportOnce(startHold, () => carryOutImport({
       addProject: async (path) => (await actions.registerProject(path))?.id ?? null,
-      keptOff: () => {
-        const connect = appStore.get().connect;
-        return asksWhatStaysOff(connect) ? connect.held.keptOff : null;
-      },
-      saveKeptOff: (keptOff) => connectActions.setHeld({ keptOff }),
+      keptOff: () => asksWhatStaysOff(connect) ? connect.held.keptOff : null,
+      saveKeptOff: (keptOff) => connectActions.setHeld({ keptOff }, accountId),
+      saveProjectSharing: (projectSharing) => connectActions.setHeld({ projectSharing }, accountId),
       // Only what names each session goes; a long selection in parts that join one import.
       start: async (sessions: SessionRef[], claude?: ClaudeSelection) => (await act(() => sendParted<ImportRun>(post, IMPORT_PATH, importRequest(sessions, claude)))) ?? null,
     }, selection, destinations));

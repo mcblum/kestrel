@@ -21,9 +21,9 @@ import { AccountKeys, type KeysTrust } from './account-keys.ts';
 import { HeldApi, type ServiceCall } from './held-api.ts';
 import { PushApi } from './push-api.ts';
 import { PushNotices, type PushSource } from './push.ts';
-import { DEFAULT_HELD_PREFS, HeldConversations, type HeldPrefs, type HeldSource } from './held.ts';
+import { DEFAULT_HELD_PREFS, NO_PROJECT, HeldConversations, type HeldPrefs, type HeldSource } from './held.ts';
 import type { QueueStore } from './held-queue.ts';
-import type { SavedAccount, StoredDevice, StoredTokens, Vault, VaultData } from './vault.ts';
+import type { AccountSharing, SavedAccount, StoredDevice, StoredTokens, Vault, VaultData } from './vault.ts';
 import { SetupRecords } from './setup-records.ts';
 import type { PublishedGit } from '../../shared/node-commands.ts';
 import type { DeskOps } from '../dispatcher.ts';
@@ -45,6 +45,7 @@ import type { SetupRecord } from '../../shared/setup-record.ts';
 import { setupListOf, type SetupChecks, type SetupList } from '../../shared/setup-list.ts';
 import { SetupSteps, type Execute } from '../../setup-actions/steps.ts';
 import type { SetupFileRecord } from '../../shared/setup-files.ts';
+import { Runner } from '../../background/runner.ts';
 import { Inflight } from '../../background/inflight.ts';
 import { Background } from '../../background/registry.ts';
 
@@ -107,6 +108,8 @@ export interface ConnectDeps {
   random?(): number;
   /** The server's background registry (workspace.background), which the syncs register with; one of its own when absent. */
   background?: Background;
+  projectIds?(): Promise<readonly string[]>;
+  onProjectsChange?(listener: () => void): () => void;
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -164,6 +167,10 @@ function nameOrRefuse(text: string): string | null {
 
 const NO_HELD: ConnectHeld = { ...DEFAULT_HELD_PREFS, problem: null, usage: null, lastUploadAt: null, toSend: 0 };
 
+const ATTENTION_POLL_MS = 20_000;
+const ATTENTION_LEASE_REFRESH_MS = 30_000;
+const ATTENTION_DISPLAY_MS = 30_000;
+
 const accountId = (tokens: StoredTokens): string => JSON.stringify([tokenIssuer(tokens), tokens.subject]);
 
 function savedAccount(data: VaultData): SavedAccount | null {
@@ -185,8 +192,22 @@ export class KestrelConnect {
   private signInStarting = false;
   private generation = 0;
   private viewRevision = 0;
+  private readonly attention: Runner<boolean>;
+  private attentionStarted = false;
+  private attentionWriting: Promise<void> | undefined;
+  private attentionPublished: { device: string; active: boolean; at: number } | null = null;
+  private attentionReadAt = -Infinity;
+  private readonly attentionUntil = new Map<string, number>();
   private enabled = false;
-  private heldPrefs: HeldPrefs = DEFAULT_HELD_PREFS;
+  private sharing: AccountSharing = DEFAULT_HELD_PREFS;
+  private projectIds: readonly string[] = [];
+  private unwatchProjects: (() => void) | undefined;
+  private sharingRevision = 0;
+  private readonly serviceWrites = new Set<Promise<unknown>>();
+
+  private get heldPrefs(): HeldPrefs {
+    return { keptOff: this.keptOff(), attachments: this.sharing.attachments };
+  }
   private given: GivenName = { name: null, unsent: false };
   /** Why the service has not taken this computer's name yet, or null. */
   private nameProblem: string | null = null;
@@ -240,6 +261,13 @@ export class KestrelConnect {
   constructor(private readonly deps: ConnectDeps) {
     this.background = deps.background ?? new Background();
     this.inflight = new Inflight('connect', this.background);
+    this.attention = new Runner<boolean>({
+      name: 'connect-attention',
+      failure: 'could not check account attention',
+      registry: this.background,
+      merge: (earlier, later) => earlier || later,
+      pass: (read) => this.checkAttention(read),
+    });
     this.kind = deps.kind ?? 'app';
     this.wordsRefusal = recoveryWordsRefusal(this.kind);
     const kind = deviceKindFor(this.kind);
@@ -268,7 +296,7 @@ export class KestrelConnect {
             const device = this.data.device;
             return device && device.subject === this.data.tokens?.subject ? { id: device.id, name: this.name() } : null;
           },
-          prefs: () => this.heldPrefs,
+          prefs: (projectIds) => ({ ...this.heldPrefs, keptOff: this.keptOff(projectIds) }),
           changed: () => this.changed(),
           here: deps.here ?? 'this computer',
           now: deps.now,
@@ -301,7 +329,7 @@ export class KestrelConnect {
             // The name the user gave this computer, as every other screen calls it.
             return device && device.subject === this.data.tokens?.subject ? { id: device.id, name: this.name() } : null;
           },
-          inventory: (desk) => setup.inventory(desk, this.heldPrefs.keptOff),
+          inventory: (desk) => this.currentKeptOff().then((off) => setup.inventory(desk, off)),
           ...(setup.fileRecords ? { fileRecords: setup.fileRecords } : {}),
         })
       : null;
@@ -311,7 +339,7 @@ export class KestrelConnect {
       ? new ValueRequests({
           ownRecord: () => (this.setup ? this.setup.write() : Promise.reject(new Error('no set-up records'))),
           device: (id) => (this.removedHere.has(id) ? null : this.keys.device(id)),
-          read: (line, names, own) => readValues({ ...sources, mcpServers: () => sources.mcpServers(this.heldPrefs.keptOff) }, line, names, own),
+          read: (line, names, own) => readValues({ ...sources, mcpServers: async () => sources.mcpServers(await this.currentKeptOff()) }, line, names, own),
           source: sourceText,
           settings: deps.settings,
           here: () => this.name(),
@@ -330,7 +358,7 @@ export class KestrelConnect {
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
           machines,
-          keptOff: () => this.heldPrefs.keptOff,
+          keptOff: () => this.currentKeptOff(),
           headsRead: () => this.replica?.headsRead() ?? true,
           now: deps.now,
         })
@@ -344,7 +372,7 @@ export class KestrelConnect {
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
           machines,
-          keptOff: () => this.heldPrefs.keptOff,
+          keptOff: () => this.currentKeptOff(),
           headsRead: () => this.replica?.headsRead() ?? true,
           now: deps.now,
         })
@@ -367,7 +395,7 @@ export class KestrelConnect {
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
           machines,
-          keptOff: () => this.heldPrefs.keptOff,
+          keptOff: () => this.currentKeptOff(),
           now: deps.now,
         })
       : null;
@@ -416,8 +444,10 @@ export class KestrelConnect {
         } else {
           this.channel.linkBack();
           this.inflight.track(this.linkUp(), 'could not take up the link');
+          this.attentionReadAt = -Infinity;
         }
         this.changed();
+        this.kickAttention(link.state === 'connected');
       },
       notice: (kind, notice) => {
         if (kind === 'held-messages') this.inflight.track(this.held?.deliverWaiting(), 'could not deliver the held messages');
@@ -487,7 +517,7 @@ export class KestrelConnect {
       },
       keys: this.keys,
       hello: (to, body) => this.channel.sendHello(to, body),
-      changed: () => this.changed(),
+      changed: () => { this.changed(); this.kickAttention(); },
       joined: () => this.inflight.track(this.linkUp(), 'could not take up the link'),
       letIn: () => this.inflight.track(this.refreshDevices(), "could not read the account's devices"),
       now: deps.now,
@@ -502,15 +532,23 @@ export class KestrelConnect {
   /** One call to the service as this computer's device (signedIn). */
   private call(): ServiceCall {
     const generation = this.generation;
+    const sharing = this.sharingRevision;
     const check = () => {
-      if (this.blocked || generation !== this.generation) throw new SignInEnded('The Connect account changed.');
+      if (this.blocked || generation !== this.generation || sharing !== this.sharingRevision) throw new SignInEnded('The Connect account changed.');
     };
     return async (method: ServiceMethod, path: string, body?: unknown) => {
       check();
       const deviceId = await this.deviceId();
-      const result = await this.signedIn((token) => {
+      const result = await this.signedIn(async (token) => {
         check();
-        return this.deps.service.call(token, deviceId, method, path, body);
+        const request = this.deps.service.call(token, deviceId, method, path, body);
+        if (method === 'GET') return request;
+        this.serviceWrites.add(request);
+        try {
+          return await request;
+        } finally {
+          this.serviceWrites.delete(request);
+        }
       });
       check();
       return result;
@@ -556,6 +594,7 @@ export class KestrelConnect {
       return;
     }
     await this.join.refresh().catch((error: unknown) => console.error(`[kestrel] could not read requests to join the account: ${message(error)}`));
+    this.kickAttention();
     this.held?.kick();
     this.seen?.kick();
     this.arrangement?.kick();
@@ -605,11 +644,14 @@ export class KestrelConnect {
 
   /** The dispatcher for this computer's id, made when first needed and remade if the id changes. */
   private dispatchFor(deviceId: string): Dispatch | null {
-    if (!this.deps.dispatch) return null;
+    if (!this.deps.dispatch || this.blocked) return null;
     if (this.dispatcher?.deviceId !== deviceId) {
       this.dispatcher?.dispatch.close();
       const desk: DeskOps = { kindOf: (id) => (this.removedHere.has(id) ? null : (this.keys.device(id)?.kind ?? null)), values: this.values };
-      this.dispatcher = { deviceId, dispatch: this.deps.dispatch(deviceId, (frame) => this.channel.sendSealed(frame), desk) };
+      const generation = this.generation;
+      this.dispatcher = { deviceId, dispatch: this.deps.dispatch(deviceId, (frame) => {
+        if (!this.blocked && this.generation === generation) this.channel.sendSealed(frame);
+      }, desk) };
     }
     return this.dispatcher.dispatch;
   }
@@ -626,11 +668,116 @@ export class KestrelConnect {
     this.given = givenOf(await this.deps.settings.getSetting(COMPUTER_NAME_KEY).catch(() => null));
     const prefs = prefsOf(await this.deps.settings.getSetting(CONNECT_PREFS_KEY).catch(() => null));
     this.enabled = this.data.enabled ?? prefs.enabled;
-    this.heldPrefs = prefs.held;
+    this.sharing = this.data.sharing ?? prefs.held;
+    // The active pre-multi-account sign-in owns the old machine preferences.
+    if (this.kind === 'app' && this.data.tokens && (this.data.sharing === undefined || this.data.enabled === undefined)) {
+      await this.save({ ...this.data, enabled: this.enabled, sharing: this.sharing });
+    }
+    await this.refreshProjectIds();
+    this.unwatchProjects = this.deps.onProjectsChange?.(() => {
+      if (this.sharing.shared) this.inflight.track(this.refreshProjectIds(), 'could not read Connect projects');
+    });
     const tokens = this.data.tokens;
     this.account = tokens ? { state: 'signed-in', email: tokens.email } : { state: 'signed-out', reason: null };
     this.follow();
+    this.attentionStarted = !this.deps.unavailable && Boolean(this.deps.service.readAttention);
+    this.kickAttention(true);
     this.changed();
+  }
+
+  private kickAttention(read = false): void {
+    if (this.attentionStarted && !this.switching) void this.attention.run(read);
+  }
+
+  private async checkAttention(read: boolean): Promise<void> {
+    if (!this.attentionStarted || this.switching) return;
+    const generation = this.generation;
+    const now = this.deps.now?.() ?? Date.now();
+    const active = this.data.tokens && accountId(this.data.tokens);
+    const subscriptions = this.kind === 'app' ? this.data.accounts?.flatMap(({ id, data }) =>
+      id !== active && data.tokens && data.attentionToken ? [{ id, token: data.attentionToken }] : []) ?? [] : [];
+    const poll = read && now - this.attentionReadAt >= ATTENTION_POLL_MS;
+    if (poll) this.attentionReadAt = now;
+    const readAttention = this.deps.service.readAttention!;
+    const writing = this.publishAttention().catch(() => undefined);
+    this.attentionWriting = writing;
+    const [results] = await Promise.all([
+      poll ? Promise.all(subscriptions.map(async (entry) => ({
+        ...entry, result: await readAttention.call(this.deps.service, entry.token).catch(() => false),
+      }))) : [],
+      writing.finally(() => { this.attentionWriting = undefined; }),
+    ]);
+    if (!this.attentionStarted || this.switching || generation !== this.generation) return;
+
+    let changed = false;
+    const invalid = new Map<string, string>();
+    const at = this.deps.now?.() ?? Date.now();
+    for (const { id, token, result } of results) {
+      if (!this.data.accounts?.some((entry) => entry.id === id && entry.data.attentionToken === token)) continue;
+      const before = this.attentionUntil.has(token);
+      if (result) this.attentionUntil.set(token, at + ATTENTION_DISPLAY_MS);
+      else this.attentionUntil.delete(token);
+      if (before !== (result === true)) changed = true;
+      if (result === null) invalid.set(id, token);
+    }
+    for (const [token, until] of this.attentionUntil) {
+      if (until > at) continue;
+      this.attentionUntil.delete(token);
+      changed = true;
+    }
+    if (invalid.size) {
+      const accounts = this.data.accounts?.map((entry) => invalid.get(entry.id) === entry.data.attentionToken && invalid.has(entry.id)
+        ? { ...entry, data: { ...entry.data, attentionToken: undefined } }
+        : entry);
+      await this.save({ ...this.data, accounts }).catch(() => undefined);
+    }
+    if (!this.attentionStarted || this.switching || generation !== this.generation) return;
+    if (changed) this.changed();
+    const lease = this.attentionPublished?.active ? this.attentionPublished.at + ATTENTION_LEASE_REFRESH_MS - at : Infinity;
+    // A future poll or renewal is periodic work, so quiesce waits only for passes already due.
+    const nextPoll = Math.max(0, this.attentionReadAt + ATTENTION_POLL_MS - at);
+    this.attention.later(Math.min(nextPoll, lease > 0 ? lease : ATTENTION_POLL_MS), true, { retry: true });
+  }
+
+  private attentionCall(): ServiceCall {
+    const device = this.myDevice()?.id;
+    const generation = this.generation;
+    const check = () => {
+      if (!device || this.myDevice()?.id !== device || this.blocked || generation !== this.generation) {
+        throw new SignInEnded('The Connect account or device changed.');
+      }
+      return device;
+    };
+    return async (method, path, body) => {
+      check();
+      const result = await this.signedIn((token) => this.deps.service.call(token, check(), method, path, body));
+      check();
+      return result;
+    };
+  }
+
+  private async publishAttention(): Promise<void> {
+    const device = this.myDevice()?.id;
+    if (!device) return;
+    const connected = this.enabled && this.link.link.state === 'connected';
+    const now = this.deps.now?.() ?? Date.now();
+    // Only requests from this account's authenticated join feed can contribute.
+    const needsAttention = connected && Boolean(this.keys.ready()) && this.join.requests().some(
+      (request) => request.expiresAt > now && ['waiting', 'typing', 'showing'].includes(request.state),
+    );
+    const previous = this.attentionPublished?.device === device ? this.attentionPublished : null;
+    const call = this.attentionCall();
+    await Promise.allSettled([
+      (needsAttention !== (previous?.active ?? false) || (needsAttention && previous?.active && now - previous.at >= ATTENTION_LEASE_REFRESH_MS))
+        ? call('PUT', '/attention', { needsAttention }).then(() => { this.attentionPublished = { device, active: needsAttention, at: now }; })
+        : undefined,
+      connected && this.kind === 'app' && !this.data.attentionToken ? (async () => {
+        const response = await call('POST', '/attention/subscription') as { token?: unknown };
+        if (typeof response.token === 'string' && response.token && this.myDevice()?.id === device) {
+          await this.save({ ...this.data, attentionToken: response.token });
+        }
+      })() : undefined,
+    ]);
   }
 
   view(): ConnectView {
@@ -649,6 +796,8 @@ export class KestrelConnect {
           id, email, ...(nickname ? { nickname } : {}),
           active: this.data.tokens !== null && id === accountId(this.data.tokens),
           expired: data.tokens === null,
+          ...(data.tokens && data.attentionToken && id !== (this.data.tokens && accountId(this.data.tokens))
+            && (this.attentionUntil.get(data.attentionToken) ?? 0) > (this.deps.now?.() ?? Date.now()) ? { needsAttention: true } : {}),
         })),
         accountSwitching: this.switching,
         accountError: this.accountError,
@@ -665,7 +814,7 @@ export class KestrelConnect {
       joining: connected ? this.join.joining() : null,
       requests: connected && this.keys.ready() ? this.join.requests() : [],
       keys: this.keys.view(),
-      held: this.held?.view() ?? { ...NO_HELD, ...this.heldPrefs },
+      held: { ...(this.held?.view() ?? { ...NO_HELD, ...this.heldPrefs }), ...(this.sharing.shared ? { sharedProjects: this.sharing.shared } : {}) },
       push: this.push?.view() ?? NO_PUSH,
     };
   }
@@ -699,7 +848,8 @@ export class KestrelConnect {
   async setEnabled(enabled: boolean): Promise<ConnectView> {
     if (this.deps.unavailable) throw new Refused(this.deps.unavailable);
     if (this.kind === 'app' && this.data.tokens) await this.save({ ...this.data, enabled });
-    else await this.savePrefs(enabled, this.heldPrefs);
+    else if (this.kind === 'app' && this.data.deviceAccount) await this.save({ ...this.data, enabled });
+    else await this.savePrefs(enabled, this.sharing);
     this.enabled = enabled;
     // Off and on again registers this computer afresh: removed no longer applies.
     if (enabled) this.removedFromAccount = false;
@@ -718,14 +868,36 @@ export class KestrelConnect {
   }
 
   /** Which projects are kept off, and whether attachments are held. Saved as changed; what is no longer held is deleted from the service. */
-  async setHeld(change: { keptOff?: string[]; attachments?: boolean }): Promise<ConnectView> {
+  async setHeld(change: { keptOff?: string[]; attachments?: boolean; projectSharing?: Record<string, boolean> }): Promise<ConnectView> {
     if (this.deps.unavailable) throw new Refused(this.deps.unavailable);
+    if (this.kind === 'app' && this.data.tokens && this.sharing.shared && change.keptOff && !change.projectSharing) {
+      // A complete list from an older window can only remove sharing. Opt-ins name their projects explicitly.
+      change = { ...change, projectSharing: Object.fromEntries(change.keptOff.map((id) => [id, false])) };
+    }
     const before = this.heldPrefs;
-    const keptOff = change.keptOff ? [...new Set(change.keptOff)] : before.keptOff;
-    if (keptOff.some((p) => typeof p !== 'string' || p.length === 0 || p.length > 200)) throw new Refused('keptOff must list project ids.');
-    const after: HeldPrefs = { keptOff, attachments: change.attachments ?? before.attachments };
-    await this.savePrefs(this.enabled, after);
-    this.heldPrefs = after;
+    const keptOff = new Set(this.sharing.shared ? this.sharing.keptOff : change.keptOff ?? this.sharing.keptOff);
+    const shared = this.sharing.shared ? new Set(this.sharing.shared) : undefined;
+    for (const [id, on] of Object.entries(change.projectSharing ?? {})) {
+      if (on) { keptOff.delete(id); shared?.add(id); }
+      else { keptOff.add(id); shared?.delete(id); }
+    }
+    if ([...keptOff, ...(shared ?? [])].some((p) => typeof p !== 'string' || p.length === 0 || p.length > 200)) throw new Refused('Invalid project id.');
+    const sharing = { keptOff: [...keptOff], attachments: change.attachments ?? before.attachments, ...(shared ? { shared: [...shared] } : {}) };
+    const previous = this.sharing;
+    this.sharing = sharing;
+    this.sharingRevision++;
+    try {
+      if (this.kind === 'app' && (this.data.tokens || this.data.deviceAccount)) await this.save({ ...this.data, sharing });
+      else await this.savePrefs(this.enabled, sharing);
+    } catch (error) {
+      if (this.sharing === sharing) {
+        this.sharing = previous;
+        if (this.data.sharing === sharing) this.data = { ...this.data, sharing: previous };
+      }
+      throw error;
+    }
+    await Promise.allSettled(this.serviceWrites);
+    const after = this.heldPrefs;
     await this.held?.prefsChanged(before, after);
     if (after.keptOff.join('|') !== before.keptOff.join('|')) for (const listener of this.keptOffListeners) listener();
     this.changed();
@@ -739,8 +911,28 @@ export class KestrelConnect {
   }
 
   /** The projects kept off Kestrel Connect now (what this computer offers leaves them out, live and held alike). */
-  keptOff(): readonly string[] {
-    return this.heldPrefs.keptOff;
+  projectKeptOff(project: string | null): boolean {
+    const id = project ?? NO_PROJECT;
+    return this.sharing.shared ? !this.sharing.shared.includes(id) : this.sharing.keptOff.includes(id);
+  }
+
+  keptOff(projectIds = this.projectIds): string[] {
+    return this.sharing.shared ? [...new Set([...projectIds, NO_PROJECT, ...this.sharing.keptOff])].filter((id) => this.projectKeptOff(id)) : this.sharing.keptOff;
+  }
+
+  async currentKeptOff(): Promise<string[]> {
+    return this.keptOff(this.sharing.shared ? await this.deps.projectIds?.() ?? this.projectIds : this.projectIds);
+  }
+
+  private async refreshProjectIds(): Promise<void> {
+    const head = this.deps.projectIds?.() ?? this.deps.held?.source.state().then((state) =>
+      [...state.projects, ...(state.archived.projects ?? [])].map(({ id }) => id));
+    if (!head) return;
+    const ids = await head;
+    const before = this.keptOff();
+    this.projectIds = ids;
+    const after = this.keptOff();
+    if (before.length !== after.length || before.some((id) => !after.includes(id))) this.changed();
   }
 
   /** Settings → Connections was opened: this computer's set-up record is written again if it changed. */
@@ -864,9 +1056,18 @@ export class KestrelConnect {
   /** The sign-in's tokens are this computer's: kept in the protected store, with its device when the account is the same. */
   private async adopt(tokens: StoredTokens): Promise<void> {
     if (this.kind === 'app') {
-      const saved = this.accounts().find((entry) => entry.id === accountId(tokens));
-      const legacy = !this.data.tokens && this.data.deviceAccount === accountId(tokens) ? this.data.device : null;
-      const next = { ...(saved?.data ?? { device: legacy }), tokens, enabled: saved?.data.enabled ?? (!this.data.tokens && this.enabled) };
+      const id = accountId(tokens);
+      const saved = this.accounts().find((entry) => entry.id === id);
+      const { accounts: _accounts, ...local } = this.data;
+      const legacy = !local.tokens && local.device?.subject === tokens.subject &&
+        (local.deviceAccount === id || (local.deviceAccount === undefined && this.data.accounts === undefined));
+      const returning = saved?.data ?? (legacy || local.deviceAccount === id ? local : null);
+      const next = {
+        ...(saved?.data ?? (legacy ? local : { device: null })),
+        deviceAccount: id, tokens,
+        enabled: returning?.enabled ?? (legacy ? this.enabled : true),
+        sharing: returning?.sharing ?? (legacy ? this.sharing : { ...DEFAULT_HELD_PREFS, shared: [] }),
+      };
       await this.changeAccount(next);
       return;
     }
@@ -930,7 +1131,7 @@ export class KestrelConnect {
     this.removedFromAccount = true;
     this.keys.reset();
     this.join.reset();
-    await this.save({ ...this.data, device: null });
+    await this.save({ ...this.data, device: null, attentionToken: undefined });
   }
 
   /** Whether another device removed this computer from the account, and it has not joined again since. */
@@ -988,6 +1189,38 @@ export class KestrelConnect {
     return this.view();
   }
 
+  async removeAccount(id: string): Promise<ConnectView> {
+    if (this.kind !== 'app') throw new Refused('Saved accounts are available on desktop.');
+    this.assertAccountStable();
+    if (this.signInUnderWay || this.signInStarting) throw new Refused('Finish or cancel the browser sign-in first.');
+    if (this.data.tokens && accountId(this.data.tokens) === id) throw new Refused('Sign out to remove the active account.');
+    const saved = this.data.accounts ?? [];
+    const removed = saved.find((entry) => entry.id === id);
+    if (!removed) return this.view();
+
+    const { tokens, device, attentionToken } = removed.data;
+    const accounts = saved.filter((entry) => entry.id !== id);
+    const forgetLocal = !this.data.tokens && this.data.deviceAccount === id;
+    await this.save(forgetLocal ? { tokens: null, device: null, accounts } : { ...this.data, accounts });
+    if (forgetLocal) this.sharing = DEFAULT_HELD_PREFS;
+    if (attentionToken) this.attentionUntil.delete(attentionToken);
+    this.changed();
+
+    if (tokens && device && attentionToken) {
+      const revoke = (accessToken: string) => this.deps.service.call(accessToken, device.id, 'DELETE', '/attention/subscription');
+      try {
+        await revoke(tokens.accessToken);
+      } catch (error) {
+        if (error instanceof ServiceRefusal && error.status === 401) {
+          await this.deps.identity.refresh(tokens).then(async (renewed) => {
+            if (accountId(renewed) === id) await revoke(renewed.accessToken);
+          }).catch(() => undefined);
+        }
+      }
+    }
+    return this.view();
+  }
+
   private async changeAccount(next: Omit<VaultData, 'accounts'>, options: { verify?: boolean; forget?: boolean; expired?: string } = {}): Promise<void> {
     this.assertAccountStable();
     this.switching = true;
@@ -1004,33 +1237,53 @@ export class KestrelConnect {
           next = { ...next, tokens };
         } catch (error) {
           if (error instanceof SignInEnded) {
-            const accounts = (this.data.accounts ?? []).map((entry) => entry.id === accountId(previous) ? { ...entry, data: { ...entry.data, tokens: null } } : entry);
+            const accounts = (this.data.accounts ?? []).map((entry) => entry.id === accountId(previous) ? { ...entry, data: { ...entry.data, tokens: null, attentionToken: undefined } } : entry);
             await this.save({ ...this.data, accounts });
           }
           throw error;
         }
       }
+      await this.attentionWriting;
+      if (this.attentionStarted && this.myDevice() && !options.expired) {
+        if (next.tokens && this.data.tokens && accountId(next.tokens) === accountId(this.data.tokens)) {
+          next = { ...next, attentionToken: this.data.attentionToken };
+        }
+        const call = this.attentionCall();
+        if (this.attentionPublished?.active) await call('PUT', '/attention', { needsAttention: false }).catch(() => undefined);
+        if (options.forget && this.kind === 'app') {
+          await call('DELETE', '/attention/subscription').catch(() => undefined);
+        }
+      }
       this.switchingView = this.view();
       this.blocked = true;
       this.generation++;
+      this.attentionPublished = null;
       this.link.stop();
       this.dispatcher?.dispatch.close();
       this.dispatcher = null;
-      await Promise.allSettled([this.refreshing, this.registering, ...this.accountRequests]);
+      await Promise.allSettled([this.refreshing, this.registering, ...this.accountRequests, ...this.serviceWrites]);
       // Drain running readers before clearing the remote database rows.
       await this.inflight.settled();
       await this.clearAccountView();
       const current = savedAccount(this.data);
       const selected = savedAccount(next);
       const accounts = this.accounts().flatMap((entry) => {
-        if (entry.id === current?.id) entry = { ...entry, data: { ...entry.data, enabled: this.enabled } };
+        if (entry.id === current?.id) entry = { ...entry, data: { ...entry.data, enabled: this.enabled, sharing: this.sharing } };
         if (entry.id === selected?.id || (entry.id === current?.id && options.forget)) return [];
-        return entry.id === current?.id && options.expired ? [{ ...entry, data: { ...entry.data, tokens: null } }] : [entry];
+        return entry.id === current?.id && options.expired ? [{ ...entry, data: { ...entry.data, tokens: null, attentionToken: undefined } }] : [entry];
       });
       await this.writes;
+      if (next.tokens && this.kind === 'app') next = {
+        ...next, enabled: next.enabled ?? true, sharing: next.sharing ?? { ...DEFAULT_HELD_PREFS, shared: [] },
+      };
       const data = { ...next, accounts };
       await this.deps.vault.write(data);
       this.data = data;
+      if (this.kind === 'app') {
+        this.sharing = next.sharing ?? DEFAULT_HELD_PREFS;
+        if (next.tokens && next.device) this.held?.reconcileSharing();
+      }
+      if (next.attentionToken) this.attentionUntil.delete(next.attentionToken);
       if (next.tokens && next.enabled !== undefined) this.enabled = next.enabled;
       this.account = next.tokens ? { state: 'signed-in', email: next.tokens.email } : { state: 'signed-out', reason: options.expired ?? null };
     } catch (error) {
@@ -1041,6 +1294,9 @@ export class KestrelConnect {
       this.blocked = false;
       this.switching = false;
       this.follow();
+      this.attentionReadAt = -Infinity;
+      this.kickAttention(true);
+      this.inflight.track(this.refreshProjectIds(), 'could not read Connect projects');
       this.changed();
     }
   }
@@ -1072,7 +1328,7 @@ export class KestrelConnect {
     this.assertAccountStable();
     this.cancelSignIn();
     const tokens = this.data.tokens;
-    const { accounts: _accounts, ...current } = this.data;
+    const { accounts: _accounts, attentionToken: _attentionToken, ...current } = this.data;
     await this.changeAccount({ ...current, ...(tokens ? { deviceAccount: accountId(tokens) } : {}), enabled: this.enabled, tokens: null }, { forget: true });
     if (tokens) void this.deps.identity.revoke(tokens).catch(() => undefined);
     return this.view();
@@ -1094,14 +1350,14 @@ export class KestrelConnect {
       }
     }
     await this.signOut();
-    await this.save({ ...this.data, device: null });
+    await this.save({ ...this.data, device: null, attentionToken: undefined });
     return 'left';
   }
 
   private async endSignIn(reason: string): Promise<void> {
     if (this.switching) return;
-    const { accounts: _accounts, ...current } = this.data;
-    await this.changeAccount({ ...current, enabled: this.enabled, tokens: null }, { expired: reason });
+    const { accounts: _accounts, attentionToken: _attentionToken, ...current } = this.data;
+    await this.changeAccount({ ...current, ...(current.tokens ? { deviceAccount: accountId(current.tokens) } : {}), enabled: this.enabled, tokens: null }, { expired: reason });
   }
 
   /** A current access token, renewed when it is about to expire or when `fresh`. */
@@ -1230,6 +1486,7 @@ export class KestrelConnect {
 
   /** This computer's registered device on the signed-in account, or null. */
   private myDevice(): StoredDevice | null {
+    if (this.blocked) return null;
     const device = this.data.device;
     return device && device.subject === this.data.tokens?.subject ? device : null;
   }
@@ -1319,7 +1576,13 @@ export class KestrelConnect {
   }
 
   async close(): Promise<void> {
+    this.attentionStarted = false;
+    this.unwatchProjects?.();
     this.cancelSignIn();
+    await this.attention.close();
+    if (this.attentionPublished?.active && this.myDevice()) {
+      await this.attentionCall()('PUT', '/attention', { needsAttention: false }).catch(() => undefined);
+    }
     await this.expiry;
     this.link.stop();
     this.caller.close();
@@ -1333,6 +1596,7 @@ export class KestrelConnect {
     await this.projects?.close();
     this.push?.close();
     this.listeners.clear();
+    this.attentionUntil.clear();
     await this.writes;
   }
 }

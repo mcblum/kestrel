@@ -284,3 +284,19 @@ test('Import waits while one is being started and until Kestrel Connect’s stat
   assert.match(importHeldBack({ connectKnown: true, starting: true })!, /Starting/);
   assert.match(importHeldBack({ connectKnown: false, starting: false })!, /Kestrel Connect/);
 });
+
+test('account-scoped import sends only the explicit choices for its destinations', async () => {
+  const saved: Record<string, boolean>[] = [];
+  const steps: ImportSteps = {
+    addProject: async () => 'new-project',
+    keptOff: () => ['unrelated-private-project'],
+    saveKeptOff: async () => { assert.fail('expected explicit choices'); },
+    saveProjectSharing: async (choices) => { saved.push(choices); return true; },
+    start: async () => run('r'),
+  };
+  const result = await carryOutImport(steps, { sessions: [found('c1', null)], repositoryPath: '/code/tools' }, [
+    { kind: 'repository', path: '/code/tools', keepOff: false },
+  ]);
+  assert.equal(result?.id, 'r');
+  assert.deepEqual(saved, [{ 'new-project': true }]);
+});

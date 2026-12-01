@@ -13,7 +13,6 @@ import type { AgentAdapter } from './agents/types.ts';
 import type { Agent } from './model.ts';
 import type { ConnectStorage } from './shared/connect.ts';
 import type { KestrelConnect } from './connect/link/connect.ts';
-import { NO_PROJECT as NO_HELD_PROJECT } from './connect/link/held.ts';
 import { notesSource } from './whats-new/notes.ts';
 import { WhatsNew } from './whats-new/store.ts';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -371,8 +370,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   runtime.useHeldKeptOff(() => {
     const view = connect.view();
     if (!view.enabled || view.account.state !== 'signed-in') return null;
-    const off = connect.keptOff();
-    return (projectId) => off.includes(projectId ?? NO_HELD_PROJECT);
+    return (projectId) => connect.projectKeptOff(projectId);
   });
   mirror?.start();
   const unfollowUpdates = updates?.follow(connect) ?? (() => undefined);

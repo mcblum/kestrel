@@ -1,3 +1,4 @@
+import { projectOfSession } from '../../shared/project-groups.ts';
 // Push notifications, the desk's side (design doc kestrel-connect.md, sections 9 and 10; the contract is
 // "Phase 6 as built"). The rule for what is news is the window's own (`notificationsOf` in
 // shared/notifications.ts), run here in the server on every change of the workspace, the review requests
@@ -81,21 +82,24 @@ function cardOf(sessionId: string, input: InputCard): PushCard | null {
   return allow && deny ? { sessionId, requestId: input.id, allow: allow.id, deny: deny.id } : null;
 }
 
-export function pushSource(workspace: Workspace, runtime: SessionRuntime, reviewRequests: ReviewRequestStore | null, tickets: TicketStore | null, pullRequests: PullRequestStore | null = null): PushSource {
+export function pushSource(workspace: Workspace, runtime: SessionRuntime, reviewRequests: ReviewRequestStore | null, tickets: TicketStore | null, pullRequests: PullRequestStore | null = null, keptOff: (projectId: string | null) => boolean = () => false): PushSource {
   return {
     async now() {
       // This computer's own sessions as the view draws them, so each carries an archive its computer set back (issue
       // 123): another computer's are that computer's to push, so a phone hears each once.
       const [state, view] = await Promise.all([workspace.state(), workspace.view()]);
+      const sessions = (view === state ? state.sessions : view.sessions.filter((s) => !s.runsOn)).filter((s) => !keptOff(projectOfSession(s)));
+      const shared = new Set(sessions.map((s) => s.id));
+      const reviews = reviewRequests?.view();
       return {
-        sessions: view === state ? state.sessions : view.sessions.filter((s) => !s.runsOn),
+        sessions,
         links: state.links,
         pullRequests: new Map(Object.entries(pullRequests?.all() ?? {})),
         attention: await runtime.gitPrefs.attention(),
-        reviewRequests: reviewRequests?.view() ?? { requests: [], unread: [] },
+        reviewRequests: { requests: reviews?.requests.filter((r) => !keptOff(r.projectId)) ?? [], unread: reviews?.unread ?? [] },
         tickets: tickets?.view() ?? { tickets: [], unread: [], sources: [], settings: { on: false, off: [], show: 'page' } },
         // A worker node's refused pushes (runtime/node-push.ts); none in the app.
-        ...(runtime.nodePush ? { pushFailures: runtime.nodePush.failures() } : {}),
+        ...(runtime.nodePush ? { pushFailures: runtime.nodePush.failures().filter((failure) => shared.has(failure.sessionId)) } : {}),
       };
     },
     async card(sessionId) {
@@ -206,10 +210,10 @@ export class PushNotices {
   }
 
   private async lookOnce(): Promise<void> {
+    const api = this.deps.api();
     const next = notificationsOf(this.seen, await this.deps.source.now(), EVERY_KIND, AWAY);
     this.seen = next.seen;
     if (next.events.length === 0) return;
-    const api = this.deps.api();
     const key = this.deps.key();
     const desk = this.deps.desk();
     // Seen and dropped while there is no one to send to: never queued.

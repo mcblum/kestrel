@@ -127,12 +127,15 @@ async function connectRouteInner(parts: readonly string[], method: string, readB
       if (method !== 'PATCH') return null;
       const body = await readBody();
       if (typeof body.enabled !== 'boolean') return { status: 400, body: { error: 'enabled must be true or false.' } };
+      if (body.accountId !== undefined && body.accountId !== (connect.view().accounts?.find((account) => account.active)?.id ?? null)) {
+        throw new Refused('The Connect account changed. Set its machine link again.');
+      }
       return { status: 200, body: await connect.setEnabled(body.enabled) };
     }
-    if (parts[2] === 'accounts' && parts[3] === 'select' && method === 'POST' && parts.length === 4) {
+    if (parts[2] === 'accounts' && (parts[3] === 'select' || parts[3] === 'remove') && method === 'POST' && parts.length === 4) {
       const body = await readBody();
       if (typeof body.id !== 'string') return { status: 400, body: { error: 'An account id is required.' } };
-      return { status: 200, body: await connect.selectAccount(body.id) };
+      return { status: 200, body: await (parts[3] === 'select' ? connect.selectAccount(body.id) : connect.removeAccount(body.id)) };
     }
     if (parts[2] === 'recovery' && parts.length === 4 && parts[3] === 'put-away' && method === 'POST') return { status: 200, body: await connect.recoveryPutAway() };
     if (parts[2] === 'join' && method === 'POST') {
@@ -177,7 +180,18 @@ async function connectRouteInner(parts: readonly string[], method: string, readB
       const body = await readBody();
       if (body.keptOff !== undefined && (!Array.isArray(body.keptOff) || body.keptOff.some((p) => typeof p !== 'string'))) return { status: 400, body: { error: 'keptOff must be a list of project ids.' } };
       if (body.attachments !== undefined && typeof body.attachments !== 'boolean') return { status: 400, body: { error: 'attachments must be true or false.' } };
-      return { status: 200, body: await connect.setHeld({ ...(body.keptOff !== undefined ? { keptOff: body.keptOff as string[] } : {}), ...(body.attachments !== undefined ? { attachments: body.attachments as boolean } : {}) }) };
+      const choices = body.projectSharing;
+      if (choices !== undefined && (choices === null || typeof choices !== 'object' || Array.isArray(choices) || Object.values(choices).some((on) => typeof on !== 'boolean'))) {
+        return { status: 400, body: { error: 'projectSharing must map project ids to booleans.' } };
+      }
+      if (body.accountId !== undefined && body.accountId !== (connect.view().accounts?.find((account) => account.active)?.id ?? null)) {
+        throw new Refused('The Connect account changed. Choose its sharing settings again.');
+      }
+      return { status: 200, body: await connect.setHeld({
+        ...(body.keptOff !== undefined ? { keptOff: body.keptOff as string[] } : {}),
+        ...(body.attachments !== undefined ? { attachments: body.attachments as boolean } : {}),
+        ...(choices !== undefined ? { projectSharing: choices as Record<string, boolean> } : {}),
+      }) };
     }
     if (parts[2] === 'recovery' && method === 'GET') return { status: 200, body: connect.recoveryWords() };
     if (parts[2] === 'recovery' && method === 'POST') {

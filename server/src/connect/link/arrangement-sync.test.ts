@@ -257,6 +257,35 @@ describe('the arrangement, across the account (Matt, 2026-11-29: "one account, o
     return { mini, laptop, at, rename };
   }
 
+  it('takes the incoming title over local state left by an outgoing account', async () => {
+    const { mini, at, rename } = await renamedFromTheLaptop();
+    at(1100);
+    await rename();
+    at(1200);
+    await mini.ws.addSession({ id: 'from-old-account', title: 'Local only', agent: 'claude', startedIn: 'shop-mini' });
+    await mini.ws.renameSession('shots', 'Title from outgoing account');
+    await mini.sync.forget();
+    expect(await mini.ws.arrangement.book()).toBeNull();
+    await mini.sync.run();
+    expect((await mini.session('shots')).title).toBe('Dark screenshots');
+    expect((await mini.session('from-old-account')).title).toBe('Local only');
+  });
+
+  it('restores this computer’s incoming record before using local defaults at the same stamp', async () => {
+    const { service, keys } = await account();
+    const mini = await computer(service, keys, MINI, 'shop-mini');
+    const key = keys.ready()!;
+    const id = tagOf(key.idKey, arrangementLabel(MINI.id));
+    const list = tagOf(key.idKey, ARRANGEMENT_LIST);
+    await service.call(MINI.id, 'PUT', `/held/records/${encodeURIComponent(id)}`, {
+      generation: key.generation, session: null, project: null, list,
+      body: sealRecord(key.adk, 'record', id, key.generation, arrangementRecordOf(MINI, { 's|s1|title': [1, 'Earlier account title'] })),
+    });
+    await mini.sync.forget();
+    await mini.sync.run();
+    expect((await mini.session('s1')).title).toBe('Earlier account title');
+  });
+
   it('a rename from another computer wins over a title that computer stamped before it', async () => {
     const { mini, laptop, at, rename } = await renamedFromTheLaptop();
     at(1100);

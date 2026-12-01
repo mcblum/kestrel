@@ -3,7 +3,7 @@
 // attachments are held. Switches save as they are changed; nothing here is typed. Everything shown is
 // the server's `ConnectView` from the store's `connect` slice, and the projects from the workspace.
 import { KeyRound } from 'lucide-react';
-import { keptOffWith, type ConnectView } from '@kestrel/server/connect';
+import { type ConnectView } from '@kestrel/server/connect';
 import { connectActions, useConnect } from '../connectStore.ts';
 import { opener, openView } from '../route.ts';
 import { useHereProjects } from '../awayProjects.ts';
@@ -69,19 +69,19 @@ export function ConnectPushSetting({ view }: { view: ConnectView }) {
 }
 
 /** Switches one project on or off Kestrel Connect, saved as it is changed; what was held of it is deleted. */
-function keepOff(keptOff: readonly string[], projectId: string, off: boolean): void {
-  void connectActions.setHeld({ keptOff: keptOffWith(keptOff, projectId, off) });
+function keepOff(projectId: string, off: boolean): void {
+  void connectActions.setHeld({ projectSharing: { [projectId]: !off } });
 }
 
 /** The same switch in a project's own Settings tab: the one list Settings → Connections shows too. */
 export function ConnectKeepOffSwitch({ projectId, projectName }: { projectId: string; projectName: string }) {
   const view = useConnect();
   if (!view) return null;
-  const { keptOff } = view.held;
+  const { keptOff, sharedProjects } = view.held;
   return (
     <>
       <label className="tag-rule-switch">
-        <input type="checkbox" checked={keptOff.includes(projectId)} onChange={(e) => keepOff(keptOff, projectId, e.target.checked)} />
+        <input type="checkbox" checked={sharedProjects ? !sharedProjects.includes(projectId) : keptOff.includes(projectId)} onChange={(e) => keepOff(projectId, e.target.checked)} />
         Keep {projectName} off Kestrel Connect
       </label>
       <p className="settings-help">Its sessions are never sent to your other devices, even encrypted, and what was held of them is deleted. The same switch is in Settings → Connections → Kestrel Connect.</p>
@@ -93,7 +93,6 @@ export function ConnectHeldSetting({ view }: { view: ConnectView }) {
   const projects = useHereProjects();
   const { held } = view;
   const keptOff = new Set(held.keptOff);
-  const toggle = (id: string, off: boolean) => keepOff(held.keptOff, id, off);
   const rows = [...(projects ?? []).map((p) => ({ id: p.id, name: p.name })), { id: NO_PROJECT, name: 'Sessions with no project' }];
   return (
     <div className="connect-devices">
@@ -109,7 +108,7 @@ export function ConnectHeldSetting({ view }: { view: ConnectView }) {
         {rows.map((row) => (
           <li key={row.id}>
             <label className="tag-rule-switch">
-              <input type="checkbox" checked={keptOff.has(row.id)} onChange={(e) => toggle(row.id, e.target.checked)} />
+              <input type="checkbox" checked={held.sharedProjects ? !held.sharedProjects.includes(row.id) : keptOff.has(row.id)} onChange={(e) => keepOff(row.id, e.target.checked)} />
               Keep {row.name} off Kestrel Connect
             </label>
           </li>

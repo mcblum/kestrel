@@ -133,7 +133,7 @@ export function tokensFrom(answer: TokenAnswer, now: number, previous?: StoredTo
 }
 
 export function tokenIssuer(tokens: StoredTokens): string {
-  const issuer = tokens.issuer ?? jwtClaims(tokens.idToken ?? tokens.accessToken).iss;
+  const issuer = tokens.issuer ?? (tokens.idToken ? jwtClaims(tokens.idToken).iss : undefined) ?? jwtClaims(tokens.accessToken).iss;
   return typeof issuer === 'string' ? issuer : '';
 }
 
@@ -148,10 +148,12 @@ export class OidcProvider implements IdentityProvider {
 
   private async endpoints(): Promise<Discovery> {
     this.discovery ??= (async () => {
-      const issuer = (await this.issuer()).replace(/\/$/, '');
-      const res = await this.fetcher(`${issuer}/.well-known/openid-configuration`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+      const issuer = await this.issuer();
+      const res = await this.fetcher(`${issuer.replace(/\/$/, '')}/.well-known/openid-configuration`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
       if (!res.ok) throw new Error(`The sign-in service could not be reached (${res.status}).`);
       const found = (await res.json()) as Partial<Discovery>;
+      // OIDC discovery identifies the configured provider by exact issuer URL, including its path and trailing slash.
+      if (found?.issuer !== issuer) throw new Error('The sign-in service returned a different or missing issuer.');
       if (typeof found.authorization_endpoint !== 'string' || typeof found.token_endpoint !== 'string') throw new Error('The sign-in service did not say where to sign in.');
       return { ...found, issuer } as Discovery;
     })();
@@ -217,7 +219,7 @@ export class OidcProvider implements IdentityProvider {
   }
 
   private async checkIssuer(tokens: StoredTokens): Promise<void> {
-    const known = tokenIssuer(tokens).replace(/\/$/, '');
+    const known = tokenIssuer(tokens);
     if (known && known !== (await this.endpoints()).issuer) throw new SignInEnded('This account belongs to a different sign-in provider.');
   }
 

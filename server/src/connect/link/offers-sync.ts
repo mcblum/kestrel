@@ -44,7 +44,7 @@ export interface OffersSyncDeps {
   /** The account's other computers that are in the keyring this computer accepted. */
   machines(): Machine[];
   /** Project ids kept off Kestrel Connect. */
-  keptOff(): readonly string[];
+  keptOff(): readonly string[] | Promise<readonly string[]>;
   now?(): number;
   settleMs?: number;
   /** The server's background registry (workspace.background); absent in a test of this alone. */
@@ -171,7 +171,7 @@ export class OffersSync {
     const epoch = this.epoch;
     const [settings, agents] = await Promise.all([source.settings(), this.agents ?? source.agents()]);
     this.agents = agents;
-    const offers = offersOf(source, settings, agents, this.deps.keptOff());
+    const offers = offersOf(source, settings, agents, await this.deps.keptOff());
     const json = JSON.stringify(offers);
     if (this.sent?.scope === scope && this.sent.epoch === epoch && this.sent.json === json) return;
     const id = tag(offersLabel(desk.id));

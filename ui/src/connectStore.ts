@@ -10,10 +10,20 @@ import { toasts } from './toasts.ts';
 
 export const CONNECT_PATH = '/api/connect';
 
+let epoch = 0;
+let revision: number | undefined;
+
+async function requestView(...args: Parameters<typeof call<ConnectView>>): Promise<ConnectView | undefined> {
+  const requested = epoch;
+  const view = await call<ConnectView>(...args);
+  return requested === epoch ? view : undefined;
+}
+
 const put = (view: ConnectView | undefined) => {
   if (!view) return;
   const before = appStore.get().connect;
-  if (view.accountRevision !== undefined && before?.accountRevision !== undefined && view.accountRevision < before.accountRevision) return;
+  if (view.accountRevision !== undefined && revision !== undefined && view.accountRevision < revision) return;
+  revision = view.accountRevision;
   // A device that was not in the account a moment ago and is now: say so.
   if (before && before.accounts?.find((account) => account.active)?.id === view.accounts?.find((account) => account.active)?.id) for (const device of view.devices) if (device.inAccount && !device.here && before.devices.some((d) => d.id === device.id && !d.inAccount)) toasts.show(`${device.name} is in your account`);
   setApp({ connect: view });
@@ -24,16 +34,20 @@ connectSocket.register({
     if (message.type === 'connect-state') put(message.view as ConnectView);
   },
   // The push on connect may have come before this module was loaded: ask once.
+  closed: () => { epoch++; },
   opened: () => {
-    setApp({ connect: null });
-    void call<ConnectView>(CONNECT_PATH).then(put, () => undefined);
+    epoch++;
+    revision = undefined;
+    void requestView(CONNECT_PATH).then(put, () => undefined);
   },
 });
+
+const activeAccountId = () => appStore.get().connect?.accounts?.find((account) => account.active)?.id ?? null;
 
 export const useConnect = (): ConnectView | null => useApp((s) => s.connect);
 
 export const connectActions = {
-  setEnabled: async (enabled: boolean) => put(await act(() => call<ConnectView>(CONNECT_PATH, { method: 'PATCH', body: JSON.stringify({ enabled }) }))),
+  setEnabled: async (enabled: boolean) => put(await act(() => requestView(CONNECT_PATH, { method: 'PATCH', body: JSON.stringify({ enabled, accountId: activeAccountId() }) }))),
   /** Starts a sign-in and opens the sign-in page in the browser. */
   signIn: async () => {
     const answer = await act(() => call<{ url: string }>(`${CONNECT_PATH}/sign-in`, { method: 'POST' }));
@@ -43,55 +57,56 @@ export const connectActions = {
     const { url } = await call<{ url: string }>(`${CONNECT_PATH}/sign-in/add`, { method: 'POST', body: JSON.stringify({ email }) });
     window.open(url, '_blank', 'noopener');
   },
-  selectAccount: async (id: string) => put(await call<ConnectView>(`${CONNECT_PATH}/accounts/select`, { method: 'POST', body: JSON.stringify({ id }) })),
+  selectAccount: async (id: string) => put(await requestView(`${CONNECT_PATH}/accounts/select`, { method: 'POST', body: JSON.stringify({ id }) })),
+  removeAccount: async (id: string) => put(await requestView(`${CONNECT_PATH}/accounts/remove`, { method: 'POST', body: JSON.stringify({ id }) })),
   cancelSignIn: () => act(() => call(`${CONNECT_PATH}/sign-in`, { method: 'DELETE' })),
-  signOut: async () => put(await act(() => call<ConnectView>(`${CONNECT_PATH}/sign-out`, { method: 'POST' }))),
+  signOut: async () => put(await act(() => requestView(`${CONNECT_PATH}/sign-out`, { method: 'POST' }))),
   /** This computer asks again to be let into the account. */
-  askToJoin: async () => put(await act(() => call<ConnectView>(`${CONNECT_PATH}/join`, { method: 'POST' }))),
+  askToJoin: async () => put(await act(() => requestView(`${CONNECT_PATH}/join`, { method: 'POST' }))),
   /** The second code, shown on the device that let this computer in; true when it was right. */
   confirmJoin: async (code: string) => {
-    const view = await act(() => call<ConnectView>(`${CONNECT_PATH}/join/confirm`, { method: 'POST', body: JSON.stringify({ code }) }));
+    const view = await act(() => requestView(`${CONNECT_PATH}/join/confirm`, { method: 'POST', body: JSON.stringify({ code }) }));
     put(view);
     return view !== undefined && view !== null;
   },
   /** The key offered is not kept. */
-  cancelJoin: async () => put(await act(() => call<ConnectView>(`${CONNECT_PATH}/join/cancel`, { method: 'POST' }))),
+  cancelJoin: async () => put(await act(() => requestView(`${CONNECT_PATH}/join/cancel`, { method: 'POST' }))),
   /** The second code was typed on the other device: stop showing it. */
-  dismissRequest: async (id: string) => put(await act(() => call<ConnectView>(`${CONNECT_PATH}/requests/${encodeURIComponent(id)}/dismiss`, { method: 'POST' }))),
+  dismissRequest: async (id: string) => put(await act(() => requestView(`${CONNECT_PATH}/requests/${encodeURIComponent(id)}/dismiss`, { method: 'POST' }))),
   /** Starts letting another device in; its code is typed next. */
-  openRequest: async (id: string) => put(await act(() => call<ConnectView>(`${CONNECT_PATH}/requests/${encodeURIComponent(id)}/open`, { method: 'POST' }))),
+  openRequest: async (id: string) => put(await act(() => requestView(`${CONNECT_PATH}/requests/${encodeURIComponent(id)}/open`, { method: 'POST' }))),
   /** The code the other device shows; true when it was right. A wrong one's reason shows on the request and in the toast stack. */
   typeCode: async (id: string, code: string) => {
-    const view = await act(() => call<ConnectView>(`${CONNECT_PATH}/requests/${encodeURIComponent(id)}/code`, { method: 'POST', body: JSON.stringify({ code }) }));
+    const view = await act(() => requestView(`${CONNECT_PATH}/requests/${encodeURIComponent(id)}/code`, { method: 'POST', body: JSON.stringify({ code }) }));
     put(view);
     return view !== undefined && view !== null;
   },
   /** Not me: the request is refused, and the device is told. */
-  refuseRequest: async (id: string) => put(await act(() => call<ConnectView>(`${CONNECT_PATH}/requests/${encodeURIComponent(id)}/refuse`, { method: 'POST' }))),
+  refuseRequest: async (id: string) => put(await act(() => requestView(`${CONNECT_PATH}/requests/${encodeURIComponent(id)}/refuse`, { method: 'POST' }))),
   /** Which projects are kept off Kestrel Connect, and whether attachments are held. Saved as changed; true when it was saved. */
-  setHeld: async (change: { keptOff?: string[]; attachments?: boolean }) => {
-    const view = await act(() => call<ConnectView>(`${CONNECT_PATH}/held`, { method: 'PATCH', body: JSON.stringify(change) }));
+  setHeld: async (change: { keptOff?: string[]; attachments?: boolean; projectSharing?: Record<string, boolean> }, accountId = activeAccountId()) => {
+    const view = await act(() => requestView(`${CONNECT_PATH}/held`, { method: 'PATCH', body: JSON.stringify({ ...change, accountId }) }));
     put(view);
     return view !== undefined;
   },
   /** The recovery words: the answer to this one action, kept by the page that asked, never in the store. */
   recoveryWords: async () => (await act(() => call<{ words: string[] }>(`${CONNECT_PATH}/recovery`)))?.words ?? null,
-  recoveryPutAway: async () => put(await act(() => call<ConnectView>(`${CONNECT_PATH}/recovery/put-away`, { method: 'POST' }))),
+  recoveryPutAway: async () => put(await act(() => requestView(`${CONNECT_PATH}/recovery/put-away`, { method: 'POST' }))),
   /** Lets this computer in with the 24 words; true when it was. */
   recover: async (words: string) => {
-    const view = await act(() => call<ConnectView>(`${CONNECT_PATH}/recovery`, { method: 'POST', body: JSON.stringify({ words }) }));
+    const view = await act(() => requestView(`${CONNECT_PATH}/recovery`, { method: 'POST', body: JSON.stringify({ words }) }));
     put(view);
     return view !== undefined && view !== null;
   },
   /** Names this computer ('' is its host name); true when it was stored. */
   setName: async (name: string) => {
-    const view = await act(() => call<ConnectView>(`${CONNECT_PATH}/name`, { method: 'PATCH', body: JSON.stringify({ name }) }));
+    const view = await act(() => requestView(`${CONNECT_PATH}/name`, { method: 'PATCH', body: JSON.stringify({ name }) }));
     put(view);
     return view !== undefined && view !== null;
   },
   /** Renames a device of the account (a label only); true when the service took it. */
   renameDevice: async (id: string, name: string) => {
-    const view = await act(() => call<ConnectView>(`${CONNECT_PATH}/devices/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) }));
+    const view = await act(() => requestView(`${CONNECT_PATH}/devices/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) }));
     put(view);
     return view !== undefined && view !== null;
   },
@@ -119,9 +134,9 @@ export const connectActions = {
   /** Ends a device's access at once, removes it from the account and changes the account key. It cannot be undone, so it asks first. True when it was removed. */
   removeDevice: async (id: string, name: string): Promise<boolean> => {
     if (!window.confirm(`Remove ${name} from your Kestrel Connect account? It can no longer reach this computer, and your account key and recovery key are replaced so it cannot read what is held from now on. To use it again, let it in again.`)) return false;
-    const view = await act(() => call<ConnectView>(`${CONNECT_PATH}/devices/${encodeURIComponent(id)}`, { method: 'DELETE' }));
+    const view = await act(() => requestView(`${CONNECT_PATH}/devices/${encodeURIComponent(id)}`, { method: 'DELETE' }));
     if (!view) return false;
-    setApp({ connect: view });
+    put(view);
     toasts.show(`Removed ${name}`);
     return true;
   },

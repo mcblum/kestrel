@@ -54,7 +54,7 @@ export interface SeenSyncDeps {
   /** The account's other computers that are in the keyring this computer accepted. */
   machines(): Machine[];
   /** Project ids kept off Kestrel Connect; `none` for sessions with no project. */
-  keptOff(): readonly string[];
+  keptOff(): readonly string[] | Promise<readonly string[]>;
   /** Whether the other computers' sessions have been read in this run; until then none of their marks is dropped. */
   headsRead(): boolean;
   now?(): number;
@@ -160,7 +160,7 @@ export class SeenSync {
   }
 
   private async write(api: HeldApi, key: ReadyKey, desk: Machine, scope: string, list: string, tag: (label: string) => string): Promise<void> {
-    const { shared, known } = seenScope(await this.deps.source.sessions(), this.deps.keptOff());
+    const { shared, known } = seenScope(await this.deps.source.sessions(), await this.deps.keptOff());
     // Before the heads are read, a session of another computer is not known yet: nothing is dropped.
     const own = this.deps.headsRead() ? await this.deps.source.store.prune(known) : await this.deps.source.store.ownMarks();
     const marks = Object.fromEntries(Object.entries(own).filter(([id]) => shared.has(id)));

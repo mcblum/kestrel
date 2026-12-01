@@ -42,8 +42,17 @@ export interface SavedAccount {
   data: Omit<VaultData, 'accounts'>;
 }
 
+export interface AccountSharing {
+  keptOff: string[];
+  attachments: boolean;
+  /** When present, unlisted projects (including future ones) are kept off. */
+  shared?: string[];
+}
+
 export interface VaultData {
+  sharing?: AccountSharing;
   accounts?: SavedAccount[];
+  attentionToken?: string;
   enabled?: boolean;
   deviceAccount?: string;
   tokens: StoredTokens | null;
@@ -79,7 +88,23 @@ function asVaultData(raw: unknown): VaultData {
 }
 
 function readAccountData(data: Partial<VaultData>): Omit<VaultData, 'accounts'> {
-  return { ...(typeof data.deviceAccount === 'string' ? { deviceAccount: data.deviceAccount } : {}), ...(typeof data.enabled === 'boolean' ? { enabled: data.enabled } : {}), tokens: data.tokens ?? null, device: data.device ?? null, ...(data.paired !== undefined ? { paired: data.paired } : {}), ...(data.keys !== undefined ? { keys: data.keys } : {}), ...(typeof data.keysPut === 'string' ? { keysPut: data.keysPut } : {}) };
+  const sharing = data.sharing;
+  const ids = (value: unknown): string[] => Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+  return {
+    ...(sharing && typeof sharing === 'object' ? { sharing: {
+      keptOff: ids(sharing.keptOff),
+      attachments: sharing.attachments === true,
+      ...(sharing.shared === undefined ? {} : { shared: ids(sharing.shared) }),
+    } } : {}),
+    ...(typeof data.attentionToken === 'string' && data.attentionToken ? { attentionToken: data.attentionToken } : {}),
+    ...(typeof data.deviceAccount === 'string' ? { deviceAccount: data.deviceAccount } : {}),
+    ...(typeof data.enabled === 'boolean' ? { enabled: data.enabled } : {}),
+    tokens: data.tokens ?? null,
+    device: data.device ?? null,
+    ...(data.paired !== undefined ? { paired: data.paired } : {}),
+    ...(data.keys !== undefined ? { keys: data.keys } : {}),
+    ...(typeof data.keysPut === 'string' ? { keysPut: data.keysPut } : {}),
+  };
 }
 
 export function writeAtomically(path: string, bytes: Buffer): void {

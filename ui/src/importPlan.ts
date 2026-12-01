@@ -250,6 +250,7 @@ export interface ImportSteps {
   keptOff(): readonly string[] | null;
   /** Saves the kept-off list; false when it was not saved. */
   saveKeptOff(keptOff: string[]): Promise<boolean>;
+  saveProjectSharing?(choices: Record<string, boolean>): Promise<boolean>;
   /** Starts the import of the selection: the run, or null when it was refused. */
   start(sessions: SessionRef[], claude?: ClaudeSelection): Promise<ImportRun | null>;
 }
@@ -269,8 +270,16 @@ export async function carryOutImport(steps: ImportSteps, selection: ImportSelect
     added.set(path, id);
   }
   const keptOff = steps.keptOff();
-  const next = keptOff && destinations.length > 0 ? keptOffAfter(keptOff, destinations, added) : null;
-  if (next && !(await steps.saveKeptOff(next))) return null;
+  if (keptOff && destinations.length && steps.saveProjectSharing) {
+    const choices = Object.fromEntries(destinations.flatMap((d) => {
+      const key = d.kind === 'project' ? d.projectId : d.kind === 'none' ? NO_PROJECT_KEY : added.get(d.path);
+      return key ? [[key, !d.keepOff]] : [];
+    }));
+    if (Object.keys(choices).length && !(await steps.saveProjectSharing(choices))) return null;
+  } else {
+    const next = keptOff && destinations.length > 0 ? keptOffAfter(keptOff, destinations, added) : null;
+    if (next && !(await steps.saveKeptOff(next))) return null;
+  }
   return steps.start(selection.sessions.map(refOf), claudeSelectionOf(selection.claude));
 }
 

@@ -90,7 +90,7 @@ describe('the identity provider', () => {
 
   function provider(answers: Array<{ status: number; body: unknown }>) {
     const asked: Array<{ url: string; body: string | null }> = [];
-    const discovery = { authorization_endpoint: 'https://id.example.test/auth', token_endpoint: 'https://id.example.test/token' };
+    const discovery = { issuer: 'https://id.example.test/realms/kestrel', authorization_endpoint: 'https://id.example.test/auth', token_endpoint: 'https://id.example.test/token' };
     const fetcher = (async (url: string, init?: RequestInit) => {
       asked.push({ url, body: typeof init?.body === 'string' ? init.body : null });
       if (url.endsWith('/.well-known/openid-configuration')) return new Response(JSON.stringify(discovery));

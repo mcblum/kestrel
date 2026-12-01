@@ -228,7 +228,8 @@ export class ArrangementStore {
     const raw = await this.db.getSetting(ARRANGEMENT_KEY);
     if (raw === null) return null;
     try {
-      return asFields(JSON.parse(raw));
+      const parsed = JSON.parse(raw);
+      return parsed === null ? null : asFields(parsed);
     } catch {
       return {};
     }
@@ -248,12 +249,12 @@ export class ArrangementStore {
    * the book as the pass that worked `fields` out read it. What was set here since (`setElsewhere`, while the pass
    * was reading the account) is laid over `fields`, the later stamp winning, so a pass under way never erases it.
    */
-  saveBook(fields: Fields, read?: Fields | null): Promise<void> {
+  saveBook(fields: Fields | null, read?: Fields | null): Promise<void> {
     return this.writeBook(async () => {
       const raw = await this.db.getSetting(ARRANGEMENT_KEY);
       const latest = read === undefined || raw === null ? null : await this.book();
       const since = latest ? keepFields(latest, (key, stamped) => !sameStamped(read?.[key], stamped)) : NO_FIELDS;
-      const json = JSON.stringify(Object.keys(since).length > 0 ? mergeFields([fields, since]) : fields);
+      const json = JSON.stringify(Object.keys(since).length > 0 ? mergeFields([fields ?? {}, since]) : fields);
       if (raw === json) return;
       await this.db.putSetting(ARRANGEMENT_KEY, json);
       this.changed();

@@ -46,15 +46,21 @@ export function ticketsAnswer(view: TicketsView): TicketsAnswer {
 
 /**
  * The answers as held while the desk is away: no ticket `details` (a cache of the pages the desk opened),
- * and nothing of a project kept off Kestrel Connect (`keptOff` holds its project ids; `none` is not a
- * project a request or a link names).
+ * and nothing of a project kept off Kestrel Connect. The `none` entry covers requests and links with no project.
  */
 export function heldLists(reviews: ReviewsAnswer, tickets: TicketsAnswer, keptOff: readonly string[], sessionProject: (sessionId: string) => string | null): { reviews: ReviewsAnswer; tickets: TicketsAnswer } {
   const off = new Set(keptOff);
-  const kept = (projectId: string | null) => projectId === null || !off.has(projectId);
-  const heldReviews: ReviewsAnswer = reviews.on
-    ? { on: true, view: { ...reviews.view, requests: reviews.view.requests.filter((r) => kept(r.projectId)), dismissed: reviews.view.dismissed.filter((r) => kept(r.projectId)) } }
-    : reviews;
+  const kept = (projectId: string | null) => !off.has(projectId ?? 'none');
+  let heldReviews = reviews;
+  if (reviews.on) {
+    const requests = reviews.view.requests.filter((r) => kept(r.projectId));
+    const dismissed = reviews.view.dismissed.filter((r) => kept(r.projectId));
+    const keys = new Set([...requests, ...dismissed].map((r) => r.key));
+    heldReviews = {
+      on: true,
+      view: { ...reviews.view, requests, dismissed, unread: reviews.view.unread.filter((key) => keys.has(key)), order: reviews.view.order.filter((key) => keys.has(key)) },
+    };
+  }
   const heldTickets: TicketsAnswer = tickets.on
     ? { ...tickets, view: { ...tickets.view, details: {}, links: tickets.view.links.filter((l) => l.attachedTo !== 'session' || kept(sessionProject(l.id))) } }
     : tickets;

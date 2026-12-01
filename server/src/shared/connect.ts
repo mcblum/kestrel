@@ -122,6 +122,8 @@ export type ConnectKeys =
 export interface ConnectHeld {
   /** Project ids kept off Kestrel Connect; `none` for sessions with no project. */
   keptOff: string[];
+  /** When present, only these explicitly selected projects are shared. */
+  sharedProjects?: readonly string[];
   /** Attachments and tools' pictures are held too (off by default). */
   attachments: boolean;
   /** Why the last upload did not finish, or null. */
@@ -149,6 +151,7 @@ export interface ConnectAccountChoice {
   nickname?: string;
   active: boolean;
   expired: boolean;
+  needsAttention?: boolean;
 }
 
 export interface ConnectView {
@@ -190,7 +193,7 @@ export function linkText(link: ConnectLink): string {
   if (link.state === 'off') return 'Not connected';
   if (link.state === 'connecting') return 'Connecting…';
   if (link.state === 'connected') return 'Connected';
-  return `Offline: ${link.reason}`;
+  return link.retryAt === null ? `Offline: ${link.reason}` : `Reconnecting… ${link.reason}`;
 }
 
 /**

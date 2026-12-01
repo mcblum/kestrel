@@ -785,3 +785,19 @@ describe('imported sessions, held', () => {
     expect(index.sessions.map((x: { id: string }) => x.id)).toEqual([mine!.id]);
   });
 });
+
+it('reconciles kept-off records when a saved device returns with a cleared upload queue', async () => {
+  const service = new FakeHeldService();
+  const keys = await openKeys(service);
+  const { source } = stubSource({ sessions: [{ id: 'local', project: 'private', messages: msgs(1) }] });
+  let prefs = DEFAULT_HELD_PREFS;
+  const held = uploader(service, keys, source, { prefs: () => prefs });
+  await held.run();
+  expect(opened(service, keys, 'head|local')).toBeDefined();
+
+  prefs = { ...prefs, keptOff: ['private'] };
+  await held.forget();
+  held.reconcileSharing();
+  await held.run();
+  expect(opened(service, keys, 'head|local')).toBeUndefined();
+});
