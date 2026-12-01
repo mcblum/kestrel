@@ -51,8 +51,8 @@ export class ElsewhereReports {
   }
 
   /** Holds a report about `fromId` for a session on another computer, then tries to send every held report. */
-  async send(fromId: string, to: ReportTo, text: string, design: readonly DesignResult[] = []): Promise<void> {
-    const report: HeldReport = { id: randomUUID(), fromId, toId: to.sessionId, machine: to.machine, as: to.as, text, at: (this.deps.now ?? Date.now)(), ...(design.length ? { design: [...design] } : {}) };
+  async send(fromId: string, to: ReportTo, text: string, design: readonly DesignResult[] = [], record = false): Promise<void> {
+    const report: HeldReport = { id: randomUUID(), fromId, toId: to.sessionId, machine: to.machine, as: to.as, text, ...(record ? { completion: 'record' } : {}), at: (this.deps.now ?? Date.now)(), ...(design.length ? { design: [...design] } : {}) };
     await this.deps.workspace.updateElsewhere((r) => withHeld(r, report));
     await this.flush();
   }
@@ -115,7 +115,7 @@ export class ElsewhereReports {
         asleep.add(report.machine.id);
         continue;
       }
-      const answer = await port.ask(report.machine.id, 'session.report', { reportId: report.id, fromId: report.fromId, toId: report.toId, as: report.as, text: report.text, ...(carried ? carried : {}) });
+      const answer = await port.ask(report.machine.id, 'session.report', { reportId: report.id, fromId: report.fromId, toId: report.toId, as: report.as, text: report.text, ...(report.completion ? { completion: report.completion } : {}), ...(carried ? carried : {}) });
       // Not reached: kept for the next try, and nothing more is sent to that computer now.
       if (!answer.ok && !answer.reached) {
         asleep.add(report.machine.id);

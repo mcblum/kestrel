@@ -1,3 +1,4 @@
+import { ASSIGNMENT_GUIDANCE } from '../shared/turn-reports.ts';
 // Kestrel Connect's dispatcher: carries out a phone's request, already decrypted, in this process, by
 // calling the same functions the HTTP routes call (docs/designs/kestrel-connect.md, sections 3, 4, 6).
 // It is never reached through the HTTP listener and adds none: the loopback, token, Origin and Host
@@ -731,7 +732,7 @@ export class ConnectDispatcher {
     const start = !a.from ? undefined : where.clone ? { head: a.from.sha, base: a.from.sha, baseRef: a.from.branch } : await startAt(await this.repoOf(where.projectId, a.folderId), a.from, this.deps.here);
     if (a.link) {
       const link = a.link;
-      await this.deps.workspace.updateElsewhere((r) => withParent(r, { childId: id, parentId: link.parentId, parentTitle: link.parentTitle, machine: { id: device, name: link.computer }, depth: link.depth }));
+      await this.deps.workspace.updateElsewhere((r) => withParent(r, { childId: id, parentId: link.parentId, parentTitle: link.parentTitle, machine: { id: device, name: link.computer }, depth: link.depth, completion: link.completion }));
     }
     // The user's own words its starter had, with their pictures, which arrived ahead in a draft, put with this session (shared/user-said.ts).
     const pictures = a.userSaid ? this.deps.runtime.attachments.claim(id, draftRefs({ draftId: a.draftId, attachments: a.attachments })) : [];
@@ -739,7 +740,7 @@ export class ConnectDispatcher {
       const said = a.userSaid ? fromWire(a.userSaid, pictures) : null;
       // A role's own opening and, for a Design part, the user's words (shared/design-work.ts) are said here, where the child starts, as for one started here.
       const text = withRoleOpening(a.role, a.text, said);
-      const prompt = a.link ? `${startLine(a.link, a.from ?? null)}\n\n${text}` : text;
+      const prompt = a.link ? `${startLine(a.link, a.from ?? null)}\n\n${ASSIGNMENT_GUIDANCE}\n\n${text}` : text;
       const session = await this.deps.runtime.start({ ...run, id, projectId: where.projectId, folderId: where.clone ? null : (a.folderId ?? null), prompt, byUser: false, ...(a.title ? { title: a.title } : {}), ...(start ? { start } : {}), ...(where.clone ? { clone: where.clone } : {}), ...(said ? { userSaid: { said, show: a.role === 'design' } } : {}), ...(a.role ? { roleRun: { role: a.role, brief: a.text, tried: pick.presetId ? [pick.presetId] : [] } } : {}) });
       return { sessionId: session.id, title: session.title, agent: session.agent, note: session.note };
     } catch (error) {

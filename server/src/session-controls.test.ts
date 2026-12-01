@@ -167,7 +167,7 @@ describe('take_back_messages', () => {
     const w = await world();
     expect((await w.call(w.lead.id, 'askSession', { session: w.b, message: 'Also do the footer.' })).isError).toBeFalsy();
     expect(w.runtime.recordOf(w.b)!.queue.items.map((m) => m.from?.sessionId)).toEqual([w.lead.id]);
-    expect(w.runtime.recordOf(w.b)!.askers).toEqual([w.lead.id]);
+    expect(w.runtime.recordOf(w.b)!.askers).toEqual([]);
     const r = await w.call(w.lead.id, 'takeBackMessages', { session: w.b });
     expect(r).toEqual({ text: `Took back the message you had queued for "Change B" (${w.b}); it will not get it. You will not be told about a turn you no longer asked for.` });
     expect(w.runtime.recordOf(w.b)!.queue.items).toEqual([]);
@@ -176,6 +176,38 @@ describe('take_back_messages', () => {
     expect(await w.call(w.lead.id, 'takeBackMessages', { session: w.b })).toMatchObject({ isError: true, text: expect.stringMatching(/^Nothing you sent "Change B" is waiting there/) });
     await w.finishB();
     expect(w.agents.turns.some((t) => !t.text.startsWith('call ') && t.text.includes('Also do the footer.'))).toBe(false);
+  });
+
+  it('keeps an active assignment when the same asker takes back queued follow-up work', async () => {
+    const w = await world();
+    await w.finishB();
+
+    const script = w.agents.script;
+    let finishAssignment!: () => void;
+    const assignment = new Promise<void>((resolve) => { finishAssignment = resolve; });
+    w.agents.script = async (turn) => {
+      if (turn.text.endsWith('Update the invoice.')) await assignment;
+      else await script?.(turn);
+    };
+
+    try {
+      await w.call(w.lead.id, 'askSession', { session: w.b, message: 'Update the invoice.', completion: 'record' });
+      const worker = w.runtime.recordOf(w.b)!;
+      expect(worker.askers).toEqual([w.lead.id]);
+      expect(worker.recordAskers).toEqual([w.lead.id]);
+
+      await w.call(w.lead.id, 'askSession', { session: w.b, message: 'Also update the footer.' });
+      expect(worker.queue.items.map((item) => item.from?.body)).toEqual(['Also update the footer.']);
+      await w.call(w.lead.id, 'takeBackMessages', { session: w.b });
+      expect(worker.queue.items).toEqual([]);
+      expect(worker.askers).toEqual([w.lead.id]);
+      expect(worker.recordAskers).toEqual([w.lead.id]);
+    } finally {
+      finishAssignment();
+    }
+
+    await until(async () => (await w.workspace.storedDetail(w.lead.id))?.recordedReports?.some((report) => report.includes('finished the turn you asked it for')) === true, 'the active assignment reports back');
+    expect(w.agents.turns.some((turn) => !asked(turn.text) && turn.text.includes('Also update the footer.'))).toBe(false);
   });
 });
 

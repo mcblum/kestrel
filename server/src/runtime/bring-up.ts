@@ -261,7 +261,7 @@ export async function restartUnstarted(host: BringUpHost, session: Session, rec:
   parts.forEach((part) => host.apply(session.id, rec, { type: 'user', id: `user-${randomUUID()}`, ...part }));
   await host.workspace.setState(session.id, 'running', 'Starting…', { ...ACTIVITY, byUser: rec.turnByUser });
   host.delegation.onSessionRunning(session.id);
-  launchInBackground(host, session.id, rec, { ...launch, prompt: [launch.prompt, ...parts.map((p) => p.text)].filter(Boolean).join('\n\n'), attachments: [...(launch.attachments ?? []), ...parts.flatMap((p) => p.attachments ?? [])], title: session.title, generateTitle: false, settings: rec.settings });
+  launchInBackground(host, session.id, rec, { ...launch, prompt: [launch.prompt, ...rec.recordedReports.splice(0), ...parts.map((p) => p.text)].filter(Boolean).join('\n\n'), attachments: [...(launch.attachments ?? []), ...parts.flatMap((p) => p.attachments ?? [])], title: session.title, generateTitle: false, settings: rec.settings });
 }
 
 /**
@@ -280,7 +280,7 @@ export interface CarriedSaid {
  * brief as its first message. Failure is returned, not thrown, so the caller's tool can tell its
  * agent plainly.
  */
-export async function launchChild(host: BringUpHost, child: Session, project: Project, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null): Promise<{ ok: true } | { ok: false; reason: string }> {
+export async function launchChild(host: BringUpHost, child: Session, project: Project, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('../shared/turn-reports.ts').CompletionMode): Promise<{ ok: true } | { ok: false; reason: string }> {
   // `spawnedBy`: the session that spawned it (no link says so), for whether it inherits leaving the sandbox (issue 74).
   // `speed`: the effort and fast mode of the role's preset, when the child was started for a role (shared/who-does-what.ts).
   const settings: SessionSettings = { model, permission: childPermission(parentPermission), ...(speed.effort ? { effort: speed.effort } : {}), ...(speed.fast ? { fast: true } : {}) };
@@ -288,6 +288,7 @@ export async function launchChild(host: BringUpHost, child: Session, project: Pr
   const userSaid = carried ? keepingImages(carried.said, host.attachments.copy(carried.from, child.id, saidImages(carried.said))) : null;
   const attachments = carried?.show ? saidImages(userSaid) : [];
   const rec = newRecord({ settings, spawned: origin === 'spawn', spawnedBy: origin === 'spawn' ? spawnedBy : null, guest: hosted?.guest ?? null, roleRun, userSaid }, null);
+  rec.parentCompletion = parentCompletion;
   host.records.set(child.id, rec);
   host.apply(child.id, rec, { type: 'user', id: `user-${randomUUID()}`, text: prompt, ...(attachments.length ? { attachments } : {}), byAgent: true });
   // Nobody is there to ask where it starts: the project's remembered answer, else the default branch.
@@ -326,6 +327,9 @@ export async function loadRecord(host: Pick<RuntimeHost, 'workspace' | 'records'
   rec.keptSteps = new Set((stored.steps ?? []).filter((s) => s.status === 'waiting').map((s) => s.requestId));
   rec.modelChosen = stored.modelChosen === true;
   rec.askers = [...(stored.askers ?? [])];
+  rec.recordAskers = [...(stored.recordAskers ?? [])];
+  rec.recordedReports = [...(stored.recordedReports ?? [])];
+  rec.parentCompletion = stored.parentCompletion;
   rec.outsideAllowed = stored.outsideAllowed === true;
   // The commands its agent listed are offered again before it next runs.
   rec.slashCommands = stored.slashCommands ?? [];

@@ -368,7 +368,7 @@ describe('what delegating to another computer refuses', () => {
  * A lead on the laptop in Shop that split the work: a local child in Docs (so the split makes a workstream) and one on
  * the Mac mini, held running there. Its laptop turns after the first are news; the Mac mini's child's turns run `there`.
  */
-async function split(w: World, there: (turn: Turn) => Promise<void> = async () => undefined) {
+async function split(w: World, there: (turn: Turn) => Promise<void> = async () => undefined, completion?: 'record') {
   const docs = await w.laptop.runtime.registerProject(makeRepo(), 'Docs');
   let away = '';
   w.mini.fake.hold = true;
@@ -376,7 +376,7 @@ async function split(w: World, there: (turn: Turn) => Promise<void> = async () =
   w.mini.fake.script = there;
   w.laptop.fake.script = async (turn) => {
     if (turn.text !== 'split') return;
-    const text = (await turn.options.tools.delegate({ tasks: [{ project: 'Docs', brief: 'Write the page.', title: 'Docs page' }, { project: 'Shop', brief: 'Take the screenshots.', title: 'Screenshots', machine: 'Mac mini' }], name: 'Release', objective: 'Ship it' })).text;
+    const text = (await turn.options.tools.delegate({ tasks: [{ project: 'Docs', brief: 'Write the page.', title: 'Docs page' }, { project: 'Shop', brief: 'Take the screenshots.', title: 'Screenshots', machine: 'Mac mini', completion }], name: 'Release', objective: 'Ship it' })).text;
     away = (JSON.parse(text.slice(text.indexOf('['))) as { id: string; on?: string }[]).find((r) => r.on === 'Mac mini')!.id;
   };
   const lead = await w.laptop.runtime.start({ agent: 'claude', projectId: w.shopHere.id, prompt: 'split', permission: 'auto' });
@@ -442,6 +442,22 @@ describe('ask_session, send_note, wait_for and stop_session reach a session on a
     expect((await w.mini.workspace.elsewhere()).listeners).toEqual([]);
     // Asked of the session there as work from an agent, named as the asker.
     expect(w.mini.fake.turns.some((t) => t.text.startsWith(`[Kestrel] The session "${s.lead.title}" (${s.lead.id}) asks you to do this`))).toBe(true);
+  });
+
+  it('records remote delegate and ask completions without waking the requester', async () => {
+    const w = await world();
+    const s = await split(w, undefined, 'record');
+    w.mini.fake.hold = false;
+    w.mini.fake.turns[0]!.done();
+    expect((await w.mini.workspace.elsewhere()).parents).toContainEqual(expect.objectContaining({ childId: s.away, completion: 'record' }));
+    await quiet(async () => (await childThere(w.mini, s.away))?.state === 'done', 'the remote assignment finishes');
+    await until(async () => (await w.laptop.workspace.storedDetail(s.lead.id))?.recordedReports?.some((report) => report.includes('Screenshots')) === true, 'the delegate report is recorded');
+    expect(newsFor(w.laptop, 'Screenshots')).toEqual([]);
+    await s.tools().askSession({ session: s.away, message: 'Push the branch', completion: 'record' });
+    await quiet(async () => ((await w.laptop.workspace.storedDetail(s.lead.id))?.recordedReports?.length ?? 0) === 2, 'the remote report is recorded');
+    expect(newsFor(w.laptop, 'finished the turn you asked it for')).toEqual([]);
+    await w.laptop.runtime.reply(s.lead.id, 'check pipeline');
+    await quiet(() => w.laptop.fake.turns.some((t) => /finished the turn you asked it for[\s\S]*check pipeline/.test(t.text)), 'the next turn receives it');
   });
 
   it('the child there may not stop the session that started it, nor itself', async () => {

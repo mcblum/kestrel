@@ -381,6 +381,24 @@ describe('Bearings: limits, the plan and failures', () => {
     expect(h.pending().map((w) => w.when)).toEqual([resetsAt]);
   });
 
+  test.each([
+    ['seven_day_fable', false],
+    ['seven_day_opus', true],
+    ['seven_day', true],
+  ])('applies the %s quota to Opus 5.5 only when relevant', async (id, held) => {
+    const h = harness();
+    h.source.presets = [{ id: 'opus', name: 'Opus 5.5', agent: 'claude', model: 'claude-opus-5-5', effort: '', fast: false }];
+    h.source.planUsage = { claude: { windows: [{ id, label: id, usedPercent: 85, resetsAt: T0 + 60 * MINUTE, order: 0 }], at: T0 } };
+    await h.service.setSettings({ reading: 'opus' });
+    await h.service.setOn(true);
+    await h.add(sessionOf('s1', T0 + 1_000), turn('s1', 1, T0 + 500));
+    h.clock.now = T0 + 10 * MINUTE;
+    await h.service.refresh();
+    await h.service.settled();
+    expect(h.claude.requests).toHaveLength(held ? 0 : 1);
+    expect((await h.view()).status.paused?.kind).toBe(held ? 'plan' : undefined);
+  });
+
   test('a failed ask is recorded with the reason, counted, and not tried again until the next pass', async () => {
     const h = harness();
     h.sideAsks.claude = scriptedSideAsk('claude', [new SideAskFailed('Claude is not signed in.', null), (r) => h.answerFor(r)]);

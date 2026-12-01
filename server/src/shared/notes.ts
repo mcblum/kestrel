@@ -16,6 +16,7 @@ export interface MessageFrom {
   /** The sender's own words, without Kestrel's framing around them. */
   body: string;
   /** Work (`ask_session`): a turn of its own. A note (`send_note`): information for the turn it is on. */
+  completion?: import('./turn-reports.ts').CompletionMode;
   kind: 'work' | 'note';
 }
 

@@ -106,6 +106,7 @@ export const commitRefused = (said: string): string => `Kestrel could not commit
 
 /** The link a start carries: the session that asked for it, on the computer that sent the request. */
 export interface ElsewhereLink {
+  completion?: import('./turn-reports.ts').CompletionMode;
   parentId: string;
   parentTitle: string;
   /** The caller's computer, as the account names it: for the child's first line and its report's words. */
@@ -201,6 +202,7 @@ export interface ChildElsewhere {
 
 /** On the child's computer: the session on another computer that started it. */
 export interface ParentElsewhere {
+  completion?: import('./turn-reports.ts').CompletionMode;
   childId: string;
   parentId: string;
   parentTitle: string;
@@ -235,6 +237,7 @@ export interface ExpectElsewhere {
 
 /** A report held for a session on another computer until that computer answered. */
 export interface HeldReport {
+  completion?: import('./turn-reports.ts').CompletionMode;
   id: string;
   /** The session the report is about (here). */
   fromId: string;
@@ -292,7 +295,7 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     const parentId = str(o.parentId, 200);
     const machine = machineOf(o.machine);
     if (!childId || !parentId || !machine) return [];
-    return [{ childId, parentId, parentTitle: str(o.parentTitle) ?? 'Session', machine, depth: typeof o.depth === 'number' && Number.isInteger(o.depth) && o.depth >= 0 ? Math.min(o.depth, 20) : 0 }];
+    return [{ childId, parentId, parentTitle: str(o.parentTitle) ?? 'Session', machine, ...(o.completion === 'record' ? { completion: 'record' as const } : {}), depth: typeof o.depth === 'number' && Number.isInteger(o.depth) && o.depth >= 0 ? Math.min(o.depth, 20) : 0 }];
   });
   const listeners = list(r.listeners).flatMap((o): ListenerElsewhere[] => {
     const targetId = str(o.targetId, 200);
@@ -318,7 +321,7 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     const as = REPORT_AS.find((x) => x === o.as);
     if (!id || !fromId || !toId || !machine || !as || typeof o.text !== 'string') return [];
     const design = (Array.isArray(o.design) ? o.design : []).map(sanitizeDesignResult).filter((d): d is DesignResult => d !== null).slice(0, DESIGN_RESULTS_MAX);
-    return [{ id, fromId, toId, machine, as, text: o.text.slice(0, REPORT_TEXT_MAX), at: num(o.at), ...(design.length ? { design } : {}) }];
+    return [{ id, fromId, toId, machine, as, text: o.text.slice(0, REPORT_TEXT_MAX), ...(o.completion === 'record' ? { completion: 'record' as const } : {}), at: num(o.at), ...(design.length ? { design } : {}) }];
   });
   const delivered = (Array.isArray(r.delivered) ? r.delivered : []).filter((d): d is string => typeof d === 'string').slice(-DELIVERED_MAX);
   return { children: children.slice(-ELSEWHERE_MAX), parents: parents.slice(-ELSEWHERE_MAX), listeners: listeners.slice(-ELSEWHERE_MAX), expects: expects.slice(-ELSEWHERE_MAX), outbox: outbox.slice(-OUTBOX_MAX), delivered };

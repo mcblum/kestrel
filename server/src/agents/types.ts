@@ -304,11 +304,11 @@ export interface KestrelToolHost {
   /** `start_review`: the user's first message asked for a review of a pull request; offer to make this a review session. */
   startReview(args: { pull_request: string }): Promise<ToolResult>;
   /** Work for one or more sessions of their own, which report back: one child session each; the caller stays as the orchestrator. `name` and `objective` describe the workstream a split across projects makes. A review task's `session` names one of the caller's own sessions, here or on another computer, whose work is reviewed, at once (issues 140, 141). */
-  delegate(args: { tasks: { project?: string; folder?: string; brief?: string; agent?: string; role?: string; title?: string; machine?: string; session?: string }[]; name?: string; objective?: string }): Promise<ToolResult>;
+  delegate(args: { tasks: { project?: string; folder?: string; brief?: string; agent?: string; role?: string; title?: string; machine?: string; session?: string; completion?: import('../shared/turn-reports.ts').CompletionMode }[]; name?: string; objective?: string }): Promise<ToolResult>;
   /** An unrelated new task in a project. No link. */
   spawn(args: { project: string; folder?: string; brief: string; agent?: string; role?: string; title?: string; machine?: string }): Promise<ToolResult>;
   /** Send work to a session that already exists (the one whose worktree needs the change); the caller is told when it finishes its turn. */
-  askSession(args: { session: string; message: string }): Promise<ToolResult>;
+  askSession(args: { session: string; message: string; completion?: import('../shared/turn-reports.ts').CompletionMode }): Promise<ToolResult>;
   /** A note for a session of the same workstream, or one linked to this one: information for the turn it is on (shared/notes.ts). */
   sendNote(args: { session: string; note: string }): Promise<ToolResult>;
   /** State of the caller's own sessions (or one of them). */

@@ -301,7 +301,7 @@ export class BearingsService implements Settles {
   }
 
   /** Before each ask: Stop, the day's limit, then the plan's hold-back. */
-  private async gate(agent: Agent, settings: BearingsSettings): Promise<string | null> {
+  private async gate(agent: Agent, model: string, settings: BearingsSettings): Promise<string | null> {
     if (this.stopAsked || this.closed) return 'Stopped.';
     const now = this.deps.now();
     const used = asksOn(await this.spendRows(), this.dayOf(now));
@@ -311,7 +311,13 @@ export class BearingsService implements Settles {
       this.wake('day', this.nextDay(now));
       return this.paused.text;
     }
-    const window = tightestWindow(this.deps.source.planUsage()[agent], now);
+    const modelParts = model.toLowerCase().split(/[^a-z0-9]+/);
+    const window = tightestWindow(this.deps.source.planUsage()[agent], now, (window) => {
+      if (agent !== 'claude' || window.id === 'five_hour' || window.id === 'seven_day') return true;
+      const quota = window.id.replace(/^seven_day_/, '').split('_').filter(Boolean);
+      return window.id.startsWith('seven_day_') && quota.length > 0 &&
+        modelParts.some((_, i) => quota.every((part, j) => part === modelParts[i + j]));
+    });
     const holdBack = settings.limits.holdBackPercent;
     if (window && (window.reached || (window.usedPercent ?? 0) >= holdBack)) {
       const percent = window.usedPercent;
@@ -371,7 +377,7 @@ export class BearingsService implements Settles {
         keptOff: this.deps.source.keptOff(),
         projectName: (p) => this.deps.source.projectName(p),
         now: this.deps.now,
-        gate: () => this.gate(choice.agent, settings),
+        gate: () => this.gate(choice.agent, choice.model, settings),
         spent: (a) => this.spent(a),
         stored: () => this.momentsChanged(),
         stopped: () => this.stopAsked || this.closed,

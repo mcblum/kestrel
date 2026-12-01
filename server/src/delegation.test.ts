@@ -472,6 +472,56 @@ describe('hearing back from children', () => {
     expect(w.agents.turns.filter((t) => t.text.includes('Your delegated session')).length).toBe(1);
   });
 
+  it('records delegated and asked completions once, for the next turn', async () => {
+    const w = await world();
+    let kidId = '';
+    w.agents.script = async (turn) => {
+      if (turn.text === 'assign') await turn.options.tools.delegate({ tasks: [{ project: 'repoB', brief: 'Child B', completion: 'record' }] });
+      if (turn.text.includes('Push the branch')) turn.emit({ type: 'message', id: 'push-result', text: 'Pushed abc123.', delta: 'Pushed abc123.', done: true });
+      if (turn.text === 'ask again') await turn.options.tools.askSession({ session: kidId, message: 'Push the branch', completion: 'record' });
+    };
+    const parent = await w.runtime.start({ agent: 'claude', projectId: w.a.id, prompt: 'assign', permission: 'auto' });
+    await w.settle();
+    kidId = (await w.children(parent.id))[0]!.session.id;
+    expect((await w.workspace.storedDetail(parent.id))?.recordedReports).toEqual([expect.stringContaining('Your delegated session')]);
+    expect(w.runtime.recordOf(parent.id)?.inbox).toEqual([]);
+    expect(w.agents.turns.filter((t) => t.text.includes('Your delegated session'))).toHaveLength(0);
+
+    // The first report is part of the next turn, and a later ask wins over the parent role.
+    await w.runtime.reply(parent.id, 'read the recorded report');
+    await w.settle();
+    expect(w.agents.turns.at(-1)?.text).toMatch(/Your delegated session[\s\S]*read the recorded report/);
+    await w.runtime.reply(parent.id, 'ask again');
+    await w.settle();
+    expect((await w.workspace.storedDetail(parent.id))?.recordedReports).toEqual([expect.stringContaining('finished the turn you asked it for')]);
+    expect(w.runtime.recordOf(parent.id)?.inbox).toEqual([]);
+    await w.runtime.shutdown();
+    const workspace = new Workspace(w.db);
+    const agents = new FakeAgents();
+    const runtime = new SessionRuntime(workspace, { claude: agents.adapter() }, w.data);
+    quiets.push(workspace, agents);
+    await runtime.recoverAfterRestart();
+    await runtime.reply(parent.id, 'check the pipeline');
+    await runtime.idle(parent.id);
+    expect(agents.turns.at(-1)?.text).toMatch(/finished the turn you asked it for[\s\S]*Pushed abc123\.[\s\S]*check the pipeline/);
+    expect((await workspace.storedDetail(parent.id))?.recordedReports).toEqual([]);
+  });
+
+  it.each(['failure', 'input'])('wakes the requester on %s in record mode', async (kind) => {
+    const w = await world();
+    const requester = await w.runtime.start({ agent: 'claude', projectId: w.a.id, prompt: 'requester', permission: 'auto' });
+    const worker = await w.runtime.start({ agent: 'claude', projectId: w.b.id, prompt: 'worker' });
+    await w.settle();
+    w.agents.script = async (turn) => {
+      if (!turn.text.includes('Needs follow-up')) return;
+      if (kind === 'failure') throw new Error('Cannot finish');
+      turn.emit({ type: 'needs-input', request: { id: 'input', title: 'Choose a branch', kind: 'choice', options: [] } } as never);
+    };
+    await w.runtime.delegation.hostFor(requester.id).askSession({ session: worker.id, message: 'Needs follow-up', completion: 'record' });
+    await w.settle();
+    expect(w.agents.turns.filter((t) => t.text.includes('needs attention'))).toHaveLength(1);
+  });
+
   it('tells an orchestrator that asked its own child for a turn once, as the asker', async () => {
     const w = await world();
     let kidId = '';

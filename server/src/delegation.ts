@@ -33,7 +33,7 @@ import { checkWait, waitsOnTarget } from './shared/waits.ts';
 import { mayNote, noteRefusal, noteSent, noteText, type NoteOutcome } from './shared/notes.ts';
 import { stoppedLine, stoppedPhrase, stoppedTold, stopRefusal, waitsElsewhere, type ReportAs } from './shared/delegate-elsewhere.ts';
 import type { Machine } from './shared/machines.ts';
-import { parentHears, reviewOverReports, turnReports, waitsEnd, type ReportRole } from './shared/turn-reports.ts';
+import { parentHears, reviewOverReports, turnReports, waitsEnd, type ReportRole, type CompletionMode, ASSIGNMENT_GUIDANCE } from './shared/turn-reports.ts';
 import { subtreeIds } from './tree.ts';
 import { changesUnknown, namedSession, namedTaskProblem, notThatSessionsProject, nothingToReview, notTheirSessionToReview, notYourSessionToReview, reviewAlreadyUnderWay, reviewAskedReport, reviewStartedTold, writerAtWork } from './shared/review-of-session.ts';
 import { archivesOnAccount } from './arrange-elsewhere.ts';
@@ -87,7 +87,7 @@ const SUMMARY_ASK = (project: string) =>
 
 /** A `delegate` task as the agent gives it: `session` names the session whose work a review task reads (issue 140), and then project and brief may be left out. */
 type DelegateTask = Omit<Brief, 'project' | 'brief'> & { project?: string; brief?: string; session?: string };
-type Brief = { project: string; folder?: string; brief: string; agent?: string; /** What the part is, as the user reads it in the sidebar (shared/agent-title.ts); the brief titles it when absent. */ title?: string; /** design, build or review: the agent and model the user chose for that kind of work (shared/who-does-what.ts). */ role?: string; /** Another computer of the account to run it on, by name (shared/delegate-elsewhere.ts); this one when absent. */ machine?: string };
+type Brief = { completion?: CompletionMode; project: string; folder?: string; brief: string; agent?: string; /** What the part is, as the user reads it in the sidebar (shared/agent-title.ts); the brief titles it when absent. */ title?: string; /** design, build or review: the agent and model the user chose for that kind of work (shared/who-does-what.ts). */ role?: string; /** Another computer of the account to run it on, by name (shared/delegate-elsewhere.ts); this one when absent. */ machine?: string };
 /** What a task runs on: the agent, and the model, effort and fast mode when a role's preset names them. */
 type Runner = { agent: Agent; preset: ModelPreset | null; role: Role | null; /** The user set this role to start only after they approve. */ ask: boolean; /** The role's first choice, when it cannot run and the work goes to a later one. */ passed?: ModelPreset | null; /** The role's presets tried so far, the one used last. */ tried?: string[] };
 /** A task that runs in its caller's worktree, as its guest (shared/worktree-guests.ts). */
@@ -672,7 +672,7 @@ export class Delegation {
     // The user sees, where they are, that the work now has one place to follow it. Nothing moved.
     if (workstream) this.rt.notice(callerId, workstreamNotice(workstream.name, created, children.map((c, i) => `${targetName(resolved[i]!)} · ${c.title}`)), 'info');
     for (const child of children) this.noteStarted(callerId, child.id, 'delegate');
-    const results = await Promise.all(children.map((child, i) => this.rt.launchChild(child, resolved[i]!.project, resolved[i]!.folder, firstMessage(resolved[i]!, said), 'delegate', this.modelOf(callerId, caller, resolved[i]!), this.modeOf(callerId), speedOf(resolved[i]!), resolved[i]!.hosted ?? undefined, roleRunOf(resolved[i]!, resolved[i]!.brief), null, carriedOf(said, callerId, resolved[i]!.role))));
+    const results = await Promise.all(children.map((child, i) => this.rt.launchChild(child, resolved[i]!.project, resolved[i]!.folder, firstMessage(resolved[i]!, said), 'delegate', this.modelOf(callerId, caller, resolved[i]!), this.modeOf(callerId), speedOf(resolved[i]!), resolved[i]!.hosted ?? undefined, roleRunOf(resolved[i]!, resolved[i]!.brief), null, carriedOf(said, callerId, resolved[i]!.role), resolved[i]!.completion)));
     for (const t of resolved) if (t.passed && t.preset && t.role) this.rt.notice(callerId, fallbackNotice(t.role, t.passed, NOT_CONNECTED, t.preset, false), 'warning');
     const report = children.map((c, i) => ({ id: c.id, title: c.title, project: targetName(resolved[i]!), agent: c.agent, ...(results[i]!.ok ? { started: true } : { started: false, error: (results[i] as { reason: string }).reason }) }));
     return { report, workstream: workstream ? { name: workstream.name, created } : null, guestWrites: resolved.some((t) => t.hosted?.guest.writes) };
@@ -713,7 +713,7 @@ export class Delegation {
    * session's worktree gets changed. The message is that session's next turn (after the one it is
    * on, when it is busy), and the caller is told when that turn ends. Approved like a spawn.
    */
-  private async askSession(callerId: string, a: { session: string; message: string }): Promise<ToolResult> {
+  private async askSession(callerId: string, a: { session: string; message: string; completion?: CompletionMode }): Promise<ToolResult> {
     const caller = await this.session(callerId);
     const message = (a.message ?? '').trim();
     if (!message) throw new Refused('Say what the session should do: message is empty.');
@@ -723,37 +723,36 @@ export class Delegation {
     if (away) {
       const { pair, asks } = this.asksOf(callerId, away);
       if (!(await this.approve(caller, 'ask_session', `Ask “${away.title}” on ${away.machine.name} to do this`, [message], 'Send'))) return { text: 'The user declined. Nothing was sent. Ask what they would like instead.' };
-      const { queued } = await this.away.ask(caller, away, message);
+      const { queued } = await this.away.ask(caller, away, message, a.completion);
       this.askCount.set(pair, asks + 1);
-      return { text: askSent(away.title, away.id, queued, away.machine.name) };
+      return { text: askSent(away.title, away.id, queued, away.machine.name, a.completion) };
     }
     const target = (await this.ws.state()).sessions.find((s) => s.id === a.session);
     if (!target) throw new Refused(`No such session: ${a.session}. Use the id from the refusal that named it, or from session_status.`);
     const { pair, asks } = this.asksOf(callerId, target);
     if (!(await this.approve(caller, 'ask_session', `Ask “${target.title}” to do this`, [message], 'Send'))) return { text: 'The user declined. Nothing was sent. Ask what they would like instead.' };
-    const outcome = await this.workFor(target, { sessionId: callerId, title: caller.title }, message);
+    const outcome = await this.workFor(target, { sessionId: callerId, title: caller.title }, message, a.completion);
     this.askCount.set(pair, asks + 1);
-    return { text: askSent(target.title, target.id, outcome === 'queued', null) };
+    return { text: askSent(target.title, target.id, outcome === 'queued', null, a.completion) };
   }
 
   /**
    * Work from another session as a turn of `target`'s, after the one it is on when it is busy; the asker is kept with
-   * the target (runtime, `addAsker`), so it still hears after a restart. The asker may be on another computer.
+   * the turn when it starts, so it still hears after a restart. The asker may be on another computer.
    */
-  private async workFor(target: Session, from: { sessionId: string; title: string }, message: string): Promise<'sent' | 'queued'> {
+  private async workFor(target: Session, from: { sessionId: string; title: string }, message: string, completion?: CompletionMode): Promise<'sent' | 'queued'> {
     if (target.worktreeDiscarded) throw new Refused(`The worktree of "${target.title}" was removed, so it can do no more work. Delegate to its project instead.`);
-    const outcome = await this.rt.reply(target.id, askText(from.title, from.sessionId, message), {}, { fromAgent: true, from: { ...from, body: message, kind: 'work' } });
-    await this.rt.addAsker(target, from.sessionId);
+    const outcome = await this.rt.reply(target.id, askText(from.title, from.sessionId, message), {}, { fromAgent: true, from: { ...from, body: message, kind: 'work', ...(completion ? { completion } : {}) } });
     return outcome === 'queued' ? 'queued' : 'sent';
   }
 
   /** `session.ask` from the computer of a session there (connect/dispatcher.ts): its work, as a turn here; it is told when that turn ends. */
-  async askFrom(device: string, a: { fromId: string; fromTitle: string; toId: string; message: string }): Promise<{ queued: boolean }> {
+  async askFrom(device: string, a: { fromId: string; fromTitle: string; toId: string; message: string; completion?: CompletionMode }): Promise<{ queued: boolean }> {
     const target = await this.session(a.toId);
     const machine = this.away.machineOf(device);
     await this.away.listen({ targetId: target.id, whoId: a.fromId, whoTitle: a.fromTitle, machine, as: 'asker' });
     try {
-      return { queued: (await this.workFor(target, { sessionId: a.fromId, title: a.fromTitle }, a.message)) === 'queued' };
+      return { queued: (await this.workFor(target, { sessionId: a.fromId, title: a.fromTitle }, a.message, a.completion)) === 'queued' };
     } catch (error) {
       await this.away.unlisten({ targetId: target.id, whoId: a.fromId, as: 'asker' });
       throw error;
@@ -851,7 +850,7 @@ export class Delegation {
     const projects = (await this.ws.state()).projects;
     const problems: string[] = [];
     const who = tasks.some((t) => t.role) ? await this.rt.whoDoesWhat.current() : null;
-    const out: (Target & { brief: string; hosted: Hosted } & Runner)[] = [];
+    const out: (Target & { brief: string; hosted: Hosted; completion?: CompletionMode } & Runner)[] = [];
     // A task with a role, for the caller's own project and directory, runs in the caller's worktree (its host's, when the caller is a guest itself).
     const state0 = await this.ws.state();
     const hostId = this.rt.recordOf(caller.id)?.guest?.hostId ?? caller.id;
@@ -869,7 +868,7 @@ export class Delegation {
         try {
           const runner = this.runnerFor(caller, t, who);
           const here = runner.role !== null && host !== undefined && host.worktreePath !== null && !host.worktreeDiscarded && found.project.id === host.startedIn && (found.folder?.id ?? null) === hostFolder;
-          out.push({ project: found.project, folder: found.folder, brief, ...runner, hosted: here ? { guest: { hostId: host.id, role: runner.role!, writes: guestWrites(runner.role!) }, host } : null });
+          out.push({ project: found.project, folder: found.folder, brief, completion: t.completion, ...runner, hosted: here ? { guest: { hostId: host.id, role: runner.role!, writes: guestWrites(runner.role!) }, host } : null });
         } catch (error) {
           problems.push((error as Error).message);
         }
@@ -1132,6 +1131,8 @@ export class Delegation {
     // Stopped by another session: said as that, whatever a review of its work was doing.
     const inReview = !stopped && phase === 'under-way';
     const over = !stopped && phase === 'over' && state === 'done';
+    const rec = this.rt.recordOf(childId);
+    const recordAskers = new Set(rec?.recordAskers);
     const askers = turn ? await this.rt.takeAskers(child) : [];
     // Waits from sessions on other computers end as this computer's own do: when it finished.
     const waits = waitsEnd({ inReview }) ? [...(await this.endWaits(child)), ...(await this.away.takeWaiters(childId, !isOpenWork(child)))] : [];
@@ -1143,6 +1144,7 @@ export class Delegation {
     // The session that asked for the review by naming this one hears how it ended with the rest, once (issue 140).
     const askedBy = over ? (this.rt.recordOf(childId)?.review?.askedBy ?? null) : null;
     const waiters = waits.map((w) => w.waiterId);
+    const parentCompletion = rec?.parentCompletion ?? (await this.ws.elsewhere()).parents.find((p) => p.childId === childId)?.completion;
     const own = new Set(state0.sessions.map((s) => s.id));
     // A Design part's turn: what it drew goes on its card (or up with the report), and whoever it reports to is told to look (issue 145).
     const design = state === 'done' && !stopped && turn && !over ? await this.rt.designs.turnEnded(child, this.rt.recordOf(childId)?.turnByUser === true).catch((error: unknown) => (console.error('[kestrel] could not raise the design card', childId, error), null)) : null;
@@ -1159,16 +1161,19 @@ export class Delegation {
       // Told as its parent: to look at a design it drew, or that one below it is not signed off yet.
       // A parent on another computer is told to look there, where the screenshots arrive with this report (`reportFromElsewhere`).
       const look = r.as === 'parent' ? (design ? (away ? '' : lookText(design.result, design.home, gated)) : await this.rt.designs.unsignedFor(childId)) : '';
+      const guest = rec?.guest;
+      const actionable = over || look || design || reasons.has(r.to) || (guest?.writes && r.to === parent);
+      const record = state === 'done' && !stopped && !actionable &&
+        (r.as === 'asker' ? recordAskers.has(r.to) : r.as === 'parent' && parentCompletion === 'record');
       if (away) {
         const carried = r.as === 'parent' ? [...(design ? [design.result] : []), ...this.rt.designs.takePassingUp(childId)] : [];
-        void this.away.reportTo(child, away, look ? `${text}\n${look}` : text, carried).catch((error: unknown) => console.error('[kestrel] could not hold the report for the other computer', childId, error));
+        void this.away.reportTo(child, away, look ? `${text}\n${look}` : text, carried, record).catch((error: unknown) => console.error('[kestrel] could not hold the report for the other computer', childId, error));
         continue;
       }
-      const guest = this.rt.recordOf(childId)?.guest;
       // A writing guest hands back to its host: Kestrel says what was made and where what is left goes.
       const handBack = r.as === 'parent' && state === 'done' && !stopped && guest?.writes && !over ? handBackText({ title: child.title, id: child.id, role: guest.role, runner: await this.runnerName(child, guest.role) }, said, guest.role === 'design' ? await this.buildRunner() : null, 'your delegate tool') : null;
       const told = handBack ?? text;
-      await this.deliver(r.to, look ? `${told}\n${look}` : told, child.id);
+      await this.deliver(r.to, look ? `${told}\n${look}` : told, child.id, record);
     }
     await this.away.askersTold(childId, askers);
     if (over) this.reviewReported(childId);
@@ -1315,7 +1320,7 @@ export class Delegation {
     // The part's own snapshot of the user's words goes on with it, unchanged (shared/user-said.ts).
     const said = rec ? rec.userSaid : sanitizeUserSaid((await this.ws.storedDetail(child.id))?.userSaid);
     const prompt = [guest && host ? guestIntro(guest.role, host.title) : roleOpening(run.role), userSaidPart(run.role, said), takeoverIntro(from, guest !== null), run.brief].filter(Boolean).join('\n\n');
-    const launched = await this.rt.launchChild(next, project, folder, prompt, 'delegate', to.model, this.modeOf(parentId), { effort: to.effort, fast: to.fast }, guest && host ? { guest, host } : undefined, { ...run, tried }, null, said ? carriedOf(said, child.id, run.role) : null);
+    const launched = await this.rt.launchChild(next, project, folder, prompt, 'delegate', to.model, this.modeOf(parentId), { effort: to.effort, fast: to.fast }, guest && host ? { guest, host } : undefined, { ...run, tried }, null, said ? carriedOf(said, child.id, run.role) : null, rec?.parentCompletion);
     if (!launched.ok) throw new Refused(launched.reason);
     return next.id;
   }
@@ -1778,7 +1783,7 @@ export class Delegation {
    * `session.report` from the computer a child of a session here runs on (connect/dispatcher.ts): delivered as a child's
    * report on this computer is, once per report id; refused unless this computer started that child there.
    */
-  reportFromElsewhere(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; design?: unknown[]; draftId?: string }): Promise<{ delivered: boolean }> {
+  reportFromElsewhere(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; design?: unknown[]; draftId?: string; completion?: CompletionMode }): Promise<{ delivered: boolean }> {
     return this.away.receive(device, a, async (toId, text, fromId) => {
       // What a Design part drew rides with it (design-reviews.ts): its card is raised here, or goes on up.
       const design = this.away.designReceived(a, toId);
@@ -1789,7 +1794,7 @@ export class Delegation {
       // Designs from further down came up with it: their cards are new, so not signed off.
       const below = unsignedLine(raised.filter((d) => d.result.designerId !== fromId).map((d) => d.result.title));
       if (below) looks.push(below);
-      await this.deliver(toId, [text, ...looks].join('\n'), fromId);
+      await this.deliver(toId, [text, ...looks].join('\n'), fromId, a.completion === 'record' && design.length === 0);
     });
   }
 
@@ -1815,9 +1820,10 @@ export class Delegation {
     }
   }
 
-  async deliver(parentId: string, text: string, fromId?: string): Promise<void> {
+  async deliver(parentId: string, text: string, fromId?: string, record = false): Promise<void> {
     const parent = (await this.ws.state()).sessions.find((s) => s.id === parentId);
     if (!parent) return;
+    if (record) return this.rt.recordCompletion(parent, text);
     const rec = await this.rt.queueNews(parent, text, fromId);
     if (!rec) return;
     // No agent process this server run (interrupted, or never opened), or busy: it hears on its next turn.
@@ -1922,12 +1928,13 @@ interface StoppedBy {
 }
 
 /** What `ask_session` tells the caller once the work is sent. */
-function askSent(title: string, id: string, queued: boolean, machine: string | null): string {
-  return `Sent to "${title}" (${id})${machine ? ` on ${machine}` : ''}${queued ? '; it is busy and gets the message when its turn ends' : ''}. It makes the change in its own worktree. You will be told when it finishes that turn; do not make the change yourself.`;
+function askSent(title: string, id: string, queued: boolean, machine: string | null, completion?: CompletionMode): string {
+  const report = completion === 'record' ? 'A successful completion is recorded for your next turn.' : 'You will be told when it finishes that turn.';
+  return `Sent to "${title}" (${id})${machine ? ` on ${machine}` : ''}${queued ? '; it is busy and gets the message when its turn ends' : ''}. It makes the change in its own worktree. ${report} Do not make the change yourself.`;
 }
 
 /** What the session asked is given: work from a peer, in its own worktree. */
-const askText = (fromTitle: string, fromId: string, message: string): string => `[Kestrel] The session "${fromTitle}" (${fromId}) asks you to do this in your worktree, since only you change it:\n\n${message}`;
+const askText = (fromTitle: string, fromId: string, message: string): string => `[Kestrel] The session "${fromTitle}" (${fromId}) asks you to do this in your worktree, since only you change it:\n\n${ASSIGNMENT_GUIDANCE}\n\n${message}`;
 
 /** `outcome`: how a review of its work ended, when this is the one report of that (`reviewOutcome`). */
 /** `reviewAsked`: told as the session that asked for the review of its work (`askedBy`). */

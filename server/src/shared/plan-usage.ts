@@ -85,10 +85,10 @@ export const isPast = (w: LimitWindow, now: number): boolean => w.resetsAt !== n
 const windowScore = (w: LimitWindow): number => w.reached ? 1000 : within(w.usedPercent ?? 0);
 
 /** The window closest to its limit now (used up first, then the highest share), or null when none has a figure. */
-export function tightestWindow(usage: PlanUsage | null | undefined, now: number): LimitWindow | null {
+export function tightestWindow(usage: PlanUsage | null | undefined, now: number, applies: (window: LimitWindow) => boolean = () => true): LimitWindow | null {
   let best: LimitWindow | null = null;
   for (const w of usage?.windows ?? []) {
-    if (isPast(w, now) || (w.usedPercent === null && !w.reached)) continue;
+    if (!applies(w) || isPast(w, now) || (w.usedPercent === null && !w.reached)) continue;
     if (!best || windowScore(w) > windowScore(best)) best = w;
   }
   return best;

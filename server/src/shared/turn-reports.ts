@@ -2,6 +2,10 @@
 // session that is at once an asker (`ask_session`), the delegate parent and a waiter (`wait_for`)
 // hears it once, as the most specific of them (design doc, "Hearing back"). Pure.
 
+export type CompletionMode = 'wake' | 'record';
+
+export const ASSIGNMENT_GUIDANCE = 'Kestrel forwards your final answer to the requester. Put the result there once. Use send_note during the work only if the recipient needs the information before you finish. Use ask_session only to assign new work.';
+
 /** Why a session is told: it asked for this turn, it delegated the work, or it was waiting on it. */
 export type ReportRole = 'asker' | 'parent' | 'waiter';
 

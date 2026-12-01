@@ -40,10 +40,12 @@ export interface ElsewhereBrief {
   role?: string;
   title?: string;
   machine?: string;
+  completion?: import('../shared/turn-reports.ts').CompletionMode;
 }
 
 /** A task for another computer, resolved: where it goes, what runs it there, and what the caller's worktree needs. */
 export interface RemoteTask {
+  completion?: ElsewhereBrief['completion'];
   machine: Machine;
   project: Project;
   projectThere: string;
@@ -148,7 +150,7 @@ export class ElsewhereDelegation {
         problems.push(plan.reason);
         continue;
       }
-      out.push({ machine: m, project: found.project, projectThere: there, brief, agent, role, plan, wasGuest: role !== null && sameProject });
+      out.push({ machine: m, project: found.project, projectThere: there, brief, agent, role, plan, completion: t.completion, wasGuest: role !== null && sameProject });
     }
     if (problems.length > 0) throw new Refused([...new Set(problems)].join(' '));
     return out;
@@ -197,7 +199,7 @@ export class ElsewhereDelegation {
         }
       }
       const startId = randomUUID();
-      const link: ElsewhereLink = { parentId: callerId, parentTitle: caller.title, computer, kind: 'delegate', depth };
+      const link: ElsewhereLink = { parentId: callerId, parentTitle: caller.title, computer, kind: 'delegate', depth, ...(t.completion === 'record' ? { completion: t.completion } : {}) };
       const joined = await this.ws.delegateElsewhere(callerId, [{ childId: startId, projectId: t.project.id, machine: t.machine, title, project: t.project.name, startedAt: Date.now() }], named);
       if (joined.workstream) workstream = { name: joined.workstream.name, created: workstream?.created === true || joined.created };
       const reason = await startThere(
@@ -328,11 +330,11 @@ export class ElsewhereDelegation {
   }
 
   /** `ask_session` for a session on another computer: expected here first, so its report is accepted, then sent. */
-  async ask(caller: Pick<Session, 'id' | 'title'>, target: { id: string; title: string; machine: Machine }, message: string): Promise<{ queued: boolean }> {
+  async ask(caller: Pick<Session, 'id' | 'title'>, target: { id: string; title: string; machine: Machine }, message: string, completion?: ElsewhereBrief['completion']): Promise<{ queued: boolean }> {
     const expect = { whoId: caller.id, targetId: target.id, targetTitle: target.title, machine: target.machine, as: 'asker' as const, at: Date.now() };
     await this.ws.updateElsewhere((r) => withExpect(r, expect));
     try {
-      const result = (await this.askThere('ask_session', target, 'session.ask', { fromId: caller.id, fromTitle: caller.title, toId: target.id, message })) as { queued?: boolean } | null;
+      const result = (await this.askThere('ask_session', target, 'session.ask', { fromId: caller.id, fromTitle: caller.title, toId: target.id, message, ...(completion === 'record' ? { completion } : {}) })) as { queued?: boolean } | null;
       return { queued: result?.queued === true };
     } catch (error) {
       await this.ws.updateElsewhere((r) => withoutExpect(r, expect));
@@ -501,10 +503,10 @@ export class ElsewhereDelegation {
    * session's branch was pushed when it has commits `origin` lacks, with a line naming the branch and commit. Not
    * awaited by the turn: it is held until delivered.
    */
-  async reportTo(session: Session, to: ReportTo, text: string, design: readonly DesignResult[] = []): Promise<void> {
+  async reportTo(session: Session, to: ReportTo, text: string, design: readonly DesignResult[] = [], record = false): Promise<void> {
     const branch = to.as !== 'parent' ? null : await childBranch(session.worktreeDiscarded ? null : session.worktreePath, session.branch, (worktree, b) => this.pushChild(session, worktree, b)).catch(() => null);
     const line = branch ? branchLine(branch.branch, branch.sha, branch.made && !branch.failed, branch.failed) : null;
-    await this.rt.elsewhereReports.send(session.id, to, line ? `${text}\n${line}` : text, design);
+    await this.rt.elsewhereReports.send(session.id, to, line ? `${text}\n${line}` : text, design, record && !branch?.failed);
   }
 
   /** The child's branch pushed as a node pushes a session's (`nodePushStep`, never forced, never a base branch): null, or why not. */

@@ -193,8 +193,7 @@ export class SessionControls {
     for (const m of mine) await this.rt.removeQueued(sessionId, m.id);
     const work = mine.some((m) => m.from?.kind === 'work');
     // A turn it no longer asked for is not its news.
-    if (work) {
-      await this.rt.dropAsker(session, asked.sessionId);
+    if (work && !rec?.askers.includes(asked.sessionId)) {
       await this.away.unlisten({ targetId: sessionId, whoId: asked.sessionId, as: 'asker' });
     }
     await this.line(sessionId, takenBackLine(asked.title, mine.length));

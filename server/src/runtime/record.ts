@@ -107,6 +107,11 @@ export interface Live {
   outsideAllowed: boolean;
   /** Sessions that asked this one for work (`ask_session`) and have not heard how its turn ended. Stored. */
   askers: string[];
+  /** Active askers that chose to receive successful completions on their next turn. */
+  recordAskers: string[];
+  parentCompletion?: import('../shared/turn-reports.ts').CompletionMode;
+  /** Reports to include in the next turn that starts for another reason. */
+  recordedReports: string[];
   /** How full the context window was when last measured. Live only: asked again after a restart. */
   context: ContextUsage | null;
   /**
@@ -173,6 +178,8 @@ export function newRecord(stored: Partial<Live> | null, base: string | null): Li
     modelChosen: false,
     orchestrateTold: false,
     askers: [],
+    recordAskers: [],
+    recordedReports: [],
     outsideAllowed: false,
     context: null,
     endedForUser: false,

@@ -1022,20 +1022,11 @@ export class SessionRuntime implements McpSessions {
     return rec;
   }
 
-  /** `asker` asked this session for work (`ask_session`) and is told how its turn ends. Stored, so a restart does not lose it. */
-  async addAsker(session: Session, askerId: string): Promise<void> {
+  async recordCompletion(session: Session, text: string): Promise<void> {
     const rec = await this.recordFor(session);
-    if (!rec || rec.askers.includes(askerId)) return;
-    rec.askers = [...rec.askers, askerId];
-    this.upkeep.schedulePersist(session.id, rec);
-  }
-
-  /** `asker` took back the work it asked of this session (`take_back_messages`): it is not told how the turn ends. */
-  async dropAsker(session: Session, askerId: string): Promise<void> {
-    const rec = await this.recordFor(session);
-    if (!rec || !rec.askers.includes(askerId)) return;
-    rec.askers = rec.askers.filter((id) => id !== askerId);
-    this.upkeep.schedulePersist(session.id, rec);
+    if (!rec) return;
+    rec.recordedReports.push(text);
+    await this.upkeep.persist(session.id, rec);
   }
 
   /** Who asked this session for work and has not been told: each is told once, so the list empties. */
@@ -1044,6 +1035,7 @@ export class SessionRuntime implements McpSessions {
     if (!rec || rec.askers.length === 0) return [];
     const askers = rec.askers;
     rec.askers = [];
+    rec.recordAskers = [];
     this.upkeep.schedulePersist(session.id, rec);
     return askers;
   }
@@ -1920,7 +1912,7 @@ export class SessionRuntime implements McpSessions {
    * the brief as its first message (runtime/bring-up.ts). Failure is returned, not thrown, so the
    * caller's tool can tell its agent plainly.
    */
-  launchChild(child: Session, project: Project, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null): Promise<{ ok: true } | { ok: false; reason: string }> {
-    return launchChild(this.host, child, project, source, prompt, origin, model, parentPermission, speed, hosted, roleRun, spawnedBy, carried);
+  launchChild(child: Session, project: Project, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('./shared/turn-reports.ts').CompletionMode): Promise<{ ok: true } | { ok: false; reason: string }> {
+    return launchChild(this.host, child, project, source, prompt, origin, model, parentPermission, speed, hosted, roleRun, spawnedBy, carried, parentCompletion);
   }
 }

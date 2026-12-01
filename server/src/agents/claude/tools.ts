@@ -50,6 +50,8 @@ async function guarded(work: () => Promise<ToolResult>) {
 }
 
 /** Kestrel's tools as an MCP server. `omit` leaves some out (a read-only Codex session gets no acting tools). */
+const completionMode = z.enum(['wake', 'record']).optional().describe('Wake (default) when you owe a next action. Record when the result can wait for your next turn. Failures and user input still wake.');
+
 export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] = []) {
   return createSdkMcpServer({
     name: KESTREL_SERVER,
@@ -86,6 +88,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
           tasks: z
             .array(
               z.object({
+                completion: completionMode,
                 project: project.optional().describe('A registered project: its name or the path of one of its directories. See list_projects; add a folder that is not there with add_project first. Required, except in a review task that names `session`.'),
                 folder,
                 title: titleField,
@@ -122,6 +125,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
         'Send WORK to a session that ALREADY EXISTS, to be done in ITS worktree: use it when a file you need changed is in another session\'s worktree (Kestrel refuses that edit and names the session). Its agent gets your message as its next turn, or after the turn it is on. You are told when it finishes that turn. Example: "Add the --dry-run flag to cli.ts and its test." Something it only needs to KNOW (a decision, a name) is a note: send_note. Do not use it to start new work in a project: that is delegate. Needs the user\'s approval.',
         {
           session: z.string().describe('The id of the session to ask, as given in the refusal or by session_status.'),
+          completion: completionMode,
           message: z.string().describe('Exactly what to change and why. It sees nothing else of this conversation.'),
         },
         (args) => guarded(() => host.askSession(args)),

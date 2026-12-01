@@ -266,12 +266,12 @@ export interface ConnectOpArgs {
    * `design`: what Design parts drew, riding up with the report (design-reviews.ts), each read again by
    * `sanitizeDesignResult` there; their screenshots went ahead into the draft `draftId` by `session.attach`.
    */
-  'session.report': { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; design?: unknown[]; draftId?: string };
+  'session.report': { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; design?: unknown[]; draftId?: string; completion?: import('./turn-reports.ts').CompletionMode };
   /**
    * Desk only (`ask_session` across computers): work for a session that runs on the computer asked, as a turn from the
    * session `fromId` on the asking computer, which is told when that turn ends (a `session.report` as `asker`).
    */
-  'session.ask': { fromId: string; fromTitle: string; toId: string; message: string };
+  'session.ask': { fromId: string; fromTitle: string; toId: string; message: string; completion?: import('./turn-reports.ts').CompletionMode };
   /** Desk only (`send_note` across computers): a note into the session's running turn at its next step, or its next turn. */
   'session.note': { fromId: string; fromTitle: string; toId: string; note: string };
   /**
@@ -344,7 +344,7 @@ const ids = (max: number) => (a: Args, field: string): Checked<string[]> => {
 const BRANCH = /^(?![-/])(?!.*\.\.)(?!.*\/\/)(?!.*(?:\/|\.|\.lock)$)[A-Za-z0-9._/-]{1,200}$/;
 const branchName = (a: Args, field: string): Checked<string> => (typeof a[field] === 'string' && BRANCH.test(a[field] as string) ? { ok: true, value: a[field] as string } : fail(`${field} must be a branch name.`));
 /** A delegated start's link (shared/delegate-elsewhere.ts): the session that asked, its title and computer, and how deep it is there. */
-const LINK_FIELDS = ['parentId', 'parentTitle', 'computer', 'kind', 'depth'];
+const LINK_FIELDS = ['parentId', 'parentTitle', 'computer', 'kind', 'depth', 'completion'];
 function elsewhereLink(a: Args, field: string): Checked<ElsewhereLink> {
   const v = a[field];
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return fail(`${field} must be an object: parentId, parentTitle, computer, kind and depth.`);
@@ -354,7 +354,7 @@ function elsewhereLink(a: Args, field: string): Checked<ElsewhereLink> {
   if (l.kind !== 'delegate') return fail(`${field}.kind must be delegate.`);
   if (!Number.isInteger(l.depth) || (l.depth as number) < 0 || (l.depth as number) > 20) return fail(`${field}.depth must be a whole number from 0 to 20.`);
   const checked = all({ parentId: id(l, 'parentId'), parentTitle: text(200)(l, 'parentTitle'), computer: text(200)(l, 'computer') });
-  return checked.ok ? { ok: true, value: { parentId: checked.value.parentId as string, parentTitle: checked.value.parentTitle as string, computer: checked.value.computer as string, kind: 'delegate', depth: l.depth as number } } : checked;
+  return checked.ok ? { ok: true, value: { parentId: checked.value.parentId as string, parentTitle: checked.value.parentTitle as string, computer: checked.value.computer as string, kind: 'delegate', depth: l.depth as number, ...(l.completion === 'record' ? { completion: 'record' } : {}) } } : checked;
 }
 /** A delegated start's branch and exact commit on `origin`. */
 function elsewhereFrom(a: Args, field: string): Checked<ElsewhereFrom> {
@@ -688,13 +688,14 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     mapsTo: 'what a local child\'s turn end does for its delegate parent (Delegation.deliver), from the computer the child runs on',
     who: 'desk',
     never: 'delegate',
-    fields: ['reportId', 'fromId', 'toId', 'as', 'text', 'design', 'draftId'],
+    fields: ['reportId', 'fromId', 'toId', 'as', 'text', 'design', 'draftId', 'completion'],
     check: (a) =>
       all({
         reportId: id(a, 'reportId'),
         fromId: id(a, 'fromId'),
         toId: id(a, 'toId'),
         as: oneOf(REPORT_AS)(a, 'as'),
+        completion: optional(a, 'completion', oneOf(['wake', 'record'] as const)),
         text: text(REPORT_TEXT_MAX)(a, 'text'),
         design: optional(a, 'design', (b, field) => (Array.isArray(b[field]) && (b[field] as unknown[]).length <= DESIGN_RESULTS_MAX && (b[field] as unknown[]).every((d) => typeof d === 'object' && d !== null) ? { ok: true as const, value: b[field] as unknown[] } : fail(`${field} must be at most ${DESIGN_RESULTS_MAX} design results.`))),
         draftId: optional(a, 'draftId', id),
@@ -705,8 +706,8 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     mapsTo: 'what ask_session does for a session here (Delegation.askFrom), from a session on the asking computer',
     who: 'desk',
     never: 'between-sessions',
-    fields: ['fromId', 'fromTitle', 'toId', 'message'],
-    check: (a) => all({ fromId: id(a, 'fromId'), fromTitle: text(200)(a, 'fromTitle'), toId: id(a, 'toId'), message: text(MESSAGE_MAX)(a, 'message') }),
+    fields: ['fromId', 'fromTitle', 'toId', 'message', 'completion'],
+    check: (a) => all({ fromId: id(a, 'fromId'), fromTitle: text(200)(a, 'fromTitle'), toId: id(a, 'toId'), message: text(MESSAGE_MAX)(a, 'message'), completion: optional(a, 'completion', oneOf(['wake', 'record'] as const)) }),
   },
   'session.note': {
     mapsTo: 'what send_note does for a session here (Delegation.noteFrom), from a session on the asking computer',

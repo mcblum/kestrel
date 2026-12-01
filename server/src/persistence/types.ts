@@ -32,6 +32,9 @@ export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutp
   outsideAllowed?: boolean;
   /** Sessions that asked this one for work (`ask_session`) and have not yet heard how its turn ended. */
   askers?: readonly string[];
+  recordAskers?: readonly string[];
+  parentCompletion?: import('../shared/turn-reports.ts').CompletionMode;
+  recordedReports?: readonly string[];
   /** It works in another session's worktree (shared/worktree-guests.ts): whose, for which role, and whether it writes. */
   guest?: Guest;
   /** A review of this session's work by another agent (shared/worktree-guests.ts): where it stands. */

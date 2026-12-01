@@ -188,10 +188,22 @@ async function sendTurn(host: TurnHost, session: Session, rec: Live, parts: Outg
   applySettings(host, session, rec, change);
   // Settings Kestrel changed while the last turn ran (`moveSettings`) take effect now.
   if (rec.rebuild) rebuild(host, session, rec);
-  if (!notice && !rec.handle && rec.unstarted) return restartUnstarted(host, session, rec, parts);
-  if (!rec.handle) rec.handle = await reattach(host, session, rec);
+  const restarting = !notice && !rec.handle && rec.unstarted;
+  if (!restarting && !rec.handle) rec.handle = await reattach(host, session, rec);
+  // Register only work that starts in this turn. Queued work is reported when its own turn ends.
+  for (const { from } of parts) {
+    if (from?.kind !== 'work') continue;
+    if (!rec.askers.includes(from.sessionId)) {
+      rec.askers.push(from.sessionId);
+      if (from.completion === 'record') rec.recordAskers.push(from.sessionId);
+    } else if (from.completion !== 'record') {
+      rec.recordAskers = rec.recordAskers.filter((id) => id !== from.sessionId);
+    }
+  }
+  if (restarting) return restartUnstarted(host, session, rec, parts);
   await host.workspace.setState(sessionId, 'running', 'Working…', { ...ACTIVITY, byUser: rec.turnByUser });
-  // News from other sessions that arrived while this one was busy goes along with the next turn.
+  // Recorded completions ride along with a turn that would happen anyway.
+  const recorded = rec.recordedReports.splice(0).join('\n');
   const news = notice ? '' : rec.inbox.splice(0).join('\n');
   if (notice) rec.inbox.splice(0);
   else rec.stopped = false;
@@ -201,7 +213,7 @@ async function sendTurn(host: TurnHost, session: Session, rec: Live, parts: Outg
   host.delegation.onSessionRunning(sessionId);
   if (notice) host.apply(sessionId, rec, { type: 'notice', id: `notice-${randomUUID()}`, text, level: 'info', startsTurn: true });
   else showUserParts(host, sessionId, rec, parts);
-  rec.handle.send([news, text].filter(Boolean).join('\n\n'), host.attachments.forAgent(sessionId, parts.flatMap((p) => p.attachments ?? [])));
+  rec.handle!.send([recorded, news, text].filter(Boolean).join('\n\n'), host.attachments.forAgent(sessionId, parts.flatMap((p) => p.attachments ?? [])));
 }
 
 /** The words a compaction starts with: the line in the conversation and the session's status. */

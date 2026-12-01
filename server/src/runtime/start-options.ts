@@ -206,7 +206,7 @@ export async function interruptAfterRestart(workspace: Workspace): Promise<numbe
     const messages = stored.messages.map((m) => (m.input && !m.input.resolved && !kept.has(m.input.id) ? { ...m, input: { ...m.input, resolved: closing(m.input.id) } } : { ...m, streaming: false }));
     const lost = open.flatMap((i) => (kept.has(i.id) ? [] : [cutOff.has(i.id) ? cutOffNews({ tool: i.tool ?? '', title: i.title, detail: i.detail ?? '' }) : lostRequestNews(i)]));
     const news = lost.length ? lost : s.state === 'running' ? [CUT_OFF_NEWS] : [];
-    await workspace.setDetail(s.id, { messages, steps: steps.filter((st) => kept.has(st.requestId)), ...(news.length ? { inbox: [...(stored.inbox ?? []), ...news] } : {}), askers: [] });
+    await workspace.setDetail(s.id, { messages, steps: steps.filter((st) => kept.has(st.requestId)), ...(news.length ? { inbox: [...(stored.inbox ?? []), ...news] } : {}), askers: [], recordAskers: [] });
     // Its cards are still there to answer: it needs the user, as before the restart.
     const first = open.find((i) => kept.has(i.id));
     if (first) {
