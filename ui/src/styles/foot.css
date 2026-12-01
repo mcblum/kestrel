@@ -66,7 +66,9 @@
   cursor: pointer;
 }
 .kestrel .sidebar-account-trigger:hover, .kestrel .sidebar-account-trigger[aria-expanded="true"] { color: var(--s-ink); }
-.kestrel .sidebar-account-trigger span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.kestrel .sidebar-account-label { min-width: 0; text-align: left; line-height: 1.15; }
+.kestrel .sidebar-account-label span, .kestrel .sidebar-account-label small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.kestrel .sidebar-account-label small { color: var(--s-muted); margin-top: 2px; }
 .kestrel .sidebar-account svg { width: 14px; height: 14px; flex: none; }
 .kestrel .sidebar-account-popover {
   position: absolute;
@@ -102,7 +104,7 @@
   cursor: pointer;
 }
 .kestrel .sidebar-account-popover button:hover, .kestrel .sidebar-account-popover button:focus-visible { background: var(--s-warm); }
-.kestrel .sidebar-account-popover [role="menuitem"] { justify-content: flex-start; border-top: 1px solid var(--s-line); margin-top: 5px; }
+.kestrel .sidebar-account-popover hr { border: 0; border-top: 1px solid var(--s-line); margin: 4px 0; }
 .kestrel .sidebar-account-row { display: flex; align-items: stretch; }
 .kestrel .sidebar-account-row [role="menuitemradio"] { min-width: 0; }
 .kestrel .sidebar-account-popover .sidebar-account-row [role="menuitem"] { width: auto; margin: 0; border: 0; font-size: 11px; }

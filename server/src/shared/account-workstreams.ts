@@ -116,10 +116,10 @@ export function remoteWorkstreams(heads: readonly Pick<AccountHead, 'id' | 'runs
   return shownWorkstreams(all, shown);
 }
 
-/** Why a workstream another computer holds is not changed from here (renamed, completed, archived, deleted, its sessions moved). Null for one of this computer's. */
 /** `remoteWorkstreamRefusal` in a few words, for a dimmed menu item: "on Mac mini". */
 export const remoteWorkstreamShort = (w: Pick<Workstream, 'heldOn'>): string | null => (w.heldOn ? `on ${w.heldOn.name}` : null);
 
+/** Why actions such as renaming or archiving require the window on the workstream’s computer. */
 export function remoteWorkstreamRefusal(w: Pick<Workstream, 'name' | 'heldOn'>): string | null {
   return w.heldOn ? `“${w.name}” is on ${w.heldOn.name}, so it can only be changed there.` : null;
 }

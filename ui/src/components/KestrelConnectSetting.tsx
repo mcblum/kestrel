@@ -15,6 +15,31 @@ import { SettingSection } from './SettingHelp.tsx';
 import { ConnectHeldSetting, ConnectPushSetting } from './ConnectHeldSetting.tsx';
 import { JoinRequestCard, untilText } from './JoinRequestCard.tsx';
 
+function AccountNickname({ id, nickname, disabled }: { id: string; nickname: string; disabled: boolean }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = draft ?? nickname;
+  const changed = draft !== null && draft.trim() !== nickname;
+  const anchor = useDraft({
+    what: 'Account nickname',
+    changed,
+    problem: null,
+    blocked: disabled,
+    save: async () => {
+      const saved = await connectActions.setAccountNickname(id, shown.trim());
+      if (saved) setDraft((current) => current === draft ? null : current);
+      return saved;
+    },
+    discard: () => setDraft(null),
+  });
+  return (
+    <div className="connect-account-nickname">
+      <label htmlFor="connect-account-nickname">Account nickname <small>Optional</small></label>
+      <input id="connect-account-nickname" className="form-control" placeholder="Nickname" value={shown} disabled={disabled} onChange={(event) => setDraft(event.target.value)} />
+      <span ref={anchor} className="draft-anchor" />
+    </div>
+  );
+}
+
 function Account({ view }: { view: ConnectView }) {
   const { account } = view;
   const pending = view.accountSignIn ?? (account.state === 'signing-in' ? account : null);
@@ -29,16 +54,23 @@ function Account({ view }: { view: ConnectView }) {
         </button>
       </div>
     );
+  const active = view.accounts?.find((entry) => entry.active);
   if (account.state === 'signed-in')
     return (
-      <div className="sign-in">
-        <p className="sign-in-note">Signed in as {account.email}</p>
-        <button type="button" className="secondary-button small" disabled={view.accountSwitching} onClick={() => {
-          if (window.confirm(`Sign out of ${account.email}? Your other saved accounts stay on this computer.`)) void connectActions.signOut();
-        }}>
-          <LogOut aria-hidden /> Sign out
-        </button>
-      </div>
+      <>
+        <div className="sign-in">
+          <div className="connect-account-identity">
+            {active?.nickname ?? account.email}
+            {active?.nickname && <small>{account.email}</small>}
+          </div>
+          <button type="button" className="secondary-button small" disabled={view.accountSwitching} onClick={() => {
+            if (window.confirm(`Sign out of ${account.email}? Your other saved accounts stay on this computer.`)) void connectActions.signOut();
+          }}>
+            <LogOut aria-hidden /> Sign out
+          </button>
+        </div>
+        {active && <AccountNickname key={active.id} id={active.id} nickname={active.nickname ?? ''} disabled={Boolean(view.accountSwitching)} />}
+      </>
     );
   const reason = account.state === 'signed-out' ? account.reason : null;
   return (

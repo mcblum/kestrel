@@ -186,7 +186,7 @@ export function failedRemoteAction(answer: Extract<RemoteAnswer, { ok: false }>,
 }
 
 /** Asks one operation, checked first against the list as the other computer will check it. */
-export async function asked(machine: Machine, op: ConnectOp, args: Body, deps: RemoteActionDeps): Promise<{ ok: true; result: unknown } | { ok: false; answer: ActionAnswer }> {
+export async function asked(machine: Pick<Machine, 'id' | 'name'>, op: ConnectOp, args: Body, deps: RemoteActionDeps): Promise<{ ok: true; result: unknown } | { ok: false; answer: ActionAnswer }> {
   const checked = checkRequest({ op, args });
   if (!checked.ok) return { ok: false, answer: { status: 400, body: { error: checked.reason } } };
   const answer = await deps.ask(machine.id, op, args);

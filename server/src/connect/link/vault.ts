@@ -50,6 +50,7 @@ export interface AccountSharing {
 }
 
 export interface VaultData {
+  accountNickname?: string;
   sharing?: AccountSharing;
   accounts?: SavedAccount[];
   attentionToken?: string;
@@ -91,6 +92,7 @@ function readAccountData(data: Partial<VaultData>): Omit<VaultData, 'accounts'> 
   const sharing = data.sharing;
   const ids = (value: unknown): string[] => Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
   return {
+    ...(typeof data.accountNickname === 'string' ? { accountNickname: data.accountNickname } : {}),
     ...(sharing && typeof sharing === 'object' ? { sharing: {
       keptOff: ids(sharing.keptOff),
       attachments: sharing.attachments === true,

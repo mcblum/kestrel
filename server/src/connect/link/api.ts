@@ -132,6 +132,11 @@ async function connectRouteInner(parts: readonly string[], method: string, readB
       }
       return { status: 200, body: await connect.setEnabled(body.enabled) };
     }
+    if (parts[2] === 'accounts' && parts[3] === 'nickname' && method === 'PATCH' && parts.length === 4) {
+      const body = await readBody();
+      if (typeof body.id !== 'string' || typeof body.nickname !== 'string') return { status: 400, body: { error: 'An account id and nickname are required.' } };
+      return { status: 200, body: await connect.setAccountNickname(body.id, body.nickname) };
+    }
     if (parts[2] === 'accounts' && (parts[3] === 'select' || parts[3] === 'remove') && method === 'POST' && parts.length === 4) {
       const body = await readBody();
       if (typeof body.id !== 'string') return { status: 400, body: { error: 'An account id is required.' } };
@@ -174,6 +179,16 @@ async function connectRouteInner(parts: readonly string[], method: string, readB
     if (parts[2] === 'devices' && parts.length === 5 && parts[4] === 'update' && method === 'POST') return await updateNodeRoute(connect, parts[3] as string);
     if (parts[2] === 'devices' && parts.length === 5 && parts[4] === 'settings' && method === 'POST') return await nodeSettingRoute(connect, offers ?? null, parts[3] as string, await readBody());
     if (parts[2] === 'devices' && parts.length === 5 && parts[4] === 'restart' && method === 'POST') return await restartNodeRoute(connect, parts[3] as string);
+    if (parts[2] === 'sign-in' && method === 'POST') {
+      if (parts.length === 3) return { status: 200, body: await connect.signIn() };
+      if (parts[3] !== 'add' || parts.length !== 4) return null;
+      const body = await readBody();
+      return { status: 200, body: await connect.signIn(true, typeof body.email === 'string' ? body.email : undefined) };
+    }
+    if (parts[2] === 'sign-in' && method === 'DELETE' && parts.length === 3) {
+      connect.cancelSignIn();
+      return { status: 204 };
+    }
     if (parts.length > 4) return null;
     if (parts.length !== 3 && parts[2] !== 'devices') return null;
     if (parts[2] === 'held' && method === 'PATCH') {
@@ -198,16 +213,6 @@ async function connectRouteInner(parts: readonly string[], method: string, readB
       const body = await readBody();
       if (typeof body.words !== 'string') return { status: 400, body: { error: 'words must be the 24 recovery words.' } };
       return { status: 200, body: await connect.recover(body.words) };
-    }
-    if (parts[2] === 'sign-in' && method === 'POST') {
-      if (parts.length === 3) return { status: 200, body: await connect.signIn() };
-      if (parts[3] !== 'add' || parts.length !== 4) return null;
-      const body = await readBody();
-      return { status: 200, body: await connect.signIn(true, typeof body.email === 'string' ? body.email : undefined) };
-    }
-    if (parts[2] === 'sign-in' && method === 'DELETE') {
-      connect.cancelSignIn();
-      return { status: 204 };
     }
     if (parts[2] === 'sign-out' && method === 'POST' && parts.length === 3) return { status: 200, body: await connect.signOut() };
     if ((parts[2] === 'name' && parts.length === 3) || (parts[2] === 'devices' && parts.length === 4)) {

@@ -175,7 +175,8 @@ const accountId = (tokens: StoredTokens): string => JSON.stringify([tokenIssuer(
 
 function savedAccount(data: VaultData): SavedAccount | null {
   const { accounts: _accounts, tokens, ...rest } = data;
-  return tokens ? { id: accountId(tokens), email: tokens.email, ...(tokens.nickname ? { nickname: tokens.nickname } : {}), data: { ...rest, tokens } } : null;
+  const nickname = rest.accountNickname ?? tokens?.nickname;
+  return tokens ? { id: accountId(tokens), email: tokens.email, ...(nickname ? { nickname } : {}), data: { ...rest, tokens } } : null;
 }
 
 export class KestrelConnect {
@@ -1186,6 +1187,15 @@ export class KestrelConnect {
     } catch (error) {
       throw new Refused(message(error));
     }
+    return this.view();
+  }
+
+  async setAccountNickname(id: string, nickname: string): Promise<ConnectView> {
+    if (this.kind !== 'app') throw new Refused('Account nicknames are available on desktop.');
+    this.assertAccountStable();
+    if (!this.data.tokens || accountId(this.data.tokens) !== id) throw new Refused('The Connect account changed. Edit its nickname again.');
+    await this.save({ ...this.data, accountNickname: nickname.trim() });
+    this.changed();
     return this.view();
   }
 

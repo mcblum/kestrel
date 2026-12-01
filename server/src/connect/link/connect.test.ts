@@ -80,23 +80,41 @@ describe('sign-in state', () => {
     expect(first).toMatchObject({ email: 'person@example.com', active: true });
     identity.subject = 'sub-2';
     identity.email = 'other@example.com';
-    await connect.signIn(true);
+    const route = (path: string, method: string, body = {}, target = connect) =>
+      connectRoute(['api', 'connect', ...path.split('/')], method, async () => body, target);
+    expect(await route('accounts/nickname', 'PATCH', { id: first.id, nickname: ' Studio ' })).toMatchObject({
+      status: 200, body: { accounts: [{ nickname: 'Studio' }] },
+    });
+    expect(await route('sign-in/add', 'POST', { email: identity.email })).toMatchObject({
+      status: 200, body: { url: expect.stringContaining('https://') },
+    });
+    expect(await route('sign-in/unknown', 'DELETE')).toBeNull();
+    expect(await route('sign-in/add/unknown', 'POST')).toBeNull();
+    expect(await route('accounts/unknown', 'POST')).toBeNull();
     expect(connect.view()).toMatchObject({ account: { email: first.email }, accountSignIn: { url: expect.any(String) } });
     listener.complete({ code: 'good-code' });
     await flush();
     const second = connect.view().accounts![0]!;
     expect(second).toMatchObject({ email: 'other@example.com', active: true });
     expect(vault.current().accounts?.[0]?.data.tokens).toEqual(old.tokens);
-    await connect.selectAccount(first.id);
+    expect(await route('accounts/nickname', 'PATCH', { id: first.id, nickname: 'Stale draft' })).toMatchObject({ status: 409 });
+    expect(await route('accounts/nickname', 'PATCH', { id: second.id, nickname: 'Home' })).toMatchObject({ status: 200 });
+    expect(await route('accounts/select', 'POST', { id: first.id })).toMatchObject({ status: 200 });
     expect(vault.current().tokens).toEqual(old.tokens);
     await connect.close();
     const restarted = new KestrelConnect({ vault, identity, service, settings, computerName: 'Desk' });
     await restarted.start();
-    expect(restarted.view().accounts).toMatchObject([{ id: first.id, active: true }, { id: second.id, active: false }]);
-    await restarted.signOut();
-    expect(restarted.view().accounts).toMatchObject([{ id: second.id, active: false }]);
-    await restarted.selectAccount(second.id);
+    expect(restarted.view().accounts).toMatchObject([{ id: first.id, active: true, nickname: 'Studio' }, { id: second.id, active: false, nickname: 'Home' }]);
+    expect(await route('accounts/nickname', 'PATCH', { id: first.id, nickname: '  ' }, restarted)).toMatchObject({ status: 200 });
+    expect(restarted.view().accounts![0]).not.toHaveProperty('nickname');
+    expect(await route('accounts/select', 'POST', { id: second.id }, restarted)).toMatchObject({ status: 200 });
+    expect(await route('accounts/remove', 'POST', { id: first.id }, restarted)).toMatchObject({
+      status: 200, body: { accounts: [{ id: second.id, nickname: 'Home', active: true }] },
+    });
     expect(restarted.view().account).toEqual({ state: 'signed-in', email: second.email });
+    expect(await route('sign-out', 'POST', {}, restarted)).toMatchObject({
+      status: 200, body: { accounts: [], account: { state: 'signed-out' } },
+    });
     await restarted.close();
   });
 

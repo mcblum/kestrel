@@ -288,7 +288,7 @@ export type MenuTarget =
       complete?: boolean;
       /** It is archived: the menu offers Restore. */
       archived?: boolean;
-      /** Another computer holds it: where, in a few words (`remoteWorkstreamShort`), each change dimmed with this. */
+      /** Another computer holds it: where, in a few words (`remoteWorkstreamShort`), used for actions that require that computer’s window. */
       elsewhere?: string | null;
       /** Its lead, and whether it is pinned: a workstream is pinned by its lead's pin (shared/workstream-homes.ts). */
       lead?: { sessionId: string; pinned: boolean };
@@ -484,13 +484,16 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
         ...(target.lead ? pinItem('session', target.lead.sessionId, target.lead.pinned) : []),
         ...markReadItem(target.unreadAlong ?? []),
       ];
-      // One another computer holds (issue 83): opened from here, changed only there, each change dimmed with the reason.
+      const status: MenuItem = target.complete
+        ? { id: 'reopen-workstream', label: 'Mark as not complete', action: { type: 'set-workstream-status', workstreamId: w, status: 'active' }, separatorBefore: true }
+        : { id: 'complete-workstream', label: 'Mark complete', action: { type: 'set-workstream-status', workstreamId: w, status: 'complete' }, separatorBefore: true };
+      // Status changes are sent to the computer holding the workstream.
       if (target.elsewhere) {
         const hint = target.elsewhere;
         return [
           ...open,
           { id: 'rename-workstream', label: `Rename ${target.name}`, disabled: true, hint, separatorBefore: true },
-          { id: target.complete ? 'reopen-workstream' : 'complete-workstream', label: target.complete ? 'Mark as not complete' : 'Mark complete', disabled: true, hint, separatorBefore: true },
+          status,
           { id: target.archived ? 'restore-workstream' : 'archive-workstream', label: target.archived ? 'Restore workstream' : 'Archive workstream', disabled: true, hint },
           { id: 'delete-workstream', label: 'Delete workstream', disabled: true, hint, separatorBefore: true },
         ];
@@ -500,10 +503,7 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
         ...open,
         { id: 'rename-workstream', label: `Rename ${target.name}`, action: { type: 'rename-workstream', workstreamId: w }, separatorBefore: true },
         ...(target.running ? [{ id: 'stop-workstream', label: 'Stop all sessions', action: { type: 'stop-workstream', workstreamId: w } as MenuAction, separatorBefore: true }] : []),
-        // Complete records the outcome; archiving controls whether it is still in the sidebar.
-        target.complete
-          ? { id: 'reopen-workstream', label: 'Mark as not complete', action: { type: 'set-workstream-status', workstreamId: w, status: 'active' }, separatorBefore: true }
-          : { id: 'complete-workstream', label: 'Mark complete', action: { type: 'set-workstream-status', workstreamId: w, status: 'complete' }, separatorBefore: true },
+        status,
         ...(target.archived
           ? [
               { id: 'restore-workstream', label: 'Restore workstream', action: { type: 'archive-workstream', workstreamId: w, archived: false } as MenuAction },

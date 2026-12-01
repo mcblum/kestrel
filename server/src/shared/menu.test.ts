@@ -201,10 +201,10 @@ describe('a workstream’s menu', () => {
     expect(ids({ kind: 'workstream', workstreamId: 'w', name: 'Invoices', onPage: true })).not.toContain('open-workstream');
   });
 
-  it('of a workstream another computer holds, opens it and dims every change with the reason (issue 83)', () => {
+  it('of a workstream another computer holds, allows status changes and explains disabled actions (issue 83)', () => {
     const hint = '“Invoices” is on Mac mini, so it can only be changed there.';
     const menu = sidebarMenu({ kind: 'workstream', workstreamId: 'w', name: 'Invoices', running: true, elsewhere: hint });
-    expect(menu.filter((i) => !i.disabled).map((i) => i.id)).toEqual(['open-workstream', 'open-new-tab']);
+    expect(menu.filter((i) => !i.disabled).map((i) => i.id)).toEqual(['open-workstream', 'open-new-tab', 'complete-workstream']);
     expect(menu.filter((i) => i.disabled).every((i) => i.hint === hint && !i.action)).toBe(true);
     expect(menu.map((i) => i.id)).not.toContain('stop-workstream');
   });

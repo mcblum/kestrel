@@ -58,6 +58,12 @@ export const connectActions = {
     window.open(url, '_blank', 'noopener');
   },
   selectAccount: async (id: string) => put(await requestView(`${CONNECT_PATH}/accounts/select`, { method: 'POST', body: JSON.stringify({ id }) })),
+  setAccountNickname: async (id: string, nickname: string) => {
+    if (activeAccountId() !== id || appStore.get().connect?.accountSwitching) return false;
+    const view = await act(() => requestView(`${CONNECT_PATH}/accounts/nickname`, { method: 'PATCH', body: JSON.stringify({ id, nickname }) }));
+    put(view);
+    return view !== undefined;
+  },
   removeAccount: async (id: string) => put(await requestView(`${CONNECT_PATH}/accounts/remove`, { method: 'POST', body: JSON.stringify({ id }) })),
   cancelSignIn: () => act(() => call(`${CONNECT_PATH}/sign-in`, { method: 'DELETE' })),
   signOut: async () => put(await act(() => requestView(`${CONNECT_PATH}/sign-out`, { method: 'POST' }))),

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createProject } from '../../project-store.ts';
 import { workstreamRows } from '../../shared/workstreams.ts';
 import { remoteWorkstreamRefusal } from '../../shared/account-workstreams.ts';
-import { account, closeDesks } from './two-desks.ts';
+import { account, closeDesks, laptopWindow } from './two-desks.ts';
 
 afterEach(closeDesks);
 
@@ -38,9 +38,40 @@ describe('a workstream on another computer of the account', () => {
     const rows = workstreamRows(shown, view.links, view.sessions);
     expect(rows[0]).toMatchObject({ session: { id: lead.id }, depth: 0 });
     expect(rows.slice(1).map((r) => r.depth)).toEqual([1, 1]);
-    // Changed only on the Mac mini, and the laptop says so.
+    // The laptop can explain why actions such as renaming require the Mac mini.
     expect(remoteWorkstreamRefusal(shown)).toBe('“Invoice export” is on Mac mini, so it can only be changed there.');
     // The laptop's own state (what runs, files and counts) holds none of it.
+    expect((await laptop.workspace.state()).workstreams).toEqual([]);
+  });
+
+  it('marks complete locally and changes status from another desktop through the owner', async () => {
+    const { laptop, mini, workstream } = await delegated();
+    await mini.desk.held!.run();
+    await laptop.desk.replica!.run();
+    const [local, remote] = await Promise.all([laptopWindow(mini), laptopWindow(laptop)]);
+    const path = `/api/workstreams/${workstream.id}`;
+    const ownerStatus = async () => (await mini.workspace.state()).workstreams.find((w) => w.id === workstream.id)?.status;
+    const replicaStatus = async () => {
+      await mini.desk.held!.run();
+      await laptop.desk.replica!.run();
+      return (await laptop.workspace.view()).workstreams.find((w) => w.id === workstream.id)?.status;
+    };
+
+    expect(await local.call('PATCH', path, { status: 'complete' })).toMatchObject({ status: 204 });
+    expect(await ownerStatus()).toBe('complete');
+    expect(await replicaStatus()).toBe('complete');
+
+    expect(await remote.call('PATCH', path, { status: 'active' })).toMatchObject({ status: 204 });
+    expect(await ownerStatus()).toBe('active');
+    expect(await replicaStatus()).toBe('active');
+
+    expect(await remote.call('PATCH', path, { status: 'invalid' })).toMatchObject({ status: 400 });
+    expect(await remote.call('PATCH', path, { status: 'complete', name: 'Other' })).toMatchObject({ status: 409 });
+    expect(await ownerStatus()).toBe('active');
+
+    expect(await remote.call('PATCH', path, { status: 'complete' })).toMatchObject({ status: 204 });
+    expect(await ownerStatus()).toBe('complete');
+    expect(await replicaStatus()).toBe('complete');
     expect((await laptop.workspace.state()).workstreams).toEqual([]);
   });
 

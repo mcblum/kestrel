@@ -223,6 +223,7 @@ export interface ConnectOpArgs {
   'session.raw': { sessionId: string; path: string };
   /** Any file the message box takes, for a message from another desktop (`session.attach` takes a phone's photos only). */
   'session.attachFile': { draftId: string; name: string; mediaType: string; data: string };
+  'workstream.setStatus': { workstreamId: string; status: 'active' | 'complete' };
   'session.rename': { sessionId: string; title: string };
   'session.delete': { sessionId: string };
   'session.tag': { sessionId: string; tag: string; on: boolean };
@@ -647,6 +648,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     fields: ['draftId', 'name', 'mediaType', 'data'],
     check: (a) => all({ draftId: id(a, 'draftId'), name: text(200)(a, 'name'), mediaType: typeof a.mediaType === 'string' && /^[a-z]{1,20}\/[A-Za-z0-9.+-]{1,100}$/.test(a.mediaType) ? { ok: true, value: a.mediaType } : fail('mediaType must be a media type such as text/plain.'), data: fileData(a, 'data') }),
   },
+  'workstream.setStatus': { mapsTo: 'PATCH /api/workstreams/:id', who: 'desk', fields: ['workstreamId', 'status'], check: (a) => all({ workstreamId: id(a, 'workstreamId'), status: oneOf(['active', 'complete'] as const)(a, 'status') }) },
   'session.rename': { mapsTo: 'PATCH /api/sessions/:id', who: 'desk', never: 'session.rename', fields: ['sessionId', 'title'], check: (a) => all({ sessionId: id(a, 'sessionId'), title: text(200)(a, 'title') }) },
   'session.delete': { mapsTo: 'DELETE /api/sessions/:id', who: 'desk', fields: ['sessionId'], check: (a) => all({ sessionId: id(a, 'sessionId') }) },
   // Matt, 2026-11-29: "one account, one view": a phone arranges as the sidebar's session menu does in one click, tagging

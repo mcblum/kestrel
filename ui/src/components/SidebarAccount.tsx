@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Check, ChevronUp, CircleUserRound, Plus } from 'lucide-react';
+import { Check, CircleUserRound } from 'lucide-react';
 import { connectActions, useConnect } from '../connectStore.ts';
 import { useApp } from '../store.ts';
 
@@ -68,9 +68,11 @@ export function SidebarAccount({ rail = false }: { rail?: boolean }) {
         }}
       >
         <CircleUserRound aria-hidden />
-        {!rail && <span>{label}{connectOff ? ' · Connect off' : ''}</span>}
+        {!rail && <span className="sidebar-account-label">
+          <span>{label}{connectOff ? ' · Connect off' : ''}</span>
+          {active?.nickname && <small>{active.email}</small>}
+        </span>}
         {attention && <i className="account-attention-dot" aria-hidden />}
-        {!rail && <ChevronUp aria-hidden />}
       </button>
       <span className="account-announcement" role="status">
         {`${reconnecting ? 'Reconnecting…' : busy ? 'Switching account…' : active ? `Active account ${active.email}` : 'Signed out'}${busy ? '' : attentionStatus}`}
@@ -122,8 +124,9 @@ export function SidebarAccount({ rail = false }: { rail?: boolean }) {
                   }}>Remove</button>}
                 </div>
               ))}
+              <hr role="separator" />
               <button type="button" role="menuitem" tabIndex={-1} onClick={() => void act(() => connectActions.signInFromSidebar())}>
-                <Plus aria-hidden /> Add account…
+                Add account…
               </button>
             </div>
           )}

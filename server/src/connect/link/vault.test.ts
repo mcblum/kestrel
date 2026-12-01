@@ -42,7 +42,8 @@ describe('the protected store', () => {
     const key = randomBytes(32);
     const withSaved = {
       ...data,
-      accounts: [{ id: 'second', email: 'other@example.com', data: { tokens: tokensFor(2, 0, 'other'), device: null, enabled: false } }],
+      accountNickname: 'Studio',
+      accounts: [{ id: 'second', email: 'other@example.com', data: { tokens: tokensFor(2, 0, 'other'), device: null, enabled: false, accountNickname: '' } }],
     };
     await keyedFileVault(path, key).write(withSaved);
     expect(readFileSync(path).includes(Buffer.from('refresh-2'))).toBe(false);

@@ -282,3 +282,8 @@
 .kestrel .attention-card-switch:has(input:disabled) { color: var(--s-muted); }
 .kestrel .autopilot-setting-choice { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--s-ink); }
 .kestrel .autopilot-setting-choice select { width: auto; }
+
+.kestrel .connect-account-identity { overflow-wrap: anywhere; }
+.kestrel .connect-account-identity small { display: block; margin-top: 2px; color: var(--s-muted); }
+.kestrel .connect-account-nickname { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 12px; border-top: 1px solid var(--s-line); }
+.kestrel .connect-account-nickname label small { display: block; margin-top: 2px; color: var(--s-muted); }

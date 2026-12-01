@@ -276,6 +276,9 @@ export class ConnectDispatcher {
       return deskSessionOp(request, this.deps.sessionRoute ?? null, this.deps.runtime, this.deps.here);
     }
     switch (request.op) {
+      case 'workstream.setStatus':
+        await this.deps.workspace.setWorkstreamStatus(request.args.workstreamId, request.args.status);
+        return {};
       case 'state.read':
         this.markRead(device, 'state');
         return this.stateAnswer();

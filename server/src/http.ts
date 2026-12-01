@@ -87,7 +87,7 @@ import { RemoteConversations } from './remote-conversation.ts';
 import { WatchElsewhere } from './watch-elsewhere.ts';
 import { chosenFolderHere, folderHere } from './account-project-here.ts';
 import { createProject, existingFolder } from './project-store.ts';
-import { remoteActionRoute, type ActionAnswer, type RemoteActionDeps } from './remote-actions.ts';
+import { asked, remoteActionRoute, type ActionAnswer, type RemoteActionDeps } from './remote-actions.ts';
 import { remoteStartRoute, type StartComputers } from './remote-start.ts';
 import { asStartChoices, unreachableStart, type StartComputerAnswer } from './shared/start-computer.ts';
 import { checkAccess, LOOPBACK_HOST, type AccessPolicy } from './security.ts';
@@ -846,16 +846,24 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // Workstreams are made by a delegate that spans projects; here they are renamed, described,
     // thinned, stopped and deleted. None of it moves or deletes a session.
     if (parts[1] === 'workstreams' && parts[2]) {
-      const id = parts[2];
-      // One another computer holds is drawn here and changed only there (issue 83).
+      const id = decodedSegment(parts[2]);
+      const patch = method === 'PATCH' && parts.length === 3 ? await readJson(req) : null;
+      // Route a status-only change to the computer that holds the workstream.
       if (method !== 'GET') {
         const view = await workspace.view();
         const elsewhere = [...view.workstreams, ...view.archivedWorkstreams].find((w) => w.id === id);
+        if (elsewhere?.heldOn && patch && Object.keys(patch).length === 1 && Object.hasOwn(patch, 'status')) {
+          const deps = remoteDeps();
+          if (deps) {
+            const result = await asked(elsewhere.heldOn, 'workstream.setStatus', { workstreamId: id, status: patch.status }, deps);
+            return result.ok ? send(req, res, 204) : send(req, res, result.answer.status, result.answer.body);
+          }
+        }
         const refusal = elsewhere ? remoteWorkstreamRefusal(elsewhere) : null;
         if (refusal) throw new Refused(refusal);
       }
-      if (method === 'PATCH' && parts.length === 3) {
-        const body = await readJson(req);
+      if (patch) {
+        const body = patch;
         if (body.name !== undefined) await workspace.renameWorkstream(id, str(body.name, 'name', WORKSTREAM_NAME_MAX));
         // Complete is the work's status; archiving is whether it is still in the sidebar. Separate things.
         if (body.status !== undefined) {
