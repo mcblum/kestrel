@@ -32,13 +32,15 @@ export function usePullRequests(sessionId: string): { value: Sourced<PullRequest
   // A guest shows its host's requests, held once under the host (@kestrel/server/working-tree).
   const ownerId = useRequestOwner(sessionId);
   const value = useApp((s) => s.pullRequests.get(ownerId)) ?? LOADING;
-  const refresh = useCallback(() => {
-    call<unknown>(`${sessionPath(ownerId, 'pull-requests')}?refresh=1`).then(
-      (raw) => applyPullRequests({ changes: { [ownerId]: raw } }),
-      () => undefined,
-    );
-  }, [ownerId]);
+  const refresh = useCallback(() => refreshPullRequests(ownerId), [ownerId]);
   return { value, refresh };
+}
+
+export function refreshPullRequests(ownerId: string) {
+  void call<unknown>(`${sessionPath(ownerId, 'pull-requests')}?refresh=1`).then(
+    (raw) => applyPullRequests({ changes: { [ownerId]: raw } }),
+    () => undefined,
+  );
 }
 
 /** How many files a session changed and how many are uncommitted: what its sidebar row's changes icon says. */

@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Link } from '../model.ts';
 import type { PullRequest, PullRequestLookup } from './details.ts';
-import { attentionWords, familyCountText, familyDescription, familyOf, type FamilySession, type FamilyState } from './request-family.ts';
+import { familyCountText, familyDescription, familyOf, type FamilySession, type FamilyState } from './request-family.ts';
 import { ready, type Sourced } from './sourced.ts';
 
 const pr = (number: number, fields: Partial<PullRequest> = {}): PullRequest => ({ number, title: `Request ${number}`, state: 'open', checks: 'passing', review: 'none', url: `https://github.com/o/r/pull/${number}`, ...fields });
@@ -39,7 +39,6 @@ describe('a session’s family', () => {
       ['c', false],
     ]);
     expect(fromLead.members.map((m) => m.request?.pr.number ?? null)).toEqual([1, null, 11, null, 12]); // a guest has no request of its own
-    expect(fromLead.childRequests.map((r) => r.pr.number)).toEqual([11, 12]);
   });
 
   it('is a session’s own delegates when it is in no workstream, and nothing for a session with neither', () => {
@@ -52,21 +51,9 @@ describe('a session’s family', () => {
 });
 
 describe('the chip’s words', () => {
-  it('counts the child requests in the host’s words and says what needs the user, dropping the session count', () => {
-    const family = familyOf('lead', state, lookupOf)!;
-    expect(familyCountText(family)).toBe('2 child PRs · 1 failing');
-    expect(familyDescription(family)).toBe('Workstream Usage-based pricing · 2 child PRs · 1 failing');
-  });
-
-  it('counts sessions when no child has a request, and names a session’s own delegates as the ones it started', () => {
-    expect(familyCountText(familyOf('lead', state, () => undefined)!)).toBe('5 sessions');
-    expect(familyCountText(familyOf('solo', state, lookupOf)!)).toBe('2 sessions it started · 1 MR');
-    expect(familyCountText(familyOf('solo', state, () => undefined)!)).toBe('2 sessions it started');
-  });
-
-  it('names each reason once per request that has it', () => {
-    const family = familyOf('lead', state, lookupOf)!;
-    const both = { ...family.childRequests[0]!, reasons: ['checks-failed', 'conflicts'] as const };
-    expect(attentionWords([both, { ...both, reasons: ['changes-requested'] }])).toEqual(['1 failing', '1 with conflicts', '1 changes requested']);
+  it('counts sessions even when there are requests, leaving the header request count to its pill', () => {
+    expect(familyCountText(familyOf('lead', state, lookupOf)!)).toBe('5 sessions');
+    expect(familyDescription(familyOf('lead', state, lookupOf)!)).toBe('Workstream Usage-based pricing · 5 sessions');
+    expect(familyCountText(familyOf('solo', state, lookupOf)!)).toBe('2 sessions it started');
   });
 });

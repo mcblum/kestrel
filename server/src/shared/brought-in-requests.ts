@@ -1,14 +1,13 @@
 // The open pull or merge requests of the sessions a session brought in (Matt, 2026-11-24: "the top
-// session doesn't say 3 PRs"). A workstream's lead, or any session that delegated, shows them under its
-// own request: in its header's family chip (request-family.ts), on its workstream's top row, on the workstream's page and in its hover card. They only show:
+// session doesn't say 3 PRs"). A workstream's lead, or any session that delegated, rolls them up on the workstream's top row and page and in its hover card. They only show:
 // each request still notifies and raises its card on its own session, once (shared/notifications.ts,
 // suggestions/request-kind.ts), never on the session that brought it in.
 //
 // Who counts: the sessions it started, by `delegate` links all the way down (tree.ts `subtreeIds`), and,
 // for a workstream's lead, every other session of that workstream. A guest works in its host's worktree
 // and shares its request, so each worktree is counted once, by its owner (working-tree.ts); a guest of
-// the session itself shares the session's own request and is not counted. Merged and closed requests
-// are left out: what is counted is what is still open. What needs the user is the one rule the row
+// the session itself shares the session's own request and is not counted. The open rollup filters
+// out merged and closed requests, which are still available for the header group. What needs the user is the one rule the row
 // mark uses (`requestAttention`), and those come first, then the rest worst first by status colour.
 //
 // Built once for every session per change of the workspace, the pushed lookups or the preferences
@@ -63,17 +62,30 @@ const isOpen = (pr: PullRequest) => pr.state === 'open' || pr.state === 'draft';
 
 /** The sessions a session brought in: its delegate subtree and, where it leads a workstream, that workstream's other sessions. Itself never. */
 export function broughtInIds(sessionId: string, state: Pick<BroughtInState, 'links' | 'workstreams'>): string[] {
-  const out = new Set(subtreeIds(sessionId, state.links as Link[]));
+  const out = new Set(subtreeIds(sessionId, state.links));
   for (const w of state.workstreams) if (leadOf(w) === sessionId) for (const id of w.sessionIds) out.add(id);
   out.delete(sessionId);
   return [...out];
 }
 
-/** One worktree owner's open and draft requests, in the words and colours the pill uses. Pure. */
-export function openRequestsOf(owner: string, title: string, lookup: Lookup, prefs: AttentionPrefs = DEFAULT_ATTENTION_PREFS): BroughtInRequest[] {
+/** Assign each worktree to one in-scope session, preferring the selected session and then the owner. */
+export function requestSessionOwners(self: BroughtInSession, ids: readonly string[], byId: ReadonlyMap<string, BroughtInSession>): ReadonlyMap<string, string> {
+  const ownOwner = worktreeOwnerId(self);
+  const sessionOf = new Map([[ownOwner, self.id]]);
+  for (const id of ids) {
+    const session = byId.get(id);
+    if (!session) continue;
+    const owner = worktreeOwnerId(session);
+    if (owner !== ownOwner && (!sessionOf.has(owner) || id === owner)) sessionOf.set(owner, id);
+  }
+  return new Map([...sessionOf].map(([owner, id]) => [id, owner]));
+}
+
+/** One worktree owner's requests with their status and attention. */
+export function requestsOf(owner: string, title: string, lookup: Lookup, prefs: AttentionPrefs = DEFAULT_ATTENTION_PREFS): BroughtInRequest[] {
   if (!lookup || lookup.state !== 'ready') return [];
   const needs = requestAttention(lookup, prefs);
-  return lookup.value.pullRequests.filter(isOpen).map((pr) => {
+  return lookup.value.pullRequests.map((pr) => {
     const status = pullRequestStatus(pr);
     const needsYou = needs !== null && needs.number === pr.number;
     const reasons = needsYou ? needs.reasons.map((d) => d.reason) : [];
@@ -81,23 +93,24 @@ export function openRequestsOf(owner: string, title: string, lookup: Lookup, pre
   });
 }
 
-/** Needs the user first, then by colour, then in the order given. */
+/** One worktree owner's open and draft requests. */
+export function openRequestsOf(owner: string, title: string, lookup: Lookup, prefs: AttentionPrefs = DEFAULT_ATTENTION_PREFS): BroughtInRequest[] {
+  return requestsOf(owner, title, lookup, prefs).filter(({ pr }) => isOpen(pr));
+}
+
+/** Needs the user first, then open work by colour, then finished requests. */
+export function compareRequests(a: BroughtInRequest, b: BroughtInRequest): number {
+  return Number(b.needsYou) - Number(a.needsYou) || Number(isOpen(b.pr)) - Number(isOpen(a.pr)) || TONE_RANK[a.tone] - TONE_RANK[b.tone];
+}
+
 export function rankRequests(requests: readonly BroughtInRequest[]): BroughtInRequest[] {
-  return requests.map((r, i) => ({ r, i })).sort((a, b) => Number(b.r.needsYou) - Number(a.r.needsYou) || TONE_RANK[a.r.tone] - TONE_RANK[b.r.tone] || a.i - b.i).map(({ r }) => r);
+  return [...requests].sort(compareRequests);
 }
 
 /** One session's roll-up; null when nothing it brought in has an open request. Pure. */
 export function broughtInRequests(sessionId: string, state: BroughtInState, lookupOf: (sessionId: string) => Lookup, prefs: AttentionPrefs = DEFAULT_ATTENTION_PREFS, byId: ReadonlyMap<string, BroughtInSession> = new Map(state.sessions.map((s) => [s.id, s]))): BroughtInRequests | null {
-  const self = byId.get(sessionId);
-  const ownOwner = self ? worktreeOwnerId(self) : sessionId;
-  const owners: string[] = [];
-  for (const id of broughtInIds(sessionId, state)) {
-    const s = byId.get(id);
-    if (!s) continue;
-    const owner = worktreeOwnerId(s);
-    if (owner !== ownOwner && !owners.includes(owner)) owners.push(owner);
-  }
-  const requests = owners.flatMap((owner) => openRequestsOf(owner, byId.get(owner)?.title ?? '', lookupOf(owner), prefs));
+  const owners = requestSessionOwners(byId.get(sessionId) ?? { id: sessionId }, broughtInIds(sessionId, state), byId);
+  const requests = [...owners].flatMap(([id, owner]) => id === sessionId ? [] : openRequestsOf(owner, byId.get(owner)?.title ?? byId.get(id)?.title ?? '', lookupOf(owner), prefs));
   if (requests.length === 0) return null;
   // Stable: within one rank, the order the sessions were brought in.
   const ranked = rankRequests(requests);

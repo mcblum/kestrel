@@ -12,12 +12,13 @@ export interface DialogShellProps {
   title: string;
   busy: boolean;
   danger?: boolean;
+  closeLabel?: string;
   onClose: () => void;
   children: ReactNode;
   actions: ReactNode;
 }
 
-export function DialogShell({ icon, eyebrow, title, busy, danger, onClose, children, actions }: DialogShellProps) {
+export function DialogShell({ icon, eyebrow, title, busy, danger, closeLabel = 'Cancel', onClose, children, actions }: DialogShellProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -33,11 +34,11 @@ export function DialogShell({ icon, eyebrow, title, busy, danger, onClose, child
           <span className="pr-merge-eyebrow">{eyebrow}</span>
           <h2 id={titleId}>{title}</h2>
         </div>
-        <button type="button" className="pr-merge-close" aria-label="Close confirmation" disabled={busy} onClick={onClose}><X size={18} /></button>
+        <button type="button" className="pr-merge-close" aria-label="Close dialog" disabled={busy} onClick={onClose}><X size={18} /></button>
       </header>
       <div className="pr-merge-body">{children}</div>
       <footer className="pr-merge-actions">
-        <button type="button" className="pr-merge-cancel" disabled={busy} onClick={onClose}>Cancel</button>
+        <button type="button" className="pr-merge-cancel" disabled={busy} onClick={onClose}>{closeLabel}</button>
         {actions}
       </footer>
     </dialog>,

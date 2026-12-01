@@ -82,6 +82,7 @@ describe('groupOrder', () => {
 
 describe('groupLabel', () => {
   it('counts in the host’s short words', () => {
+    expect(groupLabel(github, 1)).toBe('1 PR');
     expect(groupLabel(github, 3)).toBe('3 PRs');
     expect(groupLabel(gitlab, 2)).toBe('2 MRs');
   });

@@ -10,11 +10,15 @@
 import { useEffect, useId, useMemo, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
 import { ChevronDown, GitPullRequest } from 'lucide-react';
 import { pullRequestStatus, type PullRequest } from '@kestrel/server/details';
-import type { HostTerms } from '@kestrel/server/host-terms';
+import { hostTerms, requestNumber, type HostTerms } from '@kestrel/server/host-terms';
 import { groupDescription, groupLabel, groupOrder, stripSegments } from '@kestrel/server/request-group';
-import { requestParts, useMergeConfirmation } from './PullRequestParts.tsx';
+import { requestParts, useRequestMerge } from './PullRequestParts.tsx';
 import { rectOf, usePopupPlacement } from './usePopupPlacement.ts';
 import '../styles/pull-request-group.css';
+import type { SessionRequestNode } from '../sessionRequests.ts';
+import { DialogShell } from './DialogShell.tsx';
+import { contextMenu } from '../menuState.ts';
+import { refreshPullRequests } from './details/sources.ts';
 
 /** How long the popover waits after the pointer leaves before closing, so it can travel into it. */
 const HOVER_CLOSE_DELAY_MS = 220;
@@ -26,7 +30,7 @@ const FOCUSABLE = 'button:not(:disabled), a[href]';
 type Mode = 'closed' | 'hover' | 'pinned';
 
 interface Props {
-  pullRequests: readonly PullRequest[];
+  pullRequests?: readonly PullRequest[];
   terms: HostTerms;
   onOpen: (pr: PullRequest) => void;
   sessionId?: string;
@@ -37,9 +41,25 @@ interface Props {
   sessionOf?: (pr: PullRequest) => string | undefined;
   /** What the popover is called; "Pull requests for this session" unless given. */
   popoverLabel?: string;
+  tree?: SessionRequestNode;
+  onOpenSession?: (sessionId: string) => void;
+  onOpenSessionRequest?: (sessionId: string, pr: PullRequest) => void;
 }
 
+const NO_REQUESTS: readonly PullRequest[] = [];
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
+
+function treeSegments(node: SessionRequestNode, hosts: Set<HostTerms>): ReturnType<typeof stripSegments> {
+  const terms = hostTerms(node.host);
+  if (node.requests.length > 0) hosts.add(terms);
+  return [
+    ...node.requests.map((pr) => {
+      const { tone, label } = pullRequestStatus(pr);
+      return { number: pr.number, tone, label: `${requestNumber(terms, pr.number)} ${label}` };
+    }),
+    ...node.children.flatMap((child) => treeSegments(child, hosts)),
+  ];
+}
 
 /** One request in the popover: its number, title and status, each target separate. */
 function GroupRow({ pr, terms, onOpen, onMerge, session }: { pr: PullRequest; terms: HostTerms; onOpen: (pr: PullRequest) => void; onMerge?: (pr: PullRequest, label: string) => void; session?: string }) {
@@ -72,22 +92,34 @@ function usePopoverMode() {
   };
 }
 
-export function PullRequestGroup({ pullRequests, terms, onOpen, sessionId, onRefresh, compact = false, sessionOf, popoverLabel }: Props) {
+export function PullRequestGroup({ pullRequests = NO_REQUESTS, terms, onOpen, sessionId, onRefresh, compact = false, sessionOf, popoverLabel, tree, onOpenSession, onOpenSessionRequest }: Props) {
   const popover = usePopoverMode();
   const { mode, setMode } = popover;
-  const merge = useMergeConfirmation(sessionId, onRefresh);
+  const merge = useRequestMerge();
+  const [statusDetail, setStatusDetail] = useState<{ pr: PullRequest; terms: HostTerms; repository: string }>();
+  const modalOpen = merge.open || !!statusDetail;
   const wrap = useRef<HTMLSpanElement>(null);
   const pill = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const focusOnOpen = useRef(false);
   const popId = useId();
   const ordered = useMemo(() => groupOrder(pullRequests), [pullRequests]);
-  const segments = useMemo(() => stripSegments(terms, pullRequests), [terms, pullRequests]);
-  const isOpen = mode !== 'closed' || merge.open;
+  const { segments, mixedHosts } = useMemo(() => {
+    const hosts = new Set<HostTerms>();
+    const segments = tree ? treeSegments(tree, hosts) : stripSegments(terms, pullRequests);
+    return { segments, mixedHosts: hosts.size > 1 };
+  }, [tree, terms, pullRequests]);
+  const isOpen = mode !== 'closed' || modalOpen;
 
   usePopupPlacement(box, () => (pill.current ? { anchor: rectOf(pill.current), side: 'below', align: 'end', gap: POPOVER_GAP } : null), [isOpen]);
 
+  const checksMenuOpen = () => {
+    const anchor = contextMenu.current()?.returnFocus;
+    return !!anchor && !!wrap.current?.contains(anchor);
+  };
+
   const close = (returnFocus: boolean) => {
+    if (checksMenuOpen()) contextMenu.close();
     popover.cancelClose();
     setMode('closed');
     if (returnFocus) pill.current?.focus();
@@ -95,9 +127,9 @@ export function PullRequestGroup({ pullRequests, terms, onOpen, sessionId, onRef
 
   // Escape and a press outside close it; neither while the merge confirmation is open (it is outside, and has its own Escape).
   useEffect(() => {
-    if (!isOpen || merge.open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(true); };
-    const onPress = (e: PointerEvent) => { if (!(e.target instanceof Node && wrap.current?.contains(e.target))) close(false); };
+    if (!isOpen || modalOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !checksMenuOpen()) close(true); };
+    const onPress = (e: PointerEvent) => { if (!checksMenuOpen() && !(e.target instanceof Node && wrap.current?.contains(e.target))) close(false); };
     document.addEventListener('keydown', onKey);
     document.addEventListener('pointerdown', onPress, true);
     return () => {
@@ -105,7 +137,7 @@ export function PullRequestGroup({ pullRequests, terms, onOpen, sessionId, onRef
       document.removeEventListener('pointerdown', onPress, true);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `close` only uses refs and setters.
-  }, [isOpen, merge.open]);
+  }, [isOpen, modalOpen]);
 
   // Opened from the keyboard: focus its first target.
   useEffect(() => {
@@ -124,30 +156,83 @@ export function PullRequestGroup({ pullRequests, terms, onOpen, sessionId, onRef
   // Tabbing out of it closes it; focus moving into the merge confirmation does not.
   const onBlur = (e: FocusEvent) => {
     const next = e.relatedTarget;
-    if (next instanceof Node && !wrap.current?.contains(next) && !merge.open) close(false);
+    if (next instanceof Node && !wrap.current?.contains(next) && !modalOpen && !checksMenuOpen()) close(false);
   };
   const openRequest = (pr: PullRequest) => { close(false); onOpen(pr); };
-  const onMerge = merge.onMerge && ((pr: PullRequest, label: string) => { setMode('pinned'); merge.onMerge?.(pr, label); });
-  const description = groupDescription(terms, pullRequests);
+  const mergeFor = (id: string | undefined, refresh?: () => void) => id ? (pr: PullRequest, label: string) => {
+    setMode('pinned');
+    merge.start(id, pr, label, refresh);
+  } : undefined;
+  const renderNode = (node: SessionRequestNode) => {
+    const own = node === tree;
+    const open = own ? openRequest : (pr: PullRequest) => {
+      close(false);
+      onOpenSessionRequest?.(node.sessionId, pr);
+    };
+    const onMerge = own ? mergeFor(sessionId, onRefresh) : mergeFor(node.sessionId, () => refreshPullRequests(node.ownerId ?? node.sessionId));
+    const terms = hostTerms(node.host);
+    const sessionButton = <button type="button" className="pr-group-owner" title={`Go to ${node.title}`} onClick={() => {
+      close(false);
+      onOpenSession?.(node.sessionId);
+    }}>{node.title}</button>;
+    return <li key={node.sessionId}>
+      {node.requests.length === 0 ? sessionButton : node.requests.map((pr) => {
+        const path = URL.canParse(pr.url) ? new URL(pr.url).pathname : '';
+        const repository = /^\/(.+?)\/(?:-\/merge_requests|pull)\/\d+(?:\/|$)/.exec(path)?.[1] ?? terms.service;
+        const parts = requestParts({ pr, terms, onOpen: open, onMerge, repository, onStatus: () => {
+          popover.cancelClose();
+          setMode('pinned');
+          setStatusDetail({ pr, terms, repository });
+        } });
+        return <div className="pr-group-card" key={pr.number}>
+          {sessionButton}
+          <div className="pr-group-meta">
+            <GitPullRequest aria-hidden />
+            {parts.number}
+            {parts.external && <>· {parts.external}</>}
+          </div>
+          <span className={`pr-group-status pr-tone-${pullRequestStatus(pr).tone}`}>{parts.status}</span>
+        </div>;
+      })}
+      {node.children.length > 0 && <ul className="pr-group-list pr-group-children">{node.children.map(renderNode)}</ul>}
+    </li>;
+  };
+  const countLabel = mixedHosts ? `${segments.length} requests` : groupLabel(terms, segments.length);
+  const description = tree
+    ? `${countLabel}: ${segments.map((segment) => segment.label).join(', ')}`
+    : groupDescription(terms, pullRequests);
 
   return (
-    <span ref={wrap} className="pr-group" onMouseEnter={popover.hoverIn} onMouseLeave={popover.hoverOut} onBlur={onBlur} onClick={stop} onAuxClick={stop}>
+    <span ref={wrap} className="pr-group" onMouseEnter={popover.hoverIn} onMouseLeave={popover.hoverOut} onBlur={onBlur} onClick={stop} onAuxClick={stop} onClickCapture={(event) => {
+      if (event.target instanceof Element && event.target.closest('.pr-status-button[aria-haspopup="menu"]')) setMode('pinned');
+    }}>
       <button ref={pill} type="button" className={`pr-group-pill${compact ? ' compact' : ''}`} aria-haspopup="dialog" aria-expanded={isOpen} aria-controls={isOpen ? popId : undefined} aria-label={description} title={description} onClick={onPillClick}>
         <GitPullRequest aria-hidden />
-        {groupLabel(terms, pullRequests.length)}
+        {countLabel}
         <ChevronDown aria-hidden className="pr-group-chevron" />
         <span className="pr-group-strip" aria-hidden>
           {segments.map((s, i) => <span key={`${i}:${s.number}`} className={`pr-tone-${s.tone}`} />)}
         </span>
       </button>
       {isOpen && (
-        <div ref={box} id={popId} className="pr-group-popover" role="dialog" aria-label={popoverLabel ?? `${terms.longTitle}s for this session`}>
+        <div ref={box} id={popId} className={`pr-group-popover${tree ? ' pr-group-tree' : ''}`} role="dialog" aria-label={popoverLabel ?? (mixedHosts ? 'Requests for this session' : `${terms.longTitle}s for this session`)}>
           <ul className="pr-group-list">
-            {ordered.map((pr, i) => <GroupRow key={`${i}:${pr.number}`} pr={pr} terms={terms} onOpen={openRequest} onMerge={onMerge} session={sessionOf?.(pr)} />)}
+            {tree ? renderNode(tree) : ordered.map((pr, i) => <GroupRow key={`${i}:${pr.number}`} pr={pr} terms={terms} onOpen={openRequest} onMerge={mergeFor(sessionId, onRefresh)} session={sessionOf?.(pr)} />)}
           </ul>
         </div>
       )}
       {merge.confirmation}
+      {statusDetail && <DialogShell
+        icon={<GitPullRequest size={20} aria-hidden />}
+        eyebrow={statusDetail.terms.longTitle}
+        title={statusDetail.pr.title}
+        busy={false}
+        onClose={() => setStatusDetail(undefined)}
+        closeLabel="Close"
+        actions={null}
+      >
+        <p>{requestNumber(statusDetail.terms, statusDetail.pr.number)} · {statusDetail.repository} · {pullRequestStatus(statusDetail.pr).label}</p>
+      </DialogShell>}
     </span>
   );
 }

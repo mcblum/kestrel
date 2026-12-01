@@ -1,6 +1,6 @@
 // The chip in a session's header that names the work it is part of (Matt, 2026-11-24): its workstream
-// ("Usage-based pricing · 2 child PRs · 1 failing"), the same on every session of it, or, for a session
-// in no workstream that delegated, the sessions it started ("3 sessions it started · 2 PRs"). The words
+// ("Usage-based pricing · 5 sessions"), the same on every session of it, or, for a session
+// in no workstream that delegated, the sessions it started ("3 sessions it started"). The words
 // come from @kestrel/server/request-family and read without colour; the chip is neutral.
 //
 // A click opens a menu on the app's menu surface: "Open workstream" (a workstream only), then the lead,

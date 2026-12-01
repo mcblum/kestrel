@@ -178,3 +178,5 @@
 .kestrel .pr-form-review select { max-width: 320px; }
 .kestrel .pr-form-review .quiet-button { justify-self: start; }
 .kestrel .pr-form-check-under { margin-left: 24px; }
+
+.kestrel .session-head .pr-summary .pr-external { border-right: 1px solid color-mix(in srgb, currentColor 24%, transparent); }

@@ -102,10 +102,11 @@ describe('the words', () => {
 describe('where the count is drawn', () => {
   const source = (path: string) => readFileSync(new URL(`../../../ui/src/${path}`, import.meta.url), 'utf8');
 
-  it('is drawn from the one derived entry: the header’s family chip, the workstream’s top row, its page, the hover card', () => {
-    // The header keeps the session's own request top right and counts the children in the family chip of its second line.
+  it('shows one request pill in the header and uses the open rollup on the workstream and hover surfaces', () => {
+    // The request pill owns the header total. The family chip counts sessions.
     const header = source('components/SessionBar.tsx');
     expect(header).toMatch(/<FamilyChip sessionId=\{session\.id\} \/>/);
+    expect(header).toMatch(/<PullRequestGroup[^>]*tree=\{requestTree\}/);
     expect(header).not.toMatch(/BroughtInPill|useBroughtIn/);
     expect(source('components/FamilyChip.tsx')).toMatch(/useFamily\(sessionId\)/);
     const row = source('components/SidebarWorkstreams.tsx');

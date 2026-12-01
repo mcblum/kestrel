@@ -4,6 +4,7 @@
 // Beside the pane icons: the branch's pull request chip, and "Create PR" when it has no open one;
 // its menu also removes the worktree ("Worktree" offers that alone otherwise). A session reviewing
 // somebody else's request has "View PR #7" there instead, which opens it on its host (`requestButton`).
+import { useMemo } from 'react';
 import { SessionTicketChip } from './TicketChip.tsx';
 import { useProjectTint } from '../colours.ts';
 import { FamilyChip } from './FamilyChip.tsx';
@@ -18,9 +19,9 @@ import type { Sourced } from '@kestrel/server/sourced';
 import type { Panes } from '../paneState.ts';
 import { filingMark, projectName, UNSCOPED } from '../labels.ts';
 import { FilingTag } from '../components/FilingTag.tsx';
-import { actions, useApp } from '../store.ts';
+import { actions, appStore, useApp } from '../store.ts';
 import { GitSummary } from './details/GitSummary.tsx';
-import { requestButton } from '@kestrel/server/session-documents';
+import { CONVERSATION_ID, requestButton } from '@kestrel/server/session-documents';
 import { hostTerms } from '@kestrel/server/host-terms';
 import { changedFilesText, uncommittedCount } from '@kestrel/server/commit-request';
 import { PullRequestSummary, type PullRequestSource } from './PullRequestView.tsx';
@@ -28,6 +29,18 @@ import { CreatePullRequestButton } from './CreatePullRequestButton.tsx';
 import { useWorktreeMenu } from './WorktreeConfirmations.tsx';
 import { PaneToolbar } from './PaneToolbar.tsx';
 import { useRequestSide, useWorkingTree } from '../workingTree.ts';
+import { PullRequestGroup } from './PullRequestGroup.tsx';
+import { useAttentionPrefs } from '../attentionPrefs.ts';
+import { sessionRequestTree, type SessionRequestNode } from '../sessionRequests.ts';
+import { openPullRequest, selectSessionDocument } from '../sessionView.ts';
+import { openSession } from '../route.ts';
+
+const firstHost = (node: SessionRequestNode): SessionRequestNode['host'] => node.host ?? node.children.map(firstHost).find(Boolean);
+
+function openRequestSession(id: string) {
+  const existing = appStore.get().tabs.state.tabs.some((tab) => tab.kind === 'session' && tab.sessionId === id);
+  openSession(id, !existing);
+}
 
 function GroupSelect({ session }: { session: SessionView }) {
   const all = useApp((s) => s.workspace?.groups) ?? [];
@@ -129,6 +142,14 @@ export function SessionBar({ session, detail, panes, browserTitle, git, pullRequ
   // A guest works on its host's branch, in its host's worktree (@kestrel/server/working-tree).
   const tree = useWorkingTree(session);
   const side = useRequestSide(session);
+  const links = useApp((s) => s.workspace?.links);
+  const sessions = useApp((s) => s.sessionsById);
+  const lookups = useApp((s) => s.pullRequests);
+  const workstreams = useApp((s) => s.workspace?.workstreams);
+  const prefs = useAttentionPrefs();
+  const requestTree = useMemo(() => sessionRequestTree(session, links ?? [], sessions, lookups, workstreams, prefs), [session, links, sessions, lookups, workstreams, prefs]);
+  const descendantRequests = requestTree.children.length > 0;
+
   const branch = tree.tree?.branch ?? null;
   // A session on another computer: its terminal, browser and simulator are there, and their icons say so.
   const machine = useMachineName(session.runsOn);
@@ -144,9 +165,18 @@ export function SessionBar({ session, detail, panes, browserTitle, git, pullRequ
         <ToolsMissing detail={detail} />
         <McpServersMark detail={detail} />
         <ProjectMissingMark detail={detail} />
-        {(side.branch || button) && (
+        {(descendantRequests || side.branch || button) && (
           <span className="bar-pr">
-            {side.branch && <PullRequestSummary sessionId={session.id} onRefresh={pullRequests.refresh} value={pullRequests.value} onOpen={onOpenPullRequest} />}
+            {descendantRequests ? (
+              <PullRequestGroup key={session.id} tree={requestTree} terms={hostTerms(firstHost(requestTree))}
+                sessionId={session.id} onRefresh={pullRequests.refresh} onOpen={onOpenPullRequest} onOpenSession={(id) => {
+                  selectSessionDocument(id, CONVERSATION_ID);
+                  openRequestSession(id);
+                }} onOpenSessionRequest={(id, pr) => {
+                  openPullRequest(id, pr);
+                  openRequestSession(id);
+                }} />
+            ) : side.branch && <PullRequestSummary sessionId={session.id} onRefresh={pullRequests.refresh} value={pullRequests.value} onOpen={onOpenPullRequest} />}
             {button?.kind === 'create' && <CreatePullRequestButton sessionId={session.id} terms={hostTerms(lookupHost(pullRequests.value))} git={git} worktree={worktree} />}
             {button?.kind === 'view' && (
               <button type="button" className="pr-create-button" title={button.title} onClick={() => window.open(button.url, '_blank', 'noreferrer')}>

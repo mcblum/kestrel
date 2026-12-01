@@ -15,6 +15,8 @@ export interface RequestPartsProps {
   pr: PullRequest;
   terms: HostTerms;
   onOpen: (pr: PullRequest) => void;
+  repository?: string;
+  onStatus?: () => void;
   /** Present where merging is possible (the session is known): opens the confirmation. */
   onMerge?: (pr: PullRequest, label: string) => void;
 }
@@ -29,19 +31,19 @@ export interface RequestParts {
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 
 /** The three targets as separate elements, for the caller to lay out. */
-export function requestParts({ pr, terms, onOpen, onMerge }: RequestPartsProps): RequestParts {
+export function requestParts({ pr, terms, onOpen, onMerge, repository, onStatus }: RequestPartsProps): RequestParts {
   const status = pullRequestStatus(pr);
   const number = requestNumber(terms, pr.number);
   const actions = requestActions(pr, !!onMerge);
   const label = <span className="pr-status-label">{status.label}</span>;
   const open = (e: { stopPropagation: () => void }) => { stop(e); onOpen(pr); };
   return {
-    number: <button type="button" className="pr-number" title={`Open ${terms.short} ${number} in Kestrel`} onClick={open}><GitPullRequest aria-hidden />{number}</button>,
-    external: actions.external && <a className="pr-external" href={actions.external} target="_blank" rel="noreferrer" title={`Open ${number} on ${terms.service}`} aria-label={`Open ${number} on ${terms.service}`} onClick={stop} onAuxClick={stop}><ExternalLink aria-hidden /></a>,
+    number: <button type="button" className="pr-number" title={`Open ${terms.short} ${number} in Kestrel`} onClick={open}>{!repository && <GitPullRequest aria-hidden />}{number}</button>,
+    external: actions.external && <a className="pr-external" href={actions.external} target="_blank" rel="noreferrer" title={`Open ${number} on ${terms.service}`} aria-label={`Open ${number} on ${terms.service}`} onClick={stop} onAuxClick={stop}>{repository}<ExternalLink aria-hidden /></a>,
     status: actions.status.kind === 'merge' ? <button type="button" className="pr-status-button pr-merge-now" onClick={e => { stop(e); onMerge?.(pr, number); }} title={`Merge ${number}`}><GitMerge aria-hidden /><span className="pr-status-label">Merge now</span></button>
       : actions.status.kind === 'checks' ? <a className="pr-status-button" href={actions.status.url} target="_blank" rel="noreferrer" title={pr.checks === 'failing' && pr.failedChecks?.length === 1 ? `Open ${pr.failedChecks[0]!.name}` : `Open checks on ${terms.service}`} onClick={stop} onAuxClick={stop}>{label}</a>
       : actions.status.kind === 'failed-checks' ? failedChecksButton(actions.status, terms, label)
-      : <button type="button" className="pr-status-button" onClick={open} title={`${pr.title} · ${status.label}`}>{label}</button>,
+      : <button type="button" className="pr-status-button" onClick={onStatus ? e => { stop(e); onStatus(); } : open} title={`${pr.title} · ${status.label}`}>{label}</button>,
   };
 }
 
@@ -66,7 +68,17 @@ export interface MergeState {
 
 /** The Merge now confirmation for one pill or group: which request it is for, and the element to render. */
 export function useMergeConfirmation(sessionId: string | undefined, onRefresh: (() => void) | undefined): MergeState {
-  const [merging, setMerging] = useState<{ number: number; label: string } | null>(null);
-  const confirmation = merging && sessionId ? <MergeConfirmation sessionId={sessionId} number={merging.number} label={merging.label} onClose={() => setMerging(null)} onMerged={() => onRefresh?.()} /> : null;
-  return { onMerge: sessionId ? (pr, label) => setMerging({ number: pr.number, label }) : undefined, confirmation, open: confirmation !== null };
+  const merge = useRequestMerge();
+  return { ...merge, onMerge: sessionId ? (pr, label) => merge.start(sessionId, pr, label, onRefresh) : undefined };
+}
+
+export function useRequestMerge() {
+  const [merging, setMerging] = useState<{ sessionId: string; number: number; label: string; refresh?: () => void } | null>(null);
+  const confirmation = merging ? <MergeConfirmation sessionId={merging.sessionId} number={merging.number} label={merging.label} onClose={() => setMerging(null)} onMerged={() => merging.refresh?.()} /> : null;
+  return {
+    start: (sessionId: string, pr: PullRequest, label: string, refresh?: () => void) =>
+      setMerging({ sessionId, number: pr.number, label, ...(refresh ? { refresh } : {}) }),
+    confirmation,
+    open: merging !== null,
+  };
 }

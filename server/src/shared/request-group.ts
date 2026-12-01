@@ -80,7 +80,7 @@ export function groupOrder(prs: readonly PullRequest[]): PullRequest[] {
 }
 
 /** "3 PRs" or "2 MRs": the group pill's text (the chevron is drawn beside it). */
-export const groupLabel = (terms: HostTerms, count: number): string => `${count} ${terms.short}s`;
+export const groupLabel = (terms: HostTerms, count: number): string => `${count} ${terms.short}${count === 1 ? '' : 's'}`;
 
 export interface StripSegment {
   number: number;

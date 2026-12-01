@@ -30,3 +30,23 @@
 .kestrel .pr-group-status .pr-merge-now { background: color-mix(in srgb, currentColor 12%, transparent); }
 .kestrel .pr-group-row :is(.pr-number, .pr-external, .pr-status-button):hover { background: color-mix(in srgb, currentColor 14%, transparent); }
 .kestrel .pr-group-row :is(.pr-number, .pr-external, .pr-status-button):focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+
+.kestrel .pr-group-children { margin-left: 11px; padding-left: 13px; }
+.kestrel .pr-group-children > li { position: relative; min-width: 0; }
+.kestrel .pr-group-children > li::before { content: ''; position: absolute; left: -13px; top: 0; bottom: -6px; width: 11px; border-left: 1px solid var(--s-line); pointer-events: none; }
+.kestrel .pr-group-children > li::after { content: ''; position: absolute; left: -13px; top: 17px; width: 11px; border-top: 1px solid var(--s-line); pointer-events: none; }
+.kestrel .pr-group-children > li:last-child::before { bottom: auto; height: 17px; }
+
+.kestrel .pr-group-tree { padding: 8px; }
+.kestrel .pr-group-tree li { display: grid; gap: 6px; }
+.kestrel .pr-group-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1px 10px; padding: 8px 10px; border: 1px solid var(--s-line); border-radius: 7px; line-height: 1.35; }
+.kestrel .pr-group-owner { min-width: 0; justify-self: start; padding: 4px 6px; background: none; color: inherit; text-align: left; font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
+.kestrel .pr-group-owner:hover { text-decoration: underline; }
+.kestrel .pr-group-card .pr-group-owner { padding: 0; }
+.kestrel .pr-group-meta { grid-column: 1; display: flex; gap: 6px; align-items: center; min-width: 0; color: var(--s-muted); }
+.kestrel .pr-group-meta svg { width: 12px; height: 12px; flex: none; }
+.kestrel .pr-group-meta :is(.pr-number, .pr-external) { padding: 0; border: 0; background: none; }
+.kestrel .pr-group-meta .pr-external { gap: 4px; overflow-wrap: anywhere; text-decoration: none; }
+.kestrel .pr-group-meta :is(.pr-number, .pr-external):hover { text-decoration: underline; }
+.kestrel .pr-group-card .pr-group-status { grid-column: 2; grid-row: 1 / 3; }
+.kestrel .pr-group-card .pr-status-button { padding: 2px 7px; }
