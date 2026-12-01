@@ -28,7 +28,7 @@ export const PERMISSION_LEVELS: readonly PermissionMode[] = [
     place: 'listed',
     // Since 0.0.16 every Codex approval comes to Kestrel (policy.ts): Codex's reviewer decides nothing, and in
     // Auto Kestrel accepts what Codex asks. OpenCode has no sandbox: Kestrel answers its asks (agents/opencode/policy.ts).
-    // A session another session started still asks before it leaves its worktree.
+    // A child in Auto inherits its starter’s command permissions when the inheritance switch is on.
     byAgent: {
       codex: 'Works in its sandbox and leaves it when it needs to, without asking',
       opencode: 'Edits and runs commands without asking (no sandbox)',

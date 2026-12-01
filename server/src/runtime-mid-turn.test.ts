@@ -129,6 +129,15 @@ describe('a message written while the agent works', () => {
     expect(held()).toEqual([['/compact', 'command']]);
   });
 
+  it('lets a later queued message restore the running permission mode', async () => {
+    const { runtime, session, agents, settle } = await setup();
+    await runtime.reply(session.id, 'try Auto', { permission: 'auto' });
+    await runtime.reply(session.id, 'stay in Manual', { permission: 'ask' });
+    agents.turns[0]!.done();
+    await settle();
+    expect(agents.turns.at(-1)!.options.permission).toBe('ask');
+  });
+
   it('a change equal to the current settings is no change: it goes in mid-turn', async () => {
     const { runtime, session } = await setup();
     await expect(runtime.reply(session.id, 'same as before', { permission: 'ask' })).resolves.toBe('delivered');
@@ -144,6 +153,21 @@ describe('a message written while the agent works', () => {
     expect(held()).toEqual([]);
     expect(agents.turns[0]!.midTurn.map((m) => m.text)).toEqual(['while you ask']);
     expect(mine().at(-1)).toEqual(['while you ask', 'sent']);
+  });
+
+  it('keeps Auto for the next turn when a Manual command card is answered', async () => {
+    const { runtime, session, agents, held, settle } = await setup();
+    const first = agents.turns[0]!;
+    first.emit({ type: 'needs-input', request: CARD });
+    await runtime.idle(session.id);
+    await expect(runtime.reply(session.id, 'switch to Auto', { permission: 'auto' })).resolves.toBe('queued');
+    await runtime.answer(session.id, 'r1', { optionId: 'allow' });
+    expect(first.options.permission).toBe('ask');
+    expect(first.midTurn).toEqual([]);
+    expect(held()).toHaveLength(1);
+    first.done();
+    await settle();
+    expect(agents.turns.at(-1)).toMatchObject({ text: 'switch to Auto', options: { permission: 'auto' } });
   });
 
   it('after Stop, an unread message comes out of the conversation and is held for the user', async () => {

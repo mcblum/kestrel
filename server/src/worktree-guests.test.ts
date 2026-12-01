@@ -777,6 +777,19 @@ describe('a role started by hand', () => {
     expect(runtime.recordOf(child.id)?.guest).toEqual({ hostId: session.id, role: 'design', writes: true });
   });
 
+  it('inherits the saved Auto mode when the host has no live record', async () => {
+    const { codex, runtime, project, restarted } = await world();
+    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add settings', permission: 'auto' });
+    await runtime.idle(session.id);
+    await runtime.shutdown();
+    const next = await restarted();
+    expect(next.recordOf(session.id)).toBeUndefined();
+    await next.whoDoesWhat.set(who);
+    await next.delegation.startRole(session.id, 'design', 'Design the form');
+    await quiet(() => codex.turns.length === 1, 'the design session');
+    expect(codex.turns[0]!.options).toMatchObject({ permission: 'auto', confineShell: true });
+  });
+
   it('is refused, with why, for a role with no agent, an empty brief, a review, and a session still working', async () => {
     const { claude, runtime, project } = await world();
     const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the settings page', permission: 'auto' });

@@ -23,6 +23,7 @@ import type { SandboxOffer } from './shared/sandbox-allow.ts';
 import type { AutopilotRecord } from './shared/autopilot.ts';
 import type { ForeignOrigin } from './shared/foreign-sessions.ts';
 
+export { queuedChanges } from './shared/queue.ts';
 export type { QueuedMessage, SessionQueue } from './shared/queue.ts';
 export type { Attachment } from './shared/attachments.ts';
 

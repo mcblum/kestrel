@@ -7,6 +7,7 @@ import { ALWAYS_CHILDREN, ALWAYS_CHILDREN_LABEL } from '../../shared/sandbox-inh
 import type { SandboxAllowEntry, SandboxOffer } from '../../shared/sandbox-allow.ts';
 import { claudeAdapter } from './index.ts';
 import { sandboxBounds, shellSandbox } from './sandbox.ts';
+import type { SandboxSupport } from './sandbox-support.ts';
 
 const done = { type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0 };
 const noRepo = () => null;
@@ -25,7 +26,7 @@ function listOf(initial: SandboxAllowEntry[], offer: SandboxOffer = {}) {
   return { access, offers, set: (next: SandboxAllowEntry[]) => (entries = next) };
 }
 
-function child(access: SandboxAllowAccess, permission: 'ask' | 'auto' = 'auto', outsideInherit?: OutsideInherit) {
+function child(access: SandboxAllowAccess, permission: 'ask' | 'auto' = 'auto', outsideInherit?: OutsideInherit, sandboxSupport?: SandboxSupport) {
   let hook: any;
   let canUseTool: any;
   const calls: any[] = [];
@@ -36,7 +37,7 @@ function child(access: SandboxAllowAccess, permission: 'ask' | 'auto' = 'auto', 
     return Object.assign((async function* () { yield done; })(), { interrupt: async () => undefined });
   }) as any;
   const events: AgentEvent[] = [];
-  const handle = claudeAdapter(runQuery).start({ directory: '/w/child', instruction: 'x', tools: NO_TOOLS, permission, confineShell: true, sandboxAllow: access, ...(outsideInherit ? { outsideInherit } : {}) }, 'go', (e) => events.push(e));
+  const handle = claudeAdapter(runQuery).start({ directory: '/w/child', instruction: 'x', tools: NO_TOOLS, permission, confineShell: true, sandboxAllow: access, ...(outsideInherit ? { outsideInherit } : {}), ...(sandboxSupport ? { sandboxSupport } : {}) }, 'go', (e) => events.push(e));
   const verdict = async (input: Record<string, unknown>, useId?: string) => (await hook({ tool_name: 'Bash', tool_input: input, ...(useId ? { tool_use_id: useId } : {}) }))?.hookSpecificOutput?.permissionDecision;
   const card = async (input: Record<string, unknown>, id = 'b1') => {
     const pending = canUseTool('Bash', input, { signal: new AbortController().signal, toolUseID: id });
@@ -174,18 +175,24 @@ describe('a command another hook rewrote', () => {
   });
 });
 
-// Issue 74: a child whose starter would not be asked, once the user switched it on, is not asked either.
-describe('a session another session started, with the switch for such sessions', () => {
-  it('runs a command outside the sandbox without a card while the switch lets it, read at each command', async () => {
+describe('an inheriting child in Claude Auto', () => {
+  it.each([
+    { label: 'with a shell sandbox', support: { available: true } as const, input: outside('git push') },
+    { label: 'without a shell sandbox', support: { available: false, reason: 'no OS sandbox' } as const, input: { command: 'git push' } },
+  ])('defers to Claude and preserves its approval callback $label', async ({ support, input }) => {
     let on = true;
-    const s = child(listOf([]).access, 'auto', { allows: () => on, offerable: () => !on });
-    expect(await s.verdict(outside('git push'))).toBe('allow');
-    expect(await s.approve(outside('git push'), 'i1')).toMatchObject({ behavior: 'allow' });
+    const s = child(listOf([]).access, 'auto', { allows: () => on, offerable: () => !on }, support);
+    expect(s.calls[0].permissionMode).toBe('auto');
+    expect(await s.verdict(input, 'i1')).toBeUndefined();
+    expect(s.events.some((e) => e.type === 'needs-input')).toBe(false);
+    const { pending, request } = await s.card(input, 'i1');
+    expect(request.options.map((o) => o.id)).toEqual(['allow', 'deny']);
+    expect(() => s.handle.answer('i1', { optionId: 'allow-outside' })).toThrow(/current command/);
+    s.handle.answer('i1', { optionId: 'deny' });
+    expect(await pending).toMatchObject({ behavior: 'deny' });
     on = false;
-    expect(await s.verdict(outside('git push'))).toBe('ask');
-    // A command inside the sandbox still follows the mode.
-    on = true;
-    expect(await s.verdict({ command: 'ls' })).toBeUndefined();
+    expect(await s.verdict(input)).toBe('ask');
+    expect((await s.card(input, 'i2')).request.options.some((o) => o.id === ALWAYS_CHILDREN)).toBe(true);
   });
 
   it('offers to turn the switch on, on the card of a child it would let through; the choice passed on as Allow allows it', async () => {

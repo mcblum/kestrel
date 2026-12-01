@@ -30,7 +30,14 @@ async function world() {
     }
   };
   const optionsOf = (prompt: string): StartOptions => agents.starts.find((s) => s.prompt === prompt)!.options;
-  return { workspace, runtime, agents, a, settle, optionsOf };
+  const restart = async () => {
+    await runtime.shutdown();
+    const resumed = new FakeAgents();
+    const next = new SessionRuntime(workspace, { claude: resumed.adapter() }, data);
+    await next.recoverAfterRestart();
+    return { next, resumed };
+  };
+  return { workspace, runtime, agents, a, settle, optionsOf, restart };
 }
 
 /** Each turn whose text names a tool starts the next session with it, in Auto so no card waits. */
@@ -56,29 +63,35 @@ describe('a session another session started, with the switch for such sessions (
     expect(w.optionsOf('delegate').outsideInherit).toBeUndefined();
   });
 
-  it('a delegate of a session in Auto asks while the switch is off, and not once it is on, read as it is then', async () => {
+  it('nested delegates inherit by default, and the saved opt-out takes effect immediately', async () => {
     const w = await world();
     await started(w, 'delegate', 'auto');
     const check = w.optionsOf('child work').outsideInherit!;
-    expect(check.allows()).toBe(false);
-    expect(check.offerable()).toBe(true);
-    await w.runtime.sandboxAllow.setInherit(true);
+    const grandchild = w.optionsOf('grandchild work').outsideInherit!;
     expect(check.allows()).toBe(true);
     expect(check.offerable()).toBe(false);
-    // Down a chain: the grandchild inherits while every session above it would not be asked.
-    expect(w.optionsOf('grandchild work').outsideInherit!.allows()).toBe(true);
+    expect(grandchild.allows()).toBe(true);
+    await w.runtime.sandboxAllow.setInherit(false);
+    expect(check.allows()).toBe(false);
+    expect(check.offerable()).toBe(true);
+    expect(grandchild.allows()).toBe(false);
   });
 
-  it('stops inheriting when a session above it leaves Auto', async () => {
+  it('stops inheriting when an ancestor leaves Auto and keeps that restriction across restart', async () => {
     const w = await world();
     const root = await started(w, 'delegate', 'auto');
-    await w.runtime.sandboxAllow.setInherit(true);
     const grandchild = w.optionsOf('grandchild work').outsideInherit!;
     expect(grandchild.allows()).toBe(true);
     await w.runtime.reply(root.id, 'carry on, but ask me', { permission: 'ask' });
     await w.settle();
     expect(grandchild.allows()).toBe(false);
     expect(grandchild.offerable()).toBe(false);
+    const session = (await w.workspace.state()).sessions.find((s) => s.title === 'grandchild work')!;
+    const { next, resumed } = await w.restart();
+    expect(next.recordOf(root.id)).toBeUndefined();
+    await next.reply(session.id, 'Continue');
+    expect(resumed.resumes.at(-1)!.options.outsideInherit?.allows()).toBe(false);
+    await next.shutdown();
   });
 
   it('a child of a Manual session still asks, whatever the switch, and its card does not offer it', async () => {
@@ -90,7 +103,6 @@ describe('a session another session started, with the switch for such sessions (
     const card = w.runtime.overlay(root.id)!.messages.find((m) => m.input && !m.input.resolved)!.input!;
     await w.runtime.answer(root.id, card.id, { optionId: 'allow' });
     await until(() => w.agents.starts.some((x) => x.prompt === 'child work'), 'the child starts');
-    await w.runtime.sandboxAllow.setInherit(true);
     const check = w.optionsOf('child work').outsideInherit!;
     expect(w.optionsOf('child work').permission).toBe('ask');
     expect(check.allows()).toBe(false);
@@ -104,11 +116,14 @@ describe('a session another session started, with the switch for such sessions (
     // A Bypass caller's child runs in Auto (childPermission), never Bypass.
     expect(options.permission).toBe('auto');
     expect(options.confineShell).toBe(true);
-    expect(options.outsideInherit!.allows()).toBe(false);
-    await w.runtime.sandboxAllow.setInherit(true);
     expect(options.outsideInherit!.allows()).toBe(true);
     const spawned = (await w.workspace.state()).sessions.find((s) => s.title === 'spawned work')!;
     const caller = (await w.workspace.state()).sessions.find((s) => s.title !== 'spawned work')!;
     expect((await w.workspace.storedDetail(spawned.id))?.spawnedBy).toBe(caller.id);
+    const { next, resumed } = await w.restart();
+    expect(next.recordOf(caller.id)).toBeUndefined();
+    await next.reply(spawned.id, 'Continue');
+    expect(resumed.resumes.at(-1)!.options.outsideInherit?.allows()).toBe(true);
+    await next.shutdown();
   });
 });

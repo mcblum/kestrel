@@ -10,7 +10,7 @@ import { Refused } from '../refused.ts';
 import type { SessionRuntime } from '../runtime.ts';
 import { matchProject } from '../shared/projects.ts';
 import { defaultFolder } from '../shared/project-folders.ts';
-import { childPermission, type PermissionLevel } from '../shared/permissions.ts';
+import { childPermission } from '../shared/permissions.ts';
 import { cannotStartOn, cloneOn, doesNotHave, projectOn, remoteMode } from '../shared/start-computer.ts';
 import { modeOfRole, ROLES, type Role, type WhoDoesWhat } from '../shared/who-does-what.ts';
 import { projectComputers, ELSEWHERE_PROJECTS_MAX, type ComputerRow } from '../shared/delegate-computers.ts';
@@ -180,7 +180,7 @@ export class ElsewhereDelegation {
     const record = await this.ws.elsewhere();
     const root = rootOf(callerId, state.links);
     const depth = depthOf(callerId, state.links) + (record.parents.find((p) => p.childId === root)?.depth ?? 0);
-    const mode = (m: Machine) => remoteMode(childPermission(this.rt.recordOf(callerId)?.settings.permission as PermissionLevel | undefined), m.name).mode;
+    const permission = childPermission(await this.rt.permissionOf(callerId));
     const computer = port.here()?.name ?? 'another computer';
     const pushes = new Map<string, Promise<ElsewhereFrom>>();
     const results: RemoteResult[] = [];
@@ -205,7 +205,7 @@ export class ElsewhereDelegation {
       const joined = await this.ws.delegateElsewhere(callerId, [{ childId: startId, projectId: t.project.id, machine: t.machine, title, project: t.project.name, startedAt: Date.now() }], named);
       if (joined.workstream) workstream = { name: joined.workstream.name, created: workstream?.created === true || joined.created };
       const reason = await startThere(
-        { machine: t.machine, project: t.project, projectThere: t.projectThere, repos: t.project.away ? (t.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(t.project), startId, title, text: t.brief, agent: t.agent, presetId: t.presetId, role: t.role, mode: mode(t.machine), link, from, said: this.saidOut(callerId, said) },
+        { machine: t.machine, project: t.project, projectThere: t.projectThere, repos: t.project.away ? (t.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(t.project), startId, title, text: t.brief, agent: t.agent, presetId: t.presetId, role: t.role, mode: remoteMode(permission, t.machine.name).mode, link, from, said: this.saidOut(callerId, said) },
         this.startDeps(),
       ).catch(async (error: unknown) => {
         await this.ws.dropChildElsewhere(startId);
@@ -227,7 +227,7 @@ export class ElsewhereDelegation {
     const shown = title ?? titleFrom(task.brief);
     const startId = randomUUID();
     const reason = await startThere(
-      { machine: task.machine, project: task.project, projectThere: task.projectThere, repos: task.project.away ? (task.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(task.project), startId, title: shown, text: task.brief, agent: task.agent, role: task.role, mode: remoteMode(childPermission(this.rt.recordOf(callerId)?.settings.permission), task.machine.name).mode, from: null, said: this.saidOut(callerId, said) },
+      { machine: task.machine, project: task.project, projectThere: task.projectThere, repos: task.project.away ? (task.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(task.project), startId, title: shown, text: task.brief, agent: task.agent, role: task.role, mode: remoteMode(childPermission(await this.rt.permissionOf(callerId)), task.machine.name).mode, from: null, said: this.saidOut(callerId, said) },
       this.startDeps(),
     );
     void caller;

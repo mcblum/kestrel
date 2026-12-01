@@ -36,7 +36,16 @@ async function world(who: WhoDoesWhat) {
   const workspace = new Workspace(memoryPersistence());
   const claude = new FakeAgents();
   const codex = new FakeAgents();
-  const runtime = new SessionRuntime(workspace, { claude: claude.adapter(), codex: codex.adapter() }, realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-fallback-'))));
+  const data = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-fallback-')));
+  const makeRuntime = () => new SessionRuntime(workspace, { claude: claude.adapter(), codex: codex.adapter() }, data);
+  const runtime = makeRuntime();
+  const restart = async () => {
+    await runtime.shutdown();
+    const next = makeRuntime();
+    await next.recoverAfterRestart();
+    await next.whoDoesWhat.set(who);
+    return next;
+  };
   quiets.push(workspace, claude, codex);
   const project = await runtime.registerProject(makeRepo(), 'app');
   await runtime.whoDoesWhat.set(who);
@@ -53,7 +62,7 @@ async function world(who: WhoDoesWhat) {
   };
   const notices = (id: string) => runtime.overlay(id)?.messages.filter((m) => m.notice).map((m) => m.text) ?? [];
   const sessions = async () => (await workspace.state()).sessions;
-  return { workspace, claude, codex, runtime, results, delegate, notices, sessions, onClaude: (fn: typeof rest) => void (rest = fn) };
+  return { workspace, claude, codex, runtime, restart, results, delegate, notices, sessions, onClaude: (fn: typeof rest) => void (rest = fn) };
 }
 
 describe('a role whose first choice is not connected', () => {
@@ -124,6 +133,27 @@ describe('a role’s session that runs out of usage', () => {
     await runtime.answer(lead.id, card()!.id, { optionId: 'allow' });
     await until(() => claude.starts.length === 2, 'the replacement, once approved');
     expect(await sessions()).toHaveLength(3);
+  });
+
+  it.each(['auto', 'ask'] as const)('honors %s fallback routing with a cold Auto parent', async (whenUnavailable) => {
+    const { claude, codex, delegate, sessions, restart } = await world(set({ roles: { design: 'astra' }, fallbacks: { design: ['sonnet'] }, whenUnavailable }));
+    const lead = await delegate({ brief: 'Restyle the inputs', role: 'design' });
+    await quiet(async () => (await sessions()).length === 2 && (await sessions()).every((s) => s.state === 'done'), 'both sessions finish');
+    const child = (await sessions()).find((s) => s.id !== lead.id)!;
+    const next = await restart();
+    expect(next.recordOf(lead.id)).toBeUndefined();
+    codex.script = (turn) => turn.emit(LIMIT);
+    const claudeStarts = claude.starts.length;
+    await next.reply(child.id, 'One more pass');
+    if (whenUnavailable === 'ask') {
+      const card = () => next.overlay(lead.id)?.messages.find((m) => m.input?.id.startsWith('fallback-'))?.input;
+      await until(() => card() !== undefined, 'the fallback approval');
+      expect(claude.starts).toHaveLength(claudeStarts);
+      await next.answer(lead.id, card()!.id, { optionId: 'allow' });
+    }
+    await until(() => claude.starts.length === claudeStarts + 1, 'the replacement');
+    expect(claude.starts.at(-1)!.options).toMatchObject({ permission: 'auto', confineShell: true });
+    await next.shutdown();
   });
 
   it('is not passed on for any other failure, and says so when there was nobody else', async () => {

@@ -62,7 +62,7 @@ describe('decide', () => {
     const cmd = ask('external_directory', ['/tmp/*']);
     const ls = call('bash', { command: 'ls /tmp' });
     expect(kind(decide(cmd, ls, ctx('auto', { confined: true, inherits: true })))).toBe('once');
-    expect(kind(decide(ask('external_directory', ['/srv/*']), call('webfetch', {}), ctx('auto', { confined: true, inherits: true })))).toBe('once');
+    expect(kind(decide(ask('external_directory', ['/srv/*']), call('webfetch', {}), ctx('auto', { confined: true, inherits: true })))).toBe('card');
     // Its file edits stay held to its own folder.
     expect(kind(decide(editOut, undefined, ctx('auto', { confined: true, inherits: true })))).toBe('card');
     // Manual still asks, whatever the switch: the rule never lets a Manual child through.

@@ -42,11 +42,11 @@ describe.each([
     expect(await new SandboxAllowList({ settings: db }).entries()).toEqual([{ kind: 'folder', path: join(m.home, '.gnupg'), access: 'read-write' }]);
   });
 
-  it('keeps the switch for sessions started by another session across a restart, off by default, and the list with it (issue 74)', async () => {
+  it('keeps the switch for sessions started by another session across a restart, on by default, and the list with it (issue 74)', async () => {
     const db = makeDb();
     const list = new SandboxAllowList({ settings: db });
-    expect((await list.view()).inherit).toBe(false);
-    expect(list.inherits()).toBe(false);
+    expect(list.inherits()).toBe(true);
+    expect((await list.view()).inherit).toBe(true);
     await list.addCommand('gpg');
     await list.setInherit(true);
     const again = new SandboxAllowList({ settings: db });
@@ -56,6 +56,16 @@ describe.each([
     await again.remove('command:gpg');
     expect((await new SandboxAllowList({ settings: db }).view()).inherit).toBe(true);
     await again.setInherit(false);
+    expect((await new SandboxAllowList({ settings: db }).view()).inherit).toBe(false);
+  });
+
+  it('defaults a legacy list to on and retains an explicit opt-out when the list changes', async () => {
+    const db = makeDb();
+    await db.putSetting(SANDBOX_ALLOW_KEY, JSON.stringify({ entries: [{ kind: 'command', words: ['gpg'] }] }));
+    const list = new SandboxAllowList({ settings: db });
+    expect(await list.view()).toEqual({ entries: [{ kind: 'command', words: ['gpg'] }], inherit: true });
+    await list.setInherit(false);
+    await list.addCommand('git commit');
     expect((await new SandboxAllowList({ settings: db }).view()).inherit).toBe(false);
   });
 
@@ -94,7 +104,7 @@ describe('the list', () => {
     await list.addCommand('gpg');
     await list.addCommand('gpg');
     await list.addFolder('~/.gnupg', 'read');
-    expect(await list.addFolder('~/.gnupg', 'read-write')).toEqual({ entries: [{ kind: 'command', words: ['gpg'] }, { kind: 'folder', path: join(m.home, '.gnupg'), access: 'read-write' }], inherit: false });
+    expect(await list.addFolder('~/.gnupg', 'read-write')).toEqual({ entries: [{ kind: 'command', words: ['gpg'] }, { kind: 'folder', path: join(m.home, '.gnupg'), access: 'read-write' }], inherit: true });
     expect(list.current()).toHaveLength(2);
     await expect(list.remove('command:nope')).rejects.toThrow(/not on the always-allowed list/);
   });
@@ -138,6 +148,7 @@ describe('"Always allow for sessions started by another session" on the sandbox 
 
   it('turns the switch on and allows the request, once the person confirmed it where they answered', async () => {
     const list = new SandboxAllowList({ context: machine().context });
+    await list.setInherit(false);
     expect(await list.answerCard(offering(), { optionId: ALWAYS_CHILDREN, confirmed: true })).toEqual({ optionId: 'allow', confirmed: true });
     expect(list.inherits()).toBe(true);
     expect(await list.entries()).toEqual([]);
@@ -145,6 +156,7 @@ describe('"Always allow for sessions started by another session" on the sandbox 
 
   it('is refused without the confirmation (a phone that did not ask), with the reason, and the switch stays off', async () => {
     const list = new SandboxAllowList({ context: machine().context });
+    await list.setInherit(false);
     await expect(list.answerCard(offering(), { optionId: ALWAYS_CHILDREN })).rejects.toThrow(INHERIT_UNCONFIRMED);
     await expect(list.answerCard(offering(), { optionId: ALWAYS_CHILDREN, confirmed: false })).rejects.toThrow(/needs your confirmation/);
     expect(list.inherits()).toBe(false);
@@ -156,7 +168,7 @@ describe('"Always allow for sessions started by another session" on the sandbox 
     const list = new SandboxAllowList({ context: machine().context });
     await expect(list.answerCard(card({ command: ['gpg'] }), { optionId: ALWAYS_CHILDREN })).rejects.toThrow(/does not offer to allow commands outside the sandbox for sessions started by another session/);
     await expect(list.answerCard(undefined, { optionId: ALWAYS_CHILDREN })).rejects.toThrow(/does not offer/);
-    expect(list.inherits()).toBe(false);
+    expect(list.inherits()).toBe(true);
   });
 });
 
@@ -165,15 +177,15 @@ describe('the HTTP route', () => {
     const m = machine();
     const list = new SandboxAllowList({ context: m.context });
     const route = (method: string, body: Record<string, unknown> = {}) => sandboxAllowRoute(['api', 'sandbox-allow'], method, async () => body, list);
-    expect(await route('GET')).toEqual({ status: 200, body: { entries: [], inherit: false } });
-    expect(await route('POST', { kind: 'command', command: 'git commit' })).toEqual({ status: 200, body: { entries: [{ kind: 'command', words: ['git', 'commit'] }], inherit: false } });
+    expect(await route('GET')).toEqual({ status: 200, body: { entries: [], inherit: true } });
+    expect(await route('POST', { kind: 'command', command: 'git commit' })).toEqual({ status: 200, body: { entries: [{ kind: 'command', words: ['git', 'commit'] }], inherit: true } });
     expect(await route('POST', { kind: 'folder', path: '~', access: 'read' })).toEqual({ status: 400, body: { error: expect.stringMatching(/home folder/) } });
     expect(await route('POST', { kind: 'command', command: 'sh' })).toEqual({ status: 400, body: { error: expect.stringMatching(/runs other programs/) } });
     for (const wrapper of ['rtk git', 'rtk proxy', 'rtk', 'rtk git commit']) expect(await route('POST', { kind: 'command', command: wrapper })).toEqual({ status: 400, body: { error: expect.stringMatching(/Add the command it wraps instead/) } });
     expect(await route('POST', { kind: 'glob', pattern: '*' })).toEqual({ status: 400, body: { error: expect.stringMatching(/kind must be/) } });
     expect(await route('POST', { kind: 'command', command: 3 })).toEqual({ status: 400, body: { error: expect.stringMatching(/must be text/) } });
     expect(await route('DELETE', {})).toEqual({ status: 400, body: { error: expect.stringMatching(/id must/) } });
-    expect(await route('DELETE', { id: 'command:git commit' })).toEqual({ status: 200, body: { entries: [], inherit: false } });
+    expect(await route('DELETE', { id: 'command:git commit' })).toEqual({ status: 200, body: { entries: [], inherit: true } });
     // The switch for sessions started by another session (issue 74): saved as it is changed.
     expect(await route('PATCH', { inherit: true })).toEqual({ status: 200, body: { entries: [], inherit: true } });
     expect(list.inherits()).toBe(true);

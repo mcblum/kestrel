@@ -1346,6 +1346,14 @@ export class SessionRuntime implements McpSessions {
     return session;
   }
 
+  /** The applied permission, including sessions that have not been opened since restart. */
+  async permissionOf(sessionId: string): Promise<PermissionLevel | undefined> {
+    const live = this.recordOf(sessionId);
+    if (live) return live.settings.permission;
+    const stored = await this.workspace.storedDetail(sessionId);
+    return this.recordOf(sessionId)?.settings.permission ?? stored?.settings?.permission;
+  }
+
   /** The live record, loaded from storage when the session predates this server run (runtime/bring-up.ts). */
   async recordFor(session: Session): Promise<Live | null> {
     const held = this.records.get(session.id);

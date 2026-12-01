@@ -9,7 +9,7 @@ import type { DraftRefs } from '../attachments/store.ts';
 import { AGENT_LABEL, type Agent, type Session, type SessionSettings } from '../model.ts';
 import { inboxText } from '../shared/delegation-report.ts';
 import { remoteStartPermission } from '../shared/permissions.ts';
-import { afterTurn, enqueue, removeQueued, takeAll, type OutgoingPart } from '../shared/queue.ts';
+import { afterTurn, enqueue, queuedChanges, removeQueued, takeAll, type OutgoingPart } from '../shared/queue.ts';
 import { anyRunning } from '../shared/subagents.ts';
 import { RESTORED_NOTICE } from '../shared/workstreams.ts';
 import { Refused } from '../workspace.ts';
@@ -122,7 +122,13 @@ export async function reply(host: TurnHost, sessionId: string, text: string, ask
     if (opts.notice) throw new Refused('The agent is still working. Wait for it to finish, or stop it first.');
     const attachments = host.attachments.claim(sessionId, opts.draft);
     // The user's own words go into the running turn; another session's wait for it to end.
-    if (typedByUser) return sendDuringTurn(host.midTurn, sessionId, rec, { text: trimmed, change, changesSettings: !sameSettings({ ...rec.settings, ...definedChange(change) }, rec.settings), attachments });
+    if (typedByUser) {
+      const nextSettings = { ...rec.settings, ...queuedChanges(rec.queue.items) };
+      const requested = definedChange(change);
+      const changesSettings = !sameSettings({ ...rec.settings, ...requested }, rec.settings)
+        || !sameSettings({ ...nextSettings, ...requested }, nextSettings);
+      return sendDuringTurn(host.midTurn, sessionId, rec, { text: trimmed, change, changesSettings, attachments });
+    }
     host.setQueue(sessionId, rec, enqueue(rec.queue, { id: `queued-${randomUUID()}`, text: trimmed, change, attachments, fromAgent: true, ...(opts.from ? { from: opts.from } : {}) }));
     return 'queued';
   }

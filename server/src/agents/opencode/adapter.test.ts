@@ -89,6 +89,27 @@ describe('OpenCode adapter, against a fake opencode serve', () => {
     await handle.close!();
   });
 
+  it('accepts an inherited shell request outside the folder and asks again after opting out', async () => {
+    let inherit = true;
+    const t = setup('ask-external-bash', 'auto', { options: () => ({
+      confineShell: true,
+      outsideInherit: { allows: () => inherit, offerable: () => !inherit },
+    }) });
+    const handle = t.adapter.start(t.options, 'List the directory', t.emit);
+    await t.next('done');
+    expect(t.events.some((event) => event.type === 'needs-input')).toBe(false);
+    expect(t.requests('POST', /^\/permission\//)[0]!.body).toEqual({ reply: 'once' });
+
+    inherit = false;
+    const after = t.events.length;
+    handle.send('List it again');
+    const card = await t.next('needs-input', () => true, after);
+    expect(card.request.title).toContain('Run outside the session folder');
+    handle.answer(card.request.id, { optionId: 'deny' });
+    await t.next('done', () => true, after);
+    await handle.close!();
+  });
+
   it('compacts with session.summarize and the session\'s model, as a turn measured again at its end', async () => {
     const t = setup('reply');
     const handle = t.adapter.start({ ...t.options, model: 'fakeprov/fake-1' }, 'hi', t.emit);

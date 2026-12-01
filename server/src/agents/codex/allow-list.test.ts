@@ -72,14 +72,21 @@ describe('Codex and the always-allowed list', () => {
     await handle.close!();
   });
 
-  it('a child whose starter would not be asked runs the command with no card once the switch lets it (issue 74)', async () => {
-    const t = setup('auto', access([]));
-    let on = true;
-    const handle = t.adapter.start({ ...t.options, outsideInherit: { allows: () => on, offerable: () => !on } }, 'git push origin main', t.emit);
+  it('accepts an inherited escalation by default and keeps the workspace sandbox', async () => {
+    const list = new SandboxAllowList();
+    const t = setup('auto', list.access());
+    const handle = t.adapter.start({ ...t.options, outsideInherit: { allows: () => list.inherits(), offerable: () => !list.inherits() } }, 'git push origin main', t.emit);
     await t.next('done');
     expect(t.events.some((e) => e.type === 'needs-input')).toBe(false);
     expect(t.said()).toContain('ran it');
-    on = false;
+    expect(t.received().find((message) => message.method === 'turn/start')?.params).toMatchObject({
+      approvalPolicy: 'on-request', sandboxPolicy: { type: 'workspaceWrite' },
+    });
+    await list.setInherit(false);
+    handle.send('git push origin main');
+    const card = await t.next('needs-input') as Extract<AgentEvent, { type: 'needs-input' }>;
+    expect(card.request.options.some((option) => option.id === ALWAYS_CHILDREN)).toBe(true);
+    handle.answer(card.request.id, { optionId: 'allow' });
     await handle.close!();
   });
 

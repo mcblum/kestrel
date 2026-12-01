@@ -27,7 +27,7 @@ import { kestrelMcpServer } from './tools.ts';
 import { claudeAvailability, claudeThrown } from './failure.ts';
 import { claudeSignIn } from './sign-in.ts';
 import { claudeForeign } from './foreign.ts';
-import { ALWAYS_CHILDREN, ALWAYS_CHILDREN_LABEL, INHERITED_NOTE } from '../../shared/sandbox-inherit.ts';
+import { ALWAYS_CHILDREN, ALWAYS_CHILDREN_LABEL } from '../../shared/sandbox-inherit.ts';
 import { cardOffer, isUnconfinedCommand, isUnsandboxed, offersAllowList, ON_LIST_NOTE, onAllowList, rewrittenDetail, shellSandbox, unconfinedNote, unconfinedReason, UNSANDBOXED_NOTE } from './sandbox.ts';
 import { offerOptions } from '../../sandbox-allow/offer.ts';
 import type { SandboxOffer } from '../../shared/sandbox-allow.ts';
@@ -163,6 +163,9 @@ class ClaudeHandle implements AgentHandle {
   answer(requestId: string, answer: InputAnswer): void {
     const pending = this.pending.get(requestId);
     if (!pending) throw new Error('That question is no longer waiting for an answer.');
+    if (answer.optionId === ALLOW_OUTSIDE && !pending.request.options.some((option) => option.id === ALLOW_OUTSIDE)) {
+      throw new Error('This card only lets you approve the current command.');
+    }
     this.pending.delete(requestId);
     const level = pending.request.tool === 'ExitPlanMode' ? PLAN_LEVELS[answer.optionId ?? ''] : undefined;
     if (level) {
@@ -226,7 +229,7 @@ class ClaudeHandle implements AgentHandle {
    */
   private passesOutside(tool: string, input: Record<string, unknown>): boolean {
     const outside = (shellSandbox(this.opts) && isUnsandboxed(tool, input)) || isUnconfinedCommand(tool, input, this.opts);
-    return outside ? this.outsideAllowed || this.inherited() || onAllowList(input, this.opts) : false;
+    return !!outside && (this.outsideAllowed || onAllowList(input, this.opts));
   }
 
   /** A session another session started, let out of its sandbox's ask by the user's switch while its starter would not be asked (issue 74). */
@@ -238,16 +241,16 @@ class ClaudeHandle implements AgentHandle {
     const written = this.written.get(context.toolUseID);
     this.written.delete(context.toolUseID);
     if (this.passesOutside(tool, input)) return Promise.resolve({ behavior: 'allow', updatedInput: input });
-    // A command outside the sandbox first works out what its card may offer to always allow; every
-    // other card goes out at once.
-    if (!offersAllowList(tool, input, this.opts)) return this.ask(tool, input, context, {}, written);
+    // Inheritance removes Kestrel's own sandbox prompt. An SDK prompt still needs a decision
+    // on this call, without the sandbox card's offer to allow future commands.
+    if (this.inherited() || !offersAllowList(tool, input, this.opts)) return this.ask(tool, input, context, {}, written);
     return cardOffer(tool, input, this.opts).then((offer) => this.ask(tool, input, context, offer, written));
   };
 
   private ask(tool: string, input: Record<string, unknown>, { signal, toolUseID }: Parameters<CanUseTool>[2], offer: SandboxOffer, written?: string): ReturnType<CanUseTool> {
     return new Promise((resolve) => {
       const id = toolUseID || randomUUID();
-      const request = buildRequest(id, tool, input, this.opts.directory, this.planFile, this.opts.browserElement, offer, written, isUnconfinedCommand(tool, input, this.opts) ? unconfinedReason(this.opts) : null, this.opts.outsideInherit?.offerable() === true);
+      const request = buildRequest(id, tool, input, this.opts.directory, this.planFile, this.opts.browserElement, offer, written, isUnconfinedCommand(tool, input, this.opts) ? unconfinedReason(this.opts) : null, this.opts.outsideInherit?.offerable() === true, this.inherited());
       const settle: Pending['settle'] = (result) => resolve(result);
       this.pending.set(id, { request, input, settle });
       signal.addEventListener('abort', () => {
@@ -281,18 +284,17 @@ class ClaudeHandle implements AgentHandle {
       if (typeof useId === 'string' && typeof toolInput.command === 'string') this.written.set(useId, toolInput.command);
       // ...unless the user said, on such a card, to allow them all for this session.
       if (this.outsideAllowed) return { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'allow' as const, permissionDecisionReason: 'The user allowed every command outside the sandbox for this session.' } };
-      // ...or the user let sessions started by another session do so while their starter could (issue 74).
-      if (this.inherited()) return { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'allow' as const, permissionDecisionReason: INHERITED_NOTE } };
       // ...or the command is on the user's always-allowed list (Settings → Workflow).
       if (onAllowList(toolInput, this.opts)) return { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'allow' as const, permissionDecisionReason: ON_LIST_NOTE } };
+      if (this.inherited()) return {}; // Leave the decision to Claude Auto.
       return { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'ask' as const, permissionDecisionReason: UNSANDBOXED_NOTE } };
     }
     // A confined session on a computer with no sandbox (Windows; Linux without bubblewrap): nothing
-    // holds its commands to its folder, so each one is put to the user, with the same two ways past.
+    // holds its commands to its folder, so Kestrel asks unless an allowance or inheritance applies.
     if (isUnconfinedCommand(name, toolInput, this.opts)) {
       if (this.outsideAllowed) return { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'allow' as const, permissionDecisionReason: 'The user allowed every unsandboxed command for this session.' } };
-      if (this.inherited()) return { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'allow' as const, permissionDecisionReason: INHERITED_NOTE } };
       if (onAllowList(toolInput, this.opts)) return { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'allow' as const, permissionDecisionReason: ON_LIST_NOTE } };
+      if (this.inherited()) return {};
       return { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'ask' as const, permissionDecisionReason: unconfinedNote(unconfinedReason(this.opts)!) } };
     }
     if (asksOutsideFolder(this.opts.permission) && writeOutside(name, toolInput, this.opts.directory)) {
@@ -438,7 +440,7 @@ export function planText(input: Record<string, unknown>, planFile: string | null
 
 const questionsOf = (input: Record<string, unknown>): Question[] => (Array.isArray(input.questions) ? (input.questions as Question[]) : []);
 
-function buildRequest(id: string, tool: string, input: Record<string, unknown>, cwd: string, planFile: string | null = null, element?: ElementLookup, offer: SandboxOffer = {}, written?: string, unconfined: string | null = null, offerChildren = false): InputRequest {
+function buildRequest(id: string, tool: string, input: Record<string, unknown>, cwd: string, planFile: string | null = null, element?: ElementLookup, offer: SandboxOffer = {}, written?: string, unconfined: string | null = null, offerChildren = false, sdkApproval = false): InputRequest {
   // A child whose starter would not be asked may also turn on the switch for every such session (issue 74).
   const children = offerChildren ? [{ id: ALWAYS_CHILDREN, label: ALWAYS_CHILDREN_LABEL, role: 'allow' as const }] : [];
   if (tool === 'AskUserQuestion') {
@@ -463,6 +465,7 @@ function buildRequest(id: string, tool: string, input: Record<string, unknown>, 
   // A command that would run outside the sandbox says so above the command.
   // It may also offer to put the command, or the folder it names, on the always-allowed list.
   if (isUnsandboxed(tool, input)) {
+    if (sdkApproval) return { id, kind: 'approval', tool, title: `${title} (outside the sandbox)`, detail: rewrittenDetail(input, written) ?? detail, options: ALLOW };
     const always = offerOptions(offer);
     const options = [ALLOW[0]!, ...always, ...children, ...ALLOW_OR_ALL_OUTSIDE.slice(1)];
     return { id, kind: 'approval', tool, title: `${title} (outside the sandbox)`, detail: `${UNSANDBOXED_NOTE}.\n\n${rewrittenDetail(input, written) ?? detail}`, options, ...(always.length ? { sandboxOffer: offer } : {}) };
@@ -470,7 +473,7 @@ function buildRequest(id: string, tool: string, input: Record<string, unknown>, 
   // A command of a confined session on a computer with no sandbox: the card says why it asks, and
   // offers to stop asking for this session, as the card for leaving the sandbox does.
   if (unconfined) {
-    const options = [ALLOW[0]!, ...children, { id: ALLOW_OUTSIDE, label: 'Allow all commands in this session', role: 'allow' as const }, ALLOW[1]!];
+    const options = sdkApproval ? ALLOW : [ALLOW[0]!, ...children, { id: ALLOW_OUTSIDE, label: 'Allow all commands in this session', role: 'allow' as const }, ALLOW[1]!];
     return { id, kind: 'approval', tool, title: `${title} (not sandboxed)`, detail: `${unconfinedNote(unconfined)}.\n\n${detail}`, options };
   }
   return { id, kind: 'approval', tool, title, detail, options: ALLOW };

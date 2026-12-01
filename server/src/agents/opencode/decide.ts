@@ -154,7 +154,7 @@ function outsideFolder(ask: Ask, call: ToolCall | undefined, ctx: DecideContext,
     const shown = card(ask, call, ctx, fallback, extra.length ? { options: [ALLOW[0]!, ...extra, ALLOW[1]!], ...(always.length ? { sandboxOffer: offer! } : {}) } : {});
     return shown.kind === 'card' ? { ...shown, request: { ...shown.request, title: `Run outside the session folder: ${shown.request.title}` } } : shown;
   }
-  if (ctx.policy.acceptOther && (!ctx.confined || ctx.inherits === true)) return once;
+  if (ctx.policy.acceptOther && !ctx.confined) return once;
   return card(ask, call, ctx, fallback);
 }
 

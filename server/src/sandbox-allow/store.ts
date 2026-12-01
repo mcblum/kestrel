@@ -37,8 +37,8 @@ export function sanitizeEntries(raw: unknown): SandboxAllowEntry[] {
   return Array.isArray(list) ? list.filter(isEntry) : [];
 }
 
-/** The stored switch for sessions started by another session (issue 74): on only when stored as true. */
-const sanitizeInherit = (raw: unknown): boolean => (raw as { inherit?: unknown } | null)?.inherit === true;
+/** The stored switch for sessions started by another session (issue 74): defaults on unless explicitly stored as false. */
+const sanitizeInherit = (raw: unknown): boolean => (raw as { inherit?: unknown } | null)?.inherit !== false;
 
 /** The list with `entry` in it: a folder already there takes the new access; a duplicate changes nothing. */
 const withEntry = (list: readonly SandboxAllowEntry[], entry: SandboxAllowEntry): SandboxAllowEntry[] => [...list.filter((e) => entryId(e) !== entryId(entry)), entry];
@@ -103,9 +103,9 @@ export class SandboxAllowList {
     return this.held?.applied ?? [];
   }
 
-  /** Whether sessions started by another session inherit their starter's freedom to leave the sandbox, as last read or written; off before the first read. */
+  /** Whether sessions started by another session inherit their starter's freedom to leave the sandbox, as last read or written; defaults on before the first read. */
   inherits(): boolean {
-    return this.held?.inherit ?? false;
+    return this.held?.inherit ?? true;
   }
 
   private write(change: (list: readonly SandboxAllowEntry[]) => SandboxAllowEntry[], inherit?: boolean): Promise<SandboxAllowView> {
@@ -113,7 +113,7 @@ export class SandboxAllowList {
       const held = await this.load();
       const next = change(held.stored);
       const on = inherit ?? held.inherit;
-      await this.store.putSetting(SANDBOX_ALLOW_KEY, JSON.stringify({ entries: next, ...(on ? { inherit: true } : {}) }));
+      await this.store.putSetting(SANDBOX_ALLOW_KEY, JSON.stringify({ entries: next, inherit: on }));
       this.held = holding(next, on);
       return this.view();
     });

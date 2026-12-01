@@ -27,7 +27,7 @@ import { serveRuns } from '../codeRun.ts';
 import { usePanes } from '../paneState.ts';
 import { serveChangesFocus } from '../changesFocus.ts';
 import { CameFrom, Lineage } from './Lineage.tsx';
-import type { Agent, SessionQueue, SessionSettings } from '@kestrel/server/model';
+import { queuedChanges, type Agent, type SessionQueue, type SessionSettings } from '@kestrel/server/model';
 import { awaitsContinuing, CHAT_CARRY_PLACEHOLDER, isClaudeChat } from '@kestrel/server/imported-sessions';
 import { switchAgent } from '@kestrel/server/model-picker';
 import { openSession, opener } from '../route.ts';
@@ -228,8 +228,12 @@ export function SessionWorkspace({ id }: { id: string }) {
   // A session on another computer that could not be asked for its page: said beside its model and mode, until that
   // computer has sent them live (it answered then).
   const unreached = machine && !live?.settings ? (live?.unreached ?? null) : null;
-  const current: Controls = { agent: (choosesAgent ? pending.agent : undefined) ?? session.agent, model: pending.model ?? settings?.model ?? '', effort: pending.effort ?? settings?.effort ?? '', fast: pending.fast ?? settings?.fast ?? false, permission: pending.permission ?? settings?.permission ?? (session.startedIn ? 'ask' : 'readonly'), projectId: session.startedIn, groupId: session.groupId };
-  const change = { ...changedSettings(pending, settings), ...(choosesAgent && pending.agent && pending.agent !== session.agent ? { agent: pending.agent } : {}) };
+  const queue = live?.queue ?? detail?.queue ?? NO_QUEUE;
+  const queued = queuedChanges(queue.items);
+  const nextSettings = settings && { ...settings, ...queued };
+  const current: Controls = { agent: (choosesAgent ? pending.agent : undefined) ?? session.agent, model: pending.model ?? nextSettings?.model ?? '', effort: pending.effort ?? nextSettings?.effort ?? '', fast: pending.fast ?? nextSettings?.fast ?? false, permission: pending.permission ?? nextSettings?.permission ?? (session.startedIn ? 'ask' : 'readonly'), projectId: session.startedIn, groupId: session.groupId };
+  const change = { ...changedSettings(pending, nextSettings), ...(choosesAgent && pending.agent && pending.agent !== session.agent ? { agent: pending.agent } : {}) };
+  const queuedSettings = Object.keys(changedSettings(queued, settings)).length > 0;
   const changed = Object.keys(change).length > 0;
   const projectIsPlain = sessionFolder(session, projects.find((p) => p.id === session.startedIn))?.isGit === false;
   const agentCard = <SubAgentList agents={live?.subagents ?? []} openId={open.agent ? panes.state.agentId : null} onOpen={panes.toggleAgent} />;
@@ -253,7 +257,7 @@ export function SessionWorkspace({ id }: { id: string }) {
       if (sent) sentUntilShown(sentKey, away);
       else setSentThere(sentKey, null);
     }
-    if (sent) setPending({});
+    if (sent) setPending((latest) => latest === pending ? {} : latest);
     // Again once the message itself is on the page, in case it arrived after the first jump.
     requestAnimationFrame(toBottom);
     return sent;
@@ -291,7 +295,7 @@ export function SessionWorkspace({ id }: { id: string }) {
         contextLabel="Details"
         onClosePane={panes.hide}
         changes={detail && <Changes detail={detail} files={detail.files} problem={live?.filesProblem ?? null} plainFolder={projectIsPlain} git={git.value} />}
-        context={detail && <DetailsPanel detail={detail} controls={current} pending={changed} git={git.value} refreshKey={refreshKey} onOpenChanges={() => panes.show('changes')} />}
+        context={detail && <DetailsPanel detail={detail} controls={current} pending={changed || queuedSettings} git={git.value} refreshKey={refreshKey} onOpenChanges={() => panes.show('changes')} />}
         agent={<SubAgentView agent={live?.subagents.find((a) => a.id === panes.state.agentId)} onClose={panes.closeAgent} />}
         aside={panes.state.report && open.aside
           ? <DelegationReportPane view={panes.state.report} onClose={closeReport} />
@@ -372,7 +376,7 @@ export function SessionWorkspace({ id }: { id: string }) {
             inject={inject}
             onStop={() => void actions.stop(id)}
             onSend={send}
-            above={<ComposerFoot sessionId={id} messages={detail?.messages} queue={live?.queue ?? detail?.queue ?? NO_QUEUE} running={session.state === 'running'} waiting={waiting} onEdit={editQueued} onOpenCommand={panes.showCommand} />}
+            above={<ComposerFoot sessionId={id} messages={detail?.messages} queue={queue} running={session.state === 'running'} waiting={waiting} onEdit={editQueued} onOpenCommand={panes.showCommand} />}
             controls={
               <>
                 {machine && !settings ? (
@@ -383,9 +387,9 @@ export function SessionWorkspace({ id }: { id: string }) {
                   <ComposerControls value={current} mode="running" sessionId={id} {...(choosesAgent ? { choosesAgent: true } : {})} {...(session.runsOn ? { runsOn: session.runsOn } : {})} onChange={(c) => setPending(c.agent !== current.agent
                     // Another agent: its own remembered model and mode, as a new session's box would.
                     ? (({ agent, model, effort, fast, permission }) => ({ agent, model, effort: effort ?? '', fast: fast ?? false, permission }))(switchAgent(current, c.agent, tabsView().remembered))
-                    : { ...(choosesAgent ? { agent: c.agent } : {}), model: c.model, effort: c.effort ?? '', fast: c.fast ?? false, permission: c.permission })} />
+                    : { ...changedSettings({ model: c.model, effort: c.effort ?? '', fast: c.fast ?? false, permission: c.permission }, nextSettings), ...(choosesAgent ? { agent: c.agent } : {}) })} />
                 )}
-                {machine && settings && unreached ? <span className="ctl-note">{unreached}</span> : changed && !choosesAgent && <span className="ctl-note">Applies from your next message</span>}
+                {machine && settings && unreached ? <span className="ctl-note">{unreached}</span> : !choosesAgent && (changed || queuedSettings) && <span className="ctl-note">{changed ? 'Applies from your next message here' : 'Applies when queued messages are sent'}</span>}
               </>
             }
           />

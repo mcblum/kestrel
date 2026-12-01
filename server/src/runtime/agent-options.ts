@@ -74,7 +74,7 @@ export async function startOptions(host: OptionsHost, sessionId: string, directo
     const refusal = protectedRefusal(action, secrets, (path) => resolveReal(path, directory), sep) ?? projectFilesRefusal(action, filesRoot, directory) ?? projectFilesRefusal(action, heldFilesRoot(host.dataDir), directory);
     return refusal ? { allow: false, message: refusal } : editVerdict(host, sessionId, project?.id ?? null, directory, action);
   };
-  // A session another session started may leave its sandbox unasked when the user allowed it and its starter could (issue 74).
+  // Inheritance controls the extra Kestrel shell approval for a session another session started.
   const inherit = options.confineShell ? await outsideInheritFor(host, sessionId, settings.permission) : undefined;
   const guarded: StartOptions = { ...options, ...(Object.keys(env).length > 0 ? { env } : {}), ...(secrets.length ? { protectedFiles: secrets } : {}), intercept, sandboxAllow: host.sandboxAllow.access(), ...(signing ? { commitSigning: signing } : {}), ...(options.confineShell ? { sandboxSupport: hostSandboxSupport() } : {}), ...(inherit ? { outsideInherit: inherit } : {}) };
   const mcpAccess = host.mcpAccess();

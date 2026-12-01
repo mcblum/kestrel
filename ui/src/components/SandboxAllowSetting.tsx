@@ -129,9 +129,8 @@ const HELP = (
       writable in each turn, and in Auto a listed command or a request for more access to listed folders is accepted without a card. In Manual and Accept edits Codex still asks about every command.
     </p>
     <p className="settings-help">
-      The switch at the top is for sessions started by another session (handoff, delegate, spawn), which ask before a command leaves their sandbox. On, such a session in Auto runs those commands without asking whenever the session that
-      started it would not be asked either: one you started in Auto, or another such session that inherits. A session started by a Manual session still asks. It never puts a session in Bypass, and its file edits stay in its own worktree. Off
-      by default; the card that asks can turn it on too. OpenCode has no sandbox: there it is the commands OpenCode sees reaching outside the session's folder that stop asking.
+      Child sessions in Auto inherit their starter’s command permissions by default, including through nested sessions. A stricter mode anywhere in the chain keeps Kestrel’s approval requirement. Turn the switch off to require Kestrel approval before a child leaves its sandbox.
+      Claude still makes its usual Auto permission decisions, including on computers without a shell sandbox. OpenCode applies this setting to commands it detects reaching outside the session’s folder.
     </p>
   </>
 );

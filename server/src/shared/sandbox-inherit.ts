@@ -1,15 +1,14 @@
 // Whether a session another session started may run commands outside its sandbox without asking (Matt,
 // 2026-11-27, issue 74: "If the user wants, we should be able to just always allow the child session / workstream
-// delegate to inherit the permissions of the parent"). One switch, beside the always-allowed list, off by default.
+// delegate to inherit the permissions of the parent"). One switch, beside the always-allowed list, on by default.
 //
-// A session the user started in Auto (or Bypass) is not asked what it takes outside its sandbox or folder: Codex's and
-// OpenCode's asks are accepted at once, and Claude runs it (Matt, 2026-11-23). A session another session started
-// (handoff, delegate, spawn; a guest too) is confined: such a command asks. With the switch on, a child in Auto whose
-// starter would not be asked is not asked either, and so on down: a child of a child inherits while every session
-// above it does. A child of a Manual session still asks, as Manual does. It never makes a child Bypass
+// Auto and Bypass are eligible to skip the extra Kestrel prompt for leaving the sandbox or session folder.
+// With the switch on, a child in Auto inherits that eligibility through its whole chain of starters.
+// Claude still makes its normal Auto permission decisions. A child of a Manual session keeps the Kestrel prompt.
+// Inheritance never makes a child Bypass
 // (`childPermission` is unchanged), and it is only about the sandbox ask for commands: a child's file edits by path
 // stay in its own worktree, and one writer per worktree still holds (shared/project-edits.ts, worktree-guests.ts).
-// Only the user turns it on: in Settings, or with the sandbox card's choice after a confirmation. Shared with the UI.
+// The user can turn it off in Settings and turn it back on there or from a sandbox card. Shared with the UI.
 import type { PermissionLevel } from './permissions.ts';
 
 /** The modes in which a session the user started takes what it asks outside its sandbox without a card. */
@@ -41,19 +40,16 @@ export const ALWAYS_CHILDREN = 'always-children';
 export const ALWAYS_CHILDREN_LABEL = 'Always allow for sessions started by another session';
 
 /** The switch, as Settings words it. */
-export const INHERIT_LABEL = 'Sessions started by another session may run commands outside their sandbox without asking, when the session that started them could';
+export const INHERIT_LABEL = 'Child sessions inherit their starter’s command permissions';
 
 /** What the card's choice asks before it turns the switch on. */
 export const INHERIT_CONFIRM =
   'Turn on "' +
   INHERIT_LABEL +
-  '"?\n\nFrom now on, a session started by another session (handoff, delegate or spawn) that is in Auto runs the commands it asks to take outside its sandbox without asking you, whenever the session that started it would not be asked either. A child of a Manual session still asks. Its file edits stay in its own worktree. You can turn this off in Settings → Permissions.';
+  '"?\n\nA child in Auto skips Kestrel’s extra shell approval when each session that started it is in Auto or Bypass. Claude still makes its usual Auto permission decisions. You can turn inheritance off in Settings → Permissions.';
 
 /**
  * Why the card's choice was refused: the answer did not say the person confirmed it. The window asks; a device that
  * cannot ask (a phone app that does not know the choice yet) is refused, and the switch stays off.
  */
 export const INHERIT_UNCONFIRMED = 'Turning this on for every session started by another session needs your confirmation, which this device did not ask for. Answer the card on your computer, or turn it on in Settings → Permissions.';
-
-/** Why a command outside the sandbox ran without a card (the Claude hook's reason). */
-export const INHERITED_NOTE = 'Sessions started by another session may run commands outside their sandbox (Settings → Permissions).';

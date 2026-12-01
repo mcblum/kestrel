@@ -196,6 +196,10 @@ const SCENARIOS = {
     ctx.text(reply.reply === 'reject' ? `not run: ${reply.message}` : 'removed');
     ctx.finish();
   },
+  async 'ask-external-bash'(ctx) {
+    await asked(ctx, 'bash', { command: 'ls /srv' }, 'external_directory', ['/srv/*'], {});
+    ctx.finish();
+  },
   /** A read outside the folder (FAKE_OPENCODE_READ_PATH): OpenCode's external_directory ask. */
   async 'ask-read'(ctx) {
     const filePath = env.FAKE_OPENCODE_READ_PATH;

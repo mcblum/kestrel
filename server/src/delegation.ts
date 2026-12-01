@@ -343,15 +343,15 @@ export class Delegation {
   }
 
   /** A caller in Auto or Bypass mode may start sessions without a card; every other mode asks. */
-  private startsWithoutCard(callerId: string): boolean {
-    const level = this.rt.recordOf(callerId)?.settings.permission;
+  private async startsWithoutCard(callerId: string): Promise<boolean> {
+    const level = await this.rt.permissionOf(callerId);
     return level !== undefined && NO_CARD_LEVELS.includes(level);
   }
 
   private async approve(caller: Session, tool: 'delegate' | 'spawn' | 'ask_session' | 'handoff' | 'move_to_project' | 'start_review' | 'archive_session', title: string, lines: string[], allow = 'Start', always = false): Promise<boolean> {
     // `always`: a role the user set to start only after they approve asks whatever the caller's mode.
     // A step taken up after a restart always goes through its card, to be compared with what was approved.
-    if (!always && !inReplay() && this.startsWithoutCard(caller.id)) return true;
+    if (!always && !inReplay() && (await this.startsWithoutCard(caller.id))) return true;
     const request: InputRequest = {
       id: `${tool}-${randomUUID()}`,
       kind: 'approval',
@@ -506,7 +506,7 @@ export class Delegation {
     const { project, folder } = target;
     const summary = (a.summary ?? '').trim();
     if (!summary) throw new Refused('handoff needs a summary: everything the new session must know, since it sees nothing else of this conversation.');
-    const editing = (this.rt.recordOf(callerId)?.settings.permission ?? 'ask') !== 'readonly';
+    const editing = ((await this.rt.permissionOf(callerId)) ?? 'ask') !== 'readonly';
     const callerFolder = (await this.ws.state()).sessions.find((s) => s.id === callerId)?.folderId ?? null;
     if (editing && project.id === caller.startedIn && (folder?.id ?? null) === callerFolder) throw new Refused(`You are already working in ${targetName(target)}. Do this work yourself; hand off only when it belongs in a different project or directory.`);
     if (folder) this.rt.checkPlainFolderFree(project, folder, (await this.ws.state()).sessions);
@@ -517,7 +517,7 @@ export class Delegation {
     }
     const child = await this.ws.handoff(callerId, { projectId: project.id, folderId: folder?.id ?? null, summary, agent, title: named ?? titleFrom(summary), markParentDone: false });
     this.noteStarted(callerId, child.id, 'handoff');
-    const launched = await this.rt.launchChild(child, project, folder, summary, 'handoff', this.modelFor(callerId, caller, agent), this.modeOf(callerId), {}, undefined, null, null, carriedOf(await this.userSaidFor(callerId), callerId, null));
+    const launched = await this.rt.launchChild(child, project, folder, summary, 'handoff', this.modelFor(callerId, caller, agent), await this.rt.permissionOf(callerId), {}, undefined, null, null, carriedOf(await this.userSaidFor(callerId), callerId, null));
     if (!launched.ok) return { isError: true, text: `The handoff session was created (${child.id}) but could not start: ${launched.reason}` };
     if (a.archive_self) this.setAfterTurn(callerId, { archive: { reason: handedOffReason(targetName(target)) } });
     return { text: `Handed off to ${targetName(target)}: session "${child.title}" (${child.id}) is now working on it in its own worktree. That session owns this work now. Stop working on it here: make no further changes for it, tell the user in one sentence where it went, and end your turn.` };
@@ -557,7 +557,7 @@ export class Delegation {
     const mayStay = [...resolved, ...remote].every((task) => task.project.id === caller.startedIn)
       && resolved.every((task) => (task.folder?.id ?? null) === (caller.startedFolderId ?? null));
     const chooseModel = who !== null && [...resolved, ...remote].some((task) => inAskMode(task.role));
-    if (chooseModel || resolved.some((task) => task.ask) || inReplay() || !this.startsWithoutCard(callerId)) {
+    if (chooseModel || resolved.some((task) => task.ask) || inReplay() || !(await this.startsWithoutCard(callerId))) {
       const presets = chooseModel ? who.presets.filter((preset) =>
         !resolved.some((task) => inAskMode(task.role)) || this.rt.availableAgents().includes(preset.agent)) : [];
       const defaultAvailable = resolved.every((task) => !inAskMode(task.role) || !task.passed || task.preset !== null);
@@ -712,7 +712,8 @@ export class Delegation {
     // The user sees, where they are, that the work now has one place to follow it. Nothing moved.
     if (workstream) this.rt.notice(callerId, workstreamNotice(workstream.name, created, children.map((c, i) => `${targetName(resolved[i]!)} · ${c.title}`)), 'info');
     for (const child of children) this.noteStarted(callerId, child.id, 'delegate');
-    const results = await Promise.all(children.map((child, i) => this.rt.launchChild(child, resolved[i]!.project, resolved[i]!.folder, firstMessage(resolved[i]!, said), 'delegate', this.modelOf(callerId, caller, resolved[i]!), this.modeOf(callerId), speedOf(resolved[i]!), resolved[i]!.hosted ?? undefined, roleRunOf(resolved[i]!, resolved[i]!.brief), null, carriedOf(said, callerId, resolved[i]!.role), resolved[i]!.completion)));
+    const permission = await this.rt.permissionOf(callerId);
+    const results = await Promise.all(children.map((child, i) => this.rt.launchChild(child, resolved[i]!.project, resolved[i]!.folder, firstMessage(resolved[i]!, said), 'delegate', this.modelOf(callerId, caller, resolved[i]!), permission, speedOf(resolved[i]!), resolved[i]!.hosted ?? undefined, roleRunOf(resolved[i]!, resolved[i]!.brief), null, carriedOf(said, callerId, resolved[i]!.role), resolved[i]!.completion)));
     for (const t of resolved) if (t.passed && t.preset && t.role) this.rt.notice(callerId, fallbackNotice(t.role, t.passed, NOT_CONNECTED, t.preset, false), 'warning');
     const report = children.map((c, i) => ({ id: c.id, title: c.title, project: targetName(resolved[i]!), agent: c.agent, ...(results[i]!.ok ? { started: true } : { started: false, error: (results[i] as { reason: string }).reason }) }));
     return { report, workstream: workstream ? { name: workstream.name, created } : null, guestWrites: resolved.some((t) => t.hosted?.guest.writes) };
@@ -730,7 +731,7 @@ export class Delegation {
     const child = await this.ws.spawn(callerId, { projectId: task!.project.id, folderId: task!.folder?.id ?? null, title: named ?? titleFrom(task!.brief), agent: task!.agent });
     this.noteStarted(callerId, child.id, 'spawn');
     const said = await this.userSaidFor(callerId);
-    const launched = await this.rt.launchChild(child, task!.project, task!.folder, withRoleOpening(task!.role, task!.brief, said), 'spawn', this.modelOf(callerId, caller, task!), this.modeOf(callerId), speedOf(task!), undefined, roleRunOf(task!, task!.brief), callerId, carriedOf(said, callerId, task!.role));
+    const launched = await this.rt.launchChild(child, task!.project, task!.folder, withRoleOpening(task!.role, task!.brief, said), 'spawn', this.modelOf(callerId, caller, task!), await this.rt.permissionOf(callerId), speedOf(task!), undefined, roleRunOf(task!, task!.brief), callerId, carriedOf(said, callerId, task!.role));
     if (!launched.ok) return { isError: true, text: `The session was created (${child.id}) but could not start: ${launched.reason}` };
     return { text: `Started a separate session "${child.title}" (${child.id}) in ${targetName(task!)}. It is not linked to you and you will not hear back from it.` };
   }
@@ -1110,11 +1111,6 @@ export class Delegation {
     if (child) await this.tell(child, 'done', '', state0, by);
   }
 
-  /** The mode the session that starts a child is in now; the child's own comes from it (`childPermission`). */
-  private modeOf(sessionId: string): PermissionLevel | undefined {
-    return this.rt.recordOf(sessionId)?.settings.permission;
-  }
-
   // ---- hearing back ----------------------------------------------------------------------
 
   /** The user wrote to a session: it may ask other sessions for work again (`ASKS_PER_USER_MESSAGE`). */
@@ -1326,6 +1322,9 @@ export class Delegation {
     const request: InputRequest = { id: `fallback-${randomUUID()}`, kind: 'approval', tool: 'delegate', title, detail: body, options: [{ id: 'allow', label: `Use ${to.name}`, role: 'allow' }, { id: 'deny', label: 'Not now', role: 'deny' }] };
     // A step, so a restart before the answer keeps the card; taken up again by `resumeStep`.
     const asked = asStep(this.rt.steps, link.parentId, { kind: 'fallback', childId: child.id, reason }, async () => {
+      // A child can resume and fail before anyone has opened its parent's conversation this run.
+      const parent = state0.sessions.find((s) => s.id === link.parentId);
+      if (parent && !replay) await this.rt.recordFor(parent);
       if (await this.rt.requestApproval(link.parentId, request)) await go().catch(failed);
       else await this.tell(child, 'attention', `${FAILED}${reason}. The user chose not to use "${to.name}" for it`, state0);
     });
@@ -1363,7 +1362,7 @@ export class Delegation {
     // The part's own snapshot of the user's words goes on with it, unchanged (shared/user-said.ts).
     const said = rec ? rec.userSaid : sanitizeUserSaid((await this.ws.storedDetail(child.id))?.userSaid);
     const prompt = [guest && host ? guestIntro(guest.role, host.title) : roleOpening(run.role), userSaidPart(run.role, said), takeoverIntro(from, guest !== null), run.brief].filter(Boolean).join('\n\n');
-    const launched = await this.rt.launchChild(next, project, folder, prompt, 'delegate', to.model, this.modeOf(parentId), { effort: to.effort, fast: to.fast }, guest && host ? { guest, host } : undefined, { ...run, tried }, null, said ? carriedOf(said, child.id, run.role) : null, rec?.parentCompletion);
+    const launched = await this.rt.launchChild(next, project, folder, prompt, 'delegate', to.model, await this.rt.permissionOf(parentId), { effort: to.effort, fast: to.fast }, guest && host ? { guest, host } : undefined, { ...run, tried }, null, said ? carriedOf(said, child.id, run.role) : null, rec?.parentCompletion);
     if (!launched.ok) throw new Refused(launched.reason);
     return next.id;
   }
@@ -1781,7 +1780,8 @@ export class Delegation {
     // What the user typed here is theirs, the newest of their words: a Design part has it there, with no other brief.
     const said = await this.userSaidFor(hostId, text);
     const prompt = role === 'design' ? [guestIntro(role, host.title), userSaidText(said, false)].join('\n\n') : `${guestIntro(role, host.title)}\n\n${text}`;
-    const launched = await this.rt.launchChild(child, project, folder, prompt, 'delegate', preset.model, this.modeOf(hostId), { effort: preset.effort, fast: preset.fast }, { guest: { hostId, role, writes: true }, host }, { role, brief: text, tried: runners.slice(0, runners.indexOf(preset) + 1).map((p) => p.id) }, null, carriedOf(said, hostId, role));
+    const permission = await this.rt.permissionOf(hostId);
+    const launched = await this.rt.launchChild(child, project, folder, prompt, 'delegate', preset.model, permission, { effort: preset.effort, fast: preset.fast }, { guest: { hostId, role, writes: true }, host }, { role, brief: text, tried: runners.slice(0, runners.indexOf(preset) + 1).map((p) => p.id) }, null, carriedOf(said, hostId, role));
     if (!launched.ok) throw new Refused(`The ${ROLE_LABEL[role]} session could not start: ${launched.reason}`);
     return child;
   }
@@ -1967,7 +1967,7 @@ export class Delegation {
     const child = await this.ws.handoff(sessionId, { projectId, folderId: folder?.id ?? null, summary: text, title: titleFrom(text), markParentDone: true, ...(groupId === undefined ? {} : { groupId }) });
     this.noteStarted(sessionId, child.id, 'handoff');
     // The user typed the summary: it is the newest of their words the new session carries.
-    const launched = await this.rt.launchChild(child, project, folder, text, 'handoff', this.rt.recordOf(sessionId)?.settings.model ?? '', this.modeOf(sessionId), {}, undefined, null, null, carriedOf(await this.userSaidFor(sessionId, text), sessionId, null));
+    const launched = await this.rt.launchChild(child, project, folder, text, 'handoff', this.rt.recordOf(sessionId)?.settings.model ?? '', await this.rt.permissionOf(sessionId), {}, undefined, null, null, carriedOf(await this.userSaidFor(sessionId, text), sessionId, null));
     this.rt.notice(sessionId, `You moved this work to "${child.title}" in ${project.name}.`, 'info');
     if (!launched.ok) throw new Refused(`The new session was created but could not start: ${launched.reason}`);
     return child;

@@ -76,8 +76,8 @@ const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
 
 /**
  * Why a session that should be sandboxed is not, or null when it is (or needs none). Such a
- * session's every command asks, in every mode: with nothing to hold a command to the session's
- * folder, the user is the check. "Allow all" on that card and the always-allowed list still apply.
+ * session's commands normally get a Kestrel card. Inherited Auto defers to Claude's permission
+ * decision. "Allow all" on a sandbox card and the always-allowed list still apply.
  */
 export function unconfinedReason(opts: Confined): string | null {
   return wantsConfinedShell(opts) && opts.sandboxSupport?.available === false ? opts.sandboxSupport.reason : null;

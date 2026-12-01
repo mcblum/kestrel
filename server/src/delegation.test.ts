@@ -246,6 +246,23 @@ describe('delegate', () => {
     expect(w.toolText.get('delegate')).toMatch(/declined/);
   });
 
+  it('uses saved Auto at the delegate tool entry before the caller is loaded', async () => {
+    const w = await world();
+    const caller = await w.runtime.start({ agent: 'claude', projectId: w.a.id, prompt: 'investigate', permission: 'auto' });
+    await w.settle();
+    await w.runtime.shutdown();
+    const next = new SessionRuntime(w.workspace, { claude: w.agents.adapter() }, w.data);
+    await next.recoverAfterRestart();
+    expect(next.recordOf(caller.id)).toBeUndefined();
+    const approval = vi.spyOn(next, 'requestChoice');
+    const result = await next.delegation.hostFor(caller.id).delegate({ tasks: [{ project: 'repoB', brief: 'Change B' }] });
+    expect(approval).not.toHaveBeenCalled();
+    expect(result.isError).toBeFalsy();
+    expect(await w.children(caller.id)).toHaveLength(1);
+    expect(w.agents.starts.at(-1)!.options).toMatchObject({ permission: 'auto', confineShell: true });
+    await next.shutdown();
+  });
+
   for (const permission of ['auto', 'bypass'] as const) {
     it(`runs without a card when the caller is in ${permission} mode; the children run in Auto, never Bypass`, async () => {
       const w = await world();
@@ -760,6 +777,19 @@ describe('moving a session to another project by hand', () => {
     const [link] = (await w.workspace.state()).links;
     expect(link).toMatchObject({ parentId: s.id, childId: child.id, kind: 'handoff' });
     expect(await w.session(s.id)).toMatchObject({ state: 'done', note: 'Handed off' });
+  });
+
+  it.each(['auto', 'bypass'] as const)('moves a cold %s session with Auto and keeps the child confined', async (permission) => {
+    const w = await world();
+    const source = await w.runtime.start({ agent: 'claude', projectId: w.a.id, prompt: 'investigate', permission });
+    await w.settle();
+    await w.runtime.shutdown();
+    const next = new SessionRuntime(w.workspace, { claude: w.agents.adapter() }, w.data);
+    await next.recoverAfterRestart();
+    expect(next.recordOf(source.id)).toBeUndefined();
+    await next.delegation.manualMove(source.id, w.b.id, 'Move the work');
+    expect(w.agents.starts.at(-1)!.options).toMatchObject({ permission: 'auto', confineShell: true });
+    await next.shutdown();
   });
 
   it('refuses the project the session is already in, an empty summary, and a busy session', async () => {

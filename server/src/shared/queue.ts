@@ -73,6 +73,11 @@ export interface OutgoingPart {
   composed?: true;
 }
 
+/** Settings for the next turn, in message order. A later choice wins for each field. */
+export function queuedChanges(items: readonly { change?: QueuedChange | undefined }[]): QueuedChange {
+  return items.reduce<QueuedChange>((acc, message) => ({ ...acc, ...cleanChange(message.change) }), {});
+}
+
 const hasFiles = (m: { attachments?: readonly Attachment[] }) => (m.attachments?.length ?? 0) > 0;
 
 export function enqueue(queue: SessionQueue, item: QueuedMessage): SessionQueue {
@@ -142,7 +147,7 @@ export function takeAll(
   // `byKestrel`: Kestrel's own words in the user's place (an Autopilot round, a review card's fix): drawn as the user's message always was, but not typed by them (`composed`, read by shared/user-said.ts alone).
   const current = now && (now.text.trim() || hasFiles(now)) ? [{ text: now.text.trim(), change: now.change, attachments: now.attachments, fromAgent: now.fromAgent, from: now.from, byKestrel: now.byKestrel }] : [];
   const all: (QueuedMessage | (typeof current)[number])[] = [...queue.items, ...current];
-  const change = all.reduce<QueuedChange>((acc, m) => ({ ...acc, ...cleanChange(m.change) }), {});
+  const change = queuedChanges(all);
   const parts = all.map((m): OutgoingPart => ({ text: m.text, ...(hasFiles(m) ? { attachments: m.attachments } : {}), ...(m.from ? { from: m.from } : {}), ...(m.fromAgent ? { byAgent: true as const } : {}), ...('byKestrel' in m && m.byKestrel && !m.fromAgent ? { composed: true as const } : {}) }));
   const text = parts.map((p) => p.text).filter(Boolean).join('\n\n');
   return { text, parts, attachments: parts.flatMap((p) => p.attachments ?? []), change, queue: EMPTY_QUEUE, byUser: all.some((m) => !m.fromAgent) };

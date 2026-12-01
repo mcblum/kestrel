@@ -20,9 +20,8 @@
 //   Read only        the edit tools and the shell are taken away; reads outside the registered
 //                    projects are refused.
 // Kestrel's edit rule (shared/project-edits.ts) runs on every edit OpenCode asks about, before any
-// of this. A session another session started (`confineShell`) is held to its folder by path: in
-// every level but Bypass (which a child never has), an edit or command that OpenCode sees reaching
-// outside its folder is a card.
+// of this. For a child (`confineShell`), external edits still ask when the edit rule allows them.
+// Shell requests that OpenCode identifies as reaching outside the folder use the inheritance setting.
 import type { PermissionLevel } from '../../shared/permissions.ts';
 import { READ_ONLY_OMITTED } from '../../kestrel-mcp.ts';
 import { KESTREL_SERVER, opencodeToolName } from './config.ts';
