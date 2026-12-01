@@ -85,18 +85,21 @@ const SCHEMA = `
 function addBearingsHistoryIndex(db: DatabaseSync): void {
   const columns = db.prepare('PRAGMA table_info(bearings_moments)').all() as { name: string }[];
   if (!columns.some((column) => column.name === 'history_pending')) {
+    db.exec('ALTER TABLE bearings_moments ADD COLUMN history_pending INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'bearings_grouping_pending'").get()) {
     db.exec(`
       BEGIN;
-      ALTER TABLE bearings_moments ADD COLUMN history_pending INTEGER NOT NULL DEFAULT 0;
-      UPDATE bearings_moments SET history_pending = 1 WHERE EXISTS (
+      UPDATE bearings_moments SET history_pending = EXISTS (
         SELECT 1 FROM json_each(bearings_moments.json, '$.moments') AS moment
-        WHERE (moment.value ->> '$.objective' IS NULL OR moment.value ->> '$.completed' IS NULL)
+        WHERE (coalesce(moment.value ->> '$.grouped', 0) = 0 OR moment.value ->> '$.completed' IS NULL)
           AND coalesce(moment.value ->> '$.classificationAttempts', 0) < ${HISTORY_CLASSIFICATION_ATTEMPTS}
       );
+      DROP INDEX IF EXISTS bearings_history_pending;
+      CREATE INDEX bearings_grouping_pending ON bearings_moments(session_id) WHERE history_pending = 1;
       COMMIT;
     `);
   }
-  db.exec('CREATE INDEX IF NOT EXISTS bearings_history_pending ON bearings_moments(session_id) WHERE history_pending = 1');
 }
 
 /** Every agent conversation id a session held, read without parsing the conversations (the Import page asks each time it opens). */

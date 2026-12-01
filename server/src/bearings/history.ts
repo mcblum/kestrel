@@ -2,7 +2,7 @@ import { SideAskFailed } from '../agents/side-ask.ts';
 import { material, needsClassification, type SessionMoments } from '../shared/bearings.ts';
 import { projectOfSession } from '../shared/project-groups.ts';
 import { activityAt } from '../shared/session-order.ts';
-import { bearingAlias, bearingId, classifications, CLASSIFY_HISTORY, hiddenBearings, HIDDEN_BEARINGS, objectiveCatalog, type Classification } from './objectives.ts';
+import { bearingId, classifications, CLASSIFY_HISTORY, hiddenBearings, objectiveCatalog, type Classification } from './objectives.ts';
 import { isWorking, readableSessions } from './owed.ts';
 import type { ObjectiveHints, PassDeps, PassReport } from './pass.ts';
 import { READ_TIMEOUT_MS } from './reader.ts';
@@ -85,36 +85,27 @@ export async function classifyHistory(deps: PassDeps, report: PassReport, sessio
     const saved = new Map<string, SessionMoments>();
     await deps.db.transaction(async (tx) => {
       const hidden = new Set(await hiddenBearings(tx));
-      let hiddenChanged = false;
       for (const [sessionId, updates] of bySession) {
         const current = await tx.getMoments(sessionId);
         if (!current) continue;
-        const aliases = new Map<string, string>();
         const moments = current.moments.map((moment) => {
           const classification = updates.get(moment.id);
           if (!updates.has(moment.id) || !needsClassification(moment)) return moment;
           if (!classification) return { ...moment, classificationAttempts: (moment.classificationAttempts ?? 0) + 1 };
           const { classificationAttempts: _attempts, ...evidence } = moment;
-          const next = {
-            ...evidence, objective: moment.objective ?? classification.objective,
+          const next: typeof moment = {
+            ...evidence, grouped: true, objective: classification.objective,
             completed: moment.kind === 'deferred' ? false : moment.completed ?? classification.completed,
           };
           const from = bearingId(moment);
           const to = bearingId(next);
-          if (from !== to) aliases.set(from, to);
+          // Keep both sides of an existing visibility boundary under their original IDs.
+          if (hidden.has(from) || hidden.has(to)) next.objective = moment.objective;
           return next;
         });
         if (!(await tx.putMoments(sessionId, { ...current, moments }))) continue;
-        for (const [from, to] of aliases) {
-          await tx.putSetting(bearingAlias(from), to);
-          if (hidden.delete(from)) {
-            hidden.add(to);
-            hiddenChanged = true;
-          }
-        }
         saved.set(sessionId, { ...current, moments });
       }
-      if (hiddenChanged) await tx.putSetting(HIDDEN_BEARINGS, JSON.stringify([...hidden]));
     });
     for (const [sessionId, record] of saved) deps.stored(sessionId, record);
   }

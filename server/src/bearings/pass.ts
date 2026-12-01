@@ -84,9 +84,9 @@ export async function bearingsPass(deps: PassDeps): Promise<PassReport> {
   const historyIds = historySessionIds(first, settings, deps.keptOff(), deps.now(), legacy);
   if (!owed.due.length && !historyIds.length) return report;
   const hints: ObjectiveHints = new Map((await deps.db.listMoments(40)).map(({ sessionId, record }) =>
-    [sessionId, record.moments.map((moment) => moment.objective)]));
+    [sessionId, record.moments.filter((moment) => moment.grouped).map((moment) => moment.objective)]));
   const stored = (sessionId: string, record: SessionMoments) => {
-    hints.set(sessionId, record.moments.map((moment) => moment.objective));
+    hints.set(sessionId, record.moments.filter((moment) => moment.grouped).map((moment) => moment.objective));
     deps.stored(sessionId, record);
   };
   const projectNames = new Map<string, string | null>();

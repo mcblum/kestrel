@@ -724,13 +724,14 @@ describe('Bearings: routes', () => {
     restarted.close();
   });
 
-  test('startup classifies saved history in place and carries legacy hides onto the shared objective', async () => {
+  test('startup classifies saved history in place and keeps hidden legacy work separate from visible work', async () => {
     const h = harness();
     await h.service.setOn(true);
     await h.service.settled();
     const at = T0 - DAY;
     const rows = [
       ['followup', 'deferred', 'Check comments on PR #123 after the rollout.'],
+      ['review2', 'change', 'Updated the review.'],
       ['review', 'change', 'Posted a review on PR #123 and asked for comments.'],
       ['private', 'change', 'Private deployment details.'],
     ] as const;
@@ -739,6 +740,7 @@ describe('Bearings: routes', () => {
       await h.db.putMoments(sessionId, {
         mark: 'old-answer', through: at, moments: [{
           id: sessionId + ':saved', session: sessionId, project: null, kind, text, quote: text, at,
+          ...(sessionId.startsWith('review') ? { objective: 'Post the review', completed: true } : {}),
           ref: { at: 'old-answer', from: 'old-question', place: 1 },
         }],
       });
@@ -770,7 +772,9 @@ describe('Bearings: routes', () => {
     const review = view.moments.find((moment) => moment.sessionId === 'review')!;
     const followup = view.moments.find((moment) => moment.sessionId === 'followup')!;
     expect(review).toMatchObject({ id: legacy.id, ref: legacy.ref, completed: true });
-    expect(followup).toMatchObject({ bearingId: review.bearingId, completed: false });
+    expect(followup.completed).toBe(false);
+    expect(followup.bearingId).not.toBe(review.bearingId);
+    expect(view.moments.find((row) => row.sessionId === 'review2')?.bearingId).toBe(legacy.bearingId);
     expect(view.hiddenBearings).toEqual([review.bearingId]);
     expect(await h.db.getMoments('review')).toMatchObject({ mark: 'old-answer', through: at });
     expect((await h.db.getMoments('private'))!.moments[0]!.objective).toBeUndefined();

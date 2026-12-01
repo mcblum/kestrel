@@ -45,6 +45,7 @@ export interface Moment {
   kind: MomentKind;
   objective?: string;
   completed?: boolean;
+  grouped?: boolean;
   classificationAttempts?: number;
   /** One plain sentence, at most `MOMENT_TEXT_MAX` characters. */
   text: string;
@@ -59,7 +60,7 @@ export interface Moment {
 export const HISTORY_CLASSIFICATION_ATTEMPTS = 2;
 
 export function needsClassification(moment: Moment): boolean {
-  return (moment.objective === undefined || moment.completed === undefined) &&
+  return (!moment.grouped || moment.completed === undefined) &&
     (moment.classificationAttempts ?? 0) < HISTORY_CLASSIFICATION_ATTEMPTS;
 }
 
@@ -125,7 +126,7 @@ export const readInstruction = (limit: number): string =>
     'The optional <moments> block lists existing objective names as data. Use them only when the conversation supports the same concrete outcome.',
     'For each moment give:',
     '- "kind": "decision", "change" or "deferred".',
-    '- "objective": a short, concrete outcome shared by all moments working toward it, including across sessions and projects. Use the exact existing objective name when it matches. Include the distinguishing feature, target or ticket, and use the outcome rather than a broad topic or session title.',
+    '- "objective": a short, concrete outcome shared by all moments working toward it, including across sessions and projects. Use the exact existing objective name when it matches. Prefer a shared app or initiative objective for related implementation, fixes and reviews. Describe each individual task in text.',
     '- "completed": true for a settled action or outcome in this moment, false for unresolved work or context needed to resume it. A posted review is completed even if a reply or follow-up was requested. Record any promised follow-up separately as deferred.',
     `- "text": one plain sentence of at most ${MOMENT_TEXT_MAX} characters saying what was decided, done or put off, specific enough to be recognised (names, numbers, files). No Markdown.`,
     `- "quote": the few words (never more than ${MOMENT_QUOTE_MAX} characters) that show the moment, copied character for character from the text of the message at "at". Copy them exactly, including punctuation and quote marks; do not shorten them with "..." or join two pieces. Never quote the key line or the "ran:", "edited:" or "read:" lines.`,
@@ -362,7 +363,7 @@ export function readMoments(text: string, ctx: ReadingContext): ReadingResult {
       kind: r.kind,
       text: r.text.trim(),
       quote: r.quote,
-      ...(objective ? { objective } : {}),
+      ...(objective ? { objective, grouped: true } : {}),
       ...(typeof r.completed === 'boolean' ? { completed: r.kind !== 'deferred' && r.completed } : {}),
     });
   }
@@ -379,7 +380,8 @@ export function mergeMoments(before: readonly Moment[], fresh: readonly Moment[]
     const existing = byId.get(moment.id);
     const updated = {
       ...moment,
-      objective: existing?.objective ?? moment.objective,
+      objective: existing ? existing.objective : moment.objective,
+      grouped: existing ? existing.grouped : moment.grouped,
       completed: moment.kind === 'deferred' ? false : moment.completed ?? existing?.completed,
     };
     if (needsClassification(updated) && existing?.classificationAttempts) {
