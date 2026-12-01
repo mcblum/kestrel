@@ -37,14 +37,14 @@ function PinSlot({ row, reorders, children }: { row: PinnedRow; reorders: boolea
     },
   );
   return (
-    <div className={`pin-slot${target.edge ? ` drop-${target.edge}` : ''}`} {...target.props}>
+    <div data-pin-holder={row.kind === 'session' ? row.id : ''} className={`pin-slot${target.edge ? ` drop-${target.edge}` : ''}`} {...target.props}>
       {children}
     </div>
   );
 }
 
 /** `kept`: drawn below the folded heading: the open session's row when it is under PINNED. */
-export function SidebarPins({ rows, render, kept }: { rows: readonly PinnedRow[]; render: (row: PinnedRow) => ReactNode; kept?: ReactNode }) {
+export function SidebarPins({ rows, render, kept, keptHolder }: { rows: readonly PinnedRow[]; render: (row: PinnedRow) => ReactNode; kept?: ReactNode; keptHolder?: string }) {
   const open = useSectionOpen('pinned');
   const reorders = useSessionOrder() === 'custom';
   // Custom order: a drop in the gap after the last row goes to the end of the list. Most recent:
@@ -61,7 +61,7 @@ export function SidebarPins({ rows, render, kept }: { rows: readonly PinnedRow[]
   return (
     <>
       <Heading title="PINNED" id="pinned" menuKind="pinned" />
-      {!open && kept}
+      {!open && kept && <div className="kept-pin" data-pin-holder={keptHolder ?? ''}>{kept}</div>}
       {open && (
         <InPinned.Provider value>
           <div className={`pin-list${!reorders && end.edge ? ' drop-over' : ''}`} {...end.props}>

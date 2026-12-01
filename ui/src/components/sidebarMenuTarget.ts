@@ -138,11 +138,12 @@ export function menuTargetFor(ws: WorkspaceState, kind: string | undefined, id: 
 export type RowMenuAt = { x: number; y: number } | { from: Element; gap: number; returnFocus?: HTMLElement };
 
 /** Open the menu of a row; `onPage` when opened from that item's own page. */
-export function openRowMenu(kind: string | undefined, id: string, at: RowMenuAt, onPage = false): void {
+export function openRowMenu(kind: string | undefined, id: string, at: RowMenuAt, onPage = false, nestedPin = false): void {
   const show = () => {
     const ws = appStore.get().workspace;
     if (!ws) return;
-    const items = sidebarMenu(withPlace(menuTargetFor(ws, kind, id, appStore.get().seen), onPage));
+    const target = withPlace(menuTargetFor(ws, kind, id, appStore.get().seen), onPage);
+    const items = sidebarMenu(target.kind === 'session' && nestedPin ? { ...target, nestedInPinned: true } : target);
     if ('from' in at) contextMenu.openFrom(at.from, items, { gap: at.gap, returnFocus: at.returnFocus });
     else contextMenu.open(at.x, at.y, items);
   };

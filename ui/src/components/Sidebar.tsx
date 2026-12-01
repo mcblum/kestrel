@@ -890,7 +890,9 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
     // A heading with nothing to create (PINNED) has no menu: the sidebar's own "New…" items do not belong to it.
     if ((event.target as HTMLElement).closest('[data-no-menu]')) return;
     const el = (event.target as HTMLElement).closest<HTMLElement>('[data-menu-kind]');
-    openRowMenu(el?.dataset.menuKind, el?.dataset.menuId ?? '', { x: event.clientX, y: event.clientY });
+    const holder = el?.closest<HTMLElement>('[data-pin-holder]');
+    const nestedPin = holder !== null && holder !== undefined && holder.dataset.pinHolder !== el?.dataset.menuId;
+    openRowMenu(el?.dataset.menuKind, el?.dataset.menuId ?? '', { x: event.clientX, y: event.clientY }, false, nestedPin);
   };
 
   const nav = (view: View, label: string, icon: React.ReactNode) => (
@@ -935,7 +937,7 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
         ))}
       </div>
       <nav aria-label="Sessions and projects" className="side-scroll">
-        <SidebarPins rows={pinnedRows} render={(row) => <PinnedItem row={row} workspace={workspace} homes={homes} route={route} activeId={activeId} />} kept={keptPin && activeId ? <PinnedItem row={keptPin} workspace={workspace} homes={homes} route={route} activeId={activeId} only={activeId} /> : null} />
+        <SidebarPins rows={pinnedRows} render={(row) => <PinnedItem row={row} workspace={workspace} homes={homes} route={route} activeId={activeId} />} keptHolder={keptPin?.kind === 'session' ? keptPin.id : ''} kept={keptPin && activeId ? <PinnedItem row={keptPin} workspace={workspace} homes={homes} route={route} activeId={activeId} only={activeId} /> : null} />
         {reviewsSection && <SidebarReviews route={route} rows={homes.reviews} activeId={activeId} limit={reviewSettings.sidebarLimit} renderSession={(node) => <TreeRow node={node} depth={0} activeId={activeId} rootId={node.sessionId} groupId={undefined} />} />}
         <SidebarTickets route={route} rows={homes.tickets} activeId={activeId} renderSession={(node) => <TreeRow node={node} depth={0} activeId={activeId} rootId={node.sessionId} groupId={undefined} />} />
         {/* What the user is in the middle of comes first: the work that reaches across projects, then the directory. */}

@@ -683,8 +683,15 @@ export class Workspace {
    */
   async setPinned(kind: PinKind, id: string, on: boolean): Promise<void> {
     if (!on) {
+      const view = kind === 'session' ? await this.view() : null;
       const removed = await this.db.transaction(async (tx) => {
-        const ids = kind === 'session' ? subtreeIds(id, await tx.listLinks()) : [id];
+        let ids = [id];
+        if (view) {
+          const links = [...await tx.listLinks(), ...view.links];
+          const workstreams = [...await tx.listWorkstreams(), ...view.workstreams];
+          const members = workstreams.filter((w) => w.sessionIds[0] === id).flatMap((w) => w.sessionIds);
+          ids = [...new Set([id, ...members].flatMap((member) => subtreeIds(member, links)))];
+        }
         return this.takePinsOff(tx, ids.map((each) => ({ kind, id: each })));
       });
       if (removed) this.pinsChanged(true);

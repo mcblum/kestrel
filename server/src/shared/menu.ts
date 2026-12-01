@@ -309,6 +309,7 @@ export type MenuTarget =
       /** The unread sessions its Mark as read marks: itself and what is drawn under it (shared/read-along.ts). */
       unreadAlong?: readonly string[];
       pinned?: boolean;
+      nestedInPinned?: boolean;
       /** False where nothing can show a folder (the browser build): only Copy path is offered. */
       canReveal?: boolean;
       /** The workstream it is in, which it can be taken out of. */
@@ -526,7 +527,7 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
         item.openNewTab({ kind: 'session', id: target.sessionId }),
         // A workstream's row and tab stand for its lead, so they open this menu: its page is reached from here too (Matt, 2026-11-22).
         ...(target.workstream ? [{ id: 'open-workstream', label: 'Open workstream page', action: { type: 'open-workstream', workstreamId: target.workstream.id } as MenuAction }] : []),
-        ...pinItem('session', target.sessionId, target.pinned),
+        ...(target.nestedInPinned && target.pinned ? [] : pinItem('session', target.sessionId, target.pinned)),
         ...sessionReadItems(target),
         { id: 'rename', label: 'Rename', action: { type: 'rename', kind: 'session', id: target.sessionId }, separatorBefore: true },
         { id: 'tag', label: 'Tag…', action: { type: 'tag-session', sessionId: target.sessionId } },

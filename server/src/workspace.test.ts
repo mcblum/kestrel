@@ -1043,6 +1043,21 @@ describe.each([
       expect((await db.listPins()).map((p) => p.id)).toEqual(['other']);
     });
 
+    test('unpinning a lead pinned before its workstream existed clears member and nested pins', async () => {
+      await add('o', 'bellbird');
+      await add('unrelated', 'bellbird');
+      await ws.setPinned('session', 'o', true);
+      const { children, workstream } = await ws.delegate('o', [{ projectId: 'platform', brief: 'Across projects' }]);
+      expect(workstream?.sessionIds[0]).toBe('o');
+      const child = children[0]!.id;
+      const nested = (await ws.delegate(child, [{ projectId: 'platform', brief: 'Nested' }])).children[0]!.id;
+      const transferred = await ws.handoff(child, { projectId: 'bellbird', summary: 'Transferred' });
+      await ws.addBackToWorkstream(workstream!.id, transferred.id, 3);
+      for (const id of [child, nested, transferred.id, 'unrelated']) await ws.setPinned('session', id, true);
+      await ws.setPinned('session', 'o', false);
+      expect((await db.listPins()).map((p) => p.id)).toEqual(['unrelated']);
+    });
+
     test('pinning refuses an unknown item and unpinning one not pinned changes nothing', async () => {
       let changes = 0;
       ws.onChange(() => changes++);

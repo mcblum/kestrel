@@ -156,6 +156,13 @@ describe('delegation entries', () => {
     expect(sidebarMenu({ kind: 'session', sessionId: 's', running: false, groupId: null, groups: [], projects: [] }).find((m) => m.id === 'move-project')).toMatchObject({ disabled: true });
   });
 
+  it('keeps Unpin on a pinned session itself and omits it on a session nested under another pin', () => {
+    const target = { kind: 'session' as const, sessionId: 'child', running: false, groupId: null, groups: [] };
+    expect(labels(sidebarMenu({ ...target, pinned: true }))).toContain('Unpin');
+    expect(labels(sidebarMenu({ ...target, pinned: true, nestedInPinned: true }))).not.toContain('Unpin');
+    expect(labels(sidebarMenu({ ...target, pinned: false, nestedInPinned: true }))).toContain('Pin');
+  });
+
   it('offers Pin or Unpin on a session and a group beside Open in new tab; a project pins from its card', () => {
     const session = sidebarMenu({ kind: 'session', sessionId: 's', running: false, groupId: null, groups: [], pinned: false });
     expect(labels(session).slice(0, 3)).toEqual(['Open in new tab', 'Pin', 'Rename']);
