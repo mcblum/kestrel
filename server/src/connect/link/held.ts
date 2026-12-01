@@ -757,6 +757,20 @@ export class HeldConversations {
     }
   }
 
+  async forget(): Promise<void> {
+    await this.loaded;
+    await this.runner.passEnded();
+    await this.delivering;
+    this.q = EMPTY_QUEUE;
+    this.usage = null;
+    this.problem = null;
+    this.lastUploadAt = null;
+    this.toSend = 0;
+    this.toSendToldAt = -Infinity;
+    this.headsRefused = false;
+    await this.save();
+  }
+
   async close(): Promise<void> {
     for (const off of this.unsubscribe) off();
     await this.runner.close();

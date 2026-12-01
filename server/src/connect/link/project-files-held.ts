@@ -50,6 +50,7 @@ function entries(dir: string): string[] {
 }
 
 export class HeldProjectFiles {
+  private generation = 0;
   constructor(private readonly deps: HeldFilesDeps) {}
 
   dir(machineId: string, projectId: string): string {
@@ -72,6 +73,7 @@ export class HeldProjectFiles {
    * have or that do not match, are left out; with the link down, only what is here already.
    */
   async read(there: MaterialThere, only?: ReadonlySet<string>): Promise<FilesHere> {
+    const generation = this.generation;
     const dir = this.dir(there.machine.id, there.projectId);
     const listed = there.material.files.filter((f) => !f.withheld && f.sha256);
     const wanted = only ? listed.filter((f) => only.has(f.id)) : listed;
@@ -80,9 +82,11 @@ export class HeldProjectFiles {
     for (const entry of entries(dir)) if (!names.has(entry)) rmSync(join(dir, entry), { recursive: true, force: true });
     const missing: HeldFile[] = [];
     for (const file of wanted) if (!(await this.here(join(dir, file.name), file))) missing.push(file);
+    if (generation !== this.generation) return { dir, names: [] };
     const api = this.deps.api();
     const key = this.deps.key();
     if (missing.length > 0 && api && key && there.material.filesHeld) await this.fetch(api, key, there, dir, missing);
+    if (generation !== this.generation) return { dir, names: [] };
     const present = new Set(entries(dir));
     return { dir, names: wanted.filter((f) => present.has(f.name)).map((f) => f.name) };
   }
@@ -105,6 +109,11 @@ export class HeldProjectFiles {
         // Not something this account's key opens, or not written: left out.
       }
     }
+  }
+
+  forget(): void {
+    this.generation++;
+    this.prune(new Set());
   }
 
   /** The folders of computers' projects no longer listed go (`keep` is the folders still wanted). Signed out: `keep` empty. */

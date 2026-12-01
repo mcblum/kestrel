@@ -71,6 +71,71 @@ describe('sign-in state', () => {
     expect(vault.current().tokens?.accessToken).toBe('access-1');
   });
 
+  test('adds a second browser sign-in, preserves the first identity, and restores the selected account after restart', async () => {
+    const old = signedIn();
+    const { connect, identity, listener, vault, settings, service } = setup({ vault: old });
+    await connect.start();
+    const first = connect.view().accounts![0]!;
+    expect(first).toMatchObject({ email: 'person@example.com', active: true });
+    identity.subject = 'sub-2';
+    identity.email = 'other@example.com';
+    await connect.signIn(true);
+    expect(connect.view()).toMatchObject({ account: { email: first.email }, accountSignIn: { url: expect.any(String) } });
+    listener.complete({ code: 'good-code' });
+    await flush();
+    const second = connect.view().accounts![0]!;
+    expect(second).toMatchObject({ email: 'other@example.com', active: true });
+    expect(vault.current().accounts?.[0]?.data.tokens).toEqual(old.tokens);
+    await connect.selectAccount(first.id);
+    expect(vault.current().tokens).toEqual(old.tokens);
+    await connect.close();
+    const restarted = new KestrelConnect({ vault, identity, service, settings, computerName: 'Desk' });
+    await restarted.start();
+    expect(restarted.view().accounts).toMatchObject([{ id: first.id, active: true }, { id: second.id, active: false }]);
+    await restarted.signOut();
+    expect(restarted.view().accounts).toMatchObject([{ id: second.id, active: false }]);
+    await restarted.selectAccount(second.id);
+    expect(restarted.view().account).toEqual({ state: 'signed-in', email: second.email });
+    await restarted.close();
+  });
+
+  test('a failed account refresh keeps the current identity and marks the saved account expired', async () => {
+    const expired = tokensFor(2, Date.now() - 400_000, 'sub-2', 'other@example.com');
+    const id = JSON.stringify(['', expired.subject]);
+    const { connect, identity, vault } = setup({ vault: {
+      ...signedIn(), accounts: [{ id, email: expired.email, data: { tokens: expired, device: null } }],
+    } });
+    await connect.start();
+    identity.failRefresh = 'ended';
+    await expect(connect.selectAccount(id)).rejects.toThrow();
+    expect(connect.view()).toMatchObject({
+      account: { email: 'person@example.com' },
+      accountSwitching: false,
+      accounts: [{ active: true }, { expired: true, active: false }],
+    });
+    expect(vault.current().accounts?.[0]?.data.tokens).toBeNull();
+    await connect.close();
+  });
+
+  test('a refresh started on the outgoing account cannot overwrite the incoming credentials', async () => {
+    const other = tokensFor(2, Date.now(), 'sub-2', 'other@example.com');
+    const id = JSON.stringify(['', other.subject]);
+    const { connect, identity, vault } = setup({ vault: {
+      ...signedIn(), accounts: [{ id, email: other.email, data: { tokens: other, device: null } }],
+    } });
+    await connect.start();
+    let renew!: (tokens: ReturnType<typeof tokensFor>) => void;
+    const renewal = new Promise<ReturnType<typeof tokensFor>>((resolve) => { renew = resolve; });
+    vi.spyOn(identity, 'refresh').mockReturnValueOnce(renewal);
+    const stale = connect.accessToken(true).catch((error: unknown) => error);
+    const switching = connect.selectAccount(id);
+    renew(tokensFor(3, Date.now()));
+    await switching;
+    expect(await stale).toBeInstanceOf(Error);
+    expect(vault.current().tokens).toEqual(other);
+    await connect.close();
+  });
+
   test('a refused sign-in ends signed out with the reason', async () => {
     const { connect, listener, vault } = setup();
     await connect.start();

@@ -336,11 +336,14 @@ export class ArrangementSync {
     this.sent = { scope, fields };
   }
 
-  /** Signed out, or another account: nothing here is forgotten (the arrangement is this computer's too); the next account reads afresh. */
+  /** Discard the remote book. Changes already applied to this computer's tables are local state. */
   async forget(): Promise<void> {
     await this.runner.passEnded();
     this.sent = null;
     this.mark = null;
+    this.rereadOwed = false;
+    this.refused = false;
+    await this.deps.source.home.saveBook({});
   }
 
   async close(): Promise<void> {

@@ -188,6 +188,14 @@ export class PushNotices {
     await this.runner.settled();
   }
 
+  async forget(): Promise<void> {
+    await this.runner.passEnded();
+    this.phones = null;
+    this.seen = NOTHING_SEEN;
+    this.problem = null;
+    this.lastSentAt = null;
+  }
+
   close(): void {
     this.off();
     void this.runner.close();

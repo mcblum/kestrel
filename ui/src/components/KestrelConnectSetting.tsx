@@ -17,11 +17,12 @@ import { JoinRequestCard, untilText } from './JoinRequestCard.tsx';
 
 function Account({ view }: { view: ConnectView }) {
   const { account } = view;
-  if (account.state === 'signing-in')
+  const pending = view.accountSignIn ?? (account.state === 'signing-in' ? account : null);
+  if (pending && account.state !== 'signed-in')
     return (
       <div className="sign-in" role="status">
         <p className="sign-in-note">
-          Finish signing in in your browser. <a href={account.url} target="_blank" rel="noreferrer">Open the sign-in page <ExternalLink aria-hidden /></a>
+          Finish signing in in your browser. <a href={pending.url} target="_blank" rel="noreferrer">Open the sign-in page <ExternalLink aria-hidden /></a>
         </p>
         <button type="button" className="secondary-button small" onClick={() => void connectActions.cancelSignIn()}>
           Cancel
@@ -32,19 +33,24 @@ function Account({ view }: { view: ConnectView }) {
     return (
       <div className="sign-in">
         <p className="sign-in-note">Signed in as {account.email}</p>
-        <button type="button" className="secondary-button small" onClick={() => void connectActions.signOut()}>
+        <button type="button" className="secondary-button small" disabled={view.accountSwitching} onClick={() => {
+          if (window.confirm(`Sign out of ${account.email}? Your other saved accounts stay on this computer.`)) void connectActions.signOut();
+        }}>
           <LogOut aria-hidden /> Sign out
         </button>
       </div>
     );
+  const reason = account.state === 'signed-out' ? account.reason : null;
   return (
     <div className="sign-in">
-      <p className="sign-in-note" role={account.reason ? 'alert' : undefined}>
-        {account.reason ? `Signed out: ${account.reason}` : 'Signed out'}
+      <p className="sign-in-note" role={reason ? 'alert' : undefined}>
+        {reason ? `Signed out: ${reason}` : 'Signed out'}
       </p>
-      <button type="button" className="secondary-button small" onClick={() => void connectActions.signIn()}>
-        <LogIn aria-hidden /> Sign in
-      </button>
+      {view.accounts?.length ? <p className="sign-in-note">Choose a saved account from the sidebar to sign in.</p> : (
+        <button type="button" className="secondary-button small" onClick={() => void connectActions.signIn()}>
+          <LogIn aria-hidden /> Sign in
+        </button>
+      )}
     </div>
   );
 }

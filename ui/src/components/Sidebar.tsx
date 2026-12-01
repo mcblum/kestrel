@@ -1,3 +1,4 @@
+import { SidebarAccount } from './SidebarAccount.tsx';
 import { bindingFor, formatBinding } from '@kestrel/server/shortcuts';
 import { TicketsLink } from './TicketsLink.tsx';
 import { isMac, useShortcuts } from '../shortcuts.ts';
@@ -955,10 +956,13 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
       </nav>
       <StatusArea />
       <UpdateNotice />
-      <button className={`side-link settings-link${route?.view.kind === 'settings' ? ' active' : ''}`} {...opener((newTab) => openView({ kind: 'settings' }, newTab))}>
-        <Settings aria-hidden /> Settings…
-        <SetupLeft />
-      </button>
+      <div className="sidebar-account-footer">
+        <SidebarAccount />
+        <button aria-label="Settings" title="Settings" className={`side-link settings-link${route?.view.kind === 'settings' ? ' active' : ''}`} {...opener((newTab) => openView({ kind: 'settings' }, newTab))}>
+          <Settings aria-hidden />
+          <SetupLeft />
+        </button>
+      </div>
       <ResizeHandle />
       <HoverCardHost />
     </aside>

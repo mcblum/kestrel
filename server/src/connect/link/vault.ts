@@ -21,6 +21,8 @@ export interface StoredTokens {
   /** The account (the token's `sub`) and its address. */
   subject: string;
   email: string;
+  issuer?: string;
+  nickname?: string;
 }
 
 /** This computer as a device of one account: the service's id and its own identity keys (PEM). */
@@ -33,7 +35,17 @@ export interface StoredDevice {
   agreement: { publicKey: string; privateKey: string };
 }
 
+export interface SavedAccount {
+  id: string;
+  email: string;
+  nickname?: string;
+  data: Omit<VaultData, 'accounts'>;
+}
+
 export interface VaultData {
+  accounts?: SavedAccount[];
+  enabled?: boolean;
+  deviceAccount?: string;
   tokens: StoredTokens | null;
   device: StoredDevice | null;
   /** Part B's phones paired with this computer: read only to be deleted (protocol 3 has no pairing). */
@@ -59,7 +71,15 @@ const FORMAT = 1;
 function asVaultData(raw: unknown): VaultData {
   if (typeof raw !== 'object' || raw === null) return EMPTY_VAULT;
   const data = raw as Partial<VaultData>;
-  return { tokens: data.tokens ?? null, device: data.device ?? null, ...(data.paired !== undefined ? { paired: data.paired } : {}), ...(data.keys !== undefined ? { keys: data.keys } : {}), ...(typeof data.keysPut === 'string' ? { keysPut: data.keysPut } : {}) };
+  const accounts = Array.isArray(data.accounts)
+    ? data.accounts.filter((entry) => typeof entry?.id === 'string' && typeof entry.email === 'string' && entry.data && typeof entry.data === 'object')
+      .map(({ id, email, nickname, data: saved }) => ({ id, email, ...(typeof nickname === 'string' ? { nickname } : {}), data: readAccountData(saved) }))
+    : undefined;
+  return { ...readAccountData(data), ...(accounts ? { accounts } : {}) };
+}
+
+function readAccountData(data: Partial<VaultData>): Omit<VaultData, 'accounts'> {
+  return { ...(typeof data.deviceAccount === 'string' ? { deviceAccount: data.deviceAccount } : {}), ...(typeof data.enabled === 'boolean' ? { enabled: data.enabled } : {}), tokens: data.tokens ?? null, device: data.device ?? null, ...(data.paired !== undefined ? { paired: data.paired } : {}), ...(data.keys !== undefined ? { keys: data.keys } : {}), ...(typeof data.keysPut === 'string' ? { keysPut: data.keysPut } : {}) };
 }
 
 export function writeAtomically(path: string, bytes: Buffer): void {

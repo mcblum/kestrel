@@ -11,7 +11,7 @@ import { AccountJoin } from './join.ts';
 import { asJoinRequest, JoinApi, type ServiceDevice } from './join-api.ts';
 import { Refused } from '../../refused.ts';
 import type { SettingStore } from '../../suggestions/prefs.ts';
-import { SignInEnded, type AuthorizationRequest, type DeviceAuthorization, type IdentityProvider } from './identity.ts';
+import { SignInEnded, tokenIssuer, type AuthorizationRequest, type DeviceAuthorization, type IdentityProvider } from './identity.ts';
 import { pollDeviceGrant, promptOf, type DeviceSignInPrompt } from './device-sign-in.ts';
 import type { KestrelKind } from '../../shared/host-kind.ts';
 import { listenForCallback, type LoopbackCallback } from './loopback.ts';
@@ -23,7 +23,7 @@ import { PushApi } from './push-api.ts';
 import { PushNotices, type PushSource } from './push.ts';
 import { DEFAULT_HELD_PREFS, HeldConversations, type HeldPrefs, type HeldSource } from './held.ts';
 import type { QueueStore } from './held-queue.ts';
-import type { StoredDevice, StoredTokens, Vault, VaultData } from './vault.ts';
+import type { SavedAccount, StoredDevice, StoredTokens, Vault, VaultData } from './vault.ts';
 import { SetupRecords } from './setup-records.ts';
 import type { PublishedGit } from '../../shared/node-commands.ts';
 import type { DeskOps } from '../dispatcher.ts';
@@ -164,12 +164,27 @@ function nameOrRefuse(text: string): string | null {
 
 const NO_HELD: ConnectHeld = { ...DEFAULT_HELD_PREFS, problem: null, usage: null, lastUploadAt: null, toSend: 0 };
 
+const accountId = (tokens: StoredTokens): string => JSON.stringify([tokenIssuer(tokens), tokens.subject]);
+
+function savedAccount(data: VaultData): SavedAccount | null {
+  const { accounts: _accounts, tokens, ...rest } = data;
+  return tokens ? { id: accountId(tokens), email: tokens.email, ...(tokens.nickname ? { nickname: tokens.nickname } : {}), data: { ...rest, tokens } } : null;
+}
+
 export class KestrelConnect {
   /** Where its background passes register (background/registry.ts): the server's, or one of its own. */
   readonly background: Background;
   /** What its listeners set going (a frame, the link coming up), tracked so a test can wait it out. */
   private readonly inflight: Inflight;
   private data: VaultData = { tokens: null, device: null };
+  private switching = false;
+  private blocked = false;
+  private switchingView: ConnectView | null = null;
+  private readonly accountRequests = new Set<Promise<unknown>>();
+  private accountError: string | null = null;
+  private signInStarting = false;
+  private generation = 0;
+  private viewRevision = 0;
   private enabled = false;
   private heldPrefs: HeldPrefs = DEFAULT_HELD_PREFS;
   private given: GivenName = { name: null, unsent: false };
@@ -185,6 +200,7 @@ export class KestrelConnect {
   /** Why the recovery words may not be shown or typed here (a worker node), or null. */
   private readonly wordsRefusal: string | null;
   private refreshing: Promise<StoredTokens> | null = null;
+  private expiry: Promise<void> | null = null;
   private registering: Promise<string> | null = null;
   private readonly listeners = new Set<(view: ConnectView) => void>();
   private writes: Promise<unknown> = Promise.resolve();
@@ -429,7 +445,11 @@ export class KestrelConnect {
       },
       // Answers to this computer's own calls go to the caller, the rest to the channel (caller.ts).
       frame: (text) => this.inflight.track(routeFrame(text, this.myDevice()?.id ?? null, this.caller) && this.channel.receive(text), 'could not take a frame'),
-      signedOut: (reason) => this.inflight.track(this.endSignIn(`the sign-in expired or was ended (${reason}). Sign in again.`), 'could not end the sign-in'),
+      signedOut: (reason) => {
+        this.expiry ??= this.endSignIn(`the sign-in expired or was ended (${reason}). Sign in again.`)
+          .catch((error: unknown) => console.error(`[kestrel] could not end the sign-in: ${message(error)}`))
+          .finally(() => (this.expiry = null));
+      },
       deviceGone: () => this.inflight.track(this.dropRemoved(), 'could not drop this removed device'),
       now: deps.now,
       random: deps.random,
@@ -481,9 +501,19 @@ export class KestrelConnect {
 
   /** One call to the service as this computer's device (signedIn). */
   private call(): ServiceCall {
+    const generation = this.generation;
+    const check = () => {
+      if (this.blocked || generation !== this.generation) throw new SignInEnded('The Connect account changed.');
+    };
     return async (method: ServiceMethod, path: string, body?: unknown) => {
+      check();
       const deviceId = await this.deviceId();
-      return this.signedIn((token) => this.deps.service.call(token, deviceId, method, path, body));
+      const result = await this.signedIn((token) => {
+        check();
+        return this.deps.service.call(token, deviceId, method, path, body);
+      });
+      check();
+      return result;
     };
   }
 
@@ -595,7 +625,7 @@ export class KestrelConnect {
     }
     this.given = givenOf(await this.deps.settings.getSetting(COMPUTER_NAME_KEY).catch(() => null));
     const prefs = prefsOf(await this.deps.settings.getSetting(CONNECT_PREFS_KEY).catch(() => null));
-    this.enabled = prefs.enabled;
+    this.enabled = this.data.enabled ?? prefs.enabled;
     this.heldPrefs = prefs.held;
     const tokens = this.data.tokens;
     this.account = tokens ? { state: 'signed-in', email: tokens.email } : { state: 'signed-out', reason: null };
@@ -604,6 +634,7 @@ export class KestrelConnect {
   }
 
   view(): ConnectView {
+    if (this.switchingView) return this.switchingView;
     const link: ConnectLink = this.link.link;
     const connected = link.state === 'connected';
     const members = new Set(this.keys.memberIds());
@@ -612,6 +643,17 @@ export class KestrelConnect {
     return {
       enabled: this.enabled,
       account: this.account,
+      ...(this.kind === 'app' ? {
+        accountRevision: this.viewRevision,
+        accounts: this.accounts().map(({ id, email, nickname, data }) => ({
+          id, email, ...(nickname ? { nickname } : {}),
+          active: this.data.tokens !== null && id === accountId(this.data.tokens),
+          expired: data.tokens === null,
+        })),
+        accountSwitching: this.switching,
+        accountError: this.accountError,
+        ...(this.signInUnderWay ? { accountSignIn: { url: this.signInUnderWay.request.url } } : {}),
+      } : {}),
       link: this.deps.unavailable ? CONNECT_OFF : link,
       storage: this.deps.vault.storage,
       computerName: this.name(),
@@ -634,13 +676,15 @@ export class KestrelConnect {
   }
 
   private changed(): void {
+    if (this.blocked) return;
+    this.viewRevision++;
     const view = this.view();
     for (const listener of this.listeners) listener(view);
   }
 
   /** Starts or stops the link to match the switch and the sign-in. */
   private follow(): void {
-    const should = !this.deps.unavailable && this.enabled && this.account.state === 'signed-in';
+    const should = !this.blocked && !this.deps.unavailable && this.enabled && this.account.state === 'signed-in';
     if (should) this.link.start();
     else if (this.link.link.state !== 'off') this.link.stop();
   }
@@ -654,7 +698,8 @@ export class KestrelConnect {
 
   async setEnabled(enabled: boolean): Promise<ConnectView> {
     if (this.deps.unavailable) throw new Refused(this.deps.unavailable);
-    await this.savePrefs(enabled, this.heldPrefs);
+    if (this.kind === 'app' && this.data.tokens) await this.save({ ...this.data, enabled });
+    else await this.savePrefs(enabled, this.heldPrefs);
     this.enabled = enabled;
     // Off and on again registers this computer afresh: removed no longer applies.
     if (enabled) this.removedFromAccount = false;
@@ -768,25 +813,31 @@ export class KestrelConnect {
   }
 
   /** Begins a sign-in: the browser is sent to the returned address and comes back to a loopback listener. */
-  async signIn(): Promise<{ url: string }> {
+  async signIn(addAccount = false, email?: string): Promise<{ url: string }> {
     if (this.deps.unavailable) throw new Refused(this.deps.unavailable);
     if (CONNECT_SIGN_IN[this.kind].grant !== 'loopback') throw new Refused('A worker node has no browser. Sign it in from its terminal with "kestrel node join".');
-    if (this.account.state === 'signed-in') throw new Refused(`Already signed in as ${this.account.email}. Sign out first to use another account.`);
+    if (!addAccount && this.account.state === 'signed-in') throw new Refused(`Already signed in as ${this.account.email}. Sign out first to use another account.`);
     if (this.signInUnderWay) return { url: this.signInUnderWay.request.url };
+    if (this.switching || this.signInStarting) throw new Refused('A Connect account change is already under way.');
+    this.signInStarting = true;
+    this.accountError = null;
     let callback: LoopbackCallback | null = null;
     let request: AuthorizationRequest;
     try {
       let state: string | null = null;
       callback = await (this.deps.listen ?? listenForCallback)(() => state);
-      request = await this.deps.identity.authorize(callback.redirectUri);
+      request = await this.deps.identity.authorize(callback.redirectUri, addAccount, email);
       state = request.state;
     } catch (error) {
       callback?.close();
       throw new Refused(`Kestrel Connect could not be reached to sign in: ${message(error)}`);
     }
+    finally {
+      this.signInStarting = false;
+    }
     const underWay = { callback, request };
     this.signInUnderWay = underWay;
-    this.account = { state: 'signing-in', url: request.url };
+    if (!this.data.tokens) this.account = { state: 'signing-in', url: request.url };
     this.changed();
     void callback.result.then((result) => this.finishSignIn(underWay, result));
     return { url: request.url };
@@ -801,7 +852,8 @@ export class KestrelConnect {
       await this.adopt(tokens);
     } catch (error) {
       if (this.signInUnderWay !== underWay) return;
-      this.account = { state: 'signed-out', reason: message(error) };
+      this.accountError = message(error);
+      if (!this.data.tokens) this.account = { state: 'signed-out', reason: this.accountError };
     } finally {
       if (this.signInUnderWay === underWay) this.signInUnderWay = null;
     }
@@ -811,6 +863,13 @@ export class KestrelConnect {
 
   /** The sign-in's tokens are this computer's: kept in the protected store, with its device when the account is the same. */
   private async adopt(tokens: StoredTokens): Promise<void> {
+    if (this.kind === 'app') {
+      const saved = this.accounts().find((entry) => entry.id === accountId(tokens));
+      const legacy = !this.data.tokens && this.data.deviceAccount === accountId(tokens) ? this.data.device : null;
+      const next = { ...(saved?.data ?? { device: legacy }), tokens, enabled: saved?.data.enabled ?? (!this.data.tokens && this.enabled) };
+      await this.changeAccount(next);
+      return;
+    }
     const device = this.data.device?.subject === tokens.subject ? this.data.device : null;
     await this.save({ ...this.data, tokens, device });
     this.account = { state: 'signed-in', email: tokens.email };
@@ -854,6 +913,7 @@ export class KestrelConnect {
   }
 
   cancelSignIn(): void {
+    if (this.switching) return;
     const device = this.deviceSignIn;
     const underWay = this.signInUnderWay;
     if (!underWay && !device) return;
@@ -861,7 +921,7 @@ export class KestrelConnect {
     device?.abort.abort();
     this.signInUnderWay = null;
     underWay?.callback.close();
-    this.account = { state: 'signed-out', reason: null };
+    if (!this.data.tokens) this.account = { state: 'signed-out', reason: null };
     this.changed();
   }
 
@@ -892,25 +952,128 @@ export class KestrelConnect {
     this.changed();
   }
 
-  async signOut(): Promise<ConnectView> {
-    this.cancelSignIn();
-    const tokens = this.data.tokens;
-    this.link.stop();
+  private accounts(): SavedAccount[] {
+    const current = savedAccount(this.data);
+    const others = (this.data.accounts ?? []).filter((entry) => entry.id !== current?.id);
+    return current ? [current, ...others] : others;
+  }
+
+  assertAccountStable(): void {
+    if (this.switching) throw new Refused('A Connect account change is already under way.');
+  }
+
+  async accountRequest<T>(run: () => Promise<T>): Promise<T> {
+    this.assertAccountStable();
+    const request = run();
+    this.accountRequests.add(request);
+    try {
+      return await request;
+    } finally {
+      this.accountRequests.delete(request);
+    }
+  }
+
+  async selectAccount(id: string): Promise<ConnectView> {
+    if (this.kind !== 'app') throw new Refused('Account switching is available on desktop.');
+    this.assertAccountStable();
+    if (this.signInUnderWay || this.signInStarting) throw new Refused('Finish or cancel the browser sign-in first.');
+    const selected = this.accounts().find((entry) => entry.id === id);
+    if (!selected?.data.tokens) throw new Refused('Sign in to this account again.');
+    if (this.data.tokens && accountId(this.data.tokens) === id) return this.view();
+    try {
+      await this.changeAccount(selected.data, { verify: true });
+    } catch (error) {
+      throw new Refused(message(error));
+    }
+    return this.view();
+  }
+
+  private async changeAccount(next: Omit<VaultData, 'accounts'>, options: { verify?: boolean; forget?: boolean; expired?: string } = {}): Promise<void> {
+    this.assertAccountStable();
+    this.switching = true;
+    this.accountError = null;
+    this.changed();
+    try {
+      if (options.verify && next.tokens) {
+        const previous = next.tokens;
+        try {
+          const tokens = previous.accessExpiresAt - (this.deps.now?.() ?? Date.now()) > FRESH_FOR_MS
+            ? previous
+            : await this.deps.identity.refresh(previous);
+          if (accountId(tokens) !== accountId(previous)) throw new SignInEnded('The sign-in identity changed.');
+          next = { ...next, tokens };
+        } catch (error) {
+          if (error instanceof SignInEnded) {
+            const accounts = (this.data.accounts ?? []).map((entry) => entry.id === accountId(previous) ? { ...entry, data: { ...entry.data, tokens: null } } : entry);
+            await this.save({ ...this.data, accounts });
+          }
+          throw error;
+        }
+      }
+      this.switchingView = this.view();
+      this.blocked = true;
+      this.generation++;
+      this.link.stop();
+      this.dispatcher?.dispatch.close();
+      this.dispatcher = null;
+      await Promise.allSettled([this.refreshing, this.registering, ...this.accountRequests]);
+      // Drain running readers before clearing the remote database rows.
+      await this.inflight.settled();
+      await this.clearAccountView();
+      const current = savedAccount(this.data);
+      const selected = savedAccount(next);
+      const accounts = this.accounts().flatMap((entry) => {
+        if (entry.id === current?.id) entry = { ...entry, data: { ...entry.data, enabled: this.enabled } };
+        if (entry.id === selected?.id || (entry.id === current?.id && options.forget)) return [];
+        return entry.id === current?.id && options.expired ? [{ ...entry, data: { ...entry.data, tokens: null } }] : [entry];
+      });
+      await this.writes;
+      const data = { ...next, accounts };
+      await this.deps.vault.write(data);
+      this.data = data;
+      if (next.tokens && next.enabled !== undefined) this.enabled = next.enabled;
+      this.account = next.tokens ? { state: 'signed-in', email: next.tokens.email } : { state: 'signed-out', reason: options.expired ?? null };
+    } catch (error) {
+      this.accountError = message(error);
+      throw error;
+    } finally {
+      this.switchingView = null;
+      this.blocked = false;
+      this.switching = false;
+      this.follow();
+      this.changed();
+    }
+  }
+
+  private async clearAccountView(): Promise<void> {
+    await this.keys.settled();
     this.keys.reset();
     this.join.reset();
     this.setup?.reset();
+    this.remote.reset();
     await this.seen?.forget();
     await this.arrangement?.forget();
     await this.offers?.forget();
     await this.replica?.forget();
     await this.projects?.forget();
     // Signed out: nothing of the account stays, other computers' files included.
-    this.projectFiles?.prune(new Set());
-    // The device keys stay: signing in again to the same account keeps this computer's identity.
-    await this.save({ ...this.data, tokens: null });
-    this.account = { state: 'signed-out', reason: null };
+    this.projectFiles?.forget();
+    await this.held?.forget();
+    await this.push?.forget();
+    for (const device of this.accountDevices) this.values?.dropDevice(device.id);
+    this.accountDevices = [];
+    this.removedHere.clear();
     this.removedFromAccount = false;
-    this.changed();
+    this.nameProblem = null;
+  }
+
+  async signOut(): Promise<ConnectView> {
+    if (this.signInStarting) throw new Refused('A browser sign-in is starting.');
+    this.assertAccountStable();
+    this.cancelSignIn();
+    const tokens = this.data.tokens;
+    const { accounts: _accounts, ...current } = this.data;
+    await this.changeAccount({ ...current, ...(tokens ? { deviceAccount: accountId(tokens) } : {}), enabled: this.enabled, tokens: null }, { forget: true });
     if (tokens) void this.deps.identity.revoke(tokens).catch(() => undefined);
     return this.view();
   }
@@ -936,14 +1099,15 @@ export class KestrelConnect {
   }
 
   private async endSignIn(reason: string): Promise<void> {
-    this.link.stop();
-    await this.save({ ...this.data, tokens: null });
-    this.account = { state: 'signed-out', reason };
-    this.changed();
+    if (this.switching) return;
+    const { accounts: _accounts, ...current } = this.data;
+    await this.changeAccount({ ...current, enabled: this.enabled, tokens: null }, { expired: reason });
   }
 
   /** A current access token, renewed when it is about to expire or when `fresh`. */
   async accessToken(fresh = false, goodFor = FRESH_FOR_MS): Promise<string> {
+    if (this.blocked) throw new SignInEnded('The Connect account changed.');
+    const generation = this.generation;
     const tokens = this.data.tokens;
     if (!tokens) throw new SignInEnded('Nobody is signed in.');
     const now = this.deps.now?.() ?? Date.now();
@@ -951,7 +1115,9 @@ export class KestrelConnect {
     this.refreshing ??= (async () => {
       try {
         const renewed = await this.deps.identity.refresh(tokens);
-        await this.save({ ...this.data, tokens: renewed });
+        if (accountId(renewed) !== accountId(tokens)) throw new SignInEnded('The sign-in identity changed.');
+        if (this.data.tokens === tokens) await this.save({ ...this.data, tokens: renewed });
+        if (generation !== this.generation) throw new SignInEnded('The Connect account changed.');
         return renewed;
       } finally {
         this.refreshing = null;
@@ -962,6 +1128,8 @@ export class KestrelConnect {
 
   /** This computer's id on the signed-in account, registering it (with new keys) the first time. */
   async deviceId(): Promise<string> {
+    if (this.blocked) throw new SignInEnded('The Connect account changed.');
+    const generation = this.generation;
     const tokens = this.data.tokens;
     if (!tokens) throw new SignInEnded('Nobody is signed in.');
     const device = this.data.device;
@@ -976,10 +1144,11 @@ export class KestrelConnect {
           await this.offers?.forget();
           await this.replica?.forget();
           await this.projects?.forget();
-          this.projectFiles?.prune(new Set());
+          this.projectFiles?.forget();
         }
         const identity = { signing: keys.signing, agreement: keys.agreement };
         const registered = await this.signedIn((token) => this.deps.service.registerDevice(token, this.name(), deviceKindFor(this.kind), publicIdentity(identity)));
+        if (generation !== this.generation) throw new SignInEnded('The Connect account changed.');
         const stored: StoredDevice = { subject: tokens.subject, id: registered.id, name: registered.name, signing: keys.signing, agreement: keys.agreement };
         await this.save({ ...this.data, device: stored, keysPut: stored.id });
         // The service has the name now: it was given at registration.
@@ -1151,6 +1320,7 @@ export class KestrelConnect {
 
   async close(): Promise<void> {
     this.cancelSignIn();
+    await this.expiry;
     this.link.stop();
     this.caller.close();
     this.dispatcher?.dispatch.close();

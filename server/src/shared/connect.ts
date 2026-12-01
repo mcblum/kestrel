@@ -143,7 +143,20 @@ export interface ConnectPush {
 
 export const NO_PUSH: ConnectPush = { phones: [], problem: null, lastSentAt: null };
 
+export interface ConnectAccountChoice {
+  id: string;
+  email: string;
+  nickname?: string;
+  active: boolean;
+  expired: boolean;
+}
+
 export interface ConnectView {
+  accounts?: ConnectAccountChoice[];
+  accountRevision?: number;
+  accountSwitching?: boolean;
+  accountSignIn?: { url: string };
+  accountError?: string | null;
   /** The one switch; off by default. */
   enabled: boolean;
   account: ConnectAccount;

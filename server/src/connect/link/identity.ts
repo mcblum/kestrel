@@ -37,7 +37,7 @@ export type DevicePoll = { state: 'signed-in'; tokens: StoredTokens } | { state:
 
 export interface IdentityProvider {
   /** Where the browser goes to sign in, with a fresh state and PKCE verifier. */
-  authorize(redirectUri: string): Promise<AuthorizationRequest>;
+  authorize(redirectUri: string, chooseAccount?: boolean, email?: string): Promise<AuthorizationRequest>;
   /** The code the browser came back with, exchanged for tokens. */
   exchange(code: string, request: AuthorizationRequest): Promise<StoredTokens>;
   /** Starts a device authorization grant with a fresh PKCE verifier: an address and a short code for the person. */
@@ -83,6 +83,7 @@ export function jwtClaims(token: string): Record<string, unknown> {
 }
 
 interface Discovery {
+  issuer: string;
   authorization_endpoint: string;
   token_endpoint: string;
   revocation_endpoint?: string;
@@ -126,7 +127,14 @@ export function tokensFrom(answer: TokenAnswer, now: number, previous?: StoredTo
   const email = String(id.email ?? access.email ?? previous?.email ?? '');
   if (!subject) throw new Error('The sign-in service did not say who signed in.');
   const expiresIn = typeof answer.expires_in === 'number' ? answer.expires_in : typeof access.exp === 'number' ? access.exp - now / 1000 : 300;
-  return { accessToken: answer.access_token, refreshToken, idToken, accessExpiresAt: now + expiresIn * 1000, subject, email };
+  const issuer = id.iss ?? access.iss ?? previous?.issuer;
+  const nickname = id.nickname ?? access.nickname ?? previous?.nickname;
+  return { ...(typeof issuer === 'string' ? { issuer } : {}), ...(typeof nickname === 'string' && nickname.trim() ? { nickname } : {}), accessToken: answer.access_token, refreshToken, idToken, accessExpiresAt: now + expiresIn * 1000, subject, email };
+}
+
+export function tokenIssuer(tokens: StoredTokens): string {
+  const issuer = tokens.issuer ?? jwtClaims(tokens.idToken ?? tokens.accessToken).iss;
+  return typeof issuer === 'string' ? issuer : '';
 }
 
 export class OidcProvider implements IdentityProvider {
@@ -145,19 +153,21 @@ export class OidcProvider implements IdentityProvider {
       if (!res.ok) throw new Error(`The sign-in service could not be reached (${res.status}).`);
       const found = (await res.json()) as Partial<Discovery>;
       if (typeof found.authorization_endpoint !== 'string' || typeof found.token_endpoint !== 'string') throw new Error('The sign-in service did not say where to sign in.');
-      return found as Discovery;
+      return { ...found, issuer } as Discovery;
     })();
     // A failure is not kept: the next attempt asks again.
     this.discovery.catch(() => (this.discovery = null));
     return this.discovery;
   }
 
-  async authorize(redirectUri: string): Promise<AuthorizationRequest> {
+  async authorize(redirectUri: string, chooseAccount = false, email?: string): Promise<AuthorizationRequest> {
     const { authorization_endpoint } = await this.endpoints();
     const { verifier, challenge } = pkcePair();
     const state = base64url(randomBytes(16));
     const url = new URL(authorization_endpoint);
     url.search = new URLSearchParams({ client_id: this.clientId, response_type: 'code', scope: SCOPES, redirect_uri: redirectUri, state, code_challenge: challenge, code_challenge_method: 'S256' }).toString();
+    if (chooseAccount) url.searchParams.set('prompt', 'login');
+    if (email) url.searchParams.set('login_hint', email);
     return { url: url.toString(), state, verifier, redirectUri };
   }
 
@@ -206,7 +216,13 @@ export class OidcProvider implements IdentityProvider {
     throw new Error(`Sign-in was refused: ${String(answer.error_description ?? answer.error ?? status)}.`);
   }
 
+  private async checkIssuer(tokens: StoredTokens): Promise<void> {
+    const known = tokenIssuer(tokens).replace(/\/$/, '');
+    if (known && known !== (await this.endpoints()).issuer) throw new SignInEnded('This account belongs to a different sign-in provider.');
+  }
+
   async refresh(tokens: StoredTokens): Promise<StoredTokens> {
+    await this.checkIssuer(tokens);
     const { status, answer } = await this.token({ grant_type: 'refresh_token', refresh_token: tokens.refreshToken });
     // invalid_grant: the sign-in expired or was ended. Anything else may pass, and is tried again.
     if (status === 400 && answer.error === 'invalid_grant') throw new SignInEnded(String(answer.error_description ?? 'The sign-in has expired.'));
@@ -215,6 +231,7 @@ export class OidcProvider implements IdentityProvider {
   }
 
   async revoke(tokens: StoredTokens): Promise<void> {
+    await this.checkIssuer(tokens);
     const { revocation_endpoint } = await this.endpoints();
     if (!revocation_endpoint) return;
     await this.fetcher(revocation_endpoint, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: this.clientId, token: tokens.refreshToken, token_type_hint: 'refresh_token' }).toString(), signal: AbortSignal.timeout(TIMEOUT_MS) });

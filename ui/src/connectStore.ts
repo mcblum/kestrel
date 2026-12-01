@@ -13,8 +13,9 @@ export const CONNECT_PATH = '/api/connect';
 const put = (view: ConnectView | undefined) => {
   if (!view) return;
   const before = appStore.get().connect;
+  if (view.accountRevision !== undefined && before?.accountRevision !== undefined && view.accountRevision < before.accountRevision) return;
   // A device that was not in the account a moment ago and is now: say so.
-  if (before) for (const device of view.devices) if (device.inAccount && !device.here && before.devices.some((d) => d.id === device.id && !d.inAccount)) toasts.show(`${device.name} is in your account`);
+  if (before && before.accounts?.find((account) => account.active)?.id === view.accounts?.find((account) => account.active)?.id) for (const device of view.devices) if (device.inAccount && !device.here && before.devices.some((d) => d.id === device.id && !d.inAccount)) toasts.show(`${device.name} is in your account`);
   setApp({ connect: view });
 };
 
@@ -23,7 +24,10 @@ connectSocket.register({
     if (message.type === 'connect-state') put(message.view as ConnectView);
   },
   // The push on connect may have come before this module was loaded: ask once.
-  opened: () => void call<ConnectView>(CONNECT_PATH).then(put, () => undefined),
+  opened: () => {
+    setApp({ connect: null });
+    void call<ConnectView>(CONNECT_PATH).then(put, () => undefined);
+  },
 });
 
 export const useConnect = (): ConnectView | null => useApp((s) => s.connect);
@@ -35,6 +39,11 @@ export const connectActions = {
     const answer = await act(() => call<{ url: string }>(`${CONNECT_PATH}/sign-in`, { method: 'POST' }));
     if (answer) window.open(answer.url, '_blank', 'noopener');
   },
+  signInFromSidebar: async (email?: string) => {
+    const { url } = await call<{ url: string }>(`${CONNECT_PATH}/sign-in/add`, { method: 'POST', body: JSON.stringify({ email }) });
+    window.open(url, '_blank', 'noopener');
+  },
+  selectAccount: async (id: string) => put(await call<ConnectView>(`${CONNECT_PATH}/accounts/select`, { method: 'POST', body: JSON.stringify({ id }) })),
   cancelSignIn: () => act(() => call(`${CONNECT_PATH}/sign-in`, { method: 'DELETE' })),
   signOut: async () => put(await act(() => call<ConnectView>(`${CONNECT_PATH}/sign-out`, { method: 'POST' }))),
   /** This computer asks again to be let into the account. */

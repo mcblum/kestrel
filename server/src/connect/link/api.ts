@@ -111,12 +111,28 @@ async function valuesRoute(parts: readonly string[], method: string, readBody: R
 export async function connectRoute(parts: readonly string[], method: string, readBody: ReadBody, connect: KestrelConnect, offers?: NodeAnswers): Promise<ConnectAnswer | null> {
   if (parts[1] !== 'connect' || parts.length > 5) return null;
   try {
+    const identityChange = parts[2] === 'sign-in' || parts[2] === 'sign-out' || parts[2] === 'accounts';
+    if (identityChange || (parts.length === 2 && method === 'GET')) return await connectRouteInner(parts, method, readBody, connect, offers);
+    return await connect.accountRequest(() => connectRouteInner(parts, method, readBody, connect, offers));
+  } catch (error) {
+    if (error instanceof Refused) return { status: 409, body: { error: error.message } };
+    throw error;
+  }
+}
+
+async function connectRouteInner(parts: readonly string[], method: string, readBody: ReadBody, connect: KestrelConnect, offers?: NodeAnswers): Promise<ConnectAnswer | null> {
+  try {
     if (parts.length === 2) {
       if (method === 'GET') return { status: 200, body: connect.view() };
       if (method !== 'PATCH') return null;
       const body = await readBody();
       if (typeof body.enabled !== 'boolean') return { status: 400, body: { error: 'enabled must be true or false.' } };
       return { status: 200, body: await connect.setEnabled(body.enabled) };
+    }
+    if (parts[2] === 'accounts' && parts[3] === 'select' && method === 'POST' && parts.length === 4) {
+      const body = await readBody();
+      if (typeof body.id !== 'string') return { status: 400, body: { error: 'An account id is required.' } };
+      return { status: 200, body: await connect.selectAccount(body.id) };
     }
     if (parts[2] === 'recovery' && parts.length === 4 && parts[3] === 'put-away' && method === 'POST') return { status: 200, body: await connect.recoveryPutAway() };
     if (parts[2] === 'join' && method === 'POST') {
@@ -169,7 +185,12 @@ export async function connectRoute(parts: readonly string[], method: string, rea
       if (typeof body.words !== 'string') return { status: 400, body: { error: 'words must be the 24 recovery words.' } };
       return { status: 200, body: await connect.recover(body.words) };
     }
-    if (parts[2] === 'sign-in' && method === 'POST') return { status: 200, body: await connect.signIn() };
+    if (parts[2] === 'sign-in' && method === 'POST') {
+      if (parts.length === 3) return { status: 200, body: await connect.signIn() };
+      if (parts[3] !== 'add' || parts.length !== 4) return null;
+      const body = await readBody();
+      return { status: 200, body: await connect.signIn(true, typeof body.email === 'string' ? body.email : undefined) };
+    }
     if (parts[2] === 'sign-in' && method === 'DELETE') {
       connect.cancelSignIn();
       return { status: 204 };

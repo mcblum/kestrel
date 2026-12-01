@@ -1,3 +1,4 @@
+import { SidebarAccount } from './SidebarAccount.tsx';
 // The sidebar as a narrow icon rail, drawn instead of the full sidebar when the window is too narrow
 // for it (sidebarRail.ts). Icons only, each doing what its row in the full sidebar does: Overview,
 // New session, Pull requests, Search, and Settings at the foot. Between them, the sessions that need a look:
@@ -131,9 +132,12 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
           ))}
         </nav>
       )}
-      <button className={`rail-button rail-settings${settings ? ' active' : ''}`} aria-label="Settings" aria-current={settings ? 'page' : undefined} {...opener((newTab) => openView({ kind: 'settings' }, newTab))}>
-        <Settings aria-hidden />
-      </button>
+      <div className="sidebar-rail-footer">
+        <SidebarAccount rail />
+        <button className={`rail-button rail-settings${settings ? ' active' : ''}`} aria-label="Settings" aria-current={settings ? 'page' : undefined} {...opener((newTab) => openView({ kind: 'settings' }, newTab))}>
+          <Settings aria-hidden />
+        </button>
+      </div>
     </aside>
   );
 }

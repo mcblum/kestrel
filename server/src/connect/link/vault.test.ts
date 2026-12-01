@@ -37,6 +37,18 @@ describe('the protected store', () => {
     expect(vault.storage).toBe('keystore');
   });
 
+  test('saved and active accounts both survive reopening the encrypted vault', async () => {
+    const path = join(folder(), 'connect.sealed');
+    const key = randomBytes(32);
+    const withSaved = {
+      ...data,
+      accounts: [{ id: 'second', email: 'other@example.com', data: { tokens: tokensFor(2, 0, 'other'), device: null, enabled: false } }],
+    };
+    await keyedFileVault(path, key).write(withSaved);
+    expect(readFileSync(path).includes(Buffer.from('refresh-2'))).toBe(false);
+    expect(await keyedFileVault(path, key).read()).toEqual(withSaved);
+  });
+
   test('a store the key cannot open starts signed out', async () => {
     const path = join(folder(), 'connect.sealed');
     await keyedFileVault(path, randomBytes(32)).write(data);

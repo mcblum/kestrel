@@ -157,8 +157,13 @@ export class AccountKeys {
     if (!this.current) this.set({ state: 'locked', reason: WAITING });
   }
 
+  async settled(): Promise<void> {
+    await this.syncing?.catch(() => undefined);
+  }
+
   /** Forgets the key (signed out, or the link is off). */
   reset(): void {
+    this.strandedCopy = false;
     this.current = null;
     this.older.clear();
     this.set({ state: 'unknown' });

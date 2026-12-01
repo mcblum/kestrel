@@ -126,6 +126,11 @@ export class RemoteSessions {
     this.tell(machine, sessionId, 'session.unwatch');
   }
 
+  reset(): void {
+    this.watched.clear();
+    this.readingRequests.clear();
+  }
+
   watching(sessionId: string): boolean {
     return this.watched.has(sessionId);
   }
