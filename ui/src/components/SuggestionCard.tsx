@@ -17,6 +17,7 @@ import { ChevronDown, Lightbulb, X } from 'lucide-react';
 import type { ChatMessage } from '@kestrel/server/model';
 import { orderedButtons, shownSuggestion, tickedChoices, type Suggestion, type SuggestionButton } from '@kestrel/server/suggestions';
 import { cardSession, requestCardGone } from '@kestrel/server/request-cards';
+import { DESIGN_KIND } from '@kestrel/server/design-review';
 import { useApp } from '../store.ts';
 import { withTyped } from '@kestrel/server/tag-match';
 import { useKnownTags } from './SessionTags.tsx';
@@ -160,7 +161,8 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
 export const SuggestionDock = memo(function SuggestionDock({ sessionId, messages }: { sessionId: string; messages: readonly ChatMessage[] | undefined }) {
   const pullRequests = useApp((s) => s.pullRequests);
   const putAway = useApp((s) => s.putAway);
-  const shown = useMemo(() => shownSuggestion(messages, (s) => !putAway.has(s.id) && requestCardGone(s, pullRequests.get(cardSession(s))) === null), [messages, pullRequests, putAway]);
+  // A design card is drawn in the conversation itself (DesignReview.tsx), not here.
+  const shown = useMemo(() => shownSuggestion(messages, (s) => s.kind !== DESIGN_KIND && !putAway.has(s.id) && requestCardGone(s, pullRequests.get(cardSession(s))) === null), [messages, pullRequests, putAway]);
   if (!shown) return null;
   return <Card key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} waiting={shown.waiting} />;
 });

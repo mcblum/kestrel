@@ -1,0 +1,57 @@
+// A start on another computer carrying the user's own words (shared/user-said.ts): their pictures go ahead into a draft
+// there, a picture that cannot go leaves the words saying where it is, and a computer from before that refuses the field
+// starts the work without it.
+import { describe, expect, it } from 'vitest';
+import type { Project } from '../model.ts';
+import type { Attachment } from '../shared/attachments.ts';
+import type { ConnectOp } from '../shared/connect-ops.ts';
+import { userSaidOf } from '../shared/user-said.ts';
+import type { RemoteAnswer } from '../connect/link/remote-sessions.ts';
+import { NO_USER_SAID, startThere, type StartThere } from './start.ts';
+
+const mini = { id: 'mini', name: 'Mac mini' };
+const image: Attachment = { id: 'img-1', name: 'sketch.png', mediaType: 'image/png', size: 3, kind: 'image' };
+const said = userSaidOf(null, [{ author: 'you', text: 'Make it calm.', attachments: [image] }]);
+const startId = '6f1c2a5e-7d43-4b8e-9a10-3c2d1e0f9a8b';
+
+function attempt(answer: (op: ConnectOp, args: Record<string, unknown>) => RemoteAnswer, bytes: Buffer | null = Buffer.from('png')) {
+  const asked: { op: ConnectOp; args: Record<string, unknown> }[] = [];
+  const s: StartThere = { machine: mini, project: { id: 'p', name: 'Shop' } as Project, projectThere: 'p-there', repos: [], startId, title: 'Look', text: 'Draw it.', agent: 'codex', role: 'design', mode: 'auto', from: null, said: { said, here: 'MacBook Pro', bytes: () => bytes } };
+  const deps = {
+    port: { here: () => null, computers: () => [mini], keptOff: () => [], ask: async (_m: string, op: ConnectOp, args: Record<string, unknown>) => (asked.push({ op, args }), answer(op, args)) },
+    started: async () => {},
+    withdraw: async () => {},
+    answered: () => {},
+    now: () => 0,
+  };
+  return { asked, run: () => startThere(s, deps) };
+}
+
+describe('the user\'s words, started on another computer', () => {
+  it('sends their pictures ahead, then the start names them with the words', async () => {
+    const { asked, run } = attempt((op) => (op === 'session.attach' ? { ok: true, result: { id: 'there-1' } } : { ok: true, result: { sessionId: startId } }));
+    expect(await run()).toBeNull();
+    expect(asked.map((a) => a.op)).toEqual(['session.attach', 'session.start']);
+    const start = asked[1]!.args;
+    expect(start.userSaid).toEqual({ left: 0, messages: [{ text: 'Make it calm.', images: 1 }] });
+    expect(start.attachments).toEqual(['there-1']);
+    expect(start.draftId).toBe(asked[0]!.args.draftId);
+  });
+
+  it('says a picture is on this computer when it cannot go, and sends none', async () => {
+    const { asked, run } = attempt(() => ({ ok: true, result: { sessionId: startId } }), null);
+    expect(await run()).toBeNull();
+    expect(asked.map((a) => a.op)).toEqual(['session.start']);
+    expect(asked[0]!.args.userSaid).toEqual({ left: 0, messages: [{ text: 'Make it calm.', away: [{ machine: 'MacBook Pro', count: 1 }] }] });
+    expect(asked[0]!.args.attachments).toBeUndefined();
+  });
+
+  it('starts without the words on a computer from before, which refuses the field', async () => {
+    const { asked, run } = attempt((op, args) => (op === 'session.attach' ? { ok: true, result: { id: 'there-1' } } : args.userSaid ? { ok: false, reached: true, reason: NO_USER_SAID } : { ok: true, result: { sessionId: startId } }));
+    expect(await run()).toBeNull();
+    const starts = asked.filter((a) => a.op === 'session.start');
+    expect(starts).toHaveLength(2);
+    expect(starts[1]!.args).not.toHaveProperty('userSaid');
+    expect(starts[1]!.args).not.toHaveProperty('attachments');
+  });
+});

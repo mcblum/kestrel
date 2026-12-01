@@ -11,8 +11,9 @@ export const suggestionActions = {
   // An answer that archives a session (the offer after an approval) is announced with Undo by the store,
   // as every archive this window did not make itself is (`archivedElsewhere`).
   // `picks`: what was chosen on a card that offers names to choose (a tag card's tags).
-  answer: (sessionId: string, suggestionId: string, button: string, picks?: readonly string[], toggles?: readonly string[]) =>
-    act(() => call<{ suggestion: Suggestion }>(path(sessionId, suggestionId, 'answer'), { method: 'POST', body: JSON.stringify({ button, ...(picks ? { picks } : {}), ...(toggles ? { toggles } : {}) }) })),
+  // `text`: what was written with the answer (a design card's note when it is sent back).
+  answer: (sessionId: string, suggestionId: string, button: string, picks?: readonly string[], toggles?: readonly string[], text?: string) =>
+    act(() => call<{ suggestion: Suggestion }>(path(sessionId, suggestionId, 'answer'), { method: 'POST', body: JSON.stringify({ button, ...(picks ? { picks } : {}), ...(toggles ? { toggles } : {}), ...(text !== undefined ? { text } : {}) }) })),
   // The x is never refused (the server puts away a card it can no longer take a "not now" on): the card goes here at
   // once, and what the server answers only settles its line.
   dismiss: (sessionId: string, suggestionId: string) => {

@@ -35,6 +35,15 @@ describe.each([
   const add = (id: string, startedIn: string | null, extra: object = {}) => ws.addSession({ id, title: id.toUpperCase(), agent: 'claude', startedIn, ...extra });
   const filings = async () => Object.fromEntries((await ws.state()).sessions.map((s) => [s.id, s.filing]));
 
+  test('keeps the user\'s words a session was given with its stored detail, and never hands them to a window', async () => {
+    await add('child', 'bellbird');
+    const userSaid = { messages: [{ text: 'Make it calmer.', images: [{ id: 'img-1', name: 'a.png', mediaType: 'image/png', size: 4, kind: 'image' as const }] }], left: 2 };
+    await ws.setDetail('child', { messages: [], userSaid });
+    expect((await ws.storedDetail('child'))?.userSaid).toEqual(userSaid);
+    expect(await ws.detail('child')).not.toHaveProperty('userSaid');
+    expect(JSON.stringify(await ws.state())).not.toContain('Make it calmer.');
+  });
+
   test('records a successful completion once and keeps it through resuming, stopping and filing', async () => {
     await add('garden', 'bellbird');
     await ws.setState('garden', 'done', 'Stopped', { activity: true });

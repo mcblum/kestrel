@@ -21,6 +21,8 @@ import { StartedHere } from './Lineage.tsx';
 import { WidgetView } from './Widget.tsx';
 import { Pictures } from './Pictures.tsx';
 import { SuggestionLine } from './SuggestionCard.tsx';
+import { DesignReview } from './DesignReview.tsx';
+import { DESIGN_KIND } from '@kestrel/server/design-review';
 import { SignInOffer } from './SignIn.tsx';
 import { drafts, type AttachmentRefs } from '../store.ts';
 import { SentAttachments } from './attachments/SentAttachments.tsx';
@@ -178,6 +180,8 @@ export const Message = memo(function Message({ message, sessionId, onChoice, onR
         )}
       </div>
     );
+  // A design card stays drawn where it was raised, as the record of what was shown and answered (DesignReview.tsx).
+  if (message.suggestion?.kind === DESIGN_KIND) return <DesignReview sessionId={sessionId} suggestion={message.suggestion} />;
   if (message.suggestion) return <SuggestionLine sessionId={sessionId} suggestion={message.suggestion} />;
   if (message.reviewEnd && message.id) return <ReviewEndLine sessionId={sessionId} cardId={message.id} end={message.reviewEnd} />;
   if (!mine && !hasContent(message)) return null;

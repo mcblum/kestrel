@@ -2,6 +2,7 @@
 import type { McpServerState } from '../shared/mcp-servers.ts';
 import type { Guest, Review } from '../shared/worktree-guests.ts';
 import type { RoleRun } from '../shared/who-does-what.ts';
+import type { UserSaid } from '../shared/user-said.ts';
 import type { SlashCommand } from '../shared/slash-commands.ts';
 import type { AgentEvent, AgentHandle } from '../agents/types.ts';
 import type { ChangedFile, ChatMessage, LivePatch, SessionDetail, SessionSettings } from '../model.ts';
@@ -94,6 +95,8 @@ export interface Live {
   wroteAt: number | null;
   /** It was started for a role: the part it was given and who has been tried, so the part can go to the role's next choice (shared/who-does-what.ts). Stored. */
   roleRun: RoleRun | null;
+  /** The user's own words it was given at its start, when another session started it: a snapshot, never recomputed (shared/user-said.ts). Stored. */
+  userSaid: UserSaid | null;
   /** Its settings were changed by Kestrel while a turn ran (a lead moving to the Orchestrate preset): the agent is rebuilt with them before its next turn. Live only. */
   rebuild: boolean;
   /** The user picked this session's model, effort or fast mode themselves, when starting it or since: Kestrel does not move it to another (shared/who-does-what.ts). Stored. */
@@ -164,6 +167,7 @@ export function newRecord(stored: Partial<Live> | null, base: string | null): Li
     guest: null,
     review: null,
     roleRun: null,
+    userSaid: null,
     wroteAt: null,
     rebuild: false,
     modelChosen: false,

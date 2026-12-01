@@ -66,6 +66,13 @@ describe('the message queue', () => {
     expect(takeAll(asked, { text: 'typed' }).parts.map((p) => p.byAgent)).toEqual([true, undefined]);
   });
 
+  it('marks Kestrel’s own words in the user’s place as composed, not as another session’s, and still as the user’s turn', () => {
+    const round = takeAll(EMPTY_QUEUE, { text: 'Fix the failed checks.', byKestrel: true });
+    expect(round.parts).toEqual([{ text: 'Fix the failed checks.', composed: true }]);
+    // The turn's origin is unchanged: what reads `byUser` (turnByUser, a parent hearing of it) reads it as before.
+    expect(round.byUser).toBe(true);
+  });
+
   it('merges settings changes in order, later ones winning, and drops empty ones', () => {
     let q = enqueue(EMPTY_QUEUE, { id: 'a', text: 'a', change: { model: 'opus', permission: 'plan' } });
     q = enqueue(q, { id: 'b', text: 'b', change: { permission: 'edits', model: undefined } });

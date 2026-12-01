@@ -5,7 +5,7 @@ import type { KestrelToolName } from './types.ts';
 import { defaultFolder } from '../shared/project-folders.ts';
 import { NOTE_MAX } from '../shared/notes.ts';
 import { AGENT_TITLE_MAX } from '../shared/agent-title.ts';
-import { designBriefingText } from '../shared/design-work.ts';
+import { designBriefingText, SHOW_BEFORE_SIGN_OFF } from '../shared/design-work.ts';
 import { instructionsText } from '../shared/project-instructions.ts';
 import { filesText, filesThereText, materialMissingText } from '../shared/project-files.ts';
 
@@ -197,7 +197,7 @@ export function standingInstruction(ctx: InstructionContext): string {
     `- \`${t('rename_session')}\`(session, title), \`${t('restore_session')}\`(session, reason?), \`${t('compact_session')}\`(session), \`${t('session_commands')}\`(session, action, command?, reason?): what the user's own buttons do, done to a session you started or one in a workstream you lead (here or on another computer): rename it, bring it back from the archive, compact its conversation, or list, stop or retry its commands and stop what it left running in the background. Its conversation says you did it. Any other session is refused: tell the user.`,
     `- \`${t('take_back_messages')}\`(session): take back what you sent a session with \`${t('ask_session')}\` or \`${t('send_note')}\` that still waits in its queue, when the plan changed before it got it.`,
     `- \`${t('show_widget')}\`(title, code): a chart, a diagram or a visual explanation says it better than text. Draw it here instead of describing it.`,
-    `- \`${t('send_file')}\`(path, caption?): you wrote a file the user asked for or will want to read (a document, a report, an export, an image). Call this once it is written, instead of only naming its path: it shows as a card in the conversation, and a Markdown or PDF file opens inside Kestrel from it.`,
+    `- \`${t('send_file')}\`(path, caption?): you wrote a file the user asked for or will want to read (a document, a report, an export, an image). Call this once it is written, instead of only naming its path: it shows as a card in the conversation, and a Markdown or PDF file opens inside Kestrel from it. ${SHOW_BEFORE_SIGN_OFF}`,
     `- \`${t('next_step')}\`(recap, ask?, replies?): at the end of a turn that leaves the user a decision, say where things stand and offer one or two replies. Not otherwise.`,
     `- \`${t('start_review')}\`(pull_request): when the user's first message asks you to review a pull or merge request and this is not a review session. Call it first: the user is asked whether to make this a review session, which then replaces this one. If they decline, or it cannot be one, review it here in plain text.`,
     `- \`${t('post_review')}\`(verdict, summary, findings?): only in a session Kestrel started to review somebody else's pull request, or to review another session's work in its worktree. Hand over the finished review with it, once, as the last thing in the turn, and write nothing after it: the user sees it and decides whether it is posted. Never comment on, approve or ask for changes to that pull request on the host yourself.`,

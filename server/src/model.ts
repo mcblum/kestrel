@@ -564,6 +564,12 @@ export interface ChatMessage {
    * Added 0.0.34; absent from older servers.
    */
   byAgent?: true;
+  /**
+   * On a message in the user's place that Kestrel composed for them: the first message of a start the user did not type
+   * (a review's, a ticket's, work started from another computer), an Autopilot round, a review card's fix. Drawn as any
+   * message of the user's is; read only by `typedByUser` (shared/user-said.ts), so it is never carried as their words.
+   */
+  composed?: true;
 }
 
 export interface ChangedFile {

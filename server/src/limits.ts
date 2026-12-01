@@ -51,7 +51,7 @@ export class DelegationLimitsPrefs {
   /** Save new limits; refused, with the reason, when one is not a whole number in its range. */
   set(raw: unknown): Promise<DelegationLimitsView> {
     const work = this.writes.then(async () => {
-      const checked = checkLimits(raw);
+      const checked = checkLimits(raw, await this.current());
       if (!checked.ok) throw new Refused(checked.reason);
       await this.store.putSetting(DELEGATION_LIMITS_KEY, JSON.stringify(checked.limits));
       this.held = checked.limits;

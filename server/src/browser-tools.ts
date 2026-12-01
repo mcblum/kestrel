@@ -50,6 +50,14 @@ export class BrowserTools {
     this.guardRules = { ...guard };
   }
 
+  /** The address each session's pane last loaded (`browser_navigate`), in this server run: a Design part's live thing (design-reviews.ts). */
+  private readonly addresses = new Map<string, string>();
+
+  /** Where the session's browser pane was last sent, or null when it was never used in this server run. */
+  addressOf(sessionId: string): string | null {
+    return this.addresses.get(sessionId) ?? null;
+  }
+
   /** The name of element `ref` in the session's last read, if it had one. */
   elementName(sessionId: string, ref: number): string | null {
     return this.lastRead.get(sessionId)?.get(ref) || null;
@@ -93,6 +101,7 @@ export class BrowserTools {
     this.lastRead.delete(sessionId);
     const { page: r, failed } = await this.ask(sessionId, 'navigate', { url: checked.url });
     if (failed) return failed;
+    this.addresses.set(sessionId, str(r.url) || checked.url);
     return { text: `${r.timedOut === true ? 'Still loading after 20 seconds; this is where it is so far' : 'Loaded'}: ${where(r)}` };
   }
 

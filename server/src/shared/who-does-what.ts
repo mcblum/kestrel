@@ -34,6 +34,12 @@ export interface WhoDoesWhat {
   /** The user's own words on who should do what, given to every agent. */
   instruction: string;
   /**
+   * Check a design before it is built on (issue 145, part 4; shared/design-gate.ts): while a Design part's card waits,
+   * a Build part from the session that started it is refused. Absent on older records and when on (the default);
+   * stored only as false.
+   */
+  checkDesigns?: false;
+  /**
    * Who may review, in order of preference (preset ids). Every one is considered, in this order, and the
    * one used is picked by `pickReviewer` from those who wrote the work: whoever wrote the code does not
    * review it (Matt, 2026-11-20; issue 139). `roles.review` is always the first of these. Absent on older
@@ -147,7 +153,7 @@ export function cleanWhoDoesWhat(value: unknown, newId: () => string): WhoDoesWh
   const leads = Array.isArray(v.orchestrators) ? v.orchestrators : [v.orchestrate];
   const orchestrators = [...new Set(leads.filter((id): id is string => typeof id === 'string' && ids.has(id)))].slice(0, MAX_REVIEWERS);
   const orchestrate = orchestrators[0] ?? null;
-  return { presets, roles: { design: role('design'), build: role('build'), review: reviewers[0] ?? null }, reviewers, modes: { design: mode('design'), build: mode('build'), review: mode('review') }, fallbacks: { design: after('design'), build: after('build') }, whenUnavailable: v.whenUnavailable === 'auto' ? 'auto' : 'ask', orchestrate, orchestrators, reviewOffer: v.reviewOffer !== false, ...(v.reviewAuto === true ? { reviewAuto: true } : {}), instruction: typeof v.instruction === 'string' ? v.instruction.trim().slice(0, MAX_ROLE_INSTRUCTION) : '' };
+  return { presets, roles: { design: role('design'), build: role('build'), review: reviewers[0] ?? null }, reviewers, modes: { design: mode('design'), build: mode('build'), review: mode('review') }, fallbacks: { design: after('design'), build: after('build') }, whenUnavailable: v.whenUnavailable === 'auto' ? 'auto' : 'ask', orchestrate, orchestrators, reviewOffer: v.reviewOffer !== false, ...(v.reviewAuto === true ? { reviewAuto: true } : {}), ...(v.checkDesigns === false ? { checkDesigns: false as const } : {}), instruction: typeof v.instruction === 'string' ? v.instruction.trim().slice(0, MAX_ROLE_INSTRUCTION) : '' };
 }
 
 /** The stored record as read back: presets that cannot be read are dropped. */
@@ -156,6 +162,9 @@ export function sanitizeWhoDoesWhat(value: unknown): WhoDoesWhat {
   const presets = (Array.isArray(v.presets) ? v.presets : []).filter((p) => presetProblem(p) === null && str(obj(p).id) !== '').slice(0, MAX_PRESETS);
   return cleanWhoDoesWhat({ ...v, presets }, () => '');
 }
+
+/** Whether a design is checked before it is built on: on unless the user switched it off. */
+export const checksDesigns = (who: Pick<WhoDoesWhat, 'checkDesigns'>): boolean => who.checkDesigns !== false;
 
 /** The preset a role runs on, or null when the role is left to the session's own agent. */
 export const presetForRole = (who: WhoDoesWhat, role: Role): ModelPreset | null => (modeOfRole(who, role) === 'off' ? null : (who.presets.find((p) => p.id === who.roles[role]) ?? null));

@@ -5,7 +5,7 @@
 // to the session when its message is sent (`claim`). Drafts nobody sent are removed when the
 // server starts (`cleanDrafts`) and when the composer drops them.
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentAttachment } from '../agents/types.ts';
 import { ATTACHMENT_MAX_FILE_BYTES, formatSize, messageLimitReason, type Attachment } from '../shared/attachments.ts';
@@ -154,6 +154,25 @@ export class AttachmentStore {
       const stored = this.file(sessionId, a.id);
       return stored ? [{ name: a.name, mediaType: a.mediaType, size: a.size, kind: a.kind, file: stored.path }] : [];
     });
+  }
+
+  /**
+   * Another session's stored files, copied as they are (never re-encoded) to `toSession` under the same ids: the images
+   * of the user's words a child is given (shared/user-said.ts). Returns those copied, in order; one gone since is left out.
+   */
+  copy(fromSession: string, toSession: string, attachments: readonly Attachment[]): Attachment[] {
+    const found = attachments.filter((a) => this.file(fromSession, a.id) !== null);
+    if (found.length === 0) return [];
+    const target = this.sessionDir(toSession);
+    mkdirSync(target, { recursive: true });
+    for (const a of found) cpSync(join(this.sessionDir(fromSession), a.id), join(target, a.id), { recursive: true });
+    return found;
+  }
+
+  /** A session's stored file with its bytes, for sending it to another computer; null when it is not there. */
+  bytes(sessionId: string, attachment: Attachment): Buffer | null {
+    const stored = this.file(sessionId, attachment.id);
+    return stored ? readFileSync(stored.path) : null;
   }
 
   /** Remove one of a session's files (one the import kept and then did not use). False when it was not there. */

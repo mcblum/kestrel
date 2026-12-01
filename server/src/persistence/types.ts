@@ -8,6 +8,7 @@
 //  - Multi-step writes go through `transaction`, and use the `tx` handle they are given.
 import type { Guest, Review } from '../shared/worktree-guests.ts';
 import type { RoleRun } from '../shared/who-does-what.ts';
+import type { UserSaid } from '../shared/user-said.ts';
 import type { StoredCommands } from '../shared/commands.ts';
 import type { WaitingStep } from '../shared/waiting-steps.ts';
 import type { Agent, Group, Link, Pin, PinKind, Project, ProjectFolder, RequestLink, Session, SessionDetail, SessionRequestLink, SessionWait, TagRow, Workstream } from '../model.ts';
@@ -37,6 +38,8 @@ export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutp
   review?: Review;
   /** The role's part it was started for, and who has been tried (shared/who-does-what.ts). */
   roleRun?: RoleRun;
+  /** The user's own words it was given at its start (shared/user-said.ts). Never sent to a window: `Workspace.detail` leaves it out. */
+  userSaid?: UserSaid;
   /** When its agent last changed a file in the folder it works in (runtime/record.ts `wroteAt`). Absent when none was seen, and on records stored before 0.0.35. */
   wroteAt?: number;
   /** The user picked its model themselves: Kestrel does not move it to the Orchestrate preset. */

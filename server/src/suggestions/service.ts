@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import type { KestrelToolHost, ToolResult } from '../agents/types.ts';
 import type { ChatMessage } from '../model.ts';
-import { cardSession, isRequestCard } from '../shared/request-cards.ts';
+import { cardSession, isPlacedCard, isRequestCard } from '../shared/request-cards.ts';
 import { choicesOfButton, openSuggestions, suggestionsIn, type Suggestion } from '../shared/suggestions.ts';
 import { Refused } from '../workspace.ts';
 import type { SuggestionPrefs } from './prefs.ts';
@@ -121,9 +121,12 @@ export class Suggestions {
   }
 
   /** The user pressed one of the card's buttons. */
-  answer(sessionId: string, suggestionId: string, button: string, picks?: readonly string[], toggles?: readonly string[]): Promise<Suggestion> {
+  answer(sessionId: string, suggestionId: string, button: string, picks?: readonly string[], toggles?: readonly string[], text?: string): Promise<Suggestion> {
     return this.serial(sessionId, async () => {
       const { ctx, suggestion, kind } = await this.open(sessionId, suggestionId);
+      const own = kind.refuse?.(suggestion, button, text) ?? null;
+      if (own !== null) throw new Refused(own);
+      if (text !== undefined && !kind.refuse) throw new Refused('That suggestion takes no text.');
       const pressed = suggestion.buttons.find((b) => b.id === button);
       if (!pressed) throw new Refused('That suggestion has no such button.');
       const group = choicesOfButton(suggestion.buttons, pressed);
@@ -136,8 +139,42 @@ export class Suggestions {
       if (picks && !suggestion.picks!.buttons.includes(button)) throw new Refused('That button does not take a choice.');
       // The x was pressed on it meanwhile (it does not wait in line): that answer stands.
       if (this.pressed.has(suggestion.id)) throw new Refused('That suggestion has already been answered.');
-      return this.pressing(suggestion.id, () => this.pressAndShow(ctx, kind, suggestion, button, false, undefined, picks, toggles));
+      return this.pressing(suggestion.id, () => this.pressAndShow(ctx, kind, suggestion, button, false, undefined, picks, toggles, text));
     });
+  }
+
+  /**
+   * A card Kestrel raises itself in `home`'s conversation about `about` (a Design part's result, shown on the top of its
+   * tree: shared/request-cards.ts), where the caller already worked out the home by the one rule. The card shown, or
+   * null when its kind did not show it (and why is logged). A refusal is thrown as it is.
+   */
+  async raise(home: string, about: string, args: Record<string, unknown>): Promise<Suggestion | null> {
+    return this.serial(home, async () => {
+      const kind = this.deps.registry.get(args.kind);
+      if ('reason' in kind) throw new Refused(kind.reason);
+      const ctx = await this.context(home, about);
+      if (!ctx) throw new Refused('That session cannot take suggestions.');
+      const payload = Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'kind'));
+      const proposal = await kind.propose(ctx, payload);
+      if (proposal.type === 'refuse') throw new Refused(proposal.reason);
+      if (proposal.type === 'skip') {
+        this.log(`a "${kind.kind}" card about session ${about} was not raised: ${proposal.text}`);
+        return null;
+      }
+      const suggestion = await this.newSuggestion(home, ctx, kind, proposal.draft);
+      this.host.show(home, suggestion);
+      return suggestion;
+    });
+  }
+
+  /** The cards in a session's conversation (a stored session is loaded). Empty when it has none. */
+  async cardsIn(sessionId: string): Promise<Suggestion[]> {
+    return suggestionsIn((await this.host.messages(sessionId).catch(() => null)) ?? []);
+  }
+
+  /** Put a card back in its conversation as `next` (a design card paused or renewed in place). */
+  replace(next: Suggestion): void {
+    this.host.show(next.sessionId, next);
   }
 
   /**
@@ -183,7 +220,7 @@ export class Suggestions {
    * leaves `line` instead of asking. `line` may be worked out per card from its payload. How many.
    */
   settle(sessionId: string, kind: string, settled: (payload: Record<string, unknown>) => boolean, line: string | ((payload: Record<string, unknown>) => string)): Promise<number> {
-    return this.expireWhere(sessionId, isRequestCard(kind), (s) => (s.kind === kind && settled(s.payload) ? (typeof line === 'string' ? line : line(s.payload)) : null));
+    return this.expireWhere(sessionId, isPlacedCard(kind), (s) => (s.kind === kind && settled(s.payload) ? (typeof line === 'string' ? line : line(s.payload)) : null));
   }
 
   /**
@@ -199,7 +236,7 @@ export class Suggestions {
 
   /** Where a card of this kind about `sessionId` is shown: a request card by the rule, any other in the session itself. */
   private async homeFor(kind: unknown, sessionId: string): Promise<string> {
-    return typeof kind === 'string' && isRequestCard(kind) && this.deps.homeOf ? this.deps.homeOf(sessionId) : sessionId;
+    return typeof kind === 'string' && isPlacedCard(kind) && this.deps.homeOf ? this.deps.homeOf(sessionId) : sessionId;
   }
 
   /** A new open card in `home`'s conversation; one about another session names it first. */
@@ -229,10 +266,10 @@ export class Suggestions {
     return { text: `Done without asking, by the user's standing rule: ${done.line}. Carry on with the work.` };
   }
 
-  private async pressAndShow(ctx: KindContext, kind: SuggestionKind, suggestion: Suggestion, button: string, auto: boolean, force?: 'dismissed', picks?: readonly string[], toggles?: readonly string[]): Promise<Suggestion> {
+  private async pressAndShow(ctx: KindContext, kind: SuggestionKind, suggestion: Suggestion, button: string, auto: boolean, force?: 'dismissed', picks?: readonly string[], toggles?: readonly string[], text?: string): Promise<Suggestion> {
     let pressed: Pressed;
     try {
-      pressed = await kind.press(ctx, suggestion, button, picks, toggles);
+      pressed = await kind.press(ctx, suggestion, button, picks, toggles, text);
     } catch (error) {
       if (error instanceof Refused) throw error;
       // The kind can no longer do it (the session was archived, say): the card goes, and its line says why, so the
@@ -244,7 +281,8 @@ export class Suggestions {
     }
     // A card about another session links to it from its line, unless the kind named one of its own.
     const opens = pressed.opens ?? suggestion.about;
-    const settled: Suggestion = { ...suggestion, state: force ?? pressed.state, answer: button, answeredAt: this.now(), line: pressed.line, ...(pressed.undo && kind.undo ? { undo: pressed.undo } : {}), ...(opens ? { opens } : {}), ...(pressed.link ? { link: pressed.link } : {}), ...(auto ? { auto: true } : {}), ...(pressed.after ? { working: true as const } : {}) };
+    if (pressed.keepOpen) return { ...suggestion, ...(opens ? { opens } : {}) };
+    const settled: Suggestion = { ...suggestion, ...(pressed.payload ? { payload: { ...suggestion.payload, ...pressed.payload } } : {}), state: force ?? pressed.state, answer: button, answeredAt: this.now(), line: pressed.line, ...(pressed.undo && kind.undo ? { undo: pressed.undo } : {}), ...(opens ? { opens } : {}), ...(pressed.link ? { link: pressed.link } : {}), ...(auto ? { auto: true } : {}), ...(pressed.after ? { working: true as const } : {}) };
     this.host.show(suggestion.sessionId, settled);
     if (pressed.after) this.carryOn(kind, settled, pressed.after);
     return settled;
@@ -299,7 +337,10 @@ export class Suggestions {
   private async pressing(id: string, press: () => Promise<Suggestion>): Promise<Suggestion> {
     this.pressed.add(id);
     try {
-      return await press();
+      const done = await press();
+      // Answered nothing (`Pressed.keepOpen`): it may be pressed again.
+      if (done.state === 'open') this.pressed.delete(id);
+      return done;
     } catch (error) {
       if (error instanceof Refused) this.pressed.delete(id);
       throw error;

@@ -3,11 +3,14 @@
 // with the same id, the same words when it did not answer), carrying the link, the branch and commit and the role. The
 // session is listed here at once under the start id, under its parent (its provisional head carries the link), and is
 // taken back when the start is refused or not answered.
+import { randomUUID } from 'node:crypto';
 import type { Agent, Project } from '../model.ts';
 import { askStart } from '../remote-start.ts';
 import type { AccountHead, Machine } from '../shared/machines.ts';
 import type { ElsewhereFrom, ElsewhereLink } from '../shared/delegate-elsewhere.ts';
 import type { Role } from '../shared/who-does-what.ts';
+import type { Attachment } from '../shared/attachments.ts';
+import { imagesLeftOn, saidImages, toWire, withoutKeyLines, type UserSaid, type WireUserSaid } from '../shared/user-said.ts';
 import type { ElsewherePort } from './port.ts';
 
 export interface StartThere {
@@ -26,6 +29,34 @@ export interface StartThere {
   /** The link (a delegate child); absent for a spawn, which is not linked. */
   link?: ElsewhereLink;
   from: ElsewhereFrom | null;
+  /** The user's own words the caller had (shared/user-said.ts), and this computer's name, where their pictures stay when they cannot go. */
+  said?: { said: UserSaid; here: string; bytes: (image: Attachment) => Buffer | null } | null;
+}
+
+/** What an older computer, which does not know the user's words, answers a start that carries them. */
+export const NO_USER_SAID = 'session.start takes no userSaid.';
+
+/**
+ * The user's words as they leave this computer: each line with a key shape left out, and their pictures sent ahead into
+ * a draft there, in order, as a start's pictures are (`session.attach`). When one cannot go, none do, and the words say
+ * they are on this computer.
+ */
+async function wordsOut(machine: Machine, c: NonNullable<StartThere['said']>, port: ElsewherePort): Promise<{ userSaid: WireUserSaid; draftId?: string; attachments?: string[] }> {
+  const said = withoutKeyLines(c.said);
+  const images = saidImages(said);
+  if (images.length === 0) return { userSaid: toWire(said) };
+  const away = { userSaid: toWire(imagesLeftOn(said, c.here)) };
+  const draftId = randomUUID();
+  const ids: string[] = [];
+  for (const image of images) {
+    const bytes = c.bytes(image);
+    if (!bytes) return away;
+    const sent = await port.ask(machine.id, 'session.attach', { draftId, name: image.name, mediaType: image.mediaType, data: bytes.toString('base64') });
+    const id = sent.ok ? (sent.result as { id?: unknown } | null)?.id : undefined;
+    if (typeof id !== 'string') return away;
+    ids.push(id);
+  }
+  return { userSaid: toWire(said), draftId, attachments: ids };
 }
 
 export interface StartThereDeps {
@@ -73,7 +104,11 @@ export async function startThere(s: StartThere, deps: StartThereDeps): Promise<s
     ...(s.from ? { from: s.from } : {}),
   };
   try {
-    const went = await askStart(s.machine, args, { ask: deps.port.ask, ...(deps.startTimeoutMs ? { startTimeoutMs: deps.startTimeoutMs } : {}) });
+    const startDeps = { ask: deps.port.ask, ...(deps.startTimeoutMs ? { startTimeoutMs: deps.startTimeoutMs } : {}) };
+    const said = s.said ? await wordsOut(s.machine, s.said, deps.port) : null;
+    let went = await askStart(s.machine, { ...args, ...(said ?? {}) }, startDeps);
+    // A computer from before the user's words travelled refuses the field: it starts without them, as it would have.
+    if (said && !went.ok && (went.answer.body as { error?: string } | undefined)?.error?.includes(NO_USER_SAID)) went = await askStart(s.machine, args, startDeps);
     if (!went.ok) {
       await deps.withdraw(s.startId);
       return (went.answer.body as { error?: string } | undefined)?.error ?? `${s.machine.name} did not start it, and did not say why.`;

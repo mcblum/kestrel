@@ -2,11 +2,14 @@
 // that delegates hears back. The tool handlers (agents/claude/tools.ts) only translate; the
 // rules are here. Everything an agent is told is plain text; a refusal never throws at it.
 import { reviewComment, sameAgentNote, clipSummary, findingsText, handOverAgainText, guestIntro, guestWrites, handBackText, nextRoundText, reviewBrief, reviewEndNotice, verdictOf, writerRefusal, reviewOutcome, reviewPhase, sanitizeReview, type Guest, type Review, type ReviewPhase } from './shared/worktree-guests.ts';
-import { roleOpening, withRoleOpening } from './shared/design-work.ts';
+import { lookText, roleOpening, unsignedLine, userSaidPart, withRoleOpening } from './shared/design-work.ts';
+import type { DesignResult } from './shared/design-review.ts';
+import { sanitizeUserSaid, userSaidOf, userSaidText, type UserSaid } from './shared/user-said.ts';
+import type { CarriedSaid } from './runtime/bring-up.ts';
 import { originUrl } from './git.ts';
 import { hostTerms } from './shared/host-terms.ts';
 import { ALREADY_A_REVIEW, CONVERT_DECLINED, convertAsk, converted, noProjectFor, NOT_A_REQUEST, NOT_FIRST_MESSAGE, parseRequestRef, requestHome } from './review-requests/convert.ts';
-import { cannotRunNow, fallbackAsk, fallbackNotice, fallbackTold, modeOfRole, nextRunner, noFallbackLeft, noReviewerReason, NOT_CONNECTED, orchestrateMove, orchestrateNotice, orchestratorsOf, pickReviewer, presetForRole, presetSummary, reviewAuthors, reviewersOf, ROLE_LABEL, ROLES, runnable, runnersOf, takeoverIntro, whenUnavailable, type Author, type Writer, type ModelPreset, type Role, type RoleRun, type WhoDoesWhat } from './shared/who-does-what.ts';
+import { cannotRunNow, checksDesigns, fallbackAsk, fallbackNotice, fallbackTold, modeOfRole, nextRunner, noFallbackLeft, noReviewerReason, NOT_CONNECTED, orchestrateMove, orchestrateNotice, orchestratorsOf, pickReviewer, presetForRole, presetSummary, reviewAuthors, reviewersOf, ROLE_LABEL, ROLES, runnable, runnersOf, takeoverIntro, whenUnavailable, type Author, type Writer, type ModelPreset, type Role, type RoleRun, type WhoDoesWhat } from './shared/who-does-what.ts';
 import { HANDOFF_ARCHIVE_DECLINED, handedOffReason, handoffArchiveAsk, MOVE_DECLINED, moveApproved, moveAsk, movedNotice, movedQuietly, movedTold, moveFailed, projectWorkedIn } from './shared/session-move.ts';
 import { ALREADY_ARCHIVED, ARCHIVE_DECLINED, ARCHIVE_REASON_MAX, ARCHIVE_SESSION_KIND, archivedTold, archiveScope, archiveSessionAsk, NOT_STOPPED, notArchivedSelf, selfArchiveLater } from './shared/session-archive.ts';
 import { MOVE_KIND } from './suggestions/move-kind.ts';
@@ -107,9 +110,15 @@ function titleGiven(given: string | undefined): string | null {
 /** What the approval card says runs a task: the agent, and the role's preset when there is one. */
 const runnerText = (r: Runner): string => (r.preset && r.role ? `${ROLE_LABEL[r.role]}: ${r.preset.name} (${presetSummary(r.preset)})${r.passed ? `, because "${r.passed.name}" ${NOT_CONNECTED}` : ''}` : r.agent);
 /** The role's part a child is started for, kept with it so the part can go to the role's next choice. */
-const roleRunOf = (r: Runner, brief: string): RoleRun | null => (r.preset && r.role ? { role: r.role, brief, tried: r.tried ?? [r.preset.id] } : null);
+// With no preset for the role, still a role's part (a Design part is known as one), with nothing tried to fall back from.
+const roleRunOf = (r: Runner, brief: string): RoleRun | null => (r.role ? { role: r.role, brief, tried: r.preset ? (r.tried ?? [r.preset.id]) : [] } : null);
 /** What a session is sent when it carries on with the same part on another model. */
 const CARRY_ON = '[Kestrel] The model you were running on could not go on, so you are now on another one. Carry on with the part you were given from where you stopped: look at what you already changed first.';
+/** The user's words a child is given: its starter's snapshot, held in `from`'s attachments folder, shown to a Design part only. */
+const carriedOf = (said: UserSaid, from: string, role: Role | null | undefined): CarriedSaid => ({ said, from, show: role === 'design' });
+/** A delegated task's first message: a guest's intro or its role's opening, the user's words for a Design part, then its brief. */
+const firstMessage = (t: { role: Role | null; brief: string; hosted: Hosted }, said: UserSaid): string =>
+  t.hosted ? withRoleOpening(t.hosted.guest.role, t.brief, said, guestIntro(t.hosted.guest.role, t.hosted.host.title)) : withRoleOpening(t.role, t.brief, said);
 /** The effort and fast mode a role's preset names; nothing without one. */
 const speedOf = (r: Runner): { effort?: string; fast?: boolean } => (r.preset ? { effort: r.preset.effort, fast: r.preset.fast } : {});
 
@@ -498,7 +507,7 @@ export class Delegation {
     }
     const child = await this.ws.handoff(callerId, { projectId: project.id, folderId: folder?.id ?? null, summary, agent, title: named ?? titleFrom(summary), markParentDone: false });
     this.noteStarted(callerId, child.id, 'handoff');
-    const launched = await this.rt.launchChild(child, project, folder, summary, 'handoff', this.modelFor(callerId, caller, agent), this.modeOf(callerId));
+    const launched = await this.rt.launchChild(child, project, folder, summary, 'handoff', this.modelFor(callerId, caller, agent), this.modeOf(callerId), {}, undefined, null, null, carriedOf(await this.userSaidFor(callerId), callerId, null));
     if (!launched.ok) return { isError: true, text: `The handoff session was created (${child.id}) but could not start: ${launched.reason}` };
     if (a.archive_self) this.setAfterTurn(callerId, { archive: { reason: handedOffReason(targetName(target)) } });
     return { text: `Handed off to ${targetName(target)}: session "${child.title}" (${child.id}) is now working on it in its own worktree. That session owns this work now. Stop working on it here: make no further changes for it, tell the user in one sentence where it went, and end your turn.` };
@@ -511,6 +520,8 @@ export class Delegation {
     const reviewOf = given.find((t) => namedSession(t));
     if (reviewOf) return this.reviewNamed(callerId, given, reviewOf);
     const tasks = given as Brief[];
+    // Build waits for "Looks right", and a design sent back too often is not drawn again (issue 145): before anything is asked.
+    await this.designRefusal(callerId, tasks.map((t) => t.role));
     const limits = await this.ws.limits.current();
     if (tasks.length > limits.maxChildrenPerDelegate) throw new Refused(limitMessage.tooManyTasks(limits, tasks.length));
     const checked = checkAgentTitles(tasks.map((t) => t.title));
@@ -534,8 +545,10 @@ export class Delegation {
     if (!(await this.approve(caller, 'delegate', `Start ${tasks.length} session${tasks.length === 1 ? '' : 's'}`, lines, 'Start', resolved.some((t) => t.ask) || this.away.asks(remote, who)))) {
       return { text: 'The user declined. Nothing was started. Ask what they would like instead, or do the part that belongs here yourself.' };
     }
-    const here = resolved.length > 0 ? await this.startHere(callerId, caller, resolved, titles, named) : { report: [] as object[], workstream: null, guestWrites: false };
-    const away = remote.length > 0 ? await this.away.start(callerId, caller, remote, awayTitles, named, (id) => this.noteStarted(callerId, id, 'delegate')) : { results: [] as RemoteResult[], workstream: null };
+    // The user's words as the caller has them now: every child of this call is given the same snapshot (shared/user-said.ts).
+    const said = await this.userSaidFor(callerId);
+    const here = resolved.length > 0 ? await this.startHere(callerId, caller, resolved, titles, named, said) : { report: [] as object[], workstream: null, guestWrites: false };
+    const away = remote.length > 0 ? await this.away.start(callerId, caller, remote, awayTitles, named, (id) => this.noteStarted(callerId, id, 'delegate'), said) : { results: [] as RemoteResult[], workstream: null };
     // The user sees, where they are, that the work now has one place to follow it. Nothing moved.
     if (away.workstream && !here.workstream) this.rt.notice(callerId, workstreamNotice(away.workstream.name, away.workstream.created, away.results.filter((r) => r.started).map((r) => `${r.project} · ${r.title} · on ${r.on}`)), 'info');
     await this.lead(callerId, caller);
@@ -654,12 +667,12 @@ export class Delegation {
   }
 
   /** The tasks of a `delegate` that start on this computer, started; what the tool answer says of them. */
-  private async startHere(callerId: string, caller: Session, resolved: Awaited<ReturnType<Delegation['resolveTasks']>>, titles: readonly (string | null)[], named: { name?: string; objective?: string }): Promise<{ report: object[]; workstream: { name: string; created: boolean } | null; guestWrites: boolean }> {
+  private async startHere(callerId: string, caller: Session, resolved: Awaited<ReturnType<Delegation['resolveTasks']>>, titles: readonly (string | null)[], named: { name?: string; objective?: string }, said: UserSaid): Promise<{ report: object[]; workstream: { name: string; created: boolean } | null; guestWrites: boolean }> {
     const { children, workstream, created } = await this.delegateIn(callerId, resolved.map((t, i) => ({ projectId: t.project.id, folderId: t.folder?.id ?? null, brief: t.brief, agent: t.agent, title: titles[i] ?? titleFrom(t.brief), ...(t.hosted ? { hostId: t.hosted.guest.hostId } : {}) })), named);
     // The user sees, where they are, that the work now has one place to follow it. Nothing moved.
     if (workstream) this.rt.notice(callerId, workstreamNotice(workstream.name, created, children.map((c, i) => `${targetName(resolved[i]!)} · ${c.title}`)), 'info');
     for (const child of children) this.noteStarted(callerId, child.id, 'delegate');
-    const results = await Promise.all(children.map((child, i) => this.rt.launchChild(child, resolved[i]!.project, resolved[i]!.folder, resolved[i]!.hosted ? `${guestIntro(resolved[i]!.hosted!.guest.role, resolved[i]!.hosted!.host.title)}\n\n${resolved[i]!.brief}` : withRoleOpening(resolved[i]!.role, resolved[i]!.brief), 'delegate', this.modelOf(callerId, caller, resolved[i]!), this.modeOf(callerId), speedOf(resolved[i]!), resolved[i]!.hosted ?? undefined, roleRunOf(resolved[i]!, resolved[i]!.brief))));
+    const results = await Promise.all(children.map((child, i) => this.rt.launchChild(child, resolved[i]!.project, resolved[i]!.folder, firstMessage(resolved[i]!, said), 'delegate', this.modelOf(callerId, caller, resolved[i]!), this.modeOf(callerId), speedOf(resolved[i]!), resolved[i]!.hosted ?? undefined, roleRunOf(resolved[i]!, resolved[i]!.brief), null, carriedOf(said, callerId, resolved[i]!.role))));
     for (const t of resolved) if (t.passed && t.preset && t.role) this.rt.notice(callerId, fallbackNotice(t.role, t.passed, NOT_CONNECTED, t.preset, false), 'warning');
     const report = children.map((c, i) => ({ id: c.id, title: c.title, project: targetName(resolved[i]!), agent: c.agent, ...(results[i]!.ok ? { started: true } : { started: false, error: (results[i] as { reason: string }).reason }) }));
     return { report, workstream: workstream ? { name: workstream.name, created } : null, guestWrites: resolved.some((t) => t.hosted?.guest.writes) };
@@ -667,6 +680,7 @@ export class Delegation {
 
   private async spawn(callerId: string, a: Brief): Promise<ToolResult> {
     const caller = await this.session(callerId);
+    await this.designRefusal(callerId, [a.role]);
     const named = titleGiven(a.title);
     const [machine] = this.away.place([a]);
     if (machine) return this.spawnAway(callerId, caller, a, machine, named);
@@ -675,7 +689,8 @@ export class Delegation {
     if (!(await this.approve(caller, 'spawn', 'Start a new session', [`• ${named ? `${named} · ` : ''}${targetName(task!)} · ${runnerText(task!)}\n  ${task!.brief}`]))) return { text: 'The user declined. Nothing was started.' };
     const child = await this.ws.spawn(callerId, { projectId: task!.project.id, folderId: task!.folder?.id ?? null, title: named ?? titleFrom(task!.brief), agent: task!.agent });
     this.noteStarted(callerId, child.id, 'spawn');
-    const launched = await this.rt.launchChild(child, task!.project, task!.folder, withRoleOpening(task!.role, task!.brief), 'spawn', this.modelOf(callerId, caller, task!), this.modeOf(callerId), speedOf(task!), undefined, roleRunOf(task!, task!.brief), callerId);
+    const said = await this.userSaidFor(callerId);
+    const launched = await this.rt.launchChild(child, task!.project, task!.folder, withRoleOpening(task!.role, task!.brief, said), 'spawn', this.modelOf(callerId, caller, task!), this.modeOf(callerId), speedOf(task!), undefined, roleRunOf(task!, task!.brief), callerId, carriedOf(said, callerId, task!.role));
     if (!launched.ok) return { isError: true, text: `The session was created (${child.id}) but could not start: ${launched.reason}` };
     return { text: `Started a separate session "${child.title}" (${child.id}) in ${targetName(task!)}. It is not linked to you and you will not hear back from it.` };
   }
@@ -688,7 +703,7 @@ export class Delegation {
     await this.ws.checkLimits(callerId, 1, { depth: false });
     const who = plain.role ? await this.rt.whoDoesWhat.current() : null;
     if (!(await this.approve(caller, 'spawn', 'Start a new session', [this.away.line(plain, named)], 'Start', this.away.asks([plain], who)))) return { text: 'The user declined. Nothing was started.' };
-    const r = await this.away.spawn(callerId, caller, plain, named);
+    const r = await this.away.spawn(callerId, caller, plain, named, await this.userSaidFor(callerId));
     if (!r.started) return { isError: true, text: `${machine.name} did not start it: ${r.error}` };
     return { text: `Started a separate session "${r.title}" (${r.id}) in ${r.project} on ${r.on}. It is not linked to you and you will not hear back from it.` };
   }
@@ -1129,6 +1144,9 @@ export class Delegation {
     const askedBy = over ? (this.rt.recordOf(childId)?.review?.askedBy ?? null) : null;
     const waiters = waits.map((w) => w.waiterId);
     const own = new Set(state0.sessions.map((s) => s.id));
+    // A Design part's turn: what it drew goes on its card (or up with the report), and whoever it reports to is told to look (issue 145).
+    const design = state === 'done' && !stopped && turn && !over ? await this.rt.designs.turnEnded(child, this.rt.recordOf(childId)?.turnByUser === true).catch((error: unknown) => (console.error('[kestrel] could not raise the design card', childId, error), null)) : null;
+    const gated = design ? checksDesigns(await this.rt.whoDoesWhat.current()) : false;
     for (const r of over && !turn ? reviewOverReports({ parent, waiters, askedBy }) : turnReports({ askers: askedBy ? [askedBy, ...askers] : askers, parent, waiters })) {
       // The session that stopped it knows: its tool said so.
       if (stopped && r.to === stopped.sessionId) continue;
@@ -1138,14 +1156,19 @@ export class Delegation {
       // A review asked for from another computer (issue 141): its asker hears there, as `review`, by the same held reports.
       const askedFrom = r.to === askedBy ? (this.rt.recordOf(childId)?.review?.askedFrom ?? null) : null;
       const away = askedFrom ? { sessionId: r.to, title: askedFrom.title, machine: askedFrom.machine, as: 'review' as const } : await this.away.recipient(childId, r.to, r.as, own);
+      // Told as its parent: to look at a design it drew, or that one below it is not signed off yet.
+      // A parent on another computer is told to look there, where the screenshots arrive with this report (`reportFromElsewhere`).
+      const look = r.as === 'parent' ? (design ? (away ? '' : lookText(design.result, design.home, gated)) : await this.rt.designs.unsignedFor(childId)) : '';
       if (away) {
-        void this.away.reportTo(child, away, text).catch((error: unknown) => console.error('[kestrel] could not hold the report for the other computer', childId, error));
+        const carried = r.as === 'parent' ? [...(design ? [design.result] : []), ...this.rt.designs.takePassingUp(childId)] : [];
+        void this.away.reportTo(child, away, look ? `${text}\n${look}` : text, carried).catch((error: unknown) => console.error('[kestrel] could not hold the report for the other computer', childId, error));
         continue;
       }
       const guest = this.rt.recordOf(childId)?.guest;
       // A writing guest hands back to its host: Kestrel says what was made and where what is left goes.
       const handBack = r.as === 'parent' && state === 'done' && !stopped && guest?.writes && !over ? handBackText({ title: child.title, id: child.id, role: guest.role, runner: await this.runnerName(child, guest.role) }, said, guest.role === 'design' ? await this.buildRunner() : null, 'your delegate tool') : null;
-      await this.deliver(r.to, handBack ?? text, child.id);
+      const told = handBack ?? text;
+      await this.deliver(r.to, look ? `${told}\n${look}` : told, child.id);
     }
     await this.away.askersTold(childId, askers);
     if (over) this.reviewReported(childId);
@@ -1289,8 +1312,10 @@ export class Delegation {
     const { children } = await this.delegateIn(parentId, [{ projectId: project.id, folderId: folder?.id ?? null, brief: run.brief, agent: to.agent, title: child.title, ...(guest && host ? { hostId: host.id } : {}) }]);
     const next = children[0]!;
     this.noteStarted(parentId, next.id, 'delegate');
-    const prompt = [guest && host ? guestIntro(guest.role, host.title) : roleOpening(run.role), takeoverIntro(from, guest !== null), run.brief].filter(Boolean).join('\n\n');
-    const launched = await this.rt.launchChild(next, project, folder, prompt, 'delegate', to.model, this.modeOf(parentId), { effort: to.effort, fast: to.fast }, guest && host ? { guest, host } : undefined, { ...run, tried });
+    // The part's own snapshot of the user's words goes on with it, unchanged (shared/user-said.ts).
+    const said = rec ? rec.userSaid : sanitizeUserSaid((await this.ws.storedDetail(child.id))?.userSaid);
+    const prompt = [guest && host ? guestIntro(guest.role, host.title) : roleOpening(run.role), userSaidPart(run.role, said), takeoverIntro(from, guest !== null), run.brief].filter(Boolean).join('\n\n');
+    const launched = await this.rt.launchChild(next, project, folder, prompt, 'delegate', to.model, this.modeOf(parentId), { effort: to.effort, fast: to.fast }, guest && host ? { guest, host } : undefined, { ...run, tried }, null, said ? carriedOf(said, child.id, run.role) : null);
     if (!launched.ok) throw new Refused(launched.reason);
     return next.id;
   }
@@ -1705,7 +1730,10 @@ export class Delegation {
     const { children } = await this.delegateIn(hostId, [{ projectId: project.id, folderId: folder?.id ?? null, brief: text, agent: preset.agent, title: titleFrom(text), hostId }]);
     const child = children[0]!;
     this.noteStarted(hostId, child.id, 'delegate');
-    const launched = await this.rt.launchChild(child, project, folder, `${guestIntro(role, host.title)}\n\n${text}`, 'delegate', preset.model, this.modeOf(hostId), { effort: preset.effort, fast: preset.fast }, { guest: { hostId, role, writes: true }, host }, { role, brief: text, tried: runners.slice(0, runners.indexOf(preset) + 1).map((p) => p.id) });
+    // What the user typed here is theirs, the newest of their words: a Design part has it there, with no other brief.
+    const said = await this.userSaidFor(hostId, text);
+    const prompt = role === 'design' ? [guestIntro(role, host.title), userSaidText(said, false)].join('\n\n') : `${guestIntro(role, host.title)}\n\n${text}`;
+    const launched = await this.rt.launchChild(child, project, folder, prompt, 'delegate', preset.model, this.modeOf(hostId), { effort: preset.effort, fast: preset.fast }, { guest: { hostId, role, writes: true }, host }, { role, brief: text, tried: runners.slice(0, runners.indexOf(preset) + 1).map((p) => p.id) }, null, carriedOf(said, hostId, role));
     if (!launched.ok) throw new Refused(`The ${ROLE_LABEL[role]} session could not start: ${launched.reason}`);
     return child;
   }
@@ -1750,11 +1778,44 @@ export class Delegation {
    * `session.report` from the computer a child of a session here runs on (connect/dispatcher.ts): delivered as a child's
    * report on this computer is, once per report id; refused unless this computer started that child there.
    */
-  reportFromElsewhere(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string }): Promise<{ delivered: boolean }> {
-    return this.away.receive(device, a, (toId, text, fromId) => this.deliver(toId, text, fromId));
+  reportFromElsewhere(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; design?: unknown[]; draftId?: string }): Promise<{ delivered: boolean }> {
+    return this.away.receive(device, a, async (toId, text, fromId) => {
+      // What a Design part drew rides with it (design-reviews.ts): its card is raised here, or goes on up.
+      const design = this.away.designReceived(a, toId);
+      const raised = design.length > 0 ? await this.rt.designs.received(design, toId).catch((error: unknown) => (console.error('[kestrel] could not raise the design card', error), [])) : [];
+      // The session a Design part reports to is told to look here, at its copies of the screenshots.
+      const gated = checksDesigns(await this.rt.whoDoesWhat.current());
+      const looks = raised.filter((d) => d.result.designerId === fromId).map((d) => lookText(this.shotsHere(d.result, toId), d.home, gated));
+      // Designs from further down came up with it: their cards are new, so not signed off.
+      const below = unsignedLine(raised.filter((d) => d.result.designerId !== fromId).map((d) => d.result.title));
+      if (below) looks.push(below);
+      await this.deliver(toId, [text, ...looks].join('\n'), fromId);
+    });
   }
 
-  private async deliver(parentId: string, text: string, fromId?: string): Promise<void> {
+  /** A result whose screenshots were carried into `sessionId`'s attachments, named by where each is on this computer. */
+  private shotsHere(result: DesignResult, sessionId: string): DesignResult {
+    const shots = result.shots.map((s) => {
+      const file = s.kind === 'attachment' ? this.rt.attachments.file(sessionId, s.ref) : null;
+      return file ? { ...s, kind: 'raw' as const, ref: file.path } : s;
+    });
+    return { ...result, shots };
+  }
+
+  /** A design card's note for a designer on another computer (design-reviews.ts): null when sent, else why not. */
+  relayDesignNoteElsewhere(designerId: string, note: string): Promise<string | null> {
+    return this.away.relayDesignNote(designerId, note);
+  }
+
+  /** Why a part of this role from `callerId` is refused by the design gate or the pass limit (shared/design-gate.ts), or null. */
+  private async designRefusal(callerId: string, roles: readonly (string | null | undefined)[]): Promise<void> {
+    for (const role of new Set(roles)) {
+      const why = role === 'build' || role === 'design' ? await this.rt.designs.refusal(callerId, role) : null;
+      if (why) throw new Refused(why);
+    }
+  }
+
+  async deliver(parentId: string, text: string, fromId?: string): Promise<void> {
     const parent = (await this.ws.state()).sessions.find((s) => s.id === parentId);
     if (!parent) return;
     const rec = await this.rt.queueNews(parent, text, fromId);
@@ -1810,6 +1871,18 @@ export class Delegation {
   }
 
   /** A session's last message as another session is told it (`reportOf`), from its record or, with no agent this run, from storage. */
+  /**
+   * The user's words a session started by `starterId` now is given (shared/user-said.ts): what the starter was given, then
+   * what the user typed in its conversation up to now, and `typedNow` when the user typed the start itself (a form).
+   */
+  private async userSaidFor(starterId: string, typedNow?: string): Promise<UserSaid> {
+    const rec = this.rt.recordOf(starterId);
+    const stored = rec ? null : await this.ws.storedDetail(starterId);
+    const given = rec ? rec.userSaid : sanitizeUserSaid(stored?.userSaid);
+    const messages = rec ? rec.messages : (stored?.messages ?? []);
+    return userSaidOf(given, typedNow ? [...messages, { author: 'you', text: typedNow }] : messages);
+  }
+
   private async lastReport(sessionId: string): Promise<string> {
     await this.rt.snapshot(sessionId);
     // A session with no agent behind it this run (sample data, one never reopened) has its conversation stored only.
@@ -1832,7 +1905,8 @@ export class Delegation {
     if (folder) this.rt.checkPlainFolderFree(project, folder, state.sessions);
     const child = await this.ws.handoff(sessionId, { projectId, folderId: folder?.id ?? null, summary: text, title: titleFrom(text), markParentDone: true, ...(groupId === undefined ? {} : { groupId }) });
     this.noteStarted(sessionId, child.id, 'handoff');
-    const launched = await this.rt.launchChild(child, project, folder, text, 'handoff', this.rt.recordOf(sessionId)?.settings.model ?? '', this.modeOf(sessionId));
+    // The user typed the summary: it is the newest of their words the new session carries.
+    const launched = await this.rt.launchChild(child, project, folder, text, 'handoff', this.rt.recordOf(sessionId)?.settings.model ?? '', this.modeOf(sessionId), {}, undefined, null, null, carriedOf(await this.userSaidFor(sessionId, text), sessionId, null));
     this.rt.notice(sessionId, `You moved this work to "${child.title}" in ${project.name}.`, 'info');
     if (!launched.ok) throw new Refused(`The new session was created but could not start: ${launched.reason}`);
     return child;

@@ -12,6 +12,7 @@ import type { Machine } from '../shared/machines.ts';
 import type { ElsewherePort } from './port.ts';
 import type { Background } from '../background/registry.ts';
 import { Runner } from '../background/runner.ts';
+import { designOut, type DesignResult, type DesignShot } from '../shared/design-review.ts';
 
 export interface ReportsDeps {
   /** The server's background registry (workspace.background); absent in a test of this alone. */
@@ -21,6 +22,10 @@ export interface ReportsDeps {
   /** A line in the reporting session's own conversation when the other computer refused its report to its parent. */
   notice: (sessionId: string, text: string, level: 'warning') => void;
   now?: () => number;
+  /** A design screenshot's bytes on this computer (a file the designer handed over, or one carried here); null when gone. */
+  shotBytes?: (shot: DesignShot) => Buffer | null;
+  /** This computer's name, which a carried design result names as where it ran. */
+  here?: () => string;
 }
 
 /** Who a report is for: a session on another computer, and in which relation. */
@@ -46,8 +51,8 @@ export class ElsewhereReports {
   }
 
   /** Holds a report about `fromId` for a session on another computer, then tries to send every held report. */
-  async send(fromId: string, to: ReportTo, text: string): Promise<void> {
-    const report: HeldReport = { id: randomUUID(), fromId, toId: to.sessionId, machine: to.machine, as: to.as, text, at: (this.deps.now ?? Date.now)() };
+  async send(fromId: string, to: ReportTo, text: string, design: readonly DesignResult[] = []): Promise<void> {
+    const report: HeldReport = { id: randomUUID(), fromId, toId: to.sessionId, machine: to.machine, as: to.as, text, at: (this.deps.now ?? Date.now)(), ...(design.length ? { design: [...design] } : {}) };
     await this.deps.workspace.updateElsewhere((r) => withHeld(r, report));
     await this.flush();
   }
@@ -67,6 +72,37 @@ export class ElsewhereReports {
     return (await this.deps.workspace.elsewhere()).outbox.some((r) => r.machine.id === machine);
   }
 
+  /**
+   * What Design parts drew, as it goes with the report: their screenshots sent ahead into a draft there, as a start's
+   * pictures are (`session.attach`, never held), and each result with its texts' key shapes left out (`designOut`).
+   * When a picture cannot go, none of that result's go, and the card there says where they are. 'asleep' when that
+   * computer did not answer at all: the report waits for the next try.
+   */
+  private async designAhead(port: ElsewherePort, machineId: string, results: readonly DesignResult[]): Promise<{ design: DesignResult[]; draftId?: string } | 'asleep'> {
+    const here = this.deps.here?.() ?? 'another computer';
+    const draftId = randomUUID();
+    let sent = 0;
+    const design: DesignResult[] = [];
+    for (const result of results) {
+      const shots: DesignShot[] = [];
+      for (const shot of result.shots) {
+        const bytes = this.deps.shotBytes?.(shot) ?? null;
+        if (!bytes) break;
+        const type = /\.svg$/i.test(shot.name) ? 'image/svg+xml' : /\.jpe?g$/i.test(shot.name) ? 'image/jpeg' : /\.gif$/i.test(shot.name) ? 'image/gif' : /\.webp$/i.test(shot.name) ? 'image/webp' : 'image/png';
+        const answer = await port.ask(machineId, 'session.attach', { draftId, name: shot.name, mediaType: type, data: bytes.toString('base64') });
+        if (!answer.ok && !answer.reached) return 'asleep';
+        const id = answer.ok ? (answer.result as { id?: unknown } | null)?.id : undefined;
+        if (typeof id !== 'string') break;
+        // Named by the draft's id there; the receiving computer puts it with the session it claims it for.
+        shots.push({ ...shot, kind: 'attachment', ref: id });
+      }
+      const all = shots.length === result.shots.length;
+      sent += all ? shots.length : 0;
+      design.push(designOut(result, here, all ? shots : [], all ? 0 : result.shots.length));
+    }
+    return sent > 0 ? { design, draftId } : { design };
+  }
+
   private async flushOnce(): Promise<void> {
     const port = this.deps.port();
     if (!port) return;
@@ -74,7 +110,12 @@ export class ElsewhereReports {
     const asleep = new Set<string>();
     for (const report of outbox) {
       if (asleep.has(report.machine.id)) continue;
-      const answer = await port.ask(report.machine.id, 'session.report', { reportId: report.id, fromId: report.fromId, toId: report.toId, as: report.as, text: report.text });
+      const carried = report.design?.length ? await this.designAhead(port, report.machine.id, report.design) : null;
+      if (carried === 'asleep') {
+        asleep.add(report.machine.id);
+        continue;
+      }
+      const answer = await port.ask(report.machine.id, 'session.report', { reportId: report.id, fromId: report.fromId, toId: report.toId, as: report.as, text: report.text, ...(carried ? carried : {}) });
       // Not reached: kept for the next try, and nothing more is sent to that computer now.
       if (!answer.ok && !answer.reached) {
         asleep.add(report.machine.id);

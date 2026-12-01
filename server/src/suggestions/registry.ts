@@ -52,6 +52,13 @@ export interface Pressed {
   /** A web address the line names (`Suggestion.link`). */
   link?: string;
   /**
+   * The answer leaves the card open as it was (a design card's Talk to the designer, which opens the designer's session
+   * and answers nothing): nothing is shown, and the card returned carries `opens` for whoever pressed to open.
+   */
+  keepOpen?: true;
+  /** What the answer adds to the card's payload, kept as the record (a design card's note, sent back with it). */
+  payload?: Record<string, unknown>;
+  /**
    * Work that carries on after the answer (a move, which fetches, makes a worktree and copies files): the card
    * settles at once with `line` as its in-progress line (`Suggestion.working`), the press returns, and this runs
    * behind it (Matt, 2026-11-28: optimistic UI). What `run` resolves with becomes the card's line; when it throws,
@@ -87,8 +94,14 @@ export interface SuggestionKind {
   /**
    * `picks`: what the user chose on a card that has `picks`; absent when the answer sent none. `toggles`: the
    * ids of the pressed button's `toggles` that were ticked; absent when the answer sent none (an older client).
+   * `text`: what the user typed with the answer (a design card's note), absent when the answer carries none.
    */
-  press(ctx: KindContext, suggestion: Suggestion, button: string, picks?: readonly string[], toggles?: readonly string[]): Promise<Pressed>;
+  press(ctx: KindContext, suggestion: Suggestion, button: string, picks?: readonly string[], toggles?: readonly string[], text?: string): Promise<Pressed>;
+  /**
+   * Why this answer cannot be given on this card, before anything else is checked (a design card that could show
+   * nothing has no "Looks right", and says so rather than "no such button"); null when it can. Absent: none of its own.
+   */
+  refuse?(suggestion: Suggestion, button: string, text?: string): string | null;
   /** Reverses what a press did; returns the new line. Absent: the kind has no Undo. */
   undo?(ctx: KindContext, suggestion: Suggestion): Promise<string>;
 }

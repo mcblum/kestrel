@@ -259,6 +259,21 @@ describe('a ticket named in the user’s message', () => {
     expect(openSuggestions(w.runtime.recordOf(w.id)!.messages).map((s) => s.kind)).toEqual(['ticket']);
   });
 
+  it('only what the user typed: a start Kestrel composed, an Autopilot round or a review card’s fix naming it takes none up', async () => {
+    // The world's own session was started by Kestrel with 'Work BELL-139' (no `byUser`).
+    const w = await world({ attach: false });
+    expect(w.store.view().links).toEqual([]);
+    await w.runtime.reply(w.id, 'Fix the failed checks of BELL-139.', {}, { autopilot: true });
+    await w.agents.settled();
+    await w.runtime.idle(w.id);
+    await settle();
+    expect(w.store.view().links).toEqual([]);
+    expect(w.suggestions().filter((s) => s.kind === TICKET_WORK_KIND)).toEqual([]);
+    await w.turn([], 'Pick up BELL-139');
+    await settle();
+    expect(w.store.view().links).toMatchObject([{ ticketKey: KEY, id: w.id }]);
+  });
+
   it('a new session the user starts takes up the ticket its first message names', async () => {
     const w = await world({ attach: false });
     const fresh = await w.runtime.start({ agent: 'claude', projectId: null, prompt: 'Fix BELL-139', byUser: true });

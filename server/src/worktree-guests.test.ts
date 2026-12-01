@@ -9,6 +9,7 @@ import { SessionRuntime } from './runtime.ts';
 import { shownReviewEnd } from './shared/round-findings.ts';
 import { findingsText, guestEditRefusal, guestIntro, handBackText, reviewEndNotice, reviewForRequest, reviewOutcome, reviewPhase, sanitizeGuest, sanitizeReview, verdictOf, writerRefusal } from './shared/worktree-guests.ts';
 import { designerText } from './shared/design-work.ts';
+import { NOTHING_TYPED, USER_SAID_HEADING, USER_SAID_ONLY } from './shared/user-said.ts';
 import { cleanWhoDoesWhat, noReviewerReason, pickReviewer, reviewersOf, type WhoDoesWhat } from './shared/who-does-what.ts';
 import { FakeAgents, type Quiescent, until, whenQuiet, type Turn } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
@@ -197,7 +198,8 @@ describe('a design part in the asking session’s worktree', () => {
     await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'go', permission: 'auto' });
     await quiet(() => done && codex.starts.length === 1, 'the design session');
     // Not a guest, so not told where it is; still told how to do Design work, before its brief.
-    expect(codex.starts[0]!.prompt).toBe(`${designerText()}\n\nRestyle`);
+    // Its caller's prompt was not typed by the user ('go', started as Kestrel would), so it is told the user typed nothing.
+    expect(codex.starts[0]!.prompt).toBe(`${designerText()}\n\n${USER_SAID_HEADING}\n${NOTHING_TYPED}\n\nRestyle`);
     const guest = (await sessions()).find((s) => s.agent === 'codex')!;
     await quiet(async () => (await sessions()).find((s) => s.id === guest.id)!.worktreePath !== null, 'its worktree');
     expect(guest.startedIn).toBe(other.id);
@@ -767,7 +769,10 @@ describe('a role started by hand', () => {
     await quiet(() => codex.turns.length === 1, 'the design session');
     const worktree = (await sessions()).find((s) => s.id === session.id)!.worktreePath;
     expect(codex.turns[0]!.options.directory).toBe(worktree);
-    expect(codex.turns[0]!.text).toMatch(/^You are doing the Design part of the task of the session "Add the settings page"[\s\S]*Make the form look right$/);
+    // What the user typed is the part, given as the newest of their words with no other brief (shared/user-said.ts).
+    expect(codex.turns[0]!.text).toMatch(/^You are doing the Design part of the task of the session "Add the settings page"[\s\S]*The user said[\s\S]*\nMake the form look right\n/);
+    expect(codex.turns[0]!.text.endsWith(USER_SAID_ONLY)).toBe(true);
+    expect(runtime.recordOf(child.id)?.userSaid?.messages.map((m) => m.text)).toEqual(['Make the form look right']);
     expect(child.agent).toBe('codex');
     expect(runtime.recordOf(child.id)?.guest).toEqual({ hostId: session.id, role: 'design', writes: true });
   });

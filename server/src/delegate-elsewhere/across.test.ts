@@ -19,7 +19,8 @@ import { archivedField } from '../shared/account-archive.ts';
 import { archivedOnAccountTold, restoredOnAccountTold } from '../shared/archive-refusal.ts';
 import { ARCHIVE_DECLINED, ARCHIVE_SESSION_KIND, archivedLine, restoredLine } from '../shared/session-archive.ts';
 import { suggestionsIn } from '../shared/suggestions.ts';
-import { designerText } from '../shared/design-work.ts';
+import { designerText, REDRAW_TEXT } from '../shared/design-work.ts';
+import { KEY_LINE_LEFT_OUT, NOTHING_TYPED, USER_SAID_END, USER_SAID_HEADING } from '../shared/user-said.ts';
 
 /** Every server and agent of the test: what `quiet` waits out. */
 let quiets: Quiescent[] = [];
@@ -160,7 +161,79 @@ describe('delegate naming another computer', () => {
     const first = w.mini.fake.turns[0]!.text;
     expect(first).toMatch(/^\[Kestrel\] You start from /);
     expect(first.split(designerText()).length - 1).toBe(1);
-    expect(first.endsWith(`\n\n${designerText()}\n\nRedraw the checkout page.`)).toBe(true);
+    // The caller's first message was not typed by the user ('go', started by the test as Kestrel would): it says so.
+    expect(first.endsWith(`\n\n${designerText()}\n\n${USER_SAID_HEADING}\n${NOTHING_TYPED}\n\nRedraw the checkout page.`)).toBe(true);
+  });
+
+  it('a Design part there: its screenshots come back with its report, its card is raised here about it, and the caller looks at its copies', async () => {
+    const w = await world();
+    w.mini.fake.script = async (turn) => {
+      for (const name of ['checkout-light.png', 'checkout-dark.png']) {
+        writeFileSync(join(turn.options.directory, name), Buffer.from([0x89, 0x50, 0x4e, 0x47, name.length]));
+        await turn.options.tools.sendFile({ path: name });
+      }
+      turn.emit({ type: 'message', id: 'd1', text: 'Drawn.', delta: 'Drawn.', done: true });
+    };
+    const texts: string[] = [];
+    let answer = '';
+    w.laptop.fake.script = async (turn) => {
+      texts.push(turn.text);
+      if (turn.n === 1) answer = (await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Redraw the checkout page.', title: 'Checkout look', role: 'design', machine: 'mac mini' }] })).text;
+    };
+    const session = await w.laptop.runtime.start({ agent: 'claude', projectId: w.shopHere.id, prompt: 'go', permission: 'auto' });
+    await until(() => texts.some((t) => t.includes('Your delegated session')), 'the caller hears back');
+    const [started] = JSON.parse(answer.slice(answer.indexOf('['))) as { id: string }[];
+    const cards = suggestionsIn(w.laptop.runtime.overlay(session.id)?.messages ?? []).filter((c) => c.kind === 'design');
+    expect(cards).toHaveLength(1);
+    const card = cards[0]!;
+    expect(card).toMatchObject({ about: started!.id, state: 'open', payload: expect.objectContaining({ machine: 'Mac mini', starterId: session.id, designerId: started!.id }) });
+    // The screenshots were carried here as pictures, into the caller's own attachments: the card shows them by reference.
+    const shots = card.payload.shots as { name: string; kind: string; sessionId: string; ref: string }[];
+    expect(shots.map((x) => [x.name, x.kind, x.sessionId])).toEqual([['checkout-light.png', 'attachment', session.id], ['checkout-dark.png', 'attachment', session.id]]);
+    const light = w.laptop.runtime.attachments.file(session.id, shots[0]!.ref)!;
+    expect(readFileSync(light.path)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 'checkout-light.png'.length]));
+    // The caller is told to look at those copies, and where the card is.
+    const report = texts.find((t) => t.includes('Your delegated session'))!;
+    expect(report).toContain(`Look at what it drew before you go on: ${light.path}, `);
+    expect(report).toContain(`The user is being shown them on a card in “${(await w.laptop.workspace.state()).sessions.find((x) => x.id === session.id)!.title}”.`);
+    // The Mac mini raised none of its own.
+    expect(suggestionsIn(w.mini.runtime.overlay(started!.id)?.messages ?? []).filter((c) => c.kind === 'design')).toHaveLength(0);
+    // Its Build part waits for the user here.
+    expect(await w.laptop.runtime.designs.refusal(session.id, 'build')).toContain('A design is waiting for the user');
+
+    // Sent back here: the note reaches the designer there verbatim, after Kestrel's sentence, and its new pass comes back as a new card.
+    await w.laptop.runtime.suggestions.answer(session.id, card.id, 'return', undefined, undefined, 'Calmer, like a receipt.');
+    await until(() => w.mini.fake.turns.length === 2, 'the designer there redraws');
+    expect(w.mini.fake.turns[1]!.text).toBe(`${REDRAW_TEXT}\n\nCalmer, like a receipt.`);
+    await until(() => suggestionsIn(w.laptop.runtime.overlay(session.id)?.messages ?? []).filter((c) => c.kind === 'design').length === 2, 'the second pass’s card');
+  });
+
+  it('a Design part there gets the user\'s own words and their picture, a line that looks like a key left out before it went', async () => {
+    const w = await world();
+    w.mini.fake.script = async (turn) => {
+      turn.emit({ type: 'message', id: 'd1', text: 'Drawn.', delta: 'Drawn.', done: true });
+    };
+    const key = 'ghp_' + 'a1B2'.repeat(9);
+    const typed = `Make checkout feel like a receipt.\ntoken ${key}\nNothing loud.`;
+    w.laptop.fake.script = async (turn) => {
+      if (turn.n === 1) await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Redraw the checkout page.', title: 'Checkout look', role: 'design', machine: 'mac mini' }] });
+    };
+    const draft = { draftId: 'said-draft', ids: [w.laptop.runtime.attachments.saveDraft('said-draft', { name: 'receipt.png' }, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])).id] };
+    const session = await w.laptop.runtime.start({ agent: 'claude', projectId: w.shopHere.id, prompt: typed, permission: 'auto', byUser: true, draft });
+    await w.laptop.settle();
+    await until(() => w.mini.fake.turns.length === 1, 'the design part starts on the Mac mini');
+    const first = w.mini.fake.turns[0]!;
+    expect(first.text).toContain(`${USER_SAID_HEADING}\n`);
+    expect(first.text).toContain(`Make checkout feel like a receipt.\n${KEY_LINE_LEFT_OUT}\nNothing loud.`);
+    expect(first.text).not.toContain(key);
+    expect(first.text.endsWith(`${USER_SAID_END}\n\nRedraw the checkout page.`)).toBe(true);
+    // Its picture went along in the sealed frames and is attached to its first message there.
+    expect(first.attachments.map((a) => [a.name, a.kind])).toEqual([['receipt.png', 'image']]);
+    const childId = (await w.mini.workspace.state()).sessions.find((s) => s.id !== session.id)!.id;
+    expect(first.attachments[0]!.file.startsWith(w.mini.runtime.attachments.sessionDir(childId))).toBe(true);
+    // Recorded there for a part it starts in turn; on the computer it was typed on, nothing was left out.
+    expect(w.mini.runtime.recordOf(childId)!.userSaid!.messages[0]!.images).toHaveLength(1);
+    expect(w.laptop.runtime.recordOf(session.id)!.messages[0]!.text).toContain(key);
   });
 
   it('a child there whose computer has something archived is still its parent\'s child: its head says so and its report comes back', async () => {

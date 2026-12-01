@@ -21,6 +21,8 @@ import { sessionRoutes } from '../session-routes.ts';
 import { detailsSources } from '../details-api.ts';
 import { ready } from '../shared/sourced.ts';
 import { openSuggestions } from '../shared/suggestions.ts';
+import { DESIGN_KIND } from '../shared/design-review.ts';
+import { REDRAW_TEXT } from '../shared/design-work.ts';
 import { COMPACTION, FakeAgents, type Quiescent, until, whenQuiet } from '../test-agent.ts';
 import type { ContextUsage } from '../shared/context-usage.ts';
 import { makeRepo } from '../test-repo.ts';
@@ -1253,5 +1255,54 @@ describe('a new session from a phone is refused, with the reason', () => {
     expect(await d.ask('session.start', { projectId: d.project.id, presetId: 'gone', text: 'go' })).toEqual({ ok: false, reason: noSuchPreset('your Mac') });
     expect(await d.ask('session.start', { projectId: 'nope', text: 'go' })).toMatchObject({ ok: false, reason: expect.any(String) });
     expect((await d.workspace.state()).sessions).toEqual([]);
+  });
+});
+
+describe('a design card answered from a phone (issue 145)', () => {
+  /** A host session with a design card about its designer, as Kestrel raises one when a Design part ends. */
+  async function designCard(shots = true) {
+    const d = await desk();
+    const host = await d.start('claude', 'Make the checkout');
+    const designer = await d.start('codex', 'Draw the checkout');
+    await d.settle();
+    const result = {
+      designerId: designer.id,
+      title: 'Draw the checkout',
+      agent: 'codex',
+      designer: 'Astra',
+      model: 'gpt-6.2-astra',
+      starterId: host.id,
+      shots: shots ? [{ name: 'checkout-light.png', sessionId: designer.id, kind: 'raw', ref: 'checkout-light.png' }] : [],
+      live: null,
+      spend: { pass: 1234, total: 1234 },
+    };
+    const card = (await d.runtime.suggestions.raise(host.id, designer.id, { kind: DESIGN_KIND, ...result }))!;
+    return { ...d, host, designer, card };
+  }
+
+  it('Looks right: the card is answered and the session that started the design is told', async () => {
+    const d = await designCard();
+    expect(await d.ok('suggestion.answer', { sessionId: d.host.id, suggestionId: d.card.id, button: 'approve' })).toMatchObject({ suggestion: { state: 'answered', answer: 'approve' } });
+    await d.settle();
+    expect(d.fakes.claude.turns.at(-1)!.text).toContain('answered “Looks right”: build on it.');
+  });
+
+  it('Send back with a note: the note reaches the designer verbatim, after Kestrel’s sentence', async () => {
+    const d = await designCard();
+    expect(await d.ask('suggestion.answer', { sessionId: d.host.id, suggestionId: d.card.id, button: 'return' })).toEqual({ ok: false, reason: 'Say what should change: a design is sent back with a note.' });
+    expect(await d.ok('suggestion.answer', { sessionId: d.host.id, suggestionId: d.card.id, button: 'return', text: 'Calmer, please.' })).toMatchObject({ suggestion: { state: 'answered', answer: 'return' } });
+    await d.settle();
+    expect(d.fakes.codex.turns.at(-1)!.text).toBe(`${REDRAW_TEXT}\n\nCalmer, please.`);
+  });
+
+  it('Talk to the designer: answers with the designer’s session to open, and leaves the card open', async () => {
+    const d = await designCard();
+    expect(await d.ok('suggestion.answer', { sessionId: d.host.id, suggestionId: d.card.id, button: 'talk' })).toMatchObject({ suggestion: { state: 'open', opens: d.designer.id } });
+  });
+
+  it('refuses Looks right on a card that could show nothing, and a relayed reply', async () => {
+    const d = await designCard(false);
+    expect(await d.ask('suggestion.answer', { sessionId: d.host.id, suggestionId: d.card.id, button: 'approve' })).toMatchObject({ ok: false, reason: expect.stringContaining('cannot be signed off from this card') });
+    expect(await d.ask('session.reply', { sessionId: d.designer.id, text: 'x', relay: true })).toMatchObject({ ok: false });
   });
 });

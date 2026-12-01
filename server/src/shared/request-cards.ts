@@ -24,21 +24,31 @@ export const REQUEST_CARD_KINDS: readonly string[] = ['pull-request', 'autopilot
 
 export const isRequestCard = (kind: string): boolean => REQUEST_CARD_KINDS.includes(kind);
 
+/**
+ * The kinds of card shown where `requestCardHome` says, about a session further down the tree: the request cards, and
+ * the card a Design part's result is looked at on (shared/design-review.ts, issue 145), raised however deep the part is.
+ */
+export const PLACED_CARD_KINDS: readonly string[] = [...REQUEST_CARD_KINDS, 'design'];
+
+export const isPlacedCard = (kind: string): boolean => PLACED_CARD_KINDS.includes(kind);
+
 /** The session a card is about and acts on: its `about`, else the session whose conversation it is in. */
 export const cardSession = (s: Pick<Suggestion, 'sessionId' | 'about'>): string => s.about ?? s.sessionId;
 
 /**
- * Where a card about `sessionId`'s pull request is shown. A delegate child's goes to the top of its tree,
- * or that top's workstream lead; `present` says whether a session is in sight (not archived, not gone):
- * a home that is not falls back to the next one down, and at last to the session itself.
+ * Where a card about `sessionId` (its pull request, or the design it drew) is shown. A delegate child's goes to the top
+ * of its tree, or that top's workstream lead; `present` says whether a session is in sight (not archived, not gone):
+ * a home that is not falls back to the next one down, and at last to the session itself. `startedBy`: the session here
+ * that started it when its own link is not stored here (it runs on another computer): its tree is that one's.
  */
-export function requestCardHome(sessionId: string, links: readonly Link[], workstreams: readonly Pick<Workstream, 'sessionIds'>[], present: (id: string) => boolean): string {
-  if (!childLinkOf(sessionId, links)) return sessionId;
-  const root = rootOf(sessionId, links);
+export function requestCardHome(sessionId: string, links: readonly Link[], workstreams: readonly Pick<Workstream, 'sessionIds'>[], present: (id: string) => boolean, startedBy?: string | null): string {
+  const linked = childLinkOf(sessionId, links) !== undefined;
+  if (!linked && !startedBy) return sessionId;
+  const root = linked ? rootOf(sessionId, links) : rootOf(startedBy!, links);
   const stream = workstreamOf(workstreams, root);
   const lead = stream ? leadOf(stream) : null;
   for (const home of [lead, root]) if (home && home !== sessionId && present(home)) return home;
-  return sessionId;
+  return linked ? sessionId : startedBy!;
 }
 
 /** The request a card names: its host and number; null when it names none (a review asked for before any request). */

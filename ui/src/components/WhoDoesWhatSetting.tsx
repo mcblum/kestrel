@@ -4,7 +4,7 @@
 // 2026-11-20). Orchestrate is above Design and Build; Review stands apart.
 import { useId, useState, type ReactNode } from 'react';
 import { CircleHelp } from 'lucide-react';
-import { MAX_ROLE_INSTRUCTION, MAX_ROW, modeOfRole, ROLE_MODE_DETAIL, ROLE_MODE_LABEL, ROLE_MODES, ROLE_ROWS, ROUTING_LINE, ROW_EMPTY, ROW_HELP, ROW_LABEL, rowList, UNAVAILABLE, UNAVAILABLE_LABEL, whenUnavailable, withRowList, type RoleMode, type RoleRow, type Unavailable, type WhoDoesWhat } from '@kestrel/server/who-does-what';
+import { MAX_ROLE_INSTRUCTION, MAX_ROW, modeOfRole, ROLE_MODE_DETAIL, ROLE_MODE_LABEL, ROLE_MODES, ROLE_ROWS, ROUTING_LINE, ROW_EMPTY, ROW_HELP, ROW_LABEL, rowList, checksDesigns, UNAVAILABLE, UNAVAILABLE_LABEL, whenUnavailable, withRowList, type RoleMode, type RoleRow, type Unavailable, type WhoDoesWhat } from '@kestrel/server/who-does-what';
 import { PresetPicker } from './controls/PresetPicker.tsx';
 import { TwoLineMenu } from './controls/TwoLineMenu.tsx';
 import { usePresetText } from './controls/usePresetText.ts';
@@ -14,6 +14,12 @@ import { showLocal } from '../route.ts';
 import { REVIEW_ROUNDS_ANCHOR } from './ReviewRoundsSetting.tsx';
 
 /** Settings → Workflow, at its Review rounds part. */
+/** Who does what with the design check back on: nothing stored, the default. */
+function withoutDesignCheck(who: WhoDoesWhat): WhoDoesWhat {
+  const { checkDesigns: _off, ...rest } = who;
+  return rest;
+}
+
 function openReviewRounds(): void {
   showLocal({ kind: 'settings', section: 'workflow' });
   // The page is drawn on the next frames: the part is scrolled to once it is there.
@@ -111,6 +117,13 @@ export function WhoDoesWhatSetting({ value: stored, onChange, onCreate, canCreat
           <select id="roles-unavailable" className="form-control" value={whenUnavailable(stored)} onChange={(e) => onChange({ ...stored, whenUnavailable: e.target.value as Unavailable })}>
             {UNAVAILABLE.map((choice) => <option key={choice} value={choice}>{UNAVAILABLE_LABEL[choice]}</option>)}
           </select>
+        </div>
+        <div className="roles-wide">
+          <label className="tag-rule-switch">
+            {/* Stored only when off (shared/who-does-what.ts, `checksDesigns`): on, a Build part waits for “Looks right” on the design card. */}
+            <input type="checkbox" checked={checksDesigns(stored)} onChange={(e) => onChange(e.target.checked ? withoutDesignCheck(stored) : { ...stored, checkDesigns: false })} />
+            Check a design before it is built on
+          </label>
         </div>
         <div className="roles-wide">
           <label className="tag-rule-switch">

@@ -32,7 +32,7 @@ describe('the delegation limits setting', () => {
   it('keeps what the user sets, across a new instance on the same store', async () => {
     const { store } = counted();
     await new DelegationLimitsPrefs({ settings: store }).set({ maxChildrenPerDelegate: 8, maxDepth: 3, maxLiveSessionsPerTree: 20 });
-    expect(await new DelegationLimitsPrefs({ settings: store }).current()).toEqual({ maxChildrenPerDelegate: 8, maxDepth: 3, maxLiveSessionsPerTree: 20 });
+    expect(await new DelegationLimitsPrefs({ settings: store }).current()).toEqual({ maxChildrenPerDelegate: 8, maxDepth: 3, maxLiveSessionsPerTree: 20, maxDesignPasses: 2 });
   });
   it('refuses a value outside its range with the reason, and keeps what it had', async () => {
     const prefs = new DelegationLimitsPrefs();

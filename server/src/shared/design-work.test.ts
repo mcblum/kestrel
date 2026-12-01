@@ -1,17 +1,23 @@
 // How Design work is briefed (issue 145): one wording for the session that delegates it and one for the designer.
 import { describe, expect, it } from 'vitest';
-import { designBriefingText, designerText, roleOpening, withRoleOpening } from './design-work.ts';
+import type { DesignResult } from './design-review.ts';
+import { buildWaitsRefusal, designAnsweredText, designBriefingText, designerText, lookText, passesStoppedRefusal, roleOpening, SHOW_BEFORE_SIGN_OFF, SHOW_WHAT_YOU_DREW, unsignedLine, userSaidPart, withRoleOpening } from './design-work.ts';
+import { NOTHING_TYPED, USER_SAID_END, USER_SAID_HEADING, userSaidOf, userSaidText } from './user-said.ts';
 import { ROLES } from './who-does-what.ts';
 
 describe('what a session that delegates Design work is told', () => {
-  it('asks for the user’s own words quoted, the intent and the bar, only the hard rules, and a redraw, never a spec', () => {
+  it('says Kestrel attaches the user’s own messages itself, so the brief adds the intent, the bar and only the hard rules', () => {
     const text = designBriefingText();
-    expect(text).toContain('in their own words, quoted, not paraphrased');
+    expect(text).toContain('Kestrel attaches the user\'s own messages to a Design part itself, verbatim, so do not repeat, quote or summarize what they said.');
     expect(text).toContain('what good looks like');
-    expect(text).toContain('Name only the project\'s hard rules as constraints');
+    expect(text).toContain('only the project\'s hard rules as constraints');
     expect(text).toContain('Do not hand over a checklist of screens or a written spec to be drawn');
     expect(text).toContain('a design is drawn before it is written up, and a design doc records what was drawn');
     expect(text).toContain('have it redrawn from the user\'s words, not patched');
+  });
+
+  it('says the user is shown the result and a Build part waits for their answer', () => {
+    expect(designBriefingText()).toContain('a Build part waits for their “Looks right”: Kestrel refuses it until then and tells you when they answer.');
   });
 
   it('is one paragraph', () => {
@@ -29,6 +35,12 @@ describe('what the designer is told', () => {
     expect(text).not.toContain('\n');
   });
 
+  it('ends the part by handing over screenshots in light and dark, the live thing where it can, or why not', () => {
+    expect(designerText()).toContain(SHOW_WHAT_YOU_DREW);
+    expect(SHOW_WHAT_YOU_DREW).toContain('screenshots in light and dark, each handed over with send_file');
+    expect(SHOW_WHAT_YOU_DREW).toContain('Where you cannot, say exactly why.');
+  });
+
   it('opens a Design part’s first message, and no other role’s', () => {
     expect(roleOpening('design')).toBe(designerText());
     for (const role of ROLES.filter((r) => r !== 'design')) expect(roleOpening(role)).toBe('');
@@ -40,5 +52,69 @@ describe('what the designer is told', () => {
     expect(withRoleOpening('design', 'Restyle the inputs.')).toBe(`${designerText()}\n\nRestyle the inputs.`);
     expect(withRoleOpening('build', 'Wire it in.')).toBe('Wire it in.');
     expect(withRoleOpening(null, 'Wire it in.')).toBe('Wire it in.');
+  });
+
+  it('puts the user\'s own words between the designer\'s text and the brief, for a Design part only', () => {
+    const said = userSaidOf(null, [{ author: 'you', text: 'Make it calmer, like a page in a book.' }]);
+    const first = withRoleOpening('design', 'Redraw the settings page.', said);
+    expect(first).toBe(`${designerText()}\n\n${userSaidText(said)}\n\nRedraw the settings page.`);
+    expect(first.indexOf(USER_SAID_HEADING)).toBeGreaterThan(first.indexOf(designerText()));
+    expect(first.indexOf(USER_SAID_END)).toBeLessThan(first.indexOf('Redraw the settings page.'));
+    for (const role of ROLES.filter((r) => r !== 'design')) expect(withRoleOpening(role, 'Wire it in.', said)).toBe('Wire it in.');
+    expect(userSaidPart(null, said)).toBe('');
+  });
+
+  it('after a guest\'s intro instead of the designer\'s text, and says when nobody typed anything', () => {
+    expect(withRoleOpening('design', 'Brief.', userSaidOf(null, []), 'Guest intro.')).toBe(`Guest intro.\n\n${USER_SAID_HEADING}\n${NOTHING_TYPED}\n\nBrief.`);
+    // A computer from before sent no words: nothing is said about them.
+    expect(withRoleOpening('design', 'Brief.', null)).toBe(`${designerText()}\n\nBrief.`);
+  });
+});
+
+const result = (over: Partial<DesignResult> = {}): DesignResult => ({
+  designerId: 'd1',
+  title: 'Checkout',
+  agent: 'codex',
+  designer: 'Astra',
+  model: 'gpt-6.2-astra',
+  starterId: 's1',
+  shots: [
+    { name: 'light.png', sessionId: 'd1', kind: 'raw', ref: '/w/light.png' },
+    { name: 'dark.png', sessionId: 'd1', kind: 'raw', ref: '/w/dark.png' },
+  ],
+  live: null,
+  spend: { pass: 6100, total: 18420 },
+  ...over,
+});
+
+describe('what the session a Design part reports to is told', () => {
+  it('to look at the screenshots, where the card is, to wait while the check is on, and what the part used', () => {
+    expect(lookText(result(), { title: 'Make the checkout' }, true)).toBe(
+      'Look at what it drew before you go on: /w/light.png, /w/dark.png. The user is being shown them on a card in “Make the checkout”. Do not build on it until they answer: Kestrel tells you when they do, and a Build part is refused until then. The Design part used 6,100 tokens this pass, 18,420 in all.',
+    );
+    expect(lookText(result(), { title: 'Make the checkout' }, false)).not.toContain('Do not build');
+  });
+
+  it('why there is no screenshot, and that the card is on the computer the work started from when it is not here', () => {
+    const none = lookText(result({ shots: [], noScreen: 'Worker node 1 has no screen.' }), null, true);
+    expect(none).toContain('It handed over no screenshot to look at (Worker node 1 has no screen.).');
+    expect(none).toContain('on a card on the computer this work was started from');
+    expect(lookText(result({ shots: [] }), null, false)).toContain('(none was sent with send_file)');
+  });
+
+  it('in one bounded line, which designs below are not signed off', () => {
+    expect(unsignedLine([])).toBe('');
+    expect(unsignedLine(['A', 'B', 'C'])).toBe('Not signed off yet: the user has not answered “Looks right” on the design “A” and “B” and 1 more. Do not report that as done.');
+  });
+
+  it('what the user answered, and the refusals that name the card or the passes', () => {
+    expect(designAnsweredText('approved', { title: 'Checkout', id: 'd1' })).toContain('answered “Looks right”: build on it.');
+    expect(designAnsweredText('paused', { title: 'Checkout', id: 'd1' }, 2)).toContain('back again (2 times), so Kestrel started no further pass. Stop');
+    expect(buildWaitsRefusal({ title: 'Checkout', designerId: 'd1' }, 'Make the checkout')).toContain('the card for “Checkout” (d1) in “Make the checkout” has not been answered “Looks right”');
+    expect(passesStoppedRefusal(3)).toContain('sent this design work back 3 times');
+  });
+
+  it('in every standing instruction, to show anything visual before asking for sign-off', () => {
+    expect(SHOW_BEFORE_SIGN_OFF).toContain('show it to them first');
   });
 });

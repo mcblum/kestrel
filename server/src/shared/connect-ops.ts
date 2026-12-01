@@ -3,6 +3,7 @@
 // One definition: the dispatcher (connect/dispatcher.ts) carries out only what is named here, and a
 // request for anything else is refused with a reason the phone shows. Adding an operation is a
 // design change, not a code change. Pure: no Node, so a client written from this file can share it.
+import { DESIGN_NOTE_MAX, DESIGN_RESULTS_MAX } from './design-review.ts';
 import { ANSWER_MAX, FINDING_ACTIONS, FINDING_IDS_MAX, findingTargetsProblem, type FindingAction } from './findings.ts';
 import { REVIEW_END_ACTIONS, type ReviewEndAction } from './round-findings.ts';
 import { isPicks, isToggles } from './suggestions.ts';
@@ -18,6 +19,7 @@ import { BETWEEN_SESSIONS_FROM_PHONE, DELEGATE_FROM_PHONE, REPORT_AS, REPORT_TEX
 import { NOTE_MAX } from './notes.ts';
 import { WAIT_REASON_MAX } from './waits.ts';
 import { ROLES, type Role } from './who-does-what.ts';
+import { checkWireSaid, type WireUserSaid } from './user-said.ts';
 
 /**
  * The protocol version this copy of Kestrel speaks, and puts on every frame it sends.
@@ -112,7 +114,11 @@ export interface ConnectOpArgs {
    * send them (a phone is refused with `NEVER_REMOTE['session.model']` or `['session.permission']`), never Bypass.
    */
   /** `agent`: the agent chosen in the box of an imported claude.ai chat, whose first message starts a new session with it (design import.md, section 8); ignored for any other session. */
-  'session.reply': { sessionId: string; text: string; draftId?: string; attachments?: string[]; model?: string; permission?: PermissionLevel; effort?: string; fast?: boolean; agent?: Agent };
+  /**
+   * `relay`: desk only (a design card's note sent back to a designer on this computer by the computer its card is on,
+   * design-reviews.ts): the user's own words, whose turn is a pass that reports up (runtime/turns.ts `relay`).
+   */
+  'session.reply': { sessionId: string; text: string; draftId?: string; attachments?: string[]; model?: string; permission?: PermissionLevel; effort?: string; fast?: boolean; agent?: Agent; relay?: boolean };
   /** `confirmed`: the person confirmed, on that device, a choice that asks first (issue 74); refused without it. */
   'session.answer': { sessionId: string; requestId: string; optionId?: string; text?: string; answers?: Record<string, string>; confirmed?: boolean };
   /**
@@ -154,9 +160,11 @@ export interface ConnectOpArgs {
    * Desk only, from a session delegating to this computer (Matt, 2026-11-29; worker-nodes.md section 11, "As built"):
    * `link` (who started it: that session, its title, its computer, `kind: 'delegate'`, how deep it is there; needs
    * `startId`), `from` (the branch and exact commit on `origin` its worktree starts at), `role` (resolved by this
-   * computer's own Who does what) and `title`. A phone's start never carries them (`DELEGATE_FROM_PHONE`).
+   * computer's own Who does what), `title`, and `userSaid` (the user's own words its starter had, shared/user-said.ts,
+   * each line with a key shape left out before it left; with it, `draftId` and `attachments` are their pictures, in
+   * order). A phone's start never carries them (`DELEGATE_FROM_PHONE`).
    */
-  'session.start': { projectId?: string; folderId?: string; presetId?: string; agent?: Agent; model?: string; mode?: 'ask' | 'auto'; text: string; draftId?: string; attachments?: string[]; startId?: string; base?: string; link?: ElsewhereLink; from?: ElsewhereFrom; role?: Role; title?: string };
+  'session.start': { projectId?: string; folderId?: string; presetId?: string; agent?: Agent; model?: string; mode?: 'ask' | 'auto'; text: string; draftId?: string; attachments?: string[]; startId?: string; base?: string; link?: ElsewhereLink; from?: ElsewhereFrom; role?: Role; title?: string; userSaid?: WireUserSaid };
   /** What `session.start` may pick from here: this computer's switch, its agents and presets, and what its New session box starts with. */
   'session.startChoices': Record<string, never>;
   'media.read': { sessionId: string; name: string };
@@ -166,7 +174,8 @@ export interface ConnectOpArgs {
   /** A suggestion card in the conversation (a tag, a ticket change, a move, a review offer): one of its buttons, its x, or Undo on the line it left. */
   /** `picks`: what was chosen on a card that offers names to choose (`Suggestion.picks`: a tag card's tags). Left out, the card's own choice is taken. */
   /** `toggles`: the ticked choices of the pressed button's `toggles` (Autopilot's offer). Left out, the button's older single `toggle` applies. */
-  'suggestion.answer': { sessionId: string; suggestionId: string; button: string; picks?: string[]; toggles?: string[] };
+  /** `text`: what the user typed with the answer (a design card's note, sent back with it); a kind that takes none refuses it. */
+  'suggestion.answer': { sessionId: string; suggestionId: string; button: string; picks?: string[]; toggles?: string[]; text?: string };
   'suggestion.dismiss': { sessionId: string; suggestionId: string };
   'suggestion.undo': { sessionId: string; suggestionId: string };
   /** Autopilot for the session's pull request: on, off, Merge when green, or Watch the target branch's pipeline (docs/designs/pr-autopilot.md). */
@@ -253,7 +262,11 @@ export interface ConnectOpArgs {
    * the child runs on and only for a link this computer made (delegate-elsewhere/reports.ts); `reportId` makes a report
    * sent again delivered once.
    */
-  'session.report': { reportId: string; fromId: string; toId: string; as: ReportAs; text: string };
+  /**
+   * `design`: what Design parts drew, riding up with the report (design-reviews.ts), each read again by
+   * `sanitizeDesignResult` there; their screenshots went ahead into the draft `draftId` by `session.attach`.
+   */
+  'session.report': { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; design?: unknown[]; draftId?: string };
   /**
    * Desk only (`ask_session` across computers): work for a session that runs on the computer asked, as a turn from the
    * session `fromId` on the asking computer, which is told when that turn ends (a `session.report` as `asker`).
@@ -462,7 +475,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   },
   'session.reply': {
     mapsTo: 'POST /api/sessions/:id/reply (the model, effort, fast mode and mode from a desktop only, never Bypass)',
-    fields: ['sessionId', 'text', 'draftId', 'attachments', 'model', 'permission', 'effort', 'fast', 'agent'],
+    fields: ['sessionId', 'text', 'draftId', 'attachments', 'model', 'permission', 'effort', 'fast', 'agent', 'relay'],
     check: (a) => {
       if (a.permission === 'bypass') return fail(BYPASS_FROM_ELSEWHERE);
       const f = files(a);
@@ -475,6 +488,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
         effort: optional(a, 'effort', (b, field) => (typeof b[field] === 'string' && EFFORT.test(b[field] as string) ? { ok: true, value: b[field] as string } : fail(`${field} must be a level name such as low, medium or high, or empty for the default.`))),
         fast: optional(a, 'fast', flag),
         agent: optional(a, 'agent', oneOf(SELECTABLE_AGENTS)),
+        relay: optional(a, 'relay', flag),
       });
     },
   },
@@ -512,7 +526,9 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   // Matt, 2026-11-24: "add the ability for the phone to start a new session on any worker" (A8, stage 6).
   'session.start': {
     mapsTo: 'POST /api/sessions (A8: this computer\'s switch, never Bypass)',
-    fields: ['projectId', 'folderId', 'presetId', 'agent', 'model', 'mode', 'text', 'draftId', 'attachments', 'startId', 'base', 'link', 'from', 'role', 'title'],
+    // `userSaid`: the user's own words a session started by another session is given (shared/user-said.ts, issue 145);
+    // with it, the draft's pictures are theirs, in order, not the first message's.
+    fields: ['projectId', 'folderId', 'presetId', 'agent', 'model', 'mode', 'text', 'draftId', 'attachments', 'startId', 'base', 'link', 'from', 'role', 'title', 'userSaid'],
     check: (a) => {
       if (a.mode === 'bypass') return fail(BYPASS_FROM_ELSEWHERE);
       if (a.presetId !== undefined && (a.agent !== undefined || a.model !== undefined)) return fail('Give a preset or an agent, not both.');
@@ -521,6 +537,9 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
       // A spawn on another computer carries a role and a title without a link; a branch and commit go only with one.
       if (a.from !== undefined && a.link === undefined) return fail('from goes with link: it is a delegated start\'s.');
       if (a.role !== undefined && a.presetId !== undefined) return fail('Give a role or a preset, not both.');
+      if (a.userSaid !== undefined && a.startId === undefined) return fail('userSaid goes with startId: it is a start by another session\'s.');
+      const said = a.userSaid === undefined ? undefined : checkWireSaid(a.userSaid);
+      if (said === null) return fail('userSaid must be the user\'s words as Kestrel sends them.');
       const f = files(a);
       return all({
         link: optional(a, 'link', elsewhereLink),
@@ -536,6 +555,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
         startId: optional(a, 'startId', givenSessionId),
         base: optional(a, 'base', branchName),
         text: text(MESSAGE_MAX, f.ok && f.value.attachments !== undefined)(a, 'text'),
+        userSaid: { ok: true as const, value: said },
         ...spread(f),
       });
     },
@@ -561,9 +581,9 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   // every kind alike; a kind's own refusals (Kestrel-only, nothing to undo) are the phone's too.
   'suggestion.answer': {
     mapsTo: 'POST /api/sessions/:id/suggestions/:sid/answer',
-    fields: ['sessionId', 'suggestionId', 'button', 'picks', 'toggles'],
+    fields: ['sessionId', 'suggestionId', 'button', 'picks', 'toggles', 'text'],
     // Only the shape is checked here, as the route does (`isPicks`): what each name may be is the kind's to say, for the desk and a phone alike.
-    check: (a) => all({ sessionId: id(a, 'sessionId'), suggestionId: id(a, 'suggestionId'), button: id(a, 'button'), picks: optional(a, 'picks', picks), toggles: optional(a, 'toggles', toggles) }),
+    check: (a) => all({ sessionId: id(a, 'sessionId'), suggestionId: id(a, 'suggestionId'), button: id(a, 'button'), picks: optional(a, 'picks', picks), toggles: optional(a, 'toggles', toggles), text: optional(a, 'text', text(DESIGN_NOTE_MAX)) }),
   },
   'suggestion.dismiss': { mapsTo: 'POST /api/sessions/:id/suggestions/:sid/dismiss', fields: ['sessionId', 'suggestionId'], check: (a) => all({ sessionId: id(a, 'sessionId'), suggestionId: id(a, 'suggestionId') }) },
   'suggestion.undo': { mapsTo: 'POST /api/sessions/:id/suggestions/:sid/undo', fields: ['sessionId', 'suggestionId'], check: (a) => all({ sessionId: id(a, 'sessionId'), suggestionId: id(a, 'suggestionId') }) },
@@ -668,8 +688,17 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     mapsTo: 'what a local child\'s turn end does for its delegate parent (Delegation.deliver), from the computer the child runs on',
     who: 'desk',
     never: 'delegate',
-    fields: ['reportId', 'fromId', 'toId', 'as', 'text'],
-    check: (a) => all({ reportId: id(a, 'reportId'), fromId: id(a, 'fromId'), toId: id(a, 'toId'), as: oneOf(REPORT_AS)(a, 'as'), text: text(REPORT_TEXT_MAX)(a, 'text') }),
+    fields: ['reportId', 'fromId', 'toId', 'as', 'text', 'design', 'draftId'],
+    check: (a) =>
+      all({
+        reportId: id(a, 'reportId'),
+        fromId: id(a, 'fromId'),
+        toId: id(a, 'toId'),
+        as: oneOf(REPORT_AS)(a, 'as'),
+        text: text(REPORT_TEXT_MAX)(a, 'text'),
+        design: optional(a, 'design', (b, field) => (Array.isArray(b[field]) && (b[field] as unknown[]).length <= DESIGN_RESULTS_MAX && (b[field] as unknown[]).every((d) => typeof d === 'object' && d !== null) ? { ok: true as const, value: b[field] as unknown[] } : fail(`${field} must be at most ${DESIGN_RESULTS_MAX} design results.`))),
+        draftId: optional(a, 'draftId', id),
+      }),
   },
   // Matt, 2026-11-29: "Why not? Isn't it basically just a session?" ask_session, send_note and wait_for across computers.
   'session.ask': {
@@ -796,12 +825,12 @@ export function checkRequest(raw: unknown): Checked<ConnectRequest> {
 }
 
 /** The fields of `session.start` only a computer of the keyring may send: a delegated start's. */
-const DELEGATED_FIELDS = ['link', 'from', 'role', 'title'];
+const DELEGATED_FIELDS = ['link', 'from', 'role', 'title', 'userSaid'];
 /**
  * The fields only a computer of the keyring may send: one session acting on another (`stop_session`, `restore_session`,
  * `compact_session`). A phone asks these as the user, with none of them.
  */
-const BY_FIELDS: Partial<Record<ConnectOp, readonly string[]>> = { 'session.stop': ['by', 'reason'], 'session.archive': ['by', 'reason'], 'session.compact': ['by'] };
+const BY_FIELDS: Partial<Record<ConnectOp, readonly string[]>> = { 'session.stop': ['by', 'reason'], 'session.archive': ['by', 'reason'], 'session.compact': ['by'], 'session.reply': ['relay'] };
 
 /** Which change a reply carries, if any: the mode is named apart from the model, effort and fast mode. */
 export function replyChanges(args: ConnectOpArgs['session.reply']): 'permission' | 'model' | null {

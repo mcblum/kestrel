@@ -81,7 +81,7 @@ import { AgentInfo, type AgentAvailability, type ContextShown, type ModelList } 
 import type { AgentSignIn } from './agents/sign-in.ts';
 import { editVerdict, optionsFor, startOptions } from './runtime/agent-options.ts';
 import { BackgroundWork } from './runtime/background.ts';
-import { launchChild, loadRecord, startSession, type StartRequest } from './runtime/bring-up.ts';
+import { launchChild, loadRecord, startSession, type CarriedSaid, type StartRequest } from './runtime/bring-up.ts';
 import { githubByNumber, gitlabByNumber } from './pull-requests/by-number.ts';
 import { commitIsHere, git, originUrl } from './git.ts';
 import { startReview, type StartReviewOptions } from './review-requests/start.ts';
@@ -167,6 +167,9 @@ import type { KestrelKind } from './shared/host-kind.ts';
 import { sessionGitEnvFor } from './runtime/session-git.ts';
 import type { NodeProjectsTools } from './project-clone/mirror.ts';
 import type { NodePusher } from './runtime/node-push.ts';
+import { DesignReviews, designShotBytes } from './design-reviews.ts';
+import { designKind } from './suggestions/design-kind.ts';
+import { REDRAW_TEXT } from './shared/design-work.ts';
 
 export type { ContextShown, ModelList } from './runtime/agent-info.ts';
 export type { ReplyOptions } from './runtime/turns.ts';
@@ -185,6 +188,8 @@ export class SessionRuntime implements McpSessions {
   private readonly sideEffects = new Set<Promise<unknown>>();
   private readonly listeners = new Set<(sessionId: string, patch: LivePatch) => void>();
   readonly delegation: Delegation;
+  /** A Design part's result shown on one card before it is built on, the gate and the stop (issue 145). */
+  readonly designs: DesignReviews;
   /** On a worker node, the account's projects it mirrors (project-clone/mirror.ts), handed over once Kestrel Connect is made; null in the app. */
   nodeProjects: NodeProjectsTools | null = null;
   /** The projects kept off Kestrel Connect while it holds anything (on and signed in), or null (start-server.ts): what an imported session's filing line says. */
@@ -381,7 +386,15 @@ export class SessionRuntime implements McpSessions {
       },
       describe: () => `session-chains (${this.sideEffects.size} side effects under way)`,
     });
-    this.elsewhereReports = new ElsewhereReports({ workspace, registry: workspace.background, port: () => this.elsewhere, notice: (id, text, level) => this.notice(id, text, level) });
+    this.elsewhereReports = new ElsewhereReports({
+      workspace,
+      registry: workspace.background,
+      port: () => this.elsewhere,
+      notice: (id, text, level) => this.notice(id, text, level),
+      // A design's screenshots go ahead of its report (design-reviews.ts): a file the designer handed over, or one carried here.
+      shotBytes: (shot) => designShotBytes(shot, this.attachments),
+      here: () => this.elsewhere?.here()?.name ?? 'another computer',
+    });
     this.delegation = new Delegation(this, workspace, dataDir);
     this.display = new Display(
       {
@@ -494,12 +507,28 @@ export class SessionRuntime implements McpSessions {
             return session ? (await this.recordFor(session))?.settings.permission === 'ask' : false;
           },
         }),
+        // A Design part's result, looked at before it is built on (design-reviews.ts).
+        designKind({ answered: (card, answer, note) => this.designs.answered(card, answer, note) }),
         ticketWorkKind({
           attach: (id, key, from) => this.ticketTaken(id, key, from),
           detach: (id, key) => this.tickets.detach(id, key),
           titleOf: async (id) => (await workspace.state()).sessions.find((s) => s.id === id)?.title ?? null,
         }),
       ],
+    });
+    this.designs = new DesignReviews({
+      state: () => workspace.state(),
+      record: (session) => this.recordFor(session),
+      suggestions: this.suggestions,
+      deliver: (to, text, from) => this.delegation.deliver(to, text, from),
+      queueNews: async (session, text) => void (await this.queueNews(session, text)),
+      relayNote: async (id, note) => void (await this.relayDesignNote(id, note)),
+      relayElsewhere: (id, note) => this.delegation.relayDesignNoteElsewhere(id, note),
+      browserAddress: (id) => this.browser.addressOf(id),
+      noScreen: this.noWindow.browser,
+      who: () => this.whoDoesWhat.current(),
+      limits: () => workspace.limits.current(),
+      background: workspace.background,
     });
     this.stopReviewOffer = workspace.onRequestLinked((id, link) => {
       const fromForm = this.formRequests.has(id);
@@ -876,7 +905,8 @@ export class SessionRuntime implements McpSessions {
     if (opts.notice || opts.fromAgent) return reply(this.host, sessionId, text, change, opts);
     // The user's own message makes the session theirs again (docs/designs/pr-autopilot.md).
     if (!opts.autopilot) await this.autopilot?.userSpoke(sessionId);
-    const mention = await this.ticketMentioned(sessionId, text).catch(() => null);
+    // Only what the user typed takes a ticket up: an Autopilot round or a review card's fix (`autopilot`) is Kestrel's words.
+    const mention = opts.autopilot ? null : await this.ticketMentioned(sessionId, text).catch(() => null);
     // The ticket goes to the agent with the turn this message starts (or the next one, when it joins a running turn).
     const session = mention?.context ? (await this.workspace.state()).sessions.find((s) => s.id === sessionId) : undefined;
     const rec = session && mention?.context ? await this.queueNews(session, mention.context) : null;
@@ -890,6 +920,18 @@ export class SessionRuntime implements McpSessions {
     }
     if (mention) await this.suggestions.suggest(sessionId, { kind: TICKET_WORK_KIND, ...mention.payload });
     return outcome;
+  }
+
+  /**
+   * A design card's note sent back to the designer here (design-reviews.ts): Kestrel's sentence first, as news for the
+   * turn, then the note as the user's own message, which counts as their words for a part it starts in turn. The turn
+   * is a pass (`relay`): its end reports up and raises the card again.
+   */
+  async relayDesignNote(designerId: string, note: string): Promise<'sent' | 'delivered' | 'queued'> {
+    const session = (await this.workspace.state()).sessions.find((s) => s.id === designerId);
+    if (!session) throw new Refused('The designer’s session is no longer here.');
+    await this.queueNews(session, REDRAW_TEXT);
+    return this.reply(designerId, note, {}, { relay: true });
   }
 
   /**
@@ -1121,7 +1163,9 @@ export class SessionRuntime implements McpSessions {
   }
 
   /** Delete a session for good, with its worktree; its branch stays when it holds work (runtime/session-worktrees.ts). */
-  deleteSession(sessionId: string): Promise<void> {
+  async deleteSession(sessionId: string): Promise<void> {
+    // A design card about it goes first, while its conversation is still here to say so.
+    await this.designs.withdraw([sessionId]).catch((error: unknown) => console.error('[kestrel] could not withdraw design cards', error));
     return this.checkouts.deleteSession(sessionId);
   }
 
@@ -1173,6 +1217,8 @@ export class SessionRuntime implements McpSessions {
       if (outcome && failure) return { reason: `${failure} ${id === sessionId ? 'The session was not archived.' : 'Nothing was archived.'}`, output: outcome.tail };
     }
     await this.workspace.setArchived('session', sessionId, true, { only: ids });
+    // A design card about one of them goes: it can no longer be answered there, so it holds nothing back.
+    await this.designs.withdraw(ids).catch((error: unknown) => console.error('[kestrel] could not withdraw design cards', error));
     return null;
   }
 
@@ -1874,7 +1920,7 @@ export class SessionRuntime implements McpSessions {
    * the brief as its first message (runtime/bring-up.ts). Failure is returned, not thrown, so the
    * caller's tool can tell its agent plainly.
    */
-  launchChild(child: Session, project: Project, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null): Promise<{ ok: true } | { ok: false; reason: string }> {
-    return launchChild(this.host, child, project, source, prompt, origin, model, parentPermission, speed, hosted, roleRun, spawnedBy);
+  launchChild(child: Session, project: Project, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null): Promise<{ ok: true } | { ok: false; reason: string }> {
+    return launchChild(this.host, child, project, source, prompt, origin, model, parentPermission, speed, hosted, roleRun, spawnedBy, carried);
   }
 }

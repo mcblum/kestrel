@@ -1,0 +1,44 @@
+// A design card in the conversation it was raised in (issue 145): the designer's card (DesignReviewCard.tsx) given what
+// the suggestion says (designCard.ts), its screenshots fetched by reference, its answers sent as a suggestion's are. It
+// stays where it is once answered, as the record; put away or withdrawn, it is the quiet line any card leaves. Talk to
+// the designer opens the designer's session and answers nothing.
+import { memo, useMemo } from 'react';
+import type { Suggestion } from '@kestrel/server/suggestions';
+import { DESIGN_ANSWER } from '@kestrel/server/design-review';
+import { designCardView } from '../designCard.ts';
+import { openSession } from '../route.ts';
+import { suggestionActions } from '../suggestionsApi.ts';
+import { DesignReviewCard, type DesignAnswer } from './DesignReviewCard.tsx';
+import { SuggestionLine } from './SuggestionCard.tsx';
+import { useBlobUrls, type PictureRef } from './useBlobUrl.ts';
+
+const NO_PICTURES: PictureRef[] = [];
+
+export const DesignReview = memo(function DesignReview({ sessionId, suggestion }: { sessionId: string; suggestion: Suggestion }) {
+  const view = useMemo(() => designCardView(suggestion), [suggestion]);
+  const urls = useBlobUrls(view?.pictures ?? NO_PICTURES);
+  if (!view) return <SuggestionLine sessionId={sessionId} suggestion={suggestion} />;
+  const screens = view.screens.map((s) => ({ name: s.name, variants: s.variants.map((v) => ({ label: v.label, url: urls[v.picture] ?? '' })) }));
+  const answer = (a: DesignAnswer) => {
+    if (a.kind === 'approved') void suggestionActions.answer(sessionId, suggestion.id, DESIGN_ANSWER.approve);
+    else if (a.kind === 'returned') void suggestionActions.answer(sessionId, suggestion.id, DESIGN_ANSWER.sendBack, undefined, undefined, a.note);
+  };
+  return (
+    <DesignReviewCard
+      title={view.title}
+      designer={view.designer}
+      model={view.model}
+      tokens={view.tokens}
+      spend={view.spend}
+      screens={screens}
+      {...(view.previewUrl ? { previewUrl: view.previewUrl } : {})}
+      {...(view.unavailable ? { unavailable: view.unavailable } : {})}
+      paused={view.paused}
+      {...(view.passes ? { passes: view.passes } : {})}
+      canApprove={view.canApprove}
+      {...(view.answer ? { answer: view.answer } : {})}
+      onAnswer={answer}
+      openDesigner={() => openSession(view.designerId)}
+    />
+  );
+});

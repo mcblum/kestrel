@@ -2,6 +2,7 @@
 // section 11, "As built"). `Delegation` (delegation.ts) calls into this for a task that names a `machine` and for a
 // session whose parent or child is on another computer; the rules (which computer, what the worktree needs, the words)
 // are in shared/delegate-elsewhere.ts and the git in carry.ts. Every agent gets this through the same tool handlers.
+import { sanitizeDesignResult, type DesignResult } from '../shared/design-review.ts';
 import { randomUUID } from 'node:crypto';
 import { isSelectableAgent, type Agent, type Project, type Session } from '../model.ts';
 import { Refused } from '../refused.ts';
@@ -27,7 +28,8 @@ import { depthOf, rootOf } from '../tree.ts';
 import { titleFrom } from '../title.ts';
 import type { Workspace } from '../workspace.ts';
 import { carryOut, childBranch, planFor } from './carry.ts';
-import { startThere } from './start.ts';
+import { startThere, type StartThere } from './start.ts';
+import type { UserSaid } from '../shared/user-said.ts';
 
 /** A task as the agent gave it (delegation.ts's `Brief`), with the computer it names. */
 export interface ElsewhereBrief {
@@ -168,7 +170,7 @@ export class ElsewhereDelegation {
    * child recorded here under the caller (and in the workstream, `delegateElsewhere`) and started there. A task whose
    * computer cannot take it is refused with that computer's reason; Kestrel never runs it here instead.
    */
-  async start(callerId: string, caller: Session, tasks: readonly RemoteTask[], titles: readonly (string | null)[], named: { name?: string; objective?: string }, started: (childId: string) => void): Promise<{ results: RemoteResult[]; workstream: { name: string; created: boolean } | null }> {
+  async start(callerId: string, caller: Session, tasks: readonly RemoteTask[], titles: readonly (string | null)[], named: { name?: string; objective?: string }, started: (childId: string) => void, said: UserSaid | null = null): Promise<{ results: RemoteResult[]; workstream: { name: string; created: boolean } | null }> {
     const port = this.rt.elsewhere!;
     const state = await this.ws.state();
     const record = await this.ws.elsewhere();
@@ -199,7 +201,7 @@ export class ElsewhereDelegation {
       const joined = await this.ws.delegateElsewhere(callerId, [{ childId: startId, projectId: t.project.id, machine: t.machine, title, project: t.project.name, startedAt: Date.now() }], named);
       if (joined.workstream) workstream = { name: joined.workstream.name, created: workstream?.created === true || joined.created };
       const reason = await startThere(
-        { machine: t.machine, project: t.project, projectThere: t.projectThere, repos: t.project.away ? (t.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(t.project), startId, title, text: t.brief, agent: t.agent, role: t.role, mode: mode(t.machine), link, from },
+        { machine: t.machine, project: t.project, projectThere: t.projectThere, repos: t.project.away ? (t.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(t.project), startId, title, text: t.brief, agent: t.agent, role: t.role, mode: mode(t.machine), link, from, said: this.saidOut(callerId, said) },
         this.startDeps(),
       ).catch(async (error: unknown) => {
         await this.ws.dropChildElsewhere(startId);
@@ -217,15 +219,20 @@ export class ElsewhereDelegation {
   }
 
   /** A `spawn` on another computer: an unrelated session there, from its project's base, not linked to the caller. */
-  async spawn(callerId: string, caller: Session, task: RemoteTask, title: string | null): Promise<RemoteResult> {
+  async spawn(callerId: string, caller: Session, task: RemoteTask, title: string | null, said: UserSaid | null = null): Promise<RemoteResult> {
     const shown = title ?? titleFrom(task.brief);
     const startId = randomUUID();
     const reason = await startThere(
-      { machine: task.machine, project: task.project, projectThere: task.projectThere, repos: task.project.away ? (task.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(task.project), startId, title: shown, text: task.brief, agent: task.agent, role: task.role, mode: remoteMode(childPermission(this.rt.recordOf(callerId)?.settings.permission), task.machine.name).mode, from: null },
+      { machine: task.machine, project: task.project, projectThere: task.projectThere, repos: task.project.away ? (task.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(task.project), startId, title: shown, text: task.brief, agent: task.agent, role: task.role, mode: remoteMode(childPermission(this.rt.recordOf(callerId)?.settings.permission), task.machine.name).mode, from: null, said: this.saidOut(callerId, said) },
       this.startDeps(),
     );
     void caller;
     return { id: reason ? '' : startId, title: shown, project: task.project.name, agent: task.agent, on: task.machine.name, started: reason === null, ...(reason ? { error: reason } : {}) };
+  }
+
+  /** The user's words a child there is given (shared/user-said.ts): their pictures read from the caller's attachments folder. */
+  private saidOut(callerId: string, said: UserSaid | null): StartThere['said'] {
+    return said ? { said, here: this.rt.elsewhere?.here()?.name ?? 'another computer', bytes: (image) => this.rt.attachments.bytes(callerId, image) } : null;
   }
 
   private startDeps() {
@@ -286,6 +293,20 @@ export class ElsewhereDelegation {
     const machine = known ?? this.rt.elsewhere?.computers().find((m) => m.id === runsOn) ?? (await this.ws.account.machines()).find((m) => m.id === runsOn) ?? { id: runsOn, name: 'another computer' };
     const title = head?.title ?? record.children.find((c) => c.childId === sessionId)?.title ?? record.parents.find((p) => p.parentId === sessionId)?.parentTitle ?? 'Session';
     return { id: sessionId, title, machine, state: head?.state ?? null };
+  }
+
+  /**
+   * A design card's note sent back to a designer on another computer (design-reviews.ts): the user's own message there,
+   * marked as relayed so its turn is a pass that reports up (`session.reply` with `relay`). Null when sent, else why not.
+   */
+  async relayDesignNote(designerId: string, note: string): Promise<string | null> {
+    const where = await this.whereRuns(designerId);
+    const port = this.rt.elsewhere;
+    if (!where) return 'that session is not on another computer of the account.';
+    if (!port) return `it runs on ${where.machine.name}, and Kestrel Connect is not connected on this computer.`;
+    const answer = await port.ask(where.machine.id, 'session.reply', { sessionId: designerId, text: note, relay: true });
+    if (answer.ok) return null;
+    return answer.reached ? answer.reason : `${where.machine.name} did not answer (${answer.reason}).`;
   }
 
   /** The links across computers this computer made (its children elsewhere), with the view's: for who may note or stop whom. */
@@ -457,14 +478,33 @@ export class ElsewhereDelegation {
   }
 
   /**
+   * What Design parts drew, as a report from another computer brought it (design-reviews.ts): each result read again,
+   * and its screenshots, sent ahead into the draft `draftId`, moved to the session told, which shows them on the card.
+   * When they cannot be had, the card says where they are.
+   */
+  designReceived(a: { design?: unknown[]; draftId?: string }, toId: string): DesignResult[] {
+    const results = (a.design ?? []).map(sanitizeDesignResult).filter((d): d is DesignResult => d !== null);
+    const ids = results.flatMap((r) => r.shots.filter((s) => s.kind === 'attachment').map((s) => s.ref));
+    let claimed = false;
+    if (a.draftId && ids.length > 0) {
+      try {
+        claimed = this.rt.attachments.claim(toId, { draftId: a.draftId, ids }).length === ids.length;
+      } catch (error) {
+        console.error('[kestrel] could not take the design screenshots that came with a report', error);
+      }
+    }
+    return results.map((r) => (claimed ? { ...r, shots: r.shots.map((s) => ({ ...s, sessionId: toId, kind: 'attachment' as const })) } : { ...r, shots: [], ...(r.shots.length ? { shotsLeft: (r.shotsLeft ?? 0) + r.shots.length } : {}) }));
+  }
+
+  /**
    * On the reporting session's computer: the report for a session on another computer. To a parent, after the
    * session's branch was pushed when it has commits `origin` lacks, with a line naming the branch and commit. Not
    * awaited by the turn: it is held until delivered.
    */
-  async reportTo(session: Session, to: ReportTo, text: string): Promise<void> {
+  async reportTo(session: Session, to: ReportTo, text: string, design: readonly DesignResult[] = []): Promise<void> {
     const branch = to.as !== 'parent' ? null : await childBranch(session.worktreeDiscarded ? null : session.worktreePath, session.branch, (worktree, b) => this.pushChild(session, worktree, b)).catch(() => null);
     const line = branch ? branchLine(branch.branch, branch.sha, branch.made && !branch.failed, branch.failed) : null;
-    await this.rt.elsewhereReports.send(session.id, to, line ? `${text}\n${line}` : text);
+    await this.rt.elsewhereReports.send(session.id, to, line ? `${text}\n${line}` : text, design);
   }
 
   /** The child's branch pushed as a node pushes a session's (`nodePushStep`, never forced, never a base branch): null, or why not. */

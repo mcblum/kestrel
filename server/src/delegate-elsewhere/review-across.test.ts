@@ -106,6 +106,8 @@ async function world(opts: { writes?: boolean; there?: (turn: Turn) => Promise<v
 
   /** The child there finishes its turn, and the lead heard its delegated part finished. */
   const finish = async () => {
+    // The session says running before its agent's turn has begun: wait for the turn itself (held open, so this polls).
+    await until(() => a.mini.fake.turns.length > 0, 'its turn begins there');
     a.mini.fake.hold = false;
     a.mini.fake.turns[0]!.done();
     await until(async () => (await childThere(a.mini, away))?.state === 'done', 'its turn ends there');

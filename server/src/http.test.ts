@@ -164,7 +164,7 @@ describe('api', () => {
 
   test('the delegation limits are read and set by the user only, with a reason for a value out of range', async () => {
     const view = await fetch(`${base}/api/delegation-limits`, { headers: auth });
-    expect(await view.json()).toEqual({ limits: { maxChildrenPerDelegate: 5, maxDepth: 2, maxLiveSessionsPerTree: 10 }, defaults: { maxChildrenPerDelegate: 5, maxDepth: 2, maxLiveSessionsPerTree: 10 } });
+    expect(await view.json()).toEqual({ limits: { maxChildrenPerDelegate: 5, maxDepth: 2, maxLiveSessionsPerTree: 10, maxDesignPasses: 2 }, defaults: { maxChildrenPerDelegate: 5, maxDepth: 2, maxLiveSessionsPerTree: 10, maxDesignPasses: 2 } });
     const bad = await post('/api/delegation-limits', { maxChildrenPerDelegate: 5, maxDepth: 2, maxLiveSessionsPerTree: 31 }, 'PUT');
     expect(bad.status).toBe(400);
     expect((await bad.json()).error).toMatch(/from 1 to 30; 31 is outside/);

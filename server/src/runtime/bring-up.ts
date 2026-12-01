@@ -6,6 +6,7 @@
 import { sessionSource } from '../shared/imported-sessions.ts';
 import { sanitizeGuest, sanitizeReview, type Guest } from '../shared/worktree-guests.ts';
 import { sanitizeRoleRun, type RoleRun } from '../shared/who-does-what.ts';
+import { keepingImages, sanitizeUserSaid, saidImages, type UserSaid } from '../shared/user-said.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -69,8 +70,16 @@ export interface StartRequest {
   context?: string;
   /** Shown in the conversation before the first message (the import card of a claude.ai chat it carries on; design section 8). */
   before?: TranscriptAction[];
-  /** The user typed the prompt (the New session box, a phone): a ticket it names is taken up (shared/ticket-mention.ts). */
+  /** The user typed the prompt (the New session box, a phone): a ticket it names is taken up (shared/ticket-mention.ts). Otherwise the prompt is drawn as before but never carried as the user's words (`composed`). */
   byUser?: boolean;
+  /**
+   * The user's own words, when another session started it (on another computer: connect/dispatcher.ts, which has put
+   * their pictures with this session already; shared/user-said.ts). Recorded with it; its pictures go with the first
+   * message only when `show` (a Design part), whose prompt already says the words.
+   */
+  userSaid?: { said: UserSaid; show: boolean };
+  /** The role it was started for by a session on another computer (connect/dispatcher.ts), so a Design part is known as one here. */
+  roleRun?: RoleRun;
   /**
    * The project is cloned first (a worker node starting a session asked by another device, item 64): `projectId` is
    * null, the row says `clone.note` while it runs, and the session moves into the project once it is cloned.
@@ -106,16 +115,19 @@ export async function startSession(host: BringUpHost, req: StartRequest): Promis
   if (project && req.base && req.rememberBase) await host.startBase.remember(project.id, req.base);
   const base = project ? effectiveBase(req.base, await host.startBase.remembered(project.id), 'current') : undefined;
   const id = req.id === undefined ? randomUUID() : givenId(req.id, state);
-  const attachments = host.attachments.claim(id, req.draft);
-  const title = req.title ?? titleFrom(prompt || attachmentsLabel(attachments)); // files alone: titled by their names
+  const given = host.attachments.claim(id, req.draft);
+  const userSaid = req.userSaid?.said ?? null;
+  const attachments = req.userSaid?.show ? [...given, ...saidImages(userSaid)] : given;
+  const title = req.title ?? titleFrom(prompt || attachmentsLabel(given)); // files alone: titled by their names
   if (req.purpose && project) throw new Refused('A session from Set up this computer starts with no project.');
   if (req.clone && (project || req.purpose)) throw new Refused('A session whose project is cloned first starts with no project named.');
   const session = await host.workspace.addSession({ id, title, agent: req.agent, startedIn: project?.id ?? null, startedFolderId: source?.id ?? null, groupId: req.groupId ?? null, state: 'running', note: req.clone?.note ?? 'Starting…', ...(req.review ? { review: req.review } : {}), ...(req.purpose ? { purpose: req.purpose } : {}) });
   const settings: SessionSettings = { model: req.model ?? '', permission: req.permission ?? DEFAULT_PERMISSION, ...(req.effort ? { effort: req.effort } : {}), ...(req.fast !== undefined ? { fast: req.fast } : {}) };
-  const rec = newRecord({ settings, modelChosen: req.modelChosen === true }, null);
+  const rec = newRecord({ settings, modelChosen: req.modelChosen === true, userSaid, ...(req.roleRun ? { roleRun: req.roleRun } : {}) }, null);
   host.records.set(id, rec);
   for (const action of req.before ?? []) host.apply(id, rec, action);
-  host.apply(id, rec, { type: 'user', id: `user-${randomUUID()}`, text: prompt, attachments });
+  // A prompt the user did not type (work from another computer, a review, a ticket's) is not counted as theirs (shared/user-said.ts).
+  host.apply(id, rec, { type: 'user', id: `user-${randomUUID()}`, text: prompt, attachments, ...(req.byUser ? {} : { composed: true as const }) });
   host.queue(rec, () => host.upkeep.persist(id, rec));
   const launch: Launch = { agent: req.agent, project, source, folder, prompt, ...(req.context ? { context: req.context } : {}), attachments, title, generateTitle: req.title === undefined, settings, ...(base ? { base } : {}), ...(req.start ? { start: req.start } : {}), ...(req.clone ? { clone: req.clone } : {}) };
   if (source?.isGit || req.clone) {
@@ -253,22 +265,35 @@ export async function restartUnstarted(host: BringUpHost, session: Session, rec:
 }
 
 /**
+ * The user's words a child is given (shared/user-said.ts): the snapshot its starter made, the session whose attachments
+ * folder holds their images, and whether it is shown them (a Design part) or only carries them for one further down.
+ */
+export interface CarriedSaid {
+  said: UserSaid;
+  from: string;
+  show: boolean;
+}
+
+/**
  * Start the agent for a child session whose row already exists (handoff, delegate, spawn): its own
  * worktree (or the plain folder), its parent's level but never Bypass (`childPermission`), and the
  * brief as its first message. Failure is returned, not thrown, so the caller's tool can tell its
  * agent plainly.
  */
-export async function launchChild(host: BringUpHost, child: Session, project: Project, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null): Promise<{ ok: true } | { ok: false; reason: string }> {
+export async function launchChild(host: BringUpHost, child: Session, project: Project, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null): Promise<{ ok: true } | { ok: false; reason: string }> {
   // `spawnedBy`: the session that spawned it (no link says so), for whether it inherits leaving the sandbox (issue 74).
   // `speed`: the effort and fast mode of the role's preset, when the child was started for a role (shared/who-does-what.ts).
   const settings: SessionSettings = { model, permission: childPermission(parentPermission), ...(speed.effort ? { effort: speed.effort } : {}), ...(speed.fast ? { fast: true } : {}) };
-  const rec = newRecord({ settings, spawned: origin === 'spawn', spawnedBy: origin === 'spawn' ? spawnedBy : null, guest: hosted?.guest ?? null, roleRun }, null);
+  // The user's words its starter had (shared/user-said.ts), their images copied to it as they are.
+  const userSaid = carried ? keepingImages(carried.said, host.attachments.copy(carried.from, child.id, saidImages(carried.said))) : null;
+  const attachments = carried?.show ? saidImages(userSaid) : [];
+  const rec = newRecord({ settings, spawned: origin === 'spawn', spawnedBy: origin === 'spawn' ? spawnedBy : null, guest: hosted?.guest ?? null, roleRun, userSaid }, null);
   host.records.set(child.id, rec);
-  host.apply(child.id, rec, { type: 'user', id: `user-${randomUUID()}`, text: prompt, byAgent: true });
+  host.apply(child.id, rec, { type: 'user', id: `user-${randomUUID()}`, text: prompt, ...(attachments.length ? { attachments } : {}), byAgent: true });
   // Nobody is there to ask where it starts: the project's remembered answer, else the default branch.
   const base = effectiveBase(undefined, await host.startBase.remembered(project.id), 'default');
   // Only a title that fell back to the brief is generated: an explicit one is kept.
-  const failed = await bringUp(host, child.id, rec, host.adapters[child.agent], { agent: child.agent, project, source, folder: source?.path ?? host.scratch(), prompt, title: child.title, generateTitle: child.title === titleFrom(prompt), settings, origin, base,
+  const failed = await bringUp(host, child.id, rec, host.adapters[child.agent], { agent: child.agent, project, source, folder: source?.path ?? host.scratch(), prompt, ...(attachments.length ? { attachments } : {}), title: child.title, generateTitle: child.title === titleFrom(prompt), settings, origin, base,
     // A guest has no worktree of its own: it works in its host's, which is already made and set up (shared/worktree-guests.ts).
     ...(hosted?.host.worktreePath ? { workdir: { directory: hosted.host.worktreePath, branch: hosted.host.branch, base: null, setupDone: true } } : {}) });
   if (failed) {
@@ -295,6 +320,7 @@ export async function loadRecord(host: Pick<RuntimeHost, 'workspace' | 'records'
   rec.guest = sanitizeGuest(stored.guest);
   rec.review = sanitizeReview(stored.review);
   rec.roleRun = sanitizeRoleRun(stored.roleRun);
+  rec.userSaid = sanitizeUserSaid(stored.userSaid);
   rec.wroteAt = typeof stored.wroteAt === 'number' && Number.isFinite(stored.wroteAt) ? stored.wroteAt : null;
   // Kestrel's own cards kept over a restart stay open through later turns until answered.
   rec.keptSteps = new Set((stored.steps ?? []).filter((s) => s.status === 'waiting').map((s) => s.requestId));

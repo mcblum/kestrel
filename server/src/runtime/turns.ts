@@ -36,6 +36,12 @@ export interface ReplyOptions {
    * or the fix asked for from the card that ends a review of the session's work (review-end.ts).
    */
   autopilot?: boolean;
+  /**
+   * The user's own words, which Kestrel carries to a session they did not type in (a design card's note, sent back to
+   * the designer; design-reviews.ts): the message is theirs, but its turn is a pass of the work it was relayed for, so
+   * the session's parent hears when it ends, as for any delegated turn.
+   */
+  relay?: boolean;
   /** The agent chosen in the box of an imported claude.ai chat, which its first message starts a new session with (runtime/continue-chat.ts). Ignored otherwise. */
   agent?: Agent;
 }
@@ -121,8 +127,8 @@ export async function reply(host: TurnHost, sessionId: string, text: string, ask
     await sendTurn(host, session, rec, [{ text: trimmed }], {}, true);
     return 'sent';
   }
-  const all = takeAll(rec.queue, { text: trimmed, change, attachments: host.attachments.claim(sessionId, opts.draft), fromAgent: opts.fromAgent, from: opts.from });
-  await sendTurn(host, session, rec, all.parts, all.change, false, all.byUser);
+  const all = takeAll(rec.queue, { text: trimmed, change, attachments: host.attachments.claim(sessionId, opts.draft), fromAgent: opts.fromAgent, from: opts.from, byKestrel: opts.autopilot });
+  await sendTurn(host, session, rec, all.parts, all.change, false, all.byUser && !opts.relay);
   host.setQueue(sessionId, rec, all.queue);
   return 'sent';
 }

@@ -39,6 +39,7 @@ import { doesNotHave } from '../shared/start-computer.ts';
 import { noRunnerThere, startLine, withoutParent, withParent } from '../shared/delegate-elsewhere.ts';
 import { nextRunner, ROLE_LABEL, runnersOf, type WhoDoesWhat } from '../shared/who-does-what.ts';
 import { withRoleOpening } from '../shared/design-work.ts';
+import { fromWire } from '../shared/user-said.ts';
 import { startAt } from '../delegate-elsewhere/carry.ts';
 import { chosenFolder } from '../runtime/projects.ts';
 import type { CloneStart } from '../runtime/workdir.ts';
@@ -320,7 +321,7 @@ export class ConnectDispatcher {
       case 'review.post':
         return this.postReview(request.args);
       case 'suggestion.answer':
-        return this.suggestion(request.args.sessionId, (s) => s.answer(request.args.sessionId, request.args.suggestionId, request.args.button, request.args.picks, request.args.toggles));
+        return this.suggestion(request.args.sessionId, (s) => s.answer(request.args.sessionId, request.args.suggestionId, request.args.button, request.args.picks, request.args.toggles, request.args.text));
       case 'suggestion.dismiss':
         return this.suggestion(request.args.sessionId, (s) => s.dismiss(request.args.sessionId, request.args.suggestionId));
       case 'suggestion.undo':
@@ -479,8 +480,10 @@ export class ConnectDispatcher {
     return this.deps.runtime.attachments.saveDraft(draftId, { name, mediaType }, bytes);
   }
 
-  private async replyTo({ sessionId, text, draftId, attachments, model, permission, effort, fast, agent }: ConnectOpArgs['session.reply']) {
+  private async replyTo({ sessionId, text, draftId, attachments, model, permission, effort, fast, agent, relay }: ConnectOpArgs['session.reply']) {
     await this.session(sessionId);
+    // A design card's note from the computer its card is on: the user's words, carried as a pass (design-reviews.ts).
+    if (relay) return { outcome: await this.deps.runtime.relayDesignNote(sessionId, text) };
     // A desktop's message carries its model, effort, fast mode and mode as the window's route takes them (refused from
     // a phone in `answer`, and Bypass by the list's check); a phone's goes on as the session was set at the desk.
     const settings = { ...(model !== undefined ? { model: model.slice(0, 80) } : {}), ...(permission !== undefined ? { permission } : {}), ...(effort !== undefined ? { effort } : {}), ...(fast !== undefined ? { fast } : {}) };
@@ -703,7 +706,7 @@ export class ConnectDispatcher {
     if (!startId) return this.startOnce(args);
     let first: StartAnswer | null = null;
     // The start id is the session's id here (Option A): the starting device has listed it under that id already.
-    const { sessionId } = await this.deps.runtime.remoteStarts.ids.once(startId, async () => (first = await (args.link || args.role || args.title !== undefined ? this.startDelegated(device, args, startId) : this.startOnce(args, startId))).sessionId);
+    const { sessionId } = await this.deps.runtime.remoteStarts.ids.once(startId, async () => (first = await (args.link || args.role || args.title !== undefined || args.userSaid ? this.startDelegated(device, args, startId) : this.startOnce(args, startId))).sessionId);
     return first ?? (await this.answerFor(sessionId));
   }
 
@@ -730,13 +733,17 @@ export class ConnectDispatcher {
       const link = a.link;
       await this.deps.workspace.updateElsewhere((r) => withParent(r, { childId: id, parentId: link.parentId, parentTitle: link.parentTitle, machine: { id: device, name: link.computer }, depth: link.depth }));
     }
+    // The user's own words its starter had, with their pictures, which arrived ahead in a draft, put with this session (shared/user-said.ts).
+    const pictures = a.userSaid ? this.deps.runtime.attachments.claim(id, draftRefs({ draftId: a.draftId, attachments: a.attachments })) : [];
     try {
-      // A role's own opening (shared/design-work.ts) is said here, where the child starts, as for one started here.
-      const text = withRoleOpening(a.role, a.text);
+      const said = a.userSaid ? fromWire(a.userSaid, pictures) : null;
+      // A role's own opening and, for a Design part, the user's words (shared/design-work.ts) are said here, where the child starts, as for one started here.
+      const text = withRoleOpening(a.role, a.text, said);
       const prompt = a.link ? `${startLine(a.link, a.from ?? null)}\n\n${text}` : text;
-      const session = await this.deps.runtime.start({ ...run, id, projectId: where.projectId, folderId: where.clone ? null : (a.folderId ?? null), prompt, byUser: false, ...(a.title ? { title: a.title } : {}), ...(start ? { start } : {}), ...(where.clone ? { clone: where.clone } : {}) });
+      const session = await this.deps.runtime.start({ ...run, id, projectId: where.projectId, folderId: where.clone ? null : (a.folderId ?? null), prompt, byUser: false, ...(a.title ? { title: a.title } : {}), ...(start ? { start } : {}), ...(where.clone ? { clone: where.clone } : {}), ...(said ? { userSaid: { said, show: a.role === 'design' } } : {}), ...(a.role ? { roleRun: { role: a.role, brief: a.text, tried: pick.presetId ? [pick.presetId] : [] } } : {}) });
       return { sessionId: session.id, title: session.title, agent: session.agent, note: session.note };
     } catch (error) {
+      for (const p of pictures) this.deps.runtime.attachments.removeFile(id, p.id);
       if (a.link) await this.deps.workspace.updateElsewhere((r) => withoutParent(r, id));
       throw error;
     }

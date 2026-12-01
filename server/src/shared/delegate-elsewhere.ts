@@ -7,6 +7,7 @@
 // Everything decided here is pure: which computer a name means, what the caller's worktree needs before the start,
 // the records both computers keep, the lines the agents read and every refusal's words. The carriers
 // (server/src/delegate-elsewhere/) only read facts from git and the account and carry the step out.
+import { DESIGN_RESULTS_MAX, sanitizeDesignResult, type DesignResult } from './design-review.ts';
 import type { Link, SessionState } from '../model.ts';
 import type { Machine } from './machines.ts';
 
@@ -243,6 +244,8 @@ export interface HeldReport {
   as: ReportAs;
   text: string;
   at: number;
+  /** What Design parts drew, riding up with it (design-reviews.ts); their screenshots are files on this computer, sent ahead. */
+  design?: DesignResult[];
 }
 
 export interface ElsewhereRecord {
@@ -314,7 +317,8 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     const machine = machineOf(o.machine);
     const as = REPORT_AS.find((x) => x === o.as);
     if (!id || !fromId || !toId || !machine || !as || typeof o.text !== 'string') return [];
-    return [{ id, fromId, toId, machine, as, text: o.text.slice(0, REPORT_TEXT_MAX), at: num(o.at) }];
+    const design = (Array.isArray(o.design) ? o.design : []).map(sanitizeDesignResult).filter((d): d is DesignResult => d !== null).slice(0, DESIGN_RESULTS_MAX);
+    return [{ id, fromId, toId, machine, as, text: o.text.slice(0, REPORT_TEXT_MAX), at: num(o.at), ...(design.length ? { design } : {}) }];
   });
   const delivered = (Array.isArray(r.delivered) ? r.delivered : []).filter((d): d is string => typeof d === 'string').slice(-DELIVERED_MAX);
   return { children: children.slice(-ELSEWHERE_MAX), parents: parents.slice(-ELSEWHERE_MAX), listeners: listeners.slice(-ELSEWHERE_MAX), expects: expects.slice(-ELSEWHERE_MAX), outbox: outbox.slice(-OUTBOX_MAX), delivered };

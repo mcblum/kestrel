@@ -218,7 +218,8 @@ export class Workspace {
     const state = await this.state();
     const session = state.sessions.find((s) => s.id === sessionId);
     if (!session) return null;
-    const stored = (await this.db.getDetail(sessionId)) ?? EMPTY_DETAIL;
+    // The user's words a child was given are not view data: they stay with the server (shared/user-said.ts).
+    const { userSaid: _words, ...stored } = (await this.db.getDetail(sessionId)) ?? EMPTY_DETAIL;
     return { session, ...EMPTY_DETAIL, ...stored, trail: trailFor(sessionId, state) };
   }
 
