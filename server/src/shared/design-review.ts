@@ -156,14 +156,18 @@ export type DesignShows = 'screenshots' | 'live' | 'nothing';
 export const designShows = (r: Pick<DesignResult, 'shots' | 'live'>): DesignShows => (r.shots.length > 0 ? 'screenshots' : r.live ? 'live' : 'nothing');
 
 /**
- * The answers a card offers, in order, from what it has to show (Matt, 2026-11-30). Paused (the send-backs ran out):
- * only Talk to the designer. With nothing to show, Looks right is not offered: nobody signs off on what they have not seen.
+ * The answers depend on what the card can show. Once the redraw allowance is used, the card offers chat
+ * and approval when there is a design to see. Older paused cards still offer chat.
  */
-export function designButtons(shows: DesignShows, paused = false): SuggestionButton[] {
+export function designButtons(shows: DesignShows, paused = false, finalPass = false): SuggestionButton[] {
   const approve = (primary: boolean): SuggestionButton => ({ id: DESIGN_ANSWER.approve, label: DESIGN_LABEL.approve, ...(primary ? { primary: true } : {}) });
   const sendBack: SuggestionButton = { id: DESIGN_ANSWER.sendBack, label: DESIGN_LABEL.sendBack };
   const talk = (primary: boolean): SuggestionButton => ({ id: DESIGN_ANSWER.talk, label: DESIGN_LABEL.talk, ...(primary ? { primary: true } : {}) });
   if (paused) return [talk(true)];
+  if (finalPass) {
+    const chat = { ...talk(shows === 'nothing'), label: 'Chat with designer' };
+    return shows === 'nothing' ? [chat] : [{ ...approve(true), label: 'Looks good' }, chat];
+  }
   if (shows === 'screenshots') return [approve(true), sendBack, talk(false)];
   if (shows === 'live') return [talk(true), approve(false), sendBack];
   return [talk(true), sendBack];

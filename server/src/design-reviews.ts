@@ -3,7 +3,7 @@
 // top of its tree (`requestCardHome`, the request cards' rule), about the designer's session; across computers it rides
 // up with the report instead and the computer that holds the top raises it. The answers are carried out here: "Looks
 // right" tells the starter to build on it; "Send back with a note" sends the note to the designer as the user's own
-// message, to be redrawn, until the passes allowed are used up (then they pause); the x puts it away unanswered. The
+// message, to be redrawn. The final pass offers approval and a conversation with the designer. The
 // gate and the stop read the cards themselves (shared/design-gate.ts). Storage is the cards, in their conversations,
 // through the facade like every message; nothing here is pushed in the workspace state.
 import type { Session, WorkspaceState } from './model.ts';
@@ -12,7 +12,7 @@ import type { Suggestions } from './suggestions/service.ts';
 import type { Suggestion } from './shared/suggestions.ts';
 import { DESIGN_KIND, DESIGN_SHOTS_MAX, isImageName, sanitizeDesignResult, spendOf, tokensOf, type DesignLive, type DesignResult, type DesignShot } from './shared/design-review.ts';
 import { designFacts, designHold, passesStopped, sendBacks, unsignedDesigns, type DesignCardFact } from './shared/design-gate.ts';
-import { buildWaitsRefusal, designAnsweredText, heldNoteText, passesStoppedRefusal, REDRAW_TEXT, unsignedLine } from './shared/design-work.ts';
+import { buildWaitsRefusal, designAnsweredText, passesStoppedRefusal, unsignedLine } from './shared/design-work.ts';
 import { requestCardHome } from './shared/request-cards.ts';
 import { typedByUser } from './shared/user-said.ts';
 import { childLinkOf, rootOf } from './tree.ts';
@@ -20,7 +20,6 @@ import { checksDesigns, presetForRole, presetSummary, type Role, type WhoDoesWha
 import type { DelegationLimits } from './shared/delegation-limits.ts';
 import type { Live } from './runtime/record.ts';
 import { Refused } from './refused.ts';
-import type { Background } from './background/registry.ts';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import type { AttachmentStore } from './attachments/store.ts';
 
@@ -45,8 +44,6 @@ export interface DesignReviewsHost {
   suggestions: Suggestions;
   /** Tell a session here, as a child's report is told (`Delegation.deliver`). */
   deliver(toId: string, text: string, fromId: string): Promise<void>;
-  /** News for a session's next turn (`queueNews`). */
-  queueNews(session: Session, text: string): Promise<void>;
   /** The user's note, as their own message, to a designer here; its turn is a pass that reports up (`relay`). */
   relayNote(designerId: string, note: string): Promise<void>;
   /** The same, to a designer on another computer (`session.reply` with `relay`): null when sent, else why not. */
@@ -57,7 +54,6 @@ export interface DesignReviewsHost {
   noScreen: string | null;
   who(): Promise<WhoDoesWhat>;
   limits(): Promise<DelegationLimits>;
-  background?: Background | null;
 }
 
 /** Where a pass began: the designer's conversation length and its tokens then. */
@@ -72,19 +68,7 @@ export class DesignReviews {
   private readonly passStart = new Map<string, PassStart>();
   /** Results waiting to ride up with their starter's next report to a session on another computer, by starter. */
   private readonly passingUp = new Map<string, DesignResult[]>();
-  /** Work started after an answer (a paused card raised behind it), until it ends. */
-  private readonly working = new Set<Promise<unknown>>();
-
-  constructor(private readonly host: DesignReviewsHost) {
-    host.background?.register({
-      name: 'design-reviews',
-      busy: () => this.working.size > 0,
-      settled: async () => {
-        while (this.working.size > 0) await Promise.allSettled([...this.working]);
-      },
-      describe: () => `design-reviews (${this.working.size} under way)`,
-    });
-  }
+  constructor(private readonly host: DesignReviewsHost) {}
 
   /** Whether a session is a Design part (a guest or a child started for the Design role). */
   async isDesignPart(session: Session): Promise<boolean> {
@@ -182,8 +166,11 @@ export class DesignReviews {
   /** The card raised on the top of the tree, the designer's earlier open card there withdrawn first. The home. */
   private async raise(result: DesignResult, state: WorkspaceState, startedBy: string = result.starterId): Promise<{ id: string; title: string }> {
     const homeId = this.homeOf(result.designerId, startedBy, state);
-    await this.withdrawOpen(homeId, result.designerId);
-    await this.host.suggestions.raise(homeId, result.designerId, { kind: DESIGN_KIND, ...result });
+    await this.host.suggestions.raise(homeId, result.designerId, async () => {
+      const finalPass = !result.own && await this.atLimit(result.starterId, state);
+      await this.withdrawOpen(homeId, result.designerId);
+      return { kind: DESIGN_KIND, ...result, ...(finalPass ? { finalPass: true } : {}) };
+    });
     return { id: homeId, title: state.sessions.find((s) => s.id === homeId)?.title ?? 'the session the work started in' };
   }
 
@@ -201,24 +188,17 @@ export class DesignReviews {
     const result = sanitizeDesignResult(card.payload);
     if (!result) throw new Refused('That design card no longer names its designer.');
     const state = await this.host.state();
-    const designer = { title: result.title, id: result.designerId };
+    const designer = { title: result.title, id: result.designerId, finalPass: card.payload.finalPass === true };
     const starterHere = state.sessions.some((s) => s.id === result.starterId);
     const tell = (text: string) => (starterHere ? this.host.deliver(result.starterId, text, result.designerId) : Promise.resolve());
     if (answer === 'approve') {
       await tell(designAnsweredText('approved', designer));
-      return 'Looks right';
+      return designer.finalPass ? 'Looks good' : 'Looks right';
     }
     if (answer === 'later') return `Put away unanswered: nothing is built on it until you answer, or write in “${state.sessions.find((s) => s.id === result.starterId)?.title ?? 'the session that asked for it'}”`;
     const text = (note ?? '').trim();
-    const facts = await this.factsFor(result.starterId, state);
-    const passes = sendBacks(facts, result.starterId, this.typedAt(result.starterId, await this.messagesOf(result.starterId, state))) + 1;
-    const max = (await this.host.limits()).maxDesignPasses;
-    if (passes >= max) {
-      await this.holdNote(result.designerId, text, state);
-      await tell(designAnsweredText('paused', designer, passes));
-      // Behind this answer, in the same conversation: the card that offers only Talk to the designer.
-      this.behind(this.host.suggestions.raise(card.sessionId, result.designerId, { kind: DESIGN_KIND, ...result, paused: true, passes, note: text }));
-      return `Sent back with your note. That is ${passes} times, so no further pass was started`;
+    if (await this.atLimit(result.starterId, state)) {
+      throw new Refused('The design has reached its redraw limit. Open the designer’s conversation to discuss changes.');
     }
     // A designer on another computer (`machine`, set when its result was carried here) gets it there.
     const failed = result.machine ? await this.host.relayElsewhere(result.designerId, text) : (await this.host.relayNote(result.designerId, text), null);
@@ -227,17 +207,10 @@ export class DesignReviews {
     return 'Sent back with your note: the designer is redrawing it';
   }
 
-  /** The note kept for the designer's next turn, the one the user starts there (the passes paused). */
-  private async holdNote(designerId: string, note: string, state: WorkspaceState): Promise<void> {
-    const designer = state.sessions.find((s) => s.id === designerId);
-    // On another computer the note stays on the card, the record of what was said.
-    if (designer) await this.host.queueNews(designer, heldNoteText(note));
-  }
-
-  private behind(work: Promise<unknown>): void {
-    const tracked = work.catch((error: unknown) => console.error('[kestrel] a design card could not be raised', error));
-    this.working.add(tracked);
-    void tracked.finally(() => this.working.delete(tracked));
+  private async atLimit(starterId: string, state: WorkspaceState): Promise<boolean> {
+    const facts = await this.factsFor(starterId, state);
+    const typedAt = this.typedAt(starterId, await this.messagesOf(starterId, state));
+    return passesStopped(facts, starterId, { typedAt, maxPasses: (await this.host.limits()).maxDesignPasses });
   }
 
   // ---- the gate and the stop -----------------------------------------------------------------------------------------

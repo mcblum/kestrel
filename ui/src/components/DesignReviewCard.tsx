@@ -24,6 +24,7 @@ interface Props {
   passes?: number;
   /** False on a card that could show nothing: no Looks right (shared/design-review.ts, `designButtons`). */
   canApprove?: boolean;
+  finalPass?: boolean;
 }
 
 export function DesignReviewCard(p: Props) {
@@ -33,8 +34,9 @@ export function DesignReviewCard(p: Props) {
   const [note, write] = useState('');
   const screen = p.screens[index];
   const image = screen?.variants[variant] ?? screen?.variants[0];
-  const talk = () => { if (!p.answer) p.onAnswer({kind:'discuss'}); p.openDesigner(); };
-  const talkButton = <button className={image ? 'secondary-button small' : 'primary-button small'} onClick={talk}><MessageSquare/>Talk to the designer</button>;
+  const approvalLabel = p.finalPass ? 'Looks good' : 'Looks right';
+  const talk = () => { if (!p.answer && !p.finalPass) p.onAnswer({kind:'discuss'}); p.openDesigner(); };
+  const talkButton = <button className={image ? 'secondary-button small' : 'primary-button small'} onClick={talk}><MessageSquare/>{p.finalPass ? 'Chat with designer' : 'Talk to the designer'}</button>;
   return <article className="design-review">
     <header><div className="dr-kicker"><ImageIcon/>Design review</div><h2>{p.title}</h2>
       <div className="dr-credit">Drawn by {p.designer} <span>· {p.model}</span><span className="dr-cost">{p.spend ?? `${p.tokens.toLocaleString()} tokens`}</span></div></header>
@@ -47,9 +49,9 @@ export function DesignReviewCard(p: Props) {
       </div>
       {p.previewUrl && <a href={p.previewUrl} target="_blank" rel="noreferrer">Live preview <ExternalLink/></a>}</figcaption></figure>}
     {!image && <div className="dr-missing"><strong>No screenshot available</strong><p>{p.unavailable}</p>{p.previewUrl && <a href={p.previewUrl}>Open live preview</a>}</div>}
-    <footer>{p.answer ? <><b>{p.answer.kind==='approved'?'Looks right':p.answer.kind==='returned'?'Sent back with your note':'Opened the designer’s conversation'}</b>{p.answer.kind==='returned' && <blockquote>{p.answer.note}</blockquote>}</> :
+    <footer>{p.answer ? <><b>{p.answer.kind==='approved'?approvalLabel:p.answer.kind==='returned'?'Sent back with your note':'Opened the designer’s conversation'}</b>{p.answer.kind==='returned' && <blockquote>{p.answer.note}</blockquote>}</> :
     p.paused ? <><p>You’ve sent this back {p.passes === undefined || p.passes === 2 ? 'twice' : p.passes === 1 ? 'once' : `${p.passes} times`}. Further passes are paused until you talk it through.</p><button className="primary-button small" onClick={talk}><MessageSquare/>Talk to the designer</button></> :
-    editing ? <><label htmlFor="design-note">What should change?</label><textarea id="design-note" autoFocus value={note} disabled={!!p.submissionStatus} onChange={e=>write(e.target.value)}/><div className="dr-actions"><button className="primary-button small" disabled={!!p.submissionStatus || !note.trim()} onClick={()=>p.onAnswer({kind:'returned',note})}>Send note to designer</button><button className="secondary-button small" disabled={!!p.submissionStatus} onClick={()=>edit(false)}>Cancel</button></div></> :
-    <div className="dr-actions">{!image && talkButton}{p.canApprove !== false && <button className={image ? 'primary-button small' : 'secondary-button small'} disabled={!!p.submissionStatus} onClick={()=>p.onAnswer({kind:'approved'})}><Check/>Looks right</button>}<button className="secondary-button small" disabled={!!p.submissionStatus} onClick={()=>edit(true)}><Pencil/>Send back with a note</button>{image && talkButton}</div>}{p.submissionStatus && <span role="status">{p.submissionStatus}</span>}</footer>
+    editing && !p.finalPass ? <><label htmlFor="design-note">What should change?</label><textarea id="design-note" autoFocus value={note} disabled={!!p.submissionStatus} onChange={e=>write(e.target.value)}/><div className="dr-actions"><button className="primary-button small" disabled={!!p.submissionStatus || !note.trim()} onClick={()=>p.onAnswer({kind:'returned',note})}>Send note to designer</button><button className="secondary-button small" disabled={!!p.submissionStatus} onClick={()=>edit(false)}>Cancel</button></div></> :
+    <div className="dr-actions">{!image && talkButton}{p.canApprove !== false && <button className={image ? 'primary-button small' : 'secondary-button small'} disabled={!!p.submissionStatus} onClick={()=>p.onAnswer({kind:'approved'})}><Check/>{approvalLabel}</button>}{!p.finalPass && <button className="secondary-button small" disabled={!!p.submissionStatus} onClick={()=>edit(true)}><Pencil/>Send back with a note</button>}{image && talkButton}</div>}{p.submissionStatus && <span role="status">{p.submissionStatus}</span>}</footer>
   </article>;
 }

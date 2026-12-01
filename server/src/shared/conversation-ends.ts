@@ -1,13 +1,20 @@
 // What is drawn at the end of a conversation rather than where it was sent, and what is not.
-// Two rules, both pure:
+// Three rules, all pure:
 //   - A next step the agent left (its recap, question and reply buttons) belongs at the end of the
 //     turn. The agent may call the tool and then go on writing, which left the box in the middle of
 //     the turn with text after it (Matt, 2026-11-18). While it is still open it is drawn after the
 //     last message, once the turn has ended; once answered it stays where it was sent, spent.
+//   - An open design review appears at the foot as soon as it is published. Answered cards stay in the transcript.
 //   - A session this one started is marked where it was started (`ChatMessage.started`). Sessions
 //     started before that mark existed have none: those are listed at the end only while they
 //     still need watching, so finished work does not sit under the conversation for good.
 import type { ChatMessage, Link, SessionState } from '../model.ts';
+
+import { DESIGN_KIND } from './design-review.ts';
+
+type WithDesign = Pick<ChatMessage, 'suggestion'>;
+export const isOpenDesignReview = (message: WithDesign): boolean =>
+  message.suggestion?.kind === DESIGN_KIND && message.suggestion.state === 'open';
 
 type WithNext = Pick<ChatMessage, 'next'>;
 
@@ -25,8 +32,8 @@ export function nextStepAtEnd(messages: readonly WithNext[], working: boolean): 
   return null;
 }
 
-/** Whether the message at `index` is drawn where it was sent: an open next step is not (it is at the end, or waiting for the turn to end). */
-export const drawnInPlace = (message: WithNext): boolean => !isOpenNextStep(message);
+/** Whether the message is drawn in the transcript instead of at the conversation foot. */
+export const drawnInPlace = (message: WithNext & WithDesign): boolean => !isOpenNextStep(message) && !isOpenDesignReview(message);
 
 /** The sessions marked in the conversation where they were started. */
 export const markedStarts = (messages: readonly Pick<ChatMessage, 'started'>[]): Set<string> => new Set(messages.flatMap((m) => (m.started ? [m.started.sessionId] : [])));

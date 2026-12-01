@@ -16,12 +16,12 @@ export interface DesignKindDeps {
 }
 
 /** The card's title and the line under it: what it shows and who drew it, with the tokens. */
-export function designDraft(result: DesignResult, paused: boolean) {
+export function designDraft(result: DesignResult, paused: boolean, finalPass = false) {
   const who = [result.designer, result.model].filter(Boolean).join(' · ');
   return {
     title: paused ? `Design passes paused: ${result.title}` : `Look at the design: ${result.title}`,
     reason: `${showingText(result)} Drawn by ${who || 'the designer'}${result.machine ? ` on ${result.machine}` : ''}, ${spendText(result.spend)}.`,
-    buttons: designButtons(designShows(result), paused),
+    buttons: designButtons(designShows(result), paused, finalPass),
   };
 }
 
@@ -34,8 +34,9 @@ export function designKind(deps: DesignKindDeps): SuggestionKind {
       const result = sanitizeDesignResult(payload);
       if (!result) return { type: 'refuse', reason: 'A design card names its designer and the session that started it.' };
       const paused = payload.paused === true;
-      const { title, reason, buttons } = designDraft(result, paused);
-      return { type: 'show', draft: { title, reason, payload: { ...result, ...(paused ? { paused: true, ...(typeof payload.passes === 'number' ? { passes: payload.passes } : {}) } : {}), ...(typeof payload.note === 'string' ? { note: payload.note } : {}) }, buttons } };
+      const finalPass = payload.finalPass === true;
+      const { title, reason, buttons } = designDraft(result, paused, finalPass);
+      return { type: 'show', draft: { title, reason, payload: { ...result, ...(finalPass ? { finalPass: true } : {}), ...(paused ? { paused: true, ...(typeof payload.passes === 'number' ? { passes: payload.passes } : {}) } : {}), ...(typeof payload.note === 'string' ? { note: payload.note } : {}) }, buttons } };
     },
     refuse(card, button, text) {
       if (button === DESIGN_ANSWER.later) return null;

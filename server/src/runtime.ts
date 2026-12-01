@@ -522,14 +522,12 @@ export class SessionRuntime implements McpSessions {
       record: (session) => this.recordFor(session),
       suggestions: this.suggestions,
       deliver: (to, text, from) => this.delegation.deliver(to, text, from),
-      queueNews: async (session, text) => void (await this.queueNews(session, text)),
       relayNote: async (id, note) => void (await this.relayDesignNote(id, note)),
       relayElsewhere: (id, note) => this.delegation.relayDesignNoteElsewhere(id, note),
       browserAddress: (id) => this.browser.addressOf(id),
       noScreen: this.noWindow.browser,
       who: () => this.whoDoesWhat.current(),
       limits: () => workspace.limits.current(),
-      background: workspace.background,
     });
     this.stopReviewOffer = workspace.onRequestLinked((id, link) => {
       const fromForm = this.formRequests.has(id);

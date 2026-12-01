@@ -142,9 +142,16 @@ describe('a Design part’s result, seen before it is built on', () => {
     expect(await w.runtime.designs.refusal(hostId, 'build')).toBeNull();
   });
 
-  it('sends the first note back verbatim as the user’s words, and stops after the second: no third pass, the card paused, the host told to stop', async () => {
+  it('publishes each of two feedback-driven redraws live and only offers approval and chat on the final pass', async () => {
     const w = await world();
     const { host, hostId, designer, card } = await withDesign(w);
+    const published: Suggestion[] = [];
+    const unsubscribe = w.runtime.onLive((id, patch) => {
+      if (id !== hostId) return;
+      for (const message of patch.messages ?? []) {
+        if (message.suggestion?.kind === DESIGN_KIND && message.suggestion.state === 'open') published.push(message.suggestion);
+      }
+    });
     const note = 'Make it calmer: the total should read like a receipt.';
     await w.runtime.suggestions.answer(hostId, card().id, 'return', undefined, undefined, note);
     await quiet(() => w.codex.turns.length === 2 && w.cards(hostId).length === 2, 'the redraw and its card');
@@ -160,17 +167,23 @@ describe('a Design part’s result, seen before it is built on', () => {
     expect(card().reason).toContain('2,234 tokens this pass, 3,468 in all');
 
     await w.runtime.suggestions.answer(hostId, card().id, 'return', undefined, undefined, 'Still too loud.');
-    await quiet(() => w.cards(hostId).length === 3, 'the paused card');
-    expect(w.codex.turns).toHaveLength(2);
-    expect(card()).toMatchObject({ state: 'open', payload: expect.objectContaining({ paused: true, note: 'Still too loud.' }) });
-    expect(card().buttons.map((b) => b.id)).toEqual(['talk']);
-    expect(host.texts.some((t) => t.includes('back again (2 times), so Kestrel started no further pass. Stop'))).toBe(true);
-    expect(await w.runtime.designs.refusal(hostId, 'design')).toContain('sent this design work back 2 times');
-    // The note waits for the user's next message in the designer's session.
-    expect(w.runtime.recordOf(designer.id)!.inbox.join('\n')).toContain('Still too loud.');
-    // Talk to the designer opens it and leaves the card as it is.
+    await quiet(() => w.cards(hostId).length === 3, 'the final redraw and its card');
+    unsubscribe();
+    expect(w.codex.turns).toHaveLength(3);
+    expect(w.codex.turns[2]!.text).toBe(`${REDRAW_TEXT}\n\nStill too loud.`);
+    expect(published.map((s) => s.id)).toEqual(w.cards(hostId).slice(1).map((s) => s.id));
+    expect(published.map((s) => (s.payload.shots as { name: string }[]).map((shot) => shot.name))).toEqual([
+      ['checkout-2-light.png', 'checkout-2-dark.png'], ['checkout-3-light.png', 'checkout-3-dark.png'],
+    ]);
+    expect(card()).toMatchObject({ state: 'open', payload: expect.objectContaining({ finalPass: true }) });
+    expect(card().buttons.map(({ id, label }) => [id, label])).toEqual([['approve', 'Looks good'], ['talk', 'Chat with designer']]);
+    expect(await w.runtime.designs.refusal(hostId, 'design')).toContain('2 feedback-driven redraws');
+    await expect(w.runtime.suggestions.answer(hostId, card().id, 'return', undefined, undefined, 'Try again.')).rejects.toThrow('no such answer');
+    expect(w.codex.turns).toHaveLength(3);
     const talked = await w.runtime.suggestions.answer(hostId, card().id, 'talk');
     expect(talked).toMatchObject({ state: 'open', opens: designer.id });
+    await w.runtime.suggestions.answer(hostId, card().id, 'approve');
+    expect(await w.runtime.designs.refusal(hostId, 'build')).toBeNull();
   });
 
   it('stops after the number of send-backs the setting allows', async () => {
@@ -178,9 +191,9 @@ describe('a Design part’s result, seen before it is built on', () => {
     await w.workspace.limits.set({ maxChildrenPerDelegate: 5, maxDepth: 2, maxLiveSessionsPerTree: 10, maxDesignPasses: 1 });
     const { hostId, card } = await withDesign(w);
     await w.runtime.suggestions.answer(hostId, card().id, 'return', undefined, undefined, 'No.');
-    await quiet(() => w.cards(hostId).length === 2, 'the paused card');
-    expect(w.codex.turns).toHaveLength(1);
-    expect(card().payload.paused).toBe(true);
+    await quiet(() => w.cards(hostId).length === 2, 'the last permitted redraw');
+    expect(w.codex.turns).toHaveLength(2);
+    expect(card().payload.finalPass).toBe(true);
   });
 
   it('on a computer with no screen says why there is no screenshot, and offers no “Looks right”', async () => {

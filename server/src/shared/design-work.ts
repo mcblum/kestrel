@@ -95,20 +95,14 @@ export function unsignedLine(titles: readonly string[]): string {
 }
 
 /** What the starter S is told when the user answers a design card (delivered as a child's report is). */
-export function designAnsweredText(answer: 'approved' | 'returned' | 'paused', d: { title: string; id: string }, passes = 0): string {
+export function designAnsweredText(answer: 'approved' | 'returned', d: { title: string; id: string; finalPass?: boolean }): string {
   const name = `“${d.title}” (${d.id})`;
-  if (answer === 'approved') return `[Kestrel] The user looked at the design ${name} and answered “Looks right”: build on it.`;
-  if (answer === 'returned') return `[Kestrel] The user sent the design ${name} back with a note, and its designer is redrawing it from their words. Do not build on it or patch it yourself: you will be told when the new pass is ready.`;
-  return `[Kestrel] The user sent the design ${name} back again (${passes} times), so Kestrel started no further pass. Stop: do not start another Design part for it, do not patch it, and do not build on it. The user talks it through with the designer, where their note waits.`;
+  if (answer === 'approved') return `[Kestrel] The user looked at the design ${name} and answered “${d.finalPass ? 'Looks good' : 'Looks right'}”: build on it.`;
+  return `[Kestrel] The user sent the design ${name} back with a note, and its designer is redrawing it from their words. Do not build on it or patch it yourself: the revised card will appear at the end of the conversation. Once the redraw limit is reached, the user can approve the revised design or open the designer’s conversation.`;
 }
 
 /** What the designer is told before the user's note when its pass is sent back: the note itself follows, as the user's own message. */
 export const REDRAW_TEXT = '[Kestrel] The user looked at what you drew and sent it back. Their note follows, in their own words. Redraw it from their words and the intent, not by patching the last pass, and end again by handing over screenshots in light and dark with send_file.';
-
-/** What the designer is told with the user's next message there when the passes stopped: the note waits for them. */
-export function heldNoteText(note: string): string {
-  return `[Kestrel] The user sent what you drew back again, and Kestrel started no further pass: they will talk it through with you here. Their note, in their own words:\n\n${note}\n\nDo not patch the last pass; redraw only once you agree with them what it should be.`;
-}
 
 /** Why a Build part from S is refused while a design waits (part 4). */
 export function buildWaitsRefusal(card: { title: string; designerId: string }, homeTitle: string): string {
@@ -117,5 +111,5 @@ export function buildWaitsRefusal(card: { title: string; designerId: string }, h
 
 /** Why a further Design part from S is refused once the passes stopped (part 5). */
 export function passesStoppedRefusal(passes: number): string {
-  return `The user has sent this design work back ${passes} times, so Kestrel starts no further Design pass: the user talks it through with the designer first. Stop, and do not patch the design yourself. A message the user types here lets passes start again.`;
+  return `This design work has used its allowance of ${passes} feedback-driven redraws. Wait for the user to approve the latest design or discuss it with the designer. A message the user types here lets passes start again.`;
 }

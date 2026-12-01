@@ -18,7 +18,7 @@ const NO_PICTURES: PictureRef[] = [];
 export const DesignReview = memo(function DesignReview({ sessionId, suggestion }: { sessionId: string; suggestion: Suggestion }) {
   const submission = useCardSubmission(sessionId, 'suggestion', suggestion.id);
   const view = useMemo(() => designCardView(suggestion), [suggestion]);
-  const urls = useBlobUrls(view?.pictures ?? NO_PICTURES);
+  const urls = useBlobUrls(view?.pictures ?? NO_PICTURES, suggestion.id);
   if (!view) return <SuggestionLine sessionId={sessionId} suggestion={suggestion} />;
   const screens = view.screens.map((s) => ({ name: s.name, variants: s.variants.map((v) => ({ label: v.label, url: urls[v.picture] ?? '' })) }));
   const answer = (a: DesignAnswer) => {
@@ -38,6 +38,7 @@ export const DesignReview = memo(function DesignReview({ sessionId, suggestion }
       paused={view.paused}
       {...(view.passes ? { passes: view.passes } : {})}
       canApprove={view.canApprove}
+      finalPass={view.finalPass}
       {...(view.answer ? { answer: view.answer } : {})}
       {...(submission ? { submissionStatus: submission.sent ? 'Sent' : 'Sending…' } : {})}
       onAnswer={answer}

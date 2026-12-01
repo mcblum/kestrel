@@ -27,6 +27,7 @@ export interface DesignCardView {
   passes?: number;
   /** Whether the card offers "Looks right": never on one that could show nothing. */
   canApprove: boolean;
+  finalPass: boolean;
   answer?: DesignCardAnswer;
 }
 
@@ -56,6 +57,7 @@ export function designCardView(s: Suggestion): DesignCardView | null {
     ...(result.shots.length === 0 ? { unavailable: showingText(result) } : {}),
     paused,
     ...(paused && typeof s.payload.passes === 'number' ? { passes: s.payload.passes } : {}),
+    finalPass: s.payload.finalPass === true,
     canApprove: s.buttons.some((b) => b.id === DESIGN_ANSWER.approve),
     ...(answer ? { answer } : {}),
   };

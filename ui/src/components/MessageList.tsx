@@ -10,7 +10,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffec
 import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 import type { ChatMessage } from '@kestrel/server/model';
 import { conversationRows, estimateRowHeight, shareRows, type ConversationRow } from '@kestrel/server/conversation-rows';
-import { nextStepAtEnd } from '@kestrel/server/conversation-ends';
+import { isOpenDesignReview, nextStepAtEnd } from '@kestrel/server/conversation-ends';
 import { Message } from './Conversation.tsx';
 import { RowView } from './ConversationRowView.tsx';
 import { WorkingFoot, type ForkContext } from './TurnFoot.tsx';
@@ -184,6 +184,7 @@ export const MessageList = forwardRef<MessageListHandle, Props>(function Message
   // An open next step is drawn at the end of the turn, not where the agent sent it (it may have
   // written more afterwards), and not at all until the turn ends (shared/conversation-ends.ts).
   const atEnd = useMemo(() => nextStepAtEnd(messages, working), [messages, working]);
+  const designs = useMemo(() => messages.filter(isOpenDesignReview), [messages]);
   const items = virtualizer.getVirtualItems();
   const before = (items[0]?.start ?? scrollMargin) - scrollMargin;
   return (
@@ -200,6 +201,7 @@ export const MessageList = forwardRef<MessageListHandle, Props>(function Message
       {/* A stable sibling: new message IDs must not remount the continuous thinking motion. */}
       {working && <WorkingFoot text={workingText} />}
       {anchorAt === messages.length - 1 && messages.length > 0 && anchored}
+      {designs.map((message) => <Message key={message.id} message={message} sessionId={sessionId} onChoice={onChoice} onReply={onReply} onReuse={onReuse} />)}
     </>
   );
 });

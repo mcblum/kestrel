@@ -109,9 +109,8 @@ describe('what the session a Design part reports to is told', () => {
 
   it('what the user answered, and the refusals that name the card or the passes', () => {
     expect(designAnsweredText('approved', { title: 'Checkout', id: 'd1' })).toContain('answered “Looks right”: build on it.');
-    expect(designAnsweredText('paused', { title: 'Checkout', id: 'd1' }, 2)).toContain('back again (2 times), so Kestrel started no further pass. Stop');
     expect(buildWaitsRefusal({ title: 'Checkout', designerId: 'd1' }, 'Make the checkout')).toContain('the card for “Checkout” (d1) in “Make the checkout” has not been answered “Looks right”');
-    expect(passesStoppedRefusal(3)).toContain('sent this design work back 3 times');
+    expect(passesStoppedRefusal(3)).toContain('3 feedback-driven redraws');
   });
 
   it('in every standing instruction, to show anything visual before asking for sign-off', () => {

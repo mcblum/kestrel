@@ -146,10 +146,12 @@ export class Suggestions {
   /**
    * A card Kestrel raises itself in `home`'s conversation about `about` (a Design part's result, shown on the top of its
    * tree: shared/request-cards.ts), where the caller already worked out the home by the one rule. The card shown, or
-   * null when its kind did not show it (and why is logged). A refusal is thrown as it is.
+   * null when its kind did not show it (and why is logged). A refusal is thrown as it is. A draft callback
+   * can read the conversation after earlier answers in the same session have settled.
    */
-  async raise(home: string, about: string, args: Record<string, unknown>): Promise<Suggestion | null> {
+  async raise(home: string, about: string, draft: Record<string, unknown> | (() => Promise<Record<string, unknown>>)): Promise<Suggestion | null> {
     return this.serial(home, async () => {
+      const args = typeof draft === 'function' ? await draft() : draft;
       const kind = this.deps.registry.get(args.kind);
       if ('reason' in kind) throw new Refused(kind.reason);
       const ctx = await this.context(home, about);

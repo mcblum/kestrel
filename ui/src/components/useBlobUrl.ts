@@ -93,7 +93,7 @@ export function useBlobUrl(sessionId: string, kind: BlobKind, name: string, enab
 }
 
 /** The object URLs of several pictures at once (a design card's screenshots), null until each is there; released together. */
-export function useBlobUrls(pictures: readonly PictureRef[]): (string | null)[] {
+export function useBlobUrls(pictures: readonly PictureRef[], revision: string): (string | null)[] {
   const key = pictures.map((p) => `${p.sessionId}\u0000${p.kind}\u0000${p.name}`).join('\u0001');
   const [urls, setUrls] = useState<Record<string, string | null>>({});
   useEffect(() => {
@@ -103,11 +103,14 @@ export function useBlobUrls(pictures: readonly PictureRef[]): (string | null)[] 
         setUrls((u) => ({ ...u, [at]: p.name }));
         return () => undefined;
       }
-      return hold(pathFor(p.sessionId, p.kind, p.name), (state) => setUrls((u) => (u[at] === state.url ? u : { ...u, [at]: state.url })));
+      const path = pathFor(p.sessionId, p.kind, p.name);
+      // The designer can overwrite a raw file while an older card still holds its object URL.
+      const source = p.kind === 'raw' ? `${path}&revision=${encodeURIComponent(revision)}` : path;
+      return hold(source, (state) => setUrls((u) => (u[at] === state.url ? u : { ...u, [at]: state.url })));
     });
     return () => releases.forEach((release) => release());
     // `key` says everything `pictures` does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, revision]);
   return pictures.map((p) => urls[`${p.sessionId}\u0000${p.kind}\u0000${p.name}`] ?? null);
 }

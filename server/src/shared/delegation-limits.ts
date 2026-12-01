@@ -45,7 +45,7 @@ export const LIMIT_LABELS: Readonly<Record<LimitKey, string>> = {
   maxChildrenPerDelegate: 'Sessions one delegate call may start',
   maxDepth: 'Levels a session tree may go down',
   maxLiveSessionsPerTree: 'Sessions at work at once in one tree',
-  maxDesignPasses: 'Times a design may be sent back before passes stop',
+  maxDesignPasses: 'Feedback-driven redraws allowed after the initial design',
 };
 
 /** Why `value` cannot be the limit `key`, or null when it can. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawnInPlace, isOpenNextStep, linksAtEnd, markedStarts, nextStepAtEnd } from './conversation-ends.ts';
+import { drawnInPlace, isOpenDesignReview, isOpenNextStep, linksAtEnd, markedStarts, nextStepAtEnd } from './conversation-ends.ts';
 
 const open = { next: { recap: 'Done.', ask: 'Post it?', replies: ['Post', 'Keep local'] } };
 const spent = { next: { ...open.next, done: true } };
@@ -23,6 +23,16 @@ describe('a next step is drawn at the end of the turn', () => {
     expect([spent, recapOnly, text].map(drawnInPlace)).toEqual([true, true, true]);
     expect(isOpenNextStep(recapOnly)).toBe(false);
   });
+});
+
+it('puts a new design review at the foot immediately, with the previous pass left in the transcript', () => {
+  const suggestion = { id: 'design-1', sessionId: 'session', kind: 'design', title: 'Design', payload: {}, buttons: [], createdAt: 1 };
+  const first = { suggestion: { ...suggestion, state: 'answered' as const } };
+  const revision = { suggestion: { ...suggestion, id: 'design-2', state: 'open' as const } };
+  const report = { next: undefined, suggestion: undefined };
+  const messages = [first, revision, report];
+  expect(messages.filter(isOpenDesignReview)).toEqual([revision]);
+  expect(messages.filter(drawnInPlace)).toEqual([first, report]);
 });
 
 describe('sessions this one started', () => {
