@@ -30,7 +30,7 @@ describe('what Bearings owes', () => {
       { parentId: 'parent', childId: 'child', kind: 'delegate' as const },
       { parentId: 'rev', childId: 'revchild', kind: 'delegate' as const },
     ];
-    expect(readableSessions({ sessions, links, keptOff: [], includeImported: false }).map((c) => c.id)).toEqual(['parent', 'revchild']);
+    expect(readableSessions({ sessions, links, keptOff: [], includeImported: false }).map((c) => c.id)).toEqual(['parent', 'rev', 'revchild']);
   });
 
   test('a handoff is not a child: both are read', () => {

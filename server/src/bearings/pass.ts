@@ -10,12 +10,14 @@ import { activityAt } from '../shared/session-order.ts';
 import type { BearingsSettings } from '../shared/bearings-settings.ts';
 import type { AskSpent } from '../shared/bearings-spend.ts';
 import type { MomentMark, SessionMoments } from '../shared/bearings.ts';
-import { isWorking, owedSessions, readableSessions } from './owed.ts';
+import { bearingsActivityAt, isWorking, owedSessions, readableSessions } from './owed.ts';
+import { hiddenBearings } from './objectives.ts';
+import { recordReview } from './review.ts';
 import { classifyHistory } from './history.ts';
 import { readSession, type SessionToRead } from './reader.ts';
 
 export interface PassDeps {
-  db: Pick<Persistence, 'getMoments' | 'putMoments' | 'listMomentMarks' | 'listMoments' | 'listUnclassifiedSessionIds' | 'transaction'>;
+  db: Pick<Persistence, 'getSetting' | 'getMoments' | 'putMoments' | 'listMomentMarks' | 'listMoments' | 'listUnclassifiedSessionIds' | 'transaction'>;
   settings: BearingsSettings;
   /** The workspace as it is now: read again before each session, so one that started working meanwhile is left. */
   state(): Promise<WorkspaceState>;
@@ -72,7 +74,7 @@ export function historySessionIds(state: WorkspaceState, settings: BearingsSetti
 
 export type ObjectiveHints = Map<string, readonly (string | undefined)[]>;
 
-export async function bearingsPass(deps: PassDeps): Promise<PassReport> {
+export async function bearingsPass(deps: PassDeps, regroupOnly = false): Promise<PassReport> {
   const report: PassReport = { sessions: 0, moments: 0, asks: 0, held: null, failure: null };
   const { settings } = deps;
   if (!settings.on || settings.since === null) return report;
@@ -84,11 +86,16 @@ export async function bearingsPass(deps: PassDeps): Promise<PassReport> {
   const historyIds = historySessionIds(first, settings, deps.keptOff(), deps.now(), legacy);
   if (!owed.due.length && !historyIds.length) return report;
   const hints: ObjectiveHints = new Map((await deps.db.listMoments(40)).map(({ sessionId, record }) =>
-    [sessionId, record.moments.filter((moment) => moment.grouped).map((moment) => moment.objective)]));
+    [sessionId, record.moments.filter((moment) => moment.activityGrouped).map((moment) => moment.objective)]));
   const stored = (sessionId: string, record: SessionMoments) => {
-    hints.set(sessionId, record.moments.filter((moment) => moment.grouped).map((moment) => moment.objective));
+    hints.set(sessionId, record.moments.filter((moment) => moment.activityGrouped).map((moment) => moment.objective));
     deps.stored(sessionId, record);
   };
+  if (regroupOnly) {
+    const hidden = new Set(await hiddenBearings(deps.db));
+    await classifyHistory({ ...deps, stored }, report, historyIds, hints, hidden);
+    return report;
+  }
   const projectNames = new Map<string, string | null>();
   for (const id of owed.due) {
     if (deps.stopped()) break;
@@ -107,6 +114,11 @@ export async function bearingsPass(deps: PassDeps): Promise<PassReport> {
       sessions: allSessions(state), links: state.links, keptOff: deps.keptOff(), includeImported: settings.includeImported,
     }).map((candidate) => candidate.id));
     if (!readable.has(id)) continue;
+    if (session.review) {
+      report.moments += await recordReview(toRead, session.review, { ...deps, stored }, since, bearingsActivityAt(session, marks));
+      report.sessions += 1;
+      continue;
+    }
     const objectives = [...hints].flatMap(([sessionId, names]) => readable.has(sessionId) ? names : []);
     const outcome = await readSession(toRead, { objectives, stored: (record) => stored(id, record), db: deps.db, messages: deps.messages, ask: deps.ask, model: deps.model, limits: settings.limits, since, now: deps.now, gate: deps.gate, spent: deps.spent, ...(deps.timeoutMs ? { timeoutMs: deps.timeoutMs } : {}) });
     report.asks += outcome.asks;

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { BearingsView } from '@kestrel/server/bearings-status';
 import { toasts } from '../toasts.ts';
 import { bearingsActions } from './actions.ts';
-import { matchingMoments, momentsByBearing, momentsShown, plural, type MomentStatus } from './liveView.ts';
+import { matchingMoments, momentsByBearing, momentsShown, plural, type MomentStatus, type WorkPeriod } from './liveView.ts';
 import { MomentItem } from './MomentItem.tsx';
 import { openExchange } from './openExchange.ts';
 
@@ -11,11 +11,12 @@ export function BearingsFeed({ view, grouped, setGrouped }: {
   grouped: boolean;
   setGrouped: (grouped: boolean) => void;
 }) {
-  const [status, setStatus] = useState<MomentStatus>('open');
+  const [status, setStatus] = useState<MomentStatus>('all');
+  const [period, setPeriod] = useState<WorkPeriod>('any');
   const [kind, setKind] = useState('');
   const [pages, setPages] = useState(1);
   const [pending, setPending] = useState<string | null>(null);
-  const matching = matchingMoments(view, status, kind);
+  const matching = matchingMoments(view, status, kind, period);
   const groups = grouped ? momentsByBearing(matching) : [];
   const pageSize = view.status.settings.limits.threadsAPage;
   const rows = momentsShown(matching, pages, pageSize);
@@ -45,7 +46,13 @@ export function BearingsFeed({ view, grouped, setGrouped }: {
           ))}
         </div>
         <div className="br-filters">
+          <select aria-label="Period" value={period} onChange={(e) => { setPeriod(e.target.value as WorkPeriod); setPages(1); }}>
+            <option value="any">Any time</option>
+            <option value="yesterday">Yesterday</option>
+            <option value="last-week">Last week</option>
+          </select>
           <select aria-label="Status" value={status} onChange={(e) => { setStatus(e.target.value as MomentStatus); setPages(1); }}>
+            <option value="all">All work</option>
             <option value="open">Open</option>
             <option value="completed">Completed</option>
             <option value="hidden">Hidden</option>
@@ -64,16 +71,16 @@ export function BearingsFeed({ view, grouped, setGrouped }: {
             const lead = moments[0]!;
             return (
               <div key={id} className="br-group">
-                <details className="br-feed" open={index === 0}>
+                {lead.objective ? <details className="br-feed" open={index === 0}>
                   <summary>
                     <span className="br-caret" aria-hidden="true" />
                     <span>
-                      <strong>{lead.objective ?? lead.text}</strong>
-                      <small>{plural(moments.length, 'moment')}{lead.objective && (' · ' + lead.text)}</small>
+                      <strong>{lead.objective}</strong>
+                      <small>{plural(moments.length, 'moment')} · {lead.text}</small>
                     </span>
                   </summary>
                   {moments.map((m) => <MomentItem key={m.id} moment={m} open={openExchange} />)}
-                </details>
+                </details> : <MomentItem moment={lead} open={openExchange} />}
                 {lead.bearingId && (
                   <button className="secondary-button small br-dismiss" disabled={pending !== null}
                     onClick={() => void updateHidden(id, status !== 'hidden')}>

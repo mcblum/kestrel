@@ -46,6 +46,7 @@ export interface BearingsStatus {
   waiting: number;
   /** A pass is under way. */
   reading: boolean;
+  regenerating?: boolean;
   /** The last pass that asked anything: when, and what it read. A later pass with nothing to read leaves it. */
   lastRead: { at: number; sessions: number; moments: number; asks: number } | null;
   /** When a pass after `lastRead` last looked and found nothing to read; null when none has since. */

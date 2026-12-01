@@ -340,6 +340,56 @@ describe('Bearings: what is never read', () => {
     expect((await h.view()).status.keptOffNote).toBe('Projects kept off Kestrel Connect are not considered.');
   });
 
+  test('ten review cards across repositories share a bearing and cite their own exchanges without a model ask', async () => {
+    const h = harness();
+    const at = T0 - DAY;
+    for (let number = 1; number <= 10; number++) {
+      const id = 'review' + number;
+      const messages = turn(id, 1, at);
+      messages[1]!.review = { sha: 'abc', verdict: 'approve', findings: [], summary: 'Ready', posted: { at, verdict: 'approve' } };
+      await h.add(sessionOf(id, at, { startedIn: 'repo' + number, review: { key: 'example.org/team/repo' + number + '/12', number: 12, host: 'github' } as never }), messages);
+    }
+    await h.service.setOn(true, { choice: '7', includeImported: false });
+    await h.service.settled();
+    const { moments } = await h.view();
+    expect(moments).toHaveLength(10);
+    expect(new Set(moments.map((moment) => moment.bearingId)).size).toBe(1);
+    for (const m of moments) expect(m).toMatchObject({ objective: 'Code reviews', completed: true, ref: { at: m.sessionId + '-a1' } });
+    expect(new Set(moments.map(m => m.text)).size).toBe(10);
+    expect(moments.map(m => m.text)).toContain('Posted an approval for team/repo1#12.');
+    expect(h.claude.requests).toHaveLength(0);
+  });
+
+  test.each(['wake', 'restart'])('a posted card replaces its prepared moment at the same source exchange after a %s', async (trigger) => {
+    const h = harness();
+    const at = T0 - DAY;
+    const messages = turn('review', 1, at);
+    const card = { sha: 'abc', verdict: 'approve' as const, findings: [], summary: 'Ready' };
+    messages[1]!.text = '';
+    messages[1]!.review = card;
+    await h.add(sessionOf('review', at, { review: { key: 'example.org/team/app/12', number: 12, host: 'gitlab' } as never }), messages);
+    await h.service.setOn(true, { choice: '7', includeImported: false });
+    await h.service.settled();
+    const prepared = (await h.view()).moments[0]!;
+    expect(prepared).toMatchObject({ completed: false, text: 'Prepared a review for team/app!12.', quote: 'Ready' });
+    messages[1]!.review = { ...card, posted: { at: T0, verdict: 'approve' } };
+    await h.db.noteReviewPost('review', T0);
+    let service = h.service;
+    if (trigger === 'restart') {
+      service.close();
+      service = h.make();
+      await service.resumeHistory();
+    } else {
+      noteTurnEnd(h.runtime, 'review');
+      await tick();
+      await h.fire();
+    }
+    expect(h.sessions[0]!.lastActivityAt).toBe(at);
+    expect((await h.view(service)).moments).toEqual([{ ...prepared, ref: prepared.ref, at: T0, completed: true, kind: 'change', text: 'Posted an approval for team/app!12.' }]);
+    expect(h.claude.requests).toHaveLength(0);
+    service.close();
+  });
+
   test('an archived session is read once', async () => {
     const h = harness();
     await h.service.setOn(true);
@@ -724,6 +774,39 @@ describe('Bearings: routes', () => {
     restarted.close();
   });
 
+  test('Regenerate revisits previously grouped and exhausted rows across sessions with a clean catalog', async () => {
+    const h = harness();
+    expect((await route(h, 'POST', '/api/bearings/regenerate'))?.status).toBe(409);
+    await h.service.setOn(true);
+    await h.service.settled();
+    for (const [i, id] of ['review-a', 'review-b'].entries()) {
+      const at = T0 - DAY;
+      await h.add(sessionOf(id, at), []);
+      await h.db.putMoments(id, { mark: 'answer', through: at, moments: [{
+        id, session: id, project: null, kind: 'change', text: 'Posted a review.', quote: 'Posted', at,
+        objective: 'Old PR-specific heading ' + i, completed: true,
+        activityGrouped: i === 0, activityGroupingAttempts: i === 0 ? undefined : 2,
+        ref: { from: 'question', at: 'answer', place: 1 },
+      }] });
+    }
+    expect((await route(h, 'GET', '/api/bearings/regenerate'))?.body).toEqual({ moments: 2, sessions: 2, asks: 1 });
+    expect(h.claude.requests).toHaveLength(0);
+    h.source.failMessages = 'Saved reviews must use their retained evidence';
+    const ask = scriptedSideAsk('claude', [(request) => {
+      expect(request.input).not.toContain('Old PR-specific heading');
+      return { tokens: TOKENS, text: JSON.stringify({ moments: [0, 1].map(index => ({ index, objective: 'Code reviews', completed: true })) }) };
+    }]);
+    h.sideAsks.claude = ask;
+    expect((await route(h, 'POST', '/api/bearings/regenerate'))?.status).toBe(200);
+    await h.service.settled();
+    const { moments } = await h.view();
+    expect(moments.map(m => m.objective)).toEqual(['Code reviews', 'Code reviews']);
+    expect(moments[0]!.bearingId).toBe(moments[1]!.bearingId);
+    await h.service.refresh();
+    await h.service.settled();
+    expect(ask.requests).toHaveLength(1);
+  });
+
   test('startup classifies saved history in place and keeps hidden legacy work separate from visible work', async () => {
     const h = harness();
     await h.service.setOn(true);
@@ -815,7 +898,7 @@ describe('Bearings: routes', () => {
     const restarted = h.make();
     await restarted.resumeHistory();
     await restarted.resumeHistory();
-    expect((await h.db.getMoments('invalid'))?.moments[0]).toMatchObject({ classificationAttempts: 2 });
+    expect((await h.db.getMoments('invalid'))?.moments[0]).toMatchObject({ activityGroupingAttempts: 2 });
     expect(await h.db.listUnclassifiedSessionIds()).toEqual([]);
     expect(ask.requests).toHaveLength(3);
     expect((await h.view(restarted)).status.lastFailure).toBeNull();

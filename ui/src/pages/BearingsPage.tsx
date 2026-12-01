@@ -1,10 +1,11 @@
 import { lazy, Suspense, useState } from 'react';
 import { Compass, RotateCw } from 'lucide-react';
 import { BearingsFeed } from '../bearings/BearingsFeed.tsx';
+import { toasts } from '../toasts.ts';
 import { useApp } from '../store.ts';
 import { BearingsFrame } from '../bearings/BearingsFrame.tsx';
 import { bearingsActions, useBackfillCount, useBearings } from '../bearings/actions.ts';
-import { backfillOffer, OFF_STATE_TEXT, pageStateOf, statusLineOf } from '../bearings/liveView.ts';
+import { backfillOffer, OFF_STATE_TEXT, pageStateOf, plural, statusLineOf } from '../bearings/liveView.ts';
 import { openBearingsSettings } from '../bearings/settingsLink.ts';
 import '../bearings/bearings.css';
 
@@ -21,14 +22,38 @@ export function BearingsPage({ threadId }: { threadId?: string }) {
 
 function LivePage() {
   const view = useBearings();
-  const [grouped, setGrouped] = useState(false);
+  const [grouped, setGrouped] = useState(true);
+  const [requesting, setRequesting] = useState(false);
   const hasSessions = useApp((s) => (s.workspace?.sessions.length ?? 0) + (s.workspace?.archived.sessions.length ?? 0) > 0);
   const state = pageStateOf(view, hasSessions);
   const line = view ? statusLineOf(view.status) : null;
   return (
     <BearingsFrame
       title={state === 'moments' ? (grouped ? 'Bearings' : 'Recent moments') : undefined}
-      actions={view?.status.on && <RefreshButton />}
+      actions={view?.status.on && <>
+        {state === 'moments' && (
+          <button className="secondary-button small" disabled={requesting || view.status.reading}
+            title="Rebuild groups from saved moments across all dates"
+            onClick={async () => {
+              setRequesting(true);
+              try {
+                const count = await bearingsActions.regenerateCount();
+                if (!count) return;
+                if (!count.moments) {
+                  toasts.show('No eligible saved moments to regroup');
+                  return;
+                }
+                if (!window.confirm(`Regroup ${plural(count.moments, 'moment')} from ${plural(count.sessions, 'session')} across all dates? Allow at least ${plural(count.asks, 'model ask')} on your plan. Long moments or retries can use more.`)) return;
+                if (await bearingsActions.regenerate()) setGrouped(true);
+              } finally {
+                setRequesting(false);
+              }
+            }}>
+            Regenerate bearings
+          </button>
+        )}
+        <RefreshButton />
+      </>}
       line={line}
     >
       {state === 'loading' ? (

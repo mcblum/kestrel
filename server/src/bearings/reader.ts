@@ -10,7 +10,7 @@ import type { ChatMessage } from '../model.ts';
 import type { Persistence } from '../persistence/types.ts';
 import type { SideAsk } from '../agents/side-ask.ts';
 import { SideAskFailed } from '../agents/side-ask.ts';
-import { firstInScope, firstPastMark, mergeMoments, readingPlan, readInstruction, readMoments, triesOf, UNREADABLE_TRIES, type Moment, type SessionMoments, type SpanHeader } from '../shared/bearings.ts';
+import { firstInScope, firstPastMark, objectiveOf, mergeMoments, readingPlan, readInstruction, readMoments, triesOf, UNREADABLE_TRIES, type Moment, type SessionMoments, type SpanHeader } from '../shared/bearings.ts';
 import { ASKS_A_SESSION_A_PASS, type BearingsLimits } from '../shared/bearings-limits.ts';
 import { objectiveCatalog } from './objectives.ts';
 import type { AskSpent } from '../shared/bearings-spend.ts';
@@ -58,7 +58,10 @@ export async function readSession(session: SessionToRead, deps: ReaderDeps): Pro
   const before: SessionMoments = (await deps.db.getMoments(session.id)) ?? { mark: null, through: 0, moments: [] };
   const messages = (await deps.messages(session.id)) ?? [];
   const from = before.mark === null ? firstInScope(messages, deps.since) : firstPastMark(messages, before.mark);
-  const plan = readingPlan(messages, from, session.header, { chars: deps.limits.charsAnAsk, asks: ASKS_A_SESSION_A_PASS });
+  // Reserve space for known headings even when the conversation fills the span.
+  const knownHeadings = objectiveCatalog(deps.objectives ?? [], Math.floor(deps.limits.charsAnAsk / 4));
+  const plan = readingPlan(messages, from, session.header, { chars: deps.limits.charsAnAsk - knownHeadings.length, asks: ASKS_A_SESSION_A_PASS });
+  const fallback = objectiveOf(session.header.workstream) ?? (session.header.project === 'no project' ? undefined : objectiveOf(session.header.project));
   const instruction = readInstruction(deps.limits.momentsAnAsk);
   let mark = before.mark;
   // Answers about the stretch past `mark` that could not be read; it starts again whenever the mark moves.
@@ -75,7 +78,7 @@ export async function readSession(session: SessionToRead, deps: ReaderDeps): Pro
     asks += 1;
     try {
       const catalog = objectiveCatalog(
-        [...fresh.map((moment) => moment.objective), ...(deps.objectives ?? [])],
+        [...fresh.filter((moment) => moment.activityGrouped).map((moment) => moment.objective), ...(deps.objectives ?? [])],
         Math.min(10_000, deps.limits.charsAnAsk - span.input.length),
       );
       const answer = await deps.ask.ask({ instruction, input: catalog + span.input, model: deps.model, timeoutMs: deps.timeoutMs ?? READ_TIMEOUT_MS });
@@ -87,7 +90,7 @@ export async function readSession(session: SessionToRead, deps: ReaderDeps): Pro
         stopped = { kind: 'unreadable', asks, moments: fresh.length, reason: result.invalid };
         break;
       }
-      fresh = [...fresh, ...result.moments];
+      fresh = [...fresh, ...result.moments.map((m) => !m.objective && fallback ? { ...m, objective: fallback } : m)];
       mark = i === plan.spans.length - 1 ? plan.last : span.keys.at(-1)!.key;
       tries = 0;
     } catch (error) {

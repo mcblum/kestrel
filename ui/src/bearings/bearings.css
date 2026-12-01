@@ -335,7 +335,7 @@
 .kestrel .br-layout button:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
 .kestrel .br-layout button:last-child { border-start-start-radius: 0; border-end-start-radius: 0; margin-inline-start: -1px; }
 .kestrel .br-layout button[aria-pressed=true] { background: var(--s-ink); color: var(--s-paper); }
-.br-filters { gap: 6px; }
+.br-filters { gap: 6px; flex-wrap: wrap; }
 .br-filters select {
   font: inherit;
   font-size: 13px;
@@ -347,6 +347,9 @@
 }
 .br-groups { display: grid; gap: 10px; }
 .br-group { position: relative; min-width: 0; }
+.br-group:has(> .br-moment) { display: flex; align-items: flex-start; gap: 8px; }
+.br-group > .br-moment { flex: 1; min-width: 0; }
+.br-group > .br-moment + .br-dismiss { position: static; }
 .br-group summary {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr);

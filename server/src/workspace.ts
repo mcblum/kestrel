@@ -984,10 +984,11 @@ export class Workspace {
     return n;
   }
 
-  async setDetail(sessionId: string, detail: Partial<StoredDetail>): Promise<void> {
+  async setDetail(sessionId: string, detail: Partial<StoredDetail>, reviewPostedAt?: number): Promise<void> {
     await this.db.transaction(async (tx) => {
       const current = (await tx.getDetail(sessionId)) ?? EMPTY_DETAIL;
       await tx.putDetail(sessionId, { ...current, ...detail });
+      if (reviewPostedAt !== undefined) await tx.noteReviewPost(sessionId, reviewPostedAt);
     });
   }
 

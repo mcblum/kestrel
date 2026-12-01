@@ -1572,7 +1572,14 @@ export class SessionRuntime implements McpSessions {
   /** Put a widget, file, next-step or suggestion card into a session's conversation. */
   showCard(sessionId: string, card: Extract<TranscriptAction, { type: 'card' }>): void {
     const rec = this.records.get(sessionId);
-    if (rec) this.apply(sessionId, rec, card);
+    if (!rec) return;
+    const posted = card.review?.posted;
+    const newlyPosted = posted && !rec.messages.some(m => m.id === card.id && m.review?.posted);
+    this.apply(sessionId, rec, card);
+    if (newlyPosted) this.queue(rec, async () => {
+      await this.upkeep.flush(sessionId, rec, posted.at);
+      noteTurnEnd(this, sessionId);
+    });
   }
 
   // ---- used by Delegation ---------------------------------------------------------------------

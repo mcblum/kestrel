@@ -33,13 +33,14 @@ interface Data {
   accountRecords: Map<string, string>;
   instructions: Map<string, ProjectInstructions>;
   projectFiles: Map<string, readonly ProjectFileRow[]>;
+  reviewPosts: Map<string, number>;
   moments: Map<string, SessionMoments>;
   spend: Map<string, SpendRow>;
   bearingsSettings: string | null;
 }
 
-const empty = (): Data => ({ projects: [], groups: [], sessions: [], links: [], details: new Map(), agentIds: new Set(), settings: new Map(), tags: new Map(), pins: [], requests: new Map(), workstreams: [], waits: [], accountSessions: new Map(), accountDetails: new Map(), accountRecords: new Map(), instructions: new Map(), projectFiles: new Map(), moments: new Map(), spend: new Map(), bearingsSettings: null });
-const copy = (d: Data): Data => ({ projects: [...d.projects], groups: [...d.groups], sessions: [...d.sessions], links: [...d.links], details: new Map(d.details), agentIds: new Set(d.agentIds), settings: new Map(d.settings), tags: new Map(d.tags), pins: [...d.pins], requests: new Map(d.requests), workstreams: [...d.workstreams], waits: [...d.waits], accountSessions: new Map(d.accountSessions), accountDetails: new Map(d.accountDetails), accountRecords: new Map(d.accountRecords), instructions: new Map(d.instructions), projectFiles: new Map(d.projectFiles), moments: new Map(d.moments), spend: new Map(d.spend), bearingsSettings: d.bearingsSettings });
+const empty = (): Data => ({ projects: [], groups: [], sessions: [], links: [], details: new Map(), agentIds: new Set(), settings: new Map(), tags: new Map(), pins: [], requests: new Map(), workstreams: [], waits: [], accountSessions: new Map(), accountDetails: new Map(), accountRecords: new Map(), instructions: new Map(), projectFiles: new Map(), reviewPosts: new Map(), moments: new Map(), spend: new Map(), bearingsSettings: null });
+const copy = (d: Data): Data => ({ projects: [...d.projects], groups: [...d.groups], sessions: [...d.sessions], links: [...d.links], details: new Map(d.details), agentIds: new Set(d.agentIds), settings: new Map(d.settings), tags: new Map(d.tags), pins: [...d.pins], requests: new Map(d.requests), workstreams: [...d.workstreams], waits: [...d.waits], accountSessions: new Map(d.accountSessions), accountDetails: new Map(d.accountDetails), accountRecords: new Map(d.accountRecords), instructions: new Map(d.instructions), projectFiles: new Map(d.projectFiles), reviewPosts: new Map(d.reviewPosts), moments: new Map(d.moments), spend: new Map(d.spend), bearingsSettings: d.bearingsSettings });
 
 /** An imported session's mark with the patch's continued, filed and compaction-checked times applied, as SQLite's columns would read; nothing for any other session. */
 function importPatch(s: Session, continuedAt: number | undefined, filedAt: number | null | undefined, compactionChecked: number | undefined): Pick<Session, 'importedFrom'> {
@@ -170,6 +171,7 @@ class MemoryDriver implements LocalDriver {
     this.deleteWaitsOf(id);
     const moments = new Map(this.data.moments);
     moments.delete(id);
+    this.data.reviewPosts.delete(id);
     this.data.moments = moments;
     return found;
   }
@@ -362,8 +364,13 @@ class MemoryDriver implements LocalDriver {
   listUnclassifiedSessionIds() {
     return [...this.data.moments].filter(([, record]) => record.moments.some(needsClassification)).map(([id]) => id);
   }
+  noteReviewPost(sessionId: string, at: number): void {
+    const record = this.getMoments(sessionId);
+    if (!record && !this.putMoments(sessionId, { mark: null, through: 0, moments: [] })) return;
+    this.data.reviewPosts.set(sessionId, Math.max(at, (record?.through ?? 0) + 1, (this.data.reviewPosts.get(sessionId) ?? 0) + 1));
+  }
   listMomentMarks(): MomentMark[] {
-    return [...this.data.moments].sort(([a], [b]) => (a < b ? -1 : 1)).map(([sessionId, r]) => ({ sessionId, mark: r.mark, through: r.through }));
+    return [...this.data.moments].sort(([a], [b]) => (a < b ? -1 : 1)).map(([sessionId, r]) => ({ sessionId, mark: r.mark, through: r.through, ...(this.data.reviewPosts.has(sessionId) ? { reviewPostedAt: this.data.reviewPosts.get(sessionId) } : {}) }));
   }
   private static spendKey = (r: Pick<SpendRow, 'day' | 'kind' | 'agent' | 'model'>) => `${r.day}|${r.kind}|${r.agent}|${r.model}`;
   listSpend(fromDay: string) {

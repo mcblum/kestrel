@@ -64,6 +64,8 @@ export async function bearingsRoute(parts: readonly string[], method: string, re
     const body = await readBody();
     return act(service, () => service.setSettings({ ...('reading' in body ? { reading: body.reading } : {}), ...('placing' in body ? { placing: body.placing } : {}), ...('limits' in body ? { limits: body.limits } : {}) }));
   }
+  if (what === 'regenerate' && method === 'GET') return { status: 200, body: await service.regenerateCount() };
+  if (what === 'regenerate' && method === 'POST') return act(service, () => service.regenerate());
   if (what === 'refresh' && method === 'POST') return act(service, () => service.refresh());
   if (what === 'backfill' && method === 'GET') {
     const choice = choiceOf(query.get('days'));

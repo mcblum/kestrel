@@ -7,32 +7,32 @@ import { describe, expect, it } from 'vitest';
 import { sqlitePersistence } from './sqlite.ts';
 
 describe('an older store', () => {
-  it.each([false, true])('reindexes eligible history with beta.6 index present = %s', async (indexed) => {
+  it.each([false, true])('reindexes eligible history with previous grouping index present = %s', async (indexed) => {
     const path = join(mkdtempSync(join(tmpdir(), 'kestrel-sqlite-')), 'kestrel.db');
     await sqlitePersistence(path).close();
     const old = new DatabaseSync(path);
-    old.exec('DROP INDEX bearings_grouping_pending');
-    old.exec(indexed ? 'CREATE INDEX bearings_history_pending ON bearings_moments(session_id) WHERE history_pending = 1' : 'ALTER TABLE bearings_moments DROP COLUMN history_pending');
+    old.exec('DROP INDEX bearings_activity_pending');
+    old.exec(indexed ? 'CREATE INDEX bearings_grouping_pending ON bearings_moments(session_id) WHERE history_pending = 1' : 'ALTER TABLE bearings_moments DROP COLUMN history_pending');
     const session = old.prepare('INSERT INTO sessions (id, title, agent, state, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
     const record = old.prepare('INSERT INTO bearings_moments (session_id, mark, through, newest, json) VALUES (?, ?, ?, ?, ?)');
     for (const [id, metadata] of [
-      ['pending', {}], ['legacy', { objective: 'Review Argus', completed: true }], ['complete', { grouped: true, objective: 'Ship release', completed: false }], ['exhausted', { classificationAttempts: 2 }],
+      ['pending', {}], ['legacy', { objective: 'Review Argus', completed: true }], ['old-group', { grouped: true, objective: 'Fix PR 409', completed: true }], ['old-exhausted', { classificationAttempts: 2 }], ['complete', { activityGrouped: true, objective: 'Ship release', completed: false }], ['exhausted', { activityGroupingAttempts: 2 }],
     ] as const) {
       session.run(id, id, 'claude', 'done', '', 1, 1);
       record.run(id, 'answer', 1, 1, JSON.stringify({ mark: 'answer', through: 1, moments: [{ id, at: 1, ...metadata }] }));
     }
     old.close();
     const db = sqlitePersistence(path);
-    expect(await db.listUnclassifiedSessionIds()).toEqual(['legacy', 'pending']);
+    expect(await db.listUnclassifiedSessionIds()).toEqual(['legacy', 'old-exhausted', 'old-group', 'pending']);
     const pending = (await db.getMoments('pending'))!;
-    await db.putMoments('pending', { ...pending, moments: pending.moments.map((moment) => ({ ...moment, classificationAttempts: 2 })) });
-    expect(await db.listUnclassifiedSessionIds()).toEqual(['legacy']);
+    await db.putMoments('pending', { ...pending, moments: pending.moments.map((moment) => ({ ...moment, activityGroupingAttempts: 2 })) });
+    expect(await db.listUnclassifiedSessionIds()).toEqual(['legacy', 'old-exhausted', 'old-group']);
     await db.close();
     const migrated = new DatabaseSync(path);
-    expect(migrated.prepare("SELECT name FROM sqlite_master WHERE name = 'bearings_history_pending'").get()).toBeUndefined();
+    expect(migrated.prepare("SELECT name FROM sqlite_master WHERE name = 'bearings_grouping_pending'").get()).toBeUndefined();
     migrated.close();
     const reopened = sqlitePersistence(path);
-    expect(await reopened.listUnclassifiedSessionIds()).toEqual(['legacy']);
+    expect(await reopened.listUnclassifiedSessionIds()).toEqual(['legacy', 'old-exhausted', 'old-group']);
     await reopened.close();
   });
 

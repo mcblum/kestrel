@@ -21,6 +21,14 @@ const ctx = (messages: ChatMessage[] = CONVERSATION) => ({ sessionId: 's1', proj
 const answer = (moments: unknown[]): string => JSON.stringify({ moments });
 const good = { kind: 'deferred', text: 'The 2.4 screenshot was put off until the hero art lands.', quote: 'The screenshot can wait', ref: { at: 'a1' } };
 
+test('a sentence returned as a heading leaves its evidence available for regrouping', () => {
+  const { moments } = readMoments(answer([{ ...good, objective: good.text, completed: false }]), ctx());
+  expect(moments).toHaveLength(1);
+  expect(moments[0]?.text).toBe(good.text);
+  expect(moments[0]?.objective).toBeUndefined();
+  expect(moments[0]?.activityGrouped).toBeUndefined();
+});
+
 describe('the reading request', () => {
   test('gives each message under its key line, one line per tool call, and never what a tool returned', () => {
     const { input } = spanOf(CONVERSATION);

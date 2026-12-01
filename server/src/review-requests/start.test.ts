@@ -14,6 +14,7 @@ import { ready } from '../shared/sourced.ts';
 import { NOBODY, type WhoDoesWhat } from '../shared/who-does-what.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { createProject } from '../project-store.ts';
+import { onTurnEnd } from '../bearings/turn-ends.ts';
 import { SessionRuntime } from '../runtime.ts';
 import { FakeAgents, until } from '../test-agent.ts';
 import { makeRepo } from '../test-repo.ts';
@@ -100,6 +101,27 @@ describe('the commit a review starts at', () => {
     expect(stored.branch).toMatch(/^kestrel-review\//);
     await until(() => (runtime.overlay(session.id)?.files.length ?? 0) > 0, 'the request’s changed files');
     expect(runtime.overlay(session.id)!.files.map((f) => f.path).sort()).toEqual(['a.txt', 'feature.txt']);
+  });
+
+  it('wakes Bearings after posting a card without making the session new in the sidebar', async () => {
+    const workspace = new Workspace(memoryPersistence());
+    const agents = new FakeAgents();
+    agents.hold = true;
+    const runtime = new SessionRuntime(workspace, { claude: agents.adapter() }, tempDir('data'));
+    const session = await runtime.start({ agent: 'claude', projectId: null, prompt: 'Review changes' });
+    await runtime.idle(session.id);
+    const draft = { verdict: 'approve' as const, sha: 'abc', summary: 'Ready', findings: [] };
+    runtime.showCard(session.id, { type: 'card', id: 'review-1', review: draft });
+    const wake = vi.fn();
+    const unsubscribe = onTurnEnd(runtime, wake);
+    const before = (await workspace.state()).sessions.find(s => s.id === session.id)!;
+    const at = Date.now() + 1000;
+    runtime.showCard(session.id, { type: 'card', id: 'review-1', review: { ...draft, posted: { at, verdict: 'approve' } } });
+    await runtime.idle(session.id);
+    unsubscribe();
+    expect(wake).toHaveBeenCalledWith(session.id);
+    expect((await workspace.state()).sessions.find(s => s.id === session.id)).toMatchObject({ lastActivityAt: before.lastActivityAt, updatedAt: before.updatedAt });
+    expect((await workspace.storedDetail(session.id))?.messages.find(m => m.id === 'review-1')?.review?.posted?.at).toBe(at);
   });
 
   it('says why when the request cannot be fetched', async () => {

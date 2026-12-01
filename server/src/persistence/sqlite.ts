@@ -84,19 +84,23 @@ const SCHEMA = `
 /** Index eligible history once on upgrade. Subsequent moment writes maintain membership. */
 function addBearingsHistoryIndex(db: DatabaseSync): void {
   const columns = db.prepare('PRAGMA table_info(bearings_moments)').all() as { name: string }[];
+  if (!columns.some((column) => column.name === 'review_posted_at')) {
+    db.exec('ALTER TABLE bearings_moments ADD COLUMN review_posted_at INTEGER');
+  }
   if (!columns.some((column) => column.name === 'history_pending')) {
     db.exec('ALTER TABLE bearings_moments ADD COLUMN history_pending INTEGER NOT NULL DEFAULT 0');
   }
-  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'bearings_grouping_pending'").get()) {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'bearings_activity_pending'").get()) {
     db.exec(`
       BEGIN;
       UPDATE bearings_moments SET history_pending = EXISTS (
         SELECT 1 FROM json_each(bearings_moments.json, '$.moments') AS moment
-        WHERE (coalesce(moment.value ->> '$.grouped', 0) = 0 OR moment.value ->> '$.completed' IS NULL)
-          AND coalesce(moment.value ->> '$.classificationAttempts', 0) < ${HISTORY_CLASSIFICATION_ATTEMPTS}
+        WHERE (coalesce(moment.value ->> '$.activityGrouped', 0) = 0 OR moment.value ->> '$.completed' IS NULL)
+          AND coalesce(moment.value ->> '$.activityGroupingAttempts', 0) < ${HISTORY_CLASSIFICATION_ATTEMPTS}
       );
       DROP INDEX IF EXISTS bearings_history_pending;
-      CREATE INDEX bearings_grouping_pending ON bearings_moments(session_id) WHERE history_pending = 1;
+      DROP INDEX IF EXISTS bearings_grouping_pending;
+      CREATE INDEX bearings_activity_pending ON bearings_moments(session_id) WHERE history_pending = 1;
       COMMIT;
     `);
   }
@@ -589,8 +593,15 @@ class SqliteDriver implements LocalDriver {
   listUnclassifiedSessionIds(): string[] {
     return (this.sql('SELECT session_id FROM bearings_moments WHERE history_pending = 1 ORDER BY session_id').all() as { session_id: string }[]).map((r) => r.session_id);
   }
+  noteReviewPost(sessionId: string, at: number): void {
+    // A concurrent reading may replace the moments, but only another post advances this watermark.
+    this.sql(`INSERT INTO bearings_moments (session_id, mark, through, newest, json, review_posted_at)
+      VALUES (?, NULL, 0, 0, '{"mark":null,"through":0,"moments":[]}', ?)
+      ON CONFLICT(session_id) DO UPDATE SET review_posted_at =
+        max(excluded.review_posted_at, through + 1, coalesce(review_posted_at, 0) + 1)`).run(sessionId, at);
+  }
   listMomentMarks(): MomentMark[] {
-    return (this.sql('SELECT session_id, mark, through FROM bearings_moments ORDER BY session_id').all() as { session_id: string; mark: string | null; through: number }[]).map((r) => ({ sessionId: r.session_id, mark: r.mark, through: r.through }));
+    return (this.sql('SELECT session_id, mark, through, review_posted_at FROM bearings_moments ORDER BY session_id').all() as { session_id: string; mark: string | null; through: number; review_posted_at: number | null }[]).map((r) => ({ sessionId: r.session_id, mark: r.mark, through: r.through, ...(r.review_posted_at === null ? {} : { reviewPostedAt: r.review_posted_at }) }));
   }
   listSpend(fromDay: string): SpendRow[] {
     return (this.sql('SELECT day, kind, agent, model, json FROM bearings_spend WHERE day >= ? ORDER BY day, kind, agent, model').all(fromDay) as any[]).map((r) => ({ ...JSON.parse(r.json), day: r.day, kind: r.kind, agent: r.agent, model: r.model }));

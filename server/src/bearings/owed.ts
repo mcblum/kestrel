@@ -18,7 +18,7 @@ export interface OwedInput {
   /** This computer's sessions, archived ones included. */
   sessions: readonly Candidate[];
   links: readonly Pick<Link, 'parentId' | 'childId' | 'kind'>[];
-  marks: ReadonlyMap<string, Pick<MomentMark, 'through'>>;
+  marks: ReadonlyMap<string, Pick<MomentMark, 'through' | 'reviewPostedAt'>>;
   since: number;
   includeImported: boolean;
   /** Project ids kept off Kestrel Connect (`none` for sessions with no project); empty with no account. */
@@ -39,22 +39,25 @@ const importedOnly = (s: Candidate): boolean => s.importedFrom !== undefined && 
 
 /** Why a session is never read, by its kind alone; null when it is one Bearings reads. */
 function neverRead(s: Candidate, off: ReadonlySet<string>, includeImported: boolean): string | null {
-  if (s.review) return 'a review of somebody else’s pull request';
   if (s.aside) return 'a sidebar';
   if (off.has(projectOfSession(s) ?? NO_PROJECT)) return 'kept off Kestrel Connect';
   if (!includeImported && importedOnly(s)) return 'imported';
   return null;
 }
 
+/** Review posts affect Bearings' coverage without changing a session's sidebar activity. */
+export const bearingsActivityAt = (s: Candidate, marks: OwedInput['marks']): number =>
+  Math.max(activityAt(s), s.review ? marks.get(s.id)?.reviewPostedAt ?? 0 : 0);
+
 /** May have messages past its mark: never read, or active since its reading. */
 export const hasNew = (s: Candidate, marks: OwedInput['marks']): boolean => {
   const mark = marks.get(s.id);
-  return !mark || mark.through < activityAt(s);
+  return !mark || mark.through < bearingsActivityAt(s, marks);
 };
 
 export const isWorking = (s: Pick<Session, 'state'>): boolean => s.state === 'running' || s.state === 'attention';
 
-/** Which sessions Bearings reads at all, under these choices: never a review, a sidebar, a kept-off project's, an imported one unless included, or a `delegate` child whose parent is read. */
+/** Which sessions Bearings reads at all, under these choices: never a sidebar, a kept-off project's, an imported one unless included, or a `delegate` child whose parent is read. */
 export function readableSessions(input: Pick<OwedInput, 'sessions' | 'links' | 'keptOff' | 'includeImported'>): Candidate[] {
   const off = new Set(input.keptOff);
   const byId = new Map(input.sessions.map((s) => [s.id, s]));
@@ -63,14 +66,14 @@ export function readableSessions(input: Pick<OwedInput, 'sessions' | 'links' | '
     if (neverRead(s, off, input.includeImported)) return false;
     const parent = byId.get(parentOf.get(s.id) ?? '');
     // Its outcome is in its parent's conversation, when that is read.
-    return !(parent && neverRead(parent, off, input.includeImported) === null);
+    return !(parent && !parent.review && neverRead(parent, off, input.includeImported) === null);
   });
 }
 
 export function owedSessions(input: OwedInput): Owed {
   const pending = readableSessions(input)
-    .filter((s) => activityAt(s) >= input.since && hasNew(s, input.marks))
-    .sort((a, b) => activityAt(b) - activityAt(a) || (a.id < b.id ? -1 : 1));
+    .filter((s) => bearingsActivityAt(s, input.marks) >= input.since && hasNew(s, input.marks))
+    .sort((a, b) => bearingsActivityAt(b, input.marks) - bearingsActivityAt(a, input.marks) || (a.id < b.id ? -1 : 1));
   const due = pending.filter((s) => !isWorking(s) && input.now - activityAt(s) >= input.quietMs).map((s) => s.id);
-  return { due, pending: pending.map((s) => ({ id: s.id, activity: activityAt(s) })) };
+  return { due, pending: pending.map((s) => ({ id: s.id, activity: bearingsActivityAt(s, input.marks) })) };
 }

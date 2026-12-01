@@ -20,7 +20,7 @@ import { sinceOf, type BackfillChoice, type BearingsSettings } from '../shared/b
 import { addAsk, asksOn, lastDays, localDay, SPEND_DAYS_KEPT, spendRowOf, spendSummary, type AskSpent, type SpendRow, type SpendSummary } from '../shared/bearings-spend.ts';
 import { firstInScope, firstPastMark, readingPlan, type MomentMark, type SessionMoments } from '../shared/bearings.ts';
 import { KEPT_OFF_NOTE, type BackfillCount, type BearingsMomentRow, type BearingsPause, type BearingsStatus, type BearingsView } from '../shared/bearings-status.ts';
-import { readableSessions, hasNew, owedSessions } from './owed.ts';
+import { bearingsActivityAt, readableSessions, hasNew, owedSessions } from './owed.ts';
 import { bearingsPass, historySessionIds } from './pass.ts';
 import { bearingAlias, bearingId, hiddenBearings, HIDDEN_BEARINGS } from './objectives.ts';
 import type { BearingsSettingsStore } from './settings-store.ts';
@@ -97,6 +97,7 @@ export class BearingsService implements Settles {
   private readonly unsubscribe: () => void;
   private readonly unregister: () => void;
   private running: Promise<void> | null = null;
+  private regenerating = false;
   private again = false;
   private stopAsked = false;
   private closed = false;
@@ -261,6 +262,7 @@ export class BearingsService implements Settles {
       backfilling: settings.since !== null && settings.since < onAt && owed.pending.some((p) => p.activity < onAt),
       waiting: owed.pending.length,
       reading: this.running !== null,
+      regenerating: this.regenerating,
       lastRead: this.lastRead,
       lastChecked: this.lastChecked,
       paused: settings.on && (owed.pending.length > 0 || this.historyHeld) ? this.paused : null,
@@ -344,24 +346,28 @@ export class BearingsService implements Settles {
   // ---- passes ----------------------------------------------------------------------------------
 
   /** Reads everything owed now. One pass at a time: asked while one runs, another follows it. */
-  pass(): Promise<void> {
+  pass(regenerate = false): Promise<void> {
     if (this.closed) return Promise.resolve();
     if (this.running) {
       this.again = true;
       return this.running;
     }
     this.stopAsked = false;
+    this.regenerating = regenerate;
     this.running = (async () => {
       try {
         // Asked again while one ran: another follows, unless this one failed or was held back (tried again only by the next wake or Refresh).
+        if (regenerate) await this.resetGrouping();
         let ended = false;
         do {
           this.again = false;
-          ended = await this.passOnce();
+          ended = await this.passOnce(regenerate);
+          regenerate = false;
         } while (this.again && !ended && !this.closed && !this.stopAsked);
       } catch (error) {
         console.error(`[kestrel] ${PASS_FAILED} (${error instanceof Error ? error.name : typeof error}).`);
       } finally {
+        this.regenerating = false;
         this.running = null;
         this.changed();
       }
@@ -373,14 +379,28 @@ export class BearingsService implements Settles {
   async resumeHistory(): Promise<void> {
     const settings = await this.deps.settings.read();
     if (!settings.on) return;
-    const ids = await this.deps.db.listUnclassifiedSessionIds();
-    if (!ids.length) return;
+    const [ids, marks] = await Promise.all([this.deps.db.listUnclassifiedSessionIds(), this.momentMarks()]);
+    const posts = new Set<string>();
+    for (const mark of marks.values()) {
+      if (mark.reviewPostedAt !== undefined && mark.reviewPostedAt > mark.through &&
+        settings.since !== null && mark.reviewPostedAt >= settings.since) posts.add(mark.sessionId);
+    }
+    if (!ids.length && !posts.size) return;
     const state = await this.deps.source.state();
-    if (historySessionIds(state, settings, this.deps.source.keptOff(), this.deps.now(), ids).length) await this.pass();
+    const keptOff = this.deps.source.keptOff();
+    const now = this.deps.now();
+    const quietMs = settings.limits.quietMinutes * 60_000;
+    for (const session of readableSessions({ sessions: [...state.sessions, ...state.archived.sessions], links: state.links, keptOff, includeImported: settings.includeImported })) {
+      if (!posts.has(session.id) || !session.review) continue;
+      const quietAt = activityAt(session) + quietMs;
+      if (quietAt > now) this.wake(`session|${session.id}`, quietAt);
+      ids.push(session.id);
+    }
+    if (historySessionIds(state, settings, keptOff, now, ids).length) await this.pass();
   }
 
   /** One pass; true when it ended on a failed ask or was held back. */
-  private async passOnce(): Promise<boolean> {
+  private async passOnce(regroupOnly: boolean): Promise<boolean> {
     const settings = await this.deps.settings.read();
     if (!settings.on) return false;
     const choice = await this.reader(settings);
@@ -401,13 +421,13 @@ export class BearingsService implements Settles {
       stored: (id, record) => this.momentsChanged(id, record),
       stopped: () => this.stopAsked || this.closed,
       ...(this.deps.timeoutMs ? { timeoutMs: this.deps.timeoutMs } : {}),
-    });
+    }, regroupOnly);
     this.historyHeld = report.historyHeld === true;
     if (report.held === null) this.paused = null;
     const at = this.deps.now();
-    if (report.asks > 0) this.lastRead = { at, sessions: report.sessions, moments: report.moments, asks: report.asks };
+    if (report.asks > 0 || report.moments > 0) this.lastRead = { at, sessions: report.sessions, moments: report.moments, asks: report.asks };
     // Looked and found nothing to ask about: said apart, so the last pass that read something stays what Settings shows.
-    this.lastChecked = report.asks === 0 && report.held === null && report.failure === null ? at : null;
+    this.lastChecked = report.asks === 0 && report.moments === 0 && report.held === null && report.failure === null ? at : null;
     if (report.failure) {
       const state = await this.deps.source.state();
       const title = [...state.sessions, ...state.archived.sessions].find((s) => s.id === report.failure!.sessionId)?.title ?? '';
@@ -432,6 +452,8 @@ export class BearingsService implements Settles {
   async turnEnded(sessionId: string): Promise<void> {
     if (this.closed) return;
     const settings = await this.deps.settings.read();
+    this.marks = null;
+    this.momentsGen += 1;
     this.changed();
     if (!settings.on) return;
     this.wake(`session|${sessionId}`, this.deps.now() + settings.limits.quietMinutes * 60_000);
@@ -474,6 +496,61 @@ export class BearingsService implements Settles {
     this.changed();
   }
 
+  private async regroupSessions(settings: BearingsSettings) {
+    const state = await this.deps.source.state();
+    return readableSessions({
+      sessions: [...state.sessions, ...state.archived.sessions], links: state.links,
+      keptOff: this.deps.source.keptOff(), includeImported: settings.includeImported,
+    }).filter(session => !session.review);
+  }
+
+  async regenerateCount(): Promise<{ sessions: number; moments: number; asks: number }> {
+    const settings = await this.deps.settings.read();
+    const hidden = new Set(await hiddenBearings(this.deps.db));
+    const eligible = new Set((await this.regroupSessions(settings)).map(s => s.id));
+    let moments = 0;
+    let sessions = 0;
+    for (const { sessionId, record } of await this.deps.db.listMoments(Number.MAX_SAFE_INTEGER)) {
+      if (!eligible.has(sessionId)) continue;
+      const count = record.moments.filter(m => !hidden.has(bearingId(m))).length;
+      if (count) sessions++;
+      moments += count;
+    }
+    return { sessions, moments, asks: Math.ceil(moments / settings.limits.momentsAnAsk) };
+  }
+
+  /** Keep the current headings visible while the saved evidence is reconsidered. */
+  private async resetGrouping(): Promise<void> {
+    const settings = await this.deps.settings.read();
+    if (!settings.on || this.stopAsked || this.closed) return;
+    const readable = await this.regroupSessions(settings);
+    await this.deps.db.transaction(async (tx) => {
+      const hidden = new Set(await hiddenBearings(tx));
+      for (const session of readable) {
+        const record = await tx.getMoments(session.id);
+        if (!record?.moments.some((moment) => moment.activityGrouped || moment.activityGroupingAttempts)) continue;
+        const moments = record.moments.map((moment) => {
+          if (hidden.has(bearingId(moment))) return moment;
+          const { activityGrouped, activityGroupingAttempts, ...saved } = moment;
+          return saved;
+        });
+        await tx.putMoments(session.id, { ...record, moments });
+      }
+    });
+    this.savedMoments = null;
+    this.momentsGen += 1;
+    this.changed();
+  }
+
+  async regenerate(): Promise<void> {
+    const settings = await this.deps.settings.read();
+    if (!settings.on) throw new BearingsRefused('Switch Bearings on to regenerate.');
+    const reader = await this.reader(settings);
+    if (reader.agent === null) throw new BearingsRefused(reader.reason);
+    if (this.running) throw new BearingsRefused('A Bearings pass is running. Regenerate when it finishes.');
+    void this.pass(true);
+  }
+
   /** Refresh: everything owed, now. */
   async refresh(): Promise<void> {
     const settings = await this.deps.settings.read();
@@ -512,11 +589,12 @@ export class BearingsService implements Settles {
     const marks = new Map((await this.deps.db.listMomentMarks()).map((m) => [m.sessionId, m]));
     const all = [...state.sessions, ...state.archived.sessions];
     const inRange = (ids: { id: string }[]) => new Set(ids.map((s) => s.id));
-    const pick = (include: boolean) => readableSessions({ sessions: all, links: state.links, keptOff: this.deps.source.keptOff(), includeImported: include }).filter((s) => activityAt(s) >= since && hasNew(s, marks));
+    const pick = (include: boolean) => readableSessions({ sessions: all, links: state.links, keptOff: this.deps.source.keptOff(), includeImported: include }).filter((s) => bearingsActivityAt(s, marks) >= since && hasNew(s, marks));
     const sessions = pick(includeImported);
     const without = inRange(pick(false));
     let asks = 0;
     for (const s of sessions) {
+      if (s.review) continue;
       const messages = (await this.deps.source.messages(s.id)) ?? [];
       const mark = marks.get(s.id)?.mark ?? null;
       const from = mark === null ? firstInScope(messages, since) : firstPastMark(messages, mark);

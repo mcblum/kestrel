@@ -845,6 +845,19 @@ describe.each([
       expect(await db.listMomentMarks()).toEqual([{ sessionId: 'new', mark: 'm9', through: 20 }, { sessionId: 'old', mark: 'm2', through: 30 }]);
     });
 
+    test('a review post stays pending across an older moment write and goes away with its session', async () => {
+      await add('r', 'platform');
+      const before = await db.getSession('r');
+      await ws.setDetail('r', { messages: [] }, 10);
+      await db.putMoments('r', { mark: 'card', through: 10, moments: [] });
+      await ws.setDetail('r', { messages: [] }, 10);
+      await db.putMoments('r', { mark: 'card', through: 10, moments: [] });
+      expect(await db.listMomentMarks()).toEqual([{ sessionId: 'r', mark: 'card', through: 10, reviewPostedAt: 11 }]);
+      expect(await db.getSession('r')).toEqual(before);
+      await ws.deleteSession('r');
+      expect(await db.listMomentMarks()).toEqual([]);
+    });
+
     test("how many times the stretch past the mark was tried travels in the session's record, and an older record has none", async () => {
       await add('s', 'bellbird');
       await db.putMoments('s', { mark: 'm1', through: 10, moments: [] });

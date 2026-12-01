@@ -71,6 +71,7 @@ const DATA_METHODS = [
   'putMoments',
   'listMoments',
   'listUnclassifiedSessionIds',
+  'noteReviewPost',
   'listMomentMarks',
   'listSpend',
   'putSpend',

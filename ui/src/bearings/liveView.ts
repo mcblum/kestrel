@@ -72,20 +72,34 @@ export function statusLineOf(status: BearingsStatus): string | null {
   if (!status.on) return null;
   if (status.reader.agent === null) return status.reader.reason;
   if (status.paused) return status.paused.text;
+  if (status.regenerating) return 'Regenerating bearings…';
   if (status.backfilling) return `Reading earlier sessions.${sessionsWait(status.waiting)}`;
   if (status.reading) return `Reading.${sessionsWait(status.waiting)}`;
   return null;
 }
 
-export type MomentStatus = 'open' | 'completed' | 'hidden';
+export type MomentStatus = 'all' | 'open' | 'completed' | 'hidden';
 
-export function matchingMoments(view: BearingsView, status: MomentStatus, kind: string): BearingsMomentRow[] {
+export type WorkPeriod = 'any' | 'yesterday' | 'last-week';
+
+/** Local calendar boundaries; last week runs Monday through Sunday. */
+export function workPeriodBounds(period: WorkPeriod, now = new Date()): [number, number] {
+  if (period === 'any') return [-Infinity, Infinity];
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (period === 'last-week') end.setDate(end.getDate() - (end.getDay() + 6) % 7);
+  const start = new Date(end);
+  start.setDate(start.getDate() - (period === 'yesterday' ? 1 : 7));
+  return [start.getTime(), end.getTime()];
+}
+
+export function matchingMoments(view: BearingsView, status: MomentStatus, kind: string, period: WorkPeriod = 'any'): BearingsMomentRow[] {
+  const [from, until] = workPeriodBounds(period);
   const hidden = new Set(view.hiddenBearings);
   return view.moments.filter((moment) => {
     const isHidden = moment.bearingId !== undefined && hidden.has(moment.bearingId);
     const completed = moment.completed ?? moment.kind === 'change';
-    return (!kind || kind === moment.kind) &&
-      (status === 'hidden' ? isHidden : !isHidden && completed === (status === 'completed'));
+    return moment.at >= from && moment.at < until && (!kind || kind === moment.kind) &&
+      (status === 'hidden' ? isHidden : !isHidden && (status === 'all' || completed === (status === 'completed')));
   });
 }
 

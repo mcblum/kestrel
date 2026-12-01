@@ -31,6 +31,7 @@ import {
   shownLimitProblem,
   statusLineOf,
   waitingText,
+  workPeriodBounds,
   withChoice,
   withOn,
 } from '../src/bearings/liveView.ts';
@@ -51,11 +52,18 @@ const view = (moments: BearingsMomentRow[], extra: Partial<BearingsStatus> = {})
 /** The same view as the server would send it again: every object new. */
 const again = (v: BearingsView): BearingsView => JSON.parse(JSON.stringify(v)) as BearingsView;
 
+test('recap periods follow local days and the previous calendar week across a year boundary', () => {
+  const now = new Date(2026, 0, 1, 17);
+  assert.deepEqual(workPeriodBounds('yesterday', now), [+new Date(2025, 11, 31), +new Date(2026, 0, 1)]);
+  assert.deepEqual(workPeriodBounds('last-week', now), [+new Date(2025, 11, 22), +new Date(2025, 11, 29)]);
+});
+
 test('filters and grouped counts include matching records beyond the first 200 moments', () => {
   const active = Array.from({ length: 201 }, (_, i) => moment(String(i), { kind: 'deferred', bearingId: 'rollout', completed: false }));
   const reviewed = moment('review', { kind: 'change', bearingId: 'rollout', completed: true });
   const separate = moment('old', { kind: 'decision', bearingId: 'legacy', completed: false });
   const all = view([...active, reviewed, separate]);
+  assert.equal(momentsByBearing(matchingMoments({ ...all, hiddenBearings: ['legacy'] }, 'all', ''))[0]?.[1].length, 202);
   assert.deepEqual(matchingMoments(all, 'completed', 'change'), [reviewed]);
   assert.equal(momentsByBearing(matchingMoments(all, 'open', 'deferred'))[0]?.[1].length, 201);
   assert.deepEqual(matchingMoments({ ...all, hiddenBearings: ['legacy'] }, 'hidden', 'decision'), [separate]);

@@ -150,17 +150,17 @@ export class Upkeep {
     }, PERSIST_MS);
   }
 
-  async flush(id: string, rec: Live): Promise<void> {
+  async flush(id: string, rec: Live, reviewPostedAt?: number): Promise<void> {
     if (rec.persistTimer) clearTimeout(rec.persistTimer);
     rec.persistTimer = null;
-    await this.persist(id, rec);
+    await this.persist(id, rec, reviewPostedAt);
   }
 
   // What is written is merged into what is stored (`setDetail`), so a list that can empty again
   // (the inbox, the askers) is always written: leaving it out would keep the old one, and news
   // already delivered would be delivered again after a restart.
-  persist(id: string, rec: Live): Promise<void> {
-    return this.workspace.setDetail(id, { messages: rec.messages, files: rec.files, agentOutput: rec.agentOutput, kestrelTools: rec.kestrelTools, kestrelMissing: rec.kestrelMissing, ...(rec.projectMissing.length ? { projectMissing: rec.projectMissing } : {}), ...(rec.mcpServers.length ? { mcpServers: rec.mcpServers } : {}), agentSessionId: rec.agentSessionId, settings: rec.settings, queue: rec.queue, ...(rec.usage ? { usage: rec.usage } : {}), inbox: rec.inbox, commands: this.commandsOf(id), ...(rec.slashCommands.length ? { slashCommands: rec.slashCommands } : {}), spawned: rec.spawned, ...(rec.spawnedBy ? { spawnedBy: rec.spawnedBy } : {}), ...(rec.guest ? { guest: rec.guest } : {}), ...(rec.review ? { review: rec.review } : {}), ...(rec.roleRun ? { roleRun: rec.roleRun } : {}), ...(rec.userSaid ? { userSaid: rec.userSaid } : {}), ...(rec.wroteAt !== null ? { wroteAt: rec.wroteAt } : {}), ...(rec.modelChosen ? { modelChosen: true } : {}), askers: rec.askers, recordAskers: rec.recordAskers, recordedReports: rec.recordedReports, ...(rec.parentCompletion ? { parentCompletion: rec.parentCompletion } : {}), outsideAllowed: rec.outsideAllowed });
+  persist(id: string, rec: Live, reviewPostedAt?: number): Promise<void> {
+    return this.workspace.setDetail(id, { messages: rec.messages, files: rec.files, agentOutput: rec.agentOutput, kestrelTools: rec.kestrelTools, kestrelMissing: rec.kestrelMissing, ...(rec.projectMissing.length ? { projectMissing: rec.projectMissing } : {}), ...(rec.mcpServers.length ? { mcpServers: rec.mcpServers } : {}), agentSessionId: rec.agentSessionId, settings: rec.settings, queue: rec.queue, ...(rec.usage ? { usage: rec.usage } : {}), inbox: rec.inbox, commands: this.commandsOf(id), ...(rec.slashCommands.length ? { slashCommands: rec.slashCommands } : {}), spawned: rec.spawned, ...(rec.spawnedBy ? { spawnedBy: rec.spawnedBy } : {}), ...(rec.guest ? { guest: rec.guest } : {}), ...(rec.review ? { review: rec.review } : {}), ...(rec.roleRun ? { roleRun: rec.roleRun } : {}), ...(rec.userSaid ? { userSaid: rec.userSaid } : {}), ...(rec.wroteAt !== null ? { wroteAt: rec.wroteAt } : {}), ...(rec.modelChosen ? { modelChosen: true } : {}), askers: rec.askers, recordAskers: rec.recordAskers, recordedReports: rec.recordedReports, ...(rec.parentCompletion ? { parentCompletion: rec.parentCompletion } : {}), outsideAllowed: rec.outsideAllowed }, reviewPostedAt);
   }
 
   /** Stop every timer for a session that is ending or being removed. */

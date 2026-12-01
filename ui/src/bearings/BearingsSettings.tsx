@@ -261,6 +261,7 @@ export function BearingsSettings() {
         <>
           <SettingSection title="Reading conversations" help={<p className="settings-help">Bearings uses asks and tokens from your own plan.</p>}>
             <Switch on={view.status.on} />
+            <p className="br-line">When Bearings is on, upgrading from the earlier grouping format automatically regroups saved moments. These model asks count toward your daily limit and use your plan.</p>
             <ModelChoice title="Reading" field="reading" status={view.status} />
             {PLACING_SHOWN && <ModelChoice title="Placing and summarising" field="placing" status={view.status} />}
             <p className="br-line">{CODEX_LEFT_OUT}</p>
