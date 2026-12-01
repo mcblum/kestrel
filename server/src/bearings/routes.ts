@@ -1,0 +1,87 @@
+// Bearings' HTTP routes and its own channel (docs/designs/bearings.md, stage 1). The UI's only; a phone has no
+// operation for it yet.
+//
+//   GET   /api/bearings                                        200 BearingsView (shared/bearings-status.ts)
+//   PUT   /api/bearings/on        { on, backfill? }            200 BearingsView | 400 { error }
+//                                  backfill: { days: '7' | '30' | '90' | 'all', includeImported? }
+//   PATCH /api/bearings/settings  { reading?, placing?, limits? } 200 BearingsView | 400 | 409 { error }
+//   POST  /api/bearings/refresh                                200 BearingsView | 409 { error }
+//   GET   /api/bearings/backfill?days=30&includeImported=1     200 BackfillCount | 400 { error }
+//   POST  /api/bearings/backfill  { days, includeImported? }   200 BearingsView | 400 | 409 { error }
+//   POST  /api/bearings/stop                                   200 BearingsView
+//
+// The view is pushed whole to every window as `{ "type": "bearings", "view": … }` when one connects and whenever it
+// changes; never through the workspace state.
+import type { WebSocket, WebSocketServer } from 'ws';
+import { isBackfillChoice, type BackfillChoice } from '../shared/bearings-settings.ts';
+import { BearingsRefused, type BearingsService } from './service.ts';
+
+export type BearingsAnswer = { status: number; body: unknown };
+type ReadBody = () => Promise<Record<string, unknown>>;
+
+const BACKFILL_WORDS = "days must be '7', '30', '90' or 'all'.";
+
+const choiceOf = (raw: unknown): BackfillChoice | null => {
+  const text = typeof raw === 'number' ? String(raw) : raw;
+  return isBackfillChoice(text) ? text : null;
+};
+
+const bad = (error: string): BearingsAnswer => ({ status: 400, body: { error } });
+
+async function act(service: BearingsService, run: () => Promise<unknown>): Promise<BearingsAnswer> {
+  try {
+    await run();
+  } catch (error) {
+    if (error instanceof BearingsRefused) return { status: 409, body: { error: error.message } };
+    throw error;
+  }
+  return { status: 200, body: await service.viewJson() };
+}
+
+export async function bearingsRoute(parts: readonly string[], method: string, readBody: ReadBody, query: URLSearchParams, service: BearingsService): Promise<BearingsAnswer | null> {
+  if (parts[1] !== 'bearings' || parts.length > 3) return null;
+  const what = parts[2] ?? '';
+  if (what === '' && method === 'GET') return { status: 200, body: await service.viewJson() };
+  if (what === 'on' && method === 'PUT') {
+    const body = await readBody();
+    if (typeof body.on !== 'boolean') return bad('on must be true or false.');
+    if (body.backfill === undefined || body.backfill === null) return act(service, () => service.setOn(body.on as boolean));
+    if (!body.on) return bad('A backfill is chosen only when switching on.');
+    const backfill = body.backfill as Record<string, unknown>;
+    const choice = typeof backfill === 'object' ? choiceOf(backfill.days) : null;
+    if (!choice) return bad(BACKFILL_WORDS);
+    return act(service, () => service.setOn(true, { choice, includeImported: backfill.includeImported === true }));
+  }
+  if (what === 'settings' && method === 'PATCH') {
+    const body = await readBody();
+    return act(service, () => service.setSettings({ ...('reading' in body ? { reading: body.reading } : {}), ...('placing' in body ? { placing: body.placing } : {}), ...('limits' in body ? { limits: body.limits } : {}) }));
+  }
+  if (what === 'refresh' && method === 'POST') return act(service, () => service.refresh());
+  if (what === 'backfill' && method === 'GET') {
+    const choice = choiceOf(query.get('days'));
+    if (!choice) return bad(BACKFILL_WORDS);
+    return { status: 200, body: await service.backfillCount(choice, query.get('includeImported') === '1' || query.get('includeImported') === 'true') };
+  }
+  if (what === 'backfill' && method === 'POST') {
+    const body = await readBody();
+    const choice = choiceOf(body.days);
+    if (!choice) return bad(BACKFILL_WORDS);
+    return act(service, () => service.backfill(choice, body.includeImported === true));
+  }
+  if (what === 'stop' && method === 'POST') return act(service, () => service.stop());
+  return null;
+}
+
+/** Bearings' own channel: the view to each window as it connects, and again whenever it changes. */
+export function attachBearings(sockets: WebSocketServer, service: BearingsService): () => void {
+  const sendTo = (ws: WebSocket, json: string) => ws.readyState === ws.OPEN && ws.send(`{"type":"bearings","view":${json}}`);
+  const connected = (ws: WebSocket) => void service.viewJson().then((json) => sendTo(ws, json), (error: unknown) => console.error('[kestrel] could not send Bearings', error instanceof Error ? error.message : 'unknown error'));
+  sockets.on('connection', connected);
+  const unsubscribe = service.onChange((json) => {
+    for (const ws of sockets.clients) sendTo(ws, json);
+  });
+  return () => {
+    sockets.off('connection', connected);
+    unsubscribe();
+  };
+}

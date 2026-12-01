@@ -7,6 +7,7 @@ import { landingRoute, worktreesRoute } from './landing-api.ts';
 // HTTP and WebSocket API. Thin: checks access, validates input, calls the Workspace.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { attachBearings, bearingsRoute } from './bearings/routes.ts';
 import { isSelectableAgent, SELECTABLE_AGENTS, type Agent, type ChatMessage, type Project, type SessionView } from './model.ts';
 import { conversationStamp, remoteRefusal, whereIsMachine, type Machine } from './shared/machines.ts';
 import { notChangedHereRefusal, notHereRefusal } from './shared/account-projects.ts';
@@ -196,6 +197,8 @@ export interface KestrelServerOptions {
   /** How files are opened and shown in the file manager (file-open-api.ts); tests pass a stand-in runner. Default: this computer's own way (openers.ts). */
   /** Settings' Test for an MCP server (mcp-servers/probe.ts); tests pass a stand-in. Default: the real one. */
   mcpProbe?: (config: Record<string, unknown>) => Promise<ProbeResult>;
+  /** Bearings on this computer: its routes and its own channel (bearings/routes.ts). Default: none. */
+  bearings?: import('./bearings/service.ts').BearingsService;
   fileOpen?: Partial<Pick<FileOpenDeps, 'run' | 'editors' | 'canOpen' | 'folderApps' | 'folderAppIcons' | 'platform' | 'launch'>>;
 }
 
@@ -480,6 +483,9 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // A project's saved actions (saved-actions/api.ts).
     const savedActions = runtime ? await savedActionsRoute(parts, method, () => readJson(req), workspace, runtime.savedActions) : null;
     if (savedActions) return send(req, res, savedActions.status, savedActions.body);
+    // Bearings: moments, its status and its settings (bearings/routes.ts).
+    const bearings = options.bearings ? await bearingsRoute(parts, method, () => readJson(req), url.searchParams, options.bearings) : null;
+    if (bearings) return send(req, res, bearings.status, bearings.body);
     // Variables, .env files and files copied into new worktrees (project-env/api.ts).
     const projectEnv = runtime ? await projectEnvRoute(parts, method, () => readJson(req), workspace, runtime.projectEnv) : null;
     if (projectEnv) return send(req, res, projectEnv.status, projectEnv.body);
@@ -1001,6 +1007,9 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
     if (runtime && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'plan-usage', usage: runtime.planUsage.view() }));
   });
 
+  // Bearings' view, whole, on its own channel (bearings/routes.ts).
+  const unsubscribeBearings = options.bearings ? attachBearings(sockets, options.bearings) : null;
+
   // Each agent account's plan usage, whole, whenever what a window draws changed (plan-usage.ts): never per token.
   const unsubscribePlanUsage = runtime?.planUsage.onChange((usage) => {
     const json = JSON.stringify({ type: 'plan-usage', usage });
@@ -1172,6 +1181,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
         unsubscribeMaterial();
         unsubscribeHeldMaterial();
         unsubscribeWhatsNew?.();
+        unsubscribeBearings?.();
         unsubscribePlanUsage?.();
         unsubscribeReviewRequests?.();
         unsubscribeTickets?.();

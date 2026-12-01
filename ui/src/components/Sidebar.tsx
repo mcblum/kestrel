@@ -3,7 +3,7 @@ import { TicketsLink } from './TicketsLink.tsx';
 import { isMac, useShortcuts } from '../shortcuts.ts';
 import { memo, createContext, useContext, useMemo, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { setupLeftText, useSetupLeft } from '../setupList.ts';
-import { Settings, Folder, FolderOpen, FolderX, GitPullRequest, LayoutDashboard, Search, Plus } from 'lucide-react';
+import { Settings, Folder, FolderOpen, FolderX, GitPullRequest, Compass, LayoutDashboard, Search, Plus } from 'lucide-react';
 import type { Group, Project, SessionView, TreeNode, WorkspaceState } from '@kestrel/server/model';
 import { emptyListKind, groupSessionCount, nestedIds, projectRowIds, sidebarHomes, type PinnedRow, type SidebarHomes } from '@kestrel/server/pinned-homes';
 import { EmptyList, RowPlus } from './SidebarCreate.tsx';
@@ -902,6 +902,7 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
   // The top menu's rows by id; the user's order decides where each is drawn (`menuOrder`).
   const menuRows: Record<MenuItem, React.ReactNode> = {
     overview: nav({ kind: 'overview' }, 'Overview', <LayoutDashboard aria-hidden />),
+    bearings: nav({ kind: 'bearings' }, 'Bearings', <Compass aria-hidden />),
     'new-session': (
       <button className="side-link" {...opener((newTab) => void runMenuAction(item.newSession().action!, newTab))}>
         <Plus aria-hidden />

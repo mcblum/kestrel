@@ -5,6 +5,7 @@ import { ListPage } from './ListPage.tsx';
 import { WorkstreamPage } from './WorkstreamPage.tsx';
 import { ReviewRequestPage } from './ReviewRequestPage.tsx';
 import { ImportRoute } from './ImportRoute.tsx';
+import { BearingsPage } from './BearingsPage.tsx';
 import { CodeReviewsPage } from './CodeReviewsPage.tsx';
 import { TicketsPage } from './TicketsPage.tsx';
 import { TicketPage } from './TicketPage.tsx';
@@ -23,6 +24,7 @@ import { viewTitle } from './viewTitle.ts';
 export function WorkspacePage({ view }: { view: View }) {
   const workspace = useApp((s) => s.workspace);
   if (!workspace) return null;
+  if (view.kind === 'bearings') return <BearingsPage threadId={view.threadId} />;
   if (view.kind === 'overview') return <OnboardingGate><OverviewPage workspace={workspace} /></OnboardingGate>;
   if (view.kind === 'attention') return <NeedsYouPage workspace={workspace} />;
   if (view.kind === 'pull-requests') return <PullRequestsPage workspace={workspace} filter={view.filter ?? DEFAULT_REQUEST_FILTER} />;

@@ -10,12 +10,13 @@ export const PROJECT_SECTIONS = ['general', 'folders', 'git', 'actions', 'script
 export type ProjectSection = (typeof PROJECT_SECTIONS)[number];
 
 /** Settings' sections, in the order of its list (ui SettingsPage draws its list from this). */
-export const SETTINGS_SECTIONS = ['general', 'appearance', 'colours', 'notifications', 'shortcuts', 'presets', 'workflow', 'agent-setup', 'usage', 'environment', 'permissions', 'git', 'code-reviews', 'tickets', 'connections', 'worktrees', 'archived'] as const;
+export const SETTINGS_SECTIONS = ['general', 'appearance', 'colours', 'notifications', 'shortcuts', 'presets', 'workflow', 'bearings', 'agent-setup', 'usage', 'environment', 'permissions', 'git', 'code-reviews', 'tickets', 'connections', 'worktrees', 'archived'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 /** Pages under a Settings section that have an address of their own (an MCP server's page is by name, `agent-setup/mcp/<name>`). */
 export const SETTINGS_PAGES = ['connections/recovery', 'connections/setup', 'agent-setup/mcp/new'] as const;
 
 export type View =
+  | { kind: 'bearings'; threadId?: string }
   | { kind: 'overview' }
   | { kind: 'attention' }
   /** The workspace's Pull requests page; `filter` is the chip chosen, kept in the path (none for the default, Open). */
@@ -83,6 +84,7 @@ export function parseViewPath(path: string): View {
   const [, a, b, c, d, e] = path.replace(/^#/, '').split('/');
   const id = b ? decodeURIComponent(b) : '';
   if (a === 'project' && id) return parseProject(id, c, d);
+  if (a === 'bearings') return id ? { kind: 'bearings', threadId: id } : { kind: 'bearings' };
   if (a === 'group' && id) return { kind: 'group', id };
   if (a === 'tag' && id) return { kind: 'tag', id };
   if (a === 'workstream' && id) return { kind: 'workstream', id };
@@ -113,6 +115,7 @@ export const IMPORT_NO_PROJECT = 'none';
 
 /** The path of a view, the inverse of `parseViewPath`. */
 export function viewPath(view: View): string {
+  if (view.kind === 'bearings' && view.threadId) return `#/bearings/${encodeURIComponent(view.threadId)}`;
   if (view.kind === 'project' && view.tab === 'settings') return `#/project/${encodeURIComponent(view.id)}/settings${view.section ? `/${view.section}` : ''}`;
   if (view.kind === 'project' && view.tab) return `#/project/${encodeURIComponent(view.id)}/${view.tab}`;
   if (view.kind === 'group' || view.kind === 'project' || view.kind === 'tag' || view.kind === 'workstream' || view.kind === 'review-request' || view.kind === 'ticket') return `#/${view.kind}/${encodeURIComponent(view.id)}`;
@@ -134,6 +137,7 @@ export function viewPath(view: View): string {
  * Pull requests and Code reviews pages under every filter.
  */
 export function containerOf(view: View): View {
+  if (view.kind === 'bearings') return { kind: 'bearings' };
   if (view.kind === 'all') return { kind: 'all' };
   if (view.kind === 'pull-requests') return { kind: 'pull-requests' };
   if (view.kind === 'code-reviews') return { kind: 'code-reviews' };

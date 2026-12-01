@@ -9,6 +9,8 @@ import { pinKey, type PinRef } from '../shared/pins.ts';
 import type { AccountChunk, AccountHead } from '../shared/machines.ts';
 import type { ProjectInstructions } from '../shared/project-instructions.ts';
 import type { ProjectFileRow } from '../shared/project-files.ts';
+import type { MomentMark, SessionMoments } from '../shared/bearings.ts';
+import type { SpendRow } from '../shared/bearings-spend.ts';
 import { createLocalPersistence } from './local.ts';
 import type { LocalDriver, Persistence, SessionPatch, StoredDetail } from './types.ts';
 
@@ -31,10 +33,13 @@ interface Data {
   accountRecords: Map<string, string>;
   instructions: Map<string, ProjectInstructions>;
   projectFiles: Map<string, readonly ProjectFileRow[]>;
+  moments: Map<string, SessionMoments>;
+  spend: Map<string, SpendRow>;
+  bearingsSettings: string | null;
 }
 
-const empty = (): Data => ({ projects: [], groups: [], sessions: [], links: [], details: new Map(), agentIds: new Set(), settings: new Map(), tags: new Map(), pins: [], requests: new Map(), workstreams: [], waits: [], accountSessions: new Map(), accountDetails: new Map(), accountRecords: new Map(), instructions: new Map(), projectFiles: new Map() });
-const copy = (d: Data): Data => ({ projects: [...d.projects], groups: [...d.groups], sessions: [...d.sessions], links: [...d.links], details: new Map(d.details), agentIds: new Set(d.agentIds), settings: new Map(d.settings), tags: new Map(d.tags), pins: [...d.pins], requests: new Map(d.requests), workstreams: [...d.workstreams], waits: [...d.waits], accountSessions: new Map(d.accountSessions), accountDetails: new Map(d.accountDetails), accountRecords: new Map(d.accountRecords), instructions: new Map(d.instructions), projectFiles: new Map(d.projectFiles) });
+const empty = (): Data => ({ projects: [], groups: [], sessions: [], links: [], details: new Map(), agentIds: new Set(), settings: new Map(), tags: new Map(), pins: [], requests: new Map(), workstreams: [], waits: [], accountSessions: new Map(), accountDetails: new Map(), accountRecords: new Map(), instructions: new Map(), projectFiles: new Map(), moments: new Map(), spend: new Map(), bearingsSettings: null });
+const copy = (d: Data): Data => ({ projects: [...d.projects], groups: [...d.groups], sessions: [...d.sessions], links: [...d.links], details: new Map(d.details), agentIds: new Set(d.agentIds), settings: new Map(d.settings), tags: new Map(d.tags), pins: [...d.pins], requests: new Map(d.requests), workstreams: [...d.workstreams], waits: [...d.waits], accountSessions: new Map(d.accountSessions), accountDetails: new Map(d.accountDetails), accountRecords: new Map(d.accountRecords), instructions: new Map(d.instructions), projectFiles: new Map(d.projectFiles), moments: new Map(d.moments), spend: new Map(d.spend), bearingsSettings: d.bearingsSettings });
 
 /** An imported session's mark with the patch's continued, filed and compaction-checked times applied, as SQLite's columns would read; nothing for any other session. */
 function importPatch(s: Session, continuedAt: number | undefined, filedAt: number | null | undefined, compactionChecked: number | undefined): Pick<Session, 'importedFrom'> {
@@ -163,6 +168,9 @@ class MemoryDriver implements LocalDriver {
     this.data.requests = requests;
     this.data.workstreams = this.data.workstreams.map((w) => (w.sessionIds.includes(id) ? { ...w, sessionIds: w.sessionIds.filter((s) => s !== id) } : w));
     this.deleteWaitsOf(id);
+    const moments = new Map(this.data.moments);
+    moments.delete(id);
+    this.data.moments = moments;
     return found;
   }
   insertSession(s: Session) {
@@ -335,6 +343,40 @@ class MemoryDriver implements LocalDriver {
     const next = new Map(this.data.accountRecords);
     next.delete(key);
     this.data.accountRecords = next;
+  }
+  getMoments(sessionId: string) {
+    return this.data.moments.get(sessionId) ?? null;
+  }
+  putMoments(sessionId: string, record: SessionMoments) {
+    if (!this.getSession(sessionId)) return false;
+    this.data.moments = new Map(this.data.moments).set(sessionId, record);
+    return true;
+  }
+  listMoments(limit: number) {
+    const newest = (r: SessionMoments) => r.moments.reduce((n, m) => Math.max(n, m.at), r.through);
+    return [...this.data.moments]
+      .sort(([a, ra], [b, rb]) => newest(rb) - newest(ra) || (a < b ? -1 : 1))
+      .slice(0, limit)
+      .map(([sessionId, record]) => ({ sessionId, record }));
+  }
+  listMomentMarks(): MomentMark[] {
+    return [...this.data.moments].sort(([a], [b]) => (a < b ? -1 : 1)).map(([sessionId, r]) => ({ sessionId, mark: r.mark, through: r.through }));
+  }
+  private static spendKey = (r: Pick<SpendRow, 'day' | 'kind' | 'agent' | 'model'>) => `${r.day}|${r.kind}|${r.agent}|${r.model}`;
+  listSpend(fromDay: string) {
+    return [...this.data.spend.values()].filter((r) => r.day >= fromDay).sort((a, b) => (MemoryDriver.spendKey(a) < MemoryDriver.spendKey(b) ? -1 : 1));
+  }
+  putSpend(row: SpendRow) {
+    this.data.spend = new Map(this.data.spend).set(MemoryDriver.spendKey(row), { ...row });
+  }
+  deleteSpendBefore(day: string) {
+    this.data.spend = new Map([...this.data.spend].filter(([, r]) => r.day >= day));
+  }
+  getBearingsSettings() {
+    return this.data.bearingsSettings;
+  }
+  putBearingsSettings(value: string) {
+    this.data.bearingsSettings = value;
   }
   begin() {
     this.snapshot = copy(this.data);

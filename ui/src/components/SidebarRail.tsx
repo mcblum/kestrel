@@ -9,7 +9,7 @@ import { TicketsRailButton } from './TicketsLink.tsx';
 import { useSessionTint } from '../colours.ts';
 import { Fragment, useMemo, type MouseEvent, type ReactNode } from 'react';
 import { menuOrder, type MenuItem } from '@kestrel/server/sidebar';
-import { Eye, GitPullRequest, LayoutDashboard, Plus, Search, Settings } from 'lucide-react';
+import { Eye, GitPullRequest, Compass, LayoutDashboard, Plus, Search, Settings } from 'lucide-react';
 import { hasReviewLink } from '@kestrel/server/review-settings';
 import { useReviewSettings } from '../reviewSettings.ts';
 import { useReviewsToLookAt } from './SidebarReviews.tsx';
@@ -95,6 +95,7 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
         <LayoutDashboard aria-hidden />
       </button>
     ),
+    bearings: <button className={`rail-button${route?.view.kind === 'bearings' ? ' active' : ''}`} aria-label="Bearings" title="Bearings" {...opener((newTab) => openView({ kind: 'bearings' }, newTab))}><Compass aria-hidden /></button>,
     'new-session': (
       <button className="rail-button" aria-label="New session" title="New session ⌘N" {...opener((newTab) => void runMenuAction(item.newSession().action!, newTab))}>
         <Plus aria-hidden />

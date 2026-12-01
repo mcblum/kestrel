@@ -14,6 +14,7 @@ import { McpServerStore, MCP_SERVERS_KEY } from './mcp-servers/store.ts';
 import { PROJECT_INSTRUCTIONS_MAX } from './shared/project-instructions.ts';
 import { memorySecrets } from './mcp-servers/secrets.ts';
 import { sessionServers } from './mcp-servers/session.ts';
+import { triesOf } from './shared/bearings.ts';
 
 // The same behaviour must hold on every provider behind the facade.
 describe.each([
@@ -815,6 +816,74 @@ describe.each([
       expect(await db.listSessions()).toEqual([]);
       expect(await db.markRunningInterrupted()).toBe(0);
       expect((await ws.state()).sessions).toEqual([]);
+    });
+  });
+
+  describe("Bearings' records", () => {
+    const moment = (session: string, key: string, at: number) => ({ id: `${session}:${key}:0`, session, project: null, at, ref: { from: key, at: key, place: 0 }, kind: 'change' as const, text: 'Did it.', quote: 'Did' });
+    const spend = (day: string, model: string, asks: number) => ({ day, kind: 'read' as const, agent: 'claude' as const, model, asks, failed: 0, unreported: 0, passedOver: 0, input: asks * 10, cacheRead: 1, cacheWrite: 2, output: 3, moments: 1 });
+
+    test("a session's moments are one row with its mark, replaced whole, and listed newest first within a bound", async () => {
+      await add('old', 'bellbird');
+      await add('new', 'platform');
+      expect(await db.getMoments('old')).toBeNull();
+      expect(await db.putMoments('old', { mark: 'm1', through: 10, moments: [moment('old', 'm1', 100)] })).toBe(true);
+      expect(await db.putMoments('new', { mark: 'm9', through: 20, moments: [moment('new', 'm9', 900)] })).toBe(true);
+      expect(await db.putMoments('old', { mark: 'm2', through: 30, moments: [moment('old', 'm1', 100), moment('old', 'm2', 200)], failed: { at: 31, agent: 'claude', reason: 'down' } })).toBe(true);
+      expect(await db.getMoments('old')).toEqual({ mark: 'm2', through: 30, moments: [moment('old', 'm1', 100), moment('old', 'm2', 200)], failed: { at: 31, agent: 'claude', reason: 'down' } });
+      expect((await db.listMoments(10)).map((r) => r.sessionId)).toEqual(['new', 'old']);
+      expect((await db.listMoments(1)).map((r) => r.sessionId)).toEqual(['new']);
+      expect(await db.listMomentMarks()).toEqual([{ sessionId: 'new', mark: 'm9', through: 20 }, { sessionId: 'old', mark: 'm2', through: 30 }]);
+    });
+
+    test("how many times the stretch past the mark was tried travels in the session's record, and an older record has none", async () => {
+      await add('s', 'bellbird');
+      await db.putMoments('s', { mark: 'm1', through: 10, moments: [] });
+      expect(triesOf(await db.getMoments('s'))).toBe(0);
+      await db.putMoments('s', { mark: 'm1', through: 10, moments: [], tries: 1 });
+      expect(await db.getMoments('s')).toEqual({ mark: 'm1', through: 10, moments: [], tries: 1 });
+      expect(triesOf((await db.listMoments(10))[0]!.record)).toBe(1);
+      expect(await db.listMomentMarks()).toEqual([{ sessionId: 's', mark: 'm1', through: 10 }]);
+      await db.putMoments('s', { mark: 'm2', through: 20, moments: [] });
+      expect(triesOf(await db.getMoments('s'))).toBe(0);
+    });
+
+    test('moments are not stored for a session that is not there, and go with a deleted session', async () => {
+      expect(await db.putMoments('nobody', { mark: null, through: 0, moments: [] })).toBe(false);
+      expect(await db.getMoments('nobody')).toBeNull();
+      await add('gone', 'bellbird');
+      await db.putMoments('gone', { mark: 'm1', through: 1, moments: [moment('gone', 'm1', 1)] });
+      await ws.deleteSession('gone');
+      expect(await db.getMoments('gone')).toBeNull();
+      expect(await db.listMomentMarks()).toEqual([]);
+    });
+
+    test('the tally is a row a day, kind, agent and model, listed from a day on, and old days are deleted', async () => {
+      await db.putSpend(spend('2026-11-29', 'haiku', 1));
+      await db.putSpend(spend('2026-11-30', 'haiku', 2));
+      await db.putSpend(spend('2026-11-30', 'haiku', 3));
+      await db.putSpend(spend('2026-11-30', 'sonnet', 4));
+      expect((await db.listSpend('2026-11-30')).map((r) => [r.day, r.model, r.asks])).toEqual([['2026-11-30', 'haiku', 3], ['2026-11-30', 'sonnet', 4]]);
+      expect((await db.listSpend('2026-01-01'))[0]).toEqual(spend('2026-11-29', 'haiku', 1));
+      await db.deleteSpendBefore('2026-11-30');
+      expect((await db.listSpend('2000-01-01')).map((r) => r.day)).toEqual(['2026-11-30', '2026-11-30']);
+    });
+
+    test('the settings are one record, and a failed transaction keeps none of what it wrote', async () => {
+      expect(await db.getBearingsSettings()).toBeNull();
+      await db.putBearingsSettings('{"on":true}');
+      await add('s', 'bellbird');
+      await expect(
+        db.transaction(async (tx) => {
+          await tx.putBearingsSettings('{"on":false}');
+          await tx.putMoments('s', { mark: 'x', through: 1, moments: [] });
+          await tx.putSpend(spend('2026-11-30', 'haiku', 1));
+          throw new Error('boom');
+        }),
+      ).rejects.toThrow('boom');
+      expect(await db.getBearingsSettings()).toBe('{"on":true}');
+      expect(await db.getMoments('s')).toBeNull();
+      expect(await db.listSpend('2000-01-01')).toEqual([]);
     });
   });
 

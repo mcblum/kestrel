@@ -28,6 +28,8 @@ import { underCount, withUnder } from '@kestrel/server/session-archive';
 import { subtreeIds } from '@kestrel/server/tree';
 import { archivePush, withArchiving } from '@kestrel/server/archiving';
 import { toasts } from './toasts.ts';
+import type { BearingsView } from '@kestrel/server/bearings-status';
+import { asBearingsView, shareBearingsView } from './bearings/liveView.ts';
 import { initialTabs } from '@kestrel/server/tabs';
 import { DEFAULT_REMEMBERED } from '@kestrel/server/sticky-controls';
 import { EMPTY_SIDEBAR } from '@kestrel/server/sidebar';
@@ -134,6 +136,8 @@ export interface AppState {
   planUsage: PlanUsageView;
   /** What each of the account's other computers offers for a new session, by machine id, as read from its record on Kestrel Connect (server/src/account-offers.ts); empty until the first push. */
   machineOffers: MachineOffersView;
+  /** Bearings' view (its status, recent moments and what it spent), as the server pushes it on its own channel (server/src/bearings/routes.ts); null until the first push or answer. */
+  bearings: BearingsView | null;
   /** What's new, as the server pushes it (server/src/whats-new/store.ts): the releases with notes, the switch, notes due to open; null until the first push. */
   whatsNew: WhatsNewView | null;
   /** Open tabs, the composer's last choices and the sidebar's layout, kept on the server (tabsStore.ts owns the writes). */
@@ -221,7 +225,7 @@ async function refreshLaunch(): Promise<boolean> {
   }
 }
 
-const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
+const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, bearings: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
 
 /** The one store (Zustand). Everything the app knows about the server lives here, once. */
 const appStoreApi = createStore<AppState>()(() => initialState);
@@ -687,6 +691,18 @@ function applySeen(raw: unknown) {
   set({ seen: next });
 }
 
+/**
+ * Bearings' view, pushed whole or answered by one of its routes: what did not change keeps its identity
+ * (`shareBearingsView`), so a moment row that draws the same is not drawn again.
+ */
+export function applyBearings(raw: unknown): void {
+  const view = asBearingsView(raw);
+  if (!view) return;
+  const prev = current().bearings;
+  const next = shareBearingsView(prev, view);
+  if (next !== prev) set({ bearings: next });
+}
+
 /** Each agent's plan usage, as pushed: an agent whose report did not change keeps its identity. */
 function applyPlanUsage(raw: unknown) {
   const next = asPlanUsageView(raw);
@@ -718,6 +734,7 @@ function connect() {
     else if (message.type === 'seen') applySeen(message.seen);
     else if (message.type === 'plan-usage') applyPlanUsage(message.usage);
     else if (message.type === 'machine-offers') set({ machineOffers: asMachineOffersView(message.offers) });
+    else if (message.type === 'bearings') applyBearings(message.view);
     else if (message.type === 'whats-new') set({ whatsNew: message.view as WhatsNewView });
     else handlerFor(message.type)?.message(message);
   };

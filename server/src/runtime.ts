@@ -44,6 +44,7 @@ import type { AgentAdapter, AgentCapabilities, InputAnswer, InputRequest, Interc
 import { AttachmentStore } from './attachments/store.ts';
 import { ProjectFileStore } from './project-material/files.ts';
 import { AccountMaterial } from './project-material/across.ts';
+import { noteTurnEnd } from './bearings/turn-ends.ts';
 import type { HeldProjectFiles } from './connect/link/project-files-held.ts';
 import type { ElsewherePort } from './delegate-elsewhere/port.ts';
 import { ElsewhereReports } from './delegate-elsewhere/reports.ts';
@@ -606,6 +607,7 @@ export class SessionRuntime implements McpSessions {
         void this.proposeTicketFinished(id).catch((error: unknown) => console.error('[kestrel] could not propose the ticket’s summary', error));
         void this.startWaitingReview(id);
         void this.offerWaitingArchive(id);
+        noteTurnEnd(this, id);
       },
       endRunning: (id) => this.endRunning(id),
       idle: (id) => this.idle(id),

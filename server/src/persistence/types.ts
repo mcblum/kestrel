@@ -17,6 +17,8 @@ import type { PinRef } from '../shared/pins.ts';
 import type { AccountChunk, AccountHead } from '../shared/machines.ts';
 import type { ProjectInstructions } from '../shared/project-instructions.ts';
 import type { ProjectFileRow } from '../shared/project-files.ts';
+import type { MomentMark, SessionMoments } from '../shared/bearings.ts';
+import type { SpendRow } from '../shared/bearings-spend.ts';
 
 export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutput' | 'kestrelTools' | 'kestrelMissing' | 'projectMissing' | 'mcpServers' | 'agentSessionId' | 'settings' | 'queue' | 'usage' | 'slashCommands'> & {
   /** News from sessions this one started, waiting for its next turn. Never shown; absent when there is none. */
@@ -187,6 +189,26 @@ export interface Persistence {
   putAccountRecord(key: string, value: string): Promise<void>;
   deleteAccountRecord(key: string): Promise<void>;
 
+  // Bearings (docs/designs/bearings.md, section 3, "Stored through the facade"). What is owed is never stored.
+
+  /** A session's moments and how far it was read, or null when it was never read. */
+  getMoments(sessionId: string): Promise<SessionMoments | null>;
+  /** Stores a session's moments as one row, replacing what it had; false (nothing stored) when there is no such session. A deleted session's go with it. */
+  putMoments(sessionId: string, record: SessionMoments): Promise<boolean>;
+  /** At most `limit` sessions' moments, the session with the newest moment first. */
+  listMoments(limit: number): Promise<{ sessionId: string; record: SessionMoments }[]>;
+  /** Every read session's mark, without its moments. */
+  listMomentMarks(): Promise<MomentMark[]>;
+  /** The tally of what Bearings spent, from `fromDay` (`YYYY-MM-DD`) on. */
+  listSpend(fromDay: string): Promise<SpendRow[]>;
+  /** Stores a tally row, replacing the one with its day, kind, agent and model. */
+  putSpend(row: SpendRow): Promise<void>;
+  /** Deletes the tally of every day before `day`. */
+  deleteSpendBefore(day: string): Promise<void>;
+  /** Bearings' settings, one small record; the caller owns the format. Null when never stored. */
+  getBearingsSettings(): Promise<string | null>;
+  putBearingsSettings(value: string): Promise<void>;
+
   /**
    * Run `fn` atomically. Everything inside must use `tx`. If `fn` throws, nothing it wrote is
    * kept. Transactions and single calls on the same provider never interleave.
@@ -266,6 +288,15 @@ export interface LocalDriver {
   listAccountRecords(): { key: string; value: string }[];
   putAccountRecord(key: string, value: string): void;
   deleteAccountRecord(key: string): void;
+  getMoments(sessionId: string): SessionMoments | null;
+  putMoments(sessionId: string, record: SessionMoments): boolean;
+  listMoments(limit: number): { sessionId: string; record: SessionMoments }[];
+  listMomentMarks(): MomentMark[];
+  listSpend(fromDay: string): SpendRow[];
+  putSpend(row: SpendRow): void;
+  deleteSpendBefore(day: string): void;
+  getBearingsSettings(): string | null;
+  putBearingsSettings(value: string): void;
   begin(): void;
   commit(): void;
   rollback(): void;

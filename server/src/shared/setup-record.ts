@@ -42,6 +42,16 @@ export const KEY_SHAPES: readonly { name: string; pattern: RegExp }[] = [
 /** A match that is a documentation example, not a key: AWS's `…EXAMPLE`, `sk-xxxx`, `your-token-here`. */
 const PLACEHOLDER = /example|x{4,}|your[_-]?(?:api|key|token|secret|pass)|placeholder|dummy|redacted|\*{3,}|<[^>]*>/i;
 
+/** The text with every key-shaped match replaced by its name in brackets ("[a GitHub token, blanked]"); placeholders are left. */
+export function blankKeyShapes(text: string): string {
+  let out = text;
+  for (const shape of KEY_SHAPES) {
+    const global = new RegExp(shape.pattern.source, shape.pattern.flags.includes('g') ? shape.pattern.flags : `${shape.pattern.flags}g`);
+    out = out.replace(global, (match) => (PLACEHOLDER.test(match) ? match : `[${shape.name}, blanked]`));
+  }
+  return out;
+}
+
 /** Which key shape the text has, or null. */
 export function keyShapeIn(text: string): string | null {
   for (const shape of KEY_SHAPES) {

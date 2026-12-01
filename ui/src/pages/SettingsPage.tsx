@@ -4,10 +4,11 @@ import { PlanUsageOverview } from '../components/controls/PlanUsage.tsx';
 import type { SettingsSection } from '@kestrel/server/routes';
 import { useEffect } from 'react';
 import { TicketsSettings } from '../components/TicketsSetting.tsx';
+import { BearingsSettings } from '../bearings/BearingsSettings.tsx';
 import { SaveBar } from '../components/SaveBar.tsx';
 import { thisComputer } from '../platform.ts';
 import { SettingHeading, SettingSection } from '../components/SettingHelp.tsx';
-import { Archive, Bot, GitBranch, ListChecks, Plug, SlidersHorizontal, Workflow as Workflow2, FolderGit2, Keyboard, Layers, Palette, Bell, TerminalSquare, Shield, Eye, SwatchBook, Ticket, Gauge } from 'lucide-react';
+import { Compass, Archive, Bot, GitBranch, ListChecks, Plug, SlidersHorizontal, Workflow as Workflow2, FolderGit2, Keyboard, Layers, Palette, Bell, TerminalSquare, Shield, Eye, SwatchBook, Ticket, Gauge } from 'lucide-react';
 import { ArchivedSettings } from './ArchivedSettings.tsx';
 import { SetupSetting } from '../onboarding/SetupSetting.tsx';
 import { CreateProjectPage } from './CreateProjectPage.tsx';
@@ -174,6 +175,7 @@ const SECTION_NAV: Record<SettingsSection, { label: string; icon: React.ReactNod
   'notifications': { label: 'Notifications', icon: <Bell aria-hidden /> },
   'shortcuts': { label: 'Keyboard shortcuts', icon: <Keyboard aria-hidden /> },
   'presets': { label: 'Models & roles', icon: <Layers aria-hidden /> },
+  bearings: { label: 'Bearings', icon: <Compass aria-hidden /> },
   'workflow': { label: 'Workflow', icon: <Workflow2 aria-hidden /> },
   'agent-setup': { label: 'Agent setup', icon: <Bot aria-hidden /> },
   'usage': { label: 'Usage', icon: <Gauge aria-hidden /> },
@@ -219,6 +221,7 @@ export function SettingsPage({ section: asked = 'general' }: { section?: string 
         <div className="settings-nav-group">Agents</div>
         {item('presets')}
         {item('workflow')}
+        {item('bearings')}
         {item('agent-setup')}
         {item('usage')}
         {item('environment')}
@@ -263,6 +266,8 @@ export function SettingsPage({ section: asked = 'general' }: { section?: string 
           <CodeReviewsSettings />
         ) : section === 'tickets' ? (
           <TicketsSettings />
+        ) : section === 'bearings' ? (
+          <BearingsSettings />
         ) : section === 'workflow' ? (
           <Workflow />
         ) : section === 'connections' ? (

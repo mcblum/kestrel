@@ -11,6 +11,8 @@ import type { PinRef } from '../shared/pins.ts';
 import type { AccountChunk, AccountHead } from '../shared/machines.ts';
 import type { ProjectInstructions } from '../shared/project-instructions.ts';
 import type { ProjectFileRow } from '../shared/project-files.ts';
+import type { MomentMark, SessionMoments } from '../shared/bearings.ts';
+import type { SpendRow } from '../shared/bearings-spend.ts';
 import { createLocalPersistence } from './local.ts';
 import { foldersByProject, migrateFolders, SETTLE_DEFAULT, SYNC_LEGACY_PATH } from './sqlite-folders.ts';
 import type { LocalDriver, Persistence, SessionPatch, StoredDetail, WorkstreamPatch } from './types.ts';
@@ -70,6 +72,12 @@ const SCHEMA = `
     id TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, media_type TEXT NOT NULL,
     added_at INTEGER NOT NULL, sha256 TEXT NOT NULL, removed_at INTEGER,
     PRIMARY KEY (project_id, id));
+  CREATE TABLE IF NOT EXISTS bearings_moments (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    mark TEXT, through INTEGER NOT NULL, newest INTEGER NOT NULL, json TEXT NOT NULL);
+  CREATE INDEX IF NOT EXISTS bearings_moments_newest ON bearings_moments(newest);
+  CREATE TABLE IF NOT EXISTS bearings_spend (day TEXT NOT NULL, kind TEXT NOT NULL, agent TEXT NOT NULL, model TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY (day, kind, agent, model));
+  CREATE TABLE IF NOT EXISTS bearings_settings (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL);
 `;
 // New tables are added to SCHEMA with IF NOT EXISTS, so a store written before them opens with them empty.
 
@@ -539,6 +547,41 @@ class SqliteDriver implements LocalDriver {
   }
   deleteAccountRecord(key: string) {
     this.sql('DELETE FROM account_records WHERE key = ?').run(key);
+  }
+
+  getMoments(sessionId: string): SessionMoments | null {
+    const row = this.sql('SELECT json FROM bearings_moments WHERE session_id = ?').get(sessionId) as { json: string } | undefined;
+    return row ? (JSON.parse(row.json) as SessionMoments) : null;
+  }
+  /** Stored only while the session is there; it goes with the session (ON DELETE CASCADE). */
+  putMoments(sessionId: string, record: SessionMoments) {
+    const newest = record.moments.reduce((n, m) => Math.max(n, m.at), record.through);
+    return (
+      this.sql('INSERT INTO bearings_moments (session_id, mark, through, newest, json) SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM sessions WHERE id = ?) ON CONFLICT(session_id) DO UPDATE SET mark = excluded.mark, through = excluded.through, newest = excluded.newest, json = excluded.json')
+        .run(sessionId, record.mark, record.through, newest, JSON.stringify(record), sessionId).changes > 0
+    );
+  }
+  listMoments(limit: number) {
+    return (this.sql('SELECT session_id, json FROM bearings_moments ORDER BY newest DESC, session_id LIMIT ?').all(limit) as { session_id: string; json: string }[]).map((r) => ({ sessionId: r.session_id, record: JSON.parse(r.json) as SessionMoments }));
+  }
+  listMomentMarks(): MomentMark[] {
+    return (this.sql('SELECT session_id, mark, through FROM bearings_moments ORDER BY session_id').all() as { session_id: string; mark: string | null; through: number }[]).map((r) => ({ sessionId: r.session_id, mark: r.mark, through: r.through }));
+  }
+  listSpend(fromDay: string): SpendRow[] {
+    return (this.sql('SELECT day, kind, agent, model, json FROM bearings_spend WHERE day >= ? ORDER BY day, kind, agent, model').all(fromDay) as any[]).map((r) => ({ ...JSON.parse(r.json), day: r.day, kind: r.kind, agent: r.agent, model: r.model }));
+  }
+  putSpend(row: SpendRow) {
+    const { day, kind, agent, model, ...totals } = row;
+    this.sql('INSERT INTO bearings_spend (day, kind, agent, model, json) VALUES (?, ?, ?, ?, ?) ON CONFLICT(day, kind, agent, model) DO UPDATE SET json = excluded.json').run(day, kind, agent, model, JSON.stringify(totals));
+  }
+  deleteSpendBefore(day: string) {
+    this.sql('DELETE FROM bearings_spend WHERE day < ?').run(day);
+  }
+  getBearingsSettings() {
+    return (this.sql('SELECT value FROM bearings_settings WHERE id = 1').get() as { value: string } | undefined)?.value ?? null;
+  }
+  putBearingsSettings(value: string) {
+    this.sql('INSERT INTO bearings_settings (id, value) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value').run(value);
   }
 
   begin() {

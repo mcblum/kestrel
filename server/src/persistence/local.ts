@@ -67,6 +67,15 @@ const DATA_METHODS = [
   'listAccountRecords',
   'putAccountRecord',
   'deleteAccountRecord',
+  'getMoments',
+  'putMoments',
+  'listMoments',
+  'listMomentMarks',
+  'listSpend',
+  'putSpend',
+  'deleteSpendBefore',
+  'getBearingsSettings',
+  'putBearingsSettings',
 ] as const satisfies readonly (keyof LocalDriver & keyof Persistence)[];
 
 export function createLocalPersistence(driver: LocalDriver): Persistence {

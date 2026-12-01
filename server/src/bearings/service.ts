@@ -1,0 +1,532 @@
+// Bearings on one computer (docs/designs/bearings.md, stage 1): switched on, a session is read after its turn ends and
+// its moments are stored; the view lists recent moments by time; backfill, the limits and the tally of what was spent.
+//
+// What is owed is derived, never queued (owed.ts). Nothing runs on a timer that looks for work, and nothing runs
+// because a page was opened: a pass is started by a turn ending (one wake for that session once its quiet minutes are
+// over, through the injected scheduler), by Refresh, by switching on, and by a backfill. One pass at a time, one ask
+// at a time, off the turn path. The view is computed once per change, cached, serialized once, and pushed on its own
+// channel, never through the workspace state. No moment, title or request text is ever logged.
+import type { Agent, ChatMessage, Project, WorkspaceState } from '../model.ts';
+import type { Persistence } from '../persistence/types.ts';
+import type { Background, Settles } from '../background/registry.ts';
+import { chooseSideAsk, CODEX_LEFT_OUT, type SideAsk, type SideAskChoice } from '../agents/side-ask.ts';
+import type { ModelPreset } from '../shared/who-does-what.ts';
+import { AGENT_LABEL } from '../model.ts';
+import { tightestWindow, type PlanUsageView } from '../shared/plan-usage.ts';
+import { projectOfSession } from '../shared/project-groups.ts';
+import { activityAt } from '../shared/session-order.ts';
+import { checkBearingsLimits } from '../shared/bearings-limits.ts';
+import { sinceOf, type BackfillChoice, type BearingsSettings } from '../shared/bearings-settings.ts';
+import { addAsk, asksOn, lastDays, localDay, SPEND_DAYS_KEPT, spendRowOf, spendSummary, type AskSpent, type SpendRow, type SpendSummary } from '../shared/bearings-spend.ts';
+import { firstInScope, firstPastMark, readingPlan, type MomentMark, type SessionMoments } from '../shared/bearings.ts';
+import { BEARINGS_MOMENTS_SHOWN, KEPT_OFF_NOTE, type BackfillCount, type BearingsMomentRow, type BearingsPause, type BearingsStatus, type BearingsView } from '../shared/bearings-status.ts';
+import { readableSessions, hasNew, owedSessions } from './owed.ts';
+import { bearingsPass, type PassReport } from './pass.ts';
+import type { BearingsSettingsStore } from './settings-store.ts';
+
+/** One wake at a time, for a known reason: never a polling loop. Returns a cancel. */
+export interface Scheduler {
+  at(when: number, run: () => void): () => void;
+}
+
+export const timerScheduler = (now: () => number): Scheduler => ({
+  at(when, run) {
+    const timer = setTimeout(run, Math.max(0, when - now()));
+    timer.unref?.();
+    return () => clearTimeout(timer);
+  },
+});
+
+/** What Bearings reads of the rest of Kestrel, so a test can stand in for it. */
+export interface BearingsSource {
+  /** This computer's workspace (never another computer's sessions in stage 1). */
+  state(): Promise<WorkspaceState>;
+  messages(sessionId: string): Promise<readonly ChatMessage[] | null>;
+  onChange(listener: () => void): () => void;
+  /** The agents that can run on this computer now. */
+  available(): Promise<Agent[]>;
+  presets(): Promise<readonly ModelPreset[]>;
+  planUsage(): PlanUsageView;
+  /** Projects kept off Kestrel Connect; empty with no account. */
+  keptOff(): readonly string[];
+  /** The project as the account names it. */
+  projectName(project: Project): Promise<string | null>;
+}
+
+export interface BearingsDeps {
+  db: Pick<Persistence, 'getMoments' | 'putMoments' | 'listMoments' | 'listMomentMarks' | 'listSpend' | 'putSpend' | 'deleteSpendBefore' | 'transaction'>;
+  settings: BearingsSettingsStore;
+  source: BearingsSource;
+  sideAsks: Partial<Record<Agent, SideAsk>>;
+  now: () => number;
+  scheduler: Scheduler;
+  dayOf?: (ms: number) => string;
+  /** When the day after `now` starts (local midnight by default). */
+  nextDay?: (now: number) => number;
+  timeoutMs?: number;
+  /** Told when a turn of this computer's session ends (turn-ends.ts); returns an unsubscribe. */
+  turnEnds?: (listener: (sessionId: string) => void) => () => void;
+  /** The server's registry of background work (`workspace.background`), so `quiesce()` waits for a pass; absent in a unit test. */
+  registry?: Background | null;
+}
+
+/** Sessions whose moments the view is built from (newest first): enough for `BEARINGS_MOMENTS_SHOWN` moments in practice. */
+const VIEW_SESSIONS = 200;
+
+const localMidnight = (now: number): number => {
+  const d = new Date(now);
+  d.setHours(24, 0, 0, 0);
+  return d.getTime();
+};
+
+export class BearingsRefused extends Error {}
+
+/** Said of a pass that threw: fixed words and the error's kind, never its message, which could carry conversation text. */
+const PASS_FAILED = 'A Bearings pass failed; it is tried again with the next';
+
+/**
+ * Registered with the server's `Background` as a `Settles`, not a `Runner`: a pass asked for during one follows it only
+ * when that one neither failed nor was held back, and Stop or switching off ends it, which the runner's queue does not
+ * say. Busy while a pass runs; a wake waiting on the scheduler (quiet minutes, tomorrow, a plan's reset) is not work
+ * owed now and is neither counted nor flushed, as a runner's retry timer is not.
+ */
+export class BearingsService implements Settles {
+  readonly name = 'bearings';
+  private readonly dayOf: (ms: number) => string;
+  private readonly nextDay: (now: number) => number;
+  private readonly wakes = new Map<string, () => void>();
+  private readonly listeners = new Set<(json: string) => void>();
+  private readonly unsubscribe: () => void;
+  private readonly unregister: () => void;
+  private running: Promise<void> | null = null;
+  private again = false;
+  private stopAsked = false;
+  private closed = false;
+  // What the status says of the last pass.
+  private lastRead: BearingsStatus['lastRead'] = null;
+  private lastChecked: number | null = null;
+  private paused: BearingsPause | null = null;
+  private lastFailure: BearingsStatus['lastFailure'] = null;
+  // Kept between changes: read again only when something here wrote, or a session they name has gone. Each cache has a
+  // generation, bumped by every invalidation: a read that began before the latest invalidation is never kept, so an
+  // answer still in flight when the data changed cannot put the old data back.
+  private recent: { sessionId: string; record: SessionMoments }[] | null = null;
+  private marks: Map<string, MomentMark> | null = null;
+  private momentsGen = 0;
+  private spend: { rows: SpendRow[]; at: string } | null = null;
+  private spendGen = 0;
+  // The view: `json` is the one built for `viewGen`; a build that finishes behind it is built again, never kept.
+  private viewGen = 0;
+  private json: string | null = null;
+  private building: { gen: number; promise: Promise<string> } | null = null;
+  private pushQueued = false;
+
+  constructor(private readonly deps: BearingsDeps) {
+    this.dayOf = deps.dayOf ?? localDay;
+    this.nextDay = deps.nextDay ?? localMidnight;
+    const unchange = deps.source.onChange(() => this.changed());
+    const unturn = deps.turnEnds?.((id) => void this.turnEnded(id).catch((error: unknown) => console.error('[kestrel] Bearings could not note a turn’s end', error instanceof Error ? error.message : 'unknown error'))) ?? (() => undefined);
+    this.unsubscribe = () => {
+      unchange();
+      unturn();
+    };
+    this.unregister = deps.registry?.register(this) ?? (() => undefined);
+  }
+
+  // ---- the view --------------------------------------------------------------------------------
+
+  /**
+   * The view, serialized once per change. A build that started before the latest change is not kept or handed out as
+   * current: when it finishes behind, the view is built again (one build per generation, shared by every caller).
+   */
+  viewJson(): Promise<string> {
+    if (this.json !== null) return Promise.resolve(this.json);
+    if (this.building?.gen === this.viewGen) return this.building.promise;
+    const gen = this.viewGen;
+    const building = {
+      gen,
+      promise: this.buildView().then(
+        (view): string | Promise<string> => {
+          if (this.building === building) this.building = null;
+          if (gen !== this.viewGen) return this.viewJson();
+          this.json = JSON.stringify(view);
+          return this.json;
+        },
+        (error: unknown) => {
+          if (this.building === building) this.building = null;
+          throw error;
+        },
+      ),
+    };
+    this.building = building;
+    return building.promise;
+  }
+
+  async view(): Promise<BearingsView> {
+    return JSON.parse(await this.viewJson()) as BearingsView;
+  }
+
+  /** Told the view, whole, whenever it changes. */
+  onChange(listener: (json: string) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** Something the view is built from changed: build it again once, and push it if it differs. */
+  private changed(): void {
+    this.viewGen += 1;
+    this.json = null;
+    if (this.pushQueued || this.closed) return;
+    this.pushQueued = true;
+    const before = this.lastPushed;
+    queueMicrotask(() => {
+      this.pushQueued = false;
+      if (this.listeners.size === 0) return;
+      void this.viewJson().then(
+        (json) => {
+          if (json === before || json === this.lastPushed) return;
+          this.lastPushed = json;
+          for (const listener of this.listeners) listener(json);
+        },
+        () => undefined,
+      );
+    });
+  }
+  private lastPushed: string | null = null;
+
+  /** Moments or marks were written: what was kept of them is read again, and the view is built again. */
+  private momentsChanged(): void {
+    this.momentsGen += 1;
+    this.recent = null;
+    this.marks = null;
+    this.changed();
+  }
+
+  /** The recent sessions' moments, kept until they change; read again when one they name has gone. */
+  private async recentMoments(sessions: ReadonlyMap<string, unknown>) {
+    const kept = this.recent;
+    if (kept && kept.every((r) => sessions.has(r.sessionId))) return kept;
+    const gen = this.momentsGen;
+    const read = await this.deps.db.listMoments(VIEW_SESSIONS);
+    if (gen === this.momentsGen) this.recent = read;
+    return read;
+  }
+
+  private async momentMarks(): Promise<Map<string, MomentMark>> {
+    if (this.marks) return this.marks;
+    const gen = this.momentsGen;
+    const read = new Map((await this.deps.db.listMomentMarks()).map((m) => [m.sessionId, m]));
+    if (gen === this.momentsGen) this.marks = read;
+    return read;
+  }
+
+  private async buildView(): Promise<BearingsView> {
+    const [settings, state] = await Promise.all([this.deps.settings.read(), this.deps.source.state()]);
+    const sessions = new Map([...state.sessions, ...state.archived.sessions].map((s) => [s.id, s]));
+    const archived = new Set(state.archived.sessions.map((s) => s.id));
+    // A deleted session's moments went with it: they are read again.
+    const recent = await this.recentMoments(sessions);
+    const rows: BearingsMomentRow[] = recent
+      .flatMap(({ sessionId, record }) => {
+        const session = sessions.get(sessionId);
+        if (!session) return [];
+        return record.moments.map((m) => ({ id: m.id, sessionId, title: session.title, projectId: projectOfSession(session), kind: m.kind, text: m.text, quote: m.quote, at: m.at, ref: m.ref, archived: archived.has(sessionId) }));
+      })
+      .sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1))
+      .slice(0, BEARINGS_MOMENTS_SHOWN);
+    return { status: await this.status(settings, state), moments: rows, spend: await this.spendSummary() };
+  }
+
+  private async status(settings: BearingsSettings, state: WorkspaceState): Promise<BearingsStatus> {
+    const marks = await this.momentMarks();
+    const keptOff = this.deps.source.keptOff();
+    const owed = settings.on && settings.since !== null ? owedSessions({ sessions: [...state.sessions, ...state.archived.sessions], links: state.links, marks, since: settings.since, includeImported: settings.includeImported, keptOff, now: this.deps.now(), quietMs: settings.limits.quietMinutes * 60_000 }) : { due: [], pending: [] };
+    const onAt = settings.onAt ?? Infinity;
+    return {
+      on: settings.on,
+      since: settings.since,
+      includeImported: settings.includeImported,
+      backfilling: settings.since !== null && settings.since < onAt && owed.pending.some((p) => p.activity < onAt),
+      waiting: owed.pending.length,
+      reading: this.running !== null,
+      lastRead: this.lastRead,
+      lastChecked: this.lastChecked,
+      paused: owed.pending.length > 0 ? this.paused : null,
+      lastFailure: this.lastFailure,
+      reader: await this.reader(settings),
+      keptOffNote: keptOff.length > 0 ? KEPT_OFF_NOTE : null,
+      settings: { reading: settings.reading, placing: settings.placing, limits: settings.limits },
+    };
+  }
+
+  /** Who reads, and on what; or why nobody can. */
+  private async reader(settings: BearingsSettings): Promise<SideAskChoice> {
+    const [available, presets] = await Promise.all([this.deps.source.available(), this.deps.source.presets()]);
+    const choice = chooseSideAsk(settings.reading, presets, available.filter((a) => this.deps.sideAsks[a]), 'read');
+    // An agent this computer has that has no side ask at all (Codex's always refuses) still names why.
+    if (choice.agent === null && available.includes('codex') && !this.deps.sideAsks.claude && !this.deps.sideAsks.opencode) return { agent: null, reason: `Bearings reads with Claude or OpenCode, and this computer has only Codex. ${CODEX_LEFT_OUT}` };
+    return choice;
+  }
+
+  // ---- the tally -------------------------------------------------------------------------------
+
+  private async spendRows() {
+    const today = this.dayOf(this.deps.now());
+    if (this.spend?.at === today) return this.spend.rows;
+    const gen = this.spendGen;
+    const from = lastDays(this.deps.now(), SPEND_DAYS_KEPT, this.dayOf).at(-1)!;
+    await this.deps.db.deleteSpendBefore(from);
+    const rows = (await this.deps.db.listSpend(from)).map(spendRowOf);
+    // An ask counted meanwhile is not in these rows: they are used once, never kept.
+    if (gen === this.spendGen) this.spend = { rows, at: today };
+    return rows;
+  }
+
+  private async spendSummary(): Promise<SpendSummary> {
+    return spendSummary(await this.spendRows(), this.deps.now(), this.dayOf);
+  }
+
+  /** One ask, counted in today's row for its kind, agent and model. */
+  private async spent(ask: AskSpent): Promise<void> {
+    const day = this.dayOf(this.deps.now());
+    await this.spendRows();
+    await this.deps.db.transaction(async (tx) => {
+      const rows = await tx.listSpend(day);
+      const row = rows.find((r) => r.day === day && r.kind === ask.kind && r.agent === ask.agent && r.model === ask.model) ?? null;
+      await tx.putSpend(addAsk(row === null ? null : spendRowOf(row), day, ask));
+    });
+    this.spendGen += 1;
+    this.spend = null;
+    this.changed();
+  }
+
+  /** Before each ask: Stop, the day's limit, then the plan's hold-back. */
+  private async gate(agent: Agent, settings: BearingsSettings): Promise<string | null> {
+    if (this.stopAsked || this.closed) return 'Stopped.';
+    const now = this.deps.now();
+    const used = asksOn(await this.spendRows(), this.dayOf(now));
+    const limit = settings.limits.asksADay;
+    if (used >= limit) {
+      this.paused = { kind: 'day-limit', used, limit, text: `Paused until tomorrow: ${used} of ${limit} asks used.` };
+      this.wake('day', this.nextDay(now));
+      return this.paused.text;
+    }
+    const window = tightestWindow(this.deps.source.planUsage()[agent], now);
+    const holdBack = settings.limits.holdBackPercent;
+    if (window && (window.reached || (window.usedPercent ?? 0) >= holdBack)) {
+      const percent = window.usedPercent;
+      this.paused = { kind: 'plan', agent, percent, holdBack, text: `Held back: ${AGENT_LABEL[agent]}'s ${window.label} window is ${window.reached ? 'used up' : `${Math.round(percent ?? 0)}% used`}, past the ${holdBack}% Bearings stops at.` };
+      if (window.resetsAt !== null) this.wake('plan', window.resetsAt);
+      return this.paused.text;
+    }
+    this.paused = null;
+    return null;
+  }
+
+  // ---- passes ----------------------------------------------------------------------------------
+
+  /** Reads everything owed now. One pass at a time: asked while one runs, another follows it. */
+  pass(): Promise<void> {
+    if (this.closed) return Promise.resolve();
+    if (this.running) {
+      this.again = true;
+      return this.running;
+    }
+    this.stopAsked = false;
+    this.running = (async () => {
+      try {
+        // Asked again while one ran: another follows, unless this one failed or was held back (tried again only by the next wake or Refresh).
+        let ended = false;
+        do {
+          this.again = false;
+          ended = await this.passOnce();
+        } while (this.again && !ended && !this.closed && !this.stopAsked);
+      } catch (error) {
+        console.error(`[kestrel] ${PASS_FAILED} (${error instanceof Error ? error.name : typeof error}).`);
+      } finally {
+        this.running = null;
+        this.changed();
+      }
+    })();
+    this.changed();
+    return this.running;
+  }
+
+  /** One pass; true when it ended on a failed ask or was held back. */
+  private async passOnce(): Promise<boolean> {
+    const settings = await this.deps.settings.read();
+    if (!settings.on) return false;
+    const choice = await this.reader(settings);
+    if (choice.agent === null) return false;
+    const ask = this.deps.sideAsks[choice.agent]!;
+    let report: PassReport;
+    try {
+      report = await bearingsPass({
+        db: this.deps.db,
+        settings,
+        state: () => this.deps.source.state(),
+        messages: (id) => this.deps.source.messages(id),
+        ask,
+        model: choice.model,
+        keptOff: this.deps.source.keptOff(),
+        projectName: (p) => this.deps.source.projectName(p),
+        now: this.deps.now,
+        gate: () => this.gate(choice.agent, settings),
+        spent: (a) => this.spent(a),
+        stored: () => this.momentsChanged(),
+        stopped: () => this.stopAsked || this.closed,
+        ...(this.deps.timeoutMs ? { timeoutMs: this.deps.timeoutMs } : {}),
+      });
+    } finally {
+      this.momentsChanged();
+    }
+    if (report.held === null) this.paused = null;
+    const at = this.deps.now();
+    if (report.asks > 0) this.lastRead = { at, sessions: report.sessions, moments: report.moments, asks: report.asks };
+    // Looked and found nothing to ask about: said apart, so the last pass that read something stays what Settings shows.
+    this.lastChecked = report.asks === 0 && report.held === null && report.failure === null ? at : null;
+    if (report.failure) {
+      const state = await this.deps.source.state();
+      const title = [...state.sessions, ...state.archived.sessions].find((s) => s.id === report.failure!.sessionId)?.title ?? '';
+      this.lastFailure = { at: this.deps.now(), agent: choice.agent, reason: report.failure.reason, sessionId: report.failure.sessionId, title };
+    }
+    return report.failure !== null || report.held !== null;
+  }
+
+  /** One wake for a reason (a session's quiet minutes, tomorrow, a plan window's reset), replacing that reason's earlier one. */
+  private wake(reason: string, when: number): void {
+    this.wakes.get(reason)?.();
+    this.wakes.set(
+      reason,
+      this.deps.scheduler.at(when, () => {
+        this.wakes.delete(reason);
+        void this.pass();
+      }),
+    );
+  }
+
+  /** A turn of this computer's session ended: read it once it has been quiet for the quiet minutes. */
+  async turnEnded(sessionId: string): Promise<void> {
+    if (this.closed) return;
+    const settings = await this.deps.settings.read();
+    this.changed();
+    if (!settings.on) return;
+    this.wake(`session|${sessionId}`, this.deps.now() + settings.limits.quietMinutes * 60_000);
+  }
+
+  // ---- what the user does ----------------------------------------------------------------------
+
+  /** Switched on (with an optional backfill, as the first look offers) or off. */
+  async setOn(on: boolean, backfill?: { choice: BackfillChoice; includeImported: boolean }): Promise<void> {
+    const before = await this.deps.settings.read();
+    const now = this.deps.now();
+    if (!on) {
+      await this.deps.settings.write({ ...before, on: false });
+      this.stopAsked = true;
+      this.cancelWakes();
+      this.changed();
+      return;
+    }
+    const since = backfill ? sinceOf(backfill.choice, now) : now;
+    await this.deps.settings.write({ ...before, on: true, since: before.on && before.since !== null ? Math.min(before.since, since) : since, onAt: before.on && before.onAt !== null ? before.onAt : now, includeImported: backfill?.includeImported ?? before.includeImported });
+    this.changed();
+    void this.pass();
+  }
+
+  /** "Read earlier sessions": the scope moves back, newest first, within the day's limit. Refused while off. */
+  async backfill(choice: BackfillChoice, includeImported: boolean): Promise<void> {
+    const before = await this.deps.settings.read();
+    if (!before.on || before.since === null) throw new BearingsRefused('Bearings is off: switch it on first.');
+    await this.deps.settings.write({ ...before, since: Math.min(before.since, sinceOf(choice, this.deps.now())), includeImported: before.includeImported || includeImported });
+    this.changed();
+    void this.pass();
+  }
+
+  /** Stop: the scope goes back to now, imported sessions are left out again, and the pass under way ends after its ask. */
+  async stop(): Promise<void> {
+    const before = await this.deps.settings.read();
+    await this.deps.settings.write({ ...before, since: before.on ? this.deps.now() : before.since, includeImported: false });
+    this.stopAsked = this.running !== null;
+    this.changed();
+  }
+
+  /** Refresh: everything owed, now. */
+  async refresh(): Promise<void> {
+    const settings = await this.deps.settings.read();
+    if (!settings.on) throw new BearingsRefused('Bearings is off: switch it on first.');
+    void this.pass();
+  }
+
+  /** The reading model and the numbers. A preset that does not exist, or one on Codex, is refused with the reason; a limit out of range too. */
+  async setSettings(change: { reading?: unknown; placing?: unknown; limits?: unknown }): Promise<void> {
+    const before = await this.deps.settings.read();
+    const presets = await this.deps.source.presets();
+    const presetOf = (value: unknown, what: string): string | null => {
+      if (value === null) return null;
+      const preset = typeof value === 'string' ? presets.find((p) => p.id === value) : undefined;
+      if (!preset) throw new BearingsRefused(`There is no model preset with that id for ${what}.`);
+      if (preset.agent === 'codex') throw new BearingsRefused(CODEX_LEFT_OUT);
+      return preset.id;
+    };
+    const reading = change.reading === undefined ? before.reading : presetOf(change.reading, 'reading');
+    const placing = change.placing === undefined ? before.placing : presetOf(change.placing, 'placing and summarising');
+    let limits = before.limits;
+    if (change.limits !== undefined) {
+      const checked = checkBearingsLimits(change.limits, before.limits);
+      if (!checked.ok) throw new BearingsRefused(checked.reason);
+      limits = checked.limits;
+    }
+    await this.deps.settings.write({ ...before, reading, placing, limits });
+    this.changed();
+  }
+
+  /** What a backfill as far back as `choice` would read: sessions, about how many asks, and the imported sessions in that range. */
+  async backfillCount(choice: BackfillChoice, includeImported: boolean): Promise<BackfillCount> {
+    const settings = await this.deps.settings.read();
+    const state = await this.deps.source.state();
+    const since = sinceOf(choice, this.deps.now());
+    const marks = new Map((await this.deps.db.listMomentMarks()).map((m) => [m.sessionId, m]));
+    const all = [...state.sessions, ...state.archived.sessions];
+    const inRange = (ids: { id: string }[]) => new Set(ids.map((s) => s.id));
+    const pick = (include: boolean) => readableSessions({ sessions: all, links: state.links, keptOff: this.deps.source.keptOff(), includeImported: include }).filter((s) => activityAt(s) >= since && hasNew(s, marks));
+    const sessions = pick(includeImported);
+    const without = inRange(pick(false));
+    let asks = 0;
+    for (const s of sessions) {
+      const messages = (await this.deps.source.messages(s.id)) ?? [];
+      const mark = marks.get(s.id)?.mark ?? null;
+      const from = mark === null ? firstInScope(messages, since) : firstPastMark(messages, mark);
+      asks += readingPlan(messages, from, { project: '', session: s.id, tags: [], workstream: null }, { chars: settings.limits.charsAnAsk, asks: Number.MAX_SAFE_INTEGER }).spans.length;
+    }
+    const imported = pick(true).filter((s) => !without.has(s.id)).length;
+    return { sessions: sessions.length, asks, imported };
+  }
+
+  private cancelWakes(): void {
+    for (const cancel of this.wakes.values()) cancel();
+    this.wakes.clear();
+  }
+
+  /** Whether a pass is running (`Settles`). */
+  busy(): boolean {
+    return this.running !== null;
+  }
+
+  describe(): string {
+    return `bearings (${this.running ? 'a pass running' : 'idle'})`;
+  }
+
+  /** Waits for the pass under way. */
+  async settled(): Promise<void> {
+    while (this.running) await this.running;
+  }
+
+  close(): void {
+    this.closed = true;
+    this.cancelWakes();
+    this.unsubscribe();
+    // The pass under way ends after its ask (`stopped`); a test's `quiesce()` waits for it until then.
+    void this.settled().then(this.unregister);
+    this.listeners.clear();
+  }
+}
