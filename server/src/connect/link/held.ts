@@ -18,6 +18,7 @@ import { Refused } from '../../refused.ts';
 import type { ContextShown, SessionRuntime } from '../../runtime.ts';
 import type { ContextUsage } from '../../shared/context-usage.ts';
 import type { Attachment } from '../../shared/attachments.ts';
+import { sniffImage } from '../../attachments/naming.ts';
 import type { ConnectHeld } from '../../shared/connect.ts';
 import { projectOfSession } from '../../shared/project-groups.ts';
 import { awaitsContinuing, sendOrder } from '../../shared/imported-sessions.ts';
@@ -45,6 +46,8 @@ const DELIVERIES_KEPT = 50;
 const TAKEN_KEPT = 500;
 /** Stands for "no project" in the kept-off list and in tags. */
 export const NO_PROJECT = 'none';
+
+const attachmentLabel = (deskId: string, sessionId: string, id: string): string => `attachment|${deskId}|${sessionId}|${id}`;
 
 /** What the user chose (Settings → Connections → Kestrel Connect). */
 export interface HeldPrefs {
@@ -542,6 +545,30 @@ export class HeldConversations {
     return { project, chunks, files, stamp: activity(session), count: messages.length, ...(settings !== undefined ? { settings } : {}) };
   }
 
+  /** Read an attachment published by another desk. Its upload settings govern which records exist. */
+  async readAttachment(deskId: string, sessionId: string, attachmentId: string): Promise<{ type: string; bytes: Buffer } | null> {
+    const api = this.deps.api();
+    const key = this.deps.key();
+    if (!api || !key) return null;
+    const id = tagOf(key.idKey, attachmentLabel(deskId, sessionId, attachmentId));
+    const session = tagOf(key.idKey, `session|${deskId}|${sessionId}`);
+    try {
+      const records = await api.readRecords([id]);
+      if (!this.deps.api() || !this.deps.key()?.idKey.equals(key.idKey)) return null;
+      const record = records.find((r) => r.id === id && r.session === session);
+      if (!record?.body) return null;
+      const value = openRecord(this.deps.keyFor(record.generation), record.body, 'record', id, record.generation) as Record<string, unknown> | null;
+      if (value?.v !== 1 || value.kind !== 'attachment' || value.sessionId !== sessionId || value.id !== attachmentId || typeof value.data !== 'string') return null;
+      if (value.data.length > 4 * Math.ceil(HELD_FILE_MAX_BYTES / 3)) return null;
+      const bytes = Buffer.from(value.data, 'base64');
+      if (bytes.length > HELD_FILE_MAX_BYTES || bytes.toString('base64') !== value.data) return null;
+      return { type: sniffImage(bytes) ?? 'application/octet-stream', bytes };
+    } catch {
+      // An unavailable service or a record this account cannot open leaves the live route's failure in place.
+      return null;
+    }
+  }
+
   private async uploadFiles(api: HeldApi, key: ReadyKey, deskId: string, session: SessionView, messages: readonly ChatMessage[], sent: readonly string[], sessionTag: string, project: string, tag: (label: string) => string): Promise<string[]> {
     const sessionId = session.id;
     const { attachments, images } = filesOf(messages);
@@ -552,7 +579,7 @@ export class HeldConversations {
       return this.deps.prefs().attachments;
     };
     for (const a of attachments) {
-      const id = tag(`attachment|${deskId}|${sessionId}|${a.id}`);
+      const id = tag(attachmentLabel(deskId, sessionId, a.id));
       if (sent.includes(id)) {
         out.push(id);
         continue;

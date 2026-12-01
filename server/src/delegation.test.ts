@@ -477,13 +477,18 @@ describe('hearing back from children', () => {
     let kidId = '';
     w.agents.script = async (turn) => {
       if (turn.text === 'assign') await turn.options.tools.delegate({ tasks: [{ project: 'repoB', brief: 'Child B', completion: 'record' }] });
+      if (turn.text.startsWith('Child B')) turn.emit({ type: 'message', id: 'record-result', text: '**Ready.**', delta: '**Ready.**', done: true });
       if (turn.text.includes('Push the branch')) turn.emit({ type: 'message', id: 'push-result', text: 'Pushed abc123.', delta: 'Pushed abc123.', done: true });
       if (turn.text === 'ask again') await turn.options.tools.askSession({ session: kidId, message: 'Push the branch', completion: 'record' });
     };
     const parent = await w.runtime.start({ agent: 'claude', projectId: w.a.id, prompt: 'assign', permission: 'auto' });
     await w.settle();
     kidId = (await w.children(parent.id))[0]!.session.id;
-    expect((await w.workspace.storedDetail(parent.id))?.recordedReports).toEqual([expect.stringContaining('Your delegated session')]);
+    const recorded = await w.workspace.storedDetail(parent.id);
+    expect(recorded?.recordedReports).toEqual([expect.stringContaining('Its last message: **Ready.**')]);
+    expect(recorded?.messages.filter((m) => m.delegationReport).map((m) => m.delegationReport)).toEqual([
+      { sessionId: kidId, title: 'Child B', markdown: '**Ready.**' },
+    ]);
     expect(w.runtime.recordOf(parent.id)?.inbox).toEqual([]);
     expect(w.agents.turns.filter((t) => t.text.includes('Your delegated session'))).toHaveLength(0);
 
@@ -549,18 +554,36 @@ describe('hearing back from children', () => {
       if (turn.text === 'both') {
         await turn.options.tools.delegate({ tasks: [{ project: 'repoA', brief: 'Child A' }, { project: 'repoB', brief: 'Child B' }] });
         await gate; // the orchestrator is still busy when the children finish
-      } else if (turn.text.startsWith('Child')) writeFile(turn);
+      } else if (turn.text.startsWith('Child')) {
+        writeFile(turn);
+        const text = turn.text.startsWith('Child A') ? '# First result' : `# Second result\n${'x'.repeat(REPORT_MAX)}`;
+        turn.emit({ type: 'message', id: 'result', text, delta: text, done: true });
+      }
     };
     const parent = await w.runtime.start({ agent: 'claude', projectId: w.a.id, prompt: 'both', permission: 'auto' });
     await until(async () => (await w.children(parent.id)).length === 2 && w.agents.starts.filter((s) => s.prompt.startsWith('Child')).length === 2);
     for (const k of await w.children(parent.id)) await until(async () => (await w.session(k.session.id)).state === 'done');
     expect(w.agents.turns.filter((t) => t.text.startsWith('[Kestrel]'))).toHaveLength(0);
     expect(w.runtime.recordOf(parent.id)!.inbox).toHaveLength(2);
+    const notice = '[Kestrel] More work is available.';
+    await w.runtime.queueNews(await w.session(parent.id), notice);
     release();
     await w.settle();
     const wakes = w.agents.turns.filter((t) => t.text.startsWith('[Kestrel]'));
     expect(wakes).toHaveLength(1);
-    expect(wakes[0]!.text.split('\n')).toHaveLength(2);
+    expect(wakes[0]!.text.match(/\[Kestrel\] Your delegated session/g)).toHaveLength(2);
+    expect(wakes[0]!.text).toContain('Its last message: # First result');
+    expect(wakes[0]!.text).toContain('Its last message: # Second result');
+    expect(wakes[0]!.text).toContain('[Cut here at 6000 characters.');
+    expect(wakes[0]!.text).toContain(notice);
+    const messages = w.runtime.recordOf(parent.id)!.messages;
+    expect(messages.filter((m) => m.text === notice)).toHaveLength(1);
+    const reports = messages.flatMap((m) => m.delegationReport ? [m.delegationReport] : []).sort((a, b) => a.title.localeCompare(b.title));
+    expect(reports).toEqual([
+      expect.objectContaining({ title: 'Child A', markdown: '# First result' }),
+      expect.objectContaining({ title: 'Child B', markdown: `# Second result\n${'x'.repeat(REPORT_MAX)}`.slice(0, REPORT_MAX), truncated: true }),
+    ]);
+    expect(messages.some((m) => m.text.includes('# First result') || m.text.includes('# Second result'))).toBe(false);
     expect(wakes[0]!.text).toContain('Child A');
     expect(wakes[0]!.text).toContain('Child B');
   });
@@ -695,7 +718,8 @@ describe('the standing instruction and the connected check', () => {
     expect(text).toMatch(/Any git repository on this computer can become a project/);
     // Which one to use goes by who carries on, not by how many projects: asked to delegate, an agent delegates, even to one project.
     expect(text).toMatch(/mcp__kestrel__delegate`\(tasks, name\?, objective\?\): work for ONE OR MORE sessions/);
-    expect(text).toMatch(/whenever the user asks you to delegate, even to a single project/);
+    expect(text).toMatch(/when the user asks you to delegate/);
+    expect(text).toContain('Handle straightforward changes and quick verification in the current session.');
     expect(text).toMatch(/mcp__kestrel__handoff`\(project, summary\): the whole task MOVES to another project/);
     expect(text).toMatch(/you will not hear back/);
     // Where a change is made: outside every project, the session edits it; inside another project, it delegates.

@@ -92,7 +92,7 @@ export const ROLE_MODES = ['auto', 'ask', 'off'] as const;
 export type RoleMode = (typeof ROLE_MODES)[number];
 export const ROLE_MODE_LABEL: Record<RoleMode, string> = { auto: 'Route automatically', ask: 'Ask me first', off: 'Off' };
 /** The second line under each: what it does, in a few words. */
-export const ROLE_MODE_DETAIL: Record<RoleMode, string> = { auto: 'No prompt in Auto or Bypass', ask: 'Always shows a card to approve', off: 'Keeps the list, sends nothing' };
+export const ROLE_MODE_DETAIL: Record<RoleMode, string> = { auto: 'No prompt in Auto or Bypass', ask: 'Choose a model or continue here', off: 'Keeps the list, sends nothing' };
 export const modeOfRole = (who: WhoDoesWhat, role: Role): RoleMode => who.modes?.[role] ?? 'auto';
 
 export const NOBODY: WhoDoesWhat = { presets: [], roles: { design: null, build: null, review: null }, reviewers: [], modes: { design: 'auto', build: 'auto', review: 'auto' }, fallbacks: { design: [], build: [] }, whenUnavailable: 'ask', orchestrate: null, orchestrators: [], reviewOffer: true, instruction: '' };

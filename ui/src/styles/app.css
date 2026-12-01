@@ -908,7 +908,8 @@ body { background: light-dark(#fafbf9, #171a19); }
 /* Questions: each choice is a row with its meaning under it. */
 .kestrel .choice-list { display: grid; gap: 4px; margin-top: 10px; }
 .kestrel .choice-row { display: flex; align-items: flex-start; gap: 9px; width: 100%; box-sizing: border-box; padding: 7px 10px; background: var(--s-paper); border: 1px solid var(--s-line); border-radius: 6px; font: inherit; color: var(--s-ink); text-align: left; cursor: pointer; }
-.kestrel .choice-row:hover, .kestrel .choice-row:focus-visible { border-color: var(--s-muted); outline: 0; }
+.kestrel .choice-row:disabled { opacity: .45; cursor: default; }
+.kestrel .choice-row:not(:disabled):hover, .kestrel .choice-row:focus-visible { border-color: var(--s-muted); outline: 0; }
 .kestrel .choice-row.picked { border-color: var(--s-ink); }
 .kestrel .choice-mark { display: inline-grid; place-items: center; width: 14px; height: 14px; margin-top: 1px; flex: none; box-sizing: border-box; border: 1px solid var(--s-muted); border-radius: 4px; }
 .kestrel .choice-list.single .choice-mark { border-radius: 50%; }

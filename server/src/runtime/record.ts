@@ -1,5 +1,6 @@
 // The in-memory record of one live session, and the small pure helpers around it.
 import type { McpServerState } from '../shared/mcp-servers.ts';
+import type { InboxNews } from '../shared/delegation-report.ts';
 import type { Guest, Review } from '../shared/worktree-guests.ts';
 import type { RoleRun } from '../shared/who-does-what.ts';
 import type { UserSaid } from '../shared/user-said.ts';
@@ -33,11 +34,11 @@ export interface Live {
   usage: SessionUsage | null;
   pendingInput: Set<string>;
   /** Approval cards raised by Kestrel itself (delegate, spawn); resolved with the user's choice. */
-  kestrelRequests: Map<string, (approved: boolean) => void>;
+  kestrelRequests: Map<string, (choice: string | null) => void>;
   /** Kestrel's own cards kept over a restart, whose stored step takes the answer (runtime/steps.ts): they stay open when a turn ends. */
   keptSteps: Set<string>;
   /** Messages for this session from other sessions, delivered with its next turn. */
-  inbox: string[];
+  inbox: InboxNews[];
   /** The sessions whose news waits in the inbox, or was sent as a turn of its own (a review's findings). Not stored. */
   newsFrom: string[];
   /** The sessions whose news the turn now running (or last run) was given: what a next step it leaves is about. Not stored. */

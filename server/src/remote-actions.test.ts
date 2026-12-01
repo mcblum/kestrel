@@ -64,6 +64,7 @@ describe('a session route as an operation of the list', () => {
     ['document?path=README.md', 'session.document', { sessionId: 's1', path: 'README.md' }],
     ['document-place?path=README.md', 'session.documentPlace', { sessionId: 's1', path: 'README.md' }],
     ['raw?path=shot.png', 'session.raw', { sessionId: 's1', path: 'shot.png' }],
+    ['attachments/a1', 'attachment.read', { sessionId: 's1', attachmentId: 'a1' }],
     ['review', 'session.reviewOf', { sessionId: 's1' }],
     ['commands/c1/output', 'command.output', { sessionId: 's1', commandId: 'c1' }],
   ])('GET %s asks %s', async (path, op, args) => {

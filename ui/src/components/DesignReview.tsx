@@ -7,6 +7,7 @@ import type { Suggestion } from '@kestrel/server/suggestions';
 import { DESIGN_ANSWER } from '@kestrel/server/design-review';
 import { designCardView } from '../designCard.ts';
 import { openSession } from '../route.ts';
+import { useCardSubmission } from '../store.ts';
 import { suggestionActions } from '../suggestionsApi.ts';
 import { DesignReviewCard, type DesignAnswer } from './DesignReviewCard.tsx';
 import { SuggestionLine } from './SuggestionCard.tsx';
@@ -15,6 +16,7 @@ import { useBlobUrls, type PictureRef } from './useBlobUrl.ts';
 const NO_PICTURES: PictureRef[] = [];
 
 export const DesignReview = memo(function DesignReview({ sessionId, suggestion }: { sessionId: string; suggestion: Suggestion }) {
+  const submission = useCardSubmission(sessionId, 'suggestion', suggestion.id);
   const view = useMemo(() => designCardView(suggestion), [suggestion]);
   const urls = useBlobUrls(view?.pictures ?? NO_PICTURES);
   if (!view) return <SuggestionLine sessionId={sessionId} suggestion={suggestion} />;
@@ -37,6 +39,7 @@ export const DesignReview = memo(function DesignReview({ sessionId, suggestion }
       {...(view.passes ? { passes: view.passes } : {})}
       canApprove={view.canApprove}
       {...(view.answer ? { answer: view.answer } : {})}
+      {...(submission ? { submissionStatus: submission.sent ? 'Sent' : 'Sending…' } : {})}
       onAnswer={answer}
       openDesigner={() => openSession(view.designerId)}
     />

@@ -26,11 +26,12 @@ interface Props {
   variant?: 'explicit' | 'plain';
   /** The option being sent: its button says so and every button waits. */
   pendingId?: string | null;
+  disabled?: boolean;
 }
 
-export function CardOptions({ card, onPick, variant = 'explicit', pendingId = null }: Props) {
+export function CardOptions({ card, onPick, variant = 'explicit', pendingId = null, disabled = false }: Props) {
   const primary = variant === 'explicit' ? card.options.find((o) => o.role === 'allow')?.id : undefined;
-  const waiting = pendingId !== null;
+  const waiting = disabled || pendingId !== null;
   return (
     <div className={`decision-options${variant === 'explicit' ? ' explicit' : ''}`}>
       {card.options.map((o) => (

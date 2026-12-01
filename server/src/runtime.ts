@@ -134,6 +134,7 @@ import { SavedActionsPrefs } from './saved-actions/prefs.ts';
 import { ProjectScriptsPrefs } from './project-scripts/prefs.ts';
 import { runArchive, type ScriptsHost } from './runtime/project-scripts.ts';
 import { scriptFailure, type ScriptOutcome } from './shared/project-scripts.ts';
+import type { ReportCard } from './shared/delegation-report.ts';
 import { clock, isWorking, lastAgentTextOf, noteFromText, type Live } from './runtime/record.ts';
 import { inReplay, WaitingSteps } from './runtime/steps.ts';
 import { SessionWorktrees } from './runtime/session-worktrees.ts';
@@ -1013,20 +1014,26 @@ export class SessionRuntime implements McpSessions {
    * with the conversation, so a restart does not lose it; a session not opened in this server
    * run is loaded for it. Null when the session never got an agent, so there is no one to tell.
    */
-  async queueNews(session: Session, text: string, fromId?: string): Promise<Live | null> {
+  async queueNews(session: Session, text: string, fromId?: string, card?: ReportCard): Promise<Live | null> {
     const rec = await this.recordFor(session);
     if (!rec) return null;
-    rec.inbox = [...rec.inbox, text];
+    rec.inbox = [...rec.inbox, card ? { text } : text];
     if (fromId) rec.newsFrom.push(fromId);
-    this.upkeep.schedulePersist(session.id, rec);
+    if (card) this.showReport(session.id, rec, card);
+    else this.upkeep.schedulePersist(session.id, rec);
     return rec;
   }
 
-  async recordCompletion(session: Session, text: string): Promise<void> {
+  async recordCompletion(session: Session, text: string, card?: ReportCard): Promise<void> {
     const rec = await this.recordFor(session);
     if (!rec) return;
     rec.recordedReports.push(text);
+    if (card) this.showReport(session.id, rec, card);
     await this.upkeep.persist(session.id, rec);
+  }
+
+  private showReport(id: string, rec: Live, card: ReportCard): void {
+    this.apply(id, rec, { type: 'notice', id: `notice-${randomUUID()}`, text: card.metadata, level: 'info', delegationReport: card.report });
   }
 
   /** Who asked this session for work and has not been told: each is told once, so the list empties. */
@@ -1880,11 +1887,15 @@ export class SessionRuntime implements McpSessions {
    * given instead of a card (runtime/steps.ts).
    */
   async requestApproval(sessionId: string, request: InputRequest): Promise<boolean> {
+    return await this.requestChoice(sessionId, request) === 'allow';
+  }
+
+  async requestChoice(sessionId: string, request: InputRequest): Promise<string | null> {
     const rec = this.records.get(sessionId);
-    if (!rec && !inReplay()) return false;
+    if (!rec && !inReplay()) return null;
     const given = await this.steps.beforeCard(sessionId, { requestId: request.id, tool: request.tool, title: request.title, detail: request.detail });
     if (given !== null) return given;
-    if (!rec) return false;
+    if (!rec) return null;
     return new Promise((resolve) => {
       rec.kestrelRequests.set(request.id, resolve);
       this.host.onEvent(sessionId, rec, { type: 'needs-input', request: { ...request, kestrel: true } });

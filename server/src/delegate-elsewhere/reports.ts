@@ -5,6 +5,7 @@
 // once that computer answered. One that could not be sent stays and is sent again when that computer can next be
 // asked: when Kestrel Connect's link comes up, when heads from that computer are read (it is awake), at start, and
 // with the next report. Never on a timer. That computer delivers each report id once, so sending again is safe.
+import type { ReportBody } from '../shared/delegation-report.ts';
 import { randomUUID } from 'node:crypto';
 import type { Workspace } from '../workspace.ts';
 import { withHeld, withoutHeld, type HeldReport, type ReportAs } from '../shared/delegate-elsewhere.ts';
@@ -51,8 +52,8 @@ export class ElsewhereReports {
   }
 
   /** Holds a report about `fromId` for a session on another computer, then tries to send every held report. */
-  async send(fromId: string, to: ReportTo, text: string, design: readonly DesignResult[] = [], record = false): Promise<void> {
-    const report: HeldReport = { id: randomUUID(), fromId, toId: to.sessionId, machine: to.machine, as: to.as, text, ...(record ? { completion: 'record' } : {}), at: (this.deps.now ?? Date.now)(), ...(design.length ? { design: [...design] } : {}) };
+  async send(fromId: string, to: ReportTo, text: string, design: readonly DesignResult[] = [], record = false, reportBody?: ReportBody): Promise<void> {
+    const report: HeldReport = { id: randomUUID(), fromId, toId: to.sessionId, machine: to.machine, as: to.as, text, ...(reportBody ? { reportBody } : {}), ...(record ? { completion: 'record' } : {}), at: (this.deps.now ?? Date.now)(), ...(design.length ? { design: [...design] } : {}) };
     await this.deps.workspace.updateElsewhere((r) => withHeld(r, report));
     await this.flush();
   }
@@ -115,7 +116,12 @@ export class ElsewhereReports {
         asleep.add(report.machine.id);
         continue;
       }
-      const answer = await port.ask(report.machine.id, 'session.report', { reportId: report.id, fromId: report.fromId, toId: report.toId, as: report.as, text: report.text, ...(report.completion ? { completion: report.completion } : {}), ...(carried ? carried : {}) });
+      const args = { reportId: report.id, fromId: report.fromId, toId: report.toId, as: report.as, text: report.text, ...(report.completion ? { completion: report.completion } : {}), ...(carried ? carried : {}) };
+      let answer = await port.ask(report.machine.id, 'session.report', report.reportBody ? { ...args, reportBody: report.reportBody } : args);
+      // Older computers reject unknown request fields before delivering anything.
+      if (report.reportBody && !answer.ok && answer.reason === 'session.report takes no reportBody.') {
+        answer = await port.ask(report.machine.id, 'session.report', args);
+      }
       // Not reached: kept for the next try, and nothing more is sent to that computer now.
       if (!answer.ok && !answer.reached) {
         asleep.add(report.machine.id);

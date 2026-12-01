@@ -7,6 +7,7 @@
 // Everything decided here is pure: which computer a name means, what the caller's worktree needs before the start,
 // the records both computers keep, the lines the agents read and every refusal's words. The carriers
 // (server/src/delegate-elsewhere/) only read facts from git and the account and carry the step out.
+import { readReportBody, type ReportBody } from './delegation-report.ts';
 import { DESIGN_RESULTS_MAX, sanitizeDesignResult, type DesignResult } from './design-review.ts';
 import type { Link, SessionState } from '../model.ts';
 import type { Machine } from './machines.ts';
@@ -237,6 +238,7 @@ export interface ExpectElsewhere {
 
 /** A report held for a session on another computer until that computer answered. */
 export interface HeldReport {
+  reportBody?: ReportBody;
   completion?: import('./turn-reports.ts').CompletionMode;
   id: string;
   /** The session the report is about (here). */
@@ -321,7 +323,10 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     const as = REPORT_AS.find((x) => x === o.as);
     if (!id || !fromId || !toId || !machine || !as || typeof o.text !== 'string') return [];
     const design = (Array.isArray(o.design) ? o.design : []).map(sanitizeDesignResult).filter((d): d is DesignResult => d !== null).slice(0, DESIGN_RESULTS_MAX);
-    return [{ id, fromId, toId, machine, as, text: o.text.slice(0, REPORT_TEXT_MAX), ...(o.completion === 'record' ? { completion: 'record' as const } : {}), at: num(o.at), ...(design.length ? { design } : {}) }];
+    const text = o.text.slice(0, REPORT_TEXT_MAX);
+    const body = readReportBody(o.reportBody, o.text);
+    const reportBody = body && o.text.length > text.length ? { ...body, truncated: true } : body;
+    return [{ id, fromId, toId, machine, as, text, ...(reportBody ? { reportBody } : {}), ...(o.completion === 'record' ? { completion: 'record' as const } : {}), at: num(o.at), ...(design.length ? { design } : {}) }];
   });
   const delivered = (Array.isArray(r.delivered) ? r.delivered : []).filter((d): d is string => typeof d === 'string').slice(-DELIVERED_MAX);
   return { children: children.slice(-ELSEWHERE_MAX), parents: parents.slice(-ELSEWHERE_MAX), listeners: listeners.slice(-ELSEWHERE_MAX), expects: expects.slice(-ELSEWHERE_MAX), outbox: outbox.slice(-OUTBOX_MAX), delivered };

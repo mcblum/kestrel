@@ -494,7 +494,16 @@ export interface CompactedCard {
   cut?: true;
 }
 
+export interface DelegationReport {
+  sessionId: string;
+  title: string;
+  markdown: string;
+  truncated?: boolean;
+}
+
 export interface ChatMessage {
+  /** A child’s report. The notice text carries its delivery and worktree details. */
+  delegationReport?: DelegationReport;
   /** Present on real sessions; streaming updates replace the message with the same id. */
   id?: string;
   author: 'you' | 'agent';

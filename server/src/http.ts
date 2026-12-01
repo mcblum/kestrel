@@ -415,6 +415,8 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     if (elsewhere && !(method === 'GET' && parts.length === 3)) {
       const deps = remoteDeps();
       if (!deps) return send(req, res, 409, { error: remoteRefusal(elsewhere.machine.name) });
+      const held = options.connect?.held;
+      if (held && !elsewhere.archived) deps.heldAttachment = (machine, sessionId, attachmentId) => held.readAttachment(machine, sessionId, attachmentId);
       const answer = await remoteActionRoute(parts, method, () => readJson(req), elsewhere.session.id, elsewhere.machine, deps, url);
       return 'bytes' in answer ? sendBytes(req, res, answer.type, answer.bytes) : send(req, res, answer.status, answer.body);
     }

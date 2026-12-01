@@ -10,7 +10,7 @@
 // A button `menuOf` another (the review card's Always start reviews) is an item of that button's menu, opened by a caret
 // beside it (the app's one menu, ContextMenu), and one `choicesOf` another answers with that one's ticks. A card about a pull request the store already holds as merged
 // or closed is not drawn (shared/request-cards.ts); the server withdraws it. The x puts the card away at once
-// (the store's `putAway`), before the server answers, and is never refused. A card whose work carries on after
+// (the store's `putAway`), before the server answers. A card whose work carries on after
 // the answer (a move) leaves its line drawn as in progress until the work ends.
 import { memo, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Lightbulb, X } from 'lucide-react';
@@ -18,7 +18,7 @@ import type { ChatMessage } from '@kestrel/server/model';
 import { orderedButtons, shownSuggestion, tickedChoices, type Suggestion, type SuggestionButton } from '@kestrel/server/suggestions';
 import { cardSession, requestCardGone } from '@kestrel/server/request-cards';
 import { DESIGN_KIND } from '@kestrel/server/design-review';
-import { useApp } from '../store.ts';
+import { useApp, useCardSubmission } from '../store.ts';
 import { withTyped } from '@kestrel/server/tag-match';
 import { useKnownTags } from './SessionTags.tsx';
 import { SuggestionPicks } from './SuggestionPicks.tsx';
@@ -59,7 +59,8 @@ function SplitCaret({ button, items, disabled, onPick }: { button: SuggestionBut
 }
 
 function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestion: Suggestion; waiting: number }) {
-  const [busy, setBusy] = useState(false);
+  const submission = useCardSubmission(sessionId, 'suggestion', suggestion.id);
+  const busy = !!submission;
   // Each button's checkbox, by button id (and a choice of its group, by "button:choice"): as the server set it until the user changes it.
   const [ticked, setTicked] = useState<Record<string, boolean>>({});
   // What is chosen on a card with names to choose, and the text not yet made a chip: a draft, sent with the answer.
@@ -72,11 +73,6 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
   const [typing, setTyping] = useState('');
   /** What a button that takes the choice sends: the chips, and what was typed without Enter. */
   const picked = (button: string): readonly string[] | undefined => (picks?.buttons.includes(button) ? withTyped(chosen, typing, known) : undefined);
-  const run = async (work: () => Promise<unknown>) => {
-    setBusy(true);
-    await work();
-    setBusy(false);
-  };
   /** Drawn in another button's menu rather than as a button of its own (when that button is on the card). */
   const inMenu = (b: SuggestionButton) => !!b.menuOf && suggestion.buttons.some((o) => o.id === b.menuOf);
   /** The group of choices a button answers with, each as ticked now: its own, or the one of the button its `choicesOf` names. */
@@ -85,7 +81,7 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
     return owner?.toggles?.map((t) => ({ ...t, key: `${owner.id}:${t.id}`, on: ticked[`${owner.id}:${t.id}`] ?? t.checked }));
   };
   /** Answers with `id`, and the ticked choices of its group (a choice under another, such as Merge it when it is green, only with it). */
-  const press = (id: string, choices: Choice[] | undefined) => void run(() => suggestionActions.answer(sessionId, suggestion.id, id, picked(id), choices && tickedChoices(choices, (c) => c.on)));
+  const press = (id: string, choices: Choice[] | undefined) => void suggestionActions.answer(sessionId, suggestion.id, id, picked(id), choices && tickedChoices(choices, (c) => c.on));
   return (
     <div className="suggestion-card" role="group" aria-label={`Suggestion: ${suggestion.title}`}>
       <div className="suggestion-head">
@@ -96,10 +92,11 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
             +{waiting}
           </span>
         )}
-        <button type="button" className="suggestion-x" aria-label="Not now" title="Not now" onClick={() => void suggestionActions.dismiss(sessionId, suggestion.id)}>
+        <button type="button" className="suggestion-x" aria-label="Not now" title="Not now" disabled={busy} onClick={() => void suggestionActions.dismiss(sessionId, suggestion.id)}>
           <X aria-hidden />
         </button>
       </div>
+      {submission && <p className="suggestion-reason" role="status">{submission.sent ? 'Sent' : 'Sending…'}</p>}
       {suggestion.reason && <p className="suggestion-reason">{suggestion.reason}</p>}
       {/* What would be sent, whole (a ticket comment): read before it is allowed. */}
       {suggestion.detail && (

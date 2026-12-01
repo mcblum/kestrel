@@ -257,7 +257,7 @@ const LINK = { parentId: 'p1', parentTitle: 'Run the tests', computer: 'MacBook 
 
 describe('session.start for work delegated from another computer (worker-nodes.md section 11, Matt 2026-11-29)', () => {
   it('takes a link, the branch and commit, a role and a title from a desktop', () => {
-    const args = { projectId: 'p1', text: 'run the tests', startId: START, link: LINK, from: { branch: 'kestrel/run-tests', sha: SHA40 }, role: 'build', title: 'Run the suite' };
+    const args = { projectId: 'p1', text: 'run the tests', startId: START, link: LINK, from: { branch: 'kestrel/run-tests', sha: SHA40 }, role: 'build', presetId: 'p', title: 'Run the suite' };
     expect(checkRequestFrom({ op: 'session.start', args }, true)).toEqual({ ok: true, value: { op: 'session.start', args } });
   });
 
@@ -274,7 +274,7 @@ describe('session.start for work delegated from another computer (worker-nodes.m
   it.each([
     [{ text: 'go', link: LINK }, 'A start that carries a link needs startId.'],
     [{ text: 'go', startId: START, from: { branch: 'b', sha: SHA40 } }, /from goes with link/],
-    [{ text: 'go', startId: START, link: LINK, role: 'build', presetId: 'p' }, 'Give a role or a preset, not both.'],
+    [{ text: 'go', startId: START, role: 'build', presetId: 'p' }, 'A role with an explicit preset needs a delegation link.'],
     [{ text: 'go', startId: START, link: { ...LINK, kind: 'handoff' } }, /link/],
     [{ text: 'go', startId: START, link: { ...LINK, depth: 99 } }, /depth/],
     [{ text: 'go', startId: START, link: LINK, from: { branch: 'b', sha: 'abc' } }, /sha/],

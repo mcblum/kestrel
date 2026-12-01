@@ -22,6 +22,8 @@ export interface RemoteActionDeps {
   drafts: Pick<AttachmentStore, 'draftFiles' | 'removeDraft'> | null;
   /** A session that computer just made from this one (a fork): listed here at once, until its own head arrives. */
   listed?: (machine: Machine, fromSessionId: string, made: Body) => Promise<void>;
+  /** The encrypted account copy, available for an attachment read when its computer cannot be reached. */
+  heldAttachment?: (machine: string, sessionId: string, attachmentId: string) => Promise<{ type: string; bytes: Buffer } | null>;
 }
 
 export type ActionAnswer = { status: number; body?: unknown };
@@ -162,6 +164,9 @@ export function mapRoute(asked: Asked): Mapped | null {
   if (parts.length === 3 && method === 'PATCH') return { op: 'session.rename', args: { sessionId, title: typeof body.title === 'string' ? body.title.trim() : body.title }, shape: nothing };
   if (parts.length === 3 && method === 'DELETE') return { op: 'session.delete', args: { sessionId }, shape: nothing };
   if (parts.length === 6) return itemRoute(asked);
+  if (parts.length === 5 && parts[3] === 'attachments' && parts[4] && method === 'GET') {
+    return { op: 'attachment.read', args: { sessionId, attachmentId: decodedSegment(parts[4]) }, shape: bytes };
+  }
   if (parts.length === 5 && parts[3] === 'queue' && parts[4]) {
     if (method === 'POST' && parts[4] === 'send') return { op: 'queue.send', args: { sessionId }, shape: nothing };
     if (method === 'DELETE') return { op: 'queue.remove', args: { sessionId, messageId: decodedSegment(parts[4]) }, shape: nothing };
@@ -250,7 +255,13 @@ export async function remoteActionRoute(parts: readonly string[], method: string
   const mapped = mapRoute({ parts, method, url, body, sessionId });
   if (!mapped) return { status: 409, body: { error: remoteRefusal(machine.name) } };
   const done = await asked(machine, mapped.op, mapped.args, deps);
-  if (!done.ok) return done.answer;
+  if (!done.ok) {
+    if (done.answer.status === 503 && mapped.op === 'attachment.read' && typeof mapped.args.attachmentId === 'string') {
+      const held = await deps.heldAttachment?.(machine.id, sessionId, mapped.args.attachmentId);
+      if (held) return { status: 200, ...held };
+    }
+    return done.answer;
+  }
   const answer = mapped.shape(done.result, machine);
   if (mapped.op === 'session.fork' && 'body' in answer && deps.listed) await deps.listed(machine, sessionId, (answer.body ?? {}) as Body);
   return answer;

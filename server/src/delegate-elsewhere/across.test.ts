@@ -14,6 +14,7 @@ import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 import { makeRepo } from '../test-repo.ts';
 import { type Quiescent, until, whenQuiet, type Turn } from '../test-agent.ts';
 import type { ToolResult } from '../agents/types.ts';
+import { NOBODY, type WhoDoesWhat } from '../shared/who-does-what.ts';
 import { archivesOnAccount } from '../arrange-elsewhere.ts';
 import { archivedField } from '../shared/account-archive.ts';
 import { archivedOnAccountTold, restoredOnAccountTold } from '../shared/archive-refusal.ts';
@@ -140,10 +141,44 @@ describe('delegate naming another computer', () => {
     expect(report).toContain(`[Kestrel] Your delegated session "${child.title}" (${child.id}) in Shop finished. Its last message: All 412 tests pass.`);
     expect(report).toContain(`Its commits are on \`${child.branch}\` at ${childHead.slice(0, 7)} on \`origin\``);
     expect((await w.mini.workspace.elsewhere()).outbox).toEqual([]);
+    const cards = w.laptop.runtime.recordOf(session.id)!.messages.filter((m) => m.delegationReport);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]?.delegationReport).toEqual({ sessionId: child.id, title: 'Run the suite', markdown: 'All 412 tests pass.' });
+    expect(cards[0]?.text).toContain(`Its commits are on \`${child.branch}\` at ${childHead.slice(0, 7)} on \`origin\``);
 
     // session_status reads it from its head here.
     const status = await w.laptop.runtime.delegation.hostFor(session.id).sessionStatus({});
     expect(JSON.parse(status.text)).toContainEqual(expect.objectContaining({ id: child.id, runsOn: 'Mac mini' }));
+  });
+
+  it('honors the preset picked on an Ask me first card on the destination', async () => {
+    const w = await world();
+    const who: WhoDoesWhat = {
+      ...NOBODY,
+      presets: [
+        { id: 'configured', name: 'Configured', agent: 'claude', model: 'sonnet', effort: '', fast: false },
+        { id: 'chosen', name: 'Chosen', agent: 'claude', model: 'haiku', effort: '', fast: false },
+      ],
+      roles: { ...NOBODY.roles, build: 'configured' },
+      modes: { design: 'auto', build: 'ask', review: 'auto' },
+    };
+    await w.mini.runtime.whoDoesWhat.set(who);
+    await w.laptop.runtime.whoDoesWhat.set(who);
+    let result: ToolResult | undefined;
+    w.laptop.fake.script = async (turn) => {
+      if (turn.n === 1) result = await turn.options.tools.delegate({
+        tasks: [{ project: 'Shop', brief: 'Run the checks.', machine: 'Mac mini', role: 'build' }],
+      });
+    };
+    const parent = await w.laptop.runtime.start({ agent: 'claude', projectId: w.shopHere.id, prompt: 'go', permission: 'auto' });
+    const card = () => w.laptop.runtime.overlay(parent.id)?.messages.find((message) => message.input?.tool === 'delegate')?.input;
+    await until(() => card() !== undefined, 'the delegation choice');
+    expect(w.mini.fake.starts).toHaveLength(0);
+    await w.laptop.runtime.answer(parent.id, card()!.id, { optionId: 'model-chosen' });
+    await until(() => result !== undefined, 'the delegation result');
+    expect(result?.text).toMatch(/^Started 1 session/);
+    await until(() => w.mini.fake.starts.length === 1, 'the child uses the selected preset');
+    expect(w.mini.fake.starts[0]!.options.model).toBe('haiku');
   });
 
   it('a Design part there is told how to do Design work, after where it starts and before its brief', async () => {
@@ -281,6 +316,7 @@ describe('delegate naming another computer', () => {
     // The laptop cannot be reached: every ask of it comes back unanswered, as Kestrel Connect says when it is asleep.
     const port = w.mini.runtime.elsewhere!;
     w.mini.runtime.useElsewhere({ ...port, ask: async () => ({ ok: false, reached: false, reason: 'MacBook Pro did not answer.' }) });
+    w.mini.fake.turns[0]!.emit({ type: 'message', id: 'held-report', text: '**Checked.**', delta: '**Checked.**', done: true });
     w.mini.fake.turns[0]!.done();
     await quiet(async () => (await w.mini.workspace.elsewhere()).outbox.length === 1, 'the report is held there');
     expect(w.laptop.fake.turns.some((t) => t.text.includes('Your delegated session'))).toBe(false);
@@ -294,6 +330,9 @@ describe('delegate naming another computer', () => {
     expect(w.laptop.fake.turns.filter((t) => t.text.includes('Your delegated session'))).toHaveLength(1);
     expect((await w.mini.workspace.elsewhere()).outbox).toEqual([]);
     expect((await w.laptop.workspace.elsewhere()).delivered).toHaveLength(1);
+    expect(w.laptop.runtime.recordOf(session.id)?.messages.flatMap((m) => m.delegationReport ? [m.delegationReport] : [])).toEqual([
+      { sessionId: id, title: 'Check', markdown: '**Checked.**' },
+    ]);
   });
 });
 

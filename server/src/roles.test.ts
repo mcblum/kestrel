@@ -30,7 +30,8 @@ const t = (name: string) => `kestrel_${name}`;
 describe('what every agent is told', () => {
   it('names each role that has an agent, how to send it work, and the user’s own words', () => {
     const text = rolesText(who, t);
-    expect(text).toContain('call `kestrel_delegate` with a task for it and the role below');
+    expect(text).toContain('Use these settings to choose a runner only after deciding that a separate session is warranted.');
+    expect(text).toContain('quick verification directly in the current session');
     expect(text).toContain('- Design (visual work: layout, styling, a component’s look): "Astra", Codex · gpt-6.2-astra · High. Pass `role: "design"`.');
     expect(text).toContain('- Review (reviewing another agent’s work before a pull request): "Quick", Claude · haiku · Fast. Pass `role: "review"`.');
     expect(text).not.toContain('- Build');
@@ -68,12 +69,19 @@ describe('a delegate with a role', () => {
     await runtime.whoDoesWhat.set(who);
     const results: { text: string; isError?: boolean }[] = [];
     /** A Claude session in Auto (no approval card) whose first turn makes this delegate call. */
-    const delegate = async (task: { brief: string; role?: string; agent?: string }) => {
+    const delegate = async (task: { brief: string; role?: string; agent?: string }, optionId?: string) => {
       claude.script = async (turn) => {
         if (turn.text === 'go') results.push(await turn.options.tools.delegate({ tasks: [{ project: 'app', ...task }] }));
       };
       const before = results.length;
       const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'go', permission: 'auto' });
+      if (optionId) {
+        const card = () => runtime.overlay(session.id)?.messages.find((message) => message.input?.tool === 'delegate')?.input;
+        await until(() => card() !== undefined, 'the delegation choice');
+        expect(card()!.options.map((option) => option.id)).toContain(optionId);
+        expect((await workspace.state()).links).toHaveLength(0);
+        await runtime.answer(session.id, card()!.id, { optionId });
+      }
       await until(() => results.length > before, 'the delegate call');
       return session;
     };
@@ -91,6 +99,24 @@ describe('a delegate with a role', () => {
     expect(codex.starts[0]!.prompt.split(designerText()).length - 1).toBe(1);
     const child = (await workspace.state()).sessions.find((s) => s.id !== parent.id)!;
     expect(child.agent).toBe('codex');
+  });
+
+  it('uses the model chosen on the Ask me first card even in Auto', async () => {
+    const { claude, codex, runtime, delegate } = await world();
+    await runtime.whoDoesWhat.set({ ...who, modes: { design: 'ask', build: 'auto', review: 'auto' } });
+    await delegate({ brief: 'Redesign the editor', role: 'design' }, 'model-quick');
+    await until(() => claude.starts.length === 2, 'the selected design session');
+    expect(claude.starts[1]!.options).toMatchObject({ model: 'haiku', fast: true });
+    expect(codex.starts).toHaveLength(0);
+  });
+
+  it('keeps the work in the current session when the user chooses to continue here', async () => {
+    const { workspace, codex, results, runtime, delegate } = await world();
+    await runtime.whoDoesWhat.set({ ...who, modes: { design: 'ask', build: 'auto', review: 'auto' } });
+    await delegate({ brief: 'Redesign the editor', role: 'design' }, 'continue-here');
+    expect(results[0]!.text).toContain('Continue the requested work in this session');
+    expect(codex.starts).toHaveLength(0);
+    expect((await workspace.state()).sessions).toHaveLength(1);
   });
 
   it('uses the role’s preset over a named agent, and passes fast mode', async () => {

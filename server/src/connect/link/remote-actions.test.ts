@@ -61,6 +61,11 @@ describe.each(SELECTABLE_AGENTS)('a %s session on another computer, acted on fro
     const turn = a.mini.fake.turns.at(-1)!;
     expect(turn.text).toBe('look at this');
     expect(turn.attachments.map((f) => f.name)).toEqual(['screen.png']);
+    const posted = a.mini.runtime.overlay(session.id)?.messages.findLast((message) => message.author === 'you' && message.attachments?.length);
+    const attachmentId = posted?.attachments?.[0]?.id;
+    expect(attachmentId).toBeTruthy();
+    const picture = await w.call('GET', `/api/sessions/${session.id}/attachments/${attachmentId}`);
+    expect(picture).toMatchObject({ status: 200, type: 'image/png', bytes: PNG });
     // Sent there, so the draft here is gone: the same message cannot go twice.
     expect(() => a.laptop.runtime.attachments.draftFiles({ draftId: 'draft-here', ids: [photo.id] })).toThrow(/no longer there/);
     // Nothing of it crossed the relay in the clear.
@@ -237,6 +242,11 @@ describe.each(SELECTABLE_AGENTS)('a %s session on another computer, drawn as one
     expect(await w.post(`/api/sessions/${session.id}/reply`, { text: 'run it', draftId: 'draft-2', attachments: [script.id] })).toEqual({ status: 200, body: { outcome: 'sent' } });
     await a.mini.settle();
     expect(a.mini.fake.turns.at(-1)!.attachments.map((f) => f.name)).toEqual(['run.sh']);
+    const posted = a.mini.runtime.overlay(session.id)?.messages.findLast((message) => message.author === 'you' && message.attachments?.length);
+    const attachmentId = posted?.attachments?.[0]?.id;
+    expect(attachmentId).toBeTruthy();
+    const downloaded = await w.call('GET', `/api/sessions/${session.id}/attachments/${attachmentId}`);
+    expect(downloaded).toMatchObject({ status: 200, type: 'application/octet-stream', bytes: Buffer.from('echo hi') });
   });
 
   it('a command’s output, a held message and a refusal there come back as its own window has them', async () => {

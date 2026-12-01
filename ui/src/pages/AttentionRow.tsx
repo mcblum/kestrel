@@ -33,13 +33,16 @@ export const AttentionRow = memo(function AttentionRow({ session, workspace, att
   // Listed for its pull request alone: the session itself waits on nothing.
   const forRequest = attention !== null && status !== 'needs-you' && status !== 'failed';
   const fetched = useApp((s) => s.details.get(session.id));
+  const liveMessages = useApp((s) => s.live.get(session.id)?.messages);
   useEffect(() => void (forRequest ? undefined : actions.loadDetail(session.id)), [session, forRequest]);
   // The cached detail is dropped (and fetched again) whenever the session changes. Keep showing the
   // last one meanwhile, so an approval being answered here keeps its state instead of flickering away.
   const last = useRef(fetched);
   if (fetched) last.current = fetched;
   const detail = fetched ?? last.current;
-  const card = detail?.messages.findLast((m) => m.input && !m.input.resolved)?.input;
+  // The conversation may already have the resolution while this row still shows cached detail.
+  const card = detail?.messages.findLast(({ input }) => input && !input.resolved
+    && !liveMessages?.some((m) => m.input?.id === input.id && m.input.resolved))?.input;
   const asked = detail?.messages.findLast((m) => m.question)?.question;
   const failed = status === 'failed';
   // A plain approval (a command, an edit) is decided on the row; a plan with long markdown is reviewed in the chat.

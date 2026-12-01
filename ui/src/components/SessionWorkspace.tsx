@@ -17,6 +17,8 @@ import { hostTerms } from '@kestrel/server/host-terms';
 import { uncommittedCount } from '@kestrel/server/commit-request';
 import { SessionBar } from './SessionBar.tsx';
 import { PaneArea } from './PaneArea.tsx';
+import type { ReportCard } from '@kestrel/server/delegation-report';
+import { DelegationReportPane, ReportContext } from './DelegationReport.tsx';
 import { AsidePane } from './AsidePane.tsx';
 import { AsideContext, type AsideHost } from '../asides.ts';
 import { simulator } from '../simulatorStore.ts';
@@ -198,8 +200,20 @@ export function SessionWorkspace({ id }: { id: string }) {
   // Sidebars about a finding open in this page's tools column (asides.ts); what one concluded comes back into this message box, unsent.
   const asideCalls = useRef({ show: panes.showAside, put: (_: string) => {} });
   asideCalls.current = { show: panes.showAside, put: (text: string) => setInject({ id, text, n: Date.now(), append: true }) };
-  const openAsideId = open.aside ? panes.state.asideId : null;
+  const openAsideId = open.aside && !panes.state.report ? panes.state.asideId : null;
   const asideHost = useMemo<AsideHost>(() => ({ sessionId: id, openId: openAsideId, show: (asideId) => asideCalls.current.show(asideId), putInMessageBox: (text) => asideCalls.current.put(text) }), [id, openAsideId]);
+  const reportTrigger = useRef<HTMLButtonElement | null>(null);
+  const showReport = useRef(panes.showReport);
+  showReport.current = panes.showReport;
+  const [openReport] = useState(() => (report: ReportCard, trigger: HTMLButtonElement) => {
+    reportTrigger.current = trigger;
+    showReport.current(report);
+  });
+  const closeReport = () => {
+    panes.closeAside();
+    reportTrigger.current?.focus();
+    reportTrigger.current = null;
+  };
   // Before the return below, as every hook. A start or reply sent to the computer this session runs on, drawn until its conversation here shows it.
   const sentKey = `session:${id}`;
   const sentHere = useApp((s) => s.sentThere.get(sentKey));
@@ -268,6 +282,7 @@ export function SessionWorkspace({ id }: { id: string }) {
       )}
       <FilesElsewhere.Provider value={machine}>
       <AsideContext.Provider value={asideHost}>
+      <ReportContext.Provider value={openReport}>
       <PaneArea
         scopeKey={id}
         elsewhere={machine}
@@ -278,7 +293,9 @@ export function SessionWorkspace({ id }: { id: string }) {
         changes={detail && <Changes detail={detail} files={detail.files} problem={live?.filesProblem ?? null} plainFolder={projectIsPlain} git={git.value} />}
         context={detail && <DetailsPanel detail={detail} controls={current} pending={changed} git={git.value} refreshKey={refreshKey} onOpenChanges={() => panes.show('changes')} />}
         agent={<SubAgentView agent={live?.subagents.find((a) => a.id === panes.state.agentId)} onClose={panes.closeAgent} />}
-        aside={<AsidePane asideId={panes.state.asideId} onUse={asideHost.putInMessageBox} onShow={asideHost.show} onClose={panes.closeAside} />}
+        aside={panes.state.report && open.aside
+          ? <DelegationReportPane view={panes.state.report} onClose={closeReport} />
+          : <AsidePane asideId={panes.state.asideId} onUse={asideHost.putInMessageBox} onShow={asideHost.show} onClose={panes.closeAside} />}
         commands={(visible) => <CommandsPane sessionId={id} selectedId={panes.state.commandId} onSelect={panes.showCommand} visible={visible} />}
         main={
         <div className="session-content">
@@ -379,6 +396,7 @@ export function SessionWorkspace({ id }: { id: string }) {
         </div>
         }
       />
+      </ReportContext.Provider>
       </AsideContext.Provider>
       </FilesElsewhere.Provider>
     </section>

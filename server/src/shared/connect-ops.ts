@@ -3,6 +3,7 @@
 // One definition: the dispatcher (connect/dispatcher.ts) carries out only what is named here, and a
 // request for anything else is refused with a reason the phone shows. Adding an operation is a
 // design change, not a code change. Pure: no Node, so a client written from this file can share it.
+import { readReportBody, type ReportBody } from './delegation-report.ts';
 import { DESIGN_NOTE_MAX, DESIGN_RESULTS_MAX } from './design-review.ts';
 import { ANSWER_MAX, FINDING_ACTIONS, FINDING_IDS_MAX, findingTargetsProblem, type FindingAction } from './findings.ts';
 import { REVIEW_END_ACTIONS, type ReviewEndAction } from './round-findings.ts';
@@ -160,7 +161,7 @@ export interface ConnectOpArgs {
    * Desk only, from a session delegating to this computer (Matt, 2026-11-29; worker-nodes.md section 11, "As built"):
    * `link` (who started it: that session, its title, its computer, `kind: 'delegate'`, how deep it is there; needs
    * `startId`), `from` (the branch and exact commit on `origin` its worktree starts at), `role` (resolved by this
-   * computer's own Who does what), `title`, and `userSaid` (the user's own words its starter had, shared/user-said.ts,
+   * computer's own Who does what unless the caller supplies the preset the user picked), `title`, and `userSaid` (the user's own words its starter had, shared/user-said.ts,
    * each line with a key shape left out before it left; with it, `draftId` and `attachments` are their pictures, in
    * order). A phone's start never carries them (`DELEGATE_FROM_PHONE`).
    */
@@ -266,7 +267,7 @@ export interface ConnectOpArgs {
    * `design`: what Design parts drew, riding up with the report (design-reviews.ts), each read again by
    * `sanitizeDesignResult` there; their screenshots went ahead into the draft `draftId` by `session.attach`.
    */
-  'session.report': { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; design?: unknown[]; draftId?: string; completion?: import('./turn-reports.ts').CompletionMode };
+  'session.report': { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; reportBody?: ReportBody; design?: unknown[]; draftId?: string; completion?: import('./turn-reports.ts').CompletionMode };
   /**
    * Desk only (`ask_session` across computers): work for a session that runs on the computer asked, as a turn from the
    * session `fromId` on the asking computer, which is told when that turn ends (a `session.report` as `asker`).
@@ -536,7 +537,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
       if (a.link !== undefined && a.startId === undefined) return fail('A start that carries a link needs startId.');
       // A spawn on another computer carries a role and a title without a link; a branch and commit go only with one.
       if (a.from !== undefined && a.link === undefined) return fail('from goes with link: it is a delegated start\'s.');
-      if (a.role !== undefined && a.presetId !== undefined) return fail('Give a role or a preset, not both.');
+      if (a.role !== undefined && a.presetId !== undefined && a.link === undefined) return fail('A role with an explicit preset needs a delegation link.');
       if (a.userSaid !== undefined && a.startId === undefined) return fail('userSaid goes with startId: it is a start by another session\'s.');
       const said = a.userSaid === undefined ? undefined : checkWireSaid(a.userSaid);
       if (said === null) return fail('userSaid must be the user\'s words as Kestrel sends them.');
@@ -688,7 +689,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     mapsTo: 'what a local child\'s turn end does for its delegate parent (Delegation.deliver), from the computer the child runs on',
     who: 'desk',
     never: 'delegate',
-    fields: ['reportId', 'fromId', 'toId', 'as', 'text', 'design', 'draftId', 'completion'],
+    fields: ['reportId', 'fromId', 'toId', 'as', 'text', 'design', 'draftId', 'completion', 'reportBody'],
     check: (a) =>
       all({
         reportId: id(a, 'reportId'),
@@ -697,6 +698,10 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
         as: oneOf(REPORT_AS)(a, 'as'),
         completion: optional(a, 'completion', oneOf(['wake', 'record'] as const)),
         text: text(REPORT_TEXT_MAX)(a, 'text'),
+        reportBody: optional(a, 'reportBody', (b, field) => {
+          const body = readReportBody(b[field], typeof b.text === 'string' ? b.text : '');
+          return body ? { ok: true as const, value: body } : fail('Invalid session report body.');
+        }),
         design: optional(a, 'design', (b, field) => (Array.isArray(b[field]) && (b[field] as unknown[]).length <= DESIGN_RESULTS_MAX && (b[field] as unknown[]).every((d) => typeof d === 'object' && d !== null) ? { ok: true as const, value: b[field] as unknown[] } : fail(`${field} must be at most ${DESIGN_RESULTS_MAX} design results.`))),
         draftId: optional(a, 'draftId', id),
       }),

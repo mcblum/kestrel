@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import type { InputAnswer } from '../agents/types.ts';
 import type { DraftRefs } from '../attachments/store.ts';
 import { AGENT_LABEL, type Agent, type Session, type SessionSettings } from '../model.ts';
+import { inboxText } from '../shared/delegation-report.ts';
 import { remoteStartPermission } from '../shared/permissions.ts';
 import { afterTurn, enqueue, removeQueued, takeAll, type OutgoingPart } from '../shared/queue.ts';
 import { anyRunning } from '../shared/subagents.ts';
@@ -26,6 +27,8 @@ export type TurnHost = BringUpHost & Pick<RuntimeHost, 'background' | 'sandboxAl
 /** What `reply` takes besides the text. */
 export interface ReplyOptions {
   notice?: boolean;
+  /** A wake-up for the inbox, whose reports may already be visible. */
+  inbox?: boolean;
   draft?: DraftRefs | null;
   /** Sent by another session (`ask_session`), not typed by the user. */
   fromAgent?: boolean;
@@ -124,7 +127,8 @@ export async function reply(host: TurnHost, sessionId: string, text: string, ask
     return 'queued';
   }
   if (opts.notice) {
-    await sendTurn(host, session, rec, [{ text: trimmed }], {}, true);
+    if (opts.inbox && rec.inbox.length === 0) return 'sent';
+    await sendTurn(host, session, rec, [{ text: trimmed }], {}, opts.inbox ? 'inbox' : true);
     return 'sent';
   }
   const all = takeAll(rec.queue, { text: trimmed, change, attachments: host.attachments.claim(sessionId, opts.draft), fromAgent: opts.fromAgent, from: opts.from, byKestrel: opts.autopilot });
@@ -181,10 +185,10 @@ export async function flushQueue(host: TurnHost, id: string): Promise<void> {
 }
 
 /** Start a turn on an idle session: the user's message(s), or a notice from Kestrel. `byUser`: the user wrote any of it. */
-async function sendTurn(host: TurnHost, session: Session, rec: Live, parts: OutgoingPart[], change: Partial<SessionSettings>, notice: boolean, byUser = false): Promise<void> {
+async function sendTurn(host: TurnHost, session: Session, rec: Live, parts: OutgoingPart[], change: Partial<SessionSettings>, notice: boolean | 'inbox', byUser = false): Promise<void> {
   const sessionId = session.id;
   rec.turnByUser = !notice && byUser;
-  const text = parts.map((p) => p.text).filter(Boolean).join('\n\n');
+  const outgoing = parts.map((p) => p.text).filter(Boolean).join('\n\n');
   applySettings(host, session, rec, change);
   // Settings Kestrel changed while the last turn ran (`moveSettings`) take effect now.
   if (rec.rebuild) rebuild(host, session, rec);
@@ -204,14 +208,20 @@ async function sendTurn(host: TurnHost, session: Session, rec: Live, parts: Outg
   await host.workspace.setState(sessionId, 'running', 'Working…', { ...ACTIVITY, byUser: rec.turnByUser });
   // Recorded completions ride along with a turn that would happen anyway.
   const recorded = rec.recordedReports.splice(0).join('\n');
-  const news = notice ? '' : rec.inbox.splice(0).join('\n');
-  if (notice) rec.inbox.splice(0);
-  else rec.stopped = false;
+  const wakingForInbox = notice === 'inbox';
+  const pendingNews = rec.inbox.splice(0);
+  const inbox = pendingNews.map(inboxText).join('\n');
+  const news = notice ? '' : inbox;
+  const text = wakingForInbox ? inbox.trim() : outgoing;
+  const visibleNotice = wakingForInbox
+    ? pendingNews.filter((item): item is string => typeof item === 'string').join('\n').trim() || 'Continuing from session reports…'
+    : text;
+  if (!notice) rec.stopped = false;
   // Whose news this turn carries: a decision it leaves the user links back to them (display.ts `nextStep`).
   rec.turnNewsFrom = [...new Set(rec.newsFrom.splice(0))];
   rec.endedForUser = false;
   host.delegation.onSessionRunning(sessionId);
-  if (notice) host.apply(sessionId, rec, { type: 'notice', id: `notice-${randomUUID()}`, text, level: 'info', startsTurn: true });
+  if (notice) host.apply(sessionId, rec, { type: 'notice', id: `notice-${randomUUID()}`, text: visibleNotice, level: 'info', startsTurn: true });
   else showUserParts(host, sessionId, rec, parts);
   rec.handle!.send([recorded, news, text].filter(Boolean).join('\n\n'), host.attachments.forAgent(sessionId, parts.flatMap((p) => p.attachments ?? [])));
 }
@@ -300,14 +310,14 @@ function rebuild(host: TurnHost, session: Session, rec: Live): void {
  * then the waiting tool call gets the choice: what it does next (a move, a review, the sessions it
  * starts) sets the session's state from there.
  */
-async function answerAfterTurn(host: TurnHost, sessionId: string, rec: Live, requestId: string, label: string, own: (approved: boolean) => void, approved: boolean): Promise<void> {
+async function answerAfterTurn(host: TurnHost, sessionId: string, rec: Live, requestId: string, label: string, own: (choice: string | null) => void, choice: string | null): Promise<void> {
   // Written first: a restart while this is carried out finds it `taking`, and never does it again.
   await host.steps.take(sessionId, requestId);
   rec.kestrelRequests.delete(requestId);
   rec.pendingInput.delete(requestId);
   host.apply(sessionId, rec, { type: 'resolved', requestId, label });
   if (rec.pendingInput.size === 0) await host.workspace.setState(sessionId, 'done', await host.delegation.doneNote(sessionId, rec.stopped === true), ACTIVITY);
-  own(approved);
+  own(choice);
 }
 
 /**
@@ -315,7 +325,7 @@ async function answerAfterTurn(host: TurnHost, sessionId: string, rec: Live, req
  * memory, so its stored step is taken up (`Delegation.resumeStep`), which makes the call again with
  * today's checks. The card closes with the choice, or with why nothing was done.
  */
-async function answerStoredStep(host: TurnHost, sessionId: string, rec: Live, step: WaitingStep, label: string, approved: boolean): Promise<void> {
+async function answerStoredStep(host: TurnHost, sessionId: string, rec: Live, step: WaitingStep, label: string, choice: string | null): Promise<void> {
   const { requestId } = step;
   await host.steps.take(sessionId, requestId);
   try {
@@ -323,7 +333,7 @@ async function answerStoredStep(host: TurnHost, sessionId: string, rec: Live, st
     if (!othersOpen) await host.workspace.setState(sessionId, 'done', await host.delegation.doneNote(sessionId, rec.stopped === true), ACTIVITY);
     let refusal: string | null;
     try {
-      refusal = await host.delegation.resumeStep(sessionId, step, approved);
+      refusal = await host.delegation.resumeStep(sessionId, step, choice);
     } catch (error) {
       // It failed part way: the card says so rather than staying open with nothing behind it.
       refusal = error instanceof Error ? error.message : String(error);
@@ -347,9 +357,10 @@ export async function answerCard(host: TurnHost, sessionId: string, requestId: s
   const waiting = rec?.kestrelRequests.get(requestId);
   const openCard = rec?.messages.find((m) => m.input?.id === requestId && !m.input.resolved)?.input;
   const stored = rec && !waiting && openCard?.kestrel ? await host.steps.find(sessionId, requestId) : null;
+  const choice = openCard?.options.find((option) => option.id === answer.optionId)?.id ?? null;
   if (rec && stored?.status === 'waiting') {
     const label = openCard?.options.find((o) => o.id === answer.optionId)?.label ?? answer.text ?? 'Answered';
-    return answerStoredStep(host, sessionId, rec, stored, label, answer.optionId === 'allow');
+    return answerStoredStep(host, sessionId, rec, stored, label, choice);
   }
   if (stored?.status === 'taking') throw new Refused(ALREADY_TAKING);
   if (!rec || !rec.pendingInput.has(requestId) || (!rec.handle && !waiting)) throw new Refused('Nothing is waiting for an answer there any more.');
@@ -358,7 +369,7 @@ export async function answerCard(host: TurnHost, sessionId: string, requestId: s
   const own = waiting;
   // One of Kestrel's own cards, answered after the turn it was raised in ended (events.ts keeps it
   // open): no turn is running, so the session is at rest until what was approved starts something.
-  if (own && !rec.handle?.busy() && !rec.launching) return answerAfterTurn(host, sessionId, rec, requestId, label, own, answer.optionId === 'allow');
+  if (own && !rec.handle?.busy() && !rec.launching) return answerAfterTurn(host, sessionId, rec, requestId, label, own, choice);
   // An "Always allow" choice on a sandbox card puts the card's own offer on the list first.
   // `confirmed` is Kestrel's (a choice that asks first), never the agent's.
   const { confirmed: _confirmed, ...forwarded } = own ? answer : await host.sandboxAllow.answerCard(card, answer);
@@ -366,7 +377,7 @@ export async function answerCard(host: TurnHost, sessionId: string, requestId: s
     // Kestrel's own card (delegate, spawn): the waiting tool call gets the choice, once the step is written as being carried out.
     await host.steps.take(sessionId, requestId);
     rec.kestrelRequests.delete(requestId);
-    own(answer.optionId === 'allow');
+    own(choice);
   } else rec.handle!.answer(requestId, forwarded); // not one of Kestrel's own, so there is a handle (checked above)
   rec.pendingInput.delete(requestId);
   host.apply(sessionId, rec, { type: 'resolved', requestId, label });
@@ -394,7 +405,7 @@ async function settleIdle(host: TurnHost, sessionId: string, rec: Live | undefin
     // Kestrel's own cards left open by the turn that ended: declined, and closed.
     for (const [requestId, resolve] of rec.kestrelRequests) {
       rec.kestrelRequests.delete(requestId);
-      resolve(false);
+      resolve(null);
     }
     host.apply(sessionId, rec, { type: 'settled' });
     rec.pendingInput.clear();
@@ -420,7 +431,7 @@ export async function stopTurn(host: TurnHost, sessionId: string): Promise<void>
   if (!rec.handle) return;
   for (const [requestId, resolve] of rec.kestrelRequests) {
     rec.kestrelRequests.delete(requestId);
-    resolve(false);
+    resolve(null);
   }
   await rec.handle.stop();
   host.endRunning(sessionId);

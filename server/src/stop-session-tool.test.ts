@@ -3,6 +3,7 @@
 // that session. Any other session is refused with no card; so is one not running, and the caller itself. Nothing under
 // the stopped session is stopped. Whoever the stopped turn was news for hears it was stopped, by whom and why; the
 // stopper does not. Through a real runtime with a scripted agent, and over the MCP endpoint Codex and OpenCode call.
+import { inboxText } from './shared/delegation-report.ts';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -85,8 +86,8 @@ describe('stop_session', () => {
     const r = await w.stop(w.lead.id, w.c, 'C is not needed');
     expect(r.isError).toBeFalsy();
     // B is at work, so it hears with its next turn: the news waits in its inbox.
-    await until(() => (w.runtime.recordOf(w.b)?.inbox ?? []).some((t) => t.includes('Your delegated session "Change C"')), 'its parent, B, hears');
-    const told = w.runtime.recordOf(w.b)!.inbox.find((t) => t.includes('Your delegated session "Change C"'))!;
+    await until(() => (w.runtime.recordOf(w.b)?.inbox ?? []).map(inboxText).some((t) => t.includes('Your delegated session "Change C"')), 'its parent, B, hears');
+    const told = w.runtime.recordOf(w.b)!.inbox.map(inboxText).find((t) => t.includes('Your delegated session "Change C"'))!;
     expect(told).toMatch(/^\[Kestrel\] Your delegated session "Change C" \(.+\) in repoC was stopped by the session "split" \(C is not needed\)\./);
     expect(w.runtime.recordOf(w.lead.id)?.inbox ?? []).toEqual([]);
     w.release();

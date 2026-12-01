@@ -6,6 +6,7 @@
 //    database will not be.
 //  - Storage-shaped only. No filing rules, limits or tree logic in a provider.
 //  - Multi-step writes go through `transaction`, and use the `tx` handle they are given.
+import type { InboxNews } from '../shared/delegation-report.ts';
 import type { Guest, Review } from '../shared/worktree-guests.ts';
 import type { RoleRun } from '../shared/who-does-what.ts';
 import type { UserSaid } from '../shared/user-said.ts';
@@ -23,7 +24,7 @@ import type { SpendRow } from '../shared/bearings-spend.ts';
 
 export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutput' | 'kestrelTools' | 'kestrelMissing' | 'projectMissing' | 'mcpServers' | 'agentSessionId' | 'settings' | 'queue' | 'usage' | 'slashCommands'> & {
   /** News from sessions this one started, waiting for its next turn. Never shown; absent when there is none. */
-  inbox?: readonly string[];
+  inbox?: readonly InboxNews[];
   /** Started by `spawn`: it has no link to say so, and it is held to its own worktree like any other child. */
   spawned?: boolean;
   /** For a spawned session: the session that spawned it (issue 74). */

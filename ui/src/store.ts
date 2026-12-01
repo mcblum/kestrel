@@ -166,6 +166,8 @@ export interface AppState {
    * server answers.
    */
   putAway: ReadonlySet<string>;
+  /** Answers sent from this window, held until delivery fails or the card settles. */
+  cardSubmissions: ReadonlyMap<string, CardSubmission>;
   /**
    * Sessions this window asked to archive and the server does not show archived yet (Matt, 2026-11-30: "remove it
    * from the sidebar right away"): the sidebar is drawn without them from the click on (`sidebarWorkspace`), and they
@@ -225,7 +227,7 @@ async function refreshLaunch(): Promise<boolean> {
   }
 }
 
-const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, bearings: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
+const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, bearings: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
 
 /** The one store (Zustand). Everything the app knows about the server lives here, once. */
 const appStoreApi = createStore<AppState>()(() => initialState);
@@ -251,6 +253,56 @@ export function putAwayCard(id: string): void {
 export function bringBackCard(id: string): void {
   if (!current().putAway.has(id)) return;
   set({ putAway: new Set([...current().putAway].filter((x) => x !== id)) });
+}
+
+type CardKind = 'input' | 'suggestion';
+type CardSubmission = { optionId: string | undefined; sent: boolean };
+const cardKey = (sessionId: string, kind: CardKind, id: string) => JSON.stringify([sessionId, kind, id]);
+
+export function useCardSubmission(sessionId: string, kind: CardKind, id: string): CardSubmission | undefined {
+  return useApp((s) => s.cardSubmissions.get(cardKey(sessionId, kind, id)));
+}
+
+/** Share the lock across card views, including when a conversation is reopened during the request. */
+export async function submitCard<T>(sessionId: string, kind: CardKind, id: string, optionId: string | undefined, work: () => Promise<T>, waitForCard: (result: T) => boolean = () => true): Promise<T | undefined> {
+  const key = cardKey(sessionId, kind, id);
+  if (current().cardSubmissions.has(key)) return;
+  set({ cardSubmissions: new Map(current().cardSubmissions).set(key, { optionId, sent: false }) });
+  try {
+    const result = await work();
+    const state = current();
+    const submissions = new Map(state.cardSubmissions);
+    if (waitForCard(result)) {
+      submissions.set(key, { optionId, sent: true });
+      settleCardSubmissions(submissions, sessionId, state.live.get(sessionId)?.messages ?? []);
+      settleCardSubmissions(submissions, sessionId, state.details.get(sessionId)?.messages ?? []);
+    } else {
+      submissions.delete(key);
+    }
+    set({ cardSubmissions: submissions });
+    return result;
+  } catch (error) {
+    const submissions = new Map(current().cardSubmissions);
+    submissions.delete(key);
+    set({ cardSubmissions: submissions });
+    throw error;
+  }
+}
+
+/** An accepted answer stays locked while the live conversation still shows the old card. */
+function settleCardSubmissions(submissions: Map<string, CardSubmission>, sessionId: string, messages: readonly ChatMessage[]): void {
+  for (const { input, suggestion } of messages) {
+    const key = input?.resolved ? cardKey(sessionId, 'input', input.id)
+      : suggestion && suggestion.state !== 'open' ? cardKey(sessionId, 'suggestion', suggestion.id) : undefined;
+    if (key && submissions.get(key)?.sent) submissions.delete(key);
+  }
+}
+
+function settledCards(sessionId: string, messages: readonly ChatMessage[]): Pick<Partial<AppState>, 'cardSubmissions'> {
+  if (!messages.length || !current().cardSubmissions.size) return {};
+  const submissions = new Map(current().cardSubmissions);
+  settleCardSubmissions(submissions, sessionId, messages);
+  return submissions.size === current().cardSubmissions.size ? {} : { cardSubmissions: submissions };
 }
 
 /** How long a finding scrolled to by Show in thread wears its arrival mark. */
@@ -628,7 +680,7 @@ function applyLive(id: string, patch: LivePatch) {
     ...(patch.settings ?? prev.settings ? { settings: patch.settings ?? prev.settings } : {}),
     ...((patch.unreached === undefined ? prev.unreached : patch.unreached) ? { unreached: (patch.unreached === undefined ? prev.unreached : patch.unreached)! } : {}),
   };
-  set({ live: new Map(current().live).set(id, next) });
+  set({ live: new Map(current().live).set(id, next), ...settledCards(id, patch.messages ?? []) });
 }
 
 const watched = new Set<string>();
@@ -756,6 +808,10 @@ else void refreshLaunch().then((found) => found && (set({ connection: 'connectin
 
 const inFlight = new Map<string, Promise<void>>();
 const drafting = new Map<string, Promise<string | null>>();
+function answerCard(id: string, requestId: string, answer: CardAnswer) {
+  return submitCard(id, 'input', requestId, answer.optionId, () => call(`/api/sessions/${encodeURIComponent(id)}/answer`, { method: 'POST', body: JSON.stringify({ requestId, ...answer }) }));
+}
+
 export const actions = {
   clearError: () => set({ error: null }),
   /** Say why something the user asked for could not happen, where other failures are said. */
@@ -773,7 +829,7 @@ export const actions = {
       .then((detail) => {
         // Reuse the store's session object so the cache check in applyWorkspace is by identity.
         const session = current().sessionsById.get(id) ?? detail.session;
-        set({ details: new Map(current().details).set(id, { ...detail, session }) });
+        set({ details: new Map(current().details).set(id, { ...detail, session }), ...settledCards(id, detail.messages) });
       })
       .catch((error) => set({ error: error instanceof Error ? error.message : String(error) }))
       .finally(() => inFlight.delete(id));
@@ -799,14 +855,11 @@ export const actions = {
   sendQueued: (id: string) => act(() => call(`/api/sessions/${encodeURIComponent(id)}/queue/send`, { method: 'POST', body: '{}' })),
   /** Drop one held message. True when it was still held and is gone now. */
   removeQueued: async (id: string, messageId: string) => (await act(async () => (await call(`/api/sessions/${encodeURIComponent(id)}/queue/${encodeURIComponent(messageId)}`, { method: 'DELETE' }), true))) === true,
-  /** Answer a card: an option, typed text, or (for question cards) each question's chosen label(s). */
-  answer: (id: string, requestId: string, answer: CardAnswer) => act(() => call(`/api/sessions/${encodeURIComponent(id)}/answer`, { method: 'POST', body: JSON.stringify({ requestId, ...answer }) })),
-  /** The same, for a caller that shows the refusal itself (a Needs you row): the reason, or null when it went through. */
+  /** Answer a card, reporting refusal in the conversation's error stack. */
+  answer: (id: string, requestId: string, answer: CardAnswer) => act(() => answerCard(id, requestId, answer)),
+  /** The same, for a caller that shows the refusal itself (a Needs you row). */
   answerHere: (id: string, requestId: string, answer: CardAnswer): Promise<string | null> =>
-    call(`/api/sessions/${encodeURIComponent(id)}/answer`, { method: 'POST', body: JSON.stringify({ requestId, ...answer }) }).then(
-      () => null,
-      (error: unknown) => (error instanceof Error ? error.message : String(error)),
-    ),
+    answerCard(id, requestId, answer).then(() => null, messageFor),
   stop: (id: string) => act(() => call(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: 'POST', body: '{}' })),
   /** Compact the conversation (the context popup's button; a phone's `session.compact` calls the same). A refusal shows as any error. */
   compact: (id: string) => act(() => call(`/api/sessions/${encodeURIComponent(id)}/compact`, { method: 'POST', body: '{}' })),

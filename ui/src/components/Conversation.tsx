@@ -9,6 +9,8 @@ import { noteLine } from '@kestrel/server/notes';
 import { messagePreview } from '@kestrel/server/message-preview';
 import { setExpanded, useExpanded } from '../expandedMessages.ts';
 import type { ChatActivity, ChatMessage } from '@kestrel/server/model';
+import { legacyReport } from '@kestrel/server/delegation-report';
+import { DelegationReportCard } from './DelegationReport.tsx';
 import { Markdown } from './Markdown.tsx';
 import { SentFoot } from './SentFoot.tsx';
 import { UserText } from './UserText.tsx';
@@ -152,6 +154,8 @@ export const Message = memo(function Message({ message, sessionId, onChoice, onR
   const folded = useFolded(message, sessionId);
   // Start warnings stored by earlier builds; they now go to the agent output log instead.
   if (message.notice === 'warning' && message.id?.startsWith('warning-')) return null;
+  const report = message.delegationReport ? { report: message.delegationReport, metadata: message.text } : legacyReport(message);
+  if (report) return <DelegationReportCard {...report} />;
   // A note from another session (shared/notes.ts): a quiet line saying who it is from.
   if (message.from)
     return (

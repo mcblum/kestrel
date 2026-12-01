@@ -53,11 +53,11 @@ async function openKeys(service: FakeHeldService) {
   return keys;
 }
 
-function uploader(service: FakeHeldService, keys: AccountKeys, source: HeldSource, opts: { prefs?: () => HeldPrefs; queue?: QueueStore; online?: () => boolean; streamMs?: number } = {}) {
+function uploader(service: FakeHeldService, keys: AccountKeys, source: HeldSource, opts: { prefs?: () => HeldPrefs; queue?: QueueStore; online?: () => boolean; streamMs?: number; key?: () => null } = {}) {
   const held = new HeldConversations({
     source,
     api: () => (opts.online?.() ?? true ? new HeldApi((m, p, b) => service.call(MAC, m, p, b)) : null),
-    key: () => keys.ready(),
+    key: opts.key ?? (() => keys.ready()),
     keyFor: (g) => keys.keyFor(g),
     resync: () => keys.sync(),
     desk: () => ({ id: MAC, name: 'Studio Mac' }),
@@ -504,13 +504,25 @@ describe('what is sent, and when', () => {
     const held = uploader(service, keys, s.source, { prefs: () => prefs });
     await held.run();
     expect(opened(service, keys, `attachment|${MAC}|s1|att1`)).toBeUndefined();
+    expect(await held.readAttachment(MAC, 's1', 'att1')).toBeNull();
     expect(opened(service, keys, `chunk|${MAC}|s1|0`).messages[0].attachments[0].name).toBe('a.png');
     await held.prefsChanged(prefs, (prefs = { ...prefs, attachments: true }));
     await held.run();
     expect(opened(service, keys, `attachment|${MAC}|s1|att1`)).toMatchObject({ kind: 'attachment', name: 'a.png', type: 'image/png', data: PNG });
+    const reader = uploader(service, keys, s.source);
+    expect(await reader.readAttachment(MAC, 's1', 'att1')).toEqual({ type: 'image/png', bytes: Buffer.from(PNG, 'base64') });
+    expect(await reader.readAttachment(MAC, 's2', 'att1')).toBeNull();
+    expect(await uploader(service, keys, s.source, { key: () => null }).readAttachment(MAC, 's1', 'att1')).toBeNull();
     await held.prefsChanged(prefs, (prefs = { ...prefs, attachments: false }));
     await held.run();
     expect(opened(service, keys, `attachment|${MAC}|s1|att1`)).toBeUndefined();
+    expect(await reader.readAttachment(MAC, 's1', 'att1')).toBeNull();
+    await held.prefsChanged(prefs, (prefs = { ...prefs, attachments: true }));
+    await held.run();
+    expect(await reader.readAttachment(MAC, 's1', 'att1')).not.toBeNull();
+    await held.prefsChanged(prefs, (prefs = { ...prefs, keptOff: ['p1'] }));
+    await held.run();
+    expect(await reader.readAttachment(MAC, 's1', 'att1')).toBeNull();
   });
 
   it('a project switched to kept off part-way through a pass sends nothing more of it, and switched back on is sent again in full', async () => {

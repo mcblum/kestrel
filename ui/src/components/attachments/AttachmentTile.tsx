@@ -24,6 +24,7 @@ export interface TileProps {
   onOpen?: (opener: HTMLElement) => void;
   /** Shows where the file came from; absent when that is not known. */
   onReveal?: () => void;
+  onDownload?: () => void;
   onRemove?: () => void;
   onRetry?: () => void;
   /** Drag-to-reorder: the tile's drag and drop handlers, and where the drop line shows. */
@@ -31,7 +32,7 @@ export interface TileProps {
   edge?: 'before' | 'after' | null;
 }
 
-function Face({ name, size, picture, onOpen, onReveal }: Pick<TileProps, 'name' | 'size' | 'picture' | 'onOpen' | 'onReveal'>) {
+function Face({ name, size, picture, onOpen, onReveal, onDownload }: Pick<TileProps, 'name' | 'size' | 'picture' | 'onOpen' | 'onReveal' | 'onDownload'>) {
   const { url, failed } = useBlobUrl(picture?.sessionId ?? '', picture?.kind ?? 'local', picture?.name ?? '', Boolean(picture));
   if (picture && url) {
     const img = <img src={url} alt={name} draggable={false} />;
@@ -44,6 +45,7 @@ function Face({ name, size, picture, onOpen, onReveal }: Pick<TileProps, 'name' 
       <span className="att-size">{formatSize(size)}</span>
     </>
   );
+  if (onDownload) return <button type="button" className="att-face att-file" title={`Download ${name}`} onClick={onDownload}>{label}</button>;
   // A file opens nothing in the app; where its original is known, it can be shown in Finder.
   return onReveal ? <button type="button" className="att-face att-file" title={`Show ${name} in ${fileManager()}`} onClick={onReveal}>{label}</button> : <span className="att-face att-file" title={name}>{label}</span>;
 }

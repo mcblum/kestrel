@@ -3,7 +3,7 @@
 import type { RuleRow, RuleValue } from '@kestrel/server/tag-rules';
 import type { AnswerSource, StandingAnswer, TicketAnswer, TicketChange } from '@kestrel/server/ticket-changes';
 import type { Suggestion } from '@kestrel/server/suggestions';
-import { act, call, putAwayCard } from './store.ts';
+import { act, bringBackCard, call, putAwayCard, submitCard } from './store.ts';
 
 const path = (sessionId: string, suggestionId: string, action: string) => `/api/sessions/${encodeURIComponent(sessionId)}/suggestions/${encodeURIComponent(suggestionId)}/${action}`;
 
@@ -13,13 +13,18 @@ export const suggestionActions = {
   // `picks`: what was chosen on a card that offers names to choose (a tag card's tags).
   // `text`: what was written with the answer (a design card's note when it is sent back).
   answer: (sessionId: string, suggestionId: string, button: string, picks?: readonly string[], toggles?: readonly string[], text?: string) =>
-    act(() => call<{ suggestion: Suggestion }>(path(sessionId, suggestionId, 'answer'), { method: 'POST', body: JSON.stringify({ button, ...(picks ? { picks } : {}), ...(toggles ? { toggles } : {}), ...(text !== undefined ? { text } : {}) }) })),
-  // The x is never refused (the server puts away a card it can no longer take a "not now" on): the card goes here at
-  // once, and what the server answers only settles its line.
-  dismiss: (sessionId: string, suggestionId: string) => {
-    putAwayCard(suggestionId);
-    return act(() => call(path(sessionId, suggestionId, 'dismiss'), { method: 'POST' }));
-  },
+    act(() => submitCard(sessionId, 'suggestion', suggestionId, button, () => call<{ suggestion: Suggestion }>(path(sessionId, suggestionId, 'answer'), { method: 'POST', body: JSON.stringify({ button, ...(picks ? { picks } : {}), ...(toggles ? { toggles } : {}), ...(text !== undefined ? { text } : {}) }) }), (result) => result.suggestion.state !== 'open')),
+  // Put the card away at once and restore it if the request could not be delivered.
+  dismiss: (sessionId: string, suggestionId: string) =>
+    act(() => submitCard(sessionId, 'suggestion', suggestionId, undefined, async () => {
+      putAwayCard(suggestionId);
+      try {
+        return await call(path(sessionId, suggestionId, 'dismiss'), { method: 'POST' });
+      } catch (error) {
+        bringBackCard(suggestionId);
+        throw error;
+      }
+    }, () => false)),
   undo: (sessionId: string, suggestionId: string) => act(() => call(path(sessionId, suggestionId, 'undo'), { method: 'POST' })),
 };
 

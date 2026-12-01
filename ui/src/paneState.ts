@@ -2,6 +2,7 @@
 // life of the page: a tab shows one scope after another, and coming back finds them as they were.
 // Nothing is open until an icon is pressed.
 import { useState } from 'react';
+import type { ReportCard } from '@kestrel/server/delegation-report';
 import { NO_PANES, togglePane, type OpenPanes, type PaneId } from '@kestrel/server/pane-layout';
 
 export interface PaneState {
@@ -12,9 +13,10 @@ export interface PaneState {
   commandId: string | null;
   /** The sidebar about a finding shown (sessions only), when `open.aside` (shared/asides.ts). */
   asideId: string | null;
+  report: ReportCard | null;
 }
 
-const NOTHING: PaneState = { open: NO_PANES, agentId: null, commandId: null, asideId: null };
+const NOTHING: PaneState = { open: NO_PANES, agentId: null, commandId: null, asideId: null, report: null };
 const memory = new Map<string, PaneState>();
 
 export interface Panes {
@@ -32,6 +34,7 @@ export interface Panes {
   /** Show a sidebar about a finding; another one takes its place. */
   showAside(asideId: string): void;
   closeAside(): void;
+  showReport(report: ReportCard): void;
 }
 
 export function usePanes(scopeKey: string): Panes {
@@ -48,8 +51,9 @@ export function usePanes(scopeKey: string): Panes {
     toggleAgent: (agentId) => set(state.open.agent && state.agentId === agentId ? { ...state, open: { ...state.open, agent: false }, agentId: null } : { ...state, open: { ...state.open, agent: true }, agentId }),
     closeAgent: () => set({ ...state, open: { ...state.open, agent: false }, agentId: null }),
     showCommand: (commandId) => set({ ...state, open: { ...state.open, commands: true }, commandId }),
-    showAside: (asideId) => set({ ...state, open: { ...state.open, aside: true }, asideId }),
+    showAside: (asideId) => set({ ...state, open: { ...state.open, aside: true }, asideId, report: null }),
+    showReport: (report) => set({ ...state, open: { ...state.open, aside: true }, report }),
     // The pane closes; which sidebar it showed is kept, so nothing else forgets it.
-    closeAside: () => set({ ...state, open: { ...state.open, aside: false } }),
+    closeAside: () => set({ ...state, open: { ...state.open, aside: false }, report: null }),
   };
 }

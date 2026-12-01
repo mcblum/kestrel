@@ -25,10 +25,13 @@ export interface PictureRef {
   alt?: string;
 }
 
+export const attachmentPath = (sessionId: string, id: string) =>
+  `/api/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(id)}`;
+
 function pathFor(sessionId: string, kind: BlobKind, name: string): string {
   if (kind === 'notes') return `/api/whats-new/images/${encodeURIComponent(name)}`;
   const session = `/api/sessions/${encodeURIComponent(sessionId)}`;
-  if (kind === 'attachment') return `${session}/attachments/${encodeURIComponent(name)}`;
+  if (kind === 'attachment') return attachmentPath(sessionId, name);
   return kind === 'media' ? `${session}/media/${encodeURIComponent(name)}` : `${session}/raw?path=${encodeURIComponent(name)}`;
 }
 

@@ -13,7 +13,7 @@ import type { Workspace } from '../workspace.ts';
 /** A replay: the stored answer, given to the call's approval once, when it asks the same thing. */
 export interface Replay {
   card: StepCard;
-  approved: boolean;
+  choice: string;
   /** The call reached its approval again. */
   reached: boolean;
   /** It would have asked something else: why nothing was done. */
@@ -104,7 +104,7 @@ export class WaitingSteps {
    * without the step that takes it up. Inside a replay, the stored answer instead, when the card is
    * the same; a card that is not the same refuses with what it would ask now. Null: ask as usual.
    */
-  async beforeCard(sessionId: string, card: StepCard & { requestId: string }): Promise<boolean | null> {
+  async beforeCard(sessionId: string, card: StepCard & { requestId: string }): Promise<string | null> {
     const ctx = context.getStore();
     if (!ctx || ctx.sessionId !== sessionId) return null;
     const replay = ctx.replay;
@@ -115,7 +115,7 @@ export class WaitingSteps {
         replay.changed = changedRefusal(now);
         throw new Refused(replay.changed);
       }
-      return replay.approved;
+      return replay.choice;
     }
     if (!ctx.call) return null;
     const step: WaitingStep = { requestId: card.requestId, call: ctx.call, card: { tool: card.tool, title: card.title, detail: card.detail }, raisedAt: this.now(), status: 'waiting' };

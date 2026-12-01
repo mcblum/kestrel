@@ -3,7 +3,7 @@
 import type { ReviewReply } from './shared/review-reply.ts';
 import type { ReviewEnd, RoundFindings } from './shared/round-findings.ts';
 import type { AgentEvent, InputRequest } from './agents/types.ts';
-import type { Attachment, ChatActivity, ChatMessage, CompactedCard, FileCard, ImportedCard, NextStep, StartedSession, TodoItem, WidgetCard } from './model.ts';
+import type { Attachment, ChatActivity, ChatMessage, CompactedCard, DelegationReport, FileCard, ImportedCard, NextStep, StartedSession, TodoItem, WidgetCard } from './model.ts';
 import type { Suggestion } from './shared/suggestions.ts';
 import { endTurn, markForkPoint } from './shared/turns.ts';
 import { noteLine, type MessageFrom } from './shared/notes.ts';
@@ -22,7 +22,7 @@ export type TranscriptAction =
   | { type: 'card'; id: string; widget?: WidgetCard; file?: FileCard; next?: NextStep; review?: ReviewReply; roundFindings?: RoundFindings; reviewEnd?: ReviewEnd; started?: StartedSession; imported?: ImportedCard; compacted?: CompactedCard; images?: string[]; suggestion?: Suggestion; at?: number; summaryText?: string }
   /* `summaryText`: a compaction's summary as an agent's interface gave it, which the import keeps as a file of the session (import/compaction-summaries.ts) and takes off the action; never stored. */
   /** A line from Kestrel itself (a refusal, a message from another session). `startsTurn`: the agent was woken with it. */
-  | { type: 'notice'; id: string; text: string; level: 'info' | 'warning' | 'error'; startsTurn?: boolean }
+  | { type: 'notice'; id: string; text: string; level: 'info' | 'warning' | 'error'; startsTurn?: boolean; delegationReport?: DelegationReport }
   /**
    * A note from another session (shared/notes.ts), shown as a quiet line "From <title>: …". `midTurn`:
    * it went into the running turn; otherwise it went with the turn that is starting.
@@ -192,7 +192,7 @@ function applyAction(messages: readonly ChatMessage[], action: TranscriptAction,
       return { messages: [...messages, message], changed: [message] };
     }
     case 'notice': {
-      const message: ChatMessage = { id: action.id, author: 'agent', time, text: action.text, notice: action.level, ...(action.startsTurn ? sent : {}) };
+      const message: ChatMessage = { id: action.id, author: 'agent', time, text: action.text, notice: action.level, ...(action.delegationReport ? { delegationReport: action.delegationReport } : {}), ...(action.startsTurn ? sent : {}) };
       return { messages: [...messages, message], changed: [message] };
     }
     case 'resolved': {

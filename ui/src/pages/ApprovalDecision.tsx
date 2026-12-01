@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import type { InputCard } from '@kestrel/server/model';
 import { CardOptions, type CardConfirm } from '../components/CardOptions.tsx';
-import { actions } from '../store.ts';
+import { actions, useCardSubmission } from '../store.ts';
 
 /** Longer than this (in lines or characters) folds, with a control to show all of it. */
 const FOLD_LINES = 6;
@@ -27,29 +27,27 @@ function CommandDetail({ text }: { text: string }) {
 }
 
 export function ApprovalDecision({ sessionId, card }: { sessionId: string; card: InputCard }) {
-  const [pending, setPending] = useState<string | null>(null);
+  const submission = useCardSubmission(sessionId, 'input', card.id);
   const [error, setError] = useState<string | null>(null);
   // Another card (or the same one answered elsewhere): start clean.
   useEffect(() => {
-    setPending(null);
     setError(null);
   }, [card.id]);
 
   const pick = async (optionId: string, confirm: CardConfirm) => {
-    setPending(optionId);
     setError(null);
     const refused = await actions.answerHere(sessionId, card.id, { optionId, ...confirm });
     // The row leaves the list when the session runs again; with another card still waiting it
     // stays, so fetch the conversation again to show that one.
     actions.loadDetail(sessionId, true);
-    setPending(null);
     if (refused) setError(refused);
   };
 
   return (
     <div className="qrow-decide">
       <CommandDetail text={card.detail} />
-      <CardOptions card={card} onPick={(id, confirm) => void pick(id, confirm)} pendingId={pending} />
+      <CardOptions card={card} onPick={(id, confirm) => void pick(id, confirm)} pendingId={submission?.optionId ?? null} disabled={!!submission} />
+      {submission && <div role="status">{submission.sent ? 'Sent' : 'Sending…'}</div>}
       {error && (
         <p className="qrow-error" role="alert">
           {error}

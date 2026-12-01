@@ -7,6 +7,21 @@
 .kestrel .composer-dock .composer-wrap { padding-bottom: 0; }
 .kestrel .composer-dock .composer-under { box-sizing: border-box; min-height: var(--foot); padding: 4px 4px 10px; align-content: flex-end; }
 
+.kestrel .child-attention-dock {
+  margin: 0 var(--column-inset, 0px) 8px;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--s-amber) 25%, var(--s-line));
+  border-radius: 8px;
+  background: var(--s-warm);
+  font-size: 12px;
+}
+.kestrel .child-attention-dock > strong { color: var(--s-amber); }
+.kestrel .child-attention-dock ul { list-style: none; margin: 4px 0 0; padding: 0; max-height: 128px; overflow-y: auto; }
+.kestrel .child-attention-dock li { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.kestrel .child-attention-dock li + li { margin-top: 5px; }
+.kestrel .child-attention-dock li > span { color: var(--s-muted); }
+.kestrel .child-attention-dock svg { width: 12px; height: 12px; vertical-align: text-bottom; }
+
 /* Settings is centred in the band; its rule overlaps the message box's bottom outline (1px). */
 .kestrel .studio-sidebar { padding-bottom: 0; }
 .kestrel .settings-link { box-sizing: border-box; flex: none; height: calc(var(--foot) + 1px); margin-bottom: 0; padding-top: 0; padding-bottom: 0; align-items: center; }

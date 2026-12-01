@@ -2,6 +2,7 @@
 // section 11, "As built"). `Delegation` (delegation.ts) calls into this for a task that names a `machine` and for a
 // session whose parent or child is on another computer; the rules (which computer, what the worktree needs, the words)
 // are in shared/delegate-elsewhere.ts and the git in carry.ts. Every agent gets this through the same tool handlers.
+import type { ReportBody } from '../shared/delegation-report.ts';
 import { sanitizeDesignResult, type DesignResult } from '../shared/design-review.ts';
 import { randomUUID } from 'node:crypto';
 import { isSelectableAgent, type Agent, type Project, type Session } from '../model.ts';
@@ -51,6 +52,7 @@ export interface RemoteTask {
   projectThere: string;
   brief: string;
   agent: Agent;
+  presetId?: string;
   role: Role | null;
   plan: CallerPlan & { kind: 'base' | 'push' };
   /** A role task for the caller's own project: here it would have been a guest in the caller's worktree. */
@@ -203,7 +205,7 @@ export class ElsewhereDelegation {
       const joined = await this.ws.delegateElsewhere(callerId, [{ childId: startId, projectId: t.project.id, machine: t.machine, title, project: t.project.name, startedAt: Date.now() }], named);
       if (joined.workstream) workstream = { name: joined.workstream.name, created: workstream?.created === true || joined.created };
       const reason = await startThere(
-        { machine: t.machine, project: t.project, projectThere: t.projectThere, repos: t.project.away ? (t.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(t.project), startId, title, text: t.brief, agent: t.agent, role: t.role, mode: mode(t.machine), link, from, said: this.saidOut(callerId, said) },
+        { machine: t.machine, project: t.project, projectThere: t.projectThere, repos: t.project.away ? (t.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(t.project), startId, title, text: t.brief, agent: t.agent, presetId: t.presetId, role: t.role, mode: mode(t.machine), link, from, said: this.saidOut(callerId, said) },
         this.startDeps(),
       ).catch(async (error: unknown) => {
         await this.ws.dropChildElsewhere(startId);
@@ -503,10 +505,10 @@ export class ElsewhereDelegation {
    * session's branch was pushed when it has commits `origin` lacks, with a line naming the branch and commit. Not
    * awaited by the turn: it is held until delivered.
    */
-  async reportTo(session: Session, to: ReportTo, text: string, design: readonly DesignResult[] = [], record = false): Promise<void> {
+  async reportTo(session: Session, to: ReportTo, text: string, design: readonly DesignResult[] = [], record = false, reportBody?: ReportBody): Promise<void> {
     const branch = to.as !== 'parent' ? null : await childBranch(session.worktreeDiscarded ? null : session.worktreePath, session.branch, (worktree, b) => this.pushChild(session, worktree, b)).catch(() => null);
     const line = branch ? branchLine(branch.branch, branch.sha, branch.made && !branch.failed, branch.failed) : null;
-    await this.rt.elsewhereReports.send(session.id, to, line ? `${text}\n${line}` : text, design, record && !branch?.failed);
+    await this.rt.elsewhereReports.send(session.id, to, line ? `${text}\n${line}` : text, design, record && !branch?.failed, reportBody);
   }
 
   /** The child's branch pushed as a node pushes a session's (`nodePushStep`, never forced, never a base branch): null, or why not. */

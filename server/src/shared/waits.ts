@@ -46,7 +46,7 @@ export function checkWait(args: { waiterId: string; targetId: string; reason: st
   const { waiterId, targetId, sessions } = args;
   const reason = args.reason.trim();
   const workstream = workstreamOf(args.workstreams, waiterId);
-  if (!workstream) return { ok: false, reason: 'This session is not in a workstream, so there is no other session in it to wait on. Use session_status for the sessions you started.' };
+  if (!workstream) return { ok: false, reason: 'This session is not in a workstream, so there is no other session in it to wait on. Your delegated sessions report back automatically. Use session_status if you need a progress check.' };
   if (targetId === waiterId) return { ok: false, reason: 'That is this session: you cannot wait on yourself.' };
   const target = workstream.sessionIds.includes(targetId) ? sessions.find((s) => s.id === targetId) : undefined;
   if (!target) {

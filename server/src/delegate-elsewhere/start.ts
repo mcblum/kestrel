@@ -24,6 +24,7 @@ export interface StartThere {
   title: string;
   text: string;
   agent: Agent;
+  presetId?: string;
   role: Role | null;
   mode: 'ask' | 'auto';
   /** The link (a delegate child); absent for a spawn, which is not linked. */
@@ -99,7 +100,7 @@ export async function startThere(s: StartThere, deps: StartThereDeps): Promise<s
     title: s.title,
     ...(s.role ? { role: s.role } : {}),
     // Without a role, or for a role with no preset there, it runs on the agent named here.
-    agent: s.agent,
+    ...(s.presetId ? { presetId: s.presetId } : { agent: s.agent }),
     ...(s.link ? { link: s.link } : {}),
     ...(s.from ? { from: s.from } : {}),
   };

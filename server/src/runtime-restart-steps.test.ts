@@ -135,6 +135,33 @@ const KINDS: { kind: string; project: 'app' | 'home' | null; call: (w: Awaited<R
   },
 ];
 
+it('uses the model picked on a delegation card after restarting', async () => {
+  const w = await world('claude');
+  const who = cleanWhoDoesWhat({
+    presets: [
+      { id: 'usual', name: 'Usual', agent: 'claude', model: 'sonnet', effort: '' },
+      { id: 'quick', name: 'Quick', agent: 'claude', model: 'haiku', effort: '' },
+    ],
+    roles: { build: 'usual' },
+    modes: { build: 'ask' },
+    instruction: '',
+  }, () => 'unused');
+  await w.runtime.whoDoesWhat.set(who);
+  const parent = await w.ask(w.home.id, (tools) => tools.delegate({
+    tasks: [{ project: 'app', role: 'build', brief: 'Fix the cache' }],
+  }), { permission: 'auto' });
+  const card = w.openCard(parent.id)!;
+
+  await w.restart();
+  await w.runtime.whoDoesWhat.set(who);
+  await w.runtime.answer(parent.id, card.id, { optionId: 'model-quick' });
+
+  expect((await w.cardAfter(parent.id))?.resolved).toBe('Delegate to Quick');
+  await until(() => w.fake.starts.length > 0, 'the delegated session starts');
+  expect(w.fake.starts.map((start) => start.options.model)).toContain('haiku');
+  expect(await w.sessions()).toHaveLength(2);
+});
+
 describe.each(AGENTS)('Kestrel’s own cards over a restart, for %s', (agent) => {
   it.each(KINDS.map((k) => [k.kind, k] as const))('%s: the card stays open, the session needs you, and a yes after the restart does it', async (_kind, k) => {
     const w = await world(agent);

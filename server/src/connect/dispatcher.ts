@@ -753,13 +753,13 @@ export class ConnectDispatcher {
   /** What runs delegated work here: the role's first preset that can run (refused when it has some and none can), else the agent named. */
   private delegatedPick(a: Omit<ConnectOpArgs['session.start'], 'startId'>, who: WhoDoesWhat): { presetId?: string; agent?: Agent; mode?: 'ask' | 'auto' } {
     const mode = a.mode ? { mode: a.mode } : {};
+    if (a.presetId !== undefined) return { presetId: a.presetId, ...mode };
     if (a.role) {
       const runners = runnersOf(who, a.role);
       const preset = nextRunner(runners, [], this.deps.runtime.availableAgents());
       if (preset) return { presetId: preset.id, ...mode };
       if (runners.length > 0) throw new Refused(noRunnerThere(ROLE_LABEL[a.role], runners[0]!.name, this.deps.here, runners.length > 1));
     }
-    if (a.presetId !== undefined) return { presetId: a.presetId, ...mode };
     return { ...(a.agent ? { agent: a.agent } : {}), ...mode };
   }
 

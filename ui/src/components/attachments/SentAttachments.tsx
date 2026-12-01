@@ -3,18 +3,38 @@
 // where pictures are small tiles too.
 import { useMemo } from 'react';
 import type { Attachment } from '@kestrel/server/model';
-import { actions } from '../../store.ts';
+import { act, actions, fetchFile } from '../../store.ts';
 import { useViewer } from '../PictureViewer.tsx';
 import { Pictures } from '../Pictures.tsx';
-import type { PictureRef } from '../useBlobUrl.ts';
+import { attachmentPath, type PictureRef } from '../useBlobUrl.ts';
 import { AttachmentTile } from './AttachmentTile.tsx';
-import { HeldElsewhere, useFilesElsewhere } from '../HeldElsewhere.tsx';
+import { useFilesElsewhere } from '../HeldElsewhere.tsx';
 
-function FileTiles({ files, small }: { files: readonly Attachment[]; small?: boolean }) {
+async function downloadAttachment(sessionId: string, attachment: Attachment) {
+  await act(async () => {
+    const blob = await fetchFile(attachmentPath(sessionId, attachment.id));
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = attachment.name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+}
+
+function FileTiles({ sessionId, files, small }: { sessionId: string; files: readonly Attachment[]; small?: boolean }) {
+  const elsewhere = useFilesElsewhere();
   return (
     <>
       {files.map((a) => (
-        <AttachmentTile key={a.id} name={a.name} size={a.size} small={small} onReveal={a.path ? () => void actions.reveal(a.path!) : undefined} />
+        <AttachmentTile
+          key={a.id}
+          name={a.name}
+          size={a.size}
+          small={small}
+          onReveal={!elsewhere && a.path ? () => void actions.reveal(a.path!) : undefined}
+          onDownload={elsewhere ? () => void downloadAttachment(sessionId, a) : undefined}
+        />
       ))}
     </>
   );
@@ -27,7 +47,7 @@ function SmallTiles({ sessionId, attachments }: { sessionId: string; attachments
     <div className="att-tiles att-tiles-small">
       {attachments.map((a) => {
         const at = pictures.findIndex((p) => p.name === a.id);
-        if (at < 0) return <FileTiles key={a.id} files={[a]} small />;
+        if (at < 0) return <FileTiles key={a.id} sessionId={sessionId} files={[a]} small />;
         return <AttachmentTile key={a.id} name={a.name} size={a.size} small picture={pictures[at]} onOpen={(el) => open(at, el)} />;
       })}
       {viewer}
@@ -39,9 +59,7 @@ export function SentAttachments({ sessionId, attachments, small }: { sessionId: 
   const images = useMemo(() => attachments.filter((a) => a.kind === 'image'), [attachments]);
   const ids = useMemo(() => images.map((a) => a.id), [images]);
   const names = useMemo(() => images.map((a) => a.name), [images]);
-  const elsewhere = useFilesElsewhere();
   if (attachments.length === 0) return null;
-  if (elsewhere) return <HeldElsewhere names={attachments.map((a) => a.name)} machine={elsewhere} pictures={images.length === attachments.length} />;
   if (small) return <SmallTiles sessionId={sessionId} attachments={attachments} />;
   const files = attachments.filter((a) => a.kind !== 'image');
   return (
@@ -49,7 +67,7 @@ export function SentAttachments({ sessionId, attachments, small }: { sessionId: 
       {images.length > 0 && <Pictures sessionId={sessionId} images={ids} captions={names} kind="attachment" />}
       {files.length > 0 && (
         <div className="att-tiles">
-          <FileTiles files={files} />
+          <FileTiles sessionId={sessionId} files={files} />
         </div>
       )}
     </div>

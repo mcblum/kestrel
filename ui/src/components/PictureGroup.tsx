@@ -19,7 +19,7 @@ export const PictureGroup = memo(
     const pictures = useMemo<PictureRef[]>(() => images.map((name, i) => ({ sessionId, kind, name, alt: captions?.[i] || undefined })), [sessionId, images, captions, kind]);
     const { open, viewer } = useViewer(pictures);
     const elsewhere = useFilesElsewhere();
-    if (elsewhere) return <HeldElsewhere names={images.map((name) => name.split('/').pop() || name)} machine={elsewhere} />;
+    if (elsewhere && kind !== 'attachment') return <HeldElsewhere names={images.map((name) => name.split('/').pop() || name)} machine={elsewhere} />;
     // Exactly one more than fits would be "+1": show it instead.
     const shown = pictures.length <= GROUP_SHOWN + 1 ? pictures : pictures.slice(0, GROUP_SHOWN);
     const rest = pictures.length - shown.length;

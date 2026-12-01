@@ -13,6 +13,7 @@ import { cannotRunNow, checksDesigns, fallbackAsk, fallbackNotice, fallbackTold,
 import { HANDOFF_ARCHIVE_DECLINED, handedOffReason, handoffArchiveAsk, MOVE_DECLINED, moveApproved, moveAsk, movedNotice, movedQuietly, movedTold, moveFailed, projectWorkedIn } from './shared/session-move.ts';
 import { ALREADY_ARCHIVED, ARCHIVE_DECLINED, ARCHIVE_REASON_MAX, ARCHIVE_SESSION_KIND, archivedTold, archiveScope, archiveSessionAsk, NOT_STOPPED, notArchivedSelf, selfArchiveLater } from './shared/session-archive.ts';
 import { MOVE_KIND } from './suggestions/move-kind.ts';
+import { inboxText, legacyReport, REPORT_BODY_PREFIX, REPORT_CUT, REPORT_MAX, reportCard, type ReportBody, type ReportCard } from './shared/delegation-report.ts';
 import { randomUUID } from 'node:crypto';
 import { basename, isAbsolute } from 'node:path';
 import type { AgentHandle, InputRequest, KestrelToolHost, ToolResult } from './agents/types.ts';
@@ -68,14 +69,14 @@ export type DelegationTools = Pick<KestrelToolHost, 'listProjects' | 'addProject
  * How much of a session's last message another session is told. It was 400 characters, which cut
  * every real report short: the asker then asked for a shorter one, again and again (2026-11-18).
  */
-export const REPORT_MAX = 6000;
+export { REPORT_MAX };
 /** How many times a session may ask the same session for work before the user has written to it again. */
 export const ASKS_PER_USER_MESSAGE = 3;
 
 /** A session's last message as told to another session: whole when it fits, and saying so when it does not. */
 export function reportOf(text: string): string {
   if (text.length <= REPORT_MAX) return text;
-  return `${text.slice(0, REPORT_MAX)}\n[Cut here at ${REPORT_MAX} characters. The rest is in that session's conversation; do not ask it to repeat itself, tell the user to open it.]`;
+  return `${text.slice(0, REPORT_MAX)}${REPORT_CUT}`;
 }
 
 /** How a failed turn's detail starts (runtime/events.ts). */
@@ -87,6 +88,9 @@ const SUMMARY_ASK = (project: string) =>
 
 /** A `delegate` task as the agent gives it: `session` names the session whose work a review task reads (issue 140), and then project and brief may be left out. */
 type DelegateTask = Omit<Brief, 'project' | 'brief'> & { project?: string; brief?: string; session?: string };
+const CONTINUE_HERE = 'Nothing was delegated. Continue the requested work in this session. Do not propose another delegation for this work.';
+const DELEGATION_DECLINED = 'The user declined the delegation. No sessions were started. Do not propose it again.';
+
 type Brief = { completion?: CompletionMode; project: string; folder?: string; brief: string; agent?: string; /** What the part is, as the user reads it in the sidebar (shared/agent-title.ts); the brief titles it when absent. */ title?: string; /** design, build or review: the agent and model the user chose for that kind of work (shared/who-does-what.ts). */ role?: string; /** Another computer of the account to run it on, by name (shared/delegate-elsewhere.ts); this one when absent. */ machine?: string };
 /** What a task runs on: the agent, and the model, effort and fast mode when a role's preset names them. */
 type Runner = { agent: Agent; preset: ModelPreset | null; role: Role | null; /** The user set this role to start only after they approve. */ ask: boolean; /** The role's first choice, when it cannot run and the work goes to a later one. */ passed?: ModelPreset | null; /** The role's presets tried so far, the one used last. */ tried?: string[] };
@@ -216,11 +220,16 @@ export class Delegation {
    * the stored answer only when it asks the same thing as the card did. The agent hears the outcome
    * with its next turn. What was refused, or null when it was done (or declined).
    */
-  async resumeStep(sessionId: string, step: WaitingStep, approved: boolean): Promise<string | null> {
-    const replay: Replay = { card: step.card, approved, reached: false, changed: null };
+  async resumeStep(sessionId: string, step: WaitingStep, choice: string | null): Promise<string | null> {
+    const approved = choice !== null && choice !== 'deny' && choice !== 'continue-here';
+    const replay: Replay = { card: step.card, choice: choice ?? 'deny', reached: false, changed: null };
     if (step.call.kind === 'fallback') return this.resumeFallback(sessionId, step.call, replay);
     const caller = await this.session(sessionId);
     if (!approved) {
+      if (choice === 'continue-here') {
+        await this.rt.queueNews(caller, `[Kestrel] ${CONTINUE_HERE}`);
+        return null;
+      }
       await this.rt.queueNews(caller, stepNews(step.card, { approved: false, refusal: null, result: null }));
       return null;
     }
@@ -301,7 +310,7 @@ export class Delegation {
    * Who runs a task. With a role the user gave a preset, that preset's agent, whichever agent the
    * caller is and whatever `agent` says; a role with no preset is left to `agent`, else the caller's.
    */
-  private runnerFor(caller: Session, task: Brief, who: WhoDoesWhat | null): Runner {
+  private runnerFor(caller: Session, task: Brief, who: WhoDoesWhat | null, canChooseModel: boolean): Runner {
     if (!task.role) return { agent: this.agentFor(caller, task.agent), preset: null, role: null, ask: false };
     if (!(ROLES as readonly string[]).includes(task.role)) throw new Refused(`Unknown role "${task.role}". Use one of: ${ROLES.join(', ')}; or leave it out.`);
     const role = task.role as Role;
@@ -311,6 +320,7 @@ export class Delegation {
     if (!who || !first) return { agent: this.agentFor(caller, task.agent), preset: null, role, ask };
     // The first choice whose agent can run now; a later one is said on the card, and asked for unless the user chose otherwise.
     const preset = nextRunner(runners, [], this.rt.availableAgents());
+    if (!preset && ask && canChooseModel) return { agent: caller.agent, preset: null, role, ask, passed: first };
     if (!preset) throw new Refused(`${ROLE_LABEL[role]} work is set to run on "${first.name}" (${presetSummary(first)}), but ${AGENT_LABEL[first.agent]} is not connected${runners.length > 1 ? ', and neither is any of its fallbacks' : ''}. Tell the user; they can connect it or change the role in Settings → Models & roles → Who does what.`);
     const passed = preset.id === first.id ? null : first;
     return { agent: preset.agent, preset, role, ask: ask || (passed !== null && whenUnavailable(who) === 'ask'), passed, tried: runners.slice(0, runners.indexOf(preset) + 1).map((p) => p.id) };
@@ -530,7 +540,7 @@ export class Delegation {
     const placed = this.away.place(tasks);
     const hereAt = tasks.flatMap((_, i) => (placed[i] ? [] : [i]));
     const awayAt = tasks.flatMap((_, i) => (placed[i] ? [i] : []));
-    const resolved = await this.resolveTasks(caller, hereAt.map((i) => tasks[i]!));
+    const resolved = await this.resolveTasks(caller, hereAt.map((i) => tasks[i]!), true);
     const remote = awayAt.length > 0 ? await this.away.resolve(caller, awayAt.map((i) => ({ task: tasks[i]!, machine: placed[i]! }))) : [];
     const titles = hereAt.map((i) => checked.titles[i] ?? null);
     const awayTitles = awayAt.map((i) => checked.titles[i] ?? null);
@@ -541,9 +551,39 @@ export class Delegation {
     if (ownReview) return this.rt.reviewAsked(ownReview.hosted!.host.id);
     await this.ws.checkLimits(callerId, tasks.length, { depth: true });
     const lines = [...resolved.map((t, i) => `• ${titles[i] ? `${titles[i]} · ` : ''}${targetName(t)} · ${runnerText(t)}${t.hosted ? ' · in this session\'s worktree' : ''}\n  ${t.brief}`), ...remote.map((t, i) => this.away.line(t, awayTitles[i] ?? null))];
-    const who = remote.some((t) => t.role) ? await this.rt.whoDoesWhat.current() : null;
-    if (!(await this.approve(caller, 'delegate', `Start ${tasks.length} session${tasks.length === 1 ? '' : 's'}`, lines, 'Start', resolved.some((t) => t.ask) || this.away.asks(remote, who)))) {
-      return { text: 'The user declined. Nothing was started. Ask what they would like instead, or do the part that belongs here yourself.' };
+    const who = tasks.some((t) => t.role) ? await this.rt.whoDoesWhat.current() : null;
+    const inAskMode = (role: Role | null) => who !== null && role !== null && modeOfRole(who, role) === 'ask';
+    const title = `Start ${tasks.length} session${tasks.length === 1 ? '' : 's'}`;
+    const mayStay = [...resolved, ...remote].every((task) => task.project.id === caller.startedIn)
+      && resolved.every((task) => (task.folder?.id ?? null) === (caller.startedFolderId ?? null));
+    const chooseModel = who !== null && [...resolved, ...remote].some((task) => inAskMode(task.role));
+    if (chooseModel || resolved.some((task) => task.ask) || inReplay() || !this.startsWithoutCard(callerId)) {
+      const presets = chooseModel ? who.presets.filter((preset) =>
+        !resolved.some((task) => inAskMode(task.role)) || this.rt.availableAgents().includes(preset.agent)) : [];
+      const defaultAvailable = resolved.every((task) => !inAskMode(task.role) || !task.passed || task.preset !== null);
+      const options: InputRequest['options'] = [
+        ...(defaultAvailable ? [{ id: 'allow', label: chooseModel ? 'Use configured routing' : 'Start', role: 'allow' as const }] : []),
+        ...presets.map((preset) => ({ id: `model-${preset.id}`, label: `Delegate to ${preset.name}`, role: 'choice' as const })),
+        { id: mayStay ? 'continue-here' : 'deny', label: mayStay ? 'Continue in this session' : 'Decline', role: mayStay ? 'choice' : 'deny' },
+      ];
+      const models = presets.map((preset) => `• ${preset.name} · ${presetSummary(preset)}`);
+      const detail = (chooseModel
+        ? [...lines, '', 'Choose a model preset for the tasks set to Ask me first.', ...models]
+        : lines).join('\n');
+      const choice = await this.rt.requestChoice(callerId, { id: `delegate-${randomUUID()}`, kind: 'approval', tool: 'delegate', title, detail, options });
+      if (choice === 'continue-here') return { text: CONTINUE_HERE };
+      if (choice === null || choice === 'deny') return { text: DELEGATION_DECLINED };
+      const preset = presets.find((candidate) => choice === `model-${candidate.id}`);
+      if (!options.some((option) => option.id === choice)) throw new Refused('That choice is no longer available for this delegation.');
+      if (preset) {
+        for (const task of resolved.filter((task) => inAskMode(task.role))) {
+          if (!this.rt.availableAgents().includes(preset.agent)) throw new Refused(`${preset.name} cannot run here because its agent is unavailable.`);
+          Object.assign(task, { agent: preset.agent, preset, passed: null, tried: [preset.id] });
+        }
+        for (const task of remote.filter((task) => inAskMode(task.role))) {
+          Object.assign(task, { agent: preset.agent, presetId: preset.id });
+        }
+      }
     }
     // The user's words as the caller has them now: every child of this call is given the same snapshot (shared/user-said.ts).
     const said = await this.userSaidFor(callerId);
@@ -554,11 +594,11 @@ export class Delegation {
     await this.lead(callerId, caller);
     const workstream = here.workstream ?? away.workstream;
     const startedAway = away.results.filter((r) => r.started);
-    const elsewhere = startedAway.length > 0 ? ` ${startedAway.length === 1 ? 'One runs' : `${startedAway.length} run`} on another computer (${[...new Set(startedAway.map((r) => r.on))].join(', ')}): its report reaches you the same way, with the branch and commit of its work; ask_session, send_note and wait_for do not reach it.` : '';
+    const elsewhere = startedAway.length > 0 ? ` ${startedAway.length === 1 ? 'One runs' : `${startedAway.length} run`} on another computer (${[...new Set(startedAway.map((r) => r.on))].join(', ')}): its report reaches you automatically, with the branch and commit of its work.` : '';
     const count = here.report.length + startedAway.length;
     return {
       ...(count === 0 ? { isError: true } : {}),
-      text: `Started ${count} session${count === 1 ? '' : 's'}; you are their orchestrator. You will receive a message when each finishes, fails or needs the user. Do not make their changes yourself. Use session_status to check.${here.guestWrites ? ' One of them is working in THIS worktree: change no file here until it hands back, and end your turn once you have nothing else to do; you are woken when it does.' : ''}${elsewhere}${workstream ? ` ${workstream.created ? 'They and you are now listed together for the user in the workstream' : 'They were added to the workstream'} "${workstream.name}"; no session was moved.` : ''} ${JSON.stringify([...here.report, ...away.results])}`,
+      text: `Started ${count} session${count === 1 ? '' : 's'}; you are their orchestrator. You will receive a message when each finishes, fails or needs the user. Do not make their changes yourself. Use session_status for progress.${workstream ? '' : ' No workstream is attached to this delegation. Rely on the automatic report and end your turn once you have no independent work left.'}${here.guestWrites ? ' One of them is working in THIS worktree: change no file here until it hands back, and end your turn once you have nothing else to do; you are woken when it does.' : ''}${elsewhere}${workstream ? ` ${workstream.created ? 'They and you are now listed together for the user in the workstream' : 'They were added to the workstream'} "${workstream.name}"; no session was moved.` : ''} ${JSON.stringify([...here.report, ...away.results])}`,
     };
   }
 
@@ -846,7 +886,7 @@ export class Delegation {
   }
 
   /** Match every task's project and agent at once, so the agent can fix all its mistakes in one retry. */
-  private async resolveTasks(caller: Session, tasks: Brief[]) {
+  private async resolveTasks(caller: Session, tasks: Brief[], canChooseModel = false) {
     const projects = (await this.ws.state()).projects;
     const problems: string[] = [];
     const who = tasks.some((t) => t.role) ? await this.rt.whoDoesWhat.current() : null;
@@ -866,7 +906,7 @@ export class Delegation {
       else if (!brief) problems.push(`The brief for ${found.project.name} is empty.`);
       else {
         try {
-          const runner = this.runnerFor(caller, t, who);
+          const runner = this.runnerFor(caller, t, who, canChooseModel);
           const here = runner.role !== null && host !== undefined && host.worktreePath !== null && !host.worktreeDiscarded && found.project.id === host.startedIn && (found.folder?.id ?? null) === hostFolder;
           out.push({ project: found.project, folder: found.folder, brief, completion: t.completion, ...runner, hosted: here ? { guest: { hostId: host.id, role: runner.role!, writes: guestWrites(runner.role!) }, host } : null });
         } catch (error) {
@@ -1138,7 +1178,8 @@ export class Delegation {
     const waits = waitsEnd({ inReview }) ? [...(await this.endWaits(child)), ...(await this.away.takeWaiters(childId, !isOpenWork(child)))] : [];
     const parent = over ? this.reviewParent(childId, state0) : this.parentToTell(childId, state, state0, inReview);
     const reasons = new Map(waits.map((w) => [w.waiterId, w.reason]));
-    const said = reportOf(this.rt.lastAgentText(childId));
+    const answer = this.rt.lastAgentText(childId);
+    const said = reportOf(answer);
     const where = state0.projects.find((p) => p.id === (child.landedIn ?? child.startedIn))?.name ?? 'no project';
     const outcome = over ? this.reviewOutcomeOf(childId) : '';
     // The session that asked for the review by naming this one hears how it ended with the rest, once (issue 140).
@@ -1165,15 +1206,17 @@ export class Delegation {
       const actionable = over || look || design || reasons.has(r.to) || (guest?.writes && r.to === parent);
       const record = state === 'done' && !stopped && !actionable &&
         (r.as === 'asker' ? recordAskers.has(r.to) : r.as === 'parent' && parentCompletion === 'record');
+      // A local writing guest hands back to its host with the worktree and routing details.
+      const handBack = !away && r.as === 'parent' && state === 'done' && !stopped && guest?.writes && !over ? handBackText({ title: child.title, id: child.id, role: guest.role, runner: await this.runnerName(child, guest.role) }, said, guest.role === 'design' ? await this.buildRunner() : null, 'your delegate tool') : null;
+      const told = handBack ?? text;
+      const outgoing = look ? `${told}\n${look}` : told;
+      const body = r.to === parent ? bodyOf(child.title, told, answer, said) : undefined;
       if (away) {
         const carried = r.as === 'parent' ? [...(design ? [design.result] : []), ...this.rt.designs.takePassingUp(childId)] : [];
-        void this.away.reportTo(child, away, look ? `${text}\n${look}` : text, carried, record).catch((error: unknown) => console.error('[kestrel] could not hold the report for the other computer', childId, error));
+        void this.away.reportTo(child, away, outgoing, carried, record, body).catch((error: unknown) => console.error('[kestrel] could not hold the report for the other computer', childId, error));
         continue;
       }
-      // A writing guest hands back to its host: Kestrel says what was made and where what is left goes.
-      const handBack = r.as === 'parent' && state === 'done' && !stopped && guest?.writes && !over ? handBackText({ title: child.title, id: child.id, role: guest.role, runner: await this.runnerName(child, guest.role) }, said, guest.role === 'design' ? await this.buildRunner() : null, 'your delegate tool') : null;
-      const told = handBack ?? text;
-      await this.deliver(r.to, look ? `${told}\n${look}` : told, child.id, record);
+      await this.deliver(r.to, outgoing, child.id, record, body ? reportCard(child.id, outgoing, body) : undefined);
     }
     await this.away.askersTold(childId, askers);
     if (over) this.reviewReported(childId);
@@ -1783,7 +1826,7 @@ export class Delegation {
    * `session.report` from the computer a child of a session here runs on (connect/dispatcher.ts): delivered as a child's
    * report on this computer is, once per report id; refused unless this computer started that child there.
    */
-  reportFromElsewhere(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; design?: unknown[]; draftId?: string; completion?: CompletionMode }): Promise<{ delivered: boolean }> {
+  reportFromElsewhere(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; design?: unknown[]; draftId?: string; completion?: CompletionMode; reportBody?: ReportBody }): Promise<{ delivered: boolean }> {
     return this.away.receive(device, a, async (toId, text, fromId) => {
       // What a Design part drew rides with it (design-reviews.ts): its card is raised here, or goes on up.
       const design = this.away.designReceived(a, toId);
@@ -1794,7 +1837,9 @@ export class Delegation {
       // Designs from further down came up with it: their cards are new, so not signed off.
       const below = unsignedLine(raised.filter((d) => d.result.designerId !== fromId).map((d) => d.result.title));
       if (below) looks.push(below);
-      await this.deliver(toId, [text, ...looks].join('\n'), fromId, a.completion === 'record' && design.length === 0);
+      const card = a.reportBody ? reportCard(fromId, text, a.reportBody) : legacyReport({ author: 'agent', notice: 'info', text });
+      if (card && looks.length) card.metadata = [card.metadata, ...looks].join('\n');
+      await this.deliver(toId, [text, ...looks].join('\n'), fromId, a.completion === 'record' && design.length === 0, card);
     });
   }
 
@@ -1820,25 +1865,35 @@ export class Delegation {
     }
   }
 
-  async deliver(parentId: string, text: string, fromId?: string, record = false): Promise<void> {
+  async deliver(parentId: string, text: string, fromId?: string, record = false, card?: ReportCard): Promise<void> {
     const parent = (await this.ws.state()).sessions.find((s) => s.id === parentId);
     if (!parent) return;
-    if (record) return this.rt.recordCompletion(parent, text);
-    const rec = await this.rt.queueNews(parent, text, fromId);
+    if (record) return this.rt.recordCompletion(parent, text, card);
+    const rec = await this.rt.queueNews(parent, text, fromId, card);
     if (!rec) return;
     // No agent process this server run (interrupted, or never opened), or busy: it hears on its next turn.
     const idle = rec.handle !== null && !rec.handle.busy() && rec.pendingInput.size === 0 && parent.state === 'done' && !rec.stopped;
     if (idle) await this.drainInbox(parentId);
   }
 
+  private readonly draining = new Set<string>();
+
   /** Give an idle session the news that queued up while it was busy. One turn for all of it. */
   async drainInbox(parentId: string): Promise<void> {
+    if (this.draining.has(parentId)) return;
     const rec = this.rt.recordOf(parentId);
     if (!rec || rec.inbox.length === 0 || rec.stopped || !rec.handle || rec.handle.busy() || rec.pendingInput.size > 0) return;
     const parent = (await this.ws.state()).sessions.find((s) => s.id === parentId);
     if (!parent || parent.state !== 'done') return;
-    const text = rec.inbox.join('\n');
-    await this.rt.reply(parentId, text, {}, { notice: true }).catch((error) => console.error('[kestrel] could not wake', parentId, error));
+    if (this.draining.has(parentId) || rec.inbox.length === 0) return;
+    this.draining.add(parentId);
+    try {
+      await this.rt.reply(parentId, rec.inbox.map(inboxText).join('\n'), {}, { notice: true, inbox: true });
+    } catch (error) {
+      console.error('[kestrel] could not wake', parentId, error);
+    } finally {
+      this.draining.delete(parentId);
+    }
   }
 
   // ---- stopping and moving ---------------------------------------------------------------
@@ -1936,11 +1991,18 @@ function askSent(title: string, id: string, queued: boolean, machine: string | n
 /** What the session asked is given: work from a peer, in its own worktree. */
 const askText = (fromTitle: string, fromId: string, message: string): string => `[Kestrel] The session "${fromTitle}" (${fromId}) asks you to do this in your worktree, since only you change it:\n\n${ASSIGNMENT_GUIDANCE}\n\n${message}`;
 
+function bodyOf(title: string, envelope: string, answer: string, said: string): ReportBody | undefined {
+  if (!said) return;
+  const marker = envelope.indexOf(REPORT_BODY_PREFIX + said);
+  if (marker < 0) return;
+  return { title, start: marker + REPORT_BODY_PREFIX.length, length: Math.min(answer.length, REPORT_MAX), ...(answer.length > REPORT_MAX ? { truncated: true } : {}) };
+}
+
 /** `outcome`: how a review of its work ended, when this is the one report of that (`reviewOutcome`). */
 /** `reviewAsked`: told as the session that asked for the review of its work (`askedBy`). */
 function reportText(as: ReportRole, child: Session, t: { state: 'done' | 'attention'; detail: string; said: string; where: string; waitReason: string; stopped?: StoppedBy; outcome?: string; reviewAsked?: boolean }): string {
   const name = `"${child.title}" (${child.id})`;
-  const last = t.said ? ` Its last message: ${t.said}` : '';
+  const last = t.said ? `${REPORT_BODY_PREFIX}${t.said}` : '';
   if (t.stopped) {
     const by = stoppedPhrase(t.stopped.title, t.stopped.reason);
     if (as === 'waiter') return `[Kestrel] The session ${name}, which you were waiting on (${t.waitReason}), ${by}.${last}`;
