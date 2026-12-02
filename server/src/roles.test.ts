@@ -32,6 +32,8 @@ describe('what every agent is told', () => {
     const text = rolesText(who, t);
     expect(text).toContain('Use these settings to choose a runner only after deciding that a separate session is warranted.');
     expect(text).toContain('quick verification directly in the current session');
+    expect(text).toContain('Delegate to Design only when the requested result needs a visual design decision');
+    expect(text).toContain('Create a UI or mockup to explain that work only if the user asks for one.');
     expect(text).toContain('- Design (visual work: layout, styling, a component’s look): "Astra", Codex · gpt-6.2-astra · High. Pass `role: "design"`.');
     expect(text).toContain('- Review (reviewing another agent’s work before a pull request): "Quick", Claude · haiku · Fast. Pass `role: "review"`.');
     expect(text).not.toContain('- Build');

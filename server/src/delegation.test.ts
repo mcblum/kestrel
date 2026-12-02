@@ -740,12 +740,15 @@ describe('the standing instruction and the connected check', () => {
     // Which one to use goes by who carries on, not by how many projects: asked to delegate, an agent delegates, even to one project.
     expect(text).toMatch(/mcp__kestrel__delegate`\(tasks, name\?, objective\?\): work for ONE OR MORE sessions/);
     expect(text).toMatch(/when the user asks you to delegate/);
+    expect(text).toMatch(/follow-ups on a delegated branch, call `mcp__kestrel__ask_session` with the session that did the work, even after it finishes/i);
+    expect(text).toContain('If that session is archived, restore it first with `mcp__kestrel__restore_session`');
+    expect(text).toContain('when the user asks to open a PR for delegated changes, ask that session');
     expect(text).toContain('Handle straightforward changes and quick verification in the current session.');
     expect(text).toMatch(/mcp__kestrel__handoff`\(project, summary\): the whole task MOVES to another project/);
     expect(text).toMatch(/you will not hear back/);
     // Where a change is made: outside every project, the session edits it; inside another project, it delegates.
     expect(text).toMatch(/a file that is in NO registered project .* you edit yourself, from here/);
-    expect(text).toMatch(/A file inside ANOTHER registered project .* is not edited from here: call `mcp__kestrel__delegate`/);
+    expect(text).toMatch(/A file inside ANOTHER registered project is not edited from here.*Otherwise call `mcp__kestrel__delegate`/);
     expect(text).toMatch(/you tell the user the outcome here, where they asked/);
     expect(text).toMatch(/has no project\. You are in a scratch folder/);
     expect(text).toMatch(/An edit to a path outside your folder follows this session's permission mode/);

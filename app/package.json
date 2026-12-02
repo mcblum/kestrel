@@ -1,7 +1,7 @@
 {
   "name": "@kestrel/app",
   "private": true,
-  "version": "0.0.35-beta.15",
+  "version": "0.0.35-beta.16",
   "type": "module",
   "main": "main.mjs",
   "scripts": {

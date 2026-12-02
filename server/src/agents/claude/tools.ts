@@ -20,7 +20,7 @@ import { KESTREL_SERVER } from './map.ts';
  *  them with ToolSearch (`loadsWithSession` is the rule). */
 const tool: typeof sdkTool = (name, description, schema, handler) => sdkTool(name, description, schema, handler, { alwaysLoad: loadsWithSession(name) });
 
-const roleField = z.enum(ROLES as unknown as [Role, ...Role[]]).optional().describe('The kind of work, when the user has chosen an agent for it (see "Who does what" in your instructions): design, build or review. Kestrel then picks the agent and model; leave `agent` out.');
+const roleField = z.enum(ROLES as unknown as [Role, ...Role[]]).optional().describe('The kind of work, when the user has chosen an agent for it (see "Who does what" in your instructions): design, build or review. Choose design only when the requested result needs visual design. Kestrel then picks the agent and model; leave `agent` out.');
 const agentField = z.enum(SELECTABLE_AGENTS as [Agent, ...Agent[]]).optional().describe("Which agent runs it. Defaults to the agent you are.");
 const titleField = z
   .string()
@@ -71,7 +71,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'handoff',
-        'The whole task MOVES to another project (or another directory of your project) and you are finished with it: the new session takes it over and you will not hear back. Use it only when the user asks you to hand the task over or move it, or when this conversation as a whole belongs there and nothing is left to tell the user here. For a change the user asked you for that sits in another registered project, use delegate instead, so you can report back. Kestrel starts the session there (in its own worktree) with your summary as its first message, and links it to you. Write a self-contained summary: the goal, what you found, what is left, and give the new session a title of a few words. After it succeeds, stop working on this task.',
+        'The whole task MOVES to another project (or another directory of your project) and you are finished with it: the new session takes it over and you will not hear back. Use it only when the user asks you to hand the task over or move it, or when this conversation as a whole belongs there and nothing is left to tell the user here. If the user expects the result here, keep this conversation and report back. Use delegate for new work in another project and ask_session for follow-ups on an existing delegated branch. Kestrel starts the session there (in its own worktree) with your summary as its first message, and links it to you. Write a self-contained summary: the goal, what you found, what is left, and give the new session a title of a few words. After it succeeds, stop working on this task.',
         { project, folder, summary: z.string().describe('Everything the new session needs; it sees nothing else of this conversation.'), title: titleField, agent: agentField, archive_self: z.boolean().optional().describe('true when this session is in the wrong project altogether and has nothing left to do here: the user is asked whether to hand the task off and archive this session, and on a yes it is archived when this turn ends.') },
         (args) => guarded(() => host.handoff(args)),
       ),
@@ -83,7 +83,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'delegate',
-        'You need work done in ONE OR MORE sessions of their own, in other projects or your own, and you carry on afterwards. Kestrel starts one new session per task (each in its own worktree), and you stay as the orchestrator: you will be told when each finishes. It is how a change to a file in another registered project gets made, even a small one: you do not edit another project from here. Also use it whenever the user asks you to delegate, even to a single project, and whenever you need the result to continue or report back. A file in no registered project you edit yourself instead. When the tasks reach a project other than yours, Kestrel also makes a workstream that lists you and them in one place for the user; give it a name and an objective. Give every task a short title naming its part (the user tells the sessions apart by it in the sidebar), each different. Needs the user\'s approval. At most 5 tasks. To have the work of one of your own sessions reviewed, give one task with role "review" and its id as `session`: that starts at once.',
+        'You need work done in ONE OR MORE sessions of their own, in other projects or your own, and you carry on afterwards. Kestrel starts one new session per task (each in its own worktree), and you stay as the orchestrator: you will be told when each finishes. Use it for new work in another registered project or when the user asks for a new delegate. For follow-ups on an existing delegated branch, including opening a PR, use ask_session with the session that did the work. A file in no registered project you edit yourself instead. When the tasks reach a project other than yours, Kestrel also makes a workstream that lists you and them in one place for the user; give it a name and an objective. Give every task a short title naming its part (the user tells the sessions apart by it in the sidebar), each different. Needs the user\'s approval. At most 5 tasks. To have the work of one of your own sessions reviewed, give one task with role "review" and its id as `session`: that starts at once.',
         {
           tasks: z
             .array(
@@ -122,11 +122,11 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'ask_session',
-        'Send WORK to a session that ALREADY EXISTS, to be done in ITS worktree: use it when a file you need changed is in another session\'s worktree (Kestrel refuses that edit and names the session). Its agent gets your message as its next turn, or after the turn it is on. You are told when it finishes that turn. Example: "Add the --dry-run flag to cli.ts and its test." Something it only needs to KNOW (a decision, a name) is a note: send_note. Do not use it to start new work in a project: that is delegate. Needs the user\'s approval.',
+        'Send WORK to a session that ALREADY EXISTS, to be done in ITS worktree: use it when a file you need changed is in another session\'s worktree (Kestrel refuses that edit and names the session). Its agent gets your message as its next turn, or after the turn it is on. You are told when it finishes that turn. Example: "Open a PR for the changes you made and return the link." Something it only needs to KNOW (a decision, a name) is a note: send_note. Do not use it to start new work in a project: that is delegate. Needs the user\'s approval.',
         {
           session: z.string().describe('The id of the session to ask, as given in the refusal or by session_status.'),
           completion: completionMode,
-          message: z.string().describe('Exactly what to change and why. It sees nothing else of this conversation.'),
+          message: z.string().describe('What to do and what result to return. It sees nothing else of this conversation.'),
         },
         (args) => guarded(() => host.askSession(args)),
       ),
