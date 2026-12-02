@@ -62,7 +62,7 @@ export async function bearingsRoute(parts: readonly string[], method: string, re
   }
   if (what === 'settings' && method === 'PATCH') {
     const body = await readBody();
-    return act(service, () => service.setSettings({ ...('reading' in body ? { reading: body.reading } : {}), ...('placing' in body ? { placing: body.placing } : {}), ...('limits' in body ? { limits: body.limits } : {}) }));
+    return act(service, () => service.setSettings({ ...('customModel' in body ? { customModel: body.customModel } : {}), ...('reading' in body ? { reading: body.reading } : {}), ...('placing' in body ? { placing: body.placing } : {}), ...('limits' in body ? { limits: body.limits } : {}) }));
   }
   if (what === 'regenerate' && method === 'GET') return { status: 200, body: await service.regenerateCount() };
   if (what === 'regenerate' && method === 'POST') return act(service, () => service.regenerate());

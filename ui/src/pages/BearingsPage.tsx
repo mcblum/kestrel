@@ -1,5 +1,7 @@
-import { lazy, Suspense, useState } from 'react';
-import { Compass, RotateCw } from 'lucide-react';
+import { lazy, Suspense, useRef, useState } from 'react';
+import { Compass, Ellipsis } from 'lucide-react';
+import { menuOpenFrom, openFrom } from '../components/controls/anchor.ts';
+import { DailyBrief } from '../bearings/DailyBrief.tsx';
 import { BearingsFeed } from '../bearings/BearingsFeed.tsx';
 import { toasts } from '../toasts.ts';
 import { useApp } from '../store.ts';
@@ -22,37 +24,17 @@ export function BearingsPage({ threadId }: { threadId?: string }) {
 
 function LivePage() {
   const view = useBearings();
-  const [grouped, setGrouped] = useState(true);
-  const [requesting, setRequesting] = useState(false);
+  const [activity, setActivity] = useState(false);
+  const [grouped, setGrouped] = useState(false);
   const hasSessions = useApp((s) => (s.workspace?.sessions.length ?? 0) + (s.workspace?.archived.sessions.length ?? 0) > 0);
   const state = pageStateOf(view, hasSessions);
   const line = view ? statusLineOf(view.status) : null;
   return (
     <BearingsFrame
-      title={state === 'moments' ? (grouped ? 'Bearings' : 'Recent moments') : undefined}
+      title={state === 'moments' ? (activity ? 'Activity' : 'Bearings') : undefined}
       actions={view?.status.on && <>
-        {state === 'moments' && (
-          <button className="secondary-button small" disabled={requesting || view.status.reading}
-            title="Rebuild groups from saved moments across all dates"
-            onClick={async () => {
-              setRequesting(true);
-              try {
-                const count = await bearingsActions.regenerateCount();
-                if (!count) return;
-                if (!count.moments) {
-                  toasts.show('No eligible saved moments to regroup');
-                  return;
-                }
-                if (!window.confirm(`Regroup ${plural(count.moments, 'moment')} from ${plural(count.sessions, 'session')} across all dates? Allow at least ${plural(count.asks, 'model ask')} on your plan. Long moments or retries can use more.`)) return;
-                if (await bearingsActions.regenerate()) setGrouped(true);
-              } finally {
-                setRequesting(false);
-              }
-            }}>
-            Regenerate bearings
-          </button>
-        )}
-        <RefreshButton />
+        {state === 'moments' && <button className="secondary-button small" onClick={() => setActivity(!activity)}>{activity ? 'Back to Bearings' : 'View activity'}</button>}
+        <BearingsMenu hasMoments={state === 'moments'} reading={view.status.reading} />
       </>}
       line={line}
     >
@@ -61,7 +43,7 @@ function LivePage() {
       ) : state === 'off' ? (
         <SwitchedOff keptOffNote={view!.status.keptOffNote} />
       ) : state === 'moments' ? (
-        <BearingsFeed view={view!} grouped={grouped} setGrouped={setGrouped} />
+        activity ? <BearingsFeed view={view!} grouped={grouped} setGrouped={setGrouped} /> : <DailyBrief view={view!} />
       ) : (
         <div className="empty">
           <h2>Nothing to show yet.</h2>
@@ -79,20 +61,41 @@ function LivePage() {
   );
 }
 
-/** Refresh: says so at once, and a refusal's reason shows in the toast stack. */
-function RefreshButton() {
+function BearingsMenu({ hasMoments, reading }: { hasMoments: boolean; reading: boolean }) {
+  const [requesting, setRequesting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const refresh = async () => {
-    setRefreshing(true);
-    await bearingsActions.refresh();
-    setRefreshing(false);
-  };
-  return (
-    <button className="secondary-button small" disabled={refreshing} onClick={() => void refresh()}>
-      <RotateCw />
-      {refreshing ? 'Refreshing…' : 'Refresh'}
-    </button>
-  );
+  const wasOpen = useRef(false);
+  async function regenerate() {
+    setRequesting(true);
+    try {
+      const count = await bearingsActions.regenerateCount();
+      if (!count) return;
+      if (!count.moments) {
+        toasts.show('No eligible saved moments to regroup');
+        return;
+      }
+      if (window.confirm(`Rewrite summaries for ${plural(count.moments, 'moment')} from ${plural(count.sessions, 'session')} across all dates? Allow at least ${plural(count.asks, 'model ask')} on your plan. Long moments or retries can use more.`)) await bearingsActions.regenerate();
+    } finally {
+      setRequesting(false);
+    }
+  }
+  return <button type="button" className="secondary-button small header-more" aria-label="Bearings options" title="Bearings options" aria-haspopup="menu"
+    onPointerDown={event => { wasOpen.current = menuOpenFrom(event.currentTarget); }}
+    onClick={event => {
+      if (!wasOpen.current || event.detail === 0) openFrom(event.currentTarget, [
+        ...(hasMoments ? [{ id: 'regenerate', label: 'Regenerate bearings', disabled: requesting || reading }] : []),
+        { id: 'refresh', label: refreshing ? 'Refreshing…' : 'Refresh', disabled: refreshing },
+        { id: 'settings', label: 'Bearings settings', separatorBefore: true },
+      ], item => {
+        if (item.id === 'regenerate') void regenerate();
+        if (item.id === 'refresh') {
+          setRefreshing(true);
+          void bearingsActions.refresh().finally(() => setRefreshing(false));
+        }
+        if (item.id === 'settings') openBearingsSettings();
+      });
+      wasOpen.current = false;
+    }}><Ellipsis aria-hidden /></button>;
 }
 
 function SwitchedOff({ keptOffNote }: { keptOffNote: string | null }) {

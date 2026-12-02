@@ -59,10 +59,10 @@ describe("Claude's side ask", () => {
   test('is the titles’ one-shot query with no tools, and sums every model’s tokens in four numbers', async () => {
     const usage = { 'claude-haiku': { inputTokens: 1_200, outputTokens: 80, cacheReadInputTokens: 10, cacheCreationInputTokens: 11_400 }, 'claude-sonnet': { inputTokens: 5, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } };
     const q = fakeQuery([{ type: 'system', subtype: 'init' }, { type: 'result', subtype: 'success', is_error: false, result: '{"moments":[]}', modelUsage: usage }]);
-    const answer = await claudeSideAsk(q.runQuery, never).ask({ ...REQUEST, model: 'haiku' });
+    const answer = await claudeSideAsk(q.runQuery, never).ask({ ...REQUEST, model: 'sonnet', effort: 'high' });
     expect(answer).toEqual({ text: '{"moments":[]}', tokens: { input: 1_205, cacheRead: 10, cacheWrite: 11_400, output: 81 } });
     expect(q.calls[0].prompt).toBe(REQUEST.input);
-    expect(q.calls[0].options).toMatchObject({ model: 'haiku', systemPrompt: 'Read it.', tools: [], maxTurns: 1, persistSession: false, mcpServers: {}, strictMcpConfig: true, settings: { disableAllHooks: true } });
+    expect(q.calls[0].options).toMatchObject({ model: 'sonnet', effort: 'high', systemPrompt: 'Read it.', tools: [], maxTurns: 1, persistSession: false, mcpServers: {}, strictMcpConfig: true, settings: { disableAllHooks: true } });
     expect(q.closes()).toBe(1);
   });
 
@@ -111,14 +111,14 @@ describe("OpenCode's side ask", () => {
   test('is stage 0’s whole recipe: a custom agent with every permission denied, isolated, titled, cleaned up', async () => {
     const info = { tokens: { input: 256, output: 13, reasoning: 51, cache: { read: 4, write: 2 } } };
     const { deps, log } = fakeOpencode(async () => ({ data: { info, parts: [{ type: 'reasoning', text: 'hmm' }, { type: 'text', text: '{"moments":[]}' }, { type: 'text', text: 'x', synthetic: true }] } }));
-    const answer = await opencodeSideAsk({ ...deps, wait: never }).ask({ ...REQUEST, model: 'groq/openai/gpt-oss-120b' });
+    const answer = await opencodeSideAsk({ ...deps, wait: never }).ask({ ...REQUEST, model: 'groq/openai/gpt-oss-120b', effort: 'medium' });
     expect(answer).toEqual({ text: '{"moments":[]}', tokens: { input: 256, cacheRead: 4, cacheWrite: 2, output: 64 } });
     const launch = log.launches[0]!;
     expect(launch.pure).toBe(true);
     expect(launch.env).toMatchObject(ASK_ISOLATION);
     expect(launch.config).toEqual({ autoupdate: false, share: 'disabled', mcp: { github: { enabled: false }, linear: { enabled: false } }, agent: { [ASK_AGENT]: { mode: 'primary', prompt: 'Read it.', permission: 'deny', description: 'One answer, no tools' } } });
     expect(log.calls[0]).toEqual(['create', { title: ASK_TITLE }]);
-    expect(log.calls[1]).toEqual(['prompt', { sessionID: 'ses_1', agent: ASK_AGENT, model: { providerID: 'groq', modelID: 'openai/gpt-oss-120b' }, parts: [{ type: 'text', text: REQUEST.input }] }]);
+    expect(log.calls[1]).toEqual(['prompt', { sessionID: 'ses_1', agent: ASK_AGENT, variant: 'medium', model: { providerID: 'groq', modelID: 'openai/gpt-oss-120b' }, parts: [{ type: 'text', text: REQUEST.input }] }]);
     expect(log.calls.at(-1)).toEqual(['delete', { sessionID: 'ses_1' }]);
     expect(log.killed).toBe(1);
     expect(log.removed).toEqual(['ASK-FOLDER']);

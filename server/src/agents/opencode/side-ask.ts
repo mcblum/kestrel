@@ -26,7 +26,7 @@ type Answer<T> = Promise<{ data?: T; error?: unknown; response?: Response }>;
 export interface AskClient {
   session: {
     create(body: { title: string }): Answer<{ id: string }>;
-    prompt(body: { sessionID: string; agent: string; model?: { providerID: string; modelID: string }; parts: { type: 'text'; text: string }[] }): Answer<{ info: unknown; parts: unknown[] }>;
+    prompt(body: { sessionID: string; agent: string; variant?: string; model?: { providerID: string; modelID: string }; parts: { type: 'text'; text: string }[] }): Answer<{ info: unknown; parts: unknown[] }>;
     status(): Answer<unknown>;
     abort(body: { sessionID: string }): Answer<unknown>;
     delete(body: { sessionID: string }): Answer<unknown>;
@@ -88,7 +88,7 @@ export function opencodeSideAsk(deps: OpencodeSideAskDeps): SideAsk {
   const wait = deps.wait ?? sleep;
   return {
     agent: 'opencode',
-    async ask({ instruction, input, model, timeoutMs }) {
+    async ask({ instruction, input, model, effort, timeoutMs }) {
       const folder = makeFolder();
       let server: OpencodeServer | null = null;
       let client: AskClient | null = null;
@@ -100,7 +100,7 @@ export function opencodeSideAsk(deps: OpencodeSideAskDeps): SideAsk {
         sessionID = (await call('make a session', client.session.create({ title: ASK_TITLE }))).id;
         const slash = model.indexOf('/');
         const chosen = model && slash > 0 ? { model: { providerID: model.slice(0, slash), modelID: model.slice(slash + 1) } } : {};
-        const answering = call('answer', client.session.prompt({ sessionID, agent: ASK_AGENT, ...chosen, parts: [{ type: 'text', text: input }] }));
+        const answering = call('answer', client.session.prompt({ sessionID, agent: ASK_AGENT, ...chosen, ...(effort ? { variant: effort } : {}), parts: [{ type: 'text', text: input }] }));
         const answer = await Promise.race([answering, wait(timeoutMs).then(() => 'timeout' as const)]);
         if (answer === 'timeout') {
           answering.catch(() => undefined);

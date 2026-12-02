@@ -1,8 +1,9 @@
 // What the Bearings page and Settings → Bearings are sent (docs/designs/bearings.md, sections 6, 7 and 9; stage 1):
 // the recent moments by time, the status, and the tally of what was spent. Pushed whole on Bearings' own channel
 // (`{ type: 'bearings', view }`) whenever it changes, and answered by `GET /api/bearings`. Types only.
+import type { BearingsModel } from './bearings-settings.ts';
 import type { Agent } from '../model.ts';
-import type { MomentKind, MomentRef } from './bearings.ts';
+import type { MomentBrief, MomentKind, MomentRef } from './bearings.ts';
 import type { BearingsLimits } from './bearings-limits.ts';
 import type { SpendSummary } from './bearings-spend.ts';
 
@@ -15,6 +16,7 @@ export interface BearingsMomentRow {
   /** The project the session is filed under on this computer, for its chip; null for none. */
   projectId: string | null;
   kind: MomentKind;
+  brief?: MomentBrief;
   objective?: string;
   bearingId?: string;
   completed?: boolean;
@@ -58,7 +60,7 @@ export interface BearingsStatus {
   /** "Projects kept off Kestrel Connect are not considered." while any is; null otherwise. */
   keptOffNote: string | null;
   /** The settings as they are. */
-  settings: { reading: string | null; placing: string | null; limits: BearingsLimits };
+  settings: { customModel?: BearingsModel; reading: string | null; placing: string | null; limits: BearingsLimits };
 }
 
 export interface BearingsView {

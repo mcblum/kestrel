@@ -197,8 +197,8 @@ test('the tally shows only the kinds of ask built so far: reading, not placing o
 test('Placing and summarising is not offered while nothing places or summarises', () => {
   assert.equal(PLACING_SHOWN, false);
   const settings = readFileSync(new URL('../src/bearings/BearingsSettings.tsx', import.meta.url), 'utf8');
-  assert.match(settings, /\{PLACING_SHOWN && <ModelChoice title="Placing and summarising"/);
-  assert.match(settings, /<ModelChoice title="Reading" field="reading"/);
+  assert.match(settings, /<SummaryModel status=/);
+  for (const label of ['Provider', 'Model', 'Effort']) assert.ok(settings.includes('label="' + label + '"'));
   assert.match(settings, /<p className="br-line">\{CODEX_LEFT_OUT\}<\/p>/);
 });
 
@@ -249,4 +249,25 @@ test('stretches passed over are said in one line, only when there are any', () =
   const two = spend();
   two.last30.byKind.read = { ...ZERO_TOTALS, asks: 4, passedOver: 2 };
   assert.equal(passedOverText(two), '2 stretches could not be read in the last 30 days.');
+});
+
+test('the brief keeps yesterday’s outcomes and reconciles open actions through today', async () => {
+  const { dailyBrief } = await import('../src/bearings/briefOutcomes.ts');
+  const now = new Date(2026, 11, 2, 12);
+  const yesterday = new Date(2026, 11, 1, 17).getTime();
+  const brief = { topic: 'Permission inheritance', headline: 'Child sessions inherit permissions', role: 'outcome' } as const;
+  const rows = [
+    moment('resolved', { at: +now, brief: { ...brief, role: 'resolved' } }),
+    moment('noise', { at: yesterday + 2, brief: { ...brief, role: 'omit' } }),
+    moment('ci', { at: yesterday + 1, brief: { ...brief, role: 'detail' } }),
+    moment('mr', { at: yesterday, brief }),
+    moment('old-open', { at: yesterday - 1, brief: { ...brief, role: 'open' } }),
+    moment('hidden', { at: yesterday, bearingId: 'hidden', kind: 'deferred' }),
+    moment('pending', { at: yesterday, kind: 'deferred' }),
+    moment('stale', { sessionId: 'old-session', at: 100, kind: 'deferred' }),
+  ];
+  const summary = dailyBrief({ ...view(rows), hiddenBearings: ['hidden'] }, now);
+  assert.ok(matchingMoments(view(rows), 'all', '').some(row => row.id === 'noise'));
+  assert.deepEqual(summary.stories.map(row => row.id), ['mr']);
+  assert.deepEqual(summary.open.map(row => row.id), ['pending']);
 });

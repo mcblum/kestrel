@@ -28,12 +28,14 @@ function ProjectChip({ projectId }: { projectId: string }) {
 const kindIcons = { decision: Signpost, change: GitPullRequestArrow, deferred: Bookmark };
 
 export const MomentItem = memo(function MomentItem({ moment: m, open }: { moment: BearingsMomentRow; open: (moment: BearingsMomentRow, newTab: boolean) => void }) {
+  const brief = m.brief?.role === 'omit' ? undefined : m.brief;
   const Icon = kindIcons[m.kind];
   return (
     <div className="br-moment" data-kind={m.kind}>
       <button className="br-moment-open" onClick={(e) => open(m, e.metaKey || e.ctrlKey)}>
         <small className="br-kind"><Icon size={15} aria-hidden />{m.kind}</small>
-        <span>{m.text}</span>
+        {brief && <strong>{brief.headline}</strong>}
+        <span>{brief?.summary ?? m.text}</span>
         <span className="br-source">
           {m.projectId && <ProjectChip projectId={m.projectId} />}
           <span className="br-source-title" title={m.title}>

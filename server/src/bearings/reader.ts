@@ -33,6 +33,7 @@ export interface ReaderDeps {
   messages(sessionId: string): Promise<readonly ChatMessage[] | null>;
   ask: SideAsk;
   model: string;
+  effort?: string;
   objectives?: readonly (string | undefined)[];
   stored?(record: SessionMoments): void;
   limits: BearingsLimits;
@@ -81,7 +82,7 @@ export async function readSession(session: SessionToRead, deps: ReaderDeps): Pro
         [...fresh.filter((moment) => moment.activityGrouped).map((moment) => moment.objective), ...(deps.objectives ?? [])],
         Math.min(10_000, deps.limits.charsAnAsk - span.input.length),
       );
-      const answer = await deps.ask.ask({ instruction, input: catalog + span.input, model: deps.model, timeoutMs: deps.timeoutMs ?? READ_TIMEOUT_MS });
+      const answer = await deps.ask.ask({ instruction, input: catalog + span.input, model: deps.model, effort: deps.effort, timeoutMs: deps.timeoutMs ?? READ_TIMEOUT_MS });
       const result = readMoments(answer.text, { sessionId: session.id, project: session.project, messages, span, limit: deps.limits.momentsAnAsk, fallbackAt: session.activity });
       const passedOver = result.invalid !== null && tries >= UNREADABLE_TRIES;
       await deps.spent({ kind: 'read', agent: deps.ask.agent, model: deps.model, tokens: answer.tokens, failed: false, moments: result.moments.length, ...(passedOver ? { passedOver } : {}) });

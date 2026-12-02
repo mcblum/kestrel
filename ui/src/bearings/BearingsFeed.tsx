@@ -67,16 +67,16 @@ export function BearingsFeed({ view, grouped, setGrouped }: {
       </div>
       {matching.length === 0 ? <p className="br-muted">No matching moments.</p> : grouped ? (
         <div className="br-groups">
-          {bearings.shown.map(([id, moments], index) => {
+          {bearings.shown.map(([id, moments]) => {
             const lead = moments[0]!;
             return (
               <div key={id} className="br-group">
-                {lead.objective ? <details className="br-feed" open={index === 0}>
+                {lead.objective ? <details className="br-feed">
                   <summary>
                     <span className="br-caret" aria-hidden="true" />
                     <span>
                       <strong>{lead.objective}</strong>
-                      <small>{plural(moments.length, 'moment')} · {lead.text}</small>
+                      <small>{plural(moments.length, 'moment')} · {lead.brief?.role === 'omit' ? lead.text : lead.brief?.summary ?? lead.text}</small>
                     </span>
                   </summary>
                   {moments.map((m) => <MomentItem key={m.id} moment={m} open={openExchange} />)}
@@ -92,8 +92,8 @@ export function BearingsFeed({ view, grouped, setGrouped }: {
           })}
         </div>
       ) : (
-        <div className="br-feed">
-          {rows.shown.map((m) => <MomentItem key={m.id} moment={m} open={openExchange} />)}
+        <div className="br-groups">
+          {rows.shown.map((m) => <div className="br-feed" key={m.id}><MomentItem moment={m} open={openExchange} /></div>)}
         </div>
       )}
       {(grouped ? bearings.more : rows.more) && (

@@ -6,15 +6,17 @@
 // settings below (SampleSettings.tsx, loaded lazily).
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { BearingsStatus, BearingsView } from '@kestrel/server/bearings-status';
-import { BACKFILL_CHOICES, CODEX_LEFT_OUT, type BackfillChoice } from '@kestrel/server/bearings-settings';
+import { BACKFILL_CHOICES, CODEX_LEFT_OUT, type BackfillChoice, type BearingsModel } from '@kestrel/server/bearings-settings';
 import { BEARINGS_LIMIT_TABLE, type BearingsLimitKey, type BearingsLimits } from '@kestrel/server/bearings-limits';
 import { AGENT_LABEL } from '@kestrel/server/model';
+import { useCapabilities } from '../components/controls/useCapabilities.ts';
+import { effortLabel, modelLabel, optionFor } from '@kestrel/server/model-choice';
 import { SettingRow } from '../components/SettingRow.tsx';
 import { SettingSection } from '../components/SettingHelp.tsx';
 import { useDraft } from '../unsaved.ts';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';
 import { bearingsActions, useBackfillCount, useBearings } from './actions.ts';
-import { BACKFILL_LABELS, backfillConfirmText, backfillOffer, bearingsPresets, limitsToSave, momentTime, passedOverText, placingAgent, PLACING_SHOWN, SHOWN_LIMITS, shownLimitProblem, SMALL_MODEL_LINE, SPEND_PERIODS, spendRows, statusLineOf, waitingText } from './liveView.ts';
+import { BACKFILL_LABELS, backfillConfirmText, backfillOffer, bearingsPresets, limitsToSave, momentTime, passedOverText, SHOWN_LIMITS, shownLimitProblem, SPEND_PERIODS, spendRows, statusLineOf, waitingText } from './liveView.ts';
 import { takeAskedPart } from './settingsLink.ts';
 import './bearings.css';
 
@@ -41,36 +43,53 @@ function Switch({ on }: { on: boolean }) {
   );
 }
 
-function ModelChoice({ title, field, status }: { title: string; field: 'reading' | 'placing'; status: BearingsStatus }) {
-  const all = useWhoDoesWhat().presets;
-  const presets = bearingsPresets(all);
-  const value = status.settings[field];
-  const id = `br-${field}`;
-  const readerAgent = status.reader.agent;
-  // Why nobody can read is the page's status line; here the row says only that a chosen preset fell back.
-  const line =
-    field === 'reading'
-      ? status.reader.agent === null
-        ? null
-        : status.reader.note
-      : placingAgent(value, all, readerAgent) === 'opencode'
-        ? SMALL_MODEL_LINE
-        : null;
-  return (
-    <>
-      <SettingRow label={title} htmlFor={id}>
-        <select className="form-control" id={id} value={value !== null && presets.some((p) => p.id === value) ? value : ''} onChange={(e) => void bearingsActions.setChoice(field, e.target.value || null)}>
-          <option value="">Automatic</option>
-          {presets.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-      </SettingRow>
-      {line && <p className="br-line">{line}</p>}
-    </>
-  );
+function CustomModelFields({ value, disabled, save }: { value: BearingsModel; disabled: boolean; save: (value: BearingsModel) => void }) {
+  const { models } = useCapabilities(value.agent);
+  const efforts = optionFor(models, value.model)?.efforts ?? [];
+  return <>
+    <SettingRow label="Model" htmlFor="br-model">
+      <select id="br-model" className="form-control" disabled={disabled} value={value.model} onChange={e => save({ ...value, model: e.target.value, effort: '' })}>
+        {!models.some(m => m.id === value.model) && <option value={value.model}>{value.model || 'Default'}</option>}
+        {models.map(m => <option key={m.id} value={m.id}>{modelLabel(models, m.id)}</option>)}
+      </select>
+    </SettingRow>
+    <SettingRow label="Effort" htmlFor="br-effort">
+      <select id="br-effort" className="form-control" disabled={disabled || (!efforts.length && !value.effort)} value={value.effort} onChange={e => save({ ...value, effort: e.target.value })}>
+        <option value="">Model default</option>
+        {value.effort && !efforts.includes(value.effort) && <option value={value.effort}>{effortLabel(value.effort)}</option>}
+        {efforts.map(e => <option key={e} value={e}>{effortLabel(e)}</option>)}
+      </select>
+    </SettingRow>
+  </>;
+}
+
+function SummaryModel({ status }: { status: BearingsStatus }) {
+  const presets = bearingsPresets(useWhoDoesWhat().presets);
+  const [saving, setSaving] = useState(false);
+  const custom = status.settings.customModel;
+  const preset = presets.find(p => p.id === status.settings.reading);
+  const value = custom?.agent ?? (preset ? 'preset:' + preset.id : '');
+  async function save(change: { customModel: BearingsModel } | { reading: string | null }) {
+    setSaving(true);
+    try { await bearingsActions.setSummaryModel(change); }
+    finally { setSaving(false); }
+  }
+  return <>
+    <SettingRow label="Provider" htmlFor="br-provider">
+      <select id="br-provider" className="form-control" disabled={saving} value={value} onChange={e => {
+        const id = e.target.value;
+        if (id === 'claude' || id === 'opencode') void save({ customModel: { agent: id, model: '', effort: '' } });
+        else void save({ reading: id ? id.slice(7) : null });
+      }}>
+        <option value="">Automatic</option>
+        <option value="claude">{AGENT_LABEL.claude}</option><option value="opencode">{AGENT_LABEL.opencode}</option>
+        {!!presets.length && <optgroup label="Saved presets">{presets.map(p => <option key={p.id} value={'preset:' + p.id}>{p.name}</option>)}</optgroup>}
+      </select>
+    </SettingRow>
+    {custom && <CustomModelFields value={custom} disabled={saving} save={customModel => void save({ customModel })}/>}
+    {preset && <p className="br-line">{[AGENT_LABEL[preset.agent], preset.model || 'Default model', preset.effort && effortLabel(preset.effort)].filter(Boolean).join(' · ')}</p>}
+    {(status.reader.agent ? status.reader.note : status.reader.reason) && <p className="br-line">{status.reader.agent ? status.reader.note : status.reader.reason}</p>}
+  </>;
 }
 
 type LimitDraft = Partial<Record<BearingsLimitKey, string>>;
@@ -262,8 +281,9 @@ export function BearingsSettings() {
           <SettingSection title="Reading conversations" help={<p className="settings-help">Bearings uses asks and tokens from your own plan.</p>}>
             <Switch on={view.status.on} />
             <p className="br-line">When Bearings is on, upgrading from the earlier grouping format automatically regroups saved moments. These model asks count toward your daily limit and use your plan.</p>
-            <ModelChoice title="Reading" field="reading" status={view.status} />
-            {PLACING_SHOWN && <ModelChoice title="Placing and summarising" field="placing" status={view.status} />}
+          </SettingSection>
+          <SettingSection title="Summary model" help={<p className="settings-help">Used for the daily brief, activity cards, and regenerating saved Bearings.</p>}>
+            <SummaryModel status={view.status} />
             <p className="br-line">{CODEX_LEFT_OUT}</p>
           </SettingSection>
           <Limits limits={view.status.settings.limits} />

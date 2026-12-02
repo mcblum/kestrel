@@ -16,7 +16,7 @@ import { tightestWindow, type PlanUsageView } from '../shared/plan-usage.ts';
 import { projectOfSession } from '../shared/project-groups.ts';
 import { activityAt } from '../shared/session-order.ts';
 import { checkBearingsLimits } from '../shared/bearings-limits.ts';
-import { sinceOf, type BackfillChoice, type BearingsSettings } from '../shared/bearings-settings.ts';
+import { bearingsModel, sinceOf, type BackfillChoice, type BearingsSettings } from '../shared/bearings-settings.ts';
 import { addAsk, asksOn, lastDays, localDay, SPEND_DAYS_KEPT, spendRowOf, spendSummary, type AskSpent, type SpendRow, type SpendSummary } from '../shared/bearings-spend.ts';
 import { firstInScope, firstPastMark, readingPlan, type MomentMark, type SessionMoments } from '../shared/bearings.ts';
 import { KEPT_OFF_NOTE, type BackfillCount, type BearingsMomentRow, type BearingsPause, type BearingsStatus, type BearingsView } from '../shared/bearings-status.ts';
@@ -242,9 +242,13 @@ export class BearingsService implements Settles {
       .flatMap(({ sessionId, record }) => {
         const session = sessions.get(sessionId);
         if (!session) return [];
-        return record.moments.map((m) => ({ id: m.id, sessionId, title: session.title, projectId: projectOfSession(session), kind: m.kind, objective: m.objective,
-          bearingId: bearingId(m),
-          completed: m.completed ?? m.kind === 'change', text: m.text, quote: m.quote, at: m.at, ref: m.ref, archived: archived.has(sessionId) }));
+        return record.moments.map((m): BearingsMomentRow => {
+          // Earlier betas marked a prepared review card as an ongoing action.
+          const draft = session.review && m.kind === 'decision' && m.completed === false && m.brief?.role === 'open';
+          return { id: m.id, sessionId, title: session.title, projectId: projectOfSession(session), kind: m.kind,
+            brief: draft ? { ...m.brief!, role: 'detail' } : m.brief, objective: m.objective, bearingId: bearingId(m),
+            completed: m.completed ?? m.kind === 'change', text: m.text, quote: m.quote, at: m.at, ref: m.ref, archived: archived.has(sessionId) };
+        });
       })
       .sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : Number(a.id !== b.id)));
     return { status: await this.status(settings, state), moments: rows, hiddenBearings: await hiddenBearings(this.deps.db), spend: await this.spendSummary() };
@@ -269,13 +273,18 @@ export class BearingsService implements Settles {
       lastFailure: this.lastFailure,
       reader: await this.reader(settings),
       keptOffNote: keptOff.length > 0 ? KEPT_OFF_NOTE : null,
-      settings: { reading: settings.reading, placing: settings.placing, limits: settings.limits },
+      settings: { customModel: settings.customModel, reading: settings.reading, placing: settings.placing, limits: settings.limits },
     };
   }
 
   /** Who reads, and on what; or why nobody can. */
   private async reader(settings: BearingsSettings): Promise<SideAskChoice> {
     const [available, presets] = await Promise.all([this.deps.source.available(), this.deps.source.presets()]);
+    const custom = settings.customModel;
+    if (custom) {
+      if (!available.includes(custom.agent) || !this.deps.sideAsks[custom.agent]) return { agent: null, reason: AGENT_LABEL[custom.agent] + ' is unavailable for Bearings on this computer.' };
+      return { ...custom, preset: null, note: null };
+    }
     const choice = chooseSideAsk(settings.reading, presets, available.filter((a) => this.deps.sideAsks[a]), 'read');
     // An agent this computer has that has no side ask at all (Codex's always refuses) still names why.
     if (choice.agent === null && available.includes('codex') && !this.deps.sideAsks.claude && !this.deps.sideAsks.opencode) return { agent: null, reason: `Bearings reads with Claude or OpenCode, and this computer has only Codex. ${CODEX_LEFT_OUT}` };
@@ -413,6 +422,7 @@ export class BearingsService implements Settles {
       messages: (id) => this.deps.source.messages(id),
       ask,
       model: choice.model,
+      effort: choice.effort,
       keptOff: () => this.deps.source.keptOff(),
       projectName: (p) => this.deps.source.projectName(p),
       now: this.deps.now,
@@ -559,7 +569,7 @@ export class BearingsService implements Settles {
   }
 
   /** The reading model and the numbers. A preset that does not exist, or one on Codex, is refused with the reason; a limit out of range too. */
-  async setSettings(change: { reading?: unknown; placing?: unknown; limits?: unknown }): Promise<void> {
+  async setSettings(change: { customModel?: unknown; reading?: unknown; placing?: unknown; limits?: unknown }): Promise<void> {
     const before = await this.deps.settings.read();
     const presets = await this.deps.source.presets();
     const presetOf = (value: unknown, what: string): string | null => {
@@ -569,7 +579,10 @@ export class BearingsService implements Settles {
       if (preset.agent === 'codex') throw new BearingsRefused(CODEX_LEFT_OUT);
       return preset.id;
     };
-    const reading = change.reading === undefined ? before.reading : presetOf(change.reading, 'reading');
+    const custom = bearingsModel(change.customModel);
+    if (change.customModel != null && !custom) throw new BearingsRefused('Choose a supported Bearings provider, model and effort.');
+    const customModel = custom ?? (change.reading !== undefined || change.customModel === null ? undefined : before.customModel);
+    const reading = custom ? null : change.reading === undefined ? before.reading : presetOf(change.reading, 'reading');
     const placing = change.placing === undefined ? before.placing : presetOf(change.placing, 'placing and summarising');
     let limits = before.limits;
     if (change.limits !== undefined) {
@@ -577,7 +590,7 @@ export class BearingsService implements Settles {
       if (!checked.ok) throw new BearingsRefused(checked.reason);
       limits = checked.limits;
     }
-    await this.deps.settings.write({ ...before, reading, placing, limits });
+    await this.deps.settings.write({ ...before, customModel, reading, placing, limits });
     this.changed();
   }
 

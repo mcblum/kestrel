@@ -3,7 +3,24 @@
 // onto the arrangement's `b|set|<name>` fields without the callers changing. Pure.
 import { DEFAULT_BEARINGS_LIMITS, sanitizeBearingsLimits, type BearingsLimits } from './bearings-limits.ts';
 
+export interface BearingsModel {
+  agent: 'claude' | 'opencode';
+  model: string;
+  effort: string;
+}
+
+export function bearingsModel(value: unknown): BearingsModel | undefined {
+  if (!value || typeof value !== 'object') return;
+  const { agent, model, effort } = value as Partial<BearingsModel>;
+  if (agent !== 'claude' && agent !== 'opencode') return;
+  if (typeof model !== 'string' || model.length > 300 || /[\s\x00-\x1f]/.test(model)) return;
+  if (agent === 'opencode' && model && !/^[^/]+\/.+/.test(model)) return;
+  if (typeof effort !== 'string' || effort.length > 80 || /[\x00-\x1f]/.test(effort)) return;
+  return { agent, model, effort };
+}
+
 export interface BearingsSettings {
+  customModel?: BearingsModel;
   on: boolean;
   /**
    * The scope, one value (section 6, "When it runs"): sessions active at or after it are read, and a session never read
@@ -48,6 +65,7 @@ export function sanitizeBearingsSettings(raw: unknown): BearingsSettings {
     since: num(v.since),
     onAt: num(v.onAt),
     includeImported: v.includeImported === true,
+    customModel: bearingsModel(v.customModel),
     reading: id(v.reading),
     placing: id(v.placing),
     limits: sanitizeBearingsLimits(v.limits),

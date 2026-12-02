@@ -3,12 +3,12 @@
 // (`act`). A switch or a select shows at once and is put back from the server's view when the server refuses it.
 import { useEffect } from 'react';
 import type { BackfillCount, BearingsView } from '@kestrel/server/bearings-status';
-import type { BackfillChoice } from '@kestrel/server/bearings-settings';
+import type { BackfillChoice, BearingsModel } from '@kestrel/server/bearings-settings';
 import type { BearingsLimits } from '@kestrel/server/bearings-limits';
 import { ready, type Sourced } from '@kestrel/server/sourced';
 import { useResource } from '../data/resources.ts';
 import { act, appStore, applyBearings, call, useApp } from '../store.ts';
-import { withChoice, withOn } from './liveView.ts';
+import { withOn } from './liveView.ts';
 
 const PATH = '/api/bearings';
 
@@ -65,10 +65,12 @@ export const bearingsActions = {
     shown((view) => withOn(view, on));
     return send('/on', json('PUT', { on, ...(on && backfill ? { backfill } : {}) }));
   },
-  /** Reading or Placing and summarising: Automatic (null) or a preset id. */
-  setChoice(field: 'reading' | 'placing', preset: string | null): Promise<boolean> {
-    shown((view) => withChoice(view, field, preset));
-    return send('/settings', json('PATCH', { [field]: preset }));
+  setSummaryModel(change: { customModel: BearingsModel } | { reading: string | null }): Promise<boolean> {
+    shown(view => {
+      const choice = 'customModel' in change ? { reading: null, customModel: change.customModel } : { reading: change.reading, customModel: undefined };
+      return { ...view, status: { ...view.status, settings: { ...view.status.settings, ...choice } } };
+    });
+    return send('/settings', json('PATCH', change));
   },
   /** The numbers, saved from the Save bar. */
   setLimits: (limits: Partial<BearingsLimits>): Promise<boolean> => send('/settings', json('PATCH', { limits })),

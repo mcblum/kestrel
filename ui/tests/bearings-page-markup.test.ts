@@ -8,8 +8,9 @@ const source = (path: string): string => readFileSync(new URL(`../src/${path}`, 
 test('the normal Bearings header offers regeneration and refresh', () => {
   const page = source('pages/BearingsPage.tsx');
   assert.match(page, /bearingsActions\.regenerate\(\)/);
-  assert.match(page, /<RefreshButton \/>/);
-  assert.match(page, /className="secondary-button small" disabled=\{refreshing\}/);
+  assert.match(page, /openFrom\(event.currentTarget/);
+  assert.match(page, /bearingsActions\.refresh\(\)/);
+  assert.match(page, /aria-haspopup="menu"/);
 });
 
 test('sample controls require an explicit development preview and are loaded lazily', () => {

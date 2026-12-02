@@ -67,7 +67,7 @@ export async function classifyHistory(deps: PassDeps, report: PassReport, sessio
       const answer = await deps.ask.ask({
         instruction: CLASSIFY_HISTORY,
         input: catalog + `<conversation>\n[${material(input.join(','))}]\n</conversation>`,
-        model: deps.model, timeoutMs: deps.timeoutMs ?? READ_TIMEOUT_MS,
+        model: deps.model, effort: deps.effort, timeoutMs: deps.timeoutMs ?? READ_TIMEOUT_MS,
       });
       tokens = answer.tokens;
       result = classifications(answer.text, batch.length);
@@ -102,7 +102,7 @@ export async function classifyHistory(deps: PassDeps, report: PassReport, sessio
           }
           const { activityGroupingAttempts: _attempts, ...evidence } = moment;
           const next: typeof moment = {
-            ...evidence, activityGrouped: true, objective: classification.objective,
+            ...evidence, brief: classification.brief ?? evidence.brief, activityGrouped: true, objective: classification.objective,
             completed: moment.kind === 'deferred' ? false : moment.completed ?? classification.completed,
           };
           const from = bearingId(moment);

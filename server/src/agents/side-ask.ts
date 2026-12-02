@@ -16,6 +16,7 @@ export interface SideAskRequest {
   input: string;
   /** The agent's model id; '' for the agent's own default. */
   model: string;
+  effort?: string;
   timeoutMs: number;
 }
 
@@ -60,7 +61,7 @@ const AUTOMATIC_MODEL: Record<Agent, { read: string; decide: string }> = {
 export type SideAskPurpose = 'read' | 'decide';
 
 /** Who answers an ask, and why a chosen preset was not used. */
-export type SideAskChoice = { agent: Agent; model: string; preset: string | null; note: string | null } | { agent: null; reason: string };
+export type SideAskChoice = { agent: Agent; model: string; effort?: string; preset: string | null; note: string | null } | { agent: null; reason: string };
 
 /**
  * Who answers Bearings' asks of one kind: the preset the setting names when its agent can answer here, else Automatic
@@ -75,7 +76,7 @@ export function chooseSideAsk(presetId: string | null, presets: readonly ModelPr
     if (!preset) note = 'The chosen preset is gone, so Automatic is used.';
     else if (preset.agent === 'codex') note = CODEX_LEFT_OUT;
     else if (!usable.includes(preset.agent)) note = `${AGENT_LABEL[preset.agent]} cannot run on this computer, so Automatic is used.`;
-    else return { agent: preset.agent, model: preset.model, preset: preset.id, note: null };
+    else return { agent: preset.agent, model: preset.model, ...(preset.effort ? { effort: preset.effort } : {}), preset: preset.id, note: null };
   }
   const agent = usable[0];
   if (!agent) {

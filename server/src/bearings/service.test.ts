@@ -346,7 +346,7 @@ describe('Bearings: what is never read', () => {
     for (let number = 1; number <= 10; number++) {
       const id = 'review' + number;
       const messages = turn(id, 1, at);
-      messages[1]!.review = { sha: 'abc', verdict: 'approve', findings: [], summary: 'Ready', posted: { at, verdict: 'approve' } };
+      messages[1]!.review = { sha: 'abc', verdict: 'approve', findings: [], summary: 'Retries now reuse the original invoice.', posted: { at, verdict: 'approve' } };
       await h.add(sessionOf(id, at, { startedIn: 'repo' + number, review: { key: 'example.org/team/repo' + number + '/12', number: 12, host: 'github' } as never }), messages);
     }
     await h.service.setOn(true, { choice: '7', includeImported: false });
@@ -356,7 +356,7 @@ describe('Bearings: what is never read', () => {
     expect(new Set(moments.map((moment) => moment.bearingId)).size).toBe(1);
     for (const m of moments) expect(m).toMatchObject({ objective: 'Code reviews', completed: true, ref: { at: m.sessionId + '-a1' } });
     expect(new Set(moments.map(m => m.text)).size).toBe(10);
-    expect(moments.map(m => m.text)).toContain('Posted an approval for team/repo1#12.');
+    expect(moments.map(m => m.text)).toContain('Approved team/repo1#12. Retries now reuse the original invoice.');
     expect(h.claude.requests).toHaveLength(0);
   });
 
@@ -371,7 +371,13 @@ describe('Bearings: what is never read', () => {
     await h.service.setOn(true, { choice: '7', includeImported: false });
     await h.service.settled();
     const prepared = (await h.view()).moments[0]!;
-    expect(prepared).toMatchObject({ completed: false, text: 'Prepared a review for team/app!12.', quote: 'Ready' });
+    expect(prepared).toMatchObject({ brief: { role: 'detail' }, completed: false, text: 'Review ready for team/app!12.', quote: 'Ready' });
+    const saved = (await h.db.getMoments('review'))!;
+    expect(saved.moments[0]!.brief?.role).toBe('detail');
+    await h.db.putMoments('review', { ...saved, moments: saved.moments.map(m => ({ ...m, brief: { ...m.brief!, role: 'open' } })) });
+    const reopened = h.make();
+    expect((await h.view(reopened)).moments[0]).toEqual(prepared);
+    reopened.close();
     messages[1]!.review = { ...card, posted: { at: T0, verdict: 'approve' } };
     await h.db.noteReviewPost('review', T0);
     let service = h.service;
@@ -385,7 +391,7 @@ describe('Bearings: what is never read', () => {
       await h.fire();
     }
     expect(h.sessions[0]!.lastActivityAt).toBe(at);
-    expect((await h.view(service)).moments).toEqual([{ ...prepared, ref: prepared.ref, at: T0, completed: true, kind: 'change', text: 'Posted an approval for team/app!12.' }]);
+    expect((await h.view(service)).moments).toEqual([{ ...prepared, brief: { topic: 'team/app!12', headline: 'Approved team/app!12', role: 'resolved' }, ref: prepared.ref, at: T0, completed: true, kind: 'change', text: 'Approved team/app!12.' }]);
     expect(h.claude.requests).toHaveLength(0);
     service.close();
   });
@@ -453,6 +459,25 @@ describe('Bearings: limits, the plan and failures', () => {
     await h.service.settled();
     expect(h.claude.requests).toHaveLength(held ? 0 : 1);
     expect((await h.view()).status.paused?.kind).toBe(held ? 'plan' : undefined);
+  });
+
+  test('a custom summary model survives reload and reaches the reader with its effort', async () => {
+    const h = harness();
+    const customModel = { agent: 'claude', model: 'sonnet', effort: 'high' };
+    await h.service.setSettings({ customModel });
+    const reopened = h.make();
+    expect((await h.view(reopened)).status.settings.customModel).toEqual(customModel);
+    reopened.close();
+    await h.service.setOn(true);
+    await h.add(sessionOf('s1', T0 + 1_000), turn('s1', 1, T0 + 500));
+    h.clock.now = T0 + 10 * MINUTE;
+    await h.service.refresh();
+    await h.service.settled();
+    expect(h.claude.requests[0]).toMatchObject({ model: 'sonnet', effort: 'high' });
+    expect(h.claude.requests[0]?.instruction).toContain('User asked for ticket');
+    await h.service.setSettings({ reading: null });
+    expect((await h.view()).status.settings.customModel).toBeUndefined();
+    await expect(h.service.setSettings({ customModel: { ...customModel, agent: 'codex' } })).rejects.toThrow('supported Bearings provider');
   });
 
   test('a failed ask is recorded with the reason, counted, and not tried again until the next pass', async () => {
@@ -791,16 +816,20 @@ describe('Bearings: routes', () => {
     }
     expect((await route(h, 'GET', '/api/bearings/regenerate'))?.body).toEqual({ moments: 2, sessions: 2, asks: 1 });
     expect(h.claude.requests).toHaveLength(0);
+    await h.service.setSettings({ customModel: { agent: 'claude', model: 'sonnet', effort: 'high' } });
     h.source.failMessages = 'Saved reviews must use their retained evidence';
     const ask = scriptedSideAsk('claude', [(request) => {
+      expect(request).toMatchObject({ model: 'sonnet', effort: 'high' });
+      expect(request.instruction).toContain('User asked for ticket');
       expect(request.input).not.toContain('Old PR-specific heading');
-      return { tokens: TOKENS, text: JSON.stringify({ moments: [0, 1].map(index => ({ index, objective: 'Code reviews', completed: true })) }) };
+      return { tokens: TOKENS, text: JSON.stringify({ moments: [0, 1].map(index => ({ index, objective: 'Code reviews', completed: true, brief: { topic: 'Review feedback', role: 'outcome', headline: 'The review is ready', summary: 'You posted the review.' } })) }) };
     }]);
     h.sideAsks.claude = ask;
     expect((await route(h, 'POST', '/api/bearings/regenerate'))?.status).toBe(200);
     await h.service.settled();
     const { moments } = await h.view();
     expect(moments.map(m => m.objective)).toEqual(['Code reviews', 'Code reviews']);
+    expect(moments[0]).toMatchObject({ brief: { summary: 'You posted the review.' }, text: 'Posted a review.', quote: 'Posted', ref: { at: 'answer' } });
     expect(moments[0]!.bearingId).toBe(moments[1]!.bearingId);
     await h.service.refresh();
     await h.service.settled();

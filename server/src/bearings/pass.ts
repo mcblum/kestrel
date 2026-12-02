@@ -24,6 +24,7 @@ export interface PassDeps {
   messages(sessionId: string): Promise<readonly ChatMessage[] | null>;
   ask: SideAsk;
   model: string;
+  effort?: string;
   keptOff(): readonly string[];
   projectName(project: Project): Promise<string | null>;
   now(): number;
@@ -120,7 +121,7 @@ export async function bearingsPass(deps: PassDeps, regroupOnly = false): Promise
       continue;
     }
     const objectives = [...hints].flatMap(([sessionId, names]) => readable.has(sessionId) ? names : []);
-    const outcome = await readSession(toRead, { objectives, stored: (record) => stored(id, record), db: deps.db, messages: deps.messages, ask: deps.ask, model: deps.model, limits: settings.limits, since, now: deps.now, gate: deps.gate, spent: deps.spent, ...(deps.timeoutMs ? { timeoutMs: deps.timeoutMs } : {}) });
+    const outcome = await readSession(toRead, { objectives, stored: (record) => stored(id, record), db: deps.db, messages: deps.messages, ask: deps.ask, model: deps.model, effort: deps.effort, limits: settings.limits, since, now: deps.now, gate: deps.gate, spent: deps.spent, ...(deps.timeoutMs ? { timeoutMs: deps.timeoutMs } : {}) });
     report.asks += outcome.asks;
     report.moments += outcome.moments;
     if (outcome.kind === 'read') report.sessions += 1;

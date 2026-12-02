@@ -6,6 +6,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import type { AskTokens } from '../../shared/bearings-spend.ts';
 import { sleep } from '../title-request.ts';
 import { SideAskFailed, type SideAsk } from '../side-ask.ts';
+import { speedOptions } from './options.ts';
 import { titleOptions } from './title.ts';
 
 type Wait = (ms: number) => Promise<void>;
@@ -29,8 +30,8 @@ export function claudeTokens(modelUsage: ResultMessage['modelUsage']): AskTokens
 export function claudeSideAsk(runQuery: typeof query = query, wait: Wait = sleep): SideAsk {
   return {
     agent: 'claude',
-    async ask({ instruction, input, model, timeoutMs }) {
-      const q = runQuery({ prompt: input, options: titleOptions(instruction, model || null) });
+    async ask({ instruction, input, model, effort, timeoutMs }) {
+      const q = runQuery({ prompt: input, options: { ...titleOptions(instruction, model || null), ...speedOptions({ effort }) } });
       const answer = (async () => {
         for await (const m of q as AsyncIterable<ResultMessage>) {
           if (m.type !== 'result') continue;
