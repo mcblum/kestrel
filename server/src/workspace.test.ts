@@ -61,6 +61,17 @@ describe.each([
     expect(await completed()).toEqual([leaf.id]);
   });
 
+  test('bulk completion validates the selection before changing it and reports overlapping descendants once', async () => {
+    await add('root', 'bellbird');
+    await add('other', 'bellbird');
+    const child = (await ws.delegate('root', [{ projectId: 'platform', brief: 'Part' }])).children[0]!;
+    await expect(ws.setSessionComplete(['root', 'missing'], true)).rejects.toThrow('No such session');
+    expect((await db.getSession('root'))?.markedComplete).toBeFalsy();
+    const selection = ['root', child.id, 'other', 'root'];
+    expect((await ws.setSessionComplete(selection, true)).sort()).toEqual(['root', child.id, 'other'].sort());
+    expect(await ws.setSessionComplete(selection, true)).toEqual([]);
+  });
+
   test('records a successful completion once and keeps it through resuming, stopping and filing', async () => {
     await add('garden', 'bellbird');
     await ws.setState('garden', 'done', 'Stopped', { activity: true });

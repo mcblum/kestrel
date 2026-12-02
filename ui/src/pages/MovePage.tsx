@@ -3,6 +3,7 @@
 // session dropped on another project's group lands (`groupId`): it can only join that group by
 // moving, so the page says so before anything happens.
 import { useEffect, useState } from 'react';
+import { LoaderCircle } from 'lucide-react';
 import type { Project } from '@kestrel/server/model';
 import { defaultFolder } from '@kestrel/server/project-folders';
 import { openSession, openView } from '../route.ts';
@@ -28,7 +29,7 @@ export function MovePage({ sessionId, projectId, groupId }: { sessionId: string;
     void actions.draftSummary(sessionId, projectId).then((text) => {
       if (!live) return;
       setAsked(text !== null);
-      if (text) setSummary(text);
+      setSummary(text ?? '');
       setState('ready');
     });
     return () => {
@@ -56,9 +57,19 @@ export function MovePage({ sessionId, projectId, groupId }: { sessionId: string;
         </p>
       )}
       <div className="form-field">
-        <label htmlFor="move-summary">Summary for the new session</label>
-        <textarea id="move-summary" className="move-summary" value={summary} disabled={state !== 'ready'} placeholder={state === 'asking' ? 'Asking the agent to write it…' : 'What the new session needs to know: the goal, what was found, what is left.'} onChange={(e) => setSummary(e.target.value)} />
-        <p className="form-note">{state === 'asking' ? 'The agent is writing a summary of the work so far. You can edit it before moving.' : asked ? 'Written by the agent. Edit it if you like.' : 'The agent could not be asked, so write the summary yourself.'}</p>
+        {state === 'asking' ? (
+          <div className="move-summary-progress" role="status">
+            <LoaderCircle size={20} aria-hidden />
+            <div><strong>The agent is writing your summary…</strong>
+              <p>You can review and edit it before moving.</p></div>
+          </div>
+        ) : (
+          <>
+            <label htmlFor="move-summary">Summary for the new session</label>
+            <textarea id="move-summary" className="move-summary" value={summary} disabled={state === 'moving'} placeholder="Describe the goal, what you found, and what remains." onChange={(e) => setSummary(e.target.value)} />
+            <p className="form-note" role="status">{asked ? 'Summary ready. Edit it if you like.' : 'The agent could not draft a summary. Write one here to continue.'}</p>
+          </>
+        )}
       </div>
       <div className="form-actions">
         <button type="button" className="quiet-button" disabled={state === 'moving'} onClick={cancel}>

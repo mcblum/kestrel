@@ -12,8 +12,8 @@ export const moveAsk = (where: string, reason: string): { title: string; detail:
 });
 
 /** What the agent is told once the user said yes: the move happens when its turn ends. */
-export const moveApproved = (where: string): string =>
-  `The user approved. Kestrel moves this session to ${where} as soon as this turn ends: end your turn now, without doing anything else. You are then woken in that project, in a worktree of your own, with this conversation, and carry on there.`;
+export const moveApproved = (where: string, isGit: boolean): string =>
+  `The user approved. Kestrel moves this session to ${where} as soon as this turn ends: end your turn now, without doing anything else. You are then woken in that project, ${isGit ? 'in a worktree of your own' : 'in its folder'}, with this conversation, and carry on there.`;
 
 export const MOVE_DECLINED = 'The user chose not to move this session. Carry on here: answer from what you can read, and use delegate when a change has to be made in a project.';
 

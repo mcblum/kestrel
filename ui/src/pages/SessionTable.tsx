@@ -4,7 +4,7 @@ import { contextMenu } from '../menuState.ts';
 // projects; Group when any session in the list is in a group, `showGroup`; Status left out where a section's heading already says it, `showStatus`). Rows are memoized; a push that changes one session re-renders one row.
 import { useMachineName } from '../machines.ts';
 import { memo, useMemo, type CSSProperties, type DragEvent } from 'react';
-import { ArrowDown, ArrowUp } from 'lucide-react';
+import { Check, ArrowDown, ArrowUp } from 'lucide-react';
 import type { LinkKind, Project, SessionView, WorkspaceState } from '@kestrel/server/model';
 import { statusOf, type Sort, type SortKey } from '@kestrel/server/status';
 import { age, AGENT_LABEL, dotClass, filingMark, projectName, SESSION_MIME, statusText } from '../labels.ts';
@@ -92,6 +92,7 @@ const Row = memo(function Row({ session, projects, origin, showProject, showStat
       <span className="tcell tcell-main" style={depth > 0 ? ({ '--depth': depth } as CSSProperties) : undefined}>
         <span className="trow-title-line">
           <button type="button" className={`trow-title trow-title-button${compact ? ' inbox-title' : ''}`} title={compact ? session.title : undefined} onClick={e => { e.stopPropagation(); opener(open).onClick(e); }}>{session.title}</button>
+          {session.markedComplete && <Check size={14} role="img" aria-label="Marked complete" />}
           {machine && <RowMachine machine={machine} />}
           <RowTags tags={session.tags} />
         </span>

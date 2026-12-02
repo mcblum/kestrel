@@ -5,6 +5,7 @@
 // slice (`stillArchiving`). What one push of the workspace says about archives to the window that takes it is one step,
 // `archivePush`.
 import type { TreeNode, WorkspaceState } from '../model.ts';
+import { liftOut } from './pinned-homes.ts';
 import { subtreeIds } from '../tree.ts';
 import { archiveRefusalsSince, type ArchiveRefusalNotice } from './archive-refusal.ts';
 import { archivedElsewhere } from './session-archive.ts';
@@ -43,6 +44,22 @@ export function withArchiving(state: WorkspaceState, ids: ReadonlySet<string>): 
     trees,
     pins: pins.length === state.pins.length ? state.pins : pins,
     archived: { ...state.archived, sessions: [...state.archived.sessions, ...going] },
+  };
+}
+
+/** Sidebar projection only. Reopened descendants and individually pinned sessions keep a visible row. */
+export function withoutCompletedSessions(state: WorkspaceState): WorkspaceState {
+  const pinned = new Set(state.pins.filter((p) => p.kind === 'session').map((p) => p.id));
+  const hidden = new Set(state.sessions.filter((s) => s.markedComplete && !pinned.has(s.id)).map((s) => s.id));
+  if (!hidden.size) return state;
+  return {
+    ...state,
+    sessions: state.sessions.filter((s) => !hidden.has(s.id)),
+    trees: Object.fromEntries(Object.entries(state.trees).map(([key, nodes]) => [key, liftOut(nodes, hidden)])),
+    workstreams: state.workstreams.flatMap((w) => {
+      if (w.sessionIds[0] && hidden.has(w.sessionIds[0])) return [];
+      return [{ ...w, sessionIds: w.sessionIds.filter((id) => !hidden.has(id)) }];
+    }),
   };
 }
 

@@ -67,7 +67,7 @@ const NO_LONGER_ASKS = 'This no longer asks for your approval, so nothing was do
 
 export type ChildOrigin = 'handoff' | 'delegate' | 'spawn';
 /** The tools this file answers; the display tools come from `display.ts`. */
-export type DelegationTools = Pick<KestrelToolHost, 'listProjects' | 'addProject' | 'handoff' | 'moveToProject' | 'startReview' | 'delegate' | 'spawn' | 'sessionStatus' | 'askSession' | 'sendNote' | 'completeWorkstream' | 'waitFor' | 'archiveSession' | 'foldSession' | 'stopSession' | 'renameSession' | 'restoreSession' | 'compactSession' | 'sessionCommands' | 'takeBackMessages'>;
+export type DelegationTools = Pick<KestrelToolHost, 'listProjects' | 'addProject' | 'handoff' | 'moveToProject' | 'startReview' | 'delegate' | 'spawn' | 'sessionStatus' | 'askSession' | 'sendNote' | 'completeSessions' | 'completeWorkstream' | 'waitFor' | 'archiveSession' | 'foldSession' | 'stopSession' | 'renameSession' | 'restoreSession' | 'compactSession' | 'sessionCommands' | 'takeBackMessages'>;
 /**
  * How much of a session's last message another session is told. It was 400 characters, which cut
  * every real report short: the asker then asked for a shorter one, again and again (2026-11-18).
@@ -192,6 +192,10 @@ export class Delegation {
       sessionStatus: (a) => this.guard(callerId, 'session_status', () => this.sessionStatus(callerId, a.id)),
       askSession: (a) => this.guard(callerId, 'ask_session', () => this.askSession(callerId, a), a),
       sendNote: (a) => this.guard(callerId, 'send_note', () => this.sendNote(callerId, a)),
+      completeSessions: (a) => this.guard(callerId, 'complete_sessions', async () => {
+        const changed = await this.ws.setSessionComplete(a.sessions, true);
+        return { text: JSON.stringify({ changed }) };
+      }),
       completeWorkstream: () => this.guard(callerId, 'complete_workstream', () => this.completeWorkstream(callerId)),
       waitFor: (a) => this.guard(callerId, 'wait_for', () => this.waitFor(callerId, a)),
       archiveSession: (a) => this.guard(callerId, 'archive_session', () => this.archiveSession(callerId, a)),
@@ -392,8 +396,12 @@ export class Delegation {
     this.moveAsked.add(callerId);
     const { title, detail } = moveAsk(where, a.reason ?? '');
     if (!(await this.approve(caller, 'move_to_project', title, [detail], 'Move it', true))) return { text: MOVE_DECLINED };
-    this.setAfterTurn(callerId, { move: { project: target.project, folder } });
-    return { text: moveApproved(where) };
+    return { text: this.scheduleMove(callerId, target.project, folder) };
+  }
+
+  private scheduleMove(callerId: string, project: Project, folder: ProjectFolder): string {
+    this.setAfterTurn(callerId, { move: { project, folder } });
+    return moveApproved(targetName({ project, folder }), folder.isGit);
   }
 
   /**
@@ -999,7 +1007,8 @@ export class Delegation {
 
   /** Register a folder the agent found on disk, once the user says yes. */
   private async addProject(callerId: string, a: { path: string; name?: string }): Promise<ToolResult> {
-    await this.session(callerId);
+    const caller = await this.session(callerId);
+    const canMove = !this.rt.moveRefusal(caller);
     const projects = (await this.ws.state()).projects;
     const found = await inspectFolder(a.path ?? '', { dataDir: this.dataDir, projects });
     if (found.kind === 'registered') return { text: `Already a project: ${found.project.name}` };
@@ -1011,15 +1020,22 @@ export class Delegation {
       title: `Add ${name} as a project?`,
       detail: [found.path, found.isGit ? 'Git repository' : 'Plain folder, no git'].join('\n'),
       options: [
-        { id: 'allow', label: 'Add project', role: 'allow' },
+        ...(canMove ? [{ id: 'add-and-move', label: 'Add and move this session', role: 'allow' as const }] : []),
+        { id: 'allow', label: canMove ? 'Add project only' : 'Add project', role: canMove ? 'choice' : 'allow' },
         { id: 'deny', label: 'Not now', role: 'deny' },
       ],
     };
-    if (!(await this.rt.requestApproval(callerId, request))) return { text: 'The user chose not to add it.' };
+    const choice = await this.rt.requestChoice(callerId, request);
+    if (choice !== 'allow' && !(canMove && choice === 'add-and-move')) return { text: 'The user chose not to add it.' };
     // The same registration the UI's "Add project" uses; it checks the folder again.
     const project = await registerProject(this.ws, found.path, name);
-    const added = `Added ${project.name} (${projectPath(project) ?? found.path}). You can now use handoff, delegate or spawn with it.`;
-    return { text: found.note ? `${found.note} ${added}` : added };
+    const added = [found.note, `Added ${project.name} (${projectPath(project) ?? found.path}).`].filter(Boolean).join(' ');
+    if (canMove) this.moveAsked.add(callerId);
+    if (choice === 'add-and-move') {
+      const move = this.scheduleMove(callerId, project, defaultFolder(project)!);
+      return { text: `${added} ${move}` };
+    }
+    return { text: `${added} ${canMove ? 'The user chose to keep this session here.' : 'If the whole task belongs in that project, offer to hand it off there. For a part of the work, use delegate.'}` };
   }
 
   /** Match every task's project and agent at once, so the agent can fix all its mistakes in one retry. */

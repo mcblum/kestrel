@@ -33,7 +33,7 @@
 // Not drawn at all while there is no workstream.
 import { useWorkstreamTint } from '../colours.ts';
 import { useMemo, type ReactNode } from 'react';
-import { Waypoints } from 'lucide-react';
+import { Check, Waypoints } from 'lucide-react';
 import type { TreeNode, WorkspaceState, Workstream } from '@kestrel/server/model';
 import { arrange } from '@kestrel/server/sidebar';
 import { counted } from '@kestrel/server/toasts';
@@ -143,6 +143,7 @@ export function WorkstreamBlock({ workstream, present, pinned = false, kept = fa
               <span className="tree-main">
                 {lead && renamingLead ? <RenameInput label="Session name" value={lead.title} onDone={(next) => next !== lead.title && void actions.renameSession(lead.id, next)} /> : lead ? lead.title : name}
               </span>
+              {lead?.markedComplete && <Check size={14} role="img" aria-label="Marked complete" />}
               {/* After the title, as a project's chevron follows its name (Matt, 2026-11-22). */}
               {/* The fold; the row itself opens the lead's conversation. A span, since a button cannot hold a button. */}
               <FoldToggle open={open} toggle={toggle} label={`the sessions of ${name}`} />

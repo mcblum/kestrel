@@ -135,6 +135,17 @@ const KINDS: { kind: string; project: 'app' | 'home' | null; call: (w: Awaited<R
   },
 ];
 
+it('honours Add and move this session when the registration card is answered after restart', async () => {
+  const w = await world('codex');
+  const repo = makeRepo();
+  const session = await w.ask(null, (t) => t.addProject({ path: repo }));
+  const card = w.openCard(session.id)!;
+  await w.restart();
+  await w.runtime.answer(session.id, card.id, { optionId: 'add-and-move' });
+  const project = (await w.workspace.state()).projects.find((p) => p.folders.some((f) => f.path === repo))!;
+  await until(async () => (await w.row(session.id))?.startedIn === project.id, 'move to the newly registered project');
+});
+
 it('uses the model picked on a delegation card after restarting', async () => {
   const w = await world('claude');
   const who = cleanWhoDoesWhat({

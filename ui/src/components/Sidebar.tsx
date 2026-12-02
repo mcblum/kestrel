@@ -4,7 +4,7 @@ import { TicketsLink } from './TicketsLink.tsx';
 import { isMac, useShortcuts } from '../shortcuts.ts';
 import { memo, createContext, useContext, useMemo, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { setupLeftText, useSetupLeft } from '../setupList.ts';
-import { Settings, Folder, FolderOpen, FolderX, GitPullRequest, Compass, LayoutDashboard, Search, Plus } from 'lucide-react';
+import { Check, Settings, Folder, FolderOpen, FolderX, GitPullRequest, Compass, LayoutDashboard, Search, Plus } from 'lucide-react';
 import type { Group, Project, SessionView, TreeNode, WorkspaceState } from '@kestrel/server/model';
 import { emptyListKind, groupSessionCount, nestedIds, projectRowIds, sidebarHomes, type PinnedRow, type SidebarHomes } from '@kestrel/server/pinned-homes';
 import { EmptyList, RowPlus } from './SidebarCreate.tsx';
@@ -253,6 +253,7 @@ const TreeRow = memo(function TreeRow({ node, depth, activeId, rootId, groupId, 
             </span>
           )}
           <span className="session-row-marks">
+            {session.markedComplete && <Check size={14} role="img" aria-label="Marked complete" />}
             {/* Folded, the dots stand for the sessions under it too (useFoldedDots). */}
             {folded ? <RollupDots dots={foldedDots} folded /> : dot.className !== 'none' && <span className={`status-dot row-dot ${dot.className}`} aria-label={dot.label || undefined} title={dot.label || undefined} />}
             {/* A review always says where it stands: with nothing new and nothing waiting, a quiet ring with its status. */}
@@ -359,7 +360,7 @@ const FolderBlock = memo(function FolderBlock({ group, tree, route, activeId, on
   const view: View = { kind: 'group', id: group.id };
   // The rows drawn here; sessions pinned on their own are drawn under PINNED instead.
   const count = countNodes(tree);
-  const members = useApp((st) => (st.workspace ? groupSessionCount(st.workspace.sessions, group.id) : count));
+  const members = useApp((st) => groupSessionCount(sidebarWorkspace(st)?.sessions ?? [], group.id));
   const pinnedAway = members - count;
   // A group shows yellow or green when any session in it does, however deep in its tree.
   const seen = useApp((s) => s.seen);

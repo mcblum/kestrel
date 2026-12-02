@@ -40,7 +40,7 @@ async function world() {
   }
 
   /** The card the call raised, after answering it. */
-  async function answered(id: string, optionId: 'allow' | 'deny') {
+  async function answered(id: string, optionId: 'allow' | 'deny' | 'add-and-move') {
     await until(() => card(id) !== undefined, 'approval card');
     const shown = card(id)!;
     await runtime.answer(id, shown.id, { optionId });
@@ -60,10 +60,22 @@ describe('add_project', () => {
     const { id, finished } = await w.call((t) => t.addProject({ path: repo }));
     const shown = await w.answered(id, 'allow');
     expect(shown).toMatchObject({ kind: 'approval', tool: 'add_project', title: `Add ${basename(repo)} as a project?`, detail: `${repo}\nGit repository` });
-    expect(shown.options.map((o) => [o.label, o.role])).toEqual([['Add project', 'allow'], ['Not now', 'deny']]);
+    expect(shown.options.map((o) => [o.label, o.role])).toEqual([['Add and move this session', 'allow'], ['Add project only', 'choice'], ['Not now', 'deny']]);
     const result = await finished();
-    expect(result).toEqual({ text: `Added ${basename(repo)} (${repo}). You can now use handoff, delegate or spawn with it.` });
+    expect(result).toEqual({ text: `Added ${basename(repo)} (${repo}). The user chose to keep this session here.` });
+    expect((await w.workspace.detail(id))?.session.startedIn).toBeNull();
     expect((await w.projects()).find((p) => p.folders[0]?.path === repo)).toMatchObject({ name: basename(repo), folders: [{ path: repo, isGit: true }] });
+  });
+
+  it('can register and continue the same conversation in the new project with one approval', async () => {
+    const w = await world();
+    const repo = makeRepo();
+    const { id, finished } = await w.call((t) => t.addProject({ path: repo }));
+    await w.answered(id, 'add-and-move');
+    expect((await finished()).text).toContain('end your turn now');
+    const project = (await w.projects()).find((p) => p.folders[0]?.path === repo)!;
+    await w.runtime.idle(id);
+    expect((await w.workspace.detail(id))?.session.startedIn).toBe(project.id);
   });
 
   it('a subfolder of a repository adds the repository, and says so', async () => {
@@ -74,7 +86,7 @@ describe('add_project', () => {
     const { id, finished } = await w.call((t) => t.addProject({ path: sub, name: 'wren' }));
     expect((await w.answered(id, 'allow')).detail).toBe(`${repo}\nGit repository`);
     const result = await finished();
-    expect(result.text).toBe(`${sub} is inside the git repository ${repo}, so the project is the repository's top level. Added wren (${repo}). You can now use handoff, delegate or spawn with it.`);
+    expect(result.text).toBe(`${sub} is inside the git repository ${repo}, so the project is the repository's top level. Added wren (${repo}). The user chose to keep this session here.`);
     expect((await w.projects()).find((p) => p.name === 'wren')!.folders[0]!.path).toBe(repo);
   });
 
@@ -87,7 +99,7 @@ describe('add_project', () => {
     const shown = await w.answered(id, 'allow');
     expect(shown.title).toBe(`Add repoA (${basename(parent)}) as a project?`);
     expect(shown.detail).toBe(`${folder}\nPlain folder, no git`);
-    expect((await finished()).text).toMatch(/^Added repoA \(.+\) \(.+\)\. You can now use/);
+    expect((await finished()).text).toMatch(/^Added repoA \(.+\) \(.+\)\. The user chose/);
     expect((await w.projects()).find((p) => p.folders[0]?.path === folder)).toMatchObject({ folders: [{ isGit: false }] });
   });
 

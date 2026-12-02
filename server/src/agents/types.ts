@@ -211,6 +211,7 @@ export const KESTREL_TOOLS = [
   'session_status',
   'ask_session',
   'send_note',
+  'complete_sessions',
   'complete_workstream',
   'wait_for',
   'archive_session',
@@ -315,6 +316,7 @@ export interface KestrelToolHost {
   sendNote(args: { session: string; note: string }): Promise<ToolResult>;
   /** State of the caller's own sessions (or one of them). */
   sessionStatus(args: { id?: string }): Promise<ToolResult>;
+  completeSessions(args: { sessions: string[] }): Promise<ToolResult>;
   /** The lead of a workstream says the whole task is finished: the workstream is marked complete. Nothing is archived, moved or stopped. */
   completeWorkstream(args: Record<string, never>): Promise<ToolResult>;
   /** The caller, in a workstream, waits on another session of it (shown on the workstream page) and is told when that one finishes; `clear` ends the caller's own wait on it. It does not block. */

@@ -635,14 +635,17 @@ export class Workspace {
   }
 
   /** Completing takes in the delegation tree. Reopening applies only to the selected conversation. */
-  async setSessionComplete(id: string, complete: boolean, only?: readonly string[]): Promise<string[]> {
+  async setSessionComplete(selection: string | readonly string[], complete: boolean, only?: readonly string[]): Promise<string[]> {
+    const roots = typeof selection === 'string' ? [selection] : [...new Set(selection)];
+    if (!roots.length) throw new Refused('Choose at least one session.');
     const view = await this.view();
     const sessions = new Map([...view.archived.sessions, ...view.sessions].map((s) => [s.id, s]));
     // Undo uses the original changed IDs, even if the parent has since been removed or detached.
-    if (!only && !sessions.has(id)) throw new Refused('No such session.');
+    if (!only && roots.some((id) => !sessions.has(id))) throw new Refused('No such session.');
     const remote: string[] = [];
     const local = await this.db.transaction(async (tx) => {
-      const ids = only ?? (complete ? subtreeIds(id, [...view.links, ...await tx.listLinks()]) : [id]);
+      const links = complete && !only ? [...view.links, ...await tx.listLinks()] : [];
+      const ids = only ?? (complete ? roots.flatMap((id) => subtreeIds(id, links)) : roots);
       const changed: string[] = [];
       for (const sid of new Set(ids)) {
         const row = await tx.getSession(sid);

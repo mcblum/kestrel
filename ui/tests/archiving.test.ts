@@ -2,7 +2,7 @@
 // workspace less the sessions being archived (shared/archiving.ts, the store's `archiving` and `sidebarWorkspace`).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { stillArchiving, withArchiving } from '@kestrel/server/archiving';
+import { stillArchiving, withArchiving, withoutCompletedSessions } from '@kestrel/server/archiving';
 import type { SessionView, TreeNode, WorkspaceState } from '@kestrel/server/model';
 
 const session = (id: string) => ({ id, title: id }) as SessionView;
@@ -48,4 +48,15 @@ test('a session leaves the slice once the server no longer lists it in sight', (
   assert.equal(stillArchiving(ids, { sessions: [session('top'), session('child')] }), ids);
   assert.deepEqual([...stillArchiving(ids, { sessions: [session('child')] })], ['child']);
   assert.deepEqual([...stillArchiving(ids, { sessions: [] })], []);
+});
+
+test('completion hides an unpinned parent while its reopened child and completed pin stay visible', () => {
+  const ws = workspace();
+  ws.pins = ws.pins.filter((p) => p.id === 'other');
+  ws.sessions = ws.sessions.map((s) => ({ ...s, markedComplete: s.id !== 'child' }));
+  const shown = withoutCompletedSessions(ws);
+  assert.deepEqual(shown.sessions.map((s) => s.id), ['child', 'other']);
+  assert.deepEqual(shown.trees.ungrouped.map((n) => n.sessionId), ['child']);
+  assert.equal(shown.archived, ws.archived);
+  assert.equal(ws.sessions.length, 3);
 });

@@ -62,7 +62,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'add_project',
-        'Register a folder on this computer as a Kestrel project, so handoff, delegate and spawn can use it. Use it when the code the work belongs in is in a git repository (or folder) that is not in list_projects. Inside a repository, the project is the repository\'s top level. Needs the user\'s approval.',
+        'Register a folder on this computer as a Kestrel project, and offer to move this conversation there if it has no project. Use it when the code the work belongs in is in a git repository (or folder) that is not in list_projects. Inside a repository, the project is the repository\'s top level. Needs the user\'s approval.',
         {
           path: z.string().describe('Absolute path of the folder; a leading ~ is your home folder.'),
           name: z.string().optional().describe("The project's name. Defaults to the folder's name."),
@@ -138,6 +138,12 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
           note: z.string().describe(`What it needs to know, self-contained: it sees nothing else of this conversation. At most ${NOTE_MAX} characters.`),
         },
         (args) => guarded(() => host.sendNote(args)),
+      ),
+      tool(
+        'complete_sessions',
+        'When the user asks to mark specific sessions complete, mark them and their delegated descendants complete. Returns the IDs that changed. Pinned sessions stay visible.',
+        { sessions: z.array(z.string().min(1)).min(1).describe('Session IDs selected by the user.') },
+        (args) => guarded(() => host.completeSessions(args)),
       ),
       tool(
         'complete_workstream',

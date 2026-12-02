@@ -28,7 +28,7 @@ import { asTicketsView, NO_TICKETS, type TicketsView } from '@kestrel/server/tic
 import { counted } from '@kestrel/server/toasts';
 import { underCount, withUnder } from '@kestrel/server/session-archive';
 import { subtreeIds } from '@kestrel/server/tree';
-import { archivePush, withArchiving } from '@kestrel/server/archiving';
+import { archivePush, withArchiving, withoutCompletedSessions } from '@kestrel/server/archiving';
 import { toasts } from './toasts.ts';
 import type { BearingsView } from '@kestrel/server/bearings-status';
 import { asBearingsView, shareBearingsView } from './bearings/liveView.ts';
@@ -335,13 +335,13 @@ function setArchiving(ids: readonly string[], on: boolean): void {
 let sidebarCache: { workspace: WorkspaceState | null; archiving: ReadonlySet<string>; shown: WorkspaceState | null } | null = null;
 
 /**
- * The workspace as the sidebar draws it: the server's, less the sessions this window is archiving (shared/archiving.ts).
- * A selector: the same object for the same two inputs, and the server's own when nothing is being archived.
+ * The workspace as the sidebar draws it: the server's, less pending archives and completed, unpinned sessions.
+ * A selector: the same object for the same two inputs, and the server's own when nothing is hidden.
  */
 export function sidebarWorkspace(s: Pick<AppState, 'workspace' | 'archiving'>): WorkspaceState | null {
-  if (s.archiving.size === 0 || !s.workspace) return s.workspace;
+  if (!s.workspace) return null;
   if (sidebarCache && sidebarCache.workspace === s.workspace && sidebarCache.archiving === s.archiving) return sidebarCache.shown;
-  const shown = withArchiving(s.workspace, s.archiving);
+  const shown = withoutCompletedSessions(withArchiving(s.workspace, s.archiving));
   sidebarCache = { workspace: s.workspace, archiving: s.archiving, shown };
   return shown;
 }

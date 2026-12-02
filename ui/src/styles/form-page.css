@@ -37,3 +37,10 @@
 
 /* The Move page, when a session was dropped on another project's group: what the move will do. Grey, like the rest. */
 .kestrel .move-notice { margin: 0; padding: 10px 12px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-soft); font-size: 13px; line-height: 1.5; color: var(--s-ink); }
+
+.kestrel .move-summary-progress { display: flex; align-items: center; gap: 12px; min-height: 88px; padding: 16px; box-sizing: border-box; border: 1px solid var(--s-line); border-radius: 10px; background: var(--s-soft); color: var(--s-ink); font-size: 14px; }
+.kestrel .move-summary-progress p { margin: 4px 0 0; color: var(--s-muted); font-size: 13px; }
+@media (prefers-reduced-motion: no-preference) {
+  .kestrel .move-summary-progress svg { animation: move-summary-spin 1.4s linear infinite; }
+}
+@keyframes move-summary-spin { to { transform: rotate(1turn); } }

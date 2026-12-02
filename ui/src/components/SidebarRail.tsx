@@ -10,7 +10,7 @@ import { TicketsRailButton } from './TicketsLink.tsx';
 import { useSessionTint } from '../colours.ts';
 import { Fragment, useMemo, type MouseEvent, type ReactNode } from 'react';
 import { menuOrder, type MenuItem } from '@kestrel/server/sidebar';
-import { Eye, GitPullRequest, Compass, LayoutDashboard, Plus, Search, Settings } from 'lucide-react';
+import { Check, Eye, GitPullRequest, Compass, LayoutDashboard, Plus, Search, Settings } from 'lucide-react';
 import { hasReviewLink } from '@kestrel/server/review-settings';
 import { useReviewSettings } from '../reviewSettings.ts';
 import { useReviewsToLookAt } from './SidebarReviews.tsx';
@@ -59,12 +59,12 @@ function RailSessionButton({ entry, selected }: { entry: RailSession; selected: 
   const side = useRequestSide(session ?? NO_SESSION);
   if (!session) return null;
   // A review says so in words too, as its row's hover card does: its violet initial is not the only sign.
-  const tip = [session.review ? 'Code review' : '', session.title, DOT_LABEL[entry.dot]].filter(Boolean).join(' · ');
+  const tip = [session.review ? 'Code review' : '', session.title, session.markedComplete && 'Marked complete', DOT_LABEL[entry.dot]].filter(Boolean).join(' · ');
   const dot = rowDotClass(entry.dot);
   return (
     <button className={`rail-button rail-session${session.review ? ' review-session' : ''}${selected ? ' selected' : ''}${tint.className}`} style={tint.style} aria-label={tip} title={tip} aria-current={selected ? 'page' : undefined} data-menu-kind="session" data-menu-id={session.id} {...opener((newTab) => openSession(session.id, newTab))}>
       <span className="rail-initial" aria-hidden>
-        {[...session.title.trim()][0]?.toUpperCase() ?? '·'}
+        {session.markedComplete ? <Check size={14} /> : [...session.title.trim()][0]?.toUpperCase() ?? '·'}
       </span>
       {dot !== 'none' && <span className={`status-dot rail-dot ${dot}`} aria-hidden />}
       {asksForRequest(dot !== 'none', side.branch) && <RowRequest sessionId={session.id} updatedAt={session.updatedAt} className="rail-dot" />}

@@ -61,6 +61,17 @@ const theWorkstream = async (w: Awaited<ReturnType<typeof world>>) => {
   return [...state.workstreams, ...state.archivedWorkstreams][0]!;
 };
 
+it('complete_sessions marks the requested conversations and reports changes independently of the workstream status', async () => {
+  const w = await world();
+  await w.settle();
+  const stream = await theWorkstream(w);
+  const tools = w.runtime.toolsFor(w.lead.id)!.host;
+  const result = await tools.completeSessions({ sessions: stream.sessionIds });
+  expect(JSON.parse(result.text).changed.sort()).toEqual([...stream.sessionIds].sort());
+  expect((await w.workspace.view()).sessions.filter((s) => s.markedComplete).map((s) => s.id).sort()).toEqual([...stream.sessionIds].sort());
+  expect((await theWorkstream(w)).status ?? 'active').toBe('active');
+});
+
 describe('complete_workstream', () => {
   it('the lead marks its workstream complete, through the same status the menu sets; nothing moves, stops or is archived', async () => {
     const w = await world();
