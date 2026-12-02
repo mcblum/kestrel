@@ -180,7 +180,9 @@ export class ElsewhereDelegation {
     const record = await this.ws.elsewhere();
     const root = rootOf(callerId, state.links);
     const depth = depthOf(callerId, state.links) + (record.parents.find((p) => p.childId === root)?.depth ?? 0);
-    const permission = childPermission(await this.rt.permissionOf(callerId));
+    const parentMode = await this.rt.permissionOf(callerId);
+    const permission = childPermission(parentMode);
+    const inheritsCommands = await this.rt.delegatesCommandsUnasked(callerId, parentMode);
     const computer = port.here()?.name ?? 'another computer';
     const pushes = new Map<string, Promise<ElsewhereFrom>>();
     const results: RemoteResult[] = [];
@@ -201,7 +203,7 @@ export class ElsewhereDelegation {
         }
       }
       const startId = randomUUID();
-      const link: ElsewhereLink = { parentId: callerId, parentTitle: caller.title, computer, kind: 'delegate', depth, ...(t.completion === 'record' ? { completion: t.completion } : {}) };
+      const link: ElsewhereLink = { parentId: callerId, parentTitle: caller.title, computer, kind: 'delegate', depth, ...(inheritsCommands ? { inheritsCommands } : {}), ...(t.completion === 'record' ? { completion: t.completion } : {}) };
       const joined = await this.ws.delegateElsewhere(callerId, [{ childId: startId, projectId: t.project.id, machine: t.machine, title, project: t.project.name, startedAt: Date.now() }], named);
       if (joined.workstream) workstream = { name: joined.workstream.name, created: workstream?.created === true || joined.created };
       const reason = await startThere(

@@ -348,18 +348,22 @@ const ids = (max: number) => (a: Args, field: string): Checked<string[]> => {
 /** A branch as git would take it: no `..`, no leading `-` or `/`, no trailing `/`, `.` or `.lock`. */
 const BRANCH = /^(?![-/])(?!.*\.\.)(?!.*\/\/)(?!.*(?:\/|\.|\.lock)$)[A-Za-z0-9._/-]{1,200}$/;
 const branchName = (a: Args, field: string): Checked<string> => (typeof a[field] === 'string' && BRANCH.test(a[field] as string) ? { ok: true, value: a[field] as string } : fail(`${field} must be a branch name.`));
+/** Wire wording used by older receivers. Delegated starts recognize it to retry without the extra field. */
+export const unknownNestedField = (field: string, extra: string): string => `${field} has nothing called ${extra.slice(0, 60)}.`;
+
 /** A delegated start's link (shared/delegate-elsewhere.ts): the session that asked, its title and computer, and how deep it is there. */
-const LINK_FIELDS = ['parentId', 'parentTitle', 'computer', 'kind', 'depth', 'completion'];
+const LINK_FIELDS = ['parentId', 'parentTitle', 'computer', 'kind', 'depth', 'completion', 'inheritsCommands'];
 function elsewhereLink(a: Args, field: string): Checked<ElsewhereLink> {
   const v = a[field];
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return fail(`${field} must be an object: parentId, parentTitle, computer, kind and depth.`);
   const l = v as Args;
   const extra = Object.keys(l).find((k) => !LINK_FIELDS.includes(k));
-  if (extra) return fail(`${field} has nothing called ${extra.slice(0, 60)}.`);
+  if (extra) return fail(unknownNestedField(field, extra));
   if (l.kind !== 'delegate') return fail(`${field}.kind must be delegate.`);
   if (!Number.isInteger(l.depth) || (l.depth as number) < 0 || (l.depth as number) > 20) return fail(`${field}.depth must be a whole number from 0 to 20.`);
+  if (l.inheritsCommands !== undefined && l.inheritsCommands !== true) return fail(`${field}.inheritsCommands must be true when present.`);
   const checked = all({ parentId: id(l, 'parentId'), parentTitle: text(200)(l, 'parentTitle'), computer: text(200)(l, 'computer') });
-  return checked.ok ? { ok: true, value: { parentId: checked.value.parentId as string, parentTitle: checked.value.parentTitle as string, computer: checked.value.computer as string, kind: 'delegate', depth: l.depth as number, ...(l.completion === 'record' ? { completion: 'record' } : {}) } } : checked;
+  return checked.ok ? { ok: true, value: { parentId: checked.value.parentId as string, parentTitle: checked.value.parentTitle as string, computer: checked.value.computer as string, kind: 'delegate', depth: l.depth as number, ...(l.inheritsCommands === true ? { inheritsCommands: true } : {}), ...(l.completion === 'record' ? { completion: 'record' } : {}) } } : checked;
 }
 /** A delegated start's branch and exact commit on `origin`. */
 function elsewhereFrom(a: Args, field: string): Checked<ElsewhereFrom> {
@@ -367,7 +371,7 @@ function elsewhereFrom(a: Args, field: string): Checked<ElsewhereFrom> {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return fail(`${field} must be an object: branch and sha.`);
   const f = v as Args;
   const extra = Object.keys(f).find((k) => k !== 'branch' && k !== 'sha');
-  if (extra) return fail(`${field} has nothing called ${extra.slice(0, 60)}.`);
+  if (extra) return fail(unknownNestedField(field, extra));
   const branch = branchName(f, 'branch');
   if (!branch.ok) return branch;
   return typeof f.sha === 'string' && SHA.test(f.sha) ? { ok: true, value: { branch: branch.value, sha: f.sha } } : fail(`${field}.sha must be a full commit id.`);

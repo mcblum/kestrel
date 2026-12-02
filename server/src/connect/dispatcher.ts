@@ -805,7 +805,7 @@ export class ConnectDispatcher {
     const start = !a.from ? undefined : where.clone ? { head: a.from.sha, base: a.from.sha, baseRef: a.from.branch } : await startAt(await this.repoOf(where.projectId, a.folderId), a.from, this.deps.here);
     if (a.link) {
       const link = a.link;
-      await this.deps.workspace.updateElsewhere((r) => withParent(r, { childId: id, parentId: link.parentId, parentTitle: link.parentTitle, machine: { id: device, name: link.computer }, depth: link.depth, completion: link.completion }));
+      await this.deps.workspace.updateElsewhere((r) => withParent(r, { childId: id, parentId: link.parentId, parentTitle: link.parentTitle, machine: { id: device, name: link.computer }, depth: link.depth, completion: link.completion, ...(link.inheritsCommands ? { inheritsCommands: true } : {}) }));
     }
     // The user's own words its starter had, with their pictures, which arrived ahead in a draft, put with this session (shared/user-said.ts).
     const pictures = a.userSaid ? this.deps.runtime.attachments.claim(id, draftRefs({ draftId: a.draftId, attachments: a.attachments })) : [];

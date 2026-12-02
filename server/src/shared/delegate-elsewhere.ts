@@ -107,6 +107,8 @@ export const commitRefused = (said: string): string => `Kestrel could not commit
 
 /** The link a start carries: the session that asked for it, on the computer that sent the request. */
 export interface ElsewhereLink {
+  /** The starter chain on the sending computer allowed command inheritance at delegation. */
+  inheritsCommands?: true;
   completion?: import('./turn-reports.ts').CompletionMode;
   parentId: string;
   parentTitle: string;
@@ -204,6 +206,8 @@ export interface ChildElsewhere {
 
 /** On the child's computer: the session on another computer that started it. */
 export interface ParentElsewhere {
+  /** The starter chain on the sending computer allowed command inheritance at delegation. */
+  inheritsCommands?: true;
   foldId?: string;
   completion?: import('./turn-reports.ts').CompletionMode;
   childId: string;
@@ -311,7 +315,7 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     const parentId = str(o.parentId, 200);
     const machine = machineOf(o.machine);
     if (!childId || !parentId || !machine) return [];
-    return [{ childId, parentId, ...optional('foldId', o.foldId, 200), parentTitle: str(o.parentTitle) ?? 'Session', machine, ...(o.completion === 'record' ? { completion: 'record' as const } : {}), depth: typeof o.depth === 'number' && Number.isInteger(o.depth) && o.depth >= 0 ? Math.min(o.depth, 20) : 0 }];
+    return [{ childId, parentId, ...(o.inheritsCommands === true ? { inheritsCommands: true as const } : {}), ...optional('foldId', o.foldId, 200), parentTitle: str(o.parentTitle) ?? 'Session', machine, ...(o.completion === 'record' ? { completion: 'record' as const } : {}), depth: typeof o.depth === 'number' && Number.isInteger(o.depth) && o.depth >= 0 ? Math.min(o.depth, 20) : 0 }];
   });
   const listeners = list(r.listeners).flatMap((o): ListenerElsewhere[] => {
     const targetId = str(o.targetId, 200);

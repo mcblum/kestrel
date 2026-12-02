@@ -33,13 +33,18 @@ async function modeOf(host: InheritHost, id: string): Promise<PermissionLevel> {
 
 /** The sessions that started `sessionId`, nearest first, up to the one the user started. */
 export async function startersOf(host: InheritHost, sessionId: string): Promise<Starter[]> {
-  const { links } = await host.workspace.state();
+  const [{ links }, { parents }] = await Promise.all([host.workspace.state(), host.workspace.elsewhere()]);
   const out: Starter[] = [];
   const seen = new Set([sessionId]);
   let current = sessionId;
   while (out.length < CHAIN_MAX) {
     const up = startLinkOf(current, links)?.parentId ?? (await spawnerOf(host, current));
     if (!up || seen.has(up)) break;
+    const remote = parents.find((p) => p.childId === current && p.parentId === up);
+    if (remote) {
+      out.push({ id: up, mode: remote.inheritsCommands ? 'auto' : UNKNOWN_MODE });
+      break;
+    }
     seen.add(up);
     out.push({ id: up, mode: await modeOf(host, up) });
     current = up;

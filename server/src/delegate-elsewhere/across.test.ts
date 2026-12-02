@@ -132,6 +132,10 @@ describe('delegate naming another computer', () => {
     const links = (await w.mini.workspace.state()).links;
     expect(links.find((l) => l.childId === child.id)).toMatchObject({ parentId: session.id, kind: 'delegate' });
     expect(first.options.permission).toBe('auto');
+    expect(first.options.outsideInherit?.allows()).toBe(true);
+    await w.mini.runtime.sandboxAllow.setInherit(false);
+    expect(first.options.outsideInherit?.allows()).toBe(false);
+    expect(first.options.outsideInherit?.offerable()).toBe(true);
 
     // Its turn ended: its branch is on origin, and the caller hears it as a local child's report, once.
     await until(() => w.laptop.fake.turns.some((t) => t.text.includes('Your delegated session')), 'the caller hears back');
@@ -149,6 +153,31 @@ describe('delegate naming another computer', () => {
     // session_status reads it from its head here.
     const status = await w.laptop.runtime.delegation.hostFor(session.id).sessionStatus({});
     expect(JSON.parse(status.text)).toContainEqual(expect.objectContaining({ id: child.id, runsOn: 'Mac mini' }));
+  });
+
+  it.each([
+    { reason: 'the sender disables inheritance', permission: 'auto', inherit: false },
+    { reason: 'the caller is in Manual', permission: 'ask', inherit: true },
+  ] as const)('omits command inheritance when $reason', async ({ permission, inherit }) => {
+    const w = await world();
+    const sent = vi.spyOn(w.laptop.runtime.elsewhere!, 'ask');
+    await w.laptop.runtime.sandboxAllow.setInherit(inherit);
+    w.laptop.fake.script = async (turn) => {
+      if (turn.n === 1) await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Run the checks.', machine: 'Mac mini' }] });
+    };
+    const parent = await w.laptop.runtime.start({ agent: 'claude', projectId: w.shopHere.id, prompt: 'go', permission });
+    if (permission === 'ask') {
+      const card = () => w.laptop.runtime.overlay(parent.id)?.messages.find((m) => m.input?.tool === 'delegate')?.input;
+      await until(() => !!card(), 'the Manual caller asks to delegate');
+      await w.laptop.runtime.answer(parent.id, card()!.id, { optionId: 'allow' });
+    }
+    await until(() => w.mini.fake.starts.length === 1, 'the child starts on the Mac mini');
+    const link = sent.mock.calls.find(([, op]) => op === 'session.start')?.[2].link;
+    expect(link).toMatchObject({ parentId: parent.id });
+    expect(link).not.toHaveProperty('inheritsCommands');
+    const options = w.mini.fake.starts[0]!.options;
+    expect(options.permission).toBe(permission);
+    expect(options.outsideInherit?.allows()).toBe(false);
   });
 
   it('honors the preset picked on an Ask me first card on the destination', async () => {

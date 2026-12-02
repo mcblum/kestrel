@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from '../model.ts';
 import type { Attachment } from '../shared/attachments.ts';
-import type { ConnectOp } from '../shared/connect-ops.ts';
+import { unknownNestedField, type ConnectOp } from '../shared/connect-ops.ts';
 import { userSaidOf } from '../shared/user-said.ts';
 import type { RemoteAnswer } from '../connect/link/remote-sessions.ts';
 import { NO_USER_SAID, startThere, type StartThere } from './start.ts';
@@ -24,7 +24,7 @@ function attempt(answer: (op: ConnectOp, args: Record<string, unknown>) => Remot
     answered: () => {},
     now: () => 0,
   };
-  return { asked, run: () => startThere(s, deps) };
+  return { asked, run: (link?: StartThere['link']) => startThere({ ...s, link }, deps) };
 }
 
 describe('the user\'s words, started on another computer', () => {
@@ -44,6 +44,16 @@ describe('the user\'s words, started on another computer', () => {
     expect(asked.map((a) => a.op)).toEqual(['session.start']);
     expect(asked[0]!.args.userSaid).toEqual({ left: 0, messages: [{ text: 'Make it calm.', away: [{ machine: 'MacBook Pro', count: 1 }] }] });
     expect(asked[0]!.args.attachments).toBeUndefined();
+  });
+
+  it('keeps the parent link and the same start id when an older receiver refuses command inheritance', async () => {
+    const { asked, run } = attempt((_, args) => (args.link as StartThere['link'])?.inheritsCommands
+      ? { ok: false, reached: true, reason: unknownNestedField('link', 'inheritsCommands') }
+      : { ok: true, result: { sessionId: startId } }, null);
+    const link = { parentId: 'parent', parentTitle: 'Parent', computer: 'Laptop', kind: 'delegate' as const, depth: 0 };
+    expect(await run({ ...link, inheritsCommands: true })).toBeNull();
+    expect(asked).toHaveLength(2);
+    expect(asked[1]!.args).toEqual({ ...asked[0]!.args, link });
   });
 
   it('starts without the words on a computer from before, which refuses the field', async () => {

@@ -5,6 +5,7 @@
 // taken back when the start is refused or not answered.
 import { randomUUID } from 'node:crypto';
 import type { Agent, Project } from '../model.ts';
+import { unknownNestedField } from '../shared/connect-ops.ts';
 import { askStart } from '../remote-start.ts';
 import type { AccountHead, Machine } from '../shared/machines.ts';
 import type { ElsewhereFrom, ElsewhereLink } from '../shared/delegate-elsewhere.ts';
@@ -106,10 +107,20 @@ export async function startThere(s: StartThere, deps: StartThereDeps): Promise<s
   };
   try {
     const startDeps = { ask: deps.port.ask, ...(deps.startTimeoutMs ? { startTimeoutMs: deps.startTimeoutMs } : {}) };
-    const said = s.said ? await wordsOut(s.machine, s.said, deps.port) : null;
-    let went = await askStart(s.machine, { ...args, ...(said ?? {}) }, startDeps);
-    // A computer from before the user's words travelled refuses the field: it starts without them, as it would have.
-    if (said && !went.ok && (went.answer.body as { error?: string } | undefined)?.error?.includes(NO_USER_SAID)) went = await askStart(s.machine, args, startDeps);
+    let said = s.said ? await wordsOut(s.machine, s.said, deps.port) : null;
+    // Older receivers explicitly reject unknown fields before starting. Retry the same id
+    // with just that field removed, preserving their conservative command approval behavior.
+    let went;
+    for (;;) {
+      went = await askStart(s.machine, { ...args, ...said }, startDeps);
+      if (went.ok) break;
+      const reason = (went.answer.body as { error?: string } | undefined)?.error;
+      if (said && reason?.includes(NO_USER_SAID)) said = null;
+      else if (args.link?.inheritsCommands && reason?.includes(unknownNestedField('link', 'inheritsCommands'))) {
+        const { inheritsCommands, ...olderLink } = args.link;
+        args.link = olderLink;
+      } else break;
+    }
     if (!went.ok) {
       await deps.withdraw(s.startId);
       return (went.answer.body as { error?: string } | undefined)?.error ?? `${s.machine.name} did not start it, and did not say why.`;

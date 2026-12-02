@@ -19,6 +19,8 @@
 // (handoff, delegate, spawn), `display.ts` (widgets, files, next steps and pictures shown in the
 // conversation), `suggestions/` (optional actions the agent drops in), `browser-tools.ts` (the browser
 // pane, driven through the window that shows it) and `sim-tools.ts` (the iOS Simulator, driven by the server itself).
+import { startersOf } from './runtime/outside-inherit.ts';
+import { leavesSandboxUnasked } from './shared/sandbox-inherit.ts';
 import { Imports } from './import/imports.ts';
 import { kestrelDataDirs } from './data-dir.ts';
 import type { NodeUpdateOps } from './node-update/updater.ts';
@@ -1342,6 +1344,13 @@ export class SessionRuntime implements McpSessions {
     const session = (await this.workspace.state()).sessions.find((s) => s.id === id);
     if (!session) throw new Refused(`No such session: ${id}`);
     return session;
+  }
+
+  /** Snapshot the sender's command eligibility for a child whose computer cannot read its ancestors. */
+  async delegatesCommandsUnasked(sessionId: string, mode: PermissionLevel | undefined): Promise<boolean> {
+    if (!mode || !(await this.sandboxAllow.view()).inherit) return false;
+    const starters = await startersOf(this.host, sessionId);
+    return leavesSandboxUnasked([mode, ...starters.map((s) => s.mode)], true);
   }
 
   /** The applied permission, including sessions that have not been opened since restart. */

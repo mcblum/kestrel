@@ -87,6 +87,8 @@ describe('a session another session started, with the switch for such sessions (
     expect(grandchild.allows()).toBe(false);
     expect(grandchild.offerable()).toBe(false);
     const session = (await w.workspace.state()).sessions.find((s) => s.title === 'grandchild work')!;
+    expect(await w.runtime.permissionOf(session.id)).toBe('auto');
+    expect(await w.runtime.delegatesCommandsUnasked(session.id, 'auto')).toBe(false);
     const { next, resumed } = await w.restart();
     expect(next.recordOf(root.id)).toBeUndefined();
     await next.reply(session.id, 'Continue');
