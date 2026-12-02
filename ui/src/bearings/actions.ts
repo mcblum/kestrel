@@ -59,6 +59,7 @@ export interface BackfillAsk {
 }
 
 export const bearingsActions = {
+  dismissFollowUp: (id: string, dismissed: boolean): Promise<boolean> => send('/dismissed', json('PUT', { id, dismissed })),
   setHidden: (id: string, hidden: boolean): Promise<boolean> => send('/hidden', json('PUT', { id, hidden })),
   /** The switch; switching on may read earlier sessions too. */
   setOn(on: boolean, backfill?: BackfillAsk): Promise<boolean> {

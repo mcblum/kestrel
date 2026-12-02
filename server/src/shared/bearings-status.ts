@@ -9,6 +9,7 @@ import type { SpendSummary } from './bearings-spend.ts';
 
 /** One moment as the page lists it, with what is needed to open its exchange. */
 export interface BearingsMomentRow {
+  dismissed?: boolean;
   id: string;
   sessionId: string;
   /** The session's title now. */

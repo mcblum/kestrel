@@ -46,7 +46,9 @@ describe('a page of a conversation', () => {
   beforeEach(() => ws.setDetail('s1', { messages: Array.from({ length: 5 }, (_, i) => ({ id: `m${i}`, author: 'agent' as const, time: '', text: `${i}` })) }));
 
   test('without asking for one, the whole conversation as before', async () => {
+    const accountView = vi.spyOn(ws, 'view');
     const body = await (await get('/api/sessions/s1')).json();
+    expect(accountView).not.toHaveBeenCalled();
     expect(body.messages).toHaveLength(5);
     expect(body.page).toBeUndefined();
   });

@@ -40,6 +40,7 @@
     "./mid-turn": "./src/shared/mid-turn.ts",
     "./notes": "./src/shared/notes.ts",
     "./delegation-report": "./src/shared/delegation-report.ts",
+    "./merge-messages": "./src/shared/merge-messages.ts",
     "./message-preview": "./src/shared/message-preview.ts",
     "./sandbox-inherit": "./src/shared/sandbox-inherit.ts",
     "./plan-usage": "./src/shared/plan-usage.ts",

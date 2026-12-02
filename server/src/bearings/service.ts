@@ -22,7 +22,7 @@ import { firstInScope, firstPastMark, readingPlan, type MomentMark, type Session
 import { KEPT_OFF_NOTE, type BackfillCount, type BearingsMomentRow, type BearingsPause, type BearingsStatus, type BearingsView } from '../shared/bearings-status.ts';
 import { bearingsActivityAt, readableSessions, hasNew, owedSessions } from './owed.ts';
 import { bearingsPass, historySessionIds } from './pass.ts';
-import { bearingAlias, bearingId, hiddenBearings, HIDDEN_BEARINGS } from './objectives.ts';
+import { bearingAlias, bearingId, DISMISSED_FOLLOW_UPS, hiddenBearings, HIDDEN_BEARINGS, savedIds } from './objectives.ts';
 import type { BearingsSettingsStore } from './settings-store.ts';
 
 /** One wake at a time, for a known reason: never a polling loop. Returns a cancel. */
@@ -232,12 +232,26 @@ export class BearingsService implements Settles {
     this.changed();
   }
 
+  async dismissFollowUp(id: string, dismissed: boolean): Promise<void> {
+    await this.deps.db.transaction(async (tx) => {
+      const stored = await tx.listMoments(Number.MAX_SAFE_INTEGER);
+      const retained = new Set(stored.flatMap(({ record }) => record.moments.map(moment => moment.id)));
+      if (dismissed && !retained.has(id)) throw new BearingsRefused('This follow-up is no longer available.');
+      const ids = new Set((await savedIds(tx, DISMISSED_FOLLOW_UPS)).filter(saved => retained.has(saved)));
+      if (dismissed) ids.add(id);
+      else ids.delete(id);
+      await tx.putSetting(DISMISSED_FOLLOW_UPS, JSON.stringify([...ids]));
+    });
+    this.changed();
+  }
+
   private async buildView(): Promise<BearingsView> {
     const [settings, state] = await Promise.all([this.deps.settings.read(), this.deps.source.state()]);
     const sessions = new Map([...state.sessions, ...state.archived.sessions].map((s) => [s.id, s]));
     const archived = new Set(state.archived.sessions.map((s) => s.id));
     // A deleted session's moments went with it: they are read again.
     const stored = await this.storedMoments(sessions);
+    const dismissed = new Set(await savedIds(this.deps.db, DISMISSED_FOLLOW_UPS));
     const rows: BearingsMomentRow[] = stored
       .flatMap(({ sessionId, record }) => {
         const session = sessions.get(sessionId);
@@ -245,7 +259,7 @@ export class BearingsService implements Settles {
         return record.moments.map((m): BearingsMomentRow => {
           // Earlier betas marked a prepared review card as an ongoing action.
           const draft = session.review && m.kind === 'decision' && m.completed === false && m.brief?.role === 'open';
-          return { id: m.id, sessionId, title: session.title, projectId: projectOfSession(session), kind: m.kind,
+          return { id: m.id, ...(dismissed.has(m.id) && { dismissed: true }), sessionId, title: session.title, projectId: projectOfSession(session), kind: m.kind,
             brief: draft ? { ...m.brief!, role: 'detail' } : m.brief, objective: m.objective, bearingId: bearingId(m),
             completed: m.completed ?? m.kind === 'change', text: m.text, quote: m.quote, at: m.at, ref: m.ref, archived: archived.has(sessionId) };
         });

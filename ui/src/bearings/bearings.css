@@ -426,7 +426,10 @@
 .kestrel .br-ongoing article > h3 { font-size: clamp(19px, 2.4cqi, 25px); letter-spacing: -.035em; margin: 17px 0 12px; }
 .kestrel .br-ongoing p { color: var(--s-muted); font-size: clamp(14px,1.65cqi,17px); line-height: 1.5; }
 .kestrel .br-ongoing article > p { margin: 0 0 1lh; }
-.kestrel .br-ongoing article > button { display: inline-flex; align-items: center; gap: 6px; margin-top: auto; border: 0; border-bottom: 1px solid var(--s-muted); background: transparent; padding: 2px 0; }
+.br-ongoing article > footer { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-self: stretch; margin-top: auto; }
+.kestrel .br-ongoing footer .br-dismiss-follow-up { margin-inline-start: auto; border: 0; color: var(--s-muted); font-size: 12px; }
+.kestrel .br-ongoing footer .br-dismiss-follow-up:hover { text-decoration: underline; }
+.kestrel .br-ongoing footer > button { display: inline-flex; align-items: center; gap: 6px; border: 0; border-bottom: 1px solid var(--s-muted); background: transparent; padding: 2px 0; }
 @container (width < 600px) {
   .br-ribbon-layer { display: none; }
   .br-feature-copy { box-sizing: border-box; width: 100%; padding-inline: 3.2%; }

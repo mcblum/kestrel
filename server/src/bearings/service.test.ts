@@ -8,6 +8,7 @@ import type { PlanUsageView } from '../shared/plan-usage.ts';
 import type { BearingsView } from '../shared/bearings-status.ts';
 import { BearingsService } from './service.ts';
 import { storedBearingsSettings } from './settings-store.ts';
+import { DISMISSED_FOLLOW_UPS } from './objectives.ts';
 import { bearingsRoute } from './routes.ts';
 import { noteTurnEnd, onTurnEnd } from './turn-ends.ts';
 import { Background } from '../background/registry.ts';
@@ -762,6 +763,47 @@ describe('Bearings: routes', () => {
     expect(JSON.parse(stopped!.body as string).status.since).toBe(T0);
     expect(await route(h, 'DELETE', '/api/bearings')).toBeNull();
     expect(await route(h, 'GET', '/api/state')).toBeNull();
+  });
+
+  test('a follow-up dismissal survives a restart and can be undone', async () => {
+    const h = harness();
+    await h.service.setOn(true);
+    await h.add(sessionOf('a', T0 + 1_000), turn('a', 1, T0 + 500));
+    h.clock.now = T0 + 10 * MINUTE;
+    await h.service.refresh();
+    await h.service.settled();
+    const { moments } = await h.view();
+    const id = moments[0]!.id;
+    expect((await route(h, 'PUT', '/api/bearings/dismissed', { id, dismissed: true }))?.status).toBe(200);
+    h.service.close();
+    const restarted = h.make();
+    expect((await h.view(restarted)).moments).toEqual([{ ...moments[0], dismissed: true }]);
+    await restarted.dismissFollowUp(id, false);
+    expect((await h.view(restarted)).moments).toEqual(moments);
+    restarted.close();
+  });
+
+  test('dismissal validates moment ids and prunes dismissed moments after session deletion', async () => {
+    const h = harness();
+    const dismiss = (id: string) => route(h, 'PUT', '/api/bearings/dismissed', { id, dismissed: true });
+    for (const id of ['arbitrary', 's::0', 's:msg:-1', 's:msg:01', 's:' + 'x'.repeat(1024) + ':0']) {
+      expect((await dismiss(id))?.status).toBe(400);
+    }
+    expect((await dismiss('missing:message:0'))?.status).toBe(409);
+    await h.service.setOn(true);
+    for (const id of ['a', 'b']) await h.add(sessionOf(id, T0 + 1_000), turn(id, 1, T0 + 500));
+    h.clock.now = T0 + 10 * MINUTE;
+    await h.service.refresh();
+    await h.service.settled();
+    const { moments } = await h.view();
+    const a = moments.find(moment => moment.sessionId === 'a')!.id;
+    const b = moments.find(moment => moment.sessionId === 'b')!.id;
+    expect((await dismiss(a))?.status).toBe(200);
+    await h.db.deleteSession('a');
+    h.sessions.splice(h.sessions.findIndex(session => session.id === 'a'), 1);
+    expect((await dismiss(b))?.status).toBe(200);
+    expect(JSON.parse((await h.db.getSetting(DISMISSED_FOLLOW_UPS))!)).toEqual([b]);
+    h.service.close();
   });
 
   test('one objective spans source sessions and keeps its hidden state across service restarts', async () => {

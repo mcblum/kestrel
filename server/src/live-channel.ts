@@ -1,6 +1,7 @@
 // The per-session live channel: streaming agent output goes only to sockets that are watching
 // that session, in bursts of at most one message per interval, never through the workspace state.
 import type { WebSocket } from 'ws';
+import { mergeMessages } from './shared/merge-messages.ts';
 import type { LivePatch } from './model.ts';
 
 /** How long live output is gathered before it is sent: at most one patch per session per this many ms. */
@@ -8,12 +9,7 @@ export const LIVE_FLUSH_MS = 40;
 
 /** Merge two patches: the newer message replaces an older one with the same id. */
 export function mergePatch(a: LivePatch, b: LivePatch): LivePatch {
-  const messages = [...(a.messages ?? [])];
-  for (const m of b.messages ?? []) {
-    const i = messages.findIndex((x) => x.id !== undefined && x.id === m.id);
-    if (i >= 0) messages[i] = m;
-    else messages.push(m);
-  }
+  const messages = mergeMessages(a.messages ?? [], b.messages ?? []);
   return { ...a, ...b, ...(messages.length ? { messages } : {}) };
 }
 

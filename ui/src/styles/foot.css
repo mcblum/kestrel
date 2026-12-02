@@ -66,9 +66,7 @@
   cursor: pointer;
 }
 .kestrel .sidebar-account-trigger:hover, .kestrel .sidebar-account-trigger[aria-expanded="true"] { color: var(--s-ink); }
-.kestrel .sidebar-account-label { min-width: 0; text-align: left; line-height: 1.15; }
-.kestrel .sidebar-account-label span, .kestrel .sidebar-account-label small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.kestrel .sidebar-account-label small { color: var(--s-muted); margin-top: 2px; }
+.kestrel .sidebar-account-label { min-width: 0; text-align: left; line-height: 1.15; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .kestrel .sidebar-account svg { width: 14px; height: 14px; flex: none; }
 .kestrel .sidebar-account-popover {
   position: absolute;

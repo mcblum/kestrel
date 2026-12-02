@@ -10,11 +10,16 @@ export function bearingId(moment: Pick<Moment, 'id' | 'objective'>): string {
   return createHash('sha256').update(key).digest('hex');
 }
 
+export const DISMISSED_FOLLOW_UPS = 'bearings.dismissedFollowUps';
 export const HIDDEN_BEARINGS = 'bearings.hidden';
 export const bearingAlias = (id: string): string => 'bearings.alias.' + id;
 
 export async function hiddenBearings(db: Pick<Persistence, 'getSetting'>): Promise<string[]> {
-  const ids: unknown = JSON.parse(await db.getSetting(HIDDEN_BEARINGS) ?? '[]');
+  return savedIds(db, HIDDEN_BEARINGS);
+}
+
+export async function savedIds(db: Pick<Persistence, 'getSetting'>, key: string): Promise<string[]> {
+  const ids: unknown = JSON.parse(await db.getSetting(key) ?? '[]');
   return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
 }
 

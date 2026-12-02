@@ -4,6 +4,8 @@ import type { BearingsMomentRow, BearingsView } from '@kestrel/server/bearings-s
 import { DialogShell } from '../components/DialogShell.tsx';
 import { useApp } from '../store.ts';
 import { briefHeadline, dailyBrief } from './briefOutcomes.ts';
+import { toasts } from '../toasts.ts';
+import { bearingsActions } from './actions.ts';
 import { openExchange } from './openExchange.ts';
 import { ThreadDrawing } from './ThreadDrawing.tsx';
 
@@ -24,6 +26,17 @@ export function DailyBrief({ view }: { view: BearingsView }) {
   }, [now]);
   const { date, stories, open } = dailyBrief(view, now);
   const [expanded, setExpanded] = useState<BearingsMomentRow | null>(null);
+  const [dismissing, setDismissing] = useState(false);
+  async function dismiss(id: string) {
+    setDismissing(true);
+    try {
+      if (await bearingsActions.dismissFollowUp(id, true)) {
+        toasts.show('Follow-up dismissed', async () => { await bearingsActions.dismissFollowUp(id, false); });
+      }
+    } finally {
+      setDismissing(false);
+    }
+  }
   const [openPages, setOpenPages] = useState(1);
   const visibleOpen = open.slice(0, openPages * view.status.settings.limits.threadsAPage);
   const [selected, select] = useState('');
@@ -95,7 +108,10 @@ export function DailyBrief({ view }: { view: BearingsView }) {
     <section className="br-ongoing"><h2>Still open</h2>
       {open.length ? <div>{visibleOpen.map(m => <article key={m.id}><StoryLabel row={m} />
         <h3>{briefHeadline(m)}</h3><p>{m.brief?.summary ?? m.text}</p>
-        <button onClick={e => openExchange(m, e.metaKey || e.ctrlKey)}>Resume session <ArrowUpRight size={14}/></button>
+        <footer>
+          <button onClick={e => openExchange(m, e.metaKey || e.ctrlKey)}>Resume session <ArrowUpRight size={14}/></button>
+          <button className="br-dismiss-follow-up" disabled={dismissing} onClick={() => void dismiss(m.id)}>Dismiss</button>
+        </footer>
       </article>)}</div> : <p>No outstanding follow-ups recorded.</p>}
       {visibleOpen.length < open.length && <button className="secondary-button small br-more" onClick={() => setOpenPages(pages => pages + 1)}>Show more</button>}
     </section>

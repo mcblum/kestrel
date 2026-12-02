@@ -27,5 +27,5 @@ export function dailyBrief(view: BearingsView, now: Date) {
     // Explicit resolution is evidence about a follow-up. A later unrelated change is not.
     if (!threads.has(key) && (role === 'resolved' || role === 'open' || (!role && row.kind === 'deferred' && !row.completed && row.at >= legacyCutoff.getTime()))) threads.set(key, row);
   }
-  return { date: new Date(start), stories: [...stories.values()], open: [...threads.values()].filter(row => row.brief?.role !== 'resolved') };
+  return { date: new Date(start), stories: [...stories.values()], open: [...threads.values()].filter(row => !row.dismissed && row.brief?.role !== 'resolved') };
 }

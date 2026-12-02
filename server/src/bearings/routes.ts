@@ -53,6 +53,11 @@ export async function bearingsRoute(parts: readonly string[], method: string, re
     if (!choice) return bad(BACKFILL_WORDS);
     return act(service, () => service.setOn(true, { choice, includeImported: backfill.includeImported === true }));
   }
+  if (what === 'dismissed' && method === 'PUT') {
+    const { id, dismissed } = await readBody();
+    if (typeof id !== 'string' || id.length > 1024 || !/^[^\s:]+:\S+:(?:0|[1-9]\d*)$/u.test(id) || typeof dismissed !== 'boolean') return bad('A moment id and dismissed state are required.');
+    return act(service, () => service.dismissFollowUp(id, dismissed));
+  }
   if (what === 'hidden' && method === 'PUT') {
     const { id, hidden } = await readBody();
     if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id) || typeof hidden !== 'boolean') {

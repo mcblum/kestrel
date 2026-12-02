@@ -4,6 +4,7 @@
 // and is replaced only when the answer really changed. Loading shows only the first time.
 import { useCallback, useEffect } from 'react';
 import { LOADING, unavailable, type Sourced } from '@kestrel/server/sourced';
+import { readChangeCounts } from './changeCounts.ts';
 import { appStore, call, putResource, RESTART_REASON, useApp } from '../store.ts';
 
 const heldAt = (path: string) => appStore.get().resources.get(path);
@@ -27,7 +28,8 @@ export function fetchResource(path: string, parse: Parse, refresh = false): Prom
   const url = refresh ? `${path}${path.includes('?') ? '&' : '?'}refresh=1` : path;
   const pending = inFlight.get(url);
   if (pending) return pending;
-  const asked = call<unknown>(url)
+  const read = path.startsWith('/api/sessions/') && path.endsWith('/change-counts') ? readChangeCounts(url, call) : call<unknown>(url);
+  const asked = read
     .then((raw) => putResource(path, parse(raw)), (error: unknown) => putResource(path, failure(error)))
     .finally(() => inFlight.delete(url));
   inFlight.set(url, asked);

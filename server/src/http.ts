@@ -401,18 +401,42 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     const noScreen = windowThing && runtime ? runtime.noWindow[windowThing] : null;
     if (noScreen) throw new Refused(noScreen);
 
+    if (parts[1] === 'sessions' && method === 'GET' && parts.length === 3) {
+      // `?last=N`, or `?before=<message>&limit=N`: one page of the conversation (shared/transcript-page.ts). Without them, all of it, as before.
+      // `?again=1`: the person pressed Try again on a session another computer runs.
+      const asked = ['last', 'before', 'limit'].filter((k) => url.searchParams.has(k));
+      const ask = asked.length === 0 ? null : checkPage(Object.fromEntries(asked.map((k) => [k, k === 'before' ? url.searchParams.get(k) : Number(url.searchParams.get(k))])));
+      if (ask && !ask.ok) throw new BadRequest(ask.reason);
+      // A local transcript is ready independently of the account view and its project Git lookups.
+      const id = decodedSegment(parts[2]!);
+      const detail = await workspace.detail(id);
+      if (!detail) {
+        const elsewhere = await remoteSession(id);
+        if (!elsewhere) return send(req, res, 404, { error: 'No such session' });
+        const answer = await remoteRead(elsewhere, ask?.value ?? null, url.searchParams.get('again') === '1');
+        return send(req, res, answer.status, answer.body);
+      }
+      runtime?.imports?.opened(detail.session);
+      const whole = { ...detail, ...runtime?.overlay(id) };
+      if (!ask) return send(req, res, 200, whole);
+      const refusal = pageRefusal(whole.messages, ask.value);
+      if (refusal) return send(req, res, 404, { error: refusal });
+      const page = transcriptPage(whole.messages, ask.value);
+      return send(req, res, 200, { ...whole, messages: page.messages, page: { before: page.before, total: page.total } });
+    }
+
     // A session another computer runs is read here and acted on there (remote-actions.ts): a route with an
     // operation of the closed list is asked of that computer, anything else is refused saying where it runs
     // (shared/machines.ts), before any route can take its id for one of this computer's.
     const listedElsewhere = parts[1] === 'sessions' && parts[2] ? await remoteSession(decodedSegment(parts[2])) : null;
-    if (listedElsewhere && !(method === 'GET' && parts.length === 3)) {
+    if (listedElsewhere) {
       // Its group, tags and title are the account's arrangement: changed here, nothing asked of its computer (arrange-elsewhere.ts).
       const arranged = await arrangeElsewhereRoute(parts, method, () => readJson(req), listedElsewhere.session, workspace);
       if (arranged) return arranged.body === undefined ? send(req, res, arranged.status) : send(req, res, arranged.status, arranged.body);
     }
     // Asked of that computer only once it has made the session (issue 126).
-    const elsewhere = listedElsewhere && !(method === 'GET' && parts.length === 3) ? await madeElsewhere(listedElsewhere) : listedElsewhere;
-    if (elsewhere && !(method === 'GET' && parts.length === 3)) {
+    const elsewhere = await madeElsewhere(listedElsewhere);
+    if (elsewhere) {
       const deps = remoteDeps();
       if (!deps) return send(req, res, 409, { error: remoteRefusal(elsewhere.machine.name) });
       const held = options.connect?.held;
@@ -616,26 +640,6 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     }
 
     if (parts[1] === 'sessions') {
-      if (method === 'GET' && parts.length === 3) {
-        // `?last=N`, or `?before=<message>&limit=N`: one page of the conversation (shared/transcript-page.ts). Without them, all of it, as before.
-        // `?again=1`: the person pressed Try again on a session another computer runs.
-        const asked = ['last', 'before', 'limit'].filter((k) => url.searchParams.has(k));
-        const ask = asked.length === 0 ? null : checkPage(Object.fromEntries(asked.map((k) => [k, k === 'before' ? url.searchParams.get(k) : Number(url.searchParams.get(k))])));
-        if (ask && !ask.ok) throw new BadRequest(ask.reason);
-        if (elsewhere) {
-          const answer = await remoteRead(elsewhere, ask?.value ?? null, url.searchParams.get('again') === '1');
-          return send(req, res, answer.status, answer.body);
-        }
-        const detail = await workspace.detail(parts[2]!);
-        if (!detail) return send(req, res, 404, { error: 'No such session' });
-        runtime?.imports?.opened(detail.session);
-        const whole = { ...detail, ...runtime?.overlay(parts[2]!) };
-        if (!ask) return send(req, res, 200, whole);
-        const refusal = pageRefusal(whole.messages, ask.value);
-        if (refusal) return send(req, res, 404, { error: refusal });
-        const page = transcriptPage(whole.messages, ask.value);
-        return send(req, res, 200, { ...whole, messages: page.messages, page: { before: page.before, total: page.total } });
-      }
       // A picture a tool returned, stored under the session's media folder.
       if (runtime && method === 'GET' && parts.length === 5 && parts[3] === 'media') {
         const media = runtime.display.mediaFile(parts[2]!, parts[4]!);

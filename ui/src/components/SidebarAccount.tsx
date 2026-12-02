@@ -55,12 +55,12 @@ export function SidebarAccount({ rail = false }: { rail?: boolean }) {
         ref={trigger}
         type="button"
         className={rail ? 'rail-button' : 'sidebar-account-trigger'}
-        aria-label={`${active?.nickname ? `${label}, ${active.email}` : label}${connectOff ? '. Connect off' : ''}${attentionStatus}`}
+        aria-label={`${label}${connectOff ? '. Connect off' : ''}${attentionStatus}`}
         aria-haspopup={accounts.length || pending ? 'menu' : undefined}
         aria-expanded={accounts.length || pending ? open : undefined}
         aria-controls={open ? menuId : undefined}
         aria-disabled={busy || reconnecting || !view || Boolean(view.unavailable)}
-        title={view?.unavailable ?? (reconnecting ? 'Reconnecting…' : active?.email ?? label)}
+        title={view?.unavailable ?? (reconnecting ? 'Reconnecting…' : label)}
         onClick={() => {
           if (busy || reconnecting || !view || view.unavailable) return;
           if (!accounts.length && !pending) void act(() => connectActions.signInFromSidebar());
@@ -69,13 +69,12 @@ export function SidebarAccount({ rail = false }: { rail?: boolean }) {
       >
         <CircleUserRound aria-hidden />
         {!rail && <span className="sidebar-account-label">
-          <span>{label}{connectOff ? ' · Connect off' : ''}</span>
-          {active?.nickname && <small>{active.email}</small>}
+          {label}{connectOff ? ' · Connect off' : ''}
         </span>}
         {attention && <i className="account-attention-dot" aria-hidden />}
       </button>
       <span className="account-announcement" role="status">
-        {`${reconnecting ? 'Reconnecting…' : busy ? 'Switching account…' : active ? `Active account ${active.email}` : 'Signed out'}${busy ? '' : attentionStatus}`}
+        {`${reconnecting ? 'Reconnecting…' : busy ? 'Switching account…' : active ? `Active account ${label}` : 'Signed out'}${busy ? '' : attentionStatus}`}
       </span>
       {(error || view?.accountError || pending || open) && (
         <div className="sidebar-account-popover">

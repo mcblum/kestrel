@@ -1,7 +1,7 @@
 import { ReviewLightbox } from './ReviewLightbox.tsx';
 import { ReviewLightboxContext } from '../reviewLightbox.ts';
 import { useWorkingTree } from '../workingTree.ts';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { sessionFolder } from '../sessionFolder.ts';
 import { CommandsPane } from './CommandsPane.tsx';
 import { Changes } from './Changes.tsx';
@@ -14,6 +14,7 @@ import { FileDocumentView } from './FileDocumentView.tsx';
 import { useSessionDocuments, openPullRequest, reconcilePullRequests } from '../sessionView.ts';
 import { takeAwaitingLookup } from '../newPullRequest.ts';
 import { SessionDocumentTabs } from './SessionDocumentTabs.tsx';
+import { mergeMessages } from '@kestrel/server/merge-messages';
 import { lookupHost, primaryPullRequest } from '@kestrel/server/details';
 import { hostTerms } from '@kestrel/server/host-terms';
 import { uncommittedCount } from '@kestrel/server/commit-request';
@@ -41,7 +42,7 @@ import { MessageList, type MessageListHandle } from './MessageList.tsx';
 import { useFollowEnd } from '../conversationFollow.ts';
 import { ToBottom } from './ToBottom.tsx';
 import { ComposerFoot } from './ComposerFoot.tsx';
-import { act, actions, appStore, focusRequests, mergeMessages, messageFocus, setSentThere, useApp, type AttachmentRefs } from '../store.ts';
+import { act, actions, appStore, focusRequests, messageFocus, setSentThere, useApp, type AttachmentRefs } from '../store.ts';
 import { listenForJumps } from '../messageJumps.ts';
 import { SentThereMessage, sentUntilShown } from './SentThere.tsx';
 import { notAnsweredText } from '@kestrel/server/machines';
@@ -115,7 +116,8 @@ export function SessionWorkspace({ id }: { id: string }) {
   const [stable] = useState(() => ({ choose: (text: string) => handlers.current.choose(text), reply: (text: string) => handlers.current.reply(text), reuse: (text: string) => handlers.current.reuse(text) }));
 
   // `session` changes identity whenever the server reports a change to it, which also drops the cached detail.
-  useEffect(() => {
+  // Start the transcript before child panels queue their passive-effect requests.
+  useLayoutEffect(() => {
     if (session) actions.loadDetail(id);
   }, [id, session, stored]);
   // Streaming output for this session only, on its own channel.

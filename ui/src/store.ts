@@ -3,6 +3,7 @@ import { buildTree, foldIdOf } from '@kestrel/server/tree';
 // slice it uses changes. The server is the source of truth: it pushes the whole derived
 // workspace on change, and unchanged objects keep their identity here (structural sharing),
 // so memoized rows do not re-render when something unrelated moves.
+import { mergeMessages } from '@kestrel/server/merge-messages';
 import { asPlanUsageView, type PlanUsageView } from '@kestrel/server/plan-usage';
 import type { SetupRuns } from '@kestrel/server/setup-sections';
 import type { ImportRun } from '@kestrel/server/import-runs';
@@ -634,18 +635,6 @@ async function announced<T>(work: () => Promise<T>, quiet: boolean, message: () 
 
 /** A name in a toast: “name”, or the plain word when it is not known. */
 const quoted = (name: string | undefined, fallback: string): string => (name ? `“${name}”` : fallback);
-
-/** Messages with the same id replace each other; others are appended. Unchanged ones keep identity. */
-/** `prev` with each changed message in its place (by id), and the new ones at the end. */
-export function mergeMessages(prev: readonly ChatMessage[], changed: readonly ChatMessage[]): ChatMessage[] {
-  const next = [...prev];
-  for (const m of changed) {
-    const i = m.id === undefined ? -1 : next.findIndex((x) => x.id === m.id);
-    if (i >= 0) next[i] = m;
-    else next.push(m);
-  }
-  return next;
-}
 
 /** Without the messages the server took back out (sent into a turn that ended before the agent read them). */
 function withoutRemoved(messages: ChatMessage[], removed: readonly string[] | undefined): ChatMessage[] {

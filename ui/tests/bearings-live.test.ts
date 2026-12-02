@@ -263,6 +263,8 @@ test('the brief keeps yesterday’s outcomes and reconciles open actions through
     moment('mr', { at: yesterday, brief }),
     moment('old-open', { at: yesterday - 1, brief: { ...brief, role: 'open' } }),
     moment('hidden', { at: yesterday, bearingId: 'hidden', kind: 'deferred' }),
+    moment('dismissed', { sessionId: 'dismissed-session', at: yesterday + 1, kind: 'deferred', dismissed: true }),
+    moment('previous', { sessionId: 'dismissed-session', at: yesterday, kind: 'deferred' }),
     moment('pending', { at: yesterday, kind: 'deferred' }),
     moment('stale', { sessionId: 'old-session', at: 100, kind: 'deferred' }),
   ];

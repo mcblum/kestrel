@@ -32,17 +32,24 @@ function ribbonGeometry(seed: number, count: number) {
   function strandX(section: Knot, t: number) {
     return section.center + (t - 0.5) * section.spread + Math.sin(t * Math.PI) * section.twist;
   }
-  const paths = Array.from({ length: 25 }, (_, i) => sections.map((s, j) =>
-    (j ? 'L' : 'M') + strandX(s, i / 24).toFixed(2) + ' ' + s.y).join(' '));
+  let left = 0, right = 260;
+  const paths = Array.from({ length: 25 }, (_, i) => sections.map((s, j) => {
+    const x = strandX(s, i / 24);
+    // Leave room for a marker on any strand, including interpolation overshoot.
+    left = Math.min(left, x - 8);
+    right = Math.max(right, x + 8);
+    return (j ? 'L' : 'M') + x.toFixed(2) + ' ' + s.y;
+  }).join(' '));
   const dots = Array.from({ length: count * 3 }, (_, n) => {
     const section = sections[Math.floor((n + 0.2 + 0.6 * random()) / (count * 3) * (sections.length - 1))]!;
-    return { x: strandX(section, Math.floor(random() * 25) / 24), y: section.y };
+    const x = strandX(section, Math.floor(random() * 25) / 24);
+    return { x: (x - left) / (right - left) * 100 + '%', y: section.y / SEGMENT * 100 + '%' };
   });
-  return { paths, dots };
+  return { paths, dots, viewBox: `${left} 0 ${right - left} ${SEGMENT}` };
 }
 
 export const ThreadDrawing = memo(function ThreadDrawing({ seed, count, index }: { seed: number; count: number; index: number }) {
-  const { paths, dots } = useMemo(() => ribbonGeometry(seed, count), [seed, count]);
+  const { paths, dots, viewBox } = useMemo(() => ribbonGeometry(seed, count), [seed, count]);
   const group = useRef<SVGGElement>(null);
   const offset = useRef(index * SEGMENT);
   useEffect(() => {
@@ -50,7 +57,7 @@ export const ThreadDrawing = memo(function ThreadDrawing({ seed, count, index }:
     const target = index * SEGMENT;
     const place = (value: number) => {
       offset.current = value;
-      group.current?.setAttribute('transform', 'translate(0 ' + value + ')');
+      if (group.current) group.current.style.transform = `translateY(${value / SEGMENT * 100}%)`;
     };
     if (target === from) { place(target); return; }
     const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 280 : 780;
@@ -62,10 +69,15 @@ export const ThreadDrawing = memo(function ThreadDrawing({ seed, count, index }:
     });
     return () => cancelAnimationFrame(frame);
   }, [index]);
-  return <svg className="br-thread-drawing" viewBox="0 0 260 220" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  return <svg className="br-thread-drawing" aria-hidden="true">
     <g ref={group}>
-      {paths.map((d, i) => <path key={i} d={d} fill="none" stroke={i % 4 === 0 ? '#367b70' : '#6aa594'} strokeWidth={i % 4 === 0 ? 1.45 : 0.8}/>)}
-      {dots.map(({ x, y }, i) => <g key={i}><circle cx={x} cy={y} r="7" fill="#c5e9de" stroke="#54897b"/><circle cx={x} cy={y} r="2.7" fill="#225a50"/></g>)}
+      <svg width="100%" height="100%" viewBox={viewBox} preserveAspectRatio="none" overflow="visible">
+        {paths.map((d, i) => <path key={i} d={d} fill="none" vectorEffect="non-scaling-stroke" stroke={i % 4 === 0 ? '#367b70' : '#6aa594'} strokeWidth={i % 4 === 0 ? 1.45 : 0.8}/>)}
+      </svg>
+      {dots.map(({ x, y }, i) => <svg key={i} x={x} y={y} width="100%" height="100%" viewBox="0 0 260 220" preserveAspectRatio="xMinYMin meet" overflow="visible">
+        <circle r="7" fill="#c5e9de" stroke="#54897b"/>
+        <circle r="2.7" fill="#225a50"/>
+      </svg>)}
     </g>
   </svg>;
 });
