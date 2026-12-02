@@ -19,6 +19,9 @@ export const OPEN_REVIEW = 'Open the review';
 /** What the one button that asks for the chosen findings to be fixed says, on the review-end card and a round's card. */
 export const askToFixLabel = (chosen: number): string => (chosen === 0 ? 'Ask to fix the chosen' : `Ask to fix ${chosen === 1 ? 'the chosen one' : `these ${chosen}`}`);
 
+/** Window-local dismissal for optional findings, which have no review-end record to close. */
+export const optionalReviewMark = (sessionId: string, cardId: string) => JSON.stringify(['optional-review', sessionId, cardId]);
+
 type EndAction = 'fix' | 'close' | 'reopen';
 
 async function endAction(sessionId: string, cardId: string, action: EndAction, findingIds: readonly string[] = []): Promise<boolean> {

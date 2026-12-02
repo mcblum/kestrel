@@ -1,21 +1,23 @@
 import { memo, useMemo, useState } from 'react';
 import { ChevronUp, Eye } from 'lucide-react';
 import type { ChatMessage } from '@kestrel/server/model';
-import { openFindings, reviewEndLine, reviewEndMark, shownReviewEnd, type ReviewEnd } from '@kestrel/server/round-findings';
-import { reviewEndActions } from '../reviewLinks.ts';
+import { openFindings, reviewEndLine, reviewEndMark, shownReviewEnd, type ReviewEnd, type RoundFindings } from '@kestrel/server/round-findings';
+import { optionalReviewMark, reviewEndActions } from '../reviewLinks.ts';
 import { useReviewLightbox } from '../reviewLightbox.ts';
 import { useApp } from '../store.ts';
 import { FinalRound, OpenReviewButton } from './RoundFindingsCard.tsx';
 
-function Dock({ sessionId, cardId, end, messages }: { sessionId: string; cardId: string; end: ReviewEnd; messages: readonly ChatMessage[] }) {
+function Dock({ sessionId, cardId, round, problem, storageKey, optional }: {
+  sessionId: string; cardId?: string; round?: RoundFindings; problem?: string; storageKey: string; optional: boolean;
+}) {
   const viewer = useReviewLightbox();
-  const round = messages.find((m) => m.id === end.card)?.roundFindings;
-  const storageKey = 'kestrel.minimized-review.' + JSON.stringify([sessionId, reviewEndMark(cardId, end)]);
   const [minimized, setMinimized] = useState(() => {
+    if (optional) return true;
     try { return localStorage.getItem(storageKey) === '1'; } catch { return false; }
   });
   const resize = (small: boolean) => {
     setMinimized(small);
+    if (optional) return;
     try {
       if (small) localStorage.setItem(storageKey, '1');
       else localStorage.removeItem(storageKey);
@@ -28,10 +30,10 @@ function Dock({ sessionId, cardId, end, messages }: { sessionId: string; cardId:
     </button>;
   }
   const putAway = () => resize(true);
-  if (!round || !end.card) {
-    return <div className="suggestion-line"><span>{end.problem ?? 'The findings for this review are unavailable.'}</span><button type="button" className="link-button" onClick={putAway}>Minimize</button></div>;
+  if (!round || !cardId) {
+    return <div className="suggestion-line"><span>{problem ?? 'The findings for this review are unavailable.'}</span><button type="button" className="link-button" onClick={putAway}>Minimize</button></div>;
   }
-  return <FinalRound key={viewer?.active === end.card ? 'expanded' : 'docked'} sessionId={sessionId} cardId={end.card} round={round} putAway={putAway} problem={end.problem} />;
+  return <FinalRound key={viewer?.active === cardId ? 'expanded' : 'docked'} sessionId={sessionId} cardId={cardId} round={round} putAway={putAway} problem={problem} />;
 }
 
 /** The open review-end card of a session, above the message box; nothing when there is none. */
@@ -40,8 +42,15 @@ export const ReviewEndDock = memo(function ReviewEndDock({ sessionId, messages }
   const shown = useMemo(() => shownReviewEnd(messages, putAway), [messages, putAway]);
   // A mark is this window's, for a click not answered yet; the request that made it takes it off again (reviewLinks.ts
   // `settleMark`), so a card shown again from anywhere shows. A later review's card is never hidden by one (`reviewEndMark`).
-  if (!shown || !messages) return null;
-  return <Dock key={reviewEndMark(shown.id, shown.end)} sessionId={sessionId} cardId={shown.id} end={shown.end} messages={messages} />;
+  // A clean verdict can still leave optional findings. Those rounds have no review-end message.
+  const latest = useMemo(() => messages?.findLast((m) => m.roundFindings || m.reviewEnd), [messages]);
+  const cardId = shown ? shown.end.card : latest?.id;
+  const round = shown ? messages?.find((m) => m.id === cardId)?.roundFindings : latest?.roundFindings;
+  if (!shown && (!cardId || putAway.has(optionalReviewMark(sessionId, cardId)) || !round?.final ||
+    !round.findings.some((f) => !f.dismissed && !f.fixAsked))) return null;
+  const mark = shown ? reviewEndMark(shown.id, shown.end) : cardId;
+  const storageKey = 'kestrel.minimized-review.' + JSON.stringify([sessionId, mark]);
+  return <Dock key={storageKey} optional={!shown} storageKey={storageKey} sessionId={sessionId} cardId={cardId} round={round} problem={shown?.end.problem} />;
 });
 
 /** What stays in the conversation where the review ended: one quiet line, the link to the review, and Show again once put away. */
