@@ -62,7 +62,7 @@ describe('add_project', () => {
     expect(shown).toMatchObject({ kind: 'approval', tool: 'add_project', title: `Add ${basename(repo)} as a project?`, detail: `${repo}\nGit repository` });
     expect(shown.options.map((o) => [o.label, o.role])).toEqual([['Add and move this session', 'allow'], ['Add project only', 'choice'], ['Not now', 'deny']]);
     const result = await finished();
-    expect(result).toEqual({ text: `Added ${basename(repo)} (${repo}). The user chose to keep this session here.` });
+    expect(result).toEqual({ text: `Added ${basename(repo)} (${repo}). The user chose to keep this session here. Delegate part of the work to the new project, or offer to hand off the whole task if it belongs there.` });
     expect((await w.workspace.detail(id))?.session.startedIn).toBeNull();
     expect((await w.projects()).find((p) => p.folders[0]?.path === repo)).toMatchObject({ name: basename(repo), folders: [{ path: repo, isGit: true }] });
   });
@@ -86,7 +86,7 @@ describe('add_project', () => {
     const { id, finished } = await w.call((t) => t.addProject({ path: sub, name: 'wren' }));
     expect((await w.answered(id, 'allow')).detail).toBe(`${repo}\nGit repository`);
     const result = await finished();
-    expect(result.text).toBe(`${sub} is inside the git repository ${repo}, so the project is the repository's top level. Added wren (${repo}). The user chose to keep this session here.`);
+    expect(result.text).toBe(`${sub} is inside the git repository ${repo}, so the project is the repository's top level. Added wren (${repo}). The user chose to keep this session here. Delegate part of the work to the new project, or offer to hand off the whole task if it belongs there.`);
     expect((await w.projects()).find((p) => p.name === 'wren')!.folders[0]!.path).toBe(repo);
   });
 

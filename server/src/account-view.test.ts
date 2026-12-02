@@ -49,6 +49,10 @@ describe.each([
 
   test('completing a tree includes descendants on another computer, and reopening one leaves the others complete', async () => {
     const { ws, take } = await desk();
+    await ws.setState('own', 'done', 'Finished');
+    await take([head('r1', { state: 'attention', link: { parentId: 'own', kind: 'delegate' } }), head('r2', { link: { parentId: 'r1', kind: 'delegate' } })]);
+    await expect(ws.setSessionComplete('own', true)).rejects.toThrow('Wait for the turn in “R1”');
+    expect((await ws.view()).sessions.some((s) => s.markedComplete)).toBe(false);
     await take([head('r1', { link: { parentId: 'own', kind: 'delegate' } }), head('r2', { link: { parentId: 'r1', kind: 'delegate' } })]);
     await ws.setSessionComplete('r2', true);
     const changed = await ws.setSessionComplete('own', true);

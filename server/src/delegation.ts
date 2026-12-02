@@ -193,7 +193,8 @@ export class Delegation {
       askSession: (a) => this.guard(callerId, 'ask_session', () => this.askSession(callerId, a), a),
       sendNote: (a) => this.guard(callerId, 'send_note', () => this.sendNote(callerId, a)),
       completeSessions: (a) => this.guard(callerId, 'complete_sessions', async () => {
-        const changed = await this.ws.setSessionComplete(a.sessions, true);
+        const line = await this.rt.suggestions.act(callerId, { kind: 'complete-sessions', sessions: a.sessions });
+        const changed = line.undo?.changed ?? [];
         return { text: JSON.stringify({ changed }) };
       }),
       completeWorkstream: () => this.guard(callerId, 'complete_workstream', () => this.completeWorkstream(callerId)),
@@ -1035,7 +1036,7 @@ export class Delegation {
       const move = this.scheduleMove(callerId, project, defaultFolder(project)!);
       return { text: `${added} ${move}` };
     }
-    return { text: `${added} ${canMove ? 'The user chose to keep this session here.' : 'If the whole task belongs in that project, offer to hand it off there. For a part of the work, use delegate.'}` };
+    return { text: `${added} ${canMove ? 'The user chose to keep this session here. Delegate part of the work to the new project, or offer to hand off the whole task if it belongs there.' : 'If the whole task belongs in that project, offer to hand it off there. For a part of the work, use delegate.'}` };
   }
 
   /** Match every task's project and agent at once, so the agent can fix all its mistakes in one retry. */

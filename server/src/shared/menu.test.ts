@@ -25,6 +25,15 @@ describe('importing', () => {
 });
 
 describe('sidebar menu', () => {
+  it('disables completion during an active turn in the session or a descendant, while allowing reopening', () => {
+    const target = { kind: 'session' as const, sessionId: 's', groupId: null, groups: [], running: false };
+    const completion = (over: { running?: boolean; busyChild?: boolean; markedComplete?: boolean }) =>
+      sidebarMenu({ ...target, ...over }).find((item) => item.id === 'session-completion');
+    expect(completion({ running: true })).toMatchObject({ disabled: true, hint: 'Wait for this turn to finish' });
+    expect(completion({ busyChild: true })).toMatchObject({ disabled: true });
+    expect(completion({ running: true, markedComplete: true })?.action).toMatchObject({ complete: false });
+  });
+
   it('on empty space offers new session, new folder, add project', () => {
     expect(labels(sidebarMenu({ kind: 'empty' }))).toEqual(['New session', 'New group', 'Create project…']);
   });

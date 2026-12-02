@@ -32,7 +32,8 @@ import { SeenStore } from './seen.ts';
 import { AccountReplica, machineCards } from './account-replica.ts';
 import { remoteLinks } from './shared/account-workstreams.ts';
 import { withRemote } from './account-view.ts';
-import { holdFoldRelease, limitsOver, parentLinks, withParent, withoutParent, waitsElsewhere, withChild, withChildrenElsewhere, withoutChild, type ParentElsewhere, type ChildElsewhere, type ElsewhereRecord } from './shared/delegate-elsewhere.ts';
+import { archiveScope } from './shared/session-archive.ts';
+import { childLinks, holdFoldRelease, limitsOver, parentLinks, withParent, withoutParent, waitsElsewhere, withChild, withChildrenElsewhere, withoutChild, type ParentElsewhere, type ChildElsewhere, type ElsewhereRecord } from './shared/delegate-elsewhere.ts';
 import { AccountProjects, heldProjects } from './account-projects.ts';
 import { AccountOffers } from './account-offers.ts';
 import { ArrangementStore } from './arrangement-store.ts';
@@ -635,7 +636,9 @@ export class Workspace {
   }
 
   /** Completing takes in the delegation tree. Reopening applies only to the selected conversation. */
-  async setSessionComplete(selection: string | readonly string[], complete: boolean, only?: readonly string[]): Promise<string[]> {
+  async setSessionComplete(selection: string | readonly string[], complete: boolean, options?: readonly string[] | { callerId: string }): Promise<string[]> {
+    const callerId = options && 'callerId' in options ? options.callerId : undefined;
+    const only = options && !('callerId' in options) ? options : undefined;
     const roots = typeof selection === 'string' ? [selection] : [...new Set(selection)];
     if (!roots.length) throw new Refused('Choose at least one session.');
     const view = await this.view();
@@ -644,11 +647,29 @@ export class Workspace {
     if (!only && roots.some((id) => !sessions.has(id))) throw new Refused('No such session.');
     const remote: string[] = [];
     const local = await this.db.transaction(async (tx) => {
-      const links = complete && !only ? [...view.links, ...await tx.listLinks()] : [];
-      const ids = only ?? (complete ? roots.flatMap((id) => subtreeIds(id, links)) : roots);
+      const storedLinks = !only && (complete || callerId !== undefined) ? await tx.listLinks() : [];
+      const links = [...view.links, ...storedLinks];
+      const trees = roots.map((id) => complete && !only ? subtreeIds(id, links) : [id]);
+      if (callerId !== undefined) {
+        const elsewhere = await settings.readElsewhere(tx);
+        const remoteParents = view.links.filter((link) => sessions.get(link.parentId)?.runsOn);
+        const relations = [...storedLinks, ...childLinks(elsewhere), ...remoteParents];
+        const streams = withChildrenElsewhere(await tx.listWorkstreams(), elsewhere);
+        for (const tree of trees) {
+          const root = tree[0]!;
+          if (archiveScope(callerId, root, relations, streams, tree.slice(1)) === 'ask') {
+            throw new Refused(`Cannot complete “${sessions.get(root)?.title ?? root}” with its descendants. You can complete this session, sessions you started, and sessions in a workstream you lead.`);
+          }
+        }
+      }
+      const ids = only ?? trees.flat();
       const changed: string[] = [];
       for (const sid of new Set(ids)) {
         const row = await tx.getSession(sid);
+        const session = row ?? sessions.get(sid);
+        if (complete && session && isOpenWork(session)) {
+          throw new Refused(`Wait for the turn in “${session.title}” to finish before marking it complete.`);
+        }
         if (row && Boolean(row.markedComplete) !== complete) {
           await tx.updateSession(sid, { markedComplete: complete });
           changed.push(sid);

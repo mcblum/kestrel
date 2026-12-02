@@ -5,6 +5,7 @@
 // slice (`stillArchiving`). What one push of the workspace says about archives to the window that takes it is one step,
 // `archivePush`.
 import type { TreeNode, WorkspaceState } from '../model.ts';
+import { isOpenWork } from './workstreams.ts';
 import { liftOut } from './pinned-homes.ts';
 import { subtreeIds } from '../tree.ts';
 import { archiveRefusalsSince, type ArchiveRefusalNotice } from './archive-refusal.ts';
@@ -47,19 +48,42 @@ export function withArchiving(state: WorkspaceState, ids: ReadonlySet<string>): 
   };
 }
 
-/** Sidebar projection only. Reopened descendants and individually pinned sessions keep a visible row. */
-export function withoutCompletedSessions(state: WorkspaceState): WorkspaceState {
-  const pinned = new Set(state.pins.filter((p) => p.kind === 'session').map((p) => p.id));
-  const hidden = new Set(state.sessions.filter((s) => s.markedComplete && !pinned.has(s.id)).map((s) => s.id));
-  if (!hidden.size) return state;
-  return {
-    ...state,
-    sessions: state.sessions.filter((s) => !hidden.has(s.id)),
-    trees: Object.fromEntries(Object.entries(state.trees).map(([key, nodes]) => [key, liftOut(nodes, hidden)])),
-    workstreams: state.workstreams.flatMap((w) => {
-      if (w.sessionIds[0] && hidden.has(w.sessionIds[0])) return [];
-      return [{ ...w, sessionIds: w.sessionIds.filter((id) => !hidden.has(id)) }];
-    }),
+/** A sidebar selector per window. Keep the filtered lists across pushes that only change hidden sessions. */
+export function createCompletionProjection() {
+  let previous: { source: WorkspaceState; shown: WorkspaceState; hidden: Set<string> } | undefined;
+  return (state: WorkspaceState): WorkspaceState => {
+    if (previous?.source === state) return previous.shown;
+    const prior = previous;
+    if (prior && prior.source.sessions === state.sessions && prior.source.pins === state.pins &&
+        prior.source.trees === state.trees && prior.source.workstreams === state.workstreams) {
+      const { sessions, trees, workstreams } = prior.shown;
+      const shown = { ...state, sessions, trees, workstreams };
+      previous = { ...prior, source: state, shown };
+      return shown;
+    }
+    const pinned = new Set(state.pins.filter((p) => p.kind === 'session').map((p) => p.id));
+    const hidden = new Set(state.sessions.filter((s) => s.markedComplete && !isOpenWork(s) && !pinned.has(s.id)).map((s) => s.id));
+    if (!hidden.size) {
+      previous = undefined;
+      return state;
+    }
+    const sameHidden = prior && prior.hidden.size === hidden.size && [...hidden].every((id) => prior.hidden.has(id));
+    const visible = state.sessions.filter((s) => !hidden.has(s.id));
+    const sessions = prior && visible.length === prior.shown.sessions.length && visible.every((s, i) => prior.shown.sessions[i] === s)
+      ? prior.shown.sessions : visible;
+    const trees = sameHidden && prior.source.trees === state.trees ? prior.shown.trees :
+      Object.fromEntries(Object.entries(state.trees).map(([key, nodes]) => [key, liftOut(nodes, hidden)]));
+    const workstreams = sameHidden && prior.source.workstreams === state.workstreams ? prior.shown.workstreams :
+      state.workstreams.flatMap((w) => {
+        if (!w.sessionIds.some((id) => hidden.has(id))) return [w];
+        if (w.sessionIds.every((id) => hidden.has(id))) return [];
+        // The row represents the true lead, even when only a member keeps the workstream visible.
+        const sessionIds = w.sessionIds.filter((id, i) => i === 0 || !hidden.has(id));
+        return [sessionIds.length === w.sessionIds.length ? w : { ...w, sessionIds }];
+      });
+    const shown = { ...state, sessions, trees, workstreams };
+    previous = { source: state, shown, hidden };
+    return shown;
   };
 }
 

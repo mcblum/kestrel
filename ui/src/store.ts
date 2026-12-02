@@ -28,7 +28,7 @@ import { asTicketsView, NO_TICKETS, type TicketsView } from '@kestrel/server/tic
 import { counted } from '@kestrel/server/toasts';
 import { underCount, withUnder } from '@kestrel/server/session-archive';
 import { subtreeIds } from '@kestrel/server/tree';
-import { archivePush, withArchiving, withoutCompletedSessions } from '@kestrel/server/archiving';
+import { archivePush, withArchiving, createCompletionProjection } from '@kestrel/server/archiving';
 import { toasts } from './toasts.ts';
 import type { BearingsView } from '@kestrel/server/bearings-status';
 import { asBearingsView, shareBearingsView } from './bearings/liveView.ts';
@@ -332,6 +332,7 @@ function setArchiving(ids: readonly string[], on: boolean): void {
   if (next.size !== was.size) set({ archiving: next });
 }
 
+const withoutCompletedSessions = createCompletionProjection();
 let sidebarCache: { workspace: WorkspaceState | null; archiving: ReadonlySet<string>; shown: WorkspaceState | null } | null = null;
 
 /**
@@ -341,7 +342,8 @@ let sidebarCache: { workspace: WorkspaceState | null; archiving: ReadonlySet<str
 export function sidebarWorkspace(s: Pick<AppState, 'workspace' | 'archiving'>): WorkspaceState | null {
   if (!s.workspace) return null;
   if (sidebarCache && sidebarCache.workspace === s.workspace && sidebarCache.archiving === s.archiving) return sidebarCache.shown;
-  const shown = withoutCompletedSessions(withArchiving(s.workspace, s.archiving));
+  const projected = withoutCompletedSessions(withArchiving(s.workspace, s.archiving));
+  const shown = sidebarCache?.shown && sameShallow(sidebarCache.shown, projected) ? sidebarCache.shown : projected;
   sidebarCache = { workspace: s.workspace, archiving: s.archiving, shown };
   return shown;
 }
@@ -441,12 +443,13 @@ function applyWorkspace(next: WorkspaceState) {
   const sessions = shareList(prev?.sessions, next.sessions, sameSessionValue);
   // A server from before project directories sends `path` and `isGit`: each becomes one directory here, once.
   const archived = next.archived ?? { sessions: [], projects: [], groups: [] };
+  const trees = Object.fromEntries(Object.entries(next.trees).map(([key, tree]) => [key, shareJson(prev?.trees[key], tree)]));
   const workspace: WorkspaceState = {
     projects: shareList(prev?.projects, next.projects.map(normalizeProject), sameProject),
     groups: shareList(prev?.groups, next.groups, sameShallow),
     sessions,
     links: shareList(prev?.links, next.links, sameShallow),
-    trees: Object.fromEntries(Object.entries(next.trees).map(([key, tree]) => [key, shareJson(prev?.trees[key], tree)])),
+    trees: prev && sameShallow(prev.trees, trees) ? prev.trees : trees,
     archived: shareJson(prev?.archived, { ...archived, projects: archived.projects.map(normalizeProject) }),
     pins: shareJson(prev?.pins, next.pins ?? []),
     // A server from before workstreams sends none.

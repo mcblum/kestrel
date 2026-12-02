@@ -49,6 +49,7 @@ describe.each([
     await add('other', 'bellbird');
     const child = (await ws.delegate('root', [{ projectId: 'platform', brief: 'Part' }])).children[0]!;
     const leaf = (await ws.delegate(child.id, [{ projectId: 'docs', brief: 'Nested' }])).children[0]!;
+    for (const id of ['root', child.id, leaf.id]) await ws.setState(id, 'done', 'Finished');
     await ws.setSessionComplete(leaf.id, true);
     const changed = await ws.setSessionComplete('root', true);
     expect(changed.sort()).toEqual(['root', child.id].sort());
@@ -68,6 +69,12 @@ describe.each([
     await expect(ws.setSessionComplete(['root', 'missing'], true)).rejects.toThrow('No such session');
     expect((await db.getSession('root'))?.markedComplete).toBeFalsy();
     const selection = ['root', child.id, 'other', 'root'];
+    for (const id of ['root', 'other']) await ws.setState(id, 'done', 'Finished');
+    await expect(ws.setSessionComplete(selection, true)).rejects.toThrow('Wait for the turn');
+    expect((await db.getSession('root'))?.markedComplete).toBeFalsy();
+    await ws.setState(child.id, 'attention', 'Approval needed');
+    await expect(ws.setSessionComplete(selection, true)).rejects.toThrow('Wait for the turn');
+    await ws.setState(child.id, 'done', 'Finished');
     expect((await ws.setSessionComplete(selection, true)).sort()).toEqual(['root', child.id, 'other'].sort());
     expect(await ws.setSessionComplete(selection, true)).toEqual([]);
   });

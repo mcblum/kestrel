@@ -8,6 +8,7 @@ import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
 import { FakeAgents, until, type Turn } from './test-agent.ts';
+import { suggestionsIn } from './shared/suggestions.ts';
 import { makeRepo } from './test-repo.ts';
 import { Workspace } from './workspace.ts';
 
@@ -66,10 +67,25 @@ it('complete_sessions marks the requested conversations and reports changes inde
   await w.settle();
   const stream = await theWorkstream(w);
   const tools = w.runtime.toolsFor(w.lead.id)!.host;
+  const worker = w.runtime.toolsFor(stream.sessionIds[1]!)!.host;
+  const refused = await worker.completeSessions({ sessions: [stream.sessionIds[1]!, w.lead.id] });
+  expect(refused.isError).toBe(true);
+  expect((await w.workspace.view()).sessions.some((s) => s.markedComplete)).toBe(false);
   const result = await tools.completeSessions({ sessions: stream.sessionIds });
   expect(JSON.parse(result.text).changed.sort()).toEqual([...stream.sessionIds].sort());
   expect((await w.workspace.view()).sessions.filter((s) => s.markedComplete).map((s) => s.id).sort()).toEqual([...stream.sessionIds].sort());
   expect((await theWorkstream(w)).status ?? 'active').toBe('active');
+  const line = suggestionsIn(w.runtime.recordOf(w.lead.id)!.messages).find((s) => s.kind === 'complete-sessions')!;
+  await w.runtime.suggestions.undo(w.lead.id, line.id);
+  expect((await w.workspace.view()).sessions.some((s) => s.markedComplete)).toBe(false);
+
+  const child = stream.sessionIds[1]!;
+  await w.workspace.setSessionComplete(child, true);
+  const again = await tools.completeSessions({ sessions: [w.lead.id] });
+  expect(JSON.parse(again.text).changed).toEqual([w.lead.id]);
+  const latest = suggestionsIn(w.runtime.recordOf(w.lead.id)!.messages).find((s) => s.kind === 'complete-sessions' && s.undo)!;
+  await w.runtime.suggestions.undo(w.lead.id, latest.id);
+  expect((await w.workspace.view()).sessions.filter((s) => s.markedComplete).map((s) => s.id)).toEqual([child]);
 });
 
 describe('complete_workstream', () => {

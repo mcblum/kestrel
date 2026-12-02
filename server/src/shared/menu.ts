@@ -298,6 +298,7 @@ export type MenuTarget =
   | {
       kind: 'session';
       markedComplete?: boolean;
+      busyChild?: boolean;
       sessionId: string;
       running: boolean;
       foldLinkId?: string;
@@ -533,7 +534,9 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
         ...(target.workstream ? [{ id: 'open-workstream', label: 'Open workstream page', action: { type: 'open-workstream', workstreamId: target.workstream.id } as MenuAction }] : []),
         ...(target.nestedInPinned && target.pinned ? [] : pinItem('session', target.sessionId, target.pinned)),
         ...sessionReadItems(target),
-        { id: 'session-completion', label: target.markedComplete ? 'Mark incomplete' : 'Mark complete', action: { type: 'session-completion', sessionId: target.sessionId, complete: !target.markedComplete } },
+        !target.markedComplete && (target.running || target.busyChild)
+          ? { id: 'session-completion', label: 'Mark complete', disabled: true, hint: target.running ? 'Wait for this turn to finish' : 'A delegated turn is still active' }
+          : { id: 'session-completion', label: target.markedComplete ? 'Mark incomplete' : 'Mark complete', action: { type: 'session-completion', sessionId: target.sessionId, complete: !target.markedComplete } },
         ...(target.foldLinkId ? [{ id: 'detach-fold', label: 'Detach from parent', action: { type: 'detach-fold', sessionId: target.sessionId, linkId: target.foldLinkId } as MenuAction }] : []),
         { id: 'rename', label: 'Rename', action: { type: 'rename', kind: 'session', id: target.sessionId }, separatorBefore: true },
         { id: 'tag', label: 'Tag…', action: { type: 'tag-session', sessionId: target.sessionId } },

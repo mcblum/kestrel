@@ -141,7 +141,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'complete_sessions',
-        'When the user asks to mark specific sessions complete, mark them and their delegated descendants complete. Returns the IDs that changed. Pinned sessions stay visible.',
+        'When the user asks to mark specific sessions complete, mark them and their delegated descendants complete. Limited to this session, sessions it started, and members of a workstream it leads. Every affected turn must be finished. A working, waiting, or out-of-scope session refuses the batch. Returns the IDs that changed and leaves Undo in the conversation.',
         { sessions: z.array(z.string().min(1)).min(1).describe('Session IDs selected by the user.') },
         (args) => guarded(() => host.completeSessions(args)),
       ),
