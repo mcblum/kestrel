@@ -92,7 +92,7 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
             +{waiting}
           </span>
         )}
-        <button type="button" className="suggestion-x" aria-label="Not now" title="Not now" disabled={busy} onClick={() => void suggestionActions.dismiss(sessionId, suggestion.id)}>
+        <button type="button" className="suggestion-x" aria-label="Not now" title="Not now" onClick={() => void suggestionActions.dismiss(sessionId, suggestion.id)}>
           <X aria-hidden />
         </button>
       </div>

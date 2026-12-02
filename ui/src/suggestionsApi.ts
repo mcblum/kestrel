@@ -13,18 +13,25 @@ export const suggestionActions = {
   // `picks`: what was chosen on a card that offers names to choose (a tag card's tags).
   // `text`: what was written with the answer (a design card's note when it is sent back).
   answer: (sessionId: string, suggestionId: string, button: string, picks?: readonly string[], toggles?: readonly string[], text?: string) =>
-    act(() => submitCard(sessionId, 'suggestion', suggestionId, button, () => call<{ suggestion: Suggestion }>(path(sessionId, suggestionId, 'answer'), { method: 'POST', body: JSON.stringify({ button, ...(picks ? { picks } : {}), ...(toggles ? { toggles } : {}), ...(text !== undefined ? { text } : {}) }) }), (result) => result.suggestion.state !== 'open')),
+    act(() => submitCard(sessionId, 'suggestion', suggestionId, button, () => call<{ suggestion: Suggestion }>(path(sessionId, suggestionId, 'answer'), { method: 'POST', body: JSON.stringify({ button, ...(picks ? { picks } : {}), ...(toggles ? { toggles } : {}), ...(text !== undefined ? { text } : {}) }) }), (result) => {
+      if (result.suggestion.state === 'open') return false;
+      putAwayCard(suggestionId);
+      return true;
+    })),
   // Put the card away at once and restore it if the request could not be delivered.
   dismiss: (sessionId: string, suggestionId: string) =>
-    act(() => submitCard(sessionId, 'suggestion', suggestionId, undefined, async () => {
+    act(() => {
+      // Close even if an answer owns the submission lock. That answer still runs.
       putAwayCard(suggestionId);
-      try {
-        return await call(path(sessionId, suggestionId, 'dismiss'), { method: 'POST' });
-      } catch (error) {
-        bringBackCard(suggestionId);
-        throw error;
-      }
-    }, () => false)),
+      return submitCard(sessionId, 'suggestion', suggestionId, undefined, async () => {
+        try {
+          return await call(path(sessionId, suggestionId, 'dismiss'), { method: 'POST' });
+        } catch (error) {
+          bringBackCard(suggestionId);
+          throw error;
+        }
+      }, () => false);
+    }),
   undo: (sessionId: string, suggestionId: string) => act(() => call(path(sessionId, suggestionId, 'undo'), { method: 'POST' })),
 };
 

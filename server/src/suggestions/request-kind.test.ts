@@ -6,7 +6,7 @@
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { gitSettingsRoute } from '../git-settings/api.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { AttentionWatch } from '../pull-requests/attention-watch.ts';
@@ -17,6 +17,7 @@ import { DEFAULT_ATTENTION_PREFS } from '../shared/request-attention.ts';
 import { ready } from '../shared/sourced.ts';
 import { statusOf } from '../shared/status.ts';
 import { openSuggestions, suggestionsIn } from '../shared/suggestions.ts';
+import { NO_SESSION_TICKETS } from '../tickets/session.ts';
 import { FakeAgents } from '../test-agent.ts';
 import { Workspace } from '../workspace.ts';
 import { REQUEST_KIND } from './request-kind.ts';
@@ -98,6 +99,25 @@ describe('the card for failed checks', () => {
     await w.runtime.idle(id);
     expect(w.agents.turns).toHaveLength(2);
     expect(w.agents.turns[1]!.text).toContain('- lint: https://github.com/o/r/actions/runs/1/job/2');
+  });
+
+  it('closes when a fix naming a ticket is queued behind a running turn', async () => {
+    const w = await world();
+    const id = await w.start();
+    await w.answer(id, [pr({ title: 'LH-141770: Polish the sign-in form' })]);
+    w.agents.hold = true;
+    await w.runtime.reply(id, 'One more thing');
+    const ticketLookup = vi.fn(NO_SESSION_TICKETS.situation);
+    w.runtime.useTickets({ ...NO_SESSION_TICKETS, situation: ticketLookup });
+    const settled = await w.runtime.suggestions.answer(id, w.open(id)[0]!.id, 'fix');
+    expect(settled.state).toBe('answered');
+    expect(w.open(id)).toHaveLength(0);
+    expect(ticketLookup).not.toHaveBeenCalled();
+    expect(w.runtime.recordOf(id)!.queue.items).toEqual([expect.objectContaining({ text: expect.stringContaining('LH-141770'), byKestrel: true })]);
+    expect(w.runtime.isRunning(id)).toBe(true);
+    w.agents.hold = false;
+    w.agents.turns.at(-1)!.done();
+    await w.runtime.idle(id);
   });
 
   it('Fix on a card whose checks have since passed says so and sends nothing', async () => {

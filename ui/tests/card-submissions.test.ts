@@ -65,12 +65,11 @@ test('a refused question unlocks the card, and a retry can settle before its HTT
   assert.deepEqual(submissions(), []);
 });
 
-test('an Autopilot submission blocks answer and dismiss clicks, and its ticks can be retried on refusal', async () => {
+test('an Autopilot submission blocks repeat answers, and its ticks can be retried on refusal', async () => {
   const send = () => suggestionActions.answer('remote', 'autopilot', 'on', undefined, ['merge', 'watch']);
   const sending = send();
   assert.deepEqual(submissions(), [{ optionId: 'on', sent: false }]);
   await send();
-  await suggestionActions.dismiss('remote', 'autopilot');
   assert.equal(appStore.get().putAway.has('autopilot'), false);
   assert.equal(requests.length, 1);
   requests.shift()!.respond(refusal);
@@ -84,6 +83,7 @@ test('an Autopilot submission blocks answer and dismiss clicks, and its ticks ca
   const suggestion = { id: 'autopilot', state: 'answered' };
   request.respond({ ok: true, status: 200, json: async () => ({ suggestion }) });
   await retry;
+  assert.equal(appStore.get().putAway.has('autopilot'), true);
   assert.deepEqual(submissions(), [{ optionId: 'on', sent: true }]);
   FakeSocket.last.push([{ id: 'suggestion-message', suggestion }]);
   assert.deepEqual(submissions(), []);
@@ -104,6 +104,20 @@ test('a server response that leaves a suggestion open releases its controls', as
   const sending = suggestionActions.answer('remote', 'design', 'talk');
   assert.equal(submissions().length, 1);
   requests.shift()!.respond({ ok: true, status: 200, json: async () => ({ suggestion: { id: 'design', state: 'open' } }) });
+  await sending;
+  assert.deepEqual(submissions(), []);
+});
+
+test('close puts away a pending fix without sending a competing answer', async () => {
+  const sending = suggestionActions.answer('remote', 'checks', 'fix');
+  await suggestionActions.dismiss('remote', 'checks');
+  assert.equal(appStore.get().putAway.has('checks'), true);
+  assert.equal(requests.length, 1);
+  const request = requests.shift()!;
+  assert.deepEqual(request.body, { button: 'fix' });
+  const suggestion = { id: 'checks', state: 'answered' };
+  FakeSocket.last.push([{ id: 'checks-message', suggestion }]);
+  request.respond({ ok: true, status: 200, json: async () => ({ suggestion }) });
   await sending;
   assert.deepEqual(submissions(), []);
 });

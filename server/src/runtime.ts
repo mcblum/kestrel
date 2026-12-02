@@ -493,7 +493,7 @@ export class SessionRuntime implements McpSessions {
           restore: async (id) => ((await archivesOnAccount(workspace, id)) ? archiveElsewhere(workspace, id, false) : workspace.setArchived('session', id, false)),
         }),
         requestKind({
-          send: (id, text) => this.reply(id, text),
+          send: (id, text) => this.reply(id, text, {}, { composed: true }),
           current: async (id) => {
             const lookup = this.requestStore?.peek(id);
             return lookup?.state === 'ready' ? requestAttention(lookup, await this.gitPrefs.attention()) : undefined;
@@ -907,7 +907,7 @@ export class SessionRuntime implements McpSessions {
     // The user's own message makes the session theirs again (docs/designs/pr-autopilot.md).
     if (!opts.autopilot) await this.autopilot?.userSpoke(sessionId);
     // Only what the user typed takes a ticket up: an Autopilot round or a review card's fix (`autopilot`) is Kestrel's words.
-    const mention = isUserReply(opts) ? await this.ticketMentioned(sessionId, text).catch(() => null) : null;
+    const mention = isUserReply(opts) && !opts.composed ? await this.ticketMentioned(sessionId, text).catch(() => null) : null;
     // The ticket goes to the agent with the turn this message starts (or the next one, when it joins a running turn).
     const session = mention?.context ? (await this.workspace.state()).sessions.find((s) => s.id === sessionId) : undefined;
     const rec = session && mention?.context ? await this.queueNews(session, mention.context) : null;

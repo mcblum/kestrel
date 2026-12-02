@@ -39,6 +39,8 @@ export interface ReplyOptions {
    * or the fix asked for from the card that ends a review of the session's work (review-end.ts).
    */
   autopilot?: boolean;
+  /** A user-initiated reply written by Kestrel, such as the fix message from a pull request card. */
+  composed?: boolean;
   /**
    * The user's own words, which Kestrel carries to a session they did not type in (a design card's note, sent back to
    * the designer; design-reviews.ts): the message is theirs, but its turn is a pass of the work it was relayed for, so
@@ -132,7 +134,7 @@ export async function reply(host: TurnHost, sessionId: string, text: string, ask
       const requested = definedChange(change);
       const changesSettings = !sameSettings({ ...rec.settings, ...requested }, rec.settings)
         || !sameSettings({ ...nextSettings, ...requested }, nextSettings);
-      return sendDuringTurn(host.midTurn, sessionId, rec, { text: trimmed, change, changesSettings, attachments, byKestrel: opts.autopilot });
+      return sendDuringTurn(host.midTurn, sessionId, rec, { text: trimmed, change, changesSettings, attachments, byKestrel: opts.autopilot || opts.composed });
     }
     host.setQueue(sessionId, rec, enqueue(rec.queue, { id: `queued-${randomUUID()}`, text: trimmed, change, attachments, fromAgent: true, ...(opts.from ? { from: opts.from } : {}) }));
     return 'queued';
@@ -142,7 +144,7 @@ export async function reply(host: TurnHost, sessionId: string, text: string, ask
     await sendTurn(host, session, rec, [{ text: trimmed }], {}, opts.inbox ? 'inbox' : true);
     return 'sent';
   }
-  const all = takeAll(rec.queue, { text: trimmed, change, attachments: host.attachments.claim(sessionId, opts.draft), fromAgent: opts.fromAgent, from: opts.from, byKestrel: opts.autopilot });
+  const all = takeAll(rec.queue, { text: trimmed, change, attachments: host.attachments.claim(sessionId, opts.draft), fromAgent: opts.fromAgent, from: opts.from, byKestrel: opts.autopilot || opts.composed });
   await sendTurn(host, session, rec, all.parts, all.change, false, all.byUser && !opts.relay);
   host.setQueue(sessionId, rec, all.queue);
   return 'sent';
