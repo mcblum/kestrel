@@ -107,7 +107,7 @@ describe('an orchestrator starts a review of its own session’s work by naming 
     const answer = await ask({ role: 'review', session: sub.id });
     expect(answer.isError).toBeUndefined();
     // Codex X wrote it; the first reviewer set is Codex X itself, the next Claude: Claude reviews (issue 139's rule).
-    expect(answer.text).toBe(`Started a review of the work of "Build the page" (${sub.id}): Claude Opus (Claude · opus) reviews it in that session's worktree, without changing it, in up to 2 rounds passed between it and that session as the author. Its findings warn and never block, and the user sees them in that session. You will receive one message when the review is over, saying how it ended. Do not review or fix that work yourself meanwhile; end your turn if you have nothing else to do.`);
+    expect(answer.text).toBe(`Started a review of the work of "Build the page" (${sub.id}): Claude Opus (Claude · opus) reviews it in that session's worktree, without changing it, in up to 2 rounds passed between it and that session as the author. The user decides on the findings in that session. You will receive one message when the review is over, saying how it ended. Do not review or fix that work yourself meanwhile; end your turn if you have nothing else to do.`);
     // No card anywhere: not the approval of a delegate, not the review question.
     for (const id of [lead.id, sub.id]) {
       expect(approvals(id)).toEqual([]);
@@ -144,7 +144,7 @@ describe('an orchestrator starts a review of its own session’s work by naming 
     await runtime.reviewEnds.act(sub.id, endId, 'close');
     await until(() => reviewOver(told).length === 1, 'the one report of how the review ended');
     expect(reviewOver(told)[0]).toContain('You asked for a review of the work of the session "Build the page"');
-    expect(reviewOver(told)[0]).toContain('is over (2 rounds) with findings: 1 left open: Finding 1 (Divides by zero.). They warn and never block.');
+    expect(reviewOver(told)[0]).toContain('is over (2 rounds) with findings: 1 left open: Finding 1 (Divides by zero.).');
   });
 
   it('tells a workstream lead that asked, and the session’s own parent, once each', async () => {

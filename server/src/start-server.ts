@@ -211,8 +211,6 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   workspace.onChange(adoptNow);
   adoptNow();
   const interrupted = await runtime.recoverAfterRestart();
-  // A review of a session's own work that the last run left in its rounds, or closing: ended, or its card raised. Not waited for.
-  void runtime.delegation.recoverReviews().catch((error: unknown) => console.error('[kestrel] could not recover the reviews under way', error));
   // Each agent's plan usage, asked once now so Settings → Usage has it before any turn runs. Not waited for.
   if (!fake) void runtime.askPlanUsage();
   // Worktree folders removed by hand since the last run: their sessions say so, then their
@@ -413,6 +411,8 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   // The cards about a pull request that needs the user, from the same store (suggestions/request-kind.ts), and
   // Autopilot, which also has the store keep the target branch's pipeline current while it watches one.
   runtime.watchRequestAttention(details.store, fake, (sessionId, base, sha) => watchBasePipeline(workspace, details, sessionId, base, sha));
+  // A review of a session's own work that the last run left in its rounds, or closing: ended, or its card raised. Not waited for.
+  void runtime.delegation.recoverReviews().catch((error: unknown) => console.error('[kestrel] could not recover the reviews under way', error));
   // The requests the user was asked to review, asked of each host the projects are on and pushed.
   // With fake data they are samples, and no host is asked.
   const seedSampleReviews = async (): Promise<void> => {

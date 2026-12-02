@@ -38,7 +38,7 @@ export async function mergeContextOf(workspace: Workspace, sessionId: string) {
  * Autopilot's Merge when green: what the Merge dialog does, with the first method the host allows, at the
  * commit the host says is ready. One merge of a request at a time, shared with the dialog's. Throws a reason.
  */
-export async function mergeWhenGreen(workspace: Workspace, store: PullRequestStore, sessionId: string, number: number): Promise<void> {
+export async function mergeWhenGreen(workspace: Workspace, store: PullRequestStore, sessionId: string, number: number, expectedHead?: string): Promise<void | false> {
   const found = await mergeContextOf(workspace, sessionId);
   if (!found) throw new Error('The session is gone.');
   const { session, ctx, web } = found;
@@ -47,6 +47,7 @@ export async function mergeWhenGreen(workspace: Workspace, store: PullRequestSto
   active.add(key);
   try {
     const offer = await inspectMerge(ctx, number);
+    if (expectedHead && offer.pr.headSha !== expectedHead) return false;
     const method = offer.methods[0];
     if (!method || !offer.pr.headSha || !offer.pr.baseBranch) throw new Error('No merge method is available for this repository.');
     await performMerge(ctx, number, { sha: offer.pr.headSha, base: offer.pr.baseBranch, method: method.id });

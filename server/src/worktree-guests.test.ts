@@ -12,6 +12,9 @@ import { designerText } from './shared/design-work.ts';
 import { NOTHING_TYPED, USER_SAID_HEADING, USER_SAID_ONLY } from './shared/user-said.ts';
 import { cleanWhoDoesWhat, noReviewerReason, pickReviewer, reviewersOf, type WhoDoesWhat } from './shared/who-does-what.ts';
 import { FakeAgents, type Quiescent, until, whenQuiet, type Turn } from './test-agent.ts';
+import * as mergeApi from './pull-requests/merge-api.ts';
+import { NO_PUSH_GRACE_MS } from './shared/autopilot.ts';
+import { headCommit } from './git.ts';
 import { makeRepo } from './test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
 import { Workspace } from './workspace.ts';
@@ -69,7 +72,7 @@ describe('where a review stands for those who hear of the author\'s turns (Matt,
     const f = (id: string, brief: string, more = {}) => ({ id, brief, priority: 'high' as const, blocking: true, refs: [], ...more });
     expect(reviewOutcome({ reviewer: 'Critic', round: 1, verdict: 'clean' }, [])).toBe('the review of its work by Critic is over (1 round): nothing must change.');
     expect(reviewOutcome({ reviewer: 'Critic', round: 2, verdict: 'clean' }, [f('f1', 'A note.', { blocking: false })])).toBe('the review of its work by Critic is over (2 rounds): nothing must change; it left 1 finding that does not block.');
-    expect(reviewOutcome({ reviewer: 'Critic', round: 2, verdict: 'findings' }, [f('f1', 'Divides by zero.', { fixAsked: true }), f('f2', 'No test.'), f('f3', 'Gone.', { dismissed: true })])).toBe('the review of its work by Critic is over (2 rounds) with findings: the user asked for one to be fixed, and it worked on it: Finding 1 (Divides by zero.). 1 left open: Finding 2 (No test.). 1 dismissed by the user. They warn and never block.');
+    expect(reviewOutcome({ reviewer: 'Critic', round: 2, verdict: 'findings' }, [f('f1', 'Divides by zero.', { fixAsked: true }), f('f2', 'No test.'), f('f3', 'Gone.', { dismissed: true })])).toBe('the review of its work by Critic is over (2 rounds) with findings: the user asked for one to be fixed, and it worked on it: Finding 1 (Divides by zero.). 1 left open: Finding 2 (No test.). 1 dismissed by the user.');
   });
 });
 
@@ -111,7 +114,7 @@ describe('the rule in words', () => {
     expect(findingsText({ reviewer: 'Critic', round: 1, rounds: 2 }, '1. a bug')).toContain('Critic looks again (round 2 of 2)');
     expect(findingsText({ reviewer: 'Critic', round: 2, rounds: 2 }, '1. a bug')).toContain('This was the last round');
     expect(reviewEndNotice({ reviewer: 'Critic', round: 1, verdict: 'clean' })).toBe('Critic reviewed this work (1 round) and found nothing that must change before it is merged.');
-    expect(reviewEndNotice({ reviewer: 'Critic', round: 2, verdict: 'findings' })).toMatch(/still has findings. They are a warning, not a block/);
+    expect(reviewEndNotice({ reviewer: 'Critic', round: 2, verdict: 'findings' })).toMatch(/still has findings. Read them in its conversation/);
     expect(reviewForRequest({ reviewerId: 'r', reviewer: 'Critic', round: 2, rounds: 2, status: 'done', verdict: 'findings', summary: '1. a bug' })).toBe('Reviewed by Critic before opening. Open findings from its last round:\n\n1. a bug');
     expect(reviewForRequest({ reviewerId: 'r', reviewer: 'Critic', round: 1, rounds: 2, status: 'reviewing' })).toBe('');
   });
@@ -534,13 +537,21 @@ describe('a review of a session’s work', () => {
   });
 
   it('ends after one round when there is nothing to fix', async () => {
-    const { codex, runtime, project, notices } = await world();
+    const { claude, codex, runtime, project, notices, sessions } = await world();
+    claude.script = async (turn) => {
+      turn.emit({ type: 'message', id: `a${turn.n}`, text: turn.n === 1 ? 'Ran the unit and integration tests. All passed.' : 'Opened the MR.', delta: '', done: true });
+    };
     codex.script = (turn) => turn.emit({ type: 'message', id: 'r1', text: 'Checked the change and its tests.\nVERDICT: NOTHING TO FIX', delta: '', done: true });
     const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the average', permission: 'auto' });
+    await until(async () => (await sessions()).find((s) => s.id === session.id)?.state === 'done', 'the author to finish testing');
+    await runtime.idle(session.id);
+    await runtime.reply(session.id, 'Open the MR');
     await runtime.idle(session.id);
     await runtime.delegation.startReview(session.id);
     await quiet(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
     expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ round: 1, verdict: 'clean' });
+    expect(codex.turns[0]!.text).toContain('Ran the unit and integration tests. All passed.');
+    expect(codex.turns[0]!.text).toContain('Opened the MR.');
     expect(notices(session.id).at(-1)).toBe('Critic (Codex · gpt-6.2) reviewed this work (1 round) and found nothing that must change before it is merged.');
   });
 
@@ -737,7 +748,7 @@ describe('what the delegate parent of a reviewed session hears', () => {
   it('is not woken by the turn an agreed review waited for: it hears once, when that review is over', async () => {
     const { runtime, parent, author, child, orchestrator } = await delegated('clean');
     // The review was agreed while the child was on a turn (the review card's Start): it starts when the turn ends.
-    (runtime as unknown as { reviewsWaiting: Set<string> }).reviewsWaiting.add(child.id);
+    (runtime as unknown as { reviewsWaiting: Map<string, boolean> }).reviewsWaiting.set(child.id, false);
     await runtime.reply(child.id, 'One more change, please.', {}, { fromAgent: true });
     await until(() => parent.length === 2, 'the one report of how the review ended');
     expect(parent[1]).toContain('the review of its work by Critic (Codex · gpt-6.2) is over');
@@ -934,7 +945,7 @@ describe('a pull request the agent opened itself', () => {
         await until(() => w.cards(session.id).some((c) => c.kind === 'review'), 'the review card');
         return { session, card: w.cards(session.id).find((c) => c.kind === 'review')! };
       };
-      return { ...w, another, ...(await another('Add the average', 12)) };
+      return { ...w, store, another, ...(await another('Add the average', 12)) };
     }
 
     it('asks on the review card; ticked, it is on at once, holds through the review’s rounds, then takes over', async () => {
@@ -985,10 +996,71 @@ describe('a pull request the agent opened itself', () => {
       expect(autopilotRounds()[0]!.text).toMatch(/^Autopilot, round 1 of 3: #12/);
     });
 
-    it('holds until the user decided on the findings, and asking for fixes from the round card does not take it back', async () => {
-      const { claude, codex, runtime, workspace, session, card } = await withAutopilot();
+    it('holds Merge on an approving review with an advisory finding until the user continues without fixes', async () => {
+      const { runtime, workspace, codex, session, card, store } = await withAutopilot();
+      const merge = vi.spyOn(mergeApi, 'mergeWhenGreen').mockResolvedValue(undefined);
+      const green: PullRequest = { ...failing(), checks: 'passing', readiness: 'ready', failedChecks: [] };
+      await store.get(session.id, 'k12', async () => ready({ host: 'github', pullRequests: [green] }), true);
       codex.script = async (turn) => {
+        await turn.options.tools.postReview({ verdict: 'approve', summary: 'No required changes.', findings: [{ brief: 'Improve the error message.', question: 'Use the existing wording?', blocking: false, priority: 'low' }] });
+      };
+      await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'merge']);
+      const end = () => runtime.overlay(session.id)!.messages.find((m) => m.reviewEnd?.state === 'open');
+      await quiet(() => !!end(), 'the advisory finding decision');
+      expect(runtime.reviewUnderWay(session.id)).toBe(true);
+      await runtime.autopilot!.look();
+      expect(merge).not.toHaveBeenCalled();
+      await runtime.reviewEnds.act(session.id, end()!.id!, 'close');
+      await quiet(() => !runtime.reviewUnderWay(session.id), 'the decision to release Autopilot');
+      await runtime.autopilot!.look();
+      expect(merge).toHaveBeenCalledTimes(1);
+      merge.mockRestore();
+      expect((await workspace.autopilot(session.id))?.merge).toBe(true);
+    });
+
+    it.each(['clarification', 'edit', 'unresolvable'])('lets the reviewer interpret findings-card feedback: %s', async (outcome) => {
+      const { runtime, workspace, claude, codex, session, card, store } = await withAutopilot();
+      const headSha = await headCommit((await workspace.state()).sessions.find((s) => s.id === session.id)!.worktreePath!);
+      await store.get(session.id, 'k12', async () => ready({ host: 'github', pullRequests: [{ ...failing(), headSha, readiness: 'ready', failedChecks: [], checks: 'passing' }] }), true);
+      const merge = vi.spyOn(mergeApi, 'mergeWhenGreen').mockResolvedValue(undefined);
+      try {
+        codex.script = async (turn) => {
+          if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'approve', summary: 'One question.', findings: [{ brief: 'Check the wording.', question: 'Which wording?', priority: 'low', blocking: false }] });
+          else if (turn.n === 2 && outcome !== 'clarification') await turn.options.tools.postReview({ verdict: 'request_changes', summary: outcome === 'edit' ? 'Update the wording.' : 'Upstream owns the wording.\nFIX UNAVAILABLE', earlier: [{ id: 'f1', status: 'open' }] });
+          else await turn.options.tools.postReview({ verdict: 'approve', summary: 'Resolved.', earlier: [{ id: 'f1', status: turn.n === 2 ? 'withdrawn' : 'fixed' }] });
+        };
+        await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'merge']);
+        const end = () => shownReviewEnd(runtime.overlay(session.id)?.messages);
+        await quiet(() => !!end(), 'the decision card');
+        const reply = 'Use the upstream wording.';
+        if (outcome === 'clarification') await runtime.findingActions.act(session.id, end()!.end.card!, 'f1', 'answer', reply);
+        else await runtime.findingActions.fix(session.id, end()!.end.card!, [], {}, { f1: reply });
+        await quiet(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the reviewer to resolve the response');
+        expect(codex.turns[1]?.text).toContain(reply);
+        expect(codex.turns.length).toBe(outcome === 'edit' ? 3 : 2);
+        if (outcome === 'edit') expect(claude.turns.at(-1)?.text).toContain(reply);
+        await runtime.autopilot!.look();
+        if (outcome === 'unresolvable') {
+          expect((await workspace.autopilot(session.id))?.stopped?.why).toContain('Upstream owns the wording');
+          expect(merge).not.toHaveBeenCalled();
+        } else {
+          expect(merge).toHaveBeenCalledWith(workspace, store, session.id, 12, headSha);
+        }
+      } finally {
+        merge.mockRestore();
+      }
+    });
+
+    it('holds until the user decided on the findings, and asking for fixes from the round card does not take it back', async () => {
+      const { claude, codex, runtime, workspace, session, card, store } = await withAutopilot();
+      const publishedHead = await headCommit((await workspace.state()).sessions.find((s) => s.id === session.id)!.worktreePath!);
+      const merge = vi.spyOn(mergeApi, 'mergeWhenGreen').mockResolvedValue(undefined);
+      let allowVerification!: () => void;
+      const verifying = new Promise<void>((resolve) => { allowVerification = resolve; });
+      codex.script = async (turn) => {
+        if (turn.n === 4) await verifying;
         if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Two problems.', findings: [{ brief: 'Divides by zero.', priority: 'high', blocking: true }, { brief: 'No test.', priority: 'low', blocking: false }] });
+        else if (turn.n === 4) await turn.options.tools.postReview({ verdict: 'approve', summary: 'Verified both fixes.', earlier: [{ id: 'f1', status: 'fixed' }, { id: 'f2', status: 'fixed' }] });
         else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Still there.', earlier: [{ id: 'f1', status: 'open' }, { id: 'f2', status: 'open' }] });
         turn.emit({ type: 'message', id: `r${turn.n}`, text: 'VERDICT: FIX FIRST', delta: '', done: true });
       };
@@ -1005,13 +1077,81 @@ describe('a pull request the agent opened itself', () => {
 
       // Both fixes asked for from the round's own card, in one message: a step of the review, Autopilot stays on.
       const roundId = runtime.overlay(session.id)!.messages.findLast((m) => m.roundFindings)!.id!;
+      // The host initially still serves the old request SHA after the author's fix turn.
+      await store.get(session.id, 'k12', async () => ready({ host: 'github', pullRequests: [{ ...failing(), checks: 'passing', readiness: 'ready', failedChecks: [] }] }), true);
+      const lookup = vi.spyOn(runtime, 'pushedRequestHead');
       await runtime.findingActions.fix(session.id, roundId, ['f1', 'f2']);
+      expect((await workspace.autopilot(session.id))?.merge).toBe(true);
       expect((await workspace.autopilot(session.id))?.stopped).toBeUndefined();
       expect(runtime.autopilot!.isOn(session.id)).toBe(true);
-      // Nothing is left to decide: the hold is over, and Autopilot takes the request from here.
+      await until(() => lookup.mock.settledResults.some((r) => r.type === 'fulfilled' && r.value === failing().headSha), 'the stale host lookup');
+      expect(runtime.delegation.reviewOf(session.id)?.status).toBe('answering');
+      expect(runtime.reviewUnderWay(session.id)).toBe(true);
+      expect((await workspace.autopilot(session.id))?.stopped).toBeUndefined();
+      await runtime.autopilot!.look();
+      expect(merge).not.toHaveBeenCalled();
+      await store.get(session.id, 'k12', async () => ready({ host: 'github', pullRequests: [{ ...failing(), headSha: publishedHead }] }), true);
+      await until(() => codex.turns.length === 4, 'the reviewer to inspect the second fix');
+      const headSha = runtime.delegation.reviewOf(session.id)!.verification!.head;
+      const request: PullRequest = { ...failing(), headSha, readiness: 'ready', failedChecks: [], checks: 'passing' };
+      const checks = (state: PullRequest['checks']) => store.get(session.id, 'k12', async () => ready({ host: 'github', pullRequests: [{ ...request, checks: state }] }), true);
+      await checks('passing');
+      await runtime.autopilot!.look();
+      expect(merge).not.toHaveBeenCalled();
+      await checks('running');
+      allowVerification();
+      // An unsuccessful verification gets another fix turn. Only the same reviewer's sign-off releases the hold.
       await quiet(() => !runtime.reviewUnderWay(session.id), 'the hold to end');
+      expect(codex.turns.length).toBe(4);
+      const verification = runtime.delegation.reviewOf(session.id)?.verification;
+      expect(await runtime.delegation.mayMerge(session.id, 12, verification!.head)).toBe(true);
+      expect(await runtime.delegation.mayMerge(session.id, 12, 'old-sha')).toBe(false);
       await runtime.idle(session.id);
-      await quiet(() => autopilotRounds().length === 1, 'Autopilot’s first round');
+      await runtime.autopilot!.look();
+      expect(merge).not.toHaveBeenCalled();
+      await checks('passing');
+      await runtime.autopilot!.look();
+      expect(merge).toHaveBeenCalledWith(workspace, store, session.id, 12, headSha);
+      merge.mockRestore();
+    });
+
+    it.each(['unavailable', 'unpushed', 'limit'])('turns Autopilot off when fix verification reaches %s', async (ending) => {
+      const { runtime, workspace, claude, codex, session, card, store } = await withAutopilot();
+      if (ending === 'limit') {
+        const headSha = await headCommit((await workspace.state()).sessions.find((s) => s.id === session.id)!.worktreePath!);
+        await store.get(session.id, 'k12', async () => ready({ host: 'github', pullRequests: [{ ...failing(), headSha }] }), true);
+      }
+      if (ending === 'unpushed') {
+        const read = runtime.pushedRequestHead.bind(runtime);
+        vi.spyOn(runtime, 'pushedRequestHead').mockImplementationOnce(async (...args) => {
+          const head = await read(...args);
+          // Expire the same grace window without keeping the suite asleep for two minutes.
+          const expired = Date.now() + NO_PUSH_GRACE_MS;
+          const clock = vi.spyOn(Date, 'now').mockImplementationOnce(() => {
+            clock.mockRestore();
+            return expired;
+          });
+          return head;
+        });
+      }
+      await workspace.reviewRounds.set(1);
+      codex.script = async (turn) => {
+        if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'approve', summary: 'Optional fix.', findings: [{ brief: 'Improve the error message.', priority: 'low', blocking: false }] });
+        else await turn.options.tools.postReview({ verdict: 'approve', summary: 'Still open.', earlier: [{ id: 'f1', status: 'open' }] });
+      };
+      claude.script = (turn) => turn.emit({ type: 'message', id: 'fix', text: ending !== 'unavailable' ? 'Fixed the message.' : 'The upstream library owns the message.\nFIX UNAVAILABLE', delta: '', done: true });
+      await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'merge']);
+      const end = () => shownReviewEnd(runtime.overlay(session.id)?.messages);
+      await quiet(() => !!end(), 'the decision card');
+      await runtime.reviewEnds.act(session.id, end()!.id, 'fix', ['f1']);
+      await quiet(async () => !!(await workspace.autopilot(session.id))?.stopped, 'Autopilot to disengage');
+      expect((await workspace.autopilot(session.id))?.stopped?.why).toContain(ending === 'limit' ? 'round limit' : ending === 'unpushed' ? 'not been pushed' : 'committed fix');
+      expect(codex.turns).toHaveLength(ending === 'limit' ? 2 : 1);
+      await runtime.autopilot!.turnOn(session.id, { merge: true, watch: false }, 12);
+      await runtime.reviewEnds.act(session.id, end()!.id, 'close');
+      expect(await runtime.delegation.mayMerge(session.id, 12, 'next-head')).toBe(true);
+      expect((await workspace.autopilot(session.id))?.stopped).toBeUndefined();
+
     });
 
     it('ends the review there when the reviewer is stopped before it finished: the card says why, and Autopilot waits for the user', async () => {

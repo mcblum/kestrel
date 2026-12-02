@@ -141,6 +141,8 @@ export interface AutopilotWatch {
 
 /** One session's Autopilot, kept by the workspace and shown on its SessionView. */
 export interface AutopilotRecord {
+  /** Identifies one activation, including across a server restart. */
+  runId?: string;
   /** The request it looks after. */
   number: number;
   merge: boolean;

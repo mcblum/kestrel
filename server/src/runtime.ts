@@ -359,14 +359,14 @@ export class SessionRuntime implements McpSessions {
       messages: (id) => this.records.get(id)?.messages ?? [],
       showCard: (id, card) => this.showCard(id, card),
       // Asking for fixes is a step of the review, on this card as on the review-end card: Autopilot stays on.
-      send: (id, text, fix) => (fix ? this.sendFix(id, text) : this.reply(id, text)),
+      send: (id, text, fix, ids, feedback) => (fix || feedback ? this.delegation.sendReviewFix(id, text, ids ?? [], feedback) : this.reply(id, text, {}, { autopilot: true })),
       findingsChanged: (id, cardId) => this.reviewEnds.findingsChanged(id, cardId),
     });
     this.reviewEnds = new ReviewEndActions({
       messages: (id) => this.records.get(id)?.messages ?? [],
       showCard: (id, card) => this.showCard(id, card),
       // A step of the review the user started, not the user taking the session back: Autopilot stays on (and holds until its turn ends).
-      send: (id, text) => this.sendFix(id, text),
+      send: (id, text, ids) => this.delegation.sendReviewFix(id, text, ids),
       stateOf: async (id) => (await workspace.state()).sessions.find((s) => s.id === id) ?? null,
       settle: async (id) => workspace.setState(id, 'done', await this.delegation.doneNote(id, false)),
       closed: (id) => this.delegation.reviewOver(id),
@@ -436,7 +436,7 @@ export class SessionRuntime implements McpSessions {
           who: () => this.whoDoesWhat.current(),
           reviewerFor: async (id) => (await this.delegation.reviewerFor(id)).reviewer,
           reviewed: (id, ever) => this.reviewUnderWay(id) || (ever && this.delegation.reviewOf(id) !== null),
-          start: (id) => this.startReviewWhenIdle(id),
+          start: (id, merge) => this.startReviewWhenIdle(id, merge),
           // One decision for the review and Autopilot (docs/designs/pr-autopilot.md, "Autopilot and a review of the session's own work").
           autopilotOnCard: (id) => this.autopilotOnReviewCard(id),
           requestBase: (id, number) => this.requestBase(id, number),
@@ -935,17 +935,6 @@ export class SessionRuntime implements McpSessions {
     return this.reply(designerId, note, {}, { relay: true });
   }
 
-  /**
-   * A fix the user asked for from a review's card, as their message. A step of the review, not the user taking the
-   * session back: Autopilot stays on. One that had to wait in the queue keeps the review under way until its turn
-   * has ended (delegation.ts `fixSent`).
-   */
-  private async sendFix(sessionId: string, text: string): Promise<'sent' | 'delivered' | 'queued'> {
-    const outcome = await this.reply(sessionId, text, {}, { autopilot: true });
-    this.delegation.fixSent(sessionId, text, outcome);
-    return outcome;
-  }
-
   /** A note from another session (shared/notes.ts): into the running turn, or held; never a turn of its own. */
   note(sessionId: string, text: string, from: MessageFrom): Promise<NoteOutcome> {
     return note(this.host, sessionId, text, from);
@@ -1286,7 +1275,8 @@ export class SessionRuntime implements McpSessions {
       save: (id, record) => this.workspace.setAutopilot(id, record),
       send: (id, text) => this.reply(id, text, {}, { autopilot: true }),
       // Sample requests are made up: a merge of one could reach a real repository's request of the same number.
-      merge: (id, pr) => (sample ? Promise.reject(new Error('merging is unavailable for sample pull requests')) : mergeWhenGreen(this.workspace, store, id, pr.number)),
+      mayMerge: (id, number, head) => this.delegation.mayMerge(id, number, head),
+      merge: (id, pr) => (sample ? Promise.reject(new Error('merging is unavailable for sample pull requests')) : mergeWhenGreen(this.workspace, store, id, pr.number, pr.headSha)),
       notice: (id, text, level) => this.notice(id, text, level),
       madeHere: (session, sha) => commitIsHere(session.worktreePath, sha),
       // It holds while a review of the session's own work is under way: read from the review's own record each time.
@@ -1618,16 +1608,16 @@ export class SessionRuntime implements McpSessions {
   noteFormRequest(sessionId: string, autopilot: AutopilotChoice | null = null, reviewNext = false): void {
     this.formRequests.set(sessionId, autopilot);
     if (!reviewNext) return;
-    clearTimeout(this.reviewsComing.get(sessionId));
+    clearTimeout(this.reviewsComing.get(sessionId)?.timer);
     const timer = setTimeout(() => {
-      if (this.reviewsComing.get(sessionId) !== timer) return;
+      if (this.reviewsComing.get(sessionId)?.timer !== timer) return;
       this.reviewsComing.delete(sessionId);
       this.autopilot?.nudge();
       // A turn that ended meanwhile waited for this review to report: it is reported now.
       void this.delegation.reviewDidNotStart(sessionId).catch((error: unknown) => console.error('[kestrel] could not report the turn a review was to follow', error));
     }, REVIEW_COMING_MS);
     timer.unref?.();
-    this.reviewsComing.set(sessionId, timer);
+    this.reviewsComing.set(sessionId, { timer, merge: !!(autopilot?.on && autopilot.merge) });
   }
 
   /**
@@ -1659,6 +1649,16 @@ export class SessionRuntime implements McpSessions {
     if (!isWanted(session?.autopilot) || session.autopilot.waiting) await this.autopilotOrThrow().turnOn(sessionId, choice, number);
     // Not awaited: this runs inside the review card's press, and the cards of a session take turns.
     void this.suggestions.settle(sessionId, AUTOPILOT_KIND, (payload) => payload.number === number, () => 'Autopilot was turned on with the review').catch((error: unknown) => console.error('[kestrel] could not withdraw the Autopilot offer', error));
+  }
+
+  /** Refresh after a fix turn. A lookup already in flight may predate the push. */
+  async pushedRequestHead(sessionId: string, number: number): Promise<string | undefined> {
+    const store = this.requestStore;
+    if (!store) return undefined;
+    await store.settled(sessionId);
+    store.due(sessionId);
+    const lookup = await store.current(sessionId);
+    return lookup?.state === 'ready' ? lookup.value.pullRequests.find((pr) => pr.number === number)?.headSha : undefined;
   }
 
   /** A request's target branch, which names the watch's choice: from the lookup that linked it, once that is in. */
@@ -1764,11 +1764,11 @@ export class SessionRuntime implements McpSessions {
   }
 
   /** Sessions whose review was agreed while they were still on a turn: it starts when that turn ends. */
-  private readonly reviewsWaiting = new Set<string>();
+  private readonly reviewsWaiting = new Map<string, boolean>();
   /** Sessions whose review is being started now: its reviewer is launching, and its record is not written yet. */
   private readonly reviewsStarting = new Set<string>();
   /** Sessions whose review the Create form asked to start right after the request it made (`noteFormRequest`), with the timer that gives up on it. */
-  private readonly reviewsComing = new Map<string, NodeJS.Timeout>();
+  private readonly reviewsComing = new Map<string, { timer: NodeJS.Timeout; merge: boolean }>();
 
   /**
    * Whether a review of the session's own work is under way: asked for and about to start, waiting for the
@@ -1801,10 +1801,11 @@ export class SessionRuntime implements McpSessions {
    */
   async startOwnReview(sessionId: string, opts: Parameters<Delegation['startReview']>[1] = {}): Promise<Review> {
     this.reviewsStarting.add(sessionId);
-    clearTimeout(this.reviewsComing.get(sessionId));
+    const mergeAfterReview = opts.mergeAfterReview || this.reviewsComing.get(sessionId)?.merge;
+    clearTimeout(this.reviewsComing.get(sessionId)?.timer);
     this.reviewsComing.delete(sessionId);
     try {
-      return await this.delegation.startReview(sessionId, opts);
+      return await this.delegation.startReview(sessionId, { ...opts, mergeAfterReview: !!mergeAfterReview });
     } catch (error) {
       this.reviewsStarting.delete(sessionId);
       // A turn that ended while it was agreed waited for it to report (delegation.ts `reviewPhaseOf`): it is reported now.
@@ -1820,12 +1821,12 @@ export class SessionRuntime implements McpSessions {
    * Start the review of a session's work now, or, while it is still on a turn (a review reads
    * finished work), when that turn ends. Throws the reason when nobody can review it.
    */
-  private async startReviewWhenIdle(sessionId: string): Promise<{ reviewer: string; waiting: boolean }> {
+  private async startReviewWhenIdle(sessionId: string, mergeAfterReview = false): Promise<{ reviewer: string; waiting: boolean }> {
     const session = (await this.workspace.state()).sessions.find((s) => s.id === sessionId);
-    if (session?.state !== 'running' && session?.state !== 'attention') return { reviewer: (await this.startOwnReview(sessionId, { comment: true })).reviewer, waiting: false };
+    if (session?.state !== 'running' && session?.state !== 'attention') return { reviewer: (await this.startOwnReview(sessionId, { comment: true, mergeAfterReview })).reviewer, waiting: false };
     const { reviewer, reason } = await this.delegation.reviewerFor(sessionId);
     if (!reviewer) throw new Refused(reason);
-    this.reviewsWaiting.add(sessionId);
+    this.reviewsWaiting.set(sessionId, mergeAfterReview);
     return { reviewer: `${reviewer.name} (${presetSummary(reviewer)})`, waiting: true };
   }
 
@@ -1834,9 +1835,10 @@ export class SessionRuntime implements McpSessions {
     if (!this.reviewsWaiting.has(sessionId)) return;
     // Marked starting before the waiting mark goes, so the review is never seen as over in between.
     this.reviewsStarting.add(sessionId);
+    const mergeAfterReview = this.reviewsWaiting.get(sessionId) === true;
     this.reviewsWaiting.delete(sessionId);
     try {
-      await this.startOwnReview(sessionId, { comment: true });
+      await this.startOwnReview(sessionId, { comment: true, mergeAfterReview });
     } catch (error) {
       this.notice(sessionId, `The review did not start: ${error instanceof Error ? error.message : String(error)}`, 'warning');
     }

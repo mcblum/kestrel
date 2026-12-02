@@ -26,7 +26,7 @@ export interface ReviewKindDeps {
    * Starts the review, to be posted to the pull request when it ends; while the session is still on
    * a turn, it starts when that turn ends (`waiting`). Throws a reason when it cannot.
    */
-  start(sessionId: string): Promise<{ reviewer: string; waiting: boolean }>;
+  start(sessionId: string, mergeAfterReview?: boolean): Promise<{ reviewer: string; waiting: boolean }>;
   /** "Don't ask again": the offer is switched off, for the form and the card alike. */
   stopOffering(): Promise<void>;
   /** "Always start reviews": from now on a review starts without the question. */
@@ -72,8 +72,8 @@ export const REVIEW_KIND = 'review';
 const WHERE = 'Settings → Models & roles → Who does what';
 
 export function reviewKind(deps: ReviewKindDeps): SuggestionKind {
-  const started = async (sessionId: string): Promise<string> => {
-    const review = await deps.start(sessionId);
+  const started = async (sessionId: string, mergeAfterReview = false): Promise<string> => {
+    const review = await deps.start(sessionId, mergeAfterReview);
     return review.waiting ? `Review by ${review.reviewer} starts when this turn ends` : `Review started: ${review.reviewer}`;
   };
   return {
@@ -100,7 +100,7 @@ export function reviewKind(deps: ReviewKindDeps): SuggestionKind {
         type: 'show',
         draft: {
           title: `Have ${reviewer} review this ${payload.asked === true ? 'work' : 'pull request'}?`,
-          reason: `It reads the work in this worktree without changing it, the session answers its findings, and the result is posted to the pull request. Findings warn; they never block.${autopilot ? ' Autopilot, if ticked, takes over once the review is done.' : ''}`,
+          reason: `It reads the work in this worktree without changing it, the session answers its findings, and the result is posted to the pull request. ${autopilot ? 'With automatic merging on, you decide what to do with any findings. The reviewer checks requested fixes before the merge.' : 'You decide what to do with any remaining findings.'}`,
           // The request it is about, where there is one: the card goes once that is merged or closed (shared/request-cards.ts).
           payload: { reviewer, ...(request ?? {}), ...(autopilot ? { autopilot: true } : {}), ...(base ? { base: base.slice(0, 200) } : {}) },
           buttons: [
@@ -137,13 +137,13 @@ export function reviewKind(deps: ReviewKindDeps): SuggestionKind {
       };
       /** Start review with the ticks sent: Autopilot turned on as ticked, held through the review, and the ticks kept for the next card. */
       const startWith = async (): Promise<string> => {
-        const line = await started(ctx.sessionId);
+        const choice = toggles && number !== null ? autopilotChoiceOf(toggles) : null;
+        const line = await started(ctx.sessionId, choice?.merge);
         if (number === null) return line;
         if (!toggles) {
           offerLater();
           return line;
         }
-        const choice = autopilotChoiceOf(toggles);
         // The next card begins as this one was answered; Merge and Watch only when they were part of the answer. Never in the way of the review.
         await deps.rememberTicks?.(choice ? { afterReview: true, ...choice } : { afterReview: false }).catch((error: unknown) => console.error('[kestrel] could not keep the review card’s choices', error));
         if (!choice || !deps.turnOnAutopilot) return line;

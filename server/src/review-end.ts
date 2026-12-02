@@ -21,7 +21,7 @@ export interface ReviewEndHost {
   messages(sessionId: string): readonly ChatMessage[];
   showCard(sessionId: string, card: Card): void;
   /** Send a message to the session as the user's own. Throws `Refused` with the reason. */
-  send(sessionId: string, text: string): Promise<unknown>;
+  send(sessionId: string, text: string, findingIds: string[]): Promise<unknown>;
   /** The session's state and status line now. */
   stateOf(sessionId: string): Promise<{ state: SessionState; note?: string } | null>;
   /** The card no longer needs the user: the session reads as finished. */
@@ -99,7 +99,7 @@ export class ReviewEndActions {
     this.sending.add(cardId);
     // Sent and marked under one guard, shared with the round card's own fix (`once`): the same finding is never asked for twice.
     const sendAndMark = async (): Promise<void> => {
-      await this.host.send(sessionId, fixAllMessage(asking, end.reviewer));
+      await this.host.send(sessionId, fixAllMessage(asking, end.reviewer), asking.map((a) => a.finding.id));
       // Read again after sending: the round's card may have changed while the message went.
       const round = end.card ? this.host.messages(sessionId).find((m) => m.id === end.card) : undefined;
       if (!round?.roundFindings || !end.card) return;

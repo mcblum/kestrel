@@ -80,7 +80,7 @@ export function BearingsFeed({ view, grouped, setGrouped }: {
                     </span>
                   </summary>
                   {moments.map((m) => <MomentItem key={m.id} moment={m} open={openExchange} />)}
-                </details> : <MomentItem moment={lead} open={openExchange} />}
+                </details> : <div className="br-feed br-individual"><MomentItem moment={lead} open={openExchange} /></div>}
                 {lead.bearingId && (
                   <button className="secondary-button small br-dismiss" disabled={pending !== null}
                     onClick={() => void updateHidden(id, status !== 'hidden')}>
@@ -93,7 +93,7 @@ export function BearingsFeed({ view, grouped, setGrouped }: {
         </div>
       ) : (
         <div className="br-groups">
-          {rows.shown.map((m) => <div className="br-feed" key={m.id}><MomentItem moment={m} open={openExchange} /></div>)}
+          {rows.shown.map((m) => <div className="br-feed br-individual" key={m.id}><MomentItem moment={m} open={openExchange} /></div>)}
         </div>
       )}
       {(grouped ? bearings.more : rows.more) && (

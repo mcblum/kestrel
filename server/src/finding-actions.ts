@@ -34,7 +34,7 @@ export interface FindingActionsHost {
    * of that review and not the user taking the session back, so Autopilot stays on, as for the review-end card's
    * fix (review-end.ts). Throws `Refused` with the reason.
    */
-  send(sessionId: string, text: string, fix?: boolean): Promise<unknown>;
+  send(sessionId: string, text: string, fix?: boolean, findingIds?: string[], feedback?: boolean): Promise<unknown>;
   /** A rounds card's findings changed: a review-end card about it may have nothing left to decide (review-end.ts `findingsChanged`). */
   findingsChanged?(sessionId: string, cardId: string): Promise<void>;
 }
@@ -102,7 +102,7 @@ export class FindingActions {
       const answer = text.trim();
       if (!answer) throw new Refused('Write an answer first.');
       if (answer.length > ANSWER_MAX) throw new Refused(`An answer can be at most ${ANSWER_MAX} characters.`);
-      await this.once(sessionId, [finding.id], () => this.host.send(sessionId, answerMessage(finding, number, answer)));
+      await this.once(sessionId, [finding.id], () => this.host.send(sessionId, answerMessage(finding, number, answer), false, [finding.id], card.kind === 'rounds'));
       return { ...finding, answer };
     }
     if (card.kind === 'review') throw new Refused('Change this review\'s findings on the card itself, before posting it.');
@@ -110,7 +110,7 @@ export class FindingActions {
       if (finding.dismissed) throw new Refused('This finding was dismissed. Take it back first.');
       if (finding.fixAsked) throw new Refused('A fix was asked for already.');
       await this.once(sessionId, [finding.id], async () => {
-        await this.host.send(sessionId, fixAllMessage([{ finding, number }], card.reviewer), true);
+        await this.host.send(sessionId, fixAllMessage([{ finding, number }], card.reviewer), true, [finding.id]);
         // Marked under the same guard, so no other request reads it as not asked for meanwhile (`act` writes it again, the same).
         const now = cardOf(this.host.messages(sessionId).find((m) => m.id === card.id));
         if (now) this.host.showCard(sessionId, now.with(now.findings.map((f) => (f.id === finding.id ? { ...f, fixAsked: true } : f))));
@@ -158,7 +158,7 @@ export class FindingActions {
         if (commented.has(f.id)) parts.push(`Comment on ${numberOf.has(f.id) ? "finding " + numberOf.get(f.id) : f.id} ("${f.brief}"):\n${commented.get(f.id)}`);
         if (answered.has(f.id) && !asking.includes(f)) parts.push(answerMessage(f, numberOf.get(f.id), answered.get(f.id)!));
       }
-      await this.host.send(sessionId, parts.join('\n\n'), asking.length > 0);
+      await this.host.send(sessionId, parts.join('\n\n'), asking.length > 0, [...new Set([...asking.map((f) => f.id), ...answered.keys(), ...commented.keys()])], !!(answered.size || commented.size));
       // Read again after sending: the card may have changed while the message went.
       const now = cardOf(this.host.messages(sessionId).find((m) => m.id === cardId)) ?? card;
       const marked = new Set(asking.map((f) => f.id));

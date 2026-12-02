@@ -2,6 +2,7 @@
 // card that stays when the review ended with findings open (server: shared/round-findings.ts,
 // review-end.ts). Opening the review is the app's own way of opening a session, with a request to
 // land on the reviewer's message the findings came from.
+import { isWanted } from '@kestrel/server/autopilot';
 import { fixLeftText, reviewEndMark, type ReviewEnd } from '@kestrel/server/round-findings';
 import { openSession } from './route.ts';
 import { act, appStore, bringBackCard, call, messageFocus, putAwayCard } from './store.ts';
@@ -75,12 +76,19 @@ export const reviewEndActions = {
     if (said) toasts.show(said, () => void reviewEndActions.reopen(sessionId, cardId, end));
     return done;
   },
-  /** Carry on, and the card's x: the card leaves the foot of the conversation at once. Said in a toast, with Undo. */
-  async close(sessionId: string, cardId: string, end: ReviewEnd): Promise<void> {
+  /** Carry on, and the card's x: the card leaves the foot of the conversation at once. Closing can release an automatic merge. */
+  async close(sessionId: string, cardId: string, end: ReviewEnd, message: string): Promise<boolean> {
+    const pilot = appStore.get().sessionsById.get(sessionId)?.autopilot;
+    const canMerge = isWanted(pilot) && pilot.merge;
     putAwayCard(reviewEndMark(cardId, end));
-    if (!(await endAction(sessionId, cardId, 'close'))) return bringBackCard(reviewEndMark(cardId, end));
+    if (!(await endAction(sessionId, cardId, 'close'))) {
+      bringBackCard(reviewEndMark(cardId, end));
+      return false;
+    }
     settleMark(sessionId, cardId, reviewEndMark(cardId, end));
-    toasts.show('Review findings minimized.', () => void reviewEndActions.reopen(sessionId, cardId, end));
+    if (canMerge) toasts.show(`${message} Autopilot may merge when checks pass.`);
+    else toasts.show('Findings card closed.', () => void reviewEndActions.reopen(sessionId, cardId, end));
+    return true;
   },
   /** Bring the card back above the message box. */
   reopen: (sessionId: string, cardId: string, end: ReviewEnd) => {

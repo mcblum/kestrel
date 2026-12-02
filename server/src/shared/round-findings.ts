@@ -215,7 +215,8 @@ export interface ReviewEnd {
 }
 
 /** A review-end card's message id. */
-export const reviewEndId = (reviewerId: string): string => `review-end-${reviewerId}`;
+export const reviewEndId = (reviewerId: string, verificationRound?: number): string =>
+  `review-end-${reviewerId}${verificationRound === undefined ? '' : `-fix-${verificationRound}`}`;
 
 export function sanitizeReviewEnd(value: unknown): ReviewEnd | null {
   const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
@@ -301,7 +302,7 @@ export function fixLeftText(left: number): string | null {
 export function reviewEndLine(end: Pick<ReviewEnd, 'reviewer' | 'rounds' | 'state' | 'problem'>, open: number): string {
   const rounds = end.rounds === 1 ? '1 round' : `${end.rounds} rounds`;
   const left = open === 0 ? 'no finding is left open' : `${open} finding${open === 1 ? ' is' : 's are'} still open`;
-  return `${end.reviewer} reviewed this work (${rounds}): ${left}. They warn and never block.${end.problem ? ` ${end.problem}` : ''}`;
+  return `${end.reviewer} reviewed this work (${rounds}): ${left}.${end.problem ? ` ${end.problem}` : ''}`;
 }
 
 /** What the session's row says while the card waits. */

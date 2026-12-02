@@ -5,6 +5,7 @@
 // merge is the Merge dialog's merge, a stop says why in the session. With Watch ticked, a merge starts a watch
 // of the target branch's pipeline, which the PR store keeps current (`watchPipeline`); a failure there is a
 // round that opens a new request, and the record waits for it. It reads only the store's held answers.
+import { randomUUID } from 'node:crypto';
 import type { SessionView } from '../model.ts';
 import { AUTOPILOT_DISENGAGED, CONTROLS_YOURS, autopilotStep, autopilotText, carriedOver, isAtWork, isWanted, newRecord, offeredRequest, pipelineName, recordFor, type AutopilotAct, type AutopilotChoice, type AutopilotPrefs, type AutopilotRecord } from '../shared/autopilot.ts';
 import type { BasePipeline, PullRequest, PullRequestLookup } from '../shared/details.ts';
@@ -36,7 +37,8 @@ export interface AutopilotDeps {
   save(sessionId: string, record: AutopilotRecord | null): Promise<void>;
   /** Sends the session a message as a turn (queued behind one that runs). */
   send(sessionId: string, text: string): Promise<unknown>;
-  merge(sessionId: string, pr: PullRequest): Promise<void>;
+  mayMerge?(sessionId: string, number: number, head: string): Promise<boolean>;
+  merge(sessionId: string, pr: PullRequest): Promise<void | false>;
   /** A line in the session's conversation. */
   notice(sessionId: string, text: string, tone: 'info' | 'warning'): void;
   /** Whether a commit is one this session's worktree has (made here); false when a person pushed it. */
@@ -138,7 +140,7 @@ export class Autopilot {
     if (known === undefined) return this.arm(session.id, choice);
     // A round opening a request to fix the target branch's pipeline goes on with that request (`carriedOver`).
     const was = session.autopilot;
-    const record = carriedOver(was, recordFor(pr, known, choice, await this.deps.prefs(), this.now()));
+    const record = { ...carriedOver(was, recordFor(pr, known, choice, await this.deps.prefs(), this.now())), runId: randomUUID() };
     await this.deps.save(session.id, record);
     this.on.add(session.id);
     this.armed.delete(session.id);
@@ -299,11 +301,15 @@ export class Autopilot {
       this.deps.watchEnded?.(session.id);
       return;
     }
+    if (this.deps.mayMerge && !await this.deps.mayMerge(session.id, act.pr.number, act.pr.headSha ?? '')) return;
     const key = `${session.id}\n${act.pr.headSha ?? act.pr.number}`;
     if (this.merging.has(key)) return;
     this.merging.add(key);
     try {
-      await this.deps.merge(session.id, act.pr);
+      if (await this.deps.merge(session.id, act.pr) === false) {
+        this.merging.delete(key);
+        return;
+      }
       this.deps.notice(session.id, `Autopilot merged #${act.pr.number}.`, 'info');
     } catch (error) {
       this.merging.delete(key);

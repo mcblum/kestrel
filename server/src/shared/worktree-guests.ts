@@ -81,6 +81,10 @@ export interface Review {
   status: 'reviewing' | 'answering' | 'done';
   /** Post how it ended to the session's pull request as a comment (chosen with "Open PR and start review", or from the card after an agent opened one). */
   comment?: boolean;
+  /** Advisory findings also need a user decision before an automatic merge. */
+  mergeAfterReview?: true;
+  /** A user-requested fix under Autopilot. The reviewer verifies the author's committed work. */
+  verification?: { runId?: string; request: number; ids: string[]; head: string; feedback?: string; interpreting?: true };
   /** How it ended, once it has: the reviewer's last verdict. */
   verdict?: 'clean' | 'findings';
   /** The reviewer's last findings, clipped: what a pull request's description can carry. */
@@ -133,11 +137,17 @@ function sanitizeHanded(value: unknown): HandedRound | null {
   return { verdict: v.verdict, summary: typeof v.summary === 'string' ? v.summary : '', findings: checked.findings, ...(earlier.length > 0 ? { earlier } : {}) };
 }
 
+function isVerification(value: unknown): value is NonNullable<Review['verification']> {
+  if (!value || typeof value !== 'object') return false;
+  const v = value as Record<string, unknown>;
+  return Number.isInteger(v.request) && typeof v.head === 'string' && Array.isArray(v.ids) && v.ids.every((id) => typeof id === 'string');
+}
+
 export function sanitizeReview(value: unknown): Review | null {
   const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
   if (typeof v.reviewerId !== 'string' || typeof v.round !== 'number') return null;
   const status = v.status === 'answering' || v.status === 'done' ? v.status : 'reviewing';
-  return { reviewerId: v.reviewerId, reviewer: typeof v.reviewer === 'string' ? v.reviewer : 'The reviewer', round: v.round, rounds: typeof v.rounds === 'number' ? v.rounds : REVIEW_ROUNDS, status, ...(v.verdict === 'clean' || v.verdict === 'findings' ? { verdict: v.verdict } : {}), ...(typeof v.summary === 'string' ? { summary: v.summary } : {}), ...(v.comment === true ? { comment: true } : {}), ...(sanitizeHanded(v.handed) ? { handed: sanitizeHanded(v.handed)! } : {}), ...(typeof v.asked === 'number' ? { asked: v.asked } : {}), ...(typeof v.said === 'string' ? { said: v.said } : {}), ...(typeof v.lastCard === 'string' ? { lastCard: v.lastCard } : {}), ...(v.reportOwed === true ? { reportOwed: true } : {}), ...(v.pending === true && status === 'done' ? { pending: true } : {}), ...(typeof v.askedBy === 'string' && v.askedBy ? { askedBy: v.askedBy, ...askedFromOf(v.askedFrom) } : {}) };
+  return { reviewerId: v.reviewerId, reviewer: typeof v.reviewer === 'string' ? v.reviewer : 'The reviewer', round: v.round, rounds: typeof v.rounds === 'number' ? v.rounds : REVIEW_ROUNDS, status, ...(v.verdict === 'clean' || v.verdict === 'findings' ? { verdict: v.verdict } : {}), ...(typeof v.summary === 'string' ? { summary: v.summary } : {}), ...(v.mergeAfterReview === true ? { mergeAfterReview: true } : {}), ...(isVerification(v.verification) ? { verification: v.verification } : {}), ...(v.comment === true ? { comment: true } : {}), ...(sanitizeHanded(v.handed) ? { handed: sanitizeHanded(v.handed)! } : {}), ...(typeof v.asked === 'number' ? { asked: v.asked } : {}), ...(typeof v.said === 'string' ? { said: v.said } : {}), ...(typeof v.lastCard === 'string' ? { lastCard: v.lastCard } : {}), ...(v.reportOwed === true ? { reportOwed: true } : {}), ...(v.pending === true && status === 'done' ? { pending: true } : {}), ...(typeof v.askedBy === 'string' && v.askedBy ? { askedBy: v.askedBy, ...askedFromOf(v.askedFrom) } : {}) };
 }
 
 /** A stored `askedFrom`, or nothing when it cannot be read. */
@@ -158,11 +168,11 @@ function askedFromOf(value: unknown): { askedFrom?: { title: string; machine: Ma
  */
 export type ReviewPhase = 'none' | 'under-way' | 'over';
 
-export function reviewPhase(review: Pick<Review, 'status' | 'reviewerId' | 'reportOwed'> | null | undefined, messages: readonly { id?: string; reviewEnd?: { state: 'open' | 'closed' } }[], reviewerAtWork: boolean): ReviewPhase {
+export function reviewPhase(review: Pick<Review, 'status' | 'reviewerId' | 'reportOwed'> & Partial<Pick<Review, 'round' | 'verification'>> | null | undefined, messages: readonly { id?: string; reviewEnd?: { state: 'open' | 'closed' } }[], reviewerAtWork: boolean): ReviewPhase {
   if (!review?.reportOwed) return 'none';
   if (review.status === 'answering') return 'under-way';
   if (review.status === 'reviewing') return reviewerAtWork ? 'under-way' : 'none';
-  return messages.find((m) => m.id === reviewEndId(review.reviewerId))?.reviewEnd?.state === 'open' ? 'under-way' : 'over';
+  return messages.find((m) => m.id === reviewEndId(review.reviewerId, review.verification ? review.round : undefined))?.reviewEnd?.state === 'open' ? 'under-way' : 'over';
 }
 
 /** "Finding 2 (A name is unclear.)": a finding named in a report. */
@@ -183,19 +193,20 @@ export function reviewOutcome(review: Pick<Review, 'reviewer' | 'round' | 'verdi
   const open = kept.filter((f) => !f.fixAsked);
   const dismissed = findings.length - kept.length;
   const parts = [fixing.length > 0 ? `the user asked for ${fixing.length === 1 ? 'one' : fixing.length} to be fixed, and it worked on ${fixing.length === 1 ? 'it' : 'them'}: ${list(fixing)}` : '', open.length > 0 ? `${open.length} left open: ${list(open)}` : '', dismissed > 0 ? `${dismissed} dismissed by the user` : ''].filter(Boolean);
-  return `${head} with findings${parts.length > 0 ? `: ${parts.join('. ')}` : ''}. They warn and never block.`;
+  return `${head} with findings${parts.length > 0 ? `: ${parts.join('. ')}` : ''}.`;
 }
 
 const VERDICT_CLEAN = 'VERDICT: NOTHING TO FIX';
 const VERDICT_FINDINGS = 'VERDICT: FIX FIRST';
 
 /** The reviewer's brief: adversarial, concrete, ending in one of two lines Kestrel reads. */
-export function reviewBrief(base: string | null): string {
+export function reviewBrief(base: string | null, authorReports = ''): string {
   const range = base ? `Everything since the commit ${base} is the work under review: \`git diff ${base}\` shows it, uncommitted changes included, and \`git log ${base}..HEAD\` its commits.` : 'The work under review is what this branch changes: use `git status`, `git diff` and `git log` to see it.';
   return [
     'Review this work as a sceptical second engineer from another team would, before it becomes a pull request. Your job is to find what is wrong with it, not to approve it.',
     range,
-    'Read the changed code and the code around it. Run the tests and the type checker if the project has them. Look for: bugs and wrong behaviour, cases not handled, things the change breaks elsewhere, tests that do not test what they claim, security and data-loss risks, and anything the change says it does but does not.',
+    'Read the changed code and the code around it. Trust the author’s report of passing tests and type checks, including runs before the request was opened. If the code changed afterward, rerun only the affected tests. Run any relevant checks still missing. Look for: bugs and wrong behaviour, cases not handled, things the change breaks elsewhere, tests that do not test what they claim, security and data-loss risks, and anything the change says it does but does not.',
+    ...(authorReports ? [`Recent reports from the author (oldest first):\n${authorReports}`] : []),
     'Hand over your findings with the post_review tool, once, as the last thing in your turn. This is required, whatever else you use to review (a review skill or command of your own included): Kestrel shows the user only what comes through post_review, and a round that ends without it is not taken as finished. Give verdict "request_changes" when anything must change before this is merged, "approve" when nothing must; a summary of a few sentences; and findings, most serious first, one problem each, with a brief, the technical detail, a fix, a priority, whether it blocks, and the file and line in refs. When only the user can settle a finding (whether a behaviour is intended, say), put that one question in its question field. Leave out style preferences and praise. If you checked something and it holds, do not list it.',
     `Also end your message with exactly one of these two lines, alone: "${VERDICT_FINDINGS}" when anything must change before this is merged, or "${VERDICT_CLEAN}" when nothing must.`,
   ].join('\n\n');
@@ -212,7 +223,7 @@ export function findingsText(review: Pick<Review, 'reviewer' | 'round' | 'rounds
 
 /** What the reviewer is asked for the next round. */
 export function nextRoundText(review: Pick<Review, 'round' | 'rounds'>, authorSaid: string): string {
-  return `[Kestrel] The author acted on your findings.${authorSaid ? ` It says: ${authorSaid}` : ''}\n\nLook again (round ${review.round} of ${review.rounds}): check each finding was really fixed, weigh any disagreement on its merits, and look for anything the fixes broke. Hand over with post_review as before, and in its earlier field say what became of every finding of the round before, by its id: "fixed" when you checked it is, "open" when it still holds (it is carried forward as the same finding: do not list it again in findings), or "withdrawn" when the author's disagreement convinces you; with author_says_fixed and the commit when the author says it fixed it in one, and a note when there is something to say. In findings list only what is new. End with the verdict line.`;
+  return `[Kestrel] The author acted on your findings.${authorSaid ? ` It says: ${authorSaid}` : ''}\n\nLook again (round ${review.round} of ${review.rounds}): check each finding was really fixed, reuse reported passing checks and rerun only tests affected by later edits, weigh any disagreement on its merits, and look for anything the fixes broke. Hand over with post_review as before, and in its earlier field say what became of every finding of the round before, by its id: "fixed" when you checked it is, "open" when it still holds (it is carried forward as the same finding: do not list it again in findings), or "withdrawn" when the author's disagreement convinces you; with author_says_fixed and the commit when the author says it fixed it in one, and a note when there is something to say. In findings list only what is new. End with the verdict line.`;
 }
 
 /** What a reviewer that answered in text only is asked, once: hand the findings over properly. */
@@ -225,7 +236,7 @@ export function reviewEndNotice(review: Pick<Review, 'reviewer' | 'round' | 'ver
   const rounds = review.round === 1 ? '1 round' : `${review.round} rounds`;
   return review.verdict === 'clean'
     ? `${review.reviewer} reviewed this work (${rounds}) and found nothing that must change before it is merged.`
-    : `${review.reviewer} reviewed this work (${rounds}) and still has findings. They are a warning, not a block: read them in its conversation and decide.`;
+    : `${review.reviewer} reviewed this work (${rounds}) and still has findings. Read them in its conversation and decide which fixes to request.`;
 }
 
 const SUMMARY_MAX = 1500;
@@ -252,7 +263,7 @@ export const REVIEW_CHOICE_LABEL: Record<ReviewChoice, string> = {
 /** What is posted to the pull request when a review asked to be posted there ends. */
 export function reviewComment(review: Review): string {
   const rounds = review.round === 1 ? '1 round' : `${review.round} rounds`;
-  const head = review.verdict === 'clean' ? `**Review by ${review.reviewer}** (${rounds}, run in Kestrel): nothing that must change before this is merged.` : `**Review by ${review.reviewer}** (${rounds}, run in Kestrel): open findings from its last round. They are a second opinion, not a block.`;
+  const head = review.verdict === 'clean' ? `**Review by ${review.reviewer}** (${rounds}, run in Kestrel): nothing that must change before this is merged.` : `**Review by ${review.reviewer}** (${rounds}, run in Kestrel): open findings from its last round.`;
   return review.verdict === 'clean' || !review.summary ? head : `${head}\n\n${review.summary}`;
 }
 

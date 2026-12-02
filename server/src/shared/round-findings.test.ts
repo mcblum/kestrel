@@ -110,8 +110,8 @@ describe('the card that stays when the review ends with findings', () => {
   });
 
   it('says how it ended in a line, and asks for several fixes in one message', () => {
-    expect(reviewEndLine(end, 2)).toBe('Critic reviewed this work (2 rounds): 2 findings are still open. They warn and never block.');
-    expect(reviewEndLine({ ...end, rounds: 1, problem: 'It could not look again.' }, 1)).toBe('Critic reviewed this work (1 round): 1 finding is still open. They warn and never block. It could not look again.');
+    expect(reviewEndLine(end, 2)).toBe('Critic reviewed this work (2 rounds): 2 findings are still open.');
+    expect(reviewEndLine({ ...end, rounds: 1, problem: 'It could not look again.' }, 1)).toBe('Critic reviewed this work (1 round): 1 finding is still open. It could not look again.');
     const text = fixAllMessage([{ finding: round1.findings[0]!, number: 1 }, { finding: round1.findings[1]!, number: 2 }], 'Critic');
     expect(text).toMatch(/^Please fix these 2 findings from Critic's review:/);
     expect(text).toContain('Finding 2 · Low priority. No test.');

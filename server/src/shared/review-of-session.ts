@@ -59,7 +59,7 @@ export const notTheirSessionToReview = (title: string, by: string): string =>
 
 /** What the caller is told when the review started; `machine`: the computer it runs on, when not this one (issue 141). */
 export const reviewStartedTold = (a: { title: string; id: string; reviewer: string; rounds: number; machine?: string }): string =>
-  `Started a review of the work of "${a.title}" (${a.id})${a.machine ? ` on ${a.machine}` : ''}: ${a.reviewer} reviews it in that session's worktree${a.machine ? ' there' : ''}, without changing it, in up to ${a.rounds === 1 ? '1 round' : `${a.rounds} rounds`} passed between it and that session as the author. Its findings warn and never block, and the user sees them in that session. You will receive one message when the review is over, saying how it ended. Do not review or fix that work yourself meanwhile; end your turn if you have nothing else to do.`;
+  `Started a review of the work of "${a.title}" (${a.id})${a.machine ? ` on ${a.machine}` : ''}: ${a.reviewer} reviews it in that session's worktree${a.machine ? ' there' : ''}, without changing it, in up to ${a.rounds === 1 ? '1 round' : `${a.rounds} rounds`} passed between it and that session as the author. The user decides on the findings in that session. You will receive one message when the review is over, saying how it ended. Do not review or fix that work yourself meanwhile; end your turn if you have nothing else to do.`;
 
 /** The one report the session that asked for the review gets: `outcome` is `reviewOutcome`'s words. */
 export const reviewAskedReport = (name: string, outcome: string, last: string): string => `[Kestrel] You asked for a review of the work of the session ${name}, and ${outcome}${last}`;

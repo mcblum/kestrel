@@ -131,7 +131,7 @@ describe('a review of one of the caller\'s sessions on another computer, asked f
     await w.finish();
     const answer = await w.ask({ role: 'review', session: w.away() });
     expect(answer.isError).toBeUndefined();
-    expect(answer.text).toBe(`Started a review of the work of "Screenshots" (${w.away()}) on Mac mini: Codex X (Codex · x) reviews it in that session's worktree there, without changing it, in up to 2 rounds passed between it and that session as the author. Its findings warn and never block, and the user sees them in that session. You will receive one message when the review is over, saying how it ended. Do not review or fix that work yourself meanwhile; end your turn if you have nothing else to do.`);
+    expect(answer.text).toBe(`Started a review of the work of "Screenshots" (${w.away()}) on Mac mini: Codex X (Codex · x) reviews it in that session's worktree there, without changing it, in up to 2 rounds passed between it and that session as the author. The user decides on the findings in that session. You will receive one message when the review is over, saying how it ended. Do not review or fix that work yourself meanwhile; end your turn if you have nothing else to do.`);
     // The review is the named session's there, asked for by the lead on the laptop.
     const review = w.mini.runtime.delegation.reviewOf(w.away())!;
     expect(review).toMatchObject({ reviewer: 'Codex X (Codex · x)', askedBy: w.lead.id, askedFrom: { title: w.lead.title, machine: { id: w.laptop.id(), name: 'MacBook Pro' } } });

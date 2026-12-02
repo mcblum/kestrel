@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+# Most commits do not touch release notes. Avoid starting Node for those.
+if git diff --cached --quiet --no-renames --diff-filter=AMT -- ':(top,glob)whats-new/*.md'; then
+  exit 0
+fi
+exec node scripts/check-staged-release-notes.mjs

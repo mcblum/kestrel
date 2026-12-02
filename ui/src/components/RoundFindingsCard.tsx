@@ -116,17 +116,22 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
   const commentCount = Object.keys(comments).length;
   const answerCount = Object.keys(answers).length;
   const dock = shownReviewEnd(useApp((state) => state.details.get(sessionId)?.messages));
+  const noResponses = !picked.length && !answerCount && !commentCount;
   const send = async () => {
     setBusy(true);
     try {
-      if (await askToFixFindings(sessionId, cardId, picked, answers, comments)) {
+      const continued = noResponses && dock?.end.card === cardId;
+      const submitted = continued
+        ? await reviewEndActions.close(sessionId, dock.id, dock.end, 'Continuing without fixes.')
+        : await askToFixFindings(sessionId, cardId, picked, answers, comments);
+      if (submitted) {
         setDraft({ index: SUMMARY_PAGE, selected: new Set(), answers: {}, comments: {} });
         drafts.delete(key);
         if (dock?.end.card !== cardId) putAwayCard(optionalReviewMark(sessionId, cardId));
         onSubmitted?.();
         try { localStorage.removeItem(key); } catch { /* Storage may be disabled. */ }
-        if (dock?.end.card === cardId && shown.some((f) => !f.dismissed && !f.fixAsked && !picked.includes(f.id))) {
-          await reviewEndActions.close(sessionId, dock.id, dock.end);
+        if (!continued && dock?.end.card === cardId && shown.some((f) => !f.dismissed && !f.fixAsked && !picked.includes(f.id))) {
+          await reviewEndActions.close(sessionId, dock.id, dock.end, picked.length ? 'Fixes requested.' : 'Review responses sent.');
         }
       }
     } finally {
@@ -287,8 +292,8 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
                   {current ? 'Next finding' : 'View first finding'} <ChevronRight aria-hidden />
                 </button>
               ) : (
-                <button type="button" className="primary-button" disabled={busy || (!picked.length && !answerCount && !commentCount)} onClick={() => void send()}>
-                  {busy ? 'Submitting…' : 'Submit review'}
+                <button type="button" className="primary-button" disabled={busy || (noResponses && dock?.end.card !== cardId)} onClick={() => void send()}>
+                  {busy ? 'Submitting…' : noResponses && dock?.end.card === cardId ? 'Continue without fixes' : 'Submit review'}
                 </button>
               )}
             </div>
