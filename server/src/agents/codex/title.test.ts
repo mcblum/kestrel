@@ -3,10 +3,9 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { PR_TEXT_INSTRUCTION, PR_TEXT_TIMEOUT_MS } from '../pr-text-request.ts';
-import { TITLE_INSTRUCTION, TITLE_TIMEOUT_MS } from '../title-request.ts';
 import { findCodex, type Lookup } from './binary.ts';
 import { mcpServerNames } from './quiet.ts';
-import { codexPullRequestText, codexTitle, type CodexTitleDeps, type TitleChild } from './title.ts';
+import { codexPullRequestText, type CodexTitleDeps, type TitleChild } from './title.ts';
 
 const BIN = '/Users/me/.nvm/versions/node/v24.15.0/bin/codex';
 
@@ -32,13 +31,13 @@ const never = () => new Promise<void>(() => undefined);
 const CONFIG = 'model = "gpt-x"\n[mcp_servers.node_repl]\ncommand = "x"\n[mcp_servers.node_repl.env]\nA = "1"\n[mcp_servers.home-assistant]\ncommand = "y"\n';
 const deps = (spawn: CodexTitleDeps['spawn'], over: Partial<CodexTitleDeps> = {}): CodexTitleDeps => ({ spawn, find: () => BIN, wait: never, env: { PATH: '/usr/bin:/bin' }, readConfig: () => CONFIG, ...over });
 
-describe('codexTitle', () => {
+describe('the Codex PR text process', () => {
   it('runs codex exec read-only, outside any repository, not saved, and returns the final message', async () => {
     const fake = fakeSpawn((child, args) => {
       writeFileSync(outFileOf(args), 'Debug upload page hang\n');
       child.emit('close', 0);
     });
-    expect(await codexTitle('Fix the upload\nIt hangs', deps(fake.spawn))).toBe('Debug upload page hang');
+    expect(await codexPullRequestText('Fix the upload\nIt hangs', undefined, deps(fake.spawn))).toBe('Debug upload page hang');
     const run = fake.runs[0]!;
     expect(run.command).toBe(BIN);
     expect(run.args).toEqual(['exec', '--sandbox', 'read-only', '--skip-git-repo-check', '--ephemeral', '--color', 'never', '-c', 'model_reasoning_effort="low"', '--disable', 'plugins', '-c', 'notify=[]', '-c', 'mcp_servers.node_repl.enabled=false', '-c', 'mcp_servers.home-assistant.enabled=false', '--cd', run.cwd, '--output-last-message', outFileOf(run.args), '-']);
@@ -46,21 +45,21 @@ describe('codexTitle', () => {
     expect(run.cwd.startsWith(tmpdir())).toBe(true);
     expect(existsSync(run.cwd)).toBe(false); // its temp folder is removed afterwards
     expect(run.env.PATH).toBe('/Users/me/.nvm/versions/node/v24.15.0/bin:/usr/bin:/bin'); // its node is found
-    expect(run.stdin.startsWith(TITLE_INSTRUCTION)).toBe(true);
-    expect(run.stdin).toContain('<message>\nFix the upload\nIt hangs\n</message>');
+    expect(run.stdin.startsWith(PR_TEXT_INSTRUCTION)).toBe(true);
+    expect(run.stdin).toContain('Fix the upload\nIt hangs');
   });
 
   it('kills the child and returns null when the time limit passes first', async () => {
     const fake = fakeSpawn(() => undefined); // never exits
     const waited: number[] = [];
-    expect(await codexTitle('Fix it', deps(fake.spawn, { wait: async (ms) => void waited.push(ms) }))).toBeNull();
-    expect(waited).toEqual([TITLE_TIMEOUT_MS]);
+    expect(await codexPullRequestText('Fix it', undefined, deps(fake.spawn, { wait: async (ms) => void waited.push(ms) }))).toBeNull();
+    expect(waited).toEqual([PR_TEXT_TIMEOUT_MS]);
     expect(fake.runs[0]!.killed).toEqual(['SIGTERM']);
   });
 
   it('returns null without running anything when codex is not installed', async () => {
     const fake = fakeSpawn(() => undefined);
-    expect(await codexTitle('Fix it', deps(fake.spawn, { find: () => null }))).toBeNull();
+    expect(await codexPullRequestText('Fix it', undefined, deps(fake.spawn, { find: () => null }))).toBeNull();
     expect(fake.runs).toEqual([]);
   });
 
@@ -69,9 +68,9 @@ describe('codexTitle', () => {
       (child.stderr as unknown as EventEmitter).emit('data', 'Error: Not logged in. Run codex login.');
       child.emit('close', 1);
     });
-    await expect(codexTitle('Fix it', deps(failing.spawn))).rejects.toThrow(/codex exited with 1: Error: Not logged in/);
+    await expect(codexPullRequestText('Fix it', undefined, deps(failing.spawn))).rejects.toThrow(/codex exited with 1: Error: Not logged in/);
     const broken = fakeSpawn((child) => child.emit('error', new Error('spawn EACCES')));
-    await expect(codexTitle('Fix it', deps(broken.spawn))).rejects.toThrow(/EACCES/);
+    await expect(codexPullRequestText('Fix it', undefined, deps(broken.spawn))).rejects.toThrow(/EACCES/);
   });
 });
 
@@ -118,7 +117,7 @@ describe('mcpServerNames', () => {
 
   it('overrides no server when there is no config', async () => {
     const fake = fakeSpawn((child) => child.emit('close', 0));
-    await codexTitle('Fix it', deps(fake.spawn, { readConfig: () => null }));
+    await codexPullRequestText('Fix it', undefined, deps(fake.spawn, { readConfig: () => null }));
     expect(fake.runs[0]!.args.filter((a) => a.startsWith('mcp_servers.'))).toEqual([]);
     expect(fake.runs[0]!.args).toContain('plugins');
   });

@@ -1,3 +1,5 @@
+import { ReviewLightbox } from './ReviewLightbox.tsx';
+import { ReviewLightboxContext } from '../reviewLightbox.ts';
 import { useWorkingTree } from '../workingTree.ts';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { sessionFolder } from '../sessionFolder.ts';
@@ -201,6 +203,9 @@ export function SessionWorkspace({ id }: { id: string }) {
   const asideCalls = useRef({ show: panes.showAside, put: (_: string) => {} });
   asideCalls.current = { show: panes.showAside, put: (text: string) => setInject({ id, text, n: Date.now(), append: true }) };
   const openAsideId = open.aside && !panes.state.report ? panes.state.asideId : null;
+  const [reviewCard, setReviewCard] = useState<string | null>(null);
+  const expandedReview = detail?.messages.find((message) => message.id === reviewCard)?.roundFindings;
+  const reviewViewer = useMemo(() => ({ active: reviewCard, open: setReviewCard }), [reviewCard]);
   const asideHost = useMemo<AsideHost>(() => ({ sessionId: id, openId: openAsideId, show: (asideId) => asideCalls.current.show(asideId), putInMessageBox: (text) => asideCalls.current.put(text) }), [id, openAsideId]);
   const reportTrigger = useRef<HTMLButtonElement | null>(null);
   const showReport = useRef(panes.showReport);
@@ -286,6 +291,8 @@ export function SessionWorkspace({ id }: { id: string }) {
       )}
       <FilesElsewhere.Provider value={machine}>
       <AsideContext.Provider value={asideHost}>
+      <ReviewLightboxContext.Provider value={reviewViewer}>
+      {expandedReview && reviewCard && <ReviewLightbox sessionId={id} cardId={reviewCard} round={expandedReview} close={() => setReviewCard(null)} />}
       <ReportContext.Provider value={openReport}>
       <PaneArea
         scopeKey={id}
@@ -401,6 +408,7 @@ export function SessionWorkspace({ id }: { id: string }) {
         }
       />
       </ReportContext.Provider>
+      </ReviewLightboxContext.Provider>
       </AsideContext.Provider>
       </FilesElsewhere.Provider>
     </section>

@@ -33,11 +33,13 @@ interface Props {
   /** What became of it since the round before, in words; a rounds review only. */
   note?: string;
   /** The reviewer's session and the message the finding came from: a link opens it there. A rounds review only. */
-  review?: { reviewerId: string; at?: string };
+  review?: { reviewerId: string; at?: string; onExpand?: () => void };
   /** Shown for the record only (a round of a rounds review the reviewer and the author passed between them): no actions, no answer box, no sidebar. */
   readOnly?: boolean;
+  titleInHeader?: boolean;
+  actionsInFooter?: boolean;
   /** A rounds card with several findings to choose from: whether this one is chosen to be fixed, in one message with the others. */
-  choice?: { chosen: boolean; onToggle: () => void; disabled: boolean };
+  draftAnswer?: { value: string; change: (text: string) => void };
   /** A pull-request review's draft: change the finding before posting. Absent once posted, and on a rounds card. */
   onChange?: (next: Finding) => void;
   disabled?: boolean;
@@ -115,7 +117,7 @@ function Editor({ finding, onDone, disabled }: { finding: Finding; onDone: (next
  * the answer after. The answer goes to the session the card is in as the user's message. What is
  * typed here is this box's own until it is sent.
  */
-function Question({ finding, sessionId, cardId, disabled }: { finding: Finding; sessionId: string; cardId: string; disabled: boolean }) {
+function Question({ finding, sessionId, cardId, disabled, draft }: { finding: Finding; sessionId: string; cardId: string; disabled: boolean; draft?: Props['draftAnswer'] }) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   if (!finding.question) return null;
@@ -135,10 +137,10 @@ function Question({ finding, sessionId, cardId, disabled }: { finding: Finding; 
         </div>
       ) : (
         <div className="finding-answer-box">
-          <textarea className="form-control" rows={2} aria-label="Your answer" placeholder="Your answer" value={text} maxLength={ANSWER_MAX} disabled={disabled || sending} onChange={(e) => setText(e.target.value)} />
-          <button type="button" className="secondary-button small" disabled={disabled || sending || !text.trim()} onClick={() => void answer()}>
+          <textarea className="form-control" rows={2} aria-label="Your answer" placeholder="Your answer" value={draft ? draft.value : text} maxLength={ANSWER_MAX} disabled={disabled || sending} onChange={(e) => (draft ? draft.change : setText)(e.target.value)} />
+          {!draft && <button type="button" className="secondary-button small" disabled={disabled || sending || !text.trim()} onClick={() => void answer()}>
             {sending ? 'Sending…' : 'Answer'}
-          </button>
+          </button>}
         </div>
       )}
     </div>
@@ -146,7 +148,7 @@ function Question({ finding, sessionId, cardId, disabled }: { finding: Finding; 
 }
 
 /** The card's own actions on the finding. */
-function Actions({ finding, sessionId, cardId, kind, onChange, onEdit, disabled }: Props & { onEdit: () => void }) {
+function Actions({ finding, sessionId, cardId, kind, onChange, onEdit, disabled, draftAnswer, actionsInFooter }: Props & { onEdit?: () => void }) {
   const [busy, setBusy] = useState(false);
   const run = async (action: 'fix' | 'dismiss') => {
     setBusy(true);
@@ -164,17 +166,36 @@ function Actions({ finding, sessionId, cardId, kind, onChange, onEdit, disabled 
   }
   return (
     <>
-      {finding.fixAsked ? <span className="finding-done-note">Fix asked for</span> : <button type="button" className="link-button" disabled={disabled || busy} onClick={() => void run('fix')}>Ask to fix</button>}
+      {!actionsInFooter && !draftAnswer && (finding.fixAsked ? <span className="finding-done-note">Fix asked for</span> : <button type="button" className="link-button" disabled={disabled || busy} onClick={() => void run('fix')}>Ask to fix</button>)}
       <button type="button" className="link-button" disabled={disabled || busy} onClick={() => void run('dismiss')}>Dismiss</button>
     </>
+  );
+}
+
+export function FindingActionRow(props: Props & { onEdit?: () => void }) {
+  const { finding, number, sessionId, cardId } = props;
+  const asideHere = useAsideHost()?.sessionId === sessionId;
+  if (finding.dismissed) {
+    return <button type="button" className="link-button" disabled={props.disabled} onClick={() => void actOnFinding(sessionId, cardId, finding.id, 'restore')}>Undo dismissal</button>;
+  }
+  return (
+    <div className="finding-foot">
+      {asideHere && !props.readOnly && <AsideStart sessionId={sessionId} at={cardId} asideKey={findingAsideKey(cardId, finding.id)} subject={findingSubject(finding, number)} label={props.actionsInFooter ? 'Start sidebar' : START_FINDING_ASIDE} />}
+      {props.review && (
+        <button type="button" className="link-button finding-open-review" onClick={(e) => props.review!.onExpand && !wantsNewTab(e) ? props.review!.onExpand() : openReview(props.review!.reviewerId, props.review!.at, wantsNewTab(e))}>
+          {props.actionsInFooter ? <>Open review <ExternalLink aria-hidden /></> : (
+            <><ExternalLink aria-hidden /> {props.review.onExpand ? 'Open the review' : 'Open in the review'}</>
+          )}
+        </button>
+      )}
+      {!props.actionsInFooter && !props.readOnly && <span className="finding-actions"><Actions {...props} onEdit={props.onEdit} /></span>}
+    </div>
   );
 }
 
 export const FindingCard = memo(function FindingCard(props: Props) {
   const { finding, number, sessionId, cardId, kind, onChange, disabled = false } = props;
   const [editing, setEditing] = useState(false);
-  // A sidebar opens in the pane column of the page this conversation is on; elsewhere there is none.
-  const asideHere = useAsideHost()?.sessionId === sessionId;
   // Just scrolled to by Show in thread (issue 138): marked for a moment. A boolean per card, so only this one draws again.
   const arrived = useApp((s) => s.findingArrival?.card === cardId && s.findingArrival.finding === finding.id);
   if (finding.dismissed) {
@@ -183,7 +204,7 @@ export const FindingCard = memo(function FindingCard(props: Props) {
       <li className="finding dismissed">
         <span className="finding-brief">{finding.brief}</span>
         <span className="finding-dismissed-note">{kind === 'review' ? 'Excluded from review.' : 'Dismissed.'}</span>
-        {restore && (
+        {!props.actionsInFooter && restore && (
           <button type="button" className="link-button" disabled={disabled} onClick={restore}>
             Undo dismissal
           </button>
@@ -199,39 +220,37 @@ export const FindingCard = memo(function FindingCard(props: Props) {
     );
   }
   const priority = priorityMark(finding.priority);
+  const question = <Question draft={props.draftAnswer} finding={finding} sessionId={sessionId} cardId={cardId} disabled={disabled || props.readOnly === true} />;
   return (
     <li className={`finding${arrived ? ' review-finding-arrival' : ''}`} data-finding={finding.id}>
-      <div className="finding-title">
-        {props.choice && !finding.fixAsked && (
-          <input type="checkbox" className="finding-choice" aria-label={`Ask to fix finding ${number ?? ''}`.trim()} checked={props.choice.chosen} disabled={props.choice.disabled} onChange={props.choice.onToggle} />
-        )}
+      {!props.titleInHeader && <div className="finding-title">
         <span className={`finding-priority ${priority.kind}`} title={`${priority.label} priority`}>
           {priority.label}
         </span>
         <div className="prose finding-brief">
           <Markdown text={finding.brief} sessionId={sessionId} />
         </div>
-      </div>
-      <div className="finding-head">
+      </div>}
+      {!props.titleInHeader && <div className="finding-head">
         <span className="finding-mark">
           {finding.blocking && <span className="finding-blocks">Blocks</span>}
           {number !== undefined && <span className="finding-number">Finding {number}</span>}
           {finding.since !== undefined && <span className="finding-since">Open since round {finding.since}</span>}
           {finding.unstructured && <span className="finding-since" title={finding.unstructured}>Unstructured</span>}
         </span>
-        <span className="finding-actions">
-          {!props.readOnly && <Actions {...props} onEdit={() => setEditing(true)} />}
-        </span>
-      </div>
+      </div>}
+      {kind === 'rounds' && !props.titleInHeader && finding.detail && (
+        <div className="prose finding-problem"><Markdown text={finding.detail} sessionId={sessionId} /></div>
+      )}
       {finding.fix && (
         <div className="finding-fix">
           <div className="finding-fix-label">Suggested fix</div>
           <div className="prose"><Markdown text={finding.fix} sessionId={sessionId} /></div>
         </div>
       )}
-      <Question finding={finding} sessionId={sessionId} cardId={cardId} disabled={disabled || props.readOnly === true} />
-      {finding.detail && (
-        <Fold label="Why this happens" startOpen={finding.blocking}>
+      {!props.titleInHeader && question}
+      {(kind === 'review' || props.titleInHeader) && finding.detail && (
+        <Fold label={props.titleInHeader ? "Technical explanation" : "Why this happens"} startOpen={!props.titleInHeader && finding.blocking}>
           <div className="prose">
             <Markdown text={finding.detail} sessionId={sessionId} />
           </div>
@@ -239,7 +258,7 @@ export const FindingCard = memo(function FindingCard(props: Props) {
       )}
       {finding.refs.map((ref) => (
         <Fold key={refText(ref)} label={
-          <span className="finding-reference" title={refText(ref)}>
+          props.titleInHeader ? <span className="finding-reference">{refText(ref)}</span> : <span className="finding-reference" title={refText(ref)}>
             <span className="finding-reference-file">{refText({ ...ref, path: ref.path.split('/').at(-1)! })}</span>
             {ref.path.includes('/') && <span className="finding-reference-directory">{ref.path.slice(0, ref.path.lastIndexOf('/'))}</span>}
           </span>
@@ -247,18 +266,12 @@ export const FindingCard = memo(function FindingCard(props: Props) {
           <ReviewCommentCode sessionId={sessionId} path={ref.path} line={ref.line} />
         </Fold>
       ))}
+      {props.titleInHeader && question}
       {props.place && <p className="finding-place">{props.place}</p>}
       {props.note && <p className="finding-place">{props.note}</p>}
       {finding.unstructured && <p className="finding-place">{finding.unstructured}</p>}
-      {((asideHere && !props.readOnly) || props.review) && (
-        <div className="finding-foot">
-          {asideHere && !props.readOnly && <AsideStart sessionId={sessionId} at={cardId} asideKey={findingAsideKey(cardId, finding.id)} subject={findingSubject(finding, number)} label={START_FINDING_ASIDE} />}
-          {props.review && (
-            <button type="button" className="link-button" title="Open the reviewer's conversation where this finding was made" onClick={(e) => openReview(props.review!.reviewerId, props.review!.at, wantsNewTab(e))}>
-              <ExternalLink aria-hidden /> Open in the review
-            </button>
-          )}
-        </div>
+      {!props.actionsInFooter && (!props.readOnly || props.review) && (
+        <FindingActionRow {...props} onEdit={() => setEditing(true)} />
       )}
     </li>
   );

@@ -106,6 +106,7 @@ export type MenuAction =
   /** `turn`: the message that started the turn to fork from (TurnFork); absent, the end of the conversation. */
   | { type: 'fork-session'; sessionId: string; turn?: string }
   /** Take one session out of a workstream: only the reference goes. */
+  | { type: 'detach-fold'; sessionId: string; linkId: string }
   | { type: 'remove-from-workstream'; workstreamId: string; sessionId: string }
   /** Autopilot for the session's pull request: on or off, Merge when green, or Watch the target branch's pipeline (docs/designs/pr-autopilot.md). */
   | { type: 'set-autopilot'; sessionId: string; on: boolean; merge?: boolean; watch?: boolean }
@@ -297,6 +298,7 @@ export type MenuTarget =
       kind: 'session';
       sessionId: string;
       running: boolean;
+      foldLinkId?: string;
       groupId: string | null;
       groups: readonly { id: string; name: string }[];
       /** Projects it could move to. */
@@ -529,6 +531,7 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
         ...(target.workstream ? [{ id: 'open-workstream', label: 'Open workstream page', action: { type: 'open-workstream', workstreamId: target.workstream.id } as MenuAction }] : []),
         ...(target.nestedInPinned && target.pinned ? [] : pinItem('session', target.sessionId, target.pinned)),
         ...sessionReadItems(target),
+        ...(target.foldLinkId ? [{ id: 'detach-fold', label: 'Detach from parent', action: { type: 'detach-fold', sessionId: target.sessionId, linkId: target.foldLinkId } as MenuAction }] : []),
         { id: 'rename', label: 'Rename', action: { type: 'rename', kind: 'session', id: target.sessionId }, separatorBefore: true },
         { id: 'tag', label: 'Tag…', action: { type: 'tag-session', sessionId: target.sessionId } },
         // Nowhere to go: the item is dimmed, with no submenu and no reason line (Matt, 2026-11-22).

@@ -82,6 +82,9 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'pins.set': { kind: 'review', id: 'github.com/acme/shop/412', pinned: true },
   'session.start': { projectId: 'p1', text: 'go' },
   'session.report': { reportId: 'r1', fromId: 'c1', toId: 'p1', as: 'parent', text: '[Kestrel] Your delegated session finished.' },
+  'session.fold': { fromId: 'p1', fromTitle: 'Release', toId: 'c1', level: 1, foldId: 'f1' },
+  'session.refold': { parentId: 'p1', childId: 'c1', foldId: 'f1' },
+  'session.detachFold': { childId: 'c1', foldId: 'f1', side: 'child' },
   'session.ask': { fromId: 'p1', fromTitle: 'Release', toId: 'c1', message: 'Add the dark ones too.' },
   'session.note': { fromId: 'p1', fromTitle: 'Release', toId: 'c1', note: 'Use the dark theme.' },
   'session.wait': { fromId: 'p1', fromTitle: 'Release', toId: 'c1', reason: 'the screenshots' },
@@ -134,7 +137,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
 };
 
 /** Every operation only a desktop of the keyring may ask (Matt, 2026-11-27, and onboarding.md 19.6). */
-const DESK_ONLY = ['setup.values', 'setup.values.withdraw', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'session.report', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus'];
+const DESK_ONLY = ['setup.values', 'setup.values.withdraw', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus'];
 
 describe('the operations', () => {
   it('are the ones in the spec, each saying what it maps to', () => {
@@ -188,6 +191,12 @@ describe('the operations', () => {
     const checked = checkRequest({ op, args });
     expect(checked.ok).toBe(false);
     if (!checked.ok) expect(checked.reason).toMatch(reason);
+  });
+
+  it('accepts a comment-only findings reply and rejects malformed comment text', () => {
+    const args = { sessionId: 's1', cardId: 'c1', action: 'fix', findingIds: [], comments: { f1: 'Keep the receipt wording.' } };
+    expect(checkRequest({ op: 'findings.act', args })).toEqual({ ok: true, value: { op: 'findings.act', args } });
+    expect(checkRequest({ op: 'findings.act', args: { ...args, comments: { f1: ' ' } } }).ok).toBe(false);
   });
 
   it('takes findingIds for a fix of several findings, and findingId alone as before', () => {
@@ -302,7 +311,7 @@ describe('session.report: a delegated child\'s report crossing back (worker-node
 });
 
 describe('one session asking another across computers (Matt, 2026-11-29)', () => {
-  it.each(['session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy'] as const)('%s is desk-only, and refused to a phone in plain words', (op) => {
+  it.each(['session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy'] as const)('%s is desk-only, and refused to a phone in plain words', (op) => {
     expect(checkRequestFrom({ op, args: GOOD[op]! }, false)).toEqual({ ok: false, reason: BETWEEN_SESSIONS_FROM_PHONE });
     expect(checkRequestFrom({ op, args: GOOD[op]! }, true)).toMatchObject({ ok: true });
   });

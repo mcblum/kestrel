@@ -6,6 +6,7 @@ import type { SessionCommand } from './shared/commands.ts';
 import type { ChangedFile, ChatMessage } from './model.ts';
 import { SAMPLE_EARLIER_LINKS, SAMPLE_LINKED_SESSION, SAMPLE_SHARED_LINKS, SAMPLE_SHARED_SESSION, sampleLinksOn } from './pull-requests/fake.ts';
 import type { LiveBackgroundTask } from './shared/background-tasks.ts';
+import { checkoutReview } from './seed-findings.ts';
 import { SHOWCASE_MESSAGES } from './seed-showcase.ts';
 import { longConversation } from './seed-long.ts';
 import type { Workspace } from './workspace.ts';
@@ -125,6 +126,20 @@ export async function seedFakeWorkspace(ws: Workspace, paths: Readonly<Record<st
   };
 
   await add({ id: 'showcase', title: 'Everything a conversation can show', agent: 'claude', project: 'platform', state: 'attention', note: 'Needs you · Plan ready', branch: 'feat/showcase' }, { messages: SHOWCASE_MESSAGES });
+  await add({ id: 'checkout-reviewer', title: 'Review checkout pricing', agent: 'codex', project: 'platform', state: 'done', note: 'Review complete' }, {
+    messages: [{ id: 'checkout-verdict', author: 'agent', time: '10:38', text: checkoutReview.summary }],
+  });
+  const checkoutWorktree = paths['checkout-findings'];
+  await add({ id: 'checkout-findings', title: 'Review checkout findings', agent: 'claude', project: 'platform', state: checkoutWorktree ? 'done' : 'attention', note: 'Needs you · Review findings' }, {
+    messages: [
+      { id: 'checkout-round', author: 'agent', time: '10:38', text: '', roundFindings: checkoutReview },
+      { id: 'checkout-end', author: 'agent', time: '10:39', text: '', reviewEnd: { reviewer: checkoutReview.reviewer, reviewerId: checkoutReview.reviewerId, rounds: 2, state: 'open', card: 'checkout-round' } },
+    ],
+  });
+  if (checkoutWorktree) {
+    await ws.attachWorktree('checkout-findings', { path: checkoutWorktree, branch: 'main' });
+    await ws.setDetail('checkout-findings', { agentSessionId: 'scripted-checkout-findings' });
+  }
   // SAMPLE: about 1,000 messages with tool lines and folded approvals, for checking that a long conversation stays fast (seed-long.ts).
   await add({ id: 'long-conversation', title: 'A long conversation (1,000 messages)', agent: 'claude', project: 'platform', state: 'done', note: 'Finished', branch: 'perf/long-conversation' }, { messages: longConversation() });
 

@@ -17,12 +17,19 @@ export const isChildLink = <L extends Pick<Link, 'kind'>>(link: L): link is L & 
 /** The kinds of link made when one session starts another to do work: the task moved to it, or part of it was given to it. */
 export type StartKind = 'handoff' | 'delegate';
 
+/** A fold's stable identity travels in local links and the remote parent's generated links. */
+export function foldIdOf(link: { id?: string }): string | undefined {
+  return /^(?:elsewhere\|)?fold\|([a-zA-Z0-9-]+)$/.exec(link.id ?? '')?.[1];
+}
+
+export const isFoldLink = (link: { id?: string }): boolean => foldIdOf(link) !== undefined;
+
 /**
  * The link by which another session started `id` (handoff or delegate), if one did. Such a session
  * is held to its own folder and is filed under the project it was started in, child or not.
  */
-export const startLinkOf = <L extends Pick<Link, 'childId' | 'kind'>>(id: string, links: readonly L[]): (L & { kind: StartKind }) | undefined =>
-  links.find((l): l is L & { kind: StartKind } => l.childId === id && (l.kind === 'handoff' || l.kind === 'delegate'));
+export const startLinkOf = <L extends Pick<Link, 'childId' | 'kind'> & { id?: string }>(id: string, links: readonly L[]): (L & { kind: StartKind }) | undefined =>
+  links.find((l): l is L & { kind: StartKind } => l.childId === id && !isFoldLink(l) && (l.kind === 'handoff' || l.kind === 'delegate'));
 
 /** How many handoffs in a row led to `id`: the sessions the task passed through to get here. */
 export function handoffChain(id: string, links: readonly Pick<Link, 'parentId' | 'childId' | 'kind'>[]): number {

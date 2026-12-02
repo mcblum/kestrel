@@ -29,6 +29,7 @@ export interface DuringTurn {
   change: QueuedChange;
   /** The change differs from the session's settings, so only a new turn can take it. */
   changesSettings: boolean;
+  byKestrel?: boolean;
   attachments: readonly Attachment[];
 }
 
@@ -41,7 +42,7 @@ const canTake = (rec: Live): boolean => rec.launching === null && typeof rec.han
  */
 export async function sendDuringTurn(host: MidTurnHost, sessionId: string, rec: Live, msg: DuringTurn): Promise<'delivered' | 'queued'> {
   const why = holdWhy({ cardPending: rec.pendingInput.size > 0, changesSettings: msg.changesSettings, slashCommand: isSlashCommand(msg.text), heldBefore: hasUserMessages(rec.queue), canTake: canTake(rec) });
-  const item: QueuedMessage = { id: `user-${randomUUID()}`, text: msg.text, ...(msg.changesSettings ? { change: msg.change } : {}), ...(msg.attachments.length ? { attachments: msg.attachments } : {}) };
+  const item: QueuedMessage = { id: `user-${randomUUID()}`, text: msg.text, ...(msg.byKestrel ? { byKestrel: true } : {}), ...(msg.changesSettings ? { change: msg.change } : {}), ...(msg.attachments.length ? { attachments: msg.attachments } : {}) };
   if (!why && (await deliver(host, sessionId, rec, item))) return 'delivered';
   host.setQueue(sessionId, rec, enqueue(rec.queue, { ...item, why: why ?? 'busy' }));
   return 'queued';
@@ -56,7 +57,7 @@ async function deliver(host: MidTurnHost, sessionId: string, rec: Live, item: Qu
   if (!taken) return false;
   rec.midTurn = [...rec.midTurn, item];
   if (item.from?.kind === 'note') host.apply(sessionId, rec, { type: 'note', id: item.id, from: item.from, midTurn: true });
-  else host.apply(sessionId, rec, { type: 'user', id: item.id, text: item.text, ...(item.attachments?.length ? { attachments: item.attachments } : {}), midTurn: true });
+  else host.apply(sessionId, rec, { type: 'user', id: item.id, text: item.text, ...(item.byKestrel ? { composed: true } : {}), ...(item.attachments?.length ? { attachments: item.attachments } : {}), midTurn: true });
   return true;
 }
 

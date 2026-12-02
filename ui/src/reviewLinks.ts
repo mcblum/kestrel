@@ -77,7 +77,7 @@ export const reviewEndActions = {
     putAwayCard(reviewEndMark(cardId, end));
     if (!(await endAction(sessionId, cardId, 'close'))) return bringBackCard(reviewEndMark(cardId, end));
     settleMark(sessionId, cardId, reviewEndMark(cardId, end));
-    toasts.show('Review findings put away. They stay on the round cards.', () => void reviewEndActions.reopen(sessionId, cardId, end));
+    toasts.show('Review findings minimized.', () => void reviewEndActions.reopen(sessionId, cardId, end));
   },
   /** Bring the card back above the message box. */
   reopen: (sessionId: string, cardId: string, end: ReviewEnd) => {

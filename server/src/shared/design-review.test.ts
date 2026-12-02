@@ -73,6 +73,7 @@ describe('the screens of a card', () => {
   });
 
   it('reads the appearance from a caption when the name does not say', () => {
+    expect(screensOf([shot('menu-light.png', 'Sidebar account menu · light')])[0]?.name).toBe('Sidebar account menu');
     expect(screensOf([shot('a.png', 'Checkout, dark')]).map((s) => s.variants[0]!.label)).toEqual(['Dark']);
   });
 });

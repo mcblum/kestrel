@@ -123,6 +123,7 @@ export interface Persistence {
   rememberAgentSessionId(id: string): Promise<void>;
 
   listLinks(): Promise<Link[]>;
+  deleteLink(id: string): Promise<void>;
   insertLink(link: Link): Promise<void>;
 
   /** Every session's tags, each session's in the order they were added. A deleted session's go with it. */
@@ -162,6 +163,7 @@ export interface Persistence {
 
   /** Small named values (UI state). Stored as text; the caller owns the format. */
   getSetting(key: string): Promise<string | null>;
+  deleteSetting(key: string): Promise<void>;
   putSetting(key: string, value: string): Promise<void>;
 
   getDetail(sessionId: string): Promise<StoredDetail | null>;
@@ -263,6 +265,7 @@ export interface LocalDriver {
   listAgentSessionIds(): string[];
   rememberAgentSessionId(id: string): void;
   listLinks(): Link[];
+  deleteLink(id: string): void;
   insertLink(link: Link): void;
   listTags(): TagRow[];
   tagsOf(sessionId: string): string[];
@@ -281,6 +284,7 @@ export interface LocalDriver {
   setPinOrder(order: readonly PinRef[]): void;
   deletePin(kind: PinKind, id: string): boolean;
   getSetting(key: string): string | null;
+  deleteSetting(key: string): void;
   putSetting(key: string, value: string): void;
   getDetail(sessionId: string): StoredDetail | null;
   putDetail(sessionId: string, detail: StoredDetail): void;

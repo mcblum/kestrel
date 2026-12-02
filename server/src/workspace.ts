@@ -4,7 +4,7 @@
 // workspace-records.ts, and the settings-backed parts (archive, project setup) in workspace-settings.ts.
 import { Background } from './background/registry.ts';
 import type { FiledBefore } from './shared/import-runs.ts';
-import { archiveSessions, pruneArchived, setArchived, type ArchiveKind } from './shared/archive.ts';
+import { archiveSessions, pruneArchived, sessionHidden, setArchived, type ArchiveKind } from './shared/archive.ts';
 import { archivedWithOf } from './shared/account-archive.ts';
 import { withArchiveRefusals } from './shared/archive-refusal.ts';
 import { fileRefusal } from './shared/imported-sessions.ts';
@@ -17,20 +17,21 @@ import { isPermutation, pinKey, storedPinOrder, visiblePins, type PinRef } from 
 import { asPinsState, samePins, type PinsState } from './shared/account-pins.ts';
 import { DelegationLimitsPrefs, limitMessage } from './limits.ts';
 import { ReviewRoundsPrefs } from './review-rounds.ts';
-import { handoffChain, subtreeIds } from './tree.ts';
+import { depthOf, isFoldLink, handoffChain, subtreeIds } from './tree.ts';
 
 /** How many times in a row a task may be handed from session to session before it has to be done where it is. */
 export const MAX_HANDOFFS_IN_A_ROW = 5;
 import { worktreeRepo } from './worktree-repo.ts';
 import { fitsGroup, joinRefusal, moveGroupRefusal } from './shared/project-groups.ts';
 import { visibleWaits } from './shared/waits.ts';
-import { afterUserMessage, archiveRefusal, removeRefusal, childGroupId, delegateWorkstream, earlierDelegates, shownWorkstreams, visibleWorkstreams, workstreamName, workstreamObjective, workstreamOf } from './shared/workstreams.ts';
+import { isOpenWork, afterUserMessage, archiveRefusal, removeRefusal, childGroupId, delegateWorkstream, earlierDelegates, shownWorkstreams, visibleWorkstreams, workstreamName, workstreamObjective, workstreamOf } from './shared/workstreams.ts';
 import { nameTakenBy, projectRecord, type NewProject } from './project-record.ts';
 import { Refused } from './refused.ts';
 import { SeenStore } from './seen.ts';
 import { AccountReplica, machineCards } from './account-replica.ts';
+import { remoteLinks } from './shared/account-workstreams.ts';
 import { withRemote } from './account-view.ts';
-import { limitsOver, parentLinks, waitsElsewhere, withChild, withChildrenElsewhere, withoutChild, type ChildElsewhere, type ElsewhereRecord } from './shared/delegate-elsewhere.ts';
+import { holdFoldRelease, limitsOver, parentLinks, withParent, withoutParent, waitsElsewhere, withChild, withChildrenElsewhere, withoutChild, type ParentElsewhere, type ChildElsewhere, type ElsewhereRecord } from './shared/delegate-elsewhere.ts';
 import { AccountProjects, heldProjects } from './account-projects.ts';
 import { AccountOffers } from './account-offers.ts';
 import { ArrangementStore } from './arrangement-store.ts';
@@ -188,11 +189,20 @@ export class Workspace {
     if (this.viewCache) return Promise.resolve(this.viewCache);
     if (this.viewLoading) return this.viewLoading;
     const version = this.version;
-    const load = Promise.all([this.state(), this.db.listAccountSessions(), this.db.listAccountRecords(), this.arrangement.book()]).then(async ([state, heads, records, arranged]) => {
+    const load = Promise.all([this.state(), this.db.listAccountSessions(), this.db.listAccountRecords(), this.arrangement.book(), this.elsewhere()]).then(async ([state, heads, records, arranged, elsewhere]) => {
       const projects = heldProjects(records).map((h) => h.project);
       const keys = heads.length > 0 || projects.length > 0 ? new Map(await Promise.all(state.projects.map(async (p) => [p.id, await this.repos.ofProject(p)] as const))) : new Map<string, string[]>();
       // An archive the account asked for and a session's computer set back carries why, on every device (issue 123).
-      const view = withArchiveRefusals(await this.withViewPins(withRemote(state, heads, machineCards(records), keys, projects, arranged), state), arranged);
+      // The two owners already confirmed this fold. A replica head may still show the preceding relationship.
+      const ownIds = new Set([...state.sessions, ...state.archived.sessions].map((s) => s.id));
+      const folds = new Map(elsewhere.children.filter((c) => c.foldId).map((c) => [c.childId, c]));
+      const currentHeads = heads.map((head) => {
+        const fold = folds.get(head.id);
+        if (fold && fold.machine.id === head.runsOn) return { ...head, link: { parentId: fold.parentId, kind: 'delegate' as const, foldId: fold.foldId } };
+        if (head.link?.foldId && ownIds.has(head.link.parentId)) return { ...head, link: undefined };
+        return head;
+      });
+      const view = withArchiveRefusals(await this.withViewPins(withRemote(state, currentHeads, machineCards(records), keys, projects, arranged), state), arranged);
       if (version === this.version) this.viewCache = view;
       if (this.viewLoading === load) this.viewLoading = null;
       return view;
@@ -1162,14 +1172,23 @@ export class Workspace {
    * another project. `projectId` is the project as this computer lists it (an away project's id when only other
    * computers have it). The limits are checked across computers first.
    */
-  async delegateElsewhere(orchestratorId: string, children: readonly (Omit<ChildElsewhere, 'parentId' | 'workstreamId'> & { projectId: string })[], named: { name?: string; objective?: string } = {}): Promise<{ workstream: Workstream | null; created: boolean }> {
+  async delegateElsewhere(orchestratorId: string, children: readonly (Omit<ChildElsewhere, 'parentId' | 'workstreamId'> & { projectId: string })[], named: { name?: string; objective?: string } = {}, foldSize?: { live: number; height: number }): Promise<{ workstream: Workstream | null; created: boolean }> {
     const limits = await this.limits.current();
     const result = await this.db.transaction(async (tx) => {
       const [stored, storedLinks, workstreams] = await Promise.all([tx.listSessions(), tx.listLinks(), tx.listWorkstreams()]);
       const orchestrator = stored.find((s) => s.id === orchestratorId);
       if (!orchestrator) throw new Refused(`No such session: ${orchestratorId}`);
       const { sessions, links } = await this.acrossComputers(tx, stored, storedLinks);
-      checkLimits(limits, orchestratorId, children.length, sessions, links);
+      const folded = children.find((c) => c.foldId);
+      if (folded) {
+        const existing = (await settings.readElsewhere(tx)).children.find((c) => c.childId === folded.childId);
+        if (existing) {
+          if (existing.foldId === folded.foldId && existing.parentId === orchestratorId) return { workstream: workstreams.find((w) => w.id === existing.workstreamId) ?? null, created: false };
+          throw new Refused('This session already has a parent.');
+        }
+      }
+      checkLimits(limits, orchestratorId, foldSize?.live ?? children.length, sessions, links);
+      if (folded && (subtreeIds(folded.childId, links).includes(orchestratorId) || depthOf(orchestratorId, links) + 1 + (foldSize?.height ?? 0) > limits.maxDepth)) throw new Refused('The fold would create a cycle or exceed the tree depth limit.');
       // The workstream tables hold this computer's sessions only (their rows point at sessions here): a child on another
       // computer joins it by its record, and `state()` draws it in.
       let record = await settings.readElsewhere(tx);
@@ -1240,6 +1259,142 @@ export class Workspace {
     });
     this.changed();
     return result;
+  }
+
+  /** When folding, count existing branches beyond the first remote child as well as the sessions here. */
+  private async foldTree(tx: Persistence, stored: Session[], links: Link[]) {
+    const [heads, across] = await Promise.all([tx.listAccountSessions(), this.acrossComputers(tx, stored, links)]);
+    const own = new Set(stored.map((s) => s.id));
+    const known = new Map(across.links.map((link) => [link.childId, link]));
+    for (const link of remoteLinks(heads, own)) {
+      const existing = known.get(link.childId);
+      // A delegated start can carry an anonymous ancestor just for its depth. Prefer its published ancestry.
+      if ((!existing && !own.has(link.parentId)) || existing?.parentId.startsWith('elsewhere|up|')) known.set(link.childId, link);
+    }
+    const sessions = new Map<string, Pick<Session, 'id' | 'state'>>(heads.map((s) => [s.id, s]));
+    for (const session of across.sessions) sessions.set(session.id, session);
+    return { links: [...known.values()], sessions: [...sessions.values()] };
+  }
+
+  async acceptRemoteFold(parent: ParentElsewhere & { foldId: string }): Promise<{ foldId: string; live: number; height: number }> {
+    const limits = await this.limits.current();
+    const result = await this.db.transaction(async (tx) => {
+      const record = await settings.readElsewhere(tx);
+      const existing = record.parents.find((p) => p.childId === parent.childId);
+      const retry = existing?.foldId && existing.machine.id === parent.machine.id && existing.parentId === parent.parentId;
+      const [stored, links, streams] = await Promise.all([tx.listSessions(), tx.listLinks(), tx.listWorkstreams()]);
+      const target = stored.find((s) => s.id === parent.childId);
+      if (!target || target.aside || (existing && !retry) || links.some((l) => l.childId === parent.childId)) throw new Refused('Choose an independent session.');
+      if (sessionHidden({ ...target, projectId: target.landedIn ?? target.startedIn }, await settings.readArchived(tx))) throw new Refused('The session was archived before the fold completed.');
+      if (workstreamOf(streams, parent.childId)) throw new Refused('This session belongs to another workstream.');
+      const across = await this.foldTree(tx, stored, links);
+      const subtree = subtreeIds(parent.childId, across.links);
+      if (record.expects.some((e) => e.as === 'fold' && subtree.includes(e.whoId))) throw new Refused('A session in this tree is folding another session. Try again when that finishes.');
+      if (subtree.includes(parent.parentId)) throw new Refused('Folding would create a cycle.');
+      const height = Math.max(...subtree.map((id) => depthOf(id, across.links))) - depthOf(parent.childId, across.links);
+      const live = across.sessions.filter((s) => subtree.includes(s.id) && isOpenWork(s)).length;
+      if (parent.depth + 1 + height > limits.maxDepth) throw new Refused(limitMessage.tooDeep(limits));
+      if (!retry) await settings.saveElsewhere(tx, withParent(record, parent));
+      return { foldId: existing?.foldId ?? parent.foldId, live, height };
+    });
+    this.changed();
+    return result;
+  }
+
+  private async recentDetaches(tx: Persistence): Promise<{ parentId: string; childId: string; foldId: string; at: number }[]> {
+    const stored = await tx.getSetting('recent-session-detaches');
+    return stored ? JSON.parse(stored).filter((r: { at: number }) => r.at >= this.clock() - 5 * 60_000) : [];
+  }
+
+  private async rememberDetach(tx: Persistence, parentId: string, childId: string, foldId: string): Promise<void> {
+    const recent = (await this.recentDetaches(tx)).filter((r) => r.childId !== childId);
+    await tx.putSetting('recent-session-detaches', JSON.stringify([...recent.slice(-127), { parentId, childId, foldId, at: this.clock() }]));
+  }
+
+  async checkDetached(parentId: string, childId: string, foldId: string): Promise<void> {
+    if (!(await this.recentDetaches(this.db)).some((r) => r.parentId === parentId && r.childId === childId && r.foldId === foldId)) throw new Refused('This detach can no longer be undone.');
+  }
+
+  async releaseRemoteFold(childId: string, foldId: string, side: 'parent' | 'child', device?: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const record = await settings.readElsewhere(tx);
+      const relation = (side === 'parent' ? record.children : record.parents).find((r) => r.childId === childId);
+      if (!relation) {
+        // A fold can be detached on the child after its acknowledgement was lost.
+        if (side === 'parent' && device) {
+          const expects = record.expects.filter((e) => !(e.as === 'fold' && e.targetId === childId && e.machine.id === device));
+          if (expects.length !== record.expects.length) await settings.saveElsewhere(tx, { ...record, expects });
+        }
+        return;
+      }
+      if (relation.foldId !== foldId || (device && device !== relation.machine.id)) throw new Refused('This fold no longer matches.');
+      const next = side === 'parent' ? withoutChild(record, childId) : withoutParent(record, childId);
+      // An incoming acknowledgement ends here. A user's local detach also owes the other owner a release.
+      await settings.saveElsewhere(tx, device ? next : holdFoldRelease(next, { machine: relation.machine.id, childId, foldId, side: side === 'parent' ? 'child' : 'parent' }));
+      if (side === 'parent') {
+        await this.rememberDetach(tx, relation.parentId, childId, foldId);
+        await tx.deleteSetting('fold|' + foldId);
+      }
+    });
+    this.changed();
+  }
+
+  async foldSession(parentId: string, childId: string): Promise<void> {
+    const limits = await this.limits.current();
+    await this.db.transaction(async (tx) => {
+      const [stored, storedLinks, streams] = await Promise.all([tx.listSessions(), tx.listLinks(), tx.listWorkstreams()]);
+      const parent = stored.find((s) => s.id === parentId);
+      const child = stored.find((s) => s.id === childId);
+      if (!parent || !child || parent.aside || child.aside) throw new Refused('Choose two existing sessions.');
+      const archived = await settings.readArchived(tx);
+      if ([parent, child].some((s) => sessionHidden({ ...s, projectId: s.landedIn ?? s.startedIn }, archived))) throw new Refused('A session was archived before the fold completed.');
+      const { sessions, links } = await this.foldTree(tx, stored, storedLinks);
+      if (links.some((l) => l.childId === childId)) throw new Refused('This session already has a parent.');
+      const below = subtreeIds(childId, links);
+      const record = await settings.readElsewhere(tx);
+      if (record.expects.some((e) => e.as === 'fold' && below.includes(e.whoId))) throw new Refused('A session in this tree is folding another session. Try again when that finishes.');
+      if (below.includes(parentId)) throw new Refused('Folding would create a cycle.');
+      const current = workstreamOf(streams, parentId);
+      const prior = workstreamOf(streams, childId);
+      if (prior && prior.id !== current?.id) throw new Refused('This session belongs to another workstream.');
+      const link: Link = { id: 'fold|' + randomUUID(), childId, parentId, kind: 'delegate' };
+      const joined = [...links, link];
+      if (below.some((id) => depthOf(id, joined) > limits.maxDepth)) throw new Refused(limitMessage.tooDeep(limits));
+      checkLive(limits, parentId, 0, sessions, joined);
+      const plan = delegateWorkstream(parent, [child.landedIn ?? child.startedIn ?? ''], current);
+      if (plan === 'create') {
+        const id = randomUUID();
+        const earlier = earlierDelegates(parentId, storedLinks, streams);
+        await tx.insertWorkstream({ id, name: workstreamName(parent.title) || 'Workstream', objective: '', createdAt: this.clock(), status: 'active', archivedAt: null, sessionIds: [parentId, ...earlier, childId] });
+        await tx.putSetting(link.id, JSON.stringify({ id }));
+      } else if (current && !prior) {
+        await tx.setWorkstreamSessions(current.id, [...current.sessionIds, childId]);
+        await tx.putSetting(link.id, JSON.stringify({ id: current.id }));
+      }
+      await tx.insertLink(link);
+    });
+    this.changed();
+  }
+
+  async detachFold(childId: string, linkId: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const link = (await tx.listLinks()).find((l) => l.childId === childId && l.id === linkId && isFoldLink(l));
+      if (!link) throw new Refused('This fold is no longer present.');
+      const raw = await tx.getSetting(link.id);
+      if (raw) {
+        const membership = JSON.parse(raw) as { id: string };
+        const stream = (await tx.listWorkstreams()).find((w) => w.id === membership.id);
+        if (stream && stream.sessionIds.includes(childId)) {
+          await tx.deleteWaitsOf(childId);
+          const remaining = stream.sessionIds.filter((id) => id !== childId);
+          await tx.setWorkstreamSessions(stream.id, remaining);
+        }
+        await tx.deleteSetting(link.id);
+      }
+      await this.rememberDetach(tx, link.parentId, childId, link.id.slice('fold|'.length));
+      await tx.deleteLink(link.id);
+    });
+    this.changed();
   }
 
   // ---- workstreams -----------------------------------------------------------------------

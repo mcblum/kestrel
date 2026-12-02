@@ -68,11 +68,19 @@ export const FINDING_IDS_MAX = 50;
  * only, `findingIds`, 1 to FINDING_IDS_MAX of them, asked for in one message (Matt, 2026-11-29: the agent gets one
  * message naming every finding the user asked to be fixed). Each id's shape is the caller's to check.
  */
-export function findingTargetsProblem(action: FindingAction, findingId: unknown, findingIds: unknown): string | null {
+export function validFindingAnswers(value: unknown): value is Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const entries = Object.entries(value);
+  return entries.length <= FINDING_IDS_MAX && entries.every(([, answer]) => typeof answer === 'string' && answer.trim() && answer.length <= ANSWER_MAX);
+}
+
+export function findingTargetsProblem(action: FindingAction, findingId: unknown, findingIds: unknown, answers?: unknown, comments?: unknown): string | null {
+  if (comments !== undefined && (!validFindingAnswers(comments) || findingIds === undefined)) return 'Provide comments with a batch of findings.';
+  if (answers !== undefined && (!validFindingAnswers(answers) || findingIds === undefined)) return 'Provide answers with a batch of findings.';
   if (findingIds === undefined) return findingId === undefined ? 'Name the finding with findingId.' : null;
   if (findingId !== undefined) return 'Name one finding with findingId, or several with findingIds, not both.';
   if (action !== 'fix') return 'Only a fix can name several findings: name one with findingId.';
-  if (!Array.isArray(findingIds) || findingIds.length === 0 || findingIds.length > FINDING_IDS_MAX) return `findingIds must name 1 to ${FINDING_IDS_MAX} findings.`;
+  if (!Array.isArray(findingIds) || (findingIds.length === 0 && !Object.keys(answers ?? {}).length && !Object.keys(comments ?? {}).length) || findingIds.length > FINDING_IDS_MAX) return `findingIds must name 1 to ${FINDING_IDS_MAX} findings.`;
   return null;
 }
 export const FINDINGS_MAX = 50;

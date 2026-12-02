@@ -49,6 +49,11 @@ export interface ReplyOptions {
   agent?: Agent;
 }
 
+/** A reply written by the user, including a note sent back from a design card. */
+export function isUserReply(opts: ReplyOptions): boolean {
+  return !opts.notice && !opts.fromAgent && !opts.autopilot;
+}
+
 /**
  * An imported claude.ai chat takes no turn of its own (design section 8): the user's first message starts a
  * new session carrying it on, and anything sent after it went on is refused, naming where it went on.
@@ -117,7 +122,7 @@ export async function reply(host: TurnHost, sessionId: string, text: string, ask
   if (typedByUser && !sameSettings({ ...rec.settings, ...definedChange({ model: change.model, effort: change.effort, fast: change.fast }) }, rec.settings)) rec.modelChosen = true;
   // Continuing the conversation resumes the effort: a message the user typed brings an archived
   // workstream back to the sidebar, and makes a complete one active (shared/workstreams.ts).
-  if (typedByUser && (await host.workspace.resumeWorkstreamOf(sessionId))) host.apply(sessionId, rec, { type: 'notice', id: `notice-${randomUUID()}`, text: RESTORED_NOTICE, level: 'info' });
+  if (isUserReply(opts) && (await host.workspace.resumeWorkstreamOf(sessionId))) host.apply(sessionId, rec, { type: 'notice', id: `notice-${randomUUID()}`, text: RESTORED_NOTICE, level: 'info' });
   if (isWorking(rec)) {
     if (opts.notice) throw new Refused('The agent is still working. Wait for it to finish, or stop it first.');
     const attachments = host.attachments.claim(sessionId, opts.draft);
@@ -127,7 +132,7 @@ export async function reply(host: TurnHost, sessionId: string, text: string, ask
       const requested = definedChange(change);
       const changesSettings = !sameSettings({ ...rec.settings, ...requested }, rec.settings)
         || !sameSettings({ ...nextSettings, ...requested }, nextSettings);
-      return sendDuringTurn(host.midTurn, sessionId, rec, { text: trimmed, change, changesSettings, attachments });
+      return sendDuringTurn(host.midTurn, sessionId, rec, { text: trimmed, change, changesSettings, attachments, byKestrel: opts.autopilot });
     }
     host.setQueue(sessionId, rec, enqueue(rec.queue, { id: `queued-${randomUUID()}`, text: trimmed, change, attachments, fromAgent: true, ...(opts.from ? { from: opts.from } : {}) }));
     return 'queued';

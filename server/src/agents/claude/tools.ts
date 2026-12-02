@@ -164,6 +164,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
         },
         (args) => guarded(() => host.archiveSession(args)),
       ),
+      tool('fold_session', 'Ask the user to bring an independent session under this session. Its future reports come here.', { session: z.string().describe('ID of the independent session.') }, (args) => guarded(() => host.foldSession(args))),
       tool(
         'stop_session',
         'Stop the running turn of a session you started (delegate, handoff, spawn by link) or one in a workstream you lead, here or on another computer of the account, as the user\'s Stop button does: say why in a few words, which the user reads in that session. Its conversation and worktree stay; send it work with ask_session to carry on. The sessions under it keep running. Any other session is refused (tell the user; they can stop it), and so is one that is not running a turn.',

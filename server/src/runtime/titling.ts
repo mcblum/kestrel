@@ -84,7 +84,7 @@ export class Titler {
   }
 
   private launch(job: TitleJob): Promise<void> | null {
-    if (this.providers.length === 0 || titleIsEnough(job.provisional, job.prompt)) return null;
+    if (!this.providers.some((provider) => provider.title) || titleIsEnough(job.provisional, job.prompt)) return null;
     const work = this.track(this.run(job));
     this.running.set(job.sessionId, work);
     void work.finally(() => this.running.get(job.sessionId) === work && this.running.delete(job.sessionId));
@@ -102,7 +102,8 @@ export class Titler {
     const failures: string[] = [];
     try {
       for (const provider of providersFor(this.providers, agent)) {
-        const reply = await this.ask(provider, prompt, failures);
+        if (!provider.title) continue;
+        const reply = await this.ask(provider.name, provider.title, prompt, failures);
         if (reply === null) continue;
         if (reply.tags.length) this.track(this.onTags(sessionId, reply.tags).catch((error) => this.log(`tag candidates for session ${sessionId}: ${message(error)}`)));
         if (reply.title !== provisional) await this.workspace.retitleSession(sessionId, provisional, reply.title);
@@ -115,17 +116,17 @@ export class Titler {
   }
 
   /** One provider's cleaned title and tag candidates, or null (with the reason added to `failures`). */
-  private async ask(provider: TitleProvider, prompt: string, failures: string[]): Promise<(TitleReply & { title: string }) | null> {
+  private async ask(name: string, title: NonNullable<TitleProvider['title']>, prompt: string, failures: string[]): Promise<(TitleReply & { title: string }) | null> {
     try {
-      const raw = await provider.title(prompt, mostUsedTags((await this.workspace.state()).sessions));
+      const raw = await title(prompt, mostUsedTags((await this.workspace.state()).sessions));
       const reply = raw === null ? null : parseTitleReply(raw);
       if (reply?.title == null) {
-        failures.push(`${provider.name}: ${raw === null ? 'no reply' : 'unusable reply'}`);
+        failures.push(`${name}: ${raw === null ? 'no reply' : 'unusable reply'}`);
         return null;
       }
       return { title: reply.title, tags: reply.tags };
     } catch (error) {
-      failures.push(`${provider.name}: ${message(error)}`);
+      failures.push(`${name}: ${message(error)}`);
       return null;
     }
   }

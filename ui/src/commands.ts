@@ -343,6 +343,9 @@ export async function runMenuAction(action: MenuAction, newTab = false): Promise
       if (output) await navigator.clipboard.writeText(output.text).catch(() => undefined);
       return;
     }
+    case 'detach-fold':
+      await actions.detachFold(action.sessionId, action.linkId);
+      return;
     case 'remove-from-workstream':
       await actions.removeFromWorkstream(action.workstreamId, action.sessionId);
       return;

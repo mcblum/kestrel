@@ -213,7 +213,8 @@ export function screensOf(shots: readonly DesignShot[]): DesignScreen[] {
       found.variants = [...found.variants, { label: scheme!, shot }].sort((a, b) => (a.label === 'Light' ? -1 : b.label === 'Light' ? 1 : 0));
       continue;
     }
-    const screen: DesignScreen = { name: shot.caption?.trim() || titled(scheme ? shot.name.replace(SCHEME, '') : shot.name), variants: [{ label: scheme ?? 'As drawn', shot }] };
+    const caption = shot.caption?.trim().replace(/\s*[·,|–—-]\s*(?:light|dark)\s*$/i, '').trim();
+    const screen: DesignScreen = { name: caption || titled(scheme ? shot.name.replace(SCHEME, '') : shot.name), variants: [{ label: scheme ?? 'As drawn', shot }] };
     screens.push(screen);
     if (scheme) byName.set(key, screen);
   }

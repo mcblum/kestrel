@@ -446,7 +446,7 @@ export class ElsewhereDelegation {
     if (own.has(toId)) return null;
     const record = await this.ws.elsewhere();
     const parent = record.parents.find((p) => p.childId === fromId && p.parentId === toId);
-    if (parent) return { sessionId: toId, title: parent.parentTitle, machine: parent.machine, as };
+    if (parent) return { sessionId: toId, title: parent.parentTitle, machine: parent.machine, as, ...(parent.foldId ? { folded: true } : {}) };
     const listener = record.listeners.find((l) => l.targetId === fromId && l.whoId === toId) ?? null;
     if (listener) return { sessionId: toId, title: listener.whoTitle, machine: listener.machine, as };
     return null;
@@ -506,7 +506,7 @@ export class ElsewhereDelegation {
    * awaited by the turn: it is held until delivered.
    */
   async reportTo(session: Session, to: ReportTo, text: string, design: readonly DesignResult[] = [], record = false, reportBody?: ReportBody): Promise<void> {
-    const branch = to.as !== 'parent' ? null : await childBranch(session.worktreeDiscarded ? null : session.worktreePath, session.branch, (worktree, b) => this.pushChild(session, worktree, b)).catch(() => null);
+    const branch = to.as !== 'parent' || to.folded ? null : await childBranch(session.worktreeDiscarded ? null : session.worktreePath, session.branch, (worktree, b) => this.pushChild(session, worktree, b)).catch(() => null);
     const line = branch ? branchLine(branch.branch, branch.sha, branch.made && !branch.failed, branch.failed) : null;
     await this.rt.elsewhereReports.send(session.id, to, line ? `${text}\n${line}` : text, design, record && !branch?.failed, reportBody);
   }

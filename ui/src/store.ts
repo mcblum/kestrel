@@ -1,3 +1,4 @@
+import { buildTree, foldIdOf } from '@kestrel/server/tree';
 // Client state. One store (Zustand), read through selectors so a component re-renders only when the
 // slice it uses changes. The server is the source of truth: it pushes the whole derived
 // workspace on change, and unchanged objects keep their identity here (structural sharing),
@@ -1108,8 +1109,31 @@ export const actions = {
   renameWorkstream: (id: string, name: string): Promise<unknown> => act(() => call(`/api/workstreams/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) })),
   /** Say what a workstream is for; an empty objective clears it. */
   setWorkstreamObjective: (id: string, objective: string) => act(() => call(`/api/workstreams/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ objective }) })),
-  /** Take a session out of a workstream. Only the reference goes; the session stays where it is filed. */
-  /** Take a session out of a workstream, said in a toast whose Undo puts it back at the place it had. */
+  detachFold: (sessionId: string, linkId: string) => act(async () => {
+    const ws = current().workspace;
+    const link = ws?.links.find((l) => l.id === linkId && l.childId === sessionId);
+    if (!ws || !link) return;
+    const path = `/api/folds/${encodeURIComponent(sessionId)}`;
+    const detached = call<{ parentId: string; parentMachine?: string }>(`${path}/${encodeURIComponent(linkId)}`, { method: 'DELETE' });
+    const child = current().sessionsById.get(sessionId);
+    const parent = current().sessionsById.get(link.parentId);
+    const toast = toasts.show(`Detached ${quoted(child?.title, 'the session')} from ${quoted(parent?.title, 'its parent')}`, () => act(async () => {
+      const receipt = await detached;
+      await call(path, { method: 'POST', body: JSON.stringify({ ...receipt, foldId: foldIdOf(link) }) });
+    }));
+    const links = ws.links.filter((l) => l !== link);
+    const group = child?.groupId ?? null;
+    const trees = { ...ws.trees, [group ?? 'ungrouped']: buildTree(ws.sessions.filter((s) => !s.aside && s.groupId === group).map((s) => s.id), links) };
+    set({ workspace: { ...ws, links, trees } });
+    try {
+      await detached;
+    } catch (error) {
+      toasts.dismiss(toast);
+      if (current().workspace?.links === links) set({ workspace: { ...current().workspace!, links: ws.links, trees: ws.trees } });
+      throw error;
+    }
+  }),
+  /** Take a session out of a workstream, with Undo in the toast. */
   removeFromWorkstream: (id: string, sessionId: string): Promise<unknown> => {
     const title = current().sessionsById.get(sessionId)?.title;
     const name = current().workspace?.workstreams.find((w) => w.id === id)?.name;

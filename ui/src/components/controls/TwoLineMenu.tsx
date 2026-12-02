@@ -11,7 +11,7 @@ export interface MenuChoice {
   key: string;
   name: string;
   /** The second line; absent for a one-line choice. */
-  detail?: string;
+  detail?: ReactNode;
   /** A tick when true; left undefined for an action (Remove, Create) that is not one of the choices. */
   checked?: boolean;
   /** Drawn in place of the tick: an action's own picture. */

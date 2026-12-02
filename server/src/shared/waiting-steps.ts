@@ -4,7 +4,7 @@
 // the card shows in, so it can be taken up again after a restart by making the same call again. Pure.
 
 /** The Kestrel tools whose call waits on one of Kestrel's own cards. */
-export const STEP_TOOLS = ['handoff', 'delegate', 'spawn', 'ask_session', 'move_to_project', 'start_review', 'add_project'] as const;
+export const STEP_TOOLS = ['handoff', 'delegate', 'spawn', 'fold_session', 'ask_session', 'move_to_project', 'start_review', 'add_project'] as const;
 export type StepTool = (typeof STEP_TOOLS)[number];
 
 export const isStepTool = (tool: string): tool is StepTool => (STEP_TOOLS as readonly string[]).includes(tool);

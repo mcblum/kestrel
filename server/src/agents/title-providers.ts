@@ -1,12 +1,7 @@
-// Who can write Kestrel's own short texts: a session's title, and a pull request's title and summary
-// ("Create PR → Generated"). Neither depends on the session's adapter: a user with OpenAI and no
-// Claude still gets them from Codex. The provider matching the session's agent is asked first, then
-// the rest (runtime/titling.ts, pull-requests/generate.ts). Titles use a small fast model; a pull
-// request's text uses the session's own model when it is asked of the session's agent. Which
-// providers exist is chosen once, when the server starts (index.ts).
+// Automatic session titles require a tool-free provider. Codex can still write an explicitly requested PR summary.
 import type { Agent } from '../model.ts';
 import { claudePullRequestText, claudeTitle } from './claude/title.ts';
-import { codexPullRequestText, codexTitle } from './codex/title.ts';
+import { codexPullRequestText } from './codex/title.ts';
 import { scriptedTitle } from './scripted.ts';
 
 export interface TitleProvider {
@@ -16,7 +11,7 @@ export interface TitleProvider {
   readonly agent: Agent;
   /** The raw reply (the runtime cleans it); null when it has none or is not installed; may throw. */
   /** `existingTags`: the tags in use, the most used first, for the reply's tag lines to reuse. */
-  title(prompt: string, existingTags?: readonly string[]): Promise<string | null>;
+  title?(prompt: string, existingTags?: readonly string[]): Promise<string | null>;
   /**
    * The raw reply to a pull request text request (pr-text-request.ts); null or a throw as for
    * `title`. `model` is the session's model when this provider is the session's agent; absent means
@@ -33,7 +28,7 @@ export function titleProviders(mode: TitleMode): TitleProvider[] {
   if (mode === 'none') return [];
   return [
     { name: 'claude', agent: 'claude', title: (prompt, tags) => claudeTitle(prompt, undefined, undefined, tags), pullRequestText: (request, model) => claudePullRequestText(request, model) },
-    { name: 'codex', agent: 'codex', title: (prompt, tags) => codexTitle(prompt, undefined, tags), pullRequestText: (request, model) => codexPullRequestText(request, model) },
+    { name: 'codex', agent: 'codex', pullRequestText: (request, model) => codexPullRequestText(request, model) },
   ];
 }
 

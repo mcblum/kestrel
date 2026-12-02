@@ -4,6 +4,7 @@ import { Check } from 'lucide-react';
 import type { CardQuestion, InputCard } from '@kestrel/server/model';
 import { isAnsweredApproval } from '@kestrel/server/conversation-folds';
 import { CardOptions } from './CardOptions.tsx';
+import { DelegationRequest, isDelegationRequest } from './DelegationRequest.tsx';
 import { ApprovalRun } from './ApprovalRun.tsx';
 import { Markdown } from './Markdown.tsx';
 import { SandboxOfferNote } from './SandboxAllowSetting.tsx';
@@ -177,6 +178,12 @@ export function InputCardView({ card, sessionId }: { card: InputCard; sessionId:
   const send: Decision['send'] = (answer) => void actions.answer(sessionId, card.id, answer);
   if (isAnsweredApproval(card)) return <ApprovalRun cards={[card]} />;
   if (card.resolved) return <Resolved card={card} sessionId={sessionId} />;
+  if (isDelegationRequest(card)) return (
+    <>
+      <DelegationRequest key={card.id} card={card} disabled={!!submission} onAnswer={send} />
+      <SubmissionStatus submission={submission} />
+    </>
+  );
   if (card.markdown) return <PlanCard card={card} sessionId={sessionId} send={send} submission={submission} />;
   const questions = card.questions ?? [];
   if (questions.length === 1 && !questions[0]!.multi) return <SingleQuestion card={card} question={questions[0]!} send={send} submission={submission} />;

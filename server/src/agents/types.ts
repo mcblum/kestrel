@@ -8,7 +8,7 @@ import type { ComputerRow } from '../shared/delegate-computers.ts';
 import type { AgentSignIn } from './sign-in.ts';
 import type { SlashCommand } from '../shared/slash-commands.ts';
 import type { SandboxSupport } from './claude/sandbox-support.ts';
-import type { Agent, CardQuestion, TodoItem, WidgetCard } from '../model.ts';
+import type { Agent, CardQuestion, InputCard, TodoItem, WidgetCard } from '../model.ts';
 import type { PermissionLevel } from '../shared/permissions.ts';
 import type { ContextUsage } from '../shared/context-usage.ts';
 import type { PlanUsage, TurnTokens } from '../shared/plan-usage.ts';
@@ -117,6 +117,7 @@ export type AgentEvent =
   | { type: 'background-ended'; taskId: string; status: 'completed' | 'failed' | 'stopped'; /** The file its output was written to, when the agent says. */ outputFile?: string };
 
 export interface InputRequest {
+  delegationTasks?: InputCard['delegationTasks'];
   id: string;
   /** `approval`: allow or deny one action. `question`: the agent asked something with choices. */
   kind: 'approval' | 'question';
@@ -213,6 +214,7 @@ export const KESTREL_TOOLS = [
   'complete_workstream',
   'wait_for',
   'archive_session',
+  'fold_session',
   'stop_session',
   'rename_session',
   'restore_session',
@@ -319,6 +321,8 @@ export interface KestrelToolHost {
   waitFor(args: { session?: string; reason?: string; clear?: boolean }): Promise<ToolResult>;
   /** Archive a session: this one when its turn ends, one it started or one of a workstream it leads at once, any other on the user's yes. Never stops, deletes or restores. */
   archiveSession(args: { session?: string; reason?: string }): Promise<ToolResult>;
+  /** Bring an existing independent session under the caller after user approval. */
+  foldSession(args: { session: string }): Promise<ToolResult>;
   /** Stop the running turn of one of the caller's own sessions (started by it, or in a workstream it leads), as the user's Stop does; any other is refused. Never the sessions under it. */
   stopSession(args: { session: string; reason: string }): Promise<ToolResult>;
   /** Rename one of the caller's own sessions (session-controls.ts); its title is checked as a delegate task's is. */

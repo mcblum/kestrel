@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { codexPrompt } from './codex/title.ts';
 import { MAX_LISTED_TAGS } from './instruction.ts';
 import { TITLE_INSTRUCTION, titleRequest } from './title-request.ts';
 
@@ -15,7 +14,4 @@ describe('what a title provider is asked', () => {
     expect(TITLE_INSTRUCTION).toMatch(/write that tag exactly as listed instead of a new, more specific one/);
   });
 
-  it('gives Codex the same request', () => {
-    expect(codexPrompt('Add a flag', ['Argus'])).toBe(`${TITLE_INSTRUCTION}\n\n${titleRequest('Add a flag', ['Argus'])}`);
-  });
 });

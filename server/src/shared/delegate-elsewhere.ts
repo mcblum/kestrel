@@ -189,6 +189,7 @@ export const REPORT_AS: readonly ReportAs[] = ['parent', 'asker', 'waiter', 'rev
 
 /** On the caller's computer: a child it started on another computer. */
 export interface ChildElsewhere {
+  foldId?: string;
   childId: string;
   parentId: string;
   machine: Machine;
@@ -203,6 +204,7 @@ export interface ChildElsewhere {
 
 /** On the child's computer: the session on another computer that started it. */
 export interface ParentElsewhere {
+  foldId?: string;
   completion?: import('./turn-reports.ts').CompletionMode;
   childId: string;
   parentId: string;
@@ -229,7 +231,7 @@ export interface ExpectElsewhere {
   targetId: string;
   targetTitle: string;
   machine: Machine;
-  as: 'asker' | 'waiter' | 'review';
+  as: 'asker' | 'waiter' | 'review' | 'fold';
   reason?: string;
   /** For a wait: the workstream it is shown in. */
   workstreamId?: string;
@@ -253,7 +255,19 @@ export interface HeldReport {
   design?: DesignResult[];
 }
 
+export interface FoldRelease {
+  machine: string;
+  childId: string;
+  foldId: string;
+  side: 'parent' | 'child';
+}
+
+export function holdFoldRelease(record: ElsewhereRecord, release: FoldRelease): ElsewhereRecord {
+  return { ...record, releases: [...(record.releases ?? []).filter((r) => r.foldId !== release.foldId), release] };
+}
+
 export interface ElsewhereRecord {
+  releases?: FoldRelease[];
   children: ChildElsewhere[];
   parents: ParentElsewhere[];
   listeners: ListenerElsewhere[];
@@ -278,7 +292,7 @@ const machineOf = (v: unknown): Machine | null => {
 const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.flatMap((x) => (obj(x) ? [obj(x)!] : [])) : []);
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const relation = (v: unknown): 'asker' | 'waiter' | null => (v === 'asker' || v === 'waiter' ? v : null);
-const expected = (v: unknown): ExpectElsewhere['as'] | null => (v === 'review' ? v : relation(v));
+const expected = (v: unknown): ExpectElsewhere['as'] | null => (v === 'fold' || v === 'review' ? v : relation(v));
 const optional = <K extends string>(key: K, v: unknown, max = 500): { [k in K]?: string } => (str(v, max) ? ({ [key]: v } as { [k in K]: string }) : {});
 
 /** The stored record as read back; anything that cannot be read is left out. */
@@ -290,14 +304,14 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     const parentId = str(o.parentId, 200);
     const machine = machineOf(o.machine);
     if (!childId || !parentId || !machine) return [];
-    return [{ childId, parentId, machine, title: str(o.title) ?? 'Session', project: str(o.project) ?? '', startedAt: num(o.startedAt), ...optional('workstreamId', o.workstreamId, 200), ...(typeof o.lastReport === 'string' ? { lastReport: o.lastReport.slice(0, REPORT_TEXT_MAX) } : {}) }];
+    return [{ childId, parentId, machine, ...optional('foldId', o.foldId, 200), title: str(o.title) ?? 'Session', project: str(o.project) ?? '', startedAt: num(o.startedAt), ...optional('workstreamId', o.workstreamId, 200), ...(typeof o.lastReport === 'string' ? { lastReport: o.lastReport.slice(0, REPORT_TEXT_MAX) } : {}) }];
   });
   const parents = list(r.parents).flatMap((o): ParentElsewhere[] => {
     const childId = str(o.childId, 200);
     const parentId = str(o.parentId, 200);
     const machine = machineOf(o.machine);
     if (!childId || !parentId || !machine) return [];
-    return [{ childId, parentId, parentTitle: str(o.parentTitle) ?? 'Session', machine, ...(o.completion === 'record' ? { completion: 'record' as const } : {}), depth: typeof o.depth === 'number' && Number.isInteger(o.depth) && o.depth >= 0 ? Math.min(o.depth, 20) : 0 }];
+    return [{ childId, parentId, ...optional('foldId', o.foldId, 200), parentTitle: str(o.parentTitle) ?? 'Session', machine, ...(o.completion === 'record' ? { completion: 'record' as const } : {}), depth: typeof o.depth === 'number' && Number.isInteger(o.depth) && o.depth >= 0 ? Math.min(o.depth, 20) : 0 }];
   });
   const listeners = list(r.listeners).flatMap((o): ListenerElsewhere[] => {
     const targetId = str(o.targetId, 200);
@@ -313,6 +327,7 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     const machine = machineOf(o.machine);
     const as = expected(o.as);
     if (!whoId || !targetId || !machine || !as) return [];
+    if (as === 'fold' && num(o.at) < Date.now() - 5 * 60_000) return [];
     return [{ whoId, targetId, targetTitle: str(o.targetTitle) ?? 'Session', machine, as, ...optional('reason', o.reason), ...optional('workstreamId', o.workstreamId, 200), at: num(o.at) }];
   });
   const outbox = list(r.outbox).flatMap((o): HeldReport[] => {
@@ -329,7 +344,11 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     return [{ id, fromId, toId, machine, as, text, ...(reportBody ? { reportBody } : {}), ...(o.completion === 'record' ? { completion: 'record' as const } : {}), at: num(o.at), ...(design.length ? { design } : {}) }];
   });
   const delivered = (Array.isArray(r.delivered) ? r.delivered : []).filter((d): d is string => typeof d === 'string').slice(-DELIVERED_MAX);
-  return { children: children.slice(-ELSEWHERE_MAX), parents: parents.slice(-ELSEWHERE_MAX), listeners: listeners.slice(-ELSEWHERE_MAX), expects: expects.slice(-ELSEWHERE_MAX), outbox: outbox.slice(-OUTBOX_MAX), delivered };
+  const releases = list(r.releases).flatMap((v): FoldRelease[] => {
+    const machine = str(v.machine, 200), childId = str(v.childId, 200), foldId = str(v.foldId, 200);
+    return machine && childId && foldId && (v.side === 'parent' || v.side === 'child') ? [{ machine, childId, foldId, side: v.side }] : [];
+  });
+  return { ...(releases.length ? { releases } : {}), children: children.slice(-ELSEWHERE_MAX), parents: parents.slice(-ELSEWHERE_MAX), listeners: listeners.slice(-ELSEWHERE_MAX), expects: expects.slice(-ELSEWHERE_MAX), outbox: outbox.slice(-OUTBOX_MAX), delivered };
 }
 
 /** `record` with a child added (replacing one of the same id), the oldest dropped past `ELSEWHERE_MAX`. */
@@ -368,7 +387,11 @@ export function reportVerdict(record: ElsewhereRecord, device: string, a: { repo
   const done = (next: ElsewhereRecord): ReportVerdict => ({ deliver: true, record: { ...next, delivered: [...next.delivered, a.reportId].slice(-DELIVERED_MAX) } });
   if (a.as === 'parent') {
     const child = record.children.find((c) => c.childId === a.fromId && c.parentId === a.toId && c.machine.id === device);
-    if (!child) return { deliver: false, refusal: NOBODY_TO_TELL };
+    if (!child) {
+      // The running child can finish between its computer writing the fold and the acknowledgement arriving here.
+      const approved = record.expects.some((e) => e.as === 'fold' && e.targetId === a.fromId && e.whoId === a.toId && e.machine.id === device);
+      return approved ? done(record) : { deliver: false, refusal: NOBODY_TO_TELL };
+    }
     return done({ ...record, children: record.children.map((c) => (c === child ? { ...c, lastReport: a.text } : c)) });
   }
   const expect = record.expects.find((e) => e.as === a.as && e.targetId === a.fromId && e.whoId === a.toId && e.machine.id === device);
@@ -385,7 +408,7 @@ export const isElsewhereLink = (link: Pick<Link, 'id'>): boolean => link.id.star
  * filed and confined as a delegate child, and its head names its parent.
  */
 export function parentLinks(record: ElsewhereRecord, own: ReadonlySet<string>): Link[] {
-  return record.parents.filter((p) => own.has(p.childId)).map((p) => ({ id: `${ELSEWHERE_LINK}${p.childId}`, parentId: p.parentId, childId: p.childId, kind: 'delegate' }));
+  return record.parents.filter((p) => own.has(p.childId)).map((p) => ({ id: p.foldId ? `${ELSEWHERE_LINK}fold|${p.foldId}` : `${ELSEWHERE_LINK}${p.childId}`, parentId: p.parentId, childId: p.childId, kind: 'delegate' }));
 }
 
 /** The links to this computer's children on other computers: for who may note, stop or archive whom, never stored or filed. */

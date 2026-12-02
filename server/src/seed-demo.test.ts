@@ -17,7 +17,9 @@ afterAll(() => rmSync(dataDir, { recursive: true, force: true }));
 describe('the demo workspace', () => {
   it('makes real folders for its projects: git repositories with one commit, and one plain folder', () => {
     const paths = makeDemoProjects(dataDir);
-    expect(Object.keys(paths).sort()).toEqual(['bellbird', 'docs', 'field-notes', 'platform']);
+    expect(Object.keys(paths).sort()).toEqual(['bellbird', 'checkout-findings', 'docs', 'field-notes', 'platform']);
+    expect(paths['checkout-findings']).toBe(join(dataDir, 'worktrees', 'checkout-findings'));
+    expect(existsSync(join(paths['checkout-findings']!, '.git'))).toBe(true);
     expect(execFileSync('git', ['log', '--oneline'], { cwd: paths.platform!, encoding: 'utf8' }).trim().split('\n')).toHaveLength(1);
     expect(existsSync(join(paths['field-notes']!, '.git'))).toBe(false);
     // A second start leaves what is there alone.

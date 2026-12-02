@@ -383,8 +383,15 @@ export interface ChatActivity {
   warning?: string;
 }
 
+export interface DelegationRoute {
+  provider: string;
+  model: string;
+  effort: string;
+}
+
 /** An agent waiting for the user: approve an action or answer a question. */
 export interface InputCard {
+  delegationTasks?: { title: string; brief: string; project: string; runner?: string; location?: string; routes?: Record<string, DelegationRoute> }[];
   id: string;
   kind: 'approval' | 'question';
   title: string;

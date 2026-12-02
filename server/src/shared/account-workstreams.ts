@@ -15,12 +15,14 @@
 import type { Link, LinkKind, Workstream, WorkstreamStatus } from '../model.ts';
 import type { AccountHead, Machine } from './machines.ts';
 import { shownWorkstreams, WORKSTREAM_NAME_MAX, WORKSTREAM_OBJECTIVE_MAX } from './workstreams.ts';
+import { foldIdOf } from '../tree.ts';
 import { isElsewhereLink } from './delegate-elsewhere.ts';
 
 /** How a session was started, as its head says it: the session that started it and how. */
 export interface HeadLink {
   parentId: string;
   kind: LinkKind;
+  foldId?: string;
 }
 
 /** A workstream as a head carries it. */
@@ -49,7 +51,8 @@ const time = (value: unknown): number | null => (typeof value === 'number' && Nu
  */
 export function headLinkOf(sessionId: string, links: readonly (Pick<Link, 'parentId' | 'childId' | 'kind'> & { id?: string })[], published: ReadonlySet<string>): HeadLink | null {
   const link = links.find((l) => l.childId === sessionId);
-  return link && (published.has(link.parentId) || (link.id !== undefined && isElsewhereLink({ id: link.id }))) ? { parentId: link.parentId, kind: link.kind } : null;
+  const foldId = link && foldIdOf(link);
+  return link && (published.has(link.parentId) || (link.id !== undefined && isElsewhereLink({ id: link.id }))) ? { parentId: link.parentId, kind: link.kind, ...(foldId ? { foldId } : {}) } : null;
 }
 
 /** The workstream `sessionId` is in, as its head says it: only its sessions whose heads are published. None when it is in none. */
@@ -63,7 +66,7 @@ export function headWorkstreamOf(sessionId: string, workstreams: readonly Workst
 export function asHeadLink(raw: unknown): HeadLink | null {
   const r = obj(raw);
   const parentId = r && id(r.parentId);
-  return r && parentId && LINK_KINDS.includes(r.kind as LinkKind) ? { parentId, kind: r.kind as LinkKind } : null;
+  return r && parentId && LINK_KINDS.includes(r.kind as LinkKind) ? { parentId, kind: r.kind as LinkKind, ...(r.kind === 'delegate' && id(r.foldId) ? { foldId: String(r.foldId) } : {}) } : null;
 }
 
 /** A head's workstream as opened, or null when it is not one. */
@@ -88,7 +91,7 @@ export function asHeadWorkstream(raw: unknown): HeadWorkstream | null {
  * computer does not have itself (`own`). Each is known by its child, as a session has one start.
  */
 export function remoteLinks(heads: readonly Pick<AccountHead, 'id' | 'link'>[], own: ReadonlySet<string>): Link[] {
-  return heads.flatMap((h) => (h.link && !own.has(h.id) ? [{ id: `account|${h.id}`, parentId: h.link.parentId, childId: h.id, kind: h.link.kind }] : []));
+  return heads.flatMap((h) => (h.link && !own.has(h.id) ? [{ id: h.link.foldId ? `fold|${h.link.foldId}` : `account|${h.id}`, parentId: h.link.parentId, childId: h.id, kind: h.link.kind }] : []));
 }
 
 /**

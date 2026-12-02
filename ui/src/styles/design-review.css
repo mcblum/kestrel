@@ -6,9 +6,9 @@
 .dr-cost,.design-review figcaption a{margin-left:auto}
 .design-review figure{margin:0;border-block:1px solid var(--s-line);background:var(--s-side);padding:14px 16px 0}
 .design-review img{display:block;width:100%;border:1px solid var(--s-line);border-radius:6px}
-.design-review figcaption{min-height:42px}
-.dr-segments{display:inline-flex;flex-wrap:wrap;gap:2px;padding:2px;border:1px solid var(--s-line);border-radius:7px}
-.dr-segments button{font:inherit;color:var(--s-muted);background:transparent;border:1px solid transparent;border-radius:4px;padding:2px 7px;cursor:pointer}
+.design-review figcaption{min-height:42px;gap:10px 16px;padding-block:8px}
+.dr-segments{display:inline-flex;flex-wrap:wrap;gap:4px;padding:3px;border:1px solid var(--s-line);border-radius:7px}
+.dr-segments button{font:inherit;color:var(--s-muted);background:transparent;border:1px solid transparent;border-radius:4px;padding:4px 10px;white-space:nowrap;cursor:pointer}
 .dr-segments button[aria-pressed=true]{color:var(--s-ink);background:var(--s-paper);border-color:var(--s-line)}
 .dr-segments button:hover{color:var(--s-ink)}
 

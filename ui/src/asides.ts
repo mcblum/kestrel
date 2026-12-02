@@ -51,8 +51,8 @@ export function actOnFinding(sessionId: string, cardId: string, findingId: strin
 }
 
 /** Ask, in one message, for several of a round card's findings to be fixed (Matt, 2026-11-29). True when it went. */
-export function askToFixFindings(sessionId: string, cardId: string, findingIds: readonly string[]): Promise<boolean> {
-  return postFindings(sessionId, cardId, { asked: findingIds }, { findingIds, action: 'fix' });
+export function askToFixFindings(sessionId: string, cardId: string, findingIds: readonly string[], answers?: Record<string, string>, comments?: Record<string, string>): Promise<boolean> {
+  return postFindings(sessionId, cardId, { asked: findingIds }, { findingIds, answers, ...(comments && Object.keys(comments).length ? { comments } : {}), action: 'fix' });
 }
 
 async function postFindings(sessionId: string, cardId: string, pending: PendingChoices | null, body: Record<string, unknown>): Promise<boolean> {

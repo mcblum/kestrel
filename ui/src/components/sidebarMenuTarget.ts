@@ -1,5 +1,6 @@
 // Which context menu a sidebar row gets. One place for the right-click on a row and the row's …
 // button, so the two always open the same menu (menu.ts holds the items themselves).
+import { isFoldLink } from '@kestrel/server/tree';
 import { remoteWorkstreamShort } from '@kestrel/server/account-workstreams';
 import { isArchived, isComplete, isOpenWork, leadOf } from '@kestrel/server/workstreams';
 import type { PinKind, WorkspaceState } from '@kestrel/server/model';
@@ -40,6 +41,7 @@ function sessionTarget(ws: WorkspaceState, id: string, seen: Seen | null, pinned
   return {
     kind: 'session',
     sessionId: id,
+    foldLinkId: ws.links.find((link) => link.childId === id && isFoldLink(link))?.id,
     agent: s.agent,
     running: busy(s),
     groupId: s.groupId,

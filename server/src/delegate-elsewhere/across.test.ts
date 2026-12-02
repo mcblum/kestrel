@@ -305,20 +305,21 @@ describe('delegate naming another computer', () => {
 
   it('a report held while the caller\'s computer cannot be reached is delivered once it can, and only once', async () => {
     const w = await world();
+    w.mini.fake.hold = true;
+    w.mini.fake.script = () => undefined;
     let id = '';
     const session = await caller(w, async (turn) => {
       const text = (await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Check it.', title: 'Check', machine: 'Mac mini' }] })).text;
       id = (JSON.parse(text.slice(text.indexOf('['))) as { id: string }[])[0]!.id;
     });
-    w.mini.fake.hold = true;
-    w.mini.fake.script = () => undefined;
     await until(async () => (await childThere(w.mini, id))?.state === 'running', 'the child runs there');
+    await until(() => w.mini.fake.turns.length === 1, 'the remote agent starts its turn');
     // The laptop cannot be reached: every ask of it comes back unanswered, as Kestrel Connect says when it is asleep.
     const port = w.mini.runtime.elsewhere!;
     w.mini.runtime.useElsewhere({ ...port, ask: async () => ({ ok: false, reached: false, reason: 'MacBook Pro did not answer.' }) });
     w.mini.fake.turns[0]!.emit({ type: 'message', id: 'held-report', text: '**Checked.**', delta: '**Checked.**', done: true });
     w.mini.fake.turns[0]!.done();
-    await quiet(async () => (await w.mini.workspace.elsewhere()).outbox.length === 1, 'the report is held there');
+    await until(async () => (await w.mini.workspace.elsewhere()).outbox.length === 1, 'the report is held there');
     expect(w.laptop.fake.turns.some((t) => t.text.includes('Your delegated session'))).toBe(false);
     // Asked again while it is still away: the report stays.
     await w.mini.runtime.elsewhereReports.flush();

@@ -1,16 +1,10 @@
-// A short title (or a pull request's text, "Create PR → Generated") from the Codex CLI, for a user
-// with OpenAI and no Claude. One `codex exec` run:
-// read-only sandbox, outside any repository (a fresh temp folder), not saved as a Codex session,
-// at low reasoning effort, with no MCP servers started (quiet.ts). A title uses the user's
-// configured model; a pull request's text uses the session's model (`--model`) when it has one,
-// else the configured model, as a session on the default would. Only the final message is read, from the
-// file `--output-last-message` writes. The run is killed if it takes longer than the time limit.
+// Explicitly requested pull request text from a short-lived Codex CLI process.
 import { spawn as nodeSpawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PR_TEXT_INSTRUCTION, PR_TEXT_TIMEOUT_MS } from '../pr-text-request.ts';
-import { sleep, TITLE_INSTRUCTION, TITLE_TIMEOUT_MS, titleRequest } from '../title-request.ts';
+import { sleep } from '../title-request.ts';
 import { codexEnv, findCodex } from './binary.ts';
 import { mcpServerNames, quietArgs, readCodexConfig } from './quiet.ts';
 
@@ -61,9 +55,6 @@ export const codexArgs = (outFile: string, cwd: string, servers: readonly string
   '-',
 ];
 
-/** What Codex is sent: it has no separate system prompt in `exec`, so the instruction leads. */
-export const codexPrompt = (prompt: string, existingTags: readonly string[] = []): string => `${TITLE_INSTRUCTION}\n\n${titleRequest(prompt, existingTags)}`;
-
 /** Resolves with the exit code and the end of stderr once the child closes; rejects if it cannot run. */
 function exited(child: TitleChild): Promise<{ code: number | null; stderr: string }> {
   let stderr = '';
@@ -110,11 +101,6 @@ async function codexAsk(fullPrompt: string, timeoutMs: number, deps: CodexTitleD
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-}
-
-/** The raw title reply for `prompt` from Codex, or null (not installed, or too slow). */
-export function codexTitle(prompt: string, deps: CodexTitleDeps = realDeps(), existingTags: readonly string[] = []): Promise<string | null> {
-  return codexAsk(codexPrompt(prompt, existingTags), TITLE_TIMEOUT_MS, deps);
 }
 
 /**

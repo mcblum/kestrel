@@ -5,7 +5,7 @@
 // design change, not a code change. Pure: no Node, so a client written from this file can share it.
 import { readReportBody, type ReportBody } from './delegation-report.ts';
 import { DESIGN_NOTE_MAX, DESIGN_RESULTS_MAX } from './design-review.ts';
-import { ANSWER_MAX, FINDING_ACTIONS, FINDING_IDS_MAX, findingTargetsProblem, type FindingAction } from './findings.ts';
+import { ANSWER_MAX, FINDING_ACTIONS, FINDING_IDS_MAX, findingTargetsProblem, validFindingAnswers, type FindingAction } from './findings.ts';
 import { REVIEW_END_ACTIONS, type ReviewEndAction } from './round-findings.ts';
 import { isPicks, isToggles } from './suggestions.ts';
 import { VALUE_NAME, VALUE_NAMES_MAX } from './setup-values.ts';
@@ -200,7 +200,7 @@ export interface ConnectOpArgs {
   'pullRequests.read': Record<string, never>;
   /** One finding of a review card: answer its question, ask for it to be fixed, dismiss it or take it back (2026-11-24). */
   /** For a fix, `findingIds` in place of `findingId` names several, asked for in one message (2026-11-29). */
-  'findings.act': { sessionId: string; cardId: string; findingId?: string; findingIds?: string[]; action: FindingAction; text?: string };
+  'findings.act': { sessionId: string; cardId: string; findingId?: string; findingIds?: string[]; action: FindingAction; comments?: Record<string, string>; answers?: Record<string, string>; text?: string };
   /** The card left when a review of a session's own work ended with findings open: fix, carry on, or undo that (2026-11-24). */
   'reviewEnd.act': { sessionId: string; cardId: string; action: ReviewEndAction; findingIds?: string[] };
   // Desk only (`who: 'desk'`): another computer of the keyring, never a phone (onboarding.md section 19; Matt, 2026-11-25).
@@ -273,6 +273,9 @@ export interface ConnectOpArgs {
    * Desk only (`ask_session` across computers): work for a session that runs on the computer asked, as a turn from the
    * session `fromId` on the asking computer, which is told when that turn ends (a `session.report` as `asker`).
    */
+  'session.fold': { fromId: string; fromTitle: string; toId: string; level: number; foldId: string };
+  'session.refold': { parentId: string; childId: string; foldId: string };
+  'session.detachFold': { childId: string; foldId: string; side: 'parent' | 'child' | 'owner' };
   'session.ask': { fromId: string; fromTitle: string; toId: string; message: string; completion?: import('./turn-reports.ts').CompletionMode };
   /** Desk only (`send_note` across computers): a note into the session's running turn at its next step, or its next turn. */
   'session.note': { fromId: string; fromTitle: string; toId: string; note: string };
@@ -405,6 +408,11 @@ export function checkPage(a: Args): Checked<PageAsk> {
   if (a.limit !== undefined) return fail('limit goes with before; for the end of a conversation give last.');
   const last = a.last === undefined ? { ok: true as const, value: PAGE_DEFAULT } : count(a, 'last');
   return last.ok ? { ok: true, value: { last: last.value } } : last;
+}
+
+function findingTextById(args: Args, field: string): Checked<Record<string, string>> {
+  const value = args[field];
+  return validFindingAnswers(value) ? { ok: true, value } : fail(`Invalid finding ${field}.`);
 }
 
 function answers(a: Args): Checked<Record<string, string> | undefined> {
@@ -615,10 +623,10 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   // can interact with it"); their buttons are routes of their own, so each op calls what its route calls.
   'findings.act': {
     mapsTo: 'POST /api/sessions/:id/findings',
-    fields: ['sessionId', 'cardId', 'findingId', 'findingIds', 'action', 'text'],
+    fields: ['sessionId', 'cardId', 'findingId', 'findingIds', 'action', 'text', 'answers', 'comments'],
     check: (a) => {
-      const checked = all({ sessionId: id(a, 'sessionId'), cardId: id(a, 'cardId'), findingId: optional(a, 'findingId', id), findingIds: optional(a, 'findingIds', ids(FINDING_IDS_MAX)), action: oneOf(FINDING_ACTIONS)(a, 'action'), text: optional(a, 'text', text(ANSWER_MAX, true)) });
-      const problem = checked.ok ? findingTargetsProblem(checked.value.action as FindingAction, checked.value.findingId, checked.value.findingIds) : null;
+      const checked = all({ sessionId: id(a, 'sessionId'), cardId: id(a, 'cardId'), comments: optional(a, 'comments', findingTextById), answers: optional(a, 'answers', findingTextById), findingId: optional(a, 'findingId', id), findingIds: optional(a, 'findingIds', ids(FINDING_IDS_MAX)), action: oneOf(FINDING_ACTIONS)(a, 'action'), text: optional(a, 'text', text(ANSWER_MAX, true)) });
+      const problem = checked.ok ? findingTargetsProblem(checked.value.action as FindingAction, checked.value.findingId, checked.value.findingIds, checked.value.answers, checked.value.comments) : null;
       return problem ? fail(problem) : checked;
     },
   },
@@ -709,6 +717,23 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
       }),
   },
   // Matt, 2026-11-29: "Why not? Isn't it basically just a session?" ask_session, send_note and wait_for across computers.
+  'session.fold': {
+    mapsTo: 'Fold a local session under an approved parent on the calling computer',
+    who: 'desk', never: 'between-sessions',
+    fields: ['fromId', 'fromTitle', 'toId', 'level', 'foldId'],
+    check: (a) => all({ fromId: id(a, 'fromId'), fromTitle: text(200)(a, 'fromTitle'), toId: id(a, 'toId'), level: count(a, 'level'), foldId: id(a, 'foldId') }),
+  },
+  'session.refold': {
+    mapsTo: 'Undo a detach from the session menu', who: 'desk', never: 'between-sessions',
+    fields: ['parentId', 'childId', 'foldId'],
+    check: (a) => all({ parentId: id(a, 'parentId'), childId: id(a, 'childId'), foldId: id(a, 'foldId') }),
+  },
+  'session.detachFold': {
+    mapsTo: 'Remove the named fold from its matching computer',
+    who: 'desk', never: 'between-sessions',
+    fields: ['childId', 'foldId', 'side'],
+    check: (a) => all({ childId: id(a, 'childId'), foldId: id(a, 'foldId'), side: oneOf(['parent', 'child', 'owner'] as const)(a, 'side') }),
+  },
   'session.ask': {
     mapsTo: 'what ask_session does for a session here (Delegation.askFrom), from a session on the asking computer',
     who: 'desk',

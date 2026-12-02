@@ -308,6 +308,22 @@ export class ConnectDispatcher {
         return this.startSession(device, request.args);
       case 'session.report':
         return this.deps.runtime.delegation.reportFromElsewhere(device, request.args);
+      case 'session.fold':
+        await this.session(request.args.toId);
+        await this.notAside(request.args.toId);
+        return this.deps.runtime.delegation.foldFrom(device, request.args);
+      case 'session.refold':
+        await this.session(request.args.parentId);
+        await this.notAside(request.args.parentId);
+        await this.deps.runtime.delegation.refold(request.args.parentId, request.args.childId, request.args.foldId);
+        return {};
+      case 'session.detachFold':
+        if (request.args.side === 'owner') {
+          await this.session(request.args.childId);
+          return this.deps.runtime.delegation.detachFold(request.args.childId, 'fold|' + request.args.foldId);
+        }
+        await this.deps.workspace.releaseRemoteFold(request.args.childId, request.args.foldId, request.args.side, device);
+        return {};
       case 'session.ask':
       case 'session.note':
       case 'session.wait':
@@ -622,9 +638,9 @@ export class ConnectDispatcher {
   }
 
   /** One finding of a review card, as its route does it (finding-actions.ts): the finding as it now is; for a fix of several (`findingIds`), one message, and each as it now is. */
-  private async findingAct({ sessionId, cardId, findingId, findingIds, action, text }: ConnectOpArgs['findings.act']) {
+  private async findingAct({ sessionId, cardId, findingId, findingIds, action, text, answers, comments }: ConnectOpArgs['findings.act']) {
     await this.session(sessionId);
-    if (findingIds) return { findings: await this.deps.runtime.findingActions.fix(sessionId, cardId, findingIds) };
+    if (findingIds) return { findings: await this.deps.runtime.findingActions.fix(sessionId, cardId, findingIds, answers, comments) };
     return { finding: await this.deps.runtime.findingActions.act(sessionId, cardId, findingId ?? '', action, text ?? '') };
   }
 

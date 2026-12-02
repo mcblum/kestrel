@@ -31,6 +31,7 @@ export interface ReportsDeps {
 
 /** Who a report is for: a session on another computer, and in which relation. */
 export interface ReportTo {
+  folded?: true;
   sessionId: string;
   title: string;
   machine: Machine;
@@ -70,7 +71,8 @@ export class ElsewhereReports {
 
   /** Whether reports are held for `machine`: heads read from it mean it is awake. */
   async heldFor(machine: string): Promise<boolean> {
-    return (await this.deps.workspace.elsewhere()).outbox.some((r) => r.machine.id === machine);
+    const record = await this.deps.workspace.elsewhere();
+    return record.outbox.some((r) => r.machine.id === machine) || !!record.releases?.some((r) => r.machine === machine);
   }
 
   /**
@@ -107,7 +109,13 @@ export class ElsewhereReports {
   private async flushOnce(): Promise<void> {
     const port = this.deps.port();
     if (!port) return;
-    const { outbox } = await this.deps.workspace.elsewhere();
+    const { outbox, releases } = await this.deps.workspace.elsewhere();
+    for (const { machine, childId, foldId, side } of releases ?? []) {
+      const answer = await port.ask(machine, 'session.detachFold', { childId, foldId, side });
+      if (answer.ok || answer.reached) {
+        await this.deps.workspace.updateElsewhere((r) => ({ ...r, releases: r.releases?.filter((item) => item.foldId !== foldId) }));
+      }
+    }
     const asleep = new Set<string>();
     for (const report of outbox) {
       if (asleep.has(report.machine.id)) continue;

@@ -388,6 +388,9 @@ class SqliteDriver implements LocalDriver {
   getSetting(key: string) {
     return (this.sql('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined)?.value ?? null;
   }
+  deleteSetting(key: string) {
+    this.sql('DELETE FROM settings WHERE key = ?').run(key);
+  }
   putSetting(key: string, value: string) {
     this.sql('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
   }
@@ -448,6 +451,9 @@ class SqliteDriver implements LocalDriver {
 
   listLinks(): Link[] {
     return (this.sql('SELECT * FROM links ORDER BY rowid').all() as any[]).map((r) => ({ id: r.id, parentId: r.parent_id, childId: r.child_id, kind: r.kind as LinkKind }));
+  }
+  deleteLink(id: string) {
+    this.sql('DELETE FROM links WHERE id = ?').run(id);
   }
   insertLink(l: Link) {
     this.sql('INSERT INTO links (id, parent_id, child_id, kind) VALUES (?, ?, ?, ?)').run(l.id, l.parentId, l.childId, l.kind);

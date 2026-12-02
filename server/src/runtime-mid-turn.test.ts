@@ -59,6 +59,18 @@ describe('a message written while the agent works', () => {
     expect(patches.some((p) => p.messages?.some((m) => m.text === 'also do this' && m.midTurn === 'sent'))).toBe(true);
   });
 
+  it.each(['accept', 'refuse'] as const)('keeps the origin of a review fix when the agent answers %s', async (mode) => {
+    const { runtime, session, agents, messages, settle } = await setup(mode);
+    const text = 'Fix the review findings.';
+    const outcome = await runtime.reply(session.id, text, {}, { autopilot: true });
+    expect(outcome).toBe(mode === 'accept' ? 'delivered' : 'queued');
+    if (mode === 'refuse') {
+      agents.turns[0]!.done();
+      await settle();
+    }
+    expect(messages().find((m) => m.text === text)).toMatchObject({ composed: true });
+  });
+
   it('is marked read when the agent says it read it', async () => {
     const { runtime, session, agents, mine } = await setup();
     await runtime.reply(session.id, 'one');

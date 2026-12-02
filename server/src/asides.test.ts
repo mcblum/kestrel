@@ -198,6 +198,34 @@ describe('asking for several findings to be fixed in one message (Matt, 2026-11-
     expect(threeOf(w, main.id)?.findings.every((f) => f.fixAsked)).toBe(true);
   });
 
+  it.each([{ selected: ['f1'] }, { selected: ['f2'] }, { selected: [] }])('batches answers with selected fixes ($selected)', async ({ selected }) => {
+    const w = await world();
+    const main = await withThree(w);
+    const findings = three.findings.map((f) => ({ ...f, question: 'Keep this behavior?' }));
+    w.runtime.showCard(main.id, { type: 'card', id: THREE, roundFindings: { ...three, findings } });
+    const before = w.turns.length;
+    await w.runtime.findingActions.fix(main.id, THREE, selected, { f1: 'Keep the workstream.' }, { f3: 'Check the retry path.' });
+    await w.settle();
+    expect(w.turns).toHaveLength(before + 1);
+    expect(w.turns.at(-1)!.text.match(/Keep the workstream\./g)).toHaveLength(1);
+    expect(w.turns.at(-1)!.text).toContain('Comment on finding 3 ("A log line says too much."):\nCheck the retry path.');
+    const updated = threeOf(w, main.id)!.findings;
+    expect(updated.find((f) => f.id === 'f1')?.answer).toBe('Keep the workstream.');
+    expect(updated.filter((f) => f.fixAsked).map((f) => f.id)).toEqual(selected);
+  });
+
+  it('can submit a comment alone and refuses an unknown finding before sending', async () => {
+    const w = await world();
+    const main = await withThree(w);
+    const before = w.turns.length;
+    await expect(w.runtime.findingActions.fix(main.id, THREE, [], {}, { f9: 'Keep this.' })).rejects.toThrow('no such finding');
+    await w.runtime.findingActions.fix(main.id, THREE, [], {}, { f2: 'Keep this.' });
+    await w.settle();
+    expect(w.turns).toHaveLength(before + 1);
+    expect(w.turns.at(-1)!.text).toContain('Comment on finding 2 ("A name is unclear."):\nKeep this.');
+    expect(threeOf(w, main.id)?.findings.some((f) => f.fixAsked)).toBe(false);
+  });
+
   it('asks for one alone in the same words as the finding\'s own Ask to fix', async () => {
     const w = await world();
     const main = await withThree(w);

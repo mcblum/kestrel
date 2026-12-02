@@ -125,6 +125,10 @@ class MemoryDriver implements LocalDriver {
   getSetting(key: string) {
     return this.data.settings.get(key) ?? null;
   }
+  deleteSetting(key: string) {
+    this.data.settings = new Map(this.data.settings);
+    this.data.settings.delete(key);
+  }
   putSetting(key: string, value: string) {
     this.data.settings = new Map(this.data.settings).set(key, value);
   }
@@ -208,6 +212,9 @@ class MemoryDriver implements LocalDriver {
   }
   listLinks() {
     return [...this.data.links];
+  }
+  deleteLink(id: string) {
+    this.data.links = this.data.links.filter((link) => link.id !== id);
   }
   insertLink(l: Link) {
     if (this.data.links.some((x) => x.childId === l.childId)) throw new Error(`session ${l.childId} already has a parent`);

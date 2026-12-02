@@ -72,6 +72,9 @@ export function makeDemoProjects(dataDir: string): Record<string, string> {
     paths[project] = join(root, project);
     makeFolder(paths[project], files, GIT_PROJECTS.includes(project));
   }
+  // The checkout review can send a reply or fork a sidebar in the scripted demo.
+  paths['checkout-findings'] = join(dataDir, 'worktrees', 'checkout-findings');
+  makeFolder(paths['checkout-findings'], FILES.platform!, true);
   return paths;
 }
 

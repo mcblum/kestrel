@@ -604,6 +604,17 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     const attached = runtime ? await attachmentRoute(parts, method, req, url, runtime.attachments) : null;
     if (attached) return 'bytes' in attached ? sendBytes(req, res, attached.type, attached.bytes) : send(req, res, attached.status, attached.body);
 
+    if (parts[1] === 'folds' && method === 'DELETE' && parts.length === 4) {
+      if (!runtime) throw new Refused('Session controls are unavailable.');
+      return send(req, res, 200, await runtime.delegation.detachFold(decodedSegment(parts[2]!), decodedSegment(parts[3]!)));
+    }
+    if (parts[1] === 'folds' && method === 'POST' && parts.length === 3) {
+      if (!runtime) throw new Refused('Session controls are unavailable.');
+      const body = await readJson(req);
+      await runtime.delegation.refold(str(body.parentId, 'parentId', 200), decodedSegment(parts[2]!), str(body.foldId, 'foldId', 200), body.parentMachine ? str(body.parentMachine, 'parentMachine', 200) : undefined);
+      return send(req, res, 204);
+    }
+
     if (parts[1] === 'sessions') {
       if (method === 'GET' && parts.length === 3) {
         // `?last=N`, or `?before=<message>&limit=N`: one page of the conversation (shared/transcript-page.ts). Without them, all of it, as before.
@@ -674,10 +685,10 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         if (!isFindingAction(body.action)) throw new BadRequest(`action must be one of: ${FINDING_ACTIONS.join(', ')}`);
         // For a fix, `findingIds` names several, asked for in one message (Matt, 2026-11-29); `findingId` alone as before.
         if (body.findingIds !== undefined) {
-          const problem = findingTargetsProblem(body.action, body.findingId, body.findingIds);
+          const problem = findingTargetsProblem(body.action, body.findingId, body.findingIds, body.answers, body.comments);
           if (problem) throw new BadRequest(problem);
           const ids = (body.findingIds as unknown[]).map((x) => (typeof x === 'string' ? x : ''));
-          return send(req, res, 200, { findings: await runtime.findingActions.fix(parts[2]!, String(body.cardId ?? ''), ids) });
+          return send(req, res, 200, { findings: await runtime.findingActions.fix(parts[2]!, String(body.cardId ?? ''), ids, body.answers as Record<string, string> | undefined, body.comments as Record<string, string> | undefined) });
         }
         return send(req, res, 200, { finding: await runtime.findingActions.act(parts[2]!, String(body.cardId ?? ''), String(body.findingId ?? ''), body.action, typeof body.text === 'string' ? body.text : '') });
       }

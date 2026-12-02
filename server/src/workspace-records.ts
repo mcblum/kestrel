@@ -123,14 +123,14 @@ export async function copyTags(tx: Persistence, fromId: string, toIds: readonly 
 export const projectNamer = (projects: readonly Project[]) => (id: string): string => projects.find((p) => p.id === id)?.name ?? '';
 
 /** Refused when adding `adding` live sessions to the caller's tree would pass the live-session limit. */
-export function checkLive(limits: DelegationLimits, callerId: string, adding: number, sessions: readonly Session[], links: readonly Link[]): void {
+export function checkLive(limits: DelegationLimits, callerId: string, adding: number, sessions: readonly Pick<Session, 'id' | 'state'>[], links: readonly Link[]): void {
   const tree = new Set(subtreeIds(rootOf(callerId, links), links));
   const live = sessions.filter((s) => tree.has(s.id) && LIVE.includes(s.state)).length;
   if (live + adding > limits.maxLiveSessionsPerTree) throw new Refused(limitMessage.tooManyLive(limits, live));
 }
 
 /** The depth and live-session limits in force for children of `parentId`. */
-export function checkLimits(limits: DelegationLimits, parentId: string, adding: number, sessions: readonly Session[], links: readonly Link[]): void {
+export function checkLimits(limits: DelegationLimits, parentId: string, adding: number, sessions: readonly Pick<Session, 'id' | 'state'>[], links: readonly Link[]): void {
   if (depthOf(parentId, links) + 1 > limits.maxDepth) throw new Refused(limitMessage.tooDeep(limits));
   checkLive(limits, parentId, adding, sessions, links);
 }

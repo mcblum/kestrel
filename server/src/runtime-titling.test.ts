@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
-import type { TitleProvider } from './agents/title-providers.ts';
+import { titleProviders, type TitleProvider } from './agents/title-providers.ts';
 import type { AgentAdapter, AgentHandle } from './agents/types.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
@@ -287,6 +287,15 @@ describe('title providers', () => {
     const title = (await workspace.state()).sessions[0]!.title;
     return { asked, logs, title };
   }
+
+  it('uses a tool-free provider for automatic Codex titles and keeps the first line when none is available', async () => {
+    const codex = titleProviders('real').find((p) => p.agent === 'codex')!;
+    expect(codex.title).toBeUndefined();
+    expect(codex.pullRequestText).toBeTypeOf('function');
+    expect(await titled(() => [codex], 'codex')).toEqual({ asked: [], logs: [], title: titleFrom(LONG_PROMPT) });
+    expect(await titled((asked) => [codex, provider('claude', 'claude', async () => 'Debug upload hang', asked)], 'codex'))
+      .toMatchObject({ asked: ['claude'], title: 'Debug upload hang' });
+  });
 
   it('asks the one for the session’s agent first, and falls through to the next on null or an error', async () => {
     const both = (asked: string[]) => [

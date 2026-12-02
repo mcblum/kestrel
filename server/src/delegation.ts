@@ -18,7 +18,8 @@ import { randomUUID } from 'node:crypto';
 import { basename, isAbsolute } from 'node:path';
 import type { AgentHandle, InputRequest, KestrelToolHost, ToolResult } from './agents/types.ts';
 import { limitMessage } from './limits.ts';
-import { AGENT_LABEL, isSelectableAgent, type Agent, type Project, type ProjectFolder, type Session, type SessionState } from './model.ts';
+import { effortLabel } from './shared/model-choice.ts';
+import { AGENT_LABEL, type DelegationRoute, isSelectableAgent, type Agent, type Project, type ProjectFolder, type Session, type SessionState } from './model.ts';
 import type { SessionRuntime } from './runtime.ts';
 import { expandHome, inspectFolder, projectWithFolder, realDirectory, registerProject, uniqueProjectName } from './runtime/projects.ts';
 import { defaultFolder, folderName, projectPath } from './shared/project-folders.ts';
@@ -32,10 +33,10 @@ import { matchProject, type Match } from './shared/projects.ts';
 import { ALREADY_COMPLETE, completeRefusal, isComplete, isOpenWork, workstreamNotice, workstreamOf } from './shared/workstreams.ts';
 import { checkWait, waitsOnTarget } from './shared/waits.ts';
 import { mayNote, noteRefusal, noteSent, noteText, type NoteOutcome } from './shared/notes.ts';
-import { stoppedLine, stoppedPhrase, stoppedTold, stopRefusal, waitsElsewhere, type ReportAs } from './shared/delegate-elsewhere.ts';
+import { stoppedLine, stoppedPhrase, stoppedTold, stopRefusal, holdFoldRelease, withExpect, withoutExpect, waitsElsewhere, type ReportAs } from './shared/delegate-elsewhere.ts';
 import type { Machine } from './shared/machines.ts';
 import { parentHears, reviewOverReports, turnReports, waitsEnd, type ReportRole, type CompletionMode, ASSIGNMENT_GUIDANCE } from './shared/turn-reports.ts';
-import { subtreeIds } from './tree.ts';
+import { depthOf, foldIdOf, rootOf, isFoldLink, subtreeIds } from './tree.ts';
 import { changesUnknown, namedSession, namedTaskProblem, notThatSessionsProject, nothingToReview, notTheirSessionToReview, notYourSessionToReview, reviewAlreadyUnderWay, reviewAskedReport, reviewStartedTold, writerAtWork } from './shared/review-of-session.ts';
 import { archivesOnAccount } from './arrange-elsewhere.ts';
 import { archivedOnAccountTold, notOnAccount } from './shared/archive-refusal.ts';
@@ -56,6 +57,7 @@ const STEP_CALLS: Record<StepTool, (tools: DelegationTools, args: any) => Promis
   start_review: (t, a) => t.startReview(a),
   delegate: (t, a) => t.delegate(a),
   spawn: (t, a) => t.spawn(a),
+  fold_session: (t, a) => t.foldSession(a),
   ask_session: (t, a) => t.askSession(a),
 };
 
@@ -64,7 +66,7 @@ const NO_LONGER_ASKS = 'This no longer asks for your approval, so nothing was do
 
 export type ChildOrigin = 'handoff' | 'delegate' | 'spawn';
 /** The tools this file answers; the display tools come from `display.ts`. */
-export type DelegationTools = Pick<KestrelToolHost, 'listProjects' | 'addProject' | 'handoff' | 'moveToProject' | 'startReview' | 'delegate' | 'spawn' | 'sessionStatus' | 'askSession' | 'sendNote' | 'completeWorkstream' | 'waitFor' | 'archiveSession' | 'stopSession' | 'renameSession' | 'restoreSession' | 'compactSession' | 'sessionCommands' | 'takeBackMessages'>;
+export type DelegationTools = Pick<KestrelToolHost, 'listProjects' | 'addProject' | 'handoff' | 'moveToProject' | 'startReview' | 'delegate' | 'spawn' | 'sessionStatus' | 'askSession' | 'sendNote' | 'completeWorkstream' | 'waitFor' | 'archiveSession' | 'foldSession' | 'stopSession' | 'renameSession' | 'restoreSession' | 'compactSession' | 'sessionCommands' | 'takeBackMessages'>;
 /**
  * How much of a session's last message another session is told. It was 400 characters, which cut
  * every real report short: the asker then asked for a shorter one, again and again (2026-11-18).
@@ -190,6 +192,7 @@ export class Delegation {
       completeWorkstream: () => this.guard(callerId, 'complete_workstream', () => this.completeWorkstream(callerId)),
       waitFor: (a) => this.guard(callerId, 'wait_for', () => this.waitFor(callerId, a)),
       archiveSession: (a) => this.guard(callerId, 'archive_session', () => this.archiveSession(callerId, a)),
+      foldSession: (a) => this.guard(callerId, 'fold_session', () => this.foldSession(callerId, a.session), a),
       stopSession: (a) => this.guard(callerId, 'stop_session', () => this.stopSession(callerId, a)),
       renameSession: (a) => this.guard(callerId, 'rename_session', async () => this.controls.rename(await this.session(callerId), a)),
       restoreSession: (a) => this.guard(callerId, 'restore_session', async () => this.controls.restore(await this.session(callerId), a)),
@@ -348,7 +351,7 @@ export class Delegation {
     return level !== undefined && NO_CARD_LEVELS.includes(level);
   }
 
-  private async approve(caller: Session, tool: 'delegate' | 'spawn' | 'ask_session' | 'handoff' | 'move_to_project' | 'start_review' | 'archive_session', title: string, lines: string[], allow = 'Start', always = false): Promise<boolean> {
+  private async approve(caller: Session, tool: 'fold_session' | 'delegate' | 'spawn' | 'ask_session' | 'handoff' | 'move_to_project' | 'start_review' | 'archive_session', title: string, lines: string[], allow = 'Start', always = false): Promise<boolean> {
     // `always`: a role the user set to start only after they approve asks whatever the caller's mode.
     // A step taken up after a restart always goes through its card, to be compared with what was approved.
     if (!always && !inReplay() && (await this.startsWithoutCard(caller.id))) return true;
@@ -570,7 +573,25 @@ export class Delegation {
       const detail = (chooseModel
         ? [...lines, '', 'Choose a model preset for the tasks set to Ask me first.', ...models]
         : lines).join('\n');
-      const choice = await this.rt.requestChoice(callerId, { id: `delegate-${randomUUID()}`, kind: 'approval', tool: 'delegate', title, detail, options });
+      const presetRoutes = Object.fromEntries(presets.map((preset) => [
+        `model-${preset.id}`, { provider: AGENT_LABEL[preset.agent], model: preset.model || 'Default', effort: effortLabel(preset.effort) || 'Default' },
+      ]));
+      const routesFor = (role: Role | null, fallback: DelegationRoute) => ({
+        allow: fallback, ...(inAskMode(role) ? presetRoutes : {}),
+      });
+      const delegationTasks = [
+        ...resolved.map((task, i) => ({
+          title: titles[i] || 'New session', brief: task.brief, project: targetName(task),
+          routes: routesFor(task.role, { provider: AGENT_LABEL[task.agent], model: this.modelOf(callerId, caller, task) || 'Default', effort: effortLabel(task.preset?.effort ?? '') || 'Default' }),
+          ...(task.hosted ? { location: "This session’s worktree" } : {}),
+        })),
+        ...remote.map((task, i) => ({
+          title: awayTitles[i] || 'New session', brief: task.brief, project: task.project.name,
+          routes: routesFor(task.role, { provider: task.role ? 'Set on ' + task.machine.name : AGENT_LABEL[task.agent], model: 'Set on ' + task.machine.name, effort: 'Set on ' + task.machine.name }),
+          location: task.machine.name + (task.plan.kind === 'push' ? ` from ${task.plan.branch}${task.plan.commit ? ' (changed files committed first)' : ''}` : ''),
+        })),
+      ];
+      const choice = await this.rt.requestChoice(callerId, { delegationTasks, id: `delegate-${randomUUID()}`, kind: 'approval', tool: 'delegate', title, detail, options });
       if (choice === 'continue-here') return { text: CONTINUE_HERE };
       if (choice === null || choice === 'deny') return { text: DELEGATION_DECLINED };
       const preset = presets.find((candidate) => choice === `model-${candidate.id}`);
@@ -717,6 +738,118 @@ export class Delegation {
     for (const t of resolved) if (t.passed && t.preset && t.role) this.rt.notice(callerId, fallbackNotice(t.role, t.passed, NOT_CONNECTED, t.preset, false), 'warning');
     const report = children.map((c, i) => ({ id: c.id, title: c.title, project: targetName(resolved[i]!), agent: c.agent, ...(results[i]!.ok ? { started: true } : { started: false, error: (results[i] as { reason: string }).reason }) }));
     return { report, workstream: workstream ? { name: workstream.name, created } : null, guestWrites: resolved.some((t) => t.hosted?.guest.writes) };
+  }
+
+  private async foldSession(callerId: string, childId: string, userUndo = false): Promise<ToolResult> {
+    const caller = await this.session(callerId);
+    const where = await this.away.whereRuns(childId);
+    const view = await this.ws.view();
+    const child = view.sessions.find((s) => s.id === childId);
+    if (!child || child.aside) throw new Refused('Choose an existing independent session.');
+    const links = view.links;
+    const incoming = links.find((l) => l.childId === childId);
+    if (incoming && !(where && isFoldLink(incoming) && incoming.parentId === callerId)) throw new Refused('This session already has a parent.');
+    if (subtreeIds(childId, links).includes(callerId)) throw new Refused('Folding would create a cycle.');
+    const here = this.rt.elsewhere?.here()?.name ?? 'this computer';
+    if (where && this.rt.elsewhere?.keptOff().includes(caller.landedIn ?? caller.startedIn ?? '')) throw new Refused('The parent project is kept off Kestrel Connect.');
+    if (!userUndo && !(await this.approve(caller, 'fold_session', `Fold “${child.title}” under “${caller.title}”?`, [`Child: ${child.title} (${childId}) on ${where?.machine.name ?? here}. Parent: ${caller.title} (${callerId}) on ${here}. The parent will receive reports and can control the child. To undo, choose Detach from parent in the child’s menu.`], 'Fold session', true))) return { text: 'The user declined the fold.' };
+    if (where) {
+      const plan = await this.ws.view();
+      const limits = await this.ws.limits.current();
+      const below = subtreeIds(childId, plan.links);
+      const level = depthOf(callerId, plan.links) + 1;
+      const tree = new Set([...subtreeIds(rootOf(callerId, plan.links), plan.links), ...below]);
+      const live = plan.sessions.filter((s) => tree.has(s.id) && isOpenWork(s)).length;
+      if (live > limits.maxLiveSessionsPerTree) throw new Refused(limitMessage.tooManyLive(limits, live));
+      const subtreeDepth = depthOf(childId, plan.links);
+      if (below.some((id) => level + depthOf(id, plan.links) - subtreeDepth > limits.maxDepth)) throw new Refused(limitMessage.tooDeep(limits));
+      const expect = { as: 'fold' as const, targetId: childId, targetTitle: child.title, whoId: callerId, machine: where.machine, at: Date.now() };
+      await this.ws.updateElsewhere((record) => withExpect(record, expect));
+      const answer = await this.rt.elsewhere?.ask(where.machine.id, 'session.fold', { fromId: callerId, fromTitle: caller.title, toId: childId, foldId: randomUUID(), level });
+      if (!answer?.ok) {
+        if (!answer?.late) await this.ws.updateElsewhere((record) => withoutExpect(record, expect));
+        if (answer?.late) throw new Refused(`${where.machine.name} has not confirmed the fold. Retry fold_session to finish linking the two computers.`);
+        throw new Refused(answer?.reason ?? 'Kestrel Connect is disconnected.');
+      }
+      const ack = answer.result as { foldId: string; live: number; height: number } | null;
+      if (!ack || typeof ack.foldId !== 'string' || !Number.isSafeInteger(ack.live) || ack.live < 0 || !Number.isSafeInteger(ack.height) || ack.height < 0) {
+        await this.ws.updateElsewhere((record) => withoutExpect(record, expect));
+        throw new Refused('The other computer did not confirm the fold.');
+      }
+      const { foldId } = ack;
+      const projectId = child.landedIn ?? child.startedIn ?? '';
+      try {
+        await this.ws.delegateElsewhere(callerId, [{ childId, foldId, machine: where.machine, projectId, project: view.projects.find((p) => p.id === projectId)?.name ?? '', title: child.title, startedAt: Date.now() }], {}, ack);
+      } catch (error) {
+        try {
+          await this.ws.updateElsewhere((record) => holdFoldRelease(record, { machine: where.machine.id, childId, foldId, side: 'child' }));
+          await this.rt.elsewhereReports.flush();
+        } catch (cleanupError) {
+          console.error('[kestrel] could not release an unconfirmed fold', cleanupError);
+        }
+        throw error;
+      } finally {
+        await this.ws.updateElsewhere((record) => withoutExpect(record, expect));
+      }
+      return { text: `Folded “${child.title}” on ${where.machine.name} under “${caller.title}”.` };
+    }
+    await this.rt.recordFor(child);
+    await this.ws.foldSession(callerId, childId);
+    this.told.delete(childId);
+    this.rt.notice(childId, `“${caller.title}” is now this session’s parent.`, 'info');
+    return { text: `Folded “${child.title}” under “${caller.title}”.` };
+  }
+
+  private async callFold(machine: string, op: 'session.fold' | 'session.detachFold', args: Record<string, unknown>): Promise<unknown> {
+    const response = await this.rt.elsewhere?.ask(machine, op, args);
+    if (!response?.ok) throw new Refused(response?.reason ?? 'Kestrel Connect is disconnected.');
+    return response.result;
+  }
+
+  async refold(parentId: string, childId: string, foldId: string, parentMachine?: string): Promise<void> {
+    await this.rt.elsewhereReports.flush();
+    if ((await this.ws.elsewhere()).releases?.some((r) => r.childId === childId)) throw new Refused('The other computer must reconnect before the fold can be restored.');
+    if (parentMachine && parentMachine !== this.rt.elsewhere?.here()?.id) {
+      const answer = await this.rt.elsewhere?.ask(parentMachine, 'session.refold', { parentId, childId, foldId });
+      if (!answer?.ok) throw new Refused(answer?.reason ?? 'The parent computer is disconnected.');
+      return;
+    }
+    await this.ws.checkDetached(parentId, childId, foldId);
+    await this.foldSession(parentId, childId, true);
+  }
+
+  async detachFold(childId: string, linkId: string): Promise<{ parentId: string; parentMachine?: string }> {
+    const record = await this.ws.elsewhere();
+    const foldId = foldIdOf({ id: linkId });
+    if (!foldId) throw new Refused('Choose a folded session.');
+    const parent = record.parents.find((p) => p.childId === childId && p.foldId === foldId);
+    const child = record.children.find((c) => c.childId === childId && c.foldId === foldId);
+    if (!parent && !child) {
+      const where = await this.away.whereRuns(childId);
+      if (where) {
+        return await this.callFold(where.machine.id, 'session.detachFold', { childId, foldId, side: 'owner' }) as { parentId: string; parentMachine?: string };
+      }
+      const link = (await this.ws.state()).links.find((l) => l.id === linkId && l.childId === childId);
+      if (!link) throw new Refused('This fold is no longer present.');
+      await this.ws.detachFold(childId, linkId);
+      return { parentId: link.parentId, parentMachine: this.rt.elsewhere?.here()?.id };
+    }
+    const remote = (parent ?? child)!;
+    await this.ws.releaseRemoteFold(childId, foldId, parent ? 'child' : 'parent');
+    void this.rt.elsewhereReports.flush();
+    return { parentId: remote.parentId, parentMachine: parent?.machine.id ?? this.rt.elsewhere?.here()?.id };
+  }
+
+  async foldFrom(device: string, args: { fromId: string; fromTitle: string; toId: string; level: number; foldId: string }) {
+    const child = await this.session(args.toId);
+    const machine = this.away.machineOf(device);
+    await this.rt.recordFor(child);
+    const confirmed = await this.ws.acceptRemoteFold({ childId: child.id, parentId: args.fromId, parentTitle: args.fromTitle, machine, depth: args.level - 1, foldId: args.foldId });
+    if (confirmed.foldId === args.foldId) {
+      this.told.delete(child.id);
+      this.rt.notice(child.id, `“${args.fromTitle}” on ${machine.name} is now this session’s parent.`, 'info');
+    }
+    return confirmed;
   }
 
   private async spawn(callerId: string, a: Brief): Promise<ToolResult> {
@@ -1789,7 +1922,7 @@ export class Delegation {
   /** The delegate parent to tell about this state of its child, or null: none, a turn the user started or one of a review under way, or already told. */
   private parentToTell(childId: string, state: 'done' | 'attention', state0: Awaited<ReturnType<Workspace['state']>>, inReview = false): string | null {
     const link = state0.links.find((l) => l.childId === childId && l.kind === 'delegate');
-    if (!link || !parentHears({ byUser: this.rt.recordOf(childId)?.turnByUser === true, inReview })) return null;
+    if (!link || !parentHears({ byUser: !isFoldLink(link) && this.rt.recordOf(childId)?.turnByUser === true, inReview })) return null;
     if (this.told.get(childId) === state) return null;
     this.told.set(childId, state);
     return link.parentId;

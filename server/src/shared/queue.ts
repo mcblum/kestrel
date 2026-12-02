@@ -33,6 +33,8 @@ export interface QueuedMessage {
   attachments?: readonly Attachment[];
   /** Sent by another session (`ask_session`, `send_note`), not written by the user. */
   fromAgent?: true;
+  /** Kestrel composed this reply on the user’s behalf. */
+  byKestrel?: true;
   /** Which session sent it, its own words and whether it is work or a note (shared/notes.ts). Absent on the user's messages and on older stored queues. */
   from?: MessageFrom;
   /** Why the user's message is held rather than gone to the agent (shared/mid-turn.ts). Absent on older stored queues. */
@@ -84,7 +86,7 @@ export function enqueue(queue: SessionQueue, item: QueuedMessage): SessionQueue 
   const text = item.text.trim();
   if (!text && !hasFiles(item)) return queue;
   const change = cleanChange(item.change);
-  const queued: QueuedMessage = { id: item.id, text, ...(change ? { change } : {}), ...(hasFiles(item) ? { attachments: item.attachments } : {}), ...(item.fromAgent ? { fromAgent: true as const } : {}), ...(item.from ? { from: item.from } : {}), ...(item.why ? { why: item.why } : {}) };
+  const queued: QueuedMessage = { id: item.id, text, ...(change ? { change } : {}), ...(hasFiles(item) ? { attachments: item.attachments } : {}), ...(item.fromAgent ? { fromAgent: true as const } : {}), ...(item.byKestrel ? { byKestrel: true as const } : {}), ...(item.from ? { from: item.from } : {}), ...(item.why ? { why: item.why } : {}) };
   return { items: [...queue.items, queued], held: false };
 }
 
@@ -148,7 +150,7 @@ export function takeAll(
   const current = now && (now.text.trim() || hasFiles(now)) ? [{ text: now.text.trim(), change: now.change, attachments: now.attachments, fromAgent: now.fromAgent, from: now.from, byKestrel: now.byKestrel }] : [];
   const all: (QueuedMessage | (typeof current)[number])[] = [...queue.items, ...current];
   const change = queuedChanges(all);
-  const parts = all.map((m): OutgoingPart => ({ text: m.text, ...(hasFiles(m) ? { attachments: m.attachments } : {}), ...(m.from ? { from: m.from } : {}), ...(m.fromAgent ? { byAgent: true as const } : {}), ...('byKestrel' in m && m.byKestrel && !m.fromAgent ? { composed: true as const } : {}) }));
+  const parts = all.map((m): OutgoingPart => ({ text: m.text, ...(hasFiles(m) ? { attachments: m.attachments } : {}), ...(m.from ? { from: m.from } : {}), ...(m.fromAgent ? { byAgent: true as const } : {}), ...(m.byKestrel && !m.fromAgent ? { composed: true as const } : {}) }));
   const text = parts.map((p) => p.text).filter(Boolean).join('\n\n');
   return { text, parts, attachments: parts.flatMap((p) => p.attachments ?? []), change, queue: EMPTY_QUEUE, byUser: all.some((m) => !m.fromAgent) };
 }

@@ -236,6 +236,14 @@ describe('a workstream’s menu', () => {
     expect(find({ ...base, archived: true }, 'archive-workstream')).toBeUndefined();
   });
 
+  it('detaches only the fold the row showed when its menu opened', () => {
+    const row = { kind: 'session' as const, sessionId: 'child', running: true, groupId: null, groups: [] };
+    expect(ids(row)).not.toContain('detach-fold');
+    expect(sidebarMenu({ ...row, foldLinkId: 'fold|abc' }).find((i) => i.id === 'detach-fold')).toMatchObject({
+      label: 'Detach from parent', action: { type: 'detach-fold', sessionId: 'child', linkId: 'fold|abc' },
+    });
+  });
+
   it('lets a session in one be taken out of it, by name', () => {
     const base = { kind: 'session' as const, sessionId: 's', running: false, groupId: null, groups: [] };
     expect(ids(base)).not.toContain('leave-workstream');

@@ -193,6 +193,10 @@ describe('delegate', () => {
     await until(() => w.card(parent.id) !== undefined, 'approval card');
     const card = w.card(parent.id)!;
     expect(card).toMatchObject({ kind: 'approval', tool: 'delegate', title: 'Start 2 sessions' });
+    expect(card.delegationTasks).toMatchObject([
+      { project: 'repoA', routes: { allow: { provider: 'Claude' } }, brief: 'Change A\nwith details' },
+      { project: 'repoB', routes: { allow: { provider: 'Claude' } }, brief: 'Change B' },
+    ]);
     expect(card.detail).toContain('repoA · claude');
     expect(card.detail).toContain('Change A');
     expect(card.detail).toContain('repoB · claude');

@@ -3,8 +3,9 @@
 // it is on its way the buttons wait, and a refusal shows here, on the row.
 import { useEffect, useState } from 'react';
 import type { InputCard } from '@kestrel/server/model';
-import { CardOptions, type CardConfirm } from '../components/CardOptions.tsx';
-import { actions, useCardSubmission } from '../store.ts';
+import { CardOptions } from '../components/CardOptions.tsx';
+import { DelegationRequest, isDelegationRequest } from '../components/DelegationRequest.tsx';
+import { actions, useCardSubmission, type CardAnswer } from '../store.ts';
 
 /** Longer than this (in lines or characters) folds, with a control to show all of it. */
 const FOLD_LINES = 6;
@@ -34,9 +35,9 @@ export function ApprovalDecision({ sessionId, card }: { sessionId: string; card:
     setError(null);
   }, [card.id]);
 
-  const pick = async (optionId: string, confirm: CardConfirm) => {
+  const pick = async (answer: CardAnswer) => {
     setError(null);
-    const refused = await actions.answerHere(sessionId, card.id, { optionId, ...confirm });
+    const refused = await actions.answerHere(sessionId, card.id, answer);
     // The row leaves the list when the session runs again; with another card still waiting it
     // stays, so fetch the conversation again to show that one.
     actions.loadDetail(sessionId, true);
@@ -45,8 +46,14 @@ export function ApprovalDecision({ sessionId, card }: { sessionId: string; card:
 
   return (
     <div className="qrow-decide">
-      <CommandDetail text={card.detail} />
-      <CardOptions card={card} onPick={(id, confirm) => void pick(id, confirm)} pendingId={submission?.optionId ?? null} disabled={!!submission} />
+      {isDelegationRequest(card) ? (
+        <DelegationRequest key={card.id} card={card} disabled={!!submission} onAnswer={(answer) => void pick(answer)} />
+      ) : (
+        <>
+          <CommandDetail text={card.detail} />
+          <CardOptions card={card} onPick={(optionId, confirm) => void pick({ optionId, ...confirm })} pendingId={submission?.optionId ?? null} disabled={!!submission} />
+        </>
+      )}
       {submission && <div role="status">{submission.sent ? 'Sent' : 'Sending…'}</div>}
       {error && (
         <p className="qrow-error" role="alert">

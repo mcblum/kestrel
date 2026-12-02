@@ -97,6 +97,11 @@ describe('an archived workstream', () => {
     await w.runtime.reply(lead.id, 'Work from another session.', {}, { fromAgent: true });
     await quiet(() => !w.runtime.isRunning(lead.id), 'the asked turn');
     expect(await archived()).toBe(true);
+    for (const text of ['Address the failed checks.', 'Fix the review findings.']) {
+      await w.runtime.reply(lead.id, text, {}, { autopilot: true });
+      await quiet(() => !w.runtime.isRunning(lead.id), 'the composed turn');
+      expect(await archived()).toBe(true);
+    }
     await w.runtime.reply(lead.id, 'One more thing.');
     await quiet(() => !w.runtime.isRunning(lead.id), 'the user’s turn');
     expect(await archived()).toBe(false);
