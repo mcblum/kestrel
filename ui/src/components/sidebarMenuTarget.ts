@@ -43,6 +43,7 @@ function sessionTarget(ws: WorkspaceState, id: string, seen: Seen | null, pinned
     sessionId: id,
     foldLinkId: ws.links.find((link) => link.childId === id && isFoldLink(link))?.id,
     agent: s.agent,
+    markedComplete: s.markedComplete,
     running: busy(s),
     groupId: s.groupId,
     branch: s.branch,

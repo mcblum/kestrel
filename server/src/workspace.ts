@@ -12,6 +12,7 @@ import { defaultFolder } from './shared/project-folders.ts';
 import type { ProjectSetup } from './shared/setup.ts';
 import { randomUUID } from 'node:crypto';
 import { Onboarding } from './onboarding/setup.ts';
+import { sessionField } from './shared/account-arrangement.ts';
 import { addTag, parseTag, removeTag } from './shared/tags.ts';
 import { isPermutation, pinKey, storedPinOrder, visiblePins, type PinRef } from './shared/pins.ts';
 import { asPinsState, samePins, type PinsState } from './shared/account-pins.ts';
@@ -631,6 +632,33 @@ export class Workspace {
       return { changed: true, unpinned };
     });
     if (changed.changed) this.wrote(changed.unpinned);
+  }
+
+  /** Completing takes in the delegation tree. Reopening applies only to the selected conversation. */
+  async setSessionComplete(id: string, complete: boolean, only?: readonly string[]): Promise<string[]> {
+    const view = await this.view();
+    const sessions = new Map([...view.archived.sessions, ...view.sessions].map((s) => [s.id, s]));
+    // Undo uses the original changed IDs, even if the parent has since been removed or detached.
+    if (!only && !sessions.has(id)) throw new Refused('No such session.');
+    const remote: string[] = [];
+    const local = await this.db.transaction(async (tx) => {
+      const ids = only ?? (complete ? subtreeIds(id, [...view.links, ...await tx.listLinks()]) : [id]);
+      const changed: string[] = [];
+      for (const sid of new Set(ids)) {
+        const row = await tx.getSession(sid);
+        if (row && Boolean(row.markedComplete) !== complete) {
+          await tx.updateSession(sid, { markedComplete: complete });
+          changed.push(sid);
+        } else if (!row) {
+          const elsewhere = sessions.get(sid);
+          if (elsewhere?.runsOn && Boolean(elsewhere.markedComplete) !== complete) remote.push(sid);
+        }
+      }
+      return changed;
+    });
+    if (local.length) this.changed();
+    if (remote.length) await this.arrangement.setElsewhere(Object.fromEntries(remote.map((sid) => [sessionField(sid, 'complete'), complete || null])));
+    return [...local, ...remote];
   }
 
   // ---- tags ---------------------------------------------------------------------------

@@ -12,8 +12,7 @@ import type { AgentAdapter } from './agents/types.ts';
 import { AGENT_LABEL, type Agent, type ChatMessage, type Session } from './model.ts';
 import type { StoredDetail } from './persistence/types.ts';
 import { ASIDE_KEY_MAX, ASIDE_NAME, ASIDE_WORD, asideBrief, asideRefusal, asideTitle, pointSummary, sameAside, type AsideOf, type AsideSubject } from './shared/asides.ts';
-import { forkPointOf, startersOf, turnSpans } from './shared/turns.ts';
-import { isOpenWork } from './shared/workstreams.ts';
+import { forkPointOf, startersOf, turnSpans, turnUnderWay } from './shared/turns.ts';
 import { Refused, type Workspace } from './workspace.ts';
 
 /** What a caller asks for: the point, which sidebar it is, and what it is about. */
@@ -28,8 +27,6 @@ export interface AsideRequest {
 export interface AsideDeps {
   workspace: Workspace;
   adapterFor(agent: Agent): AgentAdapter | undefined;
-  /** A turn is running or starting in this session right now. */
-  isWorking(sessionId: string): boolean;
   /** The session's conversation as it stands: the live one when it is loaded, else what is stored. */
   conversation(sessionId: string): Promise<StoredDetail | null>;
 }
@@ -40,18 +37,15 @@ export interface AsideDeps {
  * no record of where an earlier turn ends, the whole conversation is copied and the sidebar is told
  * (`whole`). Throws the reason when it cannot be done.
  */
-export function asideCut(messages: readonly ChatMessage[], pointId: string, working: boolean, title: string): { at?: string; whole?: true } {
+export function asideCut(messages: readonly ChatMessage[], pointId: string): { at?: string; whole?: true } {
   const index = messages.findIndex((m) => m.id === pointId);
   if (index < 0) throw new Refused('That point is no longer in this conversation.');
   const spans = turnSpans(messages);
   const n = spans.findIndex((span) => index >= span.start && index <= span.end);
   const latest = n < 0 || n === spans.length - 1;
-  if (latest && working) throw new Refused(`"${title}" is still on the turn this point is in. Start the ${ASIDE_WORD} when that turn ends.`);
-  if (latest) return {};
-  const point = forkPointOf(startersOf(messages, spans[n]!));
+  const point = n >= 0 && forkPointOf(startersOf(messages, spans[n]!));
   if (point) return { at: point };
-  if (working) throw new Refused(`"${title}" is working, and Kestrel has no record of where that turn ends in the agent's conversation. Start the ${ASIDE_WORD} when this turn ends.`);
-  return { whole: true };
+  return latest ? {} : { whole: true };
 }
 
 export class Asides {
@@ -89,21 +83,29 @@ export class Asides {
     const fork = this.deps.adapterFor(main.agent)?.fork;
     if (!fork) throw new Refused(`${AGENT_LABEL[main.agent]} in Kestrel cannot fork a conversation, so a ${ASIDE_WORD} cannot start from this session.`);
     const conversation = await this.deps.conversation(sessionId);
-    if (!conversation?.agentSessionId) throw new Refused(`"${main.title}" never got far enough to have a conversation to copy.`);
+    if (!conversation) throw new Refused(`"${main.title}" never got far enough to have a conversation to copy.`);
     const point = conversation.messages.find((m) => m.id === request.at);
     if (!point) throw new Refused('That point is no longer in this conversation.');
     const directory = main.worktreePath;
     if (!directory || main.worktreeDiscarded || !existsSync(directory)) throw new Refused(`A ${ASIDE_WORD} reads the session's worktree, and "${main.title}" has none now.`);
-    const cut = asideCut(conversation.messages, request.at, isOpenWork(main) || this.deps.isWorking(sessionId), main.title);
-    let agentSessionId: string;
-    try {
-      agentSessionId = await fork(conversation.agentSessionId, { from: directory, to: directory, ...(cut.at ? { at: cut.at } : {}) });
-    } catch (error) {
-      throw new Refused(`The agent could not copy the conversation: ${error instanceof Error ? error.message : String(error)}`);
+    const cut = asideCut(conversation.messages, request.at);
+    // A live native transcript can end between a tool call and its result. Carry the visible
+    // conversation as text into an independent thread instead of copying that protocol state.
+    const snapshot = main.state === 'running' || turnUnderWay(conversation.messages);
+    let agentSessionId: string | null = null;
+    if (!snapshot) {
+      if (!conversation.agentSessionId) throw new Refused(`"${main.title}" has no agent conversation to copy.`);
+      try {
+        agentSessionId = await fork(conversation.agentSessionId, { from: directory, to: directory, ...(cut.at ? { at: cut.at } : {}) });
+      } catch (error) {
+        throw new Refused(`The agent could not copy the conversation: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
     const subject = request.subject ?? null;
-    const of: AsideOf = { sessionId, at: request.at, key: request.key, ...(subject ? { name: subject.name } : {}), summary: subject?.summary || pointSummary(point.text), ...(cut.whole ? { whole: true as const } : {}) };
+    const of: AsideOf = { sessionId, at: request.at, key: request.key, ...(subject ? { name: subject.name } : {}), summary: subject?.summary || pointSummary(point.text), ...(!snapshot && cut.whole ? { whole: true as const } : {}) };
     const about = subject?.context ?? `The point the user started from is this ${point.author === 'you' ? 'message of theirs' : 'part of the conversation'}:\n\n${point.text.trim().slice(0, 4_000) || '(a card with no text)'}`;
+    const excerpt = snapshot ? conversation.messages.slice(0, conversation.messages.indexOf(point) + 1)
+      .filter((m) => m.text.trim()).map((m) => `${m.author === 'you' ? 'User' : 'Assistant'}: ${m.text}`).join('\n\n').slice(-32_000) : '';
     const detail: StoredDetail = {
       messages: [],
       files: [],
@@ -113,7 +115,7 @@ export class Asides {
       agentSessionId,
       // Read only, whatever the parent's own mode: it talks, and reads the worktree to check what it says.
       settings: { ...(conversation.settings ?? { model: '' }), permission: 'readonly' },
-      inbox: [asideBrief(of, about)],
+      inbox: [asideBrief(of, about), ...(excerpt ? [`Recent conversation through the selected point:\n\n${excerpt}`] : [])],
       guest: { hostId: sessionId, role: 'review', writes: false },
     };
     return this.deps.workspace.addAside(sessionId, { title: asideTitle(of), agent: main.agent, startedIn: main.startedIn, startedFolderId: main.startedFolderId, groupId: null, state: 'done', note: ASIDE_NAME, aside: of, hostId: sessionId }, detail);

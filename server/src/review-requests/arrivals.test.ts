@@ -88,11 +88,21 @@ describe('how a request arrived decides whether it is new', () => {
   it('keeps the record, so a restart does not take every request as arriving anew', () => {
     const h = harness();
     h.answer(request(1, SATISFIED), request(2));
-    expect(h.saved.arrivals).toEqual({ known: [request(1).key, request(2).key], quiet: [request(1).key] });
+    expect(h.saved.arrivals).toMatchObject({ known: [request(1).key, request(2).key], quiet: [request(1).key] });
     const again = harness(h.saved.arrivals);
     again.store.markSeen([request(1).key], true); // as the stored read keys would have it
     again.answer(request(1, NOTHING), request(2, SATISFIED));
     expect(again.unread()).toEqual([request(1).key, request(2).key]);
+  });
+
+  it('announces a returning request after restart when the last successful list omitted it', () => {
+    const h = harness();
+    h.answer(request(1), request(2));
+    h.answer(request(2));
+    h.store.set('github.com', unavailable('offline'));
+    const restarted = harness(asReviewArrivals(h.saved.arrivals));
+    restarted.answer(request(1), request(2));
+    expect(restarted.store.view().alreadyWaiting).toEqual([request(2).key]);
   });
 
   it('with no record stored yet, the first answer is only learned: nothing unread is read by turning this on', () => {

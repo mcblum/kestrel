@@ -206,7 +206,11 @@ async function sendTurn(host: TurnHost, session: Session, rec: Live, parts: Outg
   // Settings Kestrel changed while the last turn ran (`moveSettings`) take effect now.
   if (rec.rebuild) rebuild(host, session, rec);
   const restarting = !notice && !rec.handle && rec.unstarted;
-  if (!restarting && !rec.handle) rec.handle = await reattach(host, session, rec);
+  const freshSidebar = session.aside && !rec.handle && !rec.agentSessionId;
+  const adapter = host.adapters[session.agent];
+  if (freshSidebar && !adapter) throw new Refused(`${AGENT_LABEL[session.agent]} is unavailable.`);
+  const sidebarOptions = freshSidebar ? await host.optionsFor(session, rec) : null;
+  if (!freshSidebar && !restarting && !rec.handle) rec.handle = await reattach(host, session, rec);
   // Register only work that starts in this turn. Queued work is reported when its own turn ends.
   for (const { from } of parts) {
     if (from?.kind !== 'work') continue;
@@ -222,7 +226,7 @@ async function sendTurn(host: TurnHost, session: Session, rec: Live, parts: Outg
   // Recorded completions ride along with a turn that would happen anyway.
   const recorded = rec.recordedReports.splice(0).join('\n');
   const wakingForInbox = notice === 'inbox';
-  const pendingNews = rec.inbox.splice(0);
+  const pendingNews = freshSidebar ? [...rec.inbox] : rec.inbox.splice(0);
   const inbox = pendingNews.map(inboxText).join('\n');
   const news = notice ? '' : inbox;
   const text = wakingForInbox ? inbox.trim() : outgoing;
@@ -236,7 +240,18 @@ async function sendTurn(host: TurnHost, session: Session, rec: Live, parts: Outg
   host.delegation.onSessionRunning(sessionId);
   if (notice) host.apply(sessionId, rec, { type: 'notice', id: `notice-${randomUUID()}`, text: visibleNotice, level: 'info', startsTurn: true });
   else showUserParts(host, sessionId, rec, parts);
-  rec.handle!.send([recorded, news, text].filter(Boolean).join('\n\n'), host.attachments.forAgent(sessionId, parts.flatMap((p) => p.attachments ?? [])));
+  const prompt = [recorded, news, text].filter(Boolean).join('\n\n');
+  const attachments = host.attachments.forAgent(sessionId, parts.flatMap((p) => p.attachments ?? []));
+  if (sidebarOptions && adapter) {
+    host.agents.set(sessionId, session.agent);
+    rec.handle = adapter.start(sidebarOptions, prompt, (event) => {
+      // Keep the context available for retry until the adapter has a conversation to resume.
+      if (event.type === 'started' && !rec.agentSessionId) rec.inbox.splice(0, pendingNews.length);
+      host.onEvent(sessionId, rec, event);
+    }, attachments);
+  } else {
+    rec.handle!.send(prompt, attachments);
+  }
 }
 
 /** The words a compaction starts with: the line in the conversation and the session's status. */

@@ -41,7 +41,7 @@ const HANDED_OFF_NOTE = /^Handed off/;
 export const isFailureNote = (note: string) => FAILURE_NOTE.test(note);
 
 /** What status is worked out from. `request` (SessionView) may be left out, which reads as no request. */
-export type Statused = Pick<SessionView, 'state' | 'note'> & Partial<Pick<SessionView, 'request' | 'stopped'>>;
+export type Statused = Pick<SessionView, 'state' | 'note'> & Partial<Pick<SessionView, 'request' | 'stopped' | 'markedComplete'>>;
 
 export function statusOf(s: Statused): StatusKey {
   switch (s.state as SessionState) {
@@ -63,8 +63,8 @@ export const statusLabel = (s: Statused) => STATUS_LABEL[statusOf(s)];
 // ---- filters ---------------------------------------------------------------------------------
 
 /** The filter chips. `needs-you` is the whole queue (failed runs included). */
-export type FilterKey = 'all' | 'needs-you' | 'working' | 'review' | 'done' | 'interrupted';
-export const FILTER_LABEL: Record<FilterKey, string> = { all: 'All', 'needs-you': STATUS_LABEL['needs-you'], working: STATUS_LABEL.working, review: STATUS_LABEL.review, done: STATUS_LABEL.done, interrupted: STATUS_LABEL.interrupted };
+export type FilterKey = 'all' | 'completed' | 'needs-you' | 'working' | 'review' | 'done' | 'interrupted';
+export const FILTER_LABEL: Record<FilterKey, string> = { all: 'All', completed: 'Completed', 'needs-you': STATUS_LABEL['needs-you'], working: STATUS_LABEL.working, review: STATUS_LABEL.review, done: STATUS_LABEL.done, interrupted: STATUS_LABEL.interrupted };
 const FILTER_ORDER: FilterKey[] = ['all', 'needs-you', 'working', 'review', 'done', 'interrupted'];
 
 /** The filter chip a status is counted under: failed runs need you, stopped ones are finished work. */
@@ -74,20 +74,25 @@ export function filterOf(status: StatusKey): Exclude<FilterKey, 'all'> {
 }
 
 export function matchesFilter(s: Statused, filter: FilterKey): boolean {
+  if (filter === 'completed') return s.markedComplete === true;
   return filter === 'all' || filterOf(statusOf(s)) === filter;
 }
 
 export type FilterCounts = Record<FilterKey, number>;
 
 export function countByFilter(sessions: readonly Statused[]): FilterCounts {
-  const counts: FilterCounts = { all: sessions.length, 'needs-you': 0, working: 0, review: 0, done: 0, interrupted: 0 };
-  for (const s of sessions) counts[filterOf(statusOf(s))]++;
+  const counts: FilterCounts = { all: sessions.length, completed: 0, 'needs-you': 0, working: 0, review: 0, done: 0, interrupted: 0 };
+  for (const s of sessions) {
+    counts[filterOf(statusOf(s))]++;
+    if (s.markedComplete) counts.completed++;
+  }
   return counts;
 }
 
 /** The chips to show with their counts. "Interrupted" appears only when something is. */
-export function filterChips(counts: FilterCounts): { key: FilterKey; label: string; count: number }[] {
-  return FILTER_ORDER.filter((k) => k !== 'interrupted' || counts.interrupted > 0).map((key) => ({ key, label: FILTER_LABEL[key], count: counts[key] }));
+export function filterChips(counts: FilterCounts, showCompleted = false): { key: FilterKey; label: string; count: number }[] {
+  const order: FilterKey[] = showCompleted ? [...FILTER_ORDER, 'completed'] : FILTER_ORDER;
+  return order.filter((k) => k !== 'interrupted' || counts.interrupted > 0).map((key) => ({ key, label: FILTER_LABEL[key], count: counts[key] }));
 }
 
 export interface Filters {

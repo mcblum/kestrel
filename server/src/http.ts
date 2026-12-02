@@ -425,6 +425,13 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       return send(req, res, 200, { ...whole, messages: page.messages, page: { before: page.before, total: page.total } });
     }
 
+    if (parts[1] === 'sessions' && parts[3] === 'completion' && parts.length === 4 && method === 'POST') {
+      const { complete, only } = await readJson(req);
+      if (typeof complete !== 'boolean') throw new BadRequest('complete must be a boolean.');
+      if (only !== undefined && !(Array.isArray(only) && only.every((id) => typeof id === 'string' && id.length))) throw new BadRequest('only must contain session IDs.');
+      const changed = await workspace.setSessionComplete(decodedSegment(parts[2]!), complete, only);
+      return send(req, res, 200, { changed });
+    }
     // A session another computer runs is read here and acted on there (remote-actions.ts): a route with an
     // operation of the closed list is asked of that computer, anything else is refused saying where it runs
     // (shared/machines.ts), before any route can take its id for one of this computer's.
@@ -442,6 +449,9 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       const held = options.connect?.held;
       if (held && !elsewhere.archived) deps.heldAttachment = (machine, sessionId, attachmentId) => held.readAttachment(machine, sessionId, attachmentId);
       const answer = await remoteActionRoute(parts, method, () => readJson(req), elsewhere.session.id, elsewhere.machine, deps, url);
+      if (elsewhere.session.markedComplete && method === 'POST' && parts[3] === 'reply' && parts.length === 4 && answer.status === 200) {
+        await workspace.setSessionComplete(elsewhere.session.id, false);
+      }
       return 'bytes' in answer ? sendBytes(req, res, answer.type, answer.bytes) : send(req, res, answer.status, answer.body);
     }
 

@@ -47,6 +47,20 @@ describe.each([
     expect(view.sessions[0]).toBe((await ws.state()).sessions[0]);
   });
 
+  test('completing a tree includes descendants on another computer, and reopening one leaves the others complete', async () => {
+    const { ws, take } = await desk();
+    await take([head('r1', { link: { parentId: 'own', kind: 'delegate' } }), head('r2', { link: { parentId: 'r1', kind: 'delegate' } })]);
+    await ws.setSessionComplete('r2', true);
+    const changed = await ws.setSessionComplete('own', true);
+    expect(changed.sort()).toEqual(['own', 'r1']);
+    const completed = async () => (await ws.view()).sessions.filter(s => s.markedComplete).map(s => s.id).sort();
+    expect(await completed()).toEqual(['own', 'r1', 'r2']);
+    await ws.setSessionComplete('r1', false);
+    expect(await completed()).toEqual(['own', 'r2']);
+    await ws.setSessionComplete('own', false, changed);
+    expect(await completed()).toEqual(['r2']);
+  });
+
   test('the view is computed once per change, and again when the replica changes', async () => {
     const { ws, take } = await desk();
     await take([head('r1')]);

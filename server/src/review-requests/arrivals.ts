@@ -17,6 +17,8 @@ export interface ReviewArrivals {
   known: string[];
   /** The keys read only because they were satisfied when they arrived. */
   quiet: string[];
+  /** Most recent successful answer per host, including empty lists. Absent on older installations. */
+  listed?: Record<string, string[]>;
 }
 
 export const NO_ARRIVALS: ReviewArrivals = { known: [], quiet: [] };
@@ -27,7 +29,10 @@ const isKeys = (value: unknown): value is string[] => Array.isArray(value) && va
 export function asReviewArrivals(raw: unknown): ReviewArrivals | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const r = raw as Record<string, unknown>;
-  return isKeys(r.known) && isKeys(r.quiet) ? { known: withDismissed([], r.known, true), quiet: withDismissed([], r.quiet, true) } : null;
+  const listed = r.listed && typeof r.listed === 'object' && !Array.isArray(r.listed)
+    ? Object.fromEntries(Object.entries(r.listed).filter((entry): entry is [string, string[]] => isKeys(entry[1])))
+    : undefined;
+  return isKeys(r.known) && isKeys(r.quiet) ? { known: withDismissed([], r.known, true), quiet: withDismissed([], r.quiet, true), ...(listed ? { listed } : {}) } : null;
 }
 
 export interface ArrivalStep {
@@ -61,5 +66,5 @@ export function arrive(arrivals: ReviewArrivals, seen: readonly string[], reques
   if (learned.length === 0 && woken.length === 0) return { arrivals, seen };
   const nextQuiet = withDismissed(withDismissed(arrivals.quiet, quieted, true), woken, false);
   const nextSeen = woken.length || quieted.length ? withDismissed(withDismissed(seen, quieted, true), woken, false) : seen;
-  return { arrivals: { known: withDismissed(arrivals.known, learned, true), quiet: nextQuiet }, seen: nextSeen };
+  return { arrivals: { ...arrivals, known: withDismissed(arrivals.known, learned, true), quiet: nextQuiet }, seen: nextSeen };
 }

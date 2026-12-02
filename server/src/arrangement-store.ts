@@ -293,7 +293,7 @@ export class ArrangementStore {
       groups: groups.map((g) => ({ ...g, projectId: g.projectId ?? null, archived: archivedGroups.has(g.id) })),
       sessions: sessions.map((s) => {
         const top = archivedSessions.has(s.id) ? archivedWith.get(s.id) : undefined;
-        return { id: s.id, groupId: s.groupId, tags: tagsOf.get(s.id) ?? [], title: s.title, createdAt: s.createdAt, archived: archivedSessions.has(s.id), ...(top ? { archivedWith: top } : {}) };
+        return { id: s.id, ...(s.markedComplete ? { markedComplete: true } : {}), groupId: s.groupId, tags: tagsOf.get(s.id) ?? [], title: s.title, createdAt: s.createdAt, archived: archivedSessions.has(s.id), ...(top ? { archivedWith: top } : {}) };
       }),
       takesArchives: this.archives !== null,
       orders: ordersOf(sanitizeSidebar(state.sidebar)),
@@ -337,6 +337,7 @@ export class ArrangementStore {
         if (!sessions.has(change.id)) continue;
         if (change.groupId !== undefined) await tx.setSessionsGroup([change.id], change.groupId, now);
         if (change.tags) await tx.setTags(change.id, change.tags);
+        if (change.markedComplete !== undefined) await tx.updateSession(change.id, { markedComplete: change.markedComplete });
         if (change.title) await tx.updateSession(change.id, { title: change.title });
       }
     });

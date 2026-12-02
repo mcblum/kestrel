@@ -96,7 +96,7 @@ export function pushSource(workspace: Workspace, runtime: SessionRuntime, review
         links: state.links,
         pullRequests: new Map(Object.entries(pullRequests?.all() ?? {})),
         attention: await runtime.gitPrefs.attention(),
-        reviewRequests: { requests: reviews?.requests.filter((r) => !keptOff(r.projectId)) ?? [], unread: reviews?.unread ?? [] },
+        reviewRequests: { alreadyWaiting: reviews?.alreadyWaiting, requests: reviews?.requests.filter((r) => !keptOff(r.projectId)) ?? [], unread: reviews?.unread ?? [] },
         tickets: tickets?.view() ?? { tickets: [], unread: [], sources: [], settings: { on: false, off: [], show: 'page' } },
         // A worker node's refused pushes (runtime/node-push.ts); none in the app.
         ...(runtime.nodePush ? { pushFailures: runtime.nodePush.failures().filter((failure) => shared.has(failure.sessionId)) } : {}),

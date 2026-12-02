@@ -70,6 +70,20 @@ async function setup(now?: () => number, clock?: () => number) {
 }
 
 describe('latest activity', () => {
+  it('keeps a completed session marked through reading and refused sends, and reopens it on an accepted user message', async () => {
+    const { workspace, runtime, script, db } = await setup();
+    script.turn = (_o, emit) => emit({ type: 'done', reason: 'complete' });
+    const { id } = await runtime.start({ agent: 'claude', projectId: null, prompt: 'first' });
+    await runtime.idle(id);
+    await workspace.setSessionComplete(id, true);
+    expect((await workspace.detail(id))?.session.markedComplete).toBe(true);
+    await expect(runtime.reply(id, '  ')).rejects.toThrow('Write a message first.');
+    expect((await db.getSession(id))?.markedComplete).toBe(true);
+    await runtime.reply(id, 'One more thing');
+    await runtime.idle(id);
+    expect((await db.getSession(id))?.markedComplete).toBeFalsy();
+  });
+
   it('moves when a message is sent and when the turn ends, not with the status line', async () => {
     let tick = 1000;
     const { db, runtime, script } = await setup(undefined, () => tick++);

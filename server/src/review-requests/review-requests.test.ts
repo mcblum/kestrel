@@ -146,6 +146,19 @@ describe('ReviewRequestStore', () => {
     expect(heard).toBe(2);
   });
 
+  it('with no saved history, takes the first successful list from each host as its own notification baseline', () => {
+    const store = new ReviewRequestStore();
+    const first = request();
+    const later = request({ number: 9 });
+    const other = request({ hostName: 'gitlab.example' });
+    store.set(first.hostName, unavailable('offline'));
+    store.set(other.hostName, ready([other]));
+    store.set(first.hostName, ready([first]));
+    store.set(first.hostName, ready([first, later]));
+    expect(asReviewRequestsView(store.view()).alreadyWaiting).toEqual([first.key, other.key].sort());
+    expect(store.view().unread).toContain(later.key);
+  });
+
   it('keeps a host’s last list when it cannot be asked, and says why', () => {
     const store = new ReviewRequestStore();
     store.set('github.com', ready([request()]));

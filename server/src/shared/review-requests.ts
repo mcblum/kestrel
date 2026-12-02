@@ -48,6 +48,8 @@ export interface ReviewRequestProblem {
 
 /** Everything the server holds, as it is pushed. */
 export interface ReviewRequestsView {
+  /** Requests restored when polling started. They retain their unread status without triggering a new alert. */
+  alreadyWaiting?: string[];
   /** The requests that wait on the user: every one a host lists, minus the ones the user dismissed. */
   requests: ReviewRequest[];
   /** The keys of the waiting requests the user has not looked at yet: new ones, until they are opened or marked read. */
@@ -203,7 +205,8 @@ export function asReviewRequestsView(raw: unknown): ReviewRequestsView {
   const dismissed = Array.isArray(v.dismissed) ? v.dismissed.filter(isReviewRequest).map(checkedOthers) : [];
   const order = Array.isArray((raw as { order?: unknown }).order) ? ((raw as { order: unknown[] }).order.filter(isString) as string[]) : [];
   const unread = Array.isArray((raw as { unread?: unknown }).unread) ? ((raw as { unread: unknown[] }).unread.filter(isString) as string[]) : [];
-  return { requests: v.requests.filter(isReviewRequest).map(checkedOthers), unread, dismissed, problems: v.problems.filter(isProblem), order };
+  const alreadyWaiting = asDismissedKeys((raw as ReviewRequestsView).alreadyWaiting);
+  return { ...(alreadyWaiting.length ? { alreadyWaiting } : {}), requests: v.requests.filter(isReviewRequest).map(checkedOthers), unread, dismissed, problems: v.problems.filter(isProblem), order };
 }
 
 /**

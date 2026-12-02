@@ -578,7 +578,6 @@ export class SessionRuntime implements McpSessions {
     this.asides = new Asides({
       workspace: this.workspace,
       adapterFor: (agent) => this.adapters[agent],
-      isWorking: (id) => isWorking(this.records.get(id)),
       conversation: async (id) => this.overlay(id) ?? this.workspace.storedDetail(id),
     });
     this.host = this.makeHost();
@@ -919,6 +918,7 @@ export class SessionRuntime implements McpSessions {
       if (rec) rec.inbox = rec.inbox.filter((t) => t !== mention?.context);
       throw error;
     }
+    if (isUserReply(opts) && (await this.workspace.state()).sessions.some((s) => s.id === sessionId && s.markedComplete)) await this.workspace.setSessionComplete(sessionId, false);
     if (mention) await this.suggestions.suggest(sessionId, { kind: TICKET_WORK_KIND, ...mention.payload });
     return outcome;
   }

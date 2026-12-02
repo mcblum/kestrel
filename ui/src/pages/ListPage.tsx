@@ -70,7 +70,7 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'bea
   const tab = projectTabOf(view);
   const sessions = (
     <>
-      {inScope.length > 0 && <FilterBar counts={counts} filters={filters} onChange={setFilters} />}
+      {inScope.length > 0 && <FilterBar showCompleted={view.kind === 'project'} counts={counts} filters={filters} onChange={setFilters} />}
       {tagged && inScope.length === 0 ? (
         <div className="empty">
           <h2>No session is tagged “{title}” now</h2>
@@ -82,7 +82,7 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'bea
       ) : empty === 'filtered' ? (
         <EmptyState kind="filtered" onNewSession={newSession} onAddProject={() => undefined} onClearFilters={() => setFilters(NO_FILTERS)} />
       ) : (
-        <SessionTable sessions={rows} workspace={workspace} showProject={view.kind !== 'project'} showGroup={view.kind !== 'group' && inScope.some((s) => s.groupId !== null)} sort={view.kind === 'all' ? sort : undefined} onSort={view.kind === 'all' ? onSort : undefined} />
+        <SessionTable openConversation={filters.status === 'completed'} sessions={rows} workspace={workspace} showProject={view.kind !== 'project'} showGroup={view.kind !== 'group' && inScope.some((s) => s.groupId !== null)} sort={view.kind === 'all' ? sort : undefined} onSort={view.kind === 'all' ? onSort : undefined} />
       )}
       {hasFilters(filters) && rows.length > 0 && <p className="filter-note">{rows.length} of {inScope.length} shown</p>}
     </>

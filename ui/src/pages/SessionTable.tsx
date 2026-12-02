@@ -12,7 +12,8 @@ import { FilingTag } from '../components/FilingTag.tsx';
 import { RowMachine } from '../components/RowMachine.tsx';
 import { PullRequestSummary } from '../components/PullRequestView.tsx';
 import { usePullRequests } from '../components/details/sources.ts';
-import { openPullRequest } from '../sessionView.ts';
+import { CONVERSATION_ID } from '@kestrel/server/session-documents';
+import { selectSessionDocument, openPullRequest } from '../sessionView.ts';
 import { opener, openSession, openTag } from '../route.ts';
 // Right-click: the session's own menu, the one its sidebar row and tab open (menu.ts).
 import { openRowMenu } from '../components/sidebarMenuTarget.ts';
@@ -67,7 +68,11 @@ function tableBranches(sessions: readonly SessionView[], depths?: ReadonlyMap<st
   return branches;
 }
 
-const Row = memo(function Row({ session, projects, origin, showProject, showStatus, compact, group, depth = 0, branch }: { /** How far the row is indented in a tree (a workstream's page); 0 in a flat list. */ depth?: number; branch?: { last: boolean; rails: number[] }; session: SessionView; projects: readonly Project[]; origin: string | null; showProject: boolean; showStatus: boolean; compact: boolean; /** Its group's name, '' for none; undefined when there is no Group column. */ group?: string }) {
+const Row = memo(function Row({ session, projects, origin, showProject, showStatus, compact, openConversation, group, depth = 0, branch }: { /** How far the row is indented in a tree (a workstream's page); 0 in a flat list. */ depth?: number; branch?: { last: boolean; rails: number[] }; session: SessionView; projects: readonly Project[]; origin: string | null; showProject: boolean; showStatus: boolean; compact: boolean; openConversation?: boolean; /** Its group's name, '' for none; undefined when there is no Group column. */ group?: string }) {
+  const open = (newTab: boolean) => {
+    if (openConversation) selectSessionDocument(session.id, CONVERSATION_ID);
+    openSession(session.id, newTab);
+  };
   const mark = filingMark(session.filing.status, session.filing.discarded);
   const project = projectName(session, projects);
   const update = updateLine(session);
@@ -79,14 +84,14 @@ const Row = memo(function Row({ session, projects, origin, showProject, showStat
   };
   const imported = importedMark(session);
   return (
-    <div className={`trow${compact ? ' inbox-row' : ''}${depth > 0 ? ' nested' : ''}`} role="row" aria-level={depth > 0 ? depth + 1 : undefined} draggable onDragStart={onDragStart} onContextMenu={(event) => { if (isTypedText(event.target)) return; event.preventDefault(); openRowMenu('session', session.id, { x: event.clientX, y: event.clientY }); }} {...opener((newTab) => openSession(session.id, newTab))}>
+    <div className={`trow${compact ? ' inbox-row' : ''}${depth > 0 ? ' nested' : ''}`} role="row" aria-level={depth > 0 ? depth + 1 : undefined} draggable onDragStart={onDragStart} onContextMenu={(event) => { if (isTypedText(event.target)) return; event.preventDefault(); openRowMenu('session', session.id, { x: event.clientX, y: event.clientY }); }} {...opener(open)}>
       {branch && <span className="table-guides" aria-hidden>
         {branch.rails.map(level => <span className="table-rail" key={level} style={{ '--depth': level } as CSSProperties} />)}
         <span className={`table-branch${branch.last ? ' last' : ''}`} style={{ '--depth': depth } as CSSProperties} />
       </span>}
       <span className="tcell tcell-main" style={depth > 0 ? ({ '--depth': depth } as CSSProperties) : undefined}>
         <span className="trow-title-line">
-          <button type="button" className={`trow-title trow-title-button${compact ? ' inbox-title' : ''}`} title={compact ? session.title : undefined} onClick={e => { e.stopPropagation(); opener((newTab) => openSession(session.id, newTab)).onClick(e); }}>{session.title}</button>
+          <button type="button" className={`trow-title trow-title-button${compact ? ' inbox-title' : ''}`} title={compact ? session.title : undefined} onClick={e => { e.stopPropagation(); opener(open).onClick(e); }}>{session.title}</button>
           {machine && <RowMachine machine={machine} />}
           <RowTags tags={session.tags} />
         </span>
@@ -121,6 +126,7 @@ const Row = memo(function Row({ session, projects, origin, showProject, showStat
 });
 
 interface Props {
+  openConversation?: boolean;
   sessions: readonly SessionView[];
   workspace: WorkspaceState;
   showProject: boolean;
@@ -137,7 +143,7 @@ interface Props {
   depths?: ReadonlyMap<string, number>;
 }
 
-export function SessionTable({ sessions, workspace, showProject, sort, onSort, bare, showStatus = true, showGroup = false, depths }: Props) {
+export function SessionTable({ sessions, workspace, showProject, sort, onSort, bare, openConversation, showStatus = true, showGroup = false, depths }: Props) {
   const branches = useMemo(() => tableBranches(sessions, depths), [sessions, depths]);
   const withGroup = showGroup && !bare;
   const groupName = (s: SessionView) => workspace.groups.find((g) => g.id === s.groupId)?.name ?? '';
@@ -170,7 +176,7 @@ export function SessionTable({ sessions, workspace, showProject, sort, onSort, b
         </div>
       )}
       {sessions.map((s) => (
-        <Row key={s.id} session={s} projects={workspace.projects} origin={originOf(s, workspace)} showProject={showProject} showStatus={showStatus} compact={!!bare} branch={branches.get(s.id)} depth={depths?.get(s.id) ?? 0} {...(withGroup ? { group: groupName(s) } : {})} />
+        <Row key={s.id} session={s} openConversation={openConversation} projects={workspace.projects} origin={originOf(s, workspace)} showProject={showProject} showStatus={showStatus} compact={!!bare} branch={branches.get(s.id)} depth={depths?.get(s.id) ?? 0} {...(withGroup ? { group: groupName(s) } : {})} />
       ))}
     </div>
   );

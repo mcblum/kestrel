@@ -10,6 +10,8 @@ import { SELECTABLE_AGENTS, type Agent, type ChatMessage } from '../../model.ts'
 import { memoryPersistence } from '../../persistence/memory.ts';
 import { createProject } from '../../project-store.ts';
 import { SessionRuntime } from '../../runtime.ts';
+import { ReviewRequestStore } from '../../review-requests/store.ts';
+import { ready, unavailable } from '../../shared/sourced.ts';
 import type { NotifyNow } from '../../shared/notifications.ts';
 import { FakeAgents } from '../../test-agent.ts';
 import { Workspace } from '../../workspace.ts';
@@ -137,6 +139,30 @@ describe('which phones are told', () => {
     const told = service.pushed.map((p) => [p.deviceId, opened(keys, p).kind]);
     expect(told).toEqual([['all', 'done'], ['quiet', 'needs-you'], ['all', 'needs-you']]);
     expect(push.view().phones.sort()).toEqual(['Phone all', 'Phone quiet']);
+  });
+
+  it('refreshes unread reviews after a restart without repeating their phone notifications', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    phone(service, keys, 'p');
+    const workspace = new Workspace(memoryPersistence());
+    const runtime = new SessionRuntime(workspace, {}, realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-push-'))));
+    const request = (key: string) => ({ key, host: 'github' as const, hostName: 'github.com', repository: 'acme/shop', number: 7, title: key, author: 'sam', url: '', updatedAt: 0, projectId: null });
+    const store = new ReviewRequestStore({ arrivals: { known: ['old'], quiet: [] } });
+    const push = sender(service, keys, pushSource(workspace, runtime, store, null));
+    await push.settle();
+    store.set('github.com', unavailable('temporarily offline'));
+    await push.settle();
+    store.set('github.com', ready([request('old'), request('new')]));
+    await push.settle();
+    expect(store.view().unread).toEqual(['new', 'old']);
+    expect(service.pushed.map(p => opened(keys, p).requestKey)).toEqual(['new']);
+
+    store.set('github.com', ready([]));
+    await push.settle();
+    store.set('github.com', ready([request('old')]));
+    await push.settle();
+    expect(service.pushed.map(p => opened(keys, p).requestKey)).toEqual(['new', 'old']);
   });
 
   it('tells of a review request and a ticket, as the window does', async () => {

@@ -77,6 +77,7 @@ function viewOf(head: AccountHead, projectId: string | null, arranged: ReturnTyp
     worktreePath: null,
     branch: head.branch,
     worktreeDiscarded: false,
+    ...(arranged.markedComplete ? { markedComplete: true } : {}),
     groupId: arranged.groupId ?? null,
     createdAt: head.createdAt,
     updatedAt: head.updatedAt,

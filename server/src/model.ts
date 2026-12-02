@@ -158,6 +158,8 @@ export interface Session {
   lastActivityAt?: number;
   /** First recorded successful completion; retained when resumed. Older done sessions use their last activity. */
   completedAt?: number;
+  /** The user marked this session complete. Independent of the agent's turn state. */
+  markedComplete?: boolean;
   /**
    * Its last turn ended because the user stopped it (Stop, Stop all sessions), not because the agent
    * finished: status "Stopped" (shared/status.ts). Set only with state `done`; any other state change clears it.

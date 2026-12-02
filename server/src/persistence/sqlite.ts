@@ -274,6 +274,7 @@ const PATCH_COLUMNS: Record<keyof SessionPatch, string> = {
   updatedAt: 'updated_at',
   lastActivityAt: 'last_activity_at',
   completedAt: 'completed_at',
+  markedComplete: 'marked_complete',
   stopped: 'stopped',
   turnByUser: 'turn_by_user',
   importContinuedAt: 'import_continued_at',
@@ -295,6 +296,9 @@ class SqliteDriver implements LocalDriver {
     addPinPositions(this.db);
     addActivityColumn(this.db);
     addCompletionColumn(this.db);
+    if (!this.db.prepare('PRAGMA table_info(sessions)').all().some((column) => column.name === 'marked_complete')) {
+      this.db.exec('ALTER TABLE sessions ADD COLUMN marked_complete INTEGER NOT NULL DEFAULT 0');
+    }
     addStoppedColumn(this.db);
     addTurnByUserColumn(this.db);
     addReviewColumn(this.db);
@@ -420,8 +424,8 @@ class SqliteDriver implements LocalDriver {
   }
   insertSession(s: Session) {
     this.sql(
-      'INSERT INTO sessions (id, title, agent, state, note, started_in, started_folder_id, landed_in, worktree_path, branch, worktree_discarded, group_id, created_at, updated_at, last_activity_at, completed_at, stopped, turn_by_user, review, aside, host_id, purpose, imported_origin, imported_id, imported_at, import_id, import_continued_at, import_filed_at, imported_folder, imported_branch, imported_starred, import_compaction_checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    ).run(s.id, s.title, s.agent, s.state, s.note, s.startedIn, s.startedFolderId ?? null, s.landedIn, s.worktreePath, s.branch, s.worktreeDiscarded ? 1 : 0, s.groupId, s.createdAt, s.updatedAt, s.lastActivityAt ?? null, s.completedAt ?? null, s.stopped ? 1 : 0, s.turnByUser ? 1 : 0, s.review ? JSON.stringify(s.review) : null, s.aside ? JSON.stringify(s.aside) : null, s.hostId ?? null, s.purpose ?? null, s.importedFrom?.origin ?? null, s.importedFrom?.id ?? null, s.importedFrom?.at ?? null, s.importedFrom?.importId ?? null, s.importedFrom?.continuedAt ?? null, s.importedFrom?.filedAt ?? null, s.importedFrom?.folder ?? null, s.importedFrom?.branch ?? null, s.importedFrom?.starred ? 1 : null, s.importedFrom?.compactionChecked ?? null);
+      'INSERT INTO sessions (id, title, agent, state, note, started_in, started_folder_id, landed_in, worktree_path, branch, worktree_discarded, group_id, created_at, updated_at, last_activity_at, completed_at, marked_complete, stopped, turn_by_user, review, aside, host_id, purpose, imported_origin, imported_id, imported_at, import_id, import_continued_at, import_filed_at, imported_folder, imported_branch, imported_starred, import_compaction_checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(s.id, s.title, s.agent, s.state, s.note, s.startedIn, s.startedFolderId ?? null, s.landedIn, s.worktreePath, s.branch, s.worktreeDiscarded ? 1 : 0, s.groupId, s.createdAt, s.updatedAt, s.lastActivityAt ?? null, s.completedAt ?? null, s.markedComplete ? 1 : 0, s.stopped ? 1 : 0, s.turnByUser ? 1 : 0, s.review ? JSON.stringify(s.review) : null, s.aside ? JSON.stringify(s.aside) : null, s.hostId ?? null, s.purpose ?? null, s.importedFrom?.origin ?? null, s.importedFrom?.id ?? null, s.importedFrom?.at ?? null, s.importedFrom?.importId ?? null, s.importedFrom?.continuedAt ?? null, s.importedFrom?.filedAt ?? null, s.importedFrom?.folder ?? null, s.importedFrom?.branch ?? null, s.importedFrom?.starred ? 1 : null, s.importedFrom?.compactionChecked ?? null);
   }
   updateSession(id: string, patch: SessionPatch) {
     const keys = (Object.keys(patch) as (keyof SessionPatch)[]).filter((k) => patch[k] !== undefined);
@@ -662,6 +666,7 @@ function rowToSession(r: any): Session {
     ...(typeof r.completed_at === 'number' ? { completedAt: r.completed_at } : {}),
     ...(typeof r.last_activity_at === 'number' ? { lastActivityAt: r.last_activity_at } : {}),
     ...(r.stopped ? { stopped: true } : {}),
+    ...(r.marked_complete ? { markedComplete: true } : {}),
     ...(r.turn_by_user ? { turnByUser: true } : {}),
     ...(review ? { review } : {}),
     ...(aside ? { aside } : {}),

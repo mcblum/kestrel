@@ -98,7 +98,7 @@ describe('sidebar menu', () => {
   it('on a session: a new tab and read state, rename, tag and moves, on disk, archive, delete', () => {
     const groups = [{ id: 'g1', name: 'One' }, { id: 'g2', name: 'Two' }];
     const idle = sidebarMenu({ kind: 'session', sessionId: 's', running: false, groupId: 'g1', groups, branch: 'kestrel/x', path: '/wt/x', unread: false });
-    expect(labels(idle)).toEqual(['Open in new tab', 'Mark as unread', 'Rename', 'Tag…', 'Move to group', 'Show in Finder', 'Copy path', 'Copy branch name', 'Archive', 'Delete…']);
+    expect(labels(idle)).toEqual(['Open in new tab', 'Mark as unread', 'Mark complete', 'Rename', 'Tag…', 'Move to group', 'Show in Finder', 'Copy path', 'Copy branch name', 'Archive', 'Delete…']);
     expect(idle.filter((m) => m.separatorBefore).map((m) => m.label)).toEqual(['Rename', 'Show in Finder', 'Archive']);
     const move = idle.find((m) => m.id === 'move')!;
     expect(labels(move.children!)).toEqual(['No group', 'Two']);
@@ -111,12 +111,12 @@ describe('sidebar menu', () => {
     const base = { kind: 'session', sessionId: 's', running: false, groupId: null, groups: [] } as const;
     // Read itself, a child unread: Mark as read, for the child, in Mark as unread's place.
     const menu = sidebarMenu({ ...base, unread: false, unreadAlong: ['child'] });
-    expect(labels(menu).filter((l) => l.startsWith('Mark'))).toEqual(['Mark as read']);
+    expect(labels(menu).filter((l) => l.startsWith('Mark as'))).toEqual(['Mark as read']);
     expect(menu.find((m) => m.id === 'mark-read')!.action).toEqual({ type: 'mark-read', sessionIds: ['child'] });
     // Nothing unread: Mark as unread, for the session alone.
     expect(sidebarMenu({ ...base, unread: false, unreadAlong: [] }).find((m) => m.id === 'mark-unread')!.action).toEqual({ type: 'mark-unread', sessionId: 's', unread: true });
     // What was seen is not known yet: neither.
-    expect(labels(sidebarMenu({ ...base, unreadAlong: ['child'] })).some((l) => l.startsWith('Mark'))).toBe(false);
+    expect(labels(sidebarMenu({ ...base, unreadAlong: ['child'] })).some((l) => l.startsWith('Mark as'))).toBe(false);
   });
   it('a workstream’s menu marks its unread sessions read, here or held elsewhere', () => {
     const w = { kind: 'workstream', workstreamId: 'w', name: 'Launch' } as const;
@@ -126,7 +126,7 @@ describe('sidebar menu', () => {
   });
   it('a working session can be stopped, but not archived or deleted', () => {
     const running = sidebarMenu({ kind: 'session', sessionId: 's', running: true, groupId: null, groups: [{ id: 'g1', name: 'One' }] });
-    expect(labels(running)).toEqual(['Open in new tab', 'Rename', 'Tag…', 'Move to group', 'Stop', 'Archive', 'Delete…']);
+    expect(labels(running)).toEqual(['Open in new tab', 'Mark complete', 'Rename', 'Tag…', 'Move to group', 'Stop', 'Archive', 'Delete…']);
     expect(running.filter((m) => m.separatorBefore).map((m) => m.label)).toEqual(['Rename', 'Stop', 'Archive']);
     expect(running.find((m) => m.id === 'archive')).toMatchObject({ disabled: true });
     expect(running.find((m) => m.id === 'delete')).toMatchObject({ disabled: true });
@@ -165,7 +165,7 @@ describe('delegation entries', () => {
 
   it('offers Pin or Unpin on a session and a group beside Open in new tab; a project pins from its card', () => {
     const session = sidebarMenu({ kind: 'session', sessionId: 's', running: false, groupId: null, groups: [], pinned: false });
-    expect(labels(session).slice(0, 3)).toEqual(['Open in new tab', 'Pin', 'Rename']);
+    expect(labels(session).slice(0, 3)).toEqual(['Open in new tab', 'Pin', 'Mark complete']);
     expect(session[1]!.action).toEqual({ type: 'pin', kind: 'session', id: 's', pinned: true });
     expect(labels(sidebarMenu({ kind: 'project', projectId: 'p', name: 'Wren', sessionCount: 0, pinned: true }))).not.toContain('Unpin');
     const group = sidebarMenu({ kind: 'folder', groupId: 'g', name: 'Launch', sessionCount: 0, pinned: false });

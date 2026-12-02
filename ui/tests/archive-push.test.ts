@@ -95,6 +95,7 @@ g.window = { __KESTREL__: { port: 1, token: 't' }, location: { hash: '' }, addEv
 g.WebSocket = FakeSocket;
 g.fetch = async (url: string, init?: RequestInit) => {
   sent.push({ path: new URL(url).pathname, body: init?.body ? JSON.parse(String(init.body)) : null });
+  if (new URL(url).pathname.endsWith('/completion')) return { ok: true, status: 200, json: async () => ({ changed: ['top', 'child'] }) };
   return { ok: true, status: 204, json: async () => undefined };
 };
 
@@ -187,4 +188,27 @@ test('the store: an archive another device made says so once, with Undo, and its
   push(ws([session('x', refused(9)), session('other')]));
   assert.deepEqual(dismissed, [shown[0]!.id]);
   assert.deepEqual(refusals.map((r) => r.sessionId), ['x']);
+});
+
+test('a sibling update keeps an unchanged review session, and a new reviewed commit replaces it', () => {
+  const review = { key: 'pr-1', host: 'github' as const, number: 1, sha: 'first', url: 'https://example.com/pr/1' };
+  const reviewing = { ...session('reviewer'), review };
+  const sibling = session('sibling');
+  push(ws([reviewing, sibling]));
+  const held = appStore.get().sessionsById.get(reviewing.id);
+  push(ws([reviewing, { ...sibling, note: 'Reading files' }]));
+  assert.equal(appStore.get().sessionsById.get(reviewing.id), held);
+  push(ws([{ ...reviewing, review: { ...review, sha: 'second' } }, sibling]));
+  assert.notEqual(appStore.get().sessionsById.get(reviewing.id), held);
+});
+
+
+test('Undo reopens exactly the sessions marked by the completion action', async () => {
+  push(ws([session('top'), session('child')]));
+  reset();
+  await actions.setSessionComplete('top', true);
+  assert.equal(shown[0]?.message, 'Marked “Session top” and 1 sub-session complete');
+  await shown[0]!.undo!();
+  assert.deepEqual(sent.map((s) => s.body), [{ complete: true }, { complete: false, only: ['top', 'child'] }]);
+  assert.equal(shown.length, 1);
 });

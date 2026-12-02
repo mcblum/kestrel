@@ -161,9 +161,9 @@ const requestPlace = (request: { repository: string; number: number }): string =
  * dismissed (it is not in `requests`), or with the event switched off. `before` is the keys that
  * were waiting. The banner names who asked when the host says, and where the request is.
  */
-export function reviewNotifyEvents(before: readonly string[] | null, after: Pick<ReviewRequestsView, 'requests' | 'unread'>, prefs: NotifyPrefs): NotifyEvent[] {
+export function reviewNotifyEvents(before: readonly string[] | null, after: Pick<ReviewRequestsView, 'requests' | 'unread' | 'alreadyWaiting'>, prefs: NotifyPrefs): NotifyEvent[] {
   if (!before || !prefs.enabled || !prefs.events['review-request']) return [];
-  const was = new Set(before);
+  const was = new Set([...before, ...(after.alreadyWaiting ?? [])]);
   const unread = new Set(after.unread);
   return after.requests
     .filter((request) => !was.has(request.key) && unread.has(request.key))
@@ -364,7 +364,7 @@ export interface NotifyNow {
   /** Settings → Git → Pull requests that need you; the defaults when absent. */
   attention?: AttentionPrefs;
   links: readonly Pick<Link, 'childId' | 'kind'>[];
-  reviewRequests: Pick<ReviewRequestsView, 'requests' | 'unread'>;
+  reviewRequests: Pick<ReviewRequestsView, 'requests' | 'unread' | 'alreadyWaiting'>;
   tickets: Pick<TicketsView, 'tickets' | 'unread' | 'sources' | 'settings'>;
   /** Other computers' requests for set-up values waiting here: the window passes them, a phone's push never does. */
   setupRequests?: readonly SetupRequestNotice[];

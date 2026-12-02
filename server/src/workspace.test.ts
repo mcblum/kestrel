@@ -44,6 +44,23 @@ describe.each([
     expect(JSON.stringify(await ws.state())).not.toContain('Make it calmer.');
   });
 
+  test('marking complete persists across the delegation tree and reopening affects only that conversation', async () => {
+    await add('root', 'bellbird');
+    await add('other', 'bellbird');
+    const child = (await ws.delegate('root', [{ projectId: 'platform', brief: 'Part' }])).children[0]!;
+    const leaf = (await ws.delegate(child.id, [{ projectId: 'docs', brief: 'Nested' }])).children[0]!;
+    await ws.setSessionComplete(leaf.id, true);
+    const changed = await ws.setSessionComplete('root', true);
+    expect(changed.sort()).toEqual(['root', child.id].sort());
+    ws = new Workspace(db);
+    const completed = async () => (await ws.view()).sessions.filter((s) => s.markedComplete).map((s) => s.id).sort();
+    expect(await completed()).toEqual(['root', child.id, leaf.id].sort());
+    await ws.setSessionComplete(child.id, false);
+    expect(await completed()).toEqual(['root', leaf.id].sort());
+    await ws.setSessionComplete('root', false, changed);
+    expect(await completed()).toEqual([leaf.id]);
+  });
+
   test('records a successful completion once and keeps it through resuming, stopping and filing', async () => {
     await add('garden', 'bellbird');
     await ws.setState('garden', 'done', 'Stopped', { activity: true });

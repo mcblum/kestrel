@@ -16,6 +16,8 @@ import type { Sourced } from '../shared/sourced.ts';
 
 interface HostEntry {
   requests: readonly ReviewRequest[];
+  /** Requests already waiting at the first successful poll, retained until they leave the host's list. */
+  alreadyWaiting?: ReadonlySet<string>;
   problem: string | null;
 }
 
@@ -133,13 +135,27 @@ export class ReviewRequestStore {
   set(hostName: string, answer: Sourced<ReviewRequest[]>): void {
     if (answer.state === 'loading') return;
     const held = this.hosts.get(hostName);
-    if (answer.state === 'ready') this.arriving(answer.value, this.seedFirst && !held);
-    const entry: HostEntry = answer.state === 'ready' ? { requests: answer.value, problem: null } : { requests: held?.requests ?? [], problem: answer.reason };
+    let entry: HostEntry;
+    if (answer.state === 'ready') {
+      const first = held?.alreadyWaiting === undefined;
+      const known = held?.alreadyWaiting ?? new Set(this.arrivals.listed && Object.hasOwn(this.arrivals.listed, hostName) ? this.arrivals.listed[hostName] : this.arrivals.known);
+      const seeding = first && this.seedFirst;
+      const alreadyWaiting = new Set(answer.value.map((r) => r.key).filter((key) => seeding || known.has(key)));
+      this.arriving(hostName, answer.value, seeding);
+      entry = { requests: answer.value, alreadyWaiting, problem: null };
+    } else {
+      entry = { ...held, requests: held?.requests ?? [], problem: answer.reason };
+    }
     this.replace(new Map(this.hosts).set(hostName, entry));
   }
 
-  private arriving(requests: readonly ReviewRequest[], seeding: boolean): void {
+  private arriving(hostName: string, requests: readonly ReviewRequest[], seeding: boolean): void {
     const step = arrive(this.arrivals, this.seenKeys, requests, seeding);
+    const listed = requests.map((r) => r.key).sort();
+    const previous = this.arrivals.listed?.[hostName];
+    if (!Array.isArray(previous) || previous.length !== listed.length || previous.some((key, i) => key !== listed[i])) {
+      step.arrivals = { ...step.arrivals, listed: { ...step.arrivals.listed, [hostName]: listed } };
+    }
     if (step.arrivals !== this.arrivals) {
       this.arrivals = step.arrivals;
       this.options.saveArrivals?.(step.arrivals);
@@ -184,7 +200,9 @@ export class ReviewRequestStore {
     this.notes = new Map([...this.notes].filter(([key]) => keys.has(key)));
     const gone = new Set(this.dismissedKeys);
     const seen = new Set(this.seenKeys);
+    const alreadyWaiting = names.flatMap((name) => [...(hosts.get(name)!.alreadyWaiting ?? [])]).sort();
     const view: ReviewRequestsView = {
+      ...(alreadyWaiting.length ? { alreadyWaiting } : {}),
       requests: orderReviewRequests(listed.filter((r) => !gone.has(r.key)).map((r) => (this.notes.has(r.key) ? { ...r, notStarted: this.notes.get(r.key)! } : r))),
       unread: listed.filter((r) => !gone.has(r.key) && !seen.has(r.key)).map((r) => r.key).sort(),
       dismissed: orderReviewRequests(listed.filter((r) => gone.has(r.key))),

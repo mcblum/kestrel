@@ -81,6 +81,36 @@ describe('a sidebar about a finding', () => {
     expect(await w.cardOf(main.id)).toEqual(round);
   });
 
+  it.each(['running', 'attention'] as const)('starts a finding sidebar while the parent is %s', async (state) => {
+    const w = await world();
+    const main = await w.withCard();
+    if (state === 'running') {
+      w.agents.hold = true;
+      await w.runtime.reply(main.id, 'Keep working');
+      await w.settle();
+      w.runtime.showCard(main.id, { type: 'card', id: 'current-finding', roundFindings: round });
+    } else {
+      await w.workspace.setState(main.id, 'attention');
+    }
+    const at = state === 'running' ? 'current-finding' : CARD;
+    const aside = await w.runtime.asides.open(main.id, { ...aboutFinding(1), at });
+    expect(aside.aside).toMatchObject({ sessionId: main.id, at });
+    expect((await w.workspace.state()).sessions.find((s) => s.id === main.id)?.state).toBe(state);
+    if (state === 'running') {
+      const parentTurn = w.turns.at(-1)!;
+      expect(w.agents.forks).toHaveLength(0);
+      await w.runtime.reply(aside.id, 'Explain this finding');
+      await w.settle();
+      const sidebarTurn = w.turns.at(-1)!;
+      expect(sidebarTurn.text).toContain('Drafts are deleted');
+      expect(sidebarTurn.text).toContain('Keep working');
+      expect(sidebarTurn.text).toContain('Explain this finding');
+      sidebarTurn.done();
+      parentTurn.done();
+    }
+    await w.settle();
+  });
+
   it('is one per finding, and is kept apart from the sidebar and the trees', async () => {
     const w = await world();
     const main = await w.withCard();
@@ -340,13 +370,11 @@ describe('a sidebar from any point of a conversation', () => {
 
 describe('where the copy a sidebar holds ends', () => {
   const m = (id: string, author: 'you' | 'agent', point?: string) => ({ id, author, time: '', text: id, ...(point ? { forkPoint: point } : {}) }) as never;
-  it('at the end of an earlier turn, at the end for the latest, refused while the latest is still running', () => {
+  it('at the end of an earlier turn, at the end for the latest', () => {
     const messages = [m('u1', 'you'), m('a1', 'agent'), m('u2', 'you'), m('a2', 'agent')];
-    expect(asideCut(messages, 'a2', false, 'T')).toEqual({});
-    expect(() => asideCut(messages, 'a2', true, 'T')).toThrow('still on the turn this point is in');
-    expect(() => asideCut(messages, 'gone', false, 'T')).toThrow('no longer in this conversation');
-    expect(asideCut([m('u1', 'you', 'p1'), m('a1', 'agent'), m('u2', 'you'), m('a2', 'agent')], 'a1', true, 'T')).toEqual({ at: 'p1' });
-    expect(asideCut(messages, 'a1', false, 'T')).toEqual({ whole: true });
-    expect(() => asideCut(messages, 'a1', true, 'T')).toThrow('no record of where that turn ends');
+    expect(asideCut(messages, 'a2')).toEqual({});
+    expect(() => asideCut(messages, 'gone')).toThrow('no longer in this conversation');
+    expect(asideCut([m('u1', 'you', 'p1'), m('a1', 'agent'), m('u2', 'you'), m('a2', 'agent')], 'a1')).toEqual({ at: 'p1' });
+    expect(asideCut(messages, 'a1')).toEqual({ whole: true });
   });
 });

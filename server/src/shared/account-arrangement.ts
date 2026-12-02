@@ -129,7 +129,7 @@ export interface LocalArrangement {
    * This computer's own sessions, archived ones included: `archived` here, and `archivedWith` the top session whose
    * archive took it along (shared/archive.ts, `along`).
    */
-  sessions: readonly { id: string; groupId: string | null; tags: readonly string[]; title: string; createdAt: number; archived?: boolean; archivedWith?: string }[];
+  sessions: readonly { id: string; groupId: string | null; tags: readonly string[]; title: string; createdAt: number; markedComplete?: boolean; archived?: boolean; archivedWith?: string }[];
   /**
    * Whether this computer carries out the account's archives of its sessions (a runtime is attached). When not, its
    * sessions' archives are neither stamped nor taken: the field is left as the account has it.
@@ -141,7 +141,7 @@ export interface LocalArrangement {
 }
 
 export const groupField = (id: string, field?: 'name' | 'project' | 'archived'): string => (field ? `g|${id}|${field}` : `g|${id}`);
-export const sessionField = (id: string, field: 'group' | 'tags' | 'title' | 'archived'): string => (field === 'archived' ? archivedField(id) : `s|${id}|${field}`);
+export const sessionField = (id: string, field: 'group' | 'tags' | 'title' | 'complete' | 'archived'): string => (field === 'archived' ? archivedField(id) : `s|${id}|${field}`);
 const COLOUR_PROJECT = 'c|p|';
 const COLOUR_TAG = 'c|t|';
 const COLOUR_WORKSTREAM = 'c|w|';
@@ -169,6 +169,7 @@ export function fieldsOfLocal(local: LocalArrangement, names: AccountNames): Rec
     out[sessionField(s.id, 'group')] = s.groupId;
     out[sessionField(s.id, 'tags')] = s.tags.length > 0 ? [...s.tags] : null;
     out[sessionField(s.id, 'title')] = s.title;
+    if (s.markedComplete) out[sessionField(s.id, 'complete')] = true;
     const archived = local.takesArchives ? ownArchiveValue(s) : undefined;
     if (archived !== undefined) out[archivedField(s.id)] = archived;
   }
@@ -277,7 +278,7 @@ export interface ArrangementPlan {
   /** Groups to make or change to exactly this, and groups to delete. */
   groups: { put: LocalGroup[]; remove: string[] };
   /** This computer's sessions whose group, tags or title change, with only what changes. */
-  sessions: { id: string; groupId?: string | null; tags?: string[]; title?: string }[];
+  sessions: { id: string; groupId?: string | null; tags?: string[]; title?: string; markedComplete?: boolean }[];
   orders: SidebarOrders | null;
   colours: ColourSettings | null;
   dismissed: string[] | null;
@@ -421,6 +422,8 @@ export function arrangementPlan(merged: Fields, local: LocalArrangement, names: 
     } else if (s.groupId && !groups.live.has(s.groupId)) change.groupId = null;
     const tags = tagsOf(value(merged, sessionField(s.id, 'tags')));
     if (tags && !same(tags, s.tags)) change.tags = tags;
+    const complete = value(merged, sessionField(s.id, 'complete'));
+    if (complete !== undefined && (complete === true) !== Boolean(s.markedComplete)) change.markedComplete = complete === true;
     const title = text(value(merged, sessionField(s.id, 'title')));
     if (title && title !== s.title) change.title = title;
     if (Object.keys(change).length > 1) sessions.push(change);
@@ -432,8 +435,10 @@ export function arrangementPlan(merged: Fields, local: LocalArrangement, names: 
 export const emptyPlan = (plan: ArrangementPlan): boolean => plan.groups.put.length === 0 && plan.groups.remove.length === 0 && plan.sessions.length === 0 && !plan.orders && !plan.colours && !plan.dismissed && plan.archives.length === 0;
 
 /** How the account arranges a session another computer runs: its group, tags and the title set for it, where it says. */
-export function arrangedElsewhere(fields: Fields, sessionId: string): { groupId?: string | null; tags?: string[]; title?: string } {
-  const out: { groupId?: string | null; tags?: string[]; title?: string } = {};
+export function arrangedElsewhere(fields: Fields, sessionId: string): { groupId?: string | null; tags?: string[]; title?: string; markedComplete?: boolean } {
+  const out: ReturnType<typeof arrangedElsewhere> = {};
+  const complete = value(fields, sessionField(sessionId, 'complete'));
+  if (complete !== undefined) out.markedComplete = complete === true;
   const group = value(fields, sessionField(sessionId, 'group'));
   if (group !== undefined) out.groupId = typeof group === 'string' ? group : null;
   const tags = tagsOf(value(fields, sessionField(sessionId, 'tags')));

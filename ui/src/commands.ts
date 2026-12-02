@@ -230,6 +230,9 @@ export async function runMenuAction(action: MenuAction, newTab = false): Promise
     case 'mark-unread':
       tabActions.setUnread(action.sessionId, action.unread);
       return;
+    case 'session-completion':
+      await actions.setSessionComplete(action.sessionId, action.complete);
+      return;
     case 'mark-read':
       await actions.markSessionsSeen(action.sessionIds, true, true);
       return;

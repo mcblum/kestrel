@@ -378,12 +378,16 @@ function sameShallow(a: object, b: object): boolean {
   return true;
 }
 
-const sameStrings = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
-
-function sameSession(a: SessionView, b: SessionView): boolean {
-  const { filing: fa, tags: ta, importedFrom: ia, archiveRefused: xa, ...ra } = a;
-  const { filing: fb, tags: tb, importedFrom: ib, archiveRefused: xb, ...rb } = b;
-  return sameShallow(ra, rb) && sameShallow(fa, fb) && sameStrings(ta, tb) && (ia === ib || (!!ia && !!ib && sameShallow(ia, ib))) && (xa === xb || (!!xa && !!xb && sameShallow(xa, xb)));
+/** Workspace rows arrive as JSON. Compare primitive fields directly and descend only into nested values. */
+function sameSessionValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((v, i) => sameSessionValue(v, b[i]));
+  if (Array.isArray(b)) return false;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every((k) => sameSessionValue(left[k], right[k]));
 }
 
 /** Keep the previous array (and items) wherever the incoming data is identical. */
@@ -434,7 +438,7 @@ function announceArchives(prev: WorkspaceState | null, next: WorkspaceState): vo
 
 function applyWorkspace(next: WorkspaceState) {
   const prev = current().workspace;
-  const sessions = shareList(prev?.sessions, next.sessions, sameSession);
+  const sessions = shareList(prev?.sessions, next.sessions, sameSessionValue);
   // A server from before project directories sends `path` and `isGit`: each becomes one directory here, once.
   const archived = next.archived ?? { sessions: [], projects: [], groups: [] };
   const workspace: WorkspaceState = {
@@ -503,8 +507,8 @@ export function applyReviewRequests(raw: unknown) {
     const next = list.map((r) => shareJson(byKey.get(r.key), r));
     return next.length === held.length && next.every((r, i) => r === held[i]) ? held : next;
   };
-  const next: ReviewRequestsView = { requests: shared(view.requests, prev.requests), unread: shareJson(prev.unread, view.unread), dismissed: shared(view.dismissed, prev.dismissed), problems: shareJson(prev.problems, view.problems), order: shareJson(prev.order, view.order) };
-  if (next.requests !== prev.requests || next.unread !== prev.unread || next.dismissed !== prev.dismissed || next.problems !== prev.problems || next.order !== prev.order) set({ reviewRequests: next });
+  const next: ReviewRequestsView = { alreadyWaiting: shareJson(prev.alreadyWaiting, view.alreadyWaiting), requests: shared(view.requests, prev.requests), unread: shareJson(prev.unread, view.unread), dismissed: shared(view.dismissed, prev.dismissed), problems: shareJson(prev.problems, view.problems), order: shareJson(prev.order, view.order) };
+  if (next.alreadyWaiting !== prev.alreadyWaiting || next.requests !== prev.requests || next.unread !== prev.unread || next.dismissed !== prev.dismissed || next.problems !== prev.problems || next.order !== prev.order) set({ reviewRequests: next });
 }
 
 /**
@@ -805,6 +809,16 @@ function answerCard(id: string, requestId: string, answer: CardAnswer) {
 }
 
 export const actions = {
+  setSessionComplete: async (id: string, complete: boolean, only?: string[]): Promise<void> => {
+    const name = quoted(current().sessionsById.get(id)?.title, 'the session');
+    const result = await act(() => call<{ changed: string[] }>(`/api/sessions/${encodeURIComponent(id)}/completion`, { method: 'POST', body: JSON.stringify({ complete, only }) }));
+    if (only || !result?.changed.length) return;
+    const { changed } = result;
+    const descendants = changed.length - Number(changed.includes(id));
+    const count = counted(descendants, 'sub-session');
+    const message = changed.includes(id) ? (descendants ? `${name} and ${count}` : name) : `${count} under ${name}`;
+    toasts.show(`Marked ${message} ${complete ? 'complete' : 'incomplete'}`, () => actions.setSessionComplete(id, !complete, changed));
+  },
   clearError: () => set({ error: null }),
   /** Say why something the user asked for could not happen, where other failures are said. */
   showError: (message: string) => set({ error: message }),

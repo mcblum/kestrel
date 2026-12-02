@@ -51,7 +51,13 @@ describe('the one status vocabulary', () => {
 describe('filters', () => {
   const list = [s({ state: 'attention', note: 'Needs you · x' }), s({ state: 'attention', note: 'Failed · y' }), s({ state: 'running' }), s({ state: 'done', request: 'open' }), s({ state: 'done', landedIn: 'p1' })];
   it('count each chip once', () => {
-    expect(countByFilter(list)).toEqual({ all: 5, 'needs-you': 2, working: 1, review: 1, done: 1, interrupted: 0 });
+    expect(countByFilter(list)).toEqual({ all: 5, completed: 0, 'needs-you': 2, working: 1, review: 1, done: 1, interrupted: 0 });
+  });
+  it('filters a project by explicit completion even while a session waits for input', () => {
+    const marked = s({ state: 'attention', markedComplete: true });
+    const sessions = [...list, marked];
+    expect(filterChips(countByFilter(sessions), true).at(-1)).toEqual({ key: 'completed', label: 'Completed', count: 1 });
+    expect(applyFilters(sessions, { status: 'completed', query: '' }, () => '')).toEqual([marked]);
   });
   it('show Interrupted only when something is', () => {
     expect(filterChips(countByFilter(list)).map((c) => c.label)).toEqual(['All', 'Needs you', 'Working', 'Ready to review', 'Done']);
