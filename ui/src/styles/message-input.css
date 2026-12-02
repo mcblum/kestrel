@@ -35,7 +35,7 @@
    code styles; the rest stays plain text with its line breaks. */
 /* The same size as the agent's text (markdown.css). */
 .kestrel .chat-message.mine .user-text { font-size: var(--prose-size); line-height: var(--prose-leading); }
-.kestrel .user-text .user-prose { margin: 0; font-size: inherit; line-height: inherit; }
+.kestrel .user-text .user-prose { overflow-wrap: anywhere; margin: 0; font-size: inherit; line-height: inherit; }
 .kestrel .user-text .user-prose + .user-code, .kestrel .user-text .user-code + .user-prose, .kestrel .user-text .user-code + .user-code { margin-top: 6px; }
 .kestrel .user-text code { padding: .12em .35em; border-radius: 4px; background: color-mix(in srgb, var(--s-ink) 6%, transparent); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .86em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .kestrel .user-text .user-code { font-size: inherit; line-height: inherit; white-space: normal; }

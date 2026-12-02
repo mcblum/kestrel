@@ -74,7 +74,7 @@ export function DailyBrief({ view }: { view: BearingsView }) {
           <div ref={copy} key={story.id} className={outgoing ? "br-feature-copy br-incoming" : "br-feature-copy"} onAnimationEnd={() => setOutgoing(null)}><StoryLabel row={story} />
             <h3><button title={clipped === 'headline' ? headline : undefined} onClick={e => openExchange(story, e.metaKey || e.ctrlKey)}>{headline}</button></h3>
             <p>{story.brief?.summary ?? story.text}</p>
-            {clipped && <button className="br-show-all" aria-haspopup="dialog" onClick={() => setExpanded(story)}>Show all</button>}
+            <button disabled={!clipped} className="br-show-all" aria-haspopup="dialog" onClick={() => setExpanded(story)}>Show all</button>
           </div>
         </div>
         <footer><span className="br-position">{stories.slice(0, 6).map((m, i) => <i key={m.id} data-active={i === Math.min(index, 5)} />)} {index + 1} / {stories.length}</span>
