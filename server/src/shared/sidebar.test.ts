@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_SIDEBAR, MENU_ITEMS, PANE_WIDTH, SIDEBAR_WIDTH, arrange, clampPaneWidth, clampWidth, menuOrder, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, pathStep } from './sidebar.ts';
+import { EMPTY_SIDEBAR, FOLLOWUP_WIDTH, clampFollowupWidth, MENU_ITEMS, PANE_WIDTH, SIDEBAR_WIDTH, arrange, clampPaneWidth, clampWidth, menuOrder, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, pathStep } from './sidebar.ts';
 
 const id = (x: string) => x;
 
@@ -171,5 +171,15 @@ describe('unfoldPath', () => {
   it('is the same prefs when everything on the way is open', () => {
     const open = { ...EMPTY_SIDEBAR, collapsed: ['open:p1'] };
     expect(unfoldPath(open, [pathStep('project', 'p1'), pathStep('section', 'projects')])).toBe(open);
+  });
+});
+
+describe('the pinned followup column width', () => {
+  it('keeps a dragged width inside its limits and drops one that is not a number', () => {
+    expect(sanitizeSidebar({ order: [], collapsed: [], followupWidth: 50 }).followupWidth).toBe(FOLLOWUP_WIDTH.min);
+    expect(sanitizeSidebar({ order: [], collapsed: [], followupWidth: 9999 }).followupWidth).toBe(FOLLOWUP_WIDTH.max);
+    expect(sanitizeSidebar({ order: [], collapsed: [], followupWidth: 333.4 }).followupWidth).toBe(333);
+    expect(sanitizeSidebar({ order: [], collapsed: [], followupWidth: 'wide' }).followupWidth).toBeUndefined();
+    expect(clampFollowupWidth(FOLLOWUP_WIDTH.initial)).toBe(FOLLOWUP_WIDTH.initial);
   });
 });

@@ -6,14 +6,18 @@ import { ThinkingMark } from './ThinkingMark.tsx';
 // also has Fork: the session menu's own item (`forkItem`) for that turn, so the two are enabled alike
 // and the reason a turn cannot be forked from is the server's own (shared/fork.ts `forkRefusal`).
 // Beside it, a sidebar from this point (AsideStart), on the session page.
-import { memo, useMemo } from 'react';
-import { Check, Copy, GitFork } from 'lucide-react';
+import { memo, useId, useMemo, useState } from 'react';
+import { Check, Copy, GitFork, ListChecks } from 'lucide-react';
 import { durationText } from '@kestrel/server/turns';
 import { finishedText } from '@kestrel/server/when';
 import { markdownToText } from '@kestrel/server/markdown-text';
 import { copyResponseMenu, forkItem, type MenuItem } from '@kestrel/server/menu';
-import type { Agent } from '@kestrel/server/model';
+import type { Agent, Followup } from '@kestrel/server/model';
 import type { TurnFork } from '@kestrel/server/turns';
+import { messageFor, useApp } from '../store.ts';
+import { followupId } from '@kestrel/server/followups';
+import { createFollowup } from '../followups/actions.ts';
+import { FollowupItems, FollowupProgress, PinButton } from '../followups/FollowupCard.tsx';
 import { runMenuAction } from '../commands.ts';
 import { contextMenu } from '../menuState.ts';
 import { useCopied } from '../copied.ts';
@@ -27,12 +31,14 @@ export interface ForkContext {
   agent: Agent;
   /** A turn is running or waits on the user: no turn can be forked from now. */
   busy: boolean;
+  remote?: boolean;
 }
 
 interface Props {
   /** Names this footer's button for the copied tick. */
   copyKey: string;
   markdown: string;
+  followup?: Followup | undefined;
   startedAt?: number;
   endedAt?: number;
   /** The session, for Fork; absent: no Fork. */
@@ -43,34 +49,78 @@ interface Props {
   pointId?: string;
 }
 
-export const TurnFoot = memo(function TurnFoot({ copyKey, markdown, startedAt, endedAt, fork, turn, pointId }: Props) {
+export const TurnFoot = memo(function TurnFoot({ copyKey, markdown, startedAt, endedAt, fork, turn, pointId, followup }: Props) {
   const copied = useCopied(copyKey);
   const item = useMemo(() => (fork ? forkItem(fork.sessionId, fork.agent, fork.busy, turn) : undefined), [fork, turn]);
   const timed = startedAt !== undefined && endedAt !== undefined;
+  const cardId = useId();
+  const [open, setOpen] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  const where = fork && !fork.remote && turn.turn && !turn.imported && (markdown || followup)
+    ? { sessionId: fork.sessionId, turn: turn.turn, id: followupId(fork.sessionId, turn.turn) }
+    : null;
+  // The one row in the store when it is listed, so a check made in Bearings or the pinned followup shows here at once.
+  const row = useApp((s) => (where ? s.followups?.rows.find((candidate) => candidate.id === where.id) : undefined));
+  const shown = row ?? followup;
+  const expanded = Boolean(shown && open);
+
+  async function create() {
+    if (!where || busy) return;
+    setBusy(true);
+    setStatus('');
+    try {
+      if (!(await createFollowup(where.sessionId, where.turn))) setStatus('No followup actions found in this reply.');
+    } catch (error) {
+      setStatus(messageFor(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <div className="turn-foot">
-      {timed && (
-        <span className="turn-time" title={new Date(endedAt).toLocaleString()}>
-          {durationText(endedAt - startedAt)} · {finishedText(endedAt, Date.now())}
-        </span>
+    <>
+      <div className="turn-foot">
+        {timed && (
+          <span className="turn-time" title={new Date(endedAt).toLocaleString()}>
+            {durationText(endedAt - startedAt)} · {finishedText(endedAt, Date.now())}
+          </span>
+        )}
+        {markdown && (
+          <button
+            type="button"
+            className="copy-button"
+            aria-label="Copy the response"
+            title={copied ? 'Copied' : 'Copy the response'}
+            aria-haspopup="menu"
+            onClick={(event) => {
+              contextMenu.openFrom(event.currentTarget, copyResponseMenu({ markdown, text: markdownToText(markdown) }, copyKey), { gap: MENU_GAP });
+            }}
+          >
+            {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+          </button>
+        )}
+        {item && <ForkButton item={item} latest={turn.latest} />}
+        {fork && pointId && <AsideStart sessionId={fork.sessionId} at={pointId} />}
+        {where && (
+          <button type="button" className="followup-button" title={shown ? (open ? 'Hide followup' : 'Show followup') : 'Create followup from this reply'}
+            aria-expanded={expanded} aria-controls={expanded ? cardId : undefined} disabled={busy}
+            onClick={() => shown ? setOpen(!open) : void create()}>
+            <ListChecks size={15} aria-hidden /> {busy && !shown ? 'Creating followup…' : 'Followup'}
+          </button>
+        )}
+      </div>
+      {status && <p className="followup-status" role="status">{status}</p>}
+      {expanded && shown && (
+        <section id={cardId} className="followup-card fu-card" aria-labelledby={`${cardId}-title`}>
+          <div className="fu-meta"><span>Followup</span>{row && <PinButton row={row} />}</div>
+          <h3 id={`${cardId}-title`}>{shown.title}</h3>
+          <FollowupProgress followup={shown} />
+          <FollowupItems followup={shown} where={where} />
+          <footer className="fu-foot">From the reply above</footer>
+        </section>
       )}
-      {markdown && (
-        <button
-          type="button"
-          className="copy-button"
-          aria-label="Copy the response"
-          title={copied ? 'Copied' : 'Copy the response'}
-          aria-haspopup="menu"
-          onClick={(event) => {
-            contextMenu.openFrom(event.currentTarget, copyResponseMenu({ markdown, text: markdownToText(markdown) }, copyKey), { gap: MENU_GAP });
-          }}
-        >
-          {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
-        </button>
-      )}
-      {item && <ForkButton item={item} latest={turn.latest} />}
-      {fork && pointId && <AsideStart sessionId={fork.sessionId} at={pointId} />}
-    </div>
+    </>
   );
 });
 

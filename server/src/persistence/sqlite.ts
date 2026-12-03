@@ -1,3 +1,5 @@
+import { indexedFollowups } from '../followups/indexed.ts';
+import type { FollowupEntry } from '../shared/followups.ts';
 // SQLite provider, on Node's built-in driver (no native module to build).
 // Statements are prepared once and reused; WAL keeps readers from blocking the writer.
 import { asReviewMark, type ReviewMark } from '../shared/review-requests.ts';
@@ -310,6 +312,23 @@ class SqliteDriver implements LocalDriver {
     addWorkstreamStateColumns(this.db);
     addRequestStateColumn(this.db);
     addBearingsHistoryIndex(this.db);
+    if (!this.db.prepare('PRAGMA table_info(session_detail)').all().some(column => column.name === 'followups')) {
+      this.db.exec('BEGIN IMMEDIATE');
+      try {
+        this.db.exec('ALTER TABLE session_detail ADD COLUMN followups TEXT');
+        const update = this.db.prepare('UPDATE session_detail SET followups = ? WHERE session_id = ?');
+        const rows = this.db.prepare(`SELECT session_id, json FROM session_detail WHERE instr(json, '"followup":') > 0`);
+        for (const row of rows.iterate()) {
+          const entries = indexedFollowups(String(row.session_id), JSON.parse(String(row.json)).messages);
+          if (entries.length) update.run(JSON.stringify(entries), row.session_id!);
+        }
+        this.db.exec('CREATE INDEX session_followups ON session_detail(session_id) WHERE followups IS NOT NULL');
+        this.db.exec('COMMIT');
+      } catch (error) {
+        this.db.exec('ROLLBACK');
+        throw error;
+      }
+    }
     migrateFolders(this.db);
     // Older stores may have a groups.allow_auto column (a removed per-folder setting): it is left in place and never read or written.
   }
@@ -527,12 +546,17 @@ class SqliteDriver implements LocalDriver {
     return this.sql('DELETE FROM pins WHERE kind = ? AND id = ?').run(kind, id).changes > 0;
   }
 
+  listFollowups(): FollowupEntry[] {
+    const rows = this.sql('SELECT followups FROM session_detail WHERE followups IS NOT NULL').all();
+    return rows.flatMap(row => JSON.parse(String(row.followups)) as FollowupEntry[]);
+  }
   getDetail(sessionId: string): StoredDetail | null {
     const row = this.sql('SELECT json FROM session_detail WHERE session_id = ?').get(sessionId) as { json: string } | undefined;
     return row ? (JSON.parse(row.json) as StoredDetail) : null;
   }
   putDetail(sessionId: string, detail: StoredDetail) {
-    this.sql('INSERT INTO session_detail (session_id, json) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET json = excluded.json').run(sessionId, JSON.stringify(detail));
+    const entries = indexedFollowups(sessionId, detail.messages);
+    this.sql('INSERT INTO session_detail (session_id, json, followups) VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET json = excluded.json, followups = excluded.followups').run(sessionId, JSON.stringify(detail), entries.length ? JSON.stringify(entries) : null);
     if (typeof detail.agentSessionId === 'string') this.rememberAgentSessionId(detail.agentSessionId);
   }
 

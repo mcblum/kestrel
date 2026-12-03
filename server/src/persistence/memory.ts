@@ -1,3 +1,4 @@
+import { indexedFollowups } from '../followups/indexed.ts';
 // In-memory provider. It exists to keep the facade honest: the same contract tests run against
 // this and SQLite, so nothing above the facade can come to depend on SQL.
 import type { WorkstreamPatch } from './types.ts';
@@ -250,6 +251,9 @@ class MemoryDriver implements LocalDriver {
     const before = this.data.pins.length;
     this.data.pins = this.data.pins.filter((x) => !(x.kind === kind && x.id === id));
     return this.data.pins.length < before;
+  }
+  listFollowups() {
+    return [...this.data.details].flatMap(([sessionId, detail]) => indexedFollowups(sessionId, detail.messages));
   }
   getDetail(sessionId: string) {
     return this.data.details.get(sessionId) ?? null;

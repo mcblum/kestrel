@@ -1,0 +1,125 @@
+import { describe, expect, it, vi } from 'vitest';
+import { memoryPersistence } from '../persistence/memory.ts';
+import type { WorkspaceState } from '../model.ts';
+import { followupForMoment, followupId, followupsView, itemPrompt, type FollowupEntry } from '../shared/followups.ts';
+import { FollowupsService, type FollowupSaved } from './service.ts';
+import { followupsRoute } from './routes.ts';
+
+const session = (id: string, title: string, landedIn: string | null = 'p1') => ({ id, title, landedIn, startedIn: null });
+
+function setup() {
+  const settings = memoryPersistence();
+  let state = { sessions: [session('s1', 'Release preparation'), session('s2', 'Desktop smoke test')], archived: { sessions: [session('s3', 'Old')] } };
+  const changes = new Set<() => void>();
+  const saves = new Set<(saved: FollowupSaved) => void>();
+  const deps = {
+    settings,
+    workspace: { state: async () => state as unknown as WorkspaceState, onChange: (l: () => void) => { changes.add(l); return () => changes.delete(l); } },
+    runtime: { onFollowup: (l: (saved: FollowupSaved) => void) => { saves.add(l); return () => saves.delete(l); } },
+  };
+  const service = new FollowupsService(deps);
+  const save = async (saved: FollowupSaved) => {
+    const { sessionId, turn, replyId, followup } = saved;
+    await settings.putDetail(sessionId, { files: [], agentOutput: '', kestrelTools: 'unknown', messages: [
+      { author: 'you', id: turn, text: 'Plan?', time: '', followup, followupCreatedAt: 1000 },
+      { author: 'agent', id: replyId ?? 'r1', text: 'Merge in order.', time: '' },
+    ] });
+    for (const l of saves) l(saved);
+    await new Promise((r) => setTimeout(r, 0));
+  };
+  const rename = (id: string, title: string) => {
+    state = { ...state, sessions: state.sessions.map((s) => s.id === id ? { ...s, title } : s) };
+    for (const l of changes) l();
+  };
+  return { service, deps, save, rename, settings };
+}
+
+const merge = { title: 'Release merge order', items: [{ text: 'Merge the schema migration', checked: false }, { text: 'Merge the server changes', checked: false }] };
+
+describe('FollowupsService', () => {
+  it('recovers the committed checklist when an interruption left an empty index', async () => {
+    const { service, settings } = setup();
+    await settings.putSetting('followups.entries', '[]');
+    await settings.insertSession({ ...session('s1', 'Release preparation'), updatedAt: 1000 } as Awaited<ReturnType<typeof settings.listSessions>>[number]);
+    await settings.putDetail('s1', { files: [], agentOutput: '', kestrelTools: 'unknown', messages: [
+      { id: 't1', author: 'you', text: 'What comes next?', time: '', followup: merge },
+      { id: 'r1', author: 'agent', text: 'Merge the schema migration first.', time: '' },
+    ] });
+    expect((await service.view()).rows).toMatchObject([{ sessionId: 's1', turn: 't1', replyId: 'r1', ...merge }]);
+  });
+
+  it('lists a saved followup with its session and keeps checks and the pin across a restart', async () => {
+    const { service, deps, save } = setup();
+    await save({ sessionId: 's1', turn: 't1', replyId: 'r1', followup: merge });
+    const id = followupId('s1', 't1');
+    expect((await service.view()).rows).toEqual([expect.objectContaining({ id, sessionTitle: 'Release preparation', projectId: 'p1', replyId: 'r1', archived: false, at: 1000 })]);
+    await service.setPinned(id);
+    const checked = { ...merge, items: [{ ...merge.items[0]!, checked: true }, merge.items[1]!] };
+    await save({ sessionId: 's1', turn: 't1', replyId: null, followup: checked });
+    const getDetail = vi.spyOn(deps.settings, 'getDetail');
+    const again = new FollowupsService(deps);
+    const view = await again.view();
+    expect(getDetail).not.toHaveBeenCalled();
+    expect(view.pinned).toBe(id);
+    expect(view.rows[0]).toMatchObject({ replyId: 'r1', items: [{ checked: true }, { checked: false }] });
+  });
+
+  it('pushes once per change, and a rename reaches the row', async () => {
+    const { service, save, rename } = setup();
+    const pushed: string[] = [];
+    service.onChange((json) => pushed.push(json));
+    await save({ sessionId: 's2', turn: 't', replyId: null, followup: merge });
+    rename('s2', 'Smoke test');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(pushed).toHaveLength(2);
+    expect(JSON.parse(pushed[1]!).rows[0].sessionTitle).toBe('Smoke test');
+  });
+
+  it('pins through its route, refuses an unknown followup and unpins with null', async () => {
+    const { service, save } = setup();
+    await save({ sessionId: 's1', turn: 't1', replyId: null, followup: merge });
+    const id = followupId('s1', 't1');
+    const put = (body: Record<string, unknown>) => followupsRoute(['api', 'followups', 'pinned'], 'PUT', async () => body, service);
+    expect(await put({ id })).toMatchObject({ status: 200, body: { pinned: id } });
+    expect(await put({ id: 'nope' })).toMatchObject({ status: 409 });
+    expect(await put({ id: 4 })).toMatchObject({ status: 400 });
+    expect(await put({ id: null })).toMatchObject({ status: 200, body: { pinned: null } });
+    expect(await followupsRoute(['api', 'followups'], 'GET', async () => ({}), service)).toMatchObject({ status: 200, body: { rows: [{ id }] } });
+  });
+});
+
+describe('followupsView', () => {
+  const entry = (sessionId: string, turn: string, at: number): FollowupEntry => ({ sessionId, turn, at, replyId: null, ...merge });
+  it('leaves out deleted sessions, marks archived ones, sorts newest first and drops a pin that is not listed', () => {
+    const view = followupsView([entry('s1', 'a', 1), entry('gone', 'b', 3), entry('s3', 'c', 2)], [session('s1', 'One')], [session('s3', 'Three')], followupId('gone', 'b'));
+    expect(view.rows.map((row) => [row.sessionId, row.archived])).toEqual([['s3', true], ['s1', false]]);
+    expect(view.pinned).toBeNull();
+  });
+
+  it('finds the followup of a moment by its turn, without linking another turn in the same session', () => {
+    const rows = followupsView([entry('s1', 'a', 1), { ...entry('s1', 'b', 2), items: merge.items.map((i) => ({ ...i, checked: true })) }], [session('s1', 'One')], [], null).rows;
+    expect(followupForMoment(rows, { sessionId: 's1', ref: { from: 'b' } })?.turn).toBe('b');
+    expect(followupForMoment(rows, { sessionId: 's1', ref: { from: 'x' } })).toBeNull();
+    expect(followupForMoment(rows, { sessionId: 's2', ref: { from: 'a' } })).toBeNull();
+  });
+
+  it('links a moment anchored to steering inside the checklist turn', async () => {
+    const { service, settings } = setup();
+    await settings.putDetail('s1', { files: [], agentOutput: '', kestrelTools: 'unknown', messages: [
+      { author: 'you', id: 'start', time: '', text: 'Plan?', followup: merge },
+      { author: 'agent', id: 'first', time: '', text: 'First draft' },
+      { author: 'you', id: 'steer', time: '', text: 'Schema first', midTurn: 'read' },
+      { author: 'agent', id: 'reply', time: '', text: 'Updated plan' },
+      { author: 'you', id: 'later', time: '', text: 'Other task' },
+    ] });
+    const { rows } = await service.view();
+    expect(followupForMoment(rows, { sessionId: 's1', ref: { from: 'steer' } })?.turn).toBe('start');
+    expect(followupForMoment(rows, { sessionId: 's1', ref: { from: 'later' } })).toBeNull();
+  });
+
+  it('words a started item and a question with the followup they came from', () => {
+    const row = { title: 'Release merge order', sessionTitle: 'Release preparation' };
+    expect(itemPrompt('start', row, 'Merge it', ' Merge it. ')).toBe('Merge it.\n\nThis is from the followup "Release merge order", made from a reply in the session "Release preparation".');
+    expect(itemPrompt('ask', row, 'Merge it', 'Why first?')).toContain('its item "Merge it":\n\nWhy first?');
+  });
+});

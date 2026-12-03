@@ -33,6 +33,8 @@ export interface SidebarPrefs {
   changesListHeight?: number;
   /** Width of the simulator column, when dragged. Absent in prefs stored before it existed. */
   simWidth?: number;
+  /** Width of the pinned followup's column, when dragged (design/bearings-followups/). */
+  followupWidth?: number;
   /** Heights of the panes stacked in the tools column, per page kind, when dragged. */
   stack?: StackSizes;
   /** The sidebar is hidden (⌘B); the main area takes the full width. Absent means shown. */
@@ -62,6 +64,9 @@ export const clampPaneWidth = (px: number): number => clampColumnWidth('tools', 
 /** The Details pane's width, inside its limits. */
 export const clampContextWidth = (px: number): number => clampColumnWidth('context', px);
 export const clampSimWidth = (px: number): number => clampColumnWidth('simulator', px);
+/** The pinned followup's column: its limits and its width inside them. */
+export const FOLLOWUP_WIDTH = { min: 228, max: 520, initial: 300 } as const;
+export const clampFollowupWidth = (px: number): number => Math.round(Math.min(FOLLOWUP_WIDTH.max, Math.max(FOLLOWUP_WIDTH.min, px)));
 const MAX_IDS = 5000;
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? [...new Set(value.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length < 200))].slice(0, MAX_IDS) : []);
@@ -74,6 +79,7 @@ export function sanitizeSidebar(value: unknown): SidebarPrefs {
   const contextWidth = typeof v.contextWidth === 'number' && Number.isFinite(v.contextWidth) ? { contextWidth: clampColumnWidth('context', v.contextWidth) } : {};
   const changesListHeight = typeof v.changesListHeight === 'number' && Number.isFinite(v.changesListHeight) ? { changesListHeight: clampChangesListHeight(v.changesListHeight) } : {};
   const simWidth = typeof v.simWidth === 'number' && Number.isFinite(v.simWidth) ? { simWidth: clampSimWidth(v.simWidth) } : {};
+  const followupWidth = typeof v.followupWidth === 'number' && Number.isFinite(v.followupWidth) ? { followupWidth: clampFollowupWidth(v.followupWidth) } : {};
   const stackSizes = sanitizeStackSizes(v.stack);
   const stack = stackSizes ? { stack: stackSizes } : {};
   const projectOrder = Array.isArray(v.projectOrder) ? { projectOrder: strings(v.projectOrder) } : {};
@@ -84,7 +90,7 @@ export function sanitizeSidebar(value: unknown): SidebarPrefs {
   const showCompleted = v.showCompleted === true ? { showCompleted: true } : {};
   // Checked here rather than with session-order.ts's list, which imports this file.
   const sessionOrder = v.sessionOrder === 'recent' || v.sessionOrder === 'custom' ? { sessionOrder: v.sessionOrder as SessionOrder } : {};
-  return { order: strings(v.order), ...projectOrder, ...tagOrder, ...workstreamOrder, ...menuOrder, collapsed: strings(v.collapsed), ...width, ...paneWidth, ...changesWidth, ...contextWidth, ...changesListHeight, ...simWidth, ...stack, ...hidden, ...showCompleted, ...(v.showCompletedSessions === true ? { showCompletedSessions: true } : {}), ...sessionOrder };
+  return { order: strings(v.order), ...projectOrder, ...tagOrder, ...workstreamOrder, ...menuOrder, collapsed: strings(v.collapsed), ...width, ...paneWidth, ...changesWidth, ...contextWidth, ...changesListHeight, ...simWidth, ...followupWidth, ...stack, ...hidden, ...showCompleted, ...(v.showCompletedSessions === true ? { showCompletedSessions: true } : {}), ...sessionOrder };
 }
 
 /** Items in the user's order. Items the order does not know are new: they come first, as given. */

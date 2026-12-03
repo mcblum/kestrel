@@ -51,6 +51,7 @@ const DATA_METHODS = [
   'putPin',
   'setPinOrder',
   'deletePin',
+  'listFollowups',
   'getDetail',
   'putDetail',
   'listRequestLinks',

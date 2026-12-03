@@ -11,3 +11,8 @@
 /* A message sent into a running turn says how far it got ("Sent while it worked", "Read by the
    agent"): grey words like the time beside it, never a chip or a colour (shared/mid-turn.ts). */
 .kestrel .sent-foot .mid-turn + .turn-time::before { content: '·'; margin-right: 6px; }
+
+.kestrel .followup-button { display: inline-flex; align-items: center; gap: 5px; padding: 0 4px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.kestrel .followup-button:hover { text-decoration: underline; }
+.kestrel .followup-button:disabled { cursor: wait; }
+.kestrel .followup-status { color: var(--s-muted); font-size: 12px; margin: -6px 0 12px; }

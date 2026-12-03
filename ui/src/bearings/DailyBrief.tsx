@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ArrowLeft, ArrowRight, ArrowUpRight, Compass } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUpRight, Compass, ListChecks } from 'lucide-react';
+import { doneCount, followupForMoment } from '@kestrel/server/followups';
 import type { BearingsMomentRow, BearingsView } from '@kestrel/server/bearings-status';
 import { DialogShell } from '../components/DialogShell.tsx';
 import { useApp } from '../store.ts';
@@ -28,7 +29,17 @@ function storySummary(group: DailyStory) {
   return lead.brief?.summary ?? lead.text;
 }
 
-export function DailyBrief({ view, brief: { date, stories, open } }: { view: BearingsView; brief: ReturnType<typeof dailyBrief> }) {
+/** A Still open card's link to the followup made in its exchange, when there is one (design/bearings-followups/). */
+function FollowupLink({ row, show }: { row: BearingsMomentRow; show: (id: string) => void }) {
+  const followup = useApp((s) => (s.followups ? followupForMoment(s.followups.rows, row) : null));
+  if (!followup) return null;
+  return <button type="button" className="br-followup-link" aria-label={`View followup for ${followup.title}`}
+    title={`${followup.title}: ${doneCount(followup)} of ${followup.items.length} complete`} onClick={() => show(followup.id)}>
+    <ListChecks size={15} aria-hidden />
+  </button>;
+}
+
+export function DailyBrief({ view, brief: { date, stories, open }, showFollowup }: { view: BearingsView; brief: ReturnType<typeof dailyBrief>; showFollowup: (id: string) => void }) {
   const [expandedId, setExpanded] = useState('');
   const expanded = stories.find(group => group.id === expandedId);
   const [dismissing, setDismissing] = useState(false);
@@ -93,7 +104,7 @@ export function DailyBrief({ view, brief: { date, stories, open } }: { view: Bea
       )}</ul>
     </DialogShell>}
     <section className="br-ongoing"><h2>Still open</h2>
-      {open.length ? <div>{visibleOpen.map(m => <article key={m.id}><StoryLabel row={m} />
+      {open.length ? <div>{visibleOpen.map(m => <article key={m.id}><div className="br-open-head"><StoryLabel row={m} /><FollowupLink row={m} show={showFollowup} /></div>
         <h3>{briefHeadline(m)}</h3><p>{m.brief?.summary ?? m.text}</p>
         <footer>
           <button onClick={e => openExchange(m, e.metaKey || e.ctrlKey)}>Resume session <ArrowUpRight size={14}/></button>

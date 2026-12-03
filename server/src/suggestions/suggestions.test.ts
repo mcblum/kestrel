@@ -52,6 +52,27 @@ describe('the suggest tool', () => {
     expect(w.agents.turns).toHaveLength(1); // the turn ended by itself: nothing waited on the card
   });
 
+  it('offers ordered followups without reply text and saves only on acceptance, on the original turn', async () => {
+    const w = world();
+    const offer = { kind: 'followup', title: 'Release order', items: ['Merge schema', 'Merge client'] };
+    w.setCalls([offer, offer]);
+    const id = await w.start();
+    expect(w.suggestions(id)).toHaveLength(1);
+    const first = w.suggestions(id)[0]!;
+    expect(await w.db.listFollowups()).toEqual([]);
+    await w.runtime.reply(id, 'Another task');
+    await w.agents.settled();
+    await w.runtime.idle(id);
+    const second = w.suggestions(id)[1]!;
+    await w.runtime.suggestions.dismiss(id, second.id);
+    expect(await w.db.listFollowups()).toEqual([]);
+    await w.runtime.suggestions.answer(id, first.id, 'save');
+    expect(await w.db.listFollowups()).toEqual([expect.objectContaining({
+      sessionId: id, turn: first.payload.turn, title: offer.title, items: offer.items.map(text => ({ text, checked: false })),
+    })]);
+    expect(first.payload.turn).not.toBe(second.payload.turn);
+  });
+
   it('never changes the session state: no attention, no yellow dot, no Needs you', async () => {
     const w = world();
     w.agents.hold = true;

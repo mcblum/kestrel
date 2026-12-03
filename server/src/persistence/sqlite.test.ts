@@ -7,6 +7,41 @@ import { describe, expect, it } from 'vitest';
 import { sqlitePersistence } from './sqlite.ts';
 
 describe('an older store', () => {
+  it('backfills followups once, rolls back checklist and transcript together and reopens from the partial index', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'kestrel-sqlite-')), 'kestrel.db');
+    await sqlitePersistence(path).close();
+    const old = new DatabaseSync(path);
+    old.exec('DROP INDEX session_followups; ALTER TABLE session_detail DROP COLUMN followups');
+    const insert = old.prepare('INSERT INTO sessions (id, title, agent, state, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const detail = old.prepare('INSERT INTO session_detail (session_id, json) VALUES (?, ?)');
+    for (const id of ['a', 'b', 'empty']) {
+      insert.run(id, id, 'codex', 'done', '', 1, 2);
+      const messages = id === 'empty' ? [] : [
+        { id: 'start', author: 'you', text: 'Plan?', followup: { title: id, items: [{ text: 'Ship', checked: false }] } },
+        { id: 'reply', author: 'agent', text: 'Ship' },
+      ];
+      detail.run(id, JSON.stringify({ messages, files: [], agentOutput: '', kestrelTools: 'unknown' }));
+    }
+    old.close();
+    const db = sqlitePersistence(path);
+    expect((await db.listFollowups()).map(row => row.title).sort()).toEqual(['a', 'b']);
+    const empty = (await db.getDetail('empty'))!;
+    await expect(db.transaction(async tx => {
+      await tx.putDetail('a', empty);
+      throw new Error('interrupted');
+    })).rejects.toThrow('interrupted');
+    expect((await db.getDetail('a'))?.messages).toHaveLength(2);
+    await db.putDetail('b', empty);
+    await db.close();
+    const reopened = sqlitePersistence(path);
+    expect((await reopened.listFollowups()).map(row => row.title)).toEqual(['a']);
+    await reopened.close();
+    const inspector = new DatabaseSync(path);
+    const plan = inspector.prepare('EXPLAIN QUERY PLAN SELECT followups FROM session_detail WHERE followups IS NOT NULL').all();
+    expect(plan.some(row => String(row.detail).includes('session_followups'))).toBe(true);
+    inspector.close();
+  });
+
   it.each([false, true])('reindexes eligible history with previous grouping index present = %s', async (indexed) => {
     const path = join(mkdtempSync(join(tmpdir(), 'kestrel-sqlite-')), 'kestrel.db');
     await sqlitePersistence(path).close();

@@ -311,6 +311,9 @@ export async function loadRecord(host: Pick<RuntimeHost, 'workspace' | 'records'
   // Only an agent's own conversation has a live record; an imported one not continued yet, and sample data, have none (shared/imported-sessions.ts).
   if (!stored || sessionSource(session, stored.agentSessionId) !== 'agent') return null;
   const base = session.worktreePath && session.branch ? await baseOf(session.worktreePath, session.branch) : null;
+  // Another request may have opened this conversation while its storage or git base was read.
+  const held = host.records.get(session.id);
+  if (held) return held;
   const rec = newRecord({ messages: stored.messages, files: stored.files, agentOutput: stored.agentOutput, kestrelTools: stored.kestrelTools, kestrelMissing: stored.kestrelMissing ?? [], projectMissing: stored.projectMissing ?? [], mcpServers: stored.mcpServers ?? [], agentSessionId: stored.agentSessionId, settings: stored.settings ?? { model: '', permission: session.startedIn ? DEFAULT_PERMISSION : 'readonly' }, usage: readUsage(stored.usage),
     // Queued before the server last stopped: the turn they waited for is gone, so they wait for the user.
     queue: afterTurn(stored.queue ?? EMPTY_QUEUE, 'stopped') }, base);

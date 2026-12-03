@@ -25,7 +25,7 @@ export interface StartBearings {
   noAsks: boolean;
 }
 
-function realSideAsks(dataDir: string): Partial<Record<Agent, SideAsk>> {
+export function realSideAsks(dataDir: string): Partial<Record<Agent, SideAsk>> {
   return {
     claude: claudeSideAsk(),
     codex: codexSideAsk(),

@@ -1,4 +1,6 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { tabForKey } from '@kestrel/server/local-tabs';
+import { FollowupsWall } from '../followups/FollowupsWall.tsx';
 import { Compass, Ellipsis } from 'lucide-react';
 import { menuOpenFrom, openFrom } from '../components/controls/anchor.ts';
 import { dailyBrief } from '../bearings/briefOutcomes.ts';
@@ -23,9 +25,33 @@ export function BearingsPage({ threadId }: { threadId?: string }) {
   return <LivePage />;
 }
 
+type BearingsTab = 'brief' | 'activity' | 'followups';
+const TABS: readonly BearingsTab[] = ['brief', 'activity', 'followups'];
+const TAB_LABEL: Record<BearingsTab, string> = { brief: 'Daily brief', activity: 'Activity', followups: 'Followups' };
+
+/** Daily brief · Activity · Followups: quiet underlined labels under the header, as a project page's (ProjectTabs.tsx). */
+function BearingsTabs({ tab, go }: { tab: BearingsTab; go: (tab: BearingsTab) => void }) {
+  const list = useRef<HTMLDivElement>(null);
+  const onKeyDown = (event: KeyboardEvent) => {
+    const next = tabForKey(TABS, tab, event.key);
+    if (!next) return;
+    event.preventDefault();
+    go(next);
+    list.current?.querySelector<HTMLElement>(`#bearings-${next}-tab`)?.focus();
+  };
+  return <div className="local-tabs br-tabs" role="tablist" aria-label="Bearings" ref={list} onKeyDown={onKeyDown}>
+    {TABS.map((t) => <button key={t} type="button" role="tab" id={`bearings-${t}-tab`} aria-selected={t === tab} aria-controls="bearings-panel"
+      tabIndex={t === tab ? 0 : -1} className={`local-tab${t === tab ? ' selected' : ''}`} onClick={() => go(t)}>{TAB_LABEL[t]}</button>)}
+  </div>;
+}
+
 function LivePage() {
   const view = useBearings();
-  const [activity, setActivity] = useState(false);
+  const [tab, setTab] = useState<BearingsTab>('brief');
+  // A Still open card's link to its followup: the Followups tab, with that card in view and focused.
+  const [focus, setFocus] = useState<string | null>(null);
+  const showFollowup = useCallback((id: string) => { setFocus(id); setTab('followups'); }, []);
+  const focused = useCallback(() => setFocus(null), []);
   const [grouped, setGrouped] = useState(false);
   const hasSessions = useApp((s) => (s.workspace?.sessions.length ?? 0) + (s.workspace?.archived.sessions.length ?? 0) > 0);
   const state = pageStateOf(view, hasSessions);
@@ -37,37 +63,40 @@ function LivePage() {
     return () => clearTimeout(timer);
   }, [now]);
   const [limit, setLimit] = useState(5);
-  const brief = state === 'moments' && view && !activity ? dailyBrief(view, now, limit) : null;
+  const brief = state === 'moments' && view && tab === 'brief' ? dailyBrief(view, now, limit) : null;
   const line = view ? statusLineOf(view.status) : null;
+  const moments = (
+    state === 'loading' ? (
+      <p className="br-muted">Loading…</p>
+    ) : state === 'off' ? (
+      <SwitchedOff keptOffNote={view!.status.keptOffNote} />
+    ) : state === 'moments' ? (
+      tab === 'activity' ? <BearingsFeed view={view!} grouped={grouped} setGrouped={setGrouped} /> : <DailyBrief view={view!} brief={brief!} showFollowup={showFollowup} />
+    ) : (
+      <div className="empty">
+        <h2>Nothing to show yet.</h2>
+        {state === 'nothing-read' && (
+          <>
+            <p>Bearings reads a conversation a few minutes after its turn ends.</p>
+            <button className="secondary-button" onClick={() => openBearingsSettings('earlier')}>
+              Read earlier sessions
+            </button>
+          </>
+        )}
+      </div>
+    )
+  );
   return (
     <BearingsFrame
-      title={state === 'moments' ? (activity ? 'Activity' : 'Bearings') : undefined}
-      actions={view?.status.on && <>
-        {state === 'moments' && <button className="secondary-button small" onClick={() => setActivity(!activity)}>{activity ? 'Back to Bearings' : 'View activity'}</button>}
-        <BearingsMenu hasMoments={state === 'moments'} reading={view.status.reading}
-          yesterday={brief ? { count: brief.stories.length, limit, setLimit, now } : undefined} />
-      </>}
+      title="Bearings"
+      actions={view?.status.on && <BearingsMenu hasMoments={state === 'moments'} reading={view.status.reading}
+        yesterday={brief ? { count: brief.stories.length, limit, setLimit, now } : undefined} />}
       line={line}
     >
-      {state === 'loading' ? (
-        <p className="br-muted">Loading…</p>
-      ) : state === 'off' ? (
-        <SwitchedOff keptOffNote={view!.status.keptOffNote} />
-      ) : state === 'moments' ? (
-        activity ? <BearingsFeed view={view!} grouped={grouped} setGrouped={setGrouped} /> : <DailyBrief view={view!} brief={brief!} />
-      ) : (
-        <div className="empty">
-          <h2>Nothing to show yet.</h2>
-          {state === 'nothing-read' && (
-            <>
-              <p>Bearings reads a conversation a few minutes after its turn ends.</p>
-              <button className="secondary-button" onClick={() => openBearingsSettings('earlier')}>
-                Read earlier sessions
-              </button>
-            </>
-          )}
-        </div>
-      )}
+      <BearingsTabs tab={tab} go={setTab} />
+      <div role="tabpanel" id="bearings-panel" aria-labelledby={`bearings-${tab}-tab`}>
+        {tab === 'followups' ? <FollowupsWall focus={focus} onFocused={focused} /> : moments}
+      </div>
     </BearingsFrame>
   );
 }

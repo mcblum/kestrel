@@ -1,3 +1,4 @@
+import type { FollowupEntry } from '../shared/followups.ts';
 // The persistence facade. Everything above this file (workspace logic, HTTP, adapters) talks to
 // `Persistence` and never to a database. A cloud version swaps the provider, not the callers.
 //
@@ -166,6 +167,7 @@ export interface Persistence {
   deleteSetting(key: string): Promise<void>;
   putSetting(key: string, value: string): Promise<void>;
 
+  listFollowups(): Promise<FollowupEntry[]>;
   getDetail(sessionId: string): Promise<StoredDetail | null>;
   putDetail(sessionId: string, detail: StoredDetail): Promise<void>;
 
@@ -286,6 +288,7 @@ export interface LocalDriver {
   getSetting(key: string): string | null;
   deleteSetting(key: string): void;
   putSetting(key: string, value: string): void;
+  listFollowups(): FollowupEntry[];
   getDetail(sessionId: string): StoredDetail | null;
   putDetail(sessionId: string, detail: StoredDetail): void;
   listRequestLinks(sessionId: string): RequestLink[];

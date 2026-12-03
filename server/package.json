@@ -106,6 +106,7 @@
     "./delegation-limits": "./src/shared/delegation-limits.ts",
     "./bearings": "./src/shared/bearings.ts",
     "./bearings-status": "./src/shared/bearings-status.ts",
+    "./followups": "./src/shared/followups.ts",
     "./bearings-limits": "./src/shared/bearings-limits.ts",
     "./bearings-spend": "./src/shared/bearings-spend.ts",
     "./bearings-settings": "./src/shared/bearings-settings.ts",

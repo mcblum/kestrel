@@ -511,7 +511,14 @@ export interface DelegationReport {
   truncated?: boolean;
 }
 
+export interface Followup {
+  title: string;
+  items: { text: string; checked: boolean }[];
+}
+
 export interface ChatMessage {
+  followup?: Followup;
+  followupCreatedAt?: number;
   /** A child’s report. The notice text carries its delivery and worktree details. */
   delegationReport?: DelegationReport;
   /** Present on real sessions; streaming updates replace the message with the same id. */

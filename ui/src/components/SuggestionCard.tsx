@@ -97,6 +97,11 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
         </button>
       </div>
       {submission && <p className="suggestion-reason" role="status">{submission.sent ? 'Sent' : 'Sending…'}</p>}
+      {suggestion.kind === 'followup' && Array.isArray(suggestion.payload.items) && (
+        <div className="suggestion-detail" tabIndex={0} aria-label="Suggested checklist" role="group">
+          <ol>{suggestion.payload.items.map((text, index) => <li key={index}>{String(text)}</li>)}</ol>
+        </div>
+      )}
       {suggestion.reason && <p className="suggestion-reason">{suggestion.reason}</p>}
       {/* What would be sent, whole (a ticket comment): read before it is allowed. */}
       {suggestion.detail && (

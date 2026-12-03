@@ -24,7 +24,9 @@ import { opencodeAdapter } from './agents/opencode/index.ts';
 import { scriptedAdapter } from './agents/scripted.ts';
 import { titleProviders } from './agents/title-providers.ts';
 import { createKestrelServer } from './http.ts';
-import { startBearings } from './bearings/start.ts';
+import { realSideAsks, startBearings } from './bearings/start.ts';
+import { FollowupsService } from './followups/service.ts';
+import { scriptedFollowupAsk } from './followup.ts';
 import { computerName, nodeClones, startConnect } from './connect/link/start.ts';
 import { wireElsewhere } from './delegate-elsewhere/wire.ts';
 import { ProjectMirror } from './project-clone/mirror.ts';
@@ -338,7 +340,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   if (kind === 'node') await applyNodeDefaults(db);
   // Kestrel Connect (connect/link/): signed in and switched on in Settings, it links to the relay.
   // A session's page beside its conversation, for this window and for another desktop that shows the session (session-routes.ts).
-  const sessionPage = sessionRoutes({ workspace, runtime, details: { sources: details, sample: fake }, writers: titles });
+  const sessionPage = sessionRoutes({ workspace, runtime, details: { sources: details, sample: fake }, writers: titles, followupAsks: scripted ? { claude: scriptedFollowupAsk() } : fake ? {} : realSideAsks(dataDir) });
   // A worker node mirrors the account's projects and pushes its sessions' branches (worker-nodes.md 9.3): one cloner,
   // the dispatcher's and the mirror's, so a project is cloned once. Made before Kestrel Connect, whose push sender reads
   // the pusher's refusals; what they need of Connect is read when they run.
@@ -398,7 +400,9 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   const startComputers = env.KESTREL_ACCOUNT_PREVIEW === '1' && env.KESTREL_PACKAGED !== '1' ? previewStartComputers() : undefined;
   // Bearings on this computer (bearings/): read after a turn ends, never on a timer that looks for work.
   const bearings = startBearings({ db, workspace, runtime, connect, dataDir, noAsks: fake || scripted });
-  const app = createKestrelServer(workspace, { token, allowedOrigins: uiOrigins, port }, runtime, { details: { sources: details, sample: fake }, writers: titles, sessionRoutes: sessionPage, reviewRequests, tickets: ticketsApi, crashReporting, connect, bearings, ...(whatsNew ? { whatsNew } : {}), ...(startComputers ? { startComputers } : {}) });
+  // The followups of every session (followups/): listed for Bearings and the pinned followup.
+  const followups = new FollowupsService({ settings: db, workspace, runtime });
+  const app = createKestrelServer(workspace, { token, allowedOrigins: uiOrigins, port }, runtime, { details: { sources: details, sample: fake }, writers: titles, sessionRoutes: sessionPage, reviewRequests, tickets: ticketsApi, crashReporting, connect, bearings, followups, ...(whatsNew ? { whatsNew } : {}), ...(startComputers ? { startComputers } : {}) });
   watchedNow = () => app.watched();
   checkTickets = () => void ticketSync.check();
   await app.listen();
@@ -496,6 +500,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
         }],
         ['delegate-elsewhere', () => unwireElsewhere()],
         ['bearings', async () => bearings.close()],
+        ['followups', async () => followups.close()],
         ['connect', () => connect.close()],
         ['http', () => app.close()],
         ['store', () => db.close()],

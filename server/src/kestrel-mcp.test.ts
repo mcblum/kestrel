@@ -2,7 +2,7 @@
 // session's own tools.
 import { createServer, request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NO_TOOLS } from './agents/test-support.ts';
 import { KESTREL_TOOLS, loadsWithSession, type KestrelToolHost } from './agents/types.ts';
 import { mcpSessionOf, mcpUrl, READ_ONLY_OMITTED, serveSessionMcp } from './kestrel-mcp.ts';
@@ -53,6 +53,23 @@ describe('session MCP endpoint', () => {
     expect(listed.result.tools.map((t: { name: string }) => t.name)).toContain('list_projects');
     const ran = await (await call(port, 'one', rpc(2, 'tools/call', { name: 'list_projects', arguments: {} }))).json();
     expect(ran.result.content[0].text).toBe('[{"name":"alpha"}]');
+  });
+
+  it('passes the suggested checklist through MCP in order and rejects empty items', async () => {
+    const port = await serve();
+    const suggest = vi.spyOn(host, 'suggest').mockResolvedValue({ text: 'Offered' });
+    try {
+      const offer = (items: string[]) => call(port, 'one', rpc(1, 'tools/call', {
+        name: 'suggest_followup', arguments: { title: 'Release', items },
+      })).then(response => response.json());
+      const items = ['Merge schema', 'Merge client'];
+      expect((await offer(items)).result.content[0].text).toBe('Offered');
+      expect(suggest).toHaveBeenCalledWith({ kind: 'followup', title: 'Release', items });
+      await offer([]);
+      expect(suggest).toHaveBeenCalledTimes(1);
+    } finally {
+      suggest.mockRestore();
+    }
   });
 
   // Every provider gets every tool (Matt, 2026-11-21): Claude is handed this server in-process, Codex

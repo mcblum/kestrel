@@ -223,6 +223,7 @@ export const KESTREL_TOOLS = [
   'session_commands',
   'take_back_messages',
   'show_widget',
+  'suggest_followup',
   'send_file',
   'next_step',
   'post_review',

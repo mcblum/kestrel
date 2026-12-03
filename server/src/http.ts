@@ -8,6 +8,7 @@ import { landingRoute, worktreesRoute } from './landing-api.ts';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { attachBearings, bearingsRoute } from './bearings/routes.ts';
+import { attachFollowups, followupsRoute } from './followups/routes.ts';
 import { isSelectableAgent, SELECTABLE_AGENTS, type Agent, type ChatMessage, type Project, type SessionView } from './model.ts';
 import { conversationStamp, remoteRefusal, whereIsMachine, type Machine } from './shared/machines.ts';
 import { notChangedHereRefusal, notHereRefusal } from './shared/account-projects.ts';
@@ -199,6 +200,8 @@ export interface KestrelServerOptions {
   mcpProbe?: (config: Record<string, unknown>) => Promise<ProbeResult>;
   /** Bearings on this computer: its routes and its own channel (bearings/routes.ts). Default: none. */
   bearings?: import('./bearings/service.ts').BearingsService;
+  /** The followups of every session: their routes and their own channel (followups/routes.ts). Default: none. */
+  followups?: import('./followups/service.ts').FollowupsService;
   fileOpen?: Partial<Pick<FileOpenDeps, 'run' | 'editors' | 'canOpen' | 'folderApps' | 'folderAppIcons' | 'platform' | 'launch'>>;
 }
 
@@ -523,6 +526,8 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // Bearings: moments, its status and its settings (bearings/routes.ts).
     const bearings = options.bearings ? await bearingsRoute(parts, method, () => readJson(req), url.searchParams, options.bearings) : null;
     if (bearings) return send(req, res, bearings.status, bearings.body);
+    const followups = options.followups ? await followupsRoute(parts, method, () => readJson(req), options.followups) : null;
+    if (followups) return send(req, res, followups.status, followups.body);
     // Variables, .env files and files copied into new worktrees (project-env/api.ts).
     const projectEnv = runtime ? await projectEnvRoute(parts, method, () => readJson(req), workspace, runtime.projectEnv) : null;
     if (projectEnv) return send(req, res, projectEnv.status, projectEnv.body);
@@ -1051,6 +1056,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
 
   // Bearings' view, whole, on its own channel (bearings/routes.ts).
   const unsubscribeBearings = options.bearings ? attachBearings(sockets, options.bearings) : null;
+  const unsubscribeFollowups = options.followups ? attachFollowups(sockets, options.followups) : null;
 
   // Each agent account's plan usage, whole, whenever what a window draws changed (plan-usage.ts): never per token.
   const unsubscribePlanUsage = runtime?.planUsage.onChange((usage) => {
@@ -1224,6 +1230,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
         unsubscribeHeldMaterial();
         unsubscribeWhatsNew?.();
         unsubscribeBearings?.();
+        unsubscribeFollowups?.();
         unsubscribePlanUsage?.();
         unsubscribeReviewRequests?.();
         unsubscribeTickets?.();

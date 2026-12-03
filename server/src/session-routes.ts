@@ -18,6 +18,11 @@ import { createPRRoutes } from './pull-requests/create-api.ts';
 import { samplePullRequests } from './pull-requests/fake.ts';
 import { mergePRRoute } from './pull-requests/merge-api.ts';
 import type { TitleProvider } from './agents/title-providers.ts';
+import { SIDE_ASK_AGENTS, type SideAsk } from './agents/side-ask.ts';
+import { TITLE_MODEL } from './agents/claude/title.ts';
+import { FOLLOWUP_INSTRUCTION, readFollowup } from './followup.ts';
+import type { Agent, Followup } from './model.ts';
+import { turnFooters } from './shared/turns.ts';
 import { Refused } from './refused.ts';
 import { BadRequest, decodedSegment, optionalId, str } from './request-fields.ts';
 import type { SessionRuntime } from './runtime.ts';
@@ -38,6 +43,7 @@ export interface SessionRouteDeps {
   details: { sources: DetailsSources; sample: boolean };
   /** Who may write a request's generated text (index.ts chooses them once, for titles too). */
   writers?: readonly TitleProvider[];
+  followupAsks?: Partial<Record<Agent, SideAsk>>;
 }
 
 export interface SessionRoutes {
@@ -151,6 +157,65 @@ async function runtimeRoute(runtime: SessionRuntime, workspace: Workspace, parts
 /** The session-page routes, built once; see the top of this file. */
 export function sessionRoutes(deps: SessionRouteDeps): SessionRoutes {
   const { workspace, runtime, details } = deps;
+  const generating = new Map<string, Promise<Followup | null>>();
+
+  async function followupRoute(id: string, turn: string, method: string, read: () => Promise<Body>): Promise<RouteAnswer> {
+    const state = await workspace.state();
+    const session = state.sessions.find(candidate => candidate.id === id)
+      ?? (method === 'PATCH' ? state.archived.sessions.find(candidate => candidate.id === id) : undefined);
+    if (!runtime || !session) return { status: 404, body: { error: 'Session not found.' } };
+    const loaded = await runtime.recordFor(session);
+    const rec = runtime.recordOf(id) ?? loaded;
+    if (method === 'PATCH') {
+      const index = rec?.messages.findIndex(message => message.id === turn && message.followup) ?? -1;
+      if (!rec || index < 0 || index < rec.messages.findIndex(message => message.imported)) return { status: 404, body: { error: 'Followup not found.' } };
+      const { item, checked } = await read();
+      if (typeof item !== 'number' || !Number.isInteger(item) || typeof checked !== 'boolean') throw new BadRequest('Expected an item index and checked state.');
+      const followup = await runtime.updateFollowup(session, turn, (current) => {
+        if (!current?.items[item]) throw new BadRequest('Followup item not found.');
+        return { ...current, items: current.items.map((entry, index) => index === item ? { ...entry, checked } : entry) };
+      });
+      return { status: 200, body: { followup } };
+    }
+    const footer = rec && turnFooters(rec.messages, session.state === 'running').find((candidate) => candidate.fork.turn === turn);
+    if (!footer || (!footer.markdown && !footer.followup) || footer.fork.imported) return { status: 404, body: { error: 'Finished reply not found.' } };
+
+    if (footer.followup) return { status: 200, body: { followup: footer.followup } };
+    const key = JSON.stringify([id, turn]);
+    let pending = generating.get(key);
+    if (!pending) {
+      const reply = footer.markdown;
+      if (reply.length > 40_000) return { status: 422, body: { error: 'This reply is too long to extract a followup.' } };
+      const agents = [...SIDE_ASK_AGENTS].sort((a, b) => Number(b === session.agent) - Number(a === session.agent));
+      const asks = agents.flatMap((agent) => {
+        const ask = deps.followupAsks?.[agent];
+        return ask ? [ask] : [];
+      });
+      if (!asks.length) return { status: 503, body: { error: 'No model is available to create a followup.' } };
+      pending = (async () => {
+        for (const ask of asks) {
+          let followup: Followup | null;
+          try {
+            const { text } = await ask.ask({
+              instruction: FOLLOWUP_INSTRUCTION, input: reply, model: ask.agent === 'claude' ? TITLE_MODEL : '', timeoutMs: 30_000,
+            });
+            followup = readFollowup(text, reply);
+          } catch {
+            continue;
+          }
+          return followup && runtime.updateFollowup(session, turn, (current) => current ?? followup);
+        }
+        throw new Error('No usable model reply');
+      })().finally(() => generating.delete(key));
+      generating.set(key, pending);
+    }
+    try {
+      return { status: 200, body: { followup: await pending } };
+    } catch {
+      return { status: 502, body: { error: 'Could not create a followup. Try again.' } };
+    }
+  }
+
   const deleted = new Set<(sessionId: string) => void>();
   const createPR = createPRRoutes({
     samples: details.sample ? (details.sources.samples ?? samplePullRequests()) : null,
@@ -176,6 +241,9 @@ export function sessionRoutes(deps: SessionRouteDeps): SessionRoutes {
   };
   const route: SessionRoute = async (parts, method, url, read) => {
     if (parts[0] !== 'api' || parts[1] !== 'sessions' || !parts[2]) return null;
+    if (parts.length === 5 && parts[3] === 'followup' && (method === 'POST' || method === 'PATCH')) {
+      return followupRoute(decodedSegment(parts[2]), decodedSegment(parts[4]!), method, read);
+    }
     const id = parts[2];
     if (parts.length === 3 && method === 'PATCH') {
       await workspace.renameSession(id, str((await read()).title, 'title', 200));

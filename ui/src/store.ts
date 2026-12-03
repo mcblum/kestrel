@@ -32,6 +32,7 @@ import { subtreeIds } from '@kestrel/server/tree';
 import { archivePush, withArchiving, completionVisibility, createCompletionProjection } from '@kestrel/server/archiving';
 import { toasts } from './toasts.ts';
 import type { BearingsView } from '@kestrel/server/bearings-status';
+import type { FollowupsView } from '@kestrel/server/followups';
 import { asBearingsView, shareBearingsView } from './bearings/liveView.ts';
 import { initialTabs } from '@kestrel/server/tabs';
 import { DEFAULT_REMEMBERED } from '@kestrel/server/sticky-controls';
@@ -141,6 +142,8 @@ export interface AppState {
   machineOffers: MachineOffersView;
   /** Bearings' view (its status, recent moments and what it spent), as the server pushes it on its own channel (server/src/bearings/routes.ts); null until the first push or answer. */
   bearings: BearingsView | null;
+  /** Every session's followups and the pin, as the server pushes them on their own channel (server/src/followups/routes.ts); null until the first push. */
+  followups: FollowupsView | null;
   /** What's new, as the server pushes it (server/src/whats-new/store.ts): the releases with notes, the switch, notes due to open; null until the first push. */
   whatsNew: WhatsNewView | null;
   /** Open tabs, the composer's last choices and the sidebar's layout, kept on the server (tabsStore.ts owns the writes). */
@@ -230,7 +233,7 @@ async function refreshLaunch(): Promise<boolean> {
   }
 }
 
-const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, bearings: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
+const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, bearings: null, followups: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
 
 /** The one store (Zustand). Everything the app knows about the server lives here, once. */
 const appStoreApi = createStore<AppState>()(() => initialState);
@@ -754,6 +757,21 @@ export function applyBearings(raw: unknown): void {
   if (next !== prev) set({ bearings: next });
 }
 
+/**
+ * The followups, pushed whole, answered by a route or changed at a click before the server answers (followups/actions.ts):
+ * a row that did not change keeps its identity, so a card that draws the same is not drawn again.
+ */
+export function applyFollowups(view: FollowupsView): void {
+  const prev = current().followups;
+  const byId = new Map(prev?.rows.map((row) => [row.id, row]));
+  const rows = view.rows.map((row) => {
+    const old = byId.get(row.id);
+    return old && JSON.stringify(old) === JSON.stringify(row) ? old : row;
+  });
+  const same = prev && prev.pinned === view.pinned && prev.rows.length === rows.length && rows.every((row, i) => row === prev.rows[i]);
+  if (!same) set({ followups: { rows, pinned: view.pinned } });
+}
+
 /** Each agent's plan usage, as pushed: an agent whose report did not change keeps its identity. */
 function applyPlanUsage(raw: unknown) {
   const next = asPlanUsageView(raw);
@@ -786,6 +804,7 @@ function connect() {
     else if (message.type === 'plan-usage') applyPlanUsage(message.usage);
     else if (message.type === 'machine-offers') set({ machineOffers: asMachineOffersView(message.offers) });
     else if (message.type === 'bearings') applyBearings(message.view);
+    else if (message.type === 'followups') applyFollowups(message.view as FollowupsView);
     else if (message.type === 'whats-new') set({ whatsNew: message.view as WhatsNewView });
     else handlerFor(message.type)?.message(message);
   };

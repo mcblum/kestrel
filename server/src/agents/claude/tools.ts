@@ -228,6 +228,12 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
         (args) => guarded(() => host.showWidget(args)),
       ),
       tool(
+        'suggest_followup',
+        'Offer an ordered checklist of concrete next actions for the user to save to Bearings. Call once per turn when there is work to return to. The user can save or dismiss it. Continue your work without repeating the list in prose.',
+        { title: z.string().trim().min(1).max(100), items: z.array(z.string().trim().min(1).max(500)).min(1).max(20) },
+        (args) => guarded(() => host.suggest({ kind: 'followup', ...args })),
+      ),
+      tool(
         'send_file',
         'Put a file you made for the user in front of them: a document, a report, an export, an image. Call it whenever you wrote a file they asked for, instead of only naming its path. The file must already exist inside your working folder (or a registered project). They can open it from the conversation; a Markdown or PDF file opens inside Kestrel.',
         { path: z.string().describe('The file, relative to your working folder or absolute.'), caption: z.string().optional().describe('One line saying what it is.') },

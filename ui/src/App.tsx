@@ -1,5 +1,5 @@
 import { UnsavedDialog } from './components/SaveBar.tsx';
-import { SIDEBAR_WIDTH } from '@kestrel/server/sidebar';
+import { FOLLOWUP_WIDTH, SIDEBAR_WIDTH } from '@kestrel/server/sidebar';
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { X } from 'lucide-react';
 import { BrowserLayer } from './components/BrowserLayer.tsx';
@@ -33,6 +33,8 @@ import { actions, useApp } from './store.ts';
 import { prefetchCapabilities } from './components/controls/useCapabilities.ts';
 import { useAgentStatus } from './components/useAgents.ts';
 import { activeTab, tabActions, useTabs } from './tabsStore.ts';
+import { PinnedFollowup, usePinnedFollowup } from './followups/PinnedFollowup.tsx';
+import './followups/followups.css';
 // Opens What's new after an update, once the restored tabs are known (whatsNew.ts).
 import './whatsNew.ts';
 
@@ -52,6 +54,8 @@ export function App() {
   const sidebarHidden = sidebarMode === 'hidden';
   const floatOpen = useSidebarFloating() && sidebarMode === 'rail';
   const fullScreen = useFullScreen();
+  const pinned = usePinnedFollowup();
+  const followupWidth = useTabs((v) => v.sidebar.followupWidth ?? FOLLOWUP_WIDTH.initial);
   const tab = useTabs(activeTab);
   const route = tabRoute(tab);
   const activeId = tab.kind === 'session' ? tab.sessionId : null;
@@ -132,7 +136,7 @@ export function App() {
 
   return (
     <div className={`kestrel${route ? '' : ' session-open'}${window.kestrelShell?.platform === 'darwin' ? ' mac-chrome' : ''}${fullScreen ? ' full-screen' : ''}${sidebarHidden ? ' sidebar-hidden' : ''}${sidebarMode === 'rail' ? ' sidebar-rail' : ''}`} style={{ '--rail-width': `${RAIL_WIDTH}px` } as CSSProperties}>
-      <div className="studio-shell" style={{ gridTemplateColumns: sidebarHidden ? 'minmax(0, 1fr)' : `${sidebarMode === 'rail' ? RAIL_WIDTH : sidebarWidth}px minmax(0, 1fr)` }}>
+      <div className="studio-shell" style={{ gridTemplateColumns: `${sidebarHidden ? '' : `${sidebarMode === 'rail' ? RAIL_WIDTH : sidebarWidth}px `}minmax(0, 1fr)${pinned ? ` ${followupWidth}px` : ''}` }}>
         {sidebarMode === 'full' && <Sidebar route={route} activeId={activeId} onSwitch={() => setSwitcher(true)} />}
         {sidebarMode === 'rail' && <SidebarRail route={route} activeId={activeId} onSwitch={() => setSwitcher(true)} />}
         <main className="studio-main">
@@ -151,6 +155,8 @@ export function App() {
             )}
           </div>
         </main>
+        {/* The pinned followup: a column of its own beside every page and session, until × closes it (followups/). */}
+        {pinned && <PinnedFollowup key={pinned.id} row={pinned} width={followupWidth} />}
       </div>
       {floatOpen && (
         <SidebarFloat width={sidebarWidth}>

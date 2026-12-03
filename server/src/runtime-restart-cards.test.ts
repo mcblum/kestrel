@@ -7,10 +7,13 @@
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Agent, ChatMessage } from './model.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
+import { detailsSources } from './details-api.ts';
+import { sessionRoutes } from './session-routes.ts';
+import { turnFooters } from './shared/turns.ts';
 import { quitCheck } from './shared/quit-check.ts';
 import type { AgentAdapter, AgentEvent } from './agents/types.ts';
 import { Workspace } from './workspace.ts';
@@ -166,4 +169,57 @@ describe.each(AGENTS)('a restart, for %s', (agent) => {
     expect(live.find((m) => m.input)!.input!.kestrel).toBeUndefined();
     expect(quitCheck((await workspace.state()).sessions, () => ({ messages: live }))).toEqual({ working: [], waiting: [] });
   });
+});
+
+it('extracts the selected reply, saves checked items and reopens the followup after restart', async () => {
+  const { workspace, runtime, script, restart } = await setup('claude');
+  const transcript = '1. Merge the schema migration.\n2. Merge the server changes.';
+  script.turn = (emit) => {
+    emit({ type: 'message', id: 'merge-order', text: transcript, delta: transcript, done: true });
+    emit({ type: 'done', reason: 'complete' });
+  };
+  const session = await runtime.start({ agent: 'claude', projectId: null, prompt: 'Which changes go first?' });
+  await runtime.idle(session.id);
+  const turn = (await workspace.storedDetail(session.id))!.messages.find((message) => message.author === 'you')!.id!;
+  script.turn = (emit) => {
+    const text = 'Check the release notes.';
+    emit({ type: 'message', id: 'notes', text, delta: text, done: true });
+    emit({ type: 'done', reason: 'complete' });
+  };
+  await runtime.reply(session.id, 'What else?');
+  await runtime.idle(session.id);
+  const parts = ['api', 'sessions', session.id, 'followup', turn];
+  const url = new URL('http://localhost/' + parts.join('/'));
+  const details = { sources: detailsSources(false), sample: false };
+  let answer = '{"title":"","items":[]}';
+  const writer = vi.fn(async () => ({ text: answer, tokens: null }));
+  const { route } = sessionRoutes({ workspace, runtime, details, followupAsks: { claude: { agent: 'claude', ask: writer } } });
+
+  expect(await route(parts, 'POST', url, async () => ({}))).toEqual({ status: 200, body: { followup: null } });
+  answer = '{"title":"Release merge order","items":["Invented action"]}';
+  expect(await route(parts, 'POST', url, async () => ({}))).toMatchObject({ status: 502 });
+  answer = '{"title":"Release merge order","items":["Merge the schema migration","Merge the server changes"]}';
+  expect(await route(parts, 'POST', url, async () => ({}))).toMatchObject({ status: 200 });
+  expect(writer).toHaveBeenLastCalledWith(expect.objectContaining({ input: transcript }));
+  const told = vi.fn();
+  runtime.onFollowup(told);
+  expect(await route(parts, 'PATCH', url, async () => ({ item: 0, checked: true }))).toMatchObject({ status: 200 });
+  const reply = (await workspace.storedDetail(session.id))!.messages.find((message) => message.text === transcript)!.id;
+  expect(told).toHaveBeenCalledWith(expect.objectContaining({ sessionId: session.id, turn, replyId: reply }));
+  const expected = {
+    title: 'Release merge order',
+    items: [{ text: 'Merge the schema migration', checked: true }, { text: 'Merge the server changes', checked: false }],
+  };
+  const { workspace2, runtime2 } = await restart();
+  try {
+    const stored = (await workspace2.storedDetail(session.id))!;
+    expect(turnFooters(stored.messages, false)[0]?.followup).toEqual(expected);
+    const reopened = sessionRoutes({ workspace: workspace2, runtime: runtime2, details });
+    expect(await reopened.route(parts, 'POST', url, async () => ({}))).toEqual({ status: 200, body: { followup: expected } });
+    await workspace2.setArchived('session', session.id, true);
+    expect(await reopened.route(parts, 'PATCH', url, async () => ({ item: 0, checked: false }))).toMatchObject({ status: 200 });
+    expect(turnFooters((await workspace2.storedDetail(session.id))!.messages, false)[0]?.followup?.items[0]?.checked).toBe(false);
+  } finally {
+    await runtime2.shutdown();
+  }
 });

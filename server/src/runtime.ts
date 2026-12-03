@@ -63,10 +63,12 @@ import { Asides } from './asides.ts';
 import { reviewAnchors } from './review-requests/anchors.ts';
 import { ASIDE_TOOL_REFUSAL, ASIDE_TOOLS } from './shared/asides.ts';
 import { Display } from './display.ts';
+import { followupKind } from './suggestions/followup-kind.ts';
+import { turnFooters } from './shared/turns.ts';
 import { Forks } from './fork.ts';
 import { GitPrefs } from './git-settings/prefs.ts';
 import { READ_ONLY_OMITTED, type McpSessions } from './kestrel-mcp.ts';
-import { AGENT_LABEL, type Agent, type LivePatch, type Project, type ProjectFolder, type Session, type SessionDetail, type SessionSettings } from './model.ts';
+import { AGENT_LABEL, type Agent, type Followup, type LivePatch, type Project, type ProjectFolder, type Session, type SessionDetail, type SessionSettings } from './model.ts';
 import { OpenIn } from './open-in/prefs.ts';
 import { ProjectEdits } from './project-edits/prefs.ts';
 import { Knowledge } from './knowledge/service.ts';
@@ -433,6 +435,14 @@ export class SessionRuntime implements McpSessions {
       },
       gone: (suggestion) => requestCardGone(suggestion, this.requestStore?.peek(cardSession(suggestion))),
       kinds: [
+        followupKind(async (session, turn, proposed) => {
+          await this.updateFollowup(session, turn, current => {
+            if (!current) return proposed;
+            if (current.title === proposed.title && current.items.length === proposed.items.length &&
+                current.items.every((item, i) => item.text === proposed.items[i]?.text)) return current;
+            throw new Refused('This turn already has a different saved checklist.');
+          });
+        }),
         reviewKind({
           who: () => this.whoDoesWhat.current(),
           reviewerFor: async (id) => (await this.delegation.reviewerFor(id)).reviewer,
@@ -1889,6 +1899,47 @@ export class SessionRuntime implements McpSessions {
     if (!rec) return { files: 0, problem: null };
     await this.upkeep.refreshFiles(sessionId, rec);
     return { files: rec.files.length, problem: rec.filesProblem };
+  }
+
+  private readonly followupListeners = new Set<(saved: { sessionId: string; turn: string; replyId: string | null; followup: Followup }) => void>();
+
+  /** Told each followup once it is saved on its turn (followups/service.ts keeps the list across sessions). */
+  onFollowup(listener: (saved: { sessionId: string; turn: string; replyId: string | null; followup: Followup }) => void): () => void {
+    this.followupListeners.add(listener);
+    return () => this.followupListeners.delete(listener);
+  }
+
+  /** Save a user checklist on the turn starter, keeping the source reply in its original place. */
+  async updateFollowup(session: Session, turn: string, update: (current: Followup | undefined) => Followup): Promise<Followup> {
+    const loaded = await this.recordFor(session);
+    const rec = this.records.get(session.id) ?? loaded;
+    if (!rec) throw new Refused('This conversation cannot save a followup.');
+    const saved = rec.chain.then(async () => {
+      const index = rec.messages.findIndex((message) => message.id === turn);
+      const previous = rec.messages[index];
+      if (this.records.get(session.id) !== rec || !previous) throw new Refused('The source reply is no longer available.');
+      const followup = update(previous.followup);
+      const message = { ...previous, followup, followupCreatedAt: previous.followupCreatedAt ?? Date.now() };
+      rec.messages = rec.messages.map((entry, i) => i === index ? message : entry);
+      try {
+        await this.upkeep.flush(session.id, rec);
+      } catch (error) {
+        rec.messages = rec.messages.map((entry) => {
+          if (entry.id !== turn || entry.followup !== followup) return entry;
+          const { followup: _failed, followupCreatedAt: _at, ...rest } = entry;
+          return previous.followup ? { ...rest, followup: previous.followup, followupCreatedAt: previous.followupCreatedAt } : rest;
+        });
+        throw error;
+      }
+      const latest = rec.messages.find((entry) => entry.id === turn);
+      if (latest) this.emitLive(session.id, { messages: [latest] });
+      const footer = turnFooters(rec.messages, false).find((candidate) => candidate.fork.turn === turn);
+      const replyId = footer ? rec.messages[footer.at]?.id ?? null : null;
+      for (const listener of this.followupListeners) listener({ sessionId: session.id, turn, replyId, followup });
+      return followup;
+    });
+    rec.chain = saved.catch(() => undefined);
+    return saved;
   }
 
   recordOf(sessionId: string): Live | undefined {

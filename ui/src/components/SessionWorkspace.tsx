@@ -182,7 +182,7 @@ export function SessionWorkspace({ id }: { id: string }) {
   // and every hook must still run then.
   const forkAgent = session?.agent;
   const forkBusy = session ? isOpenWork(session) : false;
-  const fork = useMemo<ForkContext | undefined>(() => (forkAgent ? { sessionId: id, agent: forkAgent, busy: forkBusy } : undefined), [id, forkAgent, forkBusy]);
+  const fork = useMemo<ForkContext | undefined>(() => (forkAgent ? { sessionId: id, agent: forkAgent, busy: forkBusy, remote: elsewhere } : undefined), [id, forkAgent, forkBusy, elsewhere]);
 
   // The roles the user gave an agent (Settings → Models & roles → Who does what): what is typed can be sent
   // to one of them instead, to be done in this session's worktree (server: delegation.ts `startRole`).

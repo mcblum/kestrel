@@ -1,0 +1,50 @@
+/* Followups (design/bearings-followups/): the checklist card (Bearings Followups tab, under a reply), the pinned
+   followup's column, and the Still open link. Grey chrome; the progress bar and the Pinned chip use the approved
+   design's one muted green, here only. */
+.kestrel { --fu-accent: light-dark(#396552, #a1c8af); --fu-soft: light-dark(#e8eeea, #293932); }
+
+.kestrel .fu-card { break-inside: avoid; border: 1px solid var(--s-line); border-radius: 10px; background: var(--s-paper); margin: 0 0 12px; padding: 15px; outline: none; }
+.kestrel .fu-card:focus-visible { box-shadow: 0 0 0 2px var(--s-accent); }
+.kestrel .followup-card { margin: 0 0 16px; }
+.kestrel .fu-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; font-size: 12px; color: var(--s-muted); }
+.kestrel .fu-card h3 { margin: 0; font-size: 16px; letter-spacing: -0.02em; }
+.kestrel .fu-count { display: block; margin-top: 3px; font-size: 12px; color: var(--s-muted); }
+.kestrel .fu-progress { height: 4px; border-radius: 4px; background: var(--s-side); margin: 9px 0 10px; overflow: hidden; }
+.kestrel .fu-progress i { display: block; height: 100%; background: var(--fu-accent); transition: width 0.2s ease; }
+.kestrel .fu-items { list-style: none; margin: 0; padding: 0; }
+.kestrel .fu-items li { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.kestrel .fu-items label { flex: 1; display: flex; align-items: baseline; gap: 8px; padding: 5px 0; cursor: pointer; overflow-wrap: anywhere; }
+.kestrel .fu-items input { accent-color: var(--fu-accent); }
+.kestrel .fu-items input:checked + span { text-decoration: line-through; color: var(--s-muted); }
+.kestrel .fu-foot { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--s-line); font-size: 12px; color: var(--s-muted); }
+.kestrel .fu-source { display: inline-flex; align-items: center; gap: 3px; padding: 2px 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--s-muted); cursor: pointer; }
+.kestrel .fu-source:hover { color: var(--s-ink); text-decoration: underline; }
+.kestrel .fu-pin { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border: 0; border-radius: 5px; background: none; font: inherit; font-size: 12px; color: var(--s-muted); cursor: pointer; }
+.kestrel .fu-pin:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.kestrel .fu-pin.on { color: var(--fu-accent); background: var(--fu-soft); }
+
+.kestrel .fu-wall { columns: 2 260px; column-gap: 12px; }
+.kestrel .br-tabs { margin: 4px 0 22px; }
+
+.kestrel .br-open-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; }
+.kestrel .br-followup-link { display: grid; place-items: center; width: 32px; height: 26px; border: 0; border-radius: 6px; background: var(--s-side); color: var(--s-ink); cursor: pointer; }
+.kestrel .br-followup-link:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+
+.kestrel .fu-pinned { position: relative; display: flex; flex-direction: column; min-height: 0; overflow: auto; border-left: 1px solid var(--s-line); background: var(--s-paper); }
+.kestrel .fu-railhead { flex: none; height: 39px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 14px; border-bottom: 1px solid var(--s-line); font-size: 12px; }
+.kestrel .fu-railhead b { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+.kestrel .fu-close, .kestrel .fu-item-menu { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 5px; background: none; color: inherit; cursor: pointer; }
+.kestrel .fu-close:hover, .kestrel .fu-item-menu:hover, .kestrel .fu-item-menu[aria-expanded='true'] { background: var(--s-side); }
+.kestrel .fu-railbody { padding: 20px 16px 7px; }
+.kestrel .fu-railbody > small { font-size: 12px; color: var(--s-muted); }
+.kestrel .fu-railbody h2 { margin: 3px 0 12px; font-size: 20px; letter-spacing: -0.035em; }
+.kestrel .fu-pin-items { margin-top: 12px; }
+.kestrel .fu-pin-items li { padding: 6px 0; }
+.kestrel .fu-pin-items li + li { border-top: 1px solid var(--s-line); }
+.kestrel .fu-pin-items .fu-item-menu { opacity: 0; flex: none; }
+.kestrel .fu-pin-items li:hover .fu-item-menu, .kestrel .fu-pin-items li:focus-within .fu-item-menu { opacity: 1; }
+@media (hover: none) { .kestrel .fu-pin-items .fu-item-menu { opacity: 1; } }
+.kestrel .fu-origin { border-top: 1px solid var(--s-line); padding: 9px 16px; }
+.kestrel .fu-pinned :focus-visible { outline: 2px solid var(--s-accent); outline-offset: 1px; }
+
+.kestrel .fu-prompt { width: 100%; min-height: 90px; box-sizing: border-box; padding: 10px; border: 1px solid var(--s-line); border-radius: 6px; background: var(--s-side); color: inherit; font: inherit; resize: vertical; }

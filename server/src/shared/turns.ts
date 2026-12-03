@@ -6,12 +6,13 @@
 // (`midTurn`, shared/mid-turn.ts) starts none: it is part of the turn it went into, which runs on and
 // ends once (its footer times the whole turn, and Fork from it copies through its end). It ends when the agent finishes, is stopped or
 // fails; the runtime stamps that on the message that started it (`turnEndedAt`). Pure.
-import type { ChatMessage } from '../model.ts';
+import type { ChatMessage, Followup } from '../model.ts';
 
 /** The footer of one finished turn. */
 export interface TurnFooter {
   /** Index of the turn's last message: the footer is drawn under it. */
   at: number;
+  followup?: Followup;
   /** When the turn started and ended, ms since 1970. Absent on turns stored before turns were timed (never made up). */
   timing?: { startedAt: number; endedAt: number };
   /** The agent's text in the turn, in order, as it wrote it, joined by blank lines. Empty when it wrote none. */
@@ -99,9 +100,10 @@ export function turnFooters(messages: readonly ChatMessage[], working: boolean):
     if (!stamped && last && working) return;
     const markdown = replies.filter(isResponseText).map((m) => m.text.trim()).join('\n\n');
     const timing = timingOf(starters);
-    if (!markdown && !timing) return;
+    if (!markdown && !timing && !starters[0]?.followup) return;
     const fork = turnFork(starters, last);
-    footers.push({ at: span.end, ...(timing ? { timing } : {}), markdown, fork: card >= 0 && span.start < card ? { ...fork, imported: true } : fork });
+    const followup = starters[0]?.followup;
+    footers.push({ at: span.end, ...(followup ? { followup } : {}), ...(timing ? { timing } : {}), markdown, fork: card >= 0 && span.start < card ? { ...fork, imported: true } : fork });
   });
   return footers;
 }
