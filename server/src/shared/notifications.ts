@@ -440,6 +440,6 @@ export const tellsSomehow = (prefs: Pick<NotifyPrefs, 'banner' | 'sound'>): bool
 /** What the settings page says when the user will be told nothing though notifications are on; null when something will tell them. */
 export function silentReason(prefs: NotifyPrefs): string | null {
   if (!prefs.enabled) return null;
-  if (!tellsSomehow(prefs)) return 'Nothing will tell you: turn on the desktop notification or pick a sound.';
-  return NOTIFY_KINDS.some((kind) => prefs.events[kind]) ? null : 'Nothing is ticked, so you will not be told about anything.';
+  if (!tellsSomehow(prefs)) return 'Turn on desktop notifications or pick a sound to hear about the selected events.';
+  return NOTIFY_KINDS.some((kind) => prefs.events[kind]) ? null : 'Choose an event to receive desktop notifications or sounds.';
 }

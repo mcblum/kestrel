@@ -10,6 +10,7 @@ import type { ConnectJoinRequest } from '@kestrel/server/connect';
 import type { Route } from '../route.ts';
 import { joinOverlay, usePutAside } from '../joinOverlay.ts';
 import { useApp } from '../store.ts';
+import { StorageReminder } from './StorageReminder.tsx';
 import { JoinRequestCard } from './JoinRequestCard.tsx';
 
 const NONE: readonly ConnectJoinRequest[] = [];
@@ -51,15 +52,14 @@ function Floating({ request }: { request: ConnectJoinRequest }) {
 export function JoinRequestOverlay({ route }: { route: Route | null }) {
   const requests = useApp((s) => s.connect?.requests ?? NONE);
   const aside = usePutAside();
-  if (onConnections(route)) return null;
-  const shown = requests.filter((r) => !aside.has(r.id));
-  if (shown.length === 0) return null;
+  const shown = onConnections(route) ? [] : requests.filter((r) => !aside.has(r.id));
   return (
     <div className="join-request-anchor">
-      <div className="join-request-overlay" role="region" aria-label="Devices asking to join your account">
+      <div className="join-request-overlay" role="region" aria-label="Notifications">
         {shown.map((request) => (
           <Floating key={request.id} request={request} />
         ))}
+        <StorageReminder onStorage={route?.view.kind === 'settings' && route.view.section === 'worktrees'} />
       </div>
     </div>
   );

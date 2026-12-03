@@ -3,6 +3,7 @@
 // on its own. "Remove all" takes every suggested one, after saying in place which uncommitted files
 // would be lost; "Remove only the N that lose nothing" takes every suggested one with nothing
 // uncommitted; and each row has its own Remove, behind the confirmation that says what it loses. The rows are the server's, held once in the store (worktrees.ts).
+import { StorageThreshold } from './StorageReminder.tsx';
 import { SettingHeading } from './SettingHelp.tsx';
 import { useState } from 'react';
 import { bulkLoss, reasonText, sizeText, STALE_AFTER_DAYS, type BulkRemoval, type WorktreeRow } from '@kestrel/server/stale-worktrees';
@@ -48,8 +49,7 @@ function Row({ row, now, onRemove }: { row: WorktreeRow; now: number; onRemove: 
 }
 
 function WorktreesList() {
-  const discarded = useApp((s) => s.workspace?.sessions.filter((x) => x.worktreeDiscarded).length ?? 0);
-  const loaded = useWorktrees(String(discarded));
+  const loaded = useWorktrees();
   const [removing, setRemoving] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // "Remove all" is confirmed in place first, with what it loses: no dialog for it. (Every hook
@@ -86,7 +86,6 @@ function WorktreesList() {
           <h2>
             Can be cleaned up <span className="section-count">· {stale.length}{summary.stale.bytes > 0 ? ` · ${sizeText(summary.stale.bytes)}` : ''}</span>
           </h2>
-          {stale.length === 0 ? <p className="settings-help">Nothing looks stale.</p> : list(stale)}
           {stale.length > 0 && !confirmingAll && (
             <p className="worktree-bulk">
               <button className="secondary-button small" disabled={busy} onClick={() => (someLose ? setConfirmingAll(true) : void remove('stale'))}>
@@ -121,6 +120,7 @@ function WorktreesList() {
               </button>
             </div>
           )}
+          {stale.length === 0 ? <p className="settings-help">Nothing looks stale.</p> : list(stale)}
           {rest.length > 0 && (
             <>
               <h2>
@@ -160,6 +160,7 @@ export function WorktreesSetting() {
     <>
       <SettingHeading level={1} title="Storage" help={HELP} />
       <section className="settings-section wide">
+        <StorageThreshold />
         <WorktreesList />
       </section>
     </>

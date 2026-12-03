@@ -84,6 +84,16 @@ describe('the settings', () => {
     expect(sanitizeNotify({ banner: false, sound: 'gong', events: { done: false } })).toEqual({ enabled: true, banner: false, sound: 'none', events: { 'needs-you': true, failed: true, done: false, 'review-request': true, ticket: true, 'pull-request': true } });
   });
 
+  it('stores the cleanup threshold and opt-out independently, including concurrent changes', async () => {
+    const store = new NotifyPrefsStore();
+    const route = (method: string, body: Record<string, unknown> = {}) => notificationsRoute(['api', 'notifications', 'storage'], method, async () => body, store);
+    expect(await route('GET')).toEqual({ status: 200, body: { enabled: true, thresholdGB: 20 } });
+    await Promise.all([route('PUT', { enabled: false }), route('PUT', { thresholdGB: 2.5 })]);
+    for (const thresholdGB of [0, -1, '20', null]) expect(await route('PUT', { thresholdGB })).toMatchObject({ status: 400 });
+    expect(await route('GET')).toEqual({ status: 200, body: { enabled: false, thresholdGB: 2.5 } });
+    expect(await route('PUT', { enabled: true })).toEqual({ status: 200, body: { enabled: true, thresholdGB: 2.5 } });
+  });
+
   it('are served and stored over HTTP', async () => {
     const store = new NotifyPrefsStore();
     const route = (method: string, body: Record<string, unknown> = {}) => notificationsRoute(['api', 'notifications'], method, async () => body, store);
@@ -167,8 +177,8 @@ describe('told, or never told (0.0.23)', () => {
     expect(tellsSomehow({ banner: true, sound: 'none' })).toBe(true);
     expect(tellsSomehow({ banner: false, sound: 'ping' })).toBe(true);
     expect(tellsSomehow({ banner: false, sound: 'none' })).toBe(false);
-    expect(silentReason({ ...DEFAULT_NOTIFY, banner: false })).toBe('Nothing will tell you: turn on the desktop notification or pick a sound.');
-    expect(silentReason({ ...DEFAULT_NOTIFY, events: { 'needs-you': false, failed: false, done: false, 'review-request': false, ticket: false, 'pull-request': false } })).toMatch(/Nothing is ticked/);
+    expect(silentReason({ ...DEFAULT_NOTIFY, banner: false })).toMatch(/Turn on desktop notifications/);
+    expect(silentReason({ ...DEFAULT_NOTIFY, events: { 'needs-you': false, failed: false, done: false, 'review-request': false, ticket: false, 'pull-request': false } })).toMatch(/Choose an event/);
     expect(silentReason(DEFAULT_NOTIFY)).toBeNull();
     // Turned off on purpose is not a mistake to point out.
     expect(silentReason({ ...off, banner: false })).toBeNull();

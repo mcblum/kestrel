@@ -2,10 +2,11 @@
 // once in the app store by route. Settings → Worktrees lists them and the Overview shows one line
 // when some can be cleaned up. The server measures folders, so it reuses its answer for a minute;
 // after a removal the list is asked for again past that.
-import type { BulkRemoval, WorktreeRow, WorktreeSummary } from '@kestrel/server/stale-worktrees';
+import { useMemo } from 'react';
+import { summarize, type BulkRemoval, type WorktreeRow, type WorktreeSummary } from '@kestrel/server/stale-worktrees';
 import { ready, type Sourced } from '@kestrel/server/sourced';
 import { fetchResource, useResource } from '../data/resources.ts';
-import { act, call } from '../store.ts';
+import { act, call, useApp } from '../store.ts';
 
 export const WORKTREES_PATH = '/api/worktrees';
 
@@ -23,7 +24,16 @@ const asList = (raw: unknown): Sourced<WorktreeList> => {
 
 /** `refreshKey`: something that changes when a worktree may have come or gone (how many sessions have one). */
 export function useWorktrees(refreshKey = ''): Sourced<WorktreeList> {
-  return useResource(WORKTREES_PATH, asList, refreshKey).value;
+  const loaded = useResource(WORKTREES_PATH, asList, refreshKey).value;
+  const sessions = useApp((s) => s.workspace?.sessions);
+  const archived = useApp((s) => s.workspace?.archived.sessions);
+  // Discards arrive in workspace pushes while a bulk removal or an earlier measurement is still running.
+  return useMemo(() => {
+    if (loaded.state !== 'ready' || !sessions || !archived) return loaded;
+    const discarded = new Set([...sessions, ...archived].filter((s) => s.worktreeDiscarded).map((s) => s.id));
+    const rows = loaded.value.rows.filter((row) => !discarded.has(row.sessionId));
+    return rows.length === loaded.value.rows.length ? loaded : ready({ rows, summary: summarize(rows) });
+  }, [loaded, sessions, archived]);
 }
 
 /** Ask again, past the server's minute: after something was removed. */

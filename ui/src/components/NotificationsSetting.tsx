@@ -9,6 +9,7 @@ import { useResource } from '../data/resources.ts';
 import { askForBanners, asNotifyPrefs, bannerPermission, NOTIFICATIONS_PATH, sendTestBanner, shellShowsBanners, useBannerProblem, type NotifyAnswer } from '../notifier.ts';
 import { playSound } from '../sounds.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
+import { StorageReminderSwitch } from './StorageReminder.tsx';
 import { SettingSection } from './SettingHelp.tsx';
 
 /** The controls alone, as Settings → Notifications and setup's Notifications step (onboarding/NotificationStep.tsx) both draw them. */
@@ -46,7 +47,7 @@ export function NotificationControls() {
       {/* As macOS has it: one switch for all of it, on top. Off, everything under it is dimmed and kept. */}
       <label className="tag-rule-switch notify-allow">
         <input type="checkbox" checked={prefs.enabled} onChange={(e) => void save({ ...prefs, enabled: e.target.checked })} />
-        Allow notifications
+        Allow desktop notifications and sounds
       </label>
       <fieldset className="notify-events" disabled={!prefs.enabled}>
         <legend>Tell me when</legend>
@@ -87,6 +88,10 @@ export function NotificationControls() {
         </div>
       </fieldset>
       {silent && <p className="settings-help" role="status">{silent}</p>}
+      <fieldset className="notify-events">
+        <legend>In Kestrel</legend>
+        <StorageReminderSwitch />
+      </fieldset>
     </>
   );
 }

@@ -275,7 +275,7 @@ test('the brief keeps yesterday’s outcomes and reconciles open actions through
 });
 
 test('Yesterday rolls a busy day up by initiative while follow-ups keep their own topics', async () => {
-  const { dailyBrief } = await import('../src/bearings/briefOutcomes.ts');
+  const { dailyBrief, cardTitle } = await import('../src/bearings/briefOutcomes.ts');
   const now = new Date(2026, 11, 2, 12);
   const at = +new Date(2026, 11, 1, 16);
   const rows = Array.from({ length: 39 }, (_, i) => moment(String(i), {
@@ -313,9 +313,11 @@ test('Yesterday rolls a busy day up by initiative while follow-ups keep their ow
     const { stories } = dailyBrief(view([...shuffled, other]), now, limit);
     assert.equal(stories.length, Math.min(limit, 2));
     assert.deepEqual(stories.flatMap(group => group.outcomes), [other, ...historical]);
-    assert.ok(stories.every(group => [...group.title].length <= 24));
+    assert.ok(stories.every(group => [...cardTitle(group.title)].length <= 24));
   }
   const long = 'Argus can switch between master, staging and production';
   const old = moment('long', { at, objective: long, title: long, kind: 'change' });
-  assert.ok(dailyBrief(view([old]), now).stories[0]!.title.length <= 24);
+  const story = dailyBrief(view([old]), now).stories[0]!;
+  assert.equal(story.title, long);
+  assert.equal(cardTitle(story.title), 'Argus can switch betwee…');
 });

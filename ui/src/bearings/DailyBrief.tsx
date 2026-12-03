@@ -8,6 +8,7 @@ import { toasts } from '../toasts.ts';
 import { bearingsActions } from './actions.ts';
 import { openExchange } from './openExchange.ts';
 import { MomentItem } from './MomentItem.tsx';
+import { StoryHeading } from './StoryHeading.tsx';
 import { ThreadDrawing } from './ThreadDrawing.tsx';
 
 function StoryLabel({ row }: { row: BearingsMomentRow }) {
@@ -60,14 +61,14 @@ export function DailyBrief({ view, brief: { date, stories, open } }: { view: Bea
         <div className="br-ribbon-layer"><ThreadDrawing seed={seed} count={stories.length} index={index}/></div>
         <div className="br-feature" aria-live="polite">
           {outgoing && outgoing.id !== story.id && <div key={'old-' + outgoing.id} className="br-feature-copy br-outgoing" aria-hidden="true">
-            <small>{outgoing.outcomes.length} {outgoing.outcomes.length === 1 ? 'outcome' : 'outcomes'}</small><h3>{outgoing.title}</h3>
+            <small>{outgoing.outcomes.length} {outgoing.outcomes.length === 1 ? 'outcome' : 'outcomes'}</small><StoryHeading title={outgoing.title} />
             <p>{storySummary(outgoing)}</p>
           </div>}
           <div key={story.id} className={outgoing ? "br-feature-copy br-incoming" : "br-feature-copy"} onAnimationEnd={() => setOutgoing(null)}><small>{story.outcomes.length} {story.outcomes.length === 1 ? 'outcome' : 'outcomes'}</small>
-            <h3><button onClick={e => {
+            <StoryHeading title={story.title} onClick={e => {
               if (story.outcomes.length === 1) openExchange(story.outcomes[0]!, e.metaKey || e.ctrlKey);
               else setExpanded(story.id);
-            }}>{story.title}</button></h3>
+            }} />
             <p>{storySummary(story)}</p>
             <button className="br-show-all" aria-haspopup="dialog" onClick={() => setExpanded(story.id)}>Show all</button>
           </div>

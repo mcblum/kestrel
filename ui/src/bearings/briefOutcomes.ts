@@ -7,6 +7,13 @@ export function briefHeadline(row: BearingsMomentRow) {
   return row.objective === 'Code reviews' ? row.text : row.objective || row.title;
 }
 
+/** Older stories can have longer titles. Keep the abbreviation on the card alone. */
+export function cardTitle(title: string): string {
+  const characters = [...title];
+  return characters.length <= DAILY_STORY_TITLE_LIMIT ? title
+    : characters.slice(0, DAILY_STORY_TITLE_LIMIT - 1).join('').trimEnd() + '…';
+}
+
 const MAX_DAILY_STORIES = 5;
 
 
@@ -30,12 +37,7 @@ function groupStories(rows: BearingsMomentRow[], limit: number): DailyStory[] {
     const key = name.normalize('NFKC').toLowerCase();
     const existing = initiatives.get(key);
     if (existing) existing.outcomes.push(row);
-    else {
-      const characters = [...name];
-      const title = characters.length <= DAILY_STORY_TITLE_LIMIT ? name
-        : characters.slice(0, DAILY_STORY_TITLE_LIMIT - 1).join('').trimEnd() + '…';
-      initiatives.set(key, { id: key, title, outcomes: [row] });
-    }
+    else initiatives.set(key, { id: key, title: name, outcomes: [row] });
   }
   let groups = [...initiatives.values()];
   if (groups.length <= limit) return groups;

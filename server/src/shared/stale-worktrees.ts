@@ -4,6 +4,14 @@
 // (worktree-cleanup.ts) and Settings → Worktrees shows the rows.
 import type { SessionState } from '../model.ts';
 
+export interface StorageReminderPrefs {
+  enabled: boolean;
+  thresholdGB: number;
+}
+
+export const DEFAULT_STORAGE_REMINDER: StorageReminderPrefs = { enabled: true, thresholdGB: 20 };
+export const validStorageThreshold = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
+
 /** A worktree whose session has not been touched for this long is suggested for cleanup. */
 export const STALE_AFTER_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -91,7 +99,7 @@ export function sizeText(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-const total = (rows: readonly Pick<WorktreeRow, 'bytes'>[]): number => rows.reduce((sum, r) => sum + (r.bytes ?? 0), 0);
+export const worktreeBytes = (rows: readonly Pick<WorktreeRow, 'bytes'>[]): number => rows.reduce((sum, r) => sum + (r.bytes ?? 0), 0);
 
 export interface WorktreeSummary {
   /** Worktrees suggested for cleanup, and what they take on disk. */
@@ -103,7 +111,7 @@ export interface WorktreeSummary {
 export function summarize(rows: readonly WorktreeRow[]): WorktreeSummary {
   const stale = rows.filter((r) => r.reason !== null);
   const safe = rows.filter((r) => r.safe);
-  return { stale: { count: stale.length, bytes: total(stale) }, safe: { count: safe.length, bytes: total(safe) } };
+  return { stale: { count: stale.length, bytes: worktreeBytes(stale) }, safe: { count: safe.length, bytes: worktreeBytes(safe) } };
 }
 
 /** The Overview's line, or null when there is nothing to suggest: "5 worktrees can be cleaned up (2.1 GB)". */
