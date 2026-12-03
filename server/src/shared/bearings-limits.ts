@@ -3,6 +3,8 @@
 // (shared/delegation-limits.ts). The ranges are proposed and may change: change them here only. Pure: the server
 // checks what it stores with these, and the page checks what is typed with the same functions.
 
+export const DAILY_STORY_TITLE_LIMIT = 24;
+
 export interface BearingsLimits {
   /** Asks Bearings may make in one day; reached, it waits for the next day. */
   asksADay: number;

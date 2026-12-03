@@ -21,7 +21,7 @@ import { addAsk, asksOn, lastDays, localDay, SPEND_DAYS_KEPT, spendRowOf, spendS
 import { firstInScope, firstPastMark, readingPlan, type MomentMark, type SessionMoments } from '../shared/bearings.ts';
 import { KEPT_OFF_NOTE, type BackfillCount, type BearingsMomentRow, type BearingsPause, type BearingsStatus, type BearingsView } from '../shared/bearings-status.ts';
 import { bearingsActivityAt, readableSessions, hasNew, owedSessions } from './owed.ts';
-import { bearingsPass, historySessionIds } from './pass.ts';
+import { bearingsPass, historySessionIds, type ReadingPeriod } from './pass.ts';
 import { bearingAlias, bearingId, DISMISSED_FOLLOW_UPS, hiddenBearings, HIDDEN_BEARINGS, savedIds } from './objectives.ts';
 import type { BearingsSettingsStore } from './settings-store.ts';
 
@@ -369,7 +369,7 @@ export class BearingsService implements Settles {
   // ---- passes ----------------------------------------------------------------------------------
 
   /** Reads everything owed now. One pass at a time: asked while one runs, another follows it. */
-  pass(regenerate = false): Promise<void> {
+  pass(regenerate = false, period?: ReadingPeriod): Promise<void> {
     if (this.closed) return Promise.resolve();
     if (this.running) {
       this.again = true;
@@ -380,11 +380,11 @@ export class BearingsService implements Settles {
     this.running = (async () => {
       try {
         // Asked again while one ran: another follows, unless this one failed or was held back (tried again only by the next wake or Refresh).
-        if (regenerate) await this.resetGrouping();
+        if (regenerate) await this.resetGrouping(period);
         let ended = false;
         do {
           this.again = false;
-          ended = await this.passOnce(regenerate);
+          ended = await this.passOnce(regenerate, regenerate ? period : undefined);
           regenerate = false;
         } while (this.again && !ended && !this.closed && !this.stopAsked);
       } catch (error) {
@@ -423,13 +423,14 @@ export class BearingsService implements Settles {
   }
 
   /** One pass; true when it ended on a failed ask or was held back. */
-  private async passOnce(regroupOnly: boolean): Promise<boolean> {
+  private async passOnce(regroupOnly: boolean, period?: ReadingPeriod): Promise<boolean> {
     const settings = await this.deps.settings.read();
     if (!settings.on) return false;
     const choice = await this.reader(settings);
     if (choice.agent === null) return false;
     const ask = this.deps.sideAsks[choice.agent]!;
     const report = await bearingsPass({
+      period,
       db: this.deps.db,
       settings,
       state: () => this.deps.source.state(),
@@ -544,7 +545,7 @@ export class BearingsService implements Settles {
   }
 
   /** Keep the current headings visible while the saved evidence is reconsidered. */
-  private async resetGrouping(): Promise<void> {
+  private async resetGrouping(period?: ReadingPeriod): Promise<void> {
     const settings = await this.deps.settings.read();
     if (!settings.on || this.stopAsked || this.closed) return;
     const readable = await this.regroupSessions(settings);
@@ -554,11 +555,12 @@ export class BearingsService implements Settles {
         const record = await tx.getMoments(session.id);
         if (!record?.moments.some((moment) => moment.activityGrouped || moment.activityGroupingAttempts)) continue;
         const moments = record.moments.map((moment) => {
+          if (period && (moment.at < period.start || moment.at >= period.end)) return moment;
           if (hidden.has(bearingId(moment))) return moment;
           const { activityGrouped, activityGroupingAttempts, ...saved } = moment;
           return saved;
         });
-        await tx.putMoments(session.id, { ...record, moments });
+        if (moments.some((moment, i) => moment !== record.moments[i])) await tx.putMoments(session.id, { ...record, moments });
       }
     });
     this.savedMoments = null;
@@ -566,13 +568,13 @@ export class BearingsService implements Settles {
     this.changed();
   }
 
-  async regenerate(): Promise<void> {
+  async regenerate(period?: ReadingPeriod): Promise<void> {
     const settings = await this.deps.settings.read();
     if (!settings.on) throw new BearingsRefused('Switch Bearings on to regenerate.');
     const reader = await this.reader(settings);
     if (reader.agent === null) throw new BearingsRefused(reader.reason);
     if (this.running) throw new BearingsRefused('A Bearings pass is running. Regenerate when it finishes.');
-    void this.pass(true);
+    void this.pass(true, period);
   }
 
   /** Refresh: everything owed, now. */

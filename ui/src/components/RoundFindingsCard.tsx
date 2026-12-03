@@ -120,19 +120,19 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
   const send = async () => {
     setBusy(true);
     try {
-      const continued = noResponses && dock?.end.card === cardId;
-      const submitted = continued
-        ? await reviewEndActions.close(sessionId, dock.id, dock.end, 'Continuing without fixes.')
-        : await askToFixFindings(sessionId, cardId, picked, answers, comments);
-      if (submitted) {
-        setDraft({ index: SUMMARY_PAGE, selected: new Set(), answers: {}, comments: {} });
-        drafts.delete(key);
-        if (dock?.end.card !== cardId) putAwayCard(optionalReviewMark(sessionId, cardId));
-        onSubmitted?.();
-        try { localStorage.removeItem(key); } catch { /* Storage may be disabled. */ }
-        if (!continued && dock?.end.card === cardId && shown.some((f) => !f.dismissed && !f.fixAsked && !picked.includes(f.id))) {
-          await reviewEndActions.close(sessionId, dock.id, dock.end, picked.length ? 'Fixes requested.' : 'Review responses sent.');
-        }
+      if (noResponses) {
+        if (dock?.end.card === cardId && !await reviewEndActions.close(sessionId, dock.id, dock.end, 'Continuing without fixes.')) return;
+      } else if (!await askToFixFindings(sessionId, cardId, picked, answers, comments)) {
+        return;
+      }
+
+      setDraft({ index: SUMMARY_PAGE, selected: new Set(), answers: {}, comments: {} });
+      drafts.delete(key);
+      if (dock?.end.card !== cardId) putAwayCard(optionalReviewMark(sessionId, cardId));
+      onSubmitted?.();
+      try { localStorage.removeItem(key); } catch { /* Storage may be disabled. */ }
+      if (!noResponses && dock?.end.card === cardId && shown.some((f) => !f.dismissed && !f.fixAsked && !picked.includes(f.id))) {
+        await reviewEndActions.close(sessionId, dock.id, dock.end, picked.length ? 'Fixes requested.' : 'Review responses sent.');
       }
     } finally {
       setBusy(false);
@@ -252,7 +252,7 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
           {readOnly && !expanded && <OpenReviewButton cardId={cardId} {...review} />}
         </section>}
       </div>
-      {!readOnly && shown.length > 0 && (
+      {!readOnly && (
         <div className="finding-page-controls">
           {current && <>
             {!current.dismissed && !current.fixAsked && (
@@ -292,8 +292,8 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
                   {current ? 'Next finding' : 'View first finding'} <ChevronRight aria-hidden />
                 </button>
               ) : (
-                <button type="button" className="primary-button" disabled={busy || (noResponses && dock?.end.card !== cardId)} onClick={() => void send()}>
-                  {busy ? 'Submitting…' : noResponses && dock?.end.card === cardId ? 'Continue without fixes' : 'Submit review'}
+                <button type="button" className="primary-button" disabled={busy} onClick={() => void send()}>
+                  {busy ? 'Submitting…' : noResponses ? 'Continue without fixes' : 'Submit review'}
                 </button>
               )}
             </div>

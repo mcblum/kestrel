@@ -245,7 +245,11 @@
 .br-feed > .br-moment > button:hover { background: var(--s-soft); }
 .br-moment-open { overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr); }
 .br-moment-open > small:first-child { font-size: 12px; }
-.br-moment-open .br-source .tag-chip { box-sizing: border-box; padding-inline: 8px; white-space: nowrap; max-width: 35%; overflow: hidden; text-overflow: ellipsis; }
+.br-moment-open .br-source .tag-chip {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tint, var(--s-accent)) 22%, var(--s-paper));
+  color: var(--tint, var(--s-ink));
+  box-sizing: border-box; padding-inline: 8px; white-space: nowrap; max-width: 35%; overflow: hidden; text-overflow: ellipsis; }
 
 .br-preview-tools {
   min-width: 0;
@@ -390,6 +394,23 @@
 .br-yesterday header, .br-yesterday footer { display: flex; align-items: center; justify-content: space-between; padding: 17px 3.2%; }
 .br-yesterday header { grid-area: 1 / 1; align-items: baseline; border-bottom: 1px solid #234d402e; }
 .kestrel .br-yesterday header > h2 { font-size: clamp(21px, 2.9cqi, 29px); }
+.kestrel.pr-merge-dialog[open]:has(.br-day-outcomes) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  --moment-card-width: 800px;
+  width: min(calc(var(--moment-card-width) + 58px), calc(100% - 32px));
+  max-height: 80dvh;
+  overflow: hidden;
+}
+.pr-merge-dialog:has(.br-day-outcomes) > .pr-merge-header {
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--s-line);
+  background: var(--s-side);
+}
+.pr-merge-dialog:has(.br-day-outcomes) .pr-merge-close { align-self: center; }
+.pr-merge-body:has(> .br-day-outcomes) { overflow-y: auto; overscroll-behavior: contain; }
+.br-day-outcomes { width: 100%; max-width: var(--moment-card-width); margin: 0 auto; padding: 0; list-style: none; }
+.br-day-outcomes li + li { margin-top: 8px; }
 .br-yesterday header small { text-transform: uppercase; }
 .br-daily h2 { font-size: clamp(18px, 2.5cqi, 25px); letter-spacing: -.04em; }
 .br-yesterday footer { grid-area: 3 / 1; position: relative; }
@@ -399,8 +420,8 @@
 .kestrel .br-daily .br-feature-copy h3 { font: 500 clamp(44px, 7.5cqi, 88px)/1.14 Georgia, serif; min-height: calc(var(--headline-lines) * 1lh); letter-spacing: -.055em; margin: 13px 0 17px; }
 .kestrel .br-feature-copy h3 > button { background: none; border: 0; text-align: left; padding: 0; font: inherit; letter-spacing: inherit; text-wrap: balance; }
 .br-feature-copy > small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kestrel .br-feature-copy h3 > button, .br-feature-copy p { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
-.kestrel .br-feature-copy h3 > button { -webkit-line-clamp: var(--headline-lines); }
+.br-feature-copy p { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+
 .br-feature-copy p { min-height: 3lh; -webkit-line-clamp: 3; }
 .br-full-summary { white-space: pre-wrap; overflow-wrap: anywhere; }
 .br-feature-copy button:hover { text-decoration: underline; text-decoration-thickness: 1px; }

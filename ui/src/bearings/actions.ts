@@ -75,6 +75,7 @@ export const bearingsActions = {
   },
   /** The numbers, saved from the Save bar. */
   setLimits: (limits: Partial<BearingsLimits>): Promise<boolean> => send('/settings', json('PATCH', { limits })),
+  regenerateDay: (start: number, end: number) => send('/regenerate-day', json('POST', { start, end })),
   regenerateCount: () => act(() => call<{ sessions: number; moments: number; asks: number }>(PATH + '/regenerate')),
   regenerate: (): Promise<boolean> => send('/regenerate', json('POST')),
   /** Everything owed, now. */

@@ -2,7 +2,11 @@
 export const BEARINGS_WRITING = `
 Write for the person returning to work. Yesterday answers “What did I accomplish or decide?”
 Still open answers “Where did I leave this, and what could I do next?” The activity feed uses
-the same voice. Imagine telling a colleague the news in one breath. Give each distinct result
+the same voice. For Yesterday, use the outcome role for results at the level of an initiative.
+Keep useful implementation choices and individual changes as detail in the activity feed.
+“You said deployment IDs shouldn’t mutate” is one such detail. If the exchange also establishes
+a broader result, such as making past deployments traceable, report that supported outcome.
+Imagine telling a colleague the news in one breath. Give each distinct result
 a short headline and one sentence that adds the consequence, scope, or remaining check.
 For an outcome, name the feature or changed behavior. For an open action, start with a verb
 and name the finish line. Write “you” only when the evidence attributes the work to the person.

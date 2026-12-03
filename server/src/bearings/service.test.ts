@@ -878,6 +878,35 @@ describe('Bearings: routes', () => {
     expect(ask.requests).toHaveLength(1);
   });
 
+  test('regenerating a day classifies only its rows, even with pending history in the same session', async () => {
+    const h = harness();
+    await h.service.setOn(true);
+    await h.service.settled();
+    const start = T0 - 2 * DAY;
+    const end = start + DAY;
+    await h.add(sessionOf('release', end), []);
+    const rows = [start - 1, start, end - 1, end].map((at, i) => ({
+      id: String(i), session: 'release', project: null, kind: 'change' as const,
+      text: 'Outcome number ' + i, quote: 'Outcome', at, objective: 'Release',
+      activityGrouped: i !== 0, completed: true, ref: { from: 'u', at: 'a', place: 1 },
+    }));
+    await h.db.putMoments('release', { mark: 'a', through: end, moments: rows });
+    const ask = scriptedSideAsk('claude', [request => {
+      expect(request.input).not.toMatch(/Outcome number [03]/);
+      expect(request.input).toContain('Outcome number 1');
+      expect(request.input).toContain('Outcome number 2');
+      return { tokens: TOKENS, text: JSON.stringify({ moments: [0, 1].map(index => ({
+        index, objective: 'Release tooling', completed: true,
+      })) }) };
+    }]);
+    h.sideAsks.claude = ask;
+    expect((await route(h, 'POST', '/api/bearings/regenerate-day', { start, end }))?.status).toBe(200);
+    await h.service.settled();
+    expect(ask.requests).toHaveLength(1);
+    expect((await h.db.getMoments('release'))?.moments.map(m => m.objective))
+      .toEqual(['Release', 'Release tooling', 'Release tooling', 'Release']);
+  });
+
   test('startup classifies saved history in place and keeps hidden legacy work separate from visible work', async () => {
     const h = harness();
     await h.service.setOn(true);

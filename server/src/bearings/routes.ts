@@ -70,6 +70,12 @@ export async function bearingsRoute(parts: readonly string[], method: string, re
     return act(service, () => service.setSettings({ ...('customModel' in body ? { customModel: body.customModel } : {}), ...('reading' in body ? { reading: body.reading } : {}), ...('placing' in body ? { placing: body.placing } : {}), ...('limits' in body ? { limits: body.limits } : {}) }));
   }
   if (what === 'regenerate' && method === 'GET') return { status: 200, body: await service.regenerateCount() };
+  if (what === 'regenerate-day' && method === 'POST') {
+    const { start, end } = await readBody();
+    if (typeof start !== 'number' || typeof end !== 'number' || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+      start >= end || end - start > 25 * 3_600_000) return bad('A local calendar day is required.');
+    return act(service, () => service.regenerate({ start, end }));
+  }
   if (what === 'regenerate' && method === 'POST') return act(service, () => service.regenerate());
   if (what === 'refresh' && method === 'POST') return act(service, () => service.refresh());
   if (what === 'backfill' && method === 'GET') {

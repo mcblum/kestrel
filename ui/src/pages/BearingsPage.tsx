@@ -1,13 +1,14 @@
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Compass, Ellipsis } from 'lucide-react';
 import { menuOpenFrom, openFrom } from '../components/controls/anchor.ts';
+import { dailyBrief } from '../bearings/briefOutcomes.ts';
 import { DailyBrief } from '../bearings/DailyBrief.tsx';
 import { BearingsFeed } from '../bearings/BearingsFeed.tsx';
 import { toasts } from '../toasts.ts';
 import { useApp } from '../store.ts';
 import { BearingsFrame } from '../bearings/BearingsFrame.tsx';
 import { bearingsActions, useBackfillCount, useBearings } from '../bearings/actions.ts';
-import { backfillOffer, OFF_STATE_TEXT, pageStateOf, plural, statusLineOf } from '../bearings/liveView.ts';
+import { backfillOffer, OFF_STATE_TEXT, pageStateOf, plural, statusLineOf, workPeriodBounds } from '../bearings/liveView.ts';
 import { openBearingsSettings } from '../bearings/settingsLink.ts';
 import '../bearings/bearings.css';
 
@@ -28,13 +29,23 @@ function LivePage() {
   const [grouped, setGrouped] = useState(false);
   const hasSessions = useApp((s) => (s.workspace?.sessions.length ?? 0) + (s.workspace?.archived.sessions.length ?? 0) > 0);
   const state = pageStateOf(view, hasSessions);
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const next = new Date(now);
+    next.setHours(24, 0, 0, 0);
+    const timer = setTimeout(() => setNow(new Date()), Math.max(0, next.getTime() - Date.now()));
+    return () => clearTimeout(timer);
+  }, [now]);
+  const [limit, setLimit] = useState(5);
+  const brief = state === 'moments' && view && !activity ? dailyBrief(view, now, limit) : null;
   const line = view ? statusLineOf(view.status) : null;
   return (
     <BearingsFrame
       title={state === 'moments' ? (activity ? 'Activity' : 'Bearings') : undefined}
       actions={view?.status.on && <>
         {state === 'moments' && <button className="secondary-button small" onClick={() => setActivity(!activity)}>{activity ? 'Back to Bearings' : 'View activity'}</button>}
-        <BearingsMenu hasMoments={state === 'moments'} reading={view.status.reading} />
+        <BearingsMenu hasMoments={state === 'moments'} reading={view.status.reading}
+          yesterday={brief ? { count: brief.stories.length, limit, setLimit, now } : undefined} />
       </>}
       line={line}
     >
@@ -43,7 +54,7 @@ function LivePage() {
       ) : state === 'off' ? (
         <SwitchedOff keptOffNote={view!.status.keptOffNote} />
       ) : state === 'moments' ? (
-        activity ? <BearingsFeed view={view!} grouped={grouped} setGrouped={setGrouped} /> : <DailyBrief view={view!} />
+        activity ? <BearingsFeed view={view!} grouped={grouped} setGrouped={setGrouped} /> : <DailyBrief view={view!} brief={brief!} />
       ) : (
         <div className="empty">
           <h2>Nothing to show yet.</h2>
@@ -61,7 +72,11 @@ function LivePage() {
   );
 }
 
-function BearingsMenu({ hasMoments, reading }: { hasMoments: boolean; reading: boolean }) {
+function BearingsMenu({ hasMoments, reading, yesterday }: {
+  hasMoments: boolean;
+  reading: boolean;
+  yesterday?: { count: number; limit: number; setLimit(limit: number): void; now: Date };
+}) {
   const [requesting, setRequesting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const wasOpen = useRef(false);
@@ -83,10 +98,21 @@ function BearingsMenu({ hasMoments, reading }: { hasMoments: boolean; reading: b
     onPointerDown={event => { wasOpen.current = menuOpenFrom(event.currentTarget); }}
     onClick={event => {
       if (!wasOpen.current || event.detail === 0) openFrom(event.currentTarget, [
-        ...(hasMoments ? [{ id: 'regenerate', label: 'Regenerate bearings', disabled: requesting || reading }] : []),
+        ...(yesterday ? [
+          { id: 'regenerate-day', label: 'Regenerate yesterday', disabled: requesting || reading },
+          { id: 'pare', label: 'Pare down', disabled: yesterday.count <= 1 },
+          ...(yesterday.limit < 5 ? [{ id: 'reset', label: 'Reset grouping' }] : []),
+        ] : []),
+        ...(hasMoments ? [{ id: 'regenerate', label: 'Regenerate bearings', separatorBefore: !!yesterday, disabled: requesting || reading }] : []),
         { id: 'refresh', label: refreshing ? 'Refreshing…' : 'Refresh', disabled: refreshing },
         { id: 'settings', label: 'Bearings settings', separatorBefore: true },
       ], item => {
+        if (item.id === 'regenerate-day' && yesterday) {
+          setRequesting(true);
+          void bearingsActions.regenerateDay(...workPeriodBounds('yesterday', yesterday.now)).finally(() => setRequesting(false));
+        }
+        if (item.id === 'pare' && yesterday) yesterday.setLimit(Math.min(3, yesterday.count - 1));
+        if (item.id === 'reset') yesterday?.setLimit(5);
         if (item.id === 'regenerate') void regenerate();
         if (item.id === 'refresh') {
           setRefreshing(true);

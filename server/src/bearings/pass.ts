@@ -16,7 +16,10 @@ import { recordReview } from './review.ts';
 import { classifyHistory } from './history.ts';
 import { readSession, type SessionToRead } from './reader.ts';
 
+export type ReadingPeriod = { start: number; end: number };
+
 export interface PassDeps {
+  period?: ReadingPeriod;
   db: Pick<Persistence, 'getSetting' | 'getMoments' | 'putMoments' | 'listMomentMarks' | 'listMoments' | 'listUnclassifiedSessionIds' | 'transaction'>;
   settings: BearingsSettings;
   /** The workspace as it is now: read again before each session, so one that started working meanwhile is left. */

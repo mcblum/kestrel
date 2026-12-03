@@ -4,6 +4,7 @@
 // too (section 6, "What it is given"): the conversation as plain text, fenced, key-shaped text blanked, cut
 // into spans. The reading instruction is stage 0's as it ended (docs/spike-results.md, reading v3). Pure.
 import type { ChatActivity, ChatMessage } from '../model.ts';
+import { DAILY_STORY_TITLE_LIMIT } from './bearings-limits.ts';
 import { BEARINGS_WRITING } from './bearings-writing.ts';
 import { holdsKey } from './project-material-record.ts';
 import { blankKeyShapes } from './setup-record.ts';
@@ -138,7 +139,7 @@ const MATERIAL = [
 const JSON_ONLY = 'Reply with one JSON object and nothing else: no Markdown code fence, no words before or after it.';
 
 export const ACTIVITY_GROUPING = [
-  `The "objective" is the heading you would use to answer a colleague asking what you worked on yesterday. Choose a short activity or named initiative (at most ${HEADING_MAX} characters).`,
+  `The "objective" is the heading you would use to answer a colleague asking what you worked on yesterday. Choose a short activity or named initiative that fits a card title (at most ${DAILY_STORY_TITLE_LIMIT} characters).`,
   'Use exactly "Code reviews" for reviewing pull requests, addressing review findings and tracking review follow-ups across PRs and repositories. Keep PR numbers and individual findings in the moment.',
   'For work on a named initiative, group its implementation, access setup, testing and rollout under its short name. For example, access setup and pilot testing for a billing migration both belong under "Billing migration".',
   'Reuse the exact heading in <moments> when it fits. Within this answer reuse headings across related rows. Before creating a heading, check whether this is another instance of an activity the person already does, such as incident response, release preparation or interviewing. Choose the recognizable recurring activity across repositories. Use a named initiative for work specific to that initiative.',

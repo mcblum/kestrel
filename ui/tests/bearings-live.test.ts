@@ -270,6 +270,52 @@ test('the brief keeps yesterday’s outcomes and reconciles open actions through
   ];
   const summary = dailyBrief({ ...view(rows), hiddenBearings: ['hidden'] }, now);
   assert.ok(matchingMoments(view(rows), 'all', '').some(row => row.id === 'noise'));
-  assert.deepEqual(summary.stories.map(row => row.id), ['mr']);
+  assert.deepEqual(summary.stories.flatMap(group => group.outcomes.map(row => row.id)), ['mr']);
   assert.deepEqual(summary.open.map(row => row.id), ['pending']);
+});
+
+test('Yesterday rolls a busy day up by initiative while follow-ups keep their own topics', async () => {
+  const { dailyBrief } = await import('../src/bearings/briefOutcomes.ts');
+  const now = new Date(2026, 11, 2, 12);
+  const at = +new Date(2026, 11, 1, 16);
+  const rows = Array.from({ length: 39 }, (_, i) => moment(String(i), {
+    at: at - i, sessionId: 'session-' + i, objective: 'Deployment history',
+    brief: { topic: 'Step ' + i, headline: 'Completed step ' + i, role: 'outcome' },
+  }));
+  const followUps = ['Verify rollout', 'Choose retention period'].map(topic => moment(topic, {
+    at, objective: 'Deployment history', brief: { topic, headline: topic, role: 'open' },
+  }));
+  const summary = dailyBrief(view([...rows, ...followUps]), now);
+  assert.deepEqual(summary.stories.map(group => group.title), ['Deployment history']);
+  assert.deepEqual(summary.stories[0]?.outcomes, rows);
+  assert.deepEqual(summary.open.map(row => row.id), followUps.map(row => row.id));
+  const distinct = rows.map(row => ({ ...row, objective: 'Initiative ' + row.id }));
+  for (const limit of [5, 3, 2, 1]) {
+    const { stories } = dailyBrief(view(distinct), now, limit);
+    assert.equal(stories.length, limit);
+    assert.deepEqual(stories.flatMap(group => group.outcomes.map(row => row.id)).sort(), distinct.map(row => row.id).sort());
+  }
+  const mixed = distinct.map((row, i) => ({
+    ...row, kind: i % 2 ? 'change' as const : 'decision' as const,
+    objective: i % 7 === 0 ? 'Code reviews' : row.objective,
+  }));
+  for (const limit of [5, 3, 2, 1]) {
+    const { stories } = dailyBrief(view(mixed), now, limit);
+    assert.ok(stories.length <= limit);
+    assert.equal(new Set(stories.map(group => group.title)).size, stories.length);
+    assert.deepEqual(stories.flatMap(group => group.outcomes.map(row => row.id)).sort(), mixed.map(row => row.id).sort());
+  }
+  const initiative = 'Deployment history and release tracing';
+  const historical = rows.map(row => ({ ...row, objective: initiative }));
+  const shuffled = historical.slice().reverse();
+  const other = { ...historical[0]!, id: 'other', objective: 'Deployment history and release planning', at: at + 1 };
+  for (const limit of [5, 1]) {
+    const { stories } = dailyBrief(view([...shuffled, other]), now, limit);
+    assert.equal(stories.length, Math.min(limit, 2));
+    assert.deepEqual(stories.flatMap(group => group.outcomes), [other, ...historical]);
+    assert.ok(stories.every(group => [...group.title].length <= 24));
+  }
+  const long = 'Argus can switch between master, staging and production';
+  const old = moment('long', { at, objective: long, title: long, kind: 'change' });
+  assert.ok(dailyBrief(view([old]), now).stories[0]!.title.length <= 24);
 });

@@ -13,6 +13,7 @@ export async function classifyHistory(deps: PassDeps, report: PassReport, sessio
   for (const sessionId of sessionIds) {
     const record = await deps.db.getMoments(sessionId);
     for (const moment of record?.moments ?? []) {
+      if (deps.period && (moment.at < deps.period.start || moment.at >= deps.period.end)) continue;
       if (needsClassification(moment) && !hidden?.has(bearingId(moment))) pending.push({ sessionId, moment });
     }
   }
