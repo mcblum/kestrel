@@ -224,8 +224,8 @@ export class ArrangementStore {
   }
 
   /** The book; null when this computer never knew the account's arrangement. */
-  async book(): Promise<Fields | null> {
-    const raw = await this.db.getSetting(ARRANGEMENT_KEY);
+  async book(source = this.db): Promise<Fields | null> {
+    const raw = await source.getSetting(ARRANGEMENT_KEY);
     if (raw === null) return null;
     try {
       const parsed = JSON.parse(raw);
@@ -238,7 +238,7 @@ export class ArrangementStore {
   /** The book's writes, one at a time: a pass keeping what it worked out never interleaves with a field set here. */
   private bookWrites: Promise<unknown> = Promise.resolve();
 
-  private writeBook(work: () => Promise<void>): Promise<void> {
+  private writeBook<T>(work: () => Promise<T>): Promise<T> {
     const next = this.bookWrites.then(work, work);
     this.bookWrites = next.catch(() => undefined);
     return next;
@@ -266,13 +266,24 @@ export class ArrangementStore {
    * takes them from the account when it next reads it. Only with an account (a book).
    */
   async setElsewhere(values: Readonly<Record<string, FieldValue>>): Promise<void> {
-    await this.writeBook(async () => {
-      const book = (await this.book()) ?? {};
-      const json = JSON.stringify(stampSet(book, values, this.clock()));
-      await this.db.putSetting(ARRANGEMENT_KEY, json);
+    await this.fieldTransaction(async (_tx, _book, fields) => { Object.assign(fields, values); });
+  }
+
+  /** Commit account fields and associated local writes together, serialized with account sync. */
+  async fieldTransaction<T>(work: (tx: Persistence, book: Fields, fields: Record<string, FieldValue>, at: number) => Promise<T>): Promise<T> {
+    const fields: Record<string, FieldValue> = {};
+    const result = await this.writeBook(() => this.db.transaction(async (tx) => {
+      const book = (await this.book(tx)) ?? {};
+      const at = this.clock();
+      const result = await work(tx, book, fields, at);
+      if (Object.keys(fields).length) await tx.putSetting(ARRANGEMENT_KEY, JSON.stringify(stampSet(book, fields, at)));
+      return result;
+    }));
+    if (Object.keys(fields).length) {
       this.changed();
-    });
-    this.ownChange();
+      this.ownChange();
+    }
+    return result;
   }
 
   /** The sidebar's orders the account shares, as this computer holds them (a phone draws its sidebar by them). */

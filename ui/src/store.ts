@@ -16,7 +16,8 @@ import type { ConnectView } from '@kestrel/server/connect';
 import type { Agent, ChatMessage, Group, LivePatch, PinKind, Project, SessionDetail, SessionQueue, SessionSettings, SessionView, WorkspaceState } from '@kestrel/server/model';
 import type { PermissionLevel } from '@kestrel/server/permissions';
 import type { BaseChoice } from '@kestrel/server/start-base';
-import { pinKey, placePin, type PinRef } from '@kestrel/server/pins';
+import { leadOf } from '@kestrel/server/workstreams';
+import { isPinned, pinKey, placePin, type PinRef } from '@kestrel/server/pins';
 import { normalizeProject } from '@kestrel/server/project-folders';
 import { isPullRequestLookup, type PullRequestLookup } from '@kestrel/server/details';
 import { asSourced, type Sourced } from '@kestrel/server/sourced';
@@ -28,7 +29,7 @@ import { asTicketsView, NO_TICKETS, type TicketsView } from '@kestrel/server/tic
 import { counted } from '@kestrel/server/toasts';
 import { underCount, withUnder } from '@kestrel/server/session-archive';
 import { subtreeIds } from '@kestrel/server/tree';
-import { archivePush, withArchiving, createCompletionProjection } from '@kestrel/server/archiving';
+import { archivePush, withArchiving, completionVisibility, createCompletionProjection } from '@kestrel/server/archiving';
 import { toasts } from './toasts.ts';
 import type { BearingsView } from '@kestrel/server/bearings-status';
 import { asBearingsView, shareBearingsView } from './bearings/liveView.ts';
@@ -814,13 +815,30 @@ function answerCard(id: string, requestId: string, answer: CardAnswer) {
 export const actions = {
   setSessionComplete: async (id: string, complete: boolean, only?: string[]): Promise<void> => {
     const name = quoted(current().sessionsById.get(id)?.title, 'the session');
-    const result = await act(() => call<{ changed: string[] }>(`/api/sessions/${encodeURIComponent(id)}/completion`, { method: 'POST', body: JSON.stringify({ complete, only }) }));
-    if (only || !result?.changed.length) return;
+    const body = JSON.stringify({ complete, only, requestId: crypto.randomUUID() });
+    const send = () => call<{ changed: string[] }>(`/api/sessions/${encodeURIComponent(id)}/completion`, { method: 'POST', body });
+    const result = await act(() => send().catch(error => {
+      if (error instanceof TypeError) return send();
+      throw error;
+    }));
+    if (only || !complete || !result?.changed.length) return;
     const { changed } = result;
     const descendants = changed.length - Number(changed.includes(id));
     const count = counted(descendants, 'sub-session');
     const message = changed.includes(id) ? (descendants ? `${name} and ${count}` : name) : `${count} under ${name}`;
-    toasts.show(`Marked ${message} ${complete ? 'complete' : 'incomplete'}`, () => actions.setSessionComplete(id, !complete, changed));
+    const { workspace, sessionsById } = current();
+    if (!workspace) return;
+    const undo = () => actions.setSessionComplete(id, false, changed);
+    const visibility = (sid: string) => {
+      const session = sessionsById.get(sid);
+      return session && completionVisibility({ ...session, markedComplete: true }, isPinned(workspace.pins, 'session', sid), current().tabs.sidebar.showCompletedSessions);
+    };
+    const pinned = changed.find(sid => visibility(sid) === 'pinned');
+    if (pinned) {
+      toasts.show(`${quoted(sessionsById.get(pinned)?.title, 'The session')} is complete and stays in Pinned until you unpin it.`, undo);
+    } else if (changed.some(sid => visibility(sid) === 'hidden')) {
+      toasts.show(`Marked ${message} complete`, undo);
+    }
   },
   clearError: () => set({ error: null }),
   /** Say why something the user asked for could not happen, where other failures are said. */
@@ -1016,8 +1034,7 @@ export const actions = {
     const next = placePin(ws.pins, existing ?? { kind: moving.kind, id: moving.id, pinnedAt: Date.now() }, target, after);
     set({ workspace: { ...ws, pins: next } });
     const saved = await act(async () => {
-      if (!existing) await call('/api/pins', { method: 'POST', body: JSON.stringify({ kind: moving.kind, id: moving.id, pinned: true }) });
-      await call('/api/pins/order', { method: 'POST', body: JSON.stringify({ pins: next.map(({ kind, id }) => ({ kind, id })) }) });
+      await call('/api/pins/place', { method: 'POST', body: JSON.stringify({ kind: moving.kind, id: moving.id, target, after }) });
       return true;
     });
     // Refused: no new state will arrive to put the order back, so put it back here.
@@ -1080,12 +1097,18 @@ export const actions = {
    * The archive request itself: true when it was stored. A session's archive takes it and the sessions under it out of
    * the sidebar before it is sent (`archiving`), and brings them back when it is refused.
    */
-  sendArchive: (kind: 'session' | 'project' | 'group', id: string, archived: boolean): Promise<boolean> => {
+  sendArchive: (kind: 'session' | 'project' | 'group', id: string, archived: boolean, receipt?: (result: { changed: string[]; accountRoot?: string }) => void, exactRestore = false): Promise<boolean> => {
     const ws = current().workspace;
     const mine = kind === 'session' && archived ? subtreeIds(id, ws?.links ?? []).filter((each) => each === id || !ws || ws.sessions.some((s) => s.id === each)) : [];
     setArchiving(mine, true);
     return act(async () => {
-      const send = (skipScript: boolean) => call('/api/archive', { method: 'POST', body: JSON.stringify({ kind, id, archived, ...(skipScript ? { skipScript } : {}) }) });
+      const send = async (skipScript: boolean) => {
+        const result = await call<{ changed: string[]; accountRoot?: string }>('/api/archive', { method: 'POST', body: JSON.stringify({ kind, id, archived, ...(receipt ? { receipt: true } : {}), ...(exactRestore ? { exactRestore } : {}), ...(skipScript ? { skipScript } : {}) }) });
+        if (receipt && result) {
+          receipt(result);
+          setArchiving(mine.filter(sid => !result.changed.includes(sid)), false);
+        }
+      };
       try {
         await send(false);
       } catch (error) {
@@ -1157,20 +1180,26 @@ export const actions = {
   },
   /** Undo of `removeFromWorkstream`; itself not announced. */
   addBackToWorkstream: (id: string, sessionId: string, index: number) => act(() => call(`/api/workstreams/${encodeURIComponent(id)}/sessions`, { method: 'POST', body: JSON.stringify({ sessionId, index }) })),
-  /** Mark a workstream's work finished, or not finished after all. */
-  /** Marked complete while the sidebar leaves completed ones out, it goes out of sight: that says so, with Undo. */
   setWorkstreamStatus: (id: string, status: 'active' | 'complete', quiet = false): Promise<unknown> => {
-    const name = current().workspace?.workstreams.find((w) => w.id === id)?.name;
-    const hides = status === 'complete' && !current().tabs.sidebar.showCompleted;
-    return announced(() => call(`/api/workstreams/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status }) }), quiet || !hides, () => `Marked ${quoted(name, 'the workstream')} complete`, () => actions.setWorkstreamStatus(id, 'active', true));
+    const workspace = current().workspace;
+    const workstream = workspace?.workstreams.find(w => w.id === id);
+    return act(async () => {
+      const result = await call<{ changed?: boolean }>(`/api/workstreams/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status, receipt: true }) });
+      if (quiet || status !== 'complete' || result?.changed === false || current().tabs.sidebar.showCompleted || !workstream || !workspace) return;
+      const name = quoted(workstream.name, 'The workstream');
+      const lead = leadOf(workstream);
+      const pinned = lead && isPinned(current().workspace?.pins ?? workspace.pins, 'session', lead);
+      const message = pinned ? `${name} is complete and stays in Pinned until you unpin its lead.` : `Marked ${name} complete`;
+      toasts.show(message, () => actions.setWorkstreamStatus(id, 'active', true));
+    });
   },
   /** Archive a workstream (out of the sidebar, still searchable) or restore it. Its sessions are not touched. */
   /** `withSessions`: a restore that also brings back the sessions archived with it. */
   /** Archiving says so in a toast with Undo, which restores it; `announce: false` when it is itself an undo. */
   archiveWorkstream: async (id: string, archived: boolean, withSessions = false, announce = true) => {
     const name = current().workspace?.workstreams.find((w) => w.id === id)?.name;
-    // The answer has no body: true says it was stored (undefined, from act, that it was refused).
-    const done = await act(() => call(`/api/workstreams/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(withSessions ? { archived, sessions: true } : { archived }) }).then(() => true));
+    // Repeating an archive after another window completed it creates no Undo.
+    const done = await act(() => call<{ changed?: boolean }>(`/api/workstreams/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(archived ? { archived, receipt: true } : { archived, ...(withSessions ? { sessions: true } : {}) }) }).then(result => result?.changed !== false));
     if (done && archived && announce) toasts.show(`Archived the workstream ${name ? `“${name}”` : ''}`.trim(), () => actions.archiveWorkstream(id, false, false, false));
     return done;
   },
@@ -1185,9 +1214,20 @@ export const actions = {
     if (!workstream) return;
     const archived = await actions.archiveWorkstream(id, true, false, false);
     if (!archived) return;
-    let count = 0;
-    for (const sessionId of workstream.sessionIds) if (await actions.sendArchive('session', sessionId, true)) count += 1;
-    toasts.show(`Archived the workstream “${workstream.name}” and ${counted(count, 'session')}`, () => actions.archiveWorkstream(id, false, true, false));
+    const changed = new Set<string>();
+    const restores = new Map<string, boolean>();
+    for (const id of workstream.sessionIds) {
+      if (changed.has(id) || !current().workspace?.sessions.some(s => s.id === id)) continue;
+      await actions.sendArchive('session', id, true, receipt => {
+        for (const sid of receipt.changed) changed.add(sid);
+        if (receipt.accountRoot) restores.set(receipt.accountRoot, false);
+        else for (const sid of receipt.changed) restores.set(sid, true);
+      });
+    }
+    toasts.show(`Archived the workstream “${workstream.name}” and ${counted(changed.size, 'session')}`, async () => {
+      await actions.archiveWorkstream(id, false, false, false);
+      for (const [sid, exact] of restores) await actions.sendArchive('session', sid, false, undefined, exact);
+    });
   },
   /** Delete a workstream and its sessions for good, after asking: nothing of it can be brought back. */
   async deleteWorkstreamAndSessions(workstream: { id: string; name: string; sessionIds: readonly string[] }): Promise<void> {

@@ -1194,7 +1194,7 @@ export class SessionRuntime implements McpSessions {
    * `skipScript`), then the workspace's archive, whose refusal (still working or waiting) is thrown
    * as it is. A failed script stops it: what failed, and the script's output, are returned.
    */
-  async archiveSession(sessionId: string, skipScript = false, agreed?: readonly string[], alone = false): Promise<{ reason: string; output: string } | null> {
+  async archiveSession(sessionId: string, skipScript = false, agreed?: readonly string[], alone = false, changedIds?: string[]): Promise<{ reason: string; output: string } | null> {
     // The sessions under it go with it, by one plan (workspace.ts `archivePlan`): refused while one of them is still at
     // work, each one's archive script first, and the write archives exactly these. `agreed`: the sessions whoever asked
     // was told of; more under it since then is refused, not archived unasked.
@@ -1206,7 +1206,7 @@ export class SessionRuntime implements McpSessions {
       const failure = outcome && scriptFailure('archive', outcome);
       if (outcome && failure) return { reason: `${failure} ${id === sessionId ? 'The session was not archived.' : 'Nothing was archived.'}`, output: outcome.tail };
     }
-    await this.workspace.setArchived('session', sessionId, true, { only: ids });
+    await this.workspace.setArchived('session', sessionId, true, { only: ids, changedIds });
     // A design card about one of them goes: it can no longer be answered there, so it holds nothing back.
     await this.designs.withdraw(ids).catch((error: unknown) => console.error('[kestrel] could not withdraw design cards', error));
     return null;

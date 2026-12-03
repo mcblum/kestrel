@@ -133,7 +133,7 @@ export interface ConnectOpArgs {
    * chose to archive anyway.
    */
   /** With `by` (a desktop only, and only to restore): `restore_session`, the user's Restore with a line naming who and why. */
-  'session.archive': { sessionId: string; archived: boolean; skipScript?: boolean; by?: { sessionId: string; title: string }; reason?: string };
+  'session.archive': { sessionId: string; archived: boolean; skipScript?: boolean; receipt?: boolean; exactRestore?: boolean; by?: { sessionId: string; title: string }; reason?: string };
   /** Compact the conversation (Matt, 2026-11-24): what the window's Compact button does. */
   /** With `by` (a desktop only): `compact_session`, the user's Compact with a line naming who asked. */
   'session.compact': { sessionId: string; by?: { sessionId: string; title: string } };
@@ -522,12 +522,12 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   },
   'session.archive': {
     mapsTo: 'POST /api/archive (kind session); with by (a desktop only, restoring), restore_session\'s own restore (SessionControls.restoreFor)',
-    fields: ['sessionId', 'archived', 'skipScript', 'by', 'reason'],
+    fields: ['sessionId', 'archived', 'skipScript', 'receipt', 'exactRestore', 'by', 'reason'],
     check: (a) => {
       if (a.by !== undefined && a.archived !== false) return fail('by goes only with a restore (archived false).');
       if (a.reason !== undefined && a.by === undefined) return fail('reason goes with by: who restored it and why.');
       const by = a.by === undefined ? { ok: true as const, value: undefined } : sessionRef(a.by);
-      return all({ sessionId: id(a, 'sessionId'), archived: flag(a, 'archived'), skipScript: optional(a, 'skipScript', flag), by, reason: optional(a, 'reason', text(CONTROL_REASON_MAX)) });
+      return all({ sessionId: id(a, 'sessionId'), archived: flag(a, 'archived'), skipScript: optional(a, 'skipScript', flag), receipt: optional(a, 'receipt', flag), exactRestore: optional(a, 'exactRestore', flag), by, reason: optional(a, 'reason', text(CONTROL_REASON_MAX)) });
     },
   },
   // Matt, 2026-11-24: "Within the context stuff, there should be a button to trigger compacting the convo"

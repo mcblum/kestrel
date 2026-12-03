@@ -31,7 +31,7 @@ import { buildTree } from './tree.ts';
 const NO_TAGS: readonly string[] = [];
 
 /** One rule says whether each remote session is archived, from the account's fields, the heads and how they were started. */
-function archivedOnAccountOf(heads: readonly AccountHead[], own: ReadonlySet<string>, arranged: Fields | null): (id: string) => boolean {
+export function archivedOnAccountOf(heads: readonly AccountHead[], own: ReadonlySet<string>, arranged: Fields | null): (id: string) => boolean {
   const facts = new Map<string, ArchiveFact>(heads.map((h) => [h.id, { archived: Boolean(h.archived), on: h.runsOn, ...(h.archivedWith ? { archivedWith: h.archivedWith } : {}), ...(h.archivedWithContainer ? { withContainer: true } : {}) }]));
   return accountArchive(arranged, facts, remoteLinks(heads, own));
 }

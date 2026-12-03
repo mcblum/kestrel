@@ -59,6 +59,12 @@ export function archiveSessions(archived: Archived, topId: string, ids: readonly
 export function restoreSession(archived: Archived, id: string): Archived {
   if (!archived.sessions.includes(id)) return archived;
   const back = new Set([id, ...(archived.along?.[id] ?? [])]);
+  return restoreArchivedIds(archived, back);
+}
+
+/** Undo a receipt without following membership or a newer archive's descendants. */
+export function restoreArchivedIds(archived: Archived, back: ReadonlySet<string>): Archived {
+  if (!archived.sessions.some(id => back.has(id))) return archived;
   const along = Object.entries(archived.along ?? {}).flatMap(([top, list]): [string, string[]][] => {
     const kept = back.has(top) ? [] : list.filter((each) => !back.has(each));
     return kept.length > 0 ? [[top, kept]] : [];

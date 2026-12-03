@@ -27,3 +27,10 @@ export function Heading({ title, id, add, menuKind, end }: { title: string; id: 
 
 /** Whether a section is open, for the lists under the headings. */
 export const useSectionOpen = (id: string): boolean => useTabs((v) => !v.sidebar.collapsed.includes(id));
+
+export function CompletedSwitch({ count, shown, noun, toggle }: { count: number; shown: boolean; noun: string; toggle: () => void }) {
+  if (!count) return null;
+  return <button type="button" className="heading-switch" aria-pressed={shown} title={`${shown ? 'Hide' : 'Show'} the ${count} completed ${noun}${count === 1 ? '' : 's'}`} onClick={toggle}>
+    {shown ? 'Hide completed' : `${count} completed`}
+  </button>;
+}

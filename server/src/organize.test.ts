@@ -21,6 +21,18 @@ describe.each([
 
   const tagsOf = async (id: string) => (await ws.state()).sessions.find((s) => s.id === id)!.tags;
 
+  test('competing placements use current order and a missing target rolls back a new pin', async () => {
+    const target = { kind: 'session', id: 'p' } as const;
+    await ws.setPinned(target.kind, target.id, true);
+    await Promise.all(['bellbird', 'platform'].map(id =>
+      ws.setPinned('project', id, true, { target, after: false })));
+    const pins = await db.listPins();
+    expect(pins.at(-1)?.id).toBe('p');
+    expect(pins.map(p => p.id).sort()).toEqual(['bellbird', 'p', 'platform']);
+    await expect(ws.setPinned('review', 'new', true, { target: { kind: 'review', id: 'gone' }, after: true })).rejects.toThrow(/changed/);
+    expect(await db.listPins()).toEqual(pins);
+  });
+
   describe('tags', () => {
     test('a session starts with none, and shows the tags added in order, as first typed', async () => {
       expect(await tagsOf('p')).toEqual([]);

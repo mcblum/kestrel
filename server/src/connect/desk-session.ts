@@ -79,7 +79,7 @@ function callOf(request: Exclude<DeskSessionRequest, { op: 'session.snapshot' }>
     case 'session.delete':
       return { method: 'DELETE', path: [] };
     case 'session.archive':
-      return { method: 'POST', path: ['archive'], body: given({ archived: request.args.archived, skipScript: request.args.skipScript }) };
+      return { method: 'POST', path: ['archive'], body: given({ archived: request.args.archived, skipScript: request.args.skipScript, receipt: request.args.receipt, exactRestore: request.args.exactRestore }) };
     case 'session.tag':
       return request.args.on ? { method: 'POST', path: ['tags'], body: { tag: request.args.tag } } : { method: 'DELETE', path: ['tags', seg(request.args.tag)] };
     case 'session.role':

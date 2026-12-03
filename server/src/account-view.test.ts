@@ -2,6 +2,9 @@
 // computers' beside them, filed as their own machine filed them, under this computer's project of the
 // same repository; `state()` never holds them; and the HTTP routes read a remote session and refuse to
 // act on it, naming its machine.
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, test } from 'vitest';
 import { awayProjectId, withRemote } from './account-view.ts';
@@ -15,6 +18,42 @@ import { Workspace } from './workspace.ts';
 
 const MINI = { id: 'mini-1', name: 'Mac mini' };
 const head = (id: string, over: Partial<AccountHead> = {}): AccountHead => ({ id, runsOn: MINI.id, title: id.toUpperCase(), agent: 'claude', state: 'done', note: '', project: { id: 'p-there', name: 'Shop' }, repos: ['example.test/acme/shop'], filing: 'started', branch: 'kestrel/x', request: null, createdAt: 1, updatedAt: 2, lastActivityAt: 2, messages: 2, chunks: 1, ...over });
+
+test('a retry after reopening SQLite returns the original mixed-owner receipt', async () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'kestrel-completion-')), 'sessions.db');
+  const db = sqlitePersistence(path);
+  const ws = new Workspace(db);
+  await ws.addSession({ id: 'own', title: 'Parent', agent: 'claude', startedIn: null });
+  await ws.setState('own', 'done');
+  const heads = [head('far', { link: { parentId: 'own', kind: 'delegate' } }), head('earlier', { link: { parentId: 'far', kind: 'delegate' } })];
+  await ws.account.apply({ heads: heads.map(head => ({ machine: MINI, head })), gone: [], members: [MINI.id], whole: true, mark: null });
+  await ws.setSessionComplete('earlier', true);
+  const write = db.transaction.bind(db);
+  db.transaction = run => write(tx => run({
+    ...tx,
+    putSetting: (key, value) => {
+      if (key === 'arrangement') throw new Error('Injected account write failure');
+      return tx.putSetting(key, value);
+    },
+  }));
+  await expect(ws.setSessionComplete('own', true, undefined, 'gesture')).rejects.toThrow('Injected account write failure');
+  expect((await db.getSession('own'))?.markedComplete).toBeFalsy();
+  expect((await ws.arrangement.book())?.['s|far|complete']).toBeUndefined();
+  db.transaction = write;
+  expect(await ws.setSessionComplete('own', true, undefined, 'gesture')).toEqual(['own', 'far']);
+  await db.close();
+
+  const reopened = sqlitePersistence(path);
+  try {
+    const again = new Workspace(reopened);
+    const receipt = await again.setSessionComplete('own', true, undefined, 'gesture');
+    expect(receipt).toEqual(['own', 'far']);
+    await again.setSessionComplete('own', false, receipt);
+    expect((await again.view()).sessions.filter(s => s.markedComplete).map(s => s.id)).toEqual(['earlier']);
+  } finally {
+    await reopened.close();
+  }
+});
 
 describe.each([
   ['sqlite', () => sqlitePersistence(':memory:')],
@@ -63,6 +102,16 @@ describe.each([
     expect(await completed()).toEqual(['own', 'r2']);
     await ws.setSessionComplete('own', false, changed);
     expect(await completed()).toEqual(['r2']);
+  });
+
+  test('concurrent account archive receipts cover only the visible subtree once', async () => {
+    const { ws, take } = await desk();
+    await take([head('r'), head('child', { link: { parentId: 'r', kind: 'delegate' } }), head('prior', { archived: true, link: { parentId: 'r', kind: 'delegate' } })]);
+    const receipts = await Promise.all([ws.archiveAccountMember('r'), ws.archiveAccountMember('r')]);
+    expect(receipts.flatMap(r => r.changed).sort()).toEqual(['child', 'r']);
+    expect((await ws.arrangement.book())?.['s|r|archived']?.[1]).toBe(true);
+    await ws.arrangement.setElsewhere({ 's|r|archived': null });
+    expect((await ws.view()).archived.sessions.map(s => s.id)).toEqual(['prior']);
   });
 
   test('the view is computed once per change, and again when the replica changes', async () => {

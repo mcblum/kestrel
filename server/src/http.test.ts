@@ -196,6 +196,9 @@ describe('api', () => {
     try {
       expect((await post(`/api/workstreams/${id}`, { name: ' Release notes ', objective: 'Say what shipped.' }, 'PATCH')).status).toBe(204);
       expect((await ws.state()).workstreams[0]).toMatchObject({ name: 'Release notes', objective: 'Say what shipped.' });
+      for (const [status, changed] of [['complete', true], ['complete', false], ['active', true]] as const) {
+        expect(await (await post(`/api/workstreams/${id}`, { status, receipt: true }, 'PATCH')).json()).toEqual({ changed });
+      }
       // Restoring with `sessions: true` brings back a session archived with it.
       await ws.setState(children[0]!.id, 'done');
       await ws.setArchived('session', children[0]!.id, true);
@@ -207,6 +210,18 @@ describe('api', () => {
       expect((await post(`/api/workstreams/${id}`, { archived: true }, 'PATCH')).status).toBe(204);
       expect((await post(`/api/workstreams/${id}`, { archived: false, sessions: true }, 'PATCH')).status).toBe(204);
       expect((await ws.state()).workstreams[0]!.sessionIds).toContain(children[0]!.id);
+      const archive = (id: string, fields: object) => post('/api/archive', { kind: 'session', id, ...fields });
+      await archive(children[0]!.id, { archived: true });
+      const receipt = await (await archive('s1', { archived: true, receipt: true })).json();
+      expect(receipt.changed).toEqual(['s1']);
+      await archive('s1', { archived: false, exactRestore: true });
+      expect((await ws.state()).archived.sessions.map(s => s.id)).toEqual([children[0]!.id]);
+      await archive(children[0]!.id, { archived: false });
+      const tree = await (await archive('s1', { archived: true, receipt: true })).json();
+      expect(tree.changed.sort()).toEqual(['s1', children[0]!.id].sort());
+      await archive('s1', { archived: false, exactRestore: true });
+      expect((await ws.state()).archived.sessions.map(s => s.id)).toEqual([children[0]!.id]);
+      await archive(children[0]!.id, { archived: false, exactRestore: true });
       const blank = await post(`/api/workstreams/${id}`, { name: '   ' }, 'PATCH');
       expect(blank.status).toBe(400);
       const missing = await post('/api/workstreams/nope', { name: 'x' }, 'PATCH');

@@ -196,6 +196,7 @@ export function delegatedText(count: number): string {
 // back. Neither touches a session: a workstream points, it never holds.
 
 export const isArchived = (w: Pick<Workstream, 'archivedAt'>): boolean => typeof w.archivedAt === 'number';
+export const completionWord = (complete: boolean) => complete ? 'complete' : 'incomplete';
 export const isComplete = (w: Pick<Workstream, 'status'>): boolean => w.status === 'complete';
 
 /** The archived ones, most recently archived first, and the rest in the order given. */

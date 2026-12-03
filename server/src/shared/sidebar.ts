@@ -39,6 +39,7 @@ export interface SidebarPrefs {
   hidden?: boolean;
   /** WORKSTREAMS also lists the workstreams marked complete. Absent means they are left out. */
   showCompleted?: boolean;
+  showCompletedSessions?: boolean;
   /**
    * How sessions are ordered inside each list (shared/session-order.ts). Absent means most recent.
    * `order` is kept either way, so choosing custom again brings back the order last dragged.
@@ -83,7 +84,7 @@ export function sanitizeSidebar(value: unknown): SidebarPrefs {
   const showCompleted = v.showCompleted === true ? { showCompleted: true } : {};
   // Checked here rather than with session-order.ts's list, which imports this file.
   const sessionOrder = v.sessionOrder === 'recent' || v.sessionOrder === 'custom' ? { sessionOrder: v.sessionOrder as SessionOrder } : {};
-  return { order: strings(v.order), ...projectOrder, ...tagOrder, ...workstreamOrder, ...menuOrder, collapsed: strings(v.collapsed), ...width, ...paneWidth, ...changesWidth, ...contextWidth, ...changesListHeight, ...simWidth, ...stack, ...hidden, ...showCompleted, ...sessionOrder };
+  return { order: strings(v.order), ...projectOrder, ...tagOrder, ...workstreamOrder, ...menuOrder, collapsed: strings(v.collapsed), ...width, ...paneWidth, ...changesWidth, ...contextWidth, ...changesListHeight, ...simWidth, ...stack, ...hidden, ...showCompleted, ...(v.showCompletedSessions === true ? { showCompletedSessions: true } : {}), ...sessionOrder };
 }
 
 /** Items in the user's order. Items the order does not know are new: they come first, as given. */

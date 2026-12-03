@@ -203,6 +203,32 @@ describe('the arrangement, across the account (Matt, 2026-11-29: "one account, o
     expect([there.groupId, there.tags, there.title]).toEqual([group.id, ['far'], 'Named on the laptop']);
   });
 
+  it('a mixed-owner completion and its exact Undo reach the disconnected owner when it returns', async () => {
+    const { service, keys } = await account();
+    const mini = await computer(service, keys, MINI, 'shop-mini', { own: 'remote-child' });
+    const laptop = await computer(service, keys, LAPTOP, 'shop-laptop', { own: 'local-parent' });
+    await laptop.ws.setState('local-parent', 'done');
+    await mini.ws.setState('remote-child', 'done');
+    await laptop.ws.account.apply({
+      heads: [{ machine: MINI, head: { id: 'remote-child', title: 'Remote child', runsOn: MINI.id, agent: 'claude',
+        state: 'done', note: '', project: null, repos: [], filing: 'started', branch: null, request: null,
+        createdAt: 1, updatedAt: 2, lastActivityAt: 2, messages: 0, chunks: 0, link: { parentId: 'local-parent', kind: 'delegate' } } }],
+      gone: [], members: [MINI.id], whole: true, mark: null,
+    });
+    await both(mini, laptop);
+    mini.offline(true);
+    const changed = await laptop.ws.setSessionComplete('local-parent', true, undefined, 'finish');
+    expect(changed).toEqual(['local-parent', 'remote-child']);
+    await laptop.sync.run();
+    mini.offline(false);
+    await mini.sync.run();
+    expect((await mini.session('remote-child')).markedComplete).toBe(true);
+    await laptop.ws.setSessionComplete('local-parent', false, changed);
+    await laptop.sync.run();
+    await mini.sync.run();
+    expect((await mini.session('remote-child')).markedComplete).toBeFalsy();
+  });
+
   it('a session arranged here while a pass is reading the account is not erased when that pass keeps its book', async () => {
     const { service, keys } = await account();
     const mini = await computer(service, keys, MINI, 'shop-mini', { own: 'mini-only' });

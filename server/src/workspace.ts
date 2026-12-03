@@ -4,8 +4,8 @@
 // workspace-records.ts, and the settings-backed parts (archive, project setup) in workspace-settings.ts.
 import { Background } from './background/registry.ts';
 import type { FiledBefore } from './shared/import-runs.ts';
-import { archiveSessions, pruneArchived, sessionHidden, setArchived, type ArchiveKind } from './shared/archive.ts';
-import { archivedWithOf } from './shared/account-archive.ts';
+import { archiveSessions, restoreArchivedIds, pruneArchived, sessionHidden, setArchived, type ArchiveKind } from './shared/archive.ts';
+import { archivedWithOf, archivedField } from './shared/account-archive.ts';
 import { withArchiveRefusals } from './shared/archive-refusal.ts';
 import { fileRefusal } from './shared/imported-sessions.ts';
 import { defaultFolder } from './shared/project-folders.ts';
@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { Onboarding } from './onboarding/setup.ts';
 import { sessionField } from './shared/account-arrangement.ts';
 import { addTag, parseTag, removeTag } from './shared/tags.ts';
-import { isPermutation, pinKey, storedPinOrder, visiblePins, type PinRef } from './shared/pins.ts';
+import { isPermutation, placePin, pinKey, storedPinOrder, visiblePins, type PinRef } from './shared/pins.ts';
 import { asPinsState, samePins, type PinsState } from './shared/account-pins.ts';
 import { DelegationLimitsPrefs, limitMessage } from './limits.ts';
 import { ReviewRoundsPrefs } from './review-rounds.ts';
@@ -31,7 +31,8 @@ import { Refused } from './refused.ts';
 import { SeenStore } from './seen.ts';
 import { AccountReplica, machineCards } from './account-replica.ts';
 import { remoteLinks } from './shared/account-workstreams.ts';
-import { withRemote } from './account-view.ts';
+import { stampSet } from './shared/arrangement.ts';
+import { archivedOnAccountOf, withRemote } from './account-view.ts';
 import { archiveScope } from './shared/session-archive.ts';
 import { childLinks, holdFoldRelease, limitsOver, parentLinks, withParent, withoutParent, waitsElsewhere, withChild, withChildrenElsewhere, withoutChild, type ParentElsewhere, type ChildElsewhere, type ElsewhereRecord } from './shared/delegate-elsewhere.ts';
 import { AccountProjects, heldProjects } from './account-projects.ts';
@@ -613,7 +614,7 @@ export class Workspace {
    * under it (`archivePlan`), and comes back with the ones that archive took. `only`: archive exactly these
    * sessions (the plan the caller already acted on, or the session alone), never more.
    */
-  async setArchived(kind: ArchiveKind, id: string, on: boolean, opts: { only?: readonly string[] } = {}): Promise<void> {
+  async setArchived(kind: ArchiveKind, id: string, on: boolean, opts: { only?: readonly string[]; changedIds?: string[]; exactRestore?: boolean } = {}): Promise<void> {
     // What is in sight says which sessions under one go with it (`archivePlanOf`); read before the write, as the caller's own plan was.
     const inSight = kind === 'session' && on && !opts.only ? new Set((await this.state()).sessions.map((s) => s.id)) : null;
     // The three full lists are needed anyway: pruning forgets every id that no longer exists.
@@ -625,18 +626,36 @@ export class Workspace {
       // A session is archived with the sessions under it (Matt, 2026-11-28): nobody expects them left behind.
       const ids = opts.only ? [id, ...opts.only.filter((each) => each !== id && sessions.some((s) => s.id === each))] : inSight ? archivePlanOf(id, links, inSight) : [id];
       if (on) refuseWhileWorking(kind, id, sessions, ids);
-      const next = kind === 'session' && on ? archiveSessions(pruned, id, ids) : setArchived(pruned, kind, id, on);
+      const next = kind === 'session' && !on && opts.exactRestore ? restoreArchivedIds(pruned, new Set([id])) : kind === 'session' && on ? archiveSessions(pruned, id, ids) : setArchived(pruned, kind, id, on);
       // Archiving something takes its pin off; restoring it does not pin it again.
       const unpinned = on ? await this.takePinsOff(tx, ids.map((each) => ({ kind, id: each }))) : false;
       if (next === current && !unpinned) return { changed: false, unpinned };
       if (next !== current) await settings.saveArchived(tx, next);
-      return { changed: true, unpinned };
+      const added = opts.changedIds && on ? ids.filter(sid => next.sessions.includes(sid) && !pruned.sessions.includes(sid)) : [];
+      return { changed: true, unpinned, ids: added };
     });
     if (changed.changed) this.wrote(changed.unpinned);
+    if (changed.ids) opts.changedIds?.push(...changed.ids);
+  }
+
+  /** A bulk archive on the account. Snapshot its precise effect while holding the book writer.
+   * Clearing this root field undoes its cascade, including before the owner has taken it. */
+  async archiveAccountMember(id: string) {
+    return this.arrangement.fieldTransaction(async (tx, book, fields, at) => {
+      const heads = await tx.listAccountSessions();
+      const own = new Set((await tx.listSessions()).map(s => s.id));
+      const before = archivedOnAccountOf(heads, own, book);
+      if (!heads.some(h => h.id === id) || before(id)) return { changed: [] };
+      const key = archivedField(id);
+      const after = archivedOnAccountOf(heads, own, stampSet(book, { [key]: true }, at));
+      const changed = heads.filter(h => !own.has(h.id) && !before(h.id) && after(h.id)).map(h => h.id);
+      fields[key] = true;
+      return { changed, accountRoot: id };
+    });
   }
 
   /** Completing takes in the delegation tree. Reopening applies only to the selected conversation. */
-  async setSessionComplete(selection: string | readonly string[], complete: boolean, options?: readonly string[] | { callerId: string }): Promise<string[]> {
+  async setSessionComplete(selection: string | readonly string[], complete: boolean, options?: readonly string[] | { callerId: string }, requestId?: string): Promise<string[]> {
     const callerId = options && 'callerId' in options ? options.callerId : undefined;
     const only = options && !('callerId' in options) ? options : undefined;
     const roots = typeof selection === 'string' ? [selection] : [...new Set(selection)];
@@ -644,9 +663,17 @@ export class Workspace {
     const view = await this.view();
     const sessions = new Map([...view.archived.sessions, ...view.sessions].map((s) => [s.id, s]));
     // Undo uses the original changed IDs, even if the parent has since been removed or detached.
-    if (!only && roots.some((id) => !sessions.has(id))) throw new Refused('No such session.');
-    const remote: string[] = [];
-    const local = await this.db.transaction(async (tx) => {
+    const changed = await this.arrangement.fieldTransaction(async (tx, book, fields) => {
+      const key = 'completion-receipts';
+      type Receipt = { requestId: string; input: string; ids: string[]; at: number };
+      const receipts: Receipt[] = requestId ? JSON.parse((await tx.getSetting(key)) ?? '[]') : [];
+      const input = JSON.stringify([roots, complete, only, callerId]);
+      const previous = receipts.find((r) => r.requestId === requestId);
+      if (previous) {
+        if (previous.input !== input) throw new Refused('This completion request was already used.');
+        return previous.ids;
+      }
+      if (!only && roots.some((id) => !sessions.has(id))) throw new Refused('No such session.');
       const storedLinks = !only && (complete || callerId !== undefined) ? await tx.listLinks() : [];
       const links = [...view.links, ...storedLinks];
       const trees = roots.map((id) => complete && !only ? subtreeIds(id, links) : [id]);
@@ -662,11 +689,13 @@ export class Workspace {
           }
         }
       }
-      const ids = only ?? trees.flat();
+      const ids = new Set(only ?? trees.flat());
+      const heads = [...ids].some(sid => sessions.get(sid)?.runsOn) ? await tx.listAccountSessions() : [];
+      const remoteHeads = new Map(heads.map(head => [head.id, head]));
       const changed: string[] = [];
-      for (const sid of new Set(ids)) {
+      for (const sid of ids) {
         const row = await tx.getSession(sid);
-        const session = row ?? sessions.get(sid);
+        const session = row ?? remoteHeads.get(sid) ?? sessions.get(sid);
         if (complete && session && isOpenWork(session)) {
           throw new Refused(`Wait for the turn in “${session.title}” to finish before marking it complete.`);
         }
@@ -675,14 +704,23 @@ export class Workspace {
           changed.push(sid);
         } else if (!row) {
           const elsewhere = sessions.get(sid);
-          if (elsewhere?.runsOn && Boolean(elsewhere.markedComplete) !== complete) remote.push(sid);
+          const field = sessionField(sid, 'complete');
+          const was = book[field] ? Boolean(book[field][1]) : Boolean(elsewhere?.markedComplete);
+          if (elsewhere?.runsOn && was !== complete) {
+            fields[field] = complete || null;
+            changed.push(sid);
+          }
         }
+      }
+      if (requestId) {
+        const at = this.clock();
+        const recent = receipts.filter((r) => r.at >= at - 7 * 86400000);
+        await tx.putSetting(key, JSON.stringify([...recent, { requestId, input, ids: changed, at }]));
       }
       return changed;
     });
-    if (local.length) this.changed();
-    if (remote.length) await this.arrangement.setElsewhere(Object.fromEntries(remote.map((sid) => [sessionField(sid, 'complete'), complete || null])));
-    return [...local, ...remote];
+    if (changed.length) this.changed();
+    return changed;
   }
 
   // ---- tags ---------------------------------------------------------------------------
@@ -743,7 +781,7 @@ export class Workspace {
    * unpins the sessions under it too (Matt, 2026-11-28): one with a pin of its own was drawn under its parent's row,
    * and would otherwise stay behind under PINNED as a row by itself.
    */
-  async setPinned(kind: PinKind, id: string, on: boolean): Promise<void> {
+  async setPinned(kind: PinKind, id: string, on: boolean, placement?: { target: PinRef | null; after: boolean }): Promise<void> {
     if (!on) {
       const view = kind === 'session' ? await this.view() : null;
       const removed = await this.db.transaction(async (tx) => {
@@ -760,22 +798,35 @@ export class Workspace {
       return;
     }
     const at = this.clock();
+    const view = placement ? await this.view() : null;
     const added = await this.db.transaction(async (tx) => {
       // One row for a session; there is no single-row read for a project or a group.
       // A review request is not the workspace's to check (review-requests/store.ts holds them): its key is taken as given.
       // A session another computer of the account runs (the replica's head) is pinned here like this computer's own.
       const exists = kind === 'review' || (kind === 'session' ? (await tx.getSession(id)) !== null || (await tx.listAccountSessions()).some((h) => h.id === id) : (await (kind === 'project' ? tx.listProjects() : tx.listGroups())).some((x) => x.id === id));
       if (!exists) throw new Refused(`No such ${kind}.`);
-      if ((await tx.listPins()).some((p) => p.kind === kind && p.id === id)) return false;
-      const key = pinKey({ kind, id });
-      let unpinnedAt = -1;
-      await this.putPinTimes(tx, (t) => {
-        unpinnedAt = t.unpinned[key] ?? -1;
-        return key in t.unpinned ? { ...t, unpinned: Object.fromEntries(Object.entries(t.unpinned).filter(([k]) => k !== key)) } : t;
-      });
-      // Later than the unpin it undoes, whatever this computer's clock says, so the account's merge keeps it.
-      await tx.putPin({ kind, id, pinnedAt: Math.max(at, unpinnedAt + 1) });
-      return true;
+      const pins = await tx.listPins();
+      const existing = pins.find((p) => p.kind === kind && p.id === id);
+      if (!existing) {
+        const key = pinKey({ kind, id });
+        let unpinnedAt = -1;
+        await this.putPinTimes(tx, (t) => {
+          unpinnedAt = t.unpinned[key] ?? -1;
+          return key in t.unpinned ? { ...t, unpinned: Object.fromEntries(Object.entries(t.unpinned).filter(([k]) => k !== key)) } : t;
+        });
+        // Later than the unpin it undoes, whatever this computer's clock says, so the account's merge keeps it.
+        await tx.putPin({ kind, id, pinnedAt: Math.max(at, unpinnedAt + 1) });
+      }
+      if (placement && view) {
+        const stored = await tx.listPins();
+        const shown = visiblePins(stored, { sessions: new Set(view.sessions.map(s => s.id)), projects: new Set(view.projects.map(p => p.id)), groups: new Set(view.groups.map(g => g.id)) });
+        const moving = shown.find(p => p.kind === kind && p.id === id);
+        const target = placement.target;
+        if (!moving || (target && !shown.some(p => pinKey(p) === pinKey(target)))) throw new Refused('The pinned items changed. Try again.');
+        await tx.setPinOrder(storedPinOrder(stored, placePin(shown, moving, placement.target, placement.after)));
+        await this.putPinTimes(tx, t => ({ ...t, orderAt: Math.max(at, t.orderAt + 1) }));
+      }
+      return !existing || Boolean(placement);
     });
     if (added) this.pinsChanged(true);
   }
@@ -1493,9 +1544,16 @@ export class Workspace {
   }
 
   /** Mark the work finished, or not finished after all. It stays in the sidebar until it is archived. */
-  async setWorkstreamStatus(id: string, status: WorkstreamStatus): Promise<void> {
-    if (!(await this.db.updateWorkstream(id, { status }))) throw new Refused('No such workstream.');
-    this.changed();
+  async setWorkstreamStatus(id: string, status: WorkstreamStatus): Promise<boolean> {
+    const changed = await this.db.transaction(async tx => {
+      const workstream = (await tx.listWorkstreams()).find(w => w.id === id);
+      if (!workstream) throw new Refused('No such workstream.');
+      if ((workstream.status ?? 'active') === status) return false;
+      await tx.updateWorkstream(id, { status });
+      return true;
+    });
+    if (changed) this.changed();
+    return changed;
   }
 
   /**
@@ -1503,14 +1561,21 @@ export class Workspace {
    * archived. Its sessions keep their history, their places and their links, and none is stopped:
    * it waits until none of them is still at work (`archiveRefusal`, Matt 2026-11-19).
    */
-  async archiveWorkstream(id: string): Promise<void> {
+  async archiveWorkstream(id: string): Promise<boolean> {
     // The sessions in sight, as the sidebar has them: one archived by itself (or with its project or group) is put away.
     const { sessions, workstreams, archivedWorkstreams } = await this.state();
     const workstream = [...workstreams, ...archivedWorkstreams].find((w) => w.id === id);
     const refusal = workstream ? archiveRefusal(workstream, sessions) : null;
     if (refusal) throw new Refused(refusal);
-    if (!(await this.db.updateWorkstream(id, { archivedAt: this.clock() }))) throw new Refused('No such workstream.');
-    this.changed();
+    const changed = await this.db.transaction(async tx => {
+      const current = (await tx.listWorkstreams()).find(w => w.id === id);
+      if (!current) throw new Refused('No such workstream.');
+      if (current.archivedAt != null) return false;
+      await tx.updateWorkstream(id, { archivedAt: this.clock() });
+      return true;
+    });
+    if (changed) this.changed();
+    return changed;
   }
 
   /** Back to the sidebar, with the work status it had. */

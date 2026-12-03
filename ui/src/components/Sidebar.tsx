@@ -1,3 +1,4 @@
+import { inCompletedSessions } from '@kestrel/server/archiving';
 import { SidebarAccount } from './SidebarAccount.tsx';
 import { bindingFor, formatBinding } from '@kestrel/server/shortcuts';
 import { TicketsLink } from './TicketsLink.tsx';
@@ -30,7 +31,7 @@ import { item } from '@kestrel/server/menu';
 import { runMenuAction } from '../commands.ts';
 import { StatusArea } from './StatusArea.tsx';
 import { UpdateNotice } from './UpdateNotice.tsx';
-import { Heading } from './SidebarHeading.tsx';
+import { CompletedSwitch, Heading } from './SidebarHeading.tsx';
 import { SidebarImported } from './SidebarImported.tsx';
 import { importedMark } from '@kestrel/server/imported-sessions';
 import { SidebarTags } from './SidebarTags.tsx';
@@ -872,6 +873,14 @@ function MenuSlot({ id, children }: { id: MenuItem; children: React.ReactNode })
 }
 
 function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }: { workspace: WorkspaceState; homes: SidebarHomes; collapsed: readonly string[]; route: Route | null; activeId: string | null; onSwitch: () => void }) {
+  const sessions = useApp(s => s.workspace?.sessions);
+  const archiving = useApp(s => s.archiving);
+  const completed = useMemo(() => {
+    const pinned = new Set(workspace.pins.filter(p => p.kind === 'session').map(p => p.id));
+    return (sessions ?? []).filter(s => !archiving.has(s.id) &&
+      !pinned.has(s.id) && inCompletedSessions(s))
+      .sort((a, b) => activityAt(b) - activityAt(a));
+  }, [sessions, workspace.pins, archiving]);
   const pinnedRows = usePinnedRows(workspace, homes);
   const tagSessions = useMemo(() => homes.tagless.size ? workspace.sessions.filter((s) => !homes.tagless.has(s.id)) : workspace.sessions, [workspace.sessions, homes.tagless]);
   const searchShortcut = formatBinding(bindingFor(useShortcuts(), 'switch'), isMac());
@@ -944,10 +953,12 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
         {/* What the user is in the middle of comes first: the work that reaches across projects, then the directory. */}
         <SidebarWorkstreams workspace={workspace} homes={homes.workstreams} route={route} activeId={activeId} renderNode={renderWorkstreamNode(activeId)} />
         {/* Groups that span projects and sessions with no project. Not drawn while there are none: a new group is made from the sidebar's right-click menu. */}
-        {hasSessionsSection(workspace, homes) && (
+        {(hasSessionsSection(workspace, homes) || completed.length > 0) && (
           <>
-            <Heading title="SESSIONS" id="sessions" add={item.newFolder()} />
+            <Heading title="SESSIONS" id="sessions" add={item.newFolder()} end={<CompletedSwitch count={completed.length} shown={!!sidebarPrefs.showCompletedSessions} noun="session" toggle={tabActions.toggleCompletedSessions} />} />
             {collapsed.includes('sessions') ? <KeptInSection section="sessions" workspace={workspace} homes={homes} route={route} activeId={activeId} /> : <SessionList workspace={workspace} homes={homes} route={route} activeId={activeId} />}
+            {!collapsed.includes('sessions') && sidebarPrefs.showCompletedSessions && <ul className="tree flat">{completed.map(s =>
+              <TreeRow key={s.id} node={flatNode(s.id)} depth={0} activeId={activeId} rootId={s.id} groupId={undefined} />)}</ul>}
           </>
         )}
 

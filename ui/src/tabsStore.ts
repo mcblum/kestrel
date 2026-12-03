@@ -379,6 +379,10 @@ export const tabActions = {
     actions.showMoreCompleted(false);
     update({ sidebar: toggleShowCompleted(tabsView().sidebar) });
   },
+  toggleCompletedSessions: () => {
+    const { showCompletedSessions, ...sidebar } = tabsView().sidebar;
+    update({ sidebar: showCompletedSessions ? sidebar : { ...sidebar, showCompletedSessions: true, collapsed: sidebar.collapsed.filter(id => id !== 'sessions') } });
+  },
   /** Collapse or expand a sidebar section or group. */
   toggleCollapsed: (key: string) => update({ sidebar: toggleCollapsed(tabsView().sidebar, key) }),
   /** A tag renamed (store.ts `renameTagEverywhere`): this window's fold of its list follows it. */

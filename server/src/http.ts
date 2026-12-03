@@ -426,10 +426,11 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     }
 
     if (parts[1] === 'sessions' && parts[3] === 'completion' && parts.length === 4 && method === 'POST') {
-      const { complete, only } = await readJson(req);
+      const { complete, only, requestId } = await readJson(req);
+      if (requestId !== undefined && (typeof requestId !== 'string' || !/^[\w-]{1,80}$/.test(requestId))) throw new BadRequest('Invalid completion request ID.');
       if (typeof complete !== 'boolean') throw new BadRequest('complete must be a boolean.');
       if (only !== undefined && !(Array.isArray(only) && only.every((id) => typeof id === 'string' && id.length))) throw new BadRequest('only must contain session IDs.');
-      const changed = await workspace.setSessionComplete(decodedSegment(parts[2]!), complete, only);
+      const changed = await workspace.setSessionComplete(decodedSegment(parts[2]!), complete, only, requestId);
       return send(req, res, 200, { changed });
     }
     // A session another computer runs is read here and acted on there (remote-actions.ts): a route with an
@@ -798,7 +799,11 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       // With an account its archive is the account's: set here, every device draws it at once, and that computer carries
       // it out when it next reads the account, or sets it back with why (issue 123). Nothing is asked of it, so there
       // is no wait for a session whose start it has not answered yet: its field is set at once like any other.
+      const archiveBody = { archived: body.archived !== false, skipScript: body.skipScript === true, receipt: body.receipt === true, exactRestore: body.exactRestore === true };
       if (found && (await archivesOnAccount(workspace, id))) {
+        if (body.receipt === true && body.archived !== false) {
+          return send(req, res, 200, await workspace.archiveAccountMember(id));
+        }
         await archiveElsewhere(workspace, id, body.archived !== false);
         return send(req, res, 204);
       }
@@ -807,7 +812,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       if (away) {
         const deps = remoteDeps();
         if (!deps) return send(req, res, 409, { error: remoteRefusal(away.machine.name) });
-        const answer = await remoteActionRoute(['api', 'sessions', id, 'archive'], 'POST', async () => ({ archived: body.archived !== false, skipScript: body.skipScript === true }), id, away.machine, deps, url);
+        const answer = await remoteActionRoute(['api', 'sessions', id, 'archive'], 'POST', async () => archiveBody, id, away.machine, deps, url);
         return 'bytes' in answer ? send(req, res, 500, { error: 'The archive could not be done.' }) : send(req, res, answer.status, answer.body);
       }
       const awayP = body.kind === 'project' ? await awayProject(id) : null;
@@ -815,7 +820,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       // A session's own archive runs its project's archive script first; a failure stops the archive
       // and says why, and the same request with `skipScript` archives without it.
       if (body.kind === 'session') {
-        const answer = await sessionPage.route(['api', 'sessions', id, 'archive'], 'POST', url, async () => ({ archived: body.archived !== false, skipScript: body.skipScript === true }));
+        const answer = await sessionPage.route(['api', 'sessions', id, 'archive'], 'POST', url, async () => archiveBody);
         return answer && !('bytes' in answer) ? send(req, res, answer.status, answer.body) : send(req, res, 500, { error: 'The archive could not be done.' });
       }
       await workspace.setArchived(body.kind, id, body.archived !== false);
@@ -877,11 +882,11 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       if (method !== 'GET') {
         const view = await workspace.view();
         const elsewhere = [...view.workstreams, ...view.archivedWorkstreams].find((w) => w.id === id);
-        if (elsewhere?.heldOn && patch && Object.keys(patch).length === 1 && Object.hasOwn(patch, 'status')) {
+        if (elsewhere?.heldOn && patch && Object.keys(patch).every(k => k === 'status' || k === 'receipt') && Object.hasOwn(patch, 'status')) {
           const deps = remoteDeps();
           if (deps) {
             const result = await asked(elsewhere.heldOn, 'workstream.setStatus', { workstreamId: id, status: patch.status }, deps);
-            return result.ok ? send(req, res, 204) : send(req, res, result.answer.status, result.answer.body);
+            return result.ok ? send(req, res, patch.receipt ? 200 : 204, patch.receipt ? result.result : undefined) : send(req, res, result.answer.status, result.answer.body);
           }
         }
         const refusal = elsewhere ? remoteWorkstreamRefusal(elsewhere) : null;
@@ -893,12 +898,14 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         // Complete is the work's status; archiving is whether it is still in the sidebar. Separate things.
         if (body.status !== undefined) {
           if (body.status !== 'active' && body.status !== 'complete') throw new BadRequest('status must be "active" or "complete"');
-          await workspace.setWorkstreamStatus(id, body.status);
+          const changed = await workspace.setWorkstreamStatus(id, body.status);
+          if (body.receipt === true && Object.keys(body).every(k => k === 'status' || k === 'receipt')) return send(req, res, 200, { changed });
         }
         if (body.archived !== undefined) {
           if (typeof body.archived !== 'boolean') throw new BadRequest('archived must be true or false');
           // `sessions: true` on a restore brings its archived sessions back with it.
-          await (body.archived ? workspace.archiveWorkstream(id) : workspace.restoreWorkstream(id, { withSessions: body.sessions === true }));
+          const changed = body.archived ? await workspace.archiveWorkstream(id) : await workspace.restoreWorkstream(id, { withSessions: body.sessions === true });
+          if (body.receipt === true && body.archived === true && Object.keys(body).every(k => k === 'archived' || k === 'receipt')) return send(req, res, 200, { changed });
         }
         if (body.objective !== undefined) {
           if (typeof body.objective !== 'string' || body.objective.length > WORKSTREAM_OBJECTIVE_MAX) throw new BadRequest(`objective must be text of at most ${WORKSTREAM_OBJECTIVE_MAX} characters`);

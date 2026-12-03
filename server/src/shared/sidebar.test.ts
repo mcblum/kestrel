@@ -156,6 +156,8 @@ describe('showing completed workstreams', () => {
 
   it('is kept by sanitizeSidebar only when it is true', () => {
     expect(sanitizeSidebar({ showCompleted: true }).showCompleted).toBe(true);
+    expect(sanitizeSidebar({ showCompletedSessions: true })).toMatchObject({ showCompletedSessions: true });
+    expect(sanitizeSidebar({ showCompletedSessions: true }).showCompleted).toBeUndefined();
     expect(sanitizeSidebar({ showCompleted: 'yes' }).showCompleted).toBeUndefined();
   });
 });

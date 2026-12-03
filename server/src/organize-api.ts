@@ -22,7 +22,10 @@ const segment = (raw: string): string | null => {
 
 /** Answers a tag or pin route, or null when the path is not one. Bad input is a 400; no such item is thrown as `Refused`. */
 export async function organizeRoute(parts: readonly string[], method: string, readBody: ReadBody, workspace: Workspace): Promise<OrganizeAnswer | null> {
-  if (parts[1] === 'pins' && parts.length === 2 && method === 'POST') return pinRoute(await readBody(), workspace);
+  if (parts[1] === 'pins' && method === 'POST') {
+    if (parts.length === 2) return pinRoute(await readBody(), workspace);
+    if (parts.length === 3 && parts[2] === 'place') return pinRoute(await readBody(), workspace, true);
+  }
   if (parts[1] === 'pins' && parts[2] === 'order' && parts.length === 3 && method === 'POST') return pinOrderRoute(await readBody(), workspace);
   if (parts[1] !== 'sessions' || parts[3] !== 'tags') return null;
   const id = parts[2]!;
@@ -39,9 +42,15 @@ export async function organizeRoute(parts: readonly string[], method: string, re
   return null;
 }
 
-async function pinRoute(body: Record<string, unknown>, workspace: Workspace): Promise<OrganizeAnswer> {
+async function pinRoute(body: Record<string, unknown>, workspace: Workspace, place = false): Promise<OrganizeAnswer> {
   if (!isPinKind(body.kind)) return { status: 400, body: { error: 'kind must be session, project, group or review' } };
   if (typeof body.id !== 'string' || !body.id || body.id.length > MAX_PIN_ID_LENGTH) return { status: 400, body: { error: 'id is required' } };
+  if (place) {
+    const refs = parsePinOrder(body.target === null ? [] : [body.target]);
+    if ('reason' in refs || typeof body.after !== 'boolean' || body.pinned === false) return { status: 400, body: { error: 'Invalid pin placement.' } };
+    await workspace.setPinned(body.kind, body.id, true, { target: refs[0] ?? null, after: body.after });
+    return { status: 204 };
+  }
   await workspace.setPinned(body.kind, body.id, body.pinned !== false);
   return { status: 204 };
 }

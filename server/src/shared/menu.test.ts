@@ -222,7 +222,7 @@ describe('a workstream’s menu', () => {
     const base = { kind: 'workstream' as const, workstreamId: 'w', name: 'Invoices' };
     const find = (target: Parameters<typeof sidebarMenu>[0], id: string) => sidebarMenu(target).find((i) => i.id === id);
     expect(find(base, 'complete-workstream')).toMatchObject({ label: 'Mark complete', action: { type: 'set-workstream-status', workstreamId: 'w', status: 'complete' } });
-    expect(find({ ...base, complete: true }, 'reopen-workstream')).toMatchObject({ label: 'Mark as not complete', action: { type: 'set-workstream-status', status: 'active' } });
+    expect(find({ ...base, complete: true }, 'reopen-workstream')).toMatchObject({ label: 'Mark incomplete', action: { type: 'set-workstream-status', status: 'active' } });
     expect(find(base, 'archive-workstream')).toMatchObject({ label: 'Archive workstream', action: { type: 'archive-workstream', workstreamId: 'w', archived: true } });
     expect(find(base, 'archive-workstream')!.hint).toBeUndefined();
     // The full clean-up in one go: the workstream and its sessions, archived or deleted.

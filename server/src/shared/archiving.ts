@@ -48,6 +48,17 @@ export function withArchiving(state: WorkspaceState, ids: ReadonlySet<string>): 
   };
 }
 
+export function inCompletedSessions(session: WorkspaceState['sessions'][number]) {
+  return session.markedComplete && !isOpenWork(session) && !session.filing.projectId && session.filing.status !== 'hidden';
+}
+
+/** Where a marked session appears once the sidebar applies completion. */
+export function completionVisibility(session: WorkspaceState['sessions'][number], pinned: boolean, showCompletedSessions = false) {
+  if (!session.markedComplete || isOpenWork(session)) return 'visible';
+  if (showCompletedSessions && inCompletedSessions(session)) return 'visible';
+  return pinned ? 'pinned' : 'hidden';
+}
+
 /** A sidebar selector per window. Keep the filtered lists across pushes that only change hidden sessions. */
 export function createCompletionProjection() {
   let previous: { source: WorkspaceState; shown: WorkspaceState; hidden: Set<string> } | undefined;
@@ -62,7 +73,7 @@ export function createCompletionProjection() {
       return shown;
     }
     const pinned = new Set(state.pins.filter((p) => p.kind === 'session').map((p) => p.id));
-    const hidden = new Set(state.sessions.filter((s) => s.markedComplete && !isOpenWork(s) && !pinned.has(s.id)).map((s) => s.id));
+    const hidden = new Set(state.sessions.filter((s) => completionVisibility(s, pinned.has(s.id)) === 'hidden').map((s) => s.id));
     if (!hidden.size) {
       previous = undefined;
       return state;

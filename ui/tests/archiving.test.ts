@@ -2,7 +2,7 @@
 // workspace less the sessions being archived (shared/archiving.ts, the store's `archiving` and `sidebarWorkspace`).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { stillArchiving, withArchiving, createCompletionProjection } from '@kestrel/server/archiving';
+import { inCompletedSessions, stillArchiving, withArchiving, createCompletionProjection } from '@kestrel/server/archiving';
 import type { SessionView, TreeNode, WorkspaceState } from '@kestrel/server/model';
 
 const session = (id: string) => ({ id, title: id }) as SessionView;
@@ -77,4 +77,13 @@ test('a completed session resurfaces during work and pending input, then leaves 
     assert.equal(shown.sessions.some((s) => s.id === 'child'), state !== 'done');
     assert.equal(shown.trees.ungrouped[0].children.length, state === 'done' ? 0 : 1);
   }
+});
+
+test('the Sessions heading lists finished projectless sessions and excludes hidden, active and project sessions', () => {
+  const row = { ...session('loose'), markedComplete: true, filing: { status: 'unscoped', projectId: null } } as SessionView;
+  assert.ok(inCompletedSessions(row));
+  assert.ok(!inCompletedSessions({ ...row, state: 'attention' }));
+  assert.ok(!inCompletedSessions({ ...row, markedComplete: false }));
+  assert.ok(!inCompletedSessions({ ...row, filing: { ...row.filing, status: 'hidden' } }));
+  assert.ok(!inCompletedSessions({ ...row, filing: { ...row.filing, projectId: 'p' } }));
 });

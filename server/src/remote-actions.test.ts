@@ -116,6 +116,19 @@ describe('a session route as an operation of the list', () => {
     expect(await computer({ ok: false, reached: false, reason: 'Kestrel Connect is not connected.' }).route('stop')).toEqual({ status: 503, body: { error: 'Mac mini cannot be reached, so nothing was done there. Kestrel Connect is not connected. Try again when it is back.' } });
   });
 
+  it('archives on an older owner without claiming an Undo receipt', async () => {
+    const calls: unknown[] = [];
+    const result = await remoteActionRoute(['api', 'sessions', 's1', 'archive'], 'POST', async () => ({ archived: true, receipt: true }), 's1', MINI, {
+      drafts: null,
+      ask: async (_machine, _op, args) => {
+        calls.push(args);
+        return args.receipt ? { ok: false, reached: true, reason: 'session.archive takes no receipt.' } : { ok: true, result: {} };
+      },
+    });
+    expect(result).toEqual({ status: 204 });
+    expect(calls).toEqual([{ sessionId: 's1', archived: true, receipt: true }, { sessionId: 's1', archived: true }]);
+  });
+
   it('archives there, and a failed archive script there comes back as here, with its output, so it can be skipped', async () => {
     expect(await computer({ ok: true, result: {} }).route('archive', { archived: true })).toEqual({ status: 204 });
     const failed = computer({ ok: true, result: { archiveScript: { reason: 'The archive script failed. The session was not archived.', output: 'exit 1' } } });

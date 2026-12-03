@@ -165,13 +165,14 @@ export function sessionRoutes(deps: SessionRouteDeps): SessionRoutes {
    */
   const archive = async (id: string, body: Body): Promise<RouteAnswer> => {
     const archived = body.archived !== false;
+    const changed: string[] = [];
     if (runtime && archived) {
-      const failure = await runtime.archiveSession(id, body.skipScript === true);
+      const failure = await runtime.archiveSession(id, body.skipScript === true, undefined, false, changed);
       if (failure) return { status: 409, body: { error: failure.reason, archiveScript: { output: failure.output } } };
-      return { status: 204 };
+    } else {
+      await workspace.setArchived('session', id, archived, { changedIds: changed, exactRestore: body.exactRestore === true });
     }
-    await workspace.setArchived('session', id, archived);
-    return { status: 204 };
+    return body.receipt === true ? { status: 200, body: { changed } } : { status: 204 };
   };
   const route: SessionRoute = async (parts, method, url, read) => {
     if (parts[0] !== 'api' || parts[1] !== 'sessions' || !parts[2]) return null;

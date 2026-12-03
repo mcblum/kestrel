@@ -267,6 +267,7 @@ export class ConnectDispatcher {
     // Archiving or restoring a session another computer runs is the account's too (issue 123): set here, as the window's
     // Archive does it, with nothing asked of that computer; a session of this computer's keeps its own archive below.
     if (request.op === 'session.archive' && !request.args.by && (await archivesOnAccount(this.deps.workspace, request.args.sessionId))) {
+      if (request.args.receipt && request.args.archived) return this.deps.workspace.archiveAccountMember(request.args.sessionId);
       await archiveElsewhere(this.deps.workspace, request.args.sessionId, request.args.archived);
       return {};
     }
@@ -277,8 +278,7 @@ export class ConnectDispatcher {
     }
     switch (request.op) {
       case 'workstream.setStatus':
-        await this.deps.workspace.setWorkstreamStatus(request.args.workstreamId, request.args.status);
-        return {};
+        return { changed: await this.deps.workspace.setWorkstreamStatus(request.args.workstreamId, request.args.status) };
       case 'state.read':
         this.markRead(device, 'state');
         return this.stateAnswer();

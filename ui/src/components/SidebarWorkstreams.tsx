@@ -46,7 +46,7 @@ import { cardTrigger } from '../hoverCardState.ts';
 import { opener, openSession, openView, type Route } from '../route.ts';
 import { actions, useApp } from '../store.ts';
 import { tabActions, useSessionOrder, useTabs } from '../tabsStore.ts';
-import { Heading, useSectionOpen } from './SidebarHeading.tsx';
+import { CompletedSwitch, Heading, useSectionOpen } from './SidebarHeading.tsx';
 import { RenameInput } from './SidebarRename.tsx';
 import { FoldToggle, RollupDots, RowMore, RowOpen, useFold } from './SidebarRowParts.tsx';
 import { RowIcons } from './RowIcons.tsx';
@@ -217,13 +217,7 @@ export function SidebarWorkstreams({ workspace, homes, route, activeId, renderNo
       <Heading
         title="WORKSTREAMS"
         id="workstreams"
-        end={
-          completed > 0 && (
-            <button type="button" className="heading-switch" aria-pressed={showCompleted} title={`${showCompleted ? 'Hide' : 'Show'} the ${counted(completed, 'completed workstream')}`} onClick={tabActions.toggleShowCompleted}>
-              {showCompleted ? 'Hide completed' : `${completed} completed`}
-            </button>
-          )
-        }
+        end={<CompletedSwitch count={completed} shown={!!showCompleted} noun="workstream" toggle={tabActions.toggleShowCompleted} />}
       />
       {kept && <WorkstreamBlock workstream={kept} present={present} kept path={pathStep('section', 'workstreams')} reorders={false} onPage={shown === kept.id} activeId={activeId} workspace={workspace} renderNode={renderNode} />}
       {open && listed.map((w) => <WorkstreamBlock key={w.id} workstream={w} present={present} reorders={!isComplete(w)} onPage={shown === w.id} activeId={activeId} workspace={workspace} renderNode={renderNode} />)}

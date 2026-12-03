@@ -59,6 +59,7 @@ const nothing = (): ActionAnswer => ({ status: 204 });
  */
 const archived = (result: unknown): ActionAnswer => {
   const failed = field(result, 'archiveScript') as { reason?: unknown; output?: unknown } | undefined;
+  if (Array.isArray(field(result, 'changed'))) return { status: 200, body: result };
   if (!failed || typeof failed.reason !== 'string') return { status: 204 };
   return { status: 409, body: { error: failed.reason, archiveScript: { output: typeof failed.output === 'string' ? failed.output : '' } } };
 };
@@ -126,7 +127,7 @@ function actionRoute({ parts, body, sessionId }: Asked): Mapped | null {
     case 'stop':
       return { op: 'session.stop', args: { sessionId }, shape: nothing };
     case 'archive':
-      return { op: 'session.archive', args: { sessionId, archived: body.archived !== false, ...(body.skipScript === true ? { skipScript: true } : {}) }, shape: archived };
+      return { op: 'session.archive', args: { sessionId, archived: body.archived !== false, ...(body.skipScript === true ? { skipScript: true } : {}), ...(body.receipt === true ? { receipt: true } : {}), ...(body.exactRestore === true ? { exactRestore: true } : {}) }, shape: archived };
     case 'compact':
       return { op: 'session.compact', args: { sessionId }, shape: asIs };
     case 'autopilot':
@@ -189,7 +190,12 @@ export function failedRemoteAction(answer: Extract<RemoteAnswer, { ok: false }>,
 export async function asked(machine: Pick<Machine, 'id' | 'name'>, op: ConnectOp, args: Body, deps: RemoteActionDeps): Promise<{ ok: true; result: unknown } | { ok: false; answer: ActionAnswer }> {
   const checked = checkRequest({ op, args });
   if (!checked.ok) return { ok: false, answer: { status: 400, body: { error: checked.reason } } };
-  const answer = await deps.ask(machine.id, op, args);
+  let answer = await deps.ask(machine.id, op, args);
+  if (op === 'session.archive' && args.receipt === true && !answer.ok && answer.reached && answer.reason === 'session.archive takes no receipt.') {
+    const legacyArgs = { ...args };
+    delete legacyArgs.receipt;
+    answer = await deps.ask(machine.id, op, legacyArgs);
+  }
   return answer.ok ? answer : { ok: false, answer: failedRemoteAction(answer, machine.name) };
 }
 

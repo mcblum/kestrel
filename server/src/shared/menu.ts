@@ -1,6 +1,6 @@
 // The sidebar's context menu, as data. One definition feeds the right-click menu and the "+"
 // buttons, so they can never disagree about what exists or what it is called.
-import { archiveBlockedShort } from './workstreams.ts';
+import { archiveBlockedShort, completionWord } from './workstreams.ts';
 import { showInFileManager } from './platform.ts';
 
 /** The id of every "Show in Finder" item, so the page can word it for its platform. */
@@ -489,9 +489,12 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
         ...(target.lead ? pinItem('session', target.lead.sessionId, target.lead.pinned) : []),
         ...markReadItem(target.unreadAlong ?? []),
       ];
-      const status: MenuItem = target.complete
-        ? { id: 'reopen-workstream', label: 'Mark as not complete', action: { type: 'set-workstream-status', workstreamId: w, status: 'active' }, separatorBefore: true }
-        : { id: 'complete-workstream', label: 'Mark complete', action: { type: 'set-workstream-status', workstreamId: w, status: 'complete' }, separatorBefore: true };
+      const status: MenuItem = {
+        id: target.complete ? 'reopen-workstream' : 'complete-workstream',
+        label: `Mark ${completionWord(!target.complete)}`,
+        action: { type: 'set-workstream-status', workstreamId: w, status: target.complete ? 'active' : 'complete' },
+        separatorBefore: true,
+      };
       // Status changes are sent to the computer holding the workstream.
       if (target.elsewhere) {
         const hint = target.elsewhere;
@@ -536,7 +539,7 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
         ...sessionReadItems(target),
         !target.markedComplete && (target.running || target.busyChild)
           ? { id: 'session-completion', label: 'Mark complete', disabled: true, hint: target.running ? 'Wait for this turn to finish' : 'A delegated turn is still active' }
-          : { id: 'session-completion', label: target.markedComplete ? 'Mark incomplete' : 'Mark complete', action: { type: 'session-completion', sessionId: target.sessionId, complete: !target.markedComplete } },
+          : { id: 'session-completion', label: `Mark ${completionWord(!target.markedComplete)}`, action: { type: 'session-completion', sessionId: target.sessionId, complete: !target.markedComplete } },
         ...(target.foldLinkId ? [{ id: 'detach-fold', label: 'Detach from parent', action: { type: 'detach-fold', sessionId: target.sessionId, linkId: target.foldLinkId } as MenuAction }] : []),
         { id: 'rename', label: 'Rename', action: { type: 'rename', kind: 'session', id: target.sessionId }, separatorBefore: true },
         { id: 'tag', label: 'Tag…', action: { type: 'tag-session', sessionId: target.sessionId } },

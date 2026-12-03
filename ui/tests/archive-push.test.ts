@@ -99,7 +99,7 @@ g.fetch = async (url: string, init?: RequestInit) => {
   return { ok: true, status: 204, json: async () => undefined };
 };
 
-const { appStore, actions, sidebarWorkspace } = await import('../src/store.ts');
+const { appStore, actions, setApp, sidebarWorkspace } = await import('../src/store.ts');
 const { toasts } = await import('../src/toasts.ts');
 
 const shown: { id: number; message: string; undo?: () => unknown }[] = [];
@@ -209,6 +209,111 @@ test('Undo reopens exactly the sessions marked by the completion action', async 
   await actions.setSessionComplete('top', true);
   assert.equal(shown[0]?.message, 'Marked “Session top” and 1 sub-session complete');
   await shown[0]!.undo!();
-  assert.deepEqual(sent.map((s) => s.body), [{ complete: true }, { complete: false, only: ['top', 'child'] }]);
+  const bodies = sent.map(s => s.body as { requestId: string });
+  assert.ok(bodies.every(b => b.requestId));
+  assert.notEqual(bodies[0]!.requestId, bodies[1]!.requestId);
+  assert.deepEqual(bodies.map(({ requestId, ...body }) => body), [{ complete: true }, { complete: false, only: ['top', 'child'] }]);
   assert.equal(shown.length, 1);
+});
+
+test('completion feedback follows workstream visibility and explains a pinned lead', async () => {
+  const state = ws([session('top')]);
+  state.workstreams.push({ id: 'w', name: 'Delivery', objective: '', createdAt: 0, sessionIds: ['top'] });
+  push(state);
+  reset();
+  await actions.setWorkstreamStatus('w', 'complete');
+  assert.equal(shown[0]?.message, 'Marked “Delivery” complete');
+  await shown[0]!.undo!();
+  assert.equal(shown.length, 1);
+  reset();
+  await actions.setWorkstreamStatus('w', 'active');
+  assert.equal(shown.length, 0);
+  const tabs = appStore.get().tabs;
+  try {
+    setApp({ tabs: { ...tabs, sidebar: { ...tabs.sidebar, showCompleted: true } } });
+    await actions.setWorkstreamStatus('w', 'complete');
+    assert.equal(shown.length, 0);
+  } finally {
+    setApp({ tabs });
+  }
+  push({ ...state, pins: [{ kind: 'session', id: 'top', pinnedAt: 1 }] });
+  await actions.setWorkstreamStatus('w', 'complete');
+  assert.match(shown[0]!.message, /stays in Pinned/);
+  assert.ok(shown[0]?.undo);
+});
+
+test('session completion explains a pin and reopening is silent', async () => {
+  const state = ws([session('top')]);
+  state.pins.push({ kind: 'session', id: 'top', pinnedAt: 1 });
+  push(state);
+  reset();
+  await actions.setSessionComplete('top', true);
+  assert.match(shown[0]!.message, /stays in Pinned/);
+  assert.ok(shown[0]?.undo);
+  reset();
+  await actions.setSessionComplete('top', false);
+  assert.equal(shown.length, 0);
+});
+
+test('completion stays quiet when the Sessions completed list keeps a projectless row visible', async () => {
+  const tabs = appStore.get().tabs;
+  try {
+    setApp({ tabs: { ...tabs, sidebar: { ...tabs.sidebar, showCompletedSessions: true } } });
+    push(ws([session('top')]));
+    reset();
+    await actions.setSessionComplete('top', true);
+    assert.equal(shown.length, 0);
+  } finally {
+    setApp({ tabs });
+  }
+});
+
+test('bulk archive Undo covers a descendant and skips a refused or previously archived member', async () => {
+  const state = ws([session('top'), session('child'), session('refused')], [session('prior')]);
+  state.workstreams.push({ id: 'w', name: 'Delivery', objective: '', createdAt: 0, sessionIds: ['top', 'prior', 'refused'] });
+  push(state);
+  reset();
+  const previous = g.fetch;
+  try {
+    g.fetch = async (url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      sent.push({ path: new URL(url).pathname, body });
+      if (body.id === 'refused') return { ok: false, status: 409, json: async () => ({ error: 'Still working' }) };
+      if (body.receipt) return { ok: true, status: 200, json: async () => ({ changed: ['top', 'child'] }) };
+      return { ok: true, status: 204 };
+    };
+    await actions.archiveWorkstreamAndSessions('w');
+    assert.match(shown.at(-1)!.message, /2 sessions/);
+    sent.length = 0;
+    await shown.at(-1)!.undo!();
+    assert.deepEqual(sent.map(s => s.body), [
+      { archived: false },
+      { kind: 'session', id: 'top', archived: false, exactRestore: true },
+      { kind: 'session', id: 'child', archived: false, exactRestore: true },
+    ]);
+  } finally {
+    g.fetch = previous;
+  }
+});
+
+test('only the automatic retry reuses the completion request ID', async () => {
+  const previous = g.fetch;
+  const ids: string[] = [];
+  try {
+    g.fetch = async (_url: string, init: RequestInit) => {
+      ids.push(JSON.parse(String(init.body)).requestId);
+      if (ids.length < 3) throw new TypeError('Connection closed');
+      return { ok: true, status: 200, json: async () => ({ changed: ['top'] }) };
+    };
+    reset();
+    await actions.setSessionComplete('top', true);
+    assert.equal(shown.length, 0);
+    await actions.setSessionComplete('top', true);
+    assert.equal(ids.length, 3);
+    assert.equal(ids[0], ids[1]);
+    assert.notEqual(ids[1], ids[2]);
+    assert.ok(shown[0]?.undo);
+  } finally {
+    g.fetch = previous;
+  }
 });
