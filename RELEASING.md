@@ -25,6 +25,10 @@ Every merge request runs the pipeline in [.gitlab-ci.yml](.gitlab-ci.yml):
 | `test` | `pnpm test` (the server's unit and integration tests) |
 | `build-ui` | the production build of the UI |
 
+When the entire merge request changes only the stable or beta version in
+`app/package.json`, the verification and optional packaging jobs exit before installing
+dependencies. On `main`, typecheck, tests and the UI build must pass before a release can publish.
+
 On a merge request `package-linux`, `package-windows`, `package-node-x64` and `package-node-arm64` are
 there to start by hand (the play button), to try a build before merging. Nothing is published from a
 merge request.

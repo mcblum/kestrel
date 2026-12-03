@@ -970,10 +970,10 @@ describe('a pull request the agent opened itself', () => {
         } else await tools.postReview({ verdict: 'approve', summary: 'Fixed.', earlier: [{ id: 'f1', status: 'fixed' }], findings: [] });
         turn.emit({ type: 'message', id: `r${turn.n}`, text: turn.n === 1 ? 'VERDICT: FIX FIRST' : 'VERDICT: NOTHING TO FIX', delta: '', done: true });
       };
-      const heldWhileAnswering: boolean[] = [];
+      const reviewActiveAtTurnStart: boolean[] = [];
       claude.script = (turn) => {
         if (turn.n === 1) return;
-        heldWhileAnswering.push(runtime.reviewUnderWay(session.id));
+        reviewActiveAtTurnStart.push(runtime.reviewUnderWay(session.id));
         turn.emit({ type: 'message', id: `a${turn.n}`, text: 'Guarded the division.', delta: '', done: true });
       };
       const answered = await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot']);
@@ -987,13 +987,13 @@ describe('a pull request the agent opened itself', () => {
       expect(autopilotRounds()).toEqual([]);
       release();
       await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
-      // The author's turn answering the findings came from the review, and did not take Autopilot back.
-      expect(heldWhileAnswering).toEqual([true]);
       expect((await workspace.autopilot(session.id))?.stopped).toBeUndefined();
 
       // Over, the author idle: Autopilot steps on what the request shows now, with its own first round.
       await quiet(() => autopilotRounds().length === 1, 'Autopilot’s first round');
       expect(autopilotRounds()[0]!.text).toMatch(/^Autopilot, round 1 of 3: #12/);
+      // The review held through the author's reply and had ended when Autopilot took over.
+      expect(reviewActiveAtTurnStart).toEqual([true, false]);
     });
 
     it('holds Merge on an approving review with an advisory finding until the user continues without fixes', async () => {
