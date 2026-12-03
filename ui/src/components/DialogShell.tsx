@@ -13,12 +13,13 @@ export interface DialogShellProps {
   busy: boolean;
   danger?: boolean;
   closeLabel?: string;
+  dismissOnBackdrop?: boolean;
   onClose: () => void;
   children: ReactNode;
   actions: ReactNode;
 }
 
-export function DialogShell({ icon, eyebrow, title, busy, danger, closeLabel = 'Cancel', onClose, children, actions }: DialogShellProps) {
+export function DialogShell({ icon, eyebrow, title, busy, danger, dismissOnBackdrop, closeLabel = 'Cancel', onClose, children, actions }: DialogShellProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -27,7 +28,7 @@ export function DialogShell({ icon, eyebrow, title, busy, danger, closeLabel = '
     dialog.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
   }, []);
   return createPortal(
-    <dialog ref={dialog} className={`kestrel pr-merge-dialog${danger ? ' worktree-danger' : ''}`} aria-labelledby={titleId} onClick={(e) => e.stopPropagation()} onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }}>
+    <dialog ref={dialog} closedby={dismissOnBackdrop && !busy ? 'any' : undefined} className={`kestrel pr-merge-dialog${danger ? ' worktree-danger' : ''}`} aria-labelledby={titleId} onClick={(e) => e.stopPropagation()} onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }}>
       <header className="pr-merge-header">
         <span className="pr-merge-emblem">{icon}</span>
         <div>

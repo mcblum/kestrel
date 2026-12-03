@@ -386,7 +386,7 @@
 .br-group details[open] .br-caret::before { transform: rotate(135deg); }
 .br-dismiss { position: absolute; inset: 16px clamp(14px, 3cqi, 24px) auto auto; }
 
-.kestrel .br-page:has(.br-daily) { row-gap: 12px; max-width: calc(var(--col-wide) + 2 * var(--pad)); }
+.kestrel .br-page:has(.br-daily) { max-width: calc(var(--col-wide) + 2 * var(--pad)); }
 .br-daily h2, .br-daily h3, .br-daily p { margin: 0; }
 .br-daily button { cursor: pointer; color: inherit; }
 .br-daily small, .br-position { font: 600 11px/1.4 ui-monospace, monospace; letter-spacing: .09em; }

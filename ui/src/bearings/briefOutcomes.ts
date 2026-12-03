@@ -1,17 +1,9 @@
-import { DAILY_STORY_TITLE_LIMIT } from '@kestrel/server/bearings-limits';
 import type { BearingsMomentRow, BearingsView } from '@kestrel/server/bearings-status';
 import { workPeriodBounds } from './liveView.ts';
 
 export function briefHeadline(row: BearingsMomentRow) {
   if (row.brief) return row.brief.headline;
   return row.objective === 'Code reviews' ? row.text : row.objective || row.title;
-}
-
-/** Older stories can have longer titles. Keep the abbreviation on the card alone. */
-export function cardTitle(title: string): string {
-  const characters = [...title];
-  return characters.length <= DAILY_STORY_TITLE_LIMIT ? title
-    : characters.slice(0, DAILY_STORY_TITLE_LIMIT - 1).join('').trimEnd() + '…';
 }
 
 const MAX_DAILY_STORIES = 5;

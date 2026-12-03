@@ -1,10 +1,8 @@
 import { useLayoutEffect, useRef, type ButtonHTMLAttributes } from 'react';
-import { cardTitle } from './briefOutcomes.ts';
 
 // Start at the design size. Only a heading that wraps beyond two lines needs a smaller font.
 export function StoryHeading({ title, buttonProps }: { title: string; buttonProps?: ButtonHTMLAttributes<HTMLButtonElement> }) {
   const ref = useRef<HTMLHeadingElement>(null);
-  const text = cardTitle(title);
   useLayoutEffect(() => {
     const heading = ref.current!;
     let lastWidth = -1;
@@ -32,6 +30,6 @@ export function StoryHeading({ title, buttonProps }: { title: string; buttonProp
     const observer = new ResizeObserver(fit);
     observer.observe(heading);
     return () => observer.disconnect();
-  }, [text]);
-  return <h3 ref={ref}>{buttonProps ? <button {...buttonProps}>{text}</button> : text}</h3>;
+  }, [title]);
+  return <h3 ref={ref}>{buttonProps ? <button {...buttonProps}>{title}</button> : title}</h3>;
 }

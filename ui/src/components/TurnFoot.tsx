@@ -80,7 +80,7 @@ export const TurnFoot = memo(function TurnFoot({ copyKey, markdown, startedAt, e
 
   return (
     <>
-      <div className="turn-foot">
+      <div className="turn-foot turn-finished">
         {timed && (
           <span className="turn-time" title={new Date(endedAt).toLocaleString()}>
             {durationText(endedAt - startedAt)} · {finishedText(endedAt, Date.now())}
@@ -103,10 +103,11 @@ export const TurnFoot = memo(function TurnFoot({ copyKey, markdown, startedAt, e
         {item && <ForkButton item={item} latest={turn.latest} />}
         {fork && pointId && <AsideStart sessionId={fork.sessionId} at={pointId} />}
         {where && (
-          <button type="button" className="followup-button" title={shown ? (open ? 'Hide followup' : 'Show followup') : 'Create followup from this reply'}
+          <button type="button" className="copy-button followup-button" title="followup"
+            aria-label={busy ? 'Creating followup…' : shown ? (open ? 'Hide followup' : 'Show followup') : 'Create followup from this reply'}
             aria-expanded={expanded} aria-controls={expanded ? cardId : undefined} disabled={busy}
             onClick={() => shown ? setOpen(!open) : void create()}>
-            <ListChecks size={15} aria-hidden /> {busy && !shown ? 'Creating followup…' : 'Followup'}
+            <ListChecks aria-hidden />
           </button>
         )}
       </div>

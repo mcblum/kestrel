@@ -71,3 +71,16 @@
 .kestrel .whats-new-earlier ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .kestrel .whats-new-earlier .link-button { font-size: 13px; padding: 0; text-align: left; }
 .kestrel .whats-new-earlier .link-button:hover { text-decoration: underline; }
+
+.kestrel [data-split-workspace] .whats-new-spotlight {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.kestrel [data-split-workspace] .whats-new-spotlight h2 {
+  font-size: 32px;
+  line-height: 1.12;
+  letter-spacing: -.03em;
+}
+@container (max-width: 560px) {
+  .kestrel [data-split-workspace] .whats-new-spotlight { grid-template-columns: minmax(0, 1fr); }
+  .kestrel [data-split-workspace] .whats-new-spotlight-picture { display: block; }
+}

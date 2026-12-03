@@ -69,15 +69,16 @@ const EntryRow = memo(function EntryRow({ entry, icon }: { entry: NotesEntry; ic
 });
 
 export function StructuredNotes({ layout }: { layout: Extract<NotesLayout, { kind: 'structured' }> }) {
+  const splitWorkspace = layout.spotlight?.picture?.src === 'images/split-workspace.svg';
   return (
-    <div className="whats-new-structured">
+    <div className="whats-new-structured" data-split-workspace={splitWorkspace || undefined}>
       {layout.spotlight && <SpotlightCard spotlight={layout.spotlight} />}
       {layout.also.length > 0 && (
         <section className="whats-new-section" aria-labelledby="whats-new-also">
           <h2 id="whats-new-also">Also in this release</h2>
           <ul className="whats-new-entries two-up">
             {layout.also.map((entry) => (
-              <EntryRow key={entry.title} entry={entry} icon />
+              <EntryRow key={entry.title} entry={entry} icon={!splitWorkspace} />
             ))}
           </ul>
         </section>

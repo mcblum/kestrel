@@ -93,7 +93,7 @@ export function DailyBrief({ view, brief: { date, stories, open }, showFollowup 
       </> : <p className="br-no-story">No outcomes recorded yesterday.</p>}
     </section>
     {expanded && <DialogShell icon={<Compass size={20} />} eyebrow="Yesterday" title={expanded.title}
-      busy={false} closeLabel="Close" onClose={() => setExpanded('')} actions={null}>
+      busy={false} dismissOnBackdrop closeLabel="Close" onClose={() => setExpanded('')} actions={null}>
       <ul className="br-day-outcomes">{expanded.outcomes.map(row =>
         <li key={row.id} className="br-feed br-individual">
           <MomentItem moment={row} open={(moment, newTab) => {
