@@ -6,7 +6,7 @@ import { earlierText, roundNumbered, shownReviewEnd, type RoundFindings } from '
 import { askToFixFindings } from '../asides.ts';
 import { OPEN_REVIEW, openReview, optionalReviewMark, reviewEndActions } from '../reviewLinks.ts';
 import { putAwayCard, useApp } from '../store.ts';
-import { wantsNewTab } from '../route.ts';
+import { opener } from '../route.ts';
 import { FindingActionRow, FindingCard } from './FindingCard.tsx';
 import { Markdown } from './Markdown.tsx';
 import '../styles/scrollbars.css';
@@ -20,7 +20,7 @@ interface Props {
 export function OpenReviewButton({ reviewerId, at, cardId }: { reviewerId: string; at?: string; cardId?: string }) {
   const viewer = useReviewLightbox();
   return (
-    <button type="button" className="link-button review-open" onClick={(e) => viewer && cardId && !wantsNewTab(e) ? viewer.open(cardId) : openReview(reviewerId, at, wantsNewTab(e))}>
+    <button type="button" className="link-button review-open" {...opener(newTab => viewer && cardId && !newTab ? viewer.open(cardId) : openReview(reviewerId, at, newTab), () => openReview(reviewerId, at))}>
       <ExternalLink aria-hidden /> {OPEN_REVIEW}
     </button>
   );

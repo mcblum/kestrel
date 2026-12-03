@@ -1,3 +1,4 @@
+import { destinationOf } from '../splitNavigation.ts';
 import { importedMark } from '@kestrel/server/imported-sessions';
 import { contextMenu } from '../menuState.ts';
 // The one table every session list uses: Session, Status, Updated (Project on lists that span
@@ -84,7 +85,7 @@ const Row = memo(function Row({ session, projects, origin, showProject, showStat
   };
   const imported = importedMark(session);
   return (
-    <div className={`trow${compact ? ' inbox-row' : ''}${depth > 0 ? ' nested' : ''}`} role="row" aria-level={depth > 0 ? depth + 1 : undefined} draggable onDragStart={onDragStart} onContextMenu={(event) => { if (isTypedText(event.target)) return; event.preventDefault(); openRowMenu('session', session.id, { x: event.clientX, y: event.clientY }); }} {...opener(open)}>
+    <div className={`trow${compact ? ' inbox-row' : ''}${depth > 0 ? ' nested' : ''}`} role="row" aria-level={depth > 0 ? depth + 1 : undefined} draggable onDragStart={onDragStart} onContextMenu={(event) => { if (isTypedText(event.target)) return; event.preventDefault(); openRowMenu('session', session.id, { x: event.clientX, y: event.clientY, open: destinationOf(event) }); }} {...opener(open)}>
       {branch && <span className="table-guides" aria-hidden>
         {branch.rails.map(level => <span className="table-rail" key={level} style={{ '--depth': level } as CSSProperties} />)}
         <span className={`table-branch${branch.last ? ' last' : ''}`} style={{ '--depth': depth } as CSSProperties} />

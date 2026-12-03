@@ -2,13 +2,18 @@
 // above its content. Hidden while Conversation is the only one. Arrow keys, Home and End move along
 // it; Delete or the cross closes a document (never Conversation). The state is sessionView.ts; a
 // tab's name follows the host (`documentTitle`): "PR #12" or "MR !12".
+import { useContext } from 'react';
+import { WorkspaceSideContext } from '../workspaceSide.ts';
+import { opener, openSession } from '../route.ts';
 import { X } from 'lucide-react';
 import type { HostTerms } from '@kestrel/server/host-terms';
 import { documentTitle } from '@kestrel/server/session-documents';
-import { closeSessionDocument, selectSessionDocument, type SessionDocuments } from '../sessionView.ts';
+import { chooseNewPullRequest } from '../newPullRequest.ts';
+import { openPullRequest, openSessionFile, closeSessionDocument, selectSessionDocument, type SessionDocuments } from '../sessionView.ts';
 
 export function SessionDocumentTabs({ sessionId, documents, terms }: { sessionId: string; documents: SessionDocuments; terms: HostTerms }) {
-  const focus = (id: string) => (document.getElementById(`${sessionId}-${id}-tab`) ?? document.getElementById(`${sessionId}-${id}-panel`))?.focus();
+  const side = useContext(WorkspaceSideContext);
+  const focus = (id: string) => (document.getElementById(`${side}-${sessionId}-${id}-tab`) ?? document.getElementById(`${side}-${sessionId}-${id}-panel`))?.focus();
   const close = (id: string) => {
     const index = documents.tabs.findIndex(t => t.id === id);
     closeSessionDocument(sessionId, id);
@@ -17,8 +22,14 @@ export function SessionDocumentTabs({ sessionId, documents, terms }: { sessionId
   if (documents.tabs.length === 1 && documents.tabs[0]?.kind === 'conversation') return null;
   return <div className="session-view-tabs" role="tablist" aria-label="Documents in this session">
     {documents.tabs.map((tab, index) => <div className="session-document-tab" key={tab.id}>
-      <button id={`${sessionId}-${tab.id}-tab`} role="tab" aria-selected={documents.activeId === tab.id} aria-controls={`${sessionId}-${tab.id}-panel`} tabIndex={documents.activeId === tab.id ? 0 : -1}
-        onClick={() => selectSessionDocument(sessionId, tab.id)} onKeyDown={e => {
+      <button id={`${side}-${sessionId}-${tab.id}-tab`} role="tab" aria-selected={documents.activeId === tab.id} aria-controls={`${side}-${sessionId}-${tab.id}-panel`} tabIndex={documents.activeId === tab.id ? 0 : -1}
+        {...opener(() => selectSessionDocument(sessionId, tab.id), () => {
+          openSession(sessionId);
+          if (tab.kind === 'file') openSessionFile(sessionId, tab.path);
+          else if (tab.kind === 'pull-request') openPullRequest(sessionId, { number: tab.number });
+          else if (tab.kind === 'new-pull-request') void chooseNewPullRequest(sessionId, tab.mode);
+          else selectSessionDocument(sessionId, tab.id);
+        })} onKeyDown={e => {
           if (e.key === 'Delete' && tab.kind !== 'conversation') { e.preventDefault(); close(tab.id); return; }
           if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
           e.preventDefault();

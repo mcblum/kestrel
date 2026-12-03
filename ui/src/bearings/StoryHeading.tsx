@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef, type MouseEventHandler } from 'react';
+import { useLayoutEffect, useRef, type ButtonHTMLAttributes } from 'react';
 import { cardTitle } from './briefOutcomes.ts';
 
 // Start at the design size. Only a heading that wraps beyond two lines needs a smaller font.
-export function StoryHeading({ title, onClick }: { title: string; onClick?: MouseEventHandler<HTMLButtonElement> }) {
+export function StoryHeading({ title, buttonProps }: { title: string; buttonProps?: ButtonHTMLAttributes<HTMLButtonElement> }) {
   const ref = useRef<HTMLHeadingElement>(null);
   const text = cardTitle(title);
   useLayoutEffect(() => {
@@ -33,5 +33,5 @@ export function StoryHeading({ title, onClick }: { title: string; onClick?: Mous
     observer.observe(heading);
     return () => observer.disconnect();
   }, [text]);
-  return <h3 ref={ref}>{onClick ? <button onClick={onClick}>{text}</button> : text}</h3>;
+  return <h3 ref={ref}>{buttonProps ? <button {...buttonProps}>{text}</button> : text}</h3>;
 }

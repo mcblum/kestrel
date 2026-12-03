@@ -1,3 +1,4 @@
+import { localOpener, showLocal } from '../route.ts';
 // A project page's local tabs, Sessions · Instructions · Files · Settings: quiet underlined labels under the header,
 // sections of this one project (not workspace tabs). Switching changes the path of the workspace tab
 // in front and never opens another one; arrow keys, Home and End move between them. Each tab is left
@@ -5,7 +6,6 @@
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { rememberScroll, scrollFor, tabForKey, type ScrollMemory } from '@kestrel/server/local-tabs';
 import { PROJECT_TABS, projectTab, type ProjectTab } from '@kestrel/server/routes';
-import { showLocal } from '../route.ts';
 
 const TABS: readonly ProjectTab[] = PROJECT_TABS;
 /** A project only another computer of the account has: its sessions, and its instructions and files as published there (no settings here). */
@@ -62,7 +62,7 @@ export function ProjectTabs({ projectId, tab, tabs = TABS }: { projectId: string
           aria-controls={panelId(projectId, t)}
           tabIndex={t === tab ? 0 : -1}
           className={`local-tab${t === tab ? ' selected' : ''}`}
-          onClick={() => go(t)}
+          {...localOpener(projectTab(projectId, t))}
         >
           {LABEL[t]}
         </button>

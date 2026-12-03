@@ -1,3 +1,4 @@
+import { opener, openView } from '../route.ts';
 // "Restart to update · Kestrel <ver> is ready": a small toast at the foot of the sidebar, directly
 // above Settings, as Shrike and Vireo show theirs. Shown once the packaged app has downloaded an
 // update (app/updater.mjs). It never restarts by itself, and Restart waits while a session on this
@@ -10,7 +11,6 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { RefreshCw, Sparkles, X } from 'lucide-react';
 import { workingHere } from '@kestrel/server/quit-check';
 import { releaseOf } from '@kestrel/server/whats-new';
-import { openView } from '../route.ts';
 import type { UpdateState } from '../store.ts';
 import { useApp } from '../store.ts';
 import { useTabs } from '../tabsStore.ts';
@@ -76,7 +76,7 @@ export function UpdateNotice({ floating = false }: { floating?: boolean }) {
         </span>
       </button>
       {hasNotes && (
-        <button type="button" className="update-dismiss" aria-label="What’s new" title={`What’s new in Kestrel ${notesRelease}`} onClick={() => openView({ kind: 'whats-new', release: notesRelease! })}>
+        <button type="button" className="update-dismiss" aria-label="What’s new" title={`What’s new in Kestrel ${notesRelease}`} {...opener(newTab => openView({ kind: 'whats-new', release: notesRelease! }, newTab))}>
           <Sparkles aria-hidden />
         </button>
       )}

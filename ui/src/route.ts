@@ -1,5 +1,6 @@
 // Where each tab is. A page tab stores its route as a path (`#/project/x`), so it survives a
 // reload and two tabs can show two pages. The page shown is the one in the tab in front.
+import { captureDestination, splitGesture } from './splitNavigation.ts';
 import type { MouseEvent } from 'react';
 import { OVERVIEW_PATH, type Tab } from '@kestrel/server/tabs';
 import { tabActions, tabsView, type TabsView } from './tabsStore.ts';
@@ -62,7 +63,7 @@ export const showLocal = (view: View) => tabActions.showInPlace(pathFor(view));
 export const wantsNewTab = (event: Pick<MouseEvent, 'shiftKey' | 'metaKey' | 'ctrlKey'>) => event.shiftKey || event.metaKey || event.ctrlKey;
 
 /** Click handlers for anything that navigates: a plain click opens here; shift, Cmd or a middle click in a new tab. */
-export function opener(open: (newTab: boolean) => void) {
+export function actionClick(open: (newTab: boolean) => void) {
   return {
     onClick: (event: MouseEvent) => open(wantsNewTab(event)),
     onAuxClick: (event: MouseEvent) => {
@@ -72,3 +73,20 @@ export function opener(open: (newTab: boolean) => void) {
     },
   };
 }
+
+/** Workspace navigation also offers the same destination in the opposite pane. */
+export function opener(open: (newTab: boolean) => void, split = open) {
+  return {
+    ...actionClick(open),
+    onContextMenuCapture: (event: MouseEvent) => captureDestination(event, split),
+    onClick: (event: MouseEvent) => {
+      if (!splitGesture(event)) return open(wantsNewTab(event));
+      event.preventDefault();
+      event.stopPropagation();
+      tabActions.openInSplit(split);
+    },
+  };
+}
+
+/** A local page tab keeps its identity in place, and opens its exact route when split. */
+export const localOpener = (view: View) => opener(newTab => newTab ? openView(view, true) : showLocal(view), () => openView(view));

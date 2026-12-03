@@ -1,3 +1,4 @@
+import { opener, openView } from '../route.ts';
 // Settings → Code reviews (0.0.23; before that, Settings → Git → Review requests) (server: shared/review-settings.ts, review-settings/api.ts): what
 // Kestrel does with the requests you were asked to review, and in which projects a review may
 // start on its own. With a `projectId` it is the same list seen from that project's Settings tab:
@@ -10,7 +11,6 @@ import { PERMISSION_LEVELS, permissionHint, type PermissionLevel } from '@kestre
 import { REVIEW_PERMISSIONS } from '@kestrel/server/review-requests';
 import { AFTER_APPROVAL, AFTER_APPROVAL_LABEL, type AfterApproval } from '@kestrel/server/archive-approved';
 import { useResource } from '../data/resources.ts';
-import { openView } from '../route.ts';
 import { asReviewSettings as asSettings, REVIEW_SETTINGS_PATH, saveReviewSettings as save } from '../reviewSettings.ts';
 import { OLDER_SERVER, RESTART_REASON } from '../store.ts';
 import { SettingSection } from './SettingHelp.tsx';
@@ -164,7 +164,7 @@ function ProjectControls({ settings, projectId }: { settings: ReviewSettings; pr
     return (
       <p className="settings-help">
         Reviews do not start on their own: Review requests is set to "{REVIEW_MODE_LABEL[settings.mode]}".{' '}
-        <button type="button" className="link-button" onClick={() => openView({ kind: 'settings', section: 'code-reviews' })}>
+        <button type="button" className="link-button" {...opener(newTab => openView({ kind: 'settings', section: 'code-reviews' }, newTab))}>
           Change it in Settings → Code reviews
         </button>
       </p>

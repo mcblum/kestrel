@@ -2,7 +2,8 @@
 // or discarding every draft on it (unsaved.ts). Disabled until something changes (Matt,
 // 2026-11-20). A screen whose settings save as they are changed has no drafts, and so no bar. Also
 // the warning shown when the user leaves a screen with changes not saved.
-import { useLayoutEffect, useState } from 'react';
+import { WorkspaceSideContext } from '../workspaceSide.ts';
+import { useContext, useLayoutEffect, useState } from 'react';
 import { Save } from 'lucide-react';
 import { discardDrafts, leave, saveDrafts, useDrafts } from '../unsaved.ts';
 import { DialogShell } from './DialogShell.tsx';
@@ -10,23 +11,24 @@ import '../styles/save-bar.css';
 
 /** `watch`: what decides which editors are shown (a page's section), so the bar looks again when it changes. */
 export function SaveBar({ watch, sticky = false }: { watch?: string; sticky?: boolean }) {
+  const side = useContext(WorkspaceSideContext);
   const { drafts } = useDrafts();
   const [saving, setSaving] = useState(false);
   // Editors in a section that is not shown stay on the page; only the ones in view count.
   const [shown, setShown] = useState(0);
-  useLayoutEffect(() => setShown(drafts.filter((d) => d.anchor.current?.offsetParent != null).length), [drafts, watch]);
+  useLayoutEffect(() => setShown(drafts.filter((d) => d.side === side && d.anchor.current?.offsetParent != null).length), [drafts, watch, side]);
   if (shown === 0) return null;
-  const visible = drafts.filter((d) => d.anchor.current?.offsetParent != null);
+  const visible = drafts.filter((d) => d.side === side && d.anchor.current?.offsetParent != null);
   const changed = visible.some((d) => d.changed);
   const blocked = visible.some((d) => d.changed && d.blocked);
   const problem = visible.find((d) => d.changed && d.problem !== null)?.problem ?? null;
   return (
     <footer className={`save-bar${sticky ? ' sticky' : ''}`} aria-label="Save changes">
       <span className={`save-bar-status${problem ? ' problem' : ''}`} role={problem ? 'alert' : 'status'}>{problem ?? (changed ? 'You have changes that are not saved.' : 'No changes to save.')}</span>
-      <button type="button" className="secondary-button" disabled={!changed || saving} onClick={discardDrafts}>Discard</button>
+      <button type="button" className="secondary-button" disabled={!changed || saving} onClick={() => discardDrafts(side)}>Discard</button>
       <button type="button" className="primary-button" disabled={!changed || blocked || problem !== null || saving} onClick={async () => {
         setSaving(true);
-        try { await saveDrafts(); } finally { setSaving(false); }
+        try { await saveDrafts(side); } finally { setSaving(false); }
       }}>{saving ? 'Saving…' : 'Save changes'}</button>
     </footer>
   );
@@ -34,10 +36,10 @@ export function SaveBar({ watch, sticky = false }: { watch?: string; sticky?: bo
 
 /** Asked once, at the app's root, whenever the user leaves a screen with a changed draft. */
 export function UnsavedDialog() {
-  const { drafts, leaving } = useDrafts();
+  const { drafts, leaving, scope } = useDrafts();
   const [busy, setBusy] = useState(false);
   if (!leaving) return null;
-  const changed = drafts.filter((d) => d.changed);
+  const changed = drafts.filter(d => d.changed && (scope === 'all' || d.side === scope));
   const what = [...new Set(changed.map((d) => d.what))].join(' and ');
   const problem = changed.find((d) => d.problem !== null)?.problem ?? null;
   const blocked = changed.some((d) => d.blocked);

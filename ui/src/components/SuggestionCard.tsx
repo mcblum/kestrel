@@ -1,3 +1,4 @@
+import { opener, openSession } from '../route.ts';
 // Optional actions the agent dropped in (shared/suggestions.ts). The open one is a small card at the
 // foot of the conversation, just above the message box, in the same stack as queued messages: its
 // title, the reason in quiet text, and its buttons (the primary first). The small x is the kind's
@@ -22,7 +23,6 @@ import { useApp, useCardSubmission } from '../store.ts';
 import { withTyped } from '@kestrel/server/tag-match';
 import { useKnownTags } from './SessionTags.tsx';
 import { SuggestionPicks } from './SuggestionPicks.tsx';
-import { openSession } from '../route.ts';
 import { Markdown } from './Markdown.tsx';
 import { suggestionActions } from '../suggestionsApi.ts';
 import { menuOpenFrom } from './controls/anchor.ts';
@@ -183,7 +183,7 @@ export const SuggestionLine = memo(function SuggestionLine({ sessionId, suggesti
       {suggestion.working ? <span className="working-pulse" aria-hidden /> : <Lightbulb aria-hidden />}
       <span>{suggestion.line}</span>
       {suggestion.opens && (
-        <button type="button" className="suggestion-undo" onClick={(e) => openSession(suggestion.opens!, e.metaKey || e.ctrlKey)}>
+        <button type="button" className="suggestion-undo" {...opener(newTab => openSession(suggestion.opens!, newTab))}>
           Open it
         </button>
       )}

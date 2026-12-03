@@ -1,3 +1,4 @@
+import { opener, openView } from '../route.ts';
 // A fenced (or indented) code block in agent text, its code coloured by its language
 // (highlight/HighlightedCode.tsx), with Copy and, for a shell block in a session, Run. The buttons
 // sit on a slim row above the code, so they never cover it and are not part of a selection of it.
@@ -12,7 +13,6 @@ import { paneThere } from '@kestrel/server/machines';
 import { useMachineName } from '../machines.ts';
 import { actions, useApp } from '../store.ts';
 import { CopyButton } from './CopyButton.tsx';
-import { openView } from '../route.ts';
 import { HighlightedCode } from '../highlight/HighlightedCode.tsx';
 
 /** The part of a hast node read here. */
@@ -67,7 +67,7 @@ export function codeBlockFor(sessionId: string | undefined, messageId?: string) 
 /** Opens the block in a tab of its own: a new tab, so the conversation stays where it is. */
 function OpenButton({ source }: { source: CodeSource & { at: number } }) {
   return (
-    <button type="button" className="copy-button" aria-label="Open code in a tab" title="Open in a tab" onClick={() => openView({ kind: 'code', ...source }, true)}>
+    <button type="button" className="copy-button" aria-label="Open code in a tab" title="Open in a tab" {...opener(() => openView({ kind: 'code', ...source }, true), () => openView({ kind: 'code', ...source }))}>
       <SquareArrowOutUpRight aria-hidden />
     </button>
   );

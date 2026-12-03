@@ -1,3 +1,5 @@
+import { localOpener, openSession, openView, opener } from '../route.ts';
+import { destinationOf } from '../splitNavigation.ts';
 // Tickets: the open tickets assigned to the user in the trackers Kestrel can ask, as the server pushes
 // them (`tickets`), built as the Code reviews page is and sharing its parts. The ones in the user's
 // current sprint come first under the sprint's name, then the rest (`ticketOrder`, the one order).
@@ -11,7 +13,6 @@ import { splitStarted } from '@kestrel/server/review-filter';
 import { agoText } from '@kestrel/server/when';
 import { statusText } from '../labels.ts';
 import { useRowDot } from '../components/useRowDot.ts';
-import { openSession, openView, opener, showLocal } from '../route.ts';
 import { actions, useApp } from '../store.ts';
 import { useMinuteNow } from '../useNow.ts';
 import { ticketLeadIn, workTicket } from '../tickets.ts';
@@ -53,7 +54,7 @@ const TicketRow = memo(function TicketRow({ ticket, dismissed, underWay = false 
       onContextMenu={(event) => {
         if (isTypedText(event.target)) return;
         event.preventDefault();
-        openRowMenu('ticket', ticket.key, { x: event.clientX, y: event.clientY });
+        openRowMenu('ticket', ticket.key, { x: event.clientX, y: event.clientY, open: destinationOf(event) });
       }}
     >
       <span className="inbox-indicator">
@@ -95,7 +96,7 @@ const ClosedRow = memo(function ClosedRow({ ticket }: { ticket: ClosedTicket }) 
       onContextMenu={(event) => {
         if (isTypedText(event.target)) return;
         event.preventDefault();
-        openRowMenu('ticket', ticket.key, { x: event.clientX, y: event.clientY });
+        openRowMenu('ticket', ticket.key, { x: event.clientX, y: event.clientY, open: destinationOf(event) });
       }}
     >
       <span className="inbox-indicator"><CircleCheck aria-hidden /></span>
@@ -229,7 +230,7 @@ function TicketsList({ which }: { which: TicketList }) {
   }, [list, view.unread, which]);
   const [refreshing, setRefreshing] = useState(false);
   const chip = (label: string, count: number, on: boolean, filter?: 'dismissed' | 'done' | 'closed') => (
-    <button type="button" className={`chip${on ? ' selected' : ''}`} aria-pressed={on} onClick={() => showLocal(filter ? { kind: 'tickets', filter } : { kind: 'tickets' })}>
+    <button type="button" className={`chip${on ? ' selected' : ''}`} aria-pressed={on} {...localOpener(filter ? { kind: 'tickets', filter } : { kind: 'tickets' })}>
       {label} <span className="chip-count">{count}</span>
     </button>
   );

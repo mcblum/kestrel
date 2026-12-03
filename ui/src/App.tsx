@@ -1,7 +1,9 @@
+import { openDestinationMenu } from './splitNavigation.ts';
 import { UnsavedDialog } from './components/SaveBar.tsx';
 import { FOLLOWUP_WIDTH, SIDEBAR_WIDTH } from '@kestrel/server/sidebar';
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
-import { X } from 'lucide-react';
+import { paneTabs, sideOf, type WorkspaceSide } from '@kestrel/server/tabs';
+import { WorkspaceSideContext, WorkspaceViewContext } from './workspaceSide.ts';
 import { BrowserLayer } from './components/BrowserLayer.tsx';
 import { LaunchScreen, useLaunchPhase } from './components/LaunchScreen.tsx';
 import { ContextMenuHost } from './components/ContextMenu.tsx';
@@ -32,7 +34,7 @@ import { setSidebarFloating, useSidebarFloating, useSidebarMode } from './sideba
 import { actions, useApp } from './store.ts';
 import { prefetchCapabilities } from './components/controls/useCapabilities.ts';
 import { useAgentStatus } from './components/useAgents.ts';
-import { activeTab, tabActions, useTabs } from './tabsStore.ts';
+import { workspaceViews, activeTab, tabActions, useTabs } from './tabsStore.ts';
 import { PinnedFollowup, usePinnedFollowup } from './followups/PinnedFollowup.tsx';
 import './followups/followups.css';
 // Opens What's new after an update, once the restored tabs are known (whatsNew.ts).
@@ -54,6 +56,7 @@ export function App() {
   const sidebarHidden = sidebarMode === 'hidden';
   const floatOpen = useSidebarFloating() && sidebarMode === 'rail';
   const fullScreen = useFullScreen();
+  const state = useTabs(v => v.state);
   const pinned = usePinnedFollowup();
   const followupWidth = useTabs((v) => v.sidebar.followupWidth ?? FOLLOWUP_WIDTH.initial);
   const tab = useTabs(activeTab);
@@ -135,24 +138,34 @@ export function App() {
   }
 
   return (
-    <div className={`kestrel${route ? '' : ' session-open'}${window.kestrelShell?.platform === 'darwin' ? ' mac-chrome' : ''}${fullScreen ? ' full-screen' : ''}${sidebarHidden ? ' sidebar-hidden' : ''}${sidebarMode === 'rail' ? ' sidebar-rail' : ''}`} style={{ '--rail-width': `${RAIL_WIDTH}px` } as CSSProperties}>
+    <div onContextMenu={event => { if (!event.defaultPrevented) openDestinationMenu(event); }} className={`kestrel${route ? '' : ' session-open'}${window.kestrelShell?.platform === 'darwin' ? ' mac-chrome' : ''}${fullScreen ? ' full-screen' : ''}${sidebarHidden ? ' sidebar-hidden' : ''}${sidebarMode === 'rail' ? ' sidebar-rail' : ''}`} style={{ '--rail-width': `${RAIL_WIDTH}px` } as CSSProperties}>
       <div className="studio-shell" style={{ gridTemplateColumns: `${sidebarHidden ? '' : `${sidebarMode === 'rail' ? RAIL_WIDTH : sidebarWidth}px `}minmax(0, 1fr)${pinned ? ` ${followupWidth}px` : ''}` }}>
         {sidebarMode === 'full' && <Sidebar route={route} activeId={activeId} onSwitch={() => setSwitcher(true)} />}
         {sidebarMode === 'rail' && <SidebarRail route={route} activeId={activeId} onSwitch={() => setSwitcher(true)} />}
         <main className="studio-main">
-          <TabStrip />
-          {/* Another computer asks for set-up values: answered here, whatever is open, within its two minutes. */}
           <ValueRequestCards />
-          {/* A device asks to join the account: its card floats over whatever is open (issue 72). */}
           <JoinRequestOverlay route={route} />
-          <div className="tab-body">
-            {tab.kind === 'session' ? (
-              <SessionWorkspace key={tab.id} id={tab.sessionId} />
-            ) : tab.kind === 'new' ? (
-              <NewSessionTab key={tab.id} tab={tab} />
-            ) : (
-              route && <WorkspacePage view={route.view} />
-            )}
+          <div className="workspace-panes" data-split={!!state.split}>
+            {((state.split ? ['left', 'right'] : ['left']) as WorkspaceSide[]).map(side => {
+              const group = paneTabs(state, side);
+              const selected = group.tabs.find(t => t.id === group.activeId)!;
+              const page = tabRoute(selected);
+              const focus = () => tabActions.focusPane(side);
+              return <WorkspaceSideContext.Provider key={workspaceViews.pane(side)} value={side}>
+                <WorkspaceViewContext.Provider value={workspaceViews.tab(selected.id, side)}>
+                  <section className="workspace-pane" data-workspace-side={side} data-focused={sideOf(state) === side}
+                    tabIndex={-1} aria-label={state.split ? `${side} workspace${sideOf(state) === side ? ' (active)' : ''}` : 'Workspace'}
+                    onPointerDownCapture={focus} onFocusCapture={focus} onClickCapture={focus}>
+                    <TabStrip group={group} side={side} split={!!state.split} total={state.tabs.length} />
+                    <div className="tab-body">
+                      {selected.kind === 'session' ? <SessionWorkspace key={selected.id} id={selected.sessionId} />
+                        : selected.kind === 'new' ? <NewSessionTab key={selected.id} tab={selected} />
+                        : page && <WorkspacePage key={selected.id} view={page.view} />}
+                    </div>
+                  </section>
+                </WorkspaceViewContext.Provider>
+              </WorkspaceSideContext.Provider>;
+            })}
           </div>
         </main>
         {/* The pinned followup: a column of its own beside every page and session, until × closes it (followups/). */}

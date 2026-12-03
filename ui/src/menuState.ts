@@ -4,6 +4,7 @@ import type { MenuItem } from '@kestrel/server/menu';
 import { pointRect, type Rect } from '@kestrel/server/popup-place';
 
 export interface MenuOptions {
+  onSplit?: () => void;
   /**
    * Picks go here instead of to the app's menu actions (commands.ts): for a menu that changes
    * something local, such as the controls under the message box. Gets the picked item.

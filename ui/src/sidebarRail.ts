@@ -4,7 +4,7 @@
 // tabsStore. The toggle button, ⌘B and the menu all go through `toggleSidebarOrFloat`.
 import { useSyncExternalStore } from 'react';
 import { SIDEBAR_WIDTH } from '@kestrel/server/sidebar';
-import { panesMinWidth, sidebarMode, type SidebarMode } from '@kestrel/server/sidebar-mode';
+import { MAIN_AREA_MIN, panesMinWidth, sidebarMode, type SidebarMode } from '@kestrel/server/sidebar-mode';
 import type { OpenPanes } from '@kestrel/server/pane-layout';
 import { tabActions, tabsView, useTabs } from './tabsStore.ts';
 
@@ -22,10 +22,13 @@ const subscribe = (l: () => void) => (listeners.add(l), () => listeners.delete(l
 
 const panesWidth = (s: RailState) => Math.max(0, ...s.panes.values());
 
+// The two equal workspaces must each fit the wider set of open panels.
+const requiredWidth = (panels: number, split: boolean) => split ? MAIN_AREA_MIN + 2 * panels + 1 : panels;
+
 /** The mode for the state given and the sidebar prefs as they are now. */
 function modeOf(s: RailState): SidebarMode {
   const { width, hidden } = tabsView().sidebar;
-  return sidebarMode({ windowWidth: s.windowWidth, sidebarWidth: width ?? SIDEBAR_WIDTH.initial, hidden: hidden === true, panesWidth: panesWidth(s) });
+  return sidebarMode({ windowWidth: s.windowWidth, sidebarWidth: width ?? SIDEBAR_WIDTH.initial, hidden: hidden === true, panesWidth: requiredWidth(panesWidth(s), !!tabsView().state.split) });
 }
 
 function set(patch: Partial<RailState>) {
@@ -50,10 +53,11 @@ export function reportPanes(scopeKey: string, open: OpenPanes | null): void {
 /** Full, rail or hidden, for the window as it is now. */
 export function useSidebarMode(): SidebarMode {
   const width = useTabs((v) => v.sidebar.width ?? SIDEBAR_WIDTH.initial);
+  const split = useTabs(v => !!v.state.split);
   const hidden = useTabs((v) => v.sidebar.hidden === true);
   const windowWidth = useSyncExternalStore(subscribe, () => state.windowWidth);
   const panes = useSyncExternalStore(subscribe, () => panesWidth(state));
-  return sidebarMode({ windowWidth, sidebarWidth: width, hidden, panesWidth: panes });
+  return sidebarMode({ windowWidth, sidebarWidth: width, hidden, panesWidth: requiredWidth(panes, split) });
 }
 
 /** Whether the full sidebar is floating open over the content. */

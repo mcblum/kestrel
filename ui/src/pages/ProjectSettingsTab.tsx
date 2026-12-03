@@ -15,7 +15,7 @@ import { ProjectScriptsSetting } from '../components/ProjectScriptsSetting.tsx';
 import { ProjectSetup } from '../components/ProjectSetup.tsx';
 import { StartBaseSetting } from '../components/StartBaseSetting.tsx';
 import { ConnectKeepOffSwitch } from '../components/ConnectHeldSetting.tsx';
-import { openView, showLocal } from '../route.ts';
+import { openView } from '../route.ts';
 import { projectSettings } from '@kestrel/server/routes';
 import { SettingsLayout, type SettingsItem } from '../components/SettingsLayout.tsx';
 
@@ -69,7 +69,7 @@ export function ProjectSettingsTab({ project, section }: { project: Project; sec
   ];
   return (
     <div className="project-settings">
-      <SettingsLayout label="Project settings sections" sections={sections} active={section ?? 'general'} onSelect={(next) => showLocal(projectSettings(project.id, next))} />
+      <SettingsLayout label="Project settings sections" sections={sections} active={section ?? 'general'} viewFor={next => projectSettings(project.id, next)} />
       <SaveBar watch={section ?? 'general'} sticky />
     </div>
   );

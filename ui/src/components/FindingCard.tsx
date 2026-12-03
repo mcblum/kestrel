@@ -13,7 +13,7 @@ import { actOnFinding, useAsideHost } from '../asides.ts';
 import { useApp } from '../store.ts';
 import { AsideStart } from './AsideStart.tsx';
 import { openReview } from '../reviewLinks.ts';
-import { wantsNewTab } from '../route.ts';
+import { opener } from '../route.ts';
 import { Markdown } from './Markdown.tsx';
 import { ReviewCommentCode } from './ReviewCommentCode.tsx';
 
@@ -182,7 +182,7 @@ export function FindingActionRow(props: Props & { onEdit?: () => void }) {
     <div className="finding-foot">
       {asideHere && !props.readOnly && <AsideStart sessionId={sessionId} at={cardId} asideKey={findingAsideKey(cardId, finding.id)} subject={findingSubject(finding, number)} label={props.actionsInFooter ? 'Start sidebar' : START_FINDING_ASIDE} />}
       {props.review && (
-        <button type="button" className="link-button finding-open-review" onClick={(e) => props.review!.onExpand && !wantsNewTab(e) ? props.review!.onExpand() : openReview(props.review!.reviewerId, props.review!.at, wantsNewTab(e))}>
+        <button type="button" className="link-button finding-open-review" {...opener(newTab => props.review!.onExpand && !newTab ? props.review!.onExpand() : openReview(props.review!.reviewerId, props.review!.at, newTab), () => openReview(props.review!.reviewerId, props.review!.at))}>
           {props.actionsInFooter ? <>Open review <ExternalLink aria-hidden /></> : (
             <><ExternalLink aria-hidden /> {props.review.onExpand ? 'Open the review' : 'Open in the review'}</>
           )}

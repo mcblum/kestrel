@@ -3,7 +3,9 @@
 // them together (components/SaveBar.tsx). Leaving a screen with a changed draft asks first
 // (`guardLeave`, used by every way a tab's page changes, tabsStore.ts). Not server data: only what
 // the user has typed and not saved yet, held by the editor that owns it.
-import { useEffect, useId, useRef, useSyncExternalStore, type RefObject } from 'react';
+import type { WorkspaceSide } from '@kestrel/server/tabs';
+import { WorkspaceSideContext } from './workspaceSide.ts';
+import { useContext, useEffect, useId, useRef, useSyncExternalStore, type RefObject } from 'react';
 
 export interface Draft {
   /** What it is, for the leave warning: "Models & roles". */
@@ -19,38 +21,43 @@ export interface Draft {
   discard: () => void;
 }
 
+type DraftScope = WorkspaceSide | 'all';
+
 interface Entry extends Draft {
+  side: WorkspaceSide;
   /** An element inside the editor: a draft in a section that is not shown does not count for the bar. */
   anchor: RefObject<HTMLElement | null>;
 }
 
 export interface DraftsView {
   drafts: readonly Entry[];
+  scope: DraftScope;
   /** The way out that is waiting on the user's answer; null when nobody is leaving. */
   leaving: (() => void) | null;
 }
 
-let view: DraftsView = { drafts: [], leaving: null };
+let view: DraftsView = { drafts: [], scope: 'all', leaving: null };
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
 const emit = (next: Partial<DraftsView> = {}): void => {
-  view = { drafts: [...entries.values()], leaving: view.leaving, ...next };
+  view = { scope: view.scope, drafts: [...entries.values()], leaving: view.leaving, ...next };
   for (const listener of listeners) listener();
 };
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
 
 export const useDrafts = (): DraftsView => useSyncExternalStore(subscribe, () => view);
-const changedDrafts = (): Entry[] => [...entries.values()].filter((d) => d.changed);
+const changedDrafts = (scope: DraftScope = 'all'): Entry[] => [...entries.values()].filter(d => d.changed && (scope === 'all' || scope === d.side));
 
 /** Register an editor's draft while it is on the page. The returned ref goes on an element inside the editor. */
 export function useDraft(draft: Draft): RefObject<HTMLSpanElement | null> {
+  const side = useContext(WorkspaceSideContext);
   const key = useId();
   const anchor = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const before = entries.get(key);
-    entries.set(key, { ...draft, anchor });
+    entries.set(key, { ...draft, side, anchor });
     // The functions are new each render; only what the bar draws is news.
-    if (!before || before.changed !== draft.changed || before.problem !== draft.problem || before.blocked !== draft.blocked || before.what !== draft.what) emit();
+    if (!before || before.side !== side || before.changed !== draft.changed || before.problem !== draft.problem || before.blocked !== draft.blocked || before.what !== draft.what) emit();
   });
   useEffect(() => () => {
     entries.delete(key);
@@ -60,21 +67,21 @@ export function useDraft(draft: Draft): RefObject<HTMLSpanElement | null> {
 }
 
 /** Save every changed draft. False when one could not be saved (it has a problem, or the server refused). */
-export async function saveDrafts(): Promise<boolean> {
-  for (const draft of changedDrafts()) {
+export async function saveDrafts(scope: DraftScope): Promise<boolean> {
+  for (const draft of changedDrafts(scope)) {
     if (draft.blocked || draft.problem !== null || !(await draft.save())) return false;
   }
   return true;
 }
 
-export function discardDrafts(): void {
-  for (const draft of changedDrafts()) draft.discard();
+export function discardDrafts(scope: DraftScope): void {
+  for (const draft of changedDrafts(scope)) draft.discard();
 }
 
 /** Do `go`, which takes the user off the page in front: at once when nothing is unsaved, else after they answer. */
-export function guardLeave(go: () => void): void {
-  if (changedDrafts().length === 0) return go();
-  emit({ leaving: go });
+export function guardLeave(go: () => void, scope: DraftScope): void {
+  if (changedDrafts(scope).length === 0) return go();
+  emit({ leaving: go, scope });
 }
 
 /** The user's answer to the leave warning. */
@@ -82,16 +89,16 @@ export const leave = {
   stay: (): void => emit({ leaving: null }),
   discard(): void {
     const go = view.leaving;
-    discardDrafts();
+    discardDrafts(view.scope);
     // The drafts are still registered until their editors re-render; they must not stop this way out.
-    for (const entry of entries.values()) entry.changed = false;
+    for (const entry of changedDrafts(view.scope)) entry.changed = false;
     emit({ leaving: null });
     go?.();
   },
   async save(): Promise<void> {
     const go = view.leaving;
-    const saved = await saveDrafts();
-    if (saved) for (const entry of entries.values()) entry.changed = false;
+    const saved = await saveDrafts(view.scope);
+    if (saved) for (const entry of changedDrafts(view.scope)) entry.changed = false;
     emit({ leaving: null });
     if (saved) go?.();
   },

@@ -1,3 +1,4 @@
+import { destinationOf } from '../splitNavigation.ts';
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CircleCheck, CircleHelp, Folder } from 'lucide-react';
 import type { SessionView, TreeNode, WorkspaceState } from '@kestrel/server/model';
@@ -162,7 +163,7 @@ export function SessionCanvas({ sessions, workspace, needs }: {
         onContextMenu={event => {
           event.preventDefault();
           const workstream = ledWorkstream.get(s.id);
-          openRowMenu(workstream ? 'workstream' : 'session', workstream ?? s.id, { x: event.clientX, y: event.clientY });
+          openRowMenu(workstream ? 'workstream' : 'session', workstream ?? s.id, { x: event.clientX, y: event.clientY, open: destinationOf(event) });
         }}>
         <span className="canvas-meta"><Folder size={12}/><span className="canvas-project">{projectName(s, workspace.projects)}</span><time title={treeActivity === undefined ? 'Session activity' : 'Latest activity in this tree'}>{latest ? 'Most recent · ' : ''}{age(treeActivity ?? activityAt(s), now)}</time></span>
         <strong title={size === 'comfortable' ? s.title : undefined}>{s.title}</strong>

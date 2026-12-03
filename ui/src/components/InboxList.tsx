@@ -1,6 +1,6 @@
 import { useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Ellipsis, Github, Gitlab, Play, Search, Ticket } from 'lucide-react';
-import { opener } from '../route.ts';
+import { actionClick } from '../route.ts';
 
 export function InboxSearch({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   return (
@@ -41,7 +41,7 @@ export function InboxStartButton({ label, reference, onStart }: { label: string;
       aria-label={name}
       title={name}
       disabled={pending}
-      {...opener(async (newTab) => {
+      {...actionClick(async (newTab) => {
         if (starting.current) return;
         starting.current = true;
         setPending(true);

@@ -1,7 +1,9 @@
 import { ReviewLightbox } from './ReviewLightbox.tsx';
 import { ReviewLightboxContext } from '../reviewLightbox.ts';
 import { useWorkingTree } from '../workingTree.ts';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { WorkspaceSideContext } from '../workspaceSide.ts';
+import { sideOf } from '@kestrel/server/tabs';
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { sessionFolder } from '../sessionFolder.ts';
 import { CommandsPane } from './CommandsPane.tsx';
 import { Changes } from './Changes.tsx';
@@ -74,6 +76,13 @@ const NO_TREE = { id: '', title: '', worktreePath: null, branch: null, worktreeD
  * (remote-actions.ts).
  */
 export function SessionWorkspace({ id }: { id: string }) {
+  const side = useContext(WorkspaceSideContext);
+  // An agent request or message jump has one destination when both panes show this session.
+  const receivesRequests = useTabs(({ state }) => {
+    if (!state.split || sideOf(state) === side) return true;
+    const front = state.tabs.find(t => t.id === state.activeId);
+    return front?.kind !== 'session' || front.sessionId !== id;
+  });
   const session = useApp((s) => s.sessionsById.get(id));
   // The computer it runs on, for a session there; null for this computer's own.
   const machine = useMachineName(session?.runsOn);
@@ -89,19 +98,19 @@ export function SessionWorkspace({ id }: { id: string }) {
   const showBrowser = useRef(() => {});
   showBrowser.current = () => panes.show('browser');
   // A session on another computer: its agent's browser, simulator and code-block runs are that computer's window's.
-  useEffect(() => (machine ? undefined : browserPane.serve(id, { reveal: () => showBrowser.current() })), [id, machine]);
+  useEffect(() => (machine || !receivesRequests ? undefined : browserPane.serve(id, { reveal: () => showBrowser.current() })), [id, machine, receivesRequests]);
   // The agent's sim_ tools bring the Simulator pane up the same way.
   const showSimulator = useRef(() => {});
   showSimulator.current = () => panes.show('simulator');
-  useEffect(() => (machine ? undefined : simulator.serve(id, () => showSimulator.current())), [id, machine]);
+  useEffect(() => (machine || !receivesRequests ? undefined : simulator.serve(id, () => showSimulator.current())), [id, machine, receivesRequests]);
   // Running a code block from the conversation brings the Terminal pane up.
   const showTerminal = useRef(() => {});
   showTerminal.current = () => panes.show('terminal');
-  useEffect(() => (machine ? undefined : serveRuns(id, () => showTerminal.current())), [id, machine]);
+  useEffect(() => (machine || !receivesRequests ? undefined : serveRuns(id, () => showTerminal.current())), [id, machine, receivesRequests]);
   // An edit line in the conversation brings the Changes pane up at that file (changesFocus.ts).
   const showChanges = useRef(() => {});
   showChanges.current = () => panes.show('changes');
-  useEffect(() => serveChangesFocus(id, () => showChanges.current()), [id]);
+  useEffect(() => receivesRequests ? serveChangesFocus(id, () => showChanges.current()) : undefined, [id, receivesRequests]);
   // Tags are edited in Details: "Tag…" from a menu opens it, and its tag box.
   const taggingHere = useApp((s) => s.tagging === id);
   const showDetails = useRef(() => {});
@@ -144,11 +153,11 @@ export function SessionWorkspace({ id }: { id: string }) {
   const docOpen = activeDocument.kind !== 'conversation';
   useEffect(() => {
     if (pullRequests.value.state !== 'ready') return;
-    reconcilePullRequests(id, pullRequests.value.value.pullRequests);
+    reconcilePullRequests(id, pullRequests.value.value.pullRequests, side);
     // A pull request just created whose address had no number: open it now that the lookup has it.
-    const created = takeAwaitingLookup(id) ? primaryPullRequest(pullRequests.value.value.pullRequests) : undefined;
-    if (created) openPullRequest(id, created);
-  }, [id, pullRequests.value]);
+    const created = takeAwaitingLookup(id, side) ? primaryPullRequest(pullRequests.value.value.pullRequests) : undefined;
+    if (created) openPullRequest(id, created, side);
+  }, [id, side, pullRequests.value]);
   // The repository's host decides the words: pull request or merge request.
   const terms = hostTerms(lookupHost(pullRequests.value));
   // The list draws only the rows near the screen, so a jump to a row goes through it, by index.
@@ -170,11 +179,11 @@ export function SessionWorkspace({ id }: { id: string }) {
     return (at !== undefined && (list.current?.scrollToMessage(at) ?? false)) || (focusRequests.delete(id) && (list.current?.scrollToPendingCard() ?? false));
   });
   // Already open: a jump asked of this conversation (Show in thread on a review finding) goes through the list too.
-  useEffect(() => listenForJumps(id, (at, focus) => {
+  useEffect(() => receivesRequests ? listenForJumps(id, (at, focus) => {
     const jumped = list.current?.scrollToMessage(at, focus) ?? false;
     if (jumped) letGo();
     return jumped;
-  }), [id, letGo]);
+  }) : undefined, [id, letGo, receivesRequests]);
 
   // What every turn foot's Fork needs of the session (each foot makes the menu's own item, `forkItem`,
   // for its turn). Kept while it says the same, so no row is drawn again as text streams.
@@ -281,7 +290,7 @@ export function SessionWorkspace({ id }: { id: string }) {
 
   return (
     <section className={`session-workspace${hasColumns ? '' : ' focus-conversation'}`} data-session-id={id}>
-      <SessionBar session={session} detail={detail} panes={panes} browserTitle={browserTitle} git={git.value} pullRequests={pullRequests} onOpenPullRequest={(request) => openPullRequest(id, request)} />
+      <SessionBar session={session} detail={detail} panes={panes} browserTitle={browserTitle} git={git.value} pullRequests={pullRequests} onOpenPullRequest={(request) => { openPullRequest(id, request); openSession(id); }} />
       {/* Only when it is true and matters: the copy is behind and its computer was asked and did not answer. */}
       {machine && detail?.remote && behind && !detail.remote.reachable && (
         <div className="remote-as-of" role="status">
@@ -315,7 +324,7 @@ export function SessionWorkspace({ id }: { id: string }) {
           <SessionDocumentTabs sessionId={id} documents={documents} terms={terms} />
           <div className="session-view-body">
           {docOpen && (
-            <div id={`${id}-${activeDocument.id}-panel`} className="pr-panel" role="tabpanel" aria-labelledby={`${id}-${activeDocument.id}-tab`}>
+            <div id={`${side}-${id}-${activeDocument.id}-panel`} className="pr-panel" role="tabpanel" aria-labelledby={`${side}-${id}-${activeDocument.id}-tab`}>
               {activeDocument.kind === 'pull-request' && <PullRequestView source={pullRequests} number={activeDocument.number} />}
               {activeDocument.kind === 'file' && <FileDocumentView key={activeDocument.id} sessionId={id} path={activeDocument.path} />}
               {activeDocument.kind === 'new-pull-request' && (
@@ -323,7 +332,7 @@ export function SessionWorkspace({ id }: { id: string }) {
               )}
             </div>
           )}
-        <div className="conversation" id={`${id}-conversation-panel`} role="tabpanel" tabIndex={-1} aria-label="Conversation" data-parked={docOpen} inert={docOpen}>
+        <div className="conversation" id={`${side}-${id}-conversation-panel`} role="tabpanel" tabIndex={-1} aria-label="Conversation" data-parked={docOpen} inert={docOpen}>
           <div
             className="conversation-body"
             ref={bodyRef}

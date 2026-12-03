@@ -10,7 +10,7 @@ import { Markdown } from '../components/Markdown.tsx';
 import { OthersSaidNote } from '../components/OthersSaid.tsx';
 import { openCreateProject } from '../projectNav.ts';
 import { startRequestedReview } from '../review.ts';
-import { openSession, openView, opener } from '../route.ts';
+import { openSession, openView, actionClick, opener } from '../route.ts';
 import { actions, useApp } from '../store.ts';
 import { useMinuteNow } from '../useNow.ts';
 import { PageHeader } from './PageHeader.tsx';
@@ -62,7 +62,7 @@ export function ReviewRequestPage({ id }: { id: string }) {
         />
         <div className="detail-actions" role="group" aria-label="Review actions">
           {(project || reviewId) && (
-            <button type="button" className="primary-button small" disabled={starting} {...opener((newTab) => void start(newTab))}>
+            <button type="button" className="primary-button small" disabled={starting} {...actionClick((newTab) => void start(newTab))}>
               <Eye aria-hidden /> {reviewId ? 'Open review' : starting ? 'Starting…' : 'Start review'}
             </button>
           )}

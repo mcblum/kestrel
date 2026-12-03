@@ -1,3 +1,4 @@
+import { opener } from '../route.ts';
 // One moment as the live page lists it (docs/designs/bearings.md, section 9): the designer's compact item, the kind as
 // a small label, the sentence, then the project chip, the session's title and the time on a quieter line. A click
 // opens the exchange. No menu yet: a moment's menu is corrections, stage 4.
@@ -32,7 +33,7 @@ export const MomentItem = memo(function MomentItem({ moment: m, open }: { moment
   const Icon = kindIcons[m.kind];
   return (
     <div className="br-moment" data-kind={m.kind}>
-      <button className="br-moment-open" onClick={(e) => open(m, e.metaKey || e.ctrlKey)}>
+      <button className="br-moment-open" {...opener(newTab => open(m, newTab))}>
         <small className="br-kind"><Icon size={15} aria-hidden />{m.kind}</small>
         {brief && <strong>{brief.headline}</strong>}
         <span>{brief?.summary ?? m.text}</span>

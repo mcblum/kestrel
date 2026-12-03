@@ -15,7 +15,7 @@ import { AddFolderLink } from './AddFolderLink.tsx';
 import { FolderSwitch } from './FolderSwitch.tsx';
 import { CopyButton } from './CopyButton.tsx';
 import { viewableKind } from '@kestrel/server/viewable-files';
-import { openSessionFile } from '../sessionView.ts';
+import { fileOpener } from '../sessionView.ts';
 
 type Listing = { root: string; entries: FileEntry[] };
 /** The files routes answer with the value itself; a refusal is thrown and held as unavailable. */
@@ -89,7 +89,7 @@ function FilesOf({ scopeKey, folderId }: { scopeKey: string; folderId: string | 
   // A session can show a Markdown or PDF file in a tab of its own; a project page has no such tabs.
   const session = parseScope(scopeKey)?.kind === 'session' ? scopeKey : null;
   const root = useResource(session ? filesApi(scopeKey, 'files', '', folderId) : null, asListing).value;
-  const openInTab = session && path !== null && viewableKind(path) && root.state === 'ready' ? () => openSessionFile(session, `${root.value.root}/${path}`) : null;
+  const openInTab = session && path !== null && viewableKind(path) && root.state === 'ready' ? fileOpener(session, `${root.value.root}/${path}`) : null;
   const answer = useResource(path === null ? null : filesApi(scopeKey, 'file', path, folderId), asContent).value;
   const content: FileContent | { kind: 'error'; message: string } | null =
     answer.state === 'ready' ? answer.value : answer.state === 'unavailable' ? { kind: 'error', message: answer.reason || 'Could not read this file.' } : null;
@@ -103,7 +103,7 @@ function FilesOf({ scopeKey, folderId }: { scopeKey: string; folderId: string | 
           <div className="file-view-head">
             <span>{path}</span>
             {openInTab && (
-              <button type="button" className="copy-button" aria-label="Open in a tab" title="Open in a tab" onClick={openInTab}>
+              <button type="button" className="copy-button" aria-label="Open in a tab" title="Open in a tab" {...openInTab}>
                 <PanelTop aria-hidden />
               </button>
             )}

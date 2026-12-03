@@ -1,9 +1,9 @@
+import { opener, openSession, openView, wantsNewTab } from '../route.ts';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Folder, FolderGit2, Import, MessageSquare, Search as SearchIcon, Tag, Waypoints } from 'lucide-react';
 import { search, type SearchHit } from '@kestrel/server/search';
 import { homePath } from '../pages/viewTitle.ts';
 import { AGENT_LABEL, projectName, statusText } from '../labels.ts';
-import { openSession, openView, wantsNewTab } from '../route.ts';
 import { useApp } from '../store.ts';
 import { searchArchivedFor } from '../archivedQuery.ts';
 
@@ -73,7 +73,7 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
           {hits.map((hit, i) => {
             const Icon = ICON[hit.kind];
             return (
-              <button key={`${hit.kind}:${hit.id}`} type="button" role="option" aria-selected={i === at} className={`search-row${i === at ? ' selected' : ''}`} onMouseMove={() => setIndex(i)} onClick={(e) => pick(hit, wantsNewTab(e))}>
+              <button key={`${hit.kind}:${hit.id}`} type="button" role="option" aria-selected={i === at} className={`search-row${i === at ? ' selected' : ''}`} onMouseMove={() => setIndex(i)} {...opener(newTab => pick(hit, newTab))}>
                 <Icon aria-hidden />
                 <span className="search-title">{hit.title}</span>
                 <small>{hit.kind === 'project' ? homePath(hit.detail) : hit.detail}</small>

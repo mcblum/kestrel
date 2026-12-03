@@ -684,7 +684,7 @@ function applyLive(id: string, patch: LivePatch) {
   set({ live: new Map(current().live).set(id, next), ...settledCards(id, patch.messages ?? []) });
 }
 
-const watched = new Set<string>();
+const watched = new Map<string, number>();
 let socketRef: WebSocket | null = null;
 
 /**
@@ -810,7 +810,7 @@ function connect() {
   };
   socket.onopen = () => {
     retry = 500;
-    for (const id of watched) sendWatch('watch', id); // a restarted server sends a fresh snapshot
+    for (const id of watched.keys()) sendWatch('watch', id); // a restarted server sends a fresh snapshot
     for (const handler of socketHandlers.values()) handler.opened();
   };
   socket.onclose = () => {
@@ -884,9 +884,12 @@ export const actions = {
 
   /** Start receiving a session's streaming output; the server answers with a snapshot. */
   watch(id: string): () => void {
-    watched.add(id);
-    sendWatch('watch', id);
+    const count = watched.get(id) ?? 0;
+    watched.set(id, count + 1);
+    if (!count) sendWatch('watch', id);
     return () => {
+      const remaining = (watched.get(id) ?? 1) - 1;
+      if (remaining) { watched.set(id, remaining); return; }
       watched.delete(id);
       sendWatch('unwatch', id);
     };
@@ -1270,7 +1273,17 @@ export const actions = {
 // ---- drafts: kept per session, on this machine ------------------------------------
 
 const DRAFT_PREFIX = 'kestrel.draft.';
+const draftListeners = new Map<string, Set<(text: string) => void>>();
 export const drafts = {
+  subscribe(id: string, listener: (text: string) => void): () => void {
+    const listeners = draftListeners.get(id) ?? new Set();
+    listeners.add(listener);
+    draftListeners.set(id, listeners);
+    return () => {
+      listeners.delete(listener);
+      if (!listeners.size) draftListeners.delete(id);
+    };
+  },
   get(id: string): string {
     try {
       return localStorage.getItem(DRAFT_PREFIX + id) ?? '';
@@ -1283,7 +1296,8 @@ export const drafts = {
       if (text) localStorage.setItem(DRAFT_PREFIX + id, text);
       else localStorage.removeItem(DRAFT_PREFIX + id);
     } catch {
-      // Storage unavailable: the draft lives only in the textarea.
+      // Storage unavailable: the draft lives only in the mounted composers.
     }
+    draftListeners.get(id)?.forEach(listener => listener(text));
   },
 };

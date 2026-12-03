@@ -1,3 +1,5 @@
+import { localOpener, openSession, openView, opener } from '../route.ts';
+import { destinationOf } from '../splitNavigation.ts';
 // Reviews assigned to the user. Active review sessions are grouped above the queue. The toolbar
 // (search, who asked, project, opened, approved) filters both groups, while bulk mark-read and dismiss apply to the matching queue only.
 import { memo, useMemo, useState } from 'react';
@@ -12,7 +14,6 @@ import { useRowDot } from '../components/useRowDot.ts';
 import { openRowMenu } from '../components/sidebarMenuTarget.ts';
 import { useReviewSettings } from '../reviewSettings.ts';
 import { startRequestedReview } from '../review.ts';
-import { openSession, openView, opener, showLocal } from '../route.ts';
 import { actions, useApp } from '../store.ts';
 import { useMinuteNow } from '../useNow.ts';
 import { PageHeader } from './PageHeader.tsx';
@@ -39,7 +40,7 @@ const ReviewRow = memo(function ReviewRow({ request, dismissed }: { request: Rev
       onContextMenu={(event) => {
         if (isTypedText(event.target)) return;
         event.preventDefault();
-        openRowMenu('review', request.key, { x: event.clientX, y: event.clientY });
+        openRowMenu('review', request.key, { x: event.clientX, y: event.clientY, open: destinationOf(event) });
       }}
     >
       <span className="inbox-indicator">
@@ -152,7 +153,7 @@ export function CodeReviewsPage({ dismissed }: { dismissed: boolean }) {
   }, [list, view.unread, dismissed]);
   const all = () => void actions.dismissReviews(list.map((r) => r.key), !dismissed);
   const chip = (label: string, count: number, on: boolean, filter?: 'dismissed') => (
-    <button type="button" className={`chip${on ? ' selected' : ''}`} aria-pressed={on} onClick={() => showLocal(filter ? { kind: 'code-reviews', filter } : { kind: 'code-reviews' })}>
+    <button type="button" className={`chip${on ? ' selected' : ''}`} aria-pressed={on} {...localOpener(filter ? { kind: 'code-reviews', filter } : { kind: 'code-reviews' })}>
       {label} <span className="chip-count">{count}</span>
     </button>
   );

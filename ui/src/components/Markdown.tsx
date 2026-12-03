@@ -13,7 +13,7 @@ import '../styles/markdown.css';
 import { codeBlockFor } from './CodeBlock.tsx';
 import { Thumb } from './Pictures.tsx';
 import { viewablePathIn } from '@kestrel/server/viewable-files';
-import { openSessionFile } from '../sessionView.ts';
+import { fileOpener } from '../sessionView.ts';
 import { isAppPage } from '@kestrel/server/routes';
 import { opener } from '../route.ts';
 import { tabActions } from '../tabsStore.ts';
@@ -90,7 +90,7 @@ function componentsFor(sessionId: string | undefined, messageId: string | undefi
     if (!path) return <OutLink {...props} />;
     const { children, node: _node, ...rest } = props;
     return (
-      <a {...rest} href={props.href} title={`Open ${path} in a tab`} onClick={(event) => (event.preventDefault(), openSessionFile(sessionId, path))}>
+      <a {...rest} href={props.href} title={`Open ${path} in a tab`} {...fileOpener(sessionId, path)} onClickCapture={event => event.preventDefault()}>
         {children}
       </a>
     );
@@ -100,7 +100,7 @@ function componentsFor(sessionId: string | undefined, messageId: string | undefi
     const path = typeof children === 'string' ? viewablePathIn(children) : null;
     if (!path) return <code {...props}>{children}</code>;
     return (
-      <button type="button" className="inline-file" title={`Open ${path} in a tab`} onClick={() => openSessionFile(sessionId, path)}>
+      <button type="button" className="inline-file" title={`Open ${path} in a tab`} {...fileOpener(sessionId, path)}>
         <code {...props}>{children}</code>
       </button>
     );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { withScope, DEFAULT_CONTROLS, OVERVIEW_ID, OVERVIEW_PATH, activate, activateNth, backToNew, becomeSession, closeTab, initialTabs, isLastOverview, isOnlyTab, moveTab, openTarget, placement, prune, retargetActive, sanitize, scopeOfActive, setControls, type OpenTarget, type TabsState } from './tabs.ts';
+import { replaceSession, showDraftInPane, splitWorkspace, joinWorkspace, paneTabs, withScope, DEFAULT_CONTROLS, OVERVIEW_ID, OVERVIEW_PATH, activate, activateNth, backToNew, becomeSession, closeTab, initialTabs, isLastOverview, isOnlyTab, moveTab, openTarget, placement, prune, retargetActive, sanitize, scopeOfActive, setControls, type OpenTarget, type TabsState } from './tabs.ts';
 
 const ids = (s: TabsState) => s.tabs.map((t) => t.id);
 const session = (sessionId: string): OpenTarget => ({ kind: 'session', sessionId });
@@ -248,5 +248,53 @@ describe('a start on another computer that failed', () => {
     expect(backToNew(prune(s, listed, new Set(['started-there'])), 'started-there', DEFAULT_CONTROLS).tabId).toBe('n1');
     // Without that, the tab is gone and the answer has nowhere to put the text back.
     expect(backToNew(prune(s, listed), 'started-there', DEFAULT_CONTROLS).tabId).toBeNull();
+  });
+});
+
+describe('split workspaces', () => {
+  const left = tabsFor('a', 'b');
+  const split = splitWorkspace(left, 'right');
+  const rightSession = openTarget(split, session('c'), 'tc', PLAIN);
+
+  it('opens, selects and reorders tabs within the focused workspace', () => {
+    const two = openTarget(rightSession, session('a'), 'right-a', NEW_TAB);
+    expect(paneTabs(two, 'left')).toEqual(left);
+    expect(ids(paneTabs(two, 'right'))).toEqual(['tc', 'right-a']);
+    const reordered = moveTab(two, 'right-a', 0);
+    expect(activateNth(reordered, 2).activeId).toBe('tc');
+    const focusedLeft = activate(reordered, 'ta');
+    expect(paneTabs(focusedLeft, 'right').activeId).toBe('right-a');
+    expect(paneTabs(openTarget(focusedLeft, page('#/settings'), 'p', PLAIN), 'right')).toEqual(paneTabs(reordered));
+  });
+
+  it('keeps the original draft tab when opening it on the opposite side', () => {
+    const withDraft = openNew(left, 'draft');
+    const moved = showDraftInPane(splitWorkspace(withDraft, 'right'), 'draft');
+    expect(paneTabs(moved, 'right').tabs).toEqual([withDraft.tabs.at(-1)]);
+    expect(paneTabs(moved, 'left').activeId).toBe('right');
+    expect(sanitize(moved)).toEqual(moved);
+  });
+
+  it('restores both selected tabs, and joins without losing tabs', () => {
+    expect(sanitize(JSON.parse(JSON.stringify(rightSession)))).toEqual(rightSession);
+    expect(joinWorkspace(rightSession)).toEqual({ tabs: rightSession.tabs, activeId: 'tc' });
+    expect(sanitize({ ...rightSession, split: { at: 1, otherId: 'tc' } }).split).toBeUndefined();
+  });
+
+  it('follows a foreground session to its replacement in either strip', () => {
+    const sameSide = openTarget(rightSession, session('old'), 'old-tab', NEW_TAB);
+    expect(replaceSession(sameSide, 'old', 'c').activeId).toBe('tc');
+    const across = replaceSession(sameSide, 'old', 'a');
+    expect(across.activeId).toBe('ta');
+    expect(paneTabs(across, 'right').activeId).toBe('tc');
+    expect(replaceSession(activate(sameSide, 'tb'), 'old', 'a').activeId).toBe('tb');
+  });
+
+  it('removes an empty pane and repairs selections after pruning', () => {
+    expect(closeTab(rightSession, 'tc')).toEqual(left);
+    expect(prune(rightSession, new Set(['a', 'b']))).toEqual(left);
+    const kept = prune(rightSession, new Set(['c']));
+    expect(paneTabs(kept, 'left').activeId).toBe(OVERVIEW_ID);
+    expect(paneTabs(kept, 'right').activeId).toBe('tc');
   });
 });

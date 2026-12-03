@@ -1,3 +1,4 @@
+import { destinationOf, openDestinationMenu } from '../splitNavigation.ts';
 import { inCompletedSessions } from '@kestrel/server/archiving';
 import { SidebarAccount } from './SidebarAccount.tsx';
 import { bindingFor, formatBinding } from '@kestrel/server/shortcuts';
@@ -900,9 +901,10 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
     // A heading with nothing to create (PINNED) has no menu: the sidebar's own "New…" items do not belong to it.
     if ((event.target as HTMLElement).closest('[data-no-menu]')) return;
     const el = (event.target as HTMLElement).closest<HTMLElement>('[data-menu-kind]');
+    if (!el && openDestinationMenu(event)) return;
     const holder = el?.closest<HTMLElement>('[data-pin-holder]');
     const nestedPin = holder !== null && holder !== undefined && holder.dataset.pinHolder !== el?.dataset.menuId;
-    openRowMenu(el?.dataset.menuKind, el?.dataset.menuId ?? '', { x: event.clientX, y: event.clientY }, false, nestedPin);
+    openRowMenu(el?.dataset.menuKind, el?.dataset.menuId ?? '', { x: event.clientX, y: event.clientY, open: destinationOf(event) }, false, nestedPin);
   };
 
   const nav = (view: View, label: string, icon: React.ReactNode) => (

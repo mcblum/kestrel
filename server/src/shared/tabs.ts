@@ -42,6 +42,8 @@ export type Tab =
 export interface TabsState {
   tabs: Tab[];
   activeId: string;
+  /** Tabs before at belong to the left workspace. otherId is selected in the unfocused workspace. */
+  split?: { at: number; otherId: string };
 }
 
 export const OVERVIEW_ID = 'overview';
@@ -55,13 +57,63 @@ export const DEFAULT_CONTROLS: Controls = { agent: 'claude', model: '', permissi
 
 const has = (s: TabsState, id: string) => s.tabs.some((t) => t.id === id);
 
+export type WorkspaceSide = 'left' | 'right';
+
+export function sideOf(s: TabsState, id = s.activeId): WorkspaceSide {
+  return s.split && s.tabs.findIndex(t => t.id === id) >= s.split.at ? 'right' : 'left';
+}
+
+export function paneTabs(s: TabsState, side = sideOf(s)): TabsState {
+  if (!s.split) return s;
+  return {
+    tabs: side === 'left' ? s.tabs.slice(0, s.split.at) : s.tabs.slice(s.split.at),
+    activeId: side === sideOf(s) ? s.activeId : s.split.otherId,
+  };
+}
+
+/** Apply the ordinary tab rules within one strip, keeping the other strip mounted. */
+function inPane(s: TabsState, side: WorkspaceSide, change: (pane: TabsState) => TabsState): TabsState {
+  const pane = paneTabs(s, side);
+  const next = change(pane);
+  if (next === pane) return s;
+  if (!s.split) return next;
+  if (next.tabs.length > pane.tabs.length && s.tabs.length >= MAX_TABS) return s;
+  const other = paneTabs(s, side === 'left' ? 'right' : 'left');
+  const left = side === 'left' ? next : other;
+  const right = side === 'right' ? next : other;
+  const focused = side === sideOf(s);
+  return { tabs: [...left.tabs, ...right.tabs], activeId: focused ? next.activeId : other.activeId,
+    split: { at: left.tabs.length, otherId: focused ? other.activeId : next.activeId } };
+}
+
+export function splitWorkspace(s: TabsState, id: string): TabsState {
+  if (s.split || s.tabs.length >= MAX_TABS || has(s, id)) return s;
+  return { tabs: [...s.tabs, { id, kind: 'page', path: OVERVIEW_PATH }], activeId: id,
+    split: { at: s.tabs.length, otherId: s.activeId } };
+}
+
+/** A draft's text and attachments belong to its tab. Exchange it with the destination tab. */
+export function showDraftInPane(s: TabsState, id: string): TabsState {
+  const draft = s.tabs.find(tab => tab.id === id);
+  if (!s.split || draft?.kind !== 'new' || sideOf(s, id) === sideOf(s)) return s;
+  const front = s.tabs.find(tab => tab.id === s.activeId)!;
+  const tabs = s.tabs.map(tab => tab === draft ? front : tab === front ? draft : tab);
+  return { tabs, activeId: id, split: { ...s.split, otherId: s.split.otherId === id ? front.id : s.split.otherId } };
+}
+
+export function joinWorkspace(s: TabsState): TabsState {
+  return s.split ? { tabs: s.tabs, activeId: s.activeId } : s;
+}
+
 export function activate(s: TabsState, id: string): TabsState {
+  if (s.split && has(s, id) && sideOf(s, id) !== sideOf(s))
+    return { ...s, activeId: id, split: { ...s.split, otherId: s.activeId } };
   return has(s, id) && s.activeId !== id ? { ...s, activeId: id } : s;
 }
 
 /** Cmd-1..9: the nth tab, 1-based. Out of range changes nothing. */
 export function activateNth(s: TabsState, n: number): TabsState {
-  const tab = s.tabs[n - 1];
+  const tab = paneTabs(s).tabs[n - 1];
   return tab ? activate(s, tab.id) : s;
 }
 
@@ -97,6 +149,7 @@ function shows(tab: Tab, target: OpenTarget): boolean {
 }
 
 export function placement(s: TabsState, target: OpenTarget, options: OpenOptions): Placement {
+  if (s.split) return placement(paneTabs(s), target, options);
   if (options.newTab) return { how: 'new' };
   const active = s.tabs.find((t) => t.id === s.activeId);
   if (active && shows(active, target)) return { how: 'focus', tabId: active.id };
@@ -139,6 +192,7 @@ function preselect(s: TabsState, id: string, choice: Preselect | undefined): Tab
  * `newId`, so nothing keyed by the old tab (its view, its draft) carries over to what replaced it.
  */
 export function openTarget(s: TabsState, target: OpenTarget, newId: string, options: OpenOptions): TabsState {
+  if (s.split) return inPane(s, sideOf(s), pane => openTarget(pane, target, newId, options));
   const where = placement(s, target, options);
   if (where.how === 'focus') return preselect(activate(s, where.tabId), where.tabId, target.kind === 'new' ? target.preselect : undefined);
   if (where.how === 'replace') return { tabs: s.tabs.map((t) => (t.id === s.activeId ? tabFor(newId, target) : t)), activeId: newId };
@@ -152,6 +206,7 @@ export function openTarget(s: TabsState, target: OpenTarget, newId: string, opti
  * open in a tab: that tab is brought to the front when `focus`, and nothing else changes.
  */
 export function openBeside(s: TabsState, path: string, newId: string, options: { focus: boolean }): TabsState {
+  if (s.split) return inPane(s, sideOf(s), pane => openBeside(pane, path, newId, options));
   const open = s.tabs.find((t) => t.kind === 'page' && t.path === path);
   if (open) return options.focus ? activate(s, open.id) : s;
   if (s.tabs.length >= MAX_TABS) return s;
@@ -198,6 +253,12 @@ export const isLastOverview = (s: TabsState) => s.tabs.length === 1 && s.tabs[0]
 
 /** Close a tab. The active tab moves to its left neighbour; closing the last tab leaves Overview. */
 export function closeTab(s: TabsState, id: string): TabsState {
+  if (s.split && has(s, id)) {
+    const side = sideOf(s, id);
+    const pane = paneTabs(s, side);
+    if (pane.tabs.length === 1) return paneTabs(s, side === 'left' ? 'right' : 'left');
+    return inPane(s, side, group => closeTab(group, id));
+  }
   const index = s.tabs.findIndex((t) => t.id === id);
   if (index < 0 || isLastOverview(s)) return s;
   const tabs = s.tabs.filter((t) => t.id !== id);
@@ -208,6 +269,7 @@ export function closeTab(s: TabsState, id: string): TabsState {
 
 /** Move a tab to a position. */
 export function moveTab(s: TabsState, id: string, toIndex: number): TabsState {
+  if (s.split) return inPane(s, sideOf(s, id), pane => moveTab(pane, id, toIndex));
   const from = s.tabs.findIndex((t) => t.id === id);
   if (from < 0) return s;
   const to = Math.max(0, Math.min(toIndex, s.tabs.length - 1));
@@ -218,6 +280,22 @@ export function moveTab(s: TabsState, id: string, toIndex: number): TabsState {
   return { ...s, tabs };
 }
 
+/** Repair both selections and the divider after a session disappears. */
+function retainTabs(s: TabsState, tabs: Tab[]): TabsState {
+  if (tabs.length === s.tabs.length) return s;
+  if (!tabs.length) return initialTabs();
+  const at = tabs.filter(t => sideOf(s, t.id) === 'left').length;
+  const selected = (group: Tab[], id: string) => group.find(t => t.id === id)?.id ?? group[0]!.id;
+  if (!s.split || !at || at === tabs.length) {
+    const remaining = !at ? 'right' : 'left';
+    return { tabs, activeId: selected(tabs, paneTabs(s, remaining).activeId) };
+  }
+  const left = selected(tabs.slice(0, at), paneTabs(s, 'left').activeId);
+  const right = selected(tabs.slice(at), paneTabs(s, 'right').activeId);
+  const focusLeft = sideOf(s) === 'left';
+  return { tabs, activeId: focusLeft ? left : right, split: { at, otherId: focusLeft ? right : left } };
+}
+
 const NONE_AWAITED: ReadonlySet<string> = new Set();
 
 /** Drop tabs for sessions that no longer exist; keep the active tab valid and at least Overview open. *
@@ -226,6 +304,10 @@ const NONE_AWAITED: ReadonlySet<string> = new Set();
  * this its tab was dropped and the user was left on the first tab (the Overview).
  */
 export function prune(s: TabsState, sessionIds: ReadonlySet<string>, awaited: ReadonlySet<string> = NONE_AWAITED): TabsState {
+  if (s.split) {
+    const kept = s.tabs.filter(t => t.kind !== 'session' || sessionIds.has(t.sessionId) || awaited.has(t.sessionId));
+    return retainTabs(s, kept);
+  }
   const tabs = s.tabs.filter((t) => t.kind !== 'session' || sessionIds.has(t.sessionId) || awaited.has(t.sessionId));
   if (tabs.length === s.tabs.length) return s;
   if (tabs.length === 0) return initialTabs();
@@ -245,6 +327,10 @@ export function replaceSession(s: TabsState, oldId: string, newId: string): Tabs
   const wasInFront = s.tabs.some((t) => showsOld(t) && t.id === s.activeId);
   if (already) {
     const tabs = s.tabs.filter((t) => !showsOld(t));
+    if (s.split) {
+      const kept = retainTabs(s, tabs);
+      return wasInFront ? activate(kept, already.id) : kept;
+    }
     return { tabs, activeId: wasInFront ? already.id : s.activeId };
   }
   return { ...s, tabs: s.tabs.map((t) => (showsOld(t) ? { ...t, kind: 'session' as const, sessionId: newId } : t)) };
@@ -269,7 +355,13 @@ export function sanitize(raw: unknown): TabsState {
     seen.add(t.id);
   }
   if (tabs.length === 0) return initialTabs();
-  return { tabs, activeId: typeof value.activeId === 'string' && seen.has(value.activeId) ? value.activeId : tabs[0]!.id };
+  const activeId = typeof value.activeId === 'string' && seen.has(value.activeId) ? value.activeId : tabs[0]!.id;
+  const split = value.split;
+  if (split && Number.isInteger(split.at) && split.at > 0 && split.at < tabs.length && seen.has(split.otherId)) {
+    const candidate = { tabs, activeId, split: { at: split.at, otherId: split.otherId } };
+    if (sideOf(candidate) !== sideOf(candidate, split.otherId)) return candidate;
+  }
+  return { tabs, activeId };
 }
 
 /** Where the user is looking: a project, a folder, or neither. */

@@ -69,7 +69,7 @@ function inheritedScope(): Partial<Controls> {
 
 /** Put the cursor in the New session message box, which may already be on screen. */
 function focusComposer(): void {
-  requestAnimationFrame(() => focusAtEnd(document.querySelector<HTMLElement>('.new-session .composer-input')));
+  requestAnimationFrame(() => focusAtEnd(document.querySelector<HTMLElement>('[data-focused="true"] .new-session .composer-input')));
 }
 
 /** How many frames to wait for a session just made to be drawn (about two seconds). */

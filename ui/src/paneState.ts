@@ -1,7 +1,8 @@
 // Which side panes each scope (a session, a project page, a group page) has open, kept for the
 // life of the page: a tab shows one scope after another, and coming back finds them as they were.
 // Nothing is open until an icon is pressed.
-import { useState } from 'react';
+import { WorkspaceViewContext } from './workspaceSide.ts';
+import { useContext, useState } from 'react';
 import type { ReportCard } from '@kestrel/server/delegation-report';
 import { NO_PANES, togglePane, type OpenPanes, type PaneId } from '@kestrel/server/pane-layout';
 
@@ -38,9 +39,10 @@ export interface Panes {
 }
 
 export function usePanes(scopeKey: string): Panes {
-  const [state, setState] = useState<PaneState>(() => ({ ...NOTHING, ...memory.get(scopeKey) }));
+  const memoryKey = useContext(WorkspaceViewContext) + ':' + scopeKey;
+  const [state, setState] = useState<PaneState>(() => ({ ...NOTHING, ...memory.get(memoryKey) }));
   const set = (next: PaneState) => {
-    memory.set(scopeKey, next);
+    memory.set(memoryKey, next);
     setState(next);
   };
   return {

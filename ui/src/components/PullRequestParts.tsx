@@ -8,6 +8,7 @@ import { ExternalLink, GitMerge, GitPullRequest } from 'lucide-react';
 import { pullRequestStatus, type PullRequest } from '@kestrel/server/details';
 import { requestNumber, type HostTerms } from '@kestrel/server/host-terms';
 import { failedChecksMenu, requestActions } from '@kestrel/server/request-group';
+import { opener } from '../route.ts';
 import { contextMenu } from '../menuState.ts';
 import { MergeConfirmation } from './MergeConfirmation.tsx';
 
@@ -36,14 +37,15 @@ export function requestParts({ pr, terms, onOpen, onMerge, repository, onStatus 
   const number = requestNumber(terms, pr.number);
   const actions = requestActions(pr, !!onMerge);
   const label = <span className="pr-status-label">{status.label}</span>;
-  const open = (e: { stopPropagation: () => void }) => { stop(e); onOpen(pr); };
+  const handlers = opener(() => onOpen(pr));
+  const open = { ...handlers, onClick: (e: MouseEvent) => { stop(e); handlers.onClick(e); } };
   return {
-    number: <button type="button" className="pr-number" title={`Open ${terms.short} ${number} in Kestrel`} onClick={open}>{!repository && <GitPullRequest aria-hidden />}{number}</button>,
+    number: <button type="button" className="pr-number" title={`Open ${terms.short} ${number} in Kestrel`} {...open}>{!repository && <GitPullRequest aria-hidden />}{number}</button>,
     external: actions.external && <a className="pr-external" href={actions.external} target="_blank" rel="noreferrer" title={`Open ${number} on ${terms.service}`} aria-label={`Open ${number} on ${terms.service}`} onClick={stop} onAuxClick={stop}>{repository}<ExternalLink aria-hidden /></a>,
     status: actions.status.kind === 'merge' ? <button type="button" className="pr-status-button pr-merge-now" onClick={e => { stop(e); onMerge?.(pr, number); }} title={`Merge ${number}`}><GitMerge aria-hidden /><span className="pr-status-label">Merge now</span></button>
       : actions.status.kind === 'checks' ? <a className="pr-status-button" href={actions.status.url} target="_blank" rel="noreferrer" title={pr.checks === 'failing' && pr.failedChecks?.length === 1 ? `Open ${pr.failedChecks[0]!.name}` : `Open checks on ${terms.service}`} onClick={stop} onAuxClick={stop}>{label}</a>
       : actions.status.kind === 'failed-checks' ? failedChecksButton(actions.status, terms, label)
-      : <button type="button" className="pr-status-button" onClick={onStatus ? e => { stop(e); onStatus(); } : open} title={`${pr.title} · ${status.label}`}>{label}</button>,
+      : <button type="button" className="pr-status-button" {...(onStatus ? { onClick: (e: MouseEvent) => { stop(e); onStatus(); } } : open)} title={`${pr.title} · ${status.label}`}>{label}</button>,
   };
 }
 

@@ -10,6 +10,7 @@ import { browsersToClose } from '@kestrel/server/browser-cap';
 import { parseScope } from '@kestrel/server/scope';
 import { WebviewHost } from './browserHost.ts';
 import { browserPane } from './browserStore.ts';
+import { tabActions } from './tabsStore.ts';
 import { appStore } from './store.ts';
 
 /** The size a page gets when it is drawn for a picture before it was ever on screen. */
@@ -44,6 +45,13 @@ function makeEntry(key: string): Entry {
   box.dataset.scope = key;
   root?.appendChild(box);
   const entry: Entry = { key, box, host: null as unknown as WebviewHost, slots: [], lastUsed: tick(), busy: 0, backstage: false, size: null };
+  // The webview floats above its workspace in a separate DOM layer.
+  const focusPane = () => {
+    const side = shownSlot(entry)?.el.closest<HTMLElement>('[data-workspace-side]')?.dataset.workspaceSide;
+    if (side === 'left' || side === 'right') tabActions.focusPane(side);
+  };
+  box.addEventListener('pointerdown', focusPane, true);
+  box.addEventListener('focus', focusPane, true);
   attachHost(entry);
   entries.set(key, entry);
   return entry;

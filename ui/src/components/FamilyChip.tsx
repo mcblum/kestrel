@@ -15,7 +15,7 @@ import { hostTerms, requestNumber } from '@kestrel/server/host-terms';
 import type { SessionView } from '@kestrel/server/model';
 import { useFamily } from '../family.ts';
 import { statusText } from '../labels.ts';
-import { openSession, openView, wantsNewTab } from '../route.ts';
+import { openSession, openView, opener } from '../route.ts';
 import { CardRequestIcon } from './CardRequests.tsx';
 import { Popup } from './Popup.tsx';
 
@@ -57,7 +57,7 @@ export function FamilyChip({ sessionId }: { sessionId: string }) {
     e.preventDefault();
     e.stopPropagation();
   };
-  const go = (act: (newTab: boolean) => void) => (event: React.MouseEvent) => (act(wantsNewTab(event)), close(false));
+  const go = (act: (newTab: boolean) => void) => opener(newTab => { act(newTab); close(false); });
   const description = familyDescription(family);
 
   return (
@@ -75,7 +75,7 @@ export function FamilyChip({ sessionId }: { sessionId: string }) {
         <Popup anchor={button} side="below" className="context-menu family-menu" role="menu" aria-label={family.workstream ? `Workstream ${family.workstream.name}` : 'Sessions it started'} onKeyDown={onKeys}>
           {family.workstream && (
             <>
-              <button ref={(el) => void (items.current[0] = el)} type="button" role="menuitem" className="menu-item" tabIndex={focus === 0 ? 0 : -1} onMouseEnter={() => setFocus(0)} onClick={go((newTab) => openView({ kind: 'workstream', id: family.workstream!.id }, newTab))}>
+              <button ref={(el) => void (items.current[0] = el)} type="button" role="menuitem" className="menu-item" tabIndex={focus === 0 ? 0 : -1} onMouseEnter={() => setFocus(0)} {...go((newTab) => openView({ kind: 'workstream', id: family.workstream!.id }, newTab))}>
                 <Waypoints aria-hidden />
                 <span>Open workstream</span>
               </button>
@@ -98,7 +98,7 @@ interface RowProps {
   focused: boolean;
   rowRef: (el: HTMLButtonElement | null) => void;
   onFocus: () => void;
-  onOpen: (event: React.MouseEvent) => void;
+  onOpen: ReturnType<typeof opener>;
 }
 
 function MemberRow({ member, host, current, focused, rowRef, onFocus, onOpen }: RowProps) {
@@ -108,7 +108,7 @@ function MemberRow({ member, host, current, focused, rowRef, onFocus, onOpen }: 
   const state = request ? `${number} ${request.label}` : statusText(session);
   return (
     <div className={`menu-slot family-row${isLead ? ' lead' : ' child'}${current ? ' current' : ''}`}>
-      <button ref={rowRef} type="button" role="menuitem" className="menu-item" tabIndex={focused ? 0 : -1} aria-current={current ? 'page' : undefined} title={`${session.title} · ${state}`} onMouseEnter={onFocus} onClick={onOpen}>
+      <button ref={rowRef} type="button" role="menuitem" className="menu-item" tabIndex={focused ? 0 : -1} aria-current={current ? 'page' : undefined} title={`${session.title} · ${state}`} onMouseEnter={onFocus} {...onOpen}>
         <span className="family-row-name">
           <span className="family-row-title">{session.title}</span>
           {isLead && <small className="family-row-tag">Lead</small>}

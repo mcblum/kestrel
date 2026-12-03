@@ -1,3 +1,4 @@
+import { localOpener, type View } from '../route.ts';
 import { useId, type ReactNode } from 'react';
 
 export interface SettingsItem<Key extends string> {
@@ -7,13 +8,13 @@ export interface SettingsItem<Key extends string> {
 }
 
 /** Route-controlled sections. Keep panels mounted so switching sections preserves drafts. */
-export function SettingsLayout<Key extends string>({ label, sections, active, onSelect }: { label: string; sections: readonly SettingsItem<Key>[]; active: Key; onSelect: (section: Key) => void }) {
+export function SettingsLayout<Key extends string>({ label, sections, active, viewFor }: { label: string; sections: readonly SettingsItem<Key>[]; active: Key; viewFor: (section: Key) => View }) {
   const id = useId();
   return (
     <div className="settings-layout">
       <nav className="settings-layout-nav" aria-label={label}>
         {sections.map((section) => (
-          <button key={section.id} id={`${id}-${section.id}-nav`} type="button" aria-current={active === section.id ? 'page' : undefined} aria-controls={`${id}-${section.id}`} onClick={() => onSelect(section.id)}>
+          <button key={section.id} id={`${id}-${section.id}-nav`} type="button" aria-current={active === section.id ? 'page' : undefined} aria-controls={`${id}-${section.id}`} {...localOpener(viewFor(section.id))}>
             {section.label}
           </button>
         ))}

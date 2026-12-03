@@ -12,17 +12,18 @@
 //   no +), which opens the same menu as a right-click on the row, under the button.
 import type { DragEvent, MouseEvent } from 'react';
 import { ArrowUpRight, ChevronDown, ChevronRight, Ellipsis } from 'lucide-react';
-import { openView, wantsNewTab, type View } from '../route.ts';
+import { opener, openView, type View } from '../route.ts';
 import { openRowMenu, type RowKind } from './sidebarMenuTarget.ts';
 import { tabActions, useTabs } from '../tabsStore.ts';
 import { rollupLabel } from './useRowDot.ts';
 
 /** The click handlers of a container row's name: fold it, or open its page in a new tab. */
 export function foldClick(view: View, toggle: () => void) {
-  return {
-    onClick: (event: MouseEvent) => (wantsNewTab(event) ? openView(view, true) : toggle()),
-    onAuxClick: (event: MouseEvent) => event.button === 1 && (event.preventDefault(), openView(view, true)),
-  };
+  const handlers = opener(newTab => openView(view, newTab));
+  return { ...handlers, onClick: (event: MouseEvent) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) handlers.onClick(event);
+    else toggle();
+  } };
 }
 
 export function FoldChevron({ open }: { open: boolean }) {
@@ -92,9 +93,10 @@ export function RowOpen({ view, name, what }: { view: View; name: string; what: 
       title={label}
       draggable={false}
       onDragStart={noDrag}
+      {...opener(newTab => openView(view, newTab))}
       onClick={(event) => {
         event.stopPropagation();
-        openView(view, wantsNewTab(event));
+        opener(newTab => openView(view, newTab)).onClick(event);
       }}
     >
       <ArrowUpRight aria-hidden />

@@ -1,3 +1,4 @@
+import { localOpener, openSession, opener, openView } from '../route.ts';
 import { Fragment, memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, Star } from 'lucide-react';
 import { importDone, type FoundSession, type ImportRun } from '@kestrel/server/import-runs';
@@ -12,7 +13,6 @@ import { useResource } from '../data/resources.ts';
 import { asClaudeExport, asFoundAnswer, asksWhatStaysOff, claudeExportPath, IMPORT_FOUND_PATH, pickExport } from '../importRuns.ts';
 import { asksFirst, hasAny, importHeldBack, importLabel } from '../importPlan.ts';
 import { AGENT_LABEL } from '../labels.ts';
-import { openSession, opener, openView, showLocal } from '../route.ts';
 import { useApp } from '../store.ts';
 import { useMinuteNow } from '../useNow.ts';
 import { PageHeader } from './PageHeader.tsx';
@@ -29,7 +29,7 @@ const WITHIN_CHOICES = REVIEW_WITHIN.slice(1).map((value) => ({ value, label: RE
 const STAR_CHOICES = [{ value: 'starred', label: 'Starred' }, { value: 'unstarred', label: 'Unstarred' }];
 const counted = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 const IMPORTED_VIEW = { kind: 'import', tab: 'imported' } as const;
-const goToImported = opener((newTab) => newTab ? openView(IMPORTED_VIEW, true) : showLocal(IMPORTED_VIEW));
+const goToImported = localOpener(IMPORTED_VIEW);
 
 const ImportFiltersBar = memo(function ImportFiltersBar({ rows, names, filters, onChange }: {
   rows: readonly ImportListRow[];
@@ -292,8 +292,8 @@ export function ImportPage({ tab, initialProject, refreshKey, run, starting = fa
       } />
       <div className="inbox-controls">
         <div className="chips inbox-tabs" role="group" aria-label="Import view">
-          <button type="button" className={`chip${tab === 'found' ? ' selected' : ''}`} aria-pressed={tab === 'found'} onClick={() => showLocal({ kind: 'import' })}>Found</button>
-          <button type="button" className={`chip${tab === 'imported' ? ' selected' : ''}`} aria-pressed={tab === 'imported'} onClick={() => showLocal(IMPORTED_VIEW)}>Imported</button>
+          <button type="button" className={`chip${tab === 'found' ? ' selected' : ''}`} aria-pressed={tab === 'found'} {...localOpener({ kind: 'import' })}>Found</button>
+          <button type="button" className={`chip${tab === 'imported' ? ' selected' : ''}`} aria-pressed={tab === 'imported'} {...localOpener(IMPORTED_VIEW)}>Imported</button>
         </div>
         {(all.length > 0 || filtering) && <ImportFiltersBar rows={all} names={names} filters={activeFilters} onChange={changeFilters} />}
         {filtering && (

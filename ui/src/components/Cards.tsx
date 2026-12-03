@@ -10,7 +10,7 @@ import { CopyButton } from './CopyButton.tsx';
 import { actions, useApp } from '../store.ts';
 import { opener, openSession } from '../route.ts';
 import { viewableKind } from '@kestrel/server/viewable-files';
-import { openSessionFile } from '../sessionView.ts';
+import { fileOpener } from '../sessionView.ts';
 
 // ---- task list --------------------------------------------------------------------------
 
@@ -88,7 +88,7 @@ export const FileCardView = memo(function FileCardView({ file, sessionId }: { fi
       <div className="file-card-row">
         <FileText className="file-card-icon" aria-hidden />
         {viewableKind(file.name) ? (
-          <button type="button" className="file-card-name file-card-open" title={`Open ${file.path} in a tab`} onClick={() => openSessionFile(sessionId, file.path)}>
+          <button type="button" className="file-card-name file-card-open" title={`Open ${file.path} in a tab`} {...fileOpener(sessionId, file.path)}>
             {file.name}
           </button>
         ) : (

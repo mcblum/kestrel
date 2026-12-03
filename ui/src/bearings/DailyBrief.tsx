@@ -1,3 +1,4 @@
+import { opener } from '../route.ts';
 import { useState } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Compass, ListChecks } from 'lucide-react';
 import { doneCount, followupForMoment } from '@kestrel/server/followups';
@@ -76,10 +77,9 @@ export function DailyBrief({ view, brief: { date, stories, open }, showFollowup 
             <p>{storySummary(outgoing)}</p>
           </div>}
           <div key={story.id} className={outgoing ? "br-feature-copy br-incoming" : "br-feature-copy"} onAnimationEnd={() => setOutgoing(null)}><small>{story.outcomes.length} {story.outcomes.length === 1 ? 'outcome' : 'outcomes'}</small>
-            <StoryHeading title={story.title} onClick={e => {
-              if (story.outcomes.length === 1) openExchange(story.outcomes[0]!, e.metaKey || e.ctrlKey);
-              else setExpanded(story.id);
-            }} />
+            <StoryHeading title={story.title} buttonProps={story.outcomes.length === 1
+              ? opener(newTab => openExchange(story.outcomes[0]!, newTab))
+              : { onClick: () => setExpanded(story.id) }} />
             <p>{storySummary(story)}</p>
             <button className="br-show-all" aria-haspopup="dialog" onClick={() => setExpanded(story.id)}>Show all</button>
           </div>
@@ -107,7 +107,7 @@ export function DailyBrief({ view, brief: { date, stories, open }, showFollowup 
       {open.length ? <div>{visibleOpen.map(m => <article key={m.id}><div className="br-open-head"><StoryLabel row={m} /><FollowupLink row={m} show={showFollowup} /></div>
         <h3>{briefHeadline(m)}</h3><p>{m.brief?.summary ?? m.text}</p>
         <footer>
-          <button onClick={e => openExchange(m, e.metaKey || e.ctrlKey)}>Resume session <ArrowUpRight size={14}/></button>
+          <button {...opener(newTab => openExchange(m, newTab))}>Resume session <ArrowUpRight size={14}/></button>
           <button className="br-dismiss-follow-up" disabled={dismissing} onClick={() => void dismiss(m.id)}>Dismiss</button>
         </footer>
       </article>)}</div> : <p>No outstanding follow-ups recorded.</p>}

@@ -1,7 +1,8 @@
 // Open tabs and the composer's last choices. The server keeps them (not localStorage), so the
 // Electron window and a browser tab agree. Everything pure lives in @kestrel/server/tabs.
-import { guardLeave } from './unsaved.ts';
-import { DEFAULT_CONTROLS, withScope, activate, backToNew, openBeside, placement, activateNth, becomeSession, closeTab, isLastOverview, moveTab, openTarget, prune, replaceSession, retargetActive, sanitize, setControls, type Controls, type OpenTarget, type Preselect, type Tab, type TabsState } from '@kestrel/server/tabs';
+import { WorkspaceViews } from './workspaceViews.ts';
+import { guardLeave as guardDrafts } from './unsaved.ts';
+import { joinWorkspace, showDraftInPane, paneTabs, sideOf, splitWorkspace, type WorkspaceSide, DEFAULT_CONTROLS, withScope, activate, backToNew, openBeside, placement, activateNth, becomeSession, closeTab, isLastOverview, moveTab, openTarget, prune, replaceSession, retargetActive, sanitize, setControls, type Controls, type OpenTarget, type Preselect, type Tab, type TabsState } from '@kestrel/server/tabs';
 import { rememberPick, rememberPreset, rememberSent, startControls, startFromOf, storedRemembered, withFixed, withStartFrom, type Remembered, type StartFrom, type StickyPick } from '@kestrel/server/sticky-controls';
 import { clampChangesListHeight } from '@kestrel/server/changes-split';
 import { tagKey } from '@kestrel/server/tags';
@@ -24,7 +25,22 @@ export interface TabsView {
 
 /** The tabs as they are now, for code outside React. They live in the app store's `tabs` slice. */
 export const tabsView = (): TabsView => appStore.get().tabs;
-const setView = (next: TabsView) => setApp({ tabs: next });
+export const workspaceViews = new WorkspaceViews();
+const setView = (next: TabsView) => {
+  const before = tabsView().state;
+  if (before.split && !next.state.split && sideOf(before, next.state.activeId) === 'right') {
+    // The surviving workspace keeps first claim on its parked draft. Keep the other one recoverable too.
+    for (const suffix of ['', ':controls']) {
+      const left = 'new-session' + suffix;
+      const right = 'new-session:right' + suffix;
+      const previous = drafts.get(left);
+      drafts.set(left, drafts.get(right));
+      drafts.set(right, previous);
+    }
+  }
+  workspaceViews.update(before, next.state);
+  setApp({ tabs: next });
+};
 
 export function useTabs<T>(select: (v: TabsView) => T): T {
   return useApp((s) => select(s.tabs));
@@ -187,22 +203,23 @@ const apply = (next: TabsState) => {
 // here (on this machine, like every draft) and come back the next time New session is shown in
 // place. Tabs opened with the tab-strip `+` keep their own drafts, keyed by tab.
 
-const PARKED_TEXT = 'new-session';
-const PARKED_CONTROLS = 'new-session:controls';
+const parkedKey = () => sideOf(tabsView().state) === 'left' ? 'new-session' : 'new-session:right';
 
-function parked(): { text: string; controls: Controls } | null {
-  const text = drafts.get(PARKED_TEXT);
+function parked(): { key: string; text: string; controls: Controls } | null {
+  const preferred = parkedKey();
+  const key = !tabsView().state.split && !drafts.get(preferred).trim() ? 'new-session:right' : preferred;
+  const text = drafts.get(key);
   if (!text.trim()) return null;
   try {
-    return { text, controls: { ...DEFAULT_CONTROLS, ...(JSON.parse(drafts.get(PARKED_CONTROLS) || '{}') as Partial<Controls>) } };
+    return { key, text, controls: { ...DEFAULT_CONTROLS, ...(JSON.parse(drafts.get(key + ':controls') || '{}') as Partial<Controls>) } };
   } catch {
-    return { text, controls: startingControls(tabsView()) };
+    return { key, text, controls: startingControls(tabsView()) };
   }
 }
 
-function setParked(text: string, controls: Controls | null): void {
-  drafts.set(PARKED_TEXT, text);
-  drafts.set(PARKED_CONTROLS, controls ? JSON.stringify(controls) : '');
+function setParked(text: string, controls: Controls | null, key = parkedKey()): void {
+  drafts.set(key, text);
+  drafts.set(key + ':controls', controls ? JSON.stringify(controls) : '');
 }
 
 /** An unsent tab that is no longer in the strip: park its text if it had any, then forget it. */
@@ -232,7 +249,7 @@ function openNewNow(prefill: Partial<Controls>, choice: Preselect, newTab: boole
   // An unsent screen that is focused instead leaves the parked draft where it is.
   if (restore && placement(tabsView().state, { kind: 'new', controls }, { newTab }).how !== 'focus') {
     drafts.set(`tab:${id}`, restore.text);
-    setParked('', null);
+    setParked('', null, restore.key);
   }
   show({ kind: 'new', controls, preselect: choice }, newTab, id);
 }
@@ -246,7 +263,34 @@ function openSetupAskNow(text: string): void {
   show({ kind: 'new', controls: { ...plain, purpose: 'setup' }, preselect: { projectId: null } }, true, id);
 }
 
+const guardLeave = (go: () => void, scope: WorkspaceSide | 'all' = sideOf(tabsView().state)) => guardDrafts(go, scope);
+
 export const tabActions = {
+  openInSplit(open: (newTab: boolean) => void) {
+    const state = tabsView().state;
+    if (state.split) {
+      const other = sideOf(state) === 'left' ? 'right' : 'left';
+      guardLeave(() => {
+        tabActions.focusPane(other);
+        open(false);
+      }, other);
+    } else {
+      const next = splitWorkspace(state, newId());
+      if (next === state) return;
+      apply(next);
+      open(false);
+    }
+  },
+  showDraftHere: (id: string) => apply(showDraftInPane(tabsView().state, id)),
+  splitWorkspace: () => apply(splitWorkspace(tabsView().state, newId())),
+  joinWorkspace: () => {
+    const state = tabsView().state;
+    if (state.split) guardLeave(() => apply(joinWorkspace(tabsView().state)), sideOf(state) === 'left' ? 'right' : 'left');
+  },
+  focusPane(side: WorkspaceSide) {
+    const state = tabsView().state;
+    if (state.split && sideOf(state) !== side) apply(activate(state, state.split.otherId));
+  },
   /** Ask the agent about a Set up this computer step: nothing is sent until the person presses send. */
   openSetupAsk: (text: string): void => guardLeave(() => openSetupAskNow(text)),
   /** Show a session or page: in the tab in front, in the tab already showing it, or in a new tab. */
@@ -267,7 +311,7 @@ export const tabActions = {
   activateNth: (n: number) => guardLeave(() => apply(activateNth(tabsView().state, n))),
   /** Step to the next or previous tab, wrapping. */
   step(delta: 1 | -1) {
-    const { tabs, activeId } = tabsView().state;
+    const { tabs, activeId } = paneTabs(tabsView().state);
     const i = tabs.findIndex((t) => t.id === activeId);
     guardLeave(() => apply(activate(tabsView().state, tabs[(i + delta + tabs.length) % tabs.length]!.id)));
   },
@@ -281,7 +325,8 @@ export const tabActions = {
       apply(closeTab(tabsView().state, id));
     };
     // Only closing the tab in front takes the user off a screen with changes not saved.
-    return id === tabsView().state.activeId ? guardLeave(shut) : shut();
+    const side = sideOf(tabsView().state, id);
+    return id === paneTabs(tabsView().state, side).activeId ? guardLeave(shut, side) : shut();
   },
   closeActive: () => tabActions.close(tabsView().state.activeId),
   move: (id: string, toIndex: number) => apply(moveTab(tabsView().state, id, toIndex)),

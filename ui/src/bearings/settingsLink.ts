@@ -7,9 +7,9 @@ export type BearingsSettingsPart = 'earlier';
 let asked: BearingsSettingsPart | null = null;
 
 /** Open Settings → Bearings, at `part` when given. */
-export function openBearingsSettings(part?: BearingsSettingsPart): void {
+export function openBearingsSettings(part?: BearingsSettingsPart, newTab = false): void {
   asked = part ?? null;
-  openView({ kind: 'settings', section: 'bearings' });
+  openView({ kind: 'settings', section: 'bearings' }, newTab);
 }
 
 /** Whether `part` was asked for; asking is forgotten once taken. */

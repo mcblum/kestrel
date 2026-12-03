@@ -13,6 +13,9 @@ import { removeBlockedShort, workstreamOf } from '@kestrel/server/workstreams';
 import type { Seen } from '@kestrel/server/unread';
 import { readAlong, unreadAlong, unreadOf } from '@kestrel/server/read-along';
 import type { FolderApp } from '@kestrel/server/file-menu';
+import { openSession, openView } from '../route.ts';
+import { splitItem, type OpenDestination } from '../splitNavigation.ts';
+import { tabActions } from '../tabsStore.ts';
 import { contextMenu } from '../menuState.ts';
 import { heldFolderApps, loadFolderApps } from './folderApps.ts';
 import { appStore } from '../store.ts';
@@ -141,7 +144,7 @@ export function menuTargetFor(ws: WorkspaceState, kind: string | undefined, id: 
 }
 
 /** Where a row's menu opens: at a right-click's point, or from its … button. */
-export type RowMenuAt = { x: number; y: number } | { from: Element; gap: number; returnFocus?: HTMLElement };
+export type RowMenuAt = ({ x: number; y: number } | { from: Element; gap: number; returnFocus?: HTMLElement }) & { open?: OpenDestination };
 
 /** Open the menu of a row; `onPage` when opened from that item's own page. */
 export function openRowMenu(kind: string | undefined, id: string, at: RowMenuAt, onPage = false, nestedPin = false): void {
@@ -150,8 +153,21 @@ export function openRowMenu(kind: string | undefined, id: string, at: RowMenuAt,
     if (!ws) return;
     const target = withPlace(menuTargetFor(ws, kind, id, appStore.get().seen), onPage);
     const items = sidebarMenu(target.kind === 'session' && nestedPin ? { ...target, nestedInPinned: true } : target);
-    if ('from' in at) contextMenu.openFrom(at.from, items, { gap: at.gap, returnFocus: at.returnFocus });
-    else contextMenu.open(at.x, at.y, items);
+    const tabItem = items.find(item => item.action?.type === 'open-new-tab')?.action;
+    let open = at.open;
+    if (!open && tabItem?.type === 'open-new-tab') {
+      const dest = tabItem.item;
+      open = newTab => dest.kind === 'session' ? openSession(dest.id, newTab) : openView(dest, newTab);
+    }
+    if (!open && target.kind === 'review') open = newTab => target.sessionId ? openSession(target.sessionId, newTab) : openView({ kind: 'review-request', id }, newTab);
+    if (!open && target.kind === 'ticket') open = newTab => openView({ kind: 'ticket', id }, newTab);
+    if (open) {
+      const index = items.findIndex(item => item.action === tabItem && tabItem !== undefined);
+      items.splice(index + 1, 0, splitItem());
+    }
+    const onSplit = open && (() => tabActions.openInSplit(open));
+    if ('from' in at) contextMenu.openFrom(at.from, items, { gap: at.gap, returnFocus: at.returnFocus, onSplit });
+    else contextMenu.open(at.x, at.y, items, { onSplit });
   };
   // The first menu asks which apps can open a folder (a local answer, held from then on) so it
   // can offer Open in; if that cannot be had, the menu opens without it.

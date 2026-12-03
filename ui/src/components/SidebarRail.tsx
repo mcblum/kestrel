@@ -1,3 +1,4 @@
+import { destinationOf, openDestinationMenu } from '../splitNavigation.ts';
 import { SidebarAccount } from './SidebarAccount.tsx';
 // The sidebar as a narrow icon rail, drawn instead of the full sidebar when the window is too narrow
 // for it (sidebarRail.ts). Icons only, each doing what its row in the full sidebar does: Overview,
@@ -87,7 +88,8 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
     if (isTypedText(event.target)) return;
     event.preventDefault();
     const el = (event.target as HTMLElement).closest<HTMLElement>('[data-menu-kind]');
-    if (el) openRowMenu(el.dataset.menuKind, el.dataset.menuId ?? '', { x: event.clientX, y: event.clientY });
+    if (!el && openDestinationMenu(event)) return;
+    if (el) openRowMenu(el.dataset.menuKind, el.dataset.menuId ?? '', { x: event.clientX, y: event.clientY, open: destinationOf(event) });
   };
   // The same rows as the full sidebar's top menu, in the user's order (`menuOrder`).
   const railRows: Record<MenuItem, ReactNode> = {

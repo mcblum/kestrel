@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { MenuItem } from '@kestrel/server/menu';
 import { runMenuAction } from '../commands.ts';
-import { opener } from '../route.ts';
+import { actionClick } from '../route.ts';
 import { tabActions, useTabs } from '../tabsStore.ts';
 
 export function Heading({ title, id, add, menuKind, end }: { title: string; id: string; add?: MenuItem; /** Something of the section's own at the heading's far right (WORKSTREAMS' completed switch). */ end?: ReactNode; /** The right-click menu this heading has of its own (sidebarMenu), when it has one. */ menuKind?: string }) {
@@ -17,7 +17,7 @@ export function Heading({ title, id, add, menuKind, end }: { title: string; id: 
       </button>
       {end}
       {add && (
-        <button className="icon-button" aria-label={add.label} title={add.label} {...opener((newTab) => add.action && void runMenuAction(add.action, newTab))}>
+        <button className="icon-button" aria-label={add.label} title={add.label} {...actionClick((newTab) => add.action && void runMenuAction(add.action, newTab))}>
           <Plus />
         </button>
       )}

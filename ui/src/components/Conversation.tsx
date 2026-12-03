@@ -277,9 +277,9 @@ interface ComposerProps {
 export function Composer({ draftKey, running, waiting, interrupted, inject, autoFocus, onSend, onStop, controls, above, idlePlaceholder, slashCommands, sendTo }: ComposerProps) {
   const sendToButton = useRef<HTMLButtonElement>(null);
   const [text, setText] = useState(() => drafts.get(draftKey));
+  useEffect(() => drafts.subscribe(draftKey, setText), [draftKey]);
   const inputRef = useRef<MessageInputHandle>(null);
   const update = (value: string) => {
-    setText(value);
     drafts.set(draftKey, value);
   };
   useEffect(() => {

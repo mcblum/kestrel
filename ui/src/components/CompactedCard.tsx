@@ -4,7 +4,7 @@
 import { memo } from 'react';
 import { compactedLine, OPEN_SUMMARY, SUMMARY_CUT } from '@kestrel/server/imported-sessions';
 import { AGENT_LABEL, type CompactedCard as Card } from '@kestrel/server/model';
-import { openSessionFile } from '../sessionView.ts';
+import { fileOpener } from '../sessionView.ts';
 import { HeldElsewhere, useFilesElsewhere } from './HeldElsewhere.tsx';
 
 export const CompactedCard = memo(function CompactedCard({ card, sessionId }: { card: Card; sessionId: string }) {
@@ -18,7 +18,7 @@ export const CompactedCard = memo(function CompactedCard({ card, sessionId }: { 
       </p>
       {summary && !elsewhere && (
         <p>
-          <button type="button" className="file-card-open" title={`Open ${summary.name} in a tab`} onClick={() => openSessionFile(sessionId, summary.path)}>
+          <button type="button" className="file-card-open" title={`Open ${summary.name} in a tab`} {...fileOpener(sessionId, summary.path)}>
             {OPEN_SUMMARY}
           </button>
         </p>

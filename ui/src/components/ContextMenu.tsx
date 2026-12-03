@@ -95,6 +95,10 @@ function MenuList({ items, menu, depth = 0, side }: ListProps) {
   const activate = (item: MenuItem, newTab = false) => {
     if (item.disabled) return;
     if (item.children) return setOpenChild(item.id);
+    if (item.id === 'open-split' && menu.onSplit) {
+      contextMenu.close();
+      return menu.onSplit();
+    }
     if (menu.onPick) {
       // A switch flips in place; the opener replaces the items. Anything else is a choice: close.
       if (!item.toggle) contextMenu.close();

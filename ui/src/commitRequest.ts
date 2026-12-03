@@ -4,6 +4,7 @@
 // are waiting for that turn to end is kept here, per session, outside any component (like
 // sessionView.ts), so it survives re-renders and switching sessions; not an app restart. The end of
 // the turn is read from the app store's session state and messages, then the waiting purpose runs.
+import { documentKey } from './sessionView.ts';
 import { useSyncExternalStore } from 'react';
 import { AGENT_BUSY_REASON, COMMIT_REQUEST, commitRequestEnded, hasOpenCard, isAgentBusy, nextCommitStage, type CommitStage } from '@kestrel/server/commit-request';
 import { actions, appStore, useApp, type AppState } from './store.ts';
@@ -13,6 +14,7 @@ import { openGeneratedAfterCommit, regenerateAfterCommit } from './newPullReques
 export type CommitPurpose = 'create' | 'form' | 'commit';
 
 interface Wait {
+  key: string;
   purpose: CommitPurpose;
   stage: CommitStage;
   /** When the request was sent (ms): its message is stamped with this time or later. */
@@ -35,9 +37,9 @@ function update(next: Map<string, Wait>) {
 
 const messagesOf = (s: AppState, id: string) => s.live.get(id)?.messages ?? s.details.get(id)?.messages;
 
-const FINISH: Readonly<Record<CommitPurpose, (sessionId: string) => void>> = {
-  create: (id) => void openGeneratedAfterCommit(id),
-  form: (id) => void regenerateAfterCommit(id),
+const FINISH: Readonly<Record<CommitPurpose, (sessionId: string, key: string) => void>> = {
+  create: (id, key) => void openGeneratedAfterCommit(id, key),
+  form: (id, key) => void regenerateAfterCommit(id, key),
   commit: () => {},
 };
 
@@ -45,24 +47,24 @@ const FINISH: Readonly<Record<CommitPurpose, (sessionId: string) => void>> = {
 function step() {
   const s = appStore.get();
   let next: Map<string, Wait> | null = null;
-  const ended: [string, CommitPurpose][] = [];
+  const ended: [string, Wait][] = [];
   for (const [id, wait] of waits) {
     const stage = nextCommitStage(wait.stage, s.sessionsById.get(id)?.state, commitRequestEnded(messagesOf(s, id), wait.since));
     if (stage === wait.stage) continue;
     next ??= new Map(waits);
     if (stage === 'ended') {
       next.delete(id);
-      ended.push([id, wait.purpose]);
+      ended.push([id, wait]);
     } else next.set(id, { ...wait, stage });
   }
   if (next) update(next);
-  for (const [id, purpose] of ended) FINISH[purpose](id);
+  for (const [id, wait] of ended) FINISH[wait.purpose](id, wait.key);
 }
 
 /** Sends the commit request once (a second press while waiting does nothing); a refused send stops waiting. */
 export async function sendCommitRequest(sessionId: string, purpose: CommitPurpose): Promise<void> {
   if (waits.has(sessionId)) return;
-  update(new Map(waits).set(sessionId, { purpose, stage: 'sent', since: Date.now() }));
+  update(new Map(waits).set(sessionId, { key: documentKey(sessionId), purpose, stage: 'sent', since: Date.now() }));
   const sent = await actions.reply(sessionId, COMMIT_REQUEST);
   if (!sent && waits.has(sessionId)) {
     const next = new Map(waits);

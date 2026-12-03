@@ -9,7 +9,7 @@ import type { Controls, Tab } from '@kestrel/server/tabs';
 import { actions, drafts, setSentThere, useApp } from '../store.ts';
 import { SentThereMessage } from './SentThere.tsx';
 import { startThere } from '../startThere.ts';
-import { tabActions } from '../tabsStore.ts';
+import { tabActions, tabsView } from '../tabsStore.ts';
 import { ComposerControls } from './ComposerControls.tsx';
 import { useStartBase } from './StartBaseDialog.tsx';
 import { useAttachments } from './attachments/useAttachments.tsx';
@@ -49,7 +49,7 @@ export function NewSessionTab({ tab }: { tab: Extract<Tab, { kind: 'new' }> }) {
   const files = useAttachments(`tab:${tab.id}`, busy);
   // A checkout off its default branch asks where the session starts, before it exists.
   const startBase = useStartBase();
-  useEffect(() => input.current?.focus(), [tab.id]);
+  useEffect(() => { if (tabsView().state.activeId === tab.id) input.current?.focus(); }, [tab.id]);
 
   const update = (value: string) => {
     setText(value);

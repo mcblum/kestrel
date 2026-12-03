@@ -1,3 +1,4 @@
+import { localOpener, opener, openSession, openView } from '../route.ts';
 // Pull and merge requests linked to a session, grouped in sidebar project order. The title opens
 // the request in its first live session, and the status retains its merge or checks action.
 import { useMemo, useState } from 'react';
@@ -11,7 +12,6 @@ import { pullRequestsView } from '@kestrel/server/routes';
 import { InboxReference, InboxRowMenu, InboxSearch } from '../components/InboxList.tsx';
 import { requestParts, useMergeConfirmation } from '../components/PullRequestParts.tsx';
 import { contextMenu } from '../menuState.ts';
-import { opener, openSession, openView, showLocal } from '../route.ts';
 import { openPullRequest } from '../sessionView.ts';
 import { useTabs } from '../tabsStore.ts';
 import { PageHeader } from './PageHeader.tsx';
@@ -92,7 +92,7 @@ function Chips({ list, filter }: { list: PullRequestList; filter: RequestFilter 
   return (
     <div className="chips inbox-tabs" role="group" aria-label="Pull request view">
       {chips.map((chip) => (
-        <button key={chip.key} type="button" className={`chip${filter === chip.key ? ' selected' : ''}`} aria-pressed={filter === chip.key} onClick={() => showLocal(pullRequestsView(chip.key))}>
+        <button key={chip.key} type="button" className={`chip${filter === chip.key ? ' selected' : ''}`} aria-pressed={filter === chip.key} {...localOpener(pullRequestsView(chip.key))}>
           {chip.label} <span className="chip-count">{chip.count}</span>
         </button>
       ))}

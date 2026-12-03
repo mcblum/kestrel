@@ -14,7 +14,7 @@ import { ready, type Sourced } from '@kestrel/server/sourced';
 import { Markdown } from '../components/Markdown.tsx';
 import { useResource } from '../data/resources.ts';
 import { statusText } from '../labels.ts';
-import { openSession, openView, opener } from '../route.ts';
+import { openSession, openView, actionClick, opener } from '../route.ts';
 import { actions, useApp } from '../store.ts';
 import { ticketLeadIn, workTicket } from '../tickets.ts';
 import { useMinuteNow } from '../useNow.ts';
@@ -140,7 +140,7 @@ export function TicketPage({ id }: { id: string }) {
         <PageHeader title={ticket.title} line={line} />
         <div className="detail-actions" role="group" aria-label="Ticket actions">
           {(!closed || leadExists) && (
-            <button type="button" className="primary-button small" disabled={starting} {...opener((newTab) => void work(newTab))}>
+            <button type="button" className="primary-button small" disabled={starting} {...actionClick((newTab) => void work(newTab))}>
               <Play aria-hidden /> {leadExists ? 'Open the work' : starting ? 'Starting…' : 'Work this ticket'}
             </button>
           )}

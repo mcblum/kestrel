@@ -7,7 +7,8 @@
 // asks first in the button row's place (UncommittedChanges.tsx).
 import { AGENT_LABEL } from '@kestrel/server/model';
 import { useApp } from '../store.ts';
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { WorkspaceSideContext } from '../workspaceSide.ts';
+import { useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { offersReview } from '@kestrel/server/who-does-what';
 import { usePresetText } from './controls/usePresetText.ts';
 import { REVIEW_CHOICE_LABEL, REVIEW_CHOICES, reviewEndNotice, reviewForRequest, sameAgentNote, type Review, type ReviewChoice } from '@kestrel/server/worktree-guests';
@@ -91,11 +92,12 @@ export function NewPullRequestView({ sessionId, doc, terms, branch, uncommitted,
   const carried = inheritedNote(doc.inherited);
   const writing = phase === 'preparing' && mode === 'generated';
   const locked = writing || phase === 'creating';
-  const ids = (name: string) => `${sessionId}-new-pr-${name}`;
+  const side = useContext(WorkspaceSideContext);
+  const ids = (name: string) => `${side}-${sessionId}-new-pr-${name}`;
   // Chosen from the menu just now: the title is where typing starts, once the form can be typed in.
   useEffect(() => {
-    if (!locked && takeFocusRequest(sessionId)) titleField.current?.focus();
-  }, [locked, sessionId, doc.request]);
+    if (!locked && takeFocusRequest(sessionId, side)) titleField.current?.focus();
+  }, [locked, sessionId, side, doc.request]);
   const begin = async (comment = false) => {
     setReviewProblem(null);
     setStartingReview(true);

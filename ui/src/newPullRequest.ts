@@ -3,11 +3,13 @@
 // (commitRequest.ts), and creates the pull request. Every step lands in the session's document store
 // (sessionView.ts), so the form shows it wherever the user has gone meanwhile.
 import { pullRequestNumberOf, type NewPullRequestMode, type PullRequestDraft } from '@kestrel/server/session-documents';
+import type { WorkspaceSide } from '@kestrel/server/tabs';
 import { appStore, call } from './store.ts';
 import { formAutopilot, heldAutopilotPrefs } from './autopilotPrefs.ts';
 import {
+  documentKey,
   chooseNewPullRequestFor,
-  closeSessionDocument,
+  closeDocumentIn,
   createdNewPullRequestIn,
   creatingNewPullRequestIn,
   failedNewPullRequestIn,
@@ -24,49 +26,50 @@ const isText = (v: unknown): v is string => typeof v === 'string';
 const awaitingLookup = new Set<string>();
 
 /** Whether the next pull request lookup should open the new pull request's tab (once). */
-export function takeAwaitingLookup(sessionId: string): boolean {
-  return awaitingLookup.delete(sessionId);
+export function takeAwaitingLookup(sessionId: string, side: WorkspaceSide): boolean {
+  return awaitingLookup.delete(documentKey(sessionId, side));
 }
 
 /** Sessions whose New PR form was just chosen from the menu: its title field takes focus once it can. */
 const focusRequests = new Set<string>();
 
 /** Whether the form should take focus now (once per choice from the menu). */
-export function takeFocusRequest(sessionId: string): boolean {
-  return focusRequests.delete(sessionId);
+export function takeFocusRequest(sessionId: string, side: WorkspaceSide): boolean {
+  return focusRequests.delete(documentKey(sessionId, side));
 }
 
 /** "Manually" or "Generated" from the Create PR menu: opens or selects the New PR tab, and asks for its pre-fill when needed. */
 export async function chooseNewPullRequest(sessionId: string, mode: NewPullRequestMode): Promise<void> {
-  focusRequests.add(sessionId);
-  const request = chooseNewPullRequestFor(sessionId, mode);
-  if (request !== null) await prepare(sessionId, mode, request);
+  const key = documentKey(sessionId);
+  focusRequests.add(key);
+  const request = chooseNewPullRequestFor(key, mode);
+  if (request !== null) await prepare(sessionId, key, mode, request);
 }
 
 /** "Commit and create", once the commit turn ended: the Generated form opens, or an open one untyped in is written again. */
-export async function openGeneratedAfterCommit(sessionId: string): Promise<void> {
-  focusRequests.add(sessionId);
-  const request = chooseNewPullRequestFor(sessionId, 'generated') ?? regenerateNewPullRequestFor(sessionId);
-  if (request !== null) await prepare(sessionId, 'generated', request);
+export async function openGeneratedAfterCommit(sessionId: string, key: string): Promise<void> {
+  focusRequests.add(key);
+  const request = chooseNewPullRequestFor(key, 'generated') ?? regenerateNewPullRequestFor(key);
+  if (request !== null) await prepare(sessionId, key, 'generated', request);
 }
 
 /** "Commit them" in the form, once the commit turn ended: the generated text comes again only where the user typed none. */
-export async function regenerateAfterCommit(sessionId: string): Promise<void> {
-  const request = regenerateNewPullRequestFor(sessionId);
-  if (request !== null) await prepare(sessionId, 'generated', request);
+export async function regenerateAfterCommit(sessionId: string, key: string): Promise<void> {
+  const request = regenerateNewPullRequestFor(key);
+  if (request !== null) await prepare(sessionId, key, 'generated', request);
 }
 
 /** Asks the server for the form's pre-fill, as request `request`; the answer or the reason lands in the form. */
-async function prepare(sessionId: string, mode: NewPullRequestMode, request: number): Promise<void> {
+async function prepare(sessionId: string, key: string, mode: NewPullRequestMode, request: number): Promise<void> {
   try {
     const answer = await call<Partial<PullRequestDraft> & { inherited?: unknown }>(path(sessionId, 'pr-prepare'), { method: 'POST', body: JSON.stringify({ generated: mode === 'generated' }) });
     const { title, body, base, inherited } = answer ?? {};
     if (!isText(title) || !isText(body) || !isText(base)) throw new Error('Kestrel’s server gave an answer the form cannot read.');
     const carried = typeof inherited === 'number' && Number.isInteger(inherited) && inherited > 0 ? inherited : 0;
-    preparedNewPullRequestIn(sessionId, request, { prefill: { title, body, base }, inherited: carried });
+    preparedNewPullRequestIn(key, request, { prefill: { title, body, base }, inherited: carried });
   } catch (error) {
     const what = mode === 'generated' ? 'write a title and description' : 'find the default branch';
-    preparedNewPullRequestIn(sessionId, request, { error: `Could not ${what}: ${reasonOf(error)}` });
+    preparedNewPullRequestIn(key, request, { error: `Could not ${what}: ${reasonOf(error)}` });
   }
 }
 
@@ -76,17 +79,18 @@ async function prepare(sessionId: string, mode: NewPullRequestMode, request: num
  * the review is started right after ("Open PR and start review"), so Autopilot waits for it.
  */
 export async function createNewPullRequest(sessionId: string, refresh: () => void, reviewNext = false): Promise<void> {
-  const doc = newPullRequestIn(sessionId);
+  const key = documentKey(sessionId);
+  const doc = newPullRequestIn(key);
   if (!doc || doc.phase !== 'editing') return;
-  creatingNewPullRequestIn(sessionId);
+  creatingNewPullRequestIn(key);
   try {
     const answer = await call<{ url?: unknown }>(path(sessionId, 'pr-create'), { method: 'POST', body: JSON.stringify({ ...doc.form, autopilot: formAutopilot(doc.form, heldAutopilotPrefs(), appStore.get().sessionsById.get(sessionId)?.autopilot), ...(reviewNext ? { reviewNext: true } : {}) }) });
     const number = isText(answer?.url) ? pullRequestNumberOf(answer.url) : null;
     refresh();
-    if (number !== null) return createdNewPullRequestIn(sessionId, number);
-    awaitingLookup.add(sessionId);
-    closeSessionDocument(sessionId, doc.id);
+    if (number !== null) return createdNewPullRequestIn(key, number);
+    awaitingLookup.add(key);
+    closeDocumentIn(key, doc.id);
   } catch (error) {
-    failedNewPullRequestIn(sessionId, reasonOf(error));
+    failedNewPullRequestIn(key, reasonOf(error));
   }
 }

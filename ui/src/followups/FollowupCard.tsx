@@ -60,7 +60,7 @@ export const ProjectName = memo(function ProjectName({ projectId }: { projectId:
 /** The card on the Followups tab. */
 export const FollowupCard = memo(function FollowupCard({ row }: { row: FollowupRow }) {
   const titleId = useId();
-  return <article className="fu-card" id={`followup-${row.id}`} aria-labelledby={titleId} tabIndex={-1}>
+  return <article className="fu-card" data-followup-id={row.id} aria-labelledby={titleId} tabIndex={-1}>
     <div className="fu-meta"><span><ProjectName projectId={row.projectId} /></span><PinButton row={row} /></div>
     <h3 id={titleId}>{row.title}</h3>
     <FollowupProgress followup={row} />
