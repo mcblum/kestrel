@@ -1,4 +1,7 @@
 import { ANSWER_TEXT_MAX, ANSWERS_BODY_BYTES, QUESTION_MAX, QUESTIONS_MAX } from './shared/answers.ts';
+import { canonicalHost } from './shared/host-terms.ts';
+import { parseRequestRef, requestHome } from './review-requests/convert.ts';
+import { originUrl } from './git.ts';
 import { archiveElsewhere, archivesOnAccount, arrangeElsewhereRoute } from './arrange-elsewhere.ts';
 import { importRoute } from './import/routes.ts';
 import { autopilotRoute } from './pull-requests/autopilot-api.ts';
@@ -60,7 +63,7 @@ import { sandboxAllowRoute } from './sandbox-allow/api.ts';
 import { projectRoute } from './project-api.ts';
 import { projectPath } from './shared/project-folders.ts';
 import { detailsSources, type DetailsSources } from './details-api.ts';
-import { asReviewOrder } from './shared/review-requests.ts';
+import { asReviewOrder, reviewRequestKey } from './shared/review-requests.ts';
 import type { ReviewRequestStore } from './review-requests/store.ts';
 import { ticketsRoute, type TicketsApi } from './tickets/api.ts';
 import { reviewSettingsRoute } from './review-settings/api.ts';
@@ -624,7 +627,22 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // Start reviewing a request the user was asked to review, or open the review already started (review-requests/start.ts).
     if (parts[1] === 'review-requests' && parts[2] === 'start' && parts.length === 3 && method === 'POST') {
       if (!runtime || !options.reviewRequests) return send(req, res, 409, { error: 'Reviews need a running agent runtime.' });
-      const key = str((await readJson(req)).key, 'key', 400);
+      const body = await readJson(req);
+      let key: string;
+      if (body.url !== undefined) {
+        const ref = parseRequestRef(str(body.url, 'url', 4096));
+        if (!ref?.url || !ref.hostName || !ref.repository || !ref.number) return send(req, res, 400, { error: 'Enter a GitHub pull request or GitLab merge request link.' });
+        key = reviewRequestKey({ hostName: canonicalHost(ref.hostName), repository: ref.repository, number: ref.number });
+        const inbox = options.reviewRequests.view();
+        if (![...inbox.requests, ...inbox.dismissed].some(row => row.key === key && row.projectId)) {
+          const home = await requestHome(ref, (await workspace.state()).projects, null, originUrl);
+          if (!home) return send(req, res, 409, { error: 'Add this repository as a Kestrel project to review it.' });
+          const request = await runtime.requestToReview(home, ref.number, ref.url);
+          return send(req, res, 201, await runtime.startReview(request));
+        }
+      } else {
+        key = str(body.key, 'key', 400);
+      }
       return send(req, res, 201, await startRequestedReview(options.reviewRequests, (request, opts) => runtime.startReview(request, opts), key));
     }
     // The workspace's Pull requests page: every linked request, de-duplicated (pull-request-list-api.ts).

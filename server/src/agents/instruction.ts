@@ -19,6 +19,7 @@ export interface InstructionContext {
   siblings?: { project: string; folders: { name: string; path: string }[] };
   /** Where this session works, for the agent's orientation. */
   workspace: { kind: 'worktree'; branch: string } | { kind: 'folder' } | { kind: 'scratch' } | { kind: 'read-only'; noProject: boolean };
+  reviewingPullRequest?: boolean;
   /** How this session began, when another session started it. */
   origin?: 'handoff' | 'delegate' | 'spawn';
   /** The user's "Who does what" table (shared/who-does-what.ts): which roles have an agent of their own, and their own words. */
@@ -204,7 +205,9 @@ export function standingInstruction(ctx: InstructionContext): string {
     `- \`${t('send_file')}\`(path, caption?): you wrote a file the user asked for or will want to read (a document, a report, an export, an image). Call this once it is written, instead of only naming its path: it shows as a card in the conversation, and a Markdown or PDF file opens inside Kestrel from it. ${SHOW_BEFORE_SIGN_OFF}`,
     `- \`${t('suggest_followup')}\`(title, items): when there are concrete next actions for the user to return to, offer one ordered checklist for this turn. Use strings for top-level actions and {text, depth} for nested substeps (1 for children, 2 for grandchildren). They can create the followup or dismiss the suggestion. Continue without waiting or repeating the list in your reply.`,
     `- \`${t('next_step')}\`(recap, ask?, replies?): at the end of a turn that leaves the user a decision, say where things stand and offer one or two replies. Not otherwise.`,
-    `- \`${t('start_review')}\`(pull_request): when the user's first message asks you to review a pull or merge request and this is not a review session. Call it first: the user is asked whether to make this a review session, which then replaces this one. If they decline, or it cannot be one, review it here in plain text.`,
+    ctx.reviewingPullRequest
+      ? 'This is already a pull request review session. Begin reviewing immediately. Skip conversion and any confirmation about starting a review.'
+      : `- \`${t('start_review')}\`(pull_request): when the user's first message asks you to review a pull or merge request and this is not a review session. Call it first: the user is asked whether to make this a review session, which then replaces this one. If they decline, or it cannot be one, review it here in plain text.`,
     `- \`${t('post_review')}\`(verdict, summary, findings?): only in a session Kestrel started to review somebody else's pull request, or to review another session's work in its worktree. Hand over the finished review with it, once, as the last thing in the turn, and write nothing after it: the user sees it and decides whether it is posted. Never comment on, approve or ask for changes to that pull request on the host yourself.`,
     tagLine(ctx),
     `- \`${t('ticket_read')}\`(key?), \`${t('ticket_update')}\`(change, body?, reason?): read this session's ticket (or, by key, another the user is assigned) as its tracker has it now, and propose moving it to In progress or In review or adding a comment; a proposal never needs waiting on, so carry on with the work, and never change the ticket in the tracker any other way.`,

@@ -1,11 +1,18 @@
+import { randomUUID } from 'node:crypto';
+import { changeChecklist, readChecklist } from './edit.ts';
 // Bearings reads the compact followup projection persisted with each transcript.
 import type { Persistence } from '../persistence/types.ts';
 import type { WorkspaceState } from '../model.ts';
-import { followupsView, type FollowupsView } from '../shared/followups.ts';
+import { followupsView, type FollowupRow, type FollowupsView } from '../shared/followups.ts';
 import type { Followup } from '../model.ts';
 import { Refused } from '../refused.ts';
 
 const PINNED_KEY = 'followups.pinned';
+
+const MANUAL_KEY = 'followups.manual';
+async function manualRows(db: Pick<Persistence, 'getSetting'>): Promise<FollowupRow[]> {
+  return JSON.parse(await db.getSetting(MANUAL_KEY) ?? '[]');
+}
 
 export interface FollowupSaved {
   sessionId: string;
@@ -15,7 +22,7 @@ export interface FollowupSaved {
 }
 
 export interface FollowupsDeps {
-  settings: Pick<Persistence, 'getSetting' | 'putSetting' | 'deleteSetting' | 'listFollowups'>;
+  settings: Pick<Persistence, 'getSetting' | 'putSetting' | 'deleteSetting' | 'listFollowups' | 'transaction'>;
   workspace: { state(): Promise<WorkspaceState>; onChange(listener: () => void): () => void };
   runtime: { onFollowup(listener: (saved: FollowupSaved) => void): () => void };
 }
@@ -48,12 +55,34 @@ export class FollowupsService {
 
   viewJson(): Promise<string> {
     this.json ??= (async () => {
-      const [entries, state, pinned] = await Promise.all([this.deps.settings.listFollowups(), this.deps.workspace.state(), this.deps.settings.getSetting(PINNED_KEY)]);
-      return JSON.stringify(followupsView(entries, state.sessions, state.archived.sessions, pinned));
+      const [entries, state, pinned, manual] = await Promise.all([this.deps.settings.listFollowups(), this.deps.workspace.state(), this.deps.settings.getSetting(PINNED_KEY), manualRows(this.deps.settings)]);
+      return JSON.stringify(followupsView(entries, state.sessions, state.archived.sessions, pinned, manual));
     })();
     const built = this.json;
     built.catch(() => { if (this.json === built) this.json = null; });
     return built;
+  }
+
+  saveManual(id: string | null, body: Record<string, unknown>): Promise<FollowupsView> {
+    return this.write(async () => {
+      await this.deps.settings.transaction(async tx => {
+        const rows = await manualRows(tx);
+        if (id === null) {
+          const checklist = readChecklist(body);
+          const key = randomUUID();
+          rows.push({ ...checklist, id: key, turn: key, at: Date.now(), sessionId: null, sessionTitle: '',
+            projectId: null, archived: false, replyId: null });
+          await tx.putSetting(PINNED_KEY, key);
+        } else {
+          const row = rows.find(entry => entry.id === id);
+          if (!row) throw new Refused('That followup is no longer listed.');
+          Object.assign(row, changeChecklist(row, body));
+        }
+        await tx.putSetting(MANUAL_KEY, JSON.stringify(rows));
+      });
+      this.changed();
+      return this.view();
+    });
   }
 
   /** Pin one followup (the one shown beside every page), or none. */

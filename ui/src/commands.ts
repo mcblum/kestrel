@@ -11,7 +11,7 @@ import { scopeOfActive, type Controls, type Preselect, type Scope } from '@kestr
 import type { Project } from '@kestrel/server/model';
 import { defaultComputer } from '@kestrel/server/start-computer';
 import { currentRoute, openSession, openView } from './route.ts';
-import { appStore, actions } from './store.ts';
+import { appStore, actions, openNewFollowup } from './store.ts';
 import { awayProject, notHere } from './awayProjects.ts';
 import { tabActions, tabsView } from './tabsStore.ts';
 import { revealSidebar, toggleSidebarOrFloat } from './sidebarRail.ts';
@@ -95,7 +95,7 @@ async function forkAndOpen(sessionId: string, turn: string | undefined, newTab: 
   focusSessionComposer(fork.id);
 }
 
-export type Command = 'new-session' | 'new-tab' | 'close-tab' | 'switch' | 'next-tab' | 'prev-tab' | 'toggle-sidebar' | 'back' | 'forward' | 'whats-new' | 'import' | `tab:${number}`;
+export type Command = 'new-followup' | 'new-session' | 'new-tab' | 'close-tab' | 'switch' | 'next-tab' | 'prev-tab' | 'toggle-sidebar' | 'back' | 'forward' | 'whats-new' | 'import' | `tab:${number}`;
 
 /** Opened by the shell (Electron menu) or by a key press; App provides the switcher. */
 let openSwitcher: () => void = () => undefined;
@@ -119,6 +119,7 @@ export const setSwitcherOpener = (fn: () => void) => {
 export function runCommand(command: Command | string): void {
   if (setupOpenNow()) return;
   if (command === 'new-session') openNewSession();
+  else if (command === 'new-followup') openNewFollowup();
   else if (command === 'new-tab') openNewSession({}, true);
   else if (command === 'close-tab') tabActions.closeActive();
   else if (command === 'switch') openSwitcher();

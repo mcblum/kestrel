@@ -774,11 +774,26 @@ export function applyFollowups(view: FollowupsView): void {
   const same = prev && prev.pinned === view.pinned && prev.rows.length === rows.length && rows.every((row, i) => row === prev.rows[i]);
   if (!same) {
     const editing = current().editingFollowup;
-    set({ followups: { rows, pinned: view.pinned }, editingFollowup: editing && rows.some(row => row.id === editing && !row.followupArchived) ? editing : null });
+    const keepEditor = editing === NEW_FOLLOWUP || rows.some(row => row.id === editing && !row.followupArchived);
+    set({ followups: { rows, pinned: view.pinned }, editingFollowup: keepEditor ? editing : null });
   }
 }
 
+export const NEW_FOLLOWUP = 'new-followup';
+
+export function openNewFollowup(): void {
+  if (current().editingFollowup && current().editingFollowup !== NEW_FOLLOWUP) {
+    reportRefusal('Save or close the current followup editor first.');
+    return;
+  }
+  setEditingFollowup(NEW_FOLLOWUP);
+}
+
 export function setEditingFollowup(id: string | null): void {
+  if (id && current().editingFollowup === NEW_FOLLOWUP && id !== NEW_FOLLOWUP) {
+    reportRefusal('Save or close the new followup first.');
+    return;
+  }
   set({ editingFollowup: id });
 }
 

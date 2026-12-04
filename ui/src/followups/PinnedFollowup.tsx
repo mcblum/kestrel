@@ -5,7 +5,7 @@ import { Editor } from './EditFollowup.tsx';
 import { useRef, useState } from 'react';
 import { ArrowUpRight, Ellipsis, Pin, X } from 'lucide-react';
 import type { FollowupRow } from '@kestrel/server/followups';
-import { useApp } from '../store.ts';
+import { NEW_FOLLOWUP, useApp } from '../store.ts';
 import { FOLLOWUP_WIDTH } from '@kestrel/server/sidebar';
 import { ResizeEdge } from '../components/ResizeEdge.tsx';
 import { tabActions } from '../tabsStore.ts';
@@ -16,17 +16,20 @@ import { openSource, pinFollowup } from './actions.ts';
 import { FollowupActions, FollowupItems, FollowupProgress, ProjectName } from './FollowupCard.tsx';
 import { ItemDialog, type ItemAction } from './ItemDialog.tsx';
 
+const blank: FollowupRow = { id: NEW_FOLLOWUP, sessionId: null, turn: '', replyId: null, at: 0,
+  archived: false, projectId: null, sessionTitle: '', title: '', items: [{ text: '', checked: false }] };
+
 /** Temporarily show the active editor in the same column as the saved pin. */
 export const usePinnedFollowup = (): FollowupRow | null =>
-  useApp(s => s.followups?.rows.find(row => row.id === (s.editingFollowup ?? s.followups?.pinned)) ?? null);
+  useApp(s => s.editingFollowup === NEW_FOLLOWUP ? blank : s.followups?.rows.find(row => row.id === (s.editingFollowup ?? s.followups?.pinned)) ?? null);
 
 export function PinnedFollowup({ row, width }: { row: FollowupRow; width: number }) {
   const editing = useApp(s => s.editingFollowup === row.id);
   const [action, setAction] = useState<ItemAction | null>(null);
-  return <aside className="fu-pinned" aria-label={editing ? "Edit followup" : "Pinned followup"}>
+  return <aside className="fu-pinned" aria-label={row === blank ? "New Followup" : editing ? "Edit followup" : "Pinned followup"}>
     {/* Like every side column: drag its left edge, double-click for the usual width, arrow keys when focused. */}
     <ResizeEdge width={width} limits={FOLLOWUP_WIDTH} onResize={tabActions.setFollowupWidth} label="Resize followup sidebar" />
-    {editing ? <Editor row={row} header={(onClose, busy) => <PinnedHeader editing onClose={onClose} busy={busy} />} /> : <>
+    {editing ? <Editor row={row} header={(onClose, busy) => <PinnedHeader editing={row === blank ? "New Followup" : "Edit followup"} onClose={onClose} busy={busy} />} /> : <>
     <PinnedHeader onClose={() => void pinFollowup(null)} />
     <section className="fu-railbody">
       <div className="fu-meta"><span><ProjectName projectId={row.projectId} /></span></div>
@@ -36,9 +39,9 @@ export function PinnedFollowup({ row, width }: { row: FollowupRow; width: number
         trailing={(item, text) => <ItemMenu text={text} onPick={(kind) => setAction({ kind, item })} />} />
     </section>
     <footer className="fu-origin">
-      <button type="button" className="fu-source" onClick={(e) => openSource(row, wantsNewTab(e))}>
+      {row.sessionId && <button type="button" className="fu-source" onClick={(e) => openSource(row, wantsNewTab(e))}>
         {row.sessionTitle} <ArrowUpRight size={13} aria-hidden />
-      </button>
+      </button>}
       <FollowupActions row={row} />
     </footer>
     </>}
@@ -46,9 +49,9 @@ export function PinnedFollowup({ row, width }: { row: FollowupRow; width: number
   </aside>;
 }
 
-function PinnedHeader({ onClose, busy = false, editing = false }: { onClose: () => void; busy?: boolean; editing?: boolean }) {
+function PinnedHeader({ onClose, busy = false, editing }: { onClose: () => void; busy?: boolean; editing?: string }) {
   return <header className="fu-railhead">
-      <b>{editing ? 'Edit followup' : <><Pin size={14} aria-hidden /> Pinned followup</>}</b>
+      <b>{editing ?? <><Pin size={14} aria-hidden /> Pinned followup</>}</b>
       <button type="button" className="fu-close" aria-label={editing ? 'Close editor' : 'Close pinned followup'} title={editing ? 'Close editor' : 'Close and unpin'} disabled={busy} onClick={onClose}>
         <X size={16} aria-hidden />
       </button>

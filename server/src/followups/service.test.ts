@@ -37,6 +37,24 @@ function setup() {
 const merge = { title: 'Release merge order', items: [{ text: 'Merge the schema migration', checked: false }, { text: 'Merge the server changes', checked: false }] };
 
 describe('FollowupsService', () => {
+  it('creates and pins a standalone checklist, then keeps edits and checks across a restart', async () => {
+    const { service, deps } = setup();
+    const created = await followupsRoute(['api', 'followups'], 'POST', async () => merge, service);
+    const view = await service.view();
+    const id = view.rows[0]!.id;
+    expect(created).toMatchObject({ status: 201, body: { pinned: id } });
+    expect(view.rows[0]).toMatchObject({ ...merge, sessionId: null });
+    const edit = { ...merge, title: 'Before release' };
+    await service.saveManual(id, { original: merge, edit });
+    await service.saveManual(id, { item: 0, checked: true });
+    await expect(service.saveManual(id, { original: edit, edit: merge })).rejects.toThrow('changed');
+    const again = new FollowupsService(deps);
+    expect(await again.view()).toMatchObject({ pinned: id, rows: [{ title: edit.title, items: [{ checked: true }, { checked: false }] }] });
+    expect(await again.saveManual(id, { followupArchived: true })).toMatchObject({ pinned: null });
+    await expect(again.saveManual(null, { title: '', items: [] })).rejects.toThrow();
+    expect((await again.view()).rows).toHaveLength(1);
+  });
+
   it('recovers the committed checklist when an interruption left an empty index', async () => {
     const { service, settings } = setup();
     await settings.putSetting('followups.entries', '[]');

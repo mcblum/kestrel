@@ -5,7 +5,7 @@
 // so the template is tested; menu.mjs builds the menu from it.
 
 /** Each command's key until the user changes it; the same defaults as server/src/shared/shortcuts.ts. */
-const DEFAULT_ACCELERATORS = { 'new-session': 'CmdOrCtrl+N', 'new-tab': 'CmdOrCtrl+T', 'close-tab': 'CmdOrCtrl+W', switch: 'CmdOrCtrl+K', 'next-tab': 'CmdOrCtrl+Shift+]', 'prev-tab': 'CmdOrCtrl+Shift+[', 'toggle-sidebar': 'CmdOrCtrl+B', back: 'CmdOrCtrl+[', forward: 'CmdOrCtrl+]' };
+const DEFAULT_ACCELERATORS = { 'new-session': 'CmdOrCtrl+N', 'new-followup': 'CmdOrCtrl+Shift+N', 'new-tab': 'CmdOrCtrl+T', 'close-tab': 'CmdOrCtrl+W', switch: 'CmdOrCtrl+K', 'next-tab': 'CmdOrCtrl+Shift+]', 'prev-tab': 'CmdOrCtrl+Shift+[', 'toggle-sidebar': 'CmdOrCtrl+B', back: 'CmdOrCtrl+[', forward: 'CmdOrCtrl+]' };
 
 /** What the page may send as accelerators: known commands only, each a short string of key names. */
 export function cleanAccelerators(value) {
@@ -46,6 +46,7 @@ export function menuTemplate(send, { devTools, checkForUpdates, about, accelerat
       label: 'File',
       submenu: [
         item('New Session', 'new-session'),
+        item('New Followup', 'new-followup'),
         item('New Session Tab', 'new-tab'),
         item('Close Tab', 'close-tab'),
         { type: 'separator' },

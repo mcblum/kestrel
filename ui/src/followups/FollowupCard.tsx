@@ -112,9 +112,9 @@ export const FollowupCard = memo(function FollowupCard({ row }: { row: FollowupR
     <FollowupProgress followup={row} />
     <CardPreview row={row} />
     <footer className="fu-foot">
-      <button type="button" className="fu-source" onClick={(e) => openSource(row, wantsNewTab(e))}>
+      {row.sessionId && <button type="button" className="fu-source" onClick={(e) => openSource(row, wantsNewTab(e))}>
         {row.sessionTitle} <ArrowUpRight size={13} aria-hidden />
-      </button>
+      </button>}
       <FollowupActions row={row} />
     </footer>
   </article>;

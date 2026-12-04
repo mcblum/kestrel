@@ -15,6 +15,7 @@ export interface ShortcutCommand {
 
 export const SHORTCUT_COMMANDS: readonly ShortcutCommand[] = [
   { id: 'new-session', label: 'New session', group: 'Sessions', default: 'mod+n' },
+  { id: 'new-followup', label: 'New Followup', group: 'View', default: 'mod+shift+n' },
   { id: 'new-tab', label: 'New session in a new tab', group: 'Sessions', default: 'mod+t' },
   { id: 'switch', label: 'Switch session or search', group: 'Sessions', default: 'mod+k' },
   { id: 'close-tab', label: 'Close tab', group: 'Tabs', default: 'mod+w' },

@@ -35,8 +35,10 @@ export interface FollowupEntry extends Followup {
 }
 
 /** One followup as every view draws it. */
-export interface FollowupRow extends FollowupEntry {
-  /** `followupId(sessionId, turn)`. */
+export interface FollowupRow extends Omit<FollowupEntry, 'sessionId'> {
+  /** Null for a checklist created directly in Bearings. */
+  sessionId: string | null;
+  /** A standalone checklist’s UUID or `followupId(sessionId, turn)` for a reply. */
   id: string;
   /** The source session's title now. */
   sessionTitle: string;
@@ -65,7 +67,7 @@ export interface FollowupSession {
 }
 
 /** Every followup whose session still exists, newest first; the pin only while its followup is listed. */
-export function followupsView(entries: readonly FollowupEntry[], live: readonly FollowupSession[], archived: readonly FollowupSession[], pinned: string | null): FollowupsView {
+export function followupsView(entries: readonly FollowupEntry[], live: readonly FollowupSession[], archived: readonly FollowupSession[], pinned: string | null, manual: readonly FollowupRow[] = []): FollowupsView {
   const sessions = new Map<string, { session: FollowupSession; archived: boolean }>();
   for (const session of archived) sessions.set(session.id, { session, archived: true });
   for (const session of live) sessions.set(session.id, { session, archived: false });
@@ -73,7 +75,7 @@ export function followupsView(entries: readonly FollowupEntry[], live: readonly 
     const found = sessions.get(entry.sessionId);
     if (!found || !entry.items.length) return [];
     return [{ ...entry, id: followupId(entry.sessionId, entry.turn), sessionTitle: found.session.title, projectId: projectOfSession(found.session), archived: found.archived }];
-  }).sort((a, b) => b.at - a.at);
+  }).concat(manual).sort((a, b) => b.at - a.at);
   return { rows, pinned: pinned && rows.some((row) => row.id === pinned && !row.followupArchived) ? pinned : null };
 }
 
@@ -87,7 +89,7 @@ export function followupForMoment(rows: readonly FollowupRow[], moment: { sessio
 
 /** The text of a new session started from one item (Start session), and of a question about it (Ask a question). */
 export function itemPrompt(kind: 'start' | 'ask', row: Pick<FollowupRow, 'title' | 'sessionTitle'>, item: string, typed: string): string {
-  const context = `This is from the followup "${row.title}", made from a reply in the session "${row.sessionTitle}".`;
+  const context = row.sessionTitle ? `This is from the followup "${row.title}", made from a reply in the session "${row.sessionTitle}".` : `This is from the followup "${row.title}".`;
   return kind === 'start'
     ? `${typed.trim()}\n\n${context}`
     : `${context} I have a question about its item "${item}":\n\n${typed.trim()}`;

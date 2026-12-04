@@ -1,9 +1,11 @@
+import { DialogShell } from '../components/DialogShell.tsx';
+import { tabActions } from '../tabsStore.ts';
 import { localOpener, openSession, openView, opener } from '../route.ts';
 import { destinationOf } from '../splitNavigation.ts';
 // Reviews assigned to the user. Active review sessions are grouped above the queue. The toolbar
 // (search, who asked, project, opened, approved) filters both groups, while bulk mark-read and dismiss apply to the matching queue only.
-import { memo, useMemo, useState } from 'react';
-import { CheckCheck, RotateCcw, X } from 'lucide-react';
+import { memo, useId, useMemo, useState } from 'react';
+import { CheckCheck, GitPullRequest, Plus, RotateCcw, X } from 'lucide-react';
 import { asReviewSort, REVIEW_APPROVAL, REVIEW_APPROVAL_LABEL, type ReviewApproval, filterReviews, isFiltering, REVIEW_SORT_BY, REVIEW_SORT_LABEL, sortDirectionLabel, sortReviews, type ReviewSort, NO_REVIEW_FILTERS, placeChoices, REVIEW_WITHIN, REVIEW_WITHIN_LABEL, splitStarted, whoChoices, type ReviewFilters, type ReviewWithin } from '@kestrel/server/review-filter';
 import { hostTerms } from '@kestrel/server/host-terms';
 import { askedBy, openedText, repositoryName, requestNumberLabel, requestStatus, type ReviewRequest } from '@kestrel/server/review-requests';
@@ -14,7 +16,7 @@ import { useRowDot } from '../components/useRowDot.ts';
 import { openRowMenu } from '../components/sidebarMenuTarget.ts';
 import { useReviewSettings } from '../reviewSettings.ts';
 import { startRequestedReview } from '../review.ts';
-import { actions, useApp } from '../store.ts';
+import { actions, call, messageFor, useApp } from '../store.ts';
 import { useMinuteNow } from '../useNow.ts';
 import { PageHeader } from './PageHeader.tsx';
 import { isTypedText } from '../typed-text.ts';
@@ -126,6 +128,7 @@ const REVIEWING_SHOWN = 10;
 const SORT_OPTIONS = REVIEW_SORT_BY.flatMap((by) => [true, false].map((descending) => ({ by, descending })));
 
 export function CodeReviewsPage({ dismissed }: { dismissed: boolean }) {
+  const [creating, setCreating] = useState(false);
   const view = useApp((s) => s.reviewRequests);
   const off = useReviewSettings().mode === 'off';
   const projects = useApp((s) => s.workspace?.projects);
@@ -165,6 +168,7 @@ export function CodeReviewsPage({ dismissed }: { dismissed: boolean }) {
         line="Reviews requested from you"
         actions={
           <>
+            <button className="primary-button small" onClick={() => setCreating(true)}><Plus aria-hidden />New Code Review</button>
             {shownUnread.length > 0 && (
               <button type="button" className="secondary-button small" onClick={() => void actions.markReviewsSeen(shownUnread, true, true)}>
                 <CheckCheck aria-hidden /> {filtering || shownUnread.length !== view.unread.length ? `Mark ${shownUnread.length} read` : 'Mark all read'}
@@ -178,6 +182,7 @@ export function CodeReviewsPage({ dismissed }: { dismissed: boolean }) {
           </>
         }
       />
+      {creating && <NewReviewDialog close={() => setCreating(false)} />}
       <div className="inbox-controls">
         <div className="chips inbox-tabs" role="group" aria-label="Review view">
           {chip('Waiting', view.requests.length, !dismissed)}
@@ -251,4 +256,40 @@ export function CodeReviewsPage({ dismissed }: { dismissed: boolean }) {
       )}
     </div>
   );
+}
+
+function NewReviewDialog({ close }: { close: () => void }) {
+  const linkId = useId();
+  const [url, setUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function start() {
+    if (busy || !url.trim()) return;
+    setBusy(true);
+    try {
+      const session = await call<{ id: string }>('/api/review-requests/start', { method: 'POST', body: JSON.stringify({ url: url.trim() }) });
+      tabActions.expect(session.id);
+      close();
+      openSession(session.id);
+    } catch (failure) {
+      setError(messageFor(failure));
+      setBusy(false);
+    }
+  }
+  return <DialogShell icon={<GitPullRequest />} eyebrow="Code reviews" title="New Code Review" busy={busy} onClose={close}
+    actions={<button className="pr-merge-confirm" disabled={busy || !url.trim()} onClick={() => void start()}>{busy ? 'Starting…' : 'Start review'}</button>}>
+    <div className="form-field review-link-field">
+      <label htmlFor={linkId}>Pull request link</label>
+      <textarea id={linkId} className="form-control" rows={2} inputMode="url" spellCheck={false} autoCapitalize="none"
+        placeholder="Paste the request URL" data-autofocus value={url} disabled={busy}
+        onChange={e => { setUrl(e.target.value); setError(''); }}
+        onKeyDown={e => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            void start();
+          }
+        }} />
+    </div>
+    {error && <p role="alert" className="field-error">{error}</p>}
+  </DialogShell>;
 }

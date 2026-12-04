@@ -1,16 +1,18 @@
 import { askDialog } from '../components/askDialog.ts';
+import { bindingFor, formatBinding } from '@kestrel/server/shortcuts';
+import { isMac, useShortcuts } from '../shortcuts.ts';
 import { FollowupCount } from '../followups/FollowupCount.tsx';
 import { opener } from '../route.ts';
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { tabForKey } from '@kestrel/server/local-tabs';
 import { FollowupsWall } from '../followups/FollowupsWall.tsx';
-import { Compass, Ellipsis } from 'lucide-react';
+import { Compass, Ellipsis, Plus } from 'lucide-react';
 import { menuOpenFrom, openFrom } from '../components/controls/anchor.ts';
 import { dailyBrief } from '../bearings/briefOutcomes.ts';
 import { DailyBrief } from '../bearings/DailyBrief.tsx';
 import { BearingsFeed } from '../bearings/BearingsFeed.tsx';
 import { toasts } from '../toasts.ts';
-import { useApp } from '../store.ts';
+import { openNewFollowup, useApp } from '../store.ts';
 import { BearingsFrame } from '../bearings/BearingsFrame.tsx';
 import { bearingsActions, useBackfillCount, useBearings } from '../bearings/actions.ts';
 import { backfillOffer, OFF_STATE_TEXT, pageStateOf, plural, statusLineOf, workPeriodBounds } from '../bearings/liveView.ts';
@@ -50,6 +52,7 @@ function BearingsTabs({ panelId, tab, go }: { panelId: string; tab: BearingsTab;
 
 function LivePage() {
   const panelId = useId();
+  const shortcut = formatBinding(bindingFor(useShortcuts(), 'new-followup'), isMac());
   const view = useBearings();
   const [tab, setTab] = useState<BearingsTab>('brief');
   // A Still open card's link to its followup: the Followups tab, with that card in view and focused.
@@ -93,8 +96,9 @@ function LivePage() {
   return (
     <BearingsFrame
       title="Bearings"
-      actions={view?.status.on && <BearingsMenu hasMoments={state === 'moments'} reading={view.status.reading}
-        yesterday={brief ? { count: brief.stories.length, limit, setLimit, now } : undefined} />}
+      actions={<><button className="primary-button small" title={shortcut ? `New Followup (${shortcut})` : undefined} onClick={openNewFollowup}><Plus aria-hidden />New Followup</button>
+        {view?.status.on && <BearingsMenu hasMoments={state === 'moments'} reading={view.status.reading}
+        yesterday={brief ? { count: brief.stories.length, limit, setLimit, now } : undefined} />}</>}
       line={line}
     >
       <BearingsTabs panelId={panelId} tab={tab} go={setTab} />

@@ -431,3 +431,10 @@
 }
 .kestrel .review-minimized svg { width: 14px; height: 14px; }
 .kestrel .review-minimized svg:last-child { margin-inline-start: auto; }
+
+.kestrel.pr-merge-dialog:has(.review-link-field) { width: min(var(--form-width), calc(100vw - 40px)); }
+.kestrel .review-link-field { text-align: left; }
+.kestrel .review-link-field .form-control {
+  width: 100%; min-width: 0; height: auto; min-height: var(--form-control); max-height: 25dvh;
+  field-sizing: content; padding: 9px 12px; line-height: 1.5; overflow-wrap: anywhere; resize: none;
+}

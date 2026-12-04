@@ -98,6 +98,10 @@ describe('the commit a review starts at', () => {
     await until(() => agents.starts.length === 1, 'the agent');
     const stored = (await workspace.state()).sessions.find((s) => s.id === session.id)!;
     expect(await headCommit(stored.worktreePath!)).toBe(head);
+    expect(agents.starts[0]!.options.instruction).toContain('This is already a pull request review session.');
+    expect(agents.starts[0]!.options.instruction).not.toContain('whether to make this a review session');
+    const result = await runtime.toolsFor(session.id)!.host.startReview({ pull_request: review.url });
+    expect(result).toMatchObject({ isError: true, text: expect.stringContaining('already a review session') });
     expect(stored.branch).toMatch(/^kestrel-review\//);
     await until(() => (runtime.overlay(session.id)?.files.length ?? 0) > 0, 'the request’s changed files');
     expect(runtime.overlay(session.id)!.files.map((f) => f.path).sort()).toEqual(['a.txt', 'feature.txt']);

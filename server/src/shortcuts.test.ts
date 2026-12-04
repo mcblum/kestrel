@@ -25,6 +25,7 @@ describe('the keys in force', () => {
   it('are the defaults until changed, and run their commands', () => {
     expect(bindingFor({}, 'new-session')).toBe('mod+n');
     expect(commandFor({}, 'mod+k')).toBe('switch');
+    expect(commandFor({}, 'mod+shift+n')).toBe('new-followup');
     expect(commandFor({}, 'mod+shift+]')).toBe('next-tab');
     expect(commandFor({}, 'mod+4')).toBe('tab:4');
     expect(commandFor({}, 'mod+j')).toBeNull();

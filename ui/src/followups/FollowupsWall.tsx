@@ -20,7 +20,7 @@ export function FollowupsWall({ focus, onFocused }: { focus: string | null; onFo
   if (!view.rows.length) {
     return <div className="empty">
       <h2>No followups yet.</h2>
-      <p>Under a finished reply, Followup turns the steps it recommends into a checklist, listed here.</p>
+      <p>Choose New Followup to write a checklist, or use Followup under a finished reply to save its next steps.</p>
     </div>;
   }
   const active = view.rows.filter(row => !row.followupArchived);

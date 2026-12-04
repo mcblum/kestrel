@@ -1,21 +1,22 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { FollowupItems, FollowupProgress, ProjectName } from './FollowupCard.tsx';
 import type { FollowupRow } from '@kestrel/server/followups';
-import { messageFor, setEditingFollowup } from '../store.ts';
+import { messageFor, NEW_FOLLOWUP, setEditingFollowup } from '../store.ts';
 import { DialogShell } from '../components/DialogShell.tsx';
 import { Undo2 } from 'lucide-react';
-import { editFollowup } from './actions.ts';
+import { editFollowup, saveNewFollowup } from './actions.ts';
 
 type DraftItem = { key: number; text: string; checked: boolean; depth: number };
 
 export function Editor({ row: latest, header }: { row: FollowupRow; header: (close: () => void, busy: boolean) => ReactNode }) {
   const [row] = useState(latest);
+  const creating = row.id === NEW_FOLLOWUP;
   const close = () => setEditingFollowup(null);
   const [title, setTitle] = useState(row.title);
   const [items, setItems] = useState<DraftItem[]>(() => row.items.map((item, key) => ({ ...item, key, depth: item.depth ?? 0 })));
   const nextKey = useRef(items.length);
   const list = useRef<HTMLDivElement>(null);
-  const focus = useRef<{ key: number; caret: number } | null>({ key: 0, caret: 0 });
+  const focus = useRef<{ key: number; caret: number } | null>(creating ? null : { key: 0, caret: 0 });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [discard, setDiscard] = useState(false);
@@ -51,8 +52,9 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
     }
     setBusy(true);
     try {
-      await editFollowup(row.sessionId, row.turn, { title: row.title, items: row.items },
-        { title, items: saved.map(({ text, depth, checked }) => ({ text, depth, checked })) });
+      const checklist = { title, items: saved.map(({ text, depth, checked }) => ({ text, depth, checked })) };
+      if (creating) await saveNewFollowup(checklist);
+      else await editFollowup(row.sessionId, row.turn, { title: row.title, items: row.items }, checklist);
       close();
     } catch (failure) {
       setError(messageFor(failure));
@@ -118,7 +120,7 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
       if (e.key === 'Escape') { e.preventDefault(); cancel(); }
     }}>
     <div className="fu-meta"><span><ProjectName projectId={row.projectId} /></span></div>
-    <h2><textarea className="fu-edit-title" rows={1} aria-label="Followup title" value={title} maxLength={100}
+    <h2><textarea className="fu-edit-title" rows={1} aria-label="Followup title" placeholder="Followup title" autoFocus={creating} value={title} maxLength={100}
       onChange={e => setTitle(e.target.value)} /></h2>
     <FollowupProgress followup={{ title, items }} />
     <div ref={list}><FollowupItems followup={{ title, items }} where={null} className="fu-items fu-pin-items"
@@ -139,7 +141,7 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
     {discard && <DialogShell icon={<Undo2 size={20} />} eyebrow="Followup" title="Discard your changes?"
       busy={false} danger closeLabel="Keep editing" onClose={() => setDiscard(false)}
       actions={<button type="button" className="pr-merge-confirm" onClick={close}>Discard changes</button>}>
-      <p className="pr-merge-title">Your edits to “{row.title}” haven’t been saved.</p>
+      <p className="pr-merge-title">{creating ? 'Your new followup hasn’t been saved.' : `Your edits to “${row.title}” haven’t been saved.`}</p>
     </DialogShell>}
   </>;
 }
