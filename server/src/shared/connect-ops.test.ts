@@ -67,6 +67,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'session.compact': { sessionId: 's1' },
   'reviews.read': {},
   'tickets.read': {},
+  'review.watch': { sessionId: 's1', on: true },
   'autopilot.set': { sessionId: 's1', on: true, merge: false, watch: true },
   'reviews.seen': { keys: ['github.com/acme/shop#1'], seen: true },
   'reviews.dismiss': { keys: ['github.com/acme/shop#1'], dismissed: false },

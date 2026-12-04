@@ -1,0 +1,70 @@
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
+
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+
+export function FindingFooter({ index, count, progress, disabled, onStep, finish }: {
+  index: number; count: number; progress: ReactNode; disabled: boolean;
+  onStep: (direction: number) => void; finish?: ReactNode;
+}) {
+  return <footer className="finding-navigation" aria-label="Finding navigation">
+    <div className="finding-progress">{progress}</div>
+    <div className="finding-navigation-buttons">
+      {index >= 0 && <button type="button" className="secondary-button" disabled={disabled} onClick={() => onStep(-1)}>
+        <ChevronLeft aria-hidden /> {index === 0 ? 'Review summary' : 'Previous'}
+      </button>}
+      {index < count - 1 ? <button type="button" className="primary-button" disabled={disabled} onClick={() => onStep(1)}>
+        {index < 0 ? 'View first finding' : 'Next finding'} <ChevronRight aria-hidden />
+      </button> : finish}
+    </div>
+  </footer>;
+}
+
+export function FindingPager({ cardId, page, summary, editorial = true, onStep, controls, children }: {
+  cardId: string; page?: string; summary: boolean; editorial?: boolean;
+  onStep?: (direction: number) => void; controls?: ReactNode; children: ReactNode;
+}) {
+  const card = useRef<HTMLDivElement>(null);
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  useLayoutEffect(() => {
+    const element = card.current;
+    const pane = element?.closest('.conversation')?.querySelector('.conversation-body');
+    if (!element || !pane) return;
+    const dock = pane.parentElement?.querySelector('.composer-dock');
+    const measure = () => {
+      const bounds = pane.getBoundingClientRect();
+      const bottom = Math.min(bounds.bottom, dock?.getBoundingClientRect().top ?? bounds.bottom);
+      // The dock includes this card in its measured height so the transcript can scroll clear of it.
+      const cardHeight = dock?.contains(element) ? element.getBoundingClientRect().height : 0;
+      const room = bottom + cardHeight - bounds.top - 20;
+      element.style.setProperty('--finding-room', Math.max(0, room) + 'px');
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    observer.observe(pane);
+    if (dock) observer.observe(dock);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div ref={card} className={`review-reply finding-pager${editorial ? ' finding-editorial' : ''}`} role="group" aria-label="Review findings" data-card={cardId}>
+      <div key={page} className="finding-page-content" tabIndex={0} role="region" aria-label={summary ? 'Review summary' : 'Finding content'}
+        onTouchStart={(event) => {
+          const point = event.touches[0];
+          swipe.current = point && event.touches.length === 1 && !(event.target as HTMLElement).closest('input, textarea, button, a, pre') ? { x: point.clientX, y: point.clientY } : null;
+        }}
+        onTouchCancel={() => { swipe.current = null; }}
+        onTouchEnd={(event) => {
+          const start = swipe.current;
+          swipe.current = null;
+          const end = event.changedTouches[0];
+          if (!start || !end || !onStep || event.touches.length) return;
+          const dx = end.clientX - start.x;
+          if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(end.clientY - start.y) * 2) return;
+          onStep(dx < 0 ? 1 : -1);
+        }}>
+        {children}
+      </div>
+      {controls && <div className="finding-page-controls">{controls}</div>}
+    </div>
+  );
+}

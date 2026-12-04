@@ -587,6 +587,12 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // Projects and their directories (project-api.ts).
     const projectAnswer = await projectRoute(parts, method, url, () => readJson(req), workspace, runtime);
     if (projectAnswer) return send(req, res, projectAnswer.status, projectAnswer.body);
+    if (runtime && method === 'POST' && parts.length === 4 && parts[1] === 'sessions' && parts[3] === 'review-autopilot') {
+      const { on } = await readJson(req);
+      if (typeof on !== 'boolean') return send(req, res, 400, { error: 'Choose whether to watch this review.' });
+      await runtime.reviewAutopilot.set(parts[2]!, on);
+      return send(req, res, 200, { on });
+    }
     const autopilotAnswer = await autopilotRoute(parts, method, () => readJson(req), runtime?.autopilot ?? null);
     if (autopilotAnswer) return send(req, res, autopilotAnswer.status, autopilotAnswer.body);
     // Merging a session's worktree locally, or discarding it (landing-api.ts).
@@ -628,6 +634,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     if (parts[1] === 'review-requests' && parts[2] === 'start' && parts.length === 3 && method === 'POST') {
       if (!runtime || !options.reviewRequests) return send(req, res, 409, { error: 'Reviews need a running agent runtime.' });
       const body = await readJson(req);
+      if (body.autoPermissions !== undefined && typeof body.autoPermissions !== 'boolean') throw new BadRequest('autoPermissions must be true or false');
       let key: string;
       if (body.url !== undefined) {
         const ref = parseRequestRef(str(body.url, 'url', 4096));
@@ -638,12 +645,12 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
           const home = await requestHome(ref, (await workspace.state()).projects, null, originUrl);
           if (!home) return send(req, res, 409, { error: 'Add this repository as a Kestrel project to review it.' });
           const request = await runtime.requestToReview(home, ref.number, ref.url);
-          return send(req, res, 201, await runtime.startReview(request));
+          return send(req, res, 201, await runtime.startReview(request, { autoPermissions: body.autoPermissions }));
         }
       } else {
         key = str(body.key, 'key', 400);
       }
-      return send(req, res, 201, await startRequestedReview(options.reviewRequests, (request, opts) => runtime.startReview(request, opts), key));
+      return send(req, res, 201, await startRequestedReview(options.reviewRequests, (request, opts) => runtime.startReview(request, opts), key, { autoPermissions: body.autoPermissions }));
     }
     // The workspace's Pull requests page: every linked request, de-duplicated (pull-request-list-api.ts).
     const requestList = await pullRequestListRoute(parts, method, url, workspace, detailsConfig.sources, detailsConfig.sample);

@@ -15,6 +15,7 @@ import type { SessionUsage } from '../shared/details.ts';
 import type { ContextUsage } from '../shared/context-usage.ts';
 
 export interface Live {
+  reviewTarget?: import('../review-requests/autopilot.ts').ReviewTarget;
   messages: ChatMessage[];
   files: ChangedFile[];
   /** Why `files` could not be read from the worktree the last time it was asked; null when it was. Live only. */

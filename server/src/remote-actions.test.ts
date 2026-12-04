@@ -20,6 +20,7 @@ function computer(answer: RemoteAnswer) {
 
 describe('a session route as an operation of the list', () => {
   it.each([
+    ['review-autopilot', { on: true }, 'review.watch', { sessionId: 's1', on: true }],
     ['autopilot', { on: true, merge: true }, 'autopilot.set', { sessionId: 's1', on: true, merge: true }],
     ['autopilot', { on: true, watch: true }, 'autopilot.set', { sessionId: 's1', on: true, watch: true }],
     ['findings', { cardId: 'c1', findingId: 'f1', action: 'dismiss' }, 'findings.act', { sessionId: 's1', cardId: 'c1', findingId: 'f1', action: 'dismiss' }],

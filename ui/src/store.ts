@@ -977,7 +977,7 @@ export const actions = {
     }
   },
   /** Start reviewing a request the user was asked to review, or get the review already started (server review-requests/start.ts). */
-  startReview: (key: string) => act(() => call<{ id: string }>('/api/review-requests/start', { method: 'POST', body: JSON.stringify({ key }) })),
+  startReview: (key: string, autoPermissions?: boolean) => act(() => call<{ id: string }>('/api/review-requests/start', { method: 'POST', body: JSON.stringify({ key, autoPermissions }) })),
   stopFolder: (id: string) => act(() => call<{ stopped: number }>(`/api/groups/${encodeURIComponent(id)}/stop`, { method: 'POST', body: '{}' })),
   /** Ask the agent for the summary of a manual move; null when it cannot be asked. */
   draftSummary(sessionId: string, projectId: string): Promise<string | null> {

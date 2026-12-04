@@ -51,9 +51,11 @@ export async function optionsFor(host: OptionsHost, session: Session, rec: Live,
   const directory = where.tree?.path ?? source?.path ?? join(host.dataDir, 'scratch');
   if (forTurn && project && source && !source.isGit) host.checkPlainFolderFree(project, source, state.sessions, session.id);
   // A spawned session has no link to say another session started it: its record does.
-  const options = await startOptions(host, session.id, directory, where.tree?.branch ?? session.branch, project, source, rec.settings, rec.spawned ? 'spawn' : undefined);
+  const settings = rec.reviewTarget && rec.settings.permission === 'bypass'
+    ? { ...rec.settings, permission: 'auto' as const } : rec.settings;
+  const options = await startOptions(host, session.id, directory, where.tree?.branch ?? session.branch, project, source, settings, rec.spawned ? 'spawn' : undefined);
   // "Allow all outside the sandbox", once chosen in this session, holds for as long as the session does.
-  return rec.outsideAllowed ? { ...options, outsideAllowed: true } : options;
+  return rec.outsideAllowed && !rec.reviewTarget ? { ...options, outsideAllowed: true } : options;
 }
 
 /** Options for an agent (runtime/start-options.ts), with this session's Kestrel tools. */

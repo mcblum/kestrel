@@ -240,6 +240,7 @@ describe('how a review runs (0.0.23)', () => {
 
   it('keeps a chosen mode and the switch, and never Bypass or Plan as a standing mode for reviews', () => {
     expect(sanitizeReviewSettings({ permission: 'ask', announce: true })).toMatchObject({ permission: 'ask', announce: true });
+    expect(sanitizeReviewSettings({ permission: 'readonly' }).permission).toBe('auto');
     expect(sanitizeReviewSettings({ permission: 'bypass' }).permission).toBe('auto');
     expect(sanitizeReviewSettings({ permission: 'plan' }).permission).toBe('auto');
     expect(sanitizeReviewSettings({ announce: 'yes' }).announce).toBe(false);

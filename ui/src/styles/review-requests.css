@@ -26,20 +26,35 @@
 .kestrel .review-reply-head { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 8px; font-size: 12px; }
 .kestrel .review-reply-head > svg { flex: none; width: 14px; height: 14px; color: var(--s-muted); }
 .kestrel .review-reply-title { flex: 1; min-width: 0; font-weight: 500; color: var(--s-ink); }
-.kestrel .review-reply-verdict { width: auto; flex: none; }
-.kestrel .review-reply-foot .review-reply-verdict { height: 28px; padding-top: 0; padding-bottom: 0; font-size: 12px; }
+.kestrel .review-submit-split { display: inline-flex; align-items: stretch; max-width: 100%; }
+.kestrel .review-submit-split .primary-button { border-start-end-radius: 0; border-end-end-radius: 0; }
+.kestrel .review-submit-split > .roles-pick-host { display: flex; }
+.kestrel .review-submit-choice {
+  position: relative; display: grid; place-items: center; width: 32px; flex: none; padding: 0; border: 0; cursor: pointer;
+  background: var(--s-ink); color: var(--s-bg); border-radius: 0 6px 6px 0;
+  border-inline-start: 1px solid color-mix(in srgb, var(--s-bg) 30%, transparent);
+}
+.kestrel .review-window-bar { display: flex; align-items: center; margin-bottom: 8px; color: var(--s-muted); }
+.kestrel .review-header-actions { display: inline-flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+.kestrel .review-more-choice { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; }
+.kestrel .review-more-choice:hover { background: var(--s-soft); }
+.kestrel :is(.review-more-choice, .review-submit-choice):focus-visible { outline: 2px solid var(--s-ink); outline-offset: 2px; }
+.kestrel .review-submit-choice:disabled { opacity: .45; }
+.kestrel :is(.review-submit-split, .review-header-actions) .preset-menu { margin: 0; min-width: 180px; }
 .kestrel .review-reply-posted { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--s-muted); }
 .kestrel .review-reply-posted svg { width: 13px; height: 13px; }
 .kestrel .review-reply-summary { font-size: 14px; line-height: 1.65; }
 .kestrel .review-reply-edit { display: block; width: 100%; box-sizing: border-box; min-height: 140px; padding: 8px 10px; font: inherit; font-size: 13px; line-height: 1.55; color: var(--s-ink); background: var(--s-paper); resize: vertical; }
 .kestrel .review-reply-editing { display: grid; gap: 8px; justify-items: start; }
-.kestrel .review-reply-edit-link { margin-top: 4px; font-size: 11.5px; }
+.kestrel .review-reply-summary-block:has(.review-reply-edit-link) {
+  display: grid; justify-items: start; font-size: 14px; line-height: 1.5;
+  row-gap: 1lh; padding-block-end: 1lh;
+}
+.kestrel .review-reply-edit-link { font-size: 11.5px; }
 .kestrel .review-reply-comments { display: grid; gap: 8px; margin: 10px 0 0; padding: 10px 0 0; list-style: none; border-top: 1px solid var(--s-line); }
 .kestrel .review-reply-comments code { font-size: 11px; color: var(--s-muted); }
 .kestrel .review-reply-comments .prose { font-size: 12.5px; }
-.kestrel .review-reply-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--s-line); }
 .kestrel .review-reply-note { flex: 1; margin: 8px 0 0; font-size: 11px; line-height: 1.5; color: var(--s-muted); }
-.kestrel .review-reply-foot .review-reply-note { margin: 0; }
 .kestrel .review-setting-warning { display: grid; gap: 8px; max-width: 560px; margin: 10px 0 0; padding: 10px 12px; border: 1px solid var(--s-line); border-radius: 8px; font-size: 12px; line-height: 1.5; color: var(--s-ink); }
 .kestrel .review-setting-warning p { margin: 0; }
 .kestrel .review-setting-warning div { display: flex; gap: 8px; }
@@ -146,12 +161,23 @@
 .kestrel .finding.dismissed { display: flex; align-items: baseline; gap: 10px; padding: 6px 14px; background: none; border-style: dashed; font-size: 12px; color: var(--s-muted); }
 .kestrel .finding.dismissed .finding-brief { flex: 1; min-width: 0; font-size: 12px; text-decoration: line-through; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kestrel .finding-dismissed-note { flex: none; }
+.kestrel .finding-page-content:has(.finding-edit) { margin-block-end: 12px; }
 .kestrel .finding-edit { display: grid; gap: 8px; }
 .kestrel .finding-edit-marks { display: flex; align-items: center; gap: 16px; font-size: 12px; }
 .kestrel .finding-edit-marks label { display: inline-flex; align-items: center; gap: 8px; }
-.kestrel .finding-edit-marks select { width: auto; }
+.kestrel .finding-priority-picker { display: inline-flex; align-items: center; gap: 8px; }
+.kestrel .finding-priority-picker .roles-pick {
+  display: inline-flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 5px 9px; border: 1px solid var(--s-line); border-radius: 6px;
+  background: var(--s-soft); color: var(--s-ink); font: inherit; cursor: pointer;
+}
+.kestrel .finding-priority-picker .roles-pick::after {
+  content: ''; width: 6px; height: 6px; border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg);
+}
+.kestrel .finding-priority-picker .preset-menu { min-width: 110px; width: max-content; }
 .kestrel .finding-edit-field { display: grid; gap: 4px; font-size: 11.5px; color: var(--s-muted); }
-.kestrel .finding-edit-field textarea { display: block; width: 100%; box-sizing: border-box; padding: 6px 8px; font: inherit; font-size: 12.5px; line-height: 1.5; color: var(--s-ink); background: var(--s-paper); resize: vertical; }
+.kestrel .finding-edit-field textarea { min-height: 0; display: block; width: 100%; box-sizing: border-box; padding: 6px 8px; font: inherit; font-size: 12.5px; line-height: 1.5; color: var(--s-ink); background: var(--s-paper); resize: vertical; }
 
 /* Nothing in a review card may be wider than the card: a grid or flex child is as wide as its
    longest line unless told it may shrink, and then a long path or a file's longest line pushes
@@ -266,7 +292,7 @@
 }
 .kestrel .finding-progress { display: grid; gap: 2px; font-size: 12px; color: var(--s-muted); }
 .kestrel .finding-progress strong { color: var(--s-ink); font-weight: 600; }
-.kestrel .finding-navigation-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.kestrel .finding-navigation-buttons { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; min-width: 0; max-width: 100%; }
 .kestrel .finding-navigation-buttons button { min-height: 36px; font-size: 12px; cursor: pointer; }
 .kestrel .finding-navigation-buttons .primary-button { background: var(--s-ink); color: var(--s-bg); font-weight: 600; }
 .kestrel .finding-navigation-buttons button:hover:enabled { filter: brightness(.9); }
@@ -378,12 +404,16 @@
   .kestrel .finding-editorial .finding-navigation { padding-block: 7px; gap: 4px 10px; }
 }
 .kestrel .finding-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin-block: 5px; }
+.kestrel .finding-toolbar > .finding-comment {
+  flex: 0 0 100%; min-width: 0; margin: 0; max-height: 24dvh; overflow: auto; overflow-wrap: anywhere;
+}
 .kestrel .finding-toolbar .finding-foot { display: contents; }
-.kestrel .finding-toolbar .finding-open-review { margin-inline-start: auto; }
+.kestrel .finding-toolbar :is(.finding-open-review, .review-options) { margin-inline-start: auto; }
 .kestrel :is(.finding-toolbar .link-button, .finding-page-meta .finding-put-away) {
   display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding-inline: 4px;
   border-radius: 4px; font-size: 13px; color: var(--s-muted); text-decoration: none; white-space: nowrap;
 }
+.kestrel .finding-toolbar .finding-comment-action { padding-inline-start: 0; }
 .kestrel :is(.finding-toolbar .link-button, .finding-page-meta .finding-put-away):hover {
   background: var(--s-soft); text-decoration: none;
 }
@@ -438,3 +468,11 @@
   width: 100%; min-width: 0; height: auto; min-height: var(--form-control); max-height: 25dvh;
   field-sizing: content; padding: 9px 12px; line-height: 1.5; overflow-wrap: anywhere; resize: none;
 }
+.kestrel.review-lightbox:has(.review-window-bar) { width: min(1200px, 94vw); }
+.kestrel.review-lightbox .finding-pager:has(.review-window-bar) {
+  height: min(900px, 86dvh); max-height: 94dvh; border: 0;
+}
+.kestrel.review-lightbox .finding-page-content:has(.review-window-bar) { flex: 1; }
+
+.kestrel .review-permission-choice { display: grid; gap: 3px; }
+.kestrel .review-permission-choice small { color: var(--s-muted); }

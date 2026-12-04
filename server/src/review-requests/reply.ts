@@ -29,11 +29,12 @@ export interface ReviewRepliesHost {
   byNumber(host: HostKind): ByNumberProvider;
   run: CommandRunner;
   now(): number;
+  reviewTarget?(id: string): import('./autopilot.ts').ReviewTarget | undefined;
   /**
    * Which lines of the request's diff can take a comment, read in the review session's worktree from
    * its base to the reviewed commit (shared/diff-anchors.ts); undefined when it cannot be read.
    */
-  diffAnchors?(worktreePath: string, sha: string): Promise<DiffAnchors | undefined>;
+  diffAnchors?(worktreePath: string, sha: string, base?: string): Promise<DiffAnchors | undefined>;
   /**
    * `post_review` from the reviewer of a session's own work (delegation.ts `handOverRound`): what to
    * tell the agent, or null when this session is not one.
@@ -72,14 +73,20 @@ export class ReviewReplies {
         if (round) return round;
         throw new Refused("This session is not reviewing somebody else's pull request or another session's work, so there is nothing to hand a review to. Say what you found in your reply.");
       }
-      const drafted = draftReview(args, session.review.sha);
+      const target = this.host.reviewTarget?.(sessionId);
+      const sha = target?.sha ?? session.review.sha;
+      const drafted = draftReview(args, sha);
       if ('problem' in drafted) throw new Refused(drafted.problem);
       const id = `review-${randomUUID()}`;
       // The verdict follows the findings from the start: a review whose findings include a blocker asks for changes, whatever word came with it.
       // Where each finding will go on the host is decided now, from the commit that was reviewed, and shown on the card.
-      const anchors = session.worktreePath ? await this.host.diffAnchors?.(session.worktreePath, session.review.sha).catch(() => undefined) : undefined;
+      const anchors = session.worktreePath ? await this.host.diffAnchors?.(session.worktreePath, sha, target?.base ?? session.review.base).catch(() => undefined) : undefined;
       const review: ReviewReply = { ...drafted.reply, verdict: verdictFor(drafted.reply.verdict, drafted.reply.findings), ...(anchors ? { anchors } : {}) };
       this.host.showCard(sessionId, { type: 'card', id, review });
+      if (target) {
+        target.verdict = review.verdict;
+        return { text: `Updated recommendation shown to the user. ${REVIEW_ENDS_TURN}` };
+      }
       if (!repliesOnItsOwn(await this.host.settings(), session.startedIn)) return { text: `Shown to the user, who decides whether to post it. Nothing has been posted. ${REVIEW_ENDS_TURN}` };
       try {
         // Posted as the card would be by default: a clean approval goes up without its summary.

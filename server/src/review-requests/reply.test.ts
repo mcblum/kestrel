@@ -82,6 +82,18 @@ describe('findings, as the user leaves them and as they are posted', () => {
     expect(editedFindings(own, [{ ...own[0], brief: '' }])).toMatchObject({ problem: expect.stringContaining('Finding 1: brief is empty') });
   });
 
+  it('posts a user’s finding comment without requiring a fix and keeps bare approvals silent', () => {
+    const own = [f('f1')];
+    const result = editedFindings(own, [{ ...own[0], userComment: '  Covered by the cache test.  ' }]);
+    if ('problem' in result) throw new Error(result.problem);
+    expect(result.findings[0]?.blocking).toBe(false);
+    const reply = { summary: 'Reviewed.', findings: result.findings };
+    expect(postedSummary(postable(reply, false))).toContain('Covered by the cache test.');
+    expect(postable(reply, true)).toEqual({ summary: '', comments: [], loose: [] });
+    expect(draftReview({ summary: 'Reviewed.', verdict: 'comment', findings: result.findings }, SHA)).toMatchObject({ reply: { findings: own } });
+    expect(editedFindings(own, [{ ...own[0], userComment: 'x'.repeat(4001) }])).toHaveProperty('problem');
+  });
+
   it('are ordered highest priority first, then the ones that block, keeping the agent’s order among equals', () => {
     const order = orderFindings([f('a', { priority: 'low' }), f('b', { priority: 'high' }), f('c', { blocking: true, priority: 'low' }), f('d', { priority: 'high' })]).map((x) => x.id);
     expect(order).toEqual(['b', 'd', 'c', 'a']);

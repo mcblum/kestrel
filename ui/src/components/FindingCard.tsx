@@ -7,7 +7,7 @@
 // these waits on another, and none blocks the conversation.
 import { memo, useState } from 'react';
 import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
-import { ANSWER_MAX, BRIEF_MAX, findingAsideKey, findingSubject, FINDING_PRIORITIES, PRIORITY_LABEL, priorityMark, START_FINDING_ASIDE, type Finding, type FindingPriority } from '@kestrel/server/findings';
+import { ANSWER_MAX, BRIEF_MAX, findingAsideKey, findingSubject, FINDING_PRIORITIES, PRIORITY_LABEL, priorityMark, START_FINDING_ASIDE, type Finding } from '@kestrel/server/findings';
 import { refText } from '@kestrel/server/diff-anchors';
 import { actOnFinding, useAsideHost } from '../asides.ts';
 import { useApp } from '../store.ts';
@@ -15,6 +15,7 @@ import { AsideStart } from './AsideStart.tsx';
 import { openReview } from '../reviewLinks.ts';
 import { opener } from '../route.ts';
 import { Markdown } from './Markdown.tsx';
+import { TwoLineMenu } from './controls/TwoLineMenu.tsx';
 import { ReviewCommentCode } from './ReviewCommentCode.tsx';
 
 /** Which card the finding is on: its actions follow. */
@@ -38,6 +39,10 @@ interface Props {
   readOnly?: boolean;
   titleInHeader?: boolean;
   actionsInFooter?: boolean;
+  editor?: 'edit' | 'comment' | null;
+  editDraft?: Finding;
+  updateEditDraft?: (draft: Finding) => void;
+  closeEditor?: () => void;
   /** A rounds card with several findings to choose from: whether this one is chosen to be fixed, in one message with the others. */
   draftAnswer?: { value: string; change: (text: string) => void };
   /** A pull-request review's draft: change the finding before posting. Absent once posted, and on a rounds card. */
@@ -59,9 +64,8 @@ function Fold({ label, children, startOpen = false }: { label: React.ReactNode; 
   );
 }
 
-function Editor({ finding, onDone, disabled }: { finding: Finding; onDone: (next: Finding) => void; disabled: boolean }) {
-  const [draft, setDraft] = useState(finding);
-  const set = (change: Partial<Finding>) => setDraft((was) => ({ ...was, ...change }));
+function Editor({ finding, draft, setDraft, onDone, disabled }: { finding: Finding; draft: Finding; setDraft: (next: Finding) => void; onDone: (next: Finding) => void; disabled: boolean }) {
+  const set = (change: Partial<Finding>) => setDraft({ ...draft, ...change });
   const brief = draft.brief.trim();
   const problem = !brief ? 'Say what is wrong in a sentence or two.' : brief.length > BRIEF_MAX ? `The brief can be at most ${BRIEF_MAX} characters; the rest goes in the explanation.` : null;
   // Empty optional parts are left out, as the agent leaves them out.
@@ -72,16 +76,14 @@ function Editor({ finding, onDone, disabled }: { finding: Finding; onDone: (next
   return (
     <div className="finding-edit">
       <div className="finding-edit-marks">
-        <label>
-          Priority
-          <select className="form-control" value={draft.priority} disabled={disabled} onChange={(e) => set({ priority: e.target.value as FindingPriority })}>
-            {FINDING_PRIORITIES.map((p) => (
-              <option key={p} value={p}>
-                {PRIORITY_LABEL[p]}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="finding-priority-picker">
+          <span>Priority</span>
+          <TwoLineMenu label="Priority" name={PRIORITY_LABEL[draft.priority]} disabled={disabled}
+            choices={FINDING_PRIORITIES.map(priority => ({
+              key: priority, name: PRIORITY_LABEL[priority], checked: priority === draft.priority,
+              run: () => set({ priority }),
+            }))} />
+        </div>
         <label className="tag-rule-switch">
           <input type="checkbox" checked={draft.blocking} disabled={disabled} onChange={(e) => set({ blocking: e.target.checked })} />
           Blocks
@@ -172,15 +174,17 @@ function Actions({ finding, sessionId, cardId, kind, onChange, onEdit, disabled,
   );
 }
 
-export function FindingActionRow(props: Props & { onEdit?: () => void }) {
+export function FindingActionRow(props: Props & { onEdit?: () => void; commentAction?: React.ReactNode }) {
   const { finding, number, sessionId, cardId } = props;
   const asideHere = useAsideHost()?.sessionId === sessionId;
   if (finding.dismissed) {
-    return <button type="button" className="link-button" disabled={props.disabled} onClick={() => void actOnFinding(sessionId, cardId, finding.id, 'restore')}>Undo dismissal</button>;
+    if (props.kind === 'review' && !props.onChange) return null;
+    return <button type="button" className="link-button" disabled={props.disabled} onClick={() => props.onChange ? props.onChange({ ...finding, dismissed: false }) : void actOnFinding(sessionId, cardId, finding.id, 'restore')}>Undo dismissal</button>;
   }
   return (
     <div className="finding-foot">
-      {asideHere && !props.readOnly && <AsideStart sessionId={sessionId} at={cardId} asideKey={findingAsideKey(cardId, finding.id)} subject={findingSubject(finding, number)} label={props.actionsInFooter ? 'Start sidebar' : START_FINDING_ASIDE} />}
+      {props.commentAction}
+      {asideHere && !props.readOnly && <AsideStart sessionId={sessionId} at={cardId} asideKey={findingAsideKey(cardId, finding.id)} subject={findingSubject(finding, number)} label={props.titleInHeader || props.actionsInFooter ? 'Start sidebar' : START_FINDING_ASIDE} />}
       {props.review && (
         <button type="button" className="link-button finding-open-review" {...opener(newTab => props.review!.onExpand && !newTab ? props.review!.onExpand() : openReview(props.review!.reviewerId, props.review!.at, newTab), () => openReview(props.review!.reviewerId, props.review!.at))}>
           {props.actionsInFooter ? <>Open review <ExternalLink aria-hidden /></> : (
@@ -195,7 +199,7 @@ export function FindingActionRow(props: Props & { onEdit?: () => void }) {
 
 export const FindingCard = memo(function FindingCard(props: Props) {
   const { finding, number, sessionId, cardId, kind, onChange, disabled = false } = props;
-  const [editing, setEditing] = useState(false);
+
   // Just scrolled to by Show in thread (issue 138): marked for a moment. A boolean per card, so only this one draws again.
   const arrived = useApp((s) => s.findingArrival?.card === cardId && s.findingArrival.finding === finding.id);
   if (finding.dismissed) {
@@ -212,10 +216,10 @@ export const FindingCard = memo(function FindingCard(props: Props) {
       </li>
     );
   }
-  if (editing && onChange) {
+  if (props.editor === 'edit' && props.updateEditDraft && onChange) {
     return (
       <li className="finding">
-        <Editor finding={finding} disabled={disabled} onDone={(next) => (setEditing(false), next !== finding && onChange(next))} />
+        <Editor finding={finding} draft={props.editDraft ?? finding} setDraft={props.updateEditDraft} disabled={disabled} onDone={next => next === finding ? props.closeEditor?.() : onChange(next)} />
       </li>
     );
   }
@@ -271,7 +275,7 @@ export const FindingCard = memo(function FindingCard(props: Props) {
       {props.note && <p className="finding-place">{props.note}</p>}
       {finding.unstructured && <p className="finding-place">{finding.unstructured}</p>}
       {!props.actionsInFooter && (!props.readOnly || props.review) && (
-        <FindingActionRow {...props} onEdit={() => setEditing(true)} />
+        <FindingActionRow {...props} />
       )}
     </li>
   );

@@ -3,7 +3,7 @@
 // made of the user by name counts, never one made of a team they are in. Pure and browser-safe.
 import { hostTerms, isHostKind, type HostKind } from './host-terms.ts';
 import { asOthersReviews, othersSaid, type OthersReviews } from './others-said.ts';
-import type { PermissionLevel } from './permissions.ts';
+import { stickyPermission, type PermissionLevel } from './permissions.ts';
 import { sessionDot, type Seen } from './unread.ts';
 import { agoText } from './when.ts';
 
@@ -211,9 +211,13 @@ export function asReviewRequestsView(raw: unknown): ReviewRequestsView {
 
 /**
  * What makes a session a review of somebody else's request: which request, and the commit of it
- * the session's worktree was made at. Only Kestrel sets it, when the review starts; it never changes.
+ * the session's worktree was made at. A watch follows later revisions of that same request.
  */
 export interface ReviewMark {
+  author?: string;
+  /** One activation and the last head and discussion fingerprint dispatched for it. */
+  watch?: { id: string; cursor: string; attempts?: number[] };
+  base?: string;
   /** The request's key (`reviewRequestKey`). */
   key: string;
   host: HostKind;
@@ -228,7 +232,13 @@ export function asReviewMark(raw: unknown): ReviewMark | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const m = raw as Record<string, unknown>;
   if (!isHostKind(m.host) || ![m.key, m.sha, m.url].every(isString) || typeof m.number !== 'number') return null;
-  return { key: m.key as string, host: m.host, number: m.number, sha: m.sha as string, url: m.url as string };
+  const watch = m.watch as ReviewMark['watch'];
+  return {
+    ...(typeof m.author === 'string' && m.author ? { author: m.author } : {}),
+    ...(typeof m.base === 'string' ? { base: m.base } : {}),
+    key: m.key as string, host: m.host, number: m.number, sha: m.sha as string, url: m.url as string,
+    ...(typeof watch?.id === 'string' && typeof watch.cursor === 'string' ? { watch: { id: watch.id, cursor: watch.cursor, ...(Array.isArray(watch.attempts) ? { attempts: watch.attempts.filter(Number.isFinite) } : {}) } } : {}),
+  };
 }
 
 /**
@@ -246,6 +256,13 @@ export const REVIEW_PERMISSION: PermissionLevel = 'auto';
  */
 export const REVIEW_PERMISSIONS: readonly PermissionLevel[] = ['auto', 'ask', 'edits'];
 export const isReviewPermission = (value: unknown): value is PermissionLevel => REVIEW_PERMISSIONS.includes(value as PermissionLevel);
+
+/** A one-start checkbox override; otherwise use the current review setting. */
+export function reviewStartPermission(configured: PermissionLevel, autoPermissions?: boolean): PermissionLevel {
+  if (autoPermissions === undefined) return stickyPermission(configured);
+  if (autoPermissions) return 'auto';
+  return configured === 'readonly' || configured === 'plan' ? configured : 'ask';
+}
 
 /** "Review: <the request's title>": what a review session is called. */
 export const reviewSessionTitle = (requestTitle: string): string => `Review: ${requestTitle}`;

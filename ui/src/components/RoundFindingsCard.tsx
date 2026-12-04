@@ -1,6 +1,7 @@
 import { useReviewLightbox } from '../reviewLightbox.ts';
-import { memo, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, MessageSquare, Minus } from 'lucide-react';
+import { FindingFooter, FindingPager } from './FindingPager.tsx';
+import { memo, useState } from 'react';
+import { ChevronDown, ChevronRight, ExternalLink, MessageSquare, Minus } from 'lucide-react';
 import { ANSWER_MAX, priorityMark } from '@kestrel/server/findings';
 import { earlierText, roundNumbered, shownReviewEnd, type RoundFindings } from '@kestrel/server/round-findings';
 import { askToFixFindings } from '../asides.ts';
@@ -138,28 +139,6 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
       setBusy(false);
     }
   };
-  const card = useRef<HTMLDivElement>(null);
-  const swipe = useRef<{ x: number; y: number } | null>(null);
-  useLayoutEffect(() => {
-    const element = card.current;
-    const pane = element?.closest('.conversation')?.querySelector('.conversation-body');
-    if (!element || !pane) return;
-    const dock = pane.parentElement?.querySelector('.composer-dock');
-    const measure = () => {
-      const bounds = pane.getBoundingClientRect();
-      const bottom = Math.min(bounds.bottom, dock?.getBoundingClientRect().top ?? bounds.bottom);
-      // The dock includes this card in its measured height so the transcript can scroll clear of it.
-      const cardHeight = dock?.contains(element) ? element.getBoundingClientRect().height : 0;
-      const room = bottom + cardHeight - bounds.top - 20;
-      element.style.setProperty('--finding-room', Math.max(0, room) + 'px');
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    observer.observe(pane);
-    if (dock) observer.observe(dock);
-    return () => observer.disconnect();
-  }, []);
   const [editingComment, setEditingComment] = useState<string | null>(null);
   const fateOf = new Map((round.earlier ?? []).map((e) => [e.id, e]));
   // What became of the round before's findings that are not on this card: fixed or withdrawn.
@@ -168,23 +147,44 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
   const verdict = round.verdict === 'clean' ? (round.earlier?.length ? 'Nothing left to change' : 'Nothing must change') : 'Changes recommended';
   const viewer = useReviewLightbox();
   const review = { onExpand: viewer && !expanded ? () => viewer.open(cardId) : undefined, reviewerId: round.reviewerId, ...(round.at ? { at: round.at } : {}) };
+  const controls = <>
+    {current && <>
+      {!current.dismissed && !current.fixAsked && (
+        <label className="finding-fix-choice">
+          <input type="checkbox" checked={draft.selected.has(current.id)} disabled={busy} onChange={(event) => {
+            const selected = new Set(draft.selected);
+            if (event.target.checked) selected.add(current.id);
+            else selected.delete(current.id);
+            update({ selected });
+          }} />
+          Request fix for this finding
+        </label>
+      )}
+      {current.fixAsked && <span className="finding-done-note">Fix requested</span>}
+      <div className="finding-toolbar">
+        <button type="button" className="link-button" aria-expanded={editingComment === current.id} onClick={() => setEditingComment(editingComment === current.id ? null : current.id)}>
+          <MessageSquare aria-hidden />
+          {editingComment === current.id ? 'Close comment' : draft.comments[current.id]?.trim() ? 'Edit your comment' : 'Leave a comment'}
+        </button>
+        {!expanded && current.dismissed && <OpenReviewButton cardId={cardId} {...review} />}
+        <FindingActionRow key={current.id} kind="rounds" actionsInFooter finding={current} number={numberOf.get(current.id)} sessionId={sessionId} cardId={cardId} review={expanded ? undefined : review} disabled={busy} />
+      </div>
+    </>}
+    <FindingFooter index={index} count={shown.length} disabled={busy} onStep={direction => update({ index: index + direction })}
+      progress={<>
+        {current && editingComment === current.id && <span>{storageAvailable ? 'Responses autosave on this device.' : 'Responses are kept in this window.'}</span>}
+        {current ? <span>{picked.length} {picked.length === 1 ? 'fix' : 'fixes'} selected · {commentCount} {commentCount === 1 ? 'comment' : 'comments'}{answerCount > 0 && ` · ${answerCount} ${answerCount === 1 ? 'answer' : 'answers'}`}</span> : <span>{shown.length} {shown.length === 1 ? 'finding' : 'findings'}</span>}
+      </>}
+      finish={
+        <button type="button" className="primary-button" disabled={busy} onClick={() => void send()}>
+          {busy ? 'Submitting…' : noResponses ? 'Continue without fixes' : 'Submit review'}
+        </button>
+      } />
+  </>;
   return (
-    <div ref={card} className={`review-reply finding-pager${!readOnly ? ' finding-editorial' : ''}`} role="group" aria-label="Review findings" data-card={cardId}>
-      <div key={current?.id} className="finding-page-content" tabIndex={0} role="region" aria-label={current || readOnly ? 'Finding content' : 'Review summary'}
-        onTouchStart={(event) => {
-          const point = event.touches[0];
-          swipe.current = point && event.touches.length === 1 && !(event.target as HTMLElement).closest('input, textarea, button, a, pre') ? { x: point.clientX, y: point.clientY } : null;
-        }}
-        onTouchCancel={() => { swipe.current = null; }}
-        onTouchEnd={(event) => {
-          const start = swipe.current;
-          swipe.current = null;
-          const end = event.changedTouches[0];
-          if (!start || !end || readOnly || busy || event.touches.length) return;
-          const dx = end.clientX - start.x;
-          if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(end.clientY - start.y) * 2) return;
-          update({ index: Math.max(SUMMARY_PAGE, Math.min(shown.length - 1, index + (dx < 0 ? 1 : -1))) });
-        }}>
+    <FindingPager cardId={cardId} page={current?.id} summary={!current && !readOnly} editorial={!readOnly}
+      onStep={!busy && !readOnly ? (step) => update({ index: Math.max(SUMMARY_PAGE, Math.min(shown.length - 1, index + step)) }) : undefined}
+      controls={!readOnly ? controls : null}>
         <header className="finding-page-header">
           {!readOnly ? (
             <>
@@ -251,55 +251,6 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
           )}
           {readOnly && !expanded && <OpenReviewButton cardId={cardId} {...review} />}
         </section>}
-      </div>
-      {!readOnly && (
-        <div className="finding-page-controls">
-          {current && <>
-            {!current.dismissed && !current.fixAsked && (
-              <label className="finding-fix-choice">
-                <input type="checkbox" checked={draft.selected.has(current.id)} disabled={busy} onChange={(event) => {
-                  const selected = new Set(draft.selected);
-                  if (event.target.checked) selected.add(current.id);
-                  else selected.delete(current.id);
-                  update({ selected });
-                }} />
-                Request fix for this finding
-              </label>
-            )}
-            {current.fixAsked && <span className="finding-done-note">Fix requested</span>}
-            <div className="finding-toolbar">
-              <button type="button" className="link-button" aria-expanded={editingComment === current.id} onClick={() => setEditingComment(editingComment === current.id ? null : current.id)}>
-                <MessageSquare aria-hidden />
-                {editingComment === current.id ? 'Close comment' : draft.comments[current.id]?.trim() ? 'Edit your comment' : 'Leave a comment'}
-              </button>
-              {!expanded && current.dismissed && <OpenReviewButton cardId={cardId} {...review} />}
-              <FindingActionRow key={current.id} kind="rounds" actionsInFooter finding={current} number={numberOf.get(current.id)} sessionId={sessionId} cardId={cardId} review={expanded ? undefined : review} disabled={busy} />
-            </div>
-          </>}
-          <footer className="finding-navigation" aria-label="Finding navigation">
-            <div className="finding-progress">
-              {current && editingComment === current.id && <span>{storageAvailable ? 'Responses autosave on this device.' : 'Responses are kept in this window.'}</span>}
-              {current ? <span>{picked.length} {picked.length === 1 ? 'fix' : 'fixes'} selected · {commentCount} {commentCount === 1 ? 'comment' : 'comments'}{answerCount > 0 && ` · ${answerCount} ${answerCount === 1 ? 'answer' : 'answers'}`}</span> : <span>{shown.length} {shown.length === 1 ? 'finding' : 'findings'}</span>}
-            </div>
-            <div className="finding-navigation-buttons">
-              {current && (
-                <button type="button" className="secondary-button" disabled={busy} onClick={() => update({ index: index - 1 })}>
-                  <ChevronLeft aria-hidden /> {index === 0 ? 'Review summary' : 'Previous'}
-                </button>
-              )}
-              {index < shown.length - 1 ? (
-                <button type="button" className="primary-button" disabled={busy} onClick={() => update({ index: index + 1 })}>
-                  {current ? 'Next finding' : 'View first finding'} <ChevronRight aria-hidden />
-                </button>
-              ) : (
-                <button type="button" className="primary-button" disabled={busy} onClick={() => void send()}>
-                  {busy ? 'Submitting…' : noResponses ? 'Continue without fixes' : 'Submit review'}
-                </button>
-              )}
-            </div>
-          </footer>
-        </div>
-      )}
-    </div>
+    </FindingPager>
   );
 }

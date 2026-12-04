@@ -4,6 +4,7 @@
 // the parsers here and nowhere else: it is sealed under the account key, but it is still outside data.
 import type { Agent, ChangedFile, ChatMessage, FilingStatus, LivePatch, SessionQueue, SessionSettings, SessionState } from '../model.ts';
 import { asHeadLink, asHeadWorkstream, type HeadLink, type HeadWorkstream } from './account-workstreams.ts';
+import { asReviewMark, type ReviewMark } from './review-requests.ts';
 import { isPermissionLevel } from './permissions.ts';
 import type { PullRequestState } from './details.ts';
 
@@ -31,6 +32,7 @@ export interface AccountHead {
   project: { id: string; name: string } | null;
   /** Set on a guest: the session whose worktree it works in. */
   hostId?: string;
+  review?: ReviewMark;
   /** The repositories its project is, as every computer names them (repo-keys.ts); empty for a plain folder. */
   repos: string[];
   /** How its machine filed it, from the git evidence only that machine has. */
@@ -117,6 +119,7 @@ function asHead(raw: unknown, runsOn: string): AccountHead | null {
   const p = obj(r.project);
   const projectId = p && text(p.id);
   const hostId = text(r.hostId);
+  const review = asReviewMark(r.review);
   return {
     id,
     runsOn,
@@ -126,6 +129,7 @@ function asHead(raw: unknown, runsOn: string): AccountHead | null {
     note: text(r.note) ?? '',
     project: p && projectId ? { id: projectId, name: text(p.name) ?? '' } : null,
     ...(hostId ? { hostId } : {}),
+    ...(review ? { review } : {}),
     repos: Array.isArray(r.repos) ? r.repos.filter((k): k is string => typeof k === 'string' && k.length > 0 && k.length <= 300).slice(0, 20) : [],
     // A head from before filing travelled: where it says its project is.
     filing: FILINGS.includes(r.filing as FilingStatus) ? (r.filing as FilingStatus) : p && projectId ? 'started' : 'unscoped',

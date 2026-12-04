@@ -26,7 +26,10 @@ interface Props {
   /** What the box is called to a screen reader. */
   label: string;
   /** What the box shows: a name, and a second line when there is one. */
-  name: string;
+  name?: string;
+  triggerIcon?: ReactNode;
+  triggerClassName?: string;
+  side?: 'above' | 'below';
   detail?: string;
   /** The box holds no choice of its own (an empty row's box): drawn muted. */
   muted?: boolean;
@@ -36,7 +39,7 @@ interface Props {
   none?: string;
 }
 
-export function TwoLineMenu({ id, label, name, detail, muted, disabled, choices, none }: Props) {
+export function TwoLineMenu({ id, label, name, triggerIcon, triggerClassName, side = 'below', detail, muted, disabled, choices, none }: Props) {
   const [open, setOpen] = useState(false);
   const [focus, setFocus] = useState(0);
   const host = useRef<HTMLDivElement>(null);
@@ -70,18 +73,19 @@ export function TwoLineMenu({ id, label, name, detail, muted, disabled, choices,
         ref={button}
         id={id}
         type="button"
-        className={`form-control roles-pick${muted ? ' empty' : ''}`}
+        className={triggerClassName ?? `form-control roles-pick${muted ? ' empty' : ''}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`${label}: ${name}${detail ? `, ${detail}` : ''}`}
+        aria-label={name ? `${label}: ${name}${detail ? `, ${detail}` : ''}` : label}
+        title={triggerIcon ? label : undefined}
         disabled={disabled}
         onClick={() => (open ? close(true) : (setFocus(Math.max(0, choices.findIndex((c) => c.checked))), setOpen(true)))}
       >
-        <span className="roles-pick-name">{name}</span>
+        {triggerIcon ?? <span className="roles-pick-name">{name}</span>}
         {detail && <span className="roles-pick-detail">{detail}</span>}
       </button>
       {open && (
-        <Popup anchor={button} side="below" className="context-menu preset-menu" role="menu" aria-label={label} onKeyDown={onKeys}>
+        <Popup anchor={button} side={side} align={triggerIcon ? 'end' : 'start'} popover={triggerIcon ? 'manual' : undefined} className="context-menu preset-menu" role="menu" aria-label={label} onKeyDown={onKeys}>
           {choices.length === 0 && none && <p className="roles-pick-none">{none}</p>}
           {choices.map((choice, i) => (
             <div key={choice.key} role="none">

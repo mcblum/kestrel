@@ -1,7 +1,7 @@
 // A popup that hangs from a button (a picker, the mode menu, the context ring's numbers): a plain
 // div with the popup's own class and role, kept inside the window by usePopupPlacement. What opens
 // and closes it, focus and keys stay with the component that renders it.
-import { useRef, type HTMLAttributes, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type HTMLAttributes, type RefObject } from 'react';
 import type { Align, Side } from '@kestrel/server/popup-place';
 import { opensUpward, rectOf, usePopupPlacement } from './usePopupPlacement.ts';
 
@@ -19,6 +19,10 @@ const pick = <T,>(value: T | ((el: HTMLElement) => T), el: HTMLElement): T => (t
 
 export function Popup({ anchor, side, align = 'start', gap = 4, ...div }: Props) {
   const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // Place menus above clipping card edges, including inside a modal dialog.
+    if (div.popover === 'manual') box.current?.showPopover?.();
+  }, [div.popover]);
   usePopupPlacement(
     box,
     () => {

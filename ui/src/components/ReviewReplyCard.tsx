@@ -7,19 +7,48 @@
 // only says what went up. The card itself is server data and comes from the conversation; what is
 // typed here before posting is a draft of this card's own.
 import { memo, useEffect, useRef, useState } from 'react';
-import { Check, Eye, TriangleAlert } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Ellipsis, Eye, LogOut, TriangleAlert } from 'lucide-react';
 import { blockingFindings, isCleanApproval, keptFindings, postable, postedSummary, VERDICT_LABEL, VERDICT_POSTED, verdictFor, type ReviewFinding, type ReviewReply, type ReviewVerdict } from '@kestrel/server/review-reply';
-import { countLine, numberedFindings, type Finding } from '@kestrel/server/findings';
+import { ANSWER_MAX, priorityMark, numberedFindings, type Finding } from '@kestrel/server/findings';
 import { placeFinding, placementText } from '@kestrel/server/diff-anchors';
-import { act, call } from '../store.ts';
+import type { ChatMessage } from '@kestrel/server/model';
+import { useReviewLightbox } from '../reviewLightbox.ts';
+import { TwoLineMenu } from './controls/TwoLineMenu.tsx';
+import { CardStoplights } from './CardStoplights.tsx';
+import { FindingFooter, FindingPager } from './FindingPager.tsx';
+import { act, call, useApp, putAwayCard, bringBackCard } from '../store.ts';
 import { DialogShell } from './DialogShell.tsx';
 import { Markdown } from './Markdown.tsx';
-import { FindingCard } from './FindingCard.tsx';
+import { FindingActionRow, FindingCard } from './FindingCard.tsx';
 
 interface Props {
   review: ReviewReply;
   sessionId: string;
   cardId: string;
+}
+
+const reviewActions = {
+  approve_without_comment: 'Approve without comment',
+  approve: 'Approve with comments',
+  comment: 'Submit comments',
+  request_changes: 'Request changes',
+};
+type ReviewAction = keyof typeof reviewActions;
+
+function ReviewSubmitButton({ action, posting, disabled, onChoose, onSubmit }: {
+  action: ReviewAction; posting: boolean; disabled: boolean;
+  onChoose: (action: ReviewAction) => void; onSubmit: () => void;
+}) {
+  return <div className="review-submit-split" role="group" aria-label="Submit review">
+    <button type="button" className="primary-button" disabled={posting || disabled} onClick={onSubmit}>
+      {posting ? 'Submitting…' : reviewActions[action]}
+    </button>
+    <TwoLineMenu label="Choose review action" triggerClassName="review-submit-choice" side="above"
+      triggerIcon={<ChevronDown size={16} aria-hidden />} disabled={posting}
+      choices={(Object.keys(reviewActions) as ReviewAction[]).map(value => ({
+        key: value, name: reviewActions[value], checked: value === action, run: () => onChoose(value),
+      }))} />
+  </div>;
 }
 
 /** Asked before an approval is posted while the review still holds findings marked blocking. */
@@ -42,14 +71,76 @@ function ApproveOverBlocking({ blocking, withoutComment, onClose, onApprove }: {
   );
 }
 
-export const ReviewReplyCard = memo(function ReviewReplyCard({ review, sessionId, cardId }: Props) {
-  const [verdict, setVerdict] = useState(review.verdict);
-  const [summary, setSummary] = useState(review.summary);
+export function ReviewReplyLine({ review, sessionId, cardId }: Props) {
+  const viewer = useReviewLightbox();
+  if (!viewer) return <ReviewReplyCard review={review} sessionId={sessionId} cardId={cardId} />;
+  return <div className="suggestion-line review-end-line"><Eye aria-hidden />
+    <span>Review of {review.sha.slice(0, 7)} · {review.posted ? 'Posted as ' + VERDICT_POSTED[review.posted.verdict] : VERDICT_LABEL[review.verdict]}</span>
+    <button type="button" className="link-button" onClick={() => viewer.open(cardId)}>Open review</button>
+  </div>;
+}
+
+export function ReviewReplyDock({ messages, sessionId }: { messages?: readonly ChatMessage[]; sessionId: string }) {
+  const latest = messages?.findLast(m => m.review);
+  const cardId = latest?.id;
+  const key = JSON.stringify(['review-reply', sessionId, cardId]);
+  const minimized = useApp(s => s.putAway.has(key));
+  const exited = useApp(s => s.putAway.has(key + '.exited'));
+  const viewer = useReviewLightbox();
+  if (exited || !cardId || !latest?.review || latest.review.posted || viewer?.active === cardId) return null;
+  if (minimized) return <button type="button" className="review-minimized" onClick={() => bringBackCard(key)}><Eye aria-hidden /> Review findings <ChevronUp aria-hidden /></button>;
+  return <ReviewReplyCard key={cardId} review={latest.review} cardId={cardId} sessionId={sessionId} minimize={() => putAwayCard(key)} exit={() => putAwayCard(key + '.exited')} resize={viewer ? () => viewer.open(cardId) : undefined} />;
+}
+
+interface ReplyDraft {
+  verdict: ReviewVerdict;
+  summary: string;
+  findings: readonly ReviewFinding[];
+  bare: boolean | null;
+  picked: boolean;
+  page?: string;
+  findingEditor?: 'edit' | 'comment' | null;
+  editDraft?: Finding;
+}
+
+function findingChanged(finding: Finding, original?: Finding): boolean {
+  return !original || finding.priority !== original.priority || finding.blocking !== original.blocking
+    || !!finding.dismissed !== !!original.dismissed || finding.brief !== original.brief
+    || (finding.detail ?? '') !== (original.detail ?? '') || (finding.fix ?? '') !== (original.fix ?? '')
+    || (finding.userComment ?? '') !== (original.userComment ?? '');
+}
+
+export const ReviewReplyCard = memo(function ReviewReplyCard({ review, sessionId, cardId, minimize, exit, resize, expanded }: Props & { minimize?: () => void; exit?: () => void; resize?: () => void; expanded?: boolean }) {
+  const draftKey = 'kestrel.reply-draft.' + JSON.stringify([sessionId, cardId]);
+  const [draft, setDraft] = useState<ReplyDraft>(() => {
+    const initial = { verdict: review.verdict, summary: review.summary, findings: review.findings ?? [], bare: null, picked: false };
+    try {
+      const saved = !review.posted && sessionStorage.getItem(draftKey);
+      if (saved) return { ...initial, ...JSON.parse(saved) };
+    } catch { /* Storage is optional. */ }
+    return initial;
+  });
+  const { summary, findings, bare, picked } = draft;
+  const verdict = picked ? draft.verdict : verdictFor(review.verdict, findings);
+  const edit = (changes: Partial<ReplyDraft>) => {
+    const next = { ...draft, ...changes };
+    setDraft(next);
+    if (!review.posted) {
+      try { sessionStorage.setItem(draftKey, JSON.stringify(next)); } catch { /* Keep the draft in memory. */ }
+    }
+  };
+  const author = useApp(s => {
+    const mark = s.sessionsById.get(sessionId)?.review;
+    if (!mark || mark.author) return mark?.author;
+    return s.reviewRequests.requests.find(r => r.key === mark.key)?.author || s.reviewRequests.dismissed.find(r => r.key === mark.key)?.author;
+  });
+  const [closed, setClosed] = useState(false);
   const [editing, setEditing] = useState(false);
   const [posting, setPosting] = useState(false);
+  const { findingEditor } = draft;
+  const setFindingEditor = (editor: ReplyDraft['findingEditor']) => edit({ findingEditor: editor, editDraft: undefined });
   const [previewing, setPreviewing] = useState(false);
-  // Which of the two approvals: the user's pick, or until they pick, without comment when nothing is kept to say.
-  const [bare, setBare] = useState<boolean | null>(null);
+  const [exitPrompt, setExitPrompt] = useState<'confirm' | 'storage-error' | null>(null);
   const [confirming, setConfirming] = useState(false);
   const posted = review.posted;
   const box = useRef<HTMLTextAreaElement>(null);
@@ -59,14 +150,13 @@ export const ReviewReplyCard = memo(function ReviewReplyCard({ review, sessionId
     box.current?.focus();
     box.current?.scrollIntoView({ block: 'nearest' });
   }, [editing]);
-  // The findings as the user has left them: reworded, re-marked, dismissed. A draft of this card's own until it is posted.
-  const [findings, setFindings] = useState<readonly ReviewFinding[]>(review.findings ?? []);
-  // The verdict follows the findings (asking for changes while one blocks) until the user picks one themselves.
-  const [picked, setPicked] = useState(false);
-  const changeFinding = (next: ReviewFinding) => {
+  // Reconsider a manual choice when the reviewer changes what they want to send.
+  const changeFinding = (next: ReviewFinding, closeEditor = false) => {
     const after = findings.map((f) => (f.id === next.id ? next : f));
-    setFindings(after);
-    if (!picked) setVerdict(verdictFor(review.verdict, after));
+    const previous = findings.find(f => f.id === next.id);
+    const intentChanged = previous?.blocking !== next.blocking || previous?.dismissed !== next.dismissed
+      || previous?.userComment !== next.userComment;
+    edit({ findings: after, ...(closeEditor ? { findingEditor: null, editDraft: undefined } : {}), ...(intentChanged ? { picked: false, bare: null } : {}) });
   };
   // What only Kestrel sets on a finding (the answer to its question) comes from the card as the server has it, not the draft.
   const own = new Map((review.findings ?? []).map((f) => [f.id, f]));
@@ -74,13 +164,22 @@ export const ReviewReplyCard = memo(function ReviewReplyCard({ review, sessionId
     const server = own.get(f.id);
     return server?.answer && !f.answer ? { ...f, answer: server.answer } : f;
   };
-  // Blocking and high priority first; the dismissed ones last. What is posted follows the same order.
-  // Each kept finding has a number, in the order shown, so one can be told from the next and spoken of.
-  const { shown: ordered, numberOf } = numberedFindings(posted ? keptFindings(review.findings ?? []) : findings.map(withMarks));
-  const shownFindings = ordered;
+  // Keep page positions stable when a checkbox changes priority order or a finding is dismissed.
+  const { shown, numberOf } = numberedFindings(posted ? keptFindings(review.findings ?? []) : review.findings ?? []);
+  const editedById = new Map(findings.map(f => [f.id, f]));
+  const ordered = posted ? shown : shown.map(f => withMarks(editedById.get(f.id) ?? f));
+  const index = ordered.findIndex(f => f.id === draft.page);
+  const current = ordered[index];
+  const step = (direction: number) => {
+    setEditing(false);
+    setPreviewing(false);
+    edit({ findingEditor: null, editDraft: undefined, page: ordered[Math.max(-1, Math.min(ordered.length - 1, index + direction))]?.id });
+  };
 
-  const included = keptFindings(findings).length;
-  const withoutComment = verdict === 'approve' && (bare ?? isCleanApproval(verdict, findings));
+  const kept = keptFindings(findings);
+  const included = kept.length;
+  const commentCount = kept.filter(f => f.userComment?.trim()).length;
+  const withoutComment = verdict === 'approve' && (picked && bare !== null ? bare : isCleanApproval(verdict, findings) && summary === review.summary);
   const blocking = blockingFindings(findings);
   // Where each kept finding goes on the host (shared/diff-anchors.ts): said before posting, and after it where the host moved one.
   const whereItGoes = (f: Finding): string | undefined => {
@@ -95,91 +194,141 @@ export const ReviewReplyCard = memo(function ReviewReplyCard({ review, sessionId
   const post = async () => {
     setPosting(true);
     // The posted card comes back through the conversation; a refusal is shown by `act`.
-    await act(() => call<ReviewReply>(`/api/sessions/${sessionId}/review-reply`, { method: 'POST', body: JSON.stringify({ cardId, verdict, summary, findings, withoutComment }) }));
+    const result = await act(() => call<ReviewReply>(`/api/sessions/${sessionId}/review-reply`, { method: 'POST', body: JSON.stringify({ cardId, verdict, summary, findings, withoutComment }) }));
+    if (result) { try { sessionStorage.removeItem(draftKey); } catch { /* Storage is optional. */ } }
     setPosting(false);
   };
   // Approving over findings the review marked blocking is the user's call, made knowingly.
   const submit = () => (verdict === 'approve' && blocking.length > 0 ? setConfirming(true) : void post());
 
+  const submitButton = <ReviewSubmitButton action={withoutComment ? 'approve_without_comment' : verdict} posting={posting}
+    disabled={!withoutComment && !summary.trim()} onChoose={choice => {
+      edit({ picked: true, bare: choice === 'approve_without_comment', verdict: choice === 'approve_without_comment' ? 'approve' : choice });
+    }} onSubmit={() => { setPreviewing(false); submit(); }} />;
+
+  const proposed = verdict;
+  const decision = { approve: 'Approval recommended', request_changes: 'Changes recommended', comment: 'Review comments' };
+  const title = current?.brief ?? (posted ? 'Posted as ' + VERDICT_POSTED[posted.verdict] : decision[proposed]);
+  const findingProps = current && { finding: current, number: numberOf.get(current.id), sessionId, cardId, kind: 'review' as const, titleInHeader: true, disabled: posting };
+  if (closed) return <button type="button" className="review-minimized" onClick={() => setClosed(false)}><Eye aria-hidden /> Open review findings</button>;
+  const collapse = minimize ?? (() => setClosed(true));
+  const leave = exit ?? collapse;
+  const requestExit = () => {
+    const originalVerdict = verdictFor(review.verdict, review.findings ?? []);
+    const changed = summary !== review.summary || verdict !== originalVerdict
+      || withoutComment !== isCleanApproval(originalVerdict, review.findings ?? [])
+      || findings.some(f => findingChanged(f, own.get(f.id)))
+      || (draft.editDraft && findingChanged(draft.editDraft, current));
+    if (!posted && changed) setExitPrompt('confirm');
+    else leave();
+  };
+  const saveAndExit = () => {
+    try { sessionStorage.setItem(draftKey, JSON.stringify(draft)); }
+    catch { setExitPrompt('storage-error'); return; }
+    setExitPrompt(null);
+    leave();
+  };
+  const controls = <>
+    {current && !posted && !current.dismissed && <label className="finding-fix-choice">
+      <input type="checkbox" checked={current.blocking} disabled={posting} onChange={e => changeFinding({ ...current, blocking: e.target.checked })} />
+      Request {author ? '@' + author.replace(/^@/, '') : 'the author'} fix this issue
+    </label>}
+    {findingProps && <div className="finding-toolbar">
+      {current && !current.dismissed && (!posted && findingEditor === 'comment' ? (
+        <label className="finding-comment finding-answer-box">Comment for the PR author
+          <textarea autoFocus className="form-control" rows={2} maxLength={ANSWER_MAX} value={current.userComment ?? ''} disabled={posting}
+            onChange={event => changeFinding({ ...current, userComment: event.target.value })} />
+        </label>
+      ) : current.userComment?.trim() && (
+        <div className="prose finding-comment">
+          <strong>Your comment</strong>
+          <Markdown text={current.userComment} sessionId={sessionId} />
+        </div>
+      ))}
+      <FindingActionRow {...findingProps} actionsInFooter onChange={posted ? undefined : changeFinding} onEdit={() => setFindingEditor('edit')}
+        commentAction={!posted && <button type="button" className="link-button finding-comment-action" aria-expanded={findingEditor === 'comment'} onClick={() => setFindingEditor(findingEditor === 'comment' ? null : 'comment')}>
+          {findingEditor === 'comment' ? 'Close comment' : current?.userComment?.trim() ? 'Edit your comment' : 'Leave a comment'}
+        </button>} />
+    </div>}
+    <FindingFooter index={index} count={ordered.length} disabled={posting} onStep={step}
+      progress={<>
+        <span>{posted ? 'Posted as ' + VERDICT_POSTED[posted.verdict] : current ? `${blocking.length} ${blocking.length === 1 ? 'fix' : 'fixes'} selected · ${commentCount} ${commentCount === 1 ? 'comment' : 'comments'}` : `${included} ${included === 1 ? 'finding' : 'findings'}`}</span>
+
+      </>}
+      finish={!posted && submitButton} />
+  </>;
   return (
-    <div className="review-reply" role="group" aria-label="Review">
-      <div className="review-reply-head">
-        <Eye aria-hidden />
-        <span className="review-reply-title">Review of {review.sha.slice(0, 7)}</span>
-        {posted ? (
-          <span className="review-reply-posted">
-            <Check aria-hidden /> Posted as {VERDICT_POSTED[posted.verdict]}
-            {posted.onItsOwn ? ', on its own' : ''}
-          </span>
-        ) : null}
-      </div>
-      {!posted && <div className="review-reply-decision"><strong>{verdict === 'request_changes' ? 'Changes recommended' : verdict === 'approve' ? 'Approval recommended' : 'Review comments'}</strong><span>{picked ? 'Your verdict' : 'Agent recommendation'}</span></div>}
-      {/* The summary and the way to edit it are one block: the button sits under the text it changes, and the box opens where it was (Matt, 2026-11-21: the button was at the card's foot, a screen or more below the box it opened). */}
-      {posted && (posted.withoutComment || !review.summary) && <p className="review-reply-note">Approved without a comment. {keptFindings(review.findings ?? []).length > 0 ? 'The summary and the findings stayed in Kestrel.' : 'The summary stayed in Kestrel.'}</p>}
-      {!posted && withoutComment && <p className="review-reply-note">{included > 0 ? 'The summary and the findings are for you and stay in Kestrel.' : 'This summary is for you and stays in Kestrel.'} Only the approval is posted.</p>}
-      {editing && !posted ? (
-        <div className="review-reply-editing">
-          <textarea ref={box} aria-label="Summary" className="form-control review-reply-edit" rows={Math.min(18, Math.max(6, summary.split('\n').length + 1))} value={summary} disabled={posting} onChange={(e) => setSummary(e.target.value)} />
-          <button type="button" className="secondary-button small" disabled={posting} onClick={() => setEditing(false)}>
-            Done editing
-          </button>
-        </div>
-      ) : (
-        <div className="review-reply-summary-block">
-          <div className="prose review-reply-summary">
-            <Markdown text={posted ? review.summary : summary} sessionId={sessionId} />
+    <FindingPager cardId={cardId} page={current?.id} summary={!current} controls={controls} onStep={posting ? undefined : step}>
+      <header className="finding-page-header">
+        <div className="review-window-bar">
+          <CardStoplights label="Review window controls" expanded={expanded}
+            close={{ label: 'Exit findings', onClick: posting ? undefined : requestExit }}
+            minimize={{ label: 'Minimize findings', onClick: collapse }}
+            resize={{ label: expanded ? 'Return to dock' : 'Expand findings', onClick: resize }} />
+          <div className="review-header-actions">
+            {!posted && <TwoLineMenu label="Review options" triggerClassName="review-more-choice"
+              triggerIcon={<Ellipsis size={18} aria-hidden />} disabled={posting} choices={[
+                ...(current && !current.dismissed ? [
+                  { key: 'edit', name: 'Edit finding', run: () => setFindingEditor('edit') },
+                  { key: 'exclude', name: 'Exclude from review', run: () => changeFinding({ ...current, dismissed: true }, true) },
+                ] : []),
+                { key: 'preview', name: 'Preview submission', run: () => setPreviewing(true) },
+              ]} />}
           </div>
-          {!posted && (
-            <button type="button" className="link-button review-reply-edit-link" disabled={posting} onClick={() => setEditing(true)}>
-              Edit summary
-            </button>
-          )}
         </div>
-      )}
-      {findings.length > 0 && (
-        <>
-          <div className="review-reply-count">{countLine(findings)}</div>
-          <ul className="review-reply-findings">
-            {shownFindings.map((f) => (
-              <FindingCard key={f.id} finding={f} number={numberOf.get(f.id)} sessionId={sessionId} cardId={cardId} kind="review" disabled={posting} place={whereItGoes(f)} {...(posted ? {} : { onChange: changeFinding })} />
-            ))}
-          </ul>
-        </>
-      )}
+        <div className="finding-page-meta">
+          <strong aria-live="polite">{current ? `Finding ${index + 1} of ${ordered.length}` : 'Review summary'}</strong>
+          {current && <span className={`finding-priority ${priorityMark(current.priority).kind}`}>{priorityMark(current.priority).label}</span>}
+          {current?.blocking && <span className="finding-page-status">Blocking</span>}
+        </div>
+        <div className="finding-page-title prose" role="heading" aria-level={3}><Markdown text={title} sessionId={sessionId} /></div>
+        <div className="finding-round-caption">Review of {review.sha.slice(0, 7)}{posted?.onItsOwn ? ' · Posted automatically' : ''}</div>
+      </header>
+      {current && findingProps ? <ul className="review-reply-findings">
+        <FindingCard key={current.id} {...findingProps} actionsInFooter editor={findingEditor} editDraft={draft.editDraft} updateEditDraft={editDraft => edit({ editDraft })} closeEditor={() => setFindingEditor(null)} place={whereItGoes(current)} {...(posted ? {} : { onChange: (next: Finding) => changeFinding(next, findingEditor === 'edit') })} />
+      </ul> : <>
+        {/* The summary and the way to edit it are one block: the button sits under the text it changes, and the box opens where it was (Matt, 2026-11-21: the button was at the card's foot, a screen or more below the box it opened). */}
+        {posted && (posted.withoutComment || !review.summary) && <p className="review-reply-note">Approved without a comment. {keptFindings(review.findings ?? []).length > 0 ? 'The summary and the findings stayed in Kestrel.' : 'The summary stayed in Kestrel.'}</p>}
+        {!posted && withoutComment && <p className="review-reply-note">{included > 0 ? 'The summary and the findings are for you and stay in Kestrel.' : 'This summary is for you and stays in Kestrel.'} Only the approval is posted.</p>}
+        {editing && !posted ? (
+          <div className="review-reply-editing">
+            <textarea ref={box} aria-label="Summary" className="form-control review-reply-edit" rows={Math.min(18, Math.max(6, summary.split('\n').length + 1))} value={summary} disabled={posting} onChange={(e) => edit({ summary: e.target.value })} />
+            <button type="button" className="secondary-button small" disabled={posting} onClick={() => setEditing(false)}>
+              Done editing
+            </button>
+          </div>
+        ) : (
+          <div className="review-reply-summary-block">
+            <div className="prose review-reply-summary">
+              <Markdown text={posted ? review.summary : summary} sessionId={sessionId} />
+            </div>
+            {!posted && (
+              <button type="button" className="link-button review-reply-edit-link" disabled={posting} onClick={() => setEditing(true)}>
+                Edit summary
+              </button>
+            )}
+          </div>
+        )}
+      </>}
       {posted?.note && <p className="review-reply-note">{posted.note}</p>}
       {!posted && outgoing && (
-        <section className="review-reply-preview" aria-label="Submission preview">
-          <h3>Submission preview</h3>
+        <DialogShell icon={<Eye aria-hidden />} eyebrow="PULL REQUEST REVIEW" title="Submission preview" busy={posting} closeLabel="Back to review"
+          onClose={() => setPreviewing(false)} actions={submitButton}>
           <p className="review-reply-note">{withoutComment ? 'Approval only. No summary or comments will be posted.' : `${VERDICT_LABEL[verdict]} · Summary and ${outgoing.comments.length} comment${outgoing.comments.length === 1 ? '' : 's'} on the code. A comment the host refuses after all goes under the summary instead.`}</p>
           <div className="prose"><Markdown text={postedSummary(outgoing)} sessionId={sessionId} /></div>
           {outgoing.comments.map((comment, i) => <div className="review-preview-comment" key={i}>
             <code>{comment.path}:{comment.start !== undefined ? `${comment.start}–` : ''}{comment.line}</code>
             <div className="prose"><Markdown text={comment.body} sessionId={sessionId} /></div>
           </div>)}
-        </section>
+        </DialogShell>
       )}
-      {!posted && (
-        <div className="review-reply-foot">
-          <span className="review-reply-note" role="status">{withoutComment ? `Draft approval · No comment${included > 0 ? ` · ${included} finding${included === 1 ? '' : 's'} not posted` : ''}` : `Draft review · ${included} finding${included === 1 ? '' : 's'} included`}</span>
-          <button type="button" className="link-button" aria-expanded={previewing} onClick={() => setPreviewing(!previewing)}>{previewing ? 'Hide preview' : 'Preview'}</button>
-          {/* What it is posted as sits beside the button that posts it (Matt, 2026-11-21). */}
-          <select aria-label="Verdict" className="form-control review-reply-verdict" value={withoutComment ? 'approve_without_comment' : verdict} disabled={posting} onChange={(e) => {
-            const choice = e.target.value;
-            setPicked(true);
-            setBare(choice === 'approve_without_comment' ? true : choice === 'approve' ? false : null);
-            setVerdict(choice === 'approve_without_comment' ? 'approve' : choice as ReviewVerdict);
-          }}>
-            <option value="comment">Comment</option>
-            <option value="approve_without_comment">Approve without comment</option>
-            <option value="approve">Approve with summary</option>
-            <option value="request_changes">Request changes</option>
-          </select>
-          <button type="button" className="primary-button small" disabled={posting || (!withoutComment && !summary.trim())} onClick={submit}>
-            {posting ? 'Submitting…' : verdict === 'approve' ? 'Approve' : 'Submit review'}
-          </button>
-        </div>
-      )}
+      {exitPrompt && <DialogShell icon={<LogOut aria-hidden />} eyebrow="PULL REQUEST REVIEW" title="Exit with an unposted draft?"
+        busy={false} closeLabel="Keep reviewing" onClose={() => setExitPrompt(null)}
+        actions={<button type="button" className="primary-button" onClick={saveAndExit}>Exit findings</button>}>
+        <p>Your edits and comments will stay in this tab. Choose Open review in the conversation to pick up where you left off.</p>
+        {exitPrompt === 'storage-error' && <p role="alert">Kestrel couldn’t save this draft in the tab. Keep reviewing or try exiting again.</p>}
+      </DialogShell>}
       {confirming && <ApproveOverBlocking blocking={blocking} withoutComment={withoutComment} onClose={() => setConfirming(false)} onApprove={() => (setConfirming(false), void post())} />}
-    </div>
+    </FindingPager>
   );
 });

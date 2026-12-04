@@ -15,6 +15,8 @@ export type ReviewFinding = Finding;
 
 export type ReviewVerdict = 'comment' | 'approve' | 'request_changes';
 
+export const UPDATED_REVIEW = 'Updated review · ';
+
 export const REVIEW_VERDICTS: readonly ReviewVerdict[] = ['comment', 'approve', 'request_changes'];
 
 export const VERDICT_LABEL: Record<ReviewVerdict, string> = {
@@ -168,6 +170,7 @@ export function findingBody(f: ReviewFinding, on?: FindingRef): string {
     `**${findingMark(f)}.** ${f.brief}`,
     f.detail,
     f.fix ? `**Suggested fix:** ${f.fix}` : undefined,
+    f.userComment?.trim(),
     others.length > 0 ? `${on ? 'Also' : 'At'}: ${others.map((r) => `\`${refText(r)}\``).join(', ')}` : undefined,
   ]
     .filter(Boolean)

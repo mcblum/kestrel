@@ -43,6 +43,7 @@ import { ProjectMaterial } from './project-material/material.ts';
 import { deriveState, trailFor, withoutArchived } from './workspace-derive.ts';
 import { checkLimits, checkLive, copyTags, EMPTY_DETAIL, importedRecord, insertSession, projectNamer, refuseWhileWorking, archivePlanOf, type DelegateTask, type ImportedSession, type NewSession } from './workspace-records.ts';
 import * as settings from './workspace-settings.ts';
+import type { ReviewMark } from './shared/review-requests.ts';
 import type { AutopilotRecord } from './shared/autopilot.ts';
 import { readFailures, withFailures, type ImportFailure } from './shared/import-failures.ts';
 import type { Agent, ChatMessage, Group, Link, Pin, PinKind, Project, RequestLink, Session, SessionDetail, SessionRequestLink, SessionSettings, SessionState, SessionWait, WorkstreamStatus, WorkspaceState, Workstream } from './model.ts';
@@ -300,6 +301,17 @@ export class Workspace {
     // A request seen merged for the first time: whoever cleans up after a merge is told (cleanup/on-merge.ts).
     if (merged) for (const listener of this.mergedListeners) listener(sessionId);
     return added;
+  }
+
+  /** A poll finishing after a toggle may only advance the watch it actually read. */
+  async updateReviewWatch(id: string, watchId: string | undefined, change: (mark: ReviewMark) => ReviewMark): Promise<boolean> {
+    const saved = await this.db.transaction(async (tx) => {
+      const mark = (await tx.getSession(id))?.review;
+      if (!mark || mark.watch?.id !== watchId) return false;
+      return tx.updateSession(id, { review: change(mark) });
+    });
+    if (saved) this.changed();
+    return saved;
   }
 
   /**

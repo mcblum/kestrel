@@ -37,6 +37,8 @@ export interface Finding {
   blocking: boolean;
   /** The lines it is about; the first is where a posted comment goes. None: it is about the change as a whole. */
   refs: FindingRef[];
+  /** A comment the user drafted for the PR author alongside this finding. */
+  userComment?: string;
   /** The user took it out: kept on the card, not posted (a pull-request review) or not acted on (a rounds review). */
   dismissed?: boolean;
   /** A question the reviewer puts to the user about this finding, when only the user can say. Added 2026-11-24. */
@@ -116,6 +118,8 @@ function checkFinding(raw: unknown, i: number, id: string, keepMarks: boolean): 
   const detail = optionalText(f.detail);
   const fix = optionalText(f.fix);
   const question = optionalText(f.question);
+  const userComment = keepMarks ? optionalText(f.userComment) : '';
+  if (userComment.length > ANSWER_MAX) return `${at}: comment is longer than ${ANSWER_MAX} characters.`;
   if (!brief) return `${at}: brief is empty. Say in a sentence or two what is wrong.`;
   if (brief.length > BRIEF_MAX) return `${at}: brief is longer than ${BRIEF_MAX} characters. Keep it to a sentence or two; the rest goes in detail.`;
   if (detail.length > DETAIL_MAX) return `${at}: detail is longer than ${DETAIL_MAX} characters.`;
@@ -142,6 +146,7 @@ function checkFinding(raw: unknown, i: number, id: string, keepMarks: boolean): 
     refs,
     ...(f.dismissed === true ? { dismissed: true } : {}),
     ...(question ? { question } : {}),
+    ...(userComment ? { userComment } : {}),
     ...(keepMarks ? kestrelMarks(f) : {}),
   };
 }

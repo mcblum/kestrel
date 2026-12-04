@@ -10,6 +10,7 @@ import type { Link, SessionView } from '../model.ts';
 import type { PullRequestLookup } from './details.ts';
 import { attentionBySession, attentionLine, DEFAULT_ATTENTION_PREFS, occurrenceKey, type AttentionPrefs } from './request-attention.ts';
 import type { Sourced } from './sourced.ts';
+import { UPDATED_REVIEW } from './review-reply.ts';
 import { isOn } from './autopilot.ts';
 import { PLATFORM_NAME, type Platform } from './platform.ts';
 import type { ReviewRequestsView } from './review-requests.ts';
@@ -104,7 +105,7 @@ export interface Looking {
   openSessionId: string | null;
 }
 
-type Notified = Pick<SessionView, 'id' | 'title' | 'state' | 'note'> & Partial<Pick<SessionView, 'request' | 'stopped' | 'aside'>>;
+type Notified = Pick<SessionView, 'id' | 'title' | 'state' | 'note'> & Partial<Pick<SessionView, 'request' | 'stopped' | 'aside' | 'review' | 'lastActivityAt'>>;
 
 /** The event a change of status is, if it is one worth telling: only a session that was working can finish or fail. */
 type SessionKind = Extract<NotifyKind, 'done' | 'failed' | 'needs-you'>;
@@ -142,6 +143,13 @@ export function notifyEvents(before: readonly Notified[] | null, after: readonly
     if (!old || old === session) continue;
     // A sidebar is drawn only in its pane, beside the conversation it is about: it is never news (shared/asides.ts).
     if (session.aside) continue;
+    if (session.review && session.state === 'done' && session.note?.startsWith(UPDATED_REVIEW) &&
+      (old.state !== 'done' || old.note !== session.note || old.lastActivityAt !== session.lastActivityAt)) {
+      if (prefs.events['review-request'] && !(looking.focused && looking.openSessionId === session.id)) {
+        events.push({ kind: 'review-request', sessionId: session.id, title: session.title, body: session.note });
+      }
+      continue;
+    }
     const kind = kindOf(statusOf(old), statusOf(session));
     if (!kind || !prefs.events[kind]) continue;
     if (kind === 'done' && delegated.has(session.id)) continue;

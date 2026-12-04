@@ -1,3 +1,4 @@
+import { ReviewPermissionChoice, useReviewPermissionChoice } from './ReviewPermissionChoice.tsx';
 import { askDialog } from './askDialog.ts';
 // A card's own buttons, from its own option list: in the conversation (Decisions.tsx) and on a
 // Needs you row (AttentionRow.tsx), so both offer exactly what the agent offered.
@@ -31,11 +32,14 @@ interface Props {
 }
 
 export function CardOptions({ card, onPick, variant = 'explicit', pendingId = null, disabled = false }: Props) {
+  const review = card.tool === 'start_review' && card.options.some(o => o.id === 'auto');
+  const choice = useReviewPermissionChoice(review ? card.id : undefined);
   const primary = variant === 'explicit' ? card.options.find((o) => o.role === 'allow')?.id : undefined;
   const waiting = disabled || pendingId !== null;
   return (
     <div className={`decision-options${variant === 'explicit' ? ' explicit' : ''}`}>
-      {card.options.map((o) => (
+      {review && <ReviewPermissionChoice choice={choice} disabled={waiting} />}
+      {card.options.filter(o => !review || (o.id !== 'manual' && o.id !== 'auto')).map((o) => (
         <button
           key={o.id}
           type="button"
@@ -44,7 +48,7 @@ export function CardOptions({ card, onPick, variant = 'explicit', pendingId = nu
           aria-busy={o.id === pendingId || undefined}
           onClick={async () => {
             const confirm = await confirmation(o.id);
-            if (confirm) onPick(o.id, confirm);
+            if (confirm) onPick(review && o.id === 'allow' && choice.override !== undefined ? (choice.override ? 'auto' : 'manual') : o.id, confirm);
           }}
         >
           {o.id === pendingId ? `${o.label}…` : o.label}

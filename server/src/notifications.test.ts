@@ -24,6 +24,15 @@ describe('what the user is told about', () => {
     ]);
   });
 
+  it('announces the updated verdict once and opens its review session', () => {
+    const review = { key: 'github.com/acme/app/7', host: 'github' as const, number: 7, sha: '123', url: 'u' };
+    const before = session('a', 'running', 'Working…', { review });
+    const after = session('a', 'done', 'Updated review · Request changes', { review });
+    expect(told([before], [after])).toEqual([['review-request', 'a', after.note]]);
+    expect(told([after], [{ ...after }])).toEqual([]);
+    expect(told([before], [after], { looking: { focused: true, openSessionId: 'a' } })).toEqual([]);
+  });
+
   it('nothing on the first push, for a new session, for one that did not change, or one the user stopped', () => {
     const working = session('a', 'running');
     expect(told(null, [session('a', 'done')])).toEqual([]);

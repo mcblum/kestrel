@@ -1,0 +1,20 @@
+.card-stoplights {
+  display: inline-flex; align-items: center;
+  /* Align the first visible circle with the content while keeping its wider hit area. */
+  margin-inline-start: -5px;
+}
+.card-stoplights > button {
+  display: grid; place-items: center; width: 22px; height: 28px;
+  background: transparent; border: 0; padding: 0; color: #302720; cursor: pointer;
+}
+.card-stoplight-bubble {
+  display: grid; place-items: center; width: 12px; height: 12px; border-radius: 50%;
+  color: #302720; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 12%);
+}
+.card-stoplight-bubble[data-color="red"] { background: #ff6058; }
+.card-stoplight-bubble[data-color="yellow"] { background: #ffbd2e; }
+.card-stoplight-bubble[data-color="green"] { background: #28c840; }
+.card-stoplights .card-stoplight-bubble > svg { display: block; width: 8px; height: 8px; margin: 0; opacity: 0; }
+.card-stoplights:is(:hover, :focus-within) button:enabled svg { opacity: 1; }
+.card-stoplights button:disabled { cursor: default; }
+.card-stoplights button:disabled .card-stoplight-bubble { background: var(--s-line); }

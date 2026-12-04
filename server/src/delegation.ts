@@ -507,8 +507,12 @@ export class Delegation {
     const request = await this.rt.requestToReview(home, ref.number, ref.url);
     const terms = hostTerms(request.host);
     const ask = convertAsk(`${terms.long} ${terms.sigil}${request.number} in ${request.repository} ("${request.title}")`, home.project.name);
-    if (!(await this.approve(caller, 'start_review', ask.title, [ask.detail], 'Make it a review', true))) return { text: CONVERT_DECLINED };
-    const review = await this.rt.startReview(request);
+    const choice = await this.rt.requestChoice(callerId, {
+      id: `start_review-${randomUUID()}`, kind: 'approval', tool: 'start_review', title: ask.title, detail: ask.detail,
+      options: [{ id: 'allow', label: 'Make it a review', role: 'allow' }, { id: 'auto', label: 'Start in Auto', role: 'allow' }, { id: 'manual', label: 'Start without auto permissions', role: 'allow' }, { id: 'deny', label: 'Decline', role: 'deny' }],
+    });
+    if (choice !== 'allow' && choice !== 'manual' && choice !== 'auto') return { text: CONVERT_DECLINED };
+    const review = await this.rt.startReview(request, choice === 'allow' ? undefined : { autoPermissions: choice === 'auto' });
     this.setAfterTurn(callerId, { replacedBy: review.id });
     return { text: converted(review.title, review.id) };
   }

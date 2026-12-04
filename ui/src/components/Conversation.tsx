@@ -16,7 +16,7 @@ import { SentFoot } from './SentFoot.tsx';
 import { UserText } from './UserText.tsx';
 import { InputCardView } from './Decisions.tsx';
 import { FileCardView, NextStepBox, TodoCard } from './Cards.tsx';
-import { ReviewReplyCard } from './ReviewReplyCard.tsx';
+import { ReviewReplyLine } from './ReviewReplyCard.tsx';
 import { RoundFindingsCard } from './RoundFindingsCard.tsx';
 import { ReviewEndLine } from './ReviewEndCard.tsx';
 import { StartedHere } from './Lineage.tsx';
@@ -211,7 +211,7 @@ export const Message = memo(function Message({ message, sessionId, onChoice, onR
       {message.images && message.images.length > 0 && <Pictures sessionId={sessionId} images={message.images} />}
       {message.widget && <WidgetView widget={message.widget} onPrompt={onReply} />}
       {message.file && <FileCardView file={message.file} sessionId={sessionId} />}
-      {message.review && message.id && <ReviewReplyCard review={message.review} sessionId={sessionId} cardId={message.id} />}
+      {message.review && message.id && <ReviewReplyLine review={message.review} sessionId={sessionId} cardId={message.id} />}
       {message.roundFindings && message.id && <RoundFindingsCard round={message.roundFindings} sessionId={sessionId} cardId={message.id} />}
       {message.input && <InputCardView card={message.input} sessionId={sessionId} />}
       {message.question && (

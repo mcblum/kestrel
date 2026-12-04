@@ -9,6 +9,7 @@ import { openedText, requestNumberLabel } from '@kestrel/server/review-requests'
 import { Markdown } from '../components/Markdown.tsx';
 import { OthersSaidNote } from '../components/OthersSaid.tsx';
 import { openCreateProject } from '../projectNav.ts';
+import { ReviewPermissionChoice, useReviewPermissionChoice } from '../components/ReviewPermissionChoice.tsx';
 import { startRequestedReview } from '../review.ts';
 import { openSession, openView, actionClick, opener } from '../route.ts';
 import { actions, useApp } from '../store.ts';
@@ -24,6 +25,7 @@ export function ReviewRequestPage({ id }: { id: string }) {
   const reviewId = useApp((s) => s.workspace?.sessions.find((session) => session.review?.key === id)?.id);
   const now = useMinuteNow();
   const opened = request ? openedText(request, now) : '';
+  const choice = useReviewPermissionChoice(id);
   const [starting, setStarting] = useState(false);
   // Opening a request is reading it.
   const unread = useApp((s) => s.reviewRequests.unread.includes(id));
@@ -37,7 +39,7 @@ export function ReviewRequestPage({ id }: { id: string }) {
     if (reviewId) return void openSession(reviewId, newTab);
     setStarting(true);
     try {
-      await startRequestedReview(id, newTab);
+      await startRequestedReview(id, newTab, choice.override);
     } finally {
       setStarting(false);
     }
@@ -61,6 +63,7 @@ export function ReviewRequestPage({ id }: { id: string }) {
           line={[`${terms.longTitle} ${where}`, request.author ? `opened by ${request.author}${opened ? ` ${opened}` : ''}` : opened && `opened ${opened}`, request.requestedBy && `review asked by ${request.requestedBy}`].filter(Boolean).join(' · ')}
         />
         <div className="detail-actions" role="group" aria-label="Review actions">
+          {project && !reviewId && <ReviewPermissionChoice choice={choice} disabled={starting} />}
           {(project || reviewId) && (
             <button type="button" className="primary-button small" disabled={starting} {...actionClick((newTab) => void start(newTab))}>
               <Eye aria-hidden /> {reviewId ? 'Open review' : starting ? 'Starting…' : 'Start review'}

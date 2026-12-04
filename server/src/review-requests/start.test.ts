@@ -16,7 +16,7 @@ import { memoryPersistence } from '../persistence/memory.ts';
 import { createProject } from '../project-store.ts';
 import { onTurnEnd } from '../bearings/turn-ends.ts';
 import { SessionRuntime } from '../runtime.ts';
-import { FakeAgents, until } from '../test-agent.ts';
+import { FakeAgents, quiesce, until } from '../test-agent.ts';
 import { makeRepo } from '../test-repo.ts';
 import { Workspace } from '../workspace.ts';
 import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
@@ -53,7 +53,7 @@ function withRequest(ref: string) {
   git(author, 'checkout', '-q', 'main');
   commit(author, 'later.txt', 'later\n');
   git(author, 'push', '-q', 'origin', 'main');
-  return { repo, fork, head };
+  return { repo, fork, head, author };
 }
 
 const request = (over: Partial<ReviewRequest> = {}): ReviewRequest => {
@@ -105,6 +105,105 @@ describe('the commit a review starts at', () => {
     expect(stored.branch).toMatch(/^kestrel-review\//);
     await until(() => (runtime.overlay(session.id)?.files.length ?? 0) > 0, 'the request’s changed files');
     expect(runtime.overlay(session.id)!.files.map((f) => f.path).sort()).toEqual(['a.txt', 'feature.txt']);
+  });
+
+  it.each(['github', 'gitlab'] as const)('updates a watched %s review after an inline reply or push, once for each snapshot', async (host) => {
+    const ref = requestHeadRef(host, 7);
+    const { repo, head, author } = withRequest(ref);
+    const { start } = await reviewStart(runGit, repo, host, 7, 'main');
+    const workspace = new Workspace(memoryPersistence());
+    const agents = new FakeAgents();
+    agents.script = async (turn) => {
+      await turn.options.tools!.postReview({ verdict: 'approve', summary: 'Ready to approve.' });
+    };
+    let sha = head;
+    let state = host === 'github' ? 'OPEN' : 'opened';
+    let comments: object[] = [];
+    const runtime = new SessionRuntime(workspace, { claude: agents.adapter() }, tempDir('data'), {
+      reviewRunner: async (_bin, args) => {
+        if (args[0] === 'pr') return { stdout: JSON.stringify({ number: 7, state, headRefOid: sha, baseRefName: 'main' }) };
+        if (args[0] === 'mr') return { stdout: JSON.stringify({ iid: 7, state, sha, target_branch: 'main' }) };
+        if (args.at(-1) === 'user') return { stdout: JSON.stringify({ login: 'me', username: 'me' }) };
+        expect(args[0]).toBe('api');
+        return { stdout: JSON.stringify(args.some(a => a.includes('/pulls/7/comments?') || a.includes('/notes?')) ? comments : []) };
+      },
+    });
+    try {
+      const project = await createProject(workspace, { name: 'App', folders: [repo] });
+      const review = { key: host + '.com/acme/app/7', host, number: 7, sha, url: request().url };
+      const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Review', permission: host === 'github' ? 'auto' : 'bypass', review, start });
+      await quiesce(workspace, agents);
+      await runtime.reviewAutopilot.set(session.id, true);
+      await quiesce(workspace, agents);
+      expect(agents.turns).toHaveLength(1);
+      comments = [{ id: 99, user: { login: 'me' }, body: 'My posted review' }];
+      await runtime.reviewAutopilot.tick();
+      expect(agents.turns).toHaveLength(1);
+      comments = [{ id: 100, user: { login: 'sam' }, body: 'Covered by the cache test.' }];
+      await runtime.reviewAutopilot.tick();
+      await quiesce(workspace, agents);
+      expect(agents.turns[1]?.text).toContain('Covered by the cache test.');
+      git(author, 'checkout', '-q', 'feature');
+      sha = commit(author, 'cache.txt', 'fix');
+      git(author, 'push', '-q', 'origin', 'HEAD:' + ref);
+      await runtime.reviewAutopilot.tick();
+      await quiesce(workspace, agents);
+      const held = (await workspace.state()).sessions.find(s => s.id === session.id)!;
+      expect(held.review).toMatchObject({ sha, base: start.base });
+      expect(held.note).toBe('Updated review · Approve');
+      const card = runtime.recordOf(session.id)?.messages.filter(m => m.review).at(-1);
+      expect(card?.review).toMatchObject({ sha, verdict: 'approve' });
+      expect(await headCommit(held.worktreePath!)).toBe(head);
+      await runtime.reviewAutopilot.tick();
+      expect(agents.turns).toHaveLength(3);
+      expect(agents.turns.at(-1)?.options.permission).toBe('auto');
+      await runtime.reviewAutopilot.set(session.id, false);
+      await runtime.reviewAutopilot.set(session.id, true);
+      await runtime.reviewAutopilot.tick();
+      expect(agents.turns).toHaveLength(3);
+      await runtime.reply(session.id, 'Adjust the summary');
+      await quiesce(workspace, agents);
+      expect(runtime.recordOf(session.id)?.messages.filter(m => m.review).at(-1)?.review?.sha).toBe(sha);
+      const normal = agents.script;
+      agents.script = () => { throw new Error('rate limit'); };
+      comments.push({ id: 101, body: 'Another update' });
+      await runtime.reviewAutopilot.tick();
+      await quiesce(workspace, agents);
+      expect((await workspace.state()).sessions.find(s => s.id === session.id)?.note).toContain('will retry');
+      agents.script = normal;
+      await runtime.reviewAutopilot.tick();
+      await quiesce(workspace, agents);
+      expect(agents.turns.at(-1)?.text).toContain('Another update');
+      expect((await workspace.state()).sessions.find(s => s.id === session.id)?.note).toContain('Updated review');
+      agents.script = () => {};
+      comments.push({ id: 102, body: 'Updated again' });
+      await runtime.reviewAutopilot.tick();
+      await quiesce(workspace, agents);
+      const completed = agents.turns.length;
+      expect((await workspace.state()).sessions.find(s => s.id === session.id)?.note).toContain('without a recommendation');
+      await runtime.reviewAutopilot.tick();
+      expect(agents.turns).toHaveLength(completed);
+
+      // Start with a fresh hourly budget so the cap cannot hide an unwanted auth retry.
+      await runtime.reviewAutopilot.set(session.id, false);
+      await runtime.reviewAutopilot.set(session.id, true);
+      agents.script = turn => turn.emit({ type: 'failed', kind: 'auth', reason: 'Expired token' });
+      comments.push({ id: 103, body: 'Please check this' });
+      await runtime.reviewAutopilot.tick();
+      await quiesce(workspace, agents);
+      expect((await workspace.state()).sessions.find(s => s.id === session.id)).toMatchObject({ state: 'attention', note: 'Claude is not signed in' });
+      expect(runtime.recordOf(session.id)?.reviewTarget).toBeUndefined();
+      await runtime.reviewAutopilot.tick();
+      expect(agents.turns).toHaveLength(completed + 1);
+      agents.script = normal;
+      await runtime.reply(session.id, 'I signed back in');
+      await quiesce(workspace, agents);
+      state = host === 'github' ? 'MERGED' : 'merged';
+      await runtime.reviewAutopilot.tick();
+      expect((await workspace.state()).sessions.find(s => s.id === session.id)?.review?.watch).toBeUndefined();
+    } finally {
+      await runtime.shutdown();
+    }
   });
 
   it('wakes Bearings after posting a card without making the session new in the sidebar', async () => {
@@ -269,9 +368,25 @@ describe('starting a review', () => {
       folderId: 'f1',
       title: 'Review: Fix the cache',
       start: { head: h.sha, base: 'd'.repeat(40), baseRef: 'develop', prefix: 'kestrel-review' },
-      review: { key: 'github.com/acme/app/7', host: 'github', number: 7, sha: h.sha, url: 'https://github.com/acme/app/pull/7' },
+      review: { key: 'github.com/acme/app/7', author: 'sam', host: 'github', number: 7, sha: h.sha, url: 'https://github.com/acme/app/pull/7' },
     });
     expect(h.gitCalls[0]).toEqual(['fetch', '--quiet', 'origin', '+refs/pull/7/head:refs/kestrel/review/7']);
+  });
+
+  it.each(['claude', 'codex', 'opencode'] as const)('applies the manual start checkbox to %s', async agent => {
+    const h = harness({ connectedAgents: () => [agent] });
+    for (const autoPermissions of [true, false]) {
+      await startReview(h.deps, request(), { autoPermissions });
+      expect(h.started.at(-1)).toMatchObject({ agent, permission: autoPermissions ? 'auto' : 'ask' });
+    }
+  });
+
+  it('defaults each new request to the configured mode and limits an override to one start', async () => {
+    const h = harness({ permission: async () => 'ask' });
+    for (const [override, expected] of [[undefined, 'ask'], [true, 'auto'], [undefined, 'ask'], [false, 'ask']] as const) {
+      await startReview(h.deps, request(), { autoPermissions: override });
+      expect(h.started.at(-1)?.permission).toBe(expected);
+    }
   });
 
   it('starts in Auto unless the user chose another mode for reviews', async () => {
@@ -287,7 +402,7 @@ describe('starting a review', () => {
     expect(bypass.started[0]!.permission).toBe('auto');
     const deskBypass = harness({ permission: async () => 'bypass' });
     await startReview(deskBypass.deps, request());
-    expect(deskBypass.started[0]!.permission).toBe('bypass');
+    expect(deskBypass.started[0]!.permission).toBe('auto');
   });
 
   describe('with "Reviewing" comments', () => {

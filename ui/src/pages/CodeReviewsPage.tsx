@@ -15,6 +15,7 @@ import { statusText } from '../labels.ts';
 import { useRowDot } from '../components/useRowDot.ts';
 import { openRowMenu } from '../components/sidebarMenuTarget.ts';
 import { useReviewSettings } from '../reviewSettings.ts';
+import { ReviewPermissionChoice, useReviewPermissionChoice } from '../components/ReviewPermissionChoice.tsx';
 import { startRequestedReview } from '../review.ts';
 import { actions, call, messageFor, useApp } from '../store.ts';
 import { useMinuteNow } from '../useNow.ts';
@@ -22,6 +23,7 @@ import { PageHeader } from './PageHeader.tsx';
 import { isTypedText } from '../typed-text.ts';
 
 const ReviewRow = memo(function ReviewRow({ request, dismissed }: { request: ReviewRequest; dismissed: boolean }) {
+  const choice = useReviewPermissionChoice(request.key);
   const project = useApp((s) => (request.projectId ? s.workspace?.projects.find((p) => p.id === request.projectId) : undefined));
   // The session reviewing it, when it has one: the row opens that, and says where it stands.
   const session = useApp((s) => s.workspace?.sessions.find((x) => x.review?.key === request.key));
@@ -70,7 +72,8 @@ const ReviewRow = memo(function ReviewRow({ request, dismissed }: { request: Rev
       <span className="inbox-status">
         {status && <span className="inbox-status-note review-inbox-status" title={statusDetail}>{status}</span>}
         {!dismissed && !session && project && (
-          <InboxStartButton label="Start review" reference={requestNumberLabel(request)} onStart={(newTab) => startRequestedReview(request.key, newTab)} />
+          <><ReviewPermissionChoice choice={choice} />
+          <InboxStartButton label="Start review" reference={requestNumberLabel(request)} onStart={(newTab) => startRequestedReview(request.key, newTab, choice.override)} /></>
         )}
       </span>
       <InboxRowMenu label={`Actions for ${requestNumberLabel(request)}`} onClick={(event) => {
@@ -260,6 +263,7 @@ export function CodeReviewsPage({ dismissed }: { dismissed: boolean }) {
 
 function NewReviewDialog({ close }: { close: () => void }) {
   const linkId = useId();
+  const choice = useReviewPermissionChoice(linkId);
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -267,7 +271,7 @@ function NewReviewDialog({ close }: { close: () => void }) {
     if (busy || !url.trim()) return;
     setBusy(true);
     try {
-      const session = await call<{ id: string }>('/api/review-requests/start', { method: 'POST', body: JSON.stringify({ url: url.trim() }) });
+      const session = await call<{ id: string }>('/api/review-requests/start', { method: 'POST', body: JSON.stringify({ url: url.trim(), autoPermissions: choice.override }) });
       tabActions.expect(session.id);
       close();
       openSession(session.id);
@@ -290,6 +294,7 @@ function NewReviewDialog({ close }: { close: () => void }) {
           }
         }} />
     </div>
+    <ReviewPermissionChoice choice={choice} disabled={busy} />
     {error && <p role="alert" className="field-error">{error}</p>}
   </DialogShell>;
 }

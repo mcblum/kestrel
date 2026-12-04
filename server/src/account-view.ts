@@ -84,6 +84,7 @@ function viewOf(head: AccountHead, projectId: string | null, arranged: ReturnTyp
     lastActivityAt: head.lastActivityAt,
     ...(head.completedAt !== undefined ? { completedAt: head.completedAt } : {}),
     ...(head.stopped ? { stopped: true } : {}),
+    ...(head.review ? { review: head.review } : {}),
     ...(head.hostId ? { hostId: head.hostId } : {}),
     runsOn: head.runsOn,
     filing: { projectId: head.filing === 'unscoped' ? null : projectId, status: projectId === null && head.filing !== 'hidden' ? 'unscoped' : head.filing, discarded: false },

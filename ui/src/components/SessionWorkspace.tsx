@@ -215,7 +215,7 @@ export function SessionWorkspace({ id }: { id: string }) {
   asideCalls.current = { show: panes.showAside, put: (text: string) => setInject({ id, text, n: Date.now(), append: true }) };
   const openAsideId = open.aside && !panes.state.report ? panes.state.asideId : null;
   const [reviewCard, setReviewCard] = useState<string | null>(null);
-  const expandedReview = detail?.messages.find((message) => message.id === reviewCard)?.roundFindings;
+  const expandedReview = detail?.messages.find((message) => message.id === reviewCard);
   const reviewViewer = useMemo(() => ({ active: reviewCard, open: setReviewCard }), [reviewCard]);
   const asideHost = useMemo<AsideHost>(() => ({ sessionId: id, openId: openAsideId, show: (asideId) => asideCalls.current.show(asideId), putInMessageBox: (text) => asideCalls.current.put(text) }), [id, openAsideId]);
   const reportTrigger = useRef<HTMLButtonElement | null>(null);
@@ -303,7 +303,7 @@ export function SessionWorkspace({ id }: { id: string }) {
       <FilesElsewhere.Provider value={machine}>
       <AsideContext.Provider value={asideHost}>
       <ReviewLightboxContext.Provider value={reviewViewer}>
-      {expandedReview && reviewCard && <ReviewLightbox sessionId={id} cardId={reviewCard} round={expandedReview} close={() => setReviewCard(null)} />}
+      {(expandedReview?.roundFindings || expandedReview?.review) && reviewCard && <ReviewLightbox canDock={!!expandedReview.review && !expandedReview.review.posted && detail?.messages.findLast(m => m.review)?.id === reviewCard} key={reviewCard} sessionId={id} cardId={reviewCard} reply={expandedReview.review} round={expandedReview.roundFindings} close={() => setReviewCard(null)} />}
       <ReportContext.Provider value={openReport}>
       <PaneArea
         scopeKey={id}

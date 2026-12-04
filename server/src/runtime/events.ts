@@ -3,10 +3,12 @@
 // news for whoever waits) is chained after the session's earlier side effects. A turn's end is here
 // too (`turnEnded`): its order is what delegation and the queue rely on. Moved out of runtime.ts as
 // it was (0.0.18).
+import { lastingTrouble } from './agent-trouble.ts';
 import type { AgentEvent } from '../agents/types.ts';
 import { AGENT_LABEL, type Agent } from '../model.ts';
 import type { ContextUsage } from '../shared/context-usage.ts';
 import { addTurnCost } from '../shared/details.ts';
+import { UPDATED_REVIEW, VERDICT_LABEL } from '../shared/review-reply.ts';
 import type { PermissionLevel } from '../shared/permissions.ts';
 import { afterTurn, shouldFlush } from '../shared/queue.ts';
 import { appendSubagentOutput, isSubagentTool } from '../shared/subagents.ts';
@@ -147,7 +149,14 @@ async function turnFailed(host: EventHost, id: string, rec: Live, event: Extract
   keepOwnCards(rec);
   host.setQueue(id, rec, afterTurn(rec.queue, 'failed'));
   await host.upkeep.refreshFiles(id, rec);
-  await host.workspace.setState(id, 'attention', event.kind === 'auth' ? `${AGENT_LABEL[(await host.workspace.state()).sessions.find((s) => s.id === id)?.agent ?? 'claude']} is not signed in` : `Failed · ${event.reason.slice(0, 120)}`, ACTIVITY);
+  const target = rec.reviewTarget;
+  if (target) {
+    rec.reviewTarget = undefined;
+    rec.rebuild = true;
+  }
+  if (target && !lastingTrouble(event)) {
+    await host.workspace.setState(id, 'done', 'Review Autopilot will retry · ' + event.reason.slice(0, 120), ACTIVITY);
+  } else await host.workspace.setState(id, 'attention', event.kind === 'auth' ? `${AGENT_LABEL[(await host.workspace.state()).sessions.find((s) => s.id === id)?.agent ?? 'claude']} is not signed in` : `Failed · ${event.reason.slice(0, 120)}`, ACTIVITY);
   await host.upkeep.flush(id, rec);
   releaseWaiters(rec);
   return host.delegation.onChildState(id, 'attention', `failed: ${event.reason.slice(0, 160)}`);
@@ -165,7 +174,18 @@ async function turnEnded(host: EventHost, id: string, rec: Live, reason: 'comple
   const flush = shouldFlush(rec.queue, end);
   host.setQueue(id, rec, afterTurn(rec.queue, end));
   await host.upkeep.refreshFiles(id, rec);
-  await host.workspace.setState(id, 'done', await host.delegation.doneNote(id, end === 'stopped'), { ...ACTIVITY, completed: end === 'complete', stopped: end === 'stopped' });
+  const target = rec.reviewTarget;
+  rec.reviewTarget = undefined;
+  if (target) {
+    rec.rebuild = true;
+    if (end === 'complete') await host.workspace.updateReviewWatch(id, target.watchId, mark => ({
+      ...mark, watch: { ...mark.watch!, cursor: target.cursor },
+    }));
+  }
+  const note = target && end === 'complete'
+    ? target.verdict ? UPDATED_REVIEW + VERDICT_LABEL[target.verdict] : 'Review Autopilot finished without a recommendation.'
+    : await host.delegation.doneNote(id, end === 'stopped');
+  await host.workspace.setState(id, 'done', note, { ...ACTIVITY, completed: end === 'complete', stopped: end === 'stopped' });
   await host.upkeep.flush(id, rec);
   releaseWaiters(rec);
   if (reason !== 'stopped') await host.delegation.onChildState(id, 'done', '');

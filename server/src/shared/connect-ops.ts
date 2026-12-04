@@ -180,6 +180,8 @@ export interface ConnectOpArgs {
   'suggestion.answer': { sessionId: string; suggestionId: string; button: string; picks?: string[]; toggles?: string[]; text?: string };
   'suggestion.dismiss': { sessionId: string; suggestionId: string };
   'suggestion.undo': { sessionId: string; suggestionId: string };
+  // Toggle the incoming review session’s watch from a connected device.
+  'review.watch': { sessionId: string; on: boolean };
   /** Autopilot for the session's pull request: on, off, Merge when green, or Watch the target branch's pipeline (docs/designs/pr-autopilot.md). */
   'autopilot.set': { sessionId: string; on: boolean; merge?: boolean; watch?: boolean };
   /** The Code reviews page's list, as the window has it, or off in the desk's words (Matt, 2026-11-24). */
@@ -189,7 +191,7 @@ export interface ConnectOpArgs {
   // The pages' buttons (Matt, 2026-11-24; kestrel-connect.md, "Actions"): each calls what the desk's does.
   'reviews.seen': { keys: string[]; seen: boolean };
   'reviews.dismiss': { keys: string[]; dismissed: boolean };
-  'reviews.start': { key: string };
+  'reviews.start': { key: string; autoPermissions?: boolean };
   'tickets.seen': { keys: string[]; seen: boolean };
   'tickets.dismiss': { keys: string[]; dismissed: boolean };
   'tickets.statuses': { key: string };
@@ -602,6 +604,8 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   },
   'suggestion.dismiss': { mapsTo: 'POST /api/sessions/:id/suggestions/:sid/dismiss', fields: ['sessionId', 'suggestionId'], check: (a) => all({ sessionId: id(a, 'sessionId'), suggestionId: id(a, 'suggestionId') }) },
   'suggestion.undo': { mapsTo: 'POST /api/sessions/:id/suggestions/:sid/undo', fields: ['sessionId', 'suggestionId'], check: (a) => all({ sessionId: id(a, 'sessionId'), suggestionId: id(a, 'suggestionId') }) },
+  // Toggle the incoming review session’s watch from a connected device.
+  'review.watch': { mapsTo: 'POST /api/sessions/:id/review-autopilot', fields: ['sessionId', 'on'], check: (a) => all({ sessionId: id(a, 'sessionId'), on: flag(a, 'on') }) },
   // Matt, 2026-11-24 (pr-autopilot.md section 4): the request pill's Autopilot entry, as the desk has it.
   // 2026-11-27: and Watch the target branch's pipeline after merging (pr-autopilot.md, "Watching the target branch's pipeline").
   'autopilot.set': { mapsTo: 'POST /api/sessions/:id/autopilot', fields: ['sessionId', 'on', 'merge', 'watch'], check: (a) => all({ sessionId: id(a, 'sessionId'), on: flag(a, 'on'), merge: optional(a, 'merge', flag), watch: optional(a, 'watch', flag) }) },
@@ -614,7 +618,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   // The two starts are A8's first use: this computer's switch, and never Bypass (kestrel-connect.md, "Actions").
   'reviews.seen': { mapsTo: 'PUT /api/review-requests/seen', fields: ['keys', 'seen'], check: (a) => all({ keys: recordKeys(a, 'keys'), seen: flag(a, 'seen') }) },
   'reviews.dismiss': { mapsTo: 'PUT /api/review-requests/dismissed', fields: ['keys', 'dismissed'], check: (a) => all({ keys: recordKeys(a, 'keys'), dismissed: flag(a, 'dismissed') }) },
-  'reviews.start': { mapsTo: 'POST /api/review-requests/start (A8)', fields: ['key'], check: (a) => all({ key: recordKey(a, 'key') }) },
+  'reviews.start': { mapsTo: 'POST /api/review-requests/start (A8)', fields: ['key', 'autoPermissions'], check: (a) => all({ key: recordKey(a, 'key'), autoPermissions: optional(a, 'autoPermissions', flag) }) },
   'tickets.seen': { mapsTo: 'PUT /api/tickets/seen', fields: ['keys', 'seen'], check: (a) => all({ keys: recordKeys(a, 'keys'), seen: flag(a, 'seen') }) },
   'tickets.dismiss': { mapsTo: 'PUT /api/tickets/dismissed', fields: ['keys', 'dismissed'], check: (a) => all({ keys: recordKeys(a, 'keys'), dismissed: flag(a, 'dismissed') }) },
   'tickets.statuses': { mapsTo: 'GET /api/tickets/statuses', fields: ['key'], check: (a) => all({ key: recordKey(a, 'key') }) },

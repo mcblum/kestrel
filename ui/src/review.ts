@@ -37,10 +37,10 @@ export async function startReview(sessionId: string, comment = false): Promise<R
 const startingRequests = new Map<string, Promise<void>>();
 
 /** Start an assigned review and open its session, from the inbox or the request page. */
-export function startRequestedReview(key: string, newTab: boolean): Promise<void> {
+export function startRequestedReview(key: string, newTab: boolean, autoPermissions?: boolean): Promise<void> {
   const pending = startingRequests.get(key);
   if (pending) return pending;
-  const start = actions.startReview(key).then((session) => {
+  const start = actions.startReview(key, autoPermissions).then((session) => {
     if (!session) return;
     tabActions.expect(session.id);
     openSession(session.id, newTab);

@@ -348,6 +348,10 @@ export class ConnectDispatcher {
         return this.suggestion(request.args.sessionId, (s) => s.dismiss(request.args.sessionId, request.args.suggestionId));
       case 'suggestion.undo':
         return this.suggestion(request.args.sessionId, (s) => s.undo(request.args.sessionId, request.args.suggestionId));
+      case 'review.watch':
+        await this.session(request.args.sessionId);
+        await this.deps.runtime.reviewAutopilot.set(request.args.sessionId, request.args.on);
+        return { on: request.args.on };
       case 'autopilot.set':
         return this.autopilotSet(request.args);
       case 'reviews.read':
@@ -361,7 +365,7 @@ export class ConnectDispatcher {
         this.reviewStore().dismiss(request.args.keys, request.args.dismissed);
         return Promise.resolve({ ok: true });
       case 'reviews.start':
-        return this.startReview(request.args.key);
+        return this.startReview(request.args.key, request.args.autoPermissions);
       case 'tickets.seen':
         return this.ticket('seen', 'PUT', { keys: request.args.keys, seen: request.args.seen });
       case 'tickets.dismiss':
@@ -902,12 +906,12 @@ export class ConnectDispatcher {
   }
 
   /** The request's Start review button: restored, read, and its review started (or given back), never in Bypass. */
-  private async startReview(key: string) {
+  private async startReview(key: string, autoPermissions?: boolean) {
     const before = await this.mayStart();
     const session = await startRequestedReview(this.reviewStore(), (request, opts) => {
       if (this.deps.projectKeptOff?.(request.projectId)) throw new Refused('That project is kept off Kestrel Connect.');
       return this.deps.runtime.startReview(request, opts);
-    }, key, { remote: true });
+    }, key, { remote: true, autoPermissions });
     return { sessionId: session.id, started: !before.has(session.id) };
   }
 

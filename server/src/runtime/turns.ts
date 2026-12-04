@@ -39,6 +39,7 @@ export interface ReplyOptions {
    * or the fix asked for from the card that ends a review of the session's work (review-end.ts).
    */
   autopilot?: boolean;
+  reviewTarget?: Live['reviewTarget'];
   /** A user-initiated reply written by Kestrel, such as the fix message from a pull request card. */
   composed?: boolean;
   /**
@@ -125,6 +126,13 @@ export async function reply(host: TurnHost, sessionId: string, text: string, ask
   // Continuing the conversation resumes the effort: a message the user typed brings an archived
   // workstream back to the sidebar, and makes a complete one active (shared/workstreams.ts).
   if (isUserReply(opts) && (await host.workspace.resumeWorkstreamOf(sessionId))) host.apply(sessionId, rec, { type: 'notice', id: `notice-${randomUUID()}`, text: RESTORED_NOTICE, level: 'info' });
+  if (opts.reviewTarget) {
+    if (isWorking(rec) || rec.queue.items.length || session.state !== 'done' || session.review?.watch?.id !== opts.reviewTarget.watchId) throw new Refused('The review session is busy or its watch ended.');
+    const target = opts.reviewTarget;
+    if (!await host.workspace.updateReviewWatch(sessionId, target.watchId, mark => ({ ...mark, sha: target.sha, base: target.base }))) throw new Refused('The review watch ended.');
+    await sendTurn(host, session, rec, [{ text: message, composed: true }], {}, false, false, target);
+    return 'sent';
+  }
   if (isWorking(rec)) {
     if (opts.notice) throw new Refused('The agent is still working. Wait for it to finish, or stop it first.');
     const attachments = host.attachments.claim(sessionId, opts.draft);
@@ -198,13 +206,14 @@ export async function flushQueue(host: TurnHost, id: string): Promise<void> {
 }
 
 /** Start a turn on an idle session: the user's message(s), or a notice from Kestrel. `byUser`: the user wrote any of it. */
-async function sendTurn(host: TurnHost, session: Session, rec: Live, parts: OutgoingPart[], change: Partial<SessionSettings>, notice: boolean | 'inbox', byUser = false): Promise<void> {
+async function sendTurn(host: TurnHost, session: Session, rec: Live, parts: OutgoingPart[], change: Partial<SessionSettings>, notice: boolean | 'inbox', byUser = false, reviewTarget?: Live['reviewTarget']): Promise<void> {
   const sessionId = session.id;
+  rec.reviewTarget = reviewTarget;
   rec.turnByUser = !notice && byUser;
   const outgoing = parts.map((p) => p.text).filter(Boolean).join('\n\n');
   applySettings(host, session, rec, change);
   // Settings Kestrel changed while the last turn ran (`moveSettings`) take effect now.
-  if (rec.rebuild) rebuild(host, session, rec);
+  if (reviewTarget || rec.rebuild) rebuild(host, session, rec);
   const restarting = !notice && !rec.handle && rec.unstarted;
   const freshSidebar = session.aside && !rec.handle && !rec.agentSessionId;
   const adapter = host.adapters[session.agent];

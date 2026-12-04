@@ -60,6 +60,7 @@ import { Delegation, type ChildOrigin } from './delegation.ts';
 import { FindingActions } from './finding-actions.ts';
 import { ReviewEndActions } from './review-end.ts';
 import { Asides } from './asides.ts';
+import { ReviewAutopilot } from './review-requests/autopilot.ts';
 import { reviewAnchors } from './review-requests/anchors.ts';
 import { ASIDE_TOOL_REFUSAL, ASIDE_TOOLS } from './shared/asides.ts';
 import { Display } from './display.ts';
@@ -230,6 +231,7 @@ export class SessionRuntime implements McpSessions {
   private attentionWatch: AttentionWatch | null = null;
   /** Autopilot for sessions' pull requests (pull-requests/autopilot.ts); made with the PR store. */
   autopilot: Autopilot | null = null;
+  readonly reviewAutopilot: ReviewAutopilot;
   /** Adds a comment to a pull request (pull-requests/create.ts `commentOnPR`); tests pass their own. */
   private readonly requestComment: NonNullable<RuntimeOptions['requestComment']>;
   /** Settings → Git: the branch name prefix new worktrees get (git-settings/prefs.ts). */
@@ -345,6 +347,9 @@ export class SessionRuntime implements McpSessions {
     this.reviewPrefs = new ReviewPrefs(opts.reviewPrefs);
     this.colours = new ColourPrefs(opts.colours);
     this.reviewing = opts.reviewing ?? null;
+    this.reviewAutopilot = new ReviewAutopilot(workspace, opts.reviewRunner ?? execRunner, git,
+      (id, text, reviewTarget) => this.reply(id, text, {}, { autopilot: true, reviewTarget }),
+      (id, text) => this.notice(id, text, 'info'));
     this.reviewReplies = new ReviewReplies({
       session: async (id) => (await workspace.state()).sessions.find((s) => s.id === id),
       messages: (id) => this.records.get(id)?.messages ?? [],
@@ -356,6 +361,7 @@ export class SessionRuntime implements McpSessions {
       now: () => this.now(),
       roundReview: (id, args) => this.delegation.handOverRound(id, args),
       diffAnchors: reviewAnchors,
+      reviewTarget: (id) => this.records.get(id)?.reviewTarget,
       approved: (id, request) => void this.approvalPosted(id, request).catch((error: unknown) => console.error('[kestrel] could not offer to archive the review session', error)),
     });
     this.findingActions = new FindingActions({
@@ -1316,6 +1322,7 @@ export class SessionRuntime implements McpSessions {
   }
 
   async shutdown(): Promise<void> {
+    await this.reviewAutopilot.stop();
     this.attentionWatch?.stop();
     this.autopilot?.stop();
     this.stopKeepAwake();
