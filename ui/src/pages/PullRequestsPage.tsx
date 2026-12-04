@@ -15,7 +15,7 @@ import { contextMenu } from '../menuState.ts';
 import { openPullRequest } from '../sessionView.ts';
 import { useTabs } from '../tabsStore.ts';
 import { PageHeader } from './PageHeader.tsx';
-import { useWorkspaceRequests } from './useWorkspaceRequests.ts';
+import { requestsRefreshKey, useWorkspaceRequests } from './useWorkspaceRequests.ts';
 
 const NO_ORDER: readonly string[] = [];
 const NO_PROJECT = 'No project';
@@ -201,7 +201,7 @@ function RequestsList({ list, filter, workspace, order, onRefresh }: { list: Pul
 
 export function PullRequestsPage({ workspace, filter }: { workspace: WorkspaceState; filter: RequestFilter }) {
   // Asked again when a session's request state changes or the sessions in sight do.
-  const refreshKey = useMemo(() => workspace.sessions.map((s) => `${s.id}:${s.request ?? ''}`).join(','), [workspace.sessions]);
+  const refreshKey = useMemo(() => requestsRefreshKey(workspace.sessions), [workspace.sessions]);
   const { value, refreshing, refresh } = useWorkspaceRequests(refreshKey);
   const order = useSidebarProjectOrder(workspace);
   const busy = refreshing || value.state === 'loading';

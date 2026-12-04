@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { TreeNode } from '../model.ts';
 import { sidebarMenu } from '../shared/menu.ts';
 import { sidebarHomes } from '../shared/pinned-homes.ts';
-import { asDismissedKeys, asReviewRequestsView, MAX_DISMISSED, needsALook, openedText, requestStatus, reviewRequestKey, withDismissed, withinLimit, type ReviewRequest } from '../shared/review-requests.ts';
+import { asDismissedKeys, asReviewRequestsView, MAX_DISMISSED, needsALook, openedText, requestStatus, reviewLooks, reviewRequestKey, withDismissed, withinLimit, type ReviewRequest } from '../shared/review-requests.ts';
 import { DEFAULT_REVIEW_SETTINGS, hasReviewLink, hasReviewSection, sanitizeReviewSettings, SIDEBAR_LIMIT } from '../shared/review-settings.ts';
 import { containerOf, parseViewPath, selectsRow, viewPath } from '../shared/routes.ts';
 import { ready } from '../shared/sourced.ts';
@@ -275,5 +275,21 @@ describe('which requests need a look', () => {
     const sessions = [reviewing('s1', 1, 'done', 200), reviewing('gone', 9, 'done', 200)];
     expect([...needsALook(view, sessions, { s1: 100, gone: 100 })]).toEqual([request(1).key]);
     expect(needsALook({ requests: [], unread: [request(1).key] }, [], {}).size).toBe(0);
+  });
+
+  it('counts each under the colour its row is marked in: waiting on an answer, else new', () => {
+    const sessions = [reviewing('s2', 2, 'attention', 100), reviewing('s3', 3, 'done', 200)];
+
+    const looks = reviewLooks(view, sessions, { s2: 100, s3: 100 });
+
+    expect([...looks.needsYou]).toEqual([request(2).key]);
+    expect([...looks.unread]).toEqual([request(1).key, request(3).key]);
+  });
+
+  it('a request not opened yet whose review waits on an answer is counted once, as waiting on the user', () => {
+    const looks = reviewLooks(view, [reviewing('s1', 1, 'attention', 100)], { s1: 100 });
+
+    expect([...looks.needsYou]).toEqual([request(1).key]);
+    expect(looks.unread.size).toBe(0);
   });
 });

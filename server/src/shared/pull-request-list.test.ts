@@ -13,6 +13,8 @@ import {
   minimalRequest,
   minimalRequests,
   needsAttention,
+  openRequestTones,
+  openRequestTonesText,
   requestFilterChips,
   sessionsByLinkTime,
   unaskedProjects,
@@ -159,3 +161,30 @@ describe('requests of archived sessions', () => {
   });
 });
 
+
+describe('the sidebar row counts open requests by tone', () => {
+  it('counts each open request once under its status tone, failing first, and leaves out empty tones', () => {
+    const requests = [
+      listed(pr(1, { readiness: 'ready' })),
+      listed(pr(2, { checks: 'running' })),
+      listed(pr(3, { review: 'review-required' })),
+      listed(pr(4, { checks: 'failing' })),
+    ];
+
+    expect(openRequestTones(requests)).toEqual([{ tone: 'red', count: 1 }, { tone: 'amber', count: 2 }, { tone: 'green', count: 1 }]);
+  });
+
+  it('counts drafts and requests with nothing said about merging as grey, and never a merged or closed one', () => {
+    const requests = [listed(pr(1, { state: 'draft', checks: 'failing' })), listed(pr(2)), listed(pr(3, { state: 'merged' })), listed(pr(4, { state: 'closed' }))];
+
+    const counts = openRequestTones(requests);
+
+    expect(counts).toEqual([{ tone: 'muted', count: 2 }]);
+    expect(counts.reduce((n, c) => n + c.count, 0)).toBe(countRequests(requests).open);
+  });
+
+  it('says the counts in words, and nothing when none are open', () => {
+    expect(openRequestTonesText(openRequestTones([listed(pr(1, { readiness: 'ready' }))]))).toBe('1 ready to merge');
+    expect(openRequestTonesText(openRequestTones([]))).toBe('');
+  });
+});

@@ -6,13 +6,16 @@
 //   - A session whose turn just ended is asked about at once: a turn is where a pull request gets
 //     opened ("Pushed and opened: ..."), and while none is linked the store asks only every three
 //     minutes, so the Create button stayed up long after the agent had opened one.
-//   - Sessions no longer in sight are forgotten.
+//   - Sessions no longer in sight are forgotten, except an archived one the Pull requests list still shows
+//     (`keptAfterArchive`, and a request linked): the list fills the store for it, and forgetting it here would have every window
+//     that holds the list ask again, the list ask the host again, and so on every CHECK_MS.
 //   - While some window is connected, the store asks again about the sessions whose time has come.
 //     A session a window has open comes round every few seconds (WATCHED_POLL_MS), so its header keeps up.
 //     A session Autopilot `kept` (a round opening a new request after a merge) is asked soon though merged.
 import { sessionLookup, type DetailsSources } from './details-api.ts';
 import { LOOKUP_CONCURRENCY, mapLimited } from './pull-request-list-api.ts';
 import type { SessionState } from './model.ts';
+import { keptAfterArchive } from './shared/pull-request-list.ts';
 import type { Workspace } from './workspace.ts';
 import { Runner } from './background/runner.ts';
 
@@ -26,13 +29,19 @@ export interface PullRequestSync {
   stop(): void;
 }
 
-export function syncPullRequests(workspace: Workspace, sources: DetailsSources, sample: boolean, watched: () => boolean, watching: (sessionId: string) => boolean = () => false, kept: (sessionId: string) => boolean = () => false): PullRequestSync {
+export function syncPullRequests(workspace: Workspace, sources: DetailsSources, sample: boolean, watched: () => boolean, watching: (sessionId: string) => boolean = () => false, kept: (sessionId: string) => boolean = () => false, now: () => number = Date.now): PullRequestSync {
   const seen = new Map<string, { updatedAt: number; state: SessionState }>();
 
   const once = async () => {
     const state = await workspace.state();
     const inSight = new Set(state.sessions.map((s) => s.id));
-    for (const id of sources.store.ids()) if (!inSight.has(id)) sources.store.forget(id);
+    // What the list can use, the store keeps: an archived session it still shows (`keptAfterArchive`) that
+    // has a request linked. One with none is forgotten, so its repository is not asked about for a week.
+    const gone = sources.store.ids().filter((id) => !inSight.has(id));
+    const recent = gone.length > 0 ? new Set(keptAfterArchive(state.archived.sessions, now()).map((s) => s.id)) : null;
+    const candidates = gone.filter((id) => recent?.has(id));
+    const linked = candidates.length > 0 ? new Set((await workspace.allRequestLinks()).map((row) => row.sessionId)) : null;
+    for (const id of gone) if (!linked?.has(id) || !recent?.has(id)) sources.store.forget(id);
     for (const id of seen.keys()) if (!inSight.has(id)) seen.delete(id);
     // The state as well as the time: two changes in one millisecond carry the same `updatedAt`.
     const changed = state.sessions.filter((s) => seen.get(s.id)?.updatedAt !== s.updatedAt || seen.get(s.id)?.state !== s.state);

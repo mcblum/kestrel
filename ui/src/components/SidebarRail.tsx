@@ -1,6 +1,7 @@
 import { FollowupCount } from '../followups/FollowupCount.tsx';
 import { destinationOf, openDestinationMenu } from '../splitNavigation.ts';
 import { SidebarAccount } from './SidebarAccount.tsx';
+import { PullRequestsRailButton } from './PullRequestsLink.tsx';
 // The sidebar as a narrow icon rail, drawn instead of the full sidebar when the window is too narrow
 // for it (sidebarRail.ts). Icons only, each doing what its row in the full sidebar does: Overview,
 // New session, Pull requests, Search, and Settings at the foot. Between them, the sessions that need a look:
@@ -12,7 +13,7 @@ import { TicketsRailButton } from './TicketsLink.tsx';
 import { useSessionTint } from '../colours.ts';
 import { Fragment, useMemo, type MouseEvent, type ReactNode } from 'react';
 import { menuOrder, type MenuItem } from '@kestrel/server/sidebar';
-import { Check, Eye, GitPullRequest, Compass, LayoutDashboard, Plus, Search, Settings } from 'lucide-react';
+import { Check, Eye, Compass, LayoutDashboard, Plus, Search, Settings } from 'lucide-react';
 import { hasReviewLink } from '@kestrel/server/review-settings';
 import { useReviewSettings } from '../reviewSettings.ts';
 import { useReviewsToLookAt } from './SidebarReviews.tsx';
@@ -81,7 +82,8 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
   const settings = route?.view.kind === 'settings';
   const reviews = selectsRow(route?.view ?? null, { kind: 'code-reviews' });
   const reviewsLink = hasReviewLink(useReviewSettings());
-  const newReviews = useReviewsToLookAt();
+  const reviewLooks = useReviewsToLookAt();
+  const newReviews = reviewLooks.needsYou + reviewLooks.unread;
   // Right-click: the same menu the item's row has in the full sidebar.
   const sidebarPrefs = useTabs((v) => v.sidebar);
   const menu = useMemo(() => menuOrder(sidebarPrefs), [sidebarPrefs]);
@@ -105,15 +107,11 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
         <Plus aria-hidden />
       </button>
     ),
-    'pull-requests': (
-      <button className={`rail-button${requests ? ' active' : ''}`} aria-label="Pull requests" title="Pull requests" aria-current={requests ? 'page' : undefined} {...opener((newTab) => openView({ kind: 'pull-requests' }, newTab))}>
-        <GitPullRequest aria-hidden />
-      </button>
-    ),
+    'pull-requests': <PullRequestsRailButton active={requests} />,
     'code-reviews': reviewsLink ? (
       <button className={`rail-button${reviews ? ' active' : ''}`} aria-label={newReviews ? `Code reviews, ${newReviews} to look at` : 'Code reviews'} title={newReviews ? `Code reviews · ${newReviews} to look at` : 'Code reviews'} aria-current={reviews ? 'page' : undefined} {...opener((newTab) => openView({ kind: 'code-reviews' }, newTab))}>
         <Eye aria-hidden />
-        {newReviews > 0 && <span className="status-dot rail-dot green" aria-hidden />}
+        {newReviews > 0 && <span className={`status-dot rail-dot ${reviewLooks.needsYou > 0 ? 'amber' : 'green'}`} aria-hidden />}
       </button>
     ) : null,
     tickets: <TicketsRailButton active={route?.view.kind === 'tickets' || route?.view.kind === 'ticket'} />,

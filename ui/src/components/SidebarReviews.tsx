@@ -16,12 +16,13 @@
 // Only the first few request rows are listed (Settings → Code reviews, `sidebarLimit`): a review under way
 // and the request that is open are always listed, and "Show more" opens the Code reviews page,
 // where every request is and each can be dismissed. A request row's menu has Dismiss too.
+import { FitLabel } from './FitLabel.tsx';
 import { memo, useMemo, type DragEvent, type ReactNode } from 'react';
 import { Eye } from 'lucide-react';
 import type { TreeNode } from '@kestrel/server/model';
 import type { ReviewRow as SessionRow } from '@kestrel/server/pinned-homes';
 import { isPinned } from '@kestrel/server/pins';
-import { inSidebarOrder, openedText, placeReview, requestNumberLabel, requestStatus, reviewRowDetail, needsALook, withinLimit, type ReviewRequest } from '@kestrel/server/review-requests';
+import { inSidebarOrder, openedText, placeReview, requestNumberLabel, requestStatus, reviewRowDetail, reviewLooks, withinLimit, type ReviewRequest } from '@kestrel/server/review-requests';
 import { REVIEW_MIME, SESSION_MIME } from '../labels.ts';
 import { ApprovedMark, OthersSaidNote } from './OthersSaid.tsx';
 import { openView, opener, type Route } from '../route.ts';
@@ -112,29 +113,37 @@ interface Props {
 
 const NO_SESSIONS: readonly never[] = [];
 
-/** How many waiting requests have something to look at: new ones, and reviews with news or a question (`needsALook`). */
-export function useReviewsToLookAt(): number {
+/** How many waiting requests have something for the user, by the dot their rows carry (`reviewLooks`): waiting on an answer, and new to look at. */
+export function useReviewsToLookAt(): { needsYou: number; unread: number } {
   const view = useApp((s) => s.reviewRequests);
   const sessions = useApp((s) => s.workspace?.sessions ?? NO_SESSIONS);
   const seen = useApp((s) => s.seen);
-  return useMemo(() => needsALook(view, sessions, seen).size, [view, sessions, seen]);
+  return useMemo(() => {
+    const looks = reviewLooks(view, sessions, seen);
+    return { needsYou: looks.needsYou.size, unread: looks.unread.size };
+  }, [view, sessions, seen]);
 }
 
 /** The Code reviews row of the sidebar's top menu: the page with every request, and how many wait. */
 export function ReviewsLink({ active }: { active: boolean }) {
   const waiting = useApp((s) => s.reviewRequests.requests.length);
-  const unread = useReviewsToLookAt();
+  const { needsYou, unread } = useReviewsToLookAt();
   return (
     <button className={`side-link${active ? ' active' : ''}`} {...opener((newTab) => openView({ kind: 'code-reviews' }, newTab))}>
       <Eye aria-hidden />
-      <span className="link-label">Code reviews</span>
-      {/* How many are new, as a notification's number on a light background; then how many wait in all, quietly. */}
-      {unread > 0 && (
-        <span className="review-unread" aria-label={`${unread} to look at`} title={`${unread} to look at: new requests, and reviews with something new or waiting on you`}>
-          {unread}
+      <FitLabel long="Code reviews" short="Reviews" />
+      {/* One standard with the dots on the rows it counts: yellow for what waits on the user, green for what is new. Then how many wait in all, quietly. */}
+      {needsYou > 0 && (
+        <span className="pr-count pr-tone-amber" aria-label={`${needsYou} waiting on you`} title={`${needsYou} waiting on you: a review asked something or needs your answer`}>
+          <span aria-hidden>{needsYou}</span>
         </span>
       )}
-      {waiting > 0 && <span className="link-count" aria-label={`${waiting} waiting on you`} title={`${waiting} waiting on you`}>{waiting}</span>}
+      {unread > 0 && (
+        <span className="pr-count pr-tone-green" aria-label={`${unread} new`} title={`${unread} new: requests you have not opened, and reviews with something new`}>
+          <span aria-hidden>{unread}</span>
+        </span>
+      )}
+      {waiting > 0 && <span className="link-count" aria-label={`${waiting} requests in all`} title={`${waiting} requests in all`}>{waiting}</span>}
     </button>
   );
 }

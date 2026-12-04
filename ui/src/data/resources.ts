@@ -5,6 +5,7 @@
 import { useCallback, useEffect } from 'react';
 import { LOADING, unavailable, type Sourced } from '@kestrel/server/sourced';
 import { readChangeCounts } from './changeCounts.ts';
+import { latestAsker } from './latest.ts';
 import { appStore, call, putResource, RESTART_REASON, useApp } from '../store.ts';
 
 const heldAt = (path: string) => appStore.get().resources.get(path);
@@ -36,19 +37,30 @@ export function fetchResource(path: string, parse: Parse, refresh = false): Prom
   return asked;
 }
 
+/** A route asked for by key: a newer key during a question on its way asks once more after it (latest.ts). */
+const askLatest = latestAsker();
+
 /**
  * One route's answer from the store, asked for when the view needs it and whenever `refreshKey`
  * changes. `path` null: nothing to ask (LOADING). `refresh` asks again past the server's caches.
  * `settled`: an answer it accepts is not asked for again (what an agent offers does not change while
- * Kestrel runs).
+ * Kestrel runs). `latest`: a `refreshKey` that changes while the answer is on its way asks once more after
+ * it, so the answer held is never older than the last change (a list the server pushes changes about).
  */
-export function useResource<T>(path: string | null, parse: (raw: unknown) => Sourced<T>, refreshKey = '', settled?: (value: T) => boolean): { value: Sourced<T>; refresh: () => Promise<void> } {
+export function useResource<T>(path: string | null, parse: (raw: unknown) => Sourced<T>, refreshKey = '', settled?: (value: T) => boolean, latest = false): { value: Sourced<T>; refresh: () => Promise<void> } {
   const held = useApp((s) => (path === null ? undefined : s.resources.get(path))) as Sourced<T> | undefined;
+  // With `latest`, every question for the path (the key's, the missing answer's, Refresh's) goes through
+  // one line, so a slow Refresh cannot write its older answer over a newer one.
+  const ask = useCallback((to: string, refresh = false): Promise<void> => {
+    const fetch = () => fetchResource(to, parse, refresh);
+    return latest ? askLatest(to, refreshKey, fetch, refresh) : fetch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [latest, refreshKey]);
   useEffect(() => {
     if (path === null) return;
     const now = heldAt(path) as Sourced<T> | undefined;
     if (settled && now?.state === 'ready' && settled(now.value)) return;
-    void fetchResource(path, parse);
+    void ask(path);
     // `parse` is a module-level function at every call site; a new one does not mean a new question.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, refreshKey]);
@@ -58,9 +70,9 @@ export function useResource<T>(path: string | null, parse: (raw: unknown) => Sou
   // A question already on its way is shared (`inFlight`), so the first draw still asks once.
   const missing = path !== null && held === undefined;
   useEffect(() => {
-    if (path !== null && missing) void fetchResource(path, parse);
+    if (path !== null && missing) void ask(path);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, missing]);
-  const refresh = useCallback(() => (path === null ? Promise.resolve() : fetchResource(path, parse, true)), [path, parse]);
+  const refresh = useCallback(() => (path === null ? Promise.resolve() : ask(path, true)), [path, ask]);
   return { value: held ?? LOADING, refresh };
 }

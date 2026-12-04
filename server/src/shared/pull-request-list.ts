@@ -4,7 +4,7 @@
 // by project, with the page's filter chips and their counts. Pure and shared with the UI; the route
 // that builds it is pull-request-list-api.ts, the page ui/src/pages/PullRequestsPage.tsx.
 import type { RequestLink } from '../model.ts';
-import { isPullRequest, type PullRequest } from './details.ts';
+import { isPullRequest, pullRequestStatus, type PullRequest } from './details.ts';
 import { isHostKind, type HostKind } from './host-terms.ts';
 import { activityAt } from './session-order.ts';
 
@@ -170,6 +170,38 @@ export function countRequests(requests: readonly Pick<ListedRequest, 'pullReques
 
 /** The chips, in the page's order, each with its count. */
 export const requestFilterChips = (counts: RequestCounts): { key: RequestFilter; label: string; count: number }[] => REQUEST_FILTERS.map((key) => ({ key, label: REQUEST_FILTER_LABEL[key], count: counts[key] }));
+
+// ---- the sidebar row's counts ---------------------------------------------------------------------
+
+/** The tones an open request can have, in the order the sidebar's Pull requests row draws them: what needs the user first. */
+export const OPEN_REQUEST_TONES = ['red', 'amber', 'green', 'muted'] as const;
+export type OpenRequestTone = (typeof OPEN_REQUEST_TONES)[number];
+
+/** What a tone's count means, for the bubble's tooltip. */
+export const OPEN_REQUEST_TONE_MEANS: Readonly<Record<OpenRequestTone, string>> = {
+  red: 'failing: checks failed, changes requested or conflicts',
+  amber: 'waiting: checks running, review required, or the host will not merge yet',
+  green: 'ready to merge',
+  muted: 'draft, or nothing said about merging yet',
+};
+
+export interface ToneCount {
+  tone: OpenRequestTone;
+  count: number;
+}
+
+/**
+ * How many open requests (drafts included, as the page's Open chip counts them) have each tone of
+ * `pullRequestStatus`, in `OPEN_REQUEST_TONES` order, tones with none left out. The counts add up to
+ * the Open chip's. Pure.
+ */
+export function openRequestTones(requests: readonly Pick<ListedRequest, 'pullRequest'>[]): ToneCount[] {
+  const tones = requests.filter((r) => MATCHES.open(r.pullRequest)).map((r) => pullRequestStatus(r.pullRequest).tone);
+  return OPEN_REQUEST_TONES.map((tone) => ({ tone, count: tones.filter((t) => t === tone).length })).filter((t) => t.count > 0);
+}
+
+/** The counts in words, for a tooltip or a screen reader: "1 failing: …; 2 ready to merge". Empty when none are open. */
+export const openRequestTonesText = (counts: readonly ToneCount[]): string => counts.map(({ tone, count }) => `${count} ${OPEN_REQUEST_TONE_MEANS[tone]}`).join('; ');
 
 // ---- grouping -----------------------------------------------------------------------------------
 

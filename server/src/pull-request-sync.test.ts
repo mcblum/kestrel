@@ -4,6 +4,7 @@ import { worktreeOwnerId } from './shared/working-tree.ts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { detailsSources } from './details-api.ts';
 import { memoryPersistence } from './persistence/memory.ts';
+import { workspaceRequests } from './pull-request-list-api.ts';
 import { syncPullRequests, type PullRequestSync } from './pull-request-sync.ts';
 import { seedFakeWorkspace } from './seed.ts';
 import { Workspace } from './workspace.ts';
@@ -22,6 +23,12 @@ async function world() {
   sync = syncPullRequests(workspace, sources, true, () => false);
   await sync.check();
   return { workspace, sources, sync, asked: () => asked };
+}
+
+/** A finished session of its own worktree with a request linked: one the list shows for a week after it is archived. */
+async function archivable(workspace: Workspace, sources: ReturnType<typeof detailsSources>) {
+  const links = new Set((await workspace.allRequestLinks()).map((row) => row.sessionId));
+  return (await workspace.state()).sessions.find((s) => s.state === 'done' && links.has(s.id) && worktreeOwnerId(s) === s.id && sources.store.peek(s.id)?.state === 'ready')!;
 }
 
 describe('syncPullRequests', () => {
@@ -59,5 +66,58 @@ describe('syncPullRequests', () => {
     await workspace.deleteSession(id);
     await sync.check();
     expect(sources.store.all()[id]).toBeUndefined();
+  });
+
+  it('keeps an archived session the Pull requests list still shows, so a window holding the list is not told to ask again and the host is not asked again', async () => {
+    const { workspace, sources, sync, asked } = await world();
+    const session = await archivable(workspace, sources);
+    await workspace.setArchived('session', session.id, true, { only: [] });
+    await sync.check();
+    // The list fills the store for the archived session it still shows.
+    await workspaceRequests(workspace, sources, false, true);
+    expect(sources.store.peek(session.id)).toBeDefined();
+    const before = asked();
+    const pushed: (string | null)[] = [];
+    sources.store.onChange((id, value) => pushed.push(value === null ? id : null));
+
+    await sync.check();
+    await workspaceRequests(workspace, sources, false, true);
+    await sync.check();
+
+    expect(pushed).toEqual([]);
+    expect(sources.store.peek(session.id)).toBeDefined();
+    expect(asked()).toBe(before);
+  });
+
+  it('forgets an archived session once the list no longer shows it', async () => {
+    const workspace = new Workspace(memoryPersistence());
+    await seedFakeWorkspace(workspace);
+    const sources = detailsSources(true);
+    let now = Date.now();
+    sync = syncPullRequests(workspace, sources, true, () => false, () => false, () => false, () => now);
+    await sync.check();
+    const session = await archivable(workspace, sources);
+    await workspace.setArchived('session', session.id, true, { only: [] });
+    await sync.check();
+    expect(sources.store.peek(session.id)).toBeDefined();
+
+    now += 8 * 24 * 60 * 60 * 1000;
+    await sync.check();
+
+    expect(sources.store.peek(session.id)).toBeUndefined();
+  });
+
+  it('forgets an archived session with no request linked at once, so its repository is not asked about again', async () => {
+    const { workspace, sources, sync } = await world();
+    const links = new Set((await workspace.allRequestLinks()).map((row) => row.sessionId));
+    const session = (await workspace.state()).sessions.find((s) => s.state === 'done' && !links.has(s.id) && worktreeOwnerId(s) === s.id && sources.store.peek(s.id) !== undefined)!;
+    expect(session).toBeDefined();
+
+    await workspace.setArchived('session', session.id, true, { only: [] });
+    await sync.check();
+    await workspaceRequests(workspace, sources, false, true);
+    await sync.check();
+
+    expect(sources.store.ids()).not.toContain(session.id);
   });
 });

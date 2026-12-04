@@ -21,9 +21,10 @@ function TicketsRow({ active }: { active: boolean }) {
     <button className={`side-link${active ? ' active' : ''}`} {...opener((newTab) => openView({ kind: 'tickets' }, newTab))}>
       <Ticket aria-hidden />
       <span className="link-label">Tickets</span>
+      {/* New since the user looked: the green bubble, as on the Code reviews row. */}
       {unread > 0 && (
-        <span className="review-unread" aria-label={`${unread} new`} title={`${unread} new: assigned since you last looked`}>
-          {unread}
+        <span className="pr-count pr-tone-green" aria-label={`${unread} new`} title={`${unread} new: assigned since you last looked`}>
+          <span aria-hidden>{unread}</span>
         </span>
       )}
       {waiting > 0 && <span className="link-count" aria-label={`${waiting} assigned to you`} title={`${waiting} assigned to you`}>{waiting}</span>}

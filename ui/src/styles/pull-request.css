@@ -180,3 +180,23 @@
 .kestrel .pr-form-check-under { margin-left: 24px; }
 
 .kestrel .session-head .pr-summary .pr-external { border-right: 1px solid color-mix(in srgb, currentColor 24%, transparent); }
+
+/* The top menu's counts, one standard for every row (Matt, 2026-12-04). A filled bubble is what asks for
+   the user, in the dots' two meanings: amber for waiting on them, green for new since they looked
+   (`pr-count` with a `pr-tone-*` above; Pull requests, Code reviews, Tickets). The Pull requests row's
+   open requests by status are numbers in each status's colour, together in one outlined pill with the
+   request symbol at its front (`pr-nums`): state, not a call, so never filled. */
+.kestrel .studio-sidebar .side-link .pr-count { flex: none; min-width: 18px; box-sizing: border-box; padding: 1px 6px; border-radius: 999px; background: currentColor; font-size: 10px; font-weight: 600; line-height: 1.5; text-align: center; font-variant-numeric: tabular-nums; }
+.kestrel .studio-sidebar .side-link .pr-count > span { color: var(--s-bg); }
+.kestrel .studio-sidebar .side-link .pr-count + .pr-count { margin-left: -4px; }
+.kestrel .studio-sidebar .side-link .pr-count + :is(.link-count, .pr-nums) { margin-left: -2px; }
+.kestrel .studio-sidebar .side-link .pr-nums { flex: none; display: inline-flex; align-items: center; gap: 5px; box-sizing: border-box; padding: 0 7px 0 5px; border: 1px solid var(--s-line); border-radius: 999px; font-size: 10px; font-weight: 600; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.kestrel .studio-sidebar .side-link .pr-nums > svg { flex: none; width: 10px; height: 10px; color: var(--s-muted); }
+
+/* A top-menu row never spills: its label gives way to its counts (FitLabel.tsx: the short words when the
+   full ones do not fit, then an ellipsis), and what still does not fit is cut at the row's edge. */
+.kestrel .studio-sidebar .top-menu { grid-template-columns: minmax(0, 1fr); }
+.kestrel .studio-sidebar .top-menu .menu-slot { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.kestrel .studio-sidebar .top-menu .side-link { min-width: 0; overflow: hidden; }
+.kestrel .fit-label { position: relative; }
+.kestrel .fit-label > .fit-measure { position: absolute; left: 0; top: 0; visibility: hidden; white-space: nowrap; pointer-events: none; }

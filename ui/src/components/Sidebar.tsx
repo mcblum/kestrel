@@ -2,12 +2,13 @@ import { FollowupCount } from '../followups/FollowupCount.tsx';
 import { destinationOf, openDestinationMenu } from '../splitNavigation.ts';
 import { inCompletedSessions } from '@kestrel/server/archiving';
 import { SidebarAccount } from './SidebarAccount.tsx';
+import { PullRequestsLink } from './PullRequestsLink.tsx';
 import { bindingFor, formatBinding } from '@kestrel/server/shortcuts';
 import { TicketsLink } from './TicketsLink.tsx';
 import { isMac, useShortcuts } from '../shortcuts.ts';
 import { memo, createContext, useContext, useMemo, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { setupLeftText, useSetupLeft } from '../setupList.ts';
-import { Check, Settings, Folder, FolderOpen, FolderX, GitPullRequest, Compass, LayoutDashboard, Search, Plus } from 'lucide-react';
+import { Check, Settings, Folder, FolderOpen, FolderX, Compass, LayoutDashboard, Search, Plus } from 'lucide-react';
 import type { Group, Project, SessionView, TreeNode, WorkspaceState } from '@kestrel/server/model';
 import { emptyListKind, groupSessionCount, nestedIds, projectRowIds, sidebarHomes, type PinnedRow, type SidebarHomes } from '@kestrel/server/pinned-homes';
 import { EmptyList, RowPlus } from './SidebarCreate.tsx';
@@ -926,7 +927,7 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
         <span className="link-label">New session</span>
       </button>
     ),
-    'pull-requests': nav({ kind: 'pull-requests' }, 'Pull requests', <GitPullRequest aria-hidden />),
+    'pull-requests': <PullRequestsLink active={isView(route, { kind: 'pull-requests' })} />,
     'code-reviews': hasReviewLink(reviewSettings) ? <ReviewsLink active={isView(route, { kind: 'code-reviews' })} /> : null,
     tickets: <TicketsLink active={route?.view.kind === 'tickets' || route?.view.kind === 'ticket'} />,
   };

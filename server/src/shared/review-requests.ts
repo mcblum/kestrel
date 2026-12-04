@@ -263,19 +263,39 @@ export function reviewingIds(sessions: readonly { id: string; review?: Pick<Revi
 /** What `needsALook` reads of a session: the request it reviews, and what its row's dot goes by. */
 export type ReviewingSession = Parameters<typeof sessionDot>[0] & { review?: Pick<ReviewMark, 'key'> };
 
+/** The waiting requests with something for the user, by what a row's dot would say of each: waiting on an answer (yellow), or new to look at (green). */
+export interface ReviewLooks {
+  needsYou: Set<string>;
+  unread: Set<string>;
+}
+
+/**
+ * The waiting requests with something for the user to look at, by key, each once and under one
+ * heading: `needsYou` when its review session waits on an answer (the yellow dot), else `unread` when
+ * it was not opened yet or its review session has new output (the green dot). The session's own dot
+ * decides (unread.ts), so the Code reviews row counts by the colours its rows are marked in. Pure.
+ */
+export function reviewLooks(view: Pick<ReviewRequestsView, 'requests' | 'unread'>, sessions: readonly ReviewingSession[], seen: Seen | null): ReviewLooks {
+  const waiting = new Set(view.requests.map((r) => r.key));
+  const unread = new Set(view.unread.filter((key) => waiting.has(key)));
+  const needsYou = new Set<string>();
+  for (const session of sessions) {
+    if (!session.review || !waiting.has(session.review.key)) continue;
+    const dot = sessionDot(session, seen);
+    if (dot === 'needs-you') needsYou.add(session.review.key);
+    if (dot === 'unread') unread.add(session.review.key);
+  }
+  for (const key of needsYou) unread.delete(key);
+  return { needsYou, unread };
+}
+
 /**
  * The waiting requests with something for the user to look at, by key, each once: the ones not
  * opened yet (`unread`), and the ones whose review session has new output or waits on an answer
  * (the session's own dot: unread.ts). So a review that finishes a turn shows up again, by the one
- * rule every session row's dot follows. Pure.
+ * rule every session row's dot follows (`reviewLooks`). Pure.
  */
 export function needsALook(view: Pick<ReviewRequestsView, 'requests' | 'unread'>, sessions: readonly ReviewingSession[], seen: Seen | null): Set<string> {
-  const waiting = new Set(view.requests.map((r) => r.key));
-  const keys = new Set(view.unread.filter((key) => waiting.has(key)));
-  for (const session of sessions) {
-    if (!session.review || !waiting.has(session.review.key)) continue;
-    const dot = sessionDot(session, seen);
-    if (dot === 'unread' || dot === 'needs-you') keys.add(session.review.key);
-  }
-  return keys;
+  const { needsYou, unread } = reviewLooks(view, sessions, seen);
+  return new Set([...unread, ...needsYou]);
 }
