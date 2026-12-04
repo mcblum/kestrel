@@ -386,7 +386,7 @@
 .br-group details[open] .br-caret::before { transform: rotate(135deg); }
 .br-dismiss { position: absolute; inset: 16px clamp(14px, 3cqi, 24px) auto auto; }
 
-.kestrel .br-page:has(.br-daily) { max-width: calc(var(--col-wide) + 2 * var(--pad)); }
+.kestrel .column.br-page:has(.br-daily) { max-width: calc(var(--col-wide) + 2 * var(--pad)); }
 .br-daily h2, .br-daily h3, .br-daily p { margin: 0; }
 .br-daily button { cursor: pointer; color: inherit; }
 .br-daily small, .br-position { font: 600 11px/1.4 ui-monospace, monospace; letter-spacing: .09em; }
@@ -459,6 +459,19 @@
 .kestrel .br-ongoing footer .br-dismiss-follow-up { margin-inline-start: auto; border: 0; color: var(--s-muted); font-size: 12px; }
 .kestrel .br-ongoing footer .br-dismiss-follow-up:hover { text-decoration: underline; }
 .kestrel .br-ongoing footer > button { display: inline-flex; align-items: center; gap: 6px; border: 0; border-bottom: 1px solid var(--s-muted); background: transparent; padding: 2px 0; }
+/* Empty grid slots are outlines only, with no controls or accessible content. */
+.br-ongoing > div::before, .br-ongoing > div::after {
+  order: 1; border: 1px dashed var(--s-line); border-radius: 11px;
+}
+@container (520px < width < 900px) {
+  .br-ongoing > div:has(> article:last-child:nth-child(odd))::after { content: ''; }
+}
+@container (min-width: 900px) {
+  .br-ongoing > div:has(> article:last-child:nth-child(3n + 1))::before,
+  .br-ongoing > div:has(> article:last-child:not(:nth-child(3n)))::after { content: ''; }
+  .br-yesterday { margin-inline: -16px; }
+  .br-ongoing > div { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 @container (width < 600px) {
   .br-ribbon-layer { display: none; }
   .br-feature-copy { box-sizing: border-box; width: 100%; padding-inline: 3.2%; }

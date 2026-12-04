@@ -27,10 +27,14 @@ describe('the demo workspace', () => {
   });
 
   it('has something in every part of the sidebar and the pages behind it', async () => {
-    const ws = new Workspace(memoryPersistence());
+    const db = memoryPersistence();
+    const ws = new Workspace(db);
     const actions = new SavedActionsPrefs();
     await seedFakeWorkspace(ws, makeDemoProjects(dataDir));
-    await seedDemoExtras(ws, actions);
+    await seedDemoExtras(ws, actions, db);
+    const moments = (await db.listMoments(10)).flatMap(row => row.record.moments);
+    expect(moments.filter(m => m.brief?.role === 'open')).toHaveLength(3);
+    expect(moments.some(m => m.brief?.role === 'outcome')).toBe(true);
     const state = await ws.state();
 
     expect(state.projects.map((p) => p.folders[0]?.path)).toEqual(expect.arrayContaining([join(dataDir, 'projects', 'bellbird')]));

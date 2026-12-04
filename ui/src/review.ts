@@ -6,7 +6,7 @@ import { ready, type Sourced } from '@kestrel/server/sourced';
 import { useResource } from './data/resources.ts';
 import type { ModelPreset } from '@kestrel/server/who-does-what';
 import { openSession } from './route.ts';
-import { actions, appStore, call, putResource } from './store.ts';
+import { appStore, call, putResource } from './store.ts';
 import { tabActions } from './tabsStore.ts';
 
 const pathOf = (sessionId: string) => `/api/sessions/${encodeURIComponent(sessionId)}/review`;
@@ -37,11 +37,13 @@ export async function startReview(sessionId: string, comment = false): Promise<R
 const startingRequests = new Map<string, Promise<void>>();
 
 /** Start an assigned review and open its session, from the inbox or the request page. */
-export function startRequestedReview(key: string, newTab: boolean, autoPermissions?: boolean): Promise<void> {
+export function startRequestedReview(target: { key: string } | { url: string }, newTab: boolean, autoPermissions?: boolean): Promise<void> {
+  const key = 'key' in target ? target.key : target.url;
   const pending = startingRequests.get(key);
   if (pending) return pending;
-  const start = actions.startReview(key, autoPermissions).then((session) => {
-    if (!session) return;
+  const start = call<{ id: string }>('/api/review-requests/start', {
+    method: 'POST', body: JSON.stringify({ ...target, autoPermissions }),
+  }).then((session) => {
     tabActions.expect(session.id);
     openSession(session.id, newTab);
   }).finally(() => startingRequests.delete(key));

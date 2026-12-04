@@ -308,7 +308,7 @@ export async function seedRelease(db: Persistence, dataDir: string): Promise<voi
 
   // The demo as `pnpm demo` makes it, a little older, so what this scene adds is newest.
   await seedFakeWorkspace(ws, makeDemoProjects(dataDir));
-  await seedDemoExtras(ws, new SavedActionsPrefs({ settings: db }));
+  await seedDemoExtras(ws, new SavedActionsPrefs({ settings: db }), db);
 
   clock.now = ago(base, 2 * HOUR);
   const harbor = await seedHarbor(ws, clock, dataDir);

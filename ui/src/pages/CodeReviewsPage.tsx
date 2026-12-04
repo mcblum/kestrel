@@ -1,11 +1,9 @@
-import { DialogShell } from '../components/DialogShell.tsx';
-import { tabActions } from '../tabsStore.ts';
 import { localOpener, openSession, openView, opener } from '../route.ts';
 import { destinationOf } from '../splitNavigation.ts';
 // Reviews assigned to the user. Active review sessions are grouped above the queue. The toolbar
 // (search, who asked, project, opened, approved) filters both groups, while bulk mark-read and dismiss apply to the matching queue only.
-import { memo, useId, useMemo, useState } from 'react';
-import { CheckCheck, GitPullRequest, Plus, RotateCcw, X } from 'lucide-react';
+import { memo, useCallback, useMemo, useState } from 'react';
+import { CheckCheck, Plus, RotateCcw, X } from 'lucide-react';
 import { asReviewSort, REVIEW_APPROVAL, REVIEW_APPROVAL_LABEL, type ReviewApproval, filterReviews, isFiltering, REVIEW_SORT_BY, REVIEW_SORT_LABEL, sortDirectionLabel, sortReviews, type ReviewSort, NO_REVIEW_FILTERS, placeChoices, REVIEW_WITHIN, REVIEW_WITHIN_LABEL, splitStarted, whoChoices, type ReviewFilters, type ReviewWithin } from '@kestrel/server/review-filter';
 import { hostTerms } from '@kestrel/server/host-terms';
 import { askedBy, openedText, repositoryName, requestNumberLabel, requestStatus, type ReviewRequest } from '@kestrel/server/review-requests';
@@ -15,15 +13,13 @@ import { statusText } from '../labels.ts';
 import { useRowDot } from '../components/useRowDot.ts';
 import { openRowMenu } from '../components/sidebarMenuTarget.ts';
 import { useReviewSettings } from '../reviewSettings.ts';
-import { ReviewPermissionChoice, useReviewPermissionChoice } from '../components/ReviewPermissionChoice.tsx';
-import { startRequestedReview } from '../review.ts';
-import { actions, call, messageFor, useApp } from '../store.ts';
+import { StartReviewDialog } from '../components/StartReviewDialog.tsx';
+import { actions, useApp } from '../store.ts';
 import { useMinuteNow } from '../useNow.ts';
 import { PageHeader } from './PageHeader.tsx';
 import { isTypedText } from '../typed-text.ts';
 
-const ReviewRow = memo(function ReviewRow({ request, dismissed }: { request: ReviewRequest; dismissed: boolean }) {
-  const choice = useReviewPermissionChoice(request.key);
+const ReviewRow = memo(function ReviewRow({ request, dismissed, onStart }: { request: ReviewRequest; dismissed: boolean; onStart: (request: ReviewRequest, newTab: boolean) => void }) {
   const project = useApp((s) => (request.projectId ? s.workspace?.projects.find((p) => p.id === request.projectId) : undefined));
   // The session reviewing it, when it has one: the row opens that, and says where it stands.
   const session = useApp((s) => s.workspace?.sessions.find((x) => x.review?.key === request.key));
@@ -72,8 +68,7 @@ const ReviewRow = memo(function ReviewRow({ request, dismissed }: { request: Rev
       <span className="inbox-status">
         {status && <span className="inbox-status-note review-inbox-status" title={statusDetail}>{status}</span>}
         {!dismissed && !session && project && (
-          <><ReviewPermissionChoice choice={choice} />
-          <InboxStartButton label="Start review" reference={requestNumberLabel(request)} onStart={(newTab) => startRequestedReview(request.key, newTab, choice.override)} /></>
+          <InboxStartButton label="Start review" reference={requestNumberLabel(request)} onStart={(newTab) => onStart(request, newTab)} />
         )}
       </span>
       <InboxRowMenu label={`Actions for ${requestNumberLabel(request)}`} onClick={(event) => {
@@ -131,7 +126,8 @@ const REVIEWING_SHOWN = 10;
 const SORT_OPTIONS = REVIEW_SORT_BY.flatMap((by) => [true, false].map((descending) => ({ by, descending })));
 
 export function CodeReviewsPage({ dismissed }: { dismissed: boolean }) {
-  const [creating, setCreating] = useState(false);
+  const [dialog, setDialog] = useState<{ request?: ReviewRequest; newTab?: boolean }>();
+  const showRequest = useCallback((request: ReviewRequest, newTab: boolean) => setDialog({ request, newTab }), []);
   const view = useApp((s) => s.reviewRequests);
   const off = useReviewSettings().mode === 'off';
   const projects = useApp((s) => s.workspace?.projects);
@@ -171,7 +167,7 @@ export function CodeReviewsPage({ dismissed }: { dismissed: boolean }) {
         line="Reviews requested from you"
         actions={
           <>
-            <button className="primary-button small" onClick={() => setCreating(true)}><Plus aria-hidden />New Code Review</button>
+            <button className="primary-button small" onClick={() => setDialog({})}><Plus aria-hidden />New Code Review</button>
             {shownUnread.length > 0 && (
               <button type="button" className="secondary-button small" onClick={() => void actions.markReviewsSeen(shownUnread, true, true)}>
                 <CheckCheck aria-hidden /> {filtering || shownUnread.length !== view.unread.length ? `Mark ${shownUnread.length} read` : 'Mark all read'}
@@ -185,7 +181,7 @@ export function CodeReviewsPage({ dismissed }: { dismissed: boolean }) {
           </>
         }
       />
-      {creating && <NewReviewDialog close={() => setCreating(false)} />}
+      {dialog && <StartReviewDialog {...dialog} close={() => setDialog(undefined)} />}
       <div className="inbox-controls">
         <div className="chips inbox-tabs" role="group" aria-label="Review view">
           {chip('Waiting', view.requests.length, !dismissed)}
@@ -234,7 +230,7 @@ export function CodeReviewsPage({ dismissed }: { dismissed: boolean }) {
         <section className="page-section">
           <h2>Reviewing <span className="section-count">· {started.length}</span></h2>
           <ul className="inbox-list">
-            {reviewing.map((request) => <ReviewRow key={request.key} request={request} dismissed={false} />)}
+            {reviewing.map((request) => <ReviewRow key={request.key} request={request} onStart={showRequest} dismissed={false} />)}
           </ul>
           {started.length > REVIEWING_SHOWN && (
             <button type="button" className="link-button inbox-show-all" onClick={() => setAllReviewing(!allReviewing)}>
@@ -253,48 +249,10 @@ export function CodeReviewsPage({ dismissed }: { dismissed: boolean }) {
         <section className="page-section">
           {groups.started.length > 0 && <h2>Not started <span className="section-count">· {list.length}</span></h2>}
           <ul className="inbox-list">
-            {list.map((request) => <ReviewRow key={request.key} request={request} dismissed={dismissed} />)}
+            {list.map((request) => <ReviewRow key={request.key} request={request} onStart={showRequest} dismissed={dismissed} />)}
           </ul>
         </section>
       )}
     </div>
   );
-}
-
-function NewReviewDialog({ close }: { close: () => void }) {
-  const linkId = useId();
-  const choice = useReviewPermissionChoice(linkId);
-  const [url, setUrl] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  async function start() {
-    if (busy || !url.trim()) return;
-    setBusy(true);
-    try {
-      const session = await call<{ id: string }>('/api/review-requests/start', { method: 'POST', body: JSON.stringify({ url: url.trim(), autoPermissions: choice.override }) });
-      tabActions.expect(session.id);
-      close();
-      openSession(session.id);
-    } catch (failure) {
-      setError(messageFor(failure));
-      setBusy(false);
-    }
-  }
-  return <DialogShell icon={<GitPullRequest />} eyebrow="Code reviews" title="New Code Review" busy={busy} onClose={close}
-    actions={<button className="pr-merge-confirm" disabled={busy || !url.trim()} onClick={() => void start()}>{busy ? 'Starting…' : 'Start review'}</button>}>
-    <div className="form-field review-link-field">
-      <label htmlFor={linkId}>Pull request link</label>
-      <textarea id={linkId} className="form-control" rows={2} inputMode="url" spellCheck={false} autoCapitalize="none"
-        placeholder="Paste the request URL" data-autofocus value={url} disabled={busy}
-        onChange={e => { setUrl(e.target.value); setError(''); }}
-        onKeyDown={e => {
-          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            void start();
-          }
-        }} />
-    </div>
-    <ReviewPermissionChoice choice={choice} disabled={busy} />
-    {error && <p role="alert" className="field-error">{error}</p>}
-  </DialogShell>;
 }

@@ -10,6 +10,9 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import type { Persistence } from './persistence/types.ts';
+import { storedBearingsSettings } from './bearings/settings-store.ts';
+import { DEFAULT_BEARINGS_SETTINGS } from './shared/bearings-settings.ts';
 import { parseFollowupItems } from './shared/followups.ts';
 import type { SavedActionsPrefs } from './saved-actions/prefs.ts';
 import type { Workspace } from './workspace.ts';
@@ -94,7 +97,7 @@ export function makeStoryProjects(dataDir: string): Record<string, string> {
 }
 
 /** What the demo adds once the fake workspace is seeded (seed.ts `seedFakeWorkspace`). */
-export async function seedDemoExtras(ws: Workspace, savedActions: SavedActionsPrefs): Promise<void> {
+export async function seedDemoExtras(ws: Workspace, savedActions: SavedActionsPrefs, db: Persistence): Promise<void> {
   // ---- tags: a ticket, a release and a feature, some on more than one session ----------------
   await ws.tagSession('search', 'perf');
   await ws.tagSession('queue', 'PROJ-482');
@@ -216,8 +219,12 @@ export async function seedDemoExtras(ws: Workspace, savedActions: SavedActionsPr
   if (checkout && pricing && header) await ws.putWait({ workstreamId: checkout.id, waiterId: header.id, targetId: pricing.id, reason: 'The name of the cache header' });
 
   // Saved checklists of different heights for the Bearings masonry view.
-  for (const [id, project, title, outline] of [
-    ['checkout-rollout', 'bellbird', 'Roll out the checkout update', [
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  yesterday.setHours(10, 1, 0, 0);
+  const at = yesterday.getTime();
+  for (const [id, project, title, outcome, next, outline] of [
+    ['checkout-rollout', 'bellbird', 'Roll out the checkout update', 'Loaded the sample carts for checkout testing.', 'Compare staging totals with the previous release before opening the pilot.', [
       'Prepare the staging checkout', { text: 'Load the sample carts', depth: 1 },
       { text: 'Include a cart with an expired discount', depth: 2 }, { text: 'Include a cart with mixed tax rates', depth: 2 },
       { text: 'Verify totals against the previous release', depth: 1 }, 'Exercise the payment flow',
@@ -226,8 +233,8 @@ export async function seedDemoExtras(ws: Workspace, savedActions: SavedActionsPr
       { text: 'Check the first ten orders', depth: 1 }, { text: 'Compare payment latency', depth: 1 },
       'Publish the rollout summary',
     ]],
-    ['pricing-guide', 'docs', 'Update the pricing guide', ['Refresh the example invoice', 'Check links to the plan picker', 'Publish the guide']],
-    ['worker-retries', 'platform', 'Verify worker retries', ['Simulate a timeout', { text: 'Check the retry delay', depth: 1 },
+    ['pricing-guide', 'docs', 'Update the pricing guide', 'Verified the links to the plan picker.', 'Refresh the example invoice before publishing the pricing guide.', ['Refresh the example invoice', 'Check links to the plan picker', 'Publish the guide']],
+    ['worker-retries', 'platform', 'Verify worker retries', 'Confirmed the retry delay after a timeout.', 'Check the worker log for duplicate jobs after a retry.', ['Simulate a timeout', { text: 'Check the retry delay', depth: 1 },
       { text: 'Confirm the job completes once', depth: 1 }, 'Review the worker log']],
   ] as const) {
     const items = parseFollowupItems(outline);
@@ -235,9 +242,18 @@ export async function seedDemoExtras(ws: Workspace, savedActions: SavedActionsPr
     await ws.addSession({ id, title, agent: 'claude', startedIn: project, landedIn: project, state: 'done', note: 'Finished' });
     await ws.setDetail(id, { agentSessionId: 'scripted-' + id, messages: [
       { id: id + '-plan', author: 'you', time: '10:00', text: 'What steps are left?', followup: { title, items }, followupCreatedAt: Date.now() },
-      { id: id + '-reply', author: 'agent', time: '10:01', text: items.map(item => '  '.repeat(item.depth ?? 0) + '- ' + item.text).join('\n') },
+      { id: id + '-reply', author: 'agent', time: '10:01', text: [outcome, next, ...items.map(item => '  '.repeat(item.depth ?? 0) + '- ' + item.text)].join('\n') },
     ], files: [], agentOutput: '' });
+    const ref = { from: id + '-plan', at: id + '-reply', place: 1 };
+    const source = { session: id, project, objective: title, at, ref, activityGrouped: true };
+    await db.putMoments(id, { mark: ref.at, through: at, moments: [
+      { ...source, id: id + ':' + ref.at + ':0', kind: 'change', completed: true, text: outcome, quote: outcome,
+        brief: { topic: title, headline: outcome.slice(0, -1), role: 'outcome' } },
+      { ...source, id: id + ':' + ref.at + ':1', kind: 'deferred', completed: false, text: next, quote: next,
+        brief: { topic: title, headline: title, role: 'open' } },
+    ] });
   }
+  await storedBearingsSettings(db).write({ ...DEFAULT_BEARINGS_SETTINGS, on: true, since: at, onAt: at });
 
   // ---- saved actions, for the ▶ button of the Terminal pane ----------------------------------
   await savedActions.set('bellbird', [

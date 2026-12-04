@@ -30,7 +30,7 @@ export function InboxRowMenu({ label, onClick }: { label: string; onClick: (even
   );
 }
 
-export function InboxStartButton({ label, reference, onStart }: { label: string; reference: string; onStart: (newTab: boolean) => Promise<void> }) {
+export function InboxStartButton({ label, reference, onStart }: { label: string; reference: string; onStart: (newTab: boolean) => void | Promise<void> }) {
   const starting = useRef(false);
   const [pending, setPending] = useState(false);
   const name = pending ? `Starting ${reference}…` : `${label} for ${reference}`;
