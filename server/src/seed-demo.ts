@@ -10,6 +10,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { parseFollowupItems } from './shared/followups.ts';
 import type { SavedActionsPrefs } from './saved-actions/prefs.ts';
 import type { Workspace } from './workspace.ts';
 
@@ -213,6 +214,30 @@ export async function seedDemoExtras(ws: Workspace, savedActions: SavedActionsPr
   const pricing = state.sessions.find((s) => s.title === 'Cache the pricing lookup');
   const header = state.sessions.find((s) => s.title === 'Document the pricing cache header');
   if (checkout && pricing && header) await ws.putWait({ workstreamId: checkout.id, waiterId: header.id, targetId: pricing.id, reason: 'The name of the cache header' });
+
+  // Saved checklists of different heights for the Bearings masonry view.
+  for (const [id, project, title, outline] of [
+    ['checkout-rollout', 'bellbird', 'Roll out the checkout update', [
+      'Prepare the staging checkout', { text: 'Load the sample carts', depth: 1 },
+      { text: 'Include a cart with an expired discount', depth: 2 }, { text: 'Include a cart with mixed tax rates', depth: 2 },
+      { text: 'Verify totals against the previous release', depth: 1 }, 'Exercise the payment flow',
+      { text: 'Complete a successful payment', depth: 1 }, { text: 'Retry a declined payment', depth: 1 },
+      { text: 'Confirm that the retry creates only one order', depth: 2 }, 'Release to the pilot group',
+      { text: 'Check the first ten orders', depth: 1 }, { text: 'Compare payment latency', depth: 1 },
+      'Publish the rollout summary',
+    ]],
+    ['pricing-guide', 'docs', 'Update the pricing guide', ['Refresh the example invoice', 'Check links to the plan picker', 'Publish the guide']],
+    ['worker-retries', 'platform', 'Verify worker retries', ['Simulate a timeout', { text: 'Check the retry delay', depth: 1 },
+      { text: 'Confirm the job completes once', depth: 1 }, 'Review the worker log']],
+  ] as const) {
+    const items = parseFollowupItems(outline);
+    items[1]!.checked = true;
+    await ws.addSession({ id, title, agent: 'claude', startedIn: project, landedIn: project, state: 'done', note: 'Finished' });
+    await ws.setDetail(id, { agentSessionId: 'scripted-' + id, messages: [
+      { id: id + '-plan', author: 'you', time: '10:00', text: 'What steps are left?', followup: { title, items }, followupCreatedAt: Date.now() },
+      { id: id + '-reply', author: 'agent', time: '10:01', text: items.map(item => '  '.repeat(item.depth ?? 0) + '- ' + item.text).join('\n') },
+    ], files: [], agentOutput: '' });
+  }
 
   // ---- saved actions, for the ▶ button of the Terminal pane ----------------------------------
   await savedActions.set('bellbird', [

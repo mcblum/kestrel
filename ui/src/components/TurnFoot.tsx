@@ -17,7 +17,7 @@ import type { TurnFork } from '@kestrel/server/turns';
 import { messageFor, useApp } from '../store.ts';
 import { followupId } from '@kestrel/server/followups';
 import { createFollowup } from '../followups/actions.ts';
-import { FollowupItems, FollowupProgress, PinButton } from '../followups/FollowupCard.tsx';
+import { FollowupActions, FollowupItems, FollowupProgress, PinButton } from '../followups/FollowupCard.tsx';
 import { runMenuAction } from '../commands.ts';
 import { contextMenu } from '../menuState.ts';
 import { useCopied } from '../copied.ts';
@@ -114,11 +114,11 @@ export const TurnFoot = memo(function TurnFoot({ copyKey, markdown, startedAt, e
       {status && <p className="followup-status" role="status">{status}</p>}
       {expanded && shown && (
         <section id={cardId} className="followup-card fu-card" aria-labelledby={`${cardId}-title`}>
-          <div className="fu-meta"><span>Followup</span>{row && <PinButton row={row} />}</div>
+          <div className="fu-meta"><span>{shown.followupArchived ? 'Archived followup' : 'Followup'}</span>{row && !row.followupArchived && <PinButton row={row} />}</div>
           <h3 id={`${cardId}-title`}>{shown.title}</h3>
           <FollowupProgress followup={shown} />
-          <FollowupItems followup={shown} where={where} />
-          <footer className="fu-foot">From the reply above</footer>
+          <FollowupItems followup={shown} where={shown.followupArchived ? null : where} />
+          <footer className="fu-foot"><span>From the reply above</span>{where && <FollowupActions row={{ ...shown, ...where }} />}</footer>
         </section>
       )}
     </>

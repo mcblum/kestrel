@@ -12,6 +12,8 @@
 .kestrel .suggestion-x:not(:disabled):hover { background: var(--s-soft); color: var(--s-ink); }
 .kestrel .suggestion-x svg { width: 13px; height: 13px; }
 .kestrel .suggestion-reason { margin: 0 0 0 21px; font-size: 11px; line-height: 1.5; color: var(--s-muted); }
+.kestrel .suggested-followup { margin-inline: 21px 2px; }
+.kestrel .suggested-followup-items { max-height: 45dvh; overflow: auto; }
 /* The text an action would send (a ticket comment), whole: a quoted block that scrolls when long. */
 .kestrel .suggestion-detail { margin: 4px 0 2px 21px; padding: 6px 10px; max-height: 220px; overflow-y: auto; border: 1px solid var(--s-line); border-left: 2px solid var(--s-muted); border-radius: 6px; background: var(--s-bg); color: var(--s-ink); font-size: 12px; line-height: 1.5; }
 .kestrel .suggestion-detail > :first-child { margin-top: 0; }

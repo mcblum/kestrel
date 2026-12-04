@@ -1,3 +1,4 @@
+import { FollowupCount } from '../followups/FollowupCount.tsx';
 import { destinationOf, openDestinationMenu } from '../splitNavigation.ts';
 import { SidebarAccount } from './SidebarAccount.tsx';
 // The sidebar as a narrow icon rail, drawn instead of the full sidebar when the window is too narrow
@@ -98,7 +99,7 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
         <LayoutDashboard aria-hidden />
       </button>
     ),
-    bearings: <button className={`rail-button${route?.view.kind === 'bearings' ? ' active' : ''}`} aria-label="Bearings" title="Bearings" {...opener((newTab) => openView({ kind: 'bearings' }, newTab))}><Compass aria-hidden /></button>,
+    bearings: <button className={`rail-button${route?.view.kind === 'bearings' ? ' active' : ''}`} title="Bearings" {...opener((newTab) => openView({ kind: 'bearings' }, newTab))}><Compass aria-label="Bearings" role="img" /><FollowupCount /></button>,
     'new-session': (
       <button className="rail-button" aria-label="New session" title="New session ⌘N" {...opener((newTab) => void runMenuAction(item.newSession().action!, newTab))}>
         <Plus aria-hidden />

@@ -5,6 +5,7 @@
 import type { Followup } from '@kestrel/server/model';
 import { itemPrompt, type FollowupRow, type FollowupsView } from '@kestrel/server/followups';
 import { appStore, applyFollowups, call, messageFocus, messageFor, reportRefusal } from '../store.ts';
+import { toasts } from '../toasts.ts';
 import { openSession } from '../route.ts';
 
 const held = (): FollowupsView | null => appStore.get().followups;
@@ -17,15 +18,30 @@ function changeRow(id: string, change: (row: FollowupRow) => FollowupRow): void 
 const endpoint = (sessionId: string, turn: string) => `/api/sessions/${encodeURIComponent(sessionId)}/followup/${encodeURIComponent(turn)}`;
 
 /** Check or uncheck one item; the store's copy first, back as it was when the server refuses. */
-export async function checkItem(where: { sessionId: string; turn: string; id: string }, item: number, checked: boolean): Promise<void> {
+export async function checkItem(where: { sessionId: string; turn: string; id: string }, item: number, checked: boolean, items: Followup['items']): Promise<void> {
   const before = held()?.rows.find((row) => row.id === where.id);
   changeRow(where.id, (row) => ({ ...row, items: row.items.map((entry, i) => i === item ? { ...entry, checked } : entry) }));
   try {
-    await call<{ followup: Followup }>(endpoint(where.sessionId, where.turn), { method: 'PATCH', body: JSON.stringify({ item, checked }) });
+    await call<{ followup: Followup }>(endpoint(where.sessionId, where.turn), { method: 'PATCH', body: JSON.stringify({ item, checked, outline: items.map(entry => [entry.text, entry.depth ?? 0]) }) });
   } catch (error) {
-    if (before) changeRow(where.id, () => before);
+    if (before) changeRow(where.id, row => ({ ...row, items: row.items.map((entry, i) =>
+      i === item && entry.text === before.items[i]?.text && entry.depth === before.items[i]?.depth && entry.checked === checked
+        ? before.items[i]! : entry) }));
     reportRefusal(messageFor(error));
   }
+}
+
+export async function archiveFollowup(row: Pick<FollowupRow, 'sessionId' | 'turn' | 'title'>, archived: boolean, announce = true): Promise<void> {
+  try {
+    await call(endpoint(row.sessionId, row.turn), { method: 'PATCH', body: JSON.stringify({ followupArchived: archived }) });
+    if (announce) toasts.show(`“${row.title}” ${archived ? 'archived' : 'restored'}`, () => archiveFollowup(row, !archived, false));
+  } catch (error) {
+    reportRefusal(messageFor(error));
+  }
+}
+
+export async function editFollowup(sessionId: string, turn: string, original: Followup, edit: Followup): Promise<void> {
+  await call(endpoint(sessionId, turn), { method: 'PATCH', body: JSON.stringify({ original, edit }) });
 }
 
 /** Make a followup from a finished reply; null when the reply has none. */

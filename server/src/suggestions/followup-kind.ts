@@ -1,3 +1,4 @@
+import { parseFollowupItems } from '../shared/followups.ts';
 import type { Followup, Session } from '../model.ts';
 import { turnSpans } from '../shared/turns.ts';
 import { Refused } from '../refused.ts';
@@ -12,12 +13,11 @@ export function followupKind(save: (session: Session, turn: string, checklist: F
       if (!title || title.length > 100 || !Array.isArray(raw.items) || !raw.items.length || raw.items.length > 20) {
         return { type: 'refuse', reason: 'Provide a title of up to 100 characters and 1–20 ordered items.' };
       }
-      const items: string[] = [];
-      for (const item of raw.items) {
-        if (typeof item !== 'string' || !item.trim() || item.trim().length > 500) {
-          return { type: 'refuse', reason: 'Each item needs 1–500 characters.' };
-        }
-        items.push(item.trim());
+      let items;
+      try {
+        items = parseFollowupItems(raw.items);
+      } catch (error) {
+        return { type: 'refuse', reason: (error as Error).message };
       }
       const span = turnSpans(ctx.messages).at(-1);
       const starter = span && ctx.messages[span.start];
@@ -26,8 +26,8 @@ export function followupKind(save: (session: Session, turn: string, checklist: F
       if (starter.followup || ctx.messages.some(m => m.suggestion?.kind === 'followup' && m.suggestion.payload.turn === turn)) {
         return { type: 'skip', text: 'This turn already has a followup or suggestion.' };
       }
-      return { type: 'show', draft: { title, payload: { turn, items },
-        buttons: [{ id: 'save', label: 'Save to Bearings', primary: true }, { id: 'dismiss', label: 'Not now' }] } };
+      return { type: 'show', draft: { title, payload: { turn, items: items.map(item => item.depth ? { text: item.text, depth: item.depth } : item.text) },
+        buttons: [{ id: 'save', label: 'Create followup', primary: true }, { id: 'dismiss', label: 'Not now' }] } };
     },
     async press(ctx, suggestion, button) {
       if (button === 'dismiss') return { state: 'dismissed', line: 'Followup dismissed' };
@@ -35,8 +35,8 @@ export function followupKind(save: (session: Session, turn: string, checklist: F
       const state = await ctx.workspace.state();
       const session = [...state.sessions, ...state.archived.sessions].find(s => s.id === ctx.sessionId);
       if (!session || typeof turn !== 'string' || !Array.isArray(items)) throw new Refused('The source turn is unavailable.');
-      await save(session, turn, { title: suggestion.title, items: items.map(text => ({ text, checked: false })) });
-      return { state: 'answered', line: 'Followup saved to Bearings' };
+      await save(session, turn, { title: suggestion.title, items: parseFollowupItems(items) });
+      return { state: 'answered', line: 'Followup created' };
     },
   };
 }

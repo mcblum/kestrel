@@ -1,3 +1,4 @@
+import { FollowupCount } from '../followups/FollowupCount.tsx';
 import { opener } from '../route.ts';
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { tabForKey } from '@kestrel/server/local-tabs';
@@ -42,7 +43,7 @@ function BearingsTabs({ panelId, tab, go }: { panelId: string; tab: BearingsTab;
   };
   return <div className="local-tabs br-tabs" role="tablist" aria-label="Bearings" ref={list} onKeyDown={onKeyDown}>
     {TABS.map((t) => <button key={t} type="button" role="tab" data-tab={t} id={`${panelId}-${t}`} aria-selected={t === tab} aria-controls={panelId}
-      tabIndex={t === tab ? 0 : -1} className={`local-tab${t === tab ? ' selected' : ''}`} onClick={() => go(t)}>{TAB_LABEL[t]}</button>)}
+      tabIndex={t === tab ? 0 : -1} className={`local-tab${t === tab ? ' selected' : ''}`} onClick={() => go(t)}>{TAB_LABEL[t]}{t === 'followups' && <FollowupCount />}</button>)}
   </div>;
 }
 

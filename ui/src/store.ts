@@ -144,6 +144,7 @@ export interface AppState {
   bearings: BearingsView | null;
   /** Every session's followups and the pin, as the server pushes them on their own channel (server/src/followups/routes.ts); null until the first push. */
   followups: FollowupsView | null;
+  editingFollowup: string | null;
   /** What's new, as the server pushes it (server/src/whats-new/store.ts): the releases with notes, the switch, notes due to open; null until the first push. */
   whatsNew: WhatsNewView | null;
   /** Open tabs, the composer's last choices and the sidebar's layout, kept on the server (tabsStore.ts owns the writes). */
@@ -233,7 +234,7 @@ async function refreshLaunch(): Promise<boolean> {
   }
 }
 
-const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, bearings: null, followups: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
+const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, bearings: null, followups: null, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
 
 /** The one store (Zustand). Everything the app knows about the server lives here, once. */
 const appStoreApi = createStore<AppState>()(() => initialState);
@@ -769,7 +770,14 @@ export function applyFollowups(view: FollowupsView): void {
     return old && JSON.stringify(old) === JSON.stringify(row) ? old : row;
   });
   const same = prev && prev.pinned === view.pinned && prev.rows.length === rows.length && rows.every((row, i) => row === prev.rows[i]);
-  if (!same) set({ followups: { rows, pinned: view.pinned } });
+  if (!same) {
+    const editing = current().editingFollowup;
+    set({ followups: { rows, pinned: view.pinned }, editingFollowup: editing && rows.some(row => row.id === editing && !row.followupArchived) ? editing : null });
+  }
+}
+
+export function setEditingFollowup(id: string | null): void {
+  set({ editingFollowup: id });
 }
 
 /** Each agent's plan usage, as pushed: an agent whose report did not change keeps its identity. */

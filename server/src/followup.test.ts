@@ -11,6 +11,21 @@ describe('the scripted followup writer', () => {
     });
   });
 
+  it('preserves children, grandchildren and a return to the top level', async () => {
+    const reply = 'Release:\n- Prepare\n  - Build\n    - Verify\n  - Package\n- Publish';
+    const { text } = await scriptedFollowupAsk().ask({ instruction: '', input: reply, model: '', timeoutMs: 1 });
+    expect(readFollowup(text, reply)?.items.map(item => [item.text, item.depth ?? 0])).toEqual([
+      ['Prepare', 0], ['Build', 1], ['Verify', 2], ['Package', 1], ['Publish', 0],
+    ]);
+  });
+
+  it('rejects skipped levels and ungrounded substeps', () => {
+    const read = (text: string, depth: number) => readFollowup(
+      JSON.stringify({ title: 'Release', items: ['Prepare', { text, depth }] }), 'Prepare and build');
+    expect(() => read('build', 2)).toThrow(/depth/);
+    expect(() => read('publish', 1)).toThrow(/Ungrounded/);
+  });
+
   it('finds no checklist in a reply with no list', async () => {
     const { text } = await scriptedFollowupAsk().ask({ instruction: '', input: 'All done.', model: '', timeoutMs: 1 });
     expect(readFollowup(text, 'All done.')).toBeNull();

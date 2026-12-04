@@ -512,8 +512,9 @@ export interface DelegationReport {
 }
 
 export interface Followup {
+  followupArchived?: boolean;
   title: string;
-  items: { text: string; checked: boolean }[];
+  items: { text: string; checked: boolean; depth?: number }[];
 }
 
 export interface ChatMessage {

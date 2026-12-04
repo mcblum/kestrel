@@ -210,13 +210,18 @@ it('extracts the selected reply, saves checked items and reopens the followup af
     title: 'Release merge order',
     items: [{ text: 'Merge the schema migration', checked: true }, { text: 'Merge the server changes', checked: false }],
   };
+  const archived = { ...expected, followupArchived: true };
+  expect(await route(parts, 'PATCH', url, async () => ({ followupArchived: true }))).toMatchObject({ status: 200, body: { followup: archived } });
   const { workspace2, runtime2 } = await restart();
   try {
     const stored = (await workspace2.storedDetail(session.id))!;
-    expect(turnFooters(stored.messages, false)[0]?.followup).toEqual(expected);
+    expect(turnFooters(stored.messages, false)[0]?.followup).toEqual(archived);
     const reopened = sessionRoutes({ workspace: workspace2, runtime: runtime2, details });
-    expect(await reopened.route(parts, 'POST', url, async () => ({}))).toEqual({ status: 200, body: { followup: expected } });
+    expect(await reopened.route(parts, 'POST', url, async () => ({}))).toEqual({ status: 200, body: { followup: archived } });
     await workspace2.setArchived('session', session.id, true);
+    expect(await reopened.route(parts, 'PATCH', url, async () => ({ followupArchived: false }))).toMatchObject({
+      status: 200, body: { followup: { ...expected, followupArchived: false } },
+    });
     expect(await reopened.route(parts, 'PATCH', url, async () => ({ item: 0, checked: false }))).toMatchObject({ status: 200 });
     expect(turnFooters((await workspace2.storedDetail(session.id))!.messages, false)[0]?.followup?.items[0]?.checked).toBe(false);
   } finally {

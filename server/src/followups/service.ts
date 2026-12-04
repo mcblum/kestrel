@@ -59,7 +59,7 @@ export class FollowupsService {
   /** Pin one followup (the one shown beside every page), or none. */
   setPinned(id: string | null): Promise<FollowupsView> {
     return this.write(async () => {
-      if (id !== null && !(await this.view()).rows.some((row) => row.id === id)) throw new Refused('That followup is no longer listed.');
+      if (id !== null && !(await this.view()).rows.some((row) => row.id === id && !row.followupArchived)) throw new Refused('That followup is no longer listed.');
       if (id === null) await this.deps.settings.deleteSetting(PINNED_KEY);
       else await this.deps.settings.putSetting(PINNED_KEY, id);
       this.changed();

@@ -1,3 +1,4 @@
+import { FollowupCount } from '../followups/FollowupCount.tsx';
 import { destinationOf, openDestinationMenu } from '../splitNavigation.ts';
 import { inCompletedSessions } from '@kestrel/server/archiving';
 import { SidebarAccount } from './SidebarAccount.tsx';
@@ -907,17 +908,18 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
     openRowMenu(el?.dataset.menuKind, el?.dataset.menuId ?? '', { x: event.clientX, y: event.clientY, open: destinationOf(event) }, false, nestedPin);
   };
 
-  const nav = (view: View, label: string, icon: React.ReactNode) => (
+  const nav = (view: View, label: string, icon: React.ReactNode, count?: React.ReactNode) => (
     <button className={`side-link${isView(route, view) ? ' active' : ''}`} data-menu-kind={view.kind === 'overview' ? 'overview' : undefined} {...opener((newTab) => openView(view, newTab))}>
       {icon}
       <span className="link-label">{label}</span>
+      {count}
     </button>
   );
 
   // The top menu's rows by id; the user's order decides where each is drawn (`menuOrder`).
   const menuRows: Record<MenuItem, React.ReactNode> = {
     overview: nav({ kind: 'overview' }, 'Overview', <LayoutDashboard aria-hidden />),
-    bearings: nav({ kind: 'bearings' }, 'Bearings', <Compass aria-hidden />),
+    bearings: nav({ kind: 'bearings' }, 'Bearings', <Compass aria-hidden />, <FollowupCount />),
     'new-session': (
       <button className="side-link" {...opener((newTab) => void runMenuAction(item.newSession().action!, newTab))}>
         <Plus aria-hidden />

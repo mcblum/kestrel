@@ -23,5 +23,14 @@ export function FollowupsWall({ focus, onFocused }: { focus: string | null; onFo
       <p>Under a finished reply, Followup turns the steps it recommends into a checklist, listed here.</p>
     </div>;
   }
-  return <div className="fu-wall" ref={wall}>{view.rows.map((row) => <FollowupCard key={row.id} row={row} />)}</div>;
+  const active = view.rows.filter(row => !row.followupArchived);
+  const archived = view.rows.filter(row => row.followupArchived);
+  return <div ref={wall}>
+    {active.length ? <div className="fu-wall">{active.map(row => <FollowupCard key={row.id} row={row} />)}</div>
+      : <p className="br-muted">No active followups.</p>}
+    {archived.length > 0 && <details className="fu-archive">
+      <summary>Archived followups ({archived.length})</summary>
+      <div className="fu-wall">{archived.map(row => <FollowupCard key={row.id} row={row} />)}</div>
+    </details>}
+  </div>;
 }

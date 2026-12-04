@@ -439,7 +439,7 @@ export class SessionRuntime implements McpSessions {
           await this.updateFollowup(session, turn, current => {
             if (!current) return proposed;
             if (current.title === proposed.title && current.items.length === proposed.items.length &&
-                current.items.every((item, i) => item.text === proposed.items[i]?.text)) return current;
+                current.items.every((item, i) => item.text === proposed.items[i]?.text && (item.depth ?? 0) === (proposed.items[i]?.depth ?? 0))) return current;
             throw new Refused('This turn already has a different saved checklist.');
           });
         }),

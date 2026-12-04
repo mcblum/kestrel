@@ -5,6 +5,22 @@
 import type { Followup } from '../model.ts';
 import { projectOfSession } from './project-groups.ts';
 
+/** Items stay in outline order so saved checkbox and menu indices are stable at every level. */
+export function parseFollowupItems(raw: unknown): Followup['items'] {
+  if (!Array.isArray(raw) || !raw.length) throw new Error('Provide at least one item.');
+  let maxDepth = 0;
+  return raw.map(item => {
+    const text = typeof item === 'string' ? item.trim() : typeof item?.text === 'string' ? item.text.trim() : '';
+    const depth = typeof item === 'string' ? 0 : item?.depth;
+    if (!text || text.length > 500) throw new Error('Each item needs 1–500 characters.');
+    if (!Number.isInteger(depth) || depth < 0 || depth > maxDepth) {
+      throw new Error('Start at depth 0 and increase by at most one level per item.');
+    }
+    maxDepth = depth + 1;
+    return depth ? { text, depth, checked: false } : { text, checked: false };
+  });
+}
+
 /** What the server keeps for one followup, beside the copy on the turn's first message. */
 export interface FollowupEntry extends Followup {
   sessionId: string;
@@ -58,7 +74,7 @@ export function followupsView(entries: readonly FollowupEntry[], live: readonly 
     if (!found || !entry.items.length) return [];
     return [{ ...entry, id: followupId(entry.sessionId, entry.turn), sessionTitle: found.session.title, projectId: projectOfSession(found.session), archived: found.archived }];
   }).sort((a, b) => b.at - a.at);
-  return { rows, pinned: pinned && rows.some((row) => row.id === pinned) ? pinned : null };
+  return { rows, pinned: pinned && rows.some((row) => row.id === pinned && !row.followupArchived) ? pinned : null };
 }
 
 /** How many of a followup's items are checked. */
@@ -66,7 +82,7 @@ export const doneCount = (followup: Followup): number => followup.items.filter((
 
 /** The checklist created from this exact exchange in the Daily brief. */
 export function followupForMoment(rows: readonly FollowupRow[], moment: { sessionId: string; ref: { from: string } }): FollowupRow | null {
-  return rows.find(row => row.sessionId === moment.sessionId && (row.turn === moment.ref.from || row.anchors?.includes(moment.ref.from))) ?? null;
+  return rows.find(row => !row.followupArchived && row.sessionId === moment.sessionId && (row.turn === moment.ref.from || row.anchors?.includes(moment.ref.from))) ?? null;
 }
 
 /** The text of a new session started from one item (Start session), and of a question about it (Ask a question). */

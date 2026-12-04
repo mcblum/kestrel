@@ -11,10 +11,11 @@
 .kestrel .fu-count { display: block; margin-top: 3px; font-size: 12px; color: var(--s-muted); }
 .kestrel .fu-progress { height: 4px; border-radius: 4px; background: var(--s-side); margin: 9px 0 10px; overflow: hidden; }
 .kestrel .fu-progress i { display: block; height: 100%; background: var(--fu-accent); transition: width 0.2s ease; }
-.kestrel .fu-items { list-style: none; margin: 0; padding: 0; }
-.kestrel .fu-items li { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-.kestrel .fu-items label { flex: 1; display: flex; align-items: baseline; gap: 8px; padding: 5px 0; cursor: pointer; overflow-wrap: anywhere; }
-.kestrel .fu-items input { accent-color: var(--fu-accent); }
+.kestrel .fu-items { --fu-check-size: 13px; --fu-check-gap: 8px; list-style: none; margin: 0; padding: 0; }
+.kestrel .fu-items ul { list-style: none; margin: 0; padding-inline-start: calc(var(--fu-check-size) + var(--fu-check-gap)); }
+.kestrel .fu-item-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding-block: 2px; }
+.kestrel .fu-items .fu-item-label { min-width: 0; flex: 1; display: flex; align-items: baseline; gap: var(--fu-check-gap); padding: 2px 0; cursor: pointer; overflow-wrap: anywhere; }
+.kestrel .fu-items input[type="checkbox"] { flex: none; inline-size: var(--fu-check-size); margin-inline: 0; accent-color: var(--fu-accent); }
 .kestrel .fu-items input:checked + span { text-decoration: line-through; color: var(--s-muted); }
 .kestrel .fu-foot { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--s-line); font-size: 12px; color: var(--s-muted); }
 .kestrel .fu-source { display: inline-flex; align-items: center; gap: 3px; padding: 2px 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--s-muted); cursor: pointer; }
@@ -30,21 +31,38 @@
 .kestrel .br-followup-link { display: grid; place-items: center; width: 32px; height: 26px; border: 0; border-radius: 6px; background: var(--s-side); color: var(--s-ink); cursor: pointer; }
 .kestrel .br-followup-link:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
 
-.kestrel .fu-pinned { position: relative; display: flex; flex-direction: column; min-height: 0; overflow: auto; border-left: 1px solid var(--s-line); background: var(--s-paper); }
+.kestrel .fu-pinned { position: relative; display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-left: 1px solid var(--s-line); background: var(--s-paper); }
 .kestrel .fu-railhead { flex: none; height: 39px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 14px; border-bottom: 1px solid var(--s-line); font-size: 12px; }
 .kestrel .fu-railhead b { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
 .kestrel .fu-close, .kestrel .fu-item-menu { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 5px; background: none; color: inherit; cursor: pointer; }
 .kestrel .fu-close:hover, .kestrel .fu-item-menu:hover, .kestrel .fu-item-menu[aria-expanded='true'] { background: var(--s-side); }
-.kestrel .fu-railbody { padding: 20px 16px 7px; }
+.kestrel .fu-railbody { flex: 1; min-height: 0; overflow: auto; padding: 20px 16px 7px; }
 .kestrel .fu-railbody > small { font-size: 12px; color: var(--s-muted); }
 .kestrel .fu-railbody h2 { margin: 3px 0 12px; font-size: 20px; letter-spacing: -0.035em; }
 .kestrel .fu-pin-items { margin-top: 12px; }
-.kestrel .fu-pin-items li { padding: 6px 0; }
-.kestrel .fu-pin-items li + li { border-top: 1px solid var(--s-line); }
+.kestrel .fu-pin-items .fu-item-row { min-height: 24px; }
+.kestrel .fu-pin-items .fu-item-menu, .kestrel .fu-menu-space { width: 24px; height: 24px; flex: none; }
 .kestrel .fu-pin-items .fu-item-menu { opacity: 0; flex: none; }
-.kestrel .fu-pin-items li:hover .fu-item-menu, .kestrel .fu-pin-items li:focus-within .fu-item-menu { opacity: 1; }
+.kestrel .fu-pin-items .fu-item-row:hover .fu-item-menu, .kestrel .fu-pin-items .fu-item-row:focus-within .fu-item-menu { opacity: 1; }
 @media (hover: none) { .kestrel .fu-pin-items .fu-item-menu { opacity: 1; } }
 .kestrel .fu-origin { border-top: 1px solid var(--s-line); padding: 9px 16px; }
-.kestrel .fu-pinned :focus-visible { outline: 2px solid var(--s-accent); outline-offset: 1px; }
+.kestrel .fu-pinned :focus-visible:not(textarea) { outline: 2px solid var(--s-accent); outline-offset: 1px; }
 
 .kestrel .fu-prompt { width: 100%; min-height: 90px; box-sizing: border-box; padding: 10px; border: 1px solid var(--s-line); border-radius: 6px; background: var(--s-side); color: inherit; font: inherit; resize: vertical; }
+
+.kestrel .fu-preview { overflow: auto; }
+.kestrel .fu-more { margin-top: 6px; text-decoration: underline; }
+.kestrel .fu-editor { display: block; border: 0; margin: 0; padding: 0; min-width: 0; }
+.kestrel .fu-editor textarea { display: block; box-sizing: border-box; width: 100%; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; field-sizing: content; resize: none; overflow: hidden; }
+.kestrel .fu-item-label input:checked + textarea { color: var(--s-muted); text-decoration: line-through; }
+
+.kestrel .fu-foot, .kestrel .fu-origin { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.kestrel .fu-actions { flex: none; display: flex; align-items: center; margin-inline-start: auto; }
+.kestrel .fu-origin { flex: none; }
+.kestrel .fu-edit-footer { display: block; }
+.kestrel .fu-edit-footer > div { display: flex; justify-content: flex-end; gap: 8px; }
+
+.kestrel .br-tabs .fu-nav-count { margin-inline-start: 5px; color: var(--s-muted); font-variant-numeric: tabular-nums; }
+.kestrel .rail-button .fu-nav-count { position: absolute; inset: auto 0 0 auto; padding: 0 3px; border-radius: 5px; background: var(--s-side); color: var(--s-label); font-size: 10px; line-height: 12px; font-variant-numeric: tabular-nums; }
+
+.kestrel .fu-archive > summary { cursor: pointer; padding-block: 8px; font-size: 13px; color: var(--s-muted); }

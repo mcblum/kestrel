@@ -96,6 +96,15 @@ describe('followupsView', () => {
     expect(view.pinned).toBeNull();
   });
 
+  it('retains an archived checklist for restoration and hides its pin and daily brief link', () => {
+    const item = { ...entry('s1', 'a', 1), followupArchived: true };
+    const pin = followupId('s1', 'a');
+    const view = followupsView([item], [session('s1', 'One')], [], pin);
+    expect(view.rows[0]).toMatchObject({ id: pin, followupArchived: true, archived: false });
+    expect(view.pinned).toBeNull();
+    expect(followupForMoment(view.rows, { sessionId: 's1', ref: { from: 'a' } })).toBeNull();
+  });
+
   it('finds the followup of a moment by its turn, without linking another turn in the same session', () => {
     const rows = followupsView([entry('s1', 'a', 1), { ...entry('s1', 'b', 2), items: merge.items.map((i) => ({ ...i, checked: true })) }], [session('s1', 'One')], [], null).rows;
     expect(followupForMoment(rows, { sessionId: 's1', ref: { from: 'b' } })?.turn).toBe('b');

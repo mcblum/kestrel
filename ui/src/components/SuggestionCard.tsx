@@ -13,7 +13,7 @@ import { opener, openSession } from '../route.ts';
 // or closed is not drawn (shared/request-cards.ts); the server withdraws it. The x puts the card away at once
 // (the store's `putAway`), before the server answers. A card whose work carries on after
 // the answer (a move) leaves its line drawn as in progress until the work ends.
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Lightbulb, X } from 'lucide-react';
 import type { ChatMessage } from '@kestrel/server/model';
 import { orderedButtons, shownSuggestion, tickedChoices, type Suggestion, type SuggestionButton } from '@kestrel/server/suggestions';
@@ -22,6 +22,8 @@ import { DESIGN_KIND } from '@kestrel/server/design-review';
 import { useApp, useCardSubmission } from '../store.ts';
 import { withTyped } from '@kestrel/server/tag-match';
 import { useKnownTags } from './SessionTags.tsx';
+import { FollowupItems, FollowupProgress } from '../followups/FollowupCard.tsx';
+import { parseFollowupItems } from '@kestrel/server/followups';
 import { SuggestionPicks } from './SuggestionPicks.tsx';
 import { Markdown } from './Markdown.tsx';
 import { suggestionActions } from '../suggestionsApi.ts';
@@ -56,6 +58,22 @@ function SplitCaret({ button, items, disabled, onPick }: { button: SuggestionBut
       <ChevronDown aria-hidden />
     </button>
   );
+}
+
+function SuggestedFollowup({ suggestion }: { suggestion: Suggestion }) {
+  const [expanded, setExpanded] = useState(false);
+  const listId = useId();
+  const followup = { title: suggestion.title, items: parseFollowupItems(suggestion.payload.items) };
+  const previewLimit = 10;
+  const visible = expanded ? followup : { ...followup, items: followup.items.slice(0, previewLimit) };
+  return <div className="suggested-followup" role="group" aria-label="Suggested checklist">
+    <FollowupProgress followup={followup} />
+    <div id={listId} className="suggested-followup-items"><FollowupItems followup={visible} where={null} /></div>
+    {followup.items.length > previewLimit && <button type="button" className="fu-source fu-more"
+      aria-expanded={expanded} aria-controls={listId} onClick={() => setExpanded(!expanded)}>
+      {expanded ? 'Show less' : 'Show more'}
+    </button>}
+  </div>;
 }
 
 function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestion: Suggestion; waiting: number }) {
@@ -98,9 +116,7 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
       </div>
       {submission && <p className="suggestion-reason" role="status">{submission.sent ? 'Sent' : 'Sending…'}</p>}
       {suggestion.kind === 'followup' && Array.isArray(suggestion.payload.items) && (
-        <div className="suggestion-detail" tabIndex={0} aria-label="Suggested checklist" role="group">
-          <ol>{suggestion.payload.items.map((text, index) => <li key={index}>{String(text)}</li>)}</ol>
-        </div>
+        <SuggestedFollowup suggestion={suggestion} />
       )}
       {suggestion.reason && <p className="suggestion-reason">{suggestion.reason}</p>}
       {/* What would be sent, whole (a ticket comment): read before it is allowed. */}
@@ -123,7 +139,7 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
             const menu = suggestion.buttons.filter((m) => m.menuOf === b.id && !m.folded);
             const main = (
               <button type="button" className={b.primary ? 'suggestion-primary' : 'suggestion-quiet'} disabled={busy || picksSent?.length === 0} title={picksSent?.length === 0 ? 'Choose a tag first' : undefined} onClick={() => press(sends, choices)}>
-                {b.label}
+                {suggestion.kind === 'followup' && b.id === 'save' && b.label === 'Save to Bearings' ? 'Create followup' : b.label}
               </button>
             );
             return (

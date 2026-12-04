@@ -59,10 +59,10 @@ describe('session MCP endpoint', () => {
     const port = await serve();
     const suggest = vi.spyOn(host, 'suggest').mockResolvedValue({ text: 'Offered' });
     try {
-      const offer = (items: string[]) => call(port, 'one', rpc(1, 'tools/call', {
+      const offer = (items: unknown[]) => call(port, 'one', rpc(1, 'tools/call', {
         name: 'suggest_followup', arguments: { title: 'Release', items },
       })).then(response => response.json());
-      const items = ['Merge schema', 'Merge client'];
+      const items = ['Prepare release', { text: 'Merge schema', depth: 1 }, 'Merge client'];
       expect((await offer(items)).result.content[0].text).toBe('Offered');
       expect(suggest).toHaveBeenCalledWith({ kind: 'followup', title: 'Release', items });
       await offer([]);

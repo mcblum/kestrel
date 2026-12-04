@@ -25,7 +25,7 @@ test('the pinned followup is a column of the window grid beside every page, clos
   assert.match(app, /pinned \? ` \$\{followupWidth\}px` : ''/);
   assert.match(app, /<PinnedFollowup key=\{pinned\.id\} row=\{pinned\} width=\{followupWidth\} \/>/);
   const pinned = source('followups/PinnedFollowup.tsx');
-  assert.match(pinned, /aria-label="Close pinned followup"[^>]*onClick=\{\(\) => void pinFollowup\(null\)\}/);
+  assert.match(pinned, /<PinnedHeader onClose=\{\(\) => void pinFollowup\(null\)\}/);
   assert.match(pinned, /aria-haspopup="menu"/);
   assert.match(pinned, /<ResizeEdge width=\{width\} limits=\{FOLLOWUP_WIDTH\} onResize=\{tabActions\.setFollowupWidth\}/);
   assert.match(pinned, /e\.detail === 0/);
