@@ -7,7 +7,7 @@
 // lays nothing out for them, so it never puts the caret there and a screen reader does not read them.
 import type { CodePiece } from '@kestrel/server/code-spans';
 import { boxLines, visibleOffset, type BoxLine } from '@kestrel/server/fence-blocks';
-import { listMarker, markerWidthEm } from '@kestrel/server/list-lines';
+import { messageLine, type MessagePiece } from './messageFormatting.ts';
 
 const PLACEHOLDER = 'data-ph';
 
@@ -19,8 +19,7 @@ interface Painted {
 
 /** How a line looks: its classes, and a code block's language label. Never holds "|", which ends a key's look. */
 function lineLook(line: BoxLine): string {
-  // A list item (shared/list-lines.ts): its marker in a column, its wrapped lines under its text.
-  if (line.kind === 'text') return listMarker(line.text) ? 'mi-line mi-list' : 'mi-line';
+  if (line.kind === 'text') return 'mi-line';
   if (line.kind === 'hidden') return 'mi-line mi-fence-hidden';
   // A fence line in view (a fence left open, or one being typed) is drawn quietly.
   const mark = line.kind === 'fence' ? ' mi-fence-mark' : '';
@@ -42,34 +41,50 @@ function inlineCode(piece: CodePiece): HTMLElement {
   return code;
 }
 
-/** A text line's pieces: the list marker in its box, plain text, inline code. */
-function appendPieces(el: HTMLElement, line: BoxLine, brk: boolean): void {
-  // The marker of a list item is the same characters, in a box of their own.
-  const marker = listMarker(line.text);
-  if (marker) el.style.setProperty('--mi-marker', `${markerWidthEm(marker)}em`);
-  line.pieces.forEach((piece, i) => {
-    let text = piece.text + (brk && i === line.pieces.length - 1 ? '\n' : '');
-    // The marker is always at the start of the first piece: a backtick cannot be part of one.
-    if (marker && i === 0 && piece.kind === 'text') {
-      const box = document.createElement('span');
-      box.className = marker.ordered ? 'mi-marker' : 'mi-marker mi-bullet';
-      box.textContent = piece.text.slice(0, marker.length);
-      el.append(box);
-      text = text.slice(marker.length);
-    }
-    if (piece.kind === 'text') return text && el.append(text);
-    el.append(inlineCode(piece));
-    if (text !== piece.text) el.append('\n');
-  });
+function appendSyntax(el: HTMLElement, text: string): void {
+  if (!text) return;
+  const span = document.createElement('span');
+  span.className = 'mi-syntax';
+  span.textContent = text;
+  el.append(span);
+}
+
+function appendFormatted(el: HTMLElement, pieces: readonly MessagePiece[]): void {
+  for (const piece of pieces) {
+    if ('children' in piece) {
+      appendSyntax(el, piece.open);
+      const format = document.createElement(piece.kind);
+      appendFormatted(format, piece.children);
+      el.append(format);
+      appendSyntax(el, piece.close);
+    } else if (piece.kind === 'code') el.append(inlineCode(piece));
+    else el.append(piece.text);
+  }
+}
+
+/** Draw the marker and inline formatting around the source characters. */
+function appendPieces(el: HTMLElement, line: ReturnType<typeof messageLine>, brk: boolean): void {
+  if (line.width) el.style.setProperty('--mi-marker', line.width);
+  if (line.prefix) {
+    const box = document.createElement('span');
+    box.className = line.markerClass;
+    box.textContent = line.prefix;
+    el.append(box);
+  }
+  if (line.heading) appendSyntax(el, line.heading.open);
+  appendFormatted(el, line.pieces);
+  if (line.heading) appendSyntax(el, line.heading.close);
+  if (brk) el.append('\n');
 }
 
 function lineElement(line: BoxLine, look: string, brk: boolean): HTMLElement {
-  const el = document.createElement('span');
+  const prose = line.kind === 'text' ? messageLine(line.text) : null;
+  const el = document.createElement(prose?.heading?.tag ?? 'span');
   // The label comes after the first "#" (a language may hold one: "c#").
   const label = look.indexOf('#');
-  el.className = label === -1 ? look : look.slice(0, label);
+  el.className = prose?.className ?? (label === -1 ? look : look.slice(0, label));
   if (label !== -1) el.dataset.lang = look.slice(label + 1);
-  if (line.kind === 'text') appendPieces(el, line, brk);
+  if (prose) appendPieces(el, prose, brk);
   else el.append(line.text + (brk ? '\n' : ''));
   if (!brk && !line.text) {
     const br = document.createElement('br');

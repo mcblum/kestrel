@@ -4,7 +4,7 @@
 .kestrel .message-input { position: relative; box-sizing: border-box; color: var(--s-ink); white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; cursor: text; caret-color: var(--s-ink); }
 .kestrel .message-input[aria-disabled] { opacity: .6; cursor: default; }
 .kestrel .message-input.is-empty::before { content: attr(data-placeholder); position: absolute; left: 0; top: 5px; color: var(--s-muted); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.kestrel .message-input .mi-line { display: block; min-height: 1lh; }
+.kestrel :is(.message-input, .user-text) .mi-line { display: block; min-height: 1lh; }
 .kestrel .message-input code {
   padding: .12em .2em;
   border-radius: 4px;
@@ -28,11 +28,12 @@
 .kestrel .message-input .mi-fence-first[data-lang]::before { content: attr(data-lang); display: block; padding: 2px 0 4px; color: var(--s-muted); font: 11px/1 var(--mono); user-select: none; -webkit-user-select: none; pointer-events: none; }
 /* A fence line still in view (a fence left open, or ``` being typed): quiet. */
 .kestrel .message-input .mi-fence-mark { color: var(--s-muted); font-size: .72em; line-height: 1.6; letter-spacing: .04em; opacity: .7; }
-/* The backticks of inline code: they are the text, so they stay, but quiet. */
-.kestrel .message-input code .mi-tick { color: var(--s-muted); opacity: .6; }
+/* Keep the editable delimiters visible with less emphasis than the formatted text. */
+.kestrel .message-input :is(code .mi-tick, .mi-syntax) { color: var(--s-muted); opacity: .6; }
 
-/* The user's sent message (components/UserText.tsx): inline code and fenced blocks in the same
-   code styles; the rest stays plain text with its line breaks. */
+.kestrel .message-input .mi-syntax { font-size: .76em; font-weight: 400; margin: 0; }
+
+/* The user's sent message uses the transcript typography and keeps its line breaks. */
 /* The same size as the agent's text (markdown.css). */
 .kestrel .chat-message.mine .user-text { font-size: var(--prose-size); line-height: var(--prose-leading); }
 .kestrel .user-text .user-prose { overflow-wrap: anywhere; margin: 0; font-size: inherit; line-height: inherit; }
@@ -56,3 +57,12 @@
 /* A bullet is drawn as a dot over the "-", "*" or "+" that was typed, which stays there to edit. */
 .kestrel :is(.message-input, .user-text) .mi-bullet { position: relative; color: transparent; }
 .kestrel :is(.message-input, .user-text) .mi-bullet::after { content: '•'; position: absolute; right: 0.45em; top: 0; color: var(--s-muted); text-indent: 0; pointer-events: none; }
+
+.kestrel :is(.message-input, .user-text) .mi-quote {
+  --mi-marker: 11px;
+  border-inline-start: 3px solid var(--s-muted);
+  padding-inline-start: var(--mi-marker);
+  text-indent: calc(-1 * var(--mi-marker));
+}
+.kestrel :is(.message-input, .user-text) .mi-quote-marker { color: transparent; }
+.kestrel :is(.message-input, .user-text) .mi-line:not(.mi-quote) + .mi-quote { margin-top: 7px; }

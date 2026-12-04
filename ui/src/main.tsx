@@ -1,3 +1,4 @@
+import { installShellDialogs } from './components/MessageDialog.tsx';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
@@ -62,6 +63,7 @@ import { installNotifier } from './notifier.ts';
 import { installShortcuts } from './shortcuts.ts';
 import { installNavHistory } from './navHistory.ts';
 
+installShellDialogs();
 installAppearance();
 installFocusRing();
 installNotifier();

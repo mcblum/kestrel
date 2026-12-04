@@ -1,3 +1,4 @@
+import { askDialog } from './askDialog.ts';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Check, CircleUserRound } from 'lucide-react';
 import { connectActions, useConnect } from '../connectStore.ts';
@@ -118,8 +119,8 @@ export function SidebarAccount({ rail = false }: { rail?: boolean }) {
                     {account.active && <Check aria-hidden />}
                     {account.needsAttention && <i className="account-attention-dot" aria-hidden />}
                   </button>
-                  {!account.active && <button type="button" role="menuitem" tabIndex={-1} aria-label={`Remove ${account.email} from this computer`} title={`Remove ${account.email} from this computer`} onClick={() => {
-                    if (window.confirm(`Remove ${account.email} from the saved accounts on this computer?`)) void act(() => connectActions.removeAccount(account.id));
+                  {!account.active && <button type="button" role="menuitem" tabIndex={-1} aria-label={`Remove ${account.email} from this computer`} title={`Remove ${account.email} from this computer`} onClick={async () => {
+                    if (await askDialog(`Remove ${account.email} from the saved accounts on this computer?`, 'Remove account')) void act(() => connectActions.removeAccount(account.id));
                   }}>Remove</button>}
                 </div>
               ))}

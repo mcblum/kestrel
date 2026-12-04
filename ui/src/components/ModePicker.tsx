@@ -1,3 +1,4 @@
+import { askDialog } from './askDialog.ts';
 // The permission mode for a session, as a small menu that opens from its label: four numbered
 // modes with a tick on the current one, and Bypass permissions on its own row with an Enable
 // button. Keys 1 to 4 choose a mode while the menu is open.
@@ -33,12 +34,12 @@ export function ModePicker({ value, onChange, levels = ALL, agent, help, bypassR
   const current = PERMISSION_LEVELS.find((m) => m.id === value) ?? LISTED[1] ?? PERMISSION_LEVELS[1]!;
   const bypassing = value === SKIP_PROMPTS;
 
-  const choose = (next: PermissionLevel) => {
+  const choose = async (next: PermissionLevel) => {
     setOpen(false);
     if (next === value) return;
     if (next === SKIP_PROMPTS && bypassRefusal) return;
     // Bypassing every prompt is confirmed each time it is switched on; declining changes nothing.
-    if (next === SKIP_PROMPTS && !window.confirm(SKIP_PROMPTS_CONFIRM)) return;
+    if (next === SKIP_PROMPTS && !(await askDialog(SKIP_PROMPTS_CONFIRM, 'Allow bypass'))) return;
     onChange(next);
   };
 

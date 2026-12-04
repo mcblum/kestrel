@@ -1,12 +1,13 @@
 // One edit to the message box's draft, and the automatic parts that go with it (Matt, 2026-11-19:
-// the box is "a mini markdown editor of sorts that auto-formats"). The draft is plain markdown and
+// the box is 'a mini markdown editor of sorts that auto-formats'). The draft is plain markdown and
 // stays the only thing kept: an edit is a set of replacements of its characters, and the automatic
 // parts (numbered lists renumbered) are more replacements made in the same step, so undo takes
 // them back together and the caret stays with the text the user is typing. Pure.
+import { codeLines } from './code-spans.ts';
 import { visibleOffset } from './fence-blocks.ts';
 import { arrowOutOfBlock, blockBreak, deleteAtBlockEdge, instantBlock } from './fence-edits.ts';
 import { hasOpenFence, openRepairs, pairRepairs } from './fence-repair.ts';
-import { breakInList, type DraftEdit } from './list-lines.ts';
+import { breakInList, breakInQuote, listMarker, type DraftEdit } from './list-lines.ts';
 import { nestItems, renumberEdits } from './list-renumber.ts';
 
 /** The draft and its selection. */
@@ -81,7 +82,7 @@ function then(state: Working, edits: readonly DraftEdit[]): Working {
   return { text: applyEdits(state.text, edits), start: map(state.start), end: map(state.end), from: map(state.from), to: map(state.to) };
 }
 
-const FENCE_LINE = /^ {0,3}`{3}/;
+const FENCE_LINE = /^ {0,3}(?:`{3}|~{3})/;
 
 /** Whether the change is typing on an opening fence line before Return: one edit within one line, on a line that starts with ```. */
 function typingFence(text: string, edits: readonly DraftEdit[], edited: string, to: number): boolean {
@@ -138,7 +139,7 @@ export function lineBreakChange(text: string, start: number, end: number): Chang
   const block = blockBreak(text, start, end);
   if (block) return block;
   const inList = start === end ? breakInList(text, start) : null;
-  return { edits: [inList ?? { start, end, inserted: '\n' }] };
+  return { edits: [inList ?? breakInQuote(text, start, end) ?? { start, end, inserted: '\n' }] };
 }
 
 /**
@@ -146,7 +147,8 @@ export function lineBreakChange(text: string, start: number, end: number): Chang
  * whose fences are hidden (fence-edits.ts). Null where the delete is an ordinary one.
  */
 export function deleteChange(text: string, start: number, end: number, forward: boolean): Change | null {
-  return start === end ? deleteAtBlockEdge(text, start, forward) : null;
+  if (start !== end) return null;
+  return deleteAtBlockEdge(text, start, forward) ?? (forward ? null : listEdgeChange(text, start, true));
 }
 
 /** Arrow Down or Up with the caret at `caret`: a way out of a code block at the end or start of the draft, or null. */
@@ -156,6 +158,25 @@ export function arrowChange(text: string, caret: number, down: boolean): Change 
 
 /** Tab or Shift Tab with the selection `start`..`end`: list items nest or un-nest; null when there are none. */
 export function tabChange(text: string, start: number, end: number, outdent: boolean): Change | null {
-  const nest = nestItems(text, start, end, outdent);
-  return nest && { edits: [nest.edit], start: nest.start, end: nest.end };
+  return listChange(text, start, end, outdent);
+}
+
+export function listKeyChange(text: string, start: number, end: number, action: true | 'up' | 'down'): Change | null {
+  if (action === true) return start === end ? listEdgeChange(text, start, false) : null;
+  return listChange(text, start, end, action);
+}
+
+function listEdgeChange(text: string, at: number, erase: boolean): Change | null {
+  const from = at === 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1;
+  const end = text.indexOf('\n', at);
+  const line = text.slice(from, end < 0 ? text.length : end);
+  const marker = listMarker(line);
+  if (!marker || at - from !== marker.length || codeLines(text.slice(0, from)).at(-1)?.fence === 'body') return null;
+  if (erase && !line.slice(marker.length)) return listChange(text, at, at, 'remove');
+  return marker.indent ? listChange(text, at, at, true) : null;
+}
+
+function listChange(text: string, start: number, end: number, action: boolean | 'up' | 'down' | 'remove'): Change | null {
+  const nest = nestItems(text, start, end, action);
+  return nest && { edits: nest.edit.start === nest.edit.end && !nest.edit.inserted ? [] : [nest.edit], start: nest.start, end: nest.end };
 }

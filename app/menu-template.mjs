@@ -22,7 +22,7 @@ export function cleanAccelerators(value) {
  * `checkForUpdates` runs "Check for Updates…" (updater.mjs). `accelerators`: the user's keys by
  * command id ('' for none), over the defaults (Settings → Keyboard shortcuts).
  */
-export function menuTemplate(send, { devTools, checkForUpdates, accelerators = {}, platform = process.platform, appName = 'Kestrel' }) {
+export function menuTemplate(send, { devTools, checkForUpdates, about, accelerators = {}, platform = process.platform, appName = 'Kestrel' }) {
   const cmd = (command) => () => send(command);
   /** A command's menu item with its key, or with none when the user took it away. */
   const item = (label, command) => {
@@ -34,12 +34,12 @@ export function menuTemplate(send, { devTools, checkForUpdates, accelerators = {
   const update = { label: 'Check for Updates…', click: checkForUpdates };
   const appMenu = {
     label: appName,
-    submenu: [{ role: 'about', label: `About ${appName}` }, update, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide', label: `Hide ${appName}` }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit', label: `Quit ${appName}` }],
+    submenu: [{ click: about, label: `About ${appName}` }, update, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide', label: `Hide ${appName}` }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit', label: `Quit ${appName}` }],
   };
   // What's New opens the release notes page (ui WhatsNewPage) as the page's own command would.
   const whatsNew = { label: 'What’s New', click: cmd('whats-new') };
   // A Mac keeps About and Check for Updates in the app menu; its Help menu has What's New alone.
-  const helpMenu = { role: 'help', label: 'Help', submenu: mac ? [whatsNew] : [whatsNew, { type: 'separator' }, update, { type: 'separator' }, { role: 'about', label: `About ${appName}` }] };
+  const helpMenu = { role: 'help', label: 'Help', submenu: mac ? [whatsNew] : [whatsNew, { type: 'separator' }, update, { type: 'separator' }, { click: about, label: `About ${appName}` }] };
   return [
     ...(mac ? [appMenu] : []),
     {

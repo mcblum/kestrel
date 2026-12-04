@@ -13,20 +13,23 @@ export interface DialogShellProps {
   busy: boolean;
   danger?: boolean;
   closeLabel?: string;
+  focusClose?: boolean;
+  onShown?: (() => void) | undefined;
   dismissOnBackdrop?: boolean;
   onClose: () => void;
   children: ReactNode;
   actions: ReactNode;
 }
 
-export function DialogShell({ icon, eyebrow, title, busy, danger, dismissOnBackdrop, closeLabel = 'Cancel', onClose, children, actions }: DialogShellProps) {
+export function DialogShell({ icon, eyebrow, title, busy, danger, dismissOnBackdrop, focusClose, onShown, closeLabel = 'Cancel', onClose, children, actions }: DialogShellProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
     dialog.current?.showModal();
     // An action marked data-autofocus takes the focus, so Enter does it; else the dialog's own choice.
     dialog.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
-  }, []);
+    onShown?.();
+  }, [onShown]);
   return createPortal(
     <dialog ref={dialog} closedby={dismissOnBackdrop && !busy ? 'any' : undefined} className={`kestrel pr-merge-dialog${danger ? ' worktree-danger' : ''}`} aria-labelledby={titleId} onClick={(e) => e.stopPropagation()} onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }}>
       <header className="pr-merge-header">
@@ -39,7 +42,7 @@ export function DialogShell({ icon, eyebrow, title, busy, danger, dismissOnBackd
       </header>
       <div className="pr-merge-body">{children}</div>
       <footer className="pr-merge-actions">
-        <button type="button" className="pr-merge-cancel" disabled={busy} onClick={onClose}>{closeLabel}</button>
+        <button type="button" className="pr-merge-cancel" data-autofocus={focusClose || undefined} disabled={busy} onClick={onClose}>{closeLabel}</button>
         {actions}
       </footer>
     </dialog>,

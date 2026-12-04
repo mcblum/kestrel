@@ -186,3 +186,42 @@ test('the guard: the system ending while a quit dialog waits does not wait past 
   await new Promise((r) => setImmediate(r));
   assert.equal(await guard.confirm('system'), true);
 });
+
+test('a shell dialog falls back if the page cannot show it or disappears, and dismisses on shutdown timeout', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { rendererDialog } = await import('./renderer-dialog.mjs');
+  const win = new EventEmitter();
+  const contents = win.webContents = new EventEmitter();
+  const frame = contents.mainFrame = {};
+  contents.isDestroyed = () => false;
+  const sent = [];
+  contents.send = (...args) => sent.push(args);
+  const ask = signal => rendererDialog(win, { buttons: ['Cancel', 'Quit anyway'] }, signal, 10);
+  const reply = answer => contents.emit('ipc-message', { senderFrame: frame }, 'kestrel:dialog-reply', sent.at(-1)[1], answer);
+
+  assert.equal(await ask(), null);
+  assert.equal(sent.at(-1)[0], 'kestrel:close-dialog');
+
+  for (const interrupt of [
+    () => win.emit('unresponsive'),
+    () => contents.emit('render-process-gone'),
+    () => contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false }),
+  ]) {
+    const answer = ask();
+    reply('shown');
+    interrupt();
+    assert.equal(await answer, null);
+    assert.equal(sent.at(-1)[0], 'kestrel:close-dialog');
+  }
+  const controller = new AbortController();
+  const expiring = ask(controller.signal);
+  reply('shown');
+  controller.abort();
+  assert.equal(await expiring, null);
+  assert.equal(sent.at(-1)[0], 'kestrel:close-dialog');
+  const normal = ask();
+  reply('shown');
+  await new Promise(resolve => setTimeout(resolve, 20));
+  reply(1);
+  assert.equal(await normal, 1);
+});

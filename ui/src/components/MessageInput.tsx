@@ -10,7 +10,7 @@
 // the same characters (highlight/boxColours.ts).
 import { forwardRef, useEffect, useImperativeHandle, useRef, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react';
 import { groupOf, newHistory, record, redo, undo, type EditGroup, type EditHistory, type Snapshot } from '@kestrel/server/edit-history';
-import { applyChange, arrowChange, deleteChange, diffEdit, lineBreakChange, tabChange, type Change } from '@kestrel/server/draft-edit';
+import { applyChange, arrowChange, deleteChange, diffEdit, lineBreakChange, listKeyChange, tabChange, type Change } from '@kestrel/server/draft-edit';
 import { visibleOffset, wholeSelection } from '@kestrel/server/fence-blocks';
 import { focusAtEnd, offsetOf, paint, pastMarker, readText, revealCaret, selectRange, selectionIn } from './messageInputDom.ts';
 import { useBoxColours } from '../highlight/useBoxColours.ts';
@@ -234,6 +234,15 @@ export const MessageInput = forwardRef<MessageInputHandle, Props>(function Messa
     if (mod && !event.altKey && (key === 'z' || (key === 'y' && event.ctrlKey))) {
       event.preventDefault();
       step(key === 'z' && !event.shiftKey ? undo(history.current) : redo(history.current));
+    } else if (!event.nativeEvent.isComposing && !event.shiftKey &&
+      ((event.altKey && !mod && (key === 'arrowup' || key === 'arrowdown')) ||
+        (event.metaKey && !event.altKey && key === 'arrowleft'))) {
+      const sel = current();
+      const change = sel && listKeyChange(text.current, sel.start, sel.end,
+        key === 'arrowleft' ? true : key === 'arrowup' ? 'up' : 'down');
+      if (!change) return;
+      event.preventDefault();
+      apply(change, null);
     } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !mod && !event.altKey && !event.shiftKey && !event.nativeEvent.isComposing) {
       // The way out of a code block that ends (or starts) the draft: a line after (or before) it.
       const sel = current();

@@ -83,7 +83,7 @@ export function queuedChanges(items: readonly { change?: QueuedChange | undefine
 const hasFiles = (m: { attachments?: readonly Attachment[] }) => (m.attachments?.length ?? 0) > 0;
 
 export function enqueue(queue: SessionQueue, item: QueuedMessage): SessionQueue {
-  const text = item.text.trim();
+  const text = item.text.trim() ? item.text : '';
   if (!text && !hasFiles(item)) return queue;
   const change = cleanChange(item.change);
   const queued: QueuedMessage = { id: item.id, text, ...(change ? { change } : {}), ...(hasFiles(item) ? { attachments: item.attachments } : {}), ...(item.fromAgent ? { fromAgent: true as const } : {}), ...(item.byKestrel ? { byKestrel: true as const } : {}), ...(item.from ? { from: item.from } : {}), ...(item.why ? { why: item.why } : {}) };
@@ -147,7 +147,7 @@ export function takeAll(
   now?: { text: string; change?: QueuedChange; attachments?: readonly Attachment[]; fromAgent?: boolean; from?: MessageFrom; byKestrel?: boolean },
 ): { text: string; parts: OutgoingPart[]; attachments: Attachment[]; change: QueuedChange; queue: SessionQueue; byUser: boolean } {
   // `byKestrel`: Kestrel's own words in the user's place (an Autopilot round, a review card's fix): drawn as the user's message always was, but not typed by them (`composed`, read by shared/user-said.ts alone).
-  const current = now && (now.text.trim() || hasFiles(now)) ? [{ text: now.text.trim(), change: now.change, attachments: now.attachments, fromAgent: now.fromAgent, from: now.from, byKestrel: now.byKestrel }] : [];
+  const current = now && (now.text.trim() || hasFiles(now)) ? [{ text: now.text.trim() ? now.text : '', change: now.change, attachments: now.attachments, fromAgent: now.fromAgent, from: now.from, byKestrel: now.byKestrel }] : [];
   const all: (QueuedMessage | (typeof current)[number])[] = [...queue.items, ...current];
   const change = queuedChanges(all);
   const parts = all.map((m): OutgoingPart => ({ text: m.text, ...(hasFiles(m) ? { attachments: m.attachments } : {}), ...(m.from ? { from: m.from } : {}), ...(m.fromAgent ? { byAgent: true as const } : {}), ...(m.byKestrel && !m.fromAgent ? { composed: true as const } : {}) }));

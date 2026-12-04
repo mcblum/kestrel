@@ -3,6 +3,8 @@
 // its marker in a column of its own and its wrapped lines aligned under its text. The marker is
 // characters of the text; the box keeps numbers in order as it is edited (list-renumber.ts). Pure.
 
+import { codeLines } from './code-spans.ts';
+
 export interface ListMarker {
   /** Everything before the item's text: leading spaces, the marker and the spaces after it. */
   length: number;
@@ -41,7 +43,6 @@ export interface DraftEdit {
   inserted: string;
 }
 
-const FENCE = /^ {0,3}(```|~~~)/;
 const LEADING_SPACES = /^ */;
 /** A task item's box after its marker ("- [ ] ", "- [x] "), as GitHub writes one. */
 const TASK_BOX = /^\[[ xX]\] /;
@@ -49,8 +50,7 @@ const EMPTY_TASK = '[ ] ';
 
 /** Whether the line that starts at `lineStart` is inside a code fence: a list there is just text. */
 function inFence(text: string, lineStart: number): boolean {
-  const before = text.slice(0, lineStart).split('\n');
-  return before.filter((line) => FENCE.test(line)).length % 2 === 1;
+  return codeLines(text.slice(0, lineStart)).at(-1)?.fence === 'body';
 }
 
 /** The marker of the item after this one: the same bullet, or the next number with the same punctuation. Null when the number cannot grow. */
@@ -69,7 +69,7 @@ function nextMarker(marker: ListMarker): string | null {
  * renumbered with the edit (list-renumber.ts, by draft-edit.ts), not here.
  */
 export function breakInList(text: string, caret: number): DraftEdit | null {
-  const lineStart = text.lastIndexOf('\n', caret - 1) + 1;
+  const lineStart = caret === 0 ? 0 : text.lastIndexOf('\n', caret - 1) + 1;
   const nextBreak = text.indexOf('\n', caret);
   const lineEnd = nextBreak === -1 ? text.length : nextBreak;
   const line = text.slice(lineStart, lineEnd);
@@ -77,8 +77,26 @@ export function breakInList(text: string, caret: number): DraftEdit | null {
   if (!marker || caret < lineStart + marker.length || inFence(text, lineStart)) return null;
   const task = TASK_BOX.exec(line.slice(marker.length));
   if (line.slice(marker.length + (task?.[0].length ?? 0)).trim() === '') return { start: lineStart, end: lineEnd, inserted: '' };
-  const next = nextMarker(marker);
-  if (next === null) return null;
+  const below = text.slice(lineEnd + 1).split('\n', 1)[0]!;
+  const child = listMarker(below);
   const nesting = LEADING_SPACES.exec(line)![0];
-  return { start: caret, end: caret, inserted: `\n${nesting}${next} ${task ? EMPTY_TASK : ''}` };
+  const childNesting = LEADING_SPACES.exec(below)![0];
+  const hasChild = Boolean(child && childNesting.length > nesting.length);
+  const next = hasChild && marker.ordered ? `1${marker.marker.slice(-1)}` : nextMarker(marker);
+  if (next === null) return null;
+  return { start: caret, end: caret, inserted: `\n${hasChild ? childNesting : nesting}${next} ${task ? EMPTY_TASK : ''}` };
+}
+
+/** The Markdown quote prefix, including its optional separating space. */
+export const quotePrefix = (line: string): string => /^ {0,3}>[ \t]?/.exec(line)?.[0] ?? '';
+
+/** Continue a quote on a line break, or leave it when its line is empty. */
+export function breakInQuote(text: string, start: number, end: number): DraftEdit | null {
+  const from = start === 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1;
+  const to = text.indexOf('\n', start);
+  const line = text.slice(from, to < 0 ? text.length : to);
+  const prefix = quotePrefix(line);
+  if (!prefix || start < from + prefix.length || inFence(text, from)) return null;
+  if (start === end && !line.slice(prefix.length).trim()) return { start: from, end: from + line.length, inserted: '' };
+  return { start, end, inserted: `\n${prefix.trimEnd()} ` };
 }

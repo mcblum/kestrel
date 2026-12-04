@@ -101,7 +101,7 @@ import { FINDING_IDS_MAX, findingTargetsProblem } from './shared/findings.ts';
 import { isReviewEndAction, REVIEW_END_ACTIONS } from './review-end.ts';
 import type { SessionRuntime } from './runtime.ts';
 import { Refused, type Workspace } from './workspace.ts';
-import { BadRequest, decodedSegment, optionalId, str } from './request-fields.ts';
+import { sourceText, BadRequest, decodedSegment, optionalId, str } from './request-fields.ts';
 import { scopeFiles, sessionRoutes, type SessionRoutes } from './session-routes.ts';
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -135,7 +135,7 @@ export function answersOf(value: unknown): Record<string, string> | undefined {
 /** A message's text, which may be empty when it carries files. */
 function messageText(value: unknown, field: string, hasFiles: boolean): string {
   if (hasFiles && (value === undefined || value === null || value === '')) return '';
-  return str(value, field, 20_000);
+  return sourceText(value, field, 20_000);
 }
 
 /**

@@ -15,7 +15,7 @@ export function StarterSurface() {
   const [busy, setBusy] = useState(false);
   const startBase = useStartBase();
   const start = async () => {
-    const prompt = text.trim();
+    const prompt = text.trim() ? text : '';
     if (!prompt || busy) return;
     setBusy(true);
     const where = await startBase.ask(projectId, null);

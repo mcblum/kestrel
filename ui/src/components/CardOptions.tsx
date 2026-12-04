@@ -1,3 +1,4 @@
+import { askDialog } from './askDialog.ts';
 // A card's own buttons, from its own option list: in the conversation (Decisions.tsx) and on a
 // Needs you row (AttentionRow.tsx), so both offer exactly what the agent offered.
 import type { InputCard } from '@kestrel/server/model';
@@ -8,9 +9,9 @@ import { ALWAYS_CHILDREN, INHERIT_CONFIRM } from '@kestrel/server/sandbox-inheri
  * (issue 74). The answer then says it was confirmed, which the server requires (sandbox-allow/store.ts): null when the
  * person said no.
  */
-function confirmation(optionId: string): CardConfirm | null {
+async function confirmation(optionId: string): Promise<CardConfirm | null> {
   if (optionId !== ALWAYS_CHILDREN) return {};
-  return window.confirm(INHERIT_CONFIRM) ? { confirmed: true } : null;
+  return (await askDialog(INHERIT_CONFIRM, 'Always allow')) ? { confirmed: true } : null;
 }
 
 /** What goes with a pick: `confirmed` when the person confirmed a choice that asks first. */
@@ -41,8 +42,8 @@ export function CardOptions({ card, onPick, variant = 'explicit', pendingId = nu
           className={o.id === primary ? 'primary' : o.role === 'deny' ? 'deny' : ''}
           disabled={waiting}
           aria-busy={o.id === pendingId || undefined}
-          onClick={() => {
-            const confirm = confirmation(o.id);
+          onClick={async () => {
+            const confirm = await confirmation(o.id);
             if (confirm) onPick(o.id, confirm);
           }}
         >

@@ -6,7 +6,7 @@
 // and a block with no lines of code keep their fence lines in view, drawn quietly, since there is
 // nothing else to show or to put the caret in. Offsets are character offsets into the text;
 // a caret position is "on" a line from the line's first character to just after its last. Pure.
-import { codeLines, fenceLanguage, type CodePiece } from './code-spans.ts';
+import { codeLines, FENCE_OPEN, fenceLanguage, type CodePiece } from './code-spans.ts';
 
 export interface FenceBlock {
   /** Offset of the opening fence line, and of the end of its text. */
@@ -26,7 +26,6 @@ export interface FenceBlock {
   lang: string | null;
 }
 
-const OPEN = /^ {0,3}(`{3,})/;
 export { fenceLanguage };
 
 /** Every fenced block of `text`, in order. */
@@ -51,7 +50,7 @@ export function fenceBlocks(text: string): FenceBlock[] {
         closeStart: closed ? start : null,
         closeEnd: closed ? end : text.length,
         bodyLines: open!.lines,
-        ticks: OPEN.exec(open!.line)![1]!,
+        ticks: FENCE_OPEN.exec(open!.line)![1]!,
         lang: fenceLanguage(open!.line),
       });
       open = null;

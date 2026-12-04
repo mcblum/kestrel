@@ -29,8 +29,8 @@ export interface CodeLine {
   pieces: CodePiece[];
 }
 
-const OPEN = /^ {0,3}(`{3,})([^`]*)$/;
-const CLOSE = /^ {0,3}(`{3,})\s*$/;
+export const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})([^`]*)$/;
+const CLOSE = /^ {0,3}(`{3,}|~{3,})\s*$/;
 
 /** A line outside fences, split into plain text and inline code. */
 export function inlinePieces(line: string): CodePiece[] {
@@ -59,20 +59,20 @@ export function inlinePieces(line: string): CodePiece[] {
 export function codeLines(text: string): CodeLine[] {
   const lines = text.split('\n');
   const out: CodeLine[] = [];
-  let fence = 0; // the opening run's length while inside a fence
+  let fence = ''; // the opening run's length while inside a fence
   lines.forEach((line, i) => {
     const last = i === lines.length - 1;
     if (fence) {
       const close = CLOSE.exec(line);
-      if (close && close[1]!.length >= fence) {
-        fence = 0;
+      if (close && close[1]![0] === fence[0] && close[1]!.length >= fence.length) {
+        fence = '';
         out.push({ text: line, fence: 'close', fenceEnd: true, pieces: [] });
       } else out.push({ text: line, fence: 'body', ...(last ? { fenceEnd: true } : {}), pieces: [] });
       return;
     }
-    const open = OPEN.exec(line);
+    const open = FENCE_OPEN.exec(line);
     if (open) {
-      fence = open[1]!.length;
+      fence = open[1]!;
       out.push({ text: line, fence: 'open', ...(last ? { fenceEnd: true } : {}), pieces: [] });
       return;
     }
@@ -88,7 +88,7 @@ const LANG = /^[\w+#.-]{1,24}$/;
 
 /** The language named on a fence's opening line when it reads as one ("ts", "c++", "objective-c"), lower case; else null. The box's label and the sent message's agree. */
 export function fenceLanguage(line: string): string | null {
-  const name = OPEN.exec(line)?.[2]!.trim().split(/\s+/)[0] ?? '';
+  const name = FENCE_OPEN.exec(line)?.[2]!.trim().split(/\s+/)[0] ?? '';
   return LANG.test(name) ? name.toLowerCase() : null;
 }
 const fenceLang = fenceLanguage;

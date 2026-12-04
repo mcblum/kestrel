@@ -1,3 +1,4 @@
+import { askDialog } from './components/askDialog.ts';
 // Kestrel Connect outside React. Its state is the store's `connect` slice (this module owns the
 // writes), filled from the server's `connect-state` push and from the answer to each action; the
 // server holds the one copy (server/src/connect/link/connect.ts). Registered on import.
@@ -139,7 +140,7 @@ export const connectActions = {
   },
   /** Ends a device's access at once, removes it from the account and changes the account key. It cannot be undone, so it asks first. True when it was removed. */
   removeDevice: async (id: string, name: string): Promise<boolean> => {
-    if (!window.confirm(`Remove ${name} from your Kestrel Connect account? It can no longer reach this computer, and your account key and recovery key are replaced so it cannot read what is held from now on. To use it again, let it in again.`)) return false;
+    if (!(await askDialog(`Remove ${name} from your Kestrel Connect account? It can no longer reach this computer, and your account key and recovery key are replaced so it cannot read what is held from now on. To use it again, let it in again.`, 'Remove device'))) return false;
     const view = await act(() => requestView(`${CONNECT_PATH}/devices/${encodeURIComponent(id)}`, { method: 'DELETE' }));
     if (!view) return false;
     put(view);

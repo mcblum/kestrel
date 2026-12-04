@@ -68,7 +68,7 @@ export function NewSessionTab({ tab }: { tab: Extract<Tab, { kind: 'new' }> }) {
     input.current?.focus();
   });
   const start = async () => {
-    const prompt = text.trim();
+    const prompt = text.trim() ? text : '';
     const refs = files.refs();
     if ((!prompt && !refs) || busy || files.blocked) return;
     setBusy(true);

@@ -21,7 +21,7 @@ for (const platform of ['win32', 'linux']) {
     assert.ok(roles(template[0]).includes('quit'));
     const help = template.at(-1);
     assert.ok(help.submenu.some((item) => item.label === 'Check for Updates…'));
-    assert.ok(roles(help).includes('about'));
+    assert.ok(help.submenu.some(item => item.label === 'About Kestrel'));
     // Services, Hide and Unhide exist on a Mac only.
     const everyRole = template.flatMap((menu) => (Array.isArray(menu.submenu) ? roles(menu) : []));
     for (const macOnly of ['services', 'hide', 'hideOthers', 'unhide']) assert.ok(!everyRole.includes(macOnly), macOnly);

@@ -1,3 +1,4 @@
+import { askDialog } from '../components/askDialog.ts';
 import { FollowupCount } from '../followups/FollowupCount.tsx';
 import { opener } from '../route.ts';
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
@@ -121,7 +122,7 @@ function BearingsMenu({ hasMoments, reading, yesterday }: {
         toasts.show('No eligible saved moments to regroup');
         return;
       }
-      if (window.confirm(`Rewrite summaries for ${plural(count.moments, 'moment')} from ${plural(count.sessions, 'session')} across all dates? Allow at least ${plural(count.asks, 'model ask')} on your plan. Long moments or retries can use more.`)) await bearingsActions.regenerate();
+      if (await askDialog(`Rewrite summaries for ${plural(count.moments, 'moment')} from ${plural(count.sessions, 'session')} across all dates? Allow at least ${plural(count.asks, 'model ask')} on your plan. Long moments or retries can use more.`, 'Rewrite summaries')) await bearingsActions.regenerate();
     } finally {
       setRequesting(false);
     }

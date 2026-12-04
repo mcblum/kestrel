@@ -68,6 +68,16 @@ contextBridge.exposeInMainWorld('kestrelShell', {
     ipcRenderer.on('kestrel:notification-click', handler);
     return () => ipcRenderer.removeListener('kestrel:notification-click', handler);
   },
+  onMessageDialog(show, close) {
+    const open = (_event, id, options) => show(id, options, answer => ipcRenderer.send('kestrel:dialog-reply', id, answer));
+    const dismiss = (_event, id) => close(id);
+    ipcRenderer.on('kestrel:show-dialog', open);
+    ipcRenderer.on('kestrel:close-dialog', dismiss);
+    return () => {
+      ipcRenderer.removeListener('kestrel:show-dialog', open);
+      ipcRenderer.removeListener('kestrel:close-dialog', dismiss);
+    };
+  },
   onCommand(listener) {
     const handler = (_event, command) => listener(command);
     ipcRenderer.on('kestrel:command', handler);

@@ -115,9 +115,9 @@ function carriedChange(asked: Partial<SessionSettings>, session: Pick<Session, '
 export async function reply(host: TurnHost, sessionId: string, text: string, asked: Partial<SessionSettings>, opts: ReplyOptions): Promise<'sent' | 'delivered' | 'queued'> {
   const typedByUser = !opts.notice && !opts.fromAgent;
   if (typedByUser) host.delegation.onUserMessage(sessionId);
-  const trimmed = text.trim();
-  if (!trimmed && !opts.draft?.ids.length) throw new Refused('Write a message first.');
-  if (!host.records.has(sessionId) && (await chatReply(host, sessionId, trimmed, asked, opts, typedByUser))) return 'sent';
+  const message = typedByUser && text.trim() ? text : text.trim();
+  if (!message && !opts.draft?.ids.length) throw new Refused('Write a message first.');
+  if (!host.records.has(sessionId) && (await chatReply(host, sessionId, message, asked, opts, typedByUser))) return 'sent';
   const { session, rec, carried } = await liveSession(host, sessionId, typedByUser);
   const change = carried ? carriedChange(asked, session) : asked;
   // A model, effort or fast mode the user changes here is theirs: Kestrel does not move the session off it.
@@ -134,17 +134,17 @@ export async function reply(host: TurnHost, sessionId: string, text: string, ask
       const requested = definedChange(change);
       const changesSettings = !sameSettings({ ...rec.settings, ...requested }, rec.settings)
         || !sameSettings({ ...nextSettings, ...requested }, nextSettings);
-      return sendDuringTurn(host.midTurn, sessionId, rec, { text: trimmed, change, changesSettings, attachments, byKestrel: opts.autopilot || opts.composed });
+      return sendDuringTurn(host.midTurn, sessionId, rec, { text: message, change, changesSettings, attachments, byKestrel: opts.autopilot || opts.composed });
     }
-    host.setQueue(sessionId, rec, enqueue(rec.queue, { id: `queued-${randomUUID()}`, text: trimmed, change, attachments, fromAgent: true, ...(opts.from ? { from: opts.from } : {}) }));
+    host.setQueue(sessionId, rec, enqueue(rec.queue, { id: `queued-${randomUUID()}`, text: message, change, attachments, fromAgent: true, ...(opts.from ? { from: opts.from } : {}) }));
     return 'queued';
   }
   if (opts.notice) {
     if (opts.inbox && rec.inbox.length === 0) return 'sent';
-    await sendTurn(host, session, rec, [{ text: trimmed }], {}, opts.inbox ? 'inbox' : true);
+    await sendTurn(host, session, rec, [{ text: message }], {}, opts.inbox ? 'inbox' : true);
     return 'sent';
   }
-  const all = takeAll(rec.queue, { text: trimmed, change, attachments: host.attachments.claim(sessionId, opts.draft), fromAgent: opts.fromAgent, from: opts.from, byKestrel: opts.autopilot || opts.composed });
+  const all = takeAll(rec.queue, { text: message, change, attachments: host.attachments.claim(sessionId, opts.draft), fromAgent: opts.fromAgent, from: opts.from, byKestrel: opts.autopilot || opts.composed });
   await sendTurn(host, session, rec, all.parts, all.change, false, all.byUser && !opts.relay);
   host.setQueue(sessionId, rec, all.queue);
   return 'sent';

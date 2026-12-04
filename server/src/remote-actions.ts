@@ -239,7 +239,7 @@ async function reply(machine: Machine, sessionId: string, body: Body, deps: Remo
   if (!checked.ok) return { status: 400, body: { error: checked.reason } };
   const files = await sendFiles(machine, body, deps, true);
   if (!files.ok) return files.answer;
-  const text = typeof body.text === 'string' ? body.text.trim() : '';
+  const text = typeof body.text === 'string' && body.text.trim() ? body.text : '';
   const went = await asked(machine, 'session.reply', { sessionId, text, ...(files.attached ?? {}), ...change }, deps);
   if (!went.ok) return went.answer;
   const refs = draftRefs(body);

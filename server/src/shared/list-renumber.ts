@@ -96,54 +96,139 @@ export function renumberEdits(text: string, from: number, to: number): DraftEdit
     .sort((a, b) => a.start - b.start);
 }
 
-/** The new text of `lines` after nesting (or un-nesting) the list items among them. */
-function nestedLines(lines: readonly string[], fenced: readonly boolean[], outdent: boolean): string[] {
-  return lines.map((line, i) => {
-    if (fenced[i] || !listMarker(line)) return line;
-    if (!outdent) return ' '.repeat(NEST_STEP) + line;
-    return line.slice(Math.min(NEST_STEP, leading(line)));
-  });
-}
 
-/** A numbered item nested under an item of the list it was in starts a list of its own, at 1. */
-function restartNested(lines: readonly string[], moved: readonly string[], before: string | undefined): string[] {
-  return moved.map((line, i) => {
-    const marker = listMarker(line);
-    const above = i > 0 ? moved[i - 1] : before;
-    if (line === lines[i] || !marker?.ordered || above === undefined || !listMarker(above) || leading(above) >= leading(line)) return line;
-    const indent = leading(line);
-    return `${line.slice(0, indent)}1${marker.marker.slice(-1)}${line.slice(indent + marker.marker.length)}`;
-  });
-}
-
-/** What Tab (or Shift Tab) does: a replacement of the lines the selection covers, and the selection after it. */
+/** A structural list edit, with the selection following the original rows. */
 export interface NestChange {
   edit: DraftEdit;
   start: number;
   end: number;
 }
 
-/**
- * Tab on the lines of the selection (`start`..`end`) that are list items: each moves in by two
- * spaces, or out by up to two with `outdent`, and the selection moves with its text. A numbered
- * item that becomes the first of a nested list starts it at 1. Null when no line of the selection
- * is a list item (Tab then leaves the box, as it does anywhere else).
- */
-export function nestItems(text: string, start: number, end: number, outdent: boolean): NestChange | null {
-  const all = codeLines(text);
-  const first = lineAt(text, start);
-  const last = lineAt(text, end);
-  const lines = all.slice(first, last + 1).map((l) => l.text);
-  const fenced = all.slice(first, last + 1).map((l) => Boolean(l.fence));
-  if (!lines.some((line, i) => !fenced[i] && listMarker(line))) return null;
-  const moved = nestedLines(lines, fenced, outdent);
-  const next = outdent ? moved : restartNested(lines, moved, first > 0 ? all[first - 1]!.text : undefined);
-  const from = all.slice(0, first).reduce((n, l) => n + l.text.length + 1, 0);
-  const startOf = (rows: readonly string[], k: number) => from + rows.slice(0, k).reduce((n, l) => n + l.length + 1, 0);
-  /** An offset on line `line` keeps its place in that line's text. */
-  const follow = (offset: number, line: number): number => {
-    const k = line - first;
-    return startOf(next, k) + Math.max(0, offset - startOf(lines, k) + next[k]!.length - lines[k]!.length);
+export function nestItems(text: string, start: number, end: number, action: boolean | 'up' | 'down' | 'remove'): NestChange | null {
+  const rows = codeLines(text).map(line => {
+    const marker = line.fence ? null : listMarker(line.text);
+    return { text: line.text, marker, depth: !line.fence && line.text.trim() && (marker || leading(line.text)) ? leading(line.text) : -1 };
+  });
+  // A blank separator belongs to the deeper content following it in a loose list.
+  for (let i = rows.length - 2; i >= 0; i--) {
+    if (!rows[i]!.text.trim()) rows[i]!.depth = rows[i + 1]!.depth;
+  }
+  const original = rows.map(row => row.text);
+  const startRow = lineAt(text, start);
+  const endRow = lineAt(text, end);
+  const offset = (lines: readonly string[], index: number) => lines.slice(0, index).reduce((sum, line) => sum + line.length + 1, 0);
+  const branchEnd = (index: number) => {
+    let stop = index + 1;
+    while (stop < rows.length && rows[stop]!.depth > rows[index]!.depth) stop++;
+    return stop;
   };
-  return { edit: { start: from, end: from + lines.join('\n').length, inserted: next.join('\n') }, start: follow(start, first), end: follow(end, last) };
+  const roots = [];
+  for (let index = startRow; index <= endRow;) {
+    if (!rows[index]!.marker) { index++; continue; }
+    roots.push(rows[index]!);
+    index = branchEnd(index);
+  }
+  if (!roots.length) return null;
+  const endpoints = [rows[startRow]!, rows[endRow]!];
+  let removedCaret: number | undefined;
+  const shift = (index: number, count: number, delta: number) => {
+    for (const row of rows.slice(index, index + count)) {
+      if (row.text.trim()) row.text = delta > 0 ? ' '.repeat(delta) + row.text : row.text.slice(-delta);
+      row.depth += delta;
+    }
+  };
+  if (action === 'remove') {
+    const row = rows[startRow]!;
+    const stop = branchEnd(startRow);
+    if (rows.length === 1) return null;
+    if (stop > startRow + 1) shift(startRow + 1, stop - startRow - 1, row.depth - rows[startRow + 1]!.depth);
+    rows.splice(startRow, 1);
+    removedCaret = startRow ? offset(original, startRow) - 1 : (rows[0]!.marker?.length ?? 0);
+    if (!startRow && rows[0]!.marker) removedCaret += rows[0]!.text.length - original[1]!.length;
+  } else if (typeof action !== 'boolean') {
+    if (roots.length !== 1 || startRow !== endRow) return null;
+    const stop = branchEnd(startRow);
+    let target = action === 'up' ? startRow - 1 : stop;
+    if (action === 'up') while (target >= 0 && rows[target]!.depth > roots[0]!.depth) target--;
+    if (rows[target]?.marker && rows[target]!.depth === roots[0]!.depth) {
+      const firstSibling = Math.min(target, startRow);
+      const run = orderedRuns(text).find(items => items[0]!.line === firstSibling && items.some(item => item.line === Math.max(target, startRow)));
+      const destination = action === 'up' ? target : branchEnd(target) - (stop - startRow);
+      rows.splice(destination, 0, ...rows.splice(startRow, stop - startRow));
+      const movedFirst = rows[firstSibling]!;
+      if (run && movedFirst.marker) {
+        const { depth, text: line, marker } = movedFirst;
+        movedFirst.text = line.slice(0, depth) + run[0]!.marker + line.slice(depth + marker.marker.length);
+      }
+    }
+  } else if (action) {
+    const runs = orderedRuns(text).map(run => ({
+      first: run[0]!.marker, depth: rows[run[0]!.line]!.depth, members: run.map(item => rows[item.line]!),
+    }));
+    for (const row of roots.reverse()) {
+      if (!row.depth) continue;
+      const index = rows.indexOf(row);
+      let parent = index - 1;
+      while (parent >= 0 && rows[parent]!.depth >= row.depth) parent--;
+      const parentDepth = Math.max(0, rows[parent]?.depth ?? 0);
+      const stop = branchEnd(index);
+      let boundary = stop;
+      while (boundary < rows.length && rows[boundary]!.depth >= row.depth) boundary++;
+      shift(index, stop - index, parentDepth - row.depth);
+      rows.splice(boundary - (stop - index), 0, ...rows.splice(index, stop - index));
+    }
+    for (const run of runs) {
+      if (run.members[0]!.depth === run.depth) continue;
+      const firstRemaining = run.members.find(row => row.depth === run.depth);
+      if (firstRemaining) firstRemaining.text = firstRemaining.text.replace(/^( *)\d+[.)]/, (_, indent: string) => indent + run.first);
+    }
+  } else {
+    // Consecutive selected siblings move under the same preceding item.
+    for (let r = 0; r < roots.length;) {
+      const row = roots[r]!;
+      const index = rows.indexOf(row);
+      let stop = branchEnd(index);
+      r++;
+      while (roots[r] && rows[stop] === roots[r] && roots[r]!.depth === row.depth) {
+        stop = branchEnd(stop);
+        r++;
+      }
+      let previous = index - 1;
+      while (previous >= 0 && !rows[previous]!.text.trim()) previous--;
+      let parent = previous;
+      while (parent >= 0 && (rows[parent]!.depth > row.depth || !rows[parent]!.text.trim())) parent--;
+      const above = rows[parent];
+      if (!above?.marker || above.depth !== row.depth) continue;
+      const depth = rows[parent + 1]!.depth > row.depth
+        ? rows[parent + 1]!.depth
+        : row.depth + Math.max(NEST_STEP, above.marker.length - above.marker.indent);
+      const opensList = parent === previous;
+      shift(index, stop - index, depth - row.depth);
+      if (opensList && row.marker?.ordered) {
+        row.text = row.text.replace(/^( *)\d+([.)])/, (_match, indent: string, punctuation: string) => `${indent}1${punctuation}`);
+      }
+    }
+  }
+  const next = rows.map(row => row.text);
+  // Compare whole lines including their separators, so removing the final row also removes its break.
+  let first = 0;
+  while (first < next.length && original[first] === next[first]) first++;
+  let tail = 0;
+  while (tail < next.length - first && original[original.length - 1 - tail] === next[next.length - 1 - tail]) tail++;
+  const follow = (row: typeof rows[number], index: number, at: number) =>
+    offset(next, rows.indexOf(row)) + Math.max(0, at - offset(original, index) + row.text.length - original[index]!.length);
+  const a = removedCaret ?? follow(endpoints[0]!, startRow, start);
+  const b = removedCaret ?? follow(endpoints[1]!, endRow, end);
+  if (first === original.length) return { edit: { start, end: start, inserted: '' }, start: a, end: b };
+  const hasTail = tail > 0;
+  const from = Math.min(text.length, offset(original, first));
+  const to = hasTail ? offset(original, original.length - tail) : text.length;
+  const replacement = next.slice(first, next.length - tail);
+  if (!hasTail && !replacement.length && first > 0) {
+    return { edit: { start: from - 1, end: to, inserted: '' }, start: a, end: b };
+  }
+  return {
+    edit: { start: from, end: to, inserted: replacement.join('\n') + (hasTail && replacement.length ? '\n' : '') },
+    start: Math.min(a, b), end: Math.max(a, b),
+  };
 }

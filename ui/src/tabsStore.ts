@@ -1,3 +1,4 @@
+import { askDialog } from './components/askDialog.ts';
 // Open tabs and the composer's last choices. The server keeps them (not localStorage), so the
 // Electron window and a browser tab agree. Everything pure lives in @kestrel/server/tabs.
 import { WorkspaceViews } from './workspaceViews.ts';
@@ -315,11 +316,11 @@ export const tabActions = {
     const i = tabs.findIndex((t) => t.id === activeId);
     guardLeave(() => apply(activate(tabsView().state, tabs[(i + delta + tabs.length) % tabs.length]!.id)));
   },
-  close(id: string, confirmDiscard = true): void {
+  async close(id: string, confirmDiscard = true): Promise<void> {
     const tab = tabsView().state.tabs.find((t) => t.id === id);
     if (!tab || isLastOverview(tabsView().state)) return;
     // An unsent tab is discarded silently unless it has text.
-    if (tab.kind === 'new' && confirmDiscard && drafts.get(`tab:${id}`).trim() && !window.confirm('Discard the message you have not sent?')) return;
+    if (tab.kind === 'new' && confirmDiscard && drafts.get(`tab:${id}`).trim() && !(await askDialog('Discard the message you have not sent?', 'Discard message'))) return;
     const shut = () => {
       if (tab.kind === 'new') drafts.set(`tab:${id}`, '');
       apply(closeTab(tabsView().state, id));

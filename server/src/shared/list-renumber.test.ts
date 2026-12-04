@@ -65,11 +65,12 @@ describe('Tab on list items', () => {
   });
 
   it('a numbered item nested under the item above starts its own list at 1', () => {
-    expect(tab('1. a\n2. b[]')).toBe('1. a\n  1. b[]');
+    expect(tab('1. a\n2. b[]')).toBe('1. a\n   1. b[]');
   });
 
   it('moves every item of a selection, and Shift Tab moves them back', () => {
-    expect(tab('[- a\n- b]')).toBe('  [- a\n  - b]');
+    expect(tab('[- a\n- b]')).toBe('[- a\n- b]');
+    expect(tab('- parent\n[- a\n- b]')).toBe('- parent\n  [- a\n  - b]');
     expect(tab('  - a\n  - [b]', true)).toBe('  - a\n- [b]');
     expect(tab('- [a]', true)).toBe('- [a]');
   });

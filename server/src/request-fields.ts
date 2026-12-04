@@ -7,9 +7,14 @@ export class BadRequest extends Error {}
 
 /** A required, non-blank text field of at most `max` characters, trimmed. */
 export function str(value: unknown, field: string, max = 400): string {
+  return sourceText(value, field, max).trim();
+}
+
+/** Validate a message without stripping Markdown indentation or line breaks. */
+export function sourceText(value: unknown, field: string, max: number): string {
   if (typeof value !== 'string' || !value.trim()) throw new BadRequest(`${field} is required`);
   if (value.length > max) throw new BadRequest(`${field} is too long`);
-  return value.trim();
+  return value;
 }
 
 /** An id, or null when it is left out. */

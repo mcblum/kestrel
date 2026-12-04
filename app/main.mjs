@@ -7,6 +7,8 @@
 // Dev: KESTREL_UI_URL points at the Vite dev server (`pnpm dev:app` sets it).
 // Otherwise the built UI is served from the app's own app://kestrel origin (paths.mjs says where
 // it is: ui/dist in a checkout, inside the app archive when packaged).
+import { rendererDialog } from './renderer-dialog.mjs';
+import { standaloneDialog } from './shell-dialog.mjs';
 import { vaultKey } from './vault-key.mjs';
 import { app, BrowserWindow, Menu, Notification, dialog, ipcMain, nativeTheme, net, powerMonitor, protocol, session, shell, webContents } from 'electron';
 import { randomBytes } from 'node:crypto';
@@ -73,16 +75,18 @@ if (!isPackaged && platform !== 'windows') {
 
 /** The guard's dialog, in front of the window. With a time limit it closes itself, as if unanswered. */
 async function showQuitDialog(options, { timeoutMs }) {
-  if (win) showWindow();
-  const controller = timeoutMs ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
-  try {
-    const shown = { ...options, ...(controller ? { signal: controller.signal } : {}) };
-    const { response } = await (win ? dialog.showMessageBox(win, shown) : dialog.showMessageBox(shown));
-    return controller?.signal.aborted ? { timedOut: true } : { response };
-  } finally {
-    if (timer) clearTimeout(timer);
+  const signal = timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined;
+  const response = await showShellMessage(options, signal);
+  return signal?.aborted ? { timedOut: true } : { response };
+}
+
+async function showShellMessage(options, signal) {
+  if (win && !win.isDestroyed() && !win.webContents.isCrashed()) {
+    showWindow();
+    const response = await rendererDialog(win, options, signal);
+    if (response !== null) return response;
   }
+  return signal?.aborted ? 0 : standaloneDialog(options, signal);
 }
 
 /** Ends the app once the guard agrees: stops the server (and its agents), then exits. */
@@ -348,10 +352,24 @@ function createWindow() {
   win.webContents.on('did-finish-load', sendFullScreen);
   // The page holds settings the user changed and did not save (ui/src/unsaved.ts): it refuses to
   // unload, and the choice is theirs. Without this the window would simply not close.
-  win.webContents.on('will-prevent-unload', (event) => {
-    const leave = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Keep editing', 'Discard changes'], defaultId: 0, cancelId: 0, message: 'You have settings changes that are not saved.', detail: 'If you leave now, those changes are lost.' }) === 1;
-    if (leave) event.preventDefault();
-    else quitApproved = false; // the window stays, so the quit it was closing for did not happen
+  let discardApproved = false;
+  let askingDiscard = false;
+  win.webContents.on('will-prevent-unload', event => {
+    if (discardApproved) {
+      discardApproved = false;
+      event.preventDefault();
+      return;
+    }
+    if (askingDiscard) return;
+    askingDiscard = true;
+    const closing = quitApproved;
+    void showShellMessage({ message: 'Discard unsaved settings?', detail: 'If you leave now, your changes are lost.', buttons: ['Keep editing', 'Discard changes'] }).then(answer => {
+      askingDiscard = false;
+      if (answer !== 1) { quitApproved = false; return; }
+      discardApproved = true;
+      if (closing) win?.close();
+      else win?.webContents.reload();
+    });
   });
   // Closing the one window quits Kestrel (window-all-closed), so it asks the quit guard first.
   win.on('close', (event) => {
@@ -391,11 +409,6 @@ async function capture(path) {
   app.quit();
 }
 
-/** The About panel says which channel this copy is on: "Version 0.0.32-beta.1 (beta channel)". */
-function showChannelInAbout(channel) {
-  app.setAboutPanelOptions({ applicationVersion: app.getVersion(), version: channel.beta ? 'beta channel' : 'stable channel' });
-}
-
 /**
  * Before the updater restarts into the new version: the quit guard asks when sessions are working,
  * and on a yes the server (and the agents it runs) is stopped. False leaves everything running.
@@ -430,9 +443,9 @@ async function boot() {
   writeLog?.(`[kestrel] environment: ${shellEnv.source}\n`);
   server = await startServer({ port: launch.port, token: launch.token, origin, dataDir: process.env.KESTREL_DATA_DIR, baseEnv: shellEnv.env, writeLog, vaultKey: vaultKey() });
   // If the server dies while the app is open there is nothing useful left to show.
-  void server.exited.then((code) => {
+  void server.exited.then(async (code) => {
     if (quitting) return;
-    dialog.showErrorBox('Kestrel’s server stopped', `The server exited unexpectedly (code ${code}). Kestrel will quit.`);
+    await showShellMessage({ message: 'Kestrel’s server stopped', detail: `The server exited unexpectedly (code ${code}). Kestrel will quit.`, buttons: ['Close'] });
     app.exit(1);
   });
   ipcMain.on('kestrel:launch', (event) => {
@@ -443,7 +456,7 @@ async function boot() {
     event.returnValue = { name: app.getName(), version: app.getVersion(), packaged: isPackaged, updateChannel: updater?.channel() ?? null };
   });
   // The update's Restart asks the quit guard too: Install later leaves the download where it is.
-  updater = startUpdater({ send: (state) => win?.webContents.send('kestrel:update', state), beforeRestart: restartForUpdate, getWindow: () => win });
+  updater = startUpdater({ send: (state) => win?.webContents.send('kestrel:update', state), beforeRestart: restartForUpdate, showMessage: showShellMessage });
   // macOS and Linux tell the app the system is shutting down or logging out. On a Mac, before-quit
   // follows as well, and whichever asks first, the one dialog is shared with the system's time limit.
   if (platform !== 'windows') {
@@ -453,14 +466,12 @@ async function boot() {
       void endApp('system');
     });
   }
-  showChannelInAbout(updater.channel());
   // Settings → General → Get beta versions (app/update-channel.mjs keeps it). Answers the channel
   // now, or { error } with the reason it could not be saved.
   ipcMain.handle('kestrel:set-beta-updates', (event, beta) => {
     if (!win || event.sender !== win.webContents) return { error: 'Only Kestrel’s own window can change this.' };
     try {
       const channel = updater.setBeta(beta === true);
-      showChannelInAbout(channel);
       return channel;
     } catch (error) {
       return { error: `Could not save the choice: ${error instanceof Error ? error.message : String(error)}` };
@@ -498,7 +509,7 @@ async function boot() {
   });
   if (!devUrl) serveBuiltUi();
   guardBrowserSession();
-  const menuOptions = { devTools: Boolean(devUrl) || process.env.KESTREL_APP_DEVTOOLS === '1', checkForUpdates: () => void updater.checkNow() };
+  const menuOptions = { about: () => void showShellMessage({ message: app.name, detail: `Version ${app.getVersion()} · ${updater.channel().beta ? "Beta" : "Stable"} channel`, buttons: ["Close"] }), devTools: Boolean(devUrl) || process.env.KESTREL_APP_DEVTOOLS === '1', checkForUpdates: () => void updater.checkNow() };
   Menu.setApplicationMenu(buildMenu(sendCommand, menuOptions));
   // The user's own keys for Kestrel's commands: the menu is built again with them (ui/src/shortcuts.ts).
   ipcMain.on('kestrel:set-shortcuts', (event, accelerators) => {
@@ -541,8 +552,8 @@ async function boot() {
   createWindow();
 }
 
-app.whenReady().then(() => boot().catch((error) => {
-  dialog.showErrorBox('Kestrel could not start', String(error?.message ?? error));
+app.whenReady().then(() => boot().catch(async (error) => {
+  await showShellMessage({ message: 'Kestrel could not start', detail: String(error?.message ?? error), buttons: ['Close'] });
   app.exit(1);
 }));
 

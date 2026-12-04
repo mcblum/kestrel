@@ -4,11 +4,11 @@ import { afterTurn, EMPTY_QUEUE, enqueue, removeQueued, shouldFlush, takeAll, ty
 const two = (): SessionQueue => enqueue(enqueue(EMPTY_QUEUE, { id: 'a', text: 'first' }), { id: 'b', text: ' second\n' });
 
 describe('the message queue', () => {
-  it('keeps messages in the order written, trimmed, and ignores empty ones', () => {
+  it('keeps messages in the order written, preserving Markdown whitespace, and ignores empty ones', () => {
     const q = enqueue(two(), { id: 'c', text: '   ' });
     expect(q.items.map((m) => [m.id, m.text])).toEqual([
       ['a', 'first'],
-      ['b', 'second'],
+      ['b', ' second\n'],
     ]);
   });
 
@@ -50,9 +50,9 @@ describe('the message queue', () => {
 
   it('sends everything as one turn joined by a blank line, the message typed now last', () => {
     const { text, queue } = takeAll(two(), { text: 'third' });
-    expect(text).toBe('first\n\nsecond\n\nthird');
+    expect(text).toBe('first\n\n second\n\n\nthird');
     expect(queue).toEqual(EMPTY_QUEUE);
-    expect(takeAll(two()).text).toBe('first\n\nsecond');
+    expect(takeAll(two()).text).toBe('first\n\n second\n');
   });
 
   it('says whether the user wrote any of the turn, or all of it came from other sessions', () => {

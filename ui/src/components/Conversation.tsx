@@ -298,22 +298,22 @@ export function Composer({ draftKey, running, waiting, interrupted, inject, auto
   const files = useAttachments(draftKey, blocked);
   const empty = !text.trim() && !files.hasFiles;
   const send = async () => {
-    const trimmed = text.trim();
+    const message = text.trim() ? text : '';
     const refs = files.refs();
-    if ((!trimmed && !refs) || blocked || files.blocked) return;
+    if ((!message && !refs) || blocked || files.blocked) return;
     // Cleared at once, so what is typed while the message is on its way starts a new one (a quick
     // second message to queue must not carry the first). Put back if it did not go and the box is still empty.
     update('');
-    const went = await onSend(trimmed, refs);
+    const went = await onSend(message, refs);
     if (went) files.sent();
-    else if (!drafts.get(draftKey).trim()) update(trimmed);
+    else if (!drafts.get(draftKey).trim()) update(message);
   };
   // The typed text goes to a role's agent instead (Send to Design): put back if it did not go.
   const sendElsewhere = async (id: string) => {
-    const trimmed = text.trim();
-    if (!trimmed || !sendTo) return;
+    const message = text.trim() ? text : '';
+    if (!message || !sendTo) return;
     update('');
-    if (!(await sendTo.send(id, trimmed)) && !drafts.get(draftKey).trim()) update(trimmed);
+    if (!(await sendTo.send(id, message)) && !drafts.get(draftKey).trim()) update(message);
   };
   // Typing a slash command: the menu of what the agent offers (useSlashMenu.tsx).
   const slash = useSlashMenu(text, slashCommands, blocked, (next) => {

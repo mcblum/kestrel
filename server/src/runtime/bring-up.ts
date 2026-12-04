@@ -101,7 +101,7 @@ export type BringUpHost = Pick<
 export async function startSession(host: BringUpHost, req: StartRequest): Promise<Session> {
   const adapter = host.adapters[req.agent];
   if (!adapter) throw new Refused(`${AGENT_LABEL[req.agent]} is not available in Kestrel. Pick another agent.`);
-  const prompt = req.prompt.trim();
+  const prompt = req.prompt.trim() ? req.prompt : '';
   if (!prompt && !req.draft?.ids.length) throw new Refused('Describe the task first.');
   const state = await host.workspace.state();
   const project = req.projectId ? (state.projects.find((p) => p.id === req.projectId) ?? null) : null;

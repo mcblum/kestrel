@@ -1,3 +1,4 @@
+import { askDialog } from './components/askDialog.ts';
 import { buildTree, foldIdOf } from '@kestrel/server/tree';
 // Client state. One store (Zustand), read through selectors so a component re-renders only when the
 // slice it uses changes. The server is the source of truth: it pushes the whole derived
@@ -57,6 +58,7 @@ declare global {
       /** Where a dropped or chosen file is on disk (Electron's webUtils). Absent in older shells. */
       pathForFile?(file: File): string;
       reveal(path: string): Promise<void>;
+      onMessageDialog?(show: (id: string, options: import('./components/MessageDialog.tsx').MessageDialog, reply: (answer: number | 'shown') => void) => void, close: (id: string) => void): () => void;
       onCommand(listener: (command: string) => void): () => void;
       /** The keys the app menu gives Kestrel's commands, by command id, as menu accelerators ('' for none). Absent in older shells. */
       setShortcuts?(accelerators: Record<string, string>): void;
@@ -1146,7 +1148,7 @@ export const actions = {
         const failed = (error as { archiveScript?: { output: string } }).archiveScript;
         if (!failed) throw error;
         const output = failed.output ? `\n\nIts output ended:\n${failed.output}` : '';
-        if (!window.confirm(`${messageFor(error)}${output}\n\nArchive the session anyway, without running the script?`)) return false;
+        if (!(await askDialog(`${messageFor(error)}${output}\n\nArchive the session anyway, without running the script?`, 'Archive anyway'))) return false;
         await send(true);
       }
       return true;
@@ -1156,9 +1158,9 @@ export const actions = {
     });
   },
   /** Delete a session for good, after asking. Its worktree folder goes too, and its branch when nothing is lost with it. */
-  deleteSession(session: { id: string; title: string; worktreePath: string | null }): void {
+  async deleteSession(session: { id: string; title: string; worktreePath: string | null }): Promise<void> {
     const worktree = session.worktreePath ? `\n\nIts worktree folder is removed too, with anything in it that was never committed. Its branch is deleted only if its commits are already in the main checkout's branch; otherwise it stays in the repository.` : '';
-    if (window.confirm(`Delete “${session.title}” for good? Its conversation cannot be brought back.${worktree}`)) void act(() => call(`/api/sessions/${encodeURIComponent(session.id)}`, { method: 'DELETE' }));
+    if (await askDialog(`Delete “${session.title}” for good? Its conversation cannot be brought back.${worktree}`, 'Delete session')) void act(() => call(`/api/sessions/${encodeURIComponent(session.id)}`, { method: 'DELETE' }));
   },
   /** Show a folder in Finder; in a browser, where there is none, copy its path. */
   async reveal(path: string): Promise<void> {
@@ -1262,19 +1264,19 @@ export const actions = {
   /** Delete a workstream and its sessions for good, after asking: nothing of it can be brought back. */
   async deleteWorkstreamAndSessions(workstream: { id: string; name: string; sessionIds: readonly string[] }): Promise<void> {
     const n = workstream.sessionIds.length;
-    if (!window.confirm(`Delete the workstream “${workstream.name}” and its ${counted(n, 'session')} for good? Their conversations cannot be brought back. Each session's worktree folder is removed too, with anything in it that was never committed; a branch is deleted only if its commits are already in the main checkout's branch.`)) return;
+    if (!(await askDialog(`Delete the workstream “${workstream.name}” and its ${counted(n, 'session')} for good? Their conversations cannot be brought back. Each session's worktree folder is removed too, with anything in it that was never committed; a branch is deleted only if its commits are already in the main checkout's branch.`, 'Delete workstream and sessions'))) return;
     // The grouping first, so it is not left half-emptied when a session cannot be deleted.
     if (!(await act(() => call(`/api/workstreams/${encodeURIComponent(workstream.id)}`, { method: 'DELETE' }).then(() => true)))) return;
     for (const sessionId of workstream.sessionIds) await act(() => call(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' }));
   },
   /** Delete a workstream, after asking. Its sessions stay where they are: only the grouping goes. */
-  deleteWorkstream(workstream: { id: string; name: string; sessionIds: readonly string[] }): void {
+  async deleteWorkstream(workstream: { id: string; name: string; sessionIds: readonly string[] }): Promise<void> {
     const n = workstream.sessionIds.length;
-    if (window.confirm(`Delete the workstream “${workstream.name}”? Its ${n} session${n === 1 ? '' : 's'} stay where they are; only the grouping goes.`)) void act(() => call(`/api/workstreams/${encodeURIComponent(workstream.id)}`, { method: 'DELETE' }));
+    if (await askDialog(`Delete the workstream “${workstream.name}”? Its ${n} session${n === 1 ? '' : 's'} stay where they are; only the grouping goes.`, 'Delete workstream')) void act(() => call(`/api/workstreams/${encodeURIComponent(workstream.id)}`, { method: 'DELETE' }));
   },
   /** Delete a folder; its sessions stay, ungrouped. Asks first when it holds sessions. */
-  deleteFolder(group: Group, sessionCount: number): void {
-    if (window.confirm(sessionCount === 0 ? `Delete the group “${group.name}”?` : `Delete the group “${group.name}”? Its ${sessionCount} session${sessionCount === 1 ? '' : 's'} stay in the list, ungrouped.`)) void actions.deleteGroup(group.id);
+  async deleteFolder(group: Group, sessionCount: number): Promise<void> {
+    if (await askDialog(sessionCount === 0 ? `Delete the group “${group.name}”?` : `Delete the group “${group.name}”? Its ${sessionCount} session${sessionCount === 1 ? '' : 's'} stay in the list, ungrouped.`, 'Delete group')) void actions.deleteGroup(group.id);
   },
 };
 

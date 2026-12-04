@@ -1,3 +1,4 @@
+import { askDialog } from './components/askDialog.ts';
 // Things the user can do from a shortcut, a menu, or the Electron app menu. One place, so the
 // page and the native menu can never disagree.
 import { tagRenameKey } from './labels.ts';
@@ -276,7 +277,7 @@ export async function runMenuAction(action: MenuAction, newTab = false): Promise
     case 'remove-project':
       {
         const project = appStore.get().workspace?.projects.find((p) => p.id === action.projectId);
-        if (project && window.confirm(`Remove “${project.name}” from Kestrel? The folder on disk is not touched.`)) await actions.removeProject(action.projectId);
+        if (project && (await askDialog(`Remove “${project.name}” from Kestrel? The folder on disk is not touched.`, 'Remove project'))) await actions.removeProject(action.projectId);
       }
       return;
     case 'rename-folder':

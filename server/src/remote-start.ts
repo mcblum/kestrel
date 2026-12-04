@@ -125,7 +125,7 @@ export async function remoteStartRoute(body: Body, machine: Machine, deps: Remot
   const theirs = has !== undefined ? has : clone?.id;
   if (theirs === undefined) return refused(409, doesNotHave(machine.name, project!.name));
 
-  const text = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+  const text = typeof body.prompt === 'string' && body.prompt.trim() ? body.prompt : '';
   const startId = startIdOf(body);
   const head = await provisionalHead(machine, project ?? null, theirs, body, text, deps);
   // Listed at once under the id that computer will make it with: the row and the page are there before it answers.

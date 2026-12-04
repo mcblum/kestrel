@@ -22,7 +22,7 @@
 // every time: no copy is ever downgraded, so turning betas off keeps the beta that is installed
 // until a release newer than it ships. (allowPrerelease is the GitHub provider's alone, unused.)
 // The choice is kept by the shell (update-channel.mjs), so it is known before the server starts.
-import { app, dialog, net } from 'electron';
+import { app, net } from 'electron';
 import electronUpdater from 'electron-updater';
 import { FEED_CHANNEL, feedFileName, feedToRead, versionInFeed } from './release-channel.mjs';
 import { channelFile, channelInfo, readSaved, saveChoice } from './update-channel.mjs';
@@ -61,7 +61,7 @@ const logger = {
  * yes, stops the server (and its agents) before the app quits into the new version, answering
  * whether to go ahead. Returns what the menu and IPC need.
  */
-export function startUpdater({ send, beforeRestart, getWindow }) {
+export function startUpdater({ send, beforeRestart, showMessage }) {
   /** @type {UpdateState} */
   let state = { status: 'idle' };
   const support = updateSupport({ platform: process.platform, packaged: app.isPackaged, env: process.env });
@@ -128,9 +128,8 @@ export function startUpdater({ send, beforeRestart, getWindow }) {
   }
 
   const tell = async (message, detail = '') => {
-    const win = getWindow();
     const options = { type: 'info', message, detail, buttons: ['OK'] };
-    await (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+    await showMessage(options);
   };
 
   return {

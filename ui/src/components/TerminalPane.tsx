@@ -1,3 +1,4 @@
+import { askDialog } from './askDialog.ts';
 // A scope's terminals (a session's, a project page's, a group page's): a strip of tabs (or, past a
 // few, one menu: TerminalStrip.tsx), one shell each, like a terminal app's own tabs. Every tab keeps its xterm while the pane is mounted (only
 // the chosen one shows), and the shells keep running on the server when the pane closes, so coming
@@ -74,8 +75,8 @@ export function TerminalPane({ scopeKey: sessionId, note, visible }: { scopeKey:
     if (error) starting.delete(sessionId);
   }, [error, sessionId]);
 
-  const close = (t: TerminalInfo) => {
-    if (t.busy && !window.confirm(`“${t.title}” is still running. Close this terminal and stop it?`)) return;
+  const close = async (t: TerminalInfo) => {
+    if (t.busy && !(await askDialog(`“${t.title}” is still running. Close this terminal and stop it?`, 'Close terminal'))) return;
     if (t.id === active) {
       const at = list.findIndex((x) => x.id === t.id);
       const next = list[at + 1] ?? list[at - 1];

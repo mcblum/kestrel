@@ -1,3 +1,4 @@
+import { askDialog } from './askDialog.ts';
 // Settings → Connections → Kestrel Connect (design doc kestrel-connect.md, section 9): signed in or
 // out, Sign in / Sign out, the one switch (off by default; it saves as it is changed) and the
 // link's state. Everything shown is the server's `ConnectView`, read from the store's `connect`
@@ -63,8 +64,8 @@ function Account({ view }: { view: ConnectView }) {
             {active?.nickname ?? account.email}
             {active?.nickname && <small>{account.email}</small>}
           </div>
-          <button type="button" className="secondary-button small" disabled={view.accountSwitching} onClick={() => {
-            if (window.confirm(`Sign out of ${account.email}? Your other saved accounts stay on this computer.`)) void connectActions.signOut();
+          <button type="button" className="secondary-button small" disabled={view.accountSwitching} onClick={async () => {
+            if (await askDialog(`Sign out of ${account.email}? Your other saved accounts stay on this computer.`, 'Sign out')) void connectActions.signOut();
           }}>
             <LogOut aria-hidden /> Sign out
           </button>

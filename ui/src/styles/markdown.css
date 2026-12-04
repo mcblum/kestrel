@@ -21,7 +21,7 @@
   min-width: 0;
 }
 .kestrel .prose :where(p, ul, ol, pre, table, blockquote) { margin: 0 0 1em; font-size: inherit; line-height: inherit; }
-.kestrel .prose :where(h1, h2, h3, h4, h5, h6) {
+.kestrel :is(.prose, .message-input, .user-text) :where(h1, h2, h3, h4, h5, h6) {
   margin: calc(var(--prose-size) * 1.5) 0 calc(var(--prose-size) * .55);
   font-family: inherit;
   font-weight: 600;
@@ -29,15 +29,17 @@
   letter-spacing: -.015em;
   color: var(--s-ink);
 }
-.kestrel .prose h1 { font-size: 1.43em; }
-.kestrel .prose h2 { font-size: 1.28em; }
-.kestrel .prose h3 { font-size: 1.12em; }
+.kestrel :is(.prose, .message-input, .user-text) h1 { font-size: 1.43em; }
+.kestrel :is(.prose, .message-input, .user-text) h2 { font-size: 1.28em; }
+.kestrel :is(.prose, .message-input, .user-text) h3 { font-size: 1.12em; }
 /* A title followed by a subtitle is one group, not two new sections. */
-.kestrel .prose :is(h1, h2, h3, h4, h5, h6) + :is(h1, h2, h3, h4, h5, h6) { margin-top: calc(var(--prose-size) * .65); }
-.kestrel .prose :where(h4, h5, h6) { font-size: 1em; letter-spacing: 0; }
-.kestrel .prose h5 { color: var(--s-muted); }
-.kestrel .prose h6 { color: var(--s-muted); font-weight: 500; }
-.kestrel .prose strong { font-weight: 600; }
+.kestrel :is(.prose, .message-input, .user-text) :is(h1, h2, h3, h4, h5, h6) + :is(h1, h2, h3, h4, h5, h6) { margin-top: calc(var(--prose-size) * .65); }
+.kestrel :is(.prose, .message-input, .user-text) :where(h4, h5, h6) { font-size: 1em; letter-spacing: 0; }
+.kestrel :is(.prose, .message-input, .user-text) h5 { color: var(--s-muted); }
+.kestrel :is(.prose, .message-input, .user-text) h6 { color: var(--s-muted); font-weight: 500; }
+.kestrel :is(.prose, .message-input, .user-text) strong { font-weight: 600; }
+.kestrel :is(.message-input, .user-text) :is(h1, h2, h3, h4, h5, h6) { margin: 0; }
+.kestrel :is(.message-input, .user-text) u { text-underline-offset: .15em; }
 /* Keep wrapped lines on the text axis. Tight lists stay tight; paragraphs within loose lists
    get a smaller rhythm, and a nested list belongs visually to its parent item. */
 .kestrel .prose :where(ul, ol) { padding-inline-start: 1.65em; list-style-position: outside; }

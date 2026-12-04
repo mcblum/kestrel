@@ -1454,7 +1454,7 @@ export class Delegation {
   /** A fix asked for (review-end.ts, finding-actions.ts) was sent to `authorId` as `text`: remembered when it had to wait in the queue. */
   fixSent(authorId: string, text: string, outcome: 'sent' | 'delivered' | 'queued'): void {
     if (outcome !== 'queued') return;
-    const item = this.rt.recordOf(authorId)?.queue.items.findLast((m) => !m.fromAgent && m.text === text.trim());
+    const item = this.rt.recordOf(authorId)?.queue.items.findLast((m) => !m.fromAgent && m.text === text);
     if (item) this.queuedFixes.set(authorId, new Set([...(this.queuedFixes.get(authorId) ?? []), item.id]));
   }
 
