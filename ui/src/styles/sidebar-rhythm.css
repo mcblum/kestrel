@@ -63,6 +63,10 @@
    give back the extra size, so the heading's height and the column the dots sit in do not move). */
 .kestrel .studio-sidebar .side-heading > .icon-button { width: 22px; height: 22px; margin: -5px -3px; border-radius: 5px; }
 .kestrel .studio-sidebar .side-heading > .icon-button svg { width: 14px; height: 14px; }
+/* With a switch after it (SESSIONS' "1 completed"), the + sits to the switch's left: the switch keeps the
+   heading's right edge, where WORKSTREAMS' is, and the two stay apart enough to be clicked separately. */
+.kestrel .studio-sidebar .side-heading > .icon-button:has(+ .heading-switch) { margin-left: auto; margin-right: 4px; }
+.kestrel .side-heading > .icon-button + .heading-switch { margin-left: 0; }
 .kestrel .studio-sidebar .side-heading > .icon-button:hover { background: var(--s-soft); color: var(--s-ink); }
 
 /* (Matt, 2026-11-22) A project's group starts its folder icon where the project's name starts, as a

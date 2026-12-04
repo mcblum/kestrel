@@ -15,12 +15,13 @@ export function Heading({ title, id, add, menuKind, end }: { title: string; id: 
         {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
         {title}
       </button>
-      {end}
+      {/* The + comes before the section's own switch, so the switch ends at the same right edge in every heading. */}
       {add && (
         <button className="icon-button" aria-label={add.label} title={add.label} {...actionClick((newTab) => add.action && void runMenuAction(add.action, newTab))}>
           <Plus />
         </button>
       )}
+      {end}
     </div>
   );
 }

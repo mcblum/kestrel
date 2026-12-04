@@ -210,6 +210,13 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel .tool-activity .activity-stopped { color: var(--s-muted); }
 .kestrel .tool-activity .activity-state { font-style: normal; opacity: .7; }
 .kestrel .decision-title { font-weight: 500; }
+/* An agent's question (QuestionText): Markdown, and a single line break stays a break, so a long one (a recommendation,
+   its options) is paragraphs and lists, not one block. Only its first paragraph carries the title's weight. */
+.kestrel .decision-question { overflow-wrap: anywhere; font-weight: 400; }
+.kestrel .decision-question p { white-space: pre-line; margin: 0 0 6px; }
+.kestrel .decision-question > p:first-child { font-weight: 500; }
+.kestrel .decision-question > :last-child { margin-bottom: 0; }
+.kestrel .decision-question ul, .kestrel .decision-question ol { margin: 0 0 6px; padding-left: 18px; }
 .kestrel .decision-detail { margin: 10px 0 0; padding: 10px; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; background: var(--s-bg); border: 1px solid var(--s-line); border-radius: 6px; font-size: 10.5px; line-height: 1.6; }
 .kestrel .decision-options button.deny { color: var(--s-ink); border-color: var(--s-line); }
 .kestrel .decision-options button:not(.deny):first-child { background: var(--s-accent); color: #fff; }

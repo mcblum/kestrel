@@ -59,6 +59,14 @@ function PlanCard({ card, sessionId, send, submission }: { card: InputCard; sess
   );
 }
 
+/**
+ * An agent's question, as it wrote it: Markdown (its bold, lists and code), with a single line break kept as a
+ * break. A short one reads as the card's title; a long one (a recommendation with its pros and cons) is paragraphs.
+ */
+function QuestionText({ text }: { text: string }) {
+  return <div className="decision-title decision-question prose"><Markdown text={text} /></div>;
+}
+
 /** A choice shown as a row: its label, what it means, and a mark when it is picked. */
 function ChoiceRow({ label, description, picked, disabled, onClick }: { label: string; description?: string; picked?: boolean; disabled: boolean; onClick: () => void }) {
   return (
@@ -79,7 +87,7 @@ function SingleQuestion({ card, question, send, submission }: { card: InputCard;
   return (
     <div className="decision-box" role="group" aria-label={card.title} data-pending-card>
       <strong>{question.header || 'Your call'}</strong>
-      <p className="decision-title">{question.question}</p>
+      <QuestionText text={question.question} />
       <div className="choice-list">
         {question.options.map((o, i) => (
           <ChoiceRow key={o.label} label={o.label} description={o.description} disabled={!!submission} onClick={() => send({ optionId: String(i), answers: { [question.question]: o.label } })} />
@@ -117,7 +125,7 @@ function QuestionBlock({ q, draft, disabled, onChange, onEnter }: { q: CardQuest
   return (
     <div className="question-block" role="group" aria-label={q.question}>
       {q.header && <div className="question-header">{q.header}</div>}
-      <p className="decision-title">{q.question}</p>
+      <QuestionText text={q.question} />
       {q.multi && <div className="question-hint">Pick any that apply</div>}
       <div className={`choice-list ${q.multi ? 'multi' : 'single'}`}>
         {q.options.map((o) => (

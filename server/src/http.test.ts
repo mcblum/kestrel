@@ -1,3 +1,4 @@
+import { ANSWER_TEXT_MAX, QUESTION_MAX, QUESTIONS_MAX } from './shared/answers.ts';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
 import { request } from 'node:http';
@@ -385,6 +386,16 @@ describe('pictures', () => {
     expect((await post({ requestId: 'q', answers: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`q${i}`, 'x'])) })).status).toBe(400);
     // Well-formed answers reach the runtime, which has nothing waiting here.
     expect((await post({ requestId: 'q', answers: { 'a?': 'b' } })).status).toBe(409);
+    // A form of long questions answered together is larger than the general body limit and still reaches the runtime:
+    // every question at its bound, in text whose JSON is longer than its characters (line breaks, non-ASCII).
+    const long = (i: number) => `${i} `.padEnd(QUESTION_MAX, 'Wie würdest du es lösen?\n');
+    const form = Object.fromEntries(Array.from({ length: QUESTIONS_MAX }, (_, i) => [long(i), 'x'.repeat(ANSWER_TEXT_MAX)]));
+    expect(Buffer.byteLength(JSON.stringify({ requestId: 'q', answers: form }))).toBeGreaterThan(64 * 1024);
+    expect((await post({ requestId: 'q', answers: form })).status).toBe(409);
+    // Past the question's bound it is refused by the check, with the bound named.
+    const over = await post({ requestId: 'q', answers: { ['q'.repeat(QUESTION_MAX + 1)]: 'yes' } });
+    expect(over.status).toBe(400);
+    expect((await over.json()).error).toMatch(new RegExp(`longer than ${QUESTION_MAX} characters`));
   });
 
   test('routes the queue: send now and remove reach the runtime, which refuses with a reason here', async () => {

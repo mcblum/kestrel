@@ -3,6 +3,7 @@
 // One definition: the dispatcher (connect/dispatcher.ts) carries out only what is named here, and a
 // request for anything else is refused with a reason the phone shows. Adding an operation is a
 // design change, not a code change. Pure: no Node, so a client written from this file can share it.
+import { ANSWER_TEXT_MAX, QUESTION_MAX, QUESTIONS_MAX } from './answers.ts';
 import { readReportBody, type ReportBody } from './delegation-report.ts';
 import { DESIGN_NOTE_MAX, DESIGN_RESULTS_MAX } from './design-review.ts';
 import { ANSWER_MAX, FINDING_ACTIONS, FINDING_IDS_MAX, findingTargetsProblem, validFindingAnswers, type FindingAction } from './findings.ts';
@@ -424,7 +425,7 @@ function answers(a: Args): Checked<Record<string, string> | undefined> {
   if (value === undefined) return { ok: true, value: undefined };
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return fail('answers must be an object of question -> answer.');
   const entries = Object.entries(value as Args);
-  if (entries.length > 8 || entries.some(([q, x]) => q.length > 500 || typeof x !== 'string' || x.length > 2000)) return fail('answers must be at most 8 questions, each answered with text of at most 2000 characters.');
+  if (entries.length > QUESTIONS_MAX || entries.some(([q, x]) => q.length > QUESTION_MAX || typeof x !== 'string' || x.length > ANSWER_TEXT_MAX)) return fail(`answers must be at most ${QUESTIONS_MAX} questions, each answered with text of at most ${ANSWER_TEXT_MAX} characters.`);
   return { ok: true, value: value as Record<string, string> };
 }
 

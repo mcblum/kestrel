@@ -16,8 +16,13 @@ export interface LoopbackCallback {
   close(): void;
 }
 
-/** Waits this long for the browser; a sign-in left open ends on its own. */
-export const SIGN_IN_WAIT_MS = 10 * 60_000;
+/**
+ * Waits this long for the browser; a sign-in left open ends on its own. Longer than the emailed sign-in link
+ * lives (10 minutes), because that clock starts later than this one: the person types their address after the
+ * browser opens, and "Send it again" starts a new link. At 10 minutes a link opened late in its life finished on
+ * the sign-in page and found this listener already closed.
+ */
+export const SIGN_IN_WAIT_MS = 30 * 60_000;
 
 const page = (title: string, text: string) =>
   `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font:15px system-ui;margin:20vh auto;max-width:28rem;text-align:center;color:#222"><h1 style="font-size:20px">${title}</h1><p>${text}</p></body>`;

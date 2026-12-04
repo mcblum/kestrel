@@ -84,3 +84,9 @@
   .kestrel .import-group-head { grid-template-columns: var(--inbox-indicator-width) minmax(0, 1fr); }
   .kestrel .import-group-action { grid-column: 2; }
 }
+/* The steps for getting a claude.ai export, opened by "Import from claude.ai…": a plain bordered note in the page. */
+.kestrel .import-export-help { margin: 0 0 10px; padding: 10px 12px; border: 1px solid var(--s-line); border-radius: 6px; font-size: 12px; line-height: 1.55; }
+.kestrel .import-export-help h2 { margin: 0 0 6px; font-size: 12px; font-weight: 600; }
+.kestrel .import-export-help ol { margin: 0 0 6px; padding-left: 18px; }
+.kestrel .import-export-help p { margin: 0 0 6px; color: var(--s-muted); }
+.kestrel .import-export-help-actions { display: flex; gap: 8px; margin-top: 8px; }

@@ -3,6 +3,7 @@
 // mini the matching operation of the closed list over a sealed channel. The Mac mini's dispatcher carries it out
 // through what its own routes call, with its own checks; a refusal there comes back with its reason, and an
 // unreachable Mac mini is named.
+import { ANSWER_TEXT_MAX, QUESTION_MAX, QUESTIONS_MAX } from '../../shared/answers.ts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SELECTABLE_AGENTS, type Agent, type ChatMessage } from '../../model.ts';
 import { openSuggestions } from '../../shared/suggestions.ts';
@@ -84,6 +85,16 @@ describe.each(SELECTABLE_AGENTS)('a %s session on another computer, acted on fro
     const { a, session, w } = await waitingOnCard(agent, { id: 'q1', kind: 'question', tool: '', title: 'A question', detail: 'Which?', options: [], questions: [{ question: 'Which?', options: [{ label: 'This' }, { label: 'That' }] }] });
     expect((await w.post(`/api/sessions/${session.id}/answer`, { requestId: 'q1', answers: { 'Which?': 'That' } })).status).toBe(204);
     await quiet(() => cardThere(a.mini, session.id, 'q1')?.resolved !== undefined, 'the question is answered there');
+  });
+
+  it('a form of long questions, larger than the general body limit, is answered there too', async () => {
+    const long = (i: number) => `${i} `.padEnd(QUESTION_MAX, 'Wie würdest du es lösen?\n');
+    const questions = Array.from({ length: QUESTIONS_MAX }, (_, i) => ({ question: long(i), options: [{ label: 'This' }, { label: 'That' }] }));
+    const { a, session, w } = await waitingOnCard(agent, { id: 'q2', kind: 'question', tool: '', title: 'A question', detail: 'Which?', options: [], questions });
+    const answers = Object.fromEntries(questions.map((q) => [q.question, 'x'.repeat(ANSWER_TEXT_MAX)]));
+    expect(Buffer.byteLength(JSON.stringify({ requestId: 'q2', answers }))).toBeGreaterThan(64 * 1024);
+    expect((await w.post(`/api/sessions/${session.id}/answer`, { requestId: 'q2', answers })).status).toBe(204);
+    await quiet(() => cardThere(a.mini, session.id, 'q2')?.resolved !== undefined, 'the long form is answered there');
   });
 
   it('Stop ends the turn there', async () => {

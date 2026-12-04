@@ -1,3 +1,4 @@
+import { ANSWER_TEXT_MAX, ANSWERS_BODY_BYTES, QUESTION_MAX, QUESTIONS_MAX } from './shared/answers.ts';
 import { archiveElsewhere, archivesOnAccount, arrangeElsewhereRoute } from './arrange-elsewhere.ts';
 import { importRoute } from './import/routes.ts';
 import { autopilotRoute } from './pull-requests/autopilot-api.ts';
@@ -118,15 +119,15 @@ function speed(body: Record<string, unknown>): ReturnType<typeof speedFields> {
   }
 }
 
-/** The answers of a question card: question text -> chosen label(s). */
-function answersOf(value: unknown): Record<string, string> | undefined {
+/** The answers of a question card: question text -> chosen label(s). The bounds are the phone's too (shared/answers.ts). */
+export function answersOf(value: unknown): Record<string, string> | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== 'object' || Array.isArray(value)) throw new BadRequest('answers must be an object of question -> answer');
   const entries = Object.entries(value as Record<string, unknown>);
-  if (entries.length > 8) throw new BadRequest('answers has too many questions');
+  if (entries.length > QUESTIONS_MAX) throw new BadRequest('answers has too many questions');
   for (const [q, a] of entries) {
-    if (q.length > 500) throw new BadRequest('a question in answers is too long');
-    if (typeof a !== 'string' || a.length > 2000) throw new BadRequest('each answer must be text of at most 2000 characters');
+    if (q.length > QUESTION_MAX) throw new BadRequest(`A question in answers is longer than ${QUESTION_MAX} characters.`);
+    if (typeof a !== 'string' || a.length > ANSWER_TEXT_MAX) throw new BadRequest(`each answer must be text of at most ${ANSWER_TEXT_MAX} characters`);
   }
   return Object.fromEntries(entries) as Record<string, string>;
 }
@@ -137,12 +138,20 @@ function messageText(value: unknown, field: string, hasFiles: boolean): string {
   return str(value, field, 20_000);
 }
 
-async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+/**
+ * How large a body a session's route reads. An answer carries the agent's questions back as its keys, which together
+ * may pass the general limit (shared/answers.ts); one rule for a session here and one on another computer, so a form
+ * that can be answered at its own desk can be answered from any.
+ */
+export const sessionBodyBytes = (parts: readonly string[], method: string): number =>
+  method === 'POST' && parts.length === 4 && parts[1] === 'sessions' && parts[3] === 'answer' ? ANSWERS_BODY_BYTES : MAX_BODY_BYTES;
+
+async function readJson(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY_BYTES) throw new BadRequest(BODY_TOO_LARGE);
+    if (size > maxBytes) throw new BadRequest(BODY_TOO_LARGE);
     chunks.push(chunk as Buffer);
   }
   if (size === 0) return {};
@@ -452,7 +461,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       if (!deps) return send(req, res, 409, { error: remoteRefusal(elsewhere.machine.name) });
       const held = options.connect?.held;
       if (held && !elsewhere.archived) deps.heldAttachment = (machine, sessionId, attachmentId) => held.readAttachment(machine, sessionId, attachmentId);
-      const answer = await remoteActionRoute(parts, method, () => readJson(req), elsewhere.session.id, elsewhere.machine, deps, url);
+      const answer = await remoteActionRoute(parts, method, () => readJson(req, sessionBodyBytes(parts, method)), elsewhere.session.id, elsewhere.machine, deps, url);
       if (elsewhere.session.markedComplete && method === 'POST' && parts[3] === 'reply' && parts.length === 4 && answer.status === 200) {
         await workspace.setSessionComplete(elsewhere.session.id, false);
       }
@@ -732,7 +741,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         return send(req, res, 200, { compacting: true });
       }
       if (runtime && method === 'POST' && parts.length === 4 && ['reply', 'answer', 'stop'].includes(parts[3]!)) {
-        const body = await readJson(req);
+        const body = await readJson(req, sessionBodyBytes(parts, method));
         const id = parts[2]!;
         if (parts[3] === 'reply') {
           if (body.permission !== undefined && !isPermissionLevel(body.permission)) throw new BadRequest('permission must be auto, ask, edits, plan, readonly or bypass');

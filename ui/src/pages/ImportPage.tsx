@@ -17,6 +17,7 @@ import { useApp } from '../store.ts';
 import { useMinuteNow } from '../useNow.ts';
 import { PageHeader } from './PageHeader.tsx';
 import { ImportConnectStep, type ImportDestination, type ImportSelection } from './ImportConnectStep.tsx';
+import { ImportClaudeAiHelp } from './ImportClaudeAiHelp.tsx';
 import { canPick, chatRow, claudeProjectRow, filterImportRows, foundListing, foundRow, groupFound, importedListRows, importGroupPresentation, importSelectionFrom, importSelectionOf, NO_FILTERS, updateImportSelection, WITHOUT_PROJECT, type ImportFilters, type ImportGroup, type ImportGroupView, type ImportListRow, type ImportTab, type ProjectNames } from './importRows.ts';
 
 const NO_SESSIONS: readonly SessionView[] = [];
@@ -199,6 +200,8 @@ export function ImportPage({ tab, initialProject, refreshKey, run, starting = fa
   const [confirm, setConfirm] = useState<ImportSelection | null>(null);
   // The zips of a claude.ai export picked on this page, read in place by the server; listed by route.
   const [exportPaths, setExportPaths] = useState<readonly string[]>(NO_PATHS);
+  // The steps for getting the export, opened by "Import from claude.ai…" before anything is picked.
+  const [exportHelp, setExportHelp] = useState(false);
   const { value: claudeExport } = useResource(tab === 'found' ? claudeExportPath(exportPaths) : null, asClaudeExport, refreshKey);
   const canPickExport = Boolean(window.kestrelShell?.pickExport);
   const foundSessions = found.state === 'ready' ? found.value.sessions : NO_FOUND;
@@ -244,7 +247,9 @@ export function ImportPage({ tab, initialProject, refreshKey, run, starting = fa
   };
   const chooseExport = async () => {
     const paths = await pickExport();
-    if (paths.length > 0) setExportPaths(paths);
+    if (paths.length === 0) return;
+    setExportPaths(paths);
+    setExportHelp(false);
   };
 
   if (tab === 'found' && confirm && !running && asksFirst(confirm, needsConnect)) {
@@ -281,7 +286,7 @@ export function ImportPage({ tab, initialProject, refreshKey, run, starting = fa
     <div className="page column inbox-page import-page">
       <PageHeader title="Import" actions={
         <>
-          {tab === 'found' && <button type="button" className="secondary-button small" disabled={running || !canPickExport} title={canPickExport ? 'Pick the export’s conversations and projects zips, or their folder' : 'Picking the export needs Kestrel’s app'} onClick={() => void chooseExport()}>Import from claude.ai…</button>}
+          {tab === 'found' && <button type="button" className="secondary-button small" aria-expanded={exportHelp} title="How to get your chats and Projects out of claude.ai, and where to pick them" onClick={() => setExportHelp((shown) => !shown)}>Import from claude.ai…</button>}
           {running && <button type="button" className="secondary-button small" disabled={!onStop} onClick={() => onStop?.(run.id)}>Stop</button>}
           {tab === 'found' || running
             ? <button type="button" className="primary-button small" disabled={importBlocked || chosen.length === 0} title={heldBack ?? undefined} onClick={() => begin(chosen)}>
@@ -312,6 +317,7 @@ export function ImportPage({ tab, initialProject, refreshKey, run, starting = fa
         </ul>
       )}
 
+      {tab === 'found' && exportHelp && <ImportClaudeAiHelp canPick={canPickExport} disabled={running} onChoose={() => void chooseExport()} onClose={() => setExportHelp(false)} />}
       {tab === 'found' && exportPaths.length > 0 && claudeExport.state !== 'ready' && (
         <ul className="prs-unasked" aria-label="The claude.ai export">
           <li role="status">{claudeExport.state === 'loading' ? 'Reading the claude.ai export…' : claudeExport.reason}</li>
