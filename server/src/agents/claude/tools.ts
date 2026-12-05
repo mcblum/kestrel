@@ -229,8 +229,8 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'suggest_followup',
-        'Offer an ordered checklist of concrete next actions as a suggested followup. Call once per turn when there is work to return to. The user can create the followup or dismiss the suggestion. Continue your work without repeating the list in prose.',
-        { title: z.string().trim().min(1).max(100), items: z.array(z.union([z.string().trim().min(1).max(500), z.object({ text: z.string().trim().min(1).max(500), depth: z.number().int().min(0).max(19) })])).min(1).max(20) },
+        'Offer an ordered checklist of concrete next actions as a suggested followup. Call once per turn when there is work to return to. Each item may include context with known conditions or file references for the next agent. The user can create the followup or dismiss the suggestion. Continue your work without repeating the list in prose.',
+        { title: z.string().trim().min(1).max(100), items: z.array(z.union([z.string().trim().min(1).max(500), z.object({ text: z.string().trim().min(1).max(500), depth: z.number().int().min(0).max(19).optional(), context: z.string().trim().max(1000).optional() })])).min(1).max(20) },
         (args) => guarded(() => host.suggest({ kind: 'followup', ...args })),
       ),
       tool(

@@ -32,3 +32,17 @@ test('the pinned followup is a column of the window grid beside every page, clos
   assert.match(pinned, /'Start session'[\s\S]*'Ask a question'/);
   assert.doesNotMatch(source('followups/followups.css'), /position: fixed/);
 });
+
+test('shared checklist rows show current linked session status and navigate outside the checkbox label', () => {
+  const card = source('followups/FollowupCard.tsx');
+  assert.match(card, /s\.sessionsById\.get\(id\) \?\? s\.workspace\?\.archived\.sessions/);
+  assert.match(card, /statusOf\(session\)/);
+  assert.match(card, /actionClick\(newTab => openSession\(id, newTab\)\)/);
+  assert.match(card, /<\/Label>[\s\S]+<ItemSession id=\{entry\.launchedSessionId\}/);
+});
+
+test('opening the orchestrator navigates directly while the worker check is a separate action', () => {
+  const run = source('followups/RunFollowup.tsx');
+  assert.match(run, /actionClick\(newTab => openSession\(existing, newTab\)\)/);
+  assert.match(run, /onClick=\{\(\) => void run\(\)\}[\s\S]*Check worker computer/);
+});

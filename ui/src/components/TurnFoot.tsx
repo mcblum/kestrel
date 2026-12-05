@@ -116,7 +116,7 @@ export const TurnFoot = memo(function TurnFoot({ copyKey, markdown, startedAt, e
         <section id={cardId} className="followup-card fu-card" aria-labelledby={`${cardId}-title`}>
           <div className="fu-meta"><span>{shown.followupArchived ? 'Archived followup' : 'Followup'}</span>{row && !row.followupArchived && <PinButton row={row} />}</div>
           <h3 id={`${cardId}-title`}>{shown.title}</h3>
-          <FollowupProgress followup={shown} />
+          <FollowupProgress followup={shown} row={row} />
           <FollowupItems followup={shown} where={shown.followupArchived ? null : where} />
           <footer className="fu-foot"><span>From the reply above</span>{where && <FollowupActions row={{ ...shown, ...where }} />}</footer>
         </section>

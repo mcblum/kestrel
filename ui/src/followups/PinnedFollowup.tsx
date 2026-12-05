@@ -11,7 +11,7 @@ import { ResizeEdge } from '../components/ResizeEdge.tsx';
 import { tabActions } from '../tabsStore.ts';
 // The column's width is the window's own, kept with the other column widths (shared/sidebar.ts `followupWidth`).
 import { menuOpenFrom, openFrom } from '../components/controls/anchor.ts';
-import { wantsNewTab } from '../route.ts';
+import { openSession, wantsNewTab } from '../route.ts';
 import { openSource, pinFollowup } from './actions.ts';
 import { FollowupActions, FollowupItems, FollowupProgress, ProjectName } from './FollowupCard.tsx';
 import { ItemDialog, type ItemAction } from './ItemDialog.tsx';
@@ -34,9 +34,15 @@ export function PinnedFollowup({ row, width }: { row: FollowupRow; width: number
     <section className="fu-railbody">
       <h2>{row.title}</h2>
       <div className="fu-meta"><span><ProjectName projectId={row.projectId} /></span></div>
-      <FollowupProgress followup={row} />
+      <FollowupProgress followup={row} row={row} />
       <FollowupItems followup={row} where={row} className="fu-items fu-pin-items"
-        trailing={(item, text) => <ItemMenu text={text} onPick={(kind) => setAction({ kind, item })} />} />
+        trailing={(item, text) => {
+          const assigned = row.items[item]?.launchedSessionId;
+          return <ItemMenu text={text} assigned={assigned} onPick={(kind) => {
+            if (assigned && kind === 'start') openSession(assigned);
+            else setAction({ kind, item });
+          }} />;
+        }} />
     </section>
     <footer className="fu-origin">
       {row.sessionId && <button type="button" className="fu-source" onClick={(e) => openSource(row, wantsNewTab(e))}>
@@ -58,13 +64,13 @@ function PinnedHeader({ onClose, busy = false, editing }: { onClose: () => void;
     </header>;
 }
 
-function ItemMenu({ text, onPick }: { text: string; onPick: (kind: ItemAction['kind']) => void }) {
+function ItemMenu({ text, assigned, onPick }: { text: string; assigned?: string; onPick: (kind: ItemAction['kind']) => void }) {
   const wasOpen = useRef(false);
   return <button type="button" className="fu-item-menu" aria-label={`Actions for ${text}`} title="Actions" aria-haspopup="menu"
     onPointerDown={(e) => { wasOpen.current = menuOpenFrom(e.currentTarget); }}
     onClick={(e) => {
       if (!wasOpen.current || e.detail === 0) openFrom(e.currentTarget, [
-        { id: 'start', label: 'Start session' },
+        { id: 'start', label: assigned ? 'Open session' : 'Start session' },
         { id: 'ask', label: 'Ask a question' },
       ], (picked) => onPick(picked.id === 'ask' ? 'ask' : 'start'));
       wasOpen.current = false;

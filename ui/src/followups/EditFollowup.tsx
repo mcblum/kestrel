@@ -56,7 +56,7 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
     try {
       const checklist = { title, items: saved.map(({ text, depth, checked }) => ({ text, depth, checked })) };
       if (creating) await saveNewFollowup(checklist, projectId);
-      else await editFollowup(row.sessionId, row.turn, { title: row.title, items: row.items }, checklist);
+      else await editFollowup(row.sessionId, row.turn, { title: row.title, items: row.items }, checklist, saved.map(({ key }) => key < row.items.length ? key : null));
       close();
     } catch (failure) {
       setError(messageFor(failure));

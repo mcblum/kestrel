@@ -96,7 +96,7 @@ export class ElsewhereDelegation {
   }
 
   /** Every task for another computer resolved, or all their problems refused at once. */
-  async resolve(caller: Session, tasks: readonly { task: ElsewhereBrief; machine: Machine }[]): Promise<RemoteTask[]> {
+  async resolve(caller: Session, tasks: readonly { task: ElsewhereBrief; machine: Machine }[], projectId?: string): Promise<RemoteTask[]> {
     const port = this.rt.elsewhere;
     if (!port) throw new Refused('Kestrel Connect is not connected on this computer, so no other computer can be asked. Run the work here.');
     const [view, offers, state] = await Promise.all([this.ws.view(), this.ws.accountOffers.view(), this.ws.state()]);
@@ -115,7 +115,7 @@ export class ElsewhereDelegation {
         problems.push(`On ${m.name} the work starts in the project's default folder there: leave folder out for that task.`);
         continue;
       }
-      const found = matchProject(t.project ?? '', view.projects);
+      const found = matchProject(t.project ?? '', projectId ? view.projects.filter(project => project.id === projectId) : view.projects);
       if ('error' in found) {
         problems.push(found.error);
         continue;
@@ -174,7 +174,7 @@ export class ElsewhereDelegation {
    * child recorded here under the caller (and in the workstream, `delegateElsewhere`) and started there. A task whose
    * computer cannot take it is refused with that computer's reason; Kestrel never runs it here instead.
    */
-  async start(callerId: string, caller: Session, tasks: readonly RemoteTask[], titles: readonly (string | null)[], named: { name?: string; objective?: string }, started: (childId: string) => void, said: UserSaid | null = null): Promise<{ results: RemoteResult[]; workstream: { name: string; created: boolean } | null }> {
+  async start(callerId: string, caller: Session, tasks: readonly RemoteTask[], titles: readonly (string | null)[], named: { name?: string; objective?: string }, started: (childId: string) => void, said: UserSaid | null = null, assignment?: { id: string; linked: (id: string) => Promise<void> }): Promise<{ results: RemoteResult[]; workstream: { name: string; created: boolean } | null }> {
     const port = this.rt.elsewhere!;
     const state = await this.ws.state();
     const record = await this.ws.elsewhere();
@@ -202,7 +202,7 @@ export class ElsewhereDelegation {
           continue;
         }
       }
-      const startId = randomUUID();
+      const startId = assignment?.id ?? randomUUID();
       const link: ElsewhereLink = { parentId: callerId, parentTitle: caller.title, computer, kind: 'delegate', depth, ...(inheritsCommands ? { inheritsCommands } : {}), ...(t.completion === 'record' ? { completion: t.completion } : {}) };
       const joined = await this.ws.delegateElsewhere(callerId, [{ childId: startId, projectId: t.project.id, machine: t.machine, title, project: t.project.name, startedAt: Date.now() }], named);
       if (joined.workstream) workstream = { name: joined.workstream.name, created: workstream?.created === true || joined.created };
@@ -218,6 +218,7 @@ export class ElsewhereDelegation {
         results.push({ ...base, started: false, error: reason, ...(from ? { from: `${from.branch} @ ${shortSha(from.sha)}` } : {}) });
         continue;
       }
+      if (assignment) await assignment.linked(startId);
       started(startId);
       results.push({ ...base, id: startId, started: true, ...(from ? { from: `${from.branch} @ ${shortSha(from.sha)}` } : {}) });
     }

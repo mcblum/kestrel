@@ -46,7 +46,8 @@ export interface DeskOptions {
 
 /** A desk of the account: the real Connect module with a dispatcher over a real runtime, every agent a fake. */
 export async function newDesk(service: FakeService, relay: FakeRelay, name: string, setup?: ConnectDeps['setup'], opts: DeskOptions = {}) {
-  const workspace = new Workspace(memoryPersistence());
+  const persistence = memoryPersistence();
+  const workspace = new Workspace(persistence);
   const fake = new FakeAgents();
   const adapters = Object.fromEntries(SELECTABLE_AGENTS.map((a): [Agent, AgentAdapter] => [a, { ...fake.adapter(), agent: a }])) as Record<Agent, AgentAdapter>;
   const runtime = new SessionRuntime(workspace, adapters, realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-remote-'))));
@@ -88,7 +89,7 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
   workspace.arrangement.attachArchives({ archive: (id) => runtime.archiveSession(id), restore: (id) => workspace.setArchived('session', id, false) });
   /** This desk's turns and session chains waited out; its debounced uploads are left for the test to run (test-agent.ts `quiesceWith`). */
   const settle = () => quiesceWith({ debounces: 'leave' }, workspace, fake);
-  return { workspace, runtime, fake, desk, settings, settle, page, id: () => desk.device()!.id };
+  return { workspace, runtime, fake, desk, settings, persistence, settle, page, id: () => desk.device()!.id };
 }
 
 /** A window's POST as it came back: the status, and the body's error or answer (null for 204). */

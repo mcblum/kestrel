@@ -5,6 +5,7 @@ export function StoryHeading({ title, buttonProps }: { title: string; buttonProp
   const ref = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     const heading = ref.current!;
+    const text = heading.firstElementChild!;
     let lastWidth = -1;
     const fit = () => {
       const width = heading.getBoundingClientRect().width;
@@ -12,7 +13,8 @@ export function StoryHeading({ title, buttonProps }: { title: string; buttonProp
       lastWidth = width;
       heading.style.removeProperty('font-size');
       const style = getComputedStyle(heading);
-      const fits = () => heading.offsetHeight <= Math.ceil(2 * parseFloat(style.lineHeight));
+      // Measure the text inside the heading's reserved two-line space.
+      const fits = () => text.getBoundingClientRect().height <= Math.ceil(2 * parseFloat(style.lineHeight));
       if (!width || fits()) return;
 
       // Find the largest whole-pixel size that fits. In a compressed card keep the text readable.
@@ -31,5 +33,5 @@ export function StoryHeading({ title, buttonProps }: { title: string; buttonProp
     observer.observe(heading);
     return () => observer.disconnect();
   }, [title]);
-  return <h3 ref={ref}>{buttonProps ? <button {...buttonProps}>{title}</button> : title}</h3>;
+  return <h3 ref={ref}>{buttonProps ? <button {...buttonProps}>{title}</button> : <span>{title}</span>}</h3>;
 }

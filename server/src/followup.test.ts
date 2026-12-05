@@ -26,6 +26,18 @@ describe('the scripted followup writer', () => {
     expect(() => read('publish', 1)).toThrow(/Ungrounded/);
   });
 
+  it('keeps only verbatim supporting context from the reply', () => {
+    const reply = 'After CI passes, consult release.yml. Merge the schema. Publish the client.';
+    const followup = readFollowup(JSON.stringify({ title: 'Release', items: [
+      { text: 'Merge the schema.', context: 'After CI passes, consult release.yml.' },
+      { text: 'Publish the client.', context: 'Invented condition.' },
+    ] }), reply);
+    expect(followup?.items).toEqual([
+      { text: 'Merge the schema.', checked: false, context: 'After CI passes, consult release.yml.' },
+      { text: 'Publish the client.', checked: false },
+    ]);
+  });
+
   it('finds no checklist in a reply with no list', async () => {
     const { text } = await scriptedFollowupAsk().ask({ instruction: '', input: 'All done.', model: '', timeoutMs: 1 });
     expect(readFollowup(text, 'All done.')).toBeNull();

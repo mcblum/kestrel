@@ -26,7 +26,7 @@ export async function checkItem(where: { sessionId: string | null; turn: string;
   } catch (error) {
     if (before) changeRow(where.id, row => ({ ...row, items: row.items.map((entry, i) =>
       i === item && entry.text === before.items[i]?.text && entry.depth === before.items[i]?.depth && entry.checked === checked
-        ? before.items[i]! : entry) }));
+        ? { ...entry, checked: before.items[i]!.checked } : entry) }));
     reportRefusal(messageFor(error));
   }
 }
@@ -40,8 +40,8 @@ export async function archiveFollowup(row: Pick<FollowupRow, 'sessionId' | 'turn
   }
 }
 
-export async function editFollowup(sessionId: string | null, turn: string, original: Followup, edit: Followup): Promise<void> {
-  await call(endpoint(sessionId, turn), { method: 'PATCH', body: JSON.stringify({ original, edit }) });
+export async function editFollowup(sessionId: string | null, turn: string, original: Followup, edit: Followup, itemOrigins: (number | null)[]): Promise<void> {
+  await call(endpoint(sessionId, turn), { method: 'PATCH', body: JSON.stringify({ original, edit, itemOrigins }) });
 }
 
 /** Make a followup from a finished reply; null when the reply has none. */
@@ -69,7 +69,7 @@ export function openSource(row: Pick<FollowupRow, 'sessionId' | 'replyId' | 'tur
 }
 
 /** Start a new session from one item (Start session) or to ask about it (Ask a question), in the source's project with its agent. */
-export async function startFromItem(kind: 'start' | 'ask', row: FollowupRow, item: number, typed: string, { projectId, folderId }: { projectId: string | null; folderId: string | null }, availableAgent?: Agent): Promise<void> {
+export async function startFromItem(kind: 'start' | 'ask', row: FollowupRow, item: number, typed: string, { projectId, folderId }: { projectId: string | null; folderId: string | null }, availableAgent?: Agent, launchKey?: string): Promise<void> {
   const state = appStore.get();
   const session = row.sessionId ? state.sessionsById.get(row.sessionId) ?? state.workspace?.archived.sessions.find(s => s.id === row.sessionId) : null;
   if (row.sessionId && !session) throw new Error('The source session is unavailable.');
@@ -78,11 +78,25 @@ export async function startFromItem(kind: 'start' | 'ask', row: FollowupRow, ite
   const project = state.workspace?.projects.find(p => p.id === projectId);
   if (projectId && !project) throw new Error('This project is no longer available.');
   if (project?.folders.length && !project.folders.some(folder => folder.id === folderId)) throw new Error('Choose a project folder first.');
-  const text = row.items[item]?.text ?? '';
+  const entry = row.items[item];
+  if (!entry) throw new Error('That item was removed.');
+  const url = endpoint(row.sessionId, row.turn);
+  if (kind === 'start' && launchKey) {
+    await call(url, { method: 'PATCH', body: JSON.stringify({
+      item, launchKey, outline: row.items.map(entry => [entry.text, entry.depth ?? 0]),
+    }) });
+  }
   const { id } = await call<{ id: string }>('/api/sessions', {
     method: 'POST',
-    body: JSON.stringify({ agent, projectId, folderId, groupId: null, prompt: itemPrompt(kind, row, text, typed) }),
+    body: JSON.stringify({ agent, projectId, folderId, groupId: null, prompt: itemPrompt(kind, row, item, typed) }),
   });
+  if (kind === 'start' && launchKey) {
+    try {
+      await call(url, { method: 'PATCH', body: JSON.stringify({ launchKey, launchedSessionId: id }) });
+    } catch (error) {
+      reportRefusal(`Session started, but its followup link could not be saved. ${messageFor(error)}`);
+    }
+  }
   openSession(id);
 }
 

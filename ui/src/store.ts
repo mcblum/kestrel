@@ -764,7 +764,7 @@ export function applyBearings(raw: unknown): void {
  * The followups, pushed whole, answered by a route or changed at a click before the server answers (followups/actions.ts):
  * a row that did not change keeps its identity, so a card that draws the same is not drawn again.
  */
-export function applyFollowups(view: FollowupsView): void {
+export function applyFollowups(view: FollowupsView, announce = false): void {
   const prev = current().followups;
   const byId = new Map(prev?.rows.map((row) => [row.id, row]));
   const rows = view.rows.map((row) => {
@@ -776,8 +776,30 @@ export function applyFollowups(view: FollowupsView): void {
     const editing = current().editingFollowup;
     const keepEditor = editing === NEW_FOLLOWUP || rows.some(row => row.id === editing && !row.followupArchived);
     set({ followups: { rows, pinned: view.pinned }, editingFollowup: keepEditor ? editing : null });
+    if (announce && prev) {
+      for (const row of rows) {
+        const old = byId.get(row.id);
+        if (old && row !== old) announceFollowupCompletion(row, old);
+      }
+    }
   }
 }
+
+function announceFollowupCompletion(row: FollowupsView['rows'][number], old: FollowupsView['rows'][number]): void {
+  const tokens = new Set(old.items.map(item => item.agentCompletion?.token));
+  for (const item of row.items) {
+    const completed = item.agentCompletion;
+    if (!item.checked || !completed || completed.undone || tokens.has(completed.token)) continue;
+    toasts.show(`${completed.title} checked off “${item.text}”.`, async () => {
+      try {
+        await call('/api/followups/undo-completion', { method: 'POST', body: JSON.stringify({ id: row.id, token: completed.token }) });
+      } catch (error) {
+        reportRefusal(messageFor(error));
+      }
+    });
+  }
+}
+
 
 export const NEW_FOLLOWUP = 'new-followup';
 
@@ -829,7 +851,7 @@ function connect() {
     else if (message.type === 'plan-usage') applyPlanUsage(message.usage);
     else if (message.type === 'machine-offers') set({ machineOffers: asMachineOffersView(message.offers) });
     else if (message.type === 'bearings') applyBearings(message.view);
-    else if (message.type === 'followups') applyFollowups(message.view as FollowupsView);
+    else if (message.type === 'followups') applyFollowups(message.view as FollowupsView, true);
     else if (message.type === 'whats-new') set({ whatsNew: message.view as WhatsNewView });
     else handlerFor(message.type)?.message(message);
   };

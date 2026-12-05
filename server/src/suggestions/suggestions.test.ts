@@ -54,7 +54,7 @@ describe('the suggest tool', () => {
 
   it('offers ordered followups without reply text and saves only on acceptance, on the original turn', async () => {
     const w = world();
-    const offer = { kind: 'followup', title: 'Release order', items: ['Prepare release', { text: 'Merge schema', depth: 1 }, 'Merge client'] };
+    const offer = { kind: 'followup', title: 'Release order', items: ['Prepare release', { text: 'Merge schema', depth: 1, context: 'After CI passes, see release.yml.' }, 'Merge client'] };
     w.setCalls([offer, offer]);
     const id = await w.start();
     expect(w.suggestions(id)).toHaveLength(1);
@@ -69,7 +69,7 @@ describe('the suggest tool', () => {
     await w.runtime.suggestions.answer(id, first.id, 'save');
     expect(await w.db.listFollowups()).toEqual([expect.objectContaining({
       sessionId: id, turn: first.payload.turn, title: offer.title, items: [
-        { text: 'Prepare release', checked: false }, { text: 'Merge schema', depth: 1, checked: false },
+        { text: 'Prepare release', checked: false }, { text: 'Merge schema', depth: 1, checked: false, context: 'After CI passes, see release.yml.' },
         { text: 'Merge client', checked: false },
       ],
     })]);

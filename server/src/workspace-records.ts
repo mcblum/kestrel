@@ -31,7 +31,8 @@ export interface NewSession {
 }
 
 export interface DelegateTask {
-  projectId: string;
+  id?: string;
+  projectId: string | null;
   folderId?: string | null; // which of the project's directories; null where it has none
   brief: string;
   agent?: Agent;

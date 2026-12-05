@@ -4,6 +4,7 @@ import type { WorkspaceState } from '../model.ts';
 import { followupForMoment, followupId, followupsView, itemPrompt, type FollowupEntry } from '../shared/followups.ts';
 import { FollowupsService, type FollowupSaved } from './service.ts';
 import { followupsRoute } from './routes.ts';
+import { changeChecklist } from './edit.ts';
 
 const session = (id: string, title: string, landedIn: string | null = 'p1') => ({ id, title, landedIn, startedIn: null });
 
@@ -89,6 +90,25 @@ describe('FollowupsService', () => {
     expect(view.rows[0]).toMatchObject({ replyId: 'r1', items: [{ checked: true }, { checked: false }] });
   });
 
+  it('keeps launch links and context on the same item across an edit and reload', async () => {
+    const { deps, save } = setup();
+    const original = { ...merge, items: [{ ...merge.items[0]!, context: 'Wait for CI before editing release.yml.' }, merge.items[1]!] };
+    const reserved = changeChecklist(original, { item: 0, launchKey: 'key', outline: original.items.map(item => [item.text, 0]) });
+    const moved = changeChecklist(reserved, {
+      original: reserved,
+      edit: { ...merge, items: [merge.items[1]!, { text: 'Merge schema', checked: false, depth: 1 }] },
+      itemOrigins: [1, 0],
+    });
+    const linked = changeChecklist(moved, { launchKey: 'key', launchedSessionId: 's2' });
+    await save({ sessionId: 's1', turn: 't1', replyId: 'r1', followup: linked });
+    const reloaded = new FollowupsService(deps);
+    const row = (await reloaded.view()).rows[0]!;
+    expect(row.items[1]).toMatchObject({ text: 'Merge schema', depth: 1, checked: false, launchedSessionId: 's2',
+      context: 'Wait for CI before editing release.yml.' });
+    expect(changeChecklist(row, { item: 1, checked: true }).items[1]).toMatchObject({ checked: true, launchedSessionId: 's2' });
+    expect(itemPrompt('start', row, 1, 'Use the revised instructions.')).toContain('Source reply: r1');
+  });
+
   it('pushes once per change, and a rename reaches the row', async () => {
     const { service, save, rename } = setup();
     const pushed: string[] = [];
@@ -152,8 +172,16 @@ describe('followupsView', () => {
   });
 
   it('words a started item and a question with the followup they came from', () => {
-    const row = { title: 'Release merge order', sessionTitle: 'Release preparation' };
-    expect(itemPrompt('start', row, 'Merge it', ' Merge it. ')).toBe('Merge it.\n\nThis is from the followup "Release merge order", made from a reply in the session "Release preparation".');
-    expect(itemPrompt('ask', row, 'Merge it', 'Why first?')).toContain('its item "Merge it":\n\nWhy first?');
+    const row = {
+      title: 'Release merge order', sessionTitle: 'Release preparation', sessionId: 's1', turn: 't1', replyId: 'r1',
+      items: [{ text: 'Prepare release', checked: false }, { text: 'Merge it', depth: 1, checked: false, context: 'After CI passes, see release.yml.' }],
+    };
+    for (const kind of ['start', 'ask'] as const) {
+      const prompt = itemPrompt(kind, row, 1, 'Use the latest build.');
+      for (const text of ['Use the latest build.', 'Checklist item: "Merge it"', 'Parent task: "Prepare release"', row.items[1]!.context!,
+        'Source session: "Release preparation" (s1)', 'Source turn: t1', 'Source reply: r1']) expect(prompt).toContain(text);
+    }
+    const manual = itemPrompt('start', { ...row, sessionId: null, turn: 'manual', replyId: null }, 0, 'Go ahead.');
+    expect(manual).not.toMatch(/Source|Saved item context/);
   });
 });

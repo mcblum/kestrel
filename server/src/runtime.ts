@@ -65,7 +65,7 @@ import { reviewAnchors } from './review-requests/anchors.ts';
 import { ASIDE_TOOL_REFUSAL, ASIDE_TOOLS } from './shared/asides.ts';
 import { Display } from './display.ts';
 import { followupKind } from './suggestions/followup-kind.ts';
-import { turnFooters } from './shared/turns.ts';
+import { replyIdOf, turnSpans } from './shared/turns.ts';
 import { Forks } from './fork.ts';
 import { GitPrefs } from './git-settings/prefs.ts';
 import { READ_ONLY_OMITTED, type McpSessions } from './kestrel-mcp.ts';
@@ -195,6 +195,7 @@ export class SessionRuntime implements McpSessions {
   private readonly sideEffects = new Set<Promise<unknown>>();
   private readonly listeners = new Set<(sessionId: string, patch: LivePatch) => void>();
   readonly delegation: Delegation;
+  followupRuns?: import('./followups/runs.ts').FollowupRuns;
   /** A Design part's result shown on one card before it is built on, the gate and the stop (issue 145). */
   readonly designs: DesignReviews;
   /** On a worker node, the account's projects it mirrors (project-clone/mirror.ts), handed over once Kestrel Connect is made; null in the app. */
@@ -1940,8 +1941,8 @@ export class SessionRuntime implements McpSessions {
       }
       const latest = rec.messages.find((entry) => entry.id === turn);
       if (latest) this.emitLive(session.id, { messages: [latest] });
-      const footer = turnFooters(rec.messages, false).find((candidate) => candidate.fork.turn === turn);
-      const replyId = footer ? rec.messages[footer.at]?.id ?? null : null;
+      const span = turnSpans(rec.messages).find(candidate => rec.messages[candidate.start]?.id === turn);
+      const replyId = span ? replyIdOf(rec.messages, span) : null;
       for (const listener of this.followupListeners) listener({ sessionId: session.id, turn, replyId, followup });
       return followup;
     });
@@ -2007,7 +2008,7 @@ export class SessionRuntime implements McpSessions {
    * the brief as its first message (runtime/bring-up.ts). Failure is returned, not thrown, so the
    * caller's tool can tell its agent plainly.
    */
-  launchChild(child: Session, project: Project, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('./shared/turn-reports.ts').CompletionMode): Promise<{ ok: true } | { ok: false; reason: string }> {
+  launchChild(child: Session, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('./shared/turn-reports.ts').CompletionMode): Promise<{ ok: true } | { ok: false; reason: string }> {
     return launchChild(this.host, child, project, source, prompt, origin, model, parentPermission, speed, hosted, roleRun, spawnedBy, carried, parentCompletion);
   }
 }

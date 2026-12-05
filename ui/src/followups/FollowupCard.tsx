@@ -3,25 +3,42 @@
 // the store, so a check made in one shows in all of them.
 import { memo, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUpRight, Ellipsis, Pin } from 'lucide-react';
-import { doneCount, type FollowupRow } from '@kestrel/server/followups';
+import { hasSubsteps, doneCount, type FollowupRow } from '@kestrel/server/followups';
 import type { Followup } from '@kestrel/server/model';
 import { setEditingFollowup, useApp } from '../store.ts';
 import { archiveFollowup, checkItem, openSource, pinFollowup } from './actions.ts';
+import { RunFollowup } from './RunFollowup.tsx';
 import { FollowupList } from './FollowupList.tsx';
 import { menuOpenFrom, openFrom } from '../components/controls/anchor.ts';
-import { wantsNewTab } from '../route.ts';
+import { STATUS_DOT, STATUS_LABEL, statusOf } from '@kestrel/server/status';
+import { actionClick, openSession, wantsNewTab } from '../route.ts';
 
 /** "1 of 3 complete" and its bar. */
-export function FollowupProgress({ followup }: { followup: Followup }) {
+export function FollowupProgress({ followup, row }: { followup: Followup; row?: FollowupRow | null }) {
   const done = doneCount(followup);
   const total = followup.items.length;
   return <>
-    <small className="fu-count" aria-live="polite">{done} of {total} complete</small>
+    <div className="fu-progress-heading">
+      <small className="fu-count" aria-live="polite">{done} of {total} complete</small>
+      {row && <RunFollowup row={row} />}
+    </div>
     <div className="fu-progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="Followup progress">
       <i style={{ width: `${total ? (100 * done) / total : 0}%` }} />
     </div>
   </>;
 }
+
+const ItemSession = memo(function ItemSession({ id }: { id: string }) {
+  const session = useApp(s => s.sessionsById.get(id) ?? s.workspace?.archived.sessions.find(entry => entry.id === id));
+  if (!session) return null;
+  const status = statusOf(session);
+  return <button type="button" className="fu-item-session" data-tone={STATUS_DOT[status]}
+    {...actionClick(newTab => openSession(id, newTab))}>
+    <span className="fu-item-session-state"><i aria-hidden />{STATUS_LABEL[status]}</span>
+    <span aria-hidden className="fu-item-session-divider">·</span>
+    <span className="fu-item-session-title">{session.title}</span><ArrowUpRight size={12} aria-hidden />
+  </button>;
+});
 
 /** The items as checkboxes; with `where`, a check is saved (else, a copy with no row yet, they are read only). */
 export function FollowupItems({ followup, where, trailing, editing, className = 'fu-items' }: {
@@ -36,16 +53,17 @@ export function FollowupItems({ followup, where, trailing, editing, className = 
   className?: string;
 }) {
   const Label = editing ? 'div' : 'label';
-  return <FollowupList items={followup.items} className={className} renderItem={(entry, item) => (
+  return <FollowupList items={followup.items} className={className} renderItem={(entry, item) => <>
       <div className="fu-item-row">
         <Label className="fu-item-label">
-          <input type="checkbox" checked={entry.checked} aria-label={entry.text || "New todo"} disabled={!where && !editing}
+          <input type="checkbox" checked={entry.checked} aria-label={entry.text || "New todo"} disabled={(!where && !editing) || Boolean(followup.runSessionId && hasSubsteps(followup, item))}
             onChange={(event) => { if (editing) editing.check(item, event.currentTarget.checked); else if (where) void checkItem(where, item, event.currentTarget.checked, followup.items); }} />
           {editing ? editing.text(item) : <span>{entry.text}</span>}
         </Label>
         {trailing?.(item, entry.text)}
       </div>
-    )} />;
+      {!editing && entry.launchedSessionId && <ItemSession id={entry.launchedSessionId} />}
+    </>} />;
 }
 
 export function FollowupActions({ row }: { row: Pick<FollowupRow, 'id' | 'title' | 'sessionId' | 'turn' | 'followupArchived'> }) {
@@ -109,11 +127,11 @@ export const FollowupCard = memo(function FollowupCard({ row }: { row: FollowupR
   return <article className="fu-card" data-followup-id={row.id} aria-labelledby={titleId} tabIndex={-1}>
     <h3 id={titleId}>{row.title}</h3>
     <div className="fu-meta"><span><ProjectName projectId={row.projectId} /></span>{!row.followupArchived && <PinButton row={row} />}</div>
-    <FollowupProgress followup={row} />
+    <FollowupProgress followup={row} row={row} />
     <CardPreview row={row} />
     <footer className="fu-foot">
       {row.sessionId && <button type="button" className="fu-source" onClick={(e) => openSource(row, wantsNewTab(e))}>
-        {row.sessionTitle} <ArrowUpRight size={13} aria-hidden />
+        <span className="fu-source-title">{row.sessionTitle}</span><ArrowUpRight size={13} aria-hidden />
       </button>}
       <FollowupActions row={row} />
     </footer>

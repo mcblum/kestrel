@@ -65,6 +65,7 @@ import { JiraConnection, SAMPLE_TRACKERS_REASON } from './tickets/jira-connectio
 import { LinearConnection } from './tickets/linear-connection.ts';
 import { readVaultKey } from './connect/link/vault.ts';
 import { SHUTDOWN_DEADLINE_MS, timedSteps } from './shared/shutdown.ts';
+import { FollowupRuns } from './followups/runs.ts';
 import { SessionRuntime } from './runtime.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { sqlitePersistence } from './persistence/sqlite.ts';
@@ -402,6 +403,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   const bearings = startBearings({ db, workspace, runtime, connect, dataDir, noAsks: fake || scripted });
   // The followups of every session (followups/): listed for Bearings and the pinned followup.
   const followups = new FollowupsService({ settings: db, workspace, runtime });
+  followups.runs = runtime.followupRuns = new FollowupRuns(db, workspace, runtime, followups);
   const app = createKestrelServer(workspace, { token, allowedOrigins: uiOrigins, port }, runtime, { details: { sources: details, sample: fake }, writers: titles, sessionRoutes: sessionPage, reviewRequests, tickets: ticketsApi, crashReporting, connect, bearings, followups, ...(whatsNew ? { whatsNew } : {}), ...(startComputers ? { startComputers } : {}) });
   watchedNow = () => app.watched();
   checkTickets = () => void ticketSync.check();

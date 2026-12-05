@@ -26,10 +26,10 @@ export function workstreamOf<W extends Pick<Workstream, 'sessionIds'>>(workstrea
  * starts a workstream; one that stays inside the orchestrator's project needs none, since its
  * sessions are all listed together there.
  */
-export function delegateWorkstream(orchestrator: Placed, taskProjects: readonly string[], current: Pick<Workstream, 'id'> | null): { join: string } | 'create' | 'none' {
+export function delegateWorkstream(orchestrator: Placed, taskProjects: readonly (string | null)[], current: Pick<Workstream, 'id'> | null): { join: string } | 'create' | 'none' {
   if (current) return { join: current.id };
   const home = projectOfSession(orchestrator);
-  return home !== null && taskProjects.every((projectId) => projectId === home) ? 'none' : 'create';
+  return taskProjects.every((projectId) => projectId === home) ? 'none' : 'create';
 }
 
 /**
@@ -49,7 +49,7 @@ export function earlierDelegates(leadId: string, links: readonly Link[], workstr
  * it (a project's group takes only that project's sessions), else none. A child is never the
  * reason a group is made.
  */
-export function childGroupId(parentGroup: Pick<Group, 'id' | 'projectId'> | null, childProject: string): string | null {
+export function childGroupId(parentGroup: Pick<Group, 'id' | 'projectId'> | null, childProject: string | null): string | null {
   return parentGroup && fitsGroup(parentGroup, { landedIn: null, startedIn: childProject }) ? parentGroup.id : null;
 }
 

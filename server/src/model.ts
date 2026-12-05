@@ -514,7 +514,8 @@ export interface DelegationReport {
 export interface Followup {
   followupArchived?: boolean;
   title: string;
-  items: { text: string; checked: boolean; depth?: number }[];
+  runSessionId?: string;
+  items: { text: string; checked: boolean; depth?: number; context?: string; launchKey?: string; launchedSessionId?: string; agentCompletion?: { token: string; title: string; undone?: boolean } }[];
 }
 
 export interface ChatMessage {

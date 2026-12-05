@@ -4,12 +4,14 @@
 // turn ends, its branch is pushed and its report crosses back and reaches the caller as a local child's would. Every
 // refusal is said in words an agent can act on, and nothing runs on the laptop instead. Each desk runs one session in a
 // test here, so its fake agent's turns are that session's.
+import { FollowupsService } from '../followups/service.ts';
+import { COMPLETE_ITEM, FollowupRuns } from '../followups/runs.ts';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { account, closeDesks, type Desk } from '../connect/link/two-desks.ts';
+import { account, closeDesks, laptopWindow, type Desk } from '../connect/link/two-desks.ts';
 import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 import { makeRepo } from '../test-repo.ts';
 import { type Quiescent, until, whenQuiet, type Turn } from '../test-agent.ts';
@@ -90,6 +92,57 @@ async function caller(w: World, first: (turn: Turn) => Promise<void>) {
 }
 
 const childThere = async (mini: Desk, id: string) => (await mini.workspace.state()).sessions.find((s) => s.id === id);
+
+it('chooses a remote followup worker and accepts explicit completion before that worker finishes', async () => {
+  const w = await world();
+  const lists = new FollowupsService({ settings: w.laptop.persistence, workspace: w.laptop.workspace, runtime: w.laptop.runtime });
+  lists.runs = w.laptop.runtime.followupRuns = new FollowupRuns(w.laptop.persistence, w.laptop.workspace, w.laptop.runtime, lists);
+  const window = await laptopWindow(w.laptop, true, { followups: lists });
+  const source = await w.laptop.runtime.start({ agent: 'claude', projectId: w.shopHere.id, prompt: 'Plan verification' });
+  await w.laptop.settle();
+  const turn = w.laptop.runtime.recordOf(source.id)!.messages.find(message => message.author === 'you')!.id!;
+  await w.laptop.runtime.updateFollowup(source, turn, () => ({
+    title: 'Verify the release', items: [{ text: 'Check installer', checked: false, context: 'Use the signed build.' }, { text: 'Publish notes', checked: false }],
+  }));
+  const id = (await lists.view()).rows[0]!.id;
+  const choose = await window.post('/api/followups/run', { id });
+  expect(choose).toMatchObject({ status: 200, body: { computers: [{ id: null }, { id: w.mini.id() }] } });
+  await w.mini.runtime.remoteStarts.setAllowed(false);
+  expect(await window.post('/api/followups/run', { id, machine: w.mini.id() })).toMatchObject({
+    status: 409, body: { error: 'That computer can no longer take workers for this followup.' },
+  });
+  await w.mini.runtime.remoteStarts.setAllowed(true);
+  const start = await window.post('/api/followups/run', { id, machine: w.mini.id() });
+  expect(start.status).toBe(200);
+  const orchestrator = start.body!.sessionId as string;
+  expect(await window.post('/api/followups/run', { id, machine: null })).toMatchObject({ body: { sessionId: orchestrator } });
+  const key = (await lists.view()).rows[0]!.items[0]!.launchKey;
+  w.mini.fake.hold = true;
+  const assigning = w.laptop.runtime.delegation.hostFor(orchestrator).delegate({ tasks: [
+    { brief: key, title: 'Installer checks', machine: 'This computer' },
+  ] });
+  const card = () => w.laptop.runtime.overlay(orchestrator)?.messages.find(message => message.input?.tool === 'delegate')?.input;
+  await until(() => !!card(), 'the orchestrator requests delegation approval');
+  await w.laptop.runtime.answer(orchestrator, card()!.id, { optionId: 'allow' });
+  expect((await assigning).text).toMatch(/Started 1 session/);
+  const worker = (await lists.view()).rows[0]!.items[0]!.launchedSessionId!;
+  await until(() => w.mini.fake.turns.length > 0, 'the remote worker starts');
+  expect(w.mini.fake.turns.at(-1)?.text).toContain('Use the signed build.');
+  expect((await w.laptop.workspace.state()).sessions.some(entry => entry.id === worker)).toBe(false);
+  await w.mini.runtime.remoteStarts.setAllowed(false);
+  expect(await window.post('/api/followups/run', { id })).toMatchObject({ body: { computers: [{ id: null }] } });
+  expect(await window.post('/api/followups/run', { id, machine: null })).toMatchObject({ body: { sessionId: orchestrator } });
+  expect((await lists.runs!.shouldConstrain(orchestrator))?.machine).toBeNull();
+  const report = await w.mini.runtime.delegation.hostFor(worker).sendNote({ session: orchestrator, note: COMPLETE_ITEM });
+  expect(report.isError, report.text).not.toBe(true);
+  expect(w.mini.runtime.isRunning(worker)).toBe(true);
+  const item = (await lists.view()).rows[0]!.items[0]!;
+  expect(item).toMatchObject({ checked: true, agentCompletion: { title: 'Installer checks' } });
+  await window.post('/api/followups/undo-completion', { id, token: item.agentCompletion!.token });
+  expect((await lists.view()).rows[0]!.items[0]!.checked).toBe(false);
+  w.mini.fake.turns.at(-1)?.done();
+  lists.close();
+});
 
 describe('delegate naming another computer', () => {
   it('commits and pushes the caller\'s work, starts the child there at that commit, and its report comes back with its branch', async () => {

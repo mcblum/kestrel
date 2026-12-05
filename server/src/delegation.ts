@@ -65,6 +65,8 @@ const STEP_CALLS: Record<StepTool, (tools: DelegationTools, args: any) => Promis
 /** A step taken up after a restart that no longer asks for anything: why nothing was done. */
 const NO_LONGER_ASKS = 'This no longer asks for your approval, so nothing was done on the old answer.';
 
+import { COMPLETE_ITEM } from './followups/runs.ts';
+
 export type ChildOrigin = 'handoff' | 'delegate' | 'spawn';
 /** The tools this file answers; the display tools come from `display.ts`. */
 export type DelegationTools = Pick<KestrelToolHost, 'listProjects' | 'addProject' | 'handoff' | 'moveToProject' | 'startReview' | 'delegate' | 'spawn' | 'sessionStatus' | 'askSession' | 'sendNote' | 'completeSessions' | 'completeWorkstream' | 'waitFor' | 'archiveSession' | 'foldSession' | 'stopSession' | 'renameSession' | 'restoreSession' | 'compactSession' | 'sessionCommands' | 'takeBackMessages'>;
@@ -187,9 +189,13 @@ export class Delegation {
       handoff: (a) => this.guard(callerId, 'handoff', () => this.handoff(callerId, a), a),
       moveToProject: (a) => this.guard(callerId, 'move_to_project', () => this.moveToProject(callerId, a), a),
       startReview: (a) => this.guard(callerId, 'start_review', () => this.convertToReview(callerId, a), a),
-      delegate: (a) => this.guard(callerId, 'delegate', () => this.delegate(callerId, a.tasks ?? [], { name: a.name, objective: a.objective }), a),
+      delegate: (a) => this.guard(callerId, 'delegate', () => this.delegateOrFollowup(callerId, a.tasks ?? [], { name: a.name, objective: a.objective }), a),
       spawn: (a) => this.guard(callerId, 'spawn', () => this.spawn(callerId, a), a),
-      sessionStatus: (a) => this.guard(callerId, 'session_status', () => this.sessionStatus(callerId, a.id)),
+      sessionStatus: (a) => this.guard(callerId, 'session_status', async () => {
+        const status = await this.sessionStatus(callerId, a.id);
+        const items = !a.id && await this.rt.followupRuns?.itemsFor(callerId);
+        return items ? { ...status, text: `${status.text}\nCurrent followup items: ${JSON.stringify(items)}` } : status;
+      }),
       askSession: (a) => this.guard(callerId, 'ask_session', () => this.askSession(callerId, a), a),
       sendNote: (a) => this.guard(callerId, 'send_note', () => this.sendNote(callerId, a)),
       completeSessions: (a) => this.guard(callerId, 'complete_sessions', async () => {
@@ -542,7 +548,44 @@ export class Delegation {
     return { text: `Handed off to ${targetName(target)}: session "${child.title}" (${child.id}) is now working on it in its own worktree. That session owns this work now. Stop working on it here: make no further changes for it, tell the user in one sentence where it went, and end your turn.` };
   }
 
-  private async delegate(callerId: string, given: DelegateTask[], named: { name?: string; objective?: string } = {}): Promise<ToolResult> {
+  private async delegateOrFollowup(callerId: string, tasks: DelegateTask[], named: { name?: string; objective?: string }): Promise<ToolResult> {
+    const runs = this.rt.followupRuns;
+    const run = await runs?.shouldConstrain(callerId);
+    if (!runs || !run) return this.delegate(callerId, tasks, named);
+    if (tasks.length !== 1) throw new Refused('Assign one followup item per delegate call.');
+    const task = tasks[0]!;
+    return runs.assign(run, task.brief, async work => {
+      const linked = (id: string) => runs.link(callerId, id, task.brief!);
+      const title = titleGiven(task.title) ?? 'Followup item';
+      if (!work.project) return this.delegateScratch(callerId, work.id, title, work.brief, linked, work.validate);
+      const machine = work.machine ? this.rt.elsewhere?.computers().find(computer => computer.id === work.machine) : undefined;
+      if (work.machine && !machine) throw new Refused('The selected worker computer is unavailable. Use Check worker computer on the followup to choose an available computer.');
+      return this.delegate(callerId, [{
+        project: work.project, folder: work.machine ? undefined : work.folder, machine: work.machine,
+        agent: work.agent, title, brief: work.brief,
+      }], named, { id: work.id, linked, validate: work.validate, machine, projectId: work.projectId! });
+    });
+  }
+
+  private async delegateScratch(callerId: string, id: string, title: string, brief: string, linked: (id: string) => Promise<void>, validate: () => Promise<void>): Promise<ToolResult> {
+    const caller = await this.session(callerId);
+    await this.ws.checkLimits(callerId, 1, { depth: true });
+    if (inReplay() || !(await this.startsWithoutCard(callerId))) {
+      const choice = await this.rt.requestChoice(callerId, {
+        id: `delegate-${randomUUID()}`, kind: 'approval', tool: 'delegate', title: `Start “${title}”?`, detail: brief,
+        options: [{ id: 'allow', label: 'Start', role: 'allow' }, { id: 'deny', label: 'Decline', role: 'deny' }],
+      });
+      if (choice !== 'allow') return { text: DELEGATION_DECLINED };
+    }
+    await validate();
+    const { children: [child] } = await this.delegateIn(callerId, [{ id, projectId: null, brief, title }]);
+    await linked(id);
+    this.noteStarted(callerId, id, 'delegate');
+    const result = await this.rt.launchChild(child!, null, null, brief, 'delegate', this.modelFor(callerId, caller, caller.agent), await this.rt.permissionOf(callerId));
+    return result.ok ? { text: `Started “${title}” (${id}). Its reports will reach you automatically.` } : { isError: true, text: result.reason };
+  }
+
+  private async delegate(callerId: string, given: DelegateTask[], named: { name?: string; objective?: string } = {}, assignment?: { id: string; linked: (id: string) => Promise<void>; machine?: import('./shared/machines.ts').Machine; projectId: string; validate: () => Promise<void> }): Promise<ToolResult> {
     const caller = await this.session(callerId);
     if (given.length === 0) throw new Refused(limitMessage.noTasks());
     // A review task naming a session reads that session's work (issue 140): started at once, or the card for its own.
@@ -556,11 +599,11 @@ export class Delegation {
     const checked = checkAgentTitles(tasks.map((t) => t.title));
     if ('refusal' in checked) throw new Refused(checked.refusal);
     // A task that names another computer goes there (delegate-elsewhere/); the rest start here, as always.
-    const placed = this.away.place(tasks);
+    const placed = assignment ? [assignment.machine ?? null] : this.away.place(tasks);
     const hereAt = tasks.flatMap((_, i) => (placed[i] ? [] : [i]));
     const awayAt = tasks.flatMap((_, i) => (placed[i] ? [i] : []));
-    const resolved = await this.resolveTasks(caller, hereAt.map((i) => tasks[i]!), true);
-    const remote = awayAt.length > 0 ? await this.away.resolve(caller, awayAt.map((i) => ({ task: tasks[i]!, machine: placed[i]! }))) : [];
+    const resolved = await this.resolveTasks(caller, hereAt.map((i) => tasks[i]!), true, assignment?.projectId);
+    const remote = awayAt.length > 0 ? await this.away.resolve(caller, awayAt.map((i) => ({ task: tasks[i]!, machine: placed[i]! })), assignment?.projectId) : [];
     const titles = hereAt.map((i) => checked.titles[i] ?? null);
     const awayTitles = awayAt.map((i) => checked.titles[i] ?? null);
     // A review of the work in this worktree is the user's to start: it goes to the one question
@@ -622,10 +665,11 @@ export class Delegation {
         }
       }
     }
+    if (assignment) await assignment.validate();
     // The user's words as the caller has them now: every child of this call is given the same snapshot (shared/user-said.ts).
     const said = await this.userSaidFor(callerId);
-    const here = resolved.length > 0 ? await this.startHere(callerId, caller, resolved, titles, named, said) : { report: [] as object[], workstream: null, guestWrites: false };
-    const away = remote.length > 0 ? await this.away.start(callerId, caller, remote, awayTitles, named, (id) => this.noteStarted(callerId, id, 'delegate'), said) : { results: [] as RemoteResult[], workstream: null };
+    const here = resolved.length > 0 ? await this.startHere(callerId, caller, resolved, titles, named, said, assignment) : { report: [] as object[], workstream: null, guestWrites: false };
+    const away = remote.length > 0 ? await this.away.start(callerId, caller, remote, awayTitles, named, (id) => this.noteStarted(callerId, id, 'delegate'), said, assignment) : { results: [] as RemoteResult[], workstream: null };
     // The user sees, where they are, that the work now has one place to follow it. Nothing moved.
     if (away.workstream && !here.workstream) this.rt.notice(callerId, workstreamNotice(away.workstream.name, away.workstream.created, away.results.filter((r) => r.started).map((r) => `${r.project} · ${r.title} · on ${r.on}`)), 'info');
     await this.lead(callerId, caller);
@@ -744,10 +788,11 @@ export class Delegation {
   }
 
   /** The tasks of a `delegate` that start on this computer, started; what the tool answer says of them. */
-  private async startHere(callerId: string, caller: Session, resolved: Awaited<ReturnType<Delegation['resolveTasks']>>, titles: readonly (string | null)[], named: { name?: string; objective?: string }, said: UserSaid): Promise<{ report: object[]; workstream: { name: string; created: boolean } | null; guestWrites: boolean }> {
-    const { children, workstream, created } = await this.delegateIn(callerId, resolved.map((t, i) => ({ projectId: t.project.id, folderId: t.folder?.id ?? null, brief: t.brief, agent: t.agent, title: titles[i] ?? titleFrom(t.brief), ...(t.hosted ? { hostId: t.hosted.guest.hostId } : {}) })), named);
+  private async startHere(callerId: string, caller: Session, resolved: Awaited<ReturnType<Delegation['resolveTasks']>>, titles: readonly (string | null)[], named: { name?: string; objective?: string }, said: UserSaid, assignment?: { id: string; linked: (id: string) => Promise<void> }): Promise<{ report: object[]; workstream: { name: string; created: boolean } | null; guestWrites: boolean }> {
+    const { children, workstream, created } = await this.delegateIn(callerId, resolved.map((t, i) => ({ ...(assignment ? { id: assignment.id } : {}), projectId: t.project.id, folderId: t.folder?.id ?? null, brief: t.brief, agent: t.agent, title: titles[i] ?? titleFrom(t.brief), ...(t.hosted ? { hostId: t.hosted.guest.hostId } : {}) })), named);
     // The user sees, where they are, that the work now has one place to follow it. Nothing moved.
     if (workstream) this.rt.notice(callerId, workstreamNotice(workstream.name, created, children.map((c, i) => `${targetName(resolved[i]!)} · ${c.title}`)), 'info');
+    if (assignment) await assignment.linked(children[0]!.id);
     for (const child of children) this.noteStarted(callerId, child.id, 'delegate');
     const permission = await this.rt.permissionOf(callerId);
     const results = await Promise.all(children.map((child, i) => this.rt.launchChild(child, resolved[i]!.project, resolved[i]!.folder, firstMessage(resolved[i]!, said), 'delegate', this.modelOf(callerId, caller, resolved[i]!), permission, speedOf(resolved[i]!), resolved[i]!.hosted ?? undefined, roleRunOf(resolved[i]!, resolved[i]!.brief), null, carriedOf(said, callerId, resolved[i]!.role), resolved[i]!.completion)));
@@ -950,10 +995,13 @@ export class Delegation {
   }
 
   /** `session.note` from the computer of a session there: into this session's running turn, or held for its next. */
-  async noteFrom(_device: string, a: { fromId: string; fromTitle: string; toId: string; note: string }): Promise<{ outcome: NoteOutcome }> {
+  async noteFrom(device: string, a: { fromId: string; fromTitle: string; toId: string; note: string }): Promise<{ outcome: NoteOutcome }> {
     const target = await this.session(a.toId);
     const body = a.note.trim();
     if (!body) throw new Refused('The note is empty.');
+    if (body === COMPLETE_ITEM && await this.rt.followupRuns?.shouldConstrain(target.id)) {
+      await this.rt.followupRuns!.complete(target.id, a.fromId, a.fromTitle, device);
+    }
     return { outcome: await this.rt.note(target.id, noteText(a.fromTitle, a.fromId, body), { sessionId: a.fromId, title: a.fromTitle, body, kind: 'note' }) };
   }
 
@@ -993,6 +1041,10 @@ export class Delegation {
       // Who may note whom is the same rule across computers: the view's workstreams and links, with this computer's children there.
       const refusal = noteRefusal(body, mayNote(await this.away.relations(), callerId, away.id), away.title);
       if (refusal) throw new Refused(refusal);
+      if (body === COMPLETE_ITEM) {
+        await this.away.note(caller, away, body);
+        return { text: 'The completion reached the orchestrator.' };
+      }
       const { pair, asks } = this.asksOf(callerId, away);
       const outcome = await this.away.note(caller, away, body);
       this.askCount.set(pair, asks + 1);
@@ -1004,6 +1056,9 @@ export class Delegation {
     if (target.id === callerId) throw new Refused('That is this session. There is no one to tell.');
     const refusal = noteRefusal(body, mayNote(state, callerId, target.id), target.title);
     if (refusal) throw new Refused(refusal);
+    if (body === COMPLETE_ITEM && await this.rt.followupRuns?.shouldConstrain(target.id)) {
+      await this.rt.followupRuns!.complete(target.id, caller.id, caller.title, null);
+    }
     const { pair, asks } = this.asksOf(callerId, target);
     const outcome = await this.rt.note(target.id, noteText(caller.title, callerId, body), { sessionId: callerId, title: caller.title, body, kind: 'note' });
     this.askCount.set(pair, asks + 1);
@@ -1044,7 +1099,7 @@ export class Delegation {
   }
 
   /** Match every task's project and agent at once, so the agent can fix all its mistakes in one retry. */
-  private async resolveTasks(caller: Session, tasks: Brief[], canChooseModel = false) {
+  private async resolveTasks(caller: Session, tasks: Brief[], canChooseModel = false, projectId?: string) {
     const projects = (await this.ws.state()).projects;
     const problems: string[] = [];
     const who = tasks.some((t) => t.role) ? await this.rt.whoDoesWhat.current() : null;
@@ -1055,7 +1110,8 @@ export class Delegation {
     const host = state0.sessions.find((s) => s.id === hostId);
     const hostFolder = host?.folderId ?? null;
     for (const t of tasks) {
-      const found = await this.matchOrClone(t.project ?? '', t.folder).catch((error: unknown) => {
+      const matched = projectId ? projects.filter(project => project.id === projectId) : null;
+      const found = await (matched ? Promise.resolve(matchProject(t.project, matched, t.folder)) : this.matchOrClone(t.project ?? '', t.folder)).catch((error: unknown) => {
         if (error instanceof Refused) return { error: error.message };
         throw error;
       });

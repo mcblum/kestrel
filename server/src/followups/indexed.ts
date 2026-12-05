@@ -2,13 +2,14 @@
 import type { ChatMessage } from '../model.ts';
 import type { FollowupEntry } from '../shared/followups.ts';
 import { messageKey } from '../shared/transcript-page.ts';
-import { turnSpans } from '../shared/turns.ts';
+import { replyIdOf, turnSpans } from '../shared/turns.ts';
 
 export function indexedFollowups(sessionId: string, messages: readonly ChatMessage[]): FollowupEntry[] {
   if (!messages.some(message => message.followup)) return [];
   const imported = messages.findIndex(message => message.imported);
   const entries: FollowupEntry[] = [];
-  for (const { start, end } of turnSpans(messages)) {
+  for (const span of turnSpans(messages)) {
+    const { start, end } = span;
     const starter = messages[start]!;
     if (start < imported || !starter.followup || !starter.id) continue;
     const anchors: string[] = [];
@@ -16,7 +17,7 @@ export function indexedFollowups(sessionId: string, messages: readonly ChatMessa
       if (messages[i]!.author === 'you') anchors.push(messageKey(messages[i]!, i));
     }
     entries.push({ ...starter.followup, sessionId, turn: starter.id, anchors,
-      replyId: messages[end]?.id ?? null, at: starter.followupCreatedAt ?? starter.turnEndedAt ?? starter.sentAt ?? 0 });
+      replyId: replyIdOf(messages, span), at: starter.followupCreatedAt ?? starter.turnEndedAt ?? starter.sentAt ?? 0 });
   }
   return entries;
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { parseFollowupItems } from '../shared/followups.ts';
 import type { Followup } from '../model.ts';
@@ -22,22 +23,88 @@ export function readChecklist(edit: unknown): Followup {
   }
 }
 
-export function changeChecklist(current: Followup, { item, checked, edit, original, outline, followupArchived }: Record<string, unknown>): Followup {
+/** During a run, a heading summarizes its direct children at every depth. */
+export function changeChecklist(current: Followup, change: Record<string, unknown>, internal = false): Followup {
+  const next = updateChecklist(current, change, internal);
+  if (!next.runSessionId) return next;
+  const complete = new Map<number, boolean>();
+  const items = [...next.items];
+  for (let i = items.length - 1; i >= 0; i--) {
+    const entry = items[i]!;
+    const depth = entry.depth ?? 0;
+    const childrenDone = complete.get(depth + 1);
+    if (childrenDone !== undefined && entry.checked !== childrenDone) {
+      items[i] = { ...entry, checked: childrenDone };
+    }
+    complete.delete(depth + 1);
+    complete.set(depth, (complete.get(depth) ?? true) && items[i]!.checked);
+  }
+  return { ...next, items };
+}
+
+function updateChecklist(current: Followup, { item, checked, edit, original, outline, followupArchived, itemOrigins, launchKey, launchedSessionId, runSessionId, completion, undoCompletion }: Record<string, unknown>, internal = false): Followup {
+  if (internal && typeof runSessionId === 'string') return { ...current, runSessionId,
+    items: current.items.map(entry => ({ ...entry, launchKey: entry.launchKey ?? randomUUID() })) };
+  if (internal && (completion || undoCompletion)) {
+    if (current.followupArchived && completion) throw new Refused('Restore the followup before completing its items.');
+    const report = completion as { key: string; worker: string; title: string } | undefined;
+    return { ...current, items: current.items.map(entry => {
+      if (report && entry.launchKey === report.key && entry.launchedSessionId === report.worker && !entry.checked) {
+        return { ...entry, checked: true, agentCompletion: { token: randomUUID(), title: report.title } };
+      }
+      if (entry.agentCompletion && entry.agentCompletion.token === undoCompletion && !entry.agentCompletion.undone) {
+        return { ...entry, checked: false, agentCompletion: { ...entry.agentCompletion, undone: true } };
+      }
+      return entry;
+    }) };
+  }
   if (followupArchived !== undefined) {
     if (typeof followupArchived !== 'boolean') throw new BadRequest('Expected a followup archive state.');
     return { ...current, followupArchived };
+  }
+  if (launchedSessionId !== undefined) {
+    if (typeof launchKey !== 'string' || !launchKey || typeof launchedSessionId !== 'string' || !launchedSessionId) {
+      throw new BadRequest('Expected an item key and session ID.');
+    }
+    const existing = current.items.find(entry => entry.launchKey === launchKey);
+    if (!existing) throw new Refused('That item was removed.');
+    if (existing.launchedSessionId && existing.launchedSessionId !== launchedSessionId) throw new Refused('That item already has an assigned session.');
+    return { ...current, items: current.items.map(entry => entry.launchKey === launchKey ? { ...entry, launchedSessionId } : entry) };
   }
   if (current.followupArchived) throw new Refused('Restore this followup before editing it.');
   if (edit !== undefined) {
     if (!isDeepStrictEqual(original, { title: current.title, items: current.items })) {
       throw new Refused('This followup changed. Reopen the editor to load the latest version.');
     }
-    return readChecklist(edit);
+    const updated = readChecklist(edit);
+    if (!Array.isArray(itemOrigins)) {
+      if (current.items.some(entry => entry.launchKey || entry.context)) throw new Refused('Reopen the editor to preserve item details.');
+      return updated;
+    }
+    if (itemOrigins.length !== updated.items.length) throw new BadRequest('Expected an origin for each edited item.');
+    const used = new Set<number>();
+    return { ...current, ...updated, items: updated.items.map((entry, i) => {
+      const origin = itemOrigins[i];
+      if (origin === null) return current.runSessionId ? { ...entry, launchKey: randomUUID() } : entry;
+      if (!Number.isInteger(origin) || !current.items[origin] || used.has(origin)) throw new BadRequest('Invalid item origin.');
+      used.add(origin);
+      const { context, launchKey, launchedSessionId, agentCompletion } = current.items[origin]!;
+      return { ...entry, ...(context ? { context } : {}), ...(launchKey ? { launchKey } : {}), ...(launchedSessionId ? { launchedSessionId } : {}), ...(agentCompletion ? { agentCompletion: { ...agentCompletion, undone: agentCompletion.undone || entry.checked !== current.items[origin]!.checked } } : {}) };
+    }) };
   }
-  if (typeof item !== 'number' || !Number.isInteger(item) || typeof checked !== 'boolean') throw new BadRequest('Expected an item index and checked state.');
+  if (typeof item !== 'number' || !Number.isInteger(item)) throw new BadRequest('Expected an item index.');
   if (outline !== undefined && !isDeepStrictEqual(outline, current.items.map(entry => [entry.text, entry.depth ?? 0]))) {
     throw new Refused('The checklist changed. Try again on the updated item.');
   }
   if (!current.items[item]) throw new BadRequest('Followup item not found.');
-  return { ...current, items: current.items.map((entry, index) => index === item ? { ...entry, checked } : entry) };
+  if (launchKey !== undefined) {
+    if (typeof launchKey !== 'string' || !launchKey || launchKey.length > 100 || outline === undefined) throw new BadRequest('Expected an item key and checklist outline.');
+    if (current.items.some((entry, i) => i !== item && entry.launchKey === launchKey)
+      || (current.items[item].launchKey && current.items[item].launchKey !== launchKey)) {
+      throw new Refused('The checklist changed. Try again on the updated item.');
+    }
+    return { ...current, items: current.items.map((entry, i) => i === item ? { ...entry, launchKey } : entry) };
+  }
+  if (typeof checked !== 'boolean') throw new BadRequest('Expected a checked state.');
+  return { ...current, items: current.items.map((entry, index) => index === item ? { ...entry, checked, ...(entry.agentCompletion && checked !== entry.checked ? { agentCompletion: { ...entry.agentCompletion, undone: true } } : {}) } : entry) };
 }

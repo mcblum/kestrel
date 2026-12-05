@@ -3,7 +3,7 @@ import { useAgentStatus } from '../components/useAgents.ts';
 // Start session / Ask a question from one item of the pinned followup (design/bearings-followups/): a new session in
 // the followup's project, with the source session's agent, told which followup and session the item came from
 // (`itemPrompt`). Start session begins with the item's words to edit; Ask a question begins empty.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { CornerDownLeft, MessageCircleQuestion, Play } from 'lucide-react';
 import type { FollowupRow } from '@kestrel/server/followups';
 import { ProjectPicker } from '../components/ProjectPicker.tsx';
@@ -16,8 +16,10 @@ export interface ItemAction {
   item: number;
 }
 
-export function ItemDialog({ row, action, onClose }: { row: FollowupRow; action: ItemAction; onClose: () => void }) {
+export function ItemDialog({ row: latest, action, onClose }: { row: FollowupRow; action: ItemAction; onClose: () => void }) {
+  const [row] = useState(latest);
   const text = row.items[action.item]?.text ?? '';
+  const launchKey = useRef(row.items[action.item]?.launchKey);
   const asking = action.kind === 'ask';
   const available = useAgentStatus(!row.sessionId)?.available;
   const preferred = useTabs(tabs => startingControls(tabs).agent);
@@ -39,7 +41,8 @@ export function ItemDialog({ row, action, onClose }: { row: FollowupRow; action:
     setBusy(true);
     setError('');
     try {
-      await startFromItem(action.kind, row, action.item, typed, { projectId, folderId: folderId || null }, availableAgent);
+      if (!asking) launchKey.current ??= crypto.randomUUID();
+      await startFromItem(action.kind, row, action.item, typed, { projectId, folderId: folderId || null }, availableAgent, launchKey.current);
       onClose();
     } catch (failure) {
       setError(messageFor(failure));

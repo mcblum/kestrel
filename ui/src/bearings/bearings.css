@@ -418,7 +418,15 @@
 .br-ribbon-layer { grid-area: 2 / 1 / 4 / 2; position: relative; pointer-events: none; }
 .br-feature { grid-area: 2 / 1; position: relative; display: flex; align-items: flex-start; overflow: hidden; }
 .br-feature-copy { margin-block: 20px; width: 60%; padding-inline-start: 3.2%; overflow-wrap: anywhere; }
-.kestrel .br-daily .br-feature-copy h3 { font: 500 clamp(44px, 7.5cqi, 57px)/1.14 Georgia, serif; letter-spacing: -.055em; margin: 13px 0 17px; }
+.kestrel .br-daily .br-feature-copy h3 {
+  --br-heading-size: clamp(44px, 7.5cqi, 57px);
+  --br-heading-leading: 1.14;
+  font: 500 var(--br-heading-size)/var(--br-heading-leading) Georgia, serif;
+  min-block-size: calc(2 * var(--br-heading-size) * var(--br-heading-leading));
+  letter-spacing: -.055em;
+  margin: 13px 0 17px;
+}
+.br-feature-copy h3 > span { display: block; }
 .kestrel .br-feature-copy h3 > button { display: block; background: none; border: 0; text-align: left; padding: 0; font: inherit; letter-spacing: inherit; overflow-wrap: anywhere; max-width: 100%; text-wrap: balance; }
 .br-feature-copy > small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .br-feature-copy p { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }

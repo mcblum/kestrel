@@ -94,7 +94,7 @@ import { chosenFolderHere, folderHere } from './account-project-here.ts';
 import { createProject, existingFolder } from './project-store.ts';
 import { asked, remoteActionRoute, type ActionAnswer, type RemoteActionDeps } from './remote-actions.ts';
 import { remoteStartRoute, type StartComputers } from './remote-start.ts';
-import { asStartChoices, unreachableStart, type StartComputerAnswer } from './shared/start-computer.ts';
+import { asStartChoices, cannotStartOn, cloneOn, projectOn, unreachableStart, type StartComputerAnswer } from './shared/start-computer.ts';
 import { checkAccess, LOOPBACK_HOST, type AccessPolicy } from './security.ts';
 import { mcpSessionOf, serveSessionMcp } from './kestrel-mcp.ts';
 import { LiveChannel } from './live-channel.ts';
@@ -538,6 +538,35 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // Bearings: moments, its status and its settings (bearings/routes.ts).
     const bearings = options.bearings ? await bearingsRoute(parts, method, () => readJson(req), url.searchParams, options.bearings) : null;
     if (bearings) return send(req, res, bearings.status, bearings.body);
+    if (parts[1] === 'followups' && parts.length === 3 && method === 'POST' && options.followups?.runs && (parts[2] === 'run' || parts[2] === 'undo-completion')) {
+      const runs = options.followups.runs;
+      const body = await readJson(req);
+      if (typeof body.id !== 'string') throw new BadRequest('Choose a followup.');
+      if (parts[2] === 'undo-completion') {
+        if (typeof body.token !== 'string') throw new BadRequest('Choose a completion to undo.');
+        await runs.undo(body.id, body.token);
+        return send(req, res, 200, {});
+      }
+      if (parts[2] === 'run') {
+        const result = await runs.start(body.id, body.machine, async row => {
+          const project = (await workspace.view()).projects.find(entry => entry.id === row.projectId);
+          const local = { id: null, name: 'This computer' };
+          if (!row.projectId) return [local];
+          if (!project) return [];
+          const others = runtime?.elsewhere && !runtime.elsewhere.keptOff().includes(project.id)
+            ? await Promise.all(otherComputers().map(async machine => {
+              const response = await runtime.elsewhere!.ask(machine.id, 'session.startChoices', {}, { timeoutMs: 2500 });
+              const choices = response.ok ? asStartChoices(response.result) : null;
+              if (!choices || (!choices.agents.length && !choices.providers.length) || cannotStartOn(machine.name, { state: 'ready', choices })) return null;
+              if (projectOn(project, machine.id) === undefined && !cloneOn(project, choices)) return null;
+              const agent = choices.providers[0]?.agent ?? choices.agents[0] ?? choices.start.agent;
+              return { ...machine, agent };
+            })) : [];
+          return [...(project.away ? [] : [local]), ...others.flatMap(machine => machine ?? [])];
+        });
+        return send(req, res, 200, result);
+      }
+    }
     const followups = options.followups ? await followupsRoute(parts, method, () => readJson(req), options.followups) : null;
     if (followups) return send(req, res, followups.status, followups.body);
     // Variables, .env files and files copied into new worktrees (project-env/api.ts).

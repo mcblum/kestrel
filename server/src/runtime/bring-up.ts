@@ -280,7 +280,7 @@ export interface CarriedSaid {
  * brief as its first message. Failure is returned, not thrown, so the caller's tool can tell its
  * agent plainly.
  */
-export async function launchChild(host: BringUpHost, child: Session, project: Project, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('../shared/turn-reports.ts').CompletionMode): Promise<{ ok: true } | { ok: false; reason: string }> {
+export async function launchChild(host: BringUpHost, child: Session, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('../shared/turn-reports.ts').CompletionMode): Promise<{ ok: true } | { ok: false; reason: string }> {
   // `spawnedBy`: the session that spawned it (no link says so), for whether it inherits leaving the sandbox (issue 74).
   // `speed`: the effort and fast mode of the role's preset, when the child was started for a role (shared/who-does-what.ts).
   const settings: SessionSettings = { model, permission: childPermission(parentPermission), ...(speed.effort ? { effort: speed.effort } : {}), ...(speed.fast ? { fast: true } : {}) };
@@ -292,7 +292,7 @@ export async function launchChild(host: BringUpHost, child: Session, project: Pr
   host.records.set(child.id, rec);
   host.apply(child.id, rec, { type: 'user', id: `user-${randomUUID()}`, text: prompt, ...(attachments.length ? { attachments } : {}), byAgent: true });
   // Nobody is there to ask where it starts: the project's remembered answer, else the default branch.
-  const base = effectiveBase(undefined, await host.startBase.remembered(project.id), 'default');
+  const base = project ? effectiveBase(undefined, await host.startBase.remembered(project.id), 'default') : undefined;
   // Only a title that fell back to the brief is generated: an explicit one is kept.
   const failed = await bringUp(host, child.id, rec, host.adapters[child.agent], { agent: child.agent, project, source, folder: source?.path ?? host.scratch(), prompt, ...(attachments.length ? { attachments } : {}), title: child.title, generateTitle: child.title === titleFrom(prompt), settings, origin, base,
     // A guest has no worktree of its own: it works in its host's, which is already made and set up (shared/worktree-guests.ts).

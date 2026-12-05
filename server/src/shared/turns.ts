@@ -51,6 +51,15 @@ export interface Span {
   end: number;
 }
 
+/** The last actual reply in a turn, if it has an ID to reference. */
+export const replyIdOf = (messages: readonly ChatMessage[], span: Span): string | null => {
+  for (let i = span.end; i >= span.replies; i--) {
+    const message = messages[i]!;
+    if (message.id && isResponseText(message)) return message.id;
+  }
+  return null;
+};
+
 /** The turns in order. Messages before the first starter belong to no turn. */
 export function turnSpans(messages: readonly ChatMessage[]): readonly Span[] {
   const spans: Span[] = [];

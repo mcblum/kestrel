@@ -1346,14 +1346,14 @@ export class Workspace {
       if (tasks.length === 0) throw new Refused(limitMessage.noTasks());
       if (tasks.length > limits.maxChildrenPerDelegate) throw new Refused(limitMessage.tooManyTasks(limits, tasks.length));
       const known = new Set(projects.map((p) => p.id));
-      for (const t of tasks) if (!known.has(t.projectId)) throw new Refused(`No such project: ${t.projectId}. Call list_projects to see where you may work.`);
+      for (const t of tasks) if (t.projectId !== null && !known.has(t.projectId)) throw new Refused(`No such project: ${t.projectId}. Call list_projects to see where you may work.`);
       const across = await this.acrossComputers(tx, sessions, links);
       checkLimits(limits, orchestratorId, tasks.length, across.sessions, across.links);
 
       const group = groups.find((g) => g.id === orchestrator.groupId) ?? null;
       const children: Session[] = [];
       for (const t of tasks) {
-        const child = await this.insertSession(tx, { title: t.title ?? t.brief, agent: t.agent ?? orchestrator.agent, startedIn: t.projectId, startedFolderId: t.folderId ?? null, groupId: childGroupId(group, t.projectId), state: 'running', note: 'Started by delegate', ...(t.hostId ? { hostId: t.hostId } : {}) });
+        const child = await this.insertSession(tx, { id: t.id, title: t.title ?? t.brief, agent: t.agent ?? orchestrator.agent, startedIn: t.projectId, startedFolderId: t.folderId ?? null, groupId: childGroupId(group, t.projectId), state: 'running', note: 'Started by delegate', ...(t.hostId ? { hostId: t.hostId } : {}) });
         await tx.insertLink({ id: randomUUID(), parentId: orchestratorId, childId: child.id, kind: 'delegate' });
         children.push(child);
       }

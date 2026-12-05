@@ -11,13 +11,18 @@ export function parseFollowupItems(raw: unknown): Followup['items'] {
   let maxDepth = 0;
   return raw.map(item => {
     const text = typeof item === 'string' ? item.trim() : typeof item?.text === 'string' ? item.text.trim() : '';
-    const depth = typeof item === 'string' ? 0 : item?.depth;
+    const depth = typeof item === 'string' ? 0 : item?.depth ?? 0;
+    const rawContext = typeof item === 'string' ? undefined : item?.context;
+    if (rawContext !== undefined && (typeof rawContext !== 'string' || rawContext.trim().length > 1000)) {
+      throw new Error('Item context must be text of up to 1000 characters.');
+    }
+    const context = rawContext?.trim();
     if (!text || text.length > 500) throw new Error('Each item needs 1–500 characters.');
     if (!Number.isInteger(depth) || depth < 0 || depth > maxDepth) {
       throw new Error('Start at depth 0 and increase by at most one level per item.');
     }
     maxDepth = depth + 1;
-    return depth ? { text, depth, checked: false } : { text, checked: false };
+    return { text, checked: false, ...(depth ? { depth } : {}), ...(context ? { context } : {}) };
   });
 }
 
@@ -79,6 +84,14 @@ export function followupsView(entries: readonly FollowupEntry[], live: readonly 
   return { rows, pinned: pinned && rows.some((row) => row.id === pinned && !row.followupArchived) ? pinned : null };
 }
 
+export function hasSubsteps(list: Followup, index: number): boolean {
+  return (list.items[index + 1]?.depth ?? 0) > (list.items[index]?.depth ?? 0);
+}
+
+export function hasUnassignedWork(list: Followup): boolean {
+  return list.items.some((item, index) => !item.checked && !item.launchedSessionId && !hasSubsteps(list, index));
+}
+
 /** How many of a followup's items are checked. */
 export const doneCount = (followup: Followup): number => followup.items.filter((item) => item.checked).length;
 
@@ -88,9 +101,26 @@ export function followupForMoment(rows: readonly FollowupRow[], moment: { sessio
 }
 
 /** The text of a new session started from one item (Start session), and of a question about it (Ask a question). */
-export function itemPrompt(kind: 'start' | 'ask', row: Pick<FollowupRow, 'title' | 'sessionTitle'>, item: string, typed: string): string {
-  const context = row.sessionTitle ? `This is from the followup "${row.title}", made from a reply in the session "${row.sessionTitle}".` : `This is from the followup "${row.title}".`;
-  return kind === 'start'
-    ? `${typed.trim()}\n\n${context}`
-    : `${context} I have a question about its item "${item}":\n\n${typed.trim()}`;
+export function itemPrompt(kind: 'start' | 'ask', row: Pick<FollowupRow, 'title' | 'sessionTitle' | 'sessionId' | 'turn' | 'replyId' | 'items'>, index: number, typed: string): string {
+  const item = row.items[index]!;
+  const source = row.sessionId
+    ? `Source session: ${row.sessionTitle ? JSON.stringify(row.sessionTitle) + ' ' : ''}(${row.sessionId}). Source turn: ${row.turn}.${row.replyId ? ` Source reply: ${row.replyId}.` : ''}`
+    : '';
+  const parents = [];
+  let depth = item.depth ?? 0;
+  for (let i = index - 1; i >= 0 && depth > 0; i--) {
+    const candidate = row.items[i]!;
+    if ((candidate.depth ?? 0) < depth) {
+      parents.unshift(candidate.text);
+      depth = candidate.depth ?? 0;
+    }
+  }
+  const context = [
+    `Followup: ${JSON.stringify(row.title)}`,
+    `Checklist item: ${JSON.stringify(item.text)}`,
+    ...parents.map(text => `Parent task: ${JSON.stringify(text)}`),
+    item.context ? `Saved item context: ${JSON.stringify(item.context)}` : '',
+    source,
+  ].filter(Boolean).join('\n');
+  return kind === 'start' ? `${typed.trim()}\n\n${context}` : `Question about a followup item:\n\n${typed.trim()}\n\n${context}`;
 }

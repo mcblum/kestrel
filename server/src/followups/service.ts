@@ -5,6 +5,9 @@ import type { Persistence } from '../persistence/types.ts';
 import type { WorkspaceState } from '../model.ts';
 import { followupsView, type FollowupRow, type FollowupsView } from '../shared/followups.ts';
 import type { Followup } from '../model.ts';
+import type { FollowupRuns } from './runs.ts';
+import type { SessionRuntime } from '../runtime.ts';
+import type { Workspace } from '../workspace.ts';
 import { Refused } from '../refused.ts';
 
 const PINNED_KEY = 'followups.pinned';
@@ -28,6 +31,7 @@ export interface FollowupsDeps {
 }
 
 export class FollowupsService {
+  runs?: FollowupRuns;
   private chain: Promise<unknown> = Promise.resolve();
   private json: Promise<string> | null = null;
   private lastPushed: string | null = null;
@@ -63,7 +67,7 @@ export class FollowupsService {
     return built;
   }
 
-  saveManual(id: string | null, body: Record<string, unknown>): Promise<FollowupsView> {
+  saveManual(id: string | null, body: Record<string, unknown>, internal = false): Promise<FollowupsView> {
     return this.write(async () => {
       let projectId: string | null = null;
       if (id === null && body.projectId != null) {
@@ -83,13 +87,29 @@ export class FollowupsService {
         } else {
           const row = rows.find(entry => entry.id === id);
           if (!row) throw new Refused('That followup is no longer listed.');
-          Object.assign(row, changeChecklist(row, body));
+          Object.assign(row, changeChecklist(row, body, internal));
         }
         await tx.putSetting(MANUAL_KEY, JSON.stringify(rows));
       });
       this.changed();
       return this.view();
     });
+  }
+
+  async patch(row: FollowupRow, body: Record<string, unknown>, runtime: SessionRuntime, workspace: Workspace): Promise<FollowupRow> {
+    if (!row.sessionId) {
+      const view = await this.saveManual(row.id, body, true);
+      return view.rows.find(entry => entry.id === row.id)!;
+    }
+    const state = await workspace.state();
+    const session = [...state.sessions, ...state.archived.sessions].find(entry => entry.id === row.sessionId);
+    if (!session) throw new Refused('The source session is unavailable.');
+    await runtime.recordFor(session);
+    const changed = await runtime.updateFollowup(session, row.turn, current => {
+      if (!current) throw new Refused('The source followup is unavailable.');
+      return changeChecklist(current, body, true);
+    });
+    return { ...row, ...changed };
   }
 
   /** Pin one followup (the one shown beside every page), or none. */
