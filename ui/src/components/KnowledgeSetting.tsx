@@ -1,3 +1,4 @@
+import { ProjectChoicePicker } from './ProjectPicker.tsx';
 // Settings → Workflow → Knowledge base (server: shared/knowledge.ts, knowledge/api.ts). Which
 // registered project is the team's knowledge base, whether sessions may propose additions to it, and
 // what Kestrel read from it. The select and the switch save as they are changed. The view is a route
@@ -70,15 +71,11 @@ function KnowledgeControls() {
     <>
       <div className="ticket-answer">
         <label htmlFor="knowledge-project">Knowledge base</label>
-        <select id="knowledge-project" className="form-control" value={settings.projectId ?? ''} onChange={(e) => void change({ projectId: e.target.value || null })}>
-          <option value="">None</option>
-          {chosenMissing && <option value={settings.projectId!}>The project chosen before</option>}
-          {candidates.map((c) => (
-            <option key={c.projectId} value={c.projectId}>
-              {c.name} ({c.project})
-            </option>
-          ))}
-        </select>
+        <ProjectChoicePicker id="knowledge-project" label="Knowledge base" value={settings.projectId ?? ''}
+          onSelect={value => void change({ projectId: value || null })}
+          choices={[{ value: '', label: 'None' },
+            ...(chosenMissing ? [{ value: settings.projectId!, label: 'The project chosen before' }] : []),
+            ...candidates.map(c => ({ value: c.projectId, label: `${c.name} (${c.project})` }))]} />
       </div>
       {problem && <p className="settings-help" role="alert">{problem}</p>}
       {base && <Read base={base} />}

@@ -251,6 +251,20 @@ test('stretches passed over are said in one line, only when there are any', () =
   assert.equal(passedOverText(two), '2 stretches could not be read in the last 30 days.');
 });
 
+test('Monday includes Friday through Sunday across the fall clock change, and Tuesday reports Monday', async () => {
+  const { dailyBrief } = await import('../src/bearings/briefOutcomes.ts');
+  const days = ['Thursday', 'Friday', 'Saturday', 'Sunday', 'Monday'];
+  const rows = days.map((day, index) => moment(day, {
+    at: new Date(2026, 9, 29 + index).getTime(), kind: 'change', completed: true,
+  }));
+  const monday = dailyBrief(view(rows), new Date(2026, 10, 2, 9));
+  assert.equal(monday.date.getTime(), +new Date(2026, 9, 30));
+  assert.equal(monday.end, +new Date(2026, 10, 2));
+  assert.deepEqual(monday.stories.flatMap(story => story.outcomes.map(row => row.id)).sort(), ['Friday', 'Saturday', 'Sunday']);
+  const tuesday = dailyBrief(view(rows), new Date(2026, 10, 3, 9));
+  assert.deepEqual(tuesday.stories.flatMap(story => story.outcomes.map(row => row.id)), ['Monday']);
+});
+
 test('the brief keeps yesterday’s outcomes and reconciles open actions through today', async () => {
   const { dailyBrief } = await import('../src/bearings/briefOutcomes.ts');
   const now = new Date(2026, 11, 2, 12);

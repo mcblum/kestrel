@@ -1,3 +1,4 @@
+import { ProjectChoicePicker } from './ProjectPicker.tsx';
 import { useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Ellipsis, Github, Gitlab, Play, Search, Ticket } from 'lucide-react';
 import { actionClick } from '../route.ts';
@@ -69,4 +70,18 @@ export function InboxPick({ label, any, value, choices, onChange }: { label: str
       {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
     </select>
   );
+}
+
+export function InboxProjectFilter({ value, choices, onChange, missingLabel = value }: {
+  value: string;
+  choices: readonly { value: string; label: string }[];
+  onChange: (project: string) => void;
+  missingLabel?: string;
+}) {
+  const missing = value && !choices.some(choice => choice.value === value);
+  return <ProjectChoicePicker value={value} onSelect={onChange} choices={[
+    { value: '', label: 'Any project' },
+    ...(missing ? [{ value, label: missingLabel }] : []),
+    ...choices,
+  ]} />;
 }

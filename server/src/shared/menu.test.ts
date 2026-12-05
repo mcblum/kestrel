@@ -4,6 +4,13 @@ import { commandMenu, copyResponseMenu, forkItem, item, sidebarMenu } from './me
 const labels = (items: { label: string }[]) => items.map((i) => i.label);
 
 describe('importing', () => {
+  it('offers bulk Mark as read on local and remote projects with unread descendants', () => {
+    for (const away of [false, true]) {
+      const menu = sidebarMenu({ kind: 'project', projectId: 'p', name: 'Project', sessionCount: 1, away, unreadAlong: ['child'] });
+      expect(menu.find(item => item.label === 'Mark as read')?.action).toEqual({ type: 'mark-read', sessionIds: ['child'] });
+    }
+  });
+
   it('the Overview opens the Import page, and a project opens it on its own sessions', () => {
     expect(sidebarMenu({ kind: 'overview' }).find((m) => m.id === 'import-sessions')!.action).toEqual({ type: 'import-sessions' });
     expect(sidebarMenu({ kind: 'project', projectId: 'p', name: 'Wren', sessionCount: 0 }).find((m) => m.id === 'import-sessions')!.action).toEqual({ type: 'import-sessions', projectId: 'p' });

@@ -6,8 +6,9 @@ import { test } from 'node:test';
 
 const source = (path: string): string => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
 
-test('"Import from claude.ai…" opens the steps, and only their button opens the picker', () => {
+test('"Import Claude chats and Projects…" opens the steps, and only their button opens the picker', () => {
   const page = source('pages/ImportPage.tsx');
+  assert.match(page, />Import Claude chats and Projects…\s*(?:<ArrowRight aria-hidden \/>)?<\/button>/);
   assert.match(page, /aria-expanded=\{exportHelp\}[^\n]*onClick=\{\(\) => setExportHelp\(/);
   assert.match(page, /exportHelp && <ImportClaudeAiHelp[^\n]*onChoose=\{\(\) => void chooseExport\(\)\}/);
   const help = source('pages/ImportClaudeAiHelp.tsx');

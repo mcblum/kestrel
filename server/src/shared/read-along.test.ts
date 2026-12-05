@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Link, SessionState } from '../model.ts';
-import { readAlong, unreadAlong, unreadOf } from './read-along.ts';
+import { readAlong, readAlongMany, unreadAlong, unreadOf } from './read-along.ts';
 
 const link = (parentId: string, childId: string, kind: Link['kind'] = 'delegate'): Link => ({ id: `${parentId}-${childId}`, parentId, childId, kind });
 const session = (id: string, activity: number, state: SessionState = 'done') => ({ id, state, updatedAt: activity, lastActivityAt: activity });
@@ -20,6 +20,13 @@ describe('what a session row’s Mark as read takes along', () => {
     expect(readAlong('top', { links: withOther, workstreams })).toEqual(['top', 'a', 'a1', 'other', 'o1', 'third']);
     // A member that does not lead takes only its own subtree.
     expect(readAlong('other', { links: withOther, workstreams })).toEqual(['other', 'o1']);
+  });
+
+  it('visits overlapping project roots and nested workstreams once, even through cycles', () => {
+    expect(readAlongMany(['top', 'a', 'second'], {
+      links: [...links, link('remote', 'deep'), link('deep', 'top')],
+      workstreams: [{ sessionIds: ['a1', 'remote'] }],
+    })).toEqual(['top', 'a', 'a1', 'remote', 'deep', 'second']);
   });
 
   it('marks only those unread now, in sight, and nothing before the first run', () => {

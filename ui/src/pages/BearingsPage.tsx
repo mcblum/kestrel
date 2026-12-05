@@ -15,7 +15,7 @@ import { toasts } from '../toasts.ts';
 import { openNewFollowup, useApp } from '../store.ts';
 import { BearingsFrame } from '../bearings/BearingsFrame.tsx';
 import { bearingsActions, useBackfillCount, useBearings } from '../bearings/actions.ts';
-import { backfillOffer, OFF_STATE_TEXT, pageStateOf, plural, statusLineOf, workPeriodBounds } from '../bearings/liveView.ts';
+import { backfillOffer, OFF_STATE_TEXT, pageStateOf, plural, statusLineOf } from '../bearings/liveView.ts';
 import { openBearingsSettings } from '../bearings/settingsLink.ts';
 import '../bearings/bearings.css';
 
@@ -98,7 +98,7 @@ function LivePage() {
       title="Bearings"
       actions={<><button className="primary-button small" title={shortcut ? `New Followup (${shortcut})` : undefined} onClick={openNewFollowup}><Plus aria-hidden />New Followup</button>
         {view?.status.on && <BearingsMenu hasMoments={state === 'moments'} reading={view.status.reading}
-        yesterday={brief ? { count: brief.stories.length, limit, setLimit, now } : undefined} />}</>}
+        recap={brief ? { count: brief.stories.length, limit, setLimit, start: brief.date.getTime(), end: brief.end } : undefined} />}</>}
       line={line}
     >
       <BearingsTabs panelId={panelId} tab={tab} go={setTab} />
@@ -109,10 +109,10 @@ function LivePage() {
   );
 }
 
-function BearingsMenu({ hasMoments, reading, yesterday }: {
+function BearingsMenu({ hasMoments, reading, recap }: {
   hasMoments: boolean;
   reading: boolean;
-  yesterday?: { count: number; limit: number; setLimit(limit: number): void; now: Date };
+  recap?: { count: number; limit: number; setLimit(limit: number): void; start: number; end: number };
 }) {
   const [requesting, setRequesting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -135,21 +135,21 @@ function BearingsMenu({ hasMoments, reading, yesterday }: {
     onPointerDown={event => { wasOpen.current = menuOpenFrom(event.currentTarget); }}
     onClick={event => {
       if (!wasOpen.current || event.detail === 0) openFrom(event.currentTarget, [
-        ...(yesterday ? [
-          { id: 'regenerate-day', label: 'Regenerate yesterday', disabled: requesting || reading },
-          { id: 'pare', label: 'Pare down', disabled: yesterday.count <= 1 },
-          ...(yesterday.limit < 5 ? [{ id: 'reset', label: 'Reset grouping' }] : []),
+        ...(recap ? [
+          { id: 'regenerate-day', label: 'Regenerate daily brief', disabled: requesting || reading },
+          { id: 'pare', label: 'Pare down', disabled: recap.count <= 1 },
+          ...(recap.limit < 5 ? [{ id: 'reset', label: 'Reset grouping' }] : []),
         ] : []),
-        ...(hasMoments ? [{ id: 'regenerate', label: 'Regenerate bearings', separatorBefore: !!yesterday, disabled: requesting || reading }] : []),
+        ...(hasMoments ? [{ id: 'regenerate', label: 'Regenerate bearings', separatorBefore: !!recap, disabled: requesting || reading }] : []),
         { id: 'refresh', label: refreshing ? 'Refreshing…' : 'Refresh', disabled: refreshing },
         { id: 'settings', label: 'Bearings settings', separatorBefore: true },
       ], item => {
-        if (item.id === 'regenerate-day' && yesterday) {
+        if (item.id === 'regenerate-day' && recap) {
           setRequesting(true);
-          void bearingsActions.regenerateDay(...workPeriodBounds('yesterday', yesterday.now)).finally(() => setRequesting(false));
+          void bearingsActions.regenerateDay(recap.start, recap.end).finally(() => setRequesting(false));
         }
-        if (item.id === 'pare' && yesterday) yesterday.setLimit(Math.min(3, yesterday.count - 1));
-        if (item.id === 'reset') yesterday?.setLimit(5);
+        if (item.id === 'pare' && recap) recap.setLimit(Math.min(3, recap.count - 1));
+        if (item.id === 'reset') recap?.setLimit(5);
         if (item.id === 'regenerate') void regenerate();
         if (item.id === 'refresh') {
           setRefreshing(true);

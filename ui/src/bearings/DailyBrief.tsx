@@ -40,7 +40,7 @@ function FollowupLink({ row, show }: { row: BearingsMomentRow; show: (id: string
   </button>;
 }
 
-export function DailyBrief({ view, brief: { date, stories, open }, showFollowup }: { view: BearingsView; brief: ReturnType<typeof dailyBrief>; showFollowup: (id: string) => void }) {
+export function DailyBrief({ view, brief: { date, end, heading, stories, open }, showFollowup }: { view: BearingsView; brief: ReturnType<typeof dailyBrief>; showFollowup: (id: string) => void }) {
   const [expandedId, setExpanded] = useState('');
   const expanded = stories.find(group => group.id === expandedId);
   const [dismissing, setDismissing] = useState(false);
@@ -65,10 +65,12 @@ export function DailyBrief({ view, brief: { date, stories, open }, showFollowup 
     setOutgoing(story);
     select(stories[next].id);
   }
+  const dates = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: '2-digit' });
+  const dateLabel = dates.formatRange(date, new Date(end - 1));
   const seed = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 1000;
   return <div className="br-daily">
-    <section className="br-yesterday" aria-label="Yesterday">
-      <header><h2>Yesterday</h2><small>{date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: '2-digit' })}</small></header>
+    <section className="br-yesterday" aria-label={heading}>
+      <header><h2>{heading}</h2><small>{dateLabel}</small></header>
       {story ? <>
         <div className="br-ribbon-layer"><ThreadDrawing seed={seed} count={stories.length} index={index}/></div>
         <div className="br-feature" aria-live="polite">
@@ -90,9 +92,9 @@ export function DailyBrief({ view, brief: { date, stories, open }, showFollowup 
             <button disabled={index + 1 >= stories.length} aria-label="Next outcome" onClick={() => move(index + 1)}><ArrowRight size={18}/></button>
           </div>
         </footer>
-      </> : <p className="br-no-story">No outcomes recorded yesterday.</p>}
+      </> : <p className="br-no-story">No outcomes recorded {heading === 'Yesterday' ? 'yesterday' : heading}.</p>}
     </section>
-    {expanded && <DialogShell icon={<Compass size={20} />} eyebrow="Yesterday" title={expanded.title}
+    {expanded && <DialogShell icon={<Compass size={20} />} eyebrow={heading} title={expanded.title}
       busy={false} dismissOnBackdrop closeLabel="Close" onClose={() => setExpanded('')} actions={null}>
       <ul className="br-day-outcomes">{expanded.outcomes.map(row =>
         <li key={row.id} className="br-feed br-individual">

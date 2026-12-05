@@ -1,13 +1,15 @@
+import terminalArt from '../assets/import/terminal.svg';
+import archiveArt from '../assets/import/archive.svg';
 import { localOpener, openSession, opener, openView } from '../route.ts';
 import { Fragment, memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, Star } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronRight, Monitor, Star } from 'lucide-react';
 import { importDone, type FoundSession, type ImportRun } from '@kestrel/server/import-runs';
 import type { Project, SessionView } from '@kestrel/server/model';
 import { folderName } from '@kestrel/server/project-folders';
 import { tildePath } from '@kestrel/server/project-search';
 import { REVIEW_WITHIN, REVIEW_WITHIN_LABEL, type ReviewWithin } from '@kestrel/server/review-filter';
 import { agoText } from '@kestrel/server/when';
-import { InboxPick, InboxRowMenu, InboxSearch } from '../components/InboxList.tsx';
+import { InboxPick, InboxProjectFilter, InboxRowMenu, InboxSearch } from '../components/InboxList.tsx';
 import { openRowMenu } from '../components/sidebarMenuTarget.ts';
 import { useResource } from '../data/resources.ts';
 import { asClaudeExport, asFoundAnswer, asksWhatStaysOff, claudeExportPath, IMPORT_FOUND_PATH, pickExport } from '../importRuns.ts';
@@ -48,7 +50,7 @@ const ImportFiltersBar = memo(function ImportFiltersBar({ rows, names, filters, 
       <InboxSearch label="Search sessions" value={filters.text} onChange={(text) => onChange({ ...filters, text })} />
       <InboxPick label="Provider" any="Any provider" value={filters.agent} choices={providers} onChange={(agent) => onChange({ ...filters, agent })} />
       <InboxPick label="Origin" any="Any origin" value={filters.origin} choices={origins} onChange={(origin) => onChange({ ...filters, origin })} />
-      <InboxPick label="Project" any="Any project" value={filters.project} choices={projects} onChange={(project) => onChange({ ...filters, project })} />
+      <InboxProjectFilter value={filters.project} choices={projects} onChange={(project) => onChange({ ...filters, project })} />
       <InboxPick label="Last activity" any={REVIEW_WITHIN_LABEL.any} value={filters.within === 'any' ? '' : filters.within} choices={WITHIN_CHOICES} onChange={(within) => onChange({ ...filters, within: (within || 'any') as ReviewWithin })} />
       <InboxPick label="Starred" any="Any stars" value={filters.starred} choices={STAR_CHOICES} onChange={(starred) => onChange({ ...filters, starred })} />
     </div>
@@ -200,8 +202,10 @@ export function ImportPage({ tab, initialProject, refreshKey, run, starting = fa
   const [confirm, setConfirm] = useState<ImportSelection | null>(null);
   // The zips of a claude.ai export picked on this page, read in place by the server; listed by route.
   const [exportPaths, setExportPaths] = useState<readonly string[]>(NO_PATHS);
-  // The steps for getting the export, opened by "Import from claude.ai…" before anything is picked.
+  // The steps for getting the export, opened by "Import Claude chats and Projects…" before anything is picked.
   const [exportHelp, setExportHelp] = useState(false);
+  const [sourcesPreference, setSourcesPreference] = useState<boolean | null>(null);
+  const sourcesId = useId();
   const { value: claudeExport } = useResource(tab === 'found' ? claudeExportPath(exportPaths) : null, asClaudeExport, refreshKey);
   const canPickExport = Boolean(window.kestrelShell?.pickExport);
   const foundSessions = found.state === 'ready' ? found.value.sessions : NO_FOUND;
@@ -212,6 +216,9 @@ export function ImportPage({ tab, initialProject, refreshKey, run, starting = fa
     listing.rows.sort((a, b) => b.at - a.at);
     return listing;
   }, [foundSessions, claudeExport]);
+  const sourcesOpen = sourcesPreference ?? (allFound.rows.length === 0 && found.state !== 'loading');
+  const localStatus = found.state === 'loading' ? 'Looking for sessions…' : found.state === 'unavailable' ? 'Couldn’t list sessions'
+    : foundSessions.length ? counted(foundSessions.length, 'local session found', 'local sessions found') : 'No local sessions found';
   const allImported = useMemo(() => importedListRows(sessions, archived), [sessions, archived]);
   const activeFilters = filters[tab];
   const all = tab === 'found' ? allFound.rows : allImported;
@@ -228,6 +235,10 @@ export function ImportPage({ tab, initialProject, refreshKey, run, starting = fa
   const importBlocked = running || heldBack !== null || (!onImport && !needsConnect);
   const filtering = Object.entries(activeFilters).some(([key, value]) => value !== NO_FILTERS[key as keyof ImportFilters]);
   const searching = activeFilters.text.trim() !== '';
+  const emptyTitle = filtering ? 'No sessions match these filters'
+    : tab === 'imported' ? 'No imported sessions waiting'
+    : exportPaths.length > 0 && claudeExport.state === 'ready' ? 'No sessions or Projects found in this export'
+    : null;
   const changeFilters = useCallback((next: ImportFilters) => setFilters((previous) => ({ ...previous, [tab]: next })), [tab]);
   const changePicked = useCallback((keys: readonly string[], checked: boolean) => {
     setSelected((previous) => ({ ...previous, [tab]: updateImportSelection(previous[tab], keys, checked) }));
@@ -286,38 +297,54 @@ export function ImportPage({ tab, initialProject, refreshKey, run, starting = fa
     <div className="page column inbox-page import-page">
       <PageHeader title="Import" actions={
         <>
-          {tab === 'found' && <button type="button" className="secondary-button small" aria-expanded={exportHelp} title="How to get your chats and Projects out of claude.ai, and where to pick them" onClick={() => setExportHelp((shown) => !shown)}>Import from claude.ai…</button>}
           {running && <button type="button" className="secondary-button small" disabled={!onStop} onClick={() => onStop?.(run.id)}>Stop</button>}
-          {tab === 'found' || running
+          {(tab === 'found' && all.length > 0) || running
             ? <button type="button" className="primary-button small" disabled={importBlocked || chosen.length === 0} title={heldBack ?? undefined} onClick={() => begin(chosen)}>
                 {running ? <span role="status">Importing {importDone(run)} of {run.total}</span> : importLabel(chosen.length - chosenProjects, chosenProjects)}
               </button>
-            : <button type="button" className="primary-button small" disabled={chosen.length === 0 || !onMove} onClick={(event) => onMove?.(chosen.flatMap((row) => row.kind === 'imported' ? [row.sessionId] : []), event.currentTarget)}>Move to project</button>}
+            : tab === 'imported' && <button type="button" className="primary-button small" disabled={chosen.length === 0 || !onMove} onClick={(event) => onMove?.(chosen.flatMap((row) => row.kind === 'imported' ? [row.sessionId] : []), event.currentTarget)}>Move to project</button>}
         </>
       } />
-      <div className="inbox-controls">
-        <div className="chips inbox-tabs" role="group" aria-label="Import view">
-          <button type="button" className={`chip${tab === 'found' ? ' selected' : ''}`} aria-pressed={tab === 'found'} {...localOpener({ kind: 'import' })}>Found</button>
-          <button type="button" className={`chip${tab === 'imported' ? ' selected' : ''}`} aria-pressed={tab === 'imported'} {...localOpener(IMPORTED_VIEW)}>Imported</button>
-        </div>
-        {(all.length > 0 || filtering) && <ImportFiltersBar rows={all} names={names} filters={activeFilters} onChange={changeFilters} />}
-        {filtering && (
-          <div className="inbox-filter-summary">
-            <span role="status">{rows.length} of {all.length} sessions</span>
-            <button type="button" className="link-button" onClick={() => changeFilters(NO_FILTERS)}>Clear filters</button>
-          </div>
-        )}
+      <div className="chips inbox-tabs" role="group" aria-label="Import view">
+        <button type="button" className={`chip${tab === 'found' ? ' selected' : ''}`} aria-pressed={tab === 'found'} {...localOpener({ kind: 'import' })}>Found</button>
+        <button type="button" className={`chip${tab === 'imported' ? ' selected' : ''}`} aria-pressed={tab === 'imported'} {...localOpener(IMPORTED_VIEW)}>Imported</button>
       </div>
 
-      {tab === 'found' && found.state === 'ready' && found.value.refused.length > 0 && (
-        <ul className="prs-unasked" aria-label="Agents that could not list sessions">
-          {found.value.refused.map(({ agent, reason }) => (
-            <li key={agent} aria-label={`Couldn’t list ${AGENT_LABEL[agent]} sessions`}>{reason.toLowerCase().includes(AGENT_LABEL[agent].toLowerCase()) ? reason : <><strong>{AGENT_LABEL[agent]}</strong> couldn’t list sessions. {reason}</>}</li>
-          ))}
-        </ul>
+      {tab === 'found' && (
+        <section className="import-source-section" aria-label="Import sources">
+          <button type="button" className="import-source-toggle" aria-expanded={sourcesOpen} aria-controls={sourcesId} onClick={() => setSourcesPreference(!sourcesOpen)}>
+            {sourcesOpen ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
+            Import sources
+            {!sourcesOpen && <span>{localStatus}</span>}
+          </button>
+          <div id={sourcesId} hidden={!sourcesOpen}>
+            <div className="import-sources">
+              <article className="import-source">
+                <div className="import-source-art"><img src={terminalArt} alt="" /></div>
+                <div className="import-source-body">
+                  <h2>Coding sessions</h2>
+                  <p>Found lists the Claude Code, Codex, and OpenCode sessions Kestrel can read on this computer.</p>
+                  {foundSessions.length > 0 && <p>{[...new Set(foundSessions.map((session) => session.origin))].sort().join(', ')}</p>}
+                  <div className="import-source-status" role="status"><Monitor aria-hidden />
+                    {localStatus}
+                  </div>
+                  {found.state === 'unavailable' && <p>{found.reason}</p>}
+                </div>
+              </article>
+              <article className="import-source">
+                <div className="import-source-art"><img src={archiveArt} alt="" /></div>
+                <div className="import-source-body">
+                  <h2>Claude chats and Projects</h2>
+                  <p>Bring over chats and Projects from Claude Desktop or claude.ai with a Claude account export.</p>
+                  <button type="button" className="secondary-button small" aria-expanded={exportHelp} onClick={() => setExportHelp((shown) => !shown)}>Import Claude chats and Projects… <ArrowRight aria-hidden /></button>
+                </div>
+              </article>
+            </div>
+          </div>
+        </section>
       )}
 
-      {tab === 'found' && exportHelp && <ImportClaudeAiHelp canPick={canPickExport} disabled={running} onChoose={() => void chooseExport()} onClose={() => setExportHelp(false)} />}
+      {tab === 'found' && sourcesOpen && exportHelp && <ImportClaudeAiHelp canPick={canPickExport} disabled={running} onChoose={() => void chooseExport()} onClose={() => setExportHelp(false)} />}
       {tab === 'found' && exportPaths.length > 0 && claudeExport.state !== 'ready' && (
         <ul className="prs-unasked" aria-label="The claude.ai export">
           <li role="status">{claudeExport.state === 'loading' ? 'Reading the claude.ai export…' : claudeExport.reason}</li>
@@ -333,19 +360,26 @@ export function ImportPage({ tab, initialProject, refreshKey, run, starting = fa
         <p className="import-found-note"><button type="button" className="link-button" {...goToImported}>{alreadyImported} already imported</button></p>
       )}
 
-      {tab === 'found' && found.state !== 'ready' ? (
-        <div className="empty" role="status">
-          <h2>{found.state === 'loading' ? 'Looking for sessions…' : 'Couldn’t list sessions'}</h2>
-          {found.state === 'unavailable' && <p>{found.reason}</p>}
+      {(all.length > 0 || filtering) && (
+        <div className="inbox-controls">
+          <ImportFiltersBar rows={all} names={names} filters={activeFilters} onChange={changeFilters} />
+          {filtering && (
+            <div className="inbox-filter-summary">
+              <span role="status">{rows.length} of {all.length} sessions</span>
+              <button type="button" className="link-button" onClick={() => changeFilters(NO_FILTERS)}>Clear filters</button>
+            </div>
+          )}
         </div>
-      ) : alreadyImported > 0 && all.length === 0 ? (
+      )}
+
+      {alreadyImported > 0 && all.length === 0 ? (
         <div className="empty">
           <h2>Everything found here is already imported.</h2>
           <p><button type="button" className="link-button" {...goToImported}>Open Imported</button></p>
         </div>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 ? emptyTitle && (
         <div className="empty">
-          <h2>{filtering ? 'No sessions match these filters' : tab === 'found' ? 'No sessions found' : 'No imported sessions waiting'}</h2>
+          <h2>{emptyTitle}</h2>
           {!filtering && tab === 'imported' && <p>Imported sessions appear here, in a project or not, until you continue them.</p>}
         </div>
       ) : (

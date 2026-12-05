@@ -84,9 +84,60 @@
   .kestrel .import-group-head { grid-template-columns: var(--inbox-indicator-width) minmax(0, 1fr); }
   .kestrel .import-group-action { grid-column: 2; }
 }
-/* The steps for getting a claude.ai export, opened by "Import from claude.ai…": a plain bordered note in the page. */
+/* The steps for getting a claude.ai export, opened by "Import Claude chats and Projects…": a plain bordered note in the page. */
 .kestrel .import-export-help { margin: 0 0 10px; padding: 10px 12px; border: 1px solid var(--s-line); border-radius: 6px; font-size: 12px; line-height: 1.55; }
 .kestrel .import-export-help h2 { margin: 0 0 6px; font-size: 12px; font-weight: 600; }
 .kestrel .import-export-help ol { margin: 0 0 6px; padding-left: 18px; }
 .kestrel .import-export-help p { margin: 0 0 6px; color: var(--s-muted); }
 .kestrel .import-export-help-actions { display: flex; gap: 8px; margin-top: 8px; }
+
+.kestrel .import-sources {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.kestrel .import-source {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--s-line);
+  border-radius: 12px;
+  background: var(--s-paper);
+}
+.kestrel .import-source-art {
+  display: grid;
+  place-items: center;
+  border-bottom: 1px solid var(--s-line);
+  background-color: var(--s-soft);
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--s-muted) 32%, transparent) .7px, transparent .9px);
+  background-size: 9px 9px;
+}
+.kestrel .import-source-art img { width: min(100%, 240px); height: 112px; }
+.kestrel .import-source-body { padding: 16px 18px 18px; }
+.kestrel .import-source h2 { margin: 0; font-size: 16px; line-height: 1.35; }
+.kestrel .import-source p { margin: 5px 0 0; color: var(--s-muted); font-size: 13px; line-height: 1.5; }
+.kestrel .import-source-body > button,
+.kestrel .import-source-status { margin-top: 14px; }
+.kestrel .import-source-status { display: flex; align-items: baseline; gap: 7px; font-size: 12px; }
+.kestrel .import-source-status svg { width: 14px; height: 14px; flex: none; align-self: start; }
+@container (max-width: 520px) {
+  .kestrel .import-sources { grid-template-columns: minmax(0, 1fr); }
+  .kestrel .import-source { display: grid; grid-template-columns: 80px minmax(0, 1fr); }
+  .kestrel .import-source-art { border-bottom: 0; border-inline-end: 1px solid var(--s-line); overflow: hidden; }
+  .kestrel .import-source-art img { width: 135px; max-width: none; height: auto; justify-self: center; }
+}
+
+.kestrel .import-source-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 0;
+  background: transparent;
+  text-align: start;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.kestrel .import-source-toggle span { margin-inline-start: auto; color: var(--s-muted); font-size: 12px; font-weight: 400; }
+.kestrel .import-source-toggle:hover { color: var(--s-muted); }
+.kestrel .import-source-toggle[aria-expanded="true"] { margin-bottom: 6px; }

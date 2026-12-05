@@ -1,3 +1,4 @@
+import { ProjectChoicePicker } from './ProjectPicker.tsx';
 import { opener, openView } from '../route.ts';
 // Settings → Code reviews (0.0.23; before that, Settings → Git → Review requests) (server: shared/review-settings.ts, review-settings/api.ts): what
 // Kestrel does with the requests you were asked to review, and in which projects a review may
@@ -49,12 +50,9 @@ function Projects({ projects, registered }: { projects: ReviewProjects; register
       {projects !== 'all' && (
         <div className="review-setting-list">
           {registered.length === 0 && <p className="settings-help">No projects yet.</p>}
-          {registered.map((p) => (
-            <label key={p.id} className="tag-rule-switch">
-              <input type="checkbox" checked={projects.includes(p.id)} onChange={(e) => void save({ projects: withProject(projects, p.id, e.target.checked, ids) })} />
-              {p.name}
-            </label>
-          ))}
+          {registered.length > 0 && <ProjectChoicePicker label="Start reviews in" value={`${projects.length} selected`}
+            selectedValues={projects} choices={registered.map(p => ({ value: p.id, label: p.name }))}
+            onSelect={id => void save({ projects: withProject(projects, id, !projects.includes(id), ids) })} />}
         </div>
       )}
     </fieldset>

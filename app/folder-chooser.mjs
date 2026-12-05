@@ -64,7 +64,7 @@ export function exportPickProperties(platform) {
 }
 
 /**
- * The chooser for claude.ai's export (Import page, "Import from claude.ai…"): the picked zips or folder,
+ * The chooser for claude.ai's export (Import page, "Import Claude chats and Projects…"): the picked zips or folder,
  * by path, or [] when cancelled. It opens where the last folder chooser was left, and remembers the same way.
  */
 export function createExportChooser({ file, showOpenDialog, platform = process.platform, exists = isDirectory, home = homedir() }) {

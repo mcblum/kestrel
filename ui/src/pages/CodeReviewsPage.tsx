@@ -8,7 +8,7 @@ import { asReviewSort, REVIEW_APPROVAL, REVIEW_APPROVAL_LABEL, type ReviewApprov
 import { hostTerms } from '@kestrel/server/host-terms';
 import { askedBy, openedText, repositoryName, requestNumberLabel, requestStatus, type ReviewRequest } from '@kestrel/server/review-requests';
 import { OthersSaidNote } from '../components/OthersSaid.tsx';
-import { InboxPick, InboxReference, InboxRowMenu, InboxSearch, InboxStartButton } from '../components/InboxList.tsx';
+import { InboxPick, InboxProjectFilter, InboxReference, InboxRowMenu, InboxSearch, InboxStartButton } from '../components/InboxList.tsx';
 import { statusText } from '../labels.ts';
 import { useRowDot } from '../components/useRowDot.ts';
 import { openRowMenu } from '../components/sidebarMenuTarget.ts';
@@ -192,7 +192,7 @@ export function CodeReviewsPage({ dismissed }: { dismissed: boolean }) {
           <div className="inbox-toolbar" role="group" aria-label="Filter and sort reviews">
             <InboxSearch label="Search reviews" value={filters.text} onChange={(text) => setFilters({ ...filters, text })} />
             <InboxPick label="Who asked" any="Anyone" value={filters.who} choices={whoChoices(everything)} onChange={(who) => setFilters({ ...filters, who })} />
-            <InboxPick label="Project" any="Any project" value={filters.place} choices={placeChoices(everything, names)} onChange={(place) => setFilters({ ...filters, place })} />
+            <InboxProjectFilter value={filters.place} choices={placeChoices(everything, names).map(value => ({ value, label: value }))} onChange={(place) => setFilters({ ...filters, place })} />
             <InboxPick label="Opened" any={REVIEW_WITHIN_LABEL.any} value={filters.within === 'any' ? '' : filters.within} choices={WITHIN_CHOICES} onChange={(within) => setFilters({ ...filters, within: (within || 'any') as ReviewWithin })} />
             <InboxPick label="Approved" any={REVIEW_APPROVAL_LABEL.any} value={filters.approval === 'any' ? '' : filters.approval} choices={APPROVAL_CHOICES} onChange={(approval) => setFilters({ ...filters, approval: (approval || 'any') as ReviewApproval })} />
             {everything.length > 1 && (

@@ -303,8 +303,10 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel .picker-search { box-sizing: border-box; width: 100%; margin: 0 0 4px; padding: 8px; font-size: 12px; background: var(--s-bg); border: 1px solid var(--s-line); border-radius: 6px; color: var(--s-ink); }
 .kestrel .picker-list { max-height: 260px; overflow-y: auto; display: grid; }
 .kestrel .picker-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; background: none; border: 0; border-radius: 6px; color: var(--s-ink); font: inherit; font-size: 12px; text-align: left; }
-.kestrel .picker-row:hover:not(:disabled), .kestrel .picker-row:focus-visible { background: color-mix(in srgb, var(--s-accent) 16%, transparent); outline: 0; }
-.kestrel .picker-row.selected { background: var(--s-soft); }
+.kestrel .picker-row:not(.project-options > *):hover:not(:disabled), .kestrel .picker-row:focus-visible { background: color-mix(in srgb, var(--s-accent) 16%, transparent); outline: 0; }
+.kestrel .picker-row.selected,
+.kestrel .project-options .picker-row[data-active] { background: var(--s-soft); }
+.kestrel .project-options:has([data-active]) .picker-row.selected:not([data-active]) { background: transparent; }
 .kestrel .picker-mark { display: grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 6px; background: var(--s-soft); color: var(--s-accent); font-size: 11px; font-weight: 600; }
 .kestrel .picker-mark svg, .kestrel .picker-row.browse svg { width: 13px; height: 13px; }
 .kestrel .picker-text { display: grid; min-width: 0; }
@@ -522,7 +524,7 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel .side-link.active > svg, .kestrel .folder-row.active .folder-name svg { color: var(--s-ink); }
 .kestrel .auto-tag, .kestrel .trail-count, .kestrel .picker-mark { color: var(--s-muted); }
 .kestrel .chip.selected, .kestrel .filter-tabs button.selected { color: var(--s-ink); }
-.kestrel .picker-row:hover:not(:disabled), .kestrel .picker-row:focus-visible, .kestrel .menu-item:hover:not(.disabled), .kestrel .menu-item:focus-visible { background: var(--s-soft); }
+.kestrel .picker-row:not(.project-options > *):hover:not(:disabled), .kestrel .picker-row:focus-visible, .kestrel .menu-item:hover:not(.disabled), .kestrel .menu-item:focus-visible { background: var(--s-soft); }
 .kestrel .picker-row.browse, .kestrel .link-button { color: var(--s-ink); }
 .kestrel .link-button { text-decoration: underline; text-underline-offset: 2px; }
 .kestrel .inline-input { border-color: var(--s-muted); }
@@ -1099,3 +1101,5 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel .workspace-panes[data-split="true"] > [data-focused="true"] .tab.active {
   box-shadow: inset 0 2px color-mix(in srgb, var(--s-muted) 68%, var(--s-line));
 }
+
+.kestrel .context-menu.project-menu { width: min(380px, 92vw); }

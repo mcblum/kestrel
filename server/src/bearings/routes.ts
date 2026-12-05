@@ -73,7 +73,7 @@ export async function bearingsRoute(parts: readonly string[], method: string, re
   if (what === 'regenerate-day' && method === 'POST') {
     const { start, end } = await readBody();
     if (typeof start !== 'number' || typeof end !== 'number' || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
-      start >= end || end - start > 25 * 3_600_000) return bad('A local calendar day is required.');
+      start >= end || end - start > 73 * 3_600_000) return bad('A daily brief period of up to three local calendar days is required.');
     return act(service, () => service.regenerate({ start, end }));
   }
   if (what === 'regenerate' && method === 'POST') return act(service, () => service.regenerate());

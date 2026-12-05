@@ -6,7 +6,7 @@
 // The lead of a workstream is drawn as the workstream's row, with every session of the workstream under it, so it
 // takes those along too, and so does the workstream's own menu.
 import type { Link, SessionState, Workstream } from '../model.ts';
-import { subtreeIds } from '../tree.ts';
+import { isChildLink } from '../tree.ts';
 import { sessionDot, type Seen } from './unread.ts';
 import { leadOf } from './workstreams.ts';
 
@@ -22,9 +22,32 @@ export interface ReadAlongInput {
 
 /** The session and every session drawn under its row: its `delegate` subtree, and a workstream's sessions when it leads one. */
 export function readAlong(sessionId: string, input: Pick<ReadAlongInput, 'links' | 'workstreams'>): string[] {
-  const ids = subtreeIds(sessionId, input.links);
-  for (const w of input.workstreams) if (leadOf(w) === sessionId) for (const id of w.sessionIds) for (const under of subtreeIds(id, input.links)) if (!ids.includes(under)) ids.push(under);
-  return ids;
+  return readAlongMany([sessionId], input);
+}
+
+/** Walk every project root together, including nested workstream leads and their descendants. */
+export function readAlongMany(roots: readonly string[], input: Pick<ReadAlongInput, 'links' | 'workstreams'>): string[] {
+  const children = new Map<string, string[]>();
+  function add(parent: string, child: string) {
+    const list = children.get(parent);
+    if (list) list.push(child);
+    else children.set(parent, [child]);
+  }
+  for (const link of input.links) if (isChildLink(link)) add(link.parentId, link.childId);
+  for (const stream of input.workstreams) {
+    const lead = leadOf(stream);
+    if (lead) for (const member of stream.sessionIds.slice(1)) add(lead, member);
+  }
+  const stack = [...roots].reverse();
+  const visited = new Set<string>();
+  while (stack.length) {
+    const id = stack.pop()!;
+    if (visited.has(id)) continue;
+    visited.add(id);
+    const next = children.get(id);
+    if (next) for (let i = next.length - 1; i >= 0; i--) stack.push(next[i]!);
+  }
+  return [...visited];
 }
 
 /** Of `ids`, the sessions in sight that are unread now, in that order. None before the first run (`seen` null). */

@@ -234,6 +234,7 @@ export type MenuTarget =
       /** Its name, which the menu's items say ("New session in Wren"). */
       name: string;
       sessionCount: number;
+      unreadAlong?: readonly string[];
       /** Its default folder on disk; absent when it has none. */
       path?: string;
       /** A session in it is working. */
@@ -391,6 +392,7 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
       const open: MenuItem[] = [
         ...(target.onPage ? [] : [{ id: 'open-project', label: 'Open project page', action: { type: 'open-project', projectId: p } } satisfies MenuItem]),
         item.openNewTab({ kind: 'project', id: p }),
+        ...markReadItem(target.unreadAlong ?? []),
       ];
       // Its name, folders, settings and archive are its computer's; a session in it is started there (issue 52).
       if (target.away) return open;

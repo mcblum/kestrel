@@ -6,6 +6,7 @@ import { useAgentStatus } from '../components/useAgents.ts';
 import { useState } from 'react';
 import { CornerDownLeft, MessageCircleQuestion, Play } from 'lucide-react';
 import type { FollowupRow } from '@kestrel/server/followups';
+import { ProjectPicker } from '../components/ProjectPicker.tsx';
 import { DialogShell } from '../components/DialogShell.tsx';
 import { messageFor, useApp } from '../store.ts';
 import { startFromItem } from './actions.ts';
@@ -51,15 +52,13 @@ export function ItemDialog({ row, action, onClose }: { row: FollowupRow; action:
   return <DialogShell icon={asking ? <MessageCircleQuestion size={20} aria-hidden /> : <Play size={20} aria-hidden />} eyebrow={row.title}
     title={asking ? 'Ask about this item' : 'Start a session'} busy={busy} onClose={onClose} actions={actions}>
     <p className="pr-merge-title">{text}</p>
-    {!row.sessionId && <label className="form-field">Project
-      <select className="form-control" value={chosenProject ?? ''} disabled={busy} onChange={event => {
-        setChosenProject(event.target.value || null);
+    {!row.sessionId && <div className="starter-where">
+      <span className="ctl-label">Project</span>
+      <fieldset disabled={busy} className="fu-editor"><ProjectPicker value={chosenProject} onSelect={id => {
+        setChosenProject(id);
         setChosenFolder('');
-      }}>
-        <option value="">No project (read-only)</option>
-        {projects?.filter(p => !p.away).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-      </select>
-    </label>}
+      }} /></fieldset>
+    </div>}
     {needsFolder && <label className="form-field">Project folder
       <select value={chosenFolder} disabled={busy} onChange={event => setChosenFolder(event.target.value)}>
         <option value="">Choose a folder</option>

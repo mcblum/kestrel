@@ -1,5 +1,4 @@
 import type { BearingsMomentRow, BearingsView } from '@kestrel/server/bearings-status';
-import { workPeriodBounds } from './liveView.ts';
 
 export function briefHeadline(row: BearingsMomentRow) {
   if (row.brief) return row.brief.headline;
@@ -59,7 +58,11 @@ function groupStories(rows: BearingsMomentRow[], limit: number): DailyStory[] {
 }
 
 export function dailyBrief(view: BearingsView, now: Date, limit = MAX_DAILY_STORIES) {
-  const [start, end] = workPeriodBounds('yesterday', now);
+  const monday = now.getDay() === 1;
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const date = new Date(end);
+  date.setDate(date.getDate() - (monday ? 3 : 1));
+  const start = date.getTime();
   // Older records have no topic or resolution link; show only recent follow-ups.
   const legacyCutoff = new Date(end);
   legacyCutoff.setDate(legacyCutoff.getDate() - 7);
@@ -79,5 +82,5 @@ export function dailyBrief(view: BearingsView, now: Date, limit = MAX_DAILY_STOR
     // Explicit resolution is evidence about a follow-up. A later unrelated change is not.
     if (!threads.has(key) && (role === 'resolved' || role === 'open' || (!role && row.kind === 'deferred' && !row.completed && row.at >= legacyCutoff.getTime()))) threads.set(key, row);
   }
-  return { date: new Date(start), stories: groupStories(outcomes, Math.max(1, Math.min(limit, MAX_DAILY_STORIES))), open: [...threads.values()].filter(row => !row.dismissed && row.brief?.role !== 'resolved') };
+  return { date, end, heading: monday ? 'Friday through Sunday' : 'Yesterday', stories: groupStories(outcomes, Math.max(1, Math.min(limit, MAX_DAILY_STORIES))), open: [...threads.values()].filter(row => !row.dismissed && row.brief?.role !== 'resolved') };
 }

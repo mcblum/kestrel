@@ -86,6 +86,6 @@ export async function startFromItem(kind: 'start' | 'ask', row: FollowupRow, ite
   openSession(id);
 }
 
-export async function saveNewFollowup(checklist: Followup): Promise<void> {
-  applyFollowups(await call<FollowupsView>('/api/followups', { method: 'POST', body: JSON.stringify(checklist) }));
+export async function saveNewFollowup(checklist: Followup, projectId: string | null): Promise<void> {
+  applyFollowups(await call<FollowupsView>('/api/followups', { method: 'POST', body: JSON.stringify({ ...checklist, projectId }) }));
 }

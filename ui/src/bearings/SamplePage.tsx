@@ -1,3 +1,4 @@
+import { ProjectChoicePicker } from '../components/ProjectPicker.tsx';
 // Sample scenarios for the opt-in development preview.
 import { useRef, useState, type MouseEvent } from 'react';
 import { RotateCw, X } from 'lucide-react';
@@ -325,7 +326,8 @@ export function SamplePage({ threadId }: { threadId?: string }) {
                   setProject('');
                 }
               }} />
-              <button className="secondary-button small" aria-label="Choose project" aria-haspopup="menu" onClick={e => menu(e, [action('No project'), ...sample.projects.map(p => action(p.name))], id => setProject(id === 'No project' ? '' : id))}>{project || 'No project'} ▾</button>
+              <ProjectChoicePicker value={project} onSelect={setProject}
+                choices={[{ value: '', label: 'No project' }, ...sample.projects.map(p => ({ value: p.name, label: p.name }))]} />
             </div>
             {inventoryIdeas.length ? inventoryIdeas.map(i => ideaRow(i)) : <p className="br-muted">No captured ideas yet.</p>}
           </div>}

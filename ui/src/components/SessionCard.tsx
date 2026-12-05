@@ -181,7 +181,7 @@ export function SessionCardBody({ session, lineage }: { session: SessionView; li
         </>
       )}
       {/* Its worktree, opened where the work is done (Matt, 2026-11-19). Not for one that was discarded. */}
-      {tree && (
+      {tree && !session.runsOn && (
         <>
           <div className="menu-sep" role="separator" />
           <CardOpenIn scope={session.id} />

@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode }
 import { FollowupItems, FollowupProgress, ProjectName } from './FollowupCard.tsx';
 import type { FollowupRow } from '@kestrel/server/followups';
 import { messageFor, NEW_FOLLOWUP, setEditingFollowup } from '../store.ts';
+import { ProjectPicker } from '../components/ProjectPicker.tsx';
 import { DialogShell } from '../components/DialogShell.tsx';
 import { Undo2 } from 'lucide-react';
 import { editFollowup, saveNewFollowup } from './actions.ts';
@@ -12,6 +13,7 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
   const [row] = useState(latest);
   const creating = row.id === NEW_FOLLOWUP;
   const close = () => setEditingFollowup(null);
+  const [projectId, setProjectId] = useState(row.projectId);
   const [title, setTitle] = useState(row.title);
   const [items, setItems] = useState<DraftItem[]>(() => row.items.map((item, key) => ({ ...item, key, depth: item.depth ?? 0 })));
   const nextKey = useRef(items.length);
@@ -22,7 +24,7 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
   const [discard, setDiscard] = useState(false);
   function cancel() {
     if (busy) return;
-    const changed = title !== row.title || items.length !== row.items.length || items.some((item, index) => {
+    const changed = projectId !== row.projectId || title !== row.title || items.length !== row.items.length || items.some((item, index) => {
       const initial = row.items[index]!;
       return item.text !== initial.text || item.checked !== initial.checked || item.depth !== (initial.depth ?? 0);
     });
@@ -53,7 +55,7 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
     setBusy(true);
     try {
       const checklist = { title, items: saved.map(({ text, depth, checked }) => ({ text, depth, checked })) };
-      if (creating) await saveNewFollowup(checklist);
+      if (creating) await saveNewFollowup(checklist, projectId);
       else await editFollowup(row.sessionId, row.turn, { title: row.title, items: row.items }, checklist);
       close();
     } catch (failure) {
@@ -119,7 +121,6 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void save(); }
       if (e.key === 'Escape') { e.preventDefault(); cancel(); }
     }}>
-    <div className="fu-meta"><span><ProjectName projectId={row.projectId} /></span></div>
     <h2><textarea className="fu-edit-title" rows={1} aria-label="Followup title" placeholder="Followup title" autoFocus={creating} value={title} maxLength={100}
       onChange={e => setTitle(e.target.value)} /></h2>
     <FollowupProgress followup={{ title, items }} />
@@ -132,6 +133,10 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
           onChange={e => setItems(items.map((item, i) => i === index ? { ...item, text: e.target.value } : item))}
           onKeyDown={e => keys(e, index)} />,
       }} /></div>
+    {creating ? <div className="starter-where fu-edit-project">
+      <span className="ctl-label">Project</span>
+      <ProjectPicker value={projectId} onSelect={setProjectId} />
+    </div> : <div className="fu-meta"><span><ProjectName projectId={row.projectId} /></span></div>}
     </fieldset></section>
     <footer className="fu-origin fu-edit-footer">
       {error && <p role="alert" className="field-error">{error}</p>}

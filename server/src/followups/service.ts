@@ -65,13 +65,20 @@ export class FollowupsService {
 
   saveManual(id: string | null, body: Record<string, unknown>): Promise<FollowupsView> {
     return this.write(async () => {
+      let projectId: string | null = null;
+      if (id === null && body.projectId != null) {
+        const { projects } = await this.deps.workspace.state();
+        const project = projects.find(p => p.id === body.projectId && !p.away);
+        if (!project) throw new Refused('This project is no longer available.');
+        projectId = project.id;
+      }
       await this.deps.settings.transaction(async tx => {
         const rows = await manualRows(tx);
         if (id === null) {
           const checklist = readChecklist(body);
           const key = randomUUID();
           rows.push({ ...checklist, id: key, turn: key, at: Date.now(), sessionId: null, sessionTitle: '',
-            projectId: null, archived: false, replyId: null });
+            projectId, archived: false, replyId: null });
           await tx.putSetting(PINNED_KEY, key);
         } else {
           const row = rows.find(entry => entry.id === id);

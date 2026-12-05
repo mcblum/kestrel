@@ -9,7 +9,7 @@ const session = (id: string, title: string, landedIn: string | null = 'p1') => (
 
 function setup() {
   const settings = memoryPersistence();
-  let state = { sessions: [session('s1', 'Release preparation'), session('s2', 'Desktop smoke test')], archived: { sessions: [session('s3', 'Old')] } };
+  let state = { projects: [{ id: 'p1' }], sessions: [session('s1', 'Release preparation'), session('s2', 'Desktop smoke test')], archived: { sessions: [session('s3', 'Old')] } };
   const changes = new Set<() => void>();
   const saves = new Set<(saved: FollowupSaved) => void>();
   const deps = {
@@ -53,6 +53,13 @@ describe('FollowupsService', () => {
     expect(await again.saveManual(id, { followupArchived: true })).toMatchObject({ pinned: null });
     await expect(again.saveManual(null, { title: '', items: [] })).rejects.toThrow();
     expect((await again.view()).rows).toHaveLength(1);
+  });
+
+  it('keeps the chosen project across a restart and refuses an unavailable project', async () => {
+    const { service, deps } = setup();
+    await service.saveManual(null, { ...merge, projectId: 'p1' });
+    await expect(service.saveManual(null, { ...merge, projectId: 'missing' })).rejects.toThrow('no longer available');
+    expect((await new FollowupsService(deps).view()).rows).toMatchObject([{ projectId: 'p1' }]);
   });
 
   it('recovers the committed checklist when an interruption left an empty index', async () => {

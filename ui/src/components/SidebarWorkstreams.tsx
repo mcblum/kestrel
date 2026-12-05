@@ -1,3 +1,4 @@
+import { rollupLabel } from './useRowDot.ts';
 // The sidebar's WORKSTREAMS section: each piece of work that reaches across projects. A workstream
 // is drawn as its lead: the session the work was asked in, which brought the others in and answers
 // for the whole (shared/workstreams.ts, `workstreamShape`). There is no separate container row and
@@ -163,13 +164,13 @@ export function WorkstreamBlock({ workstream, present, pinned = false, kept = fa
           {/* The row's end marks, in one box at least as wide as the ↗ and … that take their place on hover or
               focus (organize.css), so the title does not move between the two. */}
           <span className="workstream-marks">
-            <RollupDots dots={dots} folded={!open} />
+            {!machine && <RollupDots dots={dots} folded={!open} />}
             {/* The lead's own pull request and changed files, as on its row anywhere else. */}
             {lead && <RowIcons session={lead} hasDot={dots.length > 0} />}
             {/* After them, on the first line: how many open requests the sessions under it have, as the icon and a number, red with a cross when one needs you. */}
             {broughtIn && <BroughtInMark rollup={broughtIn} description={workstreamRequestsDescription(broughtIn)} />}
           </span>
-          {machine && <RowMachine machine={machine} held={!lead} />}
+          {machine && <RowMachine machine={machine} held={!lead} status={dots.map(rollupLabel).join(', ')}>{dots.length ? <RollupDots dots={dots} folded={!open} /> : null}</RowMachine>}
         </button>
         <RowOpen view={{ kind: 'workstream', id }} name={name} what="workstream" />
         <RowMore kind="workstream" id={id} name={name} />

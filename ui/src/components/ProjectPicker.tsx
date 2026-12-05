@@ -2,9 +2,9 @@
 // then "Browse for project…". Browsing opens the system picker at once; a directory that is
 // already a project selects that project, a new one is registered and selected. Typing a path
 // is an alternative, not a step on the way.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, FolderOpen } from 'lucide-react';
-import { filterProjects } from '@kestrel/server/project-search';
+import { ProjectChoices, type ProjectChoice } from './ProjectChoices.tsx';
 import { defaultFolder, NO_FOLDER_YET } from '@kestrel/server/project-folders';
 import type { Project } from '@kestrel/server/model';
 import { PathDetail } from './PathDetail.tsx';
@@ -24,7 +24,15 @@ interface Props {
   cloned?: (project: Project) => string | null;
 }
 
-const looksLikePath = (q: string) => q.trim().startsWith('/');
+interface ChoiceProps {
+  choices: readonly ProjectChoice[];
+  value: string;
+  onSelect: (value: string) => void;
+  label?: string;
+  id?: string;
+  describedBy?: string;
+  selectedValues?: readonly string[];
+}
 
 /** Under a project's name: its default directory, how many it has, or that it has none yet. */
 function PickerDetail({ p, cloned }: { p: Project; cloned?: string | null }) {
@@ -43,95 +51,79 @@ function PickerDetail({ p, cloned }: { p: Project; cloned?: string | null }) {
 export function ProjectPicker({ value, onSelect, projects: offered, computer, cloned }: Props) {
   const here = useHereProjects();
   const projects = offered ?? here;
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
+  const choices = [
+    { value: '', label: 'Unscoped', detail: <small>No repository</small>, folders: [{ path: 'no repository' }] },
+    ...projects.map(p => ({ value: p.id, label: p.name, folders: p.folders, detail: <PickerDetail p={p} cloned={cloned?.(p)} /> })),
+  ];
+  const useDirectory = async (path: string) => {
+    setBusy(true);
+    try {
+      const picked = await actions.ensureProject(path);
+      return picked?.project.id;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <ProjectChoicePicker value={value ?? ''} onSelect={id => onSelect(id || null)} choices={choices}
+    directory={computer ? undefined : useDirectory} computer={computer} busy={busy} />;
+}
+
+export function ProjectChoicePicker({ choices, value, onSelect, label = 'Project', id, describedBy, selectedValues, directory, computer, busy }: ChoiceProps & {
+  directory?: (path: string) => Promise<string | undefined>;
+  computer?: string;
+  busy?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
   const host = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const matches = useMemo(() => filterProjects(projects, query), [projects, query]);
-  const selected = projects.find((p) => p.id === value);
-  const showUnscoped = !query.trim() || 'unscoped no repository'.includes(query.trim().toLowerCase());
-  const typedPath = !computer && looksLikePath(query) ? query.trim() : null;
-  // However it closes (a pick, Escape, a click away, the button), the search starts empty next time.
-  const close = () => {
-    setOpen(false);
-    setQuery('');
-  };
+  const selected = selectedValues ? value : choices.find(choice => choice.value === value)?.label ?? value;
+  const close = () => setOpen(false);
 
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => !host.current?.contains(e.target as Node) && close();
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && close();
-    document.addEventListener('mousedown', away);
     document.addEventListener('keydown', esc);
+    document.addEventListener('mousedown', away);
     return () => {
-      document.removeEventListener('mousedown', away);
       document.removeEventListener('keydown', esc);
+      document.removeEventListener('mousedown', away);
     };
   }, [open]);
 
-  const choose = (id: string | null) => {
+  const choose = (id: string) => {
     onSelect(id);
+    if (selectedValues) return;
     close();
+    button.current?.focus();
   };
   const useDirectory = async (path: string) => {
-    setBusy(true);
-    const picked = await actions.ensureProject(path);
-    setBusy(false);
-    if (picked) choose(picked.project.id);
+    const id = await directory?.(path);
+    if (id) choose(id);
   };
   const browse = async () => {
-    const picked = await window.kestrelShell?.pickFolder();
-    if (picked) await useDirectory(picked);
-  };
-  const submit = () => {
-    if (typedPath) return void useDirectory(typedPath);
-    if (showUnscoped && !query.trim()) return choose(null);
-    if (matches[0]) choose(matches[0].id);
+    const path = await window.kestrelShell?.pickFolder();
+    if (path) await useDirectory(path);
   };
 
   return (
-    <div className="picker" ref={host}>
-      <button ref={button} type="button" className="picker-button" aria-haspopup="listbox" aria-expanded={open} aria-label={`Project: ${selected ? selected.name : 'Unscoped'}`} onClick={() => (open ? close() : setOpen(true))}>
-        <span className="picker-value">{selected ? selected.name : 'Unscoped'}</span>
+    <div className="picker" ref={host} onKeyDown={e => {
+      if (open && e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+        button.current?.focus();
+      }
+    }}>
+      <button id={id} aria-describedby={describedBy} ref={button} type="button" className="picker-button" aria-haspopup="dialog" aria-expanded={open} aria-label={`${label}: ${selected}`} onClick={() => (open ? close() : setOpen(true))}>
+        <span className="picker-value">{selected}</span>
         <ChevronDown aria-hidden />
       </button>
       {open && (
         <Popup anchor={button} className="picker-pop" role="dialog" aria-label="Choose a project">
-          <input autoFocus className="picker-search" aria-label="Search projects" placeholder="Search projects…" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
-          <div className="picker-list" role="listbox">
-            {showUnscoped && (
-              <button type="button" role="option" aria-selected={value === null} className={`picker-row${value === null ? ' selected' : ''}`} onClick={() => choose(null)}>
-                <span className="picker-mark">○</span>
-                <span className="picker-text">
-                  <strong>Unscoped</strong>
-                  <small>No repository</small>
-                </span>
-              </button>
-            )}
-            {matches.map((p) => (
-              <button type="button" role="option" aria-selected={p.id === value} key={p.id} className={`picker-row${p.id === value ? ' selected' : ''}`} onClick={() => choose(p.id)}>
-                <span className="picker-mark">{p.name.charAt(0).toUpperCase()}</span>
-                <span className="picker-text">
-                  <strong>{p.name}</strong>
-                  <PickerDetail p={p} cloned={cloned?.(p) ?? null} />
-                </span>
-              </button>
-            ))}
-            {typedPath && (
-              <button type="button" className="picker-row" disabled={busy} onClick={() => void useDirectory(typedPath)}>
-                <span className="picker-mark">
-                  <FolderOpen aria-hidden />
-                </span>
-                <span className="picker-text">
-                  <strong>Use {typedPath}</strong>
-                  <small>Select it, or add it as a project</small>
-                </span>
-              </button>
-            )}
-            {!showUnscoped && matches.length === 0 && !typedPath && <p className="picker-none">No project matches “{query.trim()}”.</p>}
-          </div>
-          <div className="picker-foot">
+          <ProjectChoices choices={choices} selected={selectedValues ?? value} onSelect={choose} busy={busy} usePath={directory ? useDirectory : undefined} />
+          {(directory || computer) && <div className="picker-foot">
             {computer ? (
               <p className="picker-none">The projects {computer} has. Add one there to start in it.</p>
             ) : window.kestrelShell ? (
@@ -141,7 +133,7 @@ export function ProjectPicker({ value, onSelect, projects: offered, computer, cl
             ) : (
               <p className="picker-none">Type a full path above to add a project from this browser.</p>
             )}
-          </div>
+          </div>}
         </Popup>
       )}
     </div>

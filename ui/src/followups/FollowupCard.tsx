@@ -107,8 +107,8 @@ function CardPreview({ row }: { row: FollowupRow }) {
 export const FollowupCard = memo(function FollowupCard({ row }: { row: FollowupRow }) {
   const titleId = useId();
   return <article className="fu-card" data-followup-id={row.id} aria-labelledby={titleId} tabIndex={-1}>
-    <div className="fu-meta"><span><ProjectName projectId={row.projectId} /></span>{!row.followupArchived && <PinButton row={row} />}</div>
     <h3 id={titleId}>{row.title}</h3>
+    <div className="fu-meta"><span><ProjectName projectId={row.projectId} /></span>{!row.followupArchived && <PinButton row={row} />}</div>
     <FollowupProgress followup={row} />
     <CardPreview row={row} />
     <footer className="fu-foot">

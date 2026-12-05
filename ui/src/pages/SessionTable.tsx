@@ -10,6 +10,7 @@ import type { LinkKind, Project, SessionView, WorkspaceState } from '@kestrel/se
 import { statusOf, type Sort, type SortKey } from '@kestrel/server/status';
 import { age, AGENT_LABEL, dotClass, filingMark, projectName, SESSION_MIME, statusText } from '../labels.ts';
 import { FilingTag } from '../components/FilingTag.tsx';
+import { useRowDot } from '../components/useRowDot.ts';
 import { RowMachine } from '../components/RowMachine.tsx';
 import { PullRequestSummary } from '../components/PullRequestView.tsx';
 import { usePullRequests } from '../components/details/sources.ts';
@@ -78,6 +79,7 @@ const Row = memo(function Row({ session, projects, origin, showProject, showStat
   const project = projectName(session, projects);
   const update = updateLine(session);
   // Where it runs when that is another computer of the account (a workstream's page lists them beside this computer's own).
+  const dot = useRowDot(session);
   const machine = useMachineName(session.runsOn);
   const onDragStart = (event: DragEvent) => {
     event.dataTransfer.setData(SESSION_MIME, session.id);
@@ -94,7 +96,7 @@ const Row = memo(function Row({ session, projects, origin, showProject, showStat
         <span className="trow-title-line">
           <button type="button" className={`trow-title trow-title-button${compact ? ' inbox-title' : ''}`} title={compact ? session.title : undefined} onClick={e => { e.stopPropagation(); opener(open).onClick(e); }}>{session.title}</button>
           {session.markedComplete && <Check size={14} role="img" aria-label="Marked complete" />}
-          {machine && <RowMachine machine={machine} />}
+          {machine && <RowMachine machine={machine} status={dot.label || undefined}>{dot.className === 'none' ? null : <span className={`status-dot ${dot.className}`} />}</RowMachine>}
           <RowTags tags={session.tags} />
         </span>
         <span className="trow-sub">
@@ -110,7 +112,7 @@ const Row = memo(function Row({ session, projects, origin, showProject, showStat
       </span>
       {showStatus && (
         <span className="tcell tcell-status">
-          <span className={`status-dot ${dotClass(session)}`} />
+          {!machine && <span className={`status-dot ${dotClass(session)}`} />}
           {statusText(session)}
         </span>
       )}

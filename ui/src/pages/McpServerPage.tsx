@@ -1,3 +1,4 @@
+import { ProjectChoicePicker } from '../components/ProjectPicker.tsx';
 // Add a server (`#/settings/agent-setup/mcp/new`, or `…/new/<projectId>` from a project's tab) and a
 // server's own page (`#/settings/agent-setup/mcp/<name>`): a page in the main canvas, never a panel.
 // What is typed is a draft saved by the screen's one Save bar (`useDraft`); this page has no Save
@@ -175,14 +176,10 @@ function Editor({ stored, projectId }: { stored: McpServerView | null; projectId
         <ValueRows draft={draft} setDraft={setDraft} />
       </SettingRow>
       <SettingRow label="Applies to" htmlFor={id('where')}>
-        <select id={id('where')} className="form-control" value={draft.projectId} onChange={(e) => setDraft({ ...draft, projectId: e.target.value })}>
-          <option value="">Every project (the default set)</option>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name} only
-            </option>
-          ))}
-        </select>
+        <ProjectChoicePicker id={id('where')} label="Applies to" value={draft.projectId}
+          onSelect={projectId => setDraft({ ...draft, projectId })}
+          choices={[{ value: '', label: 'Every project (the default set)' },
+            ...projects.map(p => ({ value: p.id, label: p.name + ' only', folders: p.folders }))]} />
       </SettingRow>
       {problem && <span className="delegation-limit-problem" role="alert">{problem}</span>}
       <span ref={anchor} className="draft-anchor" />

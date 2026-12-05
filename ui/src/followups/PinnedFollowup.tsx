@@ -32,8 +32,8 @@ export function PinnedFollowup({ row, width }: { row: FollowupRow; width: number
     {editing ? <Editor row={row} header={(onClose, busy) => <PinnedHeader editing={row === blank ? "New Followup" : "Edit followup"} onClose={onClose} busy={busy} />} /> : <>
     <PinnedHeader onClose={() => void pinFollowup(null)} />
     <section className="fu-railbody">
-      <div className="fu-meta"><span><ProjectName projectId={row.projectId} /></span></div>
       <h2>{row.title}</h2>
+      <div className="fu-meta"><span><ProjectName projectId={row.projectId} /></span></div>
       <FollowupProgress followup={row} />
       <FollowupItems followup={row} where={row} className="fu-items fu-pin-items"
         trailing={(item, text) => <ItemMenu text={text} onPick={(kind) => setAction({ kind, item })} />} />

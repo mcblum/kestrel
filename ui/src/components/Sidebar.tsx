@@ -166,6 +166,9 @@ const TreeRow = memo(function TreeRow({ node, depth, activeId, rootId, groupId, 
   const folded = hasUnder && !fold.open;
   const foldedDots = useFoldedDots(node, folded);
   if (!session || !projects) return null;
+  const hasStatus = folded ? foldedDots.length > 0 : dot.className !== 'none';
+  const statusMark = !hasStatus ? null : folded ? <RollupDots dots={foldedDots} folded />
+    : <span className={`status-dot ${machine ? '' : 'row-dot '}${dot.className}`} aria-label={dot.label || undefined} title={dot.label || undefined} />;
   // The chevron after the title, on a row with sessions under it.
   const foldToggle = hasUnder ? <FoldToggle open={fold.open} toggle={fold.toggle} label={`the sessions under ${session.title}`} /> : null;
   const firstLine = (title: string) =>
@@ -259,11 +262,11 @@ const TreeRow = memo(function TreeRow({ node, depth, activeId, rootId, groupId, 
           <span className="session-row-marks">
             {session.markedComplete && <Check size={14} role="img" aria-label="Marked complete" />}
             {/* Folded, the dots stand for the sessions under it too (useFoldedDots). */}
-            {folded ? <RollupDots dots={foldedDots} folded /> : dot.className !== 'none' && <span className={`status-dot row-dot ${dot.className}`} aria-label={dot.label || undefined} title={dot.label || undefined} />}
+            {!machine && statusMark}
             {/* A review always says where it stands: with nothing new and nothing waiting, a quiet ring with its status. */}
-            {dot.className === 'none' && !folded && session.review && !inWorkstream ? <span className="status-dot row-dot idle" role="img" aria-label={statusText(session)} title={statusText(session)} /> : <RowIcons session={session} hasDot={folded ? foldedDots.length > 0 : dot.className !== 'none'} />}
+            {!machine && dot.className === 'none' && !folded && session.review && !inWorkstream ? <span className="status-dot row-dot idle" role="img" aria-label={statusText(session)} title={statusText(session)} /> : <RowIcons session={session} hasDot={hasStatus} />}
           </span>
-          {machine && <RowMachine machine={machine} />}
+          {machine && <RowMachine machine={machine} status={folded ? foldedDots.map(rollupLabel).join(', ') : dot.label || undefined}>{statusMark}</RowMachine>}
         </button>
         {offersArchive(session.state, renaming) && <RowArchive sessionId={session.id} title={session.title} />}
       </div>

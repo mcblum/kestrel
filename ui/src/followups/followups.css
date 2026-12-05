@@ -66,3 +66,5 @@
 .kestrel .rail-button .fu-nav-count { position: absolute; inset: auto 0 0 auto; padding: 0 3px; border-radius: 5px; background: var(--s-side); color: var(--s-label); font-size: 10px; line-height: 12px; font-variant-numeric: tabular-nums; }
 
 .kestrel .fu-archive > summary { cursor: pointer; padding-block: 8px; font-size: 13px; color: var(--s-muted); }
+
+.kestrel .fu-edit-project { margin-block-start: var(--space-block); }

@@ -11,7 +11,7 @@ import { fitsGroup } from '@kestrel/server/project-groups';
 import { awaitsContinuing } from '@kestrel/server/imported-sessions';
 import { removeBlockedShort, workstreamOf } from '@kestrel/server/workstreams';
 import type { Seen } from '@kestrel/server/unread';
-import { readAlong, unreadAlong, unreadOf } from '@kestrel/server/read-along';
+import { readAlongMany, unreadAlong, unreadOf } from '@kestrel/server/read-along';
 import type { FolderApp } from '@kestrel/server/file-menu';
 import { openSession, openView } from '../route.ts';
 import { splitItem, type OpenDestination } from '../splitNavigation.ts';
@@ -62,7 +62,7 @@ function sessionTarget(ws: WorkspaceState, id: string, seen: Seen | null, pinned
     projects: elsewhere.map((p) => ({ id: p.id, name: p.name })),
     pinned,
     canReveal: canReveal(),
-    ...openIn(),
+    ...(!s.runsOn && openIn()),
     ...(workstream ? { workstream: { id: workstream.id, name: workstream.name, refusal: remoteWorkstreamShort(workstream) ?? removeBlockedShort(workstream, s.id) } } : {}),
     // Not yet continued, in a project or not: filed in any project of this computer, its own included, or in none.
     ...(awaitsContinuing(s) ? { imported: { projects: ws.projects.filter((p) => !p.away).map((p) => ({ id: p.id, name: p.name })) } } : {}),
@@ -70,12 +70,13 @@ function sessionTarget(ws: WorkspaceState, id: string, seen: Seen | null, pinned
   };
 }
 
-function projectTarget(ws: WorkspaceState, id: string, pinned: boolean): MenuTarget {
+function projectTarget(ws: WorkspaceState, id: string, pinned: boolean, seen: Seen | null): MenuTarget {
   const inProject = (x: { startedIn: string | null; landedIn: string | null }) => x.startedIn === id || x.landedIn === id;
   const live = ws.sessions.filter(inProject);
   const sessionCount = live.length + ws.archived.sessions.filter(inProject).length;
   const project = ws.projects.find((p) => p.id === id);
-  return { kind: 'project', projectId: id, name: project?.name ?? 'this project', sessionCount, path: projectPathOf(project), running: live.some(busy), pinned, canReveal: canReveal(), ...openIn(), ...(project?.away ? { away: true } : {}) };
+  const unread = seen ? unreadOf(readAlongMany(live.map(s => s.id), ws), ws.sessions, seen) : [];
+  return { kind: 'project', projectId: id, unreadAlong: unread, name: project?.name ?? 'this project', sessionCount, path: projectPathOf(project), running: live.some(busy), pinned, canReveal: canReveal(), ...openIn(), ...(project?.away ? { away: true } : {}) };
 }
 
 /** Opened from the item's own page header, the menu has no way to that page. */
@@ -90,7 +91,7 @@ export function menuTargetFor(ws: WorkspaceState, kind: string | undefined, id: 
   if (kind === 'overview') return { kind: 'overview' };
   if (kind === 'pinned') return { kind: 'pinned' };
   if (kind === 'session') return sessionTarget(ws, id, seen, pinned('session'));
-  if (kind === 'project') return projectTarget(ws, id, pinned('project'));
+  if (kind === 'project') return projectTarget(ws, id, pinned('project'), seen);
   if (kind === 'tag') return { kind: 'tag', tag: id };
   if (kind === 'review') {
     const held = appStore.get().reviewRequests;
@@ -130,7 +131,7 @@ export function menuTargetFor(ws: WorkspaceState, kind: string | undefined, id: 
     // Pinned by its lead's pin, while it is listed (an archived one is not drawn in the sidebar).
     const lead = leadOf(workstream);
     const pinsLead = lead !== null && !isArchived(workstream) && ws.sessions.some((s) => s.id === lead);
-    return { kind: 'workstream', workstreamId: id, name: workstream.name, running: inSight.some(busy), members: inSight, ...(seen ? { unreadAlong: unreadOf([...new Set(workstream.sessionIds.flatMap((m) => readAlong(m, { links: ws.links, workstreams: [] })))], ws.sessions, seen) } : {}), complete: isComplete(workstream), archived: isArchived(workstream), elsewhere: remoteWorkstreamShort(workstream), ...(pinsLead ? { lead: { sessionId: lead, pinned: isPinned(ws.pins, 'session', lead) } } : {}) };
+    return { kind: 'workstream', workstreamId: id, name: workstream.name, running: inSight.some(busy), members: inSight, ...(seen ? { unreadAlong: unreadOf(readAlongMany(workstream.sessionIds, { links: ws.links, workstreams: [] }), ws.sessions, seen) } : {}), complete: isComplete(workstream), archived: isArchived(workstream), elsewhere: remoteWorkstreamShort(workstream), ...(pinsLead ? { lead: { sessionId: lead, pinned: isPinned(ws.pins, 'session', lead) } } : {}) };
   }
   if (kind === 'folder') {
     const inFolder = ws.sessions.filter((x) => x.groupId === id);

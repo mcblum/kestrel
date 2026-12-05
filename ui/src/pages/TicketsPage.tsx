@@ -16,7 +16,7 @@ import { useRowDot } from '../components/useRowDot.ts';
 import { actions, useApp } from '../store.ts';
 import { useMinuteNow } from '../useNow.ts';
 import { ticketLeadIn, workTicket } from '../tickets.ts';
-import { InboxReference, InboxSearch, InboxStartButton } from '../components/InboxList.tsx';
+import { InboxProjectFilter, InboxReference, InboxSearch, InboxStartButton } from '../components/InboxList.tsx';
 import { TicketStatus } from '../components/TicketStatus.tsx';
 import { TicketActionsMenu } from '../components/TicketActionsMenu.tsx';
 import { openRowMenu } from '../components/sidebarMenuTarget.ts';
@@ -279,7 +279,7 @@ function TicketsList({ which }: { which: TicketList }) {
           <div className="inbox-toolbar" role="group" aria-label="Filter and sort tickets">
             <InboxSearch label="Search tickets" value={filters.text} onChange={(text) => setFilters({ ...filters, text })} />
             <Pick label="Tracker" any="Any tracker" value={filters.tracker} choices={plainChoices(choicesOf(everything, 'tracker'))} onChange={(tracker) => setFilters({ ...filters, tracker })} />
-            <Pick label="Project" any="Any project" value={filters.project} choices={plainChoices(choicesOf(everything, 'project'))} onChange={(project) => setFilters({ ...filters, project })} />
+            {(filters.project || choicesOf(everything, 'project').length > 1) && <InboxProjectFilter value={filters.project} choices={plainChoices(choicesOf(everything, 'project'))} onChange={(project) => setFilters({ ...filters, project })} />}
             <Pick label="Status" any="Any status" value={filters.category} choices={TICKET_CATEGORIES.filter((c) => everything.some((t) => t.status.category === c)).map((c) => ({ value: c, label: CATEGORY_LABEL[c] }))} onChange={(category) => setFilters({ ...filters, category: category as TicketFilters['category'] })} />
             <Pick label="Priority" any="Any priority" value={filters.priority} choices={plainChoices(choicesOf(everything, 'priorityName'))} onChange={(priority) => setFilters({ ...filters, priority })} />
             {everything.length > 1 && (

@@ -9,7 +9,7 @@ import { hostTerms, requestNumber } from '@kestrel/server/host-terms';
 import { arrange } from '@kestrel/server/sidebar';
 import { countRequests, groupByProject, matchesRequestFilter, requestFilterChips, REQUEST_FILTER_EMPTY, type ListedRequest, type PullRequestList, type RequestFilter } from '@kestrel/server/pull-request-list';
 import { pullRequestsView } from '@kestrel/server/routes';
-import { InboxReference, InboxRowMenu, InboxSearch } from '../components/InboxList.tsx';
+import { InboxProjectFilter, InboxReference, InboxRowMenu, InboxSearch } from '../components/InboxList.tsx';
 import { requestParts, useMergeConfirmation } from '../components/PullRequestParts.tsx';
 import { contextMenu } from '../menuState.ts';
 import { openPullRequest } from '../sessionView.ts';
@@ -159,13 +159,9 @@ function RequestsList({ list, filter, workspace, order, onRefresh }: { list: Pul
           <div className="inbox-toolbar" role="group" aria-label="Filter and sort pull requests">
             <InboxSearch label="Search pull requests" value={text} onChange={setText} />
             {(projects.length > 1 || project) && (
-              <select aria-label="Project" className={`form-control inbox-pick${project ? ' set' : ''}`} value={project} onChange={(event) => setProject(event.target.value)}>
-                <option value="">Any project</option>
-                {project && !projects.some(({ id }) => id === project) && (
-                  <option value={project}>{projectLabel(workspace, project === NO_PROJECT ? null : project)}</option>
-                )}
-                {projects.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-              </select>
+              <InboxProjectFilter value={project} onChange={setProject}
+                missingLabel={projectLabel(workspace, project === NO_PROJECT ? null : project)}
+                choices={projects.map(({ id, label }) => ({ value: id, label }))} />
             )}
             {view.length > 1 && (
               <select aria-label="Sort pull requests" className="form-control inbox-pick set inbox-sort" value={descending ? 'highest' : 'lowest'} onChange={(event) => setDescending(event.target.value === 'highest')}>

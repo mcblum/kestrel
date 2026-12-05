@@ -6,6 +6,7 @@
 // inside the window (usePopupPlacement): a submenu opens to the right of its menu, or to the left
 // when there is no room, level with its item and shifted up or down to stay inside.
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { ProjectChoices } from './ProjectChoices.tsx';
 import { Check, ChevronRight } from 'lucide-react';
 import { REVEAL_ID, type MenuItem } from '@kestrel/server/menu';
 import type { Side } from '@kestrel/server/popup-place';
@@ -23,6 +24,8 @@ interface ListProps {
   items: MenuItem[];
   menu: OpenMenu;
   depth?: number;
+  keyboard?: boolean;
+  back?: () => void;
   /** The side this list opened on, read when a submenu opens: a submenu keeps going the same way. */
   side?: RefObject<{ side: Side } | null>;
 }
@@ -31,13 +34,15 @@ interface SubmenuProps {
   item: MenuItem;
   menu: OpenMenu;
   depth: number;
+  keyboard: boolean;
+  back: () => void;
   /** The parent's row button, and the side the parent opened on. */
   row: HTMLButtonElement | null;
   parentSide?: RefObject<{ side: Side } | null>;
 }
 
 /** A submenu beside its parent menu, level with its item; fixed, so a scrolling parent does not clip it. */
-function Submenu({ item, menu, depth, row, parentSide }: SubmenuProps) {
+function Submenu({ item, menu, depth, row, parentSide, keyboard, back }: SubmenuProps) {
   const box = useRef<HTMLDivElement>(null);
   const placed = usePopupPlacement(
     box,
@@ -53,7 +58,7 @@ function Submenu({ item, menu, depth, row, parentSide }: SubmenuProps) {
   );
   return (
     <div ref={box} className="submenu">
-      <MenuList items={item.children!} menu={menu} depth={depth + 1} side={placed} />
+      <MenuList key={keyboard ? "keyboard" : "pointer"} keyboard={keyboard} back={back} items={item.children!} menu={menu} depth={depth + 1} side={placed} />
     </div>
   );
 }
@@ -76,16 +81,17 @@ function ItemBody({ item, ticks }: { item: MenuItem; ticks: boolean }) {
   );
 }
 
-function MenuList({ items, menu, depth = 0, side }: ListProps) {
+function MenuList({ items, menu, depth = 0, side, keyboard = true, back }: ListProps) {
   const [focus, setFocus] = useState(0);
   const [openChild, setOpenChild] = useState<string | null>(null);
+  const [keyboardChild, setKeyboardChild] = useState(false);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const enabled = items.map((it, i) => (it.disabled ? -1 : i)).filter((i) => i >= 0);
   const hasTicks = items.some((it) => it.checked !== undefined && !it.toggle);
 
   useEffect(() => {
-    refs.current[focus]?.focus();
-  }, [focus]);
+    if (keyboard || focus !== 0) refs.current[focus]?.focus();
+  }, [focus, keyboard]);
 
   const move = (delta: number) => {
     if (enabled.length === 0) return;
@@ -110,6 +116,22 @@ function MenuList({ items, menu, depth = 0, side }: ListProps) {
     void runMenuAction(item.action, newTab);
   };
 
+  if (items.length && items.every(item => item.action?.type === 'file-imported' ||
+    item.action?.type === 'move-to-project' || item.action?.type === 'move-group-to-project')) {
+    return <div className="context-menu project-menu" onKeyDown={e => { if (e.key !== 'Escape') e.stopPropagation();
+      const field = e.target;
+      if (back && e.key === 'ArrowLeft' && (!(field instanceof HTMLInputElement) || (field.selectionStart === 0 && field.selectionEnd === 0))) {
+        e.preventDefault();
+        back();
+      } }}>
+      <ProjectChoices menu autoFocus={keyboard} choices={items.map(item => ({ value: item.id, label: item.label }))}
+        onSelect={(id, newTab) => {
+          const item = items.find(item => item.id === id);
+          if (item) activate(item, newTab);
+        }} />
+    </div>;
+  }
+
   return (
     <div
       className={`context-menu${menu.width ? ' context-menu-fixed' : ''}`}
@@ -120,8 +142,8 @@ function MenuList({ items, menu, depth = 0, side }: ListProps) {
         if (keyed) (e.preventDefault(), e.stopPropagation(), activate(keyed));
         else if (e.key === 'ArrowDown') (e.preventDefault(), e.stopPropagation(), move(1));
         else if (e.key === 'ArrowUp') (e.preventDefault(), e.stopPropagation(), move(-1));
-        else if (e.key === 'ArrowRight' && items[focus]?.children) (e.preventDefault(), e.stopPropagation(), setOpenChild(items[focus]!.id));
-        else if (e.key === 'ArrowLeft' && depth > 0) (e.preventDefault(), e.stopPropagation(), setOpenChild(null), void 0);
+        else if (e.key === 'ArrowRight' && items[focus]?.children) (e.preventDefault(), e.stopPropagation(), setKeyboardChild(true), setOpenChild(items[focus]!.id));
+        else if (e.key === 'ArrowLeft' && depth > 0) (e.preventDefault(), e.stopPropagation(), back?.());
       }}
     >
       {items.map((item, i) => (
@@ -140,13 +162,14 @@ function MenuList({ items, menu, depth = 0, side }: ListProps) {
             tabIndex={i === focus ? 0 : -1}
             onMouseEnter={() => {
               if (!item.disabled) setFocus(i);
+              setKeyboardChild(false);
               setOpenChild(item.children && !item.disabled ? item.id : null);
             }}
-            onClick={(e) => activate(item, wantsNewTab(e))}
+            onClick={(e) => { setKeyboardChild(e.detail === 0); activate(item, wantsNewTab(e)); }}
           >
             <ItemBody item={item} ticks={hasTicks} />
           </button>
-          {item.children && openChild === item.id && <Submenu item={item} menu={menu} depth={depth} row={refs.current[i] ?? null} parentSide={side} />}
+          {item.children && openChild === item.id && <Submenu keyboard={keyboardChild} back={() => { setOpenChild(null); refs.current[i]?.focus(); }} item={item} menu={menu} depth={depth} row={refs.current[i] ?? null} parentSide={side} />}
         </div>
       ))}
     </div>

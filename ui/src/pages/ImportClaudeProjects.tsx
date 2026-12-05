@@ -1,3 +1,4 @@
+import { ProjectChoicePicker } from '../components/ProjectPicker.tsx';
 // The Import step's part for Claude Projects (docs/designs/import.md, section 7, "A Claude Project,
 // imported"): each selected one has one choice, New project or a registered project, the one of the
 // same name offered first and never chosen for the user; under it, what the import will do, from the one
@@ -39,10 +40,10 @@ const ClaudeProjectChoice = memo(function ClaudeProjectChoice({ source, projects
         <span className="section-count">{source.docs.length} {source.docs.length === 1 ? 'file' : 'files'}</span>
       </div>
       <label className="form-label" htmlFor={`${id}-into`}>Goes into</label>
-      <select className="form-control" id={`${id}-into`} value={into ?? NEW_PROJECT} aria-describedby={`${id}-plan`} onChange={(e) => onChange(source.id, e.target.value || null)}>
-        <option value={NEW_PROJECT}>New project, “{newProjectName(source.name, projects)}”</option>
-        {intoChoices(source.name, projects).map((p) => <option key={p.id} value={p.id}>{p.name}{p === same ? ' (same name)' : ''}</option>)}
-      </select>
+      <ProjectChoicePicker id={`${id}-into`} describedBy={`${id}-plan`} label="Goes into" value={into ?? NEW_PROJECT}
+        onSelect={value => onChange(source.id, value || null)}
+        choices={[{ value: NEW_PROJECT, label: `New project, “${newProjectName(source.name, projects)}”` },
+          ...intoChoices(source.name, projects).map(p => ({ value: p.id, label: p.name + (p === same ? ' (same name)' : ''), folders: p.folders }))]} />
       <div className="settings-help" id={`${id}-plan`} role="status">
         {plan ? plan.lines.map((line) => <p key={line}>{line}</p>) : <p>Reading {chosen?.name}’s instructions and files…</p>}
       </div>

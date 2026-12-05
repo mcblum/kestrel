@@ -878,12 +878,12 @@ describe('Bearings: routes', () => {
     expect(ask.requests).toHaveLength(1);
   });
 
-  test('regenerating a day classifies only its rows, even with pending history in the same session', async () => {
+  test.each([24, 73])('regenerating a %i-hour brief classifies only its rows, even with pending history in the same session', async hours => {
     const h = harness();
     await h.service.setOn(true);
     await h.service.settled();
-    const start = T0 - 2 * DAY;
-    const end = start + DAY;
+    const end = T0 - DAY;
+    const start = end - hours * 3_600_000;
     await h.add(sessionOf('release', end), []);
     const rows = [start - 1, start, end - 1, end].map((at, i) => ({
       id: String(i), session: 'release', project: null, kind: 'change' as const,
