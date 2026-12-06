@@ -37,7 +37,7 @@
 .kestrel .fu-pinned { position: relative; display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-left: 1px solid var(--s-line); background: var(--s-paper); }
 .kestrel .fu-railhead { flex: none; height: 39px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 14px; border-bottom: 1px solid var(--s-line); font-size: 12px; }
 .kestrel .fu-railhead b { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
-.kestrel .fu-close, .kestrel .fu-item-menu { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 5px; background: none; color: inherit; cursor: pointer; }
+.kestrel .fu-close, .kestrel .fu-item-menu { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 5px; background: none; color: inherit; cursor: pointer; }
 .kestrel .fu-close:hover, .kestrel .fu-item-menu:hover, .kestrel .fu-item-menu[aria-expanded='true'] { background: var(--s-side); }
 .kestrel .fu-railbody { flex: 1; min-height: 0; overflow: auto; padding: 20px 16px 7px; }
 .kestrel .fu-railbody > small { font-size: 12px; color: var(--s-muted); }
@@ -62,7 +62,7 @@
 .kestrel .fu-actions { flex: none; display: flex; align-items: center; margin-inline-start: auto; }
 .kestrel .fu-origin { flex: none; }
 .kestrel .fu-edit-footer { display: block; }
-.kestrel .fu-edit-footer > div { display: flex; justify-content: flex-end; gap: 8px; }
+.kestrel .fu-edit-footer > div { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 
 .kestrel .br-tabs .fu-nav-count { margin-inline-start: 5px; color: var(--s-muted); font-variant-numeric: tabular-nums; }
 .kestrel .rail-button .fu-nav-count { position: absolute; inset: auto 0 0 auto; padding: 0 3px; border-radius: 5px; background: var(--s-side); color: var(--s-label); font-size: 10px; line-height: 12px; font-variant-numeric: tabular-nums; }
@@ -131,8 +131,68 @@
   gap: 8px;
   margin-top: 16px;
 }
-.kestrel .fu-edit-project { margin-block-start: var(--space-block); }
+/* A new followup's project: the foot's left end, beside Cancel and Save (Matt, 2026-12-06). */
+/* One left edge for the column (16px): the bar's name, the title, and the picker's text, whose 8px padding and
+   border reach out past it. */
+.kestrel .fu-edit-project { margin: 0 auto 0 -9px; padding: 0; border: 0; min-width: 0; max-width: 60%; }
+.kestrel .fu-edit-project .picker-button { padding-block: 5px; }
 
 .kestrel.fu-composer-dialog { width: min(820px, 95vw); }
 .kestrel.fu-composer-dialog .composer-wrap { max-width: none; margin: 0; padding: 0; }
 .fu-composer-dialog .pr-merge-body { padding-bottom: 18px; }
+
+/* Mark its followup item complete too? (CompleteItemDialog.tsx) */
+.kestrel .fu-complete-dialog .pr-merge-body p { margin: 0; }
+.kestrel .fu-complete-items { list-style: none; margin: 10px 0 14px; padding: 10px 12px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-side); }
+.kestrel .fu-complete-items li { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.kestrel .fu-complete-items li + li { margin-top: 8px; }
+.kestrel .fu-complete-items small { font-size: 12px; color: var(--s-muted); }
+.kestrel .fu-complete-always { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.kestrel .fu-complete-always input { margin: 0; }
+.kestrel .fu-complete-dialog .pr-merge-body .fu-complete-note { margin-top: 6px; font-size: 12px; color: var(--s-muted); }
+
+
+/* The pull request workflows under the followup (WorkflowSplit.tsx): the bar is the line between them. */
+.kestrel .fu-split-lower { flex: none; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.kestrel .fu-split-lower > .pr-wfs { flex: 1; }
+/* The right column's sections, as drawn in design/right-column-sections/: each starts with a grey bar naming it
+   (Followups, Pull request workflows), then the chosen one's name, which opens its finder (the project picker's). */
+.kestrel .fu-pinned { background: var(--s-bg); }
+.kestrel .fu-railhead { height: 40px; padding: 0 10px 0 16px; background: var(--s-soft); font-size: 13px; }
+.kestrel .fu-railhead b { font-weight: 650; }
+.kestrel .fu-railbody { padding: 18px 16px 7px; }
+.kestrel h2.rc-title { position: relative; margin: 0 0 8px; }
+.kestrel .rc-select { min-width: 0; }
+.kestrel .rc-select .picker { display: block; min-width: 0; max-width: 100%; }
+.kestrel .rc-select .picker-button { display: inline-flex; width: auto; max-width: 100%; gap: 10px; padding: 0; border: 0; background: transparent; color: var(--s-ink); text-align: left; font: 650 clamp(15px, 5.5cqi, 20px)/1.18 system-ui, -apple-system, sans-serif; letter-spacing: -.035em; cursor: pointer; }
+.kestrel .rc-select .picker-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kestrel .rc-select .picker-button svg { flex: none; width: 14px; height: 14px; color: var(--s-muted); }
+.kestrel .rc-select .picker-button:hover svg, .kestrel .rc-select .picker-button[aria-expanded="true"] svg { color: var(--s-ink); }
+.kestrel .rc-sub { display: block; color: var(--s-muted); }
+
+
+/* The close button in a section's bar: the icon alone, no background at rest or on hover (Matt, 2026-12-06). */
+.kestrel .fu-railhead .fu-close { color: var(--s-muted); }
+.kestrel .fu-railhead .fu-close:hover { background: none; color: var(--s-ink); }
+/* The status dot in place of a row's letter in the workflow finder. */
+.kestrel .picker-mark:has(.pr-wf-mark) { background: none; }
+
+/* The section bars and the grip a shade darker than the column (Matt, 2026-12-06), in both modes. */
+.kestrel .fu-pinned { --rc-bar: light-dark(color-mix(in srgb, var(--s-bg), black 3%), color-mix(in srgb, var(--s-bg), black 16%)); }
+.kestrel .fu-railhead { background: var(--rc-bar); }
+/* New followup sits before the close button, at the bar's far right. */
+.kestrel .fu-railhead .fu-new { margin-left: auto; }
+/* Run list as text, its tooltip saying what it does. */
+.kestrel .fu-run { gap: 5px; padding: 2px 0; font-size: 12px; }
+.kestrel .fu-run svg { width: 12px; height: 12px; }
+
+/* No band between the sections (Matt, 2026-12-06): the lower section's bar is the edge, and the line above it is
+   still dragged, with a few pixels to grab on either side. */
+.kestrel .fu-split-bar { height: 1px; display: block; background: var(--s-line); border: 0; }
+.kestrel .fu-split-bar::after { content: none; }
+.kestrel .fu-split-bar::before { top: -4px; bottom: -4px; left: 0; }
+.kestrel .fu-split-bar:is(:hover, :active, :focus-visible) { background: var(--s-muted); }
+
+/* A name never wraps: it shrinks a little as the column narrows (20px at full width, 15px at its narrowest), then
+   ends in an ellipsis (Matt, 2026-12-06). The column is the size the type is measured against. */
+.kestrel .fu-pinned { container-type: inline-size; }

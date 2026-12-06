@@ -5,24 +5,21 @@
 // note says when the request also carries earlier commits from the branch the session started on.
 // With uncommitted changes a notice at the top offers to have the agent commit them, and Create
 // asks first in the button row's place (UncommittedChanges.tsx).
-import { AGENT_LABEL } from '@kestrel/server/model';
-import { useApp } from '../store.ts';
 import { WorkspaceSideContext } from '../workspaceSide.ts';
 import { useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { offersReview } from '@kestrel/server/who-does-what';
-import { usePresetText } from './controls/usePresetText.ts';
-import { REVIEW_CHOICE_LABEL, REVIEW_CHOICES, reviewEndNotice, reviewForRequest, sameAgentNote, type Review, type ReviewChoice } from '@kestrel/server/worktree-guests';
-import { reviewSkippedFor, skipReviewFor, startReview, useReview } from '../review.ts';
-import { saveWhoDoesWhat, useWhoDoesWhat } from '../whoDoesWhat.ts';
+import { offersReview, startsReviewAlone } from '@kestrel/server/who-does-what';
+import { useReview, reviewSkippedFor } from '../review.ts';
+import { useWhoDoesWhat } from '../whoDoesWhat.ts';
 import type { HostTerms } from '@kestrel/server/host-terms';
 import { canCreate, inheritedNote, pressCreate, type NewPullRequestDocument } from '@kestrel/server/session-documents';
 import { closeSessionDocument, confirmCreateIn, editNewPullRequestIn, leaveConfirmCreateIn } from '../sessionView.ts';
 import { createNewPullRequest, takeFocusRequest } from '../newPullRequest.ts';
 import { useCommitRequest } from '../commitRequest.ts';
 import { ConfirmCreateRow, UncommittedNotice } from './UncommittedChanges.tsx';
-import { formAutopilot, useAutopilotSetting } from '../autopilotPrefs.ts';
-import { DEFAULT_AUTOPILOT_PREFS, watchLabel } from '@kestrel/server/autopilot';
-import type { PullRequestDraft } from '@kestrel/server/session-documents';
+import { workflowChoicesFrom } from '@kestrel/server/completion-prefs';
+import type { PRWorkflowChoices } from '@kestrel/server/pr-workflow';
+import { WorkflowCard, WorkflowChoices } from './PRWorkflowCard.tsx';
+import { useCompletionPrefs } from '../completionPrefs.ts';
 import '../styles/pull-request.css';
 
 interface Props {
@@ -38,52 +35,16 @@ interface Props {
   onCreated: () => void;
 }
 
-/** What Create does about a review, and what the form says while one runs or once it is over. */
-function ReviewRow({ sessionId, review, reviewer, sameAgent, choice, onChoice, onAdd, disabled, problem }: { sessionId: string; review: Review | null; reviewer: string; /** Said when the reviewer runs on the session's own agent. */ sameAgent: string | null; choice: ReviewChoice; onChoice: (next: ReviewChoice) => void; onAdd: () => void; disabled: boolean; problem: string | null }) {
-  const id = `${sessionId}-new-pr-review`;
-  if (review && review.status !== 'done') {
-    return (
-      <p className="pr-form-status" role="status">
-        <span className="working-pulse" aria-hidden /> {review.reviewer} is {review.status === 'reviewing' ? 'reviewing this work' : 'waiting while the session acts on its findings'} (round {review.round} of {review.rounds}). You will be told in the conversation when it ends; you can still create the pull
-        request now.
-      </p>
-    );
-  }
-  if (review) {
-    return (
-      <div className="pr-form-review">
-        <p className="form-note">{reviewEndNotice(review)}</p>
-        <button type="button" className="quiet-button" disabled={disabled} onClick={onAdd}>Add the review to the description</button>
-      </div>
-    );
-  }
-  return (
-    <div className="form-field pr-form-review">
-      <label htmlFor={id}>Review</label>
-      <select id={id} className="form-control" value={choice} disabled={disabled} onChange={(e) => onChoice(e.target.value as ReviewChoice)}>
-        {REVIEW_CHOICES.map((c) => <option key={c} value={c}>{REVIEW_CHOICE_LABEL[c]}</option>)}
-      </select>
-      <p className="form-note">{reviewer} reads this work in this session's worktree, without changing it, and reports what it would fix. Its findings warn; they never stop the pull request.{choice === 'after' ? ' How it ends is posted to the pull request as a comment.' : ''}</p>
-      {sameAgent && <p className="form-note">{sameAgent}</p>}
-      {problem && <p className="pr-form-error" role="alert">{problem}</p>}
-    </div>
-  );
-}
-
 export function NewPullRequestView({ sessionId, doc, terms, branch, uncommitted, onCreated }: Props) {
   const who = useWhoDoesWhat();
-  const describe = usePresetText();
-  const { review, reviewer: picked, reason: noReviewer } = useReview(sessionId);
-  const agent = useApp((s) => s.sessionsById.get(sessionId)?.agent);
-  // The reviewer the server would use: the first one set that did not write this work.
-  const reviewPreset = picked;
-  // Offered when someone is set to review and the user has not said "Don't ask again", here or everywhere.
-  const offered = offersReview(who) && (review !== null || !reviewSkippedFor(sessionId));
-  const [choice, setChoice] = useState<ReviewChoice>('before');
-  const [reviewProblem, setReviewProblem] = useState<string | null>(null);
-  const [startingReview, setStartingReview] = useState(false);
-  const asking = offered && review === null && reviewPreset !== null;
-  const reviewFirst = asking && choice === 'before';
+  const { reviewer } = useReview(sessionId);
+  const prefs = useCompletionPrefs();
+  const saved = prefs.state === 'ready' ? prefs.value.prWorkflow : null;
+  const canReview = !!reviewer && (offersReview(who) || startsReviewAlone(who)) && !reviewSkippedFor(sessionId);
+  const [picked, setPicked] = useState<PRWorkflowChoices | null>(null);
+  const [remember, setRemember] = useState(false);
+  const selected = saved ?? picked ?? workflowChoicesFrom(prefs.state === 'ready' ? prefs.value : null);
+  const choices: PRWorkflowChoices = canReview ? selected : { ...selected, order: 'skip' };
   const titleField = useRef<HTMLInputElement>(null);
   const createButton = useRef<HTMLButtonElement>(null);
   const commit = useCommitRequest(sessionId);
@@ -98,29 +59,9 @@ export function NewPullRequestView({ sessionId, doc, terms, branch, uncommitted,
   useEffect(() => {
     if (!locked && takeFocusRequest(sessionId, side)) titleField.current?.focus();
   }, [locked, sessionId, side, doc.request]);
-  const begin = async (comment = false) => {
-    setReviewProblem(null);
-    setStartingReview(true);
-    try {
-      await startReview(sessionId, comment);
-    } catch (error) {
-      setReviewProblem(error instanceof Error ? error.message : String(error));
-    } finally {
-      setStartingReview(false);
-    }
-  };
-  const create = () => {
-    // "Review before opening PR": the review starts and the pull request waits for the user to come back.
-    if (reviewFirst) return void begin();
-    if (asking && choice === 'skip-session') skipReviewFor(sessionId);
-    if (asking && choice === 'never') void saveWhoDoesWhat({ ...who, reviewOffer: false });
-    const reviewNext = asking && choice === 'after';
-    void createNewPullRequest(sessionId, onCreated, reviewNext).then(() => (reviewNext ? begin(true) : undefined));
-  };
+  const create = () => void createNewPullRequest(sessionId, onCreated, choices, remember);
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
-    // A review first needs no title yet: the pull request is written when the user comes back to it.
-    if (reviewFirst) return void begin();
     const press = pressCreate(doc, uncommitted);
     if (press === 'create') create();
     else if (press === 'confirm') confirmCreateIn(sessionId);
@@ -137,6 +78,9 @@ export function NewPullRequestView({ sessionId, doc, terms, branch, uncommitted,
       leaveConfirm();
     }
   };
+  const startButton = <button ref={createButton} type="submit" className="primary-button" disabled={!canCreate(doc) || prefs.state === 'loading'} aria-busy={phase === 'creating'}>
+    {phase === 'creating' ? 'Starting…' : 'Start workflow'}
+  </button>;
   return (
     <div className="pr-page">
       <form className="pr-page-inner form-page pr-form" aria-labelledby={ids('heading')} onSubmit={submit} onKeyDown={onKeyDown} noValidate>
@@ -173,16 +117,14 @@ export function NewPullRequestView({ sessionId, doc, terms, branch, uncommitted,
               <input id={ids('head')} className="form-control" value={branch} readOnly />
             </div>
           </div>
-          <label className="pr-form-check">
-            <input type="checkbox" checked={form.draft} onChange={(e) => editNewPullRequestIn(sessionId, { draft: e.target.checked })} />
-            Create as draft
-          </label>
-          <AutopilotChoice sessionId={sessionId} form={form} />
         </fieldset>
-        {offered && !reviewPreset && !review && noReviewer && <p className="form-note">No review is offered: {noReviewer}</p>}
-        {offered && (reviewPreset || review) && (
-          <ReviewRow sessionId={sessionId} review={review} reviewer={reviewPreset ? `${reviewPreset.name} (${describe(reviewPreset)})` : ''} sameAgent={reviewPreset && agent === reviewPreset.agent ? sameAgentNote(`${reviewPreset.name}`, AGENT_LABEL[reviewPreset.agent]) : null} choice={choice} onChoice={setChoice} disabled={locked || startingReview} problem={reviewProblem} onAdd={() => review && editNewPullRequestIn(sessionId, { body: [form.body.trimEnd(), reviewForRequest(review)].filter(Boolean).join('\n\n') })} />
-        )}
+        {!saved && <WorkflowCard branch={branch} base={form.base}><fieldset disabled={locked}>
+          <WorkflowChoices value={choices} change={setPicked} canReview={canReview} />
+          <footer>
+            <label><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> Use these choices next time and skip asking</label>
+            {!confirming && startButton}
+          </footer>
+        </fieldset></WorkflowCard>}
         <div className="pr-form-notes">
           <p className="form-note">
             Creating pushes <code>{branch}</code> to origin.
@@ -196,39 +138,10 @@ export function NewPullRequestView({ sessionId, doc, terms, branch, uncommitted,
             <button type="button" className="quiet-button" disabled={phase === 'creating'} onClick={() => closeSessionDocument(sessionId, doc.id)}>
               Cancel
             </button>
-            <button ref={createButton} type="submit" className="primary-button" disabled={(!reviewFirst && !canCreate(doc)) || startingReview || phase === 'creating'} aria-busy={phase === 'creating' || startingReview}>
-              {phase === 'creating' ? 'Creating…' : startingReview ? 'Starting the review…' : reviewFirst ? 'Start review' : `Create ${terms.long}`}
-            </button>
+            {saved && startButton}
           </div>
         )}
       </form>
     </div>
-  );
-}
-
-/** Autopilot for the new request (pr-autopilot.md): asked here, so no card asks again once it is made. */
-function AutopilotChoice({ sessionId, form }: { sessionId: string; form: PullRequestDraft }) {
-  const loaded = useAutopilotSetting().value;
-  const record = useApp((s) => s.sessionsById.get(sessionId)?.autopilot);
-  const choice = formAutopilot(form, loaded.state === 'ready' ? loaded.value : DEFAULT_AUTOPILOT_PREFS, record);
-  return (
-    <>
-      <label className="pr-form-check">
-        <input type="checkbox" checked={choice.on} onChange={(e) => editNewPullRequestIn(sessionId, { autopilotOn: e.target.checked })} />
-        Autopilot: fix failed checks, conflicts and requested changes on its own
-      </label>
-      {choice.on && (
-        <label className="pr-form-check pr-form-check-under">
-          <input type="checkbox" checked={choice.merge} onChange={(e) => editNewPullRequestIn(sessionId, { autopilotMerge: e.target.checked })} />
-          Merge it when it is green
-        </label>
-      )}
-      {choice.on && (
-        <label className="pr-form-check pr-form-check-under">
-          <input type="checkbox" checked={choice.watch} onChange={(e) => editNewPullRequestIn(sessionId, { autopilotWatch: e.target.checked })} />
-          {watchLabel(form.base.trim() || null)}
-        </label>
-      )}
-    </>
   );
 }

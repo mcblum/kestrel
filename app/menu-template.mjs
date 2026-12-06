@@ -5,7 +5,7 @@
 // so the template is tested; menu.mjs builds the menu from it.
 
 /** Each command's key until the user changes it; the same defaults as server/src/shared/shortcuts.ts. */
-const DEFAULT_ACCELERATORS = { 'new-session': 'CmdOrCtrl+N', 'new-followup': 'CmdOrCtrl+Shift+N', 'new-tab': 'CmdOrCtrl+T', 'close-tab': 'CmdOrCtrl+W', switch: 'CmdOrCtrl+K', 'next-tab': 'CmdOrCtrl+Shift+]', 'prev-tab': 'CmdOrCtrl+Shift+[', 'toggle-sidebar': 'CmdOrCtrl+B', back: 'CmdOrCtrl+[', forward: 'CmdOrCtrl+]' };
+const DEFAULT_ACCELERATORS = { 'new-session': 'CmdOrCtrl+N', 'new-followup': 'CmdOrCtrl+Shift+N', 'new-tab': 'CmdOrCtrl+T', 'close-tab': 'CmdOrCtrl+W', switch: 'CmdOrCtrl+K', 'toggle-pin': 'CmdOrCtrl+Shift+P', 'toggle-pr-workflow': 'CmdOrCtrl+Shift+J', 'next-tab': 'CmdOrCtrl+Shift+]', 'prev-tab': 'CmdOrCtrl+Shift+[', 'toggle-sidebar': 'CmdOrCtrl+B', back: 'CmdOrCtrl+[', forward: 'CmdOrCtrl+]' };
 
 /** What the page may send as accelerators: known commands only, each a short string of key names. */
 export function cleanAccelerators(value) {
@@ -51,6 +51,8 @@ export function menuTemplate(send, { devTools, checkForUpdates, about, accelerat
         item('Close Tab', 'close-tab'),
         { type: 'separator' },
         item('Switch Session…', 'switch'),
+        item('Pin or Unpin Session', 'toggle-pin'),
+        item('Toggle Pull Request Workflow Sidebar', 'toggle-pr-workflow'),
         { type: 'separator' },
         // The Import page (docs/designs/import.md, section 4), as the page's own command opens it.
         { label: 'Import…', click: cmd('import') },

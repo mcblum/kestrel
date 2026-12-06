@@ -135,12 +135,15 @@ export class Autopilot {
   async turnOn(sessionId: string, choice: AutopilotChoice, number?: number): Promise<AutopilotRecord> {
     const session = await this.session(sessionId);
     const lookup = (await this.deps.current?.(sessionId).catch(() => undefined)) ?? this.deps.lookup(sessionId);
-    const pr = offeredRequest(lookup);
-    const known = pr?.number ?? number;
+    const pr = number === undefined ? offeredRequest(lookup) : lookup?.state === 'ready'
+      ? lookup.value.pullRequests.find(pr => pr.number === number && (pr.state === 'open' || pr.state === 'draft')) ?? null
+      : null;
+    const known = number ?? pr?.number;
     if (known === undefined) return this.arm(session.id, choice);
     // A round opening a request to fix the target branch's pipeline goes on with that request (`carriedOver`).
     const was = session.autopilot;
-    const record = { ...carriedOver(was, recordFor(pr, known, choice, await this.deps.prefs(), this.now())), runId: randomUUID() };
+    const attached = pr ?? (lookup?.state === 'ready' ? lookup.value.pullRequests.find((p) => p.number === known) : undefined) ?? { number: known };
+    const record = { ...carriedOver(was, recordFor(pr, known, choice, await this.deps.prefs(), this.now()), attached), runId: randomUUID() };
     await this.deps.save(session.id, record);
     this.on.add(session.id);
     this.armed.delete(session.id);
@@ -247,7 +250,7 @@ export class Autopilot {
     // A request opened for a session waiting on one: it starts there (and a round opening it goes on with it).
     const started = new Set<string>();
     for (const session of waiting) {
-      const pr = offeredRequest(this.deps.lookup(session.id));
+      const pr = offeredRequest(this.deps.lookup(session.id), session.autopilot);
       if (!pr) continue;
       await this.turnOn(session.id, { merge: session.autopilot!.merge, watch: session.autopilot!.watch }, pr.number);
       started.add(session.id);

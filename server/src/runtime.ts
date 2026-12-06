@@ -38,7 +38,7 @@ import { gitlabCommands } from './pull-requests/gitlab.ts';
 import { REVIEW_KIND, reviewKind } from './suggestions/review-kind.ts';
 import type { RequestLink } from './model.ts';
 import { REVIEW_ASKED, REVIEW_STARTS, type Guest, type Review } from './shared/worktree-guests.ts';
-import { presetSummary, type RoleRun } from './shared/who-does-what.ts';
+import { offersReview, presetSummary, startsReviewAlone, type RoleRun } from './shared/who-does-what.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -72,6 +72,8 @@ import { READ_ONLY_OMITTED, type McpSessions } from './kestrel-mcp.ts';
 import { AGENT_LABEL, type Agent, type Followup, type LivePatch, type Project, type ProjectFolder, type Session, type SessionDetail, type SessionSettings } from './model.ts';
 import { OpenIn } from './open-in/prefs.ts';
 import { ProjectEdits } from './project-edits/prefs.ts';
+import { CompletionPrefsStore } from './completion-prefs/prefs.ts';
+import { followupTools } from './followups/agent-tools.ts';
 import { Knowledge } from './knowledge/service.ts';
 import { homedir } from 'node:os';
 import { hostPlatform } from './host.ts';
@@ -95,6 +97,14 @@ import { ReviewReplies } from './review-requests/reply.ts';
 import { ReviewPrefs } from './review-settings/prefs.ts';
 import { ColourPrefs } from './colours/prefs.ts';
 import { execRunner } from './pull-requests/github.ts';
+import { publishPR, type PRForm } from './pull-requests/create.ts';
+import { resolveProvider } from './pull-requests/choose.ts';
+import { sharedGlabSignIn } from './pull-requests/glab.ts';
+import { pullRequestNumberOf } from './shared/session-documents.ts';
+import type { SessionView } from './model.ts';
+import { PRWorkflow } from './pull-requests/workflow.ts';
+import { PR_STEPS, readPRWorkflow, workflowSteps, type PRWorkflowChoices } from './shared/pr-workflow.ts';
+import { workflowChoicesFrom } from './shared/completion-prefs.ts';
 import type { ReviewRequest } from './shared/review-requests.ts';
 import { moveKind } from './suggestions/move-kind.ts';
 import { moveFailed } from './shared/session-move.ts';
@@ -196,6 +206,8 @@ export class SessionRuntime implements McpSessions {
   private readonly listeners = new Set<(sessionId: string, patch: LivePatch) => void>();
   readonly delegation: Delegation;
   followupRuns?: import('./followups/runs.ts').FollowupRuns;
+  /** The followups (start-server.ts), for `followup_read` and `followup_check`. */
+  followups?: import('./followups/service.ts').FollowupsService;
   /** A Design part's result shown on one card before it is built on, the gate and the stop (issue 145). */
   readonly designs: DesignReviews;
   /** On a worker node, the account's projects it mirrors (project-clone/mirror.ts), handed over once Kestrel Connect is made; null in the app. */
@@ -228,6 +240,8 @@ export class SessionRuntime implements McpSessions {
   readonly suggestions: Suggestions;
   private readonly stopReviewOffer: () => void;
   /** The PR store, once handed over (`watchRequestAttention`): what the failed-checks card reads. */
+  private prWorkflow?: PRWorkflow;
+  private stopPRWorkflowLookup?: () => void;
   private requestStore: PullRequestStore | null = null;
   private attentionWatch: AttentionWatch | null = null;
   /** Autopilot for sessions' pull requests (pull-requests/autopilot.ts); made with the PR store. */
@@ -240,6 +254,7 @@ export class SessionRuntime implements McpSessions {
   private readonly baseRefresh: BaseRefresh;
   /** Settings → Workflow: whether an edit to another project's file is refused (project-edits/prefs.ts). */
   readonly projectEdits: ProjectEdits;
+  readonly completionPrefs: CompletionPrefsStore;
   /** The knowledge base in use (knowledge/service.ts). */
   readonly knowledge: Knowledge;
   /** Whether other devices of the account may start sessions here (A8; Settings → Workflow). */
@@ -500,7 +515,7 @@ export class SessionRuntime implements McpSessions {
         }),
         importedFileKind(this.importedKindDeps(workspace)),
         importedProjectKind(this.importedKindDeps(workspace)),
-        completeSessionsKind(workspace),
+        completeSessionsKind(workspace, async () => (await this.completionPrefs.prefs()).unpinOnComplete),
         archiveSessionKind({
           // A session another computer runs whose archive is the account's (issue 123): its field set, that computer
           // carries it out (arrange-elsewhere.ts); Undo sets it back the same way.
@@ -551,18 +566,13 @@ export class SessionRuntime implements McpSessions {
       limits: () => workspace.limits.current(),
     });
     this.stopReviewOffer = workspace.onRequestLinked((id, link) => {
-      const fromForm = this.formRequests.has(id);
-      const formChoice = this.formRequests.get(id) ?? null;
-      this.formRequests.delete(id);
-      // The review card first: when it asks about Autopilot too, Autopilot's own card is not raised now.
-      void this.offerReview(id, link, fromForm)
-        .then((onReviewCard) => (onReviewCard ? undefined : this.offerAutopilot(id, link, fromForm, formChoice)))
-        .catch((error: unknown) => console.error('[kestrel] could not offer a review or Autopilot', error));
+      void this.handleLinkedRequest(id, link).catch((error: unknown) => console.error('[kestrel] could not offer a PR workflow', error));
       void this.proposeTicketPullRequest(id, link).catch((error: unknown) => console.error('[kestrel] could not propose the ticket’s review', error));
     });
     this.gitPrefs = new GitPrefs(opts.git);
     this.baseRefresh = new BaseRefresh({ enabled: () => this.gitPrefs.startFromLatest(), fetch: opts.baseFetch });
     this.projectEdits = new ProjectEdits(opts.projectEdits);
+    this.completionPrefs = new CompletionPrefsStore(opts.completionPrefs);
     this.imports = new Imports({ workspace, adapters, dataDirs: kestrelDataDirs(dataDir), now: this.now, attachments: this.attachments, projectFiles: this.projectFiles });
     this.knowledge = new Knowledge(async () => (await workspace.state()).projects, { ...opts.knowledge, proposing: opts.knowledge?.proposing ?? { workDir: join(dataDir, 'knowledge') } });
     this.remoteStarts = new RemoteStarts(opts.remoteStarts);
@@ -1264,10 +1274,77 @@ export class SessionRuntime implements McpSessions {
   /**
    * Raise and withdraw the cards about a pull request that needs the user from the PR store's answers
    * and Settings → Git (pull-requests/attention-watch.ts).
-   * Called once, by the server, with the one store.
+   * Called once, by the server, with the one store. `workflow` false: no pull request workflow runs, so a request an
+   * agent opens raises the review card and Autopilot's offer directly, the path the workflow's own review and Autopilot
+   * reuse; its tests ask for that.
    */
-  watchRequestAttention(store: PullRequestStore, sample = false, watchPipeline?: (sessionId: string, base: string, sha: string) => Promise<void>): AttentionWatch {
+  watchRequestAttention(store: PullRequestStore, sample = false, watchPipeline?: (sessionId: string, base: string, sha: string) => Promise<void>, workflow = true): AttentionWatch {
     this.requestStore = store;
+    this.prWorkflow?.stop();
+    this.stopPRWorkflowLookup?.();
+    this.prWorkflow = undefined;
+    if (!sample && workflow) {
+      this.prWorkflow = new PRWorkflow({
+        workspace: this.workspace,
+        publish: async (session, form, branch) => {
+          const cwd = await this.directoryOf(session.id);
+          if (!cwd || !branch || await git(cwd, ['branch', '--show-current']) !== branch) throw new Refused('The checkout changed branches before the pull request opened.');
+          const provider = await resolveProvider(await originUrl(cwd), sharedGlabSignIn);
+          if (provider.kind === 'none') throw new Refused(provider.reason);
+          const commands = provider.kind === 'gitlab' ? gitlabCommands : githubCommands;
+          const { url } = await publishPR(cwd, branch, form, { commands });
+          const number = pullRequestNumberOf(url);
+          if (number === null) throw new Refused('The host did not return a pull request number.');
+          store.due(session.id);
+          void store.current(session.id).catch(() => undefined);
+          return { number, host: provider.kind };
+        },
+        ready: async (session, url, host) => {
+          const cwd = await this.directoryOf(session.id);
+          if (!cwd) throw new Refused('The checkout is unavailable.');
+          if (host === 'gitlab') await execRunner('glab', ['mr', 'update', '--ready', '--yes', '--', url], { cwd, timeoutMs: 60_000 });
+          else await execRunner('gh', ['pr', 'ready', '--', url], { cwd, timeoutMs: 60_000 });
+          store.due(session.id);
+          void store.current(session.id).catch(() => undefined);
+        },
+        review: (session, comment) => this.startOwnReview(session.id, { comment, mergeAfterReview: session.prWorkflow?.choices.merge }),
+        reviewState: async (session) => {
+          const record = await this.recordFor(session);
+          const review = this.delegation.reviewOf(session.id);
+          const problem = review?.status === 'done' ? record?.messages.findLast(message => message.reviewEnd?.reviewerId === review.reviewerId)?.reviewEnd?.problem : undefined;
+          return { review, held: this.reviewUnderWay(session.id), problem };
+        },
+        pullRequest: (id, number) => {
+          const lookup = store.peek(id);
+          return lookup?.state === 'ready' ? lookup.value.pullRequests.find(pr => pr.number === number) : undefined;
+        },
+        autopilot: async (id, merge, watch, number) => { await this.autopilotOrThrow().turnOn(id, { merge, watch }, number); },
+        complete: async (id) => {
+          const prefs = await this.completionPrefs.prefs();
+          const changed = await this.workspace.setSessionComplete(id, true);
+          const unpinned = prefs.unpinOnComplete ? await this.workspace.unpinSessions(changed) : [];
+          const checkedFollowups: { id: string; launchKey: string }[] = [];
+          if (changed.length && prefs.followupItem === 'always' && this.followups) {
+            const completed = new Set(changed);
+            for (const row of (await this.followups.view()).rows) {
+              if (row.followupArchived) continue;
+              for (const [index, item] of row.items.entries()) {
+                if (item.checked || !item.launchedSessionId || !completed.has(item.launchedSessionId)) continue;
+                try {
+                  await this.followups.patch(row, { item: index, checked: true, outline: row.items.map(entry => [entry.text, entry.depth ?? 0]) }, this, this.workspace);
+                  if (item.launchKey) checkedFollowups.push({ id: row.id, launchKey: item.launchKey });
+                } catch (error) {
+                  this.notice(id, error instanceof Error ? error.message : String(error), 'warning');
+                }
+              }
+            }
+          }
+          return { changed, unpinned, askFollowup: prefs.followupItem === 'ask', checkedFollowups };
+        },
+      });
+      this.stopPRWorkflowLookup = store.onChange(() => this.prWorkflow?.nudge());
+      this.prWorkflow.nudge();
+    }
     this.attentionWatch?.stop();
     this.attentionWatch = new AttentionWatch({
       registry: this.workspace.background,
@@ -1328,6 +1405,8 @@ export class SessionRuntime implements McpSessions {
     this.autopilot?.stop();
     this.stopKeepAwake();
     this.stopReviewOffer();
+    await this.prWorkflow?.stop();
+    this.stopPRWorkflowLookup?.();
     this.stopMergeCleanup();
     this.keepAwake.stop();
     this.knowledge.stop();
@@ -1426,6 +1505,19 @@ export class SessionRuntime implements McpSessions {
       },
       ticketUpdate: (args) => this.suggestions.suggest(sessionId, { ...args, kind: TICKET_KIND }),
     };
+  }
+
+  /** `followup_read` and `followup_check`: the followups this session offered or was started from (followups/agent-tools.ts). */
+  private followupTools(sessionId: string): Pick<KestrelToolHost, 'followupRead' | 'followupCheck'> {
+    const service = () => {
+      if (!this.followups) throw new Refused('Followups are not available here.');
+      return this.followups;
+    };
+    return followupTools(sessionId, {
+      view: () => service().view(),
+      patch: (row, body) => service().patch(row, body, this, this.workspace),
+      titleOf: async (id) => (await this.workspace.state()).sessions.find((s) => s.id === id)?.title ?? 'This session',
+    });
   }
 
   /** The project a session works in, or null when it has none. */
@@ -1536,7 +1628,7 @@ export class SessionRuntime implements McpSessions {
 
   /** The Kestrel tools one session gets (delegation, display, suggestions, tickets, knowledge, browser, simulator). */
   private toolHost(sessionId: string): KestrelToolHost {
-    const host: KestrelToolHost = { ...this.delegation.hostFor(sessionId), ...this.display.hostFor(sessionId), ...this.reviewReplies.hostFor(sessionId), ...this.suggestions.hostFor(sessionId), ...this.ticketTools(sessionId), ...this.knowledgeTools(sessionId), ...this.setupTools(sessionId), ...this.importedTools(sessionId), ...this.browser.hostFor(sessionId), ...this.sim.hostFor(sessionId) };
+    const host: KestrelToolHost = { ...this.delegation.hostFor(sessionId), ...this.display.hostFor(sessionId), ...this.reviewReplies.hostFor(sessionId), ...this.suggestions.hostFor(sessionId), ...this.ticketTools(sessionId), ...this.followupTools(sessionId), ...this.knowledgeTools(sessionId), ...this.setupTools(sessionId), ...this.importedTools(sessionId), ...this.browser.hostFor(sessionId), ...this.sim.hostFor(sessionId) };
     return this.asideGuard(sessionId, host);
   }
 
@@ -1617,7 +1709,64 @@ export class SessionRuntime implements McpSessions {
     return `${link.host === 'gitlab' ? '!' : '#'}${link.number}`;
   }
 
-  /** Sessions whose pull request the Create form just made: the user was asked about a review and Autopilot there, and what they said of Autopilot. */
+  /** Requests opened outside Kestrel can join the workflow from their current host state. */
+  private async handleLinkedRequest(id: string, link: RequestLink): Promise<void> {
+    const fromForm = this.formRequests.has(id);
+    const workflow = (await this.workspace.prWorkflowRecords())[id];
+    if (workflow && ((workflow.number === link.number && workflow.host === link.host) || workflow.form)) return;
+    if (this.prWorkflow && !fromForm && (link.state === 'draft' || link.state === 'open')) {
+      const session = (await this.workspace.state()).sessions.find(s => s.id === id);
+      if (!session || session.hostId || session.review || isWanted(session.autopilot)) return;
+      const who = await this.whoDoesWhat.current();
+      const canReview = (offersReview(who) || startsReviewAlone(who)) && !!(await this.delegation.reviewerFor(id)).reviewer && !this.delegation.reviewOf(id);
+      const autopilot = await this.gitPrefs.autopilot();
+      const prefs = await this.completionPrefs.prefs();
+      const saved = prefs.prWorkflow;
+      if (!canReview && !autopilot.offer && !autopilot.always && !saved) return;
+      if (workflow && !workflow.terminal && !workflow.awaitingStart && workflowSteps(workflow.choices, workflow.existing)[workflow.index]) return;
+      const ci = autopilot.offer || autopilot.always;
+      const choices = workflowChoicesFrom(prefs);
+      const plan: PRWorkflowChoices = {
+        ...choices,
+        order: !canReview || choices.order === 'skip' ? 'skip' : link.state === 'draft' ? 'draft' : 'review',
+      };
+      const auto = !!saved || ((!canReview || startsReviewAlone(who)) && (!ci || autopilot.always));
+      const next = workflowSteps(plan, link.state)[1];
+      await this.workspace.setPRWorkflow(id, {
+        choices: plan, existing: link.state, number: link.number, host: link.host, canReview,
+        awaitingStart: !auto, index: 1, status: 'working', line: next ? PR_STEPS[next] : 'Workflow complete',
+      }, workflow ?? null);
+      return;
+    }
+    // Older clients can still submit a form with its own Autopilot choice.
+    const formChoice = this.formRequests.get(id) ?? null;
+    this.formRequests.delete(id);
+    const onReviewCard = await this.offerReview(id, link, fromForm);
+    if (!onReviewCard) await this.offerAutopilot(id, link, fromForm, formChoice);
+  }
+
+  async startPRWorkflow(session: SessionView, form: PRForm, branch: string, choices: PRWorkflowChoices, remember: boolean): Promise<void> {
+    if (!this.prWorkflow || session.hostId || session.review) throw new Refused('A pull request workflow is unavailable for this session.');
+    if (choices.order !== 'skip' && !(await this.delegation.reviewerFor(session.id)).reviewer) throw new Refused('Choose a reviewer in Settings before starting a review.');
+    const progress = (await this.workspace.prWorkflowRecords())[session.id];
+    if (progress && !progress.terminal && workflowSteps(progress.choices, progress.existing)[progress.index]) throw new Refused('A pull request workflow is already running.');
+    await this.completionPrefs.change({ lastPRWorkflow: choices, ...(remember ? { prWorkflow: choices } : {}) });
+    const started = await this.workspace.setPRWorkflow(session.id, {
+      choices, form, branch, base: form.base, index: 0, status: 'working', line: PR_STEPS[workflowSteps(choices)[0]!],
+    }, progress ?? null);
+    if (!started) throw new Refused('The pull request workflow changed. Try again.');
+  }
+
+  async startLinkedPRWorkflow(id: string, number: unknown, raw: unknown, remember: boolean): Promise<void> {
+    const flow = (await this.workspace.prWorkflowRecords())[id];
+    const choices = readPRWorkflow(raw);
+    if (!flow?.awaitingStart || flow.number !== number || !choices || (!flow.canReview && choices.order !== 'skip')) throw new Refused('This pull request workflow is no longer available.');
+    const next = workflowSteps(choices, flow.existing)[1];
+    const started = await this.workspace.setPRWorkflow(id, { ...flow, choices, awaitingStart: false, line: next ? PR_STEPS[next] : 'Workflow complete' }, flow);
+    if (!started) throw new Refused('The pull request workflow changed. Try again.');
+    await this.completionPrefs.change({ lastPRWorkflow: choices, ...(remember ? { prWorkflow: choices } : {}) });
+  }
+
   private readonly formRequests = new Map<string, AutopilotChoice | null>();
 
   /**
@@ -1731,7 +1880,11 @@ export class SessionRuntime implements McpSessions {
   /** A session's request was merged: cleaned up as its policy says, unless Autopilot is to watch the pipeline the merge started. */
   private async cleanUpAfterMerge(sessionId: string): Promise<void> {
     const session = (await this.workspace.state()).sessions.find((s) => s.id === sessionId);
-    if (session && !session.hostId && isWanted(session.autopilot) && session.autopilot.watch) {
+    if (session && !session.hostId && (
+      (isWanted(session.autopilot) && session.autopilot.watch) ||
+      (session.prWorkflow && !session.prWorkflow.awaitingStart && session.prWorkflow.status !== 'failed' &&
+        session.prWorkflow.choices.pipeline && workflowSteps(session.prWorkflow.choices, session.prWorkflow.existing)[session.prWorkflow.index])
+    )) {
       this.cleanupsHeld.add(sessionId);
       return;
     }
@@ -1811,6 +1964,7 @@ export class SessionRuntime implements McpSessions {
 
   /** The review of a session's work ended (delegation.ts `endReview`): Autopilot, held meanwhile, looks at once. */
   reviewEnded(_sessionId: string): void {
+    this.prWorkflow?.nudge();
     this.autopilot?.nudge();
   }
 

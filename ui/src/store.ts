@@ -124,6 +124,11 @@ export interface AppState {
    */
   openedFromReference: string | null;
   workspace: WorkspaceState | null;
+  workflowSidebar: boolean;
+  /** The session whose pull request workflow the column keeps in view whatever is in front (its pin); null follows the front. */
+  workflowPinned: string | null;
+  /** The workflow chosen in the column (its finder, or a card's Show in sidebar), while `front` is the session in front. */
+  workflowChosen: { id: string; front: string | null } | null;
   sessionsById: ReadonlyMap<string, SessionView>;
   details: ReadonlyMap<string, SessionDetail>;
   /** Every session's pull requests, as the server's PR store pushes them (server/src/pull-requests/store.ts). */
@@ -236,7 +241,7 @@ async function refreshLaunch(): Promise<boolean> {
   }
 }
 
-const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, bearings: null, followups: null, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
+const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, workflowSidebar: false, workflowPinned: null, workflowChosen: null, sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, bearings: null, followups: null, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
 
 /** The one store (Zustand). Everything the app knows about the server lives here, once. */
 const appStoreApi = createStore<AppState>()(() => initialState);
@@ -248,7 +253,7 @@ function set(patch: Partial<AppState>) {
 }
 
 /** For the modules that own a slice's writes: the tabs (tabsStore.ts), the simulator (simulatorStore.ts) and agent sign-ins (signIn.ts). */
-export function setApp(patch: Pick<Partial<AppState>, 'tabs' | 'simulator' | 'signIn' | 'connect' | 'setupRuns' | 'importRuns' | 'importStarting' | 'setupValueRequests' | 'updateChannel'>) {
+export function setApp(patch: Pick<Partial<AppState>, 'tabs' | 'simulator' | 'signIn' | 'connect' | 'setupRuns' | 'importRuns' | 'importStarting' | 'setupValueRequests' | 'updateChannel' | 'workflowSidebar' | 'workflowPinned' | 'workflowChosen'>) {
   set(patch);
 }
 
@@ -478,6 +483,13 @@ function applyWorkspace(next: WorkspaceState) {
     }
   }
   set({ workspace, sessionsById, details, connection: 'live', error: null });
+  if (prev) {
+    const previous = new Map(prev.sessions.filter(session => session.prWorkflow).map(session => [session.id, session.prWorkflow]));
+    for (const session of sessions) {
+      const completion = session.prWorkflow?.completion;
+      if (completion?.changed.length && !previous.get(session.id)?.completion) reportCompletion(session.id, completion, completion.askFollowup, completion.checkedFollowups);
+    }
+  }
   announceArchives(prev, workspace);
 }
 
@@ -878,33 +890,48 @@ function answerCard(id: string, requestId: string, answer: CardAnswer) {
   return submitCard(id, 'input', requestId, answer.optionId, () => call(`/api/sessions/${encodeURIComponent(id)}/answer`, { method: 'POST', body: JSON.stringify({ requestId, ...answer }) }));
 }
 
+function reportCompletion(id: string, result: { changed: string[]; unpinned?: string[] }, askFollowup = true, checkedFollowups: { id: string; launchKey: string }[] = []): void {
+  const name = quoted(current().sessionsById.get(id)?.title, 'the session');
+  const { changed } = result;
+  // Unpinned by completing (Settings → Workflow → Completing a session): Undo pins them again.
+  const unpinned = new Set(result.unpinned ?? []);
+  // Started from a followup item: checked off too, asked or always (followups/completion.ts).
+  if (askFollowup) void import('./followups/completion.ts').then((m) => m.offerFollowupItems(changed));
+  const descendants = changed.length - Number(changed.includes(id));
+  const count = counted(descendants, 'sub-session');
+  const message = changed.includes(id) ? (descendants ? `${name} and ${count}` : name) : `${count} under ${name}`;
+  const { workspace, sessionsById } = current();
+  if (!workspace) return;
+  const undo = async () => {
+    await actions.setSessionComplete(id, false, changed);
+    for (const sid of unpinned) await actions.setPinned('session', sid, true);
+    if (checkedFollowups.length) {
+      const { undoWorkflowFollowups } = await import('./followups/completion.ts');
+      await undoWorkflowFollowups(checkedFollowups);
+    }
+  };
+  const visibility = (sid: string) => {
+    const session = sessionsById.get(sid);
+    return session && completionVisibility({ ...session, markedComplete: true }, !unpinned.has(sid) && isPinned(workspace.pins, 'session', sid), current().tabs.sidebar.showCompletedSessions);
+  };
+  const pinned = changed.find(sid => visibility(sid) === 'pinned');
+  if (pinned) {
+    toasts.show(`${quoted(sessionsById.get(pinned)?.title, 'The session')} is complete and stays in Pinned until you unpin it.`, undo);
+  } else if (checkedFollowups.length || changed.some(sid => visibility(sid) === 'hidden')) {
+    toasts.show(`Marked ${message} complete`, undo);
+  }
+}
+
 export const actions = {
   setSessionComplete: async (id: string, complete: boolean, only?: string[]): Promise<void> => {
-    const name = quoted(current().sessionsById.get(id)?.title, 'the session');
     const body = JSON.stringify({ complete, only, requestId: crypto.randomUUID() });
-    const send = () => call<{ changed: string[] }>(`/api/sessions/${encodeURIComponent(id)}/completion`, { method: 'POST', body });
+    const send = () => call<{ changed: string[]; unpinned?: string[] }>(`/api/sessions/${encodeURIComponent(id)}/completion`, { method: 'POST', body });
     const result = await act(() => send().catch(error => {
       if (error instanceof TypeError) return send();
       throw error;
     }));
     if (only || !complete || !result?.changed.length) return;
-    const { changed } = result;
-    const descendants = changed.length - Number(changed.includes(id));
-    const count = counted(descendants, 'sub-session');
-    const message = changed.includes(id) ? (descendants ? `${name} and ${count}` : name) : `${count} under ${name}`;
-    const { workspace, sessionsById } = current();
-    if (!workspace) return;
-    const undo = () => actions.setSessionComplete(id, false, changed);
-    const visibility = (sid: string) => {
-      const session = sessionsById.get(sid);
-      return session && completionVisibility({ ...session, markedComplete: true }, isPinned(workspace.pins, 'session', sid), current().tabs.sidebar.showCompletedSessions);
-    };
-    const pinned = changed.find(sid => visibility(sid) === 'pinned');
-    if (pinned) {
-      toasts.show(`${quoted(sessionsById.get(pinned)?.title, 'The session')} is complete and stays in Pinned until you unpin it.`, undo);
-    } else if (changed.some(sid => visibility(sid) === 'hidden')) {
-      toasts.show(`Marked ${message} complete`, undo);
-    }
+    reportCompletion(id, result);
   },
   clearError: () => set({ error: null }),
   /** Say why something the user asked for could not happen, where other failures are said. */

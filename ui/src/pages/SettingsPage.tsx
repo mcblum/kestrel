@@ -18,6 +18,8 @@ import { McpServersSetting } from '../components/McpServers.tsx';
 import { McpServerPage } from './McpServerPage.tsx';
 import { TagSuggestionSettings } from '../components/TagSuggestionSettings.tsx';
 import { ProjectEditsSetting } from '../components/ProjectEditsSetting.tsx';
+import { PRWorkflowSetting } from '../components/PRWorkflowCard.tsx';
+import { CompletionSetting } from '../components/CompletionSetting.tsx';
 import { KnowledgeSetting } from '../components/KnowledgeSetting.tsx';
 import { RemoteStartsSetting } from '../components/RemoteStartsSetting.tsx';
 import { CommandsKeptSetting } from '../components/CommandsKeptSetting.tsx';
@@ -139,6 +141,8 @@ function Workflow() {
     <>
       <h1>Workflow</h1>
       <ProjectEditsSetting />
+      <CompletionSetting />
+      <PRWorkflowSetting />
       <DelegationLimitsSetting />
       <ReviewRoundsSetting />
       <CommandsKeptSetting />

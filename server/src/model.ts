@@ -316,6 +316,7 @@ export interface SessionView extends Session {
   request: PullRequestState | null;
   /** Its Autopilot (shared/autopilot.ts), on or stopped; absent when it was never turned on. */
   autopilot?: AutopilotRecord;
+  prWorkflow?: import('./shared/pr-workflow.ts').PRWorkflowProgress;
   /**
    * The account's archive of it set back by the computer it runs on (issue 123; shared/archive-refusal.ts): why, which
    * computer, and the set-back's stamp. Present while its archive field is a set-back; on the view only.

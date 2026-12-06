@@ -20,6 +20,7 @@ import { focusAtEnd } from './components/messageInputDom.ts';
 import { setupOpenNow } from './onboarding/data.ts';
 import { setSessionAutopilot } from './autopilotPrefs.ts';
 import { importActions } from './importRuns.ts';
+import { isPinned } from '@kestrel/server/pins';
 
 /**
  * Show the New session screen. A plain call shows it in the tab in front (or focuses the unsent one
@@ -95,7 +96,9 @@ async function forkAndOpen(sessionId: string, turn: string | undefined, newTab: 
   focusSessionComposer(fork.id);
 }
 
-export type Command = 'new-followup' | 'new-session' | 'new-tab' | 'close-tab' | 'switch' | 'next-tab' | 'prev-tab' | 'toggle-sidebar' | 'back' | 'forward' | 'whats-new' | 'import' | `tab:${number}`;
+import { setWorkflowSidebar } from './components/PRWorkflowCard.tsx';
+
+export type Command = 'toggle-pr-workflow' | 'new-followup' | 'new-session' | 'new-tab' | 'close-tab' | 'switch' | 'toggle-pin' | 'next-tab' | 'prev-tab' | 'toggle-sidebar' | 'back' | 'forward' | 'whats-new' | 'import' | `tab:${number}`;
 
 /** Opened by the shell (Electron menu) or by a key press; App provides the switcher. */
 let openSwitcher: () => void = () => undefined;
@@ -123,6 +126,8 @@ export function runCommand(command: Command | string): void {
   else if (command === 'new-tab') openNewSession({}, true);
   else if (command === 'close-tab') tabActions.closeActive();
   else if (command === 'switch') openSwitcher();
+  else if (command === 'toggle-pr-workflow') setWorkflowSidebar();
+  else if (command === 'toggle-pin') togglePinInFront();
   else if (command === 'next-tab') tabActions.step(1);
   else if (command === 'prev-tab') tabActions.step(-1);
   else if (command === 'toggle-sidebar') toggleSidebarOrFloat();
@@ -131,6 +136,17 @@ export function runCommand(command: Command | string): void {
   else if (command === 'whats-new') openView({ kind: 'whats-new' });
   else if (command === 'import') openView({ kind: 'import' });
   else if (command.startsWith('tab:')) tabActions.activateNth(Number(command.slice(4)));
+}
+
+/**
+ * The Pin key: the session in the tab in front is pinned or unpinned, as its message box's pin does; in a New
+ * session tab, whether the session it starts will be pinned. Any other page has nothing to pin.
+ */
+function togglePinInFront(): void {
+  const state = tabsView().state;
+  const tab = state.tabs.find((t) => t.id === state.activeId);
+  if (tab?.kind === 'session') void actions.setPinned('session', tab.sessionId, !isPinned(appStore.get().workspace?.pins ?? [], 'session', tab.sessionId));
+  else if (tab?.kind === 'new') tabActions.setControls(tab.id, { ...tab.controls, pinned: !tab.controls.pinned });
 }
 
 /** Map a key press to a command, or null: the user's keys over the defaults (shared/shortcuts.ts). Cmd on Mac, Ctrl elsewhere. */
@@ -237,6 +253,9 @@ export async function runMenuAction(action: MenuAction, newTab = false): Promise
       return;
     case 'mark-read':
       await actions.markSessionsSeen(action.sessionIds, true, true);
+      return;
+    case 'show-pr-workflow':
+      setWorkflowSidebar(true);
       return;
     case 'set-autopilot':
       await setSessionAutopilot(action.sessionId, { on: action.on, ...(action.merge === undefined ? {} : { merge: action.merge }), ...(action.watch === undefined ? {} : { watch: action.watch }) });

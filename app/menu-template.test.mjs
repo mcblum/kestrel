@@ -59,3 +59,21 @@ for (const platform of ['darwin', 'win32', 'linux']) {
     assert.deepEqual(sent, ['import']);
   });
 }
+
+test('File has Pin or Unpin Session with its key, which sends the page its command', () => {
+  const sent = [];
+  const file = menuTemplate((c) => sent.push(c), { devTools: false, checkForUpdates: () => undefined, platform: 'darwin' }).find((menu) => menu.label === 'File');
+  const pin = file.submenu.find((item) => item.label === 'Pin or Unpin Session');
+  assert.equal(pin.accelerator, 'CmdOrCtrl+Shift+P');
+  pin.click();
+  assert.deepEqual(sent, ['toggle-pin']);
+});
+
+test('the workflow sidebar command has a configurable shortcut', () => {
+  const sent = [];
+  const file = menuTemplate((c) => sent.push(c), { devTools: false, checkForUpdates: () => undefined, platform: 'darwin', accelerators: { 'toggle-pr-workflow': 'CmdOrCtrl+Shift+Y' } }).find((menu) => menu.label === 'File');
+  const workflow = file.submenu.find((item) => item.label === 'Toggle Pull Request Workflow Sidebar');
+  assert.equal(workflow.accelerator, 'CmdOrCtrl+Shift+Y');
+  workflow.click();
+  assert.deepEqual(sent, ['toggle-pr-workflow']);
+});

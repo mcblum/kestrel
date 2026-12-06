@@ -221,6 +221,7 @@ export function sessionRoutes(deps: SessionRouteDeps): SessionRoutes {
     samples: details.sample ? (details.sources.samples ?? samplePullRequests()) : null,
     writers: deps.writers ?? [],
     gitDefaults: async (projectId) => (runtime ? runtime.gitDefaults.of(projectId) : AUTOMATIC),
+    startWorkflow: runtime ? (session, form, branch, choices, remember) => runtime.startPRWorkflow(session, form, branch, choices, remember) : undefined,
     onCreated: (sessionId, autopilot, reviewNext) => runtime?.noteFormRequest(sessionId, autopilot, reviewNext),
   });
   /**
@@ -245,6 +246,11 @@ export function sessionRoutes(deps: SessionRouteDeps): SessionRoutes {
       return followupRoute(decodedSegment(parts[2]), decodedSegment(parts[4]!), method, read);
     }
     const id = parts[2];
+    if (parts.length === 4 && parts[3] === 'pr-workflow' && method === 'POST' && runtime) {
+      const body = await read();
+      await runtime.startLinkedPRWorkflow(decodedSegment(id), body.number, body.workflow, body.rememberWorkflow === true);
+      return { status: 204 };
+    }
     if (parts.length === 3 && method === 'PATCH') {
       await workspace.renameSession(id, str((await read()).title, 'title', 200));
       return { status: 204 };

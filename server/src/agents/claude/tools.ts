@@ -321,6 +321,22 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
         (args) => guarded(() => host.ticketRead(args.key ? { key: args.key } : {})),
       ),
       tool(
+        'followup_read',
+        'Read the followups that are this session’s: the checklists it offered, and the one holding the item this session was started from. Each item is numbered, shown checked or not, and the item this session was started from is marked. Read only.',
+        {},
+        () => guarded(() => host.followupRead()),
+      ),
+      tool(
+        'followup_check',
+        'Check off one item of a followup when its work is done: the item this session was started from, or any item of a followup this session offered. The user sees it checked, with Undo. Pass checked: false to uncheck one checked by mistake. Call followup_read first for the followup id and the item numbers.',
+        {
+          followup: z.string().describe('The followup id, as followup_read gives it.'),
+          item: z.number().int().min(0).describe('The item number, as followup_read gives it (from 0).'),
+          checked: z.boolean().optional().describe('false to uncheck. Defaults to true.'),
+        },
+        (args) => guarded(() => host.followupCheck(args)),
+      ),
+      tool(
         'ticket_update',
         "Propose a change to the ticket this session works on: move it to In progress or In review, or add a comment. It never waits: the user is shown a card and may allow, deny or answer once for all; a change they already allowed always is made at once. The result says which. Never move a ticket to done, reassign it or edit it, and never change it in the tracker any other way. Refused when the session has no ticket, its tracker is not connected, or tickets are off.",
         {

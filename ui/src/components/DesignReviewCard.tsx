@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, ExternalLink, Image as ImageIcon, MessageSquare, Pencil } from 'lucide-react';
+import { Check, ExternalLink, Image as ImageIcon, MessageSquare, Pencil, X } from 'lucide-react';
 import '../styles/design-review.css';
 
 export type DesignAnswer = { kind: 'approved' | 'discuss' } | { kind: 'returned'; note: string };
@@ -25,6 +25,8 @@ interface Props {
   /** False on a card that could show nothing: no Looks right (shared/design-review.ts, `designButtons`). */
   canApprove?: boolean;
   finalPass?: boolean;
+  /** The x at the top right of an open card: puts it away unanswered and does nothing else (Matt, 2026-12-06). */
+  onClose?: () => void;
 }
 
 export function DesignReviewCard(p: Props) {
@@ -38,7 +40,7 @@ export function DesignReviewCard(p: Props) {
   const talk = () => { if (!p.answer && !p.finalPass) p.onAnswer({kind:'discuss'}); p.openDesigner(); };
   const talkButton = <button className={image ? 'secondary-button small' : 'primary-button small'} onClick={talk}><MessageSquare/>{p.finalPass ? 'Chat with designer' : 'Talk to the designer'}</button>;
   return <article className="design-review">
-    <header><div className="dr-kicker"><ImageIcon/>Design review</div><h2>{p.title}</h2>
+    <header>{p.onClose && !p.answer && <button type="button" className="dr-close" aria-label="Close" title="Close" onClick={p.onClose}><X aria-hidden/></button>}<div className="dr-kicker"><ImageIcon/>Design review</div><h2>{p.title}</h2>
       <div className="dr-credit">Drawn by {p.designer} <span>· {p.model}</span><span className="dr-cost">{p.spend ?? `${p.tokens.toLocaleString()} tokens`}</span></div></header>
     {screen && image && <figure><a href={image.url} target="_blank" rel="noreferrer"><img src={image.url} alt={screen.name + ' in ' + image.label}/></a>
       <figcaption>{p.screens.length > 1 ? <div className="dr-segments" role="group" aria-label="Screenshot">

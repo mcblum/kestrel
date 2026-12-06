@@ -1,0 +1,74 @@
+export const PR_ORDERS = ['draft', 'review', 'skip'] as const;
+export type PROrder = typeof PR_ORDERS[number];
+export interface PRWorkflowChoices {
+  order: PROrder;
+  ci: boolean;
+  merge: boolean;
+  pipeline: boolean;
+  complete: boolean;
+}
+
+/** Before the user has chosen anything: only Watch CI with Autopilot (Matt, 2026-12-06). */
+export const DEFAULT_PR_WORKFLOW: PRWorkflowChoices = { order: 'draft', ci: true, merge: false, pipeline: false, complete: false };
+
+export function readPRWorkflow(value: unknown): PRWorkflowChoices | null {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Record<string, unknown>;
+  if (v.order !== 'draft' && v.order !== 'review' && v.order !== 'skip') return null;
+  if (typeof v.ci !== 'boolean' || typeof v.merge !== 'boolean' || typeof v.pipeline !== 'boolean' || typeof v.complete !== 'boolean') return null;
+  if (v.merge && !v.ci) return null;
+  return { order: v.order, ci: v.ci, merge: v.merge, pipeline: v.pipeline, complete: v.complete };
+}
+
+export const PR_STEPS = {
+  draft: 'Open a draft PR',
+  review: 'Adversarial review',
+  ready: 'Mark as ready',
+  open: 'Open PR',
+  ci: 'Watch CI with Autopilot',
+  merge: 'Merge when checks pass',
+  manualMerge: 'Wait for manual merge',
+  pipeline: 'Monitor main pipeline',
+  complete: 'Mark session complete',
+} as const;
+export type PRStep = keyof typeof PR_STEPS;
+
+export interface PRWorkflowProgress {
+  choices: PRWorkflowChoices;
+  index: number;
+  awaitingStart?: boolean;
+  existing?: 'open' | 'draft';
+  canReview?: boolean;
+  number?: number;
+  /** The branch the request merges into, for the card's branch line. */
+  base?: string;
+  completion?: { changed: string[]; unpinned: string[]; askFollowup: boolean; checkedFollowups?: { id: string; launchKey: string }[] };
+  status: 'working' | 'needs your input' | 'failed';
+  line: string;
+}
+
+export function workflowSteps(choices: PRWorkflowChoices, existing?: PRWorkflowProgress['existing']): PRStep[] {
+  const steps: PRStep[] = choices.order === 'draft' ? ['draft', 'review', 'ready'] : choices.order === 'review' ? ['review', 'open'] : ['open'];
+  if (existing) {
+    steps.splice(0, steps.length, existing === 'draft' ? 'draft' : 'open');
+    if (choices.order !== 'skip') steps.push('review');
+    // A draft is marked ready whether or not it is reviewed first: Autopilot watches only an open request.
+    if (existing === 'draft') steps.push('ready');
+  }
+  if (choices.ci) steps.push('ci');
+  if (choices.merge) steps.push('merge');
+  else if (choices.pipeline) steps.push('manualMerge');
+  if (choices.pipeline) steps.push('pipeline');
+  if (choices.complete) steps.push('complete');
+  return steps;
+}
+
+export type PRStepState = PRWorkflowProgress['status'] | 'done' | 'queued';
+
+export function workflowStepStates(progress: PRWorkflowProgress): { id: PRStep; label: string; state: PRStepState }[] {
+  return workflowSteps(progress.choices, progress.existing).map((id, index) => ({
+    id,
+    label: PR_STEPS[id],
+    state: index < progress.index ? 'done' : index === progress.index ? (progress.awaitingStart ? 'needs your input' : progress.status) : 'queued',
+  }));
+}

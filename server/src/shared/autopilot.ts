@@ -152,8 +152,18 @@ export interface AutopilotRecord {
   watchMinutes: number;
   /** Present while it watches that pipeline. */
   watching?: AutopilotWatch;
+  pipelineResult?: 'passed' | 'none';
   /** While a round fixes a failed pipeline on the target branch: the request whose merge it followed, and that branch. */
-  fixing?: { request: string; base: string };
+  /**
+   * While a round fixes a failed pipeline on the target branch: the request whose merge it followed, that branch, and the
+   * requests the session already had when the round began (`known`): the request it opens is none of them (`isRepairRequest`).
+   */
+  fixing?: { request: string; base: string; known?: number[] };
+  /**
+   * The run whose target-branch pipeline failed and is being repaired through a new request: kept through every repair
+   * round and the request it opens (`carriedOver`), so a workflow following that run knows the repair's result is its own.
+   */
+  repairOf?: string;
   /** The failed jobs of the last target-branch pipeline it set out to fix: the same ones failing again stop it. */
   pipelineFailed?: string[];
   /** Rounds started so far. */
@@ -197,8 +207,10 @@ export function newRecord(number: number, choice: AutopilotChoice, prefs: Autopi
  * on to that request (the rounds used and their limits, the round itself, the failed jobs it set out to fix),
  * on top of a new record for the request. Anything else starts afresh.
  */
-export function carriedOver(from: AutopilotRecord | null | undefined, fresh: AutopilotRecord): AutopilotRecord {
+export function carriedOver(from: AutopilotRecord | null | undefined, fresh: AutopilotRecord, pr?: Pick<PullRequest, 'number' | 'baseBranch'> | null): AutopilotRecord {
   if (!isWanted(from) || !from.waiting || !from.round) return fresh;
+  // Which run's pipeline this repairs goes on only to a request the round opened, never to any request found meanwhile.
+  const repairOf = from.repairOf && isRepairRequest(from, pr) ? { repairOf: from.repairOf } : {};
   return {
     ...fresh,
     rounds: from.rounds,
@@ -207,7 +219,26 @@ export function carriedOver(from: AutopilotRecord | null | undefined, fresh: Aut
     watchMinutes: from.watchMinutes,
     round: from.round,
     ...(from.pipelineFailed ? { pipelineFailed: from.pipelineFailed } : {}),
+    ...repairOf,
   };
+}
+
+/**
+ * Whether `pr` is the request a round opened to fix the target branch's pipeline: one the session did not have when the
+ * round began, into the branch being repaired. A record from before `known` was kept, or a request not named, is not.
+ */
+export function isRepairRequest(record: AutopilotRecord, pr: Pick<PullRequest, 'number' | 'baseBranch'> | null | undefined): boolean {
+  const known = record.fixing?.known;
+  return !!pr && !!known && !known.includes(pr.number) && intoRepairedBranch(record, pr);
+}
+
+/**
+ * Whether `pr` goes into the branch a round is repairing (or the host did not say where). A round saved before `known` was
+ * kept is attached by this alone, as it was then, so an upgrade does not strand it; it carries no repair identity
+ * (`repairOf` came with `known`), so no workflow takes its result as its own.
+ */
+function intoRepairedBranch(record: AutopilotRecord, pr: Pick<PullRequest, 'baseBranch'>): boolean {
+  return !!record.fixing && (pr.baseBranch === undefined || pr.baseBranch === record.fixing.base);
 }
 
 /** When the PR store first saw the request's head commit (`headSeenAt`), never later than now; now when it did not say. */
@@ -473,10 +504,10 @@ function watchStep(input: StepInput, record: AutopilotRecord, w: AutopilotWatch)
   const { now } = input;
   const p = input.pipeline?.state === 'ready' && input.pipeline.value.sha === w.sha ? input.pipeline.value : null;
   const name = pipelineName(w.base);
-  if (p?.checks === 'passing') return ended(record, now, `${capital(name)} passed after ${w.request}`, `Autopilot: ${name} passed after ${w.request}.`);
+  if (p?.checks === 'passing') return ended({ ...record, pipelineResult: 'passed' }, now, `${capital(name)} passed after ${w.request}`, `Autopilot: ${name} passed after ${w.request}.`);
   if (p?.checks === 'failing') return pipelineFailedStep(input, record, w, p);
   if (now - w.since > record.watchMinutes * 60_000) return stopped(record, now, `${AUTOPILOT_DISENGAGED} ${capital(name)} after ${w.request} did not finish within ${minutesText(record.watchMinutes)}`);
-  if (p?.checks === 'none' && now - w.since >= CHECKS_SETTLE_MS) return ended(record, now, `No pipeline ran on ${branchName(w.base)} after ${w.request}`, `Autopilot: no pipeline ran on ${branchName(w.base)} after ${w.request}, so there was nothing to watch.`);
+  if (p?.checks === 'none' && now - w.since >= CHECKS_SETTLE_MS) return ended({ ...record, pipelineResult: 'none' }, now, `No pipeline ran on ${branchName(w.base)} after ${w.request}`, `Autopilot: no pipeline ran on ${branchName(w.base)} after ${w.request}, so there was nothing to watch.`);
   return { record, act: NONE };
 }
 
@@ -493,7 +524,7 @@ function pipelineFailedStep(input: StepInput, record: AutopilotRecord, w: Autopi
   const { watching: _watching, green: _green, lastFailed: _lastFailed, head: _head, ...rest } = record;
   return {
     // It waits for the request the round opens, as when turned on before one existed; the round goes on with it.
-    record: { ...rest, number: 0, waiting: true, rounds: n, fixing: { request: w.request, base: w.base }, pipelineFailed: names, round: { startedAt: now, head: '', failed: names } },
+    record: { ...rest, number: 0, waiting: true, rounds: n, ...(record.repairOf ?? record.runId ? { repairOf: record.repairOf ?? record.runId } : {}), fixing: { request: w.request, base: w.base, known: input.lookup?.state === 'ready' ? input.lookup.value.pullRequests.map((pr) => pr.number) : [] }, pipelineFailed: names, round: { startedAt: now, head: '', failed: names } },
     act: { type: 'round', message: pipelineFixMessage(w, p, n, record.maxRounds), round: n },
   };
 }
@@ -539,9 +570,12 @@ export function pipelineFixMessage(w: AutopilotWatch, p: Pick<BasePipeline, 'fai
 }
 
 /** What the session's request is, for the offer: its primary request, open or a draft. */
-export function offeredRequest(lookup: Sourced<PullRequestLookup> | undefined): PullRequest | null {
+export function offeredRequest(lookup: Sourced<PullRequestLookup> | undefined, record?: AutopilotRecord | null): PullRequest | null {
   if (!lookup || lookup.state !== 'ready') return null;
-  const pr = primaryPullRequest(lookup.value.pullRequests);
+  // A round fixing the target branch's pipeline waits for the request it opens, not any request the session has.
+  const fixing = record && isWanted(record) && record.waiting && record.round && record.fixing ? record : null;
+  const pulls = fixing ? lookup.value.pullRequests.filter((pr) => fixing.fixing!.known ? isRepairRequest(fixing, pr) : intoRepairedBranch(fixing, pr)) : lookup.value.pullRequests;
+  const pr = primaryPullRequest(pulls);
   return pr && (pr.state === 'open' || pr.state === 'draft') ? pr : null;
 }
 

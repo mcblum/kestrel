@@ -69,7 +69,10 @@ export function ProjectPicker({ value, onSelect, projects: offered, computer, cl
     directory={computer ? undefined : useDirectory} computer={computer} busy={busy} />;
 }
 
-export function ProjectChoicePicker({ choices, value, onSelect, label = 'Project', id, describedBy, selectedValues, directory, computer, busy }: ChoiceProps & {
+export function ProjectChoicePicker({ choices, value, onSelect, label = 'Project', id, describedBy, selectedValues, directory, computer, busy, dialogLabel = 'Choose a project', noun }: ChoiceProps & {
+  dialogLabel?: string;
+  /** What is listed ("followup"), for the finder's search box; projects unless said. */
+  noun?: string;
   directory?: (path: string) => Promise<string | undefined>;
   computer?: string;
   busy?: boolean;
@@ -121,8 +124,8 @@ export function ProjectChoicePicker({ choices, value, onSelect, label = 'Project
         <ChevronDown aria-hidden />
       </button>
       {open && (
-        <Popup anchor={button} className="picker-pop" role="dialog" aria-label="Choose a project">
-          <ProjectChoices choices={choices} selected={selectedValues ?? value} onSelect={choose} busy={busy} usePath={directory ? useDirectory : undefined} />
+        <Popup anchor={button} className="picker-pop" role="dialog" aria-label={dialogLabel}>
+          <ProjectChoices choices={choices} selected={selectedValues ?? value} onSelect={choose} busy={busy} usePath={directory ? useDirectory : undefined} noun={noun} />
           {(directory || computer) && <div className="picker-foot">
             {computer ? (
               <p className="picker-none">The projects {computer} has. Add one there to start in it.</p>

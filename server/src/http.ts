@@ -33,6 +33,7 @@ import { organizeRoute } from './organize-api.ts';
 import { suggestionRoute } from './suggestions/api.ts';
 import { gitSettingsRoute } from './git-settings/api.ts';
 import { projectEditsRoute } from './project-edits/api.ts';
+import { completionPrefsRoute } from './completion-prefs/api.ts';
 import { knowledgeRoute } from './knowledge/api.ts';
 import { remoteStartsRoute } from './remote-starts/api.ts';
 import { startRequestedReview } from './review-requests/start-requested.ts';
@@ -446,7 +447,9 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       if (typeof complete !== 'boolean') throw new BadRequest('complete must be a boolean.');
       if (only !== undefined && !(Array.isArray(only) && only.every((id) => typeof id === 'string' && id.length))) throw new BadRequest('only must contain session IDs.');
       const changed = await workspace.setSessionComplete(decodedSegment(parts[2]!), complete, only, requestId);
-      return send(req, res, 200, { changed });
+      // Completing unpins, unless Settings → Workflow says not (shared/completion-prefs.ts); Undo pins them again.
+      const unpinned = complete && !only && runtime && (await runtime.completionPrefs.prefs()).unpinOnComplete ? await workspace.unpinSessions(changed) : [];
+      return send(req, res, 200, { changed, unpinned });
     }
     // A session another computer runs is read here and acted on there (remote-actions.ts): a route with an
     // operation of the closed list is asked of that computer, anything else is refused saying where it runs
@@ -590,6 +593,9 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // Settings → Workflow: keeping each project's edits in its own session (project-edits/api.ts).
     const projectEdits = runtime ? await projectEditsRoute(parts, method, () => readJson(req), runtime.projectEdits) : null;
     if (projectEdits) return send(req, res, projectEdits.status, projectEdits.body);
+    // Settings → Workflow: what happens beside marking a session complete (completion-prefs/api.ts).
+    const completionPrefs = runtime ? await completionPrefsRoute(parts, method, () => readJson(req), runtime.completionPrefs) : null;
+    if (completionPrefs) return send(req, res, completionPrefs.status, completionPrefs.body);
     const knowledge = runtime ? await knowledgeRoute(parts, method, () => readJson(req), runtime.knowledge) : null;
     if (knowledge) return send(req, res, knowledge.status, knowledge.body);
     // Settings → Workflow: whether other devices of the account may start sessions here (remote-starts/api.ts).

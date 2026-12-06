@@ -9,6 +9,8 @@ export interface ProjectChoice {
   label: string;
   detail?: ReactNode;
   folders?: readonly { path: string }[];
+  /** Drawn where the first letter goes (a status dot, for a pull request workflow). */
+  mark?: ReactNode;
 }
 
 interface Props {
@@ -19,9 +21,11 @@ interface Props {
   busy?: boolean;
   menu?: boolean;
   autoFocus?: boolean;
+  /** What is listed, for the search box and the no-match line: "project" unless said. */
+  noun?: string;
 }
 
-export function ProjectChoices({ choices, selected, onSelect, usePath, busy, menu, autoFocus = true }: Props) {
+export function ProjectChoices({ choices, selected, onSelect, usePath, busy, menu, autoFocus = true, noun }: Props) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -32,17 +36,17 @@ export function ProjectChoices({ choices, selected, onSelect, usePath, busy, men
     ...choice, name: choice.label, folders: choice.folders ?? [],
   })), query);
   const rows = matches.map(choice => ({
-    key: 'project-' + choice.value, label: choice.label, detail: choice.detail,
+    key: 'project-' + choice.value, label: choice.label, detail: choice.detail, mark: choice.mark,
     selected: multiple ? selected.includes(choice.value) : choice.value === selected,
     disabled: false, pick: (newTab: boolean) => onSelect(choice.value, newTab),
   }));
-  if (path && usePath) rows.push({ key: 'path', label: 'Use ' + path, detail: <small>Select it, or add it as a project</small>,
+  if (path && usePath) rows.push({ key: 'path', label: 'Use ' + path, mark: undefined, detail: <small>Select it, or add it as a project</small>,
     selected: false, disabled: !!busy, pick: () => usePath(path) });
   const index = rows.findIndex(row => row.key === active);
   return <>
-    <input className="picker-search" autoFocus={autoFocus} role="combobox" aria-haspopup={menu ? "menu" : "listbox"} aria-label="Search projects" aria-autocomplete="list"
+    <input className="picker-search" autoFocus={autoFocus} role="combobox" aria-haspopup={menu ? "menu" : "listbox"} aria-label={noun ? `Search ${noun}s` : 'Search projects'} aria-autocomplete="list"
       aria-expanded="true" aria-controls={id} aria-activedescendant={index >= 0 ? id + '-' + index : undefined}
-      placeholder="Search projects…" value={query} onChange={e => { setQuery(e.target.value); setActive(null); }}
+      placeholder={noun ? `Find a ${noun}…` : 'Search projects…'} value={query} onChange={e => { setQuery(e.target.value); setActive(null); }}
       onKeyDown={e => {
         if (e.nativeEvent.isComposing) return;
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -67,10 +71,10 @@ export function ProjectChoices({ choices, selected, onSelect, usePath, busy, men
         className={'picker-row' + (row.selected ? ' selected' : '')} aria-selected={menu ? undefined : row.selected}
         data-active={i === index || undefined} onPointerMove={e => { if (e.pointerType !== 'touch') setActive(row.key); }}
         onClick={e => row.pick(wantsNewTab(e))}>
-        <span className="picker-mark" aria-hidden>{multiple && row.selected ? <Check /> : row.key === 'path' ? <FolderOpen /> : row.key === 'project-' ? '○' : row.label.charAt(0).toUpperCase()}</span>
+        <span className="picker-mark" aria-hidden>{multiple && row.selected ? <Check /> : row.key === 'path' ? <FolderOpen /> : row.mark ?? (row.key === 'project-' ? '○' : row.label.charAt(0).toUpperCase())}</span>
         <span className="picker-text"><strong>{row.label}</strong>{row.detail}</span>
       </button>)}
-      {!rows.length && <p className="picker-none">No project matches “{query.trim()}”.</p>}
+      {!rows.length && <p className="picker-none">No {noun ?? 'project'} matches “{query.trim()}”.</p>}
     </div>
   </>;
 }

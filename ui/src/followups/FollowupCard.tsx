@@ -86,9 +86,9 @@ export function FollowupActions({ row }: { row: Pick<FollowupRow, 'id' | 'title'
 export function PinButton({ row }: { row: Pick<FollowupRow, 'id' | 'title'> }) {
   const pinned = useApp((s) => s.followups?.pinned === row.id);
   return <button type="button" className={`fu-pin${pinned ? ' on' : ''}`} aria-pressed={pinned}
-    aria-label={pinned ? `Unpin ${row.title}` : `Pin ${row.title}`} title={pinned ? 'Unpin' : 'Pin beside every page'}
+    aria-label={pinned ? `Hide ${row.title} from the sidebar` : `Show ${row.title} in the sidebar`} title={pinned ? 'Hide from the sidebar' : 'Show beside every page'}
     onClick={() => void pinFollowup(pinned ? null : row.id)}>
-    <Pin size={14} aria-hidden />{pinned ? 'Pinned' : 'Pin'}
+    <Pin size={14} aria-hidden />{pinned ? 'In sidebar' : 'Show in sidebar'}
   </button>;
 }
 

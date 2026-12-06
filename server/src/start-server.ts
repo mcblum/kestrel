@@ -73,6 +73,7 @@ import type { Persistence } from './persistence/types.ts';
 import { sampleBackgroundTasks, sampleCommands, seedFakeWorkspace } from './seed.ts';
 import { makeDemoProjects, makeStoryProjects, seedDemoExtras } from './seed-demo.ts';
 import { seedStory } from './seed-story.ts';
+import { seedPRWorkflow, seedPRWorkflowFollowups } from './seed-pr-workflow.ts';
 import { seedSidebar } from './seed-sidebar.ts';
 import { RELEASE_TRY, seedRelease } from './seed-release.ts';
 import { LOOPBACK_HOST, newLaunchToken, sessionToken } from './security.ts';
@@ -147,6 +148,8 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   const storyReviews = demo && env.KESTREL_DEMO_SCENE === 'story-reviews';
   const story = storyReviews || (demo && env.KESTREL_DEMO_SCENE === 'story');
   const ticketsDemo = demo && env.KESTREL_DEMO_SCENE === 'tickets';
+  // KESTREL_DEMO_SCENE=pr-workflow (`pnpm demo --pr-workflow`): pull request workflows at different steps (seed-pr-workflow.ts).
+  const prWorkflowDemo = demo && env.KESTREL_DEMO_SCENE === 'pr-workflow';
   // KESTREL_FAKE=1 opens the separate seeded fake store. Real sessions work in both.
   const fake = demo || env.KESTREL_FAKE === '1';
 
@@ -171,6 +174,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
     console.log(`[kestrel] release demo, what to try:\n${RELEASE_TRY.map((line) => `  - ${line}`).join('\n')}`);
   }
   else if (seeded && story) await seedStory(workspace, makeStoryProjects(dataDir));
+  else if (seeded && prWorkflowDemo) await seedPRWorkflow(workspace, makeStoryProjects(dataDir));
   else if (seeded) await seedFakeWorkspace(workspace, demo ? makeDemoProjects(dataDir) : {});
   // KESTREL_SCRIPTED_AGENT=1 (with fake data only) puts a scripted stand-in behind "Claude", for
   // trying the UI by hand: turns that last, approvals, failures (agents/scripted.ts).
@@ -185,10 +189,10 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   const vaultKey = options.vaultKey !== undefined ? options.vaultKey : readVaultKey(env);
   // Kestrel's own MCP servers: definitions in the database, secret values sealed like the tracker keys (mcp-servers/).
   const mcpServers = new McpServerStore(db, vaultKey ? sealedSecrets(join(dataDir, PROTECTED_FILES.mcpSealed), vaultKey) : plainSecrets(join(dataDir, PROTECTED_FILES.mcpPlain)));
-  const runtime = new SessionRuntime(workspace, options.adapters ?? (scripted ? { claude: scriptedAdapter() } : { claude: claudeAdapter(), codex: codexAdapter(), opencode: opencodeAdapter({ dataDir }) }), dataDir, { window: { kind, name: here }, titleProviders: titles, suggestions: { settings: db, testKinds: scripted }, git: { settings: db, username: fake ? sampleUsername : undefined }, projectEdits: { settings: db }, knowledge: { settings: db }, remoteStarts: { settings: db }, startBase: { settings: db }, projectScripts: { settings: db }, projectEnv: { settings: db }, mcpServers, savedActions: { settings: db }, gitDefaults: { settings: db }, notifications: { settings: db }, cleanup: { settings: db }, whoDoesWhat: { settings: db }, keepAwake: { settings: db }, commandsKept: { settings: db }, planUsage: { settings: db }, openIn: { settings: db }, sandboxAllow: { settings: db }, commitSigning: { settings: db }, crashReports: { settings: db }, reviewPrefs: { settings: db }, colours: { settings: db }, reviewing: fake ? null : reviewingComments(), ...(fake ? { reviewRunner: async () => ({ stdout: '' }) } : {}) });
-  if (demo && seeded && !story && !sidebarDemo && !releaseDemo) await seedDemoExtras(workspace, runtime.savedActions, db);
+  const runtime = new SessionRuntime(workspace, options.adapters ?? (scripted ? { claude: scriptedAdapter() } : { claude: claudeAdapter(), codex: codexAdapter(), opencode: opencodeAdapter({ dataDir }) }), dataDir, { window: { kind, name: here }, titleProviders: titles, suggestions: { settings: db, testKinds: scripted }, git: { settings: db, username: fake ? sampleUsername : undefined }, projectEdits: { settings: db }, completionPrefs: { settings: db }, knowledge: { settings: db }, remoteStarts: { settings: db }, startBase: { settings: db }, projectScripts: { settings: db }, projectEnv: { settings: db }, mcpServers, savedActions: { settings: db }, gitDefaults: { settings: db }, notifications: { settings: db }, cleanup: { settings: db }, whoDoesWhat: { settings: db }, keepAwake: { settings: db }, commandsKept: { settings: db }, planUsage: { settings: db }, openIn: { settings: db }, sandboxAllow: { settings: db }, commitSigning: { settings: db }, crashReports: { settings: db }, reviewPrefs: { settings: db }, colours: { settings: db }, reviewing: fake ? null : reviewingComments(), ...(fake ? { reviewRunner: async () => ({ stdout: '' }) } : {}) });
+  if (demo && seeded && !story && !sidebarDemo && !releaseDemo && !prWorkflowDemo) await seedDemoExtras(workspace, runtime.savedActions, db);
   // SAMPLE: with fake data, one running session shows background work left running (seed.ts).
-  if (fake && !story && !sidebarDemo) {
+  if (fake && !story && !sidebarDemo && !prWorkflowDemo) {
     const sample = sampleBackgroundTasks(Date.now());
     runtime.background.showSample(sample.sessionId, sample.tasks);
     const commands = sampleCommands(Date.now());
@@ -402,8 +406,9 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   // Bearings on this computer (bearings/): read after a turn ends, never on a timer that looks for work.
   const bearings = startBearings({ db, workspace, runtime, connect, dataDir, noAsks: fake || scripted });
   // The followups of every session (followups/): listed for Bearings and the pinned followup.
-  const followups = new FollowupsService({ settings: db, workspace, runtime });
+  const followups = runtime.followups = new FollowupsService({ settings: db, workspace, runtime });
   followups.runs = runtime.followupRuns = new FollowupRuns(db, workspace, runtime, followups);
+  if (seeded && prWorkflowDemo) await seedPRWorkflowFollowups(followups);
   const app = createKestrelServer(workspace, { token, allowedOrigins: uiOrigins, port }, runtime, { details: { sources: details, sample: fake }, writers: titles, sessionRoutes: sessionPage, reviewRequests, tickets: ticketsApi, crashReporting, connect, bearings, followups, ...(whatsNew ? { whatsNew } : {}), ...(startComputers ? { startComputers } : {}) });
   watchedNow = () => app.watched();
   checkTickets = () => void ticketSync.check();

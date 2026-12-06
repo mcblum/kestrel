@@ -1,11 +1,13 @@
+import { WorkflowSplit } from './WorkflowSplit.tsx';
+import { ProjectChoicePicker } from '../components/ProjectPicker.tsx';
 import { Editor } from './EditFollowup.tsx';
 // The pinned followup (design/bearings-followups/): a column at the right of the window, beside whatever page or
 // session is open, until × closes it, which unpins it. Not a panel that slides over the page: it takes its own column
 // of the window's grid (App.tsx), and its left edge drags to resize it like every side column. Each item has a ··· menu, from the keyboard too: Start session, Ask a question.
 import { useRef, useState } from 'react';
-import { ArrowUpRight, Ellipsis, Pin, X } from 'lucide-react';
+import { ArrowUpRight, Ellipsis, Plus, X } from 'lucide-react';
 import type { FollowupRow } from '@kestrel/server/followups';
-import { NEW_FOLLOWUP, useApp } from '../store.ts';
+import { NEW_FOLLOWUP, openNewFollowup, useApp } from '../store.ts';
 import { FOLLOWUP_WIDTH } from '@kestrel/server/sidebar';
 import { ResizeEdge } from '../components/ResizeEdge.tsx';
 import { tabActions } from '../tabsStore.ts';
@@ -23,17 +25,17 @@ const blank: FollowupRow = { id: NEW_FOLLOWUP, sessionId: null, turn: '', replyI
 export const usePinnedFollowup = (): FollowupRow | null =>
   useApp(s => s.editingFollowup === NEW_FOLLOWUP ? blank : s.followups?.rows.find(row => row.id === (s.editingFollowup ?? s.followups?.pinned)) ?? null);
 
-export function PinnedFollowup({ row, width }: { row: FollowupRow; width: number }) {
+export function PinnedFollowup({ row, width, children }: { row: FollowupRow; width: number; children?: React.ReactNode }) {
   const editing = useApp(s => s.editingFollowup === row.id);
   const [action, setAction] = useState<ItemAction | null>(null);
-  return <aside className="fu-pinned" aria-label={row === blank ? "New Followup" : editing ? "Edit followup" : "Pinned followup"}>
+  return <aside className="fu-pinned" aria-label={row === blank ? "New Followup" : editing ? "Edit followup" : "Followup in the sidebar"}>
     {/* Like every side column: drag its left edge, double-click for the usual width, arrow keys when focused. */}
     <ResizeEdge width={width} limits={FOLLOWUP_WIDTH} onResize={tabActions.setFollowupWidth} label="Resize followup sidebar" />
     {editing ? <Editor row={row} header={(onClose, busy) => <PinnedHeader editing={row === blank ? "New Followup" : "Edit followup"} onClose={onClose} busy={busy} />} /> : <>
     <PinnedHeader onClose={() => void pinFollowup(null)} />
     <section className="fu-railbody">
-      <h2>{row.title}</h2>
-      <div className="fu-meta"><span><ProjectName projectId={row.projectId} /></span></div>
+      <h2 className="rc-title"><FollowupPicker current={row} /></h2>
+      <small className="rc-sub"><ProjectName projectId={row.projectId} /></small>
       <FollowupProgress followup={row} row={row} />
       <FollowupItems followup={row} where={row} className="fu-items fu-pin-items"
         trailing={(item, text) => {
@@ -51,14 +53,28 @@ export function PinnedFollowup({ row, width }: { row: FollowupRow; width: number
       <FollowupActions row={row} />
     </footer>
     </>}
+    {children && <WorkflowSplit>{children}</WorkflowSplit>}
     {action && <ItemDialog row={row} action={action} onClose={() => setAction(null)} />}
   </aside>;
 }
 
+/** The followup's name at the top of the column: a finder, like the project picker, to show another (Matt, 2026-12-06). */
+function FollowupPicker({ current }: { current: FollowupRow }) {
+  const rows = useApp(s => s.followups?.rows);
+  const projects = useApp(s => s.workspace?.projects);
+  const choices = (rows ?? []).filter(row => !row.followupArchived || row.id === current.id).map(row => {
+    const project = projects?.find(p => p.id === row.projectId)?.name;
+    const done = row.items.filter(item => item.checked).length;
+    return { value: row.id, label: row.title || 'Untitled followup', detail: <small>{[project, `${done} of ${row.items.length} done`].filter(Boolean).join(' · ')}</small> };
+  });
+  return <div className="rc-select"><ProjectChoicePicker label="Followup" dialogLabel="Choose a followup" noun="followup" value={current.id} choices={choices} onSelect={id => void pinFollowup(id)} /></div>;
+}
+
 function PinnedHeader({ onClose, busy = false, editing }: { onClose: () => void; busy?: boolean; editing?: string }) {
   return <header className="fu-railhead">
-      <b>{editing ?? <><Pin size={14} aria-hidden /> Pinned followup</>}</b>
-      <button type="button" className="fu-close" aria-label={editing ? 'Close editor' : 'Close pinned followup'} title={editing ? 'Close editor' : 'Close and unpin'} disabled={busy} onClick={onClose}>
+      <b>{editing ?? 'Followups'}</b>
+      {!editing && <button type="button" className="fu-close fu-new" aria-label="New followup" title="New followup" onClick={openNewFollowup}><Plus size={16} aria-hidden /></button>}
+      <button type="button" className="fu-close" aria-label={editing ? 'Close editor' : 'Close followups'} title={editing ? 'Close editor' : 'Close'} disabled={busy} onClick={onClose}>
         <X size={16} aria-hidden />
       </button>
     </header>;

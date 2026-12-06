@@ -1,3 +1,4 @@
+import type { PRWorkflowRecord } from './pull-requests/workflow.ts';
 // Workspace logic: the operations that keep sessions, groups and links consistent.
 // Depends only on the Persistence facade. Holds the one cached copy of the derived state.
 // Pure derivation is in workspace-derive.ts, the session record and limit checks in
@@ -80,6 +81,15 @@ const pinTimesOf = (json: string | null, pins: readonly Pin[]): PinTimes => {
 };
 const wasContinued = (s: Session): boolean => s.importedFrom?.continuedAt !== undefined;
 
+async function readPRWorkflows(db: Pick<Persistence, 'getSetting'>): Promise<Record<string, PRWorkflowRecord>> {
+  const raw = await db.getSetting('pr-workflows');
+  try {
+    return Object.assign(Object.create(null), JSON.parse(raw ?? '{}'));
+  } catch {
+    return Object.create(null);
+  }
+}
+
 export class Workspace {
   readonly onboarding: Onboarding;
   /** Settings → Workflow → Delegation limits: what delegate, handoff and spawn are checked against. */
@@ -159,7 +169,7 @@ export class Workspace {
     if (this.cache) return Promise.resolve(this.cache);
     if (this.loading) return this.loading;
     const version = this.version;
-    const load = Promise.all([this.db.listProjects(), this.db.listGroups(), this.db.listSessions(), this.db.listLinks(), settings.readArchived(this.db), this.db.listTags(), this.db.listPins(), this.db.listAllRequestLinks(), this.db.listWorkstreams(), this.db.listWaits(), settings.readAutopilot(this.db), settings.readElsewhere(this.db)]).then(([projects, groups, sessions, stored, archived, tags, pins, requests, workstreams, waits, autopilot, elsewhere]) => {
+    const load = Promise.all([this.db.listProjects(), this.db.listGroups(), this.db.listSessions(), this.db.listLinks(), settings.readArchived(this.db), this.db.listTags(), this.db.listPins(), this.db.listAllRequestLinks(), this.db.listWorkstreams(), this.db.listWaits(), settings.readAutopilot(this.db), settings.readElsewhere(this.db), this.prWorkflowRecords()]).then(([projects, groups, sessions, stored, archived, tags, pins, requests, workstreams, waits, autopilot, elsewhere, workflows]) => {
       // A session started by a session on another computer is that session's delegate child here too (shared/delegate-elsewhere.ts).
       const links = elsewhere.parents.length > 0 ? [...stored, ...parentLinks(elsewhere, new Set(sessions.map((x) => x.id)))] : stored;
       const derived = withoutArchived(deriveState(projects, groups, sessions, links, tags, worktreeRepo, requests, autopilot), archived);
@@ -174,7 +184,14 @@ export class Workspace {
       // A wait shows only between sessions in sight, whether or not their workstream is archived; one on a session on
       // another computer is this computer's record's.
       const allWaits = elsewhere.expects.length > 0 ? [...waits, ...waitsElsewhere(elsewhere)] : waits;
-      const state: WorkspaceState = { ...derived, workstreams: split.active, archivedWorkstreams: split.archived, waits: visibleWaits(allWaits, visibleWorkstreams(all, inWorkstreams)), pins: visiblePins(pins, shown) };
+      const withWorkflows = derived.sessions.map(session => {
+        const record = workflows[session.id];
+        if (!record) return session;
+        const { choices, index, status, line, awaitingStart, existing, canReview, number, completion } = record;
+        const base = record.base ?? record.form?.base;
+        return { ...session, prWorkflow: { choices, index, status, line, awaitingStart, existing, canReview, number, base, completion } };
+      });
+      const state: WorkspaceState = { ...derived, sessions: withWorkflows, workstreams: split.active, archivedWorkstreams: split.archived, waits: visibleWaits(allWaits, visibleWorkstreams(all, inWorkstreams)), pins: visiblePins(pins, shown) };
       if (version === this.version) this.cache = state;
       if (this.loading === load) this.loading = null;
       return state;
@@ -330,6 +347,24 @@ export class Workspace {
     });
     this.autopilotWrites = work.catch(() => undefined);
     return work;
+  }
+
+  async prWorkflowRecords(): Promise<Record<string, PRWorkflowRecord>> {
+    return readPRWorkflows(this.db);
+  }
+
+  async setPRWorkflow(id: string, record: PRWorkflowRecord, expected?: PRWorkflowRecord | null): Promise<boolean> {
+    const saved = await this.db.transaction(async tx => {
+      const all = await readPRWorkflows(tx);
+      const before = all[id] ?? null;
+      if (expected !== undefined && JSON.stringify(before) !== JSON.stringify(expected)) return false;
+      if (JSON.stringify(before) === JSON.stringify(record)) return true;
+      all[id] = record;
+      await tx.putSetting('pr-workflows', JSON.stringify(all));
+      return true;
+    });
+    if (saved) this.changed();
+    return saved;
   }
 
   /** One session's Autopilot as stored; null when it has none. */
@@ -841,6 +876,22 @@ export class Workspace {
       return !existing || Boolean(placement);
     });
     if (added) this.pinsChanged(true);
+  }
+
+  /**
+   * Take the pins off exactly these sessions (not those under them), and answer which had one: sessions marked complete
+   * when Settings → Workflow says completing unpins (shared/completion-prefs.ts). Undo pins those again.
+   */
+  async unpinSessions(ids: readonly string[]): Promise<string[]> {
+    if (!ids.length) return [];
+    const unpinned = await this.db.transaction(async (tx) => {
+      const pinned = new Set((await tx.listPins()).filter((p) => p.kind === 'session').map((p) => p.id));
+      const had = [...new Set(ids)].filter((id) => pinned.has(id));
+      await this.takePinsOff(tx, had.map((id) => ({ kind: 'session' as const, id })));
+      return had;
+    });
+    if (unpinned.length) this.pinsChanged(true);
+    return unpinned;
   }
 
   /** Put the pins in sight in this order. Refused unless it lists exactly those pins, each once. In sight is what a window draws: the view. */

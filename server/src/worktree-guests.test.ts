@@ -935,7 +935,8 @@ describe('a pull request the agent opened itself', () => {
     async function withAutopilot() {
       const w = await world();
       const store = new PullRequestStore(() => 0);
-      w.runtime.watchRequestAttention(store);
+      // The review card's own path: the pull request workflow card (pull-requests/workflow.ts) has tests of its own.
+      w.runtime.watchRequestAttention(store, false, undefined, false);
       /** Another session whose agent opened a request: its review card. */
       const another = async (prompt: string, number: number) => {
         const session = await w.runtime.start({ agent: 'claude', projectId: w.project.id, prompt, permission: 'auto' });

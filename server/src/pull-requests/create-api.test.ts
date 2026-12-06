@@ -153,3 +153,37 @@ describe('the New PR routes', () => {
     expect(await post(route, workspace, 'folder', 'pr-prepare', { generated: false })).toEqual({ status: 400, body: { error: 'This session has no branch.' } });
   });
 });
+
+it('hands validated workflow choices to the runner before publishing', async () => {
+  const workspace = await world();
+  const workflow = { order: 'draft', ci: true, merge: true, pipeline: false, complete: false };
+  const route = routeWith({
+    run: async () => { throw new Error('Publishing must wait for the workflow runner.'); },
+    startWorkflow: async (session, form, branch, choices, remember) => {
+      expect(session.id).toBe('git');
+      expect(form).toEqual(FORM);
+      expect(branch).toBe('feat/auth');
+      expect(choices).toEqual(workflow);
+      expect(remember).toBe(true);
+    },
+  });
+  expect(await post(route, workspace, 'git', 'pr-create', { ...FORM, workflow, rememberWorkflow: true }))
+    .toEqual({ status: 202, body: { workflow: true, sessionId: 'git' } });
+  expect((await post(route, workspace, 'git', 'pr-create', { ...FORM, workflow: { ...workflow, ci: false } }))?.status).toBe(400);
+});
+
+it('starts a guest\'s workflow on the session that owns the worktree it works in', async () => {
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const workspace = await world();
+  const tree = mkdtempSync(join(tmpdir(), 'kestrel-guest-'));
+  const base = { agent: 'claude' as const, landedIn: null, groupId: null, state: 'done' as const, note: '', startedIn: 'repo' };
+  await workspace.addSession({ ...base, id: 'owner', title: 'Owner', branch: 'feat/auth', worktreePath: tree });
+  await workspace.addSession({ ...base, id: 'guest', title: 'Builder', branch: null, worktreePath: null, hostId: 'owner' });
+  const workflow = { order: 'skip', ci: true, merge: false, pipeline: false, complete: false };
+  const started: string[] = [];
+  const route = routeWith({ startWorkflow: async (session) => { started.push(session.id); } });
+  expect(await post(route, workspace, 'guest', 'pr-create', { ...FORM, workflow })).toEqual({ status: 202, body: { workflow: true, sessionId: 'owner' } });
+  expect(started).toEqual(['owner']);
+});

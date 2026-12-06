@@ -133,14 +133,12 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
           onChange={e => setItems(items.map((item, i) => i === index ? { ...item, text: e.target.value } : item))}
           onKeyDown={e => keys(e, index)} />,
       }} /></div>
-    {creating ? <div className="starter-where fu-edit-project">
-      <span className="ctl-label">Project</span>
-      <ProjectPicker value={projectId} onSelect={setProjectId} />
-    </div> : <div className="fu-meta"><span><ProjectName projectId={row.projectId} /></span></div>}
+    {!creating && <div className="fu-meta"><span><ProjectName projectId={row.projectId} /></span></div>}
     </fieldset></section>
     <footer className="fu-origin fu-edit-footer">
       {error && <p role="alert" className="field-error">{error}</p>}
-      <div><button type="button" className="secondary-button small" disabled={busy} onClick={cancel}>Cancel</button>
+      <div>{creating && <fieldset className="fu-edit-project" title="Project" disabled={busy}><ProjectPicker value={projectId} onSelect={setProjectId} /></fieldset>}
+        <button type="button" className="secondary-button small" disabled={busy} onClick={cancel}>Cancel</button>
         <button type="button" className="primary-button small" disabled={busy} onClick={() => void save()}>Save</button></div>
     </footer>
     {discard && <DialogShell icon={<Undo2 size={20} />} eyebrow="Followup" title="Discard your changes?"

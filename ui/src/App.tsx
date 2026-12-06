@@ -35,6 +35,8 @@ import { actions, useApp } from './store.ts';
 import { prefetchCapabilities } from './components/controls/useCapabilities.ts';
 import { useAgentStatus } from './components/useAgents.ts';
 import { workspaceViews, activeTab, tabActions, useTabs } from './tabsStore.ts';
+import { WorkflowSidebar } from './components/PRWorkflowCard.tsx';
+import { ResizeEdge } from './components/ResizeEdge.tsx';
 import { PinnedFollowup, usePinnedFollowup } from './followups/PinnedFollowup.tsx';
 import './followups/followups.css';
 // Opens What's new after an update, once the restored tabs are known (whatsNew.ts).
@@ -58,6 +60,7 @@ export function App() {
   const fullScreen = useFullScreen();
   const state = useTabs(v => v.state);
   const pinned = usePinnedFollowup();
+  const workflowSidebar = useApp(s => s.workflowSidebar);
   const followupWidth = useTabs((v) => v.sidebar.followupWidth ?? FOLLOWUP_WIDTH.initial);
   const tab = useTabs(activeTab);
   const route = tabRoute(tab);
@@ -139,7 +142,7 @@ export function App() {
 
   return (
     <div onContextMenu={event => { if (!event.defaultPrevented) openDestinationMenu(event); }} className={`kestrel${route ? '' : ' session-open'}${window.kestrelShell?.platform === 'darwin' ? ' mac-chrome' : ''}${fullScreen ? ' full-screen' : ''}${sidebarHidden ? ' sidebar-hidden' : ''}${sidebarMode === 'rail' ? ' sidebar-rail' : ''}`} style={{ '--rail-width': `${RAIL_WIDTH}px` } as CSSProperties}>
-      <div className="studio-shell" style={{ gridTemplateColumns: `${sidebarHidden ? '' : `${sidebarMode === 'rail' ? RAIL_WIDTH : sidebarWidth}px `}minmax(0, 1fr)${pinned ? ` ${followupWidth}px` : ''}` }}>
+      <div className="studio-shell" style={{ gridTemplateColumns: `${sidebarHidden ? '' : `${sidebarMode === 'rail' ? RAIL_WIDTH : sidebarWidth}px `}minmax(0, 1fr)${pinned || workflowSidebar ? ` ${followupWidth}px` : ''}` }}>
         {sidebarMode === 'full' && <Sidebar route={route} activeId={activeId} onSwitch={() => setSwitcher(true)} />}
         {sidebarMode === 'rail' && <SidebarRail route={route} activeId={activeId} onSwitch={() => setSwitcher(true)} />}
         <main className="studio-main">
@@ -169,7 +172,12 @@ export function App() {
           </div>
         </main>
         {/* The pinned followup: a column of its own beside every page and session, until × closes it (followups/). */}
-        {pinned && <PinnedFollowup key={pinned.id} row={pinned} width={followupWidth} />}
+        {pinned ? <PinnedFollowup key={pinned.id} row={pinned} width={followupWidth}>
+          {workflowSidebar && <WorkflowSidebar activeId={activeId} />}
+        </PinnedFollowup> : workflowSidebar && <aside className="fu-pinned" aria-label="Pull request workflow sidebar">
+          <ResizeEdge width={followupWidth} limits={FOLLOWUP_WIDTH} onResize={tabActions.setFollowupWidth} label="Resize workflow sidebar" />
+          <WorkflowSidebar activeId={activeId} />
+        </aside>}
       </div>
       {floatOpen && (
         <SidebarFloat width={sidebarWidth}>

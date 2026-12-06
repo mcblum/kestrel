@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { autopilotLabel, autopilotMenu, autopilotText, isWanted, offeredRequest } from '@kestrel/server/autopilot';
 import { primaryPullRequest } from '@kestrel/server/details';
 import { contextMenu, useContextMenu } from '../../menuState.ts';
+import type { MenuItem } from '@kestrel/server/menu';
 import { opensUpward } from '../usePopupPlacement.ts';
 
 /** Wide enough for every usual state on one line; a long reason reads in three or four. */
@@ -26,11 +27,12 @@ export function AutopilotControl({ sessionId }: { sessionId: string }) {
   const [changingWatch, setChangingWatch] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const open = useContextMenu();
+  const menu = () => [...autopilotMenu(sessionId, record, base), { id: 'show-pr-workflow', label: 'Show workflow sidebar', action: { type: 'show-pr-workflow' } } satisfies MenuItem];
   const ours = open !== null && open.returnFocus === button.current;
   // Its switches leave the menu open: as the server answers, the open menu shows the new state (and
   // Merge when green appears once Autopilot is on).
   useEffect(() => {
-    if (ours) contextMenu.replace(autopilotMenu(sessionId, record, base));
+    if (ours) contextMenu.replace(menu());
   }, [ours, sessionId, record, base]);
   // A guest's request is its host's; a review session reviews somebody else's.
   if (!session || session.hostId) return null;
@@ -55,11 +57,11 @@ export function AutopilotControl({ sessionId }: { sessionId: string }) {
       </span>
     );
   }
-  if (session.review || !(hasRequest || on)) return null;
+  if (session.review || !(hasRequest || on || session.prWorkflow)) return null;
   const press = (e: MouseEvent<HTMLButtonElement>) => {
     if (contextMenu.current()) return contextMenu.close();
     // One width in every state (Matt, 2026-11-24): a long stop reason wraps and the menu grows upward.
-    contextMenu.openFrom(e.currentTarget, autopilotMenu(sessionId, record, base), { returnFocus: e.currentTarget, above: opensUpward(e.currentTarget), width: AUTOPILOT_MENU_WIDTH });
+    contextMenu.openFrom(e.currentTarget, menu(), { returnFocus: e.currentTarget, above: opensUpward(e.currentTarget), width: AUTOPILOT_MENU_WIDTH });
   };
   return (
     <span className="ctl ctl-autopilot">

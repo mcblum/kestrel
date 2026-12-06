@@ -88,6 +88,25 @@ it('complete_sessions marks the requested conversations and reports changes inde
   expect((await w.workspace.view()).sessions.filter((s) => s.markedComplete).map((s) => s.id)).toEqual([child]);
 });
 
+it('complete_sessions unpins what it completes unless Settings says not, and Undo pins it again', async () => {
+  const w = await world();
+  await w.settle();
+  const stream = await theWorkstream(w);
+  const child = stream.sessionIds[1]!;
+  const pinned = async () => (await w.workspace.view()).pins.filter((p) => p.kind === 'session').map((p) => p.id);
+  const tools = w.runtime.toolsFor(w.lead.id)!.host;
+  await w.workspace.setPinned('session', child, true);
+  await tools.completeSessions({ sessions: [child] });
+  expect(await pinned()).toEqual([]);
+  const line = suggestionsIn(w.runtime.recordOf(w.lead.id)!.messages).find((s) => s.kind === 'complete-sessions' && s.undo)!;
+  await w.runtime.suggestions.undo(w.lead.id, line.id);
+  expect(await pinned()).toEqual([child]);
+
+  await w.runtime.completionPrefs.change({ unpinOnComplete: false });
+  await tools.completeSessions({ sessions: [child] });
+  expect(await pinned()).toEqual([child]);
+});
+
 describe('complete_workstream', () => {
   it('the lead marks its workstream complete, through the same status the menu sets; nothing moves, stops or is archived', async () => {
     const w = await world();

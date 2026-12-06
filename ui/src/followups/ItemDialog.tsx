@@ -3,7 +3,7 @@ import { ListChecks, MessageCircleQuestion } from 'lucide-react';
 import { itemDraft, type FollowupRow } from '@kestrel/server/followups';
 import { switchAgent } from '@kestrel/server/model-picker';
 import type { Controls } from '@kestrel/server/tabs';
-import { startingControls, tabsView } from '../tabsStore.ts';
+import { startingControls, tabActions, tabsView } from '../tabsStore.ts';
 import { useAgentStatus } from '../components/useAgents.ts';
 import { DialogShell } from '../components/DialogShell.tsx';
 import { NewSessionComposer } from '../components/NewSessionTab.tsx';
@@ -63,6 +63,8 @@ export function ItemDialog({ row: latest, action, onClose }: { row: FollowupRow;
       onCreated={async id => {
         if (!asking && launchKey.current) await linkItemLaunch(row, launchKey.current, id);
         onClose();
+        // Not in the pushed workspace yet: without this its tab is pruned as a missing session and Overview shows.
+        tabActions.expect(id);
         openSession(id);
       }} />
     {error && <p className="field-error" role="alert">{error}</p>}

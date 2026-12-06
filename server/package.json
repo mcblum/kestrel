@@ -85,6 +85,7 @@
     "./archived-search": "./src/shared/archived-search.ts",
     "./archived-rows": "./src/shared/archived-rows.ts",
     "./project-edits": "./src/shared/project-edits.ts",
+    "./completion-prefs": "./src/shared/completion-prefs.ts",
     "./knowledge": "./src/shared/knowledge.ts",
     "./start-base": "./src/shared/start-base.ts",
     "./project-scripts": "./src/shared/project-scripts.ts",
@@ -193,6 +194,7 @@
     "./setup-needs": "./src/shared/setup-needs.ts",
     "./setup-agent": "./src/shared/setup-agent.ts",
     "./setup-install": "./src/shared/setup-install.ts",
+    "./pr-workflow": "./src/shared/pr-workflow.ts",
     "./diff-anchors": "./src/shared/diff-anchors.ts"
   },
   "scripts": {

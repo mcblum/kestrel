@@ -48,6 +48,8 @@ export interface RuntimeOptions {
   knowledge?: KnowledgeOptions;
   /** Where "Keep each project's edits in its own session" is kept (project-edits/prefs.ts). */
   projectEdits?: { settings?: SettingStore };
+  /** Where Settings → Workflow → Completing a session is kept (completion-prefs/prefs.ts). */
+  completionPrefs?: { settings?: SettingStore };
   /** Where "Other devices may start sessions on this computer" is kept (remote-starts/prefs.ts). */
   remoteStarts?: { settings?: SettingStore };
   /** Where each project's remembered answer to where a new session starts is kept (start-base/prefs.ts). */

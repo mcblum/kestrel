@@ -1,3 +1,4 @@
+import { FollowupsButton, WorkflowsButton } from './SideColumnLinks.tsx';
 import { FollowupCount } from '../followups/FollowupCount.tsx';
 import { destinationOf, openDestinationMenu } from '../splitNavigation.ts';
 import { SidebarAccount } from './SidebarAccount.tsx';
@@ -122,6 +123,8 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
         {menu.map((id) => (
           <Fragment key={id}>{railRows[id]}</Fragment>
         ))}
+        <FollowupsButton className="rail-button" />
+        <WorkflowsButton className="rail-button" />
         <button className="rail-button" aria-label="Search" title="Search ⌘K" onClick={onSwitch}>
           <Search aria-hidden />
         </button>

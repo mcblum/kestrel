@@ -4,8 +4,10 @@
 // (sessionView.ts), so the form shows it wherever the user has gone meanwhile.
 import { pullRequestNumberOf, type NewPullRequestMode, type PullRequestDraft } from '@kestrel/server/session-documents';
 import type { WorkspaceSide } from '@kestrel/server/tabs';
-import { appStore, call } from './store.ts';
-import { formAutopilot, heldAutopilotPrefs } from './autopilotPrefs.ts';
+import { call } from './store.ts';
+import { openSession } from './route.ts';
+import { setWorkflowSidebar } from './components/PRWorkflowCard.tsx';
+import type { PRWorkflowChoices } from '@kestrel/server/pr-workflow';
 import {
   documentKey,
   chooseNewPullRequestFor,
@@ -75,16 +77,29 @@ async function prepare(sessionId: string, key: string, mode: NewPullRequestMode,
 
 /**
  * Sends the form. On success the pull request lookup is asked again (`refresh`), the New PR tab
- * closes and the new pull request's page opens. On failure the reason shows in the form. `reviewNext`:
- * the review is started right after ("Open PR and start review"), so Autopilot waits for it.
+ * closes. A workflow opens the conversation so the user can follow its steps. Direct creation
+ * responses still open the pull request document. On failure the reason stays in the form.
  */
-export async function createNewPullRequest(sessionId: string, refresh: () => void, reviewNext = false): Promise<void> {
+export async function createNewPullRequest(sessionId: string, refresh: () => void, workflow: PRWorkflowChoices, rememberWorkflow: boolean): Promise<void> {
   const key = documentKey(sessionId);
   const doc = newPullRequestIn(key);
   if (!doc || doc.phase !== 'editing') return;
   creatingNewPullRequestIn(key);
   try {
-    const answer = await call<{ url?: unknown }>(path(sessionId, 'pr-create'), { method: 'POST', body: JSON.stringify({ ...doc.form, autopilot: formAutopilot(doc.form, heldAutopilotPrefs(), appStore.get().sessionsById.get(sessionId)?.autopilot), ...(reviewNext ? { reviewNext: true } : {}) }) });
+    const answer = await call<{ url?: unknown; workflow?: boolean; sessionId?: unknown }>(path(sessionId, 'pr-create'), {
+      method: 'POST', body: JSON.stringify({ ...doc.form, draft: workflow.order === 'draft', workflow, rememberWorkflow }),
+    });
+    if (answer?.workflow) {
+      closeDocumentIn(key, doc.id);
+      // A guest's workflow runs on the session that owns the worktree: bring that conversation forward, where its card
+      // is, and show the workflow in the column, so what it does (or why it failed) is in sight.
+      const owner = isText(answer.sessionId) ? answer.sessionId : sessionId;
+      if (owner !== sessionId) {
+        openSession(owner);
+        setWorkflowSidebar(true, { id: owner, front: owner });
+      }
+      return;
+    }
     const number = isText(answer?.url) ? pullRequestNumberOf(answer.url) : null;
     refresh();
     if (number !== null) return createdNewPullRequestIn(key, number);

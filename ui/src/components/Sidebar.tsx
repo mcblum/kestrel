@@ -5,6 +5,7 @@ import { SidebarAccount } from './SidebarAccount.tsx';
 import { PullRequestsLink } from './PullRequestsLink.tsx';
 import { bindingFor, formatBinding } from '@kestrel/server/shortcuts';
 import { TicketsLink } from './TicketsLink.tsx';
+import { FollowupsButton, WorkflowsButton } from './SideColumnLinks.tsx';
 import { isMac, useShortcuts } from '../shortcuts.ts';
 import { memo, createContext, useContext, useMemo, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { setupLeftText, useSetupLeft } from '../setupList.ts';
@@ -941,6 +942,8 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
         <span className="sidebar-wordmark">kestrel</span>
         <div className="brand-actions">
           <SidebarPlanUsage />
+          <FollowupsButton className="brand-button" />
+          <WorkflowsButton className="brand-button" />
           <button type="button" className="brand-button brand-search" onClick={onSwitch} title={`Search${searchShortcut ? ` ${searchShortcut}` : ''}`} aria-label="Search">
             <Search aria-hidden />
           </button>

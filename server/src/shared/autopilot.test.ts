@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { ALWAYS_WARNING, AUTOPILOT_DISENGAGED, CONTROLS_YOURS, asRecord, autopilotMenu, autopilotText, carriedOver, isAtWork, isDisengagedLine, autopilotLabel, autopilotStep, CHECKS_SETTLE_MS, checkAutopilotChange, DEFAULT_AUTOPILOT_PREFS, NO_PUSH_GRACE_MS, REVIEW_STUCK_GRACE_MS, newRecord, recordFor, sanitizeAutopilotPrefs, type AutopilotRecord, type StepInput } from './autopilot.ts';
+import { offeredRequest, isRepairRequest, ALWAYS_WARNING, AUTOPILOT_DISENGAGED, CONTROLS_YOURS, asRecord, autopilotMenu, autopilotText, carriedOver, isAtWork, isDisengagedLine, autopilotLabel, autopilotStep, CHECKS_SETTLE_MS, checkAutopilotChange, DEFAULT_AUTOPILOT_PREFS, NO_PUSH_GRACE_MS, REVIEW_STUCK_GRACE_MS, newRecord, recordFor, sanitizeAutopilotPrefs, type AutopilotRecord, type StepInput } from './autopilot.ts';
 import type { BasePipeline, PullRequest, PullRequestLookup } from './details.ts';
 import { DEFAULT_ATTENTION_PREFS } from './request-attention.ts';
 import type { Sourced } from './sourced.ts';
@@ -311,6 +311,38 @@ describe('watching the target branch\'s pipeline after the merge', () => {
     return seen.record;
   };
 
+  test('while a round waits for the request that repairs the target branch, an unrelated open request is not taken for it', () => {
+    // Another request, already open into main when the pipeline failed.
+    const unrelated = pr({ number: 12, headBranch: 'other' });
+    const at = (pulls: PullRequest[]) => ({ state: 'ready', value: { host: 'github', pullRequests: pulls } }) as Sourced<PullRequestLookup>;
+    const waiting = autopilotStep({ record: { ...watching(), runId: 'first' }, lookup: at([merged(), unrelated]), attention: DEFAULT_ATTENTION_PREFS, idle: true, failed: false, pipeline: pipeline('failing', ['lint']), now: T0 + 60_000 }).record;
+    expect(waiting).toMatchObject({ waiting: true, repairOf: 'first', fixing: { known: [7, 12] } });
+    // Meanwhile one is opened into another branch: neither is the repair.
+    const elsewhere = pr({ number: 13, baseBranch: 'release', headBranch: 'x' });
+    expect(offeredRequest(at([merged(), unrelated, elsewhere]), waiting)).toBeNull();
+    expect(isRepairRequest(waiting, unrelated)).toBe(false);
+    // The request the round opens is the one it goes on with, and only it carries the repair.
+    const fix = pr({ number: 14, headBranch: 'fix-main' });
+    expect(offeredRequest(at([merged(), unrelated, elsewhere, fix]), waiting)?.number).toBe(14);
+    expect(carriedOver(waiting, recordFor(fix, 14, { merge: true, watch: true }, DEFAULT_AUTOPILOT_PREFS, T0), fix).repairOf).toBe('first');
+    expect(carriedOver(waiting, recordFor(unrelated, 12, { merge: true, watch: true }, DEFAULT_AUTOPILOT_PREFS, T0), unrelated).repairOf).toBeUndefined();
+  });
+
+  test('a round saved before it kept the requests it found still goes on with a request into the branch it repairs', () => {
+    const at = (pulls: PullRequest[]) => ({ state: 'ready', value: { host: 'github', pullRequests: pulls } }) as Sourced<PullRequestLookup>;
+    const saved = autopilotStep({ record: watching(), lookup: at([merged()]), attention: DEFAULT_ATTENTION_PREFS, idle: true, failed: false, pipeline: pipeline('failing', ['lint']), now: T0 + 60_000 }).record;
+    // As an earlier version stored it: no `known`, no `repairOf`.
+    const { repairOf: _r, ...older } = saved;
+    const legacy = asRecord(JSON.parse(JSON.stringify({ ...older, fixing: { request: '#7', base: 'main' } })))!;
+    expect(legacy.fixing?.known).toBeUndefined();
+    const fix = pr({ number: 14, headBranch: 'fix-main' });
+    expect(offeredRequest(at([merged(), pr({ number: 13, baseBranch: 'release' }), fix]), legacy)?.number).toBe(14);
+    expect(isRepairRequest(legacy, fix)).toBe(false);
+    const next = carriedOver(legacy, recordFor(fix, 14, { merge: true, watch: true }, DEFAULT_AUTOPILOT_PREFS, T0), fix);
+    expect(next).toMatchObject({ number: 14, rounds: 1, round: { head: '' } });
+    expect(next.repairOf).toBeUndefined();
+  });
+
   test('without watch, a merge ends it quietly as before', () => {
     expect(step(start(), merged()).act).toEqual({ type: 'stop', stop: { at: T0, why: '#7 was merged', notify: false } });
   });
@@ -392,6 +424,15 @@ describe('watching the target branch\'s pipeline after the merge', () => {
     const fresh = recordFor(pr({ number: 8, headSha: SHA(2), headSeenAt: T0 + 100_000 }), 8, { merge: true, watch: true }, DEFAULT_AUTOPILOT_PREFS, T0 + 100_000);
     const next = carriedOver(waiting, fresh);
     expect(next).toMatchObject({ number: 8, merge: true, watch: true, rounds: 1, pipelineFailed: ['lint'], round: { head: '' } });
+    // The run whose pipeline failed is named through the repair, so a workflow following it takes the result as its own.
+    const named = step({ ...watching(), runId: 'first' }, merged(), { pipeline: pipeline('failing', ['lint']), now: T0 + 60_000 }).record;
+    expect(named.repairOf).toBe('first');
+    expect(named.fixing?.known).toEqual([7]);
+    expect(carriedOver(named, { ...fresh, runId: 'second' }, pr({ number: 8 }))).toMatchObject({ runId: 'second', repairOf: 'first' });
+    // Not a request the round opened: the rounds go on, but not which run's pipeline it repairs.
+    expect(carriedOver(named, { ...fresh, runId: 'second' }, pr({ number: 7 })).repairOf).toBeUndefined();
+    expect(carriedOver(named, { ...fresh, runId: 'second' }, pr({ number: 9, baseBranch: 'release' })).repairOf).toBeUndefined();
+    expect(carriedOver(named, { ...fresh, runId: 'second' })).not.toHaveProperty('repairOf');
     expect(next.waiting).toBeUndefined();
     const eight = (over: Partial<PullRequest> = {}) => ({ state: 'ready', value: { host: 'github', pullRequests: [pr({ number: 8, headSha: SHA(2), ...over }), merged()] } }) as Sourced<PullRequestLookup>;
     const at = (record: AutopilotRecord, over: Partial<PullRequest>, more: Partial<StepInput>) => autopilotStep({ record, lookup: eight(over), attention: DEFAULT_ATTENTION_PREFS, idle: true, failed: false, now: T0, ...more });
@@ -419,3 +460,4 @@ describe('the line that says Autopilot gave a request back', () => {
     expect(isDisengagedLine('Could not start the agent.')).toBe(false);
   });
 });
+

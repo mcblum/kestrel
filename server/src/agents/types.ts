@@ -231,6 +231,8 @@ export const KESTREL_TOOLS = [
   'suggest',
   'ticket_read',
   'ticket_update',
+  'followup_read',
+  'followup_check',
   'knowledge_search',
   'knowledge_read',
   'knowledge_propose',
@@ -352,6 +354,10 @@ export interface KestrelToolHost {
   ticketRead(args?: { key?: string }): Promise<ToolResult>;
   /** Propose a change to the session's ticket (In progress, In review, a comment), as a `ticket` suggestion: never waits for the user. */
   ticketUpdate(args: { change: string; body?: string; reason?: string }): Promise<ToolResult>;
+  /** The followups this session offered or was started from, each item numbered. Read only. */
+  followupRead(): Promise<ToolResult>;
+  /** Check (or uncheck) one item of such a followup: the item it was started from, or any item of one it offered. */
+  followupCheck(args: { followup: string; item: number; checked?: boolean }): Promise<ToolResult>;
   /** The entries of the knowledge base in use that match a query, as index lines. Read only. */
   knowledgeSearch(args: { query: string }): Promise<ToolResult>;
   /** One entry of the knowledge base, whole. Read only. */

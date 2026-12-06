@@ -1,0 +1,97 @@
+/* The pull request workflow card, copied from the approved design (design/pr-workflow-card/index.html and its
+   screenshots). Change it only by redrawing the design first. */
+.kestrel .pr-wf {
+  margin: 14px 0 20px;
+  overflow: hidden;
+  border: 1px solid var(--s-line);
+  border-radius: 12px;
+  background: var(--s-paper);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.kestrel .pr-wf fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.kestrel .pr-wf-heading { padding: 16px 23px 14px; }
+.kestrel .pr-wf-heading h1 {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 37px;
+  line-height: 1.12;
+  letter-spacing: -1.2px;
+  font-weight: 400;
+}
+.kestrel .pr-wf-branch { display: block; margin-top: 6px; font: 12px ui-monospace, monospace; color: var(--s-muted); }
+.kestrel .pr-wf-branch button { all: unset; cursor: pointer; font-family: inherit; color: var(--s-muted); }
+.kestrel .pr-wf-branch button:hover { color: var(--s-ink); text-decoration: underline; }
+.kestrel .pr-wf section { padding: 16px 23px; border-top: 1px solid var(--s-line); }
+.kestrel .pr-wf h2 { margin: 0; font-size: 13px; font-weight: 600; }
+.kestrel .pr-wf label { cursor: pointer; }
+.kestrel .pr-wf input { accent-color: var(--s-ink); }
+.kestrel .pr-wf-route { display: flex; gap: 9px; align-items: center; padding-top: 8px; }
+.kestrel .pr-wf-route input { margin: 0; }
+.kestrel .pr-wf-choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
+.kestrel .pr-wf-choice:first-child { padding-top: 0; }
+.kestrel .pr-wf-choice:last-child { padding-bottom: 0; }
+.kestrel .pr-wf label:has(input:disabled) { cursor: default; color: var(--s-muted); }
+.kestrel .pr-wf footer {
+  padding: 12px 23px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--s-bg);
+  border-top: 1px solid var(--s-line);
+}
+.kestrel .pr-wf footer label { font-size: 12px; display: flex; align-items: center; gap: 6px; }
+.kestrel .pr-wf-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kestrel .pr-wf-actions { display: flex; gap: 8px; flex-shrink: 0; }
+
+.kestrel .pr-wf-steps { list-style: none; margin: 0; padding: 0; }
+.kestrel .pr-wf-steps li { display: flex; align-items: center; justify-content: flex-start; gap: 12px; padding: 6px 0; min-height: 36px; }
+.kestrel .pr-wf-steps .pr-wf-detail { margin-left: auto; color: var(--s-muted); }
+.kestrel .pr-wf-mark { width: 16px; flex: none; display: grid; place-items: center; color: var(--s-green); font-weight: 700; }
+.kestrel .pr-wf-mark i { display: block; width: 8px; height: 8px; border-radius: 50%; }
+.kestrel .pr-wf-mark.queued i { border: 1px solid var(--s-line); }
+.kestrel .pr-wf-mark.waiting i { background: var(--s-amber); }
+.kestrel .pr-wf-mark.failed i { background: light-dark(#b3403a, #e07b74); }
+
+/* The column, as drawn in design/right-column-sections/ (the bar and the title are followups.css's `rc-` rules). */
+.kestrel .pr-wfs { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.kestrel .pr-wfs-body { flex: 1; min-height: 0; overflow: auto; padding: 18px 16px; }
+.kestrel .pr-wfs-steps { border-top: 1px solid var(--s-line); margin-top: 16px; padding-top: 8px; }
+.kestrel .pr-wfs-steps .pr-wf-steps li { min-height: 35px; padding: 0 8px; gap: 9px; font-size: 12px; border-radius: 5px; }
+.kestrel .pr-wfs-steps .pr-wf-steps li.pr-wfs-active { background: var(--s-soft); font-weight: 600; }
+
+/* Settings → Workflow reuses the choices without the card around them. */
+.kestrel .pr-wf-plain .pr-wf-route:first-of-type { padding-top: 8px; }
+.kestrel .pr-wf-plain .pr-wf-choices { margin-top: 12px; max-width: 420px; }
+
+/* Waiting for the user's choices: held above the message box, never scrolled away. */
+.kestrel .composer-wrap > .pr-wf { margin: 0 0 10px; max-height: min(62vh, 560px); overflow: auto; }
+
+/* Merge when checks pass hangs under Watch CI: indented, with an elbow from its parent. */
+.kestrel .pr-wf-child > span { display: inline-flex; align-items: center; gap: 6px; padding-left: 4px; }
+.kestrel .pr-wf-elbow { color: var(--s-muted); flex: none; position: relative; top: -3px; }
+
+/* Each choice is one target: the whole row shows it on hover (Matt, 2026-12-06). The row reaches 8px past the text so
+   the highlight has room, and the text stays where it was drawn. */
+.kestrel .pr-wf .pr-wf-choice { margin: 0 -8px; padding: 6px 8px; border-radius: 6px; }
+.kestrel .pr-wf .pr-wf-choice:hover:not(:has(input:disabled)) { background: var(--s-soft); }
+.kestrel .pr-wf section.pr-wf-choices { padding-block: 10px; }
+
+/* The workflow's session: Open session beside the branch, and a step waiting on the user opens it too. */
+/* One line height whether or not Open session is there, so the line never moves. */
+.kestrel .pr-wfs-sub { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 20px; line-height: 20px; }
+.kestrel .pr-wfs-sub .rc-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kestrel .pr-wfs-open { flex: none; gap: 4px; height: 20px; padding: 0; font-size: 12px; line-height: 20px; }
+.kestrel .pr-wf-steps li:has(> .pr-wfs-go) { padding: 0; }
+.kestrel .pr-wfs-go { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: inherit; width: 100%; min-height: inherit; padding: 0 8px; border-radius: 5px; cursor: pointer; }
+.kestrel .pr-wfs-go:hover .pr-wf-detail { color: var(--s-ink); text-decoration: underline; text-underline-offset: 2px; }
+.kestrel .pr-wfs-go:focus-visible { outline: 2px solid var(--s-accent); outline-offset: -2px; }
+
+/* The pin at the title line's right end, centred on it: keeps this workflow in view while sessions change. */
+.kestrel .pr-wfs-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.kestrel .pr-wfs-title .rc-select { min-width: 0; }
+.kestrel .pr-wfs-pin { flex: none; width: 24px; height: 24px; color: var(--s-muted); }
+.kestrel .pr-wfs-pin:hover { background: none; color: var(--s-ink); }
+.kestrel .pr-wfs-pin.on { color: var(--s-ink); }
+.kestrel .pr-wfs-pin.on svg { fill: currentColor; }

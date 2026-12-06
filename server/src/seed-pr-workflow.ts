@@ -1,0 +1,149 @@
+// The PR workflow scene (KESTREL_DEMO=1 KESTREL_DEMO_SCENE=pr-workflow; `pnpm demo --pr-workflow`): sessions whose pull
+// request workflow (pull-requests/workflow.ts) is at different steps, for looking at the card and the sidebar column. One
+// asks how its draft request should go on; three are under way (working, needs you, watching the main pipeline); one
+// has changes ready and no request yet, for the Create pull request form's own workflow question. SAMPLE data: with
+// fake data the workflow engine does not run, so every step stays where it is set here.
+import type { ChatMessage } from './model.ts';
+import { diff, SAMPLE_SLASH_COMMANDS } from './seed.ts';
+import type { PRWorkflowRecord } from './pull-requests/workflow.ts';
+import { DEFAULT_PR_WORKFLOW, type PRWorkflowChoices } from './shared/pr-workflow.ts';
+import { sanitizeSidebar } from './shared/sidebar.ts';
+import type { Tab } from './shared/tabs.ts';
+import type { Workspace } from './workspace.ts';
+
+const READ: NonNullable<ChatMessage['activity']> = [
+  { icon: 'check', text: 'Read project instructions' },
+  { icon: 'check', text: 'Inspected relevant files' },
+];
+
+const EVERYTHING: PRWorkflowChoices = { order: 'draft', ci: true, merge: true, pipeline: true, complete: true };
+
+interface Scene {
+  id: string;
+  title: string;
+  project: string;
+  branch: string;
+  ask: string;
+  answer: string;
+  file: Parameters<typeof diff>;
+  workflow?: PRWorkflowRecord;
+}
+
+async function session(ws: Workspace, s: Scene): Promise<void> {
+  await ws.addSession({ id: s.id, title: s.title, agent: 'claude', startedIn: s.project, landedIn: s.project, state: 'done', note: 'Finished', branch: s.branch });
+  await ws.setDetail(s.id, {
+    messages: [
+      { author: 'you', time: '09:12', text: s.ask },
+      { author: 'agent', time: '09:40', text: s.answer, activity: [...READ, { icon: 'file-diff', text: 'Updated 1 file in this worktree' }] },
+    ],
+    files: [diff(...s.file)],
+    agentOutput: '',
+    slashCommands: SAMPLE_SLASH_COMMANDS,
+  });
+  if (s.workflow) await ws.setPRWorkflow(s.id, s.workflow);
+}
+
+/** `paths`: each project's real folder, by project id (seed-demo.ts `makeStoryProjects`). */
+export async function seedPRWorkflow(ws: Workspace, paths: Readonly<Record<string, string>> = {}): Promise<void> {
+  await ws.addProject({ id: 'app', name: 'App', path: paths.app ?? '~/Code/app', isGit: true });
+  await ws.addProject({ id: 'api', name: 'API', path: paths.api ?? '~/Code/api', isGit: true });
+  await ws.addProject({ id: 'docs', name: 'Docs', path: paths.docs ?? '~/Code/docs', isGit: true });
+
+  // Asking: the agent opened a draft itself, so the card asks how it should go on.
+  await session(ws, {
+    id: 'asking', title: 'Document the pricing cache header', project: 'docs', branch: 'kestrel/pricing-cache-docs',
+    ask: 'Document the new pricing cache header in the API reference.',
+    answer: 'The header is documented under Responses, with an example. I opened a draft merge request so you can see it.',
+    file: ['reference/responses.md', [[' ', '## Response headers'], ['+', '### `X-Price-Cache`'], ['+', '`hit` when the price list came from the request cache, `miss` otherwise.']], 4],
+    workflow: { choices: DEFAULT_PR_WORKFLOW, existing: 'draft', number: 412, host: 'gitlab', base: 'main', canReview: true, awaitingStart: true, index: 1, status: 'working', line: 'Adversarial review' },
+  });
+
+  // Under way: review done, marked ready, Autopilot watching CI.
+  await session(ws, {
+    id: 'working', title: 'Cache the pricing lookup', project: 'api', branch: 'kestrel/pricing-cache',
+    ask: 'Cache the pricing lookup so it runs once per cart, not once per line.',
+    answer: 'The lookup is cached per request and keyed by price list. Tests pass locally.',
+    file: ['src/pricing/lookup.ts', [[' ', 'export async function priceFor(sku: string, list: string) {'], ['-', '  return db.prices.find({ sku, list });'], ['+', '  return requestCache.remember(`${list}:${sku}`, () => db.prices.find({ sku, list }));'], [' ', '}']], 11],
+    workflow: { choices: EVERYTHING, number: 408, host: 'gitlab', base: 'main', index: 3, status: 'working', line: 'Watch CI with Autopilot' },
+  });
+
+  // Needs you: Autopilot stopped after the same check failed twice.
+  await session(ws, {
+    id: 'needs-you', title: 'Fix the flaky checkout test', project: 'app', branch: 'kestrel/checkout-flake',
+    ask: 'The checkout end-to-end test fails about one run in five. Make it reliable.',
+    answer: 'The test raced the totals request. It now waits for the total to settle before asserting.',
+    file: ['e2e/checkout.spec.ts', [[' ', "await page.fill('#qty', '3');"], ['-', "expect(await total()).toBe('$29.97');"], ['+', "await expect(page.locator('#total')).toHaveText('$29.97');"]], 22],
+    workflow: { choices: { ...EVERYTHING, order: 'review' }, number: 405, host: 'gitlab', base: 'main', index: 2, status: 'needs your input', line: 'The same check failed twice: e2e / checkout. Look at the job, then send a message to carry on.' },
+  });
+
+  // Merged, watching the pipeline on main.
+  await session(ws, {
+    id: 'pipeline', title: 'Debounce cart recalculation', project: 'app', branch: 'kestrel/cart-debounce',
+    ask: 'The cart recalculates on every keystroke. Make it wait until typing settles.',
+    answer: 'The cart now recalculates 250 ms after the last edit. The rapid-edit test passes.',
+    file: ['src/cart/useCartTotals.ts', [[' ', 'export function useCartTotals(lines: Line[]) {'], ['-', '  useEffect(() => { recalculate(lines); }, [lines]);'], ['+', '  const settled = useDebounced(lines, 250);'], ['+', '  useEffect(() => { recalculate(settled); }, [settled]);'], [' ', '}']], 8],
+    workflow: { choices: { ...EVERYTHING, order: 'skip' }, number: 401, host: 'gitlab', base: 'main', index: 3, status: 'working', line: 'Monitor main pipeline' },
+  });
+
+  // More under way, so the column's list runs past five: one failed on main, one finished, one just opened.
+  await session(ws, {
+    id: 'release', title: 'Repair the release pipeline', project: 'api', branch: 'kestrel/release-fix',
+    ask: 'The release job cannot find the signing key. Fix it.',
+    answer: 'The job now reads the key from the protected variable. The pipeline on main is running.',
+    file: ['.gitlab-ci.yml', [[' ', 'release:'], ['-', '  script: ./release.sh'], ['+', '  script: ./release.sh --key "$SIGNING_KEY_FILE"']], 31],
+    workflow: { choices: { ...EVERYTHING, order: 'skip' }, number: 398, host: 'gitlab', base: 'main', index: 3, status: 'failed', line: 'The pipeline on main failed: release / sign.' },
+  });
+  await session(ws, {
+    id: 'previews', title: 'Clean up preview builds', project: 'app', branch: 'kestrel/preview-cleanup',
+    ask: 'Delete preview builds once their merge request closes.',
+    answer: 'Closed merge requests now remove their preview build. Merged and the pipeline on main passed.',
+    file: ['ci/previews.yml', [[' ', 'stop_preview:'], ['+', '  when: on_close']], 12],
+    workflow: { choices: { ...EVERYTHING, order: 'skip', complete: false }, number: 390, host: 'gitlab', base: 'main', index: 4, status: 'working', line: 'Workflow complete' },
+  });
+  await session(ws, {
+    id: 'invoices', title: 'Update invoice exports', project: 'api', branch: 'kestrel/invoice-export',
+    ask: 'Add the tax number column to the invoice CSV export.',
+    answer: 'The export has a Tax number column after Customer. Opening a draft.',
+    file: ['src/invoices/export.ts', [[' ', "const columns = ['Number', 'Customer',"], ['+', "  'Tax number',"]], 18],
+    workflow: { choices: EVERYTHING, number: 415, host: 'gitlab', base: 'main', index: 0, status: 'working', line: 'Open a draft PR' },
+  });
+
+  // No request yet: Create pull request (from the session's header) shows the workflow question before anything opens.
+  await session(ws, {
+    id: 'ready', title: 'Show the price cache in the admin panel', project: 'app', branch: 'kestrel/admin-cache',
+    ask: 'Show whether a price came from the cache in the admin price inspector.',
+    answer: 'The inspector shows a Cached badge on prices served from the request cache. Ready for a pull request.',
+    file: ['src/admin/PriceInspector.tsx', [[' ', '<td>{price.amount}</td>'], ['+', "<td>{price.cached ? <Badge>Cached</Badge> : null}</td>"]], 40],
+  });
+
+  const tabs: Tab[] = ['asking', 'working', 'needs-you', 'pipeline', 'ready'].map((id) => ({ id: `t-${id}`, kind: 'session', sessionId: id }));
+  await ws.setUiState(JSON.stringify({ tabs: { tabs, activeId: 't-asking' }, remembered: null, sidebar: sanitizeSidebar({}) }));
+}
+
+type Checklist = { title: string; projectId: string; items: { text: string; checked: boolean; depth?: number }[] };
+
+/** Standalone followups for the scene, saved through the service as Bearings saves one, then none left open. */
+export const PR_WORKFLOW_FOLLOWUPS: readonly Checklist[] = [
+  { title: 'Pricing cache rollout', projectId: 'api', items: [
+    { text: 'Cache the pricing lookup', checked: true },
+    { text: 'Document the X-Price-Cache header', checked: false },
+    { text: 'Show cache hits in the admin panel', checked: false },
+    { text: 'Watch the hit rate for a week', checked: false },
+  ] },
+  { title: 'Release 4.2', projectId: 'app', items: [
+    { text: 'Repair the release pipeline', checked: false },
+    { text: 'Fix the flaky checkout test', checked: true },
+    { text: 'Release notes', checked: false },
+    { text: 'Checkout and cart', checked: false, depth: 1 },
+    { text: 'Admin panel', checked: false, depth: 1 },
+  ] },
+  { title: 'Preview builds', projectId: 'app', items: [
+    { text: 'Delete previews when a merge request closes', checked: true },
+    { text: 'Cap previews at ten per project', checked: false },
+  ] },
+];
+
+export async function seedPRWorkflowFollowups(followups: { saveManual(id: null, body: Record<string, unknown>): Promise<unknown>; setPinned(id: null): Promise<unknown> }): Promise<void> {
+  for (const checklist of PR_WORKFLOW_FOLLOWUPS) await followups.saveManual(null, checklist);
+  await followups.setPinned(null);
+}

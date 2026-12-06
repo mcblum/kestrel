@@ -11,6 +11,7 @@ import { SentThereMessage } from './SentThere.tsx';
 import { startThere } from '../startThere.ts';
 import { tabActions, tabsView } from '../tabsStore.ts';
 import { ComposerControls } from './ComposerControls.tsx';
+import { PinButton } from './PinButton.tsx';
 import { useStartBase } from './StartBaseDialog.tsx';
 import { useAttachments } from './attachments/useAttachments.tsx';
 import { MessageInput, type MessageInputHandle } from './MessageInput.tsx';
@@ -157,6 +158,7 @@ export function NewSessionComposer({
             }}
           />
           <div className="composer-actions">
+            <PinButton pinned={Boolean(controls.pinned)} starting onToggle={() => onChange({ ...controls, pinned: !controls.pinned })} />
             {files.button}
             <button className="send-icon" aria-label={busy ? 'Starting…' : submitLabel} title={files.blocked ?? undefined} disabled={(!text.trim() && !files.hasFiles) || busy || files.blocked !== null} onClick={() => void start()}>
               <CornerDownLeft aria-hidden />

@@ -18,6 +18,8 @@ export const SHORTCUT_COMMANDS: readonly ShortcutCommand[] = [
   { id: 'new-followup', label: 'New Followup', group: 'View', default: 'mod+shift+n' },
   { id: 'new-tab', label: 'New session in a new tab', group: 'Sessions', default: 'mod+t' },
   { id: 'switch', label: 'Switch session or search', group: 'Sessions', default: 'mod+k' },
+  { id: 'toggle-pr-workflow', label: 'Show or hide pull request workflows', group: 'Sessions', default: 'mod+shift+j' },
+  { id: 'toggle-pin', label: 'Pin or unpin this session', group: 'Sessions', default: 'mod+shift+p' },
   { id: 'close-tab', label: 'Close tab', group: 'Tabs', default: 'mod+w' },
   { id: 'next-tab', label: 'Next tab', group: 'Tabs', default: 'mod+shift+]' },
   { id: 'prev-tab', label: 'Previous tab', group: 'Tabs', default: 'mod+shift+[' },

@@ -110,6 +110,7 @@ export type MenuAction =
   | { type: 'detach-fold'; sessionId: string; linkId: string }
   | { type: 'remove-from-workstream'; workstreamId: string; sessionId: string }
   /** Autopilot for the session's pull request: on or off, Merge when green, or Watch the target branch's pipeline (docs/designs/pr-autopilot.md). */
+  | { type: 'show-pr-workflow' }
   | { type: 'set-autopilot'; sessionId: string; on: boolean; merge?: boolean; watch?: boolean }
   /** Opens the Import page, on one project's sessions when `projectId` is given (docs/designs/import.md, section 4). */
   | { type: 'import-sessions'; projectId?: string }

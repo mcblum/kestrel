@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_SIDEBAR, FOLLOWUP_WIDTH, clampFollowupWidth, MENU_ITEMS, PANE_WIDTH, SIDEBAR_WIDTH, arrange, clampPaneWidth, clampWidth, menuOrder, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, pathStep } from './sidebar.ts';
+import { workflowHeightIn, WORKFLOW_HEIGHT, EMPTY_SIDEBAR, FOLLOWUP_WIDTH, clampFollowupWidth, MENU_ITEMS, PANE_WIDTH, SIDEBAR_WIDTH, arrange, clampPaneWidth, clampWidth, menuOrder, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, pathStep } from './sidebar.ts';
 
 const id = (x: string) => x;
 
@@ -181,5 +181,19 @@ describe('the pinned followup column width', () => {
     expect(sanitizeSidebar({ order: [], collapsed: [], followupWidth: 333.4 }).followupWidth).toBe(333);
     expect(sanitizeSidebar({ order: [], collapsed: [], followupWidth: 'wide' }).followupWidth).toBeUndefined();
     expect(clampFollowupWidth(FOLLOWUP_WIDTH.initial)).toBe(FOLLOWUP_WIDTH.initial);
+  });
+});
+
+describe('the workflows under a followup', () => {
+  it('take half the column until dragged, and never crowd out the followup above or vanish below', () => {
+    expect(workflowHeightIn(undefined, 800)).toBe(400);
+    expect(workflowHeightIn(300, 800)).toBe(300);
+    expect(workflowHeightIn(10, 800)).toBe(WORKFLOW_HEIGHT.min);
+    expect(workflowHeightIn(790, 800)).toBe(800 - WORKFLOW_HEIGHT.above);
+  });
+
+  it('keep a dragged height in the prefs, and drop one that is not a number', () => {
+    expect(sanitizeSidebar({ order: [], collapsed: [], workflowHeight: 333.4 }).workflowHeight).toBe(333);
+    expect(sanitizeSidebar({ order: [], collapsed: [], workflowHeight: 'tall' }).workflowHeight).toBeUndefined();
   });
 });

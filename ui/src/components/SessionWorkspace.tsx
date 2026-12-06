@@ -39,7 +39,10 @@ import { openSession, opener } from '../route.ts';
 import { tabsView } from '../tabsStore.ts';
 import type { Controls } from '@kestrel/server/tabs';
 import { ComposerControls } from './ComposerControls.tsx';
+import { PinButton } from './PinButton.tsx';
+import { isPinned } from '@kestrel/server/pins';
 import { Composer, waitsOnCard, type Inject } from './Conversation.tsx';
+import { PRWorkflowCards } from './PRWorkflowCard.tsx';
 import { MessageList, type MessageListHandle } from './MessageList.tsx';
 import { useFollowEnd } from '../conversationFollow.ts';
 import { ToBottom } from './ToBottom.tsx';
@@ -366,6 +369,7 @@ export function SessionWorkspace({ id }: { id: string }) {
                 />
                 <Lineage sessionId={id} messages={detail.messages} />
                 {anchorAt === -1 && agentCard}
+                <PRWorkflowCards sessionId={id} where="flow" />
                 {sentShown && <SentThereMessage sent={sentShown} />}
               </>
             )}
@@ -394,7 +398,8 @@ export function SessionWorkspace({ id }: { id: string }) {
             inject={inject}
             onStop={() => void actions.stop(id)}
             onSend={send}
-            above={<ComposerFoot sessionId={id} messages={detail?.messages} queue={queue} running={session.state === 'running'} waiting={waiting} onEdit={editQueued} onOpenCommand={panes.showCommand} />}
+            pin={<SessionPin sessionId={id} />}
+            above={<><PRWorkflowCards sessionId={id} where="dock" /><ComposerFoot sessionId={id} messages={detail?.messages} queue={queue} running={session.state === 'running'} waiting={waiting} onEdit={editQueued} onOpenCommand={panes.showCommand} /></>}
             controls={
               <>
                 {machine && !settings ? (
@@ -447,3 +452,9 @@ function changedSettings(pending: Partial<SessionSettings>, settings: SessionSet
     ...(pending.permission !== undefined && pending.permission !== settings?.permission ? { permission: pending.permission } : {}),
   };
 }
+
+/** The pin in a session's message box: whether it is pinned is the workspace's, and a click asks the server (the toggle the Pin key runs). */
+const SessionPin = memo(function SessionPin({ sessionId }: { sessionId: string }) {
+  const pinned = useApp((s) => isPinned(s.workspace?.pins ?? [], 'session', sessionId));
+  return <PinButton pinned={pinned} onToggle={() => void actions.setPinned('session', sessionId, !pinned)} />;
+});

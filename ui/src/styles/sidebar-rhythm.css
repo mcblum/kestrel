@@ -175,3 +175,7 @@
 .kestrel .studio-sidebar .tree-row.selected .tree-title,
 .kestrel .studio-sidebar .side-link.active { font-weight: inherit; }
 .kestrel .studio-sidebar :is(.project-block, .tag-block:not(.workstream-block)) > .fold-row > .side-link.active .fold-label { font-weight: 600; color: var(--s-ink); }
+/* Followups and PR workflows (SideColumnLinks.tsx): pressed while their column is open. */
+.kestrel .side-column-button { position: relative; }
+.kestrel .brand-actions .brand-button.side-column-button[aria-pressed='true'] { background: var(--s-soft); color: var(--s-ink); }
+.kestrel .brand-actions .side-column-button .rail-dot { top: 2px; right: 2px; }

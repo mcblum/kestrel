@@ -7,7 +7,7 @@ import type { Suggestion } from '@kestrel/server/suggestions';
 import { DESIGN_ANSWER } from '@kestrel/server/design-review';
 import { designCardView } from '../designCard.ts';
 import { openSession } from '../route.ts';
-import { useCardSubmission } from '../store.ts';
+import { useApp, useCardSubmission } from '../store.ts';
 import { suggestionActions } from '../suggestionsApi.ts';
 import { DesignReviewCard, type DesignAnswer } from './DesignReviewCard.tsx';
 import { SuggestionLine } from './SuggestionCard.tsx';
@@ -19,7 +19,9 @@ export const DesignReview = memo(function DesignReview({ sessionId, suggestion }
   const submission = useCardSubmission(sessionId, 'suggestion', suggestion.id);
   const view = useMemo(() => designCardView(suggestion), [suggestion]);
   const urls = useBlobUrls(view?.pictures ?? NO_PICTURES, suggestion.id);
-  if (!view) return <SuggestionLine sessionId={sessionId} suggestion={suggestion} />;
+  // The x puts it away at once, before the server answers (the store's `putAway`).
+  const closed = useApp((s) => s.putAway.has(suggestion.id));
+  if (!view || (closed && suggestion.state === 'open')) return <SuggestionLine sessionId={sessionId} suggestion={suggestion} />;
   const screens = view.screens.map((s) => ({ name: s.name, variants: s.variants.map((v) => ({ label: v.label, url: urls[v.picture] ?? '' })) }));
   const answer = (a: DesignAnswer) => {
     if (a.kind === 'approved') void suggestionActions.answer(sessionId, suggestion.id, DESIGN_ANSWER.approve);
@@ -42,6 +44,7 @@ export const DesignReview = memo(function DesignReview({ sessionId, suggestion }
       {...(view.answer ? { answer: view.answer } : {})}
       {...(submission ? { submissionStatus: submission.sent ? 'Sent' : 'Sending…' } : {})}
       onAnswer={answer}
+      onClose={() => void suggestionActions.dismiss(sessionId, suggestion.id)}
       openDesigner={() => openSession(view.designerId)}
     />
   );

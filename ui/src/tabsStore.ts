@@ -7,7 +7,7 @@ import { joinWorkspace, showDraftInPane, paneTabs, sideOf, splitWorkspace, type 
 import { rememberPick, rememberPreset, rememberSent, startControls, startFromOf, storedRemembered, withFixed, withStartFrom, type Remembered, type StartFrom, type StickyPick } from '@kestrel/server/sticky-controls';
 import { clampChangesListHeight } from '@kestrel/server/changes-split';
 import { tagKey } from '@kestrel/server/tags';
-import { clampContextWidth, clampFollowupWidth, clampPaneWidth, clampSimWidth, clampWidth, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, type SidebarPrefs } from '@kestrel/server/sidebar';
+import { clampContextWidth, clampFollowupWidth, clampWorkflowHeight, clampPaneWidth, clampSimWidth, clampWidth, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, type SidebarPrefs } from '@kestrel/server/sidebar';
 import { activityAt, parseSessionOrder, type SessionOrder } from '@kestrel/server/session-order';
 import type { StackWeights } from '@kestrel/server/pane-layout';
 import type { ScopeKind } from '@kestrel/server/scope';
@@ -404,6 +404,12 @@ export const tabActions = {
     if (old !== next) update({ sidebar: next === undefined ? rest : { ...rest, changesListHeight: next } });
   },
   /** The simulator column was dragged to a new width. */
+  /** The bar between the followup and the workflows under it was dragged; null goes back to half. */
+  setWorkflowHeight(px: number | null): void {
+    const { workflowHeight: old, ...rest } = tabsView().sidebar;
+    const next = px === null ? undefined : clampWorkflowHeight(px);
+    if (old !== next) update({ sidebar: next === undefined ? rest : { ...rest, workflowHeight: next } });
+  },
   setFollowupWidth: (px: number) => tabsView().sidebar.followupWidth !== clampFollowupWidth(px) && update({ sidebar: { ...tabsView().sidebar, followupWidth: clampFollowupWidth(px) } }),
   setSimWidth: (px: number) => tabsView().sidebar.simWidth !== clampSimWidth(px) && update({ sidebar: { ...tabsView().sidebar, simWidth: clampSimWidth(px) } }),
   /** A divider between stacked panes was dragged (or reset, with no weights), for one kind of page. */

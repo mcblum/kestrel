@@ -15,3 +15,9 @@
 .design-review a{color:inherit}.design-review figcaption a svg{width:12px}
 .design-review footer{display:grid;gap:8px;justify-items:start}.design-review textarea{width:100%;min-height:64px;border:1px solid var(--s-line);background:var(--s-bg);color:inherit;border-radius:5px;padding:8px}
 .design-review blockquote{white-space:pre-wrap;margin:0;border-left:2px solid var(--s-line);padding-left:10px}.dr-missing{background:var(--s-side);padding:16px 20px}
+/* The x: puts the card away unanswered (the kind's `later`), nothing else. No background, as the column's close. */
+.design-review header{position:relative}
+.design-review .dr-close{position:absolute;top:12px;right:12px;display:grid;place-items:center;width:24px;height:24px;padding:0;border:0;background:none;color:var(--s-muted);cursor:pointer}
+.design-review .dr-close:hover{color:var(--s-ink)}
+.design-review .dr-close svg{width:14px;height:14px}
+.design-review header h2,.design-review .dr-kicker{padding-right:28px}
