@@ -618,11 +618,11 @@ export function messageFor(error: unknown): string {
 }
 
 /** Runs an action and surfaces a refusal in the UI instead of dropping it. */
-export async function act<T>(work: () => Promise<T>): Promise<T | undefined> {
+export async function act<T>(work: () => Promise<T>, onError = reportRefusal): Promise<T | undefined> {
   try {
     return await work();
   } catch (error) {
-    set({ error: messageFor(error) });
+    onError(messageFor(error));
     return undefined;
   }
 }
@@ -989,7 +989,7 @@ export const actions = {
   moveGroupToProject: async (groupId: string, projectId: string): Promise<boolean> => (await act(() => call(`/api/groups/${encodeURIComponent(groupId)}/project`, { method: 'POST', body: JSON.stringify({ projectId }) }).then(() => true))) ?? false,
   renameGroup: (id: string, name: string): Promise<unknown> => act(() => call(`/api/groups/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) })),
   deleteGroup: (id: string) => act(() => call(`/api/groups/${encodeURIComponent(id)}`, { method: 'DELETE' })),
-  createSession: (input: { prompt: string; agent: Agent; projectId: string | null; groupId: string | null; folderId?: string | null; model?: string; effort?: string; fast?: boolean; modelChosen?: boolean; permission?: PermissionLevel; base?: BaseChoice; rememberBase?: boolean; purpose?: 'setup'; machine?: string | null; startId?: string } & Partial<AttachmentRefs>) => act(() => call<{ id: string }>('/api/sessions', { method: 'POST', body: JSON.stringify(input) })),
+  createSession: (input: { prompt: string; agent: Agent; projectId: string | null; groupId: string | null; folderId?: string | null; model?: string; effort?: string; fast?: boolean; modelChosen?: boolean; permission?: PermissionLevel; base?: BaseChoice; rememberBase?: boolean; purpose?: 'setup'; machine?: string | null; startId?: string } & Partial<AttachmentRefs>, onError?: (reason: string) => void) => act(() => call<{ id: string }>('/api/sessions', { method: 'POST', body: JSON.stringify(input) }), onError),
   /** A start on another computer: its reason comes back to be shown on the page that waited for it, not in the error line. */
   startThere: async (input: { machine: string; prompt: string; agent: Agent; projectId: string | null; model?: string; permission: PermissionLevel; startId: string } & Partial<AttachmentRefs>): Promise<{ id: string } | { error: string }> => {
     try {

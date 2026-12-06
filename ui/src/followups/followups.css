@@ -51,7 +51,6 @@
 .kestrel .fu-origin { border-top: 1px solid var(--s-line); padding: 9px 16px; }
 .kestrel .fu-pinned :focus-visible:not(textarea) { outline: 2px solid var(--s-accent); outline-offset: 1px; }
 
-.kestrel .fu-prompt { width: 100%; min-height: 90px; box-sizing: border-box; padding: 10px; border: 1px solid var(--s-line); border-radius: 6px; background: var(--s-side); color: inherit; font: inherit; resize: vertical; }
 
 .kestrel .fu-preview { overflow: auto; }
 .kestrel .fu-more { margin-top: 6px; text-decoration: underline; }
@@ -133,3 +132,7 @@
   margin-top: 16px;
 }
 .kestrel .fu-edit-project { margin-block-start: var(--space-block); }
+
+.kestrel.fu-composer-dialog { width: min(820px, 95vw); }
+.kestrel.fu-composer-dialog .composer-wrap { max-width: none; margin: 0; padding: 0; }
+.fu-composer-dialog .pr-merge-body { padding-bottom: 18px; }

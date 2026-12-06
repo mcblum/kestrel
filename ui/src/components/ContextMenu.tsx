@@ -6,6 +6,7 @@
 // inside the window (usePopupPlacement): a submenu opens to the right of its menu, or to the left
 // when there is no room, level with its item and shifted up or down to stay inside.
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { ProjectChoices } from './ProjectChoices.tsx';
 import { Check, ChevronRight } from 'lucide-react';
 import { REVEAL_ID, type MenuItem } from '@kestrel/server/menu';
@@ -185,7 +186,11 @@ export function ContextMenuHost() {
   useEffect(() => {
     if (!menu) return;
     const close = () => contextMenu.close();
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (menu.returnFocus?.closest('dialog[open]')) e.preventDefault();
+      close();
+    };
     const outside = (e: Event) => !box.current?.contains(e.target as Node) && close();
     window.addEventListener('keydown', onKey);
     window.addEventListener('mousedown', outside);
@@ -200,9 +205,11 @@ export function ContextMenuHost() {
   }, [menu]);
 
   if (!menu) return null;
-  return (
+  const dialog = menu.returnFocus?.closest('dialog[open]');
+  const content = (
     <div ref={box} className="context-menu-host">
       <MenuList items={menu.items} menu={menu} side={placed} />
     </div>
   );
+  return dialog ? createPortal(content, dialog) : content;
 }

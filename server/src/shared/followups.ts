@@ -100,12 +100,25 @@ export function followupForMoment(rows: readonly FollowupRow[], moment: { sessio
   return rows.find(row => !row.followupArchived && row.sessionId === moment.sessionId && (row.turn === moment.ref.from || row.anchors?.includes(moment.ref.from))) ?? null;
 }
 
+type ItemSource = Pick<FollowupRow, 'title' | 'sessionTitle' | 'sessionId' | 'turn' | 'replyId'>;
+
+function sourceSession(row: ItemSource): string {
+  if (!row.sessionId) return '';
+  return `Source session: ${row.sessionTitle ? JSON.stringify(row.sessionTitle) + ' ' : ''}(${row.sessionId}). Source turn: ${row.turn}.${row.replyId ? ` Source reply: ${row.replyId}.` : ''}`;
+}
+
+/** The editable draft for either item action. Its provenance travels with the draft. */
+export function itemDraft(row: ItemSource & Pick<FollowupRow, 'items'>, index: number): string {
+  const item = row.items[index];
+  if (!item) return '';
+  const quote = item.text.split(/\r\n?|\n/).map(line => `> ${line}`).join('\n');
+  const provenance = [`Followup: ${JSON.stringify(row.title)}`, sourceSession(row)].filter(Boolean).join('\n');
+  return [quote, item.context, provenance].filter(Boolean).join('\n\n') + '\n\n';
+}
+
 /** The text of a new session started from one item (Start session), and of a question about it (Ask a question). */
 export function itemPrompt(kind: 'start' | 'ask', row: Pick<FollowupRow, 'title' | 'sessionTitle' | 'sessionId' | 'turn' | 'replyId' | 'items'>, index: number, typed: string): string {
   const item = row.items[index]!;
-  const source = row.sessionId
-    ? `Source session: ${row.sessionTitle ? JSON.stringify(row.sessionTitle) + ' ' : ''}(${row.sessionId}). Source turn: ${row.turn}.${row.replyId ? ` Source reply: ${row.replyId}.` : ''}`
-    : '';
   const parents = [];
   let depth = item.depth ?? 0;
   for (let i = index - 1; i >= 0 && depth > 0; i--) {
@@ -120,7 +133,7 @@ export function itemPrompt(kind: 'start' | 'ask', row: Pick<FollowupRow, 'title'
     `Checklist item: ${JSON.stringify(item.text)}`,
     ...parents.map(text => `Parent task: ${JSON.stringify(text)}`),
     item.context ? `Saved item context: ${JSON.stringify(item.context)}` : '',
-    source,
+    sourceSession(row),
   ].filter(Boolean).join('\n');
   return kind === 'start' ? `${typed.trim()}\n\n${context}` : `Question about a followup item:\n\n${typed.trim()}\n\n${context}`;
 }

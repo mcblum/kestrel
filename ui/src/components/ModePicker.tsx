@@ -47,7 +47,12 @@ export function ModePicker({ value, onChange, levels = ALL, agent, help, bypassR
     if (!open) return;
     const away = (e: MouseEvent) => !host.current?.contains(e.target as Node) && setOpen(false);
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') return setOpen(false);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setOpen(false);
+        button.current?.focus();
+        return;
+      }
       const mode = LISTED[Number(e.key) - 1];
       if (mode && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();

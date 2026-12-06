@@ -67,6 +67,10 @@ async function upload(key: string, draftId: string, f: DraftFile): Promise<void>
   const query = new URLSearchParams({ name: f.name, ...(f.path ? { path: f.path } : {}) });
   try {
     const saved = await sendBytes<Attachment>(`/api/attachments/drafts/${draftId}?${query}`, f.file, { 'Content-Type': f.file.type || 'application/octet-stream' });
+    if (!drafts.get(key)?.files.some(file => file.key === f.key)) {
+      void call(`/api/attachments/drafts/${draftId}/${saved.id}`, { method: 'DELETE' }).catch(() => undefined);
+      return;
+    }
     update(key, f.key, { status: 'ready', id: saved.id, kind: saved.kind, error: undefined });
   } catch (error) {
     update(key, f.key, { status: 'error', retryable: true, error: error instanceof Error ? error.message : String(error) });
@@ -119,6 +123,13 @@ export const draftFiles = {
     const at = rest.findIndex((f) => f.key === targetKey);
     if (at < 0) return;
     put(key, { ...draft, files: [...rest.slice(0, at + (after ? 1 : 0)), moving, ...rest.slice(at + (after ? 1 : 0))] });
+  },
+  /** Discard a closed composer's uploads and previews. */
+  discard(key: string): void {
+    const draft = drafts.get(key);
+    if (!draft) return;
+    for (const file of draft.files) draftFiles.remove(key, file.key);
+    draftFiles.sent(key);
   },
   /** The message was sent: the files now belong to the session. A new draft starts. */
   sent(key: string): void {

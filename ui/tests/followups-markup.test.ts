@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { itemDraft } from '@kestrel/server/followups';
 
 const source = (path: string): string => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
 
@@ -45,4 +46,33 @@ test('opening the orchestrator navigates directly while the worker check is a se
   const run = source('followups/RunFollowup.tsx');
   assert.match(run, /actionClick\(newTab => openSession\(existing, newTab\)\)/);
   assert.match(run, /onClick=\{\(\) => void run\(\)\}[\s\S]*Check worker computer/);
+});
+
+test('both item actions launch through the new session composer with Followup context', () => {
+  const dialog = source('followups/ItemDialog.tsx');
+  assert.match(dialog, /projectId,\s*folderId:[\s\S]*?permission: 'auto'/);
+  assert.match(dialog, /<NewSessionComposer controls=\{controls\} onChange=\{setControls\}/);
+  assert.match(dialog, /if \(!asking\) \{[\s\S]*?await registerItemLaunch/);
+  assert.match(dialog, /initialText=\{itemDraft\(row, action.item\)\}/);
+  assert.match(dialog, /if \(!asking && launchKey.current\) await linkItemLaunch/);
+  assert.match(source('components/NewSessionTab.tsx'), /actions.createSession\(\{ prompt, agent: controls.agent/);
+});
+
+test('the editable draft quotes every todo line and includes instructions and provenance once', () => {
+  const row = {
+    title: 'Release',
+    sessionTitle: 'Build',
+    sessionId: 'source',
+    turn: 'turn',
+    replyId: 'reply',
+    items: [{ text: 'Verify the **installer**\n\nCheck all platforms', context: 'Use a signed build.\nSave the output.', checked: false }],
+  };
+  assert.equal(itemDraft(row, 0), [
+    '> Verify the **installer**\n> \n> Check all platforms',
+    'Use a signed build.\nSave the output.',
+    'Followup: "Release"\nSource session: "Build" (source). Source turn: turn. Source reply: reply.',
+    '',
+  ].join('\n\n'));
+  assert.equal(itemDraft({ ...row, sessionId: null, items: [{ text: 'Verify', checked: false }] }, 0),
+    '> Verify\n\nFollowup: "Release"\n\n');
 });

@@ -63,6 +63,7 @@ interface Props {
   sessionId?: string;
   /** Offer the computer pill (a New session box); off where the choices are remembered (Settings), since a computer never is. */
   computers?: boolean;
+  showContext?: boolean;
   /** A running session on another computer of the account: that computer's id. */
   runsOn?: string;
   /** An imported claude.ai chat not carried on yet: its first message starts a new session, so its agent can be chosen. */
@@ -75,7 +76,7 @@ function modelsThere(status: ComputerStatus, agent: Agent, model: string): reado
   return provider ? modelOptionsOf(provider.models) : [{ id: model, label: model || 'Default' }];
 }
 
-export function ComposerControls({ value, mode, onChange, sessionId, computers = true, runsOn, choosesAgent = false }: Props) {
+export function ComposerControls({ value, mode, onChange, sessionId, computers = true, showContext = computers, runsOn, choosesAgent = false }: Props) {
   const projects = useApp((s) => s.workspace?.projects) ?? [];
   const caps = useCapabilities(value.agent);
   const fixed = mode === 'running';
@@ -166,7 +167,7 @@ export function ComposerControls({ value, mode, onChange, sessionId, computers =
           )}
         </span>
         {fixed && sessionId && <AutopilotControl sessionId={sessionId} />}
-        {(fixed || computers) && (
+        {(fixed || showContext) && (
           <ContextRing
             key={sessionId ?? value.agent}
             agent={value.agent}

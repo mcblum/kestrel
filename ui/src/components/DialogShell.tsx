@@ -12,16 +12,17 @@ export interface DialogShellProps {
   title: string;
   busy: boolean;
   danger?: boolean;
+  className?: string;
   closeLabel?: string;
   focusClose?: boolean;
   onShown?: (() => void) | undefined;
   dismissOnBackdrop?: boolean;
   onClose: () => void;
   children: ReactNode;
-  actions: ReactNode;
+  actions?: ReactNode;
 }
 
-export function DialogShell({ icon, eyebrow, title, busy, danger, dismissOnBackdrop, focusClose, onShown, closeLabel = 'Cancel', onClose, children, actions }: DialogShellProps) {
+export function DialogShell({ icon, eyebrow, title, busy, danger, className, dismissOnBackdrop, focusClose, onShown, closeLabel = 'Cancel', onClose, children, actions }: DialogShellProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -31,7 +32,7 @@ export function DialogShell({ icon, eyebrow, title, busy, danger, dismissOnBackd
     onShown?.();
   }, [onShown]);
   return createPortal(
-    <dialog ref={dialog} closedby={dismissOnBackdrop && !busy ? 'any' : undefined} className={`kestrel pr-merge-dialog${danger ? ' worktree-danger' : ''}`} aria-labelledby={titleId} onClick={(e) => e.stopPropagation()} onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }}>
+    <dialog ref={dialog} closedby={dismissOnBackdrop && !busy ? 'any' : undefined} className={`kestrel pr-merge-dialog${danger ? ' worktree-danger' : ''}${className ? ` ${className}` : ''}`} aria-labelledby={titleId} onClick={(e) => e.stopPropagation()} onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }}>
       <header className="pr-merge-header">
         <span className="pr-merge-emblem">{icon}</span>
         <div>
@@ -41,10 +42,10 @@ export function DialogShell({ icon, eyebrow, title, busy, danger, dismissOnBackd
         <button type="button" className="pr-merge-close" aria-label="Close dialog" disabled={busy} onClick={onClose}><X size={18} /></button>
       </header>
       <div className="pr-merge-body">{children}</div>
-      <footer className="pr-merge-actions">
+      {actions !== undefined && <footer className="pr-merge-actions">
         <button type="button" className="pr-merge-cancel" data-autofocus={focusClose || undefined} disabled={busy} onClick={onClose}>{closeLabel}</button>
         {actions}
-      </footer>
+      </footer>}
     </dialog>,
     document.body,
   );
