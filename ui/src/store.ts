@@ -8,6 +8,7 @@ import { mergeMessages } from '@kestrel/server/merge-messages';
 import { asPlanUsageView, type PlanUsageView } from '@kestrel/server/plan-usage';
 import type { SetupRuns } from '@kestrel/server/setup-sections';
 import type { ImportRun } from '@kestrel/server/import-runs';
+import type { CheckedFollowup } from '@kestrel/server/pr-workflow';
 import type { ValueRequestView } from '@kestrel/server/setup-values';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
@@ -890,7 +891,7 @@ function answerCard(id: string, requestId: string, answer: CardAnswer) {
   return submitCard(id, 'input', requestId, answer.optionId, () => call(`/api/sessions/${encodeURIComponent(id)}/answer`, { method: 'POST', body: JSON.stringify({ requestId, ...answer }) }));
 }
 
-function reportCompletion(id: string, result: { changed: string[]; unpinned?: string[] }, askFollowup = true, checkedFollowups: { id: string; launchKey: string }[] = []): void {
+function reportCompletion(id: string, result: { changed: string[]; unpinned?: string[] }, askFollowup = true, checkedFollowups: CheckedFollowup[] = []): void {
   const name = quoted(current().sessionsById.get(id)?.title, 'the session');
   const { changed } = result;
   // Unpinned by completing (Settings → Workflow → Completing a session): Undo pins them again.

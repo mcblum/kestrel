@@ -19,11 +19,11 @@ const endpoint = (sessionId: string | null, turn: string) => sessionId === null 
 
 /** Check or uncheck one item; the store's copy first, back as it was when the server refuses. */
 /** True when the server took the check; a refusal is reported and the item put back. */
-export async function checkItem(where: { sessionId: string | null; turn: string; id: string }, item: number, checked: boolean, items: Followup['items']): Promise<boolean> {
+export async function checkItem(where: { sessionId: string | null; turn: string; id: string }, item: number, checked: boolean, items: Followup['items'], expectSession?: string): Promise<boolean> {
   const before = held()?.rows.find((row) => row.id === where.id);
   changeRow(where.id, (row) => ({ ...row, items: row.items.map((entry, i) => i === item ? { ...entry, checked } : entry) }));
   try {
-    await call(endpoint(where.sessionId, where.turn), { method: 'PATCH', body: JSON.stringify({ item, checked, outline: items.map(entry => [entry.text, entry.depth ?? 0]) }) });
+    await call(endpoint(where.sessionId, where.turn), { method: 'PATCH', body: JSON.stringify({ item, checked, outline: items.map(entry => [entry.text, entry.depth ?? 0]), ...(expectSession ? { expectSession } : {}) }) });
     return true;
   } catch (error) {
     if (before) changeRow(where.id, row => ({ ...row, items: row.items.map((entry, i) =>

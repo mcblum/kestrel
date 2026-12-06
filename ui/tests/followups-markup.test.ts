@@ -38,7 +38,9 @@ test('the pinned followup is a column of the window grid beside every page, clos
 
 test('shared checklist rows show current linked session status and navigate outside the checkbox label', () => {
   const card = source('followups/FollowupCard.tsx');
-  assert.match(card, /s\.sessionsById\.get\(id\) \?\? s\.workspace\?\.archived\.sessions/);
+  // Only a session still in sight: an archived one cannot be opened, and its item may be started again.
+  assert.match(card, /useApp\(s => s\.sessionsById\.get\(id\)\)/);
+  assert.doesNotMatch(card, /archived\.sessions/);
   assert.match(card, /statusOf\(session\)/);
   assert.match(card, /actionClick\(newTab => openSession\(id, newTab\)\)/);
   assert.match(card, /<\/Label>[\s\S]+<ItemSession id=\{entry\.launchedSessionId\}/);

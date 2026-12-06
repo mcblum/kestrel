@@ -103,7 +103,7 @@ import { sharedGlabSignIn } from './pull-requests/glab.ts';
 import { pullRequestNumberOf } from './shared/session-documents.ts';
 import type { SessionView } from './model.ts';
 import { PRWorkflow } from './pull-requests/workflow.ts';
-import { PR_STEPS, readPRWorkflow, workflowSteps, type PRWorkflowChoices } from './shared/pr-workflow.ts';
+import { PR_STEPS, readPRWorkflow, workflowSteps, type CheckedFollowup, type PRWorkflowChoices } from './shared/pr-workflow.ts';
 import { workflowChoicesFrom } from './shared/completion-prefs.ts';
 import type { ReviewRequest } from './shared/review-requests.ts';
 import { moveKind } from './suggestions/move-kind.ts';
@@ -1323,7 +1323,7 @@ export class SessionRuntime implements McpSessions {
           const prefs = await this.completionPrefs.prefs();
           const changed = await this.workspace.setSessionComplete(id, true);
           const unpinned = prefs.unpinOnComplete ? await this.workspace.unpinSessions(changed) : [];
-          const checkedFollowups: { id: string; launchKey: string }[] = [];
+          const checkedFollowups: CheckedFollowup[] = [];
           if (changed.length && prefs.followupItem === 'always' && this.followups) {
             const completed = new Set(changed);
             for (const row of (await this.followups.view()).rows) {
@@ -1331,8 +1331,8 @@ export class SessionRuntime implements McpSessions {
               for (const [index, item] of row.items.entries()) {
                 if (item.checked || !item.launchedSessionId || !completed.has(item.launchedSessionId)) continue;
                 try {
-                  await this.followups.patch(row, { item: index, checked: true, outline: row.items.map(entry => [entry.text, entry.depth ?? 0]) }, this, this.workspace);
-                  if (item.launchKey) checkedFollowups.push({ id: row.id, launchKey: item.launchKey });
+                  await this.followups.patch(row, { item: index, checked: true, outline: row.items.map(entry => [entry.text, entry.depth ?? 0]), expectSession: item.launchedSessionId }, this, this.workspace);
+                  if (item.launchKey) checkedFollowups.push({ id: row.id, launchKey: item.launchKey, launchedSessionId: item.launchedSessionId });
                 } catch (error) {
                   this.notice(id, error instanceof Error ? error.message : String(error), 'warning');
                 }

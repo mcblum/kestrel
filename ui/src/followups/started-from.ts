@@ -12,7 +12,9 @@ export interface Pending {
 
 /** Where the item is in `row` now, or -1 when it is gone. */
 export function indexNow(row: FollowupRow, item: Pick<Pending, 'launchedSessionId' | 'launchKey'>): number {
-  return row.items.findIndex((entry) => item.launchKey ? entry.launchKey === item.launchKey : entry.launchedSessionId === item.launchedSessionId);
+  // Both: an item keeps its key when it is given to a new session (its old one archived), and the old session's
+  // completion must not find the new one's item.
+  return row.items.findIndex((entry) => entry.launchedSessionId === item.launchedSessionId && (!item.launchKey || entry.launchKey === item.launchKey));
 }
 
 /** The unchecked items these sessions were started from, in followups still listed. */

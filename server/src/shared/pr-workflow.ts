@@ -1,5 +1,11 @@
 export const PR_ORDERS = ['draft', 'review', 'skip'] as const;
 export type PROrder = typeof PR_ORDERS[number];
+/**
+ * A followup item the workflow checked off when its session completed, for Undo: the item by its key and the session it
+ * was checked for, so Undo never unchecks an item since given to a new session (its old one archived).
+ */
+export interface CheckedFollowup { id: string; launchKey: string; launchedSessionId: string }
+
 export interface PRWorkflowChoices {
   order: PROrder;
   ci: boolean;
@@ -42,7 +48,7 @@ export interface PRWorkflowProgress {
   number?: number;
   /** The branch the request merges into, for the card's branch line. */
   base?: string;
-  completion?: { changed: string[]; unpinned: string[]; askFollowup: boolean; checkedFollowups?: { id: string; launchKey: string }[] };
+  completion?: { changed: string[]; unpinned: string[]; askFollowup: boolean; checkedFollowups?: CheckedFollowup[] };
   status: 'working' | 'needs your input' | 'failed';
   line: string;
 }

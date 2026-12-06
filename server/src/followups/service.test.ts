@@ -15,7 +15,10 @@ function setup() {
   const saves = new Set<(saved: FollowupSaved) => void>();
   const deps = {
     settings,
-    workspace: { state: async () => state as unknown as WorkspaceState, onChange: (l: () => void) => { changes.add(l); return () => changes.delete(l); } },
+    // The account's view adds what other computers have: here one session archived on another computer.
+    workspace: { state: async () => state as unknown as WorkspaceState,
+      view: async () => ({ ...state, archived: { sessions: [...state.archived.sessions, session('s-elsewhere', 'Archived elsewhere')] } }) as unknown as WorkspaceState,
+      onChange: (l: () => void) => { changes.add(l); return () => changes.delete(l); } },
     runtime: { onFollowup: (l: (saved: FollowupSaved) => void) => { saves.add(l); return () => saves.delete(l); } },
   };
   const service = new FollowupsService(deps);
@@ -54,6 +57,46 @@ describe('FollowupsService', () => {
     expect(await again.saveManual(id, { followupArchived: true })).toMatchObject({ pinned: null });
     await expect(again.saveManual(null, { title: '', items: [] })).rejects.toThrow();
     expect((await again.view()).rows).toHaveLength(1);
+  });
+
+  it('lets an item whose session was archived be started again, and keeps the item of a live session', async () => {
+    const { service } = setup();
+    await followupsRoute(['api', 'followups'], 'POST', async () => merge, service);
+    const id = (await service.view()).rows[0]!.id;
+    const outline = merge.items.map(entry => [entry.text, 0]);
+    await service.saveManual(id, { item: 0, launchKey: 'k0', outline });
+    await service.saveManual(id, { item: 1, launchKey: 'k1', outline });
+    // s3 is archived: its item goes to the new session.
+    await service.saveManual(id, { launchKey: 'k0', launchedSessionId: 's3' });
+    await service.saveManual(id, { launchKey: 'k0', launchedSessionId: 's9' });
+    // s1 is live: the item stays with it.
+    await service.saveManual(id, { launchKey: 'k1', launchedSessionId: 's1' });
+    await expect(service.saveManual(id, { launchKey: 'k1', launchedSessionId: 's9' })).rejects.toThrow('already has an assigned session');
+    expect((await service.view()).rows[0]!.items.map(item => item.launchedSessionId)).toEqual(['s9', 's1']);
+  });
+
+  it('frees an item whose session was archived on another computer', async () => {
+    const { service } = setup();
+    await followupsRoute(['api', 'followups'], 'POST', async () => merge, service);
+    const id = (await service.view()).rows[0]!.id;
+    await service.saveManual(id, { item: 0, launchKey: 'k0', outline: merge.items.map(entry => [entry.text, 0]) });
+    await service.saveManual(id, { launchKey: 'k0', launchedSessionId: 's-elsewhere' });
+    await service.saveManual(id, { launchKey: 'k0', launchedSessionId: 's9' });
+    expect((await service.view()).rows[0]!.items[0]!.launchedSessionId).toBe('s9');
+  });
+
+  it('refuses a check made for the session an item no longer belongs to', async () => {
+    const { service } = setup();
+    await followupsRoute(['api', 'followups'], 'POST', async () => merge, service);
+    const id = (await service.view()).rows[0]!.id;
+    const outline = merge.items.map(entry => [entry.text, 0]);
+    await service.saveManual(id, { item: 0, launchKey: 'k0', outline });
+    await service.saveManual(id, { launchKey: 'k0', launchedSessionId: 's3' });
+    await service.saveManual(id, { launchKey: 'k0', launchedSessionId: 's9' });
+    // The archived session's completion (or its Undo) must not land on the new session's item.
+    await expect(service.saveManual(id, { item: 0, checked: true, outline, expectSession: 's3' })).rejects.toThrow('another session');
+    await service.saveManual(id, { item: 0, checked: true, outline, expectSession: 's9' });
+    expect((await service.view()).rows[0]!.items[0]!.checked).toBe(true);
   });
 
   it('keeps the chosen project across a restart and refuses an unavailable project', async () => {

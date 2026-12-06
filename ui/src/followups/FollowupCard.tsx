@@ -29,7 +29,8 @@ export function FollowupProgress({ followup, row }: { followup: Followup; row?: 
 }
 
 const ItemSession = memo(function ItemSession({ id }: { id: string }) {
-  const session = useApp(s => s.sessionsById.get(id) ?? s.workspace?.archived.sessions.find(entry => entry.id === id));
+  // Only a session still in sight: an archived one cannot be opened, and its item may be started again.
+  const session = useApp(s => s.sessionsById.get(id));
   if (!session) return null;
   const status = statusOf(session);
   return <button type="button" className="fu-item-session" data-tone={STATUS_DOT[status]}

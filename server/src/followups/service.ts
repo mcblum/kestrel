@@ -3,7 +3,7 @@ import { changeChecklist, readChecklist } from './edit.ts';
 // Bearings reads the compact followup projection persisted with each transcript.
 import type { Persistence } from '../persistence/types.ts';
 import type { WorkspaceState } from '../model.ts';
-import { followupsView, type FollowupRow, type FollowupsView } from '../shared/followups.ts';
+import { archivedIn, followupsView, type FollowupRow, type FollowupsView } from '../shared/followups.ts';
 import type { Followup } from '../model.ts';
 import type { FollowupRuns } from './runs.ts';
 import type { SessionRuntime } from '../runtime.ts';
@@ -26,7 +26,8 @@ export interface FollowupSaved {
 
 export interface FollowupsDeps {
   settings: Pick<Persistence, 'getSetting' | 'putSetting' | 'deleteSetting' | 'listFollowups' | 'transaction'>;
-  workspace: { state(): Promise<WorkspaceState>; onChange(listener: () => void): () => void };
+  /** `view()` is the account's: an archived session on another computer frees its item as one here does. */
+  workspace: { state(): Promise<WorkspaceState>; view(): Promise<WorkspaceState>; onChange(listener: () => void): () => void };
   runtime: { onFollowup(listener: (saved: FollowupSaved) => void): () => void };
 }
 
@@ -70,8 +71,10 @@ export class FollowupsService {
   saveManual(id: string | null, body: Record<string, unknown>, internal = false): Promise<FollowupsView> {
     return this.write(async () => {
       let projectId: string | null = null;
+      const state = await this.deps.workspace.state();
+      const isArchived = archivedIn(await this.deps.workspace.view());
       if (id === null && body.projectId != null) {
-        const { projects } = await this.deps.workspace.state();
+        const { projects } = state;
         const project = projects.find(p => p.id === body.projectId && !p.away);
         if (!project) throw new Refused('This project is no longer available.');
         projectId = project.id;
@@ -87,7 +90,7 @@ export class FollowupsService {
         } else {
           const row = rows.find(entry => entry.id === id);
           if (!row) throw new Refused('That followup is no longer listed.');
-          Object.assign(row, changeChecklist(row, body, internal));
+          Object.assign(row, changeChecklist(row, body, internal, isArchived));
         }
         await tx.putSetting(MANUAL_KEY, JSON.stringify(rows));
       });
@@ -104,10 +107,11 @@ export class FollowupsService {
     const state = await workspace.state();
     const session = [...state.sessions, ...state.archived.sessions].find(entry => entry.id === row.sessionId);
     if (!session) throw new Refused('The source session is unavailable.');
+    const isArchived = archivedIn(await workspace.view());
     await runtime.recordFor(session);
     const changed = await runtime.updateFollowup(session, row.turn, current => {
       if (!current) throw new Refused('The source followup is unavailable.');
-      return changeChecklist(current, body, true);
+      return changeChecklist(current, body, true, isArchived);
     });
     return { ...row, ...changed };
   }

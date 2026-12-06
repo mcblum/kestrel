@@ -6,6 +6,7 @@ import { ready } from '@kestrel/server/sourced';
 import { appStore, call, putResource } from '../store.ts';
 import { toasts } from '../toasts.ts';
 import { COMPLETION_PREFS_PATH, changeCompletionPrefs } from '../completionPrefs.ts';
+import type { CheckedFollowup } from '@kestrel/server/pr-workflow';
 import { checkItem } from './actions.ts';
 import { indexNow, itemsStartedFrom, type Pending } from './started-from.ts';
 
@@ -29,7 +30,7 @@ const setChecked = async (items: readonly Pending[], checked: boolean): Promise<
     const latest = appStore.get().followups?.rows.find((entry) => entry.id === item.row.id);
     const index = latest ? indexNow(latest, item) : -1;
     if (!latest || index < 0 || latest.items[index]!.checked === checked) continue;
-    if (await checkItem({ sessionId: latest.sessionId, turn: latest.turn, id: latest.id }, index, checked, latest.items)) done.push(item);
+    if (await checkItem({ sessionId: latest.sessionId, turn: latest.turn, id: latest.id }, index, checked, latest.items, item.launchedSessionId)) done.push(item);
   }
   return done;
 };
@@ -50,10 +51,11 @@ export async function offerFollowupItems(completed: readonly string[]): Promise<
   toasts.show(said, () => void setChecked(checked, false));
 }
 
-export async function undoWorkflowFollowups(items: readonly { id: string; launchKey: string }[]): Promise<void> {
-  for (const { id, launchKey } of items) {
+export async function undoWorkflowFollowups(items: readonly CheckedFollowup[]): Promise<void> {
+  for (const { id, launchKey, launchedSessionId } of items) {
     const row = appStore.get().followups?.rows.find(entry => entry.id === id);
-    const index = row?.items.findIndex(item => item.launchKey === launchKey && item.checked) ?? -1;
-    if (row && index >= 0) await checkItem(row, index, false, row.items);
+    // By key and session: an item given to a new session since keeps its key, and is not this Undo's to uncheck.
+    const index = row?.items.findIndex(item => item.launchKey === launchKey && item.launchedSessionId === launchedSessionId && item.checked) ?? -1;
+    if (row && index >= 0) await checkItem(row, index, false, row.items, launchedSessionId);
   }
 }

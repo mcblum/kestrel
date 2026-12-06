@@ -4,9 +4,9 @@ import { Editor } from './EditFollowup.tsx';
 // The pinned followup (design/bearings-followups/): a column at the right of the window, beside whatever page or
 // session is open, until × closes it, which unpins it. Not a panel that slides over the page: it takes its own column
 // of the window's grid (App.tsx), and its left edge drags to resize it like every side column. Each item has a ··· menu, from the keyboard too: Start session, Ask a question.
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, Ellipsis, Plus, X } from 'lucide-react';
-import type { FollowupRow } from '@kestrel/server/followups';
+import { archivedIn, itemSession, type FollowupRow } from '@kestrel/server/followups';
 import { NEW_FOLLOWUP, openNewFollowup, useApp } from '../store.ts';
 import { FOLLOWUP_WIDTH } from '@kestrel/server/sidebar';
 import { ResizeEdge } from '../components/ResizeEdge.tsx';
@@ -28,6 +28,9 @@ export const usePinnedFollowup = (): FollowupRow | null =>
 export function PinnedFollowup({ row, width, children }: { row: FollowupRow; width: number; children?: React.ReactNode }) {
   const editing = useApp(s => s.editingFollowup === row.id);
   const [action, setAction] = useState<ItemAction | null>(null);
+  // An item whose session was archived offers Start session again: an archived session cannot be opened as a tab.
+  const archived = useApp(s => s.workspace?.archived.sessions);
+  const isArchived = useMemo(() => archivedIn({ archived: { sessions: archived ?? [] } }), [archived]);
   return <aside className="fu-pinned" aria-label={row === blank ? "New Followup" : editing ? "Edit followup" : "Followup in the sidebar"}>
     {/* Like every side column: drag its left edge, double-click for the usual width, arrow keys when focused. */}
     <ResizeEdge width={width} limits={FOLLOWUP_WIDTH} onResize={tabActions.setFollowupWidth} label="Resize followup sidebar" />
@@ -39,7 +42,7 @@ export function PinnedFollowup({ row, width, children }: { row: FollowupRow; wid
       <FollowupProgress followup={row} row={row} />
       <FollowupItems followup={row} where={row} className="fu-items fu-pin-items"
         trailing={(item, text) => {
-          const assigned = row.items[item]?.launchedSessionId;
+          const assigned = itemSession(row.items[item], isArchived);
           return <ItemMenu text={text} assigned={assigned} onPick={(kind) => {
             if (assigned && kind === 'start') openSession(assigned);
             else setAction({ kind, item });

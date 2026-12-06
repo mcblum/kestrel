@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { parseFollowupItems } from '../shared/followups.ts';
+import { itemSession, parseFollowupItems } from '../shared/followups.ts';
 import type { Followup } from '../model.ts';
 import { BadRequest } from '../request-fields.ts';
 import { Refused } from '../refused.ts';
@@ -23,9 +23,14 @@ export function readChecklist(edit: unknown): Followup {
   }
 }
 
-/** During a run, a heading summarizes its direct children at every depth. */
-export function changeChecklist(current: Followup, change: Record<string, unknown>, internal = false): Followup {
-  const next = updateChecklist(current, change, internal);
+const NONE_ARCHIVED = (): boolean => false;
+
+/**
+ * During a run, a heading summarizes its direct children at every depth. `isArchived` says which sessions are archived:
+ * an item whose session was archived may be linked to a new one.
+ */
+export function changeChecklist(current: Followup, change: Record<string, unknown>, internal = false, isArchived: (id: string) => boolean = NONE_ARCHIVED): Followup {
+  const next = updateChecklist(current, change, internal, isArchived);
   if (!next.runSessionId) return next;
   const complete = new Map<number, boolean>();
   const items = [...next.items];
@@ -42,7 +47,7 @@ export function changeChecklist(current: Followup, change: Record<string, unknow
   return { ...next, items };
 }
 
-function updateChecklist(current: Followup, { item, checked, edit, original, outline, followupArchived, itemOrigins, launchKey, launchedSessionId, runSessionId, completion, undoCompletion }: Record<string, unknown>, internal = false): Followup {
+function updateChecklist(current: Followup, { item, checked, edit, original, outline, followupArchived, itemOrigins, launchKey, launchedSessionId, expectSession, runSessionId, completion, undoCompletion }: Record<string, unknown>, internal: boolean, isArchived: (id: string) => boolean): Followup {
   if (internal && typeof runSessionId === 'string') return { ...current, runSessionId,
     items: current.items.map(entry => ({ ...entry, launchKey: entry.launchKey ?? randomUUID() })) };
   if (internal && (completion || undoCompletion)) {
@@ -68,7 +73,8 @@ function updateChecklist(current: Followup, { item, checked, edit, original, out
     }
     const existing = current.items.find(entry => entry.launchKey === launchKey);
     if (!existing) throw new Refused('That item was removed.');
-    if (existing.launchedSessionId && existing.launchedSessionId !== launchedSessionId) throw new Refused('That item already has an assigned session.');
+    const holder = itemSession(existing, isArchived);
+    if (holder && holder !== launchedSessionId) throw new Refused('That item already has an assigned session.');
     return { ...current, items: current.items.map(entry => entry.launchKey === launchKey ? { ...entry, launchedSessionId } : entry) };
   }
   if (current.followupArchived) throw new Refused('Restore this followup before editing it.');
@@ -106,5 +112,10 @@ function updateChecklist(current: Followup, { item, checked, edit, original, out
     return { ...current, items: current.items.map((entry, i) => i === item ? { ...entry, launchKey } : entry) };
   }
   if (typeof checked !== 'boolean') throw new BadRequest('Expected a checked state.');
+  // A check made for the session an item was started from (completing it, or its Undo) applies only while that session
+  // still holds the item: once it was given to a new session, the old one's check must not land on the new one's.
+  if (expectSession !== undefined && current.items[item].launchedSessionId !== expectSession) {
+    throw new Refused('That item now belongs to another session.');
+  }
   return { ...current, items: current.items.map((entry, index) => index === item ? { ...entry, checked, ...(entry.agentCompletion && checked !== entry.checked ? { agentCompletion: { ...entry.agentCompletion, undone: true } } : {}) } : entry) };
 }
