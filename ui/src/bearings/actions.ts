@@ -66,6 +66,11 @@ export const bearingsActions = {
     shown((view) => withOn(view, on));
     return send('/on', json('PUT', { on, ...(on && backfill ? { backfill } : {}) }));
   },
+  /** Which computer of the account reads Bearings (docs/designs/bearings.md, section 4). */
+  setLead(id: string): Promise<boolean> {
+    shown(view => ({ ...view, status: { ...view.status, lead: view.status.lead && { ...view.status.lead, id }, leadNote: null } }));
+    return send('/settings', json('PATCH', { lead: id }));
+  },
   setSummaryModel(change: { customModel: BearingsModel } | { reading: string | null }): Promise<boolean> {
     shown(view => {
       const choice = 'customModel' in change ? { reading: null, customModel: change.customModel } : { reading: change.reading, customModel: undefined };

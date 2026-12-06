@@ -427,10 +427,10 @@ export class ConnectDispatcher {
     return updater.updateNow();
   }
 
-  /** A worker node's settings service (node-settings/service.ts); a computer that is not a node refuses. */
+  /** The target computer’s settings service (node-settings/service.ts). */
   private nodeSettings(): NodeSettingsOps {
     const settings = this.deps.runtime.nodeSettings;
-    if ((this.deps.kind ?? 'app') !== 'node' || !settings) throw new Refused(notANode(this.deps.here));
+    if (!settings) throw new Refused(notANode(this.deps.here));
     return settings;
   }
 

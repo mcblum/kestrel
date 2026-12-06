@@ -1,13 +1,13 @@
 // A worker node's settings service as the server makes it (start-server.ts), with what it reads from the rest: each
 // setting's own store, the status facts from what `kestrel node status` prints, the running turns from the quit check,
-// and whether systemd runs the node. Only a node has one.
+// and whether systemd runs the node. Desktops use the same service for the update switch.
 import { homedir } from 'node:os';
 import type { KestrelConnect } from '../connect/link/connect.ts';
 import { hostPlatform } from '../host.ts';
 import { hostFacts, hostProbe } from '../node-control/host-facts.ts';
 import { systemctl } from '../node-control/service.ts';
 import { nodeStatusInputs } from '../node-control/status-inputs.ts';
-import type { NodeUpdateStore } from '../node-update/store.ts';
+import { NodeUpdateStore } from '../node-update/store.ts';
 import type { NodeUpdater } from '../node-update/updater.ts';
 import type { ProjectMirror } from '../project-clone/mirror.ts';
 import type { NodeProjectPrefsStore } from '../project-clone/prefs.ts';
@@ -16,12 +16,14 @@ import type { SessionRuntime } from '../runtime.ts';
 import type { KestrelKind } from '../shared/host-kind.ts';
 import { nodeFactsOf } from '../shared/node-facts.ts';
 import { NODE_UNIT_NAME } from '../shared/node-service.ts';
+import type { SettingStore } from '../suggestions/prefs.ts';
 import { nodeStatusOf } from '../shared/node-status.ts';
 import type { Workspace } from '../workspace.ts';
 import { NodeSettings } from './service.ts';
 
 export interface NodeSettingsWiring {
   kind: KestrelKind;
+  settings: SettingStore;
   version: string;
   dataDir: string;
   workspace: Workspace;
@@ -37,9 +39,9 @@ export interface NodeSettingsWiring {
 
 const STARTING = 'Kestrel Connect is still starting on this node. Try again in a moment.';
 
-/** The service, or null on a desktop. */
-export function nodeSettings(w: NodeSettingsWiring): NodeSettings | null {
-  if (w.kind !== 'node') return null;
+/** The computer’s settings service. */
+export function nodeSettings(w: NodeSettingsWiring): NodeSettings {
+  const updateStore = w.update?.store ?? new NodeUpdateStore(w.settings);
   const probe = hostProbe(hostPlatform(), homedir(), w.dataDir);
   const connectNow = (): KestrelConnect => {
     const connect = w.connect();
@@ -55,9 +57,9 @@ export function nodeSettings(w: NodeSettingsWiring): NodeSettings | null {
     reviews: w.runtime.reviewPrefs,
     projects: w.projects,
     follow: {
-      current: async () => (await (w.update?.store.current() ?? Promise.resolve({ follow: true }))).follow,
+      current: async () => (await updateStore.current()).follow,
       set: async (on) => {
-        await w.update?.store.set({ follow: on });
+        await updateStore.set({ follow: on });
         void w.update?.updater.check();
       },
     },

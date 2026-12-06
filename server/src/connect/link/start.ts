@@ -38,6 +38,8 @@ import { HttpConnectService } from './service.ts';
 import { keyedFileVault, plainFileVault, readVaultKey } from './vault.ts';
 import { seenSource } from './seen-sync.ts';
 import { arrangementSource } from './arrangement-sync.ts';
+import { followupsSource } from './followups-sync.ts';
+import { bearingsAcrossSource } from './bearings-sync.ts';
 import { offersSource, offersWatch } from '../../remote-starts/offers.ts';
 import { heldSource } from './held.ts';
 import { fileQueueStore } from './held-queue.ts';
@@ -223,7 +225,7 @@ export async function startConnect(opts: { kind: KestrelKind; dataDir: string; s
   const connect: KestrelConnect = new KestrelConnect({ background: opts.workspace.background, projectIds: async () => {
     const state = await opts.workspace.state();
     return [...state.projects, ...state.archived.projects].map(({ id }) => id);
-  }, onProjectsChange: (listener) => opts.workspace.onChange(listener), kind: opts.kind, vault, identity, service, settings: opts.settings, computerName: computerName(), unavailable: opts.fake ? SAMPLE_DATA_REASON : connectCryptoProblem(), dispatch, here, held: { source: heldSource(opts.workspace, opts.runtime, lists), queue: fileQueueStore(join(opts.dataDir, HELD_QUEUE_FILE)) }, push: { source: pushSource(opts.workspace, opts.runtime, opts.reviewRequests ?? null, opts.tickets ?? null, opts.pullRequests ?? null) }, setup: setupDeps(opts.workspace, opts.runtime, opts.fake, opts.dataDir, opts.mcpServers ?? null), replica: opts.workspace.account, projects: opts.workspace.accountProjects, dataDir: opts.dataDir, seen: seenSource(opts.workspace), arrangement: arrangementSource(opts.workspace), offers: { source: offersSource(opts.runtime, opts.workspace, here, undefined, undefined, opts.kind, opts.version), store: opts.workspace.accountOffers, watch: offersWatch(opts.runtime, opts.workspace, opts.kind) } });
+  }, onProjectsChange: (listener) => opts.workspace.onChange(listener), kind: opts.kind, vault, identity, service, settings: opts.settings, computerName: computerName(), unavailable: opts.fake ? SAMPLE_DATA_REASON : connectCryptoProblem(), dispatch, here, held: { source: heldSource(opts.workspace, opts.runtime, lists), queue: fileQueueStore(join(opts.dataDir, HELD_QUEUE_FILE)) }, push: { source: pushSource(opts.workspace, opts.runtime, opts.reviewRequests ?? null, opts.tickets ?? null, opts.pullRequests ?? null) }, setup: setupDeps(opts.workspace, opts.runtime, opts.fake, opts.dataDir, opts.mcpServers ?? null), replica: opts.workspace.account, projects: opts.workspace.accountProjects, dataDir: opts.dataDir, seen: seenSource(opts.workspace), arrangement: arrangementSource(opts.workspace), followups: followupsSource(opts.workspace), bearings: bearingsAcrossSource(opts.workspace), offers: { source: offersSource(opts.runtime, opts.workspace, here, undefined, undefined, opts.kind, opts.version), store: opts.workspace.accountOffers, watch: offersWatch(opts.runtime, opts.workspace, opts.kind) } });
   await connect.start();
   return connect;
 }

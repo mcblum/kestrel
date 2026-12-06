@@ -62,7 +62,7 @@ export class FollowupRuns {
       if (!computer) throw new Refused('That computer can no longer take workers for this followup.');
       const folder = state.projects.find(project => project.id === row!.projectId)?.folders.find(entry => entry.id === source?.folderId)?.path;
       const runId = row.runSessionId ?? randomUUID();
-      const snapshot = await this.lists.patch(row, { runSessionId: runId }, this.runtime, this.workspace);
+      const snapshot = await this.lists.patch(row, { runSessionId: runId });
       run = { id: runId, machine: computer.id, snapshot, folder, agent: computer.agent };
       await this.db.putSetting('followup.run.session.' + run.id, JSON.stringify(run));
     }
@@ -138,7 +138,7 @@ export class FollowupRuns {
   async link(runId: string, worker: string, key: string) {
     const run = await this.runById(runId);
     if (!run) throw new Refused('The followup run is unavailable.');
-    await this.lists.patch(run.snapshot, { launchKey: key, launchedSessionId: worker }, this.runtime, this.workspace);
+    await this.lists.patch(run.snapshot, { launchKey: key, launchedSessionId: worker });
   }
 
   async complete(runId: string, worker: string, title: string, machine: string | null) {
@@ -158,13 +158,13 @@ export class FollowupRuns {
     if (!row || !item?.launchKey || await this.db.getSetting('followup.run.item.' + item.launchKey) !== worker) {
       throw new Refused('This session has no assigned item in the followup.');
     }
-    await this.lists.patch(row, { completion: { key: item.launchKey, worker, title } }, this.runtime, this.workspace);
+    await this.lists.patch(row, { completion: { key: item.launchKey, worker, title } });
   }
 
   async undo(rowId: string, token: unknown) {
     const row = (await this.lists.view()).rows.find(entry => entry.id === rowId);
     if (!row) throw new Refused('The followup is unavailable.');
-    await this.lists.patch(row, { undoCompletion: token }, this.runtime, this.workspace);
+    await this.lists.patch(row, { undoCompletion: token });
   }
 }
 

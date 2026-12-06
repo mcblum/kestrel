@@ -95,7 +95,7 @@ const childThere = async (mini: Desk, id: string) => (await mini.workspace.state
 
 it('chooses a remote followup worker and accepts explicit completion before that worker finishes', async () => {
   const w = await world();
-  const lists = new FollowupsService({ settings: w.laptop.persistence, workspace: w.laptop.workspace, runtime: w.laptop.runtime });
+  const lists = new FollowupsService({ book: w.laptop.workspace.followups, workspace: w.laptop.workspace, runtime: w.laptop.runtime });
   lists.runs = w.laptop.runtime.followupRuns = new FollowupRuns(w.laptop.persistence, w.laptop.workspace, w.laptop.runtime, lists);
   const window = await laptopWindow(w.laptop, true, { followups: lists });
   const source = await w.laptop.runtime.start({ agent: 'claude', projectId: w.shopHere.id, prompt: 'Plan verification' });

@@ -369,7 +369,6 @@ export function SessionWorkspace({ id }: { id: string }) {
                 />
                 <Lineage sessionId={id} messages={detail.messages} />
                 {anchorAt === -1 && agentCard}
-                <PRWorkflowCards sessionId={id} where="flow" />
                 {sentShown && <SentThereMessage sent={sentShown} />}
               </>
             )}
@@ -399,7 +398,7 @@ export function SessionWorkspace({ id }: { id: string }) {
             onStop={() => void actions.stop(id)}
             onSend={send}
             pin={<SessionPin sessionId={id} />}
-            above={<><PRWorkflowCards sessionId={id} where="dock" /><ComposerFoot sessionId={id} messages={detail?.messages} queue={queue} running={session.state === 'running'} waiting={waiting} onEdit={editQueued} onOpenCommand={panes.showCommand} /></>}
+            above={<><PRWorkflowCards sessionId={id} /><ComposerFoot sessionId={id} messages={detail?.messages} queue={queue} running={session.state === 'running'} waiting={waiting} onEdit={editQueued} onOpenCommand={panes.showCommand} /></>}
             controls={
               <>
                 {machine && !settings ? (

@@ -38,7 +38,7 @@ const scenarios = [
 
 const statusNames: Record<string, string> = {
   'Daily limit': 'Paused at the daily limit', 'Plan limit': 'Held back by the plan',
-  'Other lead': 'Read on another computer', 'Lead away': 'That computer is away',
+  'Other lead': 'Another computer creates them', 'Lead away': 'That computer is away',
   'No lead': 'No computer chosen', 'Agent unavailable': 'No agent can read',
 };
 

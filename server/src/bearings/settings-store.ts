@@ -1,25 +1,20 @@
-// Where Bearings' settings are kept, behind one small interface. Stage 1 keeps them in their own record through
-// the persistence facade; stage 5 moves them onto the arrangement's `b|set|<name>` fields (docs/designs/bearings.md,
-// section 16), and only this file changes.
-import type { Persistence } from '../persistence/types.ts';
-import { sanitizeBearingsSettings, type BearingsSettings } from '../shared/bearings-settings.ts';
+// Where Bearings' settings are kept, behind one small interface: the account's book (bearings/book.ts,
+// shared/account-bearings.ts), so they are the same on every computer (docs/designs/bearings.md, section 5).
+import { bookWithSettings } from '../shared/account-bearings.ts';
+import type { BearingsSettings } from '../shared/bearings-settings.ts';
+import type { BearingsBook } from './book.ts';
 
 export interface BearingsSettingsStore {
   read(): Promise<BearingsSettings>;
   write(next: BearingsSettings): Promise<void>;
 }
 
-export function storedBearingsSettings(db: Pick<Persistence, 'getBearingsSettings' | 'putBearingsSettings'>): BearingsSettingsStore {
+export function storedBearingsSettings(book: BearingsBook): BearingsSettingsStore {
   return {
-    async read() {
-      const raw = await db.getBearingsSettings();
-      if (raw === null) return sanitizeBearingsSettings(null);
-      try {
-        return sanitizeBearingsSettings(JSON.parse(raw));
-      } catch {
-        return sanitizeBearingsSettings(null);
-      }
+    read: () => book.settings(),
+    async write(next) {
+      await book.ready();
+      await book.change((fields, now) => ({ book: bookWithSettings(fields, next, now), answer: undefined }));
     },
-    write: (next) => db.putBearingsSettings(JSON.stringify(next)),
   };
 }

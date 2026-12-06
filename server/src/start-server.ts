@@ -365,7 +365,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   runtime.useNodeUpdate(updates?.updater ?? null);
   // A worker node's settings another computer may change, and its Restart (worker-nodes.md section 10): made before
   // Kestrel Connect, whose offers record publishes them and whose dispatcher carries out `node.settings.set`.
-  const settingsOfNode = nodeSettings({ kind, version, dataDir, workspace, runtime, name: () => connectNow?.view().computerName || here, connect: () => connectNow, projects: nodePrefs, update: updates ? { store: updates.store, updater: updates.updater } : null, mirror });
+  const settingsOfNode = nodeSettings({ kind, settings: db, version, dataDir, workspace, runtime, name: () => connectNow?.view().computerName || here, connect: () => connectNow, projects: nodePrefs, update: updates ? { store: updates.store, updater: updates.updater } : null, mirror });
   runtime.useNodeSettings(settingsOfNode);
   const connect = await startConnect({ kind, dataDir, settings: db, fake, workspace, runtime, reviewRequests, tickets, ticketsApi, pullRequests: details.store, mcpServers, vaultKey, sessionRoute: sessionPage.route, clones, version });
   connectNow = connect;
@@ -381,13 +381,11 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   const unfollowUpdates = updates?.follow(connect) ?? (() => undefined);
   // A node renamed from another device's Devices list takes the service's name: its page's record says it too.
   let nodeName = connect.view().computerName;
-  const unfollowName = settingsOfNode
-    ? connect.onChange((view) => {
-        if (view.computerName === nodeName) return;
-        nodeName = view.computerName;
-        settingsOfNode.changedElsewhere();
-      })
-    : () => undefined;
+  const unfollowName = connect.onChange((view) => {
+    if (view.computerName === nodeName) return;
+    nodeName = view.computerName;
+    settingsOfNode.changedElsewhere();
+  });
   // The agent's set-up tools read and run the same checklist as the page (onboarding.md 18.14).
   runtime.useSetupSteps(connect.steps);
   // Work delegated to the account's other computers, and their children's reports back (delegate-elsewhere/).
@@ -406,7 +404,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   // Bearings on this computer (bearings/): read after a turn ends, never on a timer that looks for work.
   const bearings = startBearings({ db, workspace, runtime, connect, dataDir, noAsks: fake || scripted });
   // The followups of every session (followups/): listed for Bearings and the pinned followup.
-  const followups = runtime.followups = new FollowupsService({ settings: db, workspace, runtime });
+  const followups = runtime.followups = new FollowupsService({ book: workspace.followups, workspace, runtime });
   followups.runs = runtime.followupRuns = new FollowupRuns(db, workspace, runtime, followups);
   if (seeded && prWorkflowDemo) await seedPRWorkflowFollowups(followups);
   const app = createKestrelServer(workspace, { token, allowedOrigins: uiOrigins, port }, runtime, { details: { sources: details, sample: fake }, writers: titles, sessionRoutes: sessionPage, reviewRequests, tickets: ticketsApi, crashReporting, connect, bearings, followups, ...(whatsNew ? { whatsNew } : {}), ...(startComputers ? { startComputers } : {}) });
@@ -503,7 +501,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
         ['updates', async () => unfollowUpdates()],
         ['node settings', async () => {
           unfollowName();
-          settingsOfNode?.close();
+          settingsOfNode.close();
         }],
         ['delegate-elsewhere', () => unwireElsewhere()],
         ['bearings', async () => bearings.close()],

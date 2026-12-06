@@ -27,6 +27,7 @@ export interface OffersSettings {
   projects: readonly Project[];
   /** A worker node's settings and status facts for its page on other screens (node-settings/service.ts); absent elsewhere. */
   node?: NodePublished | null;
+  desktopUpdate?: RemoteStartChoices['desktopUpdate'];
 }
 
 /** Where the offers are read from, so a test can stand in for the runtime. */
@@ -82,8 +83,8 @@ export function offersSource(runtime: SessionRuntime, workspace: Workspace, here
     ...(version ? { version } : {}),
     update: () => runtime.nodeUpdate?.note() ?? null,
     async settings() {
-      const [{ allowed }, { presets }, uiState, state, node] = await Promise.all([runtime.remoteStarts.prefs(), runtime.whoDoesWhat.current(), workspace.getUiState(), kind === 'node' ? workspace.view() : workspace.state(), nodePublished(runtime)]);
-      return { allowed, presets, uiState, projects: state.projects, ...(node ? { node } : {}) };
+      const [{ allowed }, { presets }, uiState, state, node, desktopUpdate] = await Promise.all([runtime.remoteStarts.prefs(), runtime.whoDoesWhat.current(), workspace.getUiState(), kind === 'node' ? workspace.view() : workspace.state(), kind === 'node' ? nodePublished(runtime) : null, runtime.nodeSettings?.desktopUpdate()]);
+      return { allowed, presets, uiState, projects: state.projects, ...(desktopUpdate ? { desktopUpdate } : {}), ...(node ? { node } : {}) };
     },
     agents: () => agentModels(runtime),
   };
@@ -164,7 +165,7 @@ export function offersOf(source: Pick<OffersSource, 'here' | 'home' | 'user' | '
   const update = source.update?.() ?? null;
   // A worker node's settings and status facts, for its page on other screens (worker-nodes.md section 10).
   const node = source.kind === 'node' && settings.node ? { node: settings.node } : {};
-  return cleanOffers({ ...offers, ...(source.version ? { version: source.version } : {}), ...(update ? { update } : {}), ...node }, { home: source.home, user: source.user });
+  return cleanOffers({ ...offers, ...(source.version ? { version: source.version } : {}), ...(update ? { update } : {}), ...node, ...(settings.desktopUpdate ? { desktopUpdate: settings.desktopUpdate } : {}) }, { home: source.home, user: source.user });
 }
 
 /** Read now, agents and all. */

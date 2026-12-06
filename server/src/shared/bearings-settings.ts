@@ -37,12 +37,18 @@ export interface BearingsSettings {
   /** Placing and summarising (stages 2 and 3): Automatic (null) or a preset id. */
   placing: string | null;
   limits: BearingsLimits;
+  /**
+   * The lead (docs/designs/bearings.md, section 4): the computer of the account that does all of Bearings' asking, by its
+   * device id. Set to the computer Bearings is switched on from, until the user picks another; null with no account,
+   * when this computer is the lead.
+   */
+  lead: string | null;
 }
 
 /** Why Codex answers no Bearings ask: the same words in Settings → Bearings and in its refusal (agents/side-ask.ts). */
 export const CODEX_LEFT_OUT = 'Codex is left out: it cannot answer without access to files.';
 
-export const DEFAULT_BEARINGS_SETTINGS: BearingsSettings = { on: false, since: null, onAt: null, includeImported: false, reading: null, placing: null, limits: DEFAULT_BEARINGS_LIMITS };
+export const DEFAULT_BEARINGS_SETTINGS: BearingsSettings = { on: false, since: null, onAt: null, includeImported: false, reading: null, placing: null, limits: DEFAULT_BEARINGS_LIMITS, lead: null };
 
 /** How far back "Read earlier sessions" may go. */
 export const BACKFILL_CHOICES = ['7', '30', '90', 'all'] as const;
@@ -69,5 +75,6 @@ export function sanitizeBearingsSettings(raw: unknown): BearingsSettings {
     reading: id(v.reading),
     placing: id(v.placing),
     limits: sanitizeBearingsLimits(v.limits),
+    lead: id(v.lead),
   };
 }

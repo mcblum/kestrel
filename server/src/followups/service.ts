@@ -1,21 +1,18 @@
+// The followups of the whole account (Matt, 2026-12-06: "There's just always one set of things."; design doc,
+// "Followups are the account's"). Every followup, whichever computer's session offered it or wherever it was written,
+// lives in one book (book.ts, shared/account-followups.ts), which followups-sync.ts shares with the account's other
+// computers; every view reads it and every change (a check, an edit, an archive, a run's assignment, the pin) writes it.
+// A checklist a reply offers is first saved on its turn (runtime `updateFollowup`) and taken into the book from there.
 import { randomUUID } from 'node:crypto';
 import { changeChecklist, readChecklist } from './edit.ts';
-// Bearings reads the compact followup projection persisted with each transcript.
-import type { Persistence } from '../persistence/types.ts';
+import type { FollowupBook } from './book.ts';
 import type { WorkspaceState } from '../model.ts';
-import { archivedIn, followupsView, type FollowupRow, type FollowupsView } from '../shared/followups.ts';
+import { stampSet } from '../shared/arrangement.ts';
+import { bookWithChange, bookWithNew, followupOf, followupsOf, PIN_FIELD, pinnedOf, withKeys } from '../shared/account-followups.ts';
+import { archivedIn, followupsView, type FollowupEntry, type FollowupRow, type FollowupsView } from '../shared/followups.ts';
 import type { Followup } from '../model.ts';
 import type { FollowupRuns } from './runs.ts';
-import type { SessionRuntime } from '../runtime.ts';
-import type { Workspace } from '../workspace.ts';
 import { Refused } from '../refused.ts';
-
-const PINNED_KEY = 'followups.pinned';
-
-const MANUAL_KEY = 'followups.manual';
-async function manualRows(db: Pick<Persistence, 'getSetting'>): Promise<FollowupRow[]> {
-  return JSON.parse(await db.getSetting(MANUAL_KEY) ?? '[]');
-}
 
 export interface FollowupSaved {
   sessionId: string;
@@ -25,33 +22,49 @@ export interface FollowupSaved {
 }
 
 export interface FollowupsDeps {
-  settings: Pick<Persistence, 'getSetting' | 'putSetting' | 'deleteSetting' | 'listFollowups' | 'transaction'>;
-  /** `view()` is the account's: an archived session on another computer frees its item as one here does. */
-  workspace: { state(): Promise<WorkspaceState>; view(): Promise<WorkspaceState>; onChange(listener: () => void): () => void };
+  book: FollowupBook;
+  /** What a window draws: this computer's sessions and the account's other computers' (`Workspace.view`). */
+  workspace: { view(): Promise<WorkspaceState>; onChange(listener: () => void): () => void };
   runtime: { onFollowup(listener: (saved: FollowupSaved) => void): () => void };
+}
+
+const mint = (): string => randomUUID();
+
+/** The book's followups as every view draws them. Pure. */
+export function viewOfBook(book: Parameters<typeof followupsOf>[0], state: Pick<WorkspaceState, 'sessions' | 'archived'>): FollowupsView {
+  const entries: FollowupEntry[] = [];
+  const manual: FollowupRow[] = [];
+  for (const { id, head, followup } of followupsOf(book)) {
+    if (head.session !== null) {
+      entries.push({ ...followup, sessionId: head.session, turn: head.turn, replyId: head.replyId, at: head.at, ...(head.anchors ? { anchors: head.anchors } : {}) });
+      continue;
+    }
+    manual.push({ ...followup, id, turn: head.turn, at: head.at, sessionId: null, sessionTitle: '', projectId: head.project, archived: false, replyId: null });
+  }
+  return followupsView(entries, state.sessions, state.archived.sessions, pinnedOf(book), manual);
 }
 
 export class FollowupsService {
   runs?: FollowupRuns;
-  private chain: Promise<unknown> = Promise.resolve();
   private json: Promise<string> | null = null;
   private lastPushed: string | null = null;
   private pushQueued = false;
   private readonly listeners = new Set<(json: string) => void>();
   private readonly unsubscribe: (() => void)[];
+
   constructor(private readonly deps: FollowupsDeps) {
     this.unsubscribe = [
+      // A checklist saved on a turn: the next view takes it into the book (`taken`).
       deps.runtime.onFollowup(() => this.changed()),
-      // A session renamed, filed, archived or deleted changes what a row says.
+      deps.book.onChange(() => this.changed()),
+      // A session renamed, filed, archived or deleted, here or on another computer, changes what a row says.
       deps.workspace.onChange(() => this.changed()),
     ];
   }
 
-  /** One write at a time, so two saves never lose each other. */
-  private write<T>(run: () => Promise<T>): Promise<T> {
-    const done = this.chain.then(run);
-    this.chain = done.catch(() => undefined);
-    return done;
+  /** The transcripts' checklists the book does not hold yet, taken in; as the view used to read them, once per build. */
+  private async taken(): Promise<void> {
+    await this.deps.book.takeTranscripts().catch((error: unknown) => console.error('[kestrel] could not read the followups saved on transcripts', error instanceof Error ? error.message : error));
   }
 
   async view(): Promise<FollowupsView> {
@@ -60,71 +73,65 @@ export class FollowupsService {
 
   viewJson(): Promise<string> {
     this.json ??= (async () => {
-      const [entries, state, pinned, manual] = await Promise.all([this.deps.settings.listFollowups(), this.deps.workspace.state(), this.deps.settings.getSetting(PINNED_KEY), manualRows(this.deps.settings)]);
-      return JSON.stringify(followupsView(entries, state.sessions, state.archived.sessions, pinned, manual));
+      await this.taken();
+      const [book, state] = await Promise.all([this.deps.book.book(), this.deps.workspace.view()]);
+      return JSON.stringify(viewOfBook(book, state));
     })();
     const built = this.json;
     built.catch(() => { if (this.json === built) this.json = null; });
     return built;
   }
 
-  saveManual(id: string | null, body: Record<string, unknown>, internal = false): Promise<FollowupsView> {
-    return this.write(async () => {
-      let projectId: string | null = null;
-      const state = await this.deps.workspace.state();
+  /** A followup written by hand: made (`id` null), pinned as it is made, or changed. */
+  async saveManual(id: string | null, body: Record<string, unknown>, internal = false): Promise<FollowupsView> {
+    await this.taken();
+    if (id !== null) {
+      // The account's view: an archived session on another computer frees its item as one here does.
       const isArchived = archivedIn(await this.deps.workspace.view());
-      if (id === null && body.projectId != null) {
-        const { projects } = state;
-        const project = projects.find(p => p.id === body.projectId && !p.away);
-        if (!project) throw new Refused('This project is no longer available.');
-        projectId = project.id;
-      }
-      await this.deps.settings.transaction(async tx => {
-        const rows = await manualRows(tx);
-        if (id === null) {
-          const checklist = readChecklist(body);
-          const key = randomUUID();
-          rows.push({ ...checklist, id: key, turn: key, at: Date.now(), sessionId: null, sessionTitle: '',
-            projectId, archived: false, replyId: null });
-          await tx.putSetting(PINNED_KEY, key);
-        } else {
-          const row = rows.find(entry => entry.id === id);
-          if (!row) throw new Refused('That followup is no longer listed.');
-          Object.assign(row, changeChecklist(row, body, internal, isArchived));
-        }
-        await tx.putSetting(MANUAL_KEY, JSON.stringify(rows));
+      await this.deps.book.change((book, now) => {
+        const current = followupOf(book, id);
+        if (!current || current.head.session !== null) throw new Refused('That followup is no longer listed.');
+        return { book: bookWithChange(book, id, current.followup, withKeys(changeChecklist(current.followup, body, internal, isArchived), mint), now), answer: undefined };
       });
-      this.changed();
       return this.view();
-    });
+    }
+    let projectId: string | null = null;
+    if (body.projectId != null) {
+      const { projects } = await this.deps.workspace.view();
+      const project = projects.find(p => p.id === body.projectId && !p.away);
+      if (!project) throw new Refused('This project is no longer available.');
+      projectId = project.id;
+    }
+    const checklist = withKeys(readChecklist(body), mint);
+    const key = randomUUID();
+    await this.deps.book.change((book, now) => ({
+      book: stampSet(bookWithNew(book, key, { session: null, turn: key, project: projectId, replyId: null, at: now }, checklist, now), { [PIN_FIELD]: key }, now),
+      answer: undefined,
+    }));
+    return this.view();
   }
 
-  async patch(row: FollowupRow, body: Record<string, unknown>, runtime: SessionRuntime, workspace: Workspace): Promise<FollowupRow> {
-    if (!row.sessionId) {
-      const view = await this.saveManual(row.id, body, true);
-      return view.rows.find(entry => entry.id === row.id)!;
-    }
-    const state = await workspace.state();
-    const session = [...state.sessions, ...state.archived.sessions].find(entry => entry.id === row.sessionId);
-    if (!session) throw new Refused('The source session is unavailable.');
-    const isArchived = archivedIn(await workspace.view());
-    await runtime.recordFor(session);
-    const changed = await runtime.updateFollowup(session, row.turn, current => {
+  /** The one write of a change to a followup: a check, an edit, an archive, a run's assignment or completion. */
+  async patch(row: Pick<FollowupRow, 'id'> & Partial<FollowupRow>, body: Record<string, unknown>, internal = true): Promise<FollowupRow> {
+    await this.taken();
+    const isArchived = archivedIn(await this.deps.workspace.view());
+    const changed = await this.deps.book.change((book, now) => {
+      const current = followupOf(book, row.id);
       if (!current) throw new Refused('The source followup is unavailable.');
-      return changeChecklist(current, body, true, isArchived);
+      const next = withKeys(changeChecklist(current.followup, body, internal, isArchived), mint);
+      return { book: bookWithChange(book, row.id, current.followup, next, now), answer: next };
     });
-    return { ...row, ...changed };
+    const latest = (await this.view()).rows.find((entry) => entry.id === row.id);
+    if (latest) return latest;
+    // Its session is gone from the view since: what was saved, on the row as it was.
+    return { ...(row as FollowupRow), ...changed };
   }
 
   /** Pin one followup (the one shown beside every page), or none. */
-  setPinned(id: string | null): Promise<FollowupsView> {
-    return this.write(async () => {
-      if (id !== null && !(await this.view()).rows.some((row) => row.id === id && !row.followupArchived)) throw new Refused('That followup is no longer listed.');
-      if (id === null) await this.deps.settings.deleteSetting(PINNED_KEY);
-      else await this.deps.settings.putSetting(PINNED_KEY, id);
-      this.changed();
-      return this.view();
-    });
+  async setPinned(id: string | null): Promise<FollowupsView> {
+    if (id !== null && !(await this.view()).rows.some((row) => row.id === id && !row.followupArchived)) throw new Refused('That followup is no longer listed.');
+    await this.deps.book.set({ [PIN_FIELD]: id });
+    return this.view();
   }
 
   /** Told the view, whole, whenever it changes. */

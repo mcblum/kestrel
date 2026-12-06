@@ -16,30 +16,18 @@ import { SettingSection } from '../components/SettingHelp.tsx';
 import { useDraft } from '../unsaved.ts';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';
 import { bearingsActions, useBackfillCount, useBearings } from './actions.ts';
-import { BACKFILL_LABELS, backfillConfirmText, backfillOffer, bearingsPresets, limitsToSave, momentTime, passedOverText, SHOWN_LIMITS, shownLimitProblem, SPEND_PERIODS, spendRows, statusLineOf, waitingText } from './liveView.ts';
+import { BACKFILL_LABELS, backfillConfirmText, bearingsPresets, limitsToSave, momentTime, passedOverText, SHOWN_LIMITS, shownLimitProblem, SPEND_PERIODS, spendRows, statusLineOf, waitingText } from './liveView.ts';
 import { takeAskedPart } from './settingsLink.ts';
 import './bearings.css';
 
 const SampleSettings = import.meta.env.DEV ? lazy(() => import('./SampleSettings.tsx')) : null;
 
 function Switch({ on }: { on: boolean }) {
-  const count = useBackfillCount(on ? null : '7');
-  const [also, setAlso] = useState(true);
-  const offer = backfillOffer(count);
   return (
-    <>
-      <label className="tag-rule-switch">
-        <input type="checkbox" role="switch" checked={on} onChange={(e) => void bearingsActions.setOn(e.target.checked, e.target.checked && offer.enabled && also ? { days: '7' } : undefined)} />
-        Turn on Bearings
-      </label>
-      {!on && (
-        <label className="tag-rule-switch">
-          <input type="checkbox" checked={offer.enabled && also} disabled={!offer.enabled} onChange={(e) => setAlso(e.target.checked)} />
-          {offer.text}
-        </label>
-      )}
-      {!on && offer.reason && <p className="br-line">{offer.reason}</p>}
-    </>
+    <label className="tag-rule-switch">
+      <input type="checkbox" role="switch" checked={on} onChange={(e) => void bearingsActions.setOn(e.target.checked)} />
+      Turn on Bearings
+    </label>
   );
 }
 
@@ -90,6 +78,25 @@ function SummaryModel({ status }: { status: BearingsStatus }) {
     {preset && <p className="br-line">{[AGENT_LABEL[preset.agent], preset.model || 'Default model', preset.effort && effortLabel(preset.effort)].filter(Boolean).join(' · ')}</p>}
     {(status.reader.agent ? status.reader.note : status.reader.reason) && <p className="br-line">{status.reader.agent ? status.reader.note : status.reader.reason}</p>}
   </>;
+}
+
+/** Which computer creates the bearings: a select under the switch, always; with one computer, that one. */
+function ComputerChoice({ status }: { status: BearingsStatus }) {
+  const computers = status.computers ?? [];
+  const [saving, setSaving] = useState(false);
+  const value = status.lead?.id ?? computers.find(c => c.here)?.id ?? '';
+  return (
+    <>
+      <SettingRow label="Processing computer" htmlFor="br-lead" help={<p className="settings-help">Only one computer processes Bearings for all your computers, so if you can, choose one that is always on.</p>}>
+        <select id="br-lead" className="form-control" disabled={saving || computers.length < 2} value={value} onChange={e => {
+          setSaving(true);
+          void bearingsActions.setLead(e.target.value).finally(() => setSaving(false));
+        }}>
+          {computers.map(c => <option key={c.id} value={c.id} disabled={Boolean(c.cannot)}>{c.cannot ? `${c.name}: ${c.cannot}` : c.name}</option>)}
+        </select>
+      </SettingRow>
+    </>
+  );
 }
 
 type LimitDraft = Partial<Record<BearingsLimitKey, string>>;
@@ -279,8 +286,11 @@ export function BearingsSettings() {
       ) : (
         <>
           <SettingSection title="Reading conversations" help={<p className="settings-help">Bearings uses asks and tokens from your own plan.</p>}>
-            <Switch on={view.status.on} />
-            <p className="br-line">When Bearings is on, upgrading from the earlier grouping format automatically regroups saved moments. These model asks count toward your daily limit and use your plan.</p>
+            <div className="br-processing">
+              <Switch on={view.status.on} />
+              <p className="br-line">Model usage is minimal but Bearing generation does count toward your quota.</p>
+            </div>
+            <ComputerChoice status={view.status} />
           </SettingSection>
           <SettingSection title="Summary model" help={<p className="settings-help">Used for the daily brief, activity cards, and regenerating saved Bearings.</p>}>
             <SummaryModel status={view.status} />

@@ -4,8 +4,7 @@ import { askDialog } from './components/askDialog.ts';
 // server holds the one copy (server/src/connect/link/connect.ts). Registered on import.
 import type { ConnectView } from '@kestrel/server/connect';
 import type { UpdateNowAnswer } from '@kestrel/server/node-update';
-import type { NodePublished } from '@kestrel/server/node-facts';
-import type { NodeRestartAnswer, NodeSettingKey } from '@kestrel/server/node-settings';
+import { computerSettingsPath, type NodeRestartAnswer, type NodeSettingKey } from '@kestrel/server/node-settings';
 import { act, appStore, call, connectSocket, setApp, useApp } from './store.ts';
 import { toasts } from './toasts.ts';
 
@@ -131,7 +130,7 @@ export const connectActions = {
    * reason, for the page's `act` to show in the toast stack.
    */
   setNodeSetting: async (id: string, key: NodeSettingKey, value: unknown): Promise<void> => {
-    await call<NodePublished>(`${CONNECT_PATH}/devices/${encodeURIComponent(id)}/settings`, { method: 'POST', body: JSON.stringify({ key, value }) });
+    await call<unknown>(computerSettingsPath(id), { method: 'POST', body: JSON.stringify({ key, value }) });
   },
   /** Restart a worker node; refused there while a turn runs. What it answered shows as a toast; a refusal throws its reason. */
   restartNode: async (id: string): Promise<void> => {

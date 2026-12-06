@@ -8,7 +8,7 @@ import type { PlanUsageView } from '../shared/plan-usage.ts';
 import type { BearingsView } from '../shared/bearings-status.ts';
 import { BearingsService } from './service.ts';
 import { storedBearingsSettings } from './settings-store.ts';
-import { DISMISSED_FOLLOW_UPS } from './objectives.ts';
+import { BearingsBook } from './book.ts';
 import { bearingsRoute } from './routes.ts';
 import { noteTurnEnd, onTurnEnd } from './turn-ends.ts';
 import { Background } from '../background/registry.ts';
@@ -77,6 +77,7 @@ function harness() {
     },
   });
   const clock = { now: T0 };
+  const book = new BearingsBook(db, () => clock.now);
   const sessions: SessionView[] = [];
   const archived: SessionView[] = [];
   const links: Link[] = [];
@@ -100,7 +101,8 @@ function harness() {
   const make = () =>
     new BearingsService({
       db,
-      settings: storedBearingsSettings(db),
+      settings: storedBearingsSettings(book),
+      book,
       source: {
         state,
         messages: async (id) => {
@@ -133,6 +135,7 @@ function harness() {
 
   return {
     db,
+    book,
     background,
     holdMoments,
     objectiveReads: () => objectiveReads,
@@ -802,7 +805,7 @@ describe('Bearings: routes', () => {
     await h.db.deleteSession('a');
     h.sessions.splice(h.sessions.findIndex(session => session.id === 'a'), 1);
     expect((await dismiss(b))?.status).toBe(200);
-    expect(JSON.parse((await h.db.getSetting(DISMISSED_FOLLOW_UPS))!)).toEqual([b]);
+    expect([...(await h.book.dismissed())]).toEqual([b]);
     h.service.close();
   });
 

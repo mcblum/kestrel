@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { Workspace } from '../workspace.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
-import { workflowStepStates, type PRWorkflowChoices } from '../shared/pr-workflow.ts';
+import { workflowShown, workflowStepStates, type PRWorkflowChoices } from '../shared/pr-workflow.ts';
 import type { Review } from '../shared/worktree-guests.ts';
 import type { PullRequest } from '../shared/details.ts';
 import { PRWorkflow } from './workflow.ts';
@@ -211,4 +211,21 @@ it('follows its run through a repair: failed pipeline, a request that fixes it, 
   } finally {
     await flow.stop();
   }
+});
+
+it('keeps the side column on the workflow it showed when the session in front has none', () => {
+  const flows = ['a', 'b', 'c'];
+  const at = { pinned: null, chosen: null, front: null, last: null };
+  expect(workflowShown(flows, { ...at, front: 'b' })).toBe('b');
+  // A new session, or one with no pull request: nothing changes.
+  expect(workflowShown(flows, { ...at, front: 'none', last: 'b' })).toBe('b');
+  expect(workflowShown(flows, { ...at, front: null, last: 'c' })).toBe('c');
+  // A choice made over another session does not follow to the next one, but stays when that one has no workflow.
+  expect(workflowShown(flows, { ...at, chosen: { id: 'c', front: 'a' }, front: 'a', last: 'a' })).toBe('c');
+  expect(workflowShown(flows, { ...at, chosen: { id: 'c', front: 'a' }, front: 'b', last: 'c' })).toBe('b');
+  expect(workflowShown(flows, { ...at, chosen: { id: 'c', front: 'a' }, front: 'none', last: 'c' })).toBe('c');
+  expect(workflowShown(flows, { ...at, pinned: 'a', front: 'b', last: 'b' })).toBe('a');
+  // The one shown before is gone, or nothing was shown yet: the first there is.
+  expect(workflowShown(flows, { ...at, front: 'none', last: 'gone' })).toBe('a');
+  expect(workflowShown([], { ...at, front: 'none', last: 'gone' })).toBeNull();
 });

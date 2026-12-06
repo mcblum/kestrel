@@ -74,11 +74,19 @@ export function parseQuitCheck(body) {
  * Asks the server what quitting would stop. Null when it cannot say in time: no server, an error,
  * an answer that is not one, or no answer within `timeoutMs`.
  */
-export async function askServer({ port, token, fetch = globalThis.fetch, timeoutMs = ASK_TIMEOUT_MS }) {
+export function askServer(options) {
+  return askShellServer(options, 'quit-check', parseQuitCheck);
+}
+
+export async function askUpdateRestart(options) {
+  return (await askShellServer(options, 'update-restart-check', (body) => body?.restart === true)) === true;
+}
+
+async function askShellServer({ port, token, fetch = globalThis.fetch, timeoutMs = ASK_TIMEOUT_MS }, route, parse) {
   if (!port || !token) return null;
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/api/quit-check`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeoutMs) });
-    return res.ok ? parseQuitCheck(await res.json()) : null;
+    const res = await fetch(`http://127.0.0.1:${port}/api/${route}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeoutMs) });
+    return res.ok ? parse(await res.json()) : null;
   } catch {
     return null;
   }

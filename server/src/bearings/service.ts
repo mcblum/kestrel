@@ -22,7 +22,10 @@ import { firstInScope, firstPastMark, readingPlan, type MomentMark, type Session
 import { KEPT_OFF_NOTE, type BackfillCount, type BearingsMomentRow, type BearingsPause, type BearingsStatus, type BearingsView } from '../shared/bearings-status.ts';
 import { bearingsActivityAt, readableSessions, hasNew, owedSessions } from './owed.ts';
 import { bearingsPass, historySessionIds, type ReadingPeriod } from './pass.ts';
-import { bearingAlias, bearingId, DISMISSED_FOLLOW_UPS, hiddenBearings, HIDDEN_BEARINGS, savedIds } from './objectives.ts';
+import { bearingAlias, bearingId } from './objectives.ts';
+import type { BearingsBook } from './book.ts';
+import { dismissField, hideField, othersSpend } from '../shared/account-bearings.ts';
+import { HERE, LEAD_GONE_NOTE as LEAD_GONE, leadChoices, leadOf, mayLead, type LeadCheck, type LeadChoice, type LeadFacts } from '../shared/bearings-lead.ts';
 import type { BearingsSettingsStore } from './settings-store.ts';
 
 /** One wake at a time, for a known reason: never a polling loop. Returns a cancel. */
@@ -52,11 +55,19 @@ export interface BearingsSource {
   keptOff(): readonly string[];
   /** The project as the account names it. */
   projectName(project: Project): Promise<string | null>;
+  /** Who this computer is in the account, and the account's computers (shared/bearings-lead.ts); none: no account. */
+  lead?(): LeadFacts | Promise<LeadFacts>;
 }
+
+const NO_ACCOUNT: LeadFacts = { me: null, computers: null, nameOf: () => null };
 
 export interface BearingsDeps {
   db: Pick<Persistence, 'getMoments' | 'putMoments' | 'listMoments' | 'listMomentMarks' | 'listUnclassifiedSessionIds' | 'listSpend' | 'putSpend' | 'deleteSpendBefore' | 'transaction' | 'getSetting'>;
   settings: BearingsSettingsStore;
+  /** The account's settings, corrections and spend (bearings/book.ts): the hidden bearings and dismissed follow-ups. */
+  book: Pick<BearingsBook, 'hidden' | 'dismissed' | 'set' | 'onChange' | 'ready' | 'book'>;
+  /** Told when moments another computer wrote were taken in (moments-store.ts); returns an unsubscribe. */
+  incoming?: (listener: () => void) => () => void;
   source: BearingsSource;
   sideAsks: Partial<Record<Agent, SideAsk>>;
   now: () => number;
@@ -123,7 +134,16 @@ export class BearingsService implements Settles {
   constructor(private readonly deps: BearingsDeps) {
     this.dayOf = deps.dayOf ?? localDay;
     this.nextDay = deps.nextDay ?? localMidnight;
-    const unchange = deps.source.onChange(() => this.changed());
+    const unsource = deps.source.onChange(() => this.changed());
+    // The account's settings and corrections changed, here or on another device.
+    const unbook = deps.book.onChange(() => this.changed());
+    // Moments the lead wrote, taken in here: read again.
+    const unincoming = deps.incoming?.(() => this.reloadMoments()) ?? (() => undefined);
+    const unchange = () => {
+      unsource();
+      unbook();
+      unincoming();
+    };
     const unturn = deps.turnEnds?.((id) => void this.turnEnded(id).catch((error: unknown) => console.error('[kestrel] Bearings could not note a turn’s end', error instanceof Error ? error.message : 'unknown error'))) ?? (() => undefined);
     this.unsubscribe = () => {
       unchange();
@@ -193,6 +213,20 @@ export class BearingsService implements Settles {
   }
   private lastPushed: string | null = null;
 
+  /** Moments changed under Bearings (another computer's, taken in): read them and the marks again. */
+  reloadMoments(): void {
+    this.momentsGen += 1;
+    this.savedMoments = null;
+    this.marks = null;
+    this.changed();
+  }
+
+  /** Who reads: this computer, or which other. */
+  private async leadCheck(settings: BearingsSettings): Promise<LeadCheck & { facts: LeadFacts }> {
+    const facts = (await this.deps.source.lead?.()) ?? NO_ACCOUNT;
+    return { ...leadOf(settings.lead, facts), facts };
+  }
+
   /** Update the cached moment record and invalidate the view and reading marks. */
   private momentsChanged(sessionId: string, record: SessionMoments): void {
     this.momentsGen += 1;
@@ -221,28 +255,20 @@ export class BearingsService implements Settles {
     return read;
   }
 
+  /** Hide or show a bearing: the account's, on every device. */
   async setHidden(id: string, hidden: boolean): Promise<void> {
-    await this.deps.db.transaction(async (tx) => {
-      const ids = new Set(await hiddenBearings(tx));
-      const current = await tx.getSetting(bearingAlias(id)) ?? id;
-      if (hidden) ids.add(current);
-      else ids.delete(current);
-      await tx.putSetting(HIDDEN_BEARINGS, JSON.stringify([...ids]));
-    });
-    this.changed();
+    const current = await this.deps.db.getSetting(bearingAlias(id)) ?? id;
+    await this.deps.book.set({ [hideField(current)]: hidden ? true : null });
   }
 
+  /** Dismiss or bring back a follow-up: the account's, on every device. */
   async dismissFollowUp(id: string, dismissed: boolean): Promise<void> {
-    await this.deps.db.transaction(async (tx) => {
-      const stored = await tx.listMoments(Number.MAX_SAFE_INTEGER);
-      const retained = new Set(stored.flatMap(({ record }) => record.moments.map(moment => moment.id)));
-      if (dismissed && !retained.has(id)) throw new BearingsRefused('This follow-up is no longer available.');
-      const ids = new Set((await savedIds(tx, DISMISSED_FOLLOW_UPS)).filter(saved => retained.has(saved)));
-      if (dismissed) ids.add(id);
-      else ids.delete(id);
-      await tx.putSetting(DISMISSED_FOLLOW_UPS, JSON.stringify([...ids]));
-    });
-    this.changed();
+    const stored = await this.deps.db.listMoments(Number.MAX_SAFE_INTEGER);
+    const retained = new Set(stored.flatMap(({ record }) => record.moments.map((moment) => moment.id)));
+    if (dismissed && !retained.has(id)) throw new BearingsRefused('This follow-up is no longer available.');
+    // A dismissal whose moment is gone (its session deleted) is cleared with this change.
+    const gone = [...(await this.deps.book.dismissed())].filter((old) => old !== id && !retained.has(old));
+    await this.deps.book.set({ ...Object.fromEntries(gone.map((old) => [dismissField(old), null])), [dismissField(id)]: dismissed ? true : null });
   }
 
   private async buildView(): Promise<BearingsView> {
@@ -251,7 +277,7 @@ export class BearingsService implements Settles {
     const archived = new Set(state.archived.sessions.map((s) => s.id));
     // A deleted session's moments went with it: they are read again.
     const stored = await this.storedMoments(sessions);
-    const dismissed = new Set(await savedIds(this.deps.db, DISMISSED_FOLLOW_UPS));
+    const dismissed = await this.deps.book.dismissed();
     const rows: BearingsMomentRow[] = stored
       .flatMap(({ sessionId, record }) => {
         const session = sessions.get(sessionId);
@@ -265,7 +291,7 @@ export class BearingsService implements Settles {
         });
       })
       .sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : Number(a.id !== b.id)));
-    return { status: await this.status(settings, state), moments: rows, hiddenBearings: await hiddenBearings(this.deps.db), spend: await this.spendSummary() };
+    return { status: await this.status(settings, state), moments: rows, hiddenBearings: await this.deps.book.hidden(), spend: await this.spendSummary() };
   }
 
   private async status(settings: BearingsSettings, state: WorkspaceState): Promise<BearingsStatus> {
@@ -273,7 +299,11 @@ export class BearingsService implements Settles {
     const keptOff = this.deps.source.keptOff();
     const owed = settings.on && settings.since !== null ? owedSessions({ sessions: [...state.sessions, ...state.archived.sessions], links: state.links, marks, since: settings.since, includeImported: settings.includeImported, keptOff, now: this.deps.now(), quietMs: settings.limits.quietMinutes * 60_000 }) : { due: [], pending: [] };
     const onAt = settings.onAt ?? Infinity;
+    const lead = await this.leadCheck(settings);
     return {
+      lead: lead.lead && { ...lead.lead, here: lead.here },
+      leadNote: settings.on ? lead.note : null,
+      computers: await this.choices(settings, lead.facts),
       on: settings.on,
       since: settings.since,
       includeImported: settings.includeImported,
@@ -289,6 +319,12 @@ export class BearingsService implements Settles {
       keptOffNote: keptOff.length > 0 ? KEPT_OFF_NOTE : null,
       settings: { customModel: settings.customModel, reading: settings.reading, placing: settings.placing, limits: settings.limits },
     };
+  }
+
+  /** The Computer menu: every computer that could create the bearings, this one first. */
+  private async choices(settings: BearingsSettings, facts: LeadFacts): Promise<LeadChoice[]> {
+    const reader = await this.reader(settings);
+    return leadChoices(facts, reader.agent === null ? reader.reason : null);
   }
 
   /** Who reads, and on what; or why nobody can. */
@@ -319,8 +355,10 @@ export class BearingsService implements Settles {
     return rows;
   }
 
+  /** What every computer of the account spent: this one's tally and the others' from the account's book. */
   private async spendSummary(): Promise<SpendSummary> {
-    return spendSummary(await this.spendRows(), this.deps.now(), this.dayOf);
+    const [own, book, facts] = await Promise.all([this.spendRows(), this.deps.book.book(), this.deps.source.lead?.() ?? NO_ACCOUNT]);
+    return spendSummary([...own, ...othersSpend(book, facts.me)], this.deps.now(), this.dayOf);
   }
 
   /** One ask, counted in today's row for its kind, agent and model. */
@@ -424,8 +462,15 @@ export class BearingsService implements Settles {
 
   /** One pass; true when it ended on a failed ask or was held back. */
   private async passOnce(regroupOnly: boolean, period?: ReadingPeriod): Promise<boolean> {
-    const settings = await this.deps.settings.read();
+    let settings = await this.deps.settings.read();
     if (!settings.on) return false;
+    // Only the lead asks (section 4); with none recorded yet, this computer becomes it.
+    const lead = await this.leadCheck(settings);
+    if (!lead.here) return false;
+    if (lead.claim && lead.facts.me !== null) {
+      settings = { ...settings, lead: lead.facts.me };
+      await this.deps.settings.write(settings);
+    }
     const choice = await this.reader(settings);
     if (choice.agent === null) return false;
     const ask = this.deps.sideAsks[choice.agent]!;
@@ -445,6 +490,7 @@ export class BearingsService implements Settles {
       spent: (a) => this.spent(a),
       stored: (id, record) => this.momentsChanged(id, record),
       stopped: () => this.stopAsked || this.closed,
+      hidden: () => this.deps.book.hidden(),
       ...(this.deps.timeoutMs ? { timeoutMs: this.deps.timeoutMs } : {}),
     }, regroupOnly);
     this.historyHeld = report.historyHeld === true;
@@ -498,7 +544,12 @@ export class BearingsService implements Settles {
       return;
     }
     const since = backfill ? sinceOf(backfill.choice, now) : now;
-    await this.deps.settings.write({ ...before, on: true, since: before.on && before.since !== null ? Math.min(before.since, since) : since, onAt: before.on && before.onAt !== null ? before.onAt : now, includeImported: backfill?.includeImported ?? before.includeImported });
+    // Switched on here: this computer reads, until the user picks another (section 4).
+    // A computer already chosen (on or off) keeps it; otherwise this one.
+    const facts = (await this.deps.source.lead?.()) ?? NO_ACCOUNT;
+    const chosen = before.lead !== null && leadOf(before.lead, facts).note !== LEAD_GONE;
+    const lead = chosen ? before.lead : facts.me;
+    await this.deps.settings.write({ ...before, on: true, lead, since: before.on && before.since !== null ? Math.min(before.since, since) : since, onAt: before.on && before.onAt !== null ? before.onAt : now, includeImported: backfill?.includeImported ?? before.includeImported });
     this.changed();
     void this.pass();
   }
@@ -531,7 +582,7 @@ export class BearingsService implements Settles {
 
   async regenerateCount(): Promise<{ sessions: number; moments: number; asks: number }> {
     const settings = await this.deps.settings.read();
-    const hidden = new Set(await hiddenBearings(this.deps.db));
+    const hidden = new Set(await this.deps.book.hidden());
     const eligible = new Set((await this.regroupSessions(settings)).map(s => s.id));
     let moments = 0;
     let sessions = 0;
@@ -549,8 +600,8 @@ export class BearingsService implements Settles {
     const settings = await this.deps.settings.read();
     if (!settings.on || this.stopAsked || this.closed) return;
     const readable = await this.regroupSessions(settings);
+    const hidden = new Set(await this.deps.book.hidden());
     await this.deps.db.transaction(async (tx) => {
-      const hidden = new Set(await hiddenBearings(tx));
       for (const session of readable) {
         const record = await tx.getMoments(session.id);
         if (!record?.moments.some((moment) => moment.activityGrouped || moment.activityGroupingAttempts)) continue;
@@ -571,6 +622,8 @@ export class BearingsService implements Settles {
   async regenerate(period?: ReadingPeriod): Promise<void> {
     const settings = await this.deps.settings.read();
     if (!settings.on) throw new BearingsRefused('Switch Bearings on to regenerate.');
+    const lead = await this.leadCheck(settings);
+    if (!lead.here) throw new BearingsRefused(`${lead.note ?? 'Another computer creates the bearings.'} Regenerate there.`);
     const reader = await this.reader(settings);
     if (reader.agent === null) throw new BearingsRefused(reader.reason);
     if (this.running) throw new BearingsRefused('A Bearings pass is running. Regenerate when it finishes.');
@@ -585,7 +638,7 @@ export class BearingsService implements Settles {
   }
 
   /** The reading model and the numbers. A preset that does not exist, or one on Codex, is refused with the reason; a limit out of range too. */
-  async setSettings(change: { customModel?: unknown; reading?: unknown; placing?: unknown; limits?: unknown }): Promise<void> {
+  async setSettings(change: { customModel?: unknown; reading?: unknown; placing?: unknown; limits?: unknown; lead?: unknown }): Promise<void> {
     const before = await this.deps.settings.read();
     const presets = await this.deps.source.presets();
     const presetOf = (value: unknown, what: string): string | null => {
@@ -606,8 +659,20 @@ export class BearingsService implements Settles {
       if (!checked.ok) throw new BearingsRefused(checked.reason);
       limits = checked.limits;
     }
-    await this.deps.settings.write({ ...before, customModel, reading, placing, limits });
+    let lead = before.lead;
+    if (change.lead !== undefined) {
+      const facts = (await this.deps.source.lead?.()) ?? NO_ACCOUNT;
+      const choices = await this.choices(before, facts);
+      if (typeof change.lead !== 'string' || !choices.some((c) => c.id === change.lead)) throw new BearingsRefused('Choose a computer of the account to create the bearings.');
+      const picked = choices.find((c) => c.id === change.lead)!;
+      if (!mayLead(picked.id, choices)) throw new BearingsRefused(`${picked.name} cannot create the bearings: ${picked.cannot}`);
+      // With no account this computer is the only one, and nothing is recorded.
+      lead = picked.id === HERE ? before.lead : picked.id;
+    }
+    await this.deps.settings.write({ ...before, customModel, reading, placing, limits, lead });
     this.changed();
+    // Picked as the lead: read what is owed now.
+    if (lead !== before.lead) void this.pass();
   }
 
   /** What a backfill as far back as `choice` would read: sessions, about how many asks, and the imported sessions in that range. */

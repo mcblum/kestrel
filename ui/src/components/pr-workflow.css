@@ -65,8 +65,15 @@
 .kestrel .pr-wf-plain .pr-wf-route:first-of-type { padding-top: 8px; }
 .kestrel .pr-wf-plain .pr-wf-choices { margin-top: 12px; max-width: 420px; }
 
-/* Waiting for the user's choices: held above the message box, never scrolled away. */
-.kestrel .composer-wrap > .pr-wf { margin: 0 0 10px; max-height: min(62vh, 560px); overflow: auto; }
+/* Above the message box, never in the conversation: waiting for the user's choices, or under way. */
+.kestrel .composer-wrap > .pr-wf { margin: 0 0 10px; max-height: min(62vh, 560px); overflow: auto; box-shadow: 0 6px 24px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.4)); }
+/* Minimize, at the heading's top right; minimized, the card is one line saying where the workflow stands. */
+.kestrel .pr-wf-heading { position: relative; }
+.kestrel .pr-wf-minimize { position: absolute; top: 12px; right: 14px; width: 26px; height: 26px; color: var(--s-muted); }
+.kestrel .pr-wf-minimize:hover { color: var(--s-ink); }
+.kestrel .pr-wf-minimized { margin-bottom: 10px; text-align: left; }
+.kestrel .pr-wf-minimized b { font-weight: 600; flex: none; }
+.kestrel .pr-wf-standing { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--s-muted); }
 
 /* Merge when checks pass hangs under Watch CI: indented, with an elbow from its parent. */
 .kestrel .pr-wf-child > span { display: inline-flex; align-items: center; gap: 6px; padding-left: 4px; }

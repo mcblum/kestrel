@@ -1,5 +1,6 @@
 // What a computer offers carries a worker node's settings and facts for its page, and only a node's, cleaned as the rest.
 import { describe, expect, test } from 'vitest';
+import { asOffersRecord, offersRecordOf } from '../shared/machine-offers.ts';
 import type { NodePublished } from '../shared/node-facts.ts';
 import { offersOf, type OffersSettings } from './offers.ts';
 
@@ -17,7 +18,11 @@ describe('offersOf', () => {
     expect(offers.node?.facts.projects).toBe('Kept in ~/.kestrel/projects');
   });
 
-  test("a desktop's never does", () => {
-    expect(offersOf({ ...source, kind: 'app' }, settings, [], []).node).toBeUndefined();
+  test('a desktop publishes its update switch through the offers record', () => {
+    const desktopUpdate = { restartWhenIdle: false };
+    const offers = offersOf({ ...source, kind: 'app' }, { ...settings, desktopUpdate }, [], []);
+    const held = asOffersRecord(offersRecordOf({ id: 'desk', name: 'Desktop' }, 1, offers));
+    expect(held?.offers.desktopUpdate).toEqual(desktopUpdate);
+    expect(held?.offers.node).toBeUndefined();
   });
 });

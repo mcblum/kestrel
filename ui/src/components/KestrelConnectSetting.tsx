@@ -317,7 +317,7 @@ function Devices({ view }: { view: ConnectView }) {
                   <span className="settings-help">{deviceLine(device)}</span>
                   {device.kind === 'node' && device.inAccount && !device.here && <NodeUpdate device={device} />}
                 </div>
-                {device.kind === 'node' && device.inAccount && (
+                {device.kind !== 'phone' && device.inAccount && (
                   <button type="button" className="secondary-button small" aria-label={`Settings for ${device.name}`} {...opener((newTab) => openView({ kind: 'settings', section: workerNodeSection(device.id) }, newTab))}>
                     Settings
                   </button>

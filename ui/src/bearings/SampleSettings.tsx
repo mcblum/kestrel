@@ -169,13 +169,16 @@ export default function SampleSettings() {
           Turn on Bearings
         </label>
         {multiple && (
-          <SettingRow label="Lead" htmlFor="br-lead">
-            <select className="form-control" id="br-lead" value={lead} onChange={(e) => setLead(e.target.value)}>
-              {computers.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-          </SettingRow>
+          <>
+            <SettingRow label="Computer" htmlFor="br-lead">
+              <select className="form-control" id="br-lead" value={lead} onChange={(e) => setLead(e.target.value)}>
+                {computers.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+            </SettingRow>
+            <p className="br-line">Choose which computer creates the bearings.</p>
+          </>
         )}
         <ModelChoice title="Reading" lead={multiple ? lead : computers[0]!} />
         <ModelChoice title="Placing and summarising" lead={multiple ? lead : computers[0]!} />

@@ -693,7 +693,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   // Matt, 2026-11-28 (worker-nodes.md section 10, "The closed list"): a node's settings and its Restart, from its page on
   // another computer. Carried out by node-settings/service.ts; refused on a computer that is not a node.
   'node.settings.set': {
-    mapsTo: 'the node page\'s settings (node-settings/service.ts), one key of NODE_SETTINGS',
+    mapsTo: 'the computer page’s settings (node-settings/service.ts), one key of NODE_SETTINGS',
     who: 'desk',
     never: 'node.settings',
     fields: ['key', 'value'],

@@ -179,6 +179,7 @@ import { titleFrom } from './title.ts';
 import { appendOutput, applyToTranscript, outputLine, type TranscriptAction } from './transcript.ts';
 import type { WorktreeList } from './worktree-cleanup.ts';
 import { Refused, type Workspace } from './workspace.ts';
+import { RESTART_HOLD_MS, RESTART_HOLD_REFUSAL } from './shared/quit-check.ts';
 import { MORE_UNDER_IT } from './shared/session-archive.ts';
 import type { KestrelKind } from './shared/host-kind.ts';
 import { sessionGitEnvFor } from './runtime/session-git.ts';
@@ -617,6 +618,7 @@ export class SessionRuntime implements McpSessions {
   /** What the runtime's slices share (runtime/host.ts), built once. */
   private makeHost(): RuntimeHost {
     return {
+      admitTurn: () => this.admitTurn(),
       workspace: this.workspace,
       adapters: this.adapters,
       dataDir: this.dataDir,
@@ -885,6 +887,56 @@ export class SessionRuntime implements McpSessions {
    * A new session: its row at once, then its worktree and agent, in the background in a git project
    * (runtime/bring-up.ts). A failure to start the agent elsewhere is thrown.
    */
+  /** Until when an automatic restart holds new turns back (`holdForRestart`), or 0. */
+  private restartHeldUntil = 0;
+
+  /**
+   * An automatic restart for an update reserves the computer before it asks whether it is idle, so no turn starts between
+   * the answer and the server stopping (app/main.mjs `restartForUpdate`). Returns the release, for when it is not idle.
+   * The hold ends by itself after `RESTART_HOLD_MS`, should the shell not restart.
+   */
+  holdForRestart(): () => void {
+    const until = this.now() + RESTART_HOLD_MS;
+    this.restartHeldUntil = until;
+    return () => {
+      if (this.restartHeldUntil === until) this.restartHeldUntil = 0;
+    };
+  }
+
+  /** Turns and sessions admitted and not yet working (`admitTurn`), and who waits for there to be none. */
+  private admitting = 0;
+  private readonly admittedWaiters = new Set<() => void>();
+
+  private admitTurn(): () => void {
+    if (this.restartHeldUntil > this.now()) throw new Refused(RESTART_HOLD_REFUSAL);
+    this.admitting++;
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      this.admitting--;
+      if (this.admitting === 0) for (const waiter of [...this.admittedWaiters]) waiter();
+    };
+  }
+
+  /**
+   * Resolves true once every turn or session admitted before now shows as working (none is still starting), or false
+   * after `ms`. The restart's idle check asks it after taking the hold, so a start that slipped in just before is seen.
+   */
+  admittedSettled(ms: number): Promise<boolean> {
+    if (this.admitting === 0) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const finish = (settled: boolean) => {
+        clearTimeout(timer);
+        this.admittedWaiters.delete(waiter);
+        resolve(settled);
+      };
+      const waiter = () => finish(true);
+      const timer = setTimeout(() => finish(false), ms);
+      this.admittedWaiters.add(waiter);
+    });
+  }
+
   async start(req: StartRequest): Promise<Session> {
     if (!req.byUser) return startSession(this.host, req);
     const mention = await this.ticketMentioned(null, req.prompt);
@@ -1318,7 +1370,10 @@ export class SessionRuntime implements McpSessions {
           const lookup = store.peek(id);
           return lookup?.state === 'ready' ? lookup.value.pullRequests.find(pr => pr.number === number) : undefined;
         },
-        autopilot: async (id, merge, watch, number) => { await this.autopilotOrThrow().turnOn(id, { merge, watch }, number); },
+        autopilot: async (id, merge, watch, number) => {
+          await this.autopilotOrThrow().turnOn(id, { merge, watch }, number);
+          await this.delegation.adoptVerification(id, number);
+        },
         complete: async (id) => {
           const prefs = await this.completionPrefs.prefs();
           const changed = await this.workspace.setSessionComplete(id, true);
@@ -1331,7 +1386,7 @@ export class SessionRuntime implements McpSessions {
               for (const [index, item] of row.items.entries()) {
                 if (item.checked || !item.launchedSessionId || !completed.has(item.launchedSessionId)) continue;
                 try {
-                  await this.followups.patch(row, { item: index, checked: true, outline: row.items.map(entry => [entry.text, entry.depth ?? 0]), expectSession: item.launchedSessionId }, this, this.workspace);
+                  await this.followups.patch(row, { item: index, checked: true, outline: row.items.map(entry => [entry.text, entry.depth ?? 0]), expectSession: item.launchedSessionId });
                   if (item.launchKey) checkedFollowups.push({ id: row.id, launchKey: item.launchKey, launchedSessionId: item.launchedSessionId });
                 } catch (error) {
                   this.notice(id, error instanceof Error ? error.message : String(error), 'warning');
@@ -1515,7 +1570,7 @@ export class SessionRuntime implements McpSessions {
     };
     return followupTools(sessionId, {
       view: () => service().view(),
-      patch: (row, body) => service().patch(row, body, this, this.workspace),
+      patch: (row, body) => service().patch(row, body),
       titleOf: async (id) => (await this.workspace.state()).sessions.find((s) => s.id === id)?.title ?? 'This session',
     });
   }

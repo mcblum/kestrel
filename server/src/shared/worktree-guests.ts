@@ -83,8 +83,11 @@ export interface Review {
   comment?: boolean;
   /** Advisory findings also need a user decision before an automatic merge. */
   mergeAfterReview?: true;
-  /** A user-requested fix under Autopilot. The reviewer verifies the author's committed work. */
-  verification?: { runId?: string; request: number; ids: string[]; head: string; feedback?: string; interpreting?: true };
+  /**
+   * A user-requested fix under Autopilot, or in a PR workflow's review step (no `runId`; no `request` when the review
+   * comes before the request is opened). The reviewer verifies the author's committed work.
+   */
+  verification?: { runId?: string; request?: number; ids: string[]; head: string; feedback?: string; interpreting?: true };
   /** How it ended, once it has: the reviewer's last verdict. */
   verdict?: 'clean' | 'findings';
   /** The reviewer's last findings, clipped: what a pull request's description can carry. */
@@ -140,7 +143,7 @@ function sanitizeHanded(value: unknown): HandedRound | null {
 function isVerification(value: unknown): value is NonNullable<Review['verification']> {
   if (!value || typeof value !== 'object') return false;
   const v = value as Record<string, unknown>;
-  return Number.isInteger(v.request) && typeof v.head === 'string' && Array.isArray(v.ids) && v.ids.every((id) => typeof id === 'string');
+  return (v.request === undefined || Number.isInteger(v.request)) && typeof v.head === 'string' && Array.isArray(v.ids) && v.ids.every((id) => typeof id === 'string');
 }
 
 export function sanitizeReview(value: unknown): Review | null {

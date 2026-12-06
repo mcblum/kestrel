@@ -37,6 +37,8 @@ import type { AccountProjects } from '../../account-projects.ts';
 import { ProjectSync, ProjectUploader } from './project-sync.ts';
 import { HeldProjectFiles } from './project-files-held.ts';
 import { SeenSync, type SeenSource } from './seen-sync.ts';
+import { FollowupsSync, type FollowupsSource } from './followups-sync.ts';
+import { BearingsAcross, type BearingsAcrossSource } from './bearings-sync.ts';
 import { ArrangementSync, type ArrangementSource } from './arrangement-sync.ts';
 import { OffersSync, type OffersSyncDeps } from './offers-sync.ts';
 import type { AccountOffers } from '../../account-offers.ts';
@@ -100,6 +102,10 @@ export interface ConnectDeps {
   seen?: SeenSource;
   /** The arrangement (arrangement-store.ts) and the pins; with them, this computer's arrangement is one record of the account's (arrangement-sync.ts). */
   arrangement?: ArrangementSource;
+  /** The followups (followups/book.ts); with them, this computer's followups are one record of the account's (followups-sync.ts). */
+  followups?: FollowupsSource;
+  /** Bearings' book and moments (bearings/book.ts, moments-store.ts); with them, Bearings is the account's (bearings-sync.ts). */
+  bearings?: BearingsAcrossSource;
   /** What this computer offers for a new session, where the other computers' records are kept, and what tells of a change (offers-sync.ts). */
   offers?: { source: OffersSource; store: AccountOffers; watch: OffersSyncDeps['watch'] };
   /** How long a call to another computer waits for its answer (caller.ts); tests make it short. */
@@ -256,6 +262,10 @@ export class KestrelConnect {
   readonly seen: SeenSync | null;
   /** Shares the arrangement, pins included, with the account's other computers (arrangement-sync.ts). */
   readonly arrangement: ArrangementSync | null;
+  /** Shares the followups with the account's other computers (followups-sync.ts). */
+  readonly followups: FollowupsSync | null;
+  /** Shares Bearings with the account's other computers (bearings-sync.ts). */
+  readonly bearings: BearingsAcross | null;
   /** Shares what this computer offers for a new session, and reads the other computers' (offers-sync.ts). */
   readonly offers: OffersSync | null;
 
@@ -378,8 +388,38 @@ export class KestrelConnect {
           now: deps.now,
         })
       : null;
+    this.followups = deps.followups
+      ? new FollowupsSync({
+          registry: this.background,
+          source: deps.followups,
+          api: () => (this.link.link.state === 'connected' ? this.api() : null),
+          key: () => this.keys.ready(),
+          keyFor: (generation) => this.keys.keyFor(generation),
+          desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
+          machines,
+          keptOff: () => this.currentKeptOff(),
+          headsRead: () => this.replica?.headsRead() ?? true,
+          now: deps.now,
+        })
+      : null;
+    this.bearings = deps.bearings
+      ? new BearingsAcross({
+          registry: this.background,
+          source: deps.bearings,
+          api: () => (this.link.link.state === 'connected' ? this.api() : null),
+          key: () => this.keys.ready(),
+          keyFor: (generation) => this.keys.keyFor(generation),
+          desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
+          machines,
+          keptOff: () => this.currentKeptOff(),
+          headsRead: () => this.replica?.headsRead() ?? true,
+          now: deps.now,
+        })
+      : null;
     // A project kept off, or put back on: what travels changes, and a group of it is cleared on the account or comes back.
     if (this.arrangement) this.onKeptOff(() => this.arrangement?.kick());
+    if (this.followups) this.onKeptOff(() => this.followups?.kick());
+    if (this.bearings) this.onKeptOff(() => this.bearings?.kick());
     const offers = deps.offers;
     this.offers = offers
       ? new OffersSync({
@@ -459,6 +499,8 @@ export class KestrelConnect {
         if (kind === 'changed') {
           this.seen?.kick();
           this.arrangement?.kick();
+          this.followups?.kick();
+          this.bearings?.kick();
           this.offers?.kick();
           this.replica?.kick();
           this.projects?.kick();
@@ -599,6 +641,8 @@ export class KestrelConnect {
     this.held?.kick();
     this.seen?.kick();
     this.arrangement?.kick();
+    this.followups?.kick();
+    this.bearings?.kick();
     this.offers?.connected();
     this.replica?.kick();
     this.projects?.kick();
@@ -633,6 +677,8 @@ export class KestrelConnect {
       if (this.keys.ready()) {
         this.seen?.kick();
         this.arrangement?.kick();
+        this.followups?.kick();
+        this.bearings?.kick();
         this.offers?.kick();
         this.replica?.kick();
         this.projects?.kick();
@@ -1319,6 +1365,8 @@ export class KestrelConnect {
     this.remote.reset();
     await this.seen?.forget();
     await this.arrangement?.forget();
+    await this.followups?.forget();
+    await this.bearings?.forget();
     await this.offers?.forget();
     await this.replica?.forget();
     await this.projects?.forget();
@@ -1407,6 +1455,8 @@ export class KestrelConnect {
         if (device) {
           await this.seen?.forget();
           await this.arrangement?.forget();
+          await this.followups?.forget();
+          await this.bearings?.forget();
           await this.offers?.forget();
           await this.replica?.forget();
           await this.projects?.forget();
@@ -1495,6 +1545,11 @@ export class KestrelConnect {
   }
 
   /** This computer's registered device on the signed-in account, or null. */
+  /** This computer's id in the account, or null while it is in none (Bearings' lead, bearings/start.ts). */
+  deviceIdHere(): string | null {
+    return this.myDevice()?.id ?? null;
+  }
+
   private myDevice(): StoredDevice | null {
     if (this.blocked) return null;
     const device = this.data.device;
@@ -1577,6 +1632,8 @@ export class KestrelConnect {
       this.accountDevices = this.accountDevices.filter((d) => d.id !== deviceId);
       this.seen?.kick();
       this.arrangement?.kick();
+      this.followups?.kick();
+      this.bearings?.kick();
       this.offers?.kick();
       this.replica?.kick();
       this.projects?.kick();
@@ -1601,6 +1658,8 @@ export class KestrelConnect {
     await this.held?.close();
     await this.seen?.close();
     await this.arrangement?.close();
+    await this.followups?.close();
+    await this.bearings?.close();
     await this.offers?.close();
     await this.replica?.close();
     await this.projects?.close();

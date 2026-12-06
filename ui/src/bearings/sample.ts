@@ -143,8 +143,8 @@ export const claims: Claim[] = [
 export const statuses: Record<string, string> = {
   'Daily limit': 'Paused until tomorrow: 200 of 200 asks used. 14 sessions wait.',
   'Plan limit': 'Paused while the plan is over 80% used.',
-  'Other lead': 'Bearings is read on Mac mini.',
-  'Lead away': 'Bearings is read on Mac mini, which was last here 2 days ago.',
+  'Other lead': 'Mac mini creates the bearings.',
+  'Lead away': 'Mac mini creates the bearings. It was last here 2 days ago.',
   'No lead': 'No computer is set to read Bearings.',
   'Agent unavailable': 'Bearings reads nothing. The only agent on this computer needs to sign in.',
 };

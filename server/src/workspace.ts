@@ -39,6 +39,9 @@ import { childLinks, holdFoldRelease, limitsOver, parentLinks, withParent, witho
 import { AccountProjects, heldProjects } from './account-projects.ts';
 import { AccountOffers } from './account-offers.ts';
 import { ArrangementStore } from './arrangement-store.ts';
+import { FollowupBook } from './followups/book.ts';
+import { BearingsBook } from './bearings/book.ts';
+import { MomentsStore } from './bearings/moments-store.ts';
 import { RepoKeys } from './repo-keys.ts';
 import { ProjectMaterial } from './project-material/material.ts';
 import { deriveState, trailFor, withoutArchived } from './workspace-derive.ts';
@@ -106,6 +109,12 @@ export class Workspace {
   readonly accountOffers: AccountOffers;
   /** The account's arrangement as this computer holds it (arrangement-store.ts): groups, tags, titles, orders, colours, dismissals. */
   readonly arrangement: ArrangementStore;
+  /** The account's followups as this computer holds them (followups/book.ts); the view is built by followups/service.ts. */
+  readonly followups: FollowupBook;
+  /** Bearings' settings, the user's corrections and what each computer spent, as this computer holds them (bearings/book.ts). */
+  readonly bearings: BearingsBook;
+  /** Every session's moments, this computer's and the account's other computers' (bearings/moments-store.ts). */
+  readonly bearingsMoments: MomentsStore;
   /** Each project's instructions and what is said about its files (project-material/material.ts); not in the state a window is sent. */
   readonly projectMaterial: ProjectMaterial;
   /** Which repositories each project is, as every computer of the account names them. */
@@ -133,6 +142,9 @@ export class Workspace {
       for (const listener of this.uiStateListeners) listener();
     });
     this.projectMaterial = new ProjectMaterial(db, clock);
+    this.followups = new FollowupBook(db, clock);
+    this.bearings = new BearingsBook(db, clock);
+    this.bearingsMoments = new MomentsStore(db, async () => new Set((await this.account.heads()).map((h) => h.id)));
     this.seen = new SeenStore({
       settings: db,
       // What is drawn is what can be looked at: another computer's sessions are marked seen here too.

@@ -60,6 +60,12 @@ export interface BearingsStatus {
   reader: BearingsReader;
   /** "Projects kept off Kestrel Connect are not considered." while any is; null otherwise. */
   keptOffNote: string | null;
+  /** The computer that reads Bearings for the account (bearings-lead.ts), and whether it is this one; null with no account. */
+  lead?: { id: string; name: string; here: boolean } | null;
+  /** "Mac mini creates the bearings." while another computer reads; null otherwise. */
+  leadNote?: string | null;
+  /** Every computer that could create the bearings, this one first; one that cannot says why (bearings-lead.ts). */
+  computers?: { id: string; name: string; here: boolean; cannot?: string }[];
   /** The settings as they are. */
   settings: { customModel?: BearingsModel; reading: string | null; placing: string | null; limits: BearingsLimits };
 }

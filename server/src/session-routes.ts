@@ -6,8 +6,7 @@
 //
 // Shaped like details-api.ts: the caller hands over the path parts and gets an answer, or null when the path is not
 // one of these. A file's bytes come back as `{ type, bytes }`; everything else as a JSON body.
-import { changeChecklist } from './followups/edit.ts';
-import { archivedIn } from './shared/followups.ts';
+import { followupId } from './shared/followups.ts';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname } from 'node:path';
 import { detailsRoute, type DetailsSources } from './details-api.ts';
@@ -162,28 +161,29 @@ export function sessionRoutes(deps: SessionRouteDeps): SessionRoutes {
   const generating = new Map<string, Promise<Followup | null>>();
 
   async function followupRoute(id: string, turn: string, method: string, read: () => Promise<Body>): Promise<RouteAnswer> {
+    if (method === 'PATCH') {
+      // A change goes to the account's followups (followups/service.ts), whichever computer's session offered it.
+      const followups = runtime?.followups;
+      const row = followups && (await followups.view()).rows.find((candidate) => candidate.id === followupId(id, turn));
+      if (!followups || !row) return { status: 404, body: { error: 'Followup not found.' } };
+      const { sessionTitle: _t, ...followup } = await followups.patch(row, await read(), false);
+      return { status: 200, body: { followup } };
+    }
     const state = await workspace.state();
-    const session = state.sessions.find(candidate => candidate.id === id)
-      ?? (method === 'PATCH' ? state.archived.sessions.find(candidate => candidate.id === id) : undefined);
+    const session = state.sessions.find(candidate => candidate.id === id);
     if (!runtime || !session) return { status: 404, body: { error: 'Session not found.' } };
     const loaded = await runtime.recordFor(session);
     const rec = runtime.recordOf(id) ?? loaded;
-    if (method === 'PATCH') {
-      const index = rec?.messages.findIndex(message => message.id === turn && message.followup) ?? -1;
-      if (!rec || index < 0 || index < rec.messages.findIndex(message => message.imported)) return { status: 404, body: { error: 'Followup not found.' } };
-      const change = await read();
-      // The account's view: an archived session on another computer frees its item as one here does.
-      const isArchived = archivedIn(await workspace.view());
-      const followup = await runtime.updateFollowup(session, turn, current => {
-        if (!current) throw new BadRequest('Followup not found.');
-        return changeChecklist(current, change, false, isArchived);
-      });
-      return { status: 200, body: { followup } };
-    }
     const footer = rec && turnFooters(rec.messages, session.state === 'running').find((candidate) => candidate.fork.turn === turn);
     if (!footer || (!footer.markdown && !footer.followup) || footer.fork.imported) return { status: 404, body: { error: 'Finished reply not found.' } };
 
-    if (footer.followup) return { status: 200, body: { followup: footer.followup } };
+    if (footer.followup) {
+      // The account's copy, with every check made since on any device (followups/service.ts); the turn's own until listed.
+      const row = (await runtime.followups?.view())?.rows.find((candidate) => candidate.id === followupId(id, turn));
+      if (!row) return { status: 200, body: { followup: footer.followup } };
+      const { sessionTitle: _t, ...followup } = row;
+      return { status: 200, body: { followup } };
+    }
     const key = JSON.stringify([id, turn]);
     let pending = generating.get(key);
     if (!pending) {

@@ -20,7 +20,7 @@ import { connectLists } from './lists.ts';
 import { ConnectDispatcher } from './dispatcher.ts';
 
 const NODE = 'Worker node 1';
-const KINDS: Record<string, DeviceKind> = { 'mac-1': 'desktop', 'phone-1': 'phone' };
+const KINDS: Record<string, DeviceKind> = { 'node-2': 'node', 'mac-1': 'desktop', 'phone-1': 'phone' };
 let open: ConnectDispatcher[] = [];
 afterEach(() => {
   for (const d of open) d.close();
@@ -75,6 +75,14 @@ describe('node.settings.set', () => {
     expect(await node.ask('mac-1', 'node.settings.set', { key: 'sandboxAllow', value: [] })).toMatchObject({ ok: false, reason: expect.stringContaining('not a setting another computer may change') });
     expect(await node.ask('mac-1', 'node.settings.set', { key: 'mode', value: 'bypass' })).toMatchObject({ ok: false, reason: expect.stringContaining('never Bypass') });
     expect((await node.projects.current()).push).toBe(true);
+  });
+
+  it('lets account computers change a desktop’s update setting and refuses phones and invalid values', async () => {
+    const mac = await computer('app');
+    const request = { key: 'followDesktopVersion', value: false };
+    expect(await mac.ask('phone-1', 'node.settings.set', request)).toEqual({ ok: false, reason: NEVER_REMOTE['node.settings'] });
+    expect(await mac.ask('node-2', 'node.settings.set', request)).toMatchObject({ ok: true, result: { restartWhenIdle: false } });
+    expect(await mac.ask('mac-1', 'node.settings.set', { ...request, value: 'yes' })).toMatchObject({ ok: false, reason: expect.stringContaining('true or false') });
   });
 
   it('a desktop that is not a node refuses', async () => {

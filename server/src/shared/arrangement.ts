@@ -154,6 +154,25 @@ export function asFields(value: unknown): Fields {
   return boundFields(out);
 }
 
+/**
+ * A book as this computer stored it (field-book.ts): only what `Fields` allows, and nothing bounded. The limits above are
+ * for what travels, and whoever sends keeps to them (`travelling` in account-followups.ts drops whole checklists);
+ * reading them into a computer's own store would lose what it saved.
+ */
+export function asStoredFields(value: unknown): Fields {
+  const o = object(value);
+  if (!o) return NO_FIELDS;
+  const out: Record<string, Stamped> = {};
+  for (const [key, raw] of Object.entries(o)) {
+    if (!key || !Array.isArray(raw) || raw.length !== 2 || !isStamp(raw[0]) || !isFieldValue(raw[1])) continue;
+    out[key] = [raw[0], raw[1]];
+  }
+  return out;
+}
+
+/** Whether a field fits a record: its key and its value as JSON within the limits. */
+export const fieldFits = (key: string, stamped: Stamped): boolean => key.length > 0 && key.length <= MAX_KEY && json(stamped[1]).length <= MAX_VALUE;
+
 /** A computer's record as it is sealed: the fields that travel and the computer, nothing else. */
 export interface ArrangementRecord {
   v: 1;

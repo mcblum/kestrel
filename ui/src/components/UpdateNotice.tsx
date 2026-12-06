@@ -1,7 +1,7 @@
 import { opener, openView } from '../route.ts';
 // "Restart to update · Kestrel <ver> is ready": a small toast at the foot of the sidebar, directly
 // above Settings, as Shrike and Vireo show theirs. Shown once the packaged app has downloaded an
-// update (app/updater.mjs). It never restarts by itself, and Restart waits while a session on this
+// update (app/updater.mjs). The manual Restart button waits while a session on this
 // computer is working (`workingHere`, shared/quit-check.ts), so an update never cuts an agent off
 // mid-turn. A session on another computer of the account is not stopped by restarting here, so it
 // never holds Restart up. Dismissing it only hides it until the

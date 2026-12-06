@@ -39,6 +39,12 @@ import type { NodeProjectsTools } from '../project-clone/mirror.ts';
 export const ACTIVITY = { activity: true } as const;
 
 export interface RuntimeHost {
+  /**
+   * Admits a turn or a new session that is about to begin: throws `RESTART_HOLD_REFUSAL` while an automatic restart for an
+   * update holds the computer (`holdForRestart`), and otherwise counts it as starting until the returned `done` is
+   * called, once it shows as working, so the restart's idle check waits for it rather than reading it as idle.
+   */
+  admitTurn(): () => void;
   readonly workspace: Workspace;
   readonly adapters: Partial<Record<Agent, AgentAdapter>>;
   readonly dataDir: string;

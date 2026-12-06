@@ -11,7 +11,6 @@ import type { BearingsSettings } from '../shared/bearings-settings.ts';
 import type { AskSpent } from '../shared/bearings-spend.ts';
 import type { MomentMark, SessionMoments } from '../shared/bearings.ts';
 import { bearingsActivityAt, isWorking, owedSessions, readableSessions } from './owed.ts';
-import { hiddenBearings } from './objectives.ts';
 import { recordReview } from './review.ts';
 import { classifyHistory } from './history.ts';
 import { readSession, type SessionToRead } from './reader.ts';
@@ -39,6 +38,8 @@ export interface PassDeps {
   /** Asked between sessions: the pass ends early (switched off, Stop). */
   stopped(): boolean;
   timeoutMs?: number;
+  /** The bearings the user hid (the account's, bearings/book.ts). */
+  hidden(): Promise<readonly string[]>;
 }
 
 export interface PassReport {
@@ -96,7 +97,7 @@ export async function bearingsPass(deps: PassDeps, regroupOnly = false): Promise
     deps.stored(sessionId, record);
   };
   if (regroupOnly) {
-    const hidden = new Set(await hiddenBearings(deps.db));
+    const hidden = new Set(await deps.hidden());
     await classifyHistory({ ...deps, stored }, report, historyIds, hints, hidden);
     return report;
   }

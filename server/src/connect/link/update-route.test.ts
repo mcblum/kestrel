@@ -1,7 +1,8 @@
 // Update now from Settings → Connections (worker-nodes.md 4.2): `node.update` asked of a worker node of the account,
 // through the remote calls every action uses; a stand-in answers, nothing is reached.
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import type { ConnectDevice } from '../../shared/connect.ts';
+import { checkRequest } from '../../shared/connect-ops.ts';
 import { nodeSettingRoute, restartNodeRoute, updateNodeRoute } from './api.ts';
 import type { KestrelConnect } from './connect.ts';
 import type { RemoteAnswer } from './remote-sessions.ts';
@@ -73,6 +74,24 @@ describe("a worker node's settings and Restart from its page (section 10)", () =
     expect(await nodeSettingRoute(refused.fake, null, 'node-1', { key: 'agent', value: 'opencode' })).toEqual({ status: 409, body: { error: 'OpenCode is not on Worker node 1.' } });
     const away = connect([device({})], { ok: false, reached: false, reason: 'no channel' });
     expect(JSON.stringify((await nodeSettingRoute(away.fake, null, 'node-1', { key: 'push', value: true })).body)).toContain('Worker node 1');
+  });
+
+  test('sets the desktop switch locally or remotely and refuses phones as targets', async () => {
+    const update = { restartWhenIdle: false };
+    const c = connect([device({ id: 'local', kind: 'desktop', here: true }), device({ id: 'desk', kind: 'desktop' }), device({ id: 'phone', kind: 'phone' })], { ok: true, result: update });
+    const request = { key: 'followDesktopVersion', value: false };
+    const held: unknown[] = [];
+    const set = vi.fn(async () => update);
+    expect(await nodeSettingRoute(c.fake, null, 'local', request, { set })).toEqual({ status: 200, body: update });
+    expect(set).toHaveBeenCalledWith(request.key, false);
+    expect(await nodeSettingRoute(c.fake, null, 'phone', request)).toMatchObject({ status: 409 });
+    expect(await nodeSettingRoute(c.fake, { takeNodeAnswer: async (id, answer) => Boolean(held.push([id, answer])) }, 'desk', request)).toEqual({ status: 200, body: update });
+    expect(held).toEqual([['desk', update]]);
+    expect(c.asked).toEqual([{ machine: 'desk', op: 'node.settings.set', args: request }]);
+    const unrecognized = checkRequest({ op: 'old.missing', args: {} });
+    if (unrecognized.ok) throw new Error('Expected an unknown operation');
+    const old = connect([device({ id: 'old', name: 'Old Mac', kind: 'desktop' })], { ok: false, reached: true, reason: unrecognized.reason.replace('old.missing', 'node.settings.set') });
+    expect(await nodeSettingRoute(old.fake, null, 'old', request)).toEqual({ status: 409, body: { error: 'Update Old Mac to change its settings from here.' } });
   });
 
   test('Restart asks the node; never a desktop', async () => {

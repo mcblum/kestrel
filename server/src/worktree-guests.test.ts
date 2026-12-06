@@ -426,6 +426,60 @@ describe('a review of a session’s work', () => {
     expect(round().findings.filter((f) => !f.fixAsked && !f.dismissed).map((f) => f.id)).toEqual(['f2']);
   });
 
+  it('keeps a PR workflow on its review step until the reviewer has verified the fix asked for', async () => {
+    const { claude, codex, runtime, project, workspace } = await world();
+    // Only the review's side is under test: the workflow's own runner stays off, Autopilot is there for Watch CI.
+    runtime.watchRequestAttention(new PullRequestStore(() => 0), false, undefined, false);
+    await workspace.reviewRounds.set(1);
+    codex.script = async (turn) => {
+      if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Two problems.', findings: [{ brief: 'Divides by zero.', priority: 'high', blocking: true }, { brief: 'No test.', priority: 'low', blocking: false }] });
+      else await turn.options.tools.postReview({ verdict: 'approve', summary: 'Verified.', earlier: [{ id: 'f1', status: 'fixed' }, { id: 'f2', status: 'fixed' }] });
+      turn.emit({ type: 'message', id: `r${turn.n}`, text: 'Handed over.', delta: '', done: true });
+    };
+    let releaseFix!: () => void;
+    const fixing = new Promise<void>((resolve) => { releaseFix = resolve; });
+    const author: string[] = [];
+    claude.script = async (turn) => {
+      author.push(turn.text);
+      if (turn.n === 1) return;
+      await fixing;
+      turn.emit({ type: 'message', id: `a${turn.n}`, text: 'Fixed it.', delta: '', done: true });
+    };
+    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the average', permission: 'auto' });
+    await runtime.idle(session.id);
+    const review = await runtime.delegation.startReview(session.id, { mergeAfterReview: true });
+    // Review first, then open the request: Autopilot is not on yet, and there is no request to push to.
+    await workspace.setPRWorkflow(session.id, { choices: { order: 'review', ci: true, merge: true, pipeline: false, complete: false }, index: 0, status: 'working', line: '', reviewerId: review.reviewerId });
+    await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done' && shownReviewEnd(runtime.overlay(session.id)?.messages) !== null, 'the review to end with its card shown');
+    expect(await workspace.autopilot(session.id)).toBeNull();
+
+    const shown = shownReviewEnd(runtime.overlay(session.id)!.messages)!;
+    await runtime.reviewEnds.act(session.id, shown.id, 'fix', ['f1']);
+    // The step is not over: the author answers, then the reviewer looks again.
+    expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ status: 'answering', verification: { ids: ['f1'] } });
+    expect(runtime.reviewUnderWay(session.id)).toBe(true);
+    await until(() => author.length === 2, 'the fix to be asked for');
+    expect(author[1]).toContain('Commit the fix.');
+    expect(author[1]).not.toContain('push');
+    // A second fix asked for from the round card meanwhile joins the same verification: the reviewer checks it too.
+    await runtime.findingActions.act(session.id, shown.end.card!, 'f2', 'fix');
+    expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ status: 'answering', verification: { ids: ['f1', 'f2'] } });
+    releaseFix();
+    await until(() => codex.turns.length === 2, 'the reviewer to verify the fix');
+    await until(() => !runtime.reviewUnderWay(session.id), 'the review to be over');
+    expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ status: 'done', verdict: 'clean' });
+
+    // Watch CI turns Autopilot on for the request opened since: the sign-off is that run's, for that commit only.
+    const verified = runtime.delegation.reviewOf(session.id)!.verification!.head;
+    expect(verified).not.toBe('');
+    await runtime.idle(session.id);
+    const pilot = await runtime.autopilot!.turnOn(session.id, { merge: true, watch: false }, 12);
+    await runtime.delegation.adoptVerification(session.id, 12);
+    expect(runtime.delegation.reviewOf(session.id)!.verification).toMatchObject({ runId: pilot.runId, request: 12, head: verified });
+    expect(await runtime.delegation.mayMerge(session.id, 12, verified)).toBe(true);
+    expect(await runtime.delegation.mayMerge(session.id, 12, 'moved-since')).toBe(false);
+  });
+
   it('leaves when a fix is asked for while the author is working, for the first finding and again for the second (issue 138)', async () => {
     const { claude, codex, runtime, project, workspace } = await world();
     await workspace.reviewRounds.set(1);
@@ -1050,6 +1104,45 @@ describe('a pull request the agent opened itself', () => {
       } finally {
         merge.mockRestore();
       }
+    });
+
+    it('refuses an answer in a draft workflow while the request lacks the session’s latest commit, then lets the reviewer read it', async () => {
+      const w = await world();
+      const store = new PullRequestStore(() => 0);
+      w.runtime.watchRequestAttention(store, false, undefined, false);
+      const { runtime, workspace, codex } = w;
+      codex.script = async (turn) => {
+        if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'approve', summary: 'One question.', findings: [{ brief: 'Check the wording.', question: 'Which wording?', priority: 'low', blocking: false }] });
+        else await turn.options.tools.postReview({ verdict: 'approve', summary: 'Resolved.', earlier: [{ id: 'f1', status: 'withdrawn' }] });
+      };
+      const session = await runtime.start({ agent: 'claude', projectId: w.project.id, prompt: 'Add the average', permission: 'auto' });
+      await runtime.idle(session.id);
+      const head = await headCommit((await workspace.state()).sessions.find((s) => s.id === session.id)!.worktreePath!);
+      const onRequest = (headSha: string) => store.get(session.id, 'k12', async () => ready({ host: 'github', pullRequests: [{ ...failing(), state: 'draft', headSha }] }), true);
+      await onRequest(failing().headSha!);
+      const review = await runtime.delegation.startReview(session.id, { mergeAfterReview: true });
+      await workspace.setPRWorkflow(session.id, { choices: { order: 'draft', ci: true, merge: true, pipeline: false, complete: false }, index: 1, status: 'working', line: '', number: 12, host: 'github', reviewerId: review.reviewerId });
+      const end = () => shownReviewEnd(runtime.overlay(session.id)?.messages);
+      await quiet(() => !!end(), 'the decision card');
+
+      // The draft is behind this checkout: nothing is sent, and the decision still waits.
+      await expect(runtime.findingActions.fix(session.id, end()!.end.card!, [], {}, { f1: 'Use the upstream wording.' })).rejects.toThrow('does not have this session’s latest commit');
+      expect(codex.turns.length).toBe(1);
+      expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ status: 'done', pending: true });
+      expect(end()).not.toBeNull();
+
+      await onRequest(head);
+      await runtime.findingActions.fix(session.id, end()!.end.card!, [], {}, { f1: 'Use the upstream wording.' });
+      await quiet(() => runtime.delegation.reviewOf(session.id)?.status === 'done' && !runtime.reviewUnderWay(session.id), 'the reviewer to resolve the answer');
+      expect(codex.turns[1]?.text).toContain('Use the upstream wording.');
+      expect(codex.turns[1]?.text).toContain(head);
+      expect(runtime.delegation.reviewOf(session.id)?.verification).toMatchObject({ request: 12, head });
+
+      // Watch CI's run, with nothing but the merge check to carry the sign-off into it: only that commit merges.
+      await runtime.idle(session.id);
+      const pilot = await runtime.autopilot!.turnOn(session.id, { merge: true, watch: false }, 12);
+      expect(await runtime.delegation.mayMerge(session.id, 12, 'moved-since')).toBe(false);
+      expect(runtime.delegation.reviewOf(session.id)?.verification).toMatchObject({ runId: pilot.runId, request: 12, head });
     });
 
     it('holds until the user decided on the findings, and asking for fixes from the round card does not take it back', async () => {

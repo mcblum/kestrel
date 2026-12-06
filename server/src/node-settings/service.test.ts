@@ -72,7 +72,8 @@ describe('NodeSettings', () => {
     await s.set('mode', 'auto');
     await s.set('model', 'opus');
     const after = await s.set('agent', 'codex');
-    expect(after.settings).toMatchObject({ name: 'Build box', remoteStarts: false, autoReviews: true, projects: 'on-start', push: false, followDesktopVersion: false, agent: 'codex' });
+    expect(after).toHaveProperty('settings');
+    expect('settings' in after && after.settings).toMatchObject({ name: 'Build box', remoteStarts: false, autoReviews: true, projects: 'on-start', push: false, followDesktopVersion: false, agent: 'codex' });
     expect(looked()).toBe(1);
     expect(told).toBeGreaterThanOrEqual(9);
     // The rest of the UI state is kept, and the Claude picks stay Claude's.
@@ -100,7 +101,14 @@ describe('NodeSettings', () => {
     await expect(s.set('remoteStarts', 'yes')).rejects.toBeInstanceOf(Refused);
   });
 
-  test('a computer that is not a node refuses', async () => {
+  test('the desktop update switch defaults on and saves to the computer’s settings', async () => {
+    const { s, settings } = node({ kind: 'app' });
+    expect(await s.desktopUpdate()).toEqual({ restartWhenIdle: true });
+    expect(await s.set('followDesktopVersion', false)).toEqual({ restartWhenIdle: false });
+    expect((await new NodeUpdateStore(settings).current()).follow).toBe(false);
+  });
+
+  test('a desktop refuses node-only settings and manual node restart', async () => {
     const { s } = node({ kind: 'app' });
     await expect(s.set('push', false)).rejects.toThrow('is not a worker node');
     await expect(s.restart()).rejects.toThrow('is not a worker node');

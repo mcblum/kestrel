@@ -17,6 +17,7 @@ import type { PermissionLevel } from './permissions.ts';
 import type { ModelPreset } from './who-does-what.ts';
 import { keyShapeIn } from './setup-record.ts';
 import { asNodeUpdateNote, isVersion, type NodeUpdateNote } from './node-update.ts';
+import { asDesktopUpdateSettings, type DesktopUpdateSettings } from './node-settings.ts';
 import { asNodePublished, type NodePublished } from './node-facts.ts';
 
 /** The list every computer's record is in, before tagging. */
@@ -70,6 +71,7 @@ export interface RemoteStartChoices {
    * 10; shared/node-facts.ts). Absent on a desktop, and from a node before them: its page then says what it cannot show.
    */
   node?: NodePublished;
+  desktopUpdate?: DesktopUpdateSettings;
 }
 
 /** A project of this computer as a device picks it: send back `id`, and a folder's `id` as `folderId`. */
@@ -235,6 +237,7 @@ function asOffers(raw: unknown): RemoteStartChoices | null {
     projects: each(o.projects, asProject),
     ...(isVersion(o.version) ? { version: o.version } : {}),
     ...((update) => (update ? { update } : {}))(asNodeUpdateNote(o.update)),
+    ...((desktopUpdate) => (desktopUpdate ? { desktopUpdate } : {}))(asDesktopUpdateSettings(o.desktopUpdate)),
     ...((node) => (node ? { node } : {}))(asNodePublished(o.node)),
   };
 }

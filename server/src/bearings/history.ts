@@ -2,7 +2,7 @@ import { SideAskFailed } from '../agents/side-ask.ts';
 import { material, needsClassification, objectiveOf, type SessionMoments } from '../shared/bearings.ts';
 import { projectOfSession } from '../shared/project-groups.ts';
 import { activityAt } from '../shared/session-order.ts';
-import { bearingId, classifications, CLASSIFY_HISTORY, hiddenBearings, objectiveCatalog, type Classification } from './objectives.ts';
+import { bearingId, classifications, CLASSIFY_HISTORY, objectiveCatalog, type Classification } from './objectives.ts';
 import { isWorking, readableSessions } from './owed.ts';
 import type { ObjectiveHints, PassDeps, PassReport } from './pass.ts';
 import { READ_TIMEOUT_MS } from './reader.ts';
@@ -86,8 +86,9 @@ export async function classifyHistory(deps: PassDeps, report: PassReport, sessio
       bySession.set(sessionId, updates);
     }
     const saved = new Map<string, SessionMoments>();
+    // Read before the transaction: the book keeps its own (field-book.ts).
+    const hidden = new Set(await deps.hidden());
     await deps.db.transaction(async (tx) => {
-      const hidden = new Set(await hiddenBearings(tx));
       for (const [sessionId, updates] of bySession) {
         const current = await tx.getMoments(sessionId);
         if (!current) continue;

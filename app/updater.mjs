@@ -5,8 +5,8 @@
 // Linux AppImage, and each one's beta twin (below). It names the file to download, by an absolute URL wherever that is hosted.
 // update-support.mjs says which copies update at all, and why the others do not.
 // Checks run shortly after launch and every half hour; a found update downloads in the background;
-// when it is ready the page shows a quiet notice with a Restart button (ui UpdateNotice). Nothing
-// restarts by itself: the user restarts, or the update is installed the next time Kestrel quits.
+// when it is ready the page shows a quiet notice with a Restart button (ui UpdateNotice). The shell also asks
+// whether the computer is idle and has automatic restart enabled.
 //
 // A feed that is not there yet (404 until the first release is published) is silent on the
 // automatic checks and a plain sentence on "Check for Updates…".
@@ -22,7 +22,7 @@
 // every time: no copy is ever downgraded, so turning betas off keeps the beta that is installed
 // until a release newer than it ships. (allowPrerelease is the GitHub provider's alone, unused.)
 // The choice is kept by the shell (update-channel.mjs), so it is known before the server starts.
-import { app, net } from 'electron';
+import { app, autoUpdater as nativeUpdater, net } from 'electron';
 import electronUpdater from 'electron-updater';
 import { FEED_CHANNEL, feedFileName, feedToRead, versionInFeed } from './release-channel.mjs';
 import { channelFile, channelInfo, readSaved, saveChoice } from './update-channel.mjs';
@@ -36,6 +36,7 @@ export const FEED_URL = 'https://starfish.nationalmachine.io/kestrel/releases/-/
 const FIRST_CHECK_DELAY_MS = 30_000;
 // Half an hour (Matt, 2026-11-23; it was four hours): a release reaches a running copy the same
 // morning. Each check is one small request for the feed file, so the cost is nothing.
+const RESTART_RECHECK_MS = 5_000;
 const CHECK_EVERY_MS = 30 * 60 * 1000;
 
 /** @typedef {{ status: 'idle' | 'checking' | 'downloading' | 'ready' | 'error', version?: string, percent?: number }} UpdateState */
@@ -59,7 +60,7 @@ const logger = {
 /**
  * Starts the updater. `send(state)` tells the page; `beforeRestart()` asks the quit guard and, on a
  * yes, stops the server (and its agents) before the app quits into the new version, answering
- * whether to go ahead. Returns what the menu and IPC need.
+ * whether to go ahead. With true, it proceeds only after the server allows automatic restart.
  */
 export function startUpdater({ send, beforeRestart, showMessage }) {
   /** @type {UpdateState} */
@@ -67,6 +68,8 @@ export function startUpdater({ send, beforeRestart, showMessage }) {
   const support = updateSupport({ platform: process.platform, packaged: app.isPackaged, env: process.env });
   const enabled = support.enabled;
   let checkSoon = () => {};
+  // On macOS electron-updater first makes the zip available to Squirrel, which stages it separately.
+  let installerReady = process.platform !== 'darwin';
   const set = (next) => {
     state = next;
     send(state);
@@ -94,7 +97,23 @@ export function startUpdater({ send, beforeRestart, showMessage }) {
     return name;
   };
 
+  const restart = async (automatic = false) => {
+    if (state.status !== 'ready' || !(await beforeRestart(automatic))) return false;
+    autoUpdater.quitAndInstall();
+    return true;
+  };
+  const restartWhenQuiet = async () => {
+    if (state.status !== 'ready') return;
+    try {
+      if (installerReady && await restart(true)) return;
+    } catch (error) {
+      logger.error(error);
+    }
+    setTimeout(restartWhenQuiet, RESTART_RECHECK_MS).unref?.();
+  };
+
   if (enabled) {
+    if (process.platform === 'darwin') nativeUpdater.on('update-downloaded', () => { installerReady = true; });
     autoUpdater.logger = logger;
     autoUpdater.autoDownload = true;
     // A downloaded update is also installed when Kestrel quits normally, so nobody has to restart for
@@ -111,7 +130,11 @@ export function startUpdater({ send, beforeRestart, showMessage }) {
     autoUpdater.on('update-not-available', () => state.status !== 'ready' && set({ status: 'idle' }));
     autoUpdater.on('update-available', (info) => set({ status: 'downloading', version: info.version, percent: 0 }));
     autoUpdater.on('download-progress', (p) => state.status === 'downloading' && set({ ...state, percent: Math.round(p.percent) }));
-    autoUpdater.on('update-downloaded', (info) => set({ status: 'ready', version: info.version }));
+    autoUpdater.on('update-downloaded', (info) => {
+      const alreadyReady = state.status === 'ready';
+      set({ status: 'ready', version: info.version });
+      if (!alreadyReady) void restartWhenQuiet();
+    });
     autoUpdater.on('error', (error) => {
       if (state.status === 'ready') return;
       set({ status: isMissingFeed(error) ? 'idle' : 'error' });
@@ -167,13 +190,8 @@ export function startUpdater({ send, beforeRestart, showMessage }) {
     /**
      * The page's Restart button. Only once an update is downloaded, and only when `beforeRestart`
      * agrees: with sessions working it asks (quit-guard.mjs), and Install later answers false,
-     * leaving the update downloaded and the notice up. Nothing here restarts on its own.
+     * leaving the update downloaded and the notice up.
      */
-    async restart() {
-      if (state.status !== 'ready') return false;
-      if (!(await beforeRestart())) return false;
-      autoUpdater.quitAndInstall();
-      return true;
-    },
+    restart: () => restart(),
   };
 }

@@ -4,6 +4,7 @@
 // a finished turn keeps every card it left, and its status. One of Kestrel's own approvals survives
 // too when its step is stored (runtime-restart-steps.test.ts); one raised with no step stored (by an
 // older Kestrel) is closed by a restart, so that one still holds a quit up.
+import { FollowupsService } from './followups/service.ts';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -201,11 +202,11 @@ it('extracts the selected reply, saves checked items and reopens the followup af
   answer = '{"title":"Release merge order","items":["Merge the schema migration","Merge the server changes"]}';
   expect(await route(parts, 'POST', url, async () => ({}))).toMatchObject({ status: 200 });
   expect(writer).toHaveBeenLastCalledWith(expect.objectContaining({ input: transcript }));
-  const told = vi.fn();
-  runtime.onFollowup(told);
+  // The checks are the account's followups (followups/service.ts), kept in the book across a restart.
+  runtime.followups = new FollowupsService({ book: workspace.followups, workspace, runtime });
   expect(await route(parts, 'PATCH', url, async () => ({ item: 0, checked: true }))).toMatchObject({ status: 200 });
   const reply = (await workspace.storedDetail(session.id))!.messages.find((message) => message.text === transcript)!.id;
-  expect(told).toHaveBeenCalledWith(expect.objectContaining({ sessionId: session.id, turn, replyId: reply }));
+  expect((await runtime.followups.view()).rows[0]).toMatchObject({ sessionId: session.id, turn, replyId: reply });
   const expected = {
     title: 'Release merge order',
     items: [{ text: 'Merge the schema migration', checked: true }, { text: 'Merge the server changes', checked: false }],
@@ -214,16 +215,15 @@ it('extracts the selected reply, saves checked items and reopens the followup af
   expect(await route(parts, 'PATCH', url, async () => ({ followupArchived: true }))).toMatchObject({ status: 200, body: { followup: archived } });
   const { workspace2, runtime2 } = await restart();
   try {
-    const stored = (await workspace2.storedDetail(session.id))!;
-    expect(turnFooters(stored.messages, false)[0]?.followup).toEqual(archived);
+    runtime2.followups = new FollowupsService({ book: workspace2.followups, workspace: workspace2, runtime: runtime2 });
     const reopened = sessionRoutes({ workspace: workspace2, runtime: runtime2, details });
-    expect(await reopened.route(parts, 'POST', url, async () => ({}))).toEqual({ status: 200, body: { followup: archived } });
+    expect(await reopened.route(parts, 'POST', url, async () => ({}))).toMatchObject({ status: 200, body: { followup: archived } });
     await workspace2.setArchived('session', session.id, true);
-    expect(await reopened.route(parts, 'PATCH', url, async () => ({ followupArchived: false }))).toMatchObject({
-      status: 200, body: { followup: { ...expected, followupArchived: false } },
-    });
+    const restored = await reopened.route(parts, 'PATCH', url, async () => ({ followupArchived: false }));
+    expect(restored).toMatchObject({ status: 200, body: { followup: expected } });
+    expect((restored as { body: { followup: { followupArchived?: boolean } } }).body.followup.followupArchived).toBeUndefined();
     expect(await reopened.route(parts, 'PATCH', url, async () => ({ item: 0, checked: false }))).toMatchObject({ status: 200 });
-    expect(turnFooters((await workspace2.storedDetail(session.id))!.messages, false)[0]?.followup?.items[0]?.checked).toBe(false);
+    expect((await runtime2.followups.view()).rows[0]!.items[0]!.checked).toBe(false);
   } finally {
     await runtime2.shutdown();
   }

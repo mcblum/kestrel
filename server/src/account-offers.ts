@@ -92,10 +92,10 @@ export class AccountOffers {
    * A worker node answered a change of its settings with what it publishes now: held in its record at once, so its page
    * shows the new value without waiting for the node's record to come round the feed. Nothing when no record is held.
    */
-  async takeNodeAnswer(machineId: string, node: NodePublished): Promise<boolean> {
+  async takeNodeAnswer(machineId: string, answer: NodePublished | NonNullable<HeldOffers['offers']['desktopUpdate']>): Promise<boolean> {
     const held = (await this.view())[machineId];
     if (!held) return false;
-    const next: HeldOffers = { ...held, offers: { ...held.offers, node } };
+    const next: HeldOffers = { ...held, offers: { ...held.offers, ...('settings' in answer ? { node: answer } : { desktopUpdate: answer }) } };
     if (JSON.stringify(next) === JSON.stringify(held)) return false;
     await this.db.putAccountRecord(OFFERS + machineId, JSON.stringify(next));
     const view = await this.view();

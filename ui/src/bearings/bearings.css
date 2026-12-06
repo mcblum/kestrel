@@ -176,6 +176,9 @@
 
 .br-list-title { font-size: 15px; font-weight: 600; margin: 8px 0 6px; }
 .br-settings .br-line { color: var(--s-muted); font-size: 12px; margin: 4px 0 8px; }
+/* The processing computer: the notice panel of .move-notice and .pr-form-notice (grey, one border). */
+.br-settings .br-processing { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-soft); }
+.br-settings .br-processing .br-line:last-child { margin-bottom: 0; }
 .br-settings td { white-space: nowrap; }
 .br-table { overflow-x: auto; }
 

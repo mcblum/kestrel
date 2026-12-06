@@ -3,6 +3,7 @@ import { memoryPersistence } from '../persistence/memory.ts';
 import type { WorkspaceState } from '../model.ts';
 import { followupForMoment, followupId, followupsView, itemPrompt, type FollowupEntry } from '../shared/followups.ts';
 import { FollowupsService, type FollowupSaved } from './service.ts';
+import { FollowupBook } from './book.ts';
 import { followupsRoute } from './routes.ts';
 import { changeChecklist } from './edit.ts';
 
@@ -15,6 +16,7 @@ function setup() {
   const saves = new Set<(saved: FollowupSaved) => void>();
   const deps = {
     settings,
+    book: new FollowupBook(settings),
     // The account's view adds what other computers have: here one session archived on another computer.
     workspace: { state: async () => state as unknown as WorkspaceState,
       view: async () => ({ ...state, archived: { sessions: [...state.archived.sessions, session('s-elsewhere', 'Archived elsewhere')] } }) as unknown as WorkspaceState,
@@ -123,8 +125,7 @@ describe('FollowupsService', () => {
     const id = followupId('s1', 't1');
     expect((await service.view()).rows).toEqual([expect.objectContaining({ id, sessionTitle: 'Release preparation', projectId: 'p1', replyId: 'r1', archived: false, at: 1000 })]);
     await service.setPinned(id);
-    const checked = { ...merge, items: [{ ...merge.items[0]!, checked: true }, merge.items[1]!] };
-    await save({ sessionId: 's1', turn: 't1', replyId: null, followup: checked });
+    await service.patch({ id }, { item: 0, checked: true });
     const getDetail = vi.spyOn(deps.settings, 'getDetail');
     const again = new FollowupsService(deps);
     const view = await again.view();

@@ -253,7 +253,7 @@ export async function seedDemoExtras(ws: Workspace, savedActions: SavedActionsPr
         brief: { topic: title, headline: title, role: 'open' } },
     ] });
   }
-  await storedBearingsSettings(db).write({ ...DEFAULT_BEARINGS_SETTINGS, on: true, since: at, onAt: at });
+  await storedBearingsSettings(ws.bearings).write({ ...DEFAULT_BEARINGS_SETTINGS, on: true, since: at, onAt: at });
 
   // ---- saved actions, for the ▶ button of the Terminal pane ----------------------------------
   await savedActions.set('bellbird', [

@@ -115,6 +115,8 @@ function carriedChange(asked: Partial<SessionSettings>, session: Pick<Session, '
  */
 export async function reply(host: TurnHost, sessionId: string, text: string, asked: Partial<SessionSettings>, opts: ReplyOptions): Promise<'sent' | 'delivered' | 'queued'> {
   const typedByUser = !opts.notice && !opts.fromAgent;
+  // Asked again where the turn begins (`sendTurn`); here first, so nothing is claimed or resumed for a refused message.
+  if (!opts.notice) host.admitTurn()();
   if (typedByUser) host.delegation.onUserMessage(sessionId);
   const message = typedByUser && text.trim() ? text : text.trim();
   if (!message && !opts.draft?.ids.length) throw new Refused('Write a message first.');
@@ -206,7 +208,17 @@ export async function flushQueue(host: TurnHost, id: string): Promise<void> {
 }
 
 /** Start a turn on an idle session: the user's message(s), or a notice from Kestrel. `byUser`: the user wrote any of it. */
+/** The one place a turn begins: refused, before anything is changed, while a restart holds the computer (`admitTurn`). */
 async function sendTurn(host: TurnHost, session: Session, rec: Live, parts: OutgoingPart[], change: Partial<SessionSettings>, notice: boolean | 'inbox', byUser = false, reviewTarget?: Live['reviewTarget']): Promise<void> {
+  const admitted = host.admitTurn();
+  try {
+    await sendAdmitted(host, session, rec, parts, change, notice, byUser, reviewTarget);
+  } finally {
+    admitted();
+  }
+}
+
+async function sendAdmitted(host: TurnHost, session: Session, rec: Live, parts: OutgoingPart[], change: Partial<SessionSettings>, notice: boolean | 'inbox', byUser: boolean, reviewTarget: Live['reviewTarget']): Promise<void> {
   const sessionId = session.id;
   rec.reviewTarget = reviewTarget;
   rec.turnByUser = !notice && byUser;
@@ -273,6 +285,15 @@ export const COMPACTING = 'Compacting the conversation';
  * started, and for an agent that cannot.
  */
 export async function compactTurn(host: TurnHost, sessionId: string): Promise<void> {
+  const admitted = host.admitTurn();
+  try {
+    await compactAdmitted(host, sessionId);
+  } finally {
+    admitted();
+  }
+}
+
+async function compactAdmitted(host: TurnHost, sessionId: string): Promise<void> {
   const { session, rec } = await liveSession(host, sessionId);
   // A card first: a turn waiting on one is also working, and the card is what the user can act on.
   if (rec.pendingInput.size > 0) throw new Refused('This session is waiting on your answer to a card. Answer it first, then compact.');

@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SessionRuntime } from './runtime.ts';
+import { RESTART_HOLD_REFUSAL } from './shared/quit-check.ts';
 import { createKestrelServer, type KestrelServer } from './http.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { Workspace } from './workspace.ts';
@@ -703,6 +704,96 @@ describe('merge route registration', () => {
       const res = await fetch(`${base}/api/sessions/missing/${action}`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ number: 181 }) });
       expect(res.status).toBe(404);
       expect(await res.json()).toEqual({ error: 'No such session' });
+    }
+  });
+});
+
+describe('this computer’s update switch (Settings → General)', () => {
+  test('read and changed here with no account; only the update switch, and a bad value is refused', async () => {
+    const data = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-update-switch-')));
+    const w = new Workspace(memoryPersistence());
+    const policy = { token: TOKEN, allowedOrigins: [ORIGIN], port: 0 };
+    const runtime = new SessionRuntime(w, {}, data);
+    let restartWhenIdle = true;
+    const set = vi.fn(async (_key: string, value: unknown) => {
+      restartWhenIdle = value as boolean;
+      return { restartWhenIdle };
+    });
+    runtime.useNodeSettings({ published: async () => null, desktopUpdate: async () => ({ restartWhenIdle }), set, restart: async () => undefined, onChange: () => () => undefined } as never);
+    const server = createKestrelServer(w, policy, runtime);
+    await server.listen();
+    policy.port = (server.server.address() as AddressInfo).port;
+    const url = `http://127.0.0.1:${policy.port}/api/computer/settings`;
+    const post = (body: unknown) => fetch(url, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify(body) });
+    try {
+      expect(await (await fetch(url, { headers: auth })).json()).toEqual({ restartWhenIdle: true });
+      const changed = await post({ key: 'followDesktopVersion', value: false });
+      expect(changed.status).toBe(200);
+      expect(await changed.json()).toEqual({ restartWhenIdle: false });
+      expect(set).toHaveBeenCalledWith('followDesktopVersion', false);
+      expect((await post({ key: 'push', value: false })).status).toBe(400);
+      expect((await post({ key: 'followDesktopVersion', value: 'yes' })).status).toBe(400);
+      expect(set).toHaveBeenCalledTimes(1);
+    } finally {
+      await server.close();
+    }
+  });
+
+  test('an automatic restart reserves the computer: a turn asked for after the yes is refused, and a no reserves nothing', async () => {
+    const data = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-restart-hold-')));
+    const w = new Workspace(memoryPersistence());
+    await w.addSession({ id: 'idle', title: 'Idle', agent: 'claude', startedIn: null, state: 'done' });
+    const policy = { token: TOKEN, allowedOrigins: [ORIGIN], port: 0 };
+    const runtime = new SessionRuntime(w, {}, data);
+    let restartWhenIdle = true;
+    runtime.useNodeSettings({ published: async () => null, desktopUpdate: async () => ({ restartWhenIdle }), set: async () => ({ restartWhenIdle }), restart: async () => undefined, onChange: () => () => undefined } as never);
+    const server = createKestrelServer(w, policy, runtime);
+    await server.listen();
+    policy.port = (server.server.address() as AddressInfo).port;
+    const check = async () => (await (await fetch(`http://127.0.0.1:${policy.port}/api/update-restart-check`, { headers: auth })).json()).restart;
+    // Whether the hold refused it; any other answer (taken, or failing for its own reason) is not the hold.
+    const held = (work: Promise<unknown>) => work.then(() => false, (error: unknown) => error instanceof Error && error.message === RESTART_HOLD_REFUSAL);
+    try {
+      restartWhenIdle = false;
+      expect(await check()).toBe(false);
+      expect(await held(runtime.reply('idle', 'still here?'))).toBe(false);
+      restartWhenIdle = true;
+      expect(await check()).toBe(true);
+      expect(await held(runtime.reply('idle', 'one more thing'))).toBe(true);
+      expect(await held(runtime.start({ agent: 'claude', projectId: null, prompt: 'Start something' }))).toBe(true);
+      // Released (the check found work), new turns are taken again.
+      runtime.holdForRestart()();
+      expect(await held(runtime.reply('idle', 'and now'))).toBe(false);
+    } finally {
+      await server.close();
+    }
+  });
+
+  test('a turn admitted just before the hold is waited for and seen working: the restart is refused and the hold released', async () => {
+    const data = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-restart-race-')));
+    const w = new Workspace(memoryPersistence());
+    await w.addSession({ id: 'racing', title: 'Racing', agent: 'claude', startedIn: null, state: 'done' });
+    const policy = { token: TOKEN, allowedOrigins: [ORIGIN], port: 0 };
+    const runtime = new SessionRuntime(w, {}, data);
+    runtime.useNodeSettings({ published: async () => null, desktopUpdate: async () => ({ restartWhenIdle: true }), set: async () => ({ restartWhenIdle: true }), restart: async () => undefined, onChange: () => () => undefined } as never);
+    const server = createKestrelServer(w, policy, runtime);
+    await server.listen();
+    policy.port = (server.server.address() as AddressInfo).port;
+    try {
+      // A turn past the gate, not yet working (sendTurn between its admission and the session's state).
+      const admitted = (runtime as unknown as { host: { admitTurn(): () => void } }).host.admitTurn();
+      const asked = fetch(`http://127.0.0.1:${policy.port}/api/update-restart-check`, { headers: auth }).then(async (r) => (await r.json()).restart);
+      let answered = false;
+      void asked.then(() => (answered = true));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(answered).toBe(false);
+      await w.setState('racing', 'running', 'Working…');
+      admitted();
+      expect(await asked).toBe(false);
+      // Released: the next turn is admitted.
+      (runtime as unknown as { host: { admitTurn(): () => void } }).host.admitTurn()();
+    } finally {
+      await server.close();
     }
   });
 });

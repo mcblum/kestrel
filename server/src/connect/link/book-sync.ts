@@ -1,0 +1,211 @@
+// A book of stamped fields across the account's computers, the desk's side ("There is always one set of things",
+// CLAUDE.md): the followups (followups-sync.ts) and Bearings' settings and corrections (bearings-sync.ts). The part
+// says what of its book travels, how what arrives is named here, and what is dropped; this carries it.
+//
+// - This computer holds one sealed record, `<label>|<its id>` in the part's list: its book as it stands, less what stays
+//   here. It reads every other computer's, merges them with its own per field (the later stamp winning), keeps the
+//   result as its book and sends it on; so every computer comes to hold the same fields, and a computer that leaves
+//   takes nothing with it.
+// - A change here is stamped when it is made (field-book.ts), so an edit made offline carries the time it was made and
+//   is sent when the link is up. With no account nothing is read or written.
+// - Reading runs when the link comes up, when the service says `changed`, and when the account's devices change; a
+//   change here schedules a pass after `settleMs`, so a burst of changes is one write.
+// - Only a computer in the keyring this one accepted counts, only under the record id its own id makes, and only as
+//   the writer the service names. Opening it at all proves the key.
+import { asFields, mergeFields, sameFields, type Fields } from '../../shared/arrangement.ts';
+import type { Machine } from '../../shared/machines.ts';
+import type { Background } from '../../background/registry.ts';
+import { Runner, type Timers } from '../../background/runner.ts';
+import type { FieldBook } from '../../field-book.ts';
+import { openRecord, sealRecord, tagOf } from '../account-key.ts';
+import type { ReadyKey } from './account-keys.ts';
+import type { HeldApi } from './held-api.ts';
+import { SETTLE_MS } from './held.ts';
+import { WHOLE_AFTER_MS } from './replica-sync.ts';
+import { ServiceRefusal } from './service.ts';
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** A computer's record as it is sealed: its book and the computer, nothing else. */
+export interface FieldRecord {
+  v: 1;
+  kind: string;
+  machine: { id: string; name: string };
+  fields: Fields;
+}
+
+export const fieldRecordOf = (kind: string, machine: { id: string; name: string }, fields: Fields): FieldRecord => ({ v: 1, kind, machine: { id: machine.id, name: machine.name }, fields });
+
+/** A record of this kind as opened, or null when it is not one. Which machine may write it, and under which id, are the caller's to check. */
+export function asFieldRecord(kind: string, raw: unknown): { machineId: string; fields: Fields } | null {
+  const r = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+  const machine = r && typeof r.machine === 'object' && r.machine !== null ? (r.machine as Record<string, unknown>) : null;
+  const machineId = machine && typeof machine.id === 'string' && machine.id.length > 0 && machine.id.length < 200 ? machine.id : null;
+  if (!r || r.kind !== kind || !machineId) return null;
+  return { machineId, fields: asFields(r.fields) };
+}
+
+/** One part of the account kept as a book: where it is kept, and what of it travels. `C`: what a pass works out once. */
+export interface BookPart<C> {
+  /** The background runner's name, and what its failures say it could not share. */
+  name: string;
+  what: string;
+  /** The list every computer's record is in, before tagging; a record's label and kind. */
+  list: string;
+  label(machineId: string): string;
+  kind: string;
+  book: Pick<FieldBook, 'book' | 'saveBook' | 'onOwnChange'>;
+  /** Worked out once a pass: how this computer's things are named on the account. */
+  context(desk: Machine, keptOff: readonly string[]): Promise<C>;
+  /** What of the book may leave this computer, as the account names it. */
+  outgoing(book: Fields, context: C): Fields;
+  /** The account's fields as this computer keeps them. */
+  incoming(fields: Fields, context: C): Fields;
+  /**
+   * The book as this computer keeps it after a merge: without what no longer exists (`known`: every session there is;
+   * null before the account's are read), and with whatever the part decides from the pass's `context` at `now`.
+   */
+  kept(book: Fields, known: ReadonlySet<string> | null, context: C, now: number): Fields;
+  /** Every session that exists: this computer's, archived ones included, and the other computers' heads. */
+  sessions(): Promise<ReadonlySet<string>>;
+}
+
+export interface BookSyncDeps {
+  /** The service, when the link is up; null otherwise. */
+  api(): HeldApi | null;
+  key(): ReadyKey | null;
+  keyFor(generation: number): Buffer;
+  desk(): Machine | null;
+  /** The account's other computers that are in the keyring this computer accepted. */
+  machines(): Machine[];
+  /** Project ids kept off Kestrel Connect; `none` for sessions with no project. */
+  keptOff(): readonly string[] | Promise<readonly string[]>;
+  /** Whether the other computers' sessions have been read in this run; until then nothing of theirs is dropped. */
+  headsRead(): boolean;
+  now?(): number;
+  settleMs?: number;
+  /** The server's background registry (workspace.background); absent in a test of this alone. */
+  registry?: Background | null;
+  timers?: Timers;
+}
+
+export class BookSync<C> {
+  /** One pass at a time; one asked for during one runs after it. Its argument: the account is read too, not only what changed here. */
+  private readonly runner: Runner<boolean>;
+  /** What was last sent, by scope: sent again only when it differs. */
+  private sent: { scope: string; fields: Fields } | null = null;
+  /** Where the feed was read up to, in this run only: the first pass reads every record. */
+  private mark: { scope: string; seq: number; at: number; members: string[] } | null = null;
+  /** A service that refuses the record: not tried again this run. */
+  private refused = false;
+  private readonly unsubscribe: () => void;
+
+  constructor(private readonly part: BookPart<C>, private readonly deps: BookSyncDeps) {
+    this.runner = new Runner<boolean>({
+      name: part.name, answer: 'under-way',
+      failure: `could not share ${part.what} with the account`,
+      pass: (read) => this.pass(read),
+      merge: (a, b) => a || b,
+      registry: deps.registry ?? null,
+      ...(deps.timers ? { timers: deps.timers } : {}),
+    });
+    // Cheap on purpose: a change here only schedules the pass.
+    this.unsubscribe = part.book.onOwnChange(() => this.runner.later(this.deps.settleMs ?? SETTLE_MS, false));
+  }
+
+  /** Reads and writes now: the link came up, the service said something changed, the account's devices changed. */
+  kick(): void {
+    void this.runner.run(true);
+  }
+
+  /** Sends after the settle time: something the part sends changed that is not in the book (a computer's own spend). */
+  soon(): void {
+    this.runner.later(this.deps.settleMs ?? SETTLE_MS, false);
+  }
+
+  /** One pass, one at a time; a pass asked for during one runs after it. */
+  run(read = true): Promise<void> {
+    return this.runner.run(read);
+  }
+
+  /** Resolves when nothing is running, queued or waiting to settle. */
+  settled(): Promise<void> {
+    return this.runner.settled();
+  }
+
+  private async pass(read: boolean): Promise<void> {
+    if (this.refused) return;
+    const api = this.deps.api();
+    const key = this.deps.key();
+    const desk = this.deps.desk();
+    // No account, or offline: what changed here is in the book already, stamped when it was made.
+    if (!api || !key || !desk) return;
+    const { part } = this;
+    const tag = (label: string) => tagOf(key.idKey, label);
+    const scope = `${desk.id}|${tag('scope')}`;
+    const list = tag(part.list);
+    const context = await part.context(desk, await this.deps.keptOff());
+    const stored = await part.book.book();
+    try {
+      const mustRead = read || this.sent?.scope !== scope;
+      const records = mustRead ? await this.read(api, desk, scope, list, tag) : [];
+      const known = this.deps.headsRead() ? await part.sessions() : null;
+      const merged = part.kept(records.length > 0 ? mergeFields([stored, part.incoming(mergeFields(records), context)]) : stored, known, context, this.deps.now?.() ?? Date.now());
+      if (!sameFields(merged, stored)) await part.book.saveBook(merged, stored);
+      await this.write(api, key, desk, scope, list, tag, part.outgoing(merged, context));
+    } catch (error) {
+      if (!(error instanceof ServiceRefusal && (error.status === 400 || error.status === 404))) throw error;
+      this.refused = true;
+      console.error(`[kestrel] Kestrel Connect does not take a record of ${part.what} yet, so each computer keeps its own: ${message(error)}`);
+    }
+  }
+
+  /** Every computer's record changed since the last read (every one on a whole read, this computer's own too), as opened. */
+  private async read(api: HeldApi, desk: Machine, scope: string, list: string, tag: (label: string) => string): Promise<Fields[]> {
+    const now = this.deps.now?.() ?? Date.now();
+    const members = [...this.deps.machines().filter((m) => m.id !== desk.id).map((m) => m.id), desk.id];
+    const known = new Set(this.mark?.members ?? []);
+    const joined = members.some((id) => !known.has(id));
+    const since = this.mark && this.mark.scope === scope && now - this.mark.at < WHOLE_AFTER_MS && !joined ? this.mark.seq : 0;
+    const feed = await api.changes(list, since);
+    const last = new Map(feed.changes.map((c) => [c.id, c]));
+    const byRecord = new Map(members.map((id) => [tag(this.part.label(id)), id]));
+    // This computer's own record is read on a whole read only: after a reinstall it is how its book comes back.
+    const written = [...last.values()].filter((c) => !c.deleted && byRecord.get(c.id) === c.writer && (since === 0 || c.writer !== desk.id));
+    const out: Fields[] = [];
+    for (const record of written.length > 0 ? await api.readRecords(written.map((c) => c.id)) : []) {
+      if (!record.body) continue;
+      try {
+        const opened = asFieldRecord(this.part.kind, openRecord(this.deps.keyFor(record.generation), record.body, 'record', record.id, record.generation));
+        // Only a computer of the keyring, under its own record.
+        if (opened && byRecord.get(record.id) === opened.machineId) out.push(opened.fields);
+      } catch {
+        // Not something this account's key opens: left out.
+      }
+    }
+    this.mark = { scope, seq: feed.next, at: now, members };
+    return out;
+  }
+
+  private async write(api: HeldApi, key: ReadyKey, desk: Machine, scope: string, list: string, tag: (label: string) => string, fields: Fields): Promise<void> {
+    if (this.sent?.scope === scope && sameFields(this.sent.fields, fields)) return;
+    // Nothing at all: there is nothing to say, and no record is made for it.
+    if (!this.sent && Object.keys(fields).length === 0) return;
+    const id = tag(this.part.label(desk.id));
+    await api.putRecord(id, { generation: key.generation, session: null, project: null, list, body: sealRecord(key.adk, 'record', id, key.generation, fieldRecordOf(this.part.kind, desk, fields)) });
+    this.sent = { scope, fields };
+  }
+
+  /** Signed out, or another account: what was sent and read is forgotten; this computer's book stays. */
+  async forget(): Promise<void> {
+    await this.runner.passEnded();
+    this.sent = null;
+    this.mark = null;
+    this.refused = false;
+  }
+
+  async close(): Promise<void> {
+    this.unsubscribe();
+    await this.runner.close();
+  }
+}

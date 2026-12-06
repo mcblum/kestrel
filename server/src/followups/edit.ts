@@ -23,6 +23,16 @@ export function readChecklist(edit: unknown): Followup {
   }
 }
 
+/** A checklist as the editor compares it: an item's own key (shared/account-followups.ts) is not something it shows. */
+function withoutKeys(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || !('items' in value) || !Array.isArray(value.items)) return value;
+  return { ...value, items: value.items.map((item: unknown) => {
+    if (!item || typeof item !== 'object' || !('key' in item)) return item;
+    const { key: _key, ...rest } = item as Record<string, unknown>;
+    return rest;
+  }) };
+}
+
 const NONE_ARCHIVED = (): boolean => false;
 
 /**
@@ -79,7 +89,7 @@ function updateChecklist(current: Followup, { item, checked, edit, original, out
   }
   if (current.followupArchived) throw new Refused('Restore this followup before editing it.');
   if (edit !== undefined) {
-    if (!isDeepStrictEqual(original, { title: current.title, items: current.items })) {
+    if (!isDeepStrictEqual(withoutKeys(original), withoutKeys({ title: current.title, items: current.items }))) {
       throw new Refused('This followup changed. Reopen the editor to load the latest version.');
     }
     const updated = readChecklist(edit);
@@ -94,8 +104,8 @@ function updateChecklist(current: Followup, { item, checked, edit, original, out
       if (origin === null) return current.runSessionId ? { ...entry, launchKey: randomUUID() } : entry;
       if (!Number.isInteger(origin) || !current.items[origin] || used.has(origin)) throw new BadRequest('Invalid item origin.');
       used.add(origin);
-      const { context, launchKey, launchedSessionId, agentCompletion } = current.items[origin]!;
-      return { ...entry, ...(context ? { context } : {}), ...(launchKey ? { launchKey } : {}), ...(launchedSessionId ? { launchedSessionId } : {}), ...(agentCompletion ? { agentCompletion: { ...agentCompletion, undone: agentCompletion.undone || entry.checked !== current.items[origin]!.checked } } : {}) };
+      const { context, key, launchKey, launchedSessionId, agentCompletion } = current.items[origin]!;
+      return { ...entry, ...(context ? { context } : {}), ...(key ? { key } : {}), ...(launchKey ? { launchKey } : {}), ...(launchedSessionId ? { launchedSessionId } : {}), ...(agentCompletion ? { agentCompletion: { ...agentCompletion, undone: agentCompletion.undone || entry.checked !== current.items[origin]!.checked } } : {}) };
     }) };
   }
   if (typeof item !== 'number' || !Number.isInteger(item)) throw new BadRequest('Expected an item index.');

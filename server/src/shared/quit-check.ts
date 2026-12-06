@@ -80,3 +80,16 @@ export function quitCheck(sessions: readonly Checked[], messagesOf: (id: string)
   }
   return check;
 }
+
+/** How long an automatic restart holds new work back: enough for the shell to stop the server, and no more if it does not. */
+export const RESTART_HOLD_MS = 60_000;
+
+/** How long the restart's idle check waits for turns admitted before its hold to show as working; past it, no restart. */
+export const ADMITTED_WAIT_MS = 10_000;
+
+export const RESTART_HOLD_REFUSAL = 'Kestrel is restarting to install an update. Try again in a moment.';
+
+/** Automatic restart requires an enabled switch and a successful check with no local blockers. */
+export function restartWhenIdle(enabled: boolean | undefined, check: QuitCheck | null): boolean {
+  return enabled === true && check !== null && check.working.length === 0 && check.waiting.length === 0;
+}

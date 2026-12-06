@@ -7,6 +7,8 @@ import type { DesignResult } from './shared/design-review.ts';
 import { sanitizeUserSaid, userSaidOf, userSaidText, type UserSaid } from './shared/user-said.ts';
 import type { CarriedSaid } from './runtime/bring-up.ts';
 import { isWanted, NO_PUSH_GRACE_MS } from './shared/autopilot.ts';
+import { workflowSteps } from './shared/pr-workflow.ts';
+import type { PRWorkflowRecord } from './pull-requests/workflow.ts';
 import { headCommit, originUrl } from './git.ts';
 import { hostTerms } from './shared/host-terms.ts';
 import { ALREADY_A_REVIEW, CONVERT_DECLINED, convertAsk, converted, noProjectFor, NOT_A_REQUEST, NOT_FIRST_MESSAGE, parseRequestRef, requestHome } from './review-requests/convert.ts';
@@ -88,6 +90,9 @@ export function reportOf(text: string): string {
 const FAILED = 'failed: ';
 const endIdOf = (review: Review): string => reviewEndId(review.reviewerId, review.verification ? review.round : undefined);
 const PUSH_REVIEW_FIX = 'Commit and push the fix to this request’s branch. Report the commit and tests for the reviewer. If the fix cannot be made, explain why and put FIX UNAVAILABLE on its own line.';
+/** The same, for a PR workflow whose review comes before its request is opened: there is no branch to push to yet. */
+const COMMIT_REVIEW_FIX = 'Commit the fix. Report the commit and tests for the reviewer. If the fix cannot be made, explain why and put FIX UNAVAILABLE on its own line.';
+const fixReportText = (verification: NonNullable<Review['verification']>): string => (verification.request === undefined ? COMMIT_REVIEW_FIX : PUSH_REVIEW_FIX);
 /** The modes in which delegate and spawn start sessions without an approval card. */
 const NO_CARD_LEVELS: readonly PermissionLevel[] = ['auto', 'bypass'];
 const SUMMARY_ASK = (project: string) =>
@@ -1459,8 +1464,20 @@ export class Delegation {
     const rec = this.rt.recordOf(authorId);
     const pilot = await this.ws.autopilot(authorId);
     const previous = rec?.review;
-    const verify = rec && previous?.status === 'done' && isWanted(pilot) && (pilot.merge || feedback);
-    const continuing = previous?.verification && previous.verification.request === pilot?.number && previous.verification.runId === pilot?.runId;
+    // Asked for while an earlier fix is still being verified: it joins that verification, so the reviewer checks it
+    // too and the review cannot end with it unseen. Changed in place: the answering step holds this very record.
+    const joined = !!previous?.verification && previous.status !== 'done' && ids.length > 0;
+    if (previous?.verification && joined) {
+      const under = previous.verification;
+      previous.verification = { ...under, ids: [...new Set([...under.ids, ...ids])], ...(feedback ? { feedback: [under.feedback, text].filter(Boolean).join('\n\n') } : {}) };
+      await this.rt.saveRecordNow(authorId);
+      text += `\n\n${fixReportText(previous.verification)}`;
+    }
+    // A PR workflow on its review step has no Autopilot yet (it starts at Watch CI): what the user asks to be fixed is
+    // verified by the reviewer all the same, so the step is not over, and nothing after it starts, until it signs off.
+    const flow = isWanted(pilot) || previous?.status !== 'done' ? undefined : await this.workflowReview(authorId, previous.reviewerId);
+    const verify = rec && previous?.status === 'done' && (isWanted(pilot) ? pilot.merge || feedback : !!flow);
+    const continuing = isWanted(pilot) && previous?.verification && previous.verification.request === pilot.number && previous.verification.runId === pilot.runId;
     if (verify && continuing && previous.round >= previous.rounds) {
       await this.rt.autopilot?.turnOff(authorId, 'the review round limit was reached');
     } else if (verify) {
@@ -1469,7 +1486,9 @@ export class Delegation {
         ...review,
         status: 'answering',
         rounds: continuing ? review.rounds : review.round + await this.ws.reviewRounds.current(),
-        verification: { ...(pilot.runId ? { runId: pilot.runId } : {}), request: pilot.number, ids, head: '' },
+        verification: isWanted(pilot)
+          ? { ...(pilot.runId ? { runId: pilot.runId } : {}), request: pilot.number, ids, head: '' }
+          : { ...(flow?.number !== undefined ? { request: flow.number } : {}), ids, head: '' },
       };
       if (feedback) {
         const session = (await this.ws.state()).sessions.find((s) => s.id === authorId);
@@ -1478,11 +1497,17 @@ export class Delegation {
           await this.endReview(authorId, 'findings', 'The review worktree could not be read.', false);
           return 'sent';
         }
+        // A workflow's draft is what the reviewer answers for: its answer is read against the commit on the request,
+        // never one that is only here. Refused before anything changes, so the user can push and answer again.
+        if (flow?.number !== undefined && (await this.rt.pushedRequestHead(authorId, flow.number)) !== head) {
+          rec.review = previous;
+          throw new Refused('The pull request does not have this session’s latest commit, so the reviewer cannot answer for it yet. Push the branch, then send your answers again.');
+        }
         const verification = { ...rec.review.verification!, head, feedback: text, interpreting: true as const };
         // Interpreting the decision is separate from the configured rounds for checking a fix.
         rec.review = { ...rec.review, status: 'reviewing', round: review.round + 1, rounds: rec.review.rounds + 1, verification };
         await this.rt.saveRecordNow(authorId);
-        const prompt = `The user responded to your findings:\n\n${text}\n\nApply their answers and comments to your review. Hand over with post_review. Withdraw findings resolved by clarification. Mark findings needing edits open and specify the change for the author to make. If their response means a finding cannot be resolved, explain why and put FIX UNAVAILABLE on its own line in the summary.`;
+        const prompt = `The user responded to your findings:\n\n${text}\n\nRead the committed tree at ${head}; changes that are not committed do not count.\n\nApply their answers and comments to your review. Hand over with post_review. Withdraw findings resolved by clarification. Mark findings needing edits open and specify the change for the author to make. If their response means a finding cannot be resolved, explain why and put FIX UNAVAILABLE on its own line in the summary.`;
         try {
           await this.pass(authorId, () => this.rt.reply(review.reviewerId, prompt, {}, { fromAgent: true }));
         } catch (error) {
@@ -1495,11 +1520,12 @@ export class Delegation {
         return 'sent';
       }
       await this.rt.saveRecordNow(authorId);
-      text += `\n\n${PUSH_REVIEW_FIX}`;
+      text += `\n\n${fixReportText(rec.review.verification!)}`;
     }
     try {
       const outcome = await this.rt.reply(authorId, text, {}, { autopilot: true });
-      if (verify && rec.review?.status === 'answering' && outcome === 'queued') this.answerQueued.add(authorId);
+      // Queued behind the author's running turn: that turn's end is not the answer, so the reviewer waits for this one.
+      if ((verify || joined) && rec?.review?.status === 'answering' && outcome === 'queued') this.answerQueued.add(authorId);
       this.fixSent(authorId, text, outcome);
       return outcome;
     } catch (error) {
@@ -1509,6 +1535,13 @@ export class Delegation {
       }
       throw error;
     }
+  }
+
+  /** The PR workflow of `authorId` when it is on its review step and `reviewerId` is that step's reviewer. */
+  private async workflowReview(authorId: string, reviewerId: string): Promise<PRWorkflowRecord | undefined> {
+    const flow = (await this.ws.prWorkflowRecords())[authorId];
+    if (!flow || flow.terminal || flow.awaitingStart || flow.reviewerId !== reviewerId) return undefined;
+    return workflowSteps(flow.choices, flow.existing)[flow.index] === 'review' ? flow : undefined;
   }
 
   /** A fix asked for (review-end.ts, finding-actions.ts) was sent to `authorId` as `text`: remembered when it had to wait in the queue. */
@@ -1687,9 +1720,26 @@ export class Delegation {
     return this.endCardOpen(sessionId);
   }
 
+  /**
+   * A PR workflow turned Autopilot on for `number` (its Watch CI step): what its review step verified, before there
+   * was a run or, reviewing first, a request, is that run's now. So `mayMerge` holds a merge to the verified commit,
+   * and a later push or CI repair is looked at again, exactly as for a fix verified under Autopilot.
+   */
+  async adoptVerification(sessionId: string, number: number): Promise<void> {
+    const rec = this.rt.recordOf(sessionId);
+    const verification = rec?.review?.verification;
+    if (!rec?.review || !verification || verification.runId !== undefined || (verification.request !== undefined && verification.request !== number)) return;
+    const pilot = await this.ws.autopilot(sessionId);
+    if (!isWanted(pilot) || !pilot.runId || pilot.number !== number) return;
+    rec.review = { ...rec.review, verification: { ...verification, runId: pilot.runId, request: number } };
+    await this.rt.saveRecordNow(sessionId);
+  }
+
   /** Check the reviewed commit again at merge time. CI repairs can move the request after sign-off. */
   async mayMerge(sessionId: string, number: number, head: string): Promise<boolean> {
     if (this.rt.reviewUnderWay(sessionId)) return false;
+    // A workflow review's sign-off is the run's from its first look, whether or not Watch CI got to say so first.
+    await this.adoptVerification(sessionId, number);
     const rec = this.rt.recordOf(sessionId);
     const review = rec?.review;
     const verification = review?.verification;
@@ -1961,8 +2011,8 @@ export class Delegation {
         const answering = own.review;
         const request = own.review.verification.request;
         const deadline = Date.now() + NO_PUSH_GRACE_MS;
-        let pushed: string | undefined;
-        for (;;) {
+        let pushed: string | undefined = request === undefined ? head : undefined;
+        while (request !== undefined) {
           pushed = await this.rt.pushedRequestHead(session.id, request);
           if (own.review !== answering) return true;
           const remaining = deadline - Date.now();
@@ -2035,7 +2085,7 @@ export class Delegation {
     let message = card ? roundNotice(card) : findingsText(answering, said);
     if (review.verification) {
       const fixes = requestedOpen.map((finding) => ({ finding, number: idNumber(finding.id) }));
-      message = [review.verification.feedback, fixAllMessage(fixes, review.reviewer), PUSH_REVIEW_FIX].filter(Boolean).join('\n\n');
+      message = [review.verification.feedback, fixAllMessage(fixes, review.reviewer), fixReportText(review.verification)].filter(Boolean).join('\n\n');
     }
     await this.pass(guest.hostId, () => this.rt.reply(guest.hostId, message, {}, { fromAgent: true })).catch((error: unknown) => this.endReview(guest.hostId, 'findings', `The session could not be given the findings: ${error instanceof Error ? error.message : String(error)}`));
     return true;

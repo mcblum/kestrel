@@ -24,6 +24,8 @@ import { CONNECT_PREFS_KEY, KestrelConnect, type ConnectDeps } from './connect.t
 import { heldSource } from './held.ts';
 import { seenSource } from './seen-sync.ts';
 import { arrangementSource } from './arrangement-sync.ts';
+import { followupsSource } from './followups-sync.ts';
+import { bearingsAcrossSource } from './bearings-sync.ts';
 import { memoryQueueStore } from './held-queue.ts';
 import { pushSource } from './push.ts';
 import { memoryVault } from './vault.ts';
@@ -73,6 +75,8 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
     replica: workspace.account,
     seen: seenSource(workspace),
     arrangement: arrangementSource(workspace),
+    followups: followupsSource(workspace),
+    bearings: bearingsAcrossSource(workspace),
     // Each computer's projects, written and read as the app does: only for the tests that need them (delegate-elsewhere/).
     ...(opts.projects ? { projects: workspace.accountProjects } : {}),
     callTimeoutMs: 400,

@@ -21,7 +21,7 @@ import { editMenuItems, editMenuTemplate, spellLanguages } from './edit-menu.mjs
 import { buildMenu, cleanAccelerators } from './menu.mjs';
 import { createFolderQueue, foldersInArgs, foldersOnly } from './open-folders.mjs';
 import { isPackaged, preloadPath, uiDist } from './paths.mjs';
-import { askServer, createQuitGuard, shellPlatform } from './quit-guard.mjs';
+import { askServer, askUpdateRestart, createQuitGuard, shellPlatform } from './quit-guard.mjs';
 import { openServerLog } from './server-log.mjs';
 import { freePort, startServer } from './server-process.mjs';
 import { resolveShellEnv } from './shell-env.mjs';
@@ -413,9 +413,12 @@ async function capture(path) {
  * Before the updater restarts into the new version: the quit guard asks when sessions are working,
  * and on a yes the server (and the agents it runs) is stopped. False leaves everything running.
  */
-async function restartForUpdate() {
+async function restartForUpdate(automatic = false) {
   if (quitting) return false;
-  if (!quitApproved && !(await quitGuard.confirm('update'))) return false;
+  if (automatic) {
+    if (!server || !(await askUpdateRestart({ port: launch.port, token: launch.token }))) return false;
+  } else if (!quitApproved && !(await quitGuard.confirm('update'))) return false;
+  if (quitting) return false;
   quitApproved = true;
   quitting = true;
   hideWindows();

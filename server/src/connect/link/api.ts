@@ -41,9 +41,11 @@ import { Refused } from '../../refused.ts';
 import { failedRemoteAction, type ActionAnswer } from '../../remote-actions.ts';
 import type { KestrelConnect } from './connect.ts';
 import type { AccountOffers } from '../../account-offers.ts';
-import type { ConnectDevice } from '../../shared/connect.ts';
+import type { NodeSettingsOps } from '../../node-settings/service.ts';
+import { unknownThere } from '../../shared/connect-ops.ts';
+import { isComputerKind, type ConnectDevice } from '../../shared/connect.ts';
 import { asNodePublished } from '../../shared/node-facts.ts';
-import { nodeSettingRefusal } from '../../shared/node-settings.ts';
+import { asDesktopUpdateSettings, computerSettingRefusal, isNodeSettingKey, nodeSettingRefusal } from '../../shared/node-settings.ts';
 import { SETUP_GROUPS, type SetupGroup } from '../../shared/setup-list.ts';
 import type { SetupSteps } from '../../setup-actions/steps.ts';
 
@@ -108,19 +110,19 @@ async function valuesRoute(parts: readonly string[], method: string, readBody: R
 }
 
 /** `offers`: this computer's copy of the account's offers records, where a node's answer to a change of its settings is held. */
-export async function connectRoute(parts: readonly string[], method: string, readBody: ReadBody, connect: KestrelConnect, offers?: NodeAnswers): Promise<ConnectAnswer | null> {
+export async function connectRoute(parts: readonly string[], method: string, readBody: ReadBody, connect: KestrelConnect, offers?: NodeAnswers, local?: NodeSettingsOps): Promise<ConnectAnswer | null> {
   if (parts[1] !== 'connect' || parts.length > 5) return null;
   try {
     const identityChange = parts[2] === 'sign-in' || parts[2] === 'sign-out' || parts[2] === 'accounts';
-    if (identityChange || (parts.length === 2 && method === 'GET')) return await connectRouteInner(parts, method, readBody, connect, offers);
-    return await connect.accountRequest(() => connectRouteInner(parts, method, readBody, connect, offers));
+    if (identityChange || (parts.length === 2 && method === 'GET')) return await connectRouteInner(parts, method, readBody, connect, offers, local);
+    return await connect.accountRequest(() => connectRouteInner(parts, method, readBody, connect, offers, local));
   } catch (error) {
     if (error instanceof Refused) return { status: 409, body: { error: error.message } };
     throw error;
   }
 }
 
-async function connectRouteInner(parts: readonly string[], method: string, readBody: ReadBody, connect: KestrelConnect, offers?: NodeAnswers): Promise<ConnectAnswer | null> {
+async function connectRouteInner(parts: readonly string[], method: string, readBody: ReadBody, connect: KestrelConnect, offers?: NodeAnswers, local?: NodeSettingsOps): Promise<ConnectAnswer | null> {
   try {
     if (parts.length === 2) {
       if (method === 'GET') return { status: 200, body: connect.view() };
@@ -177,7 +179,13 @@ async function connectRouteInner(parts: readonly string[], method: string, readB
       return null;
     }
     if (parts[2] === 'devices' && parts.length === 5 && parts[4] === 'update' && method === 'POST') return await updateNodeRoute(connect, parts[3] as string);
-    if (parts[2] === 'devices' && parts.length === 5 && parts[4] === 'settings' && method === 'POST') return await nodeSettingRoute(connect, offers ?? null, parts[3] as string, await readBody());
+    if (parts[2] === 'devices' && parts.length === 5 && parts[4] === 'settings') {
+      const id = parts[3] as string;
+      if (method === 'POST') return await nodeSettingRoute(connect, offers ?? null, id, await readBody(), local);
+      if (method === 'GET' && local && connect.view().devices.some((d) => d.id === id && d.here && d.inAccount && isComputerKind(d.kind))) {
+        return { status: 200, body: (await local.desktopUpdate()) ?? await local.published() };
+      }
+    }
     if (parts[2] === 'devices' && parts.length === 5 && parts[4] === 'restart' && method === 'POST') return await restartNodeRoute(connect, parts[3] as string);
     if (parts[2] === 'sign-in' && method === 'POST') {
       if (parts.length === 3) return { status: 200, body: await connect.signIn() };
@@ -259,14 +267,25 @@ function nodeOf(connect: Pick<KestrelConnect, 'view'>, id: string, asApp: string
  * what it publishes now, held at once in this computer's copy of its record so the page shows it; its refusal is said
  * in its own words, and a node that cannot be reached is named.
  */
-export async function nodeSettingRoute(connect: Pick<KestrelConnect, 'view' | 'remote'>, offers: NodeAnswers | null, id: string, body: Record<string, unknown>): Promise<ActionAnswer> {
+export async function nodeSettingRoute(connect: Pick<KestrelConnect, 'view' | 'remote'>, offers: NodeAnswers | null, id: string, body: Record<string, unknown>, local?: Pick<NodeSettingsOps, 'set'>): Promise<ActionAnswer> {
   const refusal = nodeSettingRefusal(body.key, body.value);
-  if (refusal) return { status: 400, body: { error: refusal } };
-  const device = nodeOf(connect, id, 'its settings are changed in its own window');
-  if ('status' in device) return device;
+  if (refusal || !isNodeSettingKey(body.key)) return { status: 400, body: { error: refusal ?? 'Unknown computer setting.' } };
+  const device = connect.view().devices.find((d) => d.id === id);
+  if (!device?.inAccount || !isComputerKind(device.kind)) return { status: 409, body: { error: 'That device is not a computer of your account.' } };
+  const unsupported = computerSettingRefusal(device.kind === 'node', device.name, body.key);
+  if (unsupported) return { status: 409, body: { error: unsupported } };
+  if (device.here) {
+    if (!local) return { status: 409, body: { error: 'Computer settings are unavailable here.' } };
+    return { status: 200, body: await local.set(body.key, body.value) };
+  }
   const answer = await connect.remote.ask(id, 'node.settings.set', { key: body.key, value: body.value });
-  if (!answer.ok) return failedRemoteAction(answer, device.name);
-  const published = asNodePublished(answer.result);
+  if (!answer.ok) {
+    if (answer.reached && unknownThere('node.settings.set', answer.reason)) {
+      return { status: 409, body: { error: `Update ${device.name} to change its settings from here.` } };
+    }
+    return failedRemoteAction(answer, device.name);
+  }
+  const published = device.kind === 'node' ? asNodePublished(answer.result) : asDesktopUpdateSettings(answer.result);
   if (published) await offers?.takeNodeAnswer(id, published);
   return { status: 200, body: published ?? answer.result };
 }

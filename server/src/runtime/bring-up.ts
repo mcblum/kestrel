@@ -89,7 +89,7 @@ export interface StartRequest {
 
 export type BringUpHost = Pick<
   RuntimeHost,
-  'workspace' | 'adapters' | 'dataDir' | 'records' | 'agents' | 'upkeep' | 'commands' | 'attachments' | 'delegation' | 'titler' | 'gitPrefs' | 'baseRefresh' | 'startBase' | 'projectScripts' | 'projectEnv' | 'gitDefaults' | 'apply' | 'queue' | 'notice' | 'onEvent' | 'endRunning' | 'idle' | 'scratch' | 'checkPlainFolderFree' | 'optionsFor' | 'startOptions'
+  'admitTurn' | 'workspace' | 'adapters' | 'dataDir' | 'records' | 'agents' | 'upkeep' | 'commands' | 'attachments' | 'delegation' | 'titler' | 'gitPrefs' | 'baseRefresh' | 'startBase' | 'projectScripts' | 'projectEnv' | 'gitDefaults' | 'apply' | 'queue' | 'notice' | 'onEvent' | 'endRunning' | 'idle' | 'scratch' | 'checkPlainFolderFree' | 'optionsFor' | 'startOptions'
 >;
 
 /**
@@ -99,6 +99,15 @@ export type BringUpHost = Pick<
  * this returns, and a failure to start it is thrown too.
  */
 export async function startSession(host: BringUpHost, req: StartRequest): Promise<Session> {
+  const admitted = host.admitTurn();
+  try {
+    return await startAdmitted(host, req);
+  } finally {
+    admitted();
+  }
+}
+
+async function startAdmitted(host: BringUpHost, req: StartRequest): Promise<Session> {
   const adapter = host.adapters[req.agent];
   if (!adapter) throw new Refused(`${AGENT_LABEL[req.agent]} is not available in Kestrel. Pick another agent.`);
   const prompt = req.prompt.trim() ? req.prompt : '';

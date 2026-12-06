@@ -27,7 +27,7 @@ it('saves its followups as Bearings would, each in a project of the scene, with 
   const db = memoryPersistence();
   const ws = new Workspace(db);
   await seedPRWorkflow(ws);
-  const followups = new FollowupsService({ settings: db, workspace: ws, runtime: { onFollowup: () => () => undefined } });
+  const followups = new FollowupsService({ book: ws.followups, workspace: ws, runtime: { onFollowup: () => () => undefined } });
   await seedPRWorkflowFollowups(followups);
   const view = await followups.view();
   // Saved within the same moment, so their order is not the point: each is there.

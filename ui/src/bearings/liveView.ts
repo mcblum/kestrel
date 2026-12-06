@@ -70,6 +70,8 @@ const sessionsWait = (n: number): string => (n === 0 ? '' : ` ${n} ${n === 1 ? '
  */
 export function statusLineOf(status: BearingsStatus): string | null {
   if (!status.on) return null;
+  // Another computer reads for the account: this one's reader does not matter here.
+  if (status.leadNote) return status.leadNote;
   if (status.reader.agent === null) return status.reader.reason;
   if (status.paused) return status.paused.text;
   if (status.regenerating) return 'Regenerating bearings…';

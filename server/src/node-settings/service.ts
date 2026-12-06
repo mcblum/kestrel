@@ -1,5 +1,5 @@
 // A worker node's settings as another computer changes them, and its Restart (docs/designs/worker-nodes.md, section
-// 10, "The closed list"). Only a node has one (start-server.ts). Each key of `NODE_SETTINGS` (shared/node-settings.ts)
+// 10, "The closed list"). A desktop uses this service for its update switch. Each key of `NODE_SETTINGS` (shared/node-settings.ts)
 // is carried out by the setting's own function, the same one the setting's own screen or the node's terminal uses:
 // nothing here keeps a value of its own.
 //
@@ -18,7 +18,7 @@ import type { Agent } from '../model.ts';
 import { Refused } from '../refused.ts';
 import type { KestrelKind } from '../shared/host-kind.ts';
 import type { NodeFacts, NodePublished } from '../shared/node-facts.ts';
-import { autoReviewsOf, nodeSettingRefusal, nodeStartModeOf, notANode, restartBusy, restartingText, restartNoService, reviewModeFor, withNodeStart, type NodeHas, type NodeRestartAnswer, type NodeSettingKey, type NodeSettingsValues, type NodeStartChange } from '../shared/node-settings.ts';
+import { autoReviewsOf, computerSettingRefusal, type DesktopUpdateSettings, UPDATE_SETTING, nodeSettingRefusal, nodeStartModeOf, notANode, restartBusy, restartingText, restartNoService, reviewModeFor, withNodeStart, type NodeHas, type NodeRestartAnswer, type NodeSettingKey, type NodeSettingsValues, type NodeStartChange } from '../shared/node-settings.ts';
 import type { NodeProjectPrefs } from '../shared/node-push.ts';
 import type { ReviewSettings } from '../shared/review-settings.ts';
 import { storedRemembered } from '../shared/sticky-controls.ts';
@@ -60,7 +60,7 @@ export interface NodeSettingsDeps {
 }
 
 /** What the dispatcher and the offers record read of a node's settings. */
-export type NodeSettingsOps = Pick<NodeSettings, 'published' | 'set' | 'restart' | 'onChange'>;
+export type NodeSettingsOps = Pick<NodeSettings, 'published' | 'desktopUpdate' | 'set' | 'restart' | 'onChange'>;
 
 export class NodeSettings {
   private readonly listeners = new Set<() => void>();
@@ -95,6 +95,10 @@ export class NodeSettings {
     return { name: this.deps.name(), remoteStarts: starts.allowed, agent: start.agent, model: start.model, mode: nodeStartModeOf(start.permission), autoReviews: autoReviewsOf(reviews.mode), projects: projects.projects, push: projects.push, followDesktopVersion: follow };
   }
 
+  async desktopUpdate(): Promise<DesktopUpdateSettings | null> {
+    return this.deps.kind === 'app' ? { restartWhenIdle: await this.deps.follow.current() } : null;
+  }
+
   /** What the node's offers record carries for its page. */
   async published(): Promise<NodePublished> {
     const [settings, facts] = await Promise.all([this.values(), this.deps.facts()]);
@@ -105,13 +109,14 @@ export class NodeSettings {
    * One setting, from another computer's page: checked against the closed list and against what this node has,
    * then carried out by the setting's own function. Answers what is published now; a refusal throws `Refused`.
    */
-  async set(key: NodeSettingKey, value: unknown): Promise<NodePublished> {
-    if (this.deps.kind !== 'node') throw new Refused(notANode(this.deps.name()));
+  async set(key: NodeSettingKey, value: unknown): Promise<NodePublished | DesktopUpdateSettings> {
+    const unsupported = computerSettingRefusal(this.deps.kind === 'node', this.deps.name(), key);
+    if (unsupported) throw new Refused(unsupported);
     const refusal = nodeSettingRefusal(key, value, await this.has(key, value));
     if (refusal) throw new Refused(refusal);
     await this.carryOut(key, value);
     this.changed();
-    return this.published();
+    return (await this.desktopUpdate()) ?? this.published();
   }
 
   /** Restart, from another computer: refused while a turn runs (naming the sessions) or where systemd would not start it again. */
@@ -155,7 +160,7 @@ export class NodeSettings {
         return void (await this.deps.projects.set({ projects: value as NodeProjectPrefs['projects'] }));
       case 'push':
         return void (await this.deps.projects.set({ push: value as boolean }));
-      case 'followDesktopVersion':
+      case UPDATE_SETTING:
         return void (await this.deps.follow.set(value as boolean));
     }
   }

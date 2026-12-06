@@ -23,8 +23,14 @@ export type MirrorMode = 'every' | 'on-start';
 export const MIRROR_MODES: readonly MirrorMode[] = ['every', 'on-start'];
 export const MIRROR_MODE_LABEL: Record<MirrorMode, string> = { every: 'Clone every project of the account', 'on-start': 'Clone a project when a session starts in it' };
 export const PUSH_LABEL = 'Push each session’s branch when a turn ends';
-/** "Keep this node on my desktops' version" (worker-nodes.md 4.2): the setting's words, wherever it is shown. */
-export const FOLLOW_LABEL = 'Keep this node on my desktops’ version';
+/** This computer's own update switch, with or without an account: Settings → General. */
+export const THIS_COMPUTER_SETTINGS = '/api/computer/settings';
+
+export const computerSettingsPath = (id: string): string => `/api/connect/devices/${encodeURIComponent(id)}/settings`;
+
+/** Keep the existing wire key so worker nodes and their saved choices remain compatible. */
+export const UPDATE_SETTING = 'followDesktopVersion';
+export const FOLLOW_LABEL = 'Restart to update when idle';
 
 /** The modes a node's New session box may start in, as another computer sets them: Manual and Auto, never Bypass. */
 export type NodeStartMode = 'ask' | 'auto';
@@ -110,7 +116,7 @@ export const NODE_SETTINGS: { readonly [K in NodeSettingKey]: SettingSpec } = {
   autoReviews: { label: 'Start reviews on its own', refusal: onOrOff('Start reviews on its own') },
   projects: { label: 'Projects', refusal: projectsRefusal },
   push: { label: PUSH_LABEL, refusal: onOrOff(PUSH_LABEL) },
-  followDesktopVersion: { label: FOLLOW_LABEL, refusal: onOrOff(FOLLOW_LABEL) },
+  [UPDATE_SETTING]: { label: FOLLOW_LABEL, refusal: onOrOff(FOLLOW_LABEL) },
 };
 
 export const NODE_SETTING_KEYS = Object.keys(NODE_SETTINGS) as NodeSettingKey[];
@@ -124,6 +130,20 @@ export const isNodeSettingKey = (value: unknown): value is NodeSettingKey => typ
 export function nodeSettingRefusal(key: unknown, value: unknown, has?: NodeHas): string | null {
   if (!isNodeSettingKey(key)) return `"${String(key).slice(0, 60)}" is not a setting another computer may change on a worker node.`;
   return NODE_SETTINGS[key].refusal(value, has);
+}
+
+export interface DesktopUpdateSettings {
+  restartWhenIdle: boolean;
+}
+
+export function asDesktopUpdateSettings(raw: unknown): DesktopUpdateSettings | null {
+  const value = obj(raw)?.restartWhenIdle;
+  return typeof value === 'boolean' ? { restartWhenIdle: value } : null;
+}
+
+/** The desktop shares the update switch. Other settings still belong to worker nodes. */
+export function computerSettingRefusal(isNode: boolean, name: string, key: unknown): string | null {
+  return isNode || key === UPDATE_SETTING ? null : notANode(name);
 }
 
 // ---- the settings that are a computer's own: what a node's value means in them ---------------------------------

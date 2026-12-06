@@ -6,7 +6,7 @@ import { pullRequestNumberOf, type NewPullRequestMode, type PullRequestDraft } f
 import type { WorkspaceSide } from '@kestrel/server/tabs';
 import { call } from './store.ts';
 import { openSession } from './route.ts';
-import { setWorkflowSidebar } from './components/PRWorkflowCard.tsx';
+import { setWorkflowSidebar, showWorkflowCard } from './components/PRWorkflowCard.tsx';
 import type { PRWorkflowChoices } from '@kestrel/server/pr-workflow';
 import {
   documentKey,
@@ -94,6 +94,7 @@ export async function createNewPullRequest(sessionId: string, refresh: () => voi
       // A guest's workflow runs on the session that owns the worktree: bring that conversation forward, where its card
       // is, and show the workflow in the column, so what it does (or why it failed) is in sight.
       const owner = isText(answer.sessionId) ? answer.sessionId : sessionId;
+      showWorkflowCard(owner);
       if (owner !== sessionId) {
         openSession(owner);
         setWorkflowSidebar(true, { id: owner, front: owner });

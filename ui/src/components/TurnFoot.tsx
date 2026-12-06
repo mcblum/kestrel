@@ -57,16 +57,19 @@ export const TurnFoot = memo(function TurnFoot({ copyKey, markdown, startedAt, e
   const [open, setOpen] = useState(true);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
-  const where = fork && !fork.remote && turn.turn && !turn.imported && (markdown || followup)
+  const where = fork && turn.turn && !turn.imported && (markdown || followup)
     ? { sessionId: fork.sessionId, turn: turn.turn, id: followupId(fork.sessionId, turn.turn) }
     : null;
-  // The one row in the store when it is listed, so a check made in Bearings or the pinned followup shows here at once.
+  // The one row in the store when it is listed, so a check made in Bearings, the pinned followup or on another device
+  // of the account shows here at once (the followups are the account's, server/src/followups/service.ts).
   const row = useApp((s) => (where ? s.followups?.rows.find((candidate) => candidate.id === where.id) : undefined));
   const shown = row ?? followup;
+  // A checklist is made from a reply on the computer the session runs on; here one it has is shown and checked.
+  const canCreate = Boolean(where && !fork?.remote);
   const expanded = Boolean(shown && open);
 
   async function create() {
-    if (!where || busy) return;
+    if (!where || !canCreate || busy) return;
     setBusy(true);
     setStatus('');
     try {
@@ -102,7 +105,7 @@ export const TurnFoot = memo(function TurnFoot({ copyKey, markdown, startedAt, e
         )}
         {item && <ForkButton item={item} latest={turn.latest} />}
         {fork && pointId && <AsideStart sessionId={fork.sessionId} at={pointId} />}
-        {where && (
+        {where && (shown || canCreate) && (
           <button type="button" className="copy-button followup-button" title="followup"
             aria-label={busy ? 'Creating followup…' : shown ? (open ? 'Hide followup' : 'Show followup') : 'Create followup from this reply'}
             aria-expanded={expanded} aria-controls={expanded ? cardId : undefined} disabled={busy}

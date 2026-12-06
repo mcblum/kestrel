@@ -516,7 +516,8 @@ export interface Followup {
   followupArchived?: boolean;
   title: string;
   runSessionId?: string;
-  items: { text: string; checked: boolean; depth?: number; context?: string; launchKey?: string; launchedSessionId?: string; agentCompletion?: { token: string; title: string; undone?: boolean } }[];
+  /** `key`: the item's own name in the account's followups (shared/account-followups.ts), kept through edits and moves. */
+  items: { text: string; checked: boolean; depth?: number; context?: string; key?: string; launchKey?: string; launchedSessionId?: string; agentCompletion?: { token: string; title: string; undone?: boolean } }[];
 }
 
 export interface ChatMessage {

@@ -7,7 +7,8 @@ import { DialogShell } from '../components/DialogShell.tsx';
 import { Undo2 } from 'lucide-react';
 import { editFollowup, saveNewFollowup } from './actions.ts';
 
-type DraftItem = { key: number; text: string; checked: boolean; depth: number };
+/** `slot`: the line's place in this editor, for focus and for the item it came from; not the item's own `key`. */
+type DraftItem = { slot: number; text: string; checked: boolean; depth: number };
 
 export function Editor({ row: latest, header }: { row: FollowupRow; header: (close: () => void, busy: boolean) => ReactNode }) {
   const [row] = useState(latest);
@@ -15,10 +16,10 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
   const close = () => setEditingFollowup(null);
   const [projectId, setProjectId] = useState(row.projectId);
   const [title, setTitle] = useState(row.title);
-  const [items, setItems] = useState<DraftItem[]>(() => row.items.map((item, key) => ({ ...item, key, depth: item.depth ?? 0 })));
-  const nextKey = useRef(items.length);
+  const [items, setItems] = useState<DraftItem[]>(() => row.items.map((item, slot) => ({ text: item.text, checked: item.checked, slot, depth: item.depth ?? 0 })));
+  const nextSlot = useRef(items.length);
   const list = useRef<HTMLDivElement>(null);
-  const focus = useRef<{ key: number; caret: number } | null>(creating ? null : { key: 0, caret: 0 });
+  const focus = useRef<{ slot: number; caret: number } | null>(creating ? null : { slot: 0, caret: 0 });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [discard, setDiscard] = useState(false);
@@ -33,8 +34,8 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
   }
   useLayoutEffect(() => {
     if (!focus.current) return;
-    const { key, caret } = focus.current;
-    const input = list.current?.querySelector<HTMLTextAreaElement>(`[data-key="${key}"]`);
+    const { slot, caret } = focus.current;
+    const input = list.current?.querySelector<HTMLTextAreaElement>(`[data-slot="${slot}"]`);
     input?.focus();
     input?.setSelectionRange(caret, caret);
     focus.current = null;
@@ -56,7 +57,7 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
     try {
       const checklist = { title, items: saved.map(({ text, depth, checked }) => ({ text, depth, checked })) };
       if (creating) await saveNewFollowup(checklist, projectId);
-      else await editFollowup(row.sessionId, row.turn, { title: row.title, items: row.items }, checklist, saved.map(({ key }) => key < row.items.length ? key : null));
+      else await editFollowup(row.sessionId, row.turn, { title: row.title, items: row.items }, checklist, saved.map(({ slot }) => slot < row.items.length ? slot : null));
       close();
     } catch (failure) {
       setError(messageFor(failure));
@@ -80,7 +81,7 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
     if (e.key === 'Tab' && !e.shiftKey) {
       e.preventDefault();
       if (i && items[i - 1]!.depth >= item.depth) {
-        focus.current = { key: item.key, caret: start };
+        focus.current = { slot: item.slot, caret: start };
         setItems([...before, ...changeDepth(1), ...after]);
       }
     } else if (item.depth && ((e.key === 'Tab' && e.shiftKey) || (atStart && !e.shiftKey && e.metaKey && e.key === 'ArrowLeft') || (erase && atStart && item.text))) {
@@ -88,24 +89,24 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
       // Place the branch after its old parent's other children.
       const boundary = after.findIndex(entry => entry.depth < item.depth);
       const split = boundary < 0 ? after.length : boundary;
-      focus.current = { key: item.key, caret: start };
+      focus.current = { slot: item.slot, caret: start };
       setItems([...before, ...after.slice(0, split), ...changeDepth(-1), ...after.slice(split)]);
     } else if (erase && !item.text && items.length > 1) {
       e.preventDefault();
       const target = items[i - 1] ?? items[i + 1]!;
-      focus.current = { key: target.key, caret: i ? target.text.length : 0 };
+      focus.current = { slot: target.slot, caret: i ? target.text.length : 0 };
       setItems([...before, ...changeDepth(-1).slice(1), ...after]);
     } else if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey) {
       e.preventDefault();
-      const sibling = { key: nextKey.current++, depth: items[i + 1] && items[i + 1]!.depth > item.depth ? item.depth + 1 : item.depth, text: item.text.slice(end), checked: false };
-      focus.current = { key: sibling.key, caret: 0 };
+      const sibling = { slot: nextSlot.current++, depth: items[i + 1] && items[i + 1]!.depth > item.depth ? item.depth + 1 : item.depth, text: item.text.slice(end), checked: false };
+      focus.current = { slot: sibling.slot, caret: 0 };
       setItems([...before, { ...item, text: item.text.slice(0, start) }, sibling, ...items.slice(i + 1)]);
     } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault();
       let target = e.key === 'ArrowUp' ? i - 1 : stop;
       if (e.key === 'ArrowUp') while (target >= 0 && items[target]!.depth > item.depth) target--;
       if (items[target]?.depth !== item.depth) return;
-      focus.current = { key: item.key, caret: start };
+      focus.current = { slot: item.slot, caret: start };
       if (target < i) setItems([...items.slice(0, target), ...branch, ...items.slice(target, i), ...after]);
       else {
         target++;
@@ -128,7 +129,7 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
       trailing={() => <span className="fu-menu-space" aria-hidden />}
       editing={{
         check: (index, checked) => setItems(items.map((item, i) => i === index ? { ...item, checked } : item)),
-        text: index => <textarea data-key={items[index]!.key} rows={1} aria-label={`Todo ${index + 1}`} maxLength={500}
+        text: index => <textarea data-slot={items[index]!.slot} rows={1} aria-label={`Todo ${index + 1}`} maxLength={500}
           value={items[index]!.text} placeholder="New todo"
           onChange={e => setItems(items.map((item, i) => i === index ? { ...item, text: e.target.value } : item))}
           onKeyDown={e => keys(e, index)} />,

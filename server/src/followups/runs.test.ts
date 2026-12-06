@@ -15,7 +15,7 @@ it('reopens a standalone run, gates its child on approval, and explicitly comple
   const workspace = new Workspace(settings);
   const fake = new FakeAgents();
   const runtime = new SessionRuntime(workspace, { claude: fake.adapter() }, mkdtempSync(join(tmpdir(), 'kestrel-followup-')));
-  const service = new FollowupsService({ settings, workspace, runtime });
+  const service = new FollowupsService({ book: workspace.followups, workspace, runtime });
   const runs = runtime.followupRuns = new FollowupRuns(settings, workspace, runtime, service);
   const saved = await service.saveManual(null, { title: 'Release', items: [
     { text: 'Prepare', checked: false }, { text: 'Verify', depth: 1, checked: false }, { text: 'Publish', depth: 1, checked: false },

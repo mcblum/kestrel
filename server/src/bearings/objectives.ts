@@ -10,13 +10,10 @@ export function bearingId(moment: Pick<Moment, 'id' | 'objective'>): string {
   return createHash('sha256').update(key).digest('hex');
 }
 
+/** Where an older copy kept the follow-ups dismissed and the bearings hidden; taken into bearings/book.ts once. */
 export const DISMISSED_FOLLOW_UPS = 'bearings.dismissedFollowUps';
 export const HIDDEN_BEARINGS = 'bearings.hidden';
 export const bearingAlias = (id: string): string => 'bearings.alias.' + id;
-
-export async function hiddenBearings(db: Pick<Persistence, 'getSetting'>): Promise<string[]> {
-  return savedIds(db, HIDDEN_BEARINGS);
-}
 
 export async function savedIds(db: Pick<Persistence, 'getSetting'>, key: string): Promise<string[]> {
   const ids: unknown = JSON.parse(await db.getSetting(key) ?? '[]');

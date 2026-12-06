@@ -3,8 +3,10 @@ import { ArrowLeft } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { deviceNameOf, type ConnectView } from '@kestrel/server/connect';
 import type { Agent } from '@kestrel/server/model';
-import type { NodeFacts } from '@kestrel/server/node-facts';
-import { FOLLOW_LABEL, MIRROR_MODE_LABEL, MIRROR_MODES, PUSH_LABEL, type MirrorMode, type NodeSettingKey, type NodeSettingsValues } from '@kestrel/server/node-settings';
+import { ready, unavailable } from '@kestrel/server/sourced';
+import { useResource } from '../data/resources.ts';
+import { asNodePublished, type NodeFacts } from '@kestrel/server/node-facts';
+import { asDesktopUpdateSettings, computerSettingsPath, FOLLOW_LABEL, UPDATE_SETTING, MIRROR_MODE_LABEL, MIRROR_MODES, PUSH_LABEL, type MirrorMode, type NodeSettingKey, type NodeSettingsValues } from '@kestrel/server/node-settings';
 import { canUpdateNow, nodeUpdateLine } from '@kestrel/server/node-update';
 import type { ComputerStatus } from '@kestrel/server/start-computer';
 import { agoText } from '@kestrel/server/when';
@@ -42,6 +44,7 @@ export interface WorkerNodeSettingsProps {
   note?: string | null;
   canManage: boolean;
   canUpdate: boolean;
+  here?: boolean;
   status: WorkerNodeStatus;
   settings: WorkerNodeSettingsValues;
   models: readonly { id: string; label: string }[];
@@ -146,7 +149,7 @@ function NodeSettings({ settings, models, disabled, onChangeSetting }: Pick<Work
         <p className="settings-help" id={`${id}-projects-help`}>Cloning ahead of time lets sessions start without waiting for Git.</p>
       </SettingRow>
       <NodeSwitch label={PUSH_LABEL} help="Sends committed work to the project’s remote at the end of a turn." checked={settings.push} disabled={disabled} onChange={(value) => void change('push', value)} />
-      <NodeSwitch label={FOLLOW_LABEL} help="Updates the node when your desktops are on a newer version." checked={settings.followDesktopVersion} disabled={disabled} onChange={(value) => void change('followDesktopVersion', value)} />
+      <NodeSwitch label={FOLLOW_LABEL} help="Updates to your desktops’ version once the node is idle." checked={settings.followDesktopVersion} disabled={disabled} onChange={(value) => void change(UPDATE_SETTING, value)} />
     </section>
   );
 }
@@ -197,7 +200,7 @@ function Sessions({ sessions }: { sessions: readonly WorkerNodeSession[] }) {
 }
 
 /** All displayed records and action handlers come from the container. */
-export function WorkerNodeSettings({ connection, lastHeard, version, updateLine, note, canManage, canUpdate, status, settings, models, sessions, onBack, onChangeSetting, onUpdate, onRestart, onRemove }: WorkerNodeSettingsProps) {
+export function WorkerNodeSettings({ connection, lastHeard, version, updateLine, note, canManage, canUpdate, here, status, settings, models, sessions, onBack, onChangeSetting, onUpdate, onRestart, onRemove }: WorkerNodeSettingsProps) {
   const disabled = !connection.reachable || !canManage;
   const reachability = connection.reachable ? 'Connected now' : `Cannot be reached${connection.reason ? ` (${connection.reason})` : ''}`;
   return (
@@ -213,18 +216,18 @@ export function WorkerNodeSettings({ connection, lastHeard, version, updateLine,
         <p className="settings-help">{reachability}{lastHeard ? ` · Last heard from ${lastHeard}` : !connection.reachable && ' · Last contact unknown'}</p>
         {updateLine && <p className="settings-help">{updateLine}</p>}
         {note && <p className="settings-help">{note}</p>}
-        <div className="settings-actions">
+        {!here && <div className="settings-actions">
           <button type="button" className="secondary-button small" disabled={disabled || !canUpdate} onClick={() => void act(onUpdate)}>Update now</button>
           <button type="button" className="secondary-button small" disabled={disabled} onClick={() => void act(onRestart)}>Restart</button>
-        </div>
+        </div>}
       </header>
       <Status status={status} />
       <NodeSettings settings={settings} models={models} disabled={disabled} onChangeSetting={onChangeSetting} />
       <Sessions sessions={sessions} />
-      <section className="settings-section">
+      {!here && <section className="settings-section">
         <h2>Account</h2>
         <button type="button" className="secondary-button small" onClick={() => void act(onRemove)}>Remove from account</button>
-      </section>
+      </section>}
     </>
   );
 }
@@ -254,10 +257,22 @@ function useNodeSessions(nodeId: string): readonly WorkerNodeSession[] {
  * from the store (the account's device list, the node's offers record through `useComputerOffers`, the workspace's
  * sessions), each change a request the node carries out or refuses (`node.settings.set`), and its two actions.
  */
+function parseLocalSettings(raw: unknown) {
+  const settings = asNodePublished(raw) ?? asDesktopUpdateSettings(raw);
+  return settings ? ready(settings) : unavailable('Update Kestrel to change this computer’s settings.');
+}
+
 export function WorkerNodeSettingsContainer({ nodeId }: { nodeId: string }) {
   const view = useConnect();
-  const device = view?.devices.find((d) => d.id === nodeId && d.kind === 'node' && d.inAccount && !d.here) ?? null;
-  const status = useComputerOffers([nodeId])(nodeId);
+  const device = view?.devices.find((d) => d.id === nodeId && d.kind !== 'phone' && d.inAccount) ?? null;
+  const status = useComputerOffers(device && !device.here ? [nodeId] : [])(nodeId);
+  const revision = useApp((s) => s.computerSettingsRevision);
+  const local = useResource(device?.here ? computerSettingsPath(nodeId) : null, parseLocalSettings, String(revision), undefined, true);
+  const localSettings = local.value.state === 'ready' ? local.value.value : null;
+  const save: ChangeSetting = async (key, value) => {
+    await connectActions.setNodeSetting(nodeId, key, value);
+    if (device?.here) await local.refresh();
+  };
   const made = useApp((s) => s.machineOffers[nodeId]?.made ?? null);
   const now = useMinuteNow();
   const sessions = useNodeSessions(nodeId);
@@ -269,13 +284,35 @@ export function WorkerNodeSettingsContainer({ nodeId }: { nodeId: string }) {
             <ArrowLeft aria-hidden /> Back to Connections
           </button>
         </div>
-        <p className="settings-help">That worker node is not in your account.</p>
+        <p className="settings-help">That computer is not in your account.</p>
       </>
     );
   }
   const choices = status.state === 'ready' ? status.choices : null;
-  const published = choices?.node ?? null;
-  const reason = unreachableReason(view?.link, status);
+  const published = device.here ? asNodePublished(localSettings) : choices?.node ?? null;
+  const reason = device.here ? null : unreachableReason(view?.link, status);
+  const localProblem = local.value.state === 'unavailable' ? local.value.reason : null;
+  if (device.kind === 'desktop') {
+    const update = device.here ? asDesktopUpdateSettings(localSettings) : choices?.desktopUpdate;
+    const note = localProblem ?? reason ?? (choices && !update ? `Update ${device.name} to change its settings from here.` : null);
+    return (
+      <>
+        <div>
+          <button type="button" className="secondary-button small" {...opener(backToConnections)}>
+            <ArrowLeft aria-hidden /> Back to Connections
+          </button>
+        </div>
+        <header className="settings-section">
+          <h1>{device.name}</h1>
+          {note && <p className="settings-help">{note}</p>}
+        </header>
+        {update && <section className="settings-section">
+          <h2>Settings</h2>
+          <NodeSwitch label={FOLLOW_LABEL} help="Installs a downloaded update when this computer’s sessions are quiet." checked={update.restartWhenIdle} disabled={Boolean(reason)} onChange={(value) => void act(() => save(UPDATE_SETTING, value))} />
+        </section>}
+      </>
+    );
+  }
   const start = choices?.start;
   // The account's device list has the node's name as the service has it, which a rename from anywhere changes first.
   const settings: WorkerNodeSettingsValues = published
@@ -291,7 +328,8 @@ export function WorkerNodeSettingsContainer({ nodeId }: { nodeId: string }) {
       lastHeard={made === null ? null : agoText(made, now)}
       version={choices?.version ?? null}
       updateLine={nodeUpdateLine(device.name, choices?.version ?? null, choices?.update ?? null)}
-      note={choices && !published ? `${device.name} runs a Kestrel that does not publish its settings, so they cannot be changed from here. Update it to change them.` : null}
+      here={device.here}
+      note={localProblem ?? (choices && !published ? `${device.name} runs a Kestrel that does not publish its settings, so they cannot be changed from here. Update it to change them.` : null)}
       canManage={published !== null}
       canUpdate={canUpdateNow(choices?.update ?? null)}
       status={published?.facts ?? NO_FACTS}
@@ -299,7 +337,7 @@ export function WorkerNodeSettingsContainer({ nodeId }: { nodeId: string }) {
       models={models}
       sessions={sessions}
       onBack={backToConnections}
-      onChangeSetting={(key, value) => connectActions.setNodeSetting(nodeId, key, value)}
+      onChangeSetting={save}
       onUpdate={() => connectActions.updateNode(nodeId)}
       onRestart={() => connectActions.restartNode(nodeId)}
       onRemove={async () => {

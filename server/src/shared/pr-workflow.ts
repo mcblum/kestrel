@@ -78,3 +78,14 @@ export function workflowStepStates(progress: PRWorkflowProgress): { id: PRStep; 
     state: index < progress.index ? 'done' : index === progress.index ? (progress.awaitingStart ? 'needs your input' : progress.status) : 'queued',
   }));
 }
+
+/**
+ * Which session's workflow the side column shows. A pinned one stays; a choice holds while the same session is in
+ * front; otherwise the session in front's own. When that session has none (a new session, one with no pull request,
+ * a page), nothing changes: the one shown before stays (Matt, 2026-12-06), and only a column that has shown nothing
+ * yet falls back to the first there is.
+ */
+export function workflowShown(flows: readonly string[], at: { pinned: string | null; chosen: { id: string; front: string | null } | null; front: string | null; last: string | null }): string | null {
+  const candidates = [at.pinned, at.chosen && at.chosen.front === at.front ? at.chosen.id : at.front, at.last, flows[0]];
+  return candidates.find((id): id is string => !!id && flows.includes(id)) ?? null;
+}

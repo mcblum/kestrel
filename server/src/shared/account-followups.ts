@@ -1,0 +1,401 @@
+// The followups, for the whole account (Matt, 2026-12-06: "Followups are account-wide ... There's just always one set
+// of things."; design doc, "Followups are the account's"). Pure.
+//
+// Every followup is a handful of stamped fields in one book (shared/arrangement.ts's `Fields`, merged per field by
+// `mergeFields`, the later stamp winning), so two devices checking two items of one list at the same moment both win:
+//
+//   fh|<id>                       the head: where it came from ({ session, turn, project, replyId, anchors, at }); null deleted
+//   f|<id>|list                   { title, items: [{ key, text, depth?, context? }] }: the outline, edited as one value
+//   f|<id>|archived               true while it is archived
+//   f|<id>|run                    the session running it, null for none
+//   f|<id>|i|<key>|checked        true while the item is checked
+//   f|<id>|i|<key>|lk             the item's launch key (a run's or Start session's)
+//   f|<id>|i|<key>|ls             the session started from it
+//   f|<id>|i|<key>|done           an agent's completion of it ({ token, title, undone? })
+//   fpin                          the pinned followup's id, null for none
+//   fw|<id>                       the id of the computer that withdrew it from the account, while it has (it was shared,
+//                                 then its project was kept off or its text took a key shape): every other computer drops
+//                                 its copy and never sends it on; null once it may travel again
+//
+//   fx|<id>                       this computer let go of it past `MAX_FOLLOWUPS`: never taken in again from a transcript
+//                                 (`bookWithEntries`). Its own, never sent: the account's copies are not deleted by it.
+//
+// `<id>` is the followup's own id (`followupId(session, turn)` for one offered by a reply, a UUID for one written by
+// hand); `<key>` is the item's own key, made once and kept through edits, so a check never lands on another item.
+// The book is where every computer keeps its followups, account or not; with an account each computer holds one sealed
+// record of it in the list `followups` and merges every computer's (connect/link/followups-sync.ts).
+import type { Followup } from '../model.ts';
+import { BEFORE_THE_ACCOUNT, boundFields, fieldFits, MAX_FIELDS, stampSet, type FieldValue, type Fields, type Stamped } from './arrangement.ts';
+import { followupId, type FollowupEntry } from './followups.ts';
+import { holdsKey } from './project-material-record.ts';
+
+/** The list every computer's record is in, before tagging. */
+export const FOLLOWUPS_LIST = 'followups';
+/** What a computer's record is filed under, before tagging. */
+export const followupsLabel = (machineId: string): string => `followups|${machineId}`;
+
+export const PIN_FIELD = 'fpin';
+const HEAD = 'fh|';
+export const headField = (id: string): string => `${HEAD}${id}`;
+const WITHDRAWN = 'fw|';
+export const withdrawnField = (id: string): string => `${WITHDRAWN}${id}`;
+const LET_GO = 'fx|';
+export const letGoField = (id: string): string => `${LET_GO}${id}`;
+const part = (id: string, name: 'list' | 'archived' | 'run'): string => `f|${id}|${name}`;
+const itemPart = (id: string, key: string, name: 'checked' | 'lk' | 'ls' | 'done'): string => `f|${id}|i|${key}|${name}`;
+/** Every field of one followup but its head starts with this. */
+const partsOf = (id: string): string => `f|${id}|`;
+
+/** Where a followup came from. `project`: the project of one written by hand (a reply's is its session's). */
+export interface FollowupHead {
+  session: string | null;
+  turn: string;
+  project: string | null;
+  replyId: string | null;
+  anchors?: string[];
+  at: number;
+}
+
+/** One followup as the book holds it: where it came from, and the checklist. */
+export interface BookFollowup {
+  id: string;
+  head: FollowupHead;
+  followup: Followup;
+}
+
+const object = (value: unknown): Record<string, unknown> | null => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
+const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+
+function asHead(value: FieldValue | undefined): FollowupHead | null {
+  const o = object(value);
+  if (!o || typeof o.turn !== 'string' || typeof o.at !== 'number') return null;
+  const anchors = Array.isArray(o.anchors) ? o.anchors.filter((a): a is string => typeof a === 'string') : null;
+  return { session: text(o.session), turn: o.turn, project: text(o.project), replyId: text(o.replyId), at: o.at, ...(anchors?.length ? { anchors } : {}) };
+}
+
+/** The ids of the followups the book holds (deleted ones not). */
+export function followupIds(book: Fields): string[] {
+  return Object.keys(book).filter((key) => key.startsWith(HEAD) && book[key]![1] !== null).map((key) => key.slice(HEAD.length));
+}
+
+/** One followup as its fields say it; null when the book has none by that id, or it was deleted. */
+export function followupOf(book: Fields, id: string): BookFollowup | null {
+  const head = asHead(book[headField(id)]?.[1]);
+  const list = object(book[part(id, 'list')]?.[1]);
+  if (!head || !list || typeof list.title !== 'string' || !Array.isArray(list.items)) return null;
+  const value = <T extends FieldValue>(key: string): T | undefined => (book[key]?.[1] ?? undefined) as T | undefined;
+  const items = list.items.flatMap((raw): Followup['items'] => {
+    const item = object(raw);
+    if (!item || typeof item.key !== 'string' || typeof item.text !== 'string') return [];
+    const key = item.key;
+    const depth = typeof item.depth === 'number' && item.depth > 0 ? item.depth : undefined;
+    const context = text(item.context);
+    const launchKey = text(value(itemPart(id, key, 'lk')));
+    const launchedSessionId = text(value(itemPart(id, key, 'ls')));
+    const done = object(value(itemPart(id, key, 'done')));
+    const agentCompletion = done && typeof done.token === 'string' && typeof done.title === 'string' ? { token: done.token, title: done.title, ...(done.undone === true ? { undone: true } : {}) } : null;
+    return [{ text: item.text, checked: value(itemPart(id, key, 'checked')) === true, key, ...(depth ? { depth } : {}), ...(context ? { context } : {}), ...(launchKey ? { launchKey } : {}), ...(launchedSessionId ? { launchedSessionId } : {}), ...(agentCompletion ? { agentCompletion } : {}) }];
+  });
+  const run = text(value(part(id, 'run')));
+  return { id, head, followup: { title: list.title, items, ...(value(part(id, 'archived')) === true ? { followupArchived: true } : {}), ...(run ? { runSessionId: run } : {}) } };
+}
+
+/** Every followup in the book. */
+export const followupsOf = (book: Fields): BookFollowup[] => followupIds(book).flatMap((id) => followupOf(book, id) ?? []);
+
+/** The same checklist with a key on every item: an item without one gets the next from `mint`. */
+export function withKeys(followup: Followup, mint: (index: number) => string): Followup {
+  if (followup.items.every((item) => item.key)) return followup;
+  const used = new Set(followup.items.flatMap((item) => (item.key ? [item.key] : [])));
+  return { ...followup, items: followup.items.map((item, index) => {
+    if (item.key) return item;
+    let key = mint(index);
+    while (used.has(key)) key = `${key}'`;
+    used.add(key);
+    return { ...item, key };
+  }) };
+}
+
+/** The keys of a checklist made before items had keys: its place in the list, the same on every computer. */
+export const placeKey = (index: number): string => `n${index}`;
+
+/**
+ * Every field of one followup's checklist (not its head) that holds something, as values; every item must have its
+ * key. A field at its default (unchecked, no run, not archived) is left out: absent reads as the default, so a list
+ * costs a field per thing set on it, and a field that goes back to its default is cleared (`bookWithChange`).
+ */
+export function fieldsOfFollowup(id: string, followup: Followup): Record<string, FieldValue> {
+  const out: Record<string, FieldValue> = {
+    [part(id, 'list')]: { title: followup.title, items: followup.items.map((item) => ({ key: item.key!, text: item.text, ...(item.depth ? { depth: item.depth } : {}), ...(item.context ? { context: item.context } : {}) })) },
+  };
+  if (followup.followupArchived) out[part(id, 'archived')] = true;
+  if (followup.runSessionId) out[part(id, 'run')] = followup.runSessionId;
+  for (const item of followup.items) {
+    if (item.checked) out[itemPart(id, item.key!, 'checked')] = true;
+    if (item.launchKey) out[itemPart(id, item.key!, 'lk')] = item.launchKey;
+    if (item.launchedSessionId) out[itemPart(id, item.key!, 'ls')] = item.launchedSessionId;
+    if (item.agentCompletion) out[itemPart(id, item.key!, 'done')] = { ...item.agentCompletion };
+  }
+  return out;
+}
+
+const headValue = (head: FollowupHead): FieldValue => ({ session: head.session, turn: head.turn, project: head.project, replyId: head.replyId, at: head.at, ...(head.anchors?.length ? { anchors: [...head.anchors] } : {}) });
+
+/** The values that differ between two sets of fields; a field `before` had that `after` lacks is cleared. */
+function changed(before: Readonly<Record<string, FieldValue>>, after: Readonly<Record<string, FieldValue>>): Record<string, FieldValue> {
+  const out: Record<string, FieldValue> = {};
+  const same = (a: FieldValue | undefined, b: FieldValue | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  for (const [key, value] of Object.entries(after)) if (!same(before[key], value)) out[key] = value;
+  for (const key of Object.keys(before)) if (!(key in after)) out[key] = null;
+  return out;
+}
+
+/** The book with one followup changed from `before` to `after`, only the fields that differ stamped `now`. */
+export function bookWithChange(book: Fields, id: string, before: Followup, after: Followup, now: number): Fields {
+  const values = changed(fieldsOfFollowup(id, before), fieldsOfFollowup(id, after));
+  return Object.keys(values).length ? stampSet(book, values, now) : book;
+}
+
+/** The book with a new followup, every field stamped `at` (past what the book had); the item keys must be set. */
+export function bookWithNew(book: Fields, id: string, head: FollowupHead, followup: Followup, at: number): Fields {
+  return stampSet(book, { [headField(id)]: headValue(head), ...fieldsOfFollowup(id, followup) }, at);
+}
+
+/**
+ * The book with the followups kept on this computer's transcripts that it does not hold yet: what a computer had before
+ * followups were the account's, and what an older copy of Kestrel saved since. Stamped as from before the account, so
+ * any change another computer made wins; the items keyed by place, so two copies of one list make the same fields.
+ * The same object when there is nothing new.
+ */
+export function bookWithEntries(book: Fields, entries: readonly FollowupEntry[]): Fields {
+  let out = book;
+  for (const entry of entries) {
+    const id = followupId(entry.sessionId, entry.turn);
+    if (book[headField(id)] !== undefined || book[letGoField(id)] !== undefined) continue;
+    const { sessionId, turn, anchors, replyId, at, ...followup } = entry;
+    out = bookWithNew(out, id, { session: sessionId, turn, project: null, replyId, at, ...(anchors?.length ? { anchors } : {}) }, withKeys(followup, placeKey), BEFORE_THE_ACCOUNT);
+  }
+  return out;
+}
+
+/** The book with these followups' head and checklist gone; with `marks`, their withdrawal marks too (their session is gone). */
+export function bookWithout(book: Fields, ids: ReadonlySet<string>, marks = false): Fields {
+  if (ids.size === 0) return book;
+  const prefixes = [...ids].map(partsOf);
+  const heads = new Set([...ids].map(headField));
+  if (marks) for (const id of ids) heads.add(withdrawnField(id)).add(letGoField(id));
+  const kept = Object.entries(book).filter(([key]) => !heads.has(key) && !prefixes.some((p) => key.startsWith(p)));
+  return kept.length === Object.keys(book).length ? book : Object.fromEntries(kept);
+}
+
+/** As many followups as the book keeps; past it, those made longest ago are let go of (a head stamped null). */
+export const MAX_FOLLOWUPS = 500;
+
+/** The session in a reply's followup id (`followupId`); null for one written by hand. */
+function sessionOfId(id: string): string | null {
+  try {
+    const value: unknown = JSON.parse(id);
+    return Array.isArray(value) && typeof value[0] === 'string' ? value[0] : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The book as this computer keeps it, after a pass merged the account's into it. The same object when nothing changes.
+ *
+ * - The followups of sessions that are nowhere go whole, their marks too (`known`: every session this computer has or the
+ *   account lists; null before the account's are read, when nothing goes).
+ * - Past `MAX_FOLLOWUPS`, the oldest are let go of here: gone from this book, marked `fx|<id>` so a transcript's copy
+ *   is never taken in again with the checks made since lost. Nothing of that travels: another computer keeps its copy.
+ * - A followup that stays on this computer for privacy is withdrawn from the account (`fw|<id>` true, stamped `now`); one
+ *   that may travel again is no longer; and a followup withdrawn by the computer it stays on is dropped here, its
+ *   mark kept, so nothing here shows it or sends it on.
+ */
+export function bookKept(book: Fields, known: ReadonlySet<string> | null, names: FollowupNames | null = null, now = Date.now()): Fields {
+  let out = book;
+  if (known) {
+    const gone = new Set<string>();
+    for (const key of Object.keys(book)) {
+      const id = key.startsWith(HEAD) ? key.slice(HEAD.length) : key.startsWith(WITHDRAWN) ? key.slice(WITHDRAWN.length) : key.startsWith(LET_GO) ? key.slice(LET_GO.length) : null;
+      if (id === null) continue;
+      const head = asHead(book[key]![1]);
+      const session = key.startsWith(HEAD) && head ? head.session : sessionOfId(id);
+      if (session !== null && !known.has(session)) gone.add(id);
+    }
+    out = bookWithout(out, gone, true);
+  }
+  const heads = followupIds(out).flatMap((id) => {
+    const head = asHead(out[headField(id)]?.[1]);
+    return head ? [{ id, head }] : [];
+  });
+  if (heads.length > MAX_FOLLOWUPS) {
+    // Let go of here only: the copies other computers hold stay theirs, and this computer sends no deletion.
+    const over = new Set([...heads].sort((a, b) => b.head.at - a.head.at || a.id.localeCompare(b.id)).slice(MAX_FOLLOWUPS).map(({ id }) => id));
+    out = stampSet(bookWithout(out, over), Object.fromEntries([...over].filter((id) => out[letGoField(id)] === undefined).map((id) => [letGoField(id), true])), now);
+  }
+  if (!names) return out;
+  const private_ = staying(out, names, false);
+  const me = names.me;
+  if (me === undefined) return out;
+  const marks: Record<string, FieldValue> = {};
+  for (const id of private_) if (typeof out[withdrawnField(id)]?.[1] !== 'string') marks[withdrawnField(id)] = me;
+  const dropped = new Set<string>();
+  for (const key of Object.keys(out)) {
+    if (!key.startsWith(WITHDRAWN)) continue;
+    const id = key.slice(WITHDRAWN.length);
+    const by = out[key]![1];
+    if (private_.has(id) || typeof by !== 'string') continue;
+    // This computer withdrew it and it may travel again: no longer withdrawn. Another did: its copy here goes.
+    if (by === me) marks[key] = null;
+    else if (out[headField(id)] !== undefined) dropped.add(id);
+  }
+  if (dropped.size) out = bookWithout(out, dropped);
+  return Object.keys(marks).length ? stampSet(out, marks, now) : out;
+}
+
+/** The followup a field belongs to; null for the pin. */
+export function followupOfField(key: string): string | null {
+  if (key.startsWith(HEAD)) return key.slice(HEAD.length);
+  if (!key.startsWith('f|')) return null;
+  // `f|<id>|list`, `f|<id>|i|<key>|…`: the id is up to the last `|list`, `|archived`, `|run` or `|i|`.
+  const rest = key.slice(2);
+  const item = rest.lastIndexOf('|i|');
+  if (item >= 0 && /\|(checked|lk|ls|done)$/.test(rest)) return rest.slice(0, item);
+  const end = rest.lastIndexOf('|');
+  return end >= 0 ? rest.slice(0, end) : null;
+}
+
+/** The pinned followup's id, as the book says it. */
+export const pinnedOf = (book: Fields): string | null => text(book[PIN_FIELD]?.[1]);
+
+/** The text a followup carries: what is looked through for a key shape before it is sent. */
+const textsOf = (followup: Followup): string[] => [followup.title, ...followup.items.flatMap((item) => [item.text, item.context ?? ''])];
+
+/** Whether a followup's text holds something with a key shape: such a followup stays on this computer. */
+export const holdsAKey = (followup: Followup): boolean => textsOf(followup).some((t) => t && holdsKey(t));
+
+/** How the book's project names travel: this computer's id to the account's name (null: it stays here), and back. */
+export interface FollowupNames {
+  /** A session of this computer that stays here (a sidebar, or of a project kept off). */
+  sessionStays(id: string): boolean;
+  /** The name a project travels under; null when it stays here. */
+  project(id: string): string | null;
+  projectIn(name: string): string;
+  /** Whether followups with no session and no project stay here (no project is kept off). */
+  noProjectStays: boolean;
+  /** This computer's id in the account: what it marks a followup it withdraws with. */
+  me?: string;
+}
+
+/** Whether one followup stays on this computer for privacy: a session that stays here, a project kept off, a key shape. */
+function staysPrivate(book: Fields, id: string, names: FollowupNames): boolean {
+  const found = followupOf(book, id);
+  if (!found) return false;
+  const { head } = found;
+  const project = head.project === null ? null : names.project(head.project);
+  const offProject = head.session === null && (head.project === null ? names.noProjectStays : project === null);
+  return (head.session !== null && names.sessionStays(head.session)) || offProject || holdsAKey(found.followup);
+}
+
+/**
+ * The followups that stay on this computer: for privacy, and with `size`, those with a field too large for a record
+ * (`fieldFits`), which go whole rather than arrive elsewhere with a part missing.
+ */
+function staying(book: Fields, names: FollowupNames, size: boolean): Set<string> {
+  const out = new Set(followupIds(book).filter((id) => staysPrivate(book, id, names)));
+  if (!size) return out;
+  for (const [key, stamped] of Object.entries(book)) {
+    if (fieldFits(key, stamped)) continue;
+    const id = followupOfField(key);
+    if (id !== null) out.add(id);
+  }
+  return out;
+}
+
+/** What of the book travels: every followup that may leave, its project renamed to the account's name, within a record's limits. Pure. */
+export function travelling(book: Fields, names: FollowupNames): Fields {
+  const stays = staying(book, names, true);
+  const renamed: Record<string, FieldValue> = {};
+  for (const id of followupIds(book)) {
+    if (stays.has(id)) continue;
+    const head = asHead(book[headField(id)]![1]);
+    if (!head || head.project === null) continue;
+    const project = names.project(head.project);
+    if (project !== head.project) renamed[headField(id)] = headValue({ ...head, project });
+  }
+  const out: Record<string, Stamped> = {};
+  for (const [key, stamped] of Object.entries(book)) {
+    if (key.startsWith(LET_GO)) continue;
+    const id = followupOfField(key);
+    if (id !== null && stays.has(id)) continue;
+    if (!fieldFits(key, stamped)) continue;
+    out[key] = key in renamed ? [stamped[0], renamed[key]!] : stamped;
+  }
+  const pin = pinnedOf(book);
+  if (pin !== null && stays.has(pin)) delete out[PIN_FIELD];
+  return boundFields(wholeWithin(out));
+}
+
+/**
+ * The most a computer's followups record holds, as JSON in UTF-8, before it is sealed: Kestrel Connect takes 30 MB a
+ * record (docs/designs/kestrel-connect.md), and sealing writes base64, a third more.
+ */
+export const RECORD_BYTES = 16 * 1024 * 1024;
+
+const bytesOf = (key: string, stamped: Stamped): number => Buffer.byteLength(JSON.stringify(key)) + Buffer.byteLength(JSON.stringify(stamped)) + 2;
+
+/**
+ * Within a record's limits, by whole followups and never in part: what belongs to no followup first (the withdrawal
+ * marks and the pin, so a withdrawal always arrives), then the followups made most recently, while both the count of
+ * fields with a value (`MAX_FIELDS`) and the bytes (`RECORD_BYTES`) allow.
+ */
+function wholeWithin(fields: Record<string, Stamped>, maxBytes = RECORD_BYTES): Fields {
+  let bytes = 2;
+  let valued = 0;
+  const byFollowup = new Map<string, { bytes: number; valued: number }>();
+  for (const [key, stamped] of Object.entries(fields)) {
+    const id = followupOfField(key);
+    const size = bytesOf(key, stamped);
+    const counts = stamped[1] !== null ? 1 : 0;
+    if (id === null) {
+      bytes += size;
+      valued += counts;
+      continue;
+    }
+    const sum = byFollowup.get(id) ?? { bytes: 0, valued: 0 };
+    byFollowup.set(id, { bytes: sum.bytes + size, valued: sum.valued + counts });
+  }
+  const newest = [...byFollowup.keys()].map((id) => ({ id, at: asHead(fields[headField(id)]?.[1])?.at ?? 0 })).sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));
+  const sent = new Set<string>();
+  for (const { id } of newest) {
+    const sum = byFollowup.get(id)!;
+    if (bytes + sum.bytes > maxBytes || valued + sum.valued > MAX_FIELDS) continue;
+    bytes += sum.bytes;
+    valued += sum.valued;
+    sent.add(id);
+  }
+  if (sent.size === byFollowup.size) return fields;
+  return Object.fromEntries(Object.entries(fields).filter(([key]) => {
+    const id = followupOfField(key);
+    return id === null || sent.has(id);
+  }));
+}
+
+/** `wholeWithin` with a smaller budget, for tests. */
+export const withinBytesForTest = (fields: Fields, maxBytes: number): Fields => wholeWithin({ ...fields }, maxBytes);
+
+/** The account's fields as this computer keeps them: a project named as this computer has it. Pure. */
+export function arriving(fields: Fields, names: Pick<FollowupNames, 'projectIn'>): Fields {
+  let out: Record<string, readonly [number, FieldValue]> | null = null;
+  for (const [key, stamped] of Object.entries(fields)) {
+    if (!key.startsWith(HEAD)) continue;
+    const head = asHead(stamped[1]);
+    if (!head || head.project === null) continue;
+    const local = names.projectIn(head.project);
+    if (local === head.project) continue;
+    out ??= { ...fields };
+    out[key] = [stamped[0], headValue({ ...head, project: local })];
+  }
+  return out ?? fields;
+}

@@ -53,6 +53,8 @@ import { projectScriptsRoute } from './project-scripts/api.ts';
 import { commandsKeptRoute } from './commands-kept/api.ts';
 import { delegationLimitsRoute } from './limits-api.ts';
 import { reviewRoundsRoute } from './review-rounds.ts';
+import { ADMITTED_WAIT_MS, restartWhenIdle } from './shared/quit-check.ts';
+import { nodeSettingRefusal, UPDATE_SETTING } from './shared/node-settings.ts';
 import { quitCheckNow } from './quit-check-now.ts';
 import { commitSigningRoute } from './commit-signing/api.ts';
 import { crashReportsRoute } from './crash-reports/api.ts';
@@ -451,6 +453,12 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       const unpinned = complete && !only && runtime && (await runtime.completionPrefs.prefs()).unpinOnComplete ? await workspace.unpinSessions(changed) : [];
       return send(req, res, 200, { changed, unpinned });
     }
+    // A change to a followup goes to the account's followups here, whichever computer's session offered it
+    // (followups/service.ts): never forwarded, since that computer has no operation for it and reads the same book.
+    if (parts[1] === 'sessions' && parts[3] === 'followup' && parts.length === 5 && method === 'PATCH') {
+      const answer = await sessionPage.route(parts, method, url, () => readJson(req));
+      if (answer && !('bytes' in answer)) return send(req, res, answer.status, answer.body);
+    }
     // A session another computer runs is read here and acted on there (remote-actions.ts): a route with an
     // operation of the closed list is asked of that computer, anything else is refused saying where it runs
     // (shared/machines.ts), before any route can take its id for one of this computer's.
@@ -493,7 +501,29 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // The shell's quit check (app/quit-guard.mjs): what quitting would stop, by the one rule (shared/quit-check.ts).
     if (method === 'GET' && parts[1] === 'quit-check' && parts.length === 2) return send(req, res, 200, await quitCheckNow(workspace, runtime ? (id) => runtime.overlay(id) : null));
 
-    const connected = options.connect ? await connectRoute(parts, method, () => readJson(req), options.connect, workspace.accountOffers) : null;
+    if (method === 'GET' && parts[1] === 'update-restart-check' && parts.length === 2) {
+      const settings = await runtime?.nodeSettings?.desktopUpdate();
+      if (!runtime || !settings?.restartWhenIdle) return send(req, res, 200, { restart: false });
+      // Reserved before the check, so no turn starts between a yes and the server stopping; released on a no.
+      const release = runtime.holdForRestart();
+      // A turn or session admitted just before the hold is still starting: waited for, then seen working, never as idle.
+      const settled = await runtime.admittedSettled(ADMITTED_WAIT_MS);
+      const restart = settled && restartWhenIdle(true, await quitCheckNow(workspace, (id) => runtime.overlay(id)).catch(() => null));
+      if (!restart) release();
+      return send(req, res, 200, { restart });
+    }
+    // This computer's update switch (Settings → General), account or not; the same function as from another computer.
+    if (parts[1] === 'computer' && parts[2] === 'settings' && parts.length === 3 && runtime?.nodeSettings) {
+      if (method === 'GET') return send(req, res, 200, (await runtime.nodeSettings.desktopUpdate()) ?? { error: 'This computer has no update switch here.' });
+      if (method === 'POST') {
+        const body = await readJson(req);
+        const refusal = nodeSettingRefusal(body.key, body.value);
+        if (refusal || body.key !== UPDATE_SETTING) return send(req, res, 400, { error: refusal ?? 'Only the update switch is changed here.' });
+        await runtime.nodeSettings.set(UPDATE_SETTING, body.value);
+        return send(req, res, 200, (await runtime.nodeSettings.desktopUpdate()) ?? {});
+      }
+    }
+    const connected = options.connect ? await connectRoute(parts, method, () => readJson(req), options.connect, workspace.accountOffers, runtime?.nodeSettings ?? undefined) : null;
     if (connected) return send(req, res, connected.status, connected.body);
 
     const onboarding = await onboardingRoute(parts, method, () => readJson(req), workspace.onboarding);
@@ -1162,6 +1192,12 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
     for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(json);
   });
 
+  const unsubscribeComputerSettings = runtime?.nodeSettings?.onChange(() => {
+    if (sockets.clients.size === 0) return;
+    const json = JSON.stringify({ type: 'computer-settings-changed' });
+    for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(json);
+  });
+
   // Another computer's pull requests, as it sent them (RemoteSessions.readPullRequests), held once and pushed to every
   // window as this computer's own are, so a session there shows its request as a session here does.
   const remoteRequests = new Map<string, unknown>();
@@ -1295,6 +1331,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
         unsubscribeOrders();
         unsubscribeColours?.();
         unsubscribeOffers();
+        unsubscribeComputerSettings?.();
         unsubscribeMaterial();
         unsubscribeHeldMaterial();
         unsubscribeWhatsNew?.();

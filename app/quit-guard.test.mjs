@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { askServer, createQuitGuard, namesText, parseQuitCheck, quitDecision, quitDialog, shellPlatform, SYSTEM_ANSWER_MS, systemEnd } from './quit-guard.mjs';
+import { askServer, askUpdateRestart, createQuitGuard, namesText, parseQuitCheck, quitDecision, quitDialog, shellPlatform, SYSTEM_ANSWER_MS, systemEnd } from './quit-guard.mjs';
 
 const s = (id, title = `Task ${id}`) => ({ id, title });
 const none = { working: [], waiting: [] };
@@ -224,4 +224,18 @@ test('a shell dialog falls back if the page cannot show it or disappears, and di
   await new Promise(resolve => setTimeout(resolve, 20));
   reply(1);
   assert.equal(await normal, 1);
+});
+
+test('automatic restart requires explicit permission from the server', async () => {
+  const options = { port: 1234, token: 'test-token' };
+  const reply = (body, ok = true) => async (url, request) => {
+    assert.equal(url, 'http://127.0.0.1:1234/api/update-restart-check');
+    assert.equal(request.headers.Authorization, 'Bearer test-token');
+    return { ok, json: async () => body };
+  };
+  assert.equal(await askUpdateRestart({ ...options, fetch: reply({ restart: true }) }), true);
+  assert.equal(await askUpdateRestart({ ...options, fetch: reply({ restart: false }) }), false);
+  assert.equal(await askUpdateRestart({ ...options, fetch: reply({ restart: 'true' }) }), false);
+  assert.equal(await askUpdateRestart({ ...options, fetch: reply({ restart: true }, false) }), false);
+  assert.equal(await askUpdateRestart({ ...options, fetch: async () => { throw new Error('offline'); } }), false);
 });

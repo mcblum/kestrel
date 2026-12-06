@@ -1,7 +1,7 @@
 // What quitting would stop: a turn under way. The shell's quit check asks the server this, and nothing else.
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage } from '../model.ts';
-import { quitCheck, runsHere, workingHere, type Conversation } from './quit-check.ts';
+import { restartWhenIdle, quitCheck, runsHere, workingHere, type Conversation } from './quit-check.ts';
 import type { WaitingStep } from './waiting-steps.ts';
 import { turnUnderWay } from './turns.ts';
 
@@ -94,4 +94,15 @@ describe('only sessions on this computer hold a quit up', () => {
     const sessions = [elsewhere(s('there', 'running')), s('here', 'running'), s('done', 'done'), s('asking', 'attention', 'Needs you · Run it')];
     expect(workingHere(sessions).map((x) => x.id)).toEqual(['here']);
   });
+});
+
+it('automatic restart requires both the enabled switch and a quiet local quit check', () => {
+  const quiet = { working: [], waiting: [] };
+  const session = { id: 'session', title: 'Work' };
+  expect(restartWhenIdle(true, quiet)).toBe(true);
+  expect(restartWhenIdle(false, quiet)).toBe(false);
+  expect(restartWhenIdle(undefined, quiet)).toBe(false);
+  expect(restartWhenIdle(true, null)).toBe(false);
+  expect(restartWhenIdle(true, { ...quiet, working: [session] })).toBe(false);
+  expect(restartWhenIdle(true, { ...quiet, waiting: [session] })).toBe(false);
 });
