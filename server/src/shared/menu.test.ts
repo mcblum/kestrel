@@ -103,9 +103,15 @@ describe('sidebar menu', () => {
     expect(labels(sidebarMenu({ kind: 'folder', groupId: 'g', name: 'Launch', sessionCount: 0, onPage: true }))).not.toContain('Open group page');
     expect(labels(sidebarMenu({ kind: 'project', projectId: 'p', name: 'Wren', sessionCount: 0 }))).toContain('Open project page');
   });
+  it('starts sessions inside a pinned folder with one creation action', () => {
+    const menu = sidebarMenu({ kind: 'folder', groupId: 'g', name: 'Launch', sessionCount: 0, pinned: true });
+    expect(menu.filter(item => item.action?.type === 'new-session').map(item => item.action)).toEqual([
+      { type: 'new-session', groupId: 'g' },
+    ]);
+  });
   it('on a group: a new session in it, its page and a new tab, rename, archive, delete', () => {
-    const menu = sidebarMenu({ kind: 'folder', groupId: 'g', name: 'Launch', sessionCount: 3 });
-    expect(labels(menu)).toEqual(['New session in Launch', 'Open group page', 'Open in new tab', 'Rename Launch', 'Archive', 'Delete']);
+    const menu = sidebarMenu({ kind: 'folder', groupId: 'g', name: 'Launch', sessionCount: 3, hasPinnedMembers: true });
+    expect(labels(menu)).toEqual(['New session in Launch', 'New pinned session in Launch', 'Open group page', 'Open in new tab', 'Rename Launch', 'Archive', 'Remove group and unpin sessions…', 'Delete']);
     expect(menu.filter((m) => m.separatorBefore).map((m) => m.label)).toEqual(['Open group page', 'Rename Launch', 'Archive']);
     expect(menu[0]!.action).toEqual({ type: 'new-session', groupId: 'g' });
     expect(menu.find((m) => m.id === 'archive')!.action).toEqual({ type: 'archive', kind: 'group', id: 'g' });
@@ -160,7 +166,7 @@ describe('sidebar menu', () => {
 describe('delegation entries', () => {
   it('a folder can stop everything in it and has no per-folder delegation setting', () => {
     const menu = sidebarMenu({ kind: 'folder', groupId: 'g', name: 'Launch', sessionCount: 2, running: true });
-    expect(menu.map((m) => m.label)).toEqual(['New session in Launch', 'Open group page', 'Open in new tab', 'Rename Launch', 'Stop all sessions', 'Archive', 'Delete']);
+    expect(menu.map((m) => m.label)).toEqual(['New session in Launch', 'New pinned session in Launch', 'Open group page', 'Open in new tab', 'Rename Launch', 'Stop all sessions', 'Archive', 'Delete']);
     expect(menu.find((x) => x.id === 'stop-folder')!.action).toEqual({ type: 'stop-folder', groupId: 'g' });
     expect(menu.find((x) => x.id === 'archive')).toMatchObject({ disabled: true });
   });
@@ -185,8 +191,8 @@ describe('delegation entries', () => {
     expect(session[1]!.action).toEqual({ type: 'pin', kind: 'session', id: 's', pinned: true });
     expect(labels(sidebarMenu({ kind: 'project', projectId: 'p', name: 'Wren', sessionCount: 0, pinned: true }))).not.toContain('Unpin');
     const group = sidebarMenu({ kind: 'folder', groupId: 'g', name: 'Launch', sessionCount: 0, pinned: false });
-    expect(labels(group).slice(0, 4)).toEqual(['New session in Launch', 'Open group page', 'Open in new tab', 'Pin']);
-    expect(group[3]).toMatchObject({ action: { type: 'pin', kind: 'group', id: 'g', pinned: true } });
+    expect(labels(group).slice(0, 5)).toEqual(['New session in Launch', 'New pinned session in Launch', 'Open group page', 'Open in new tab', 'Pin']);
+    expect(group[4]).toMatchObject({ action: { type: 'pin', kind: 'group', id: 'g', pinned: true } });
   });
   it('a project offers New group in it', () => {
     const menu = sidebarMenu({ kind: 'project', projectId: 'p', name: 'Wren', sessionCount: 0 });

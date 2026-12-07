@@ -991,6 +991,18 @@ describe.each([
       expect(await db.listPins()).toHaveLength(1);
     });
 
+    test('removing a group can also unpin its sessions while keeping other pins', async () => {
+      const group = await ws.addGroup('Launch');
+      await add('a', 'bellbird', { groupId: group.id });
+      await add('b', 'bellbird');
+      await ws.setPinned('session', 'a', true);
+      await ws.setPinned('session', 'b', true);
+      await ws.setPinned('group', group.id, true);
+      await ws.deleteGroup(group.id, true);
+      expect(await db.getSession('a')).toMatchObject({ groupId: null });
+      expect((await db.listPins()).map(pin => pin.id)).toEqual(['b']);
+    });
+
     test('deleting a group takes it off the archive with its pin, and its sessions show again, ungrouped', async () => {
       const g = await ws.addGroup('Launch');
       await add('a', 'bellbird', { groupId: g.id });

@@ -54,8 +54,7 @@ export async function joinGroup(sessionId: string, groupId: string | null): Prom
     openView({ kind: 'move', sessionId, projectId: group.projectId, groupId: group.id });
     return false;
   }
-  await actions.moveSession(sessionId, groupId);
-  return true;
+  return (await actions.moveSession(sessionId, groupId)) !== undefined;
 }
 
 /** The project the group being dragged belongs to: null in the Sessions list, undefined when no group is dragged. */

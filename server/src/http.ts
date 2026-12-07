@@ -1053,7 +1053,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       }
       if (runtime && method === 'POST' && parts.length === 4 && parts[3] === 'stop') return send(req, res, 200, { stopped: await runtime.delegation.stopGroup(parts[2]!) });
       if (method === 'DELETE' && parts.length === 3) {
-        await workspace.deleteGroup(parts[2]!);
+        await workspace.deleteGroup(parts[2]!, url.searchParams.get('unpinSessions') === '1');
         terminals.kill(scopeKey({ kind: 'group', id: parts[2]! })); // the group page's shells go with it
         return send(req, res, 204);
       }

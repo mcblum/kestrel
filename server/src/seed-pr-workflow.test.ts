@@ -1,5 +1,9 @@
 // The PR workflow scene (`pnpm demo --pr-workflow`, seed-pr-workflow.ts): workflows at each kind of step, read the way
 // the card and the sidebar column read them.
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { SessionRuntime } from './runtime.ts';
 import { expect, it } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { PR_WORKFLOW_FOLLOWUPS, seedPRWorkflow, seedPRWorkflowFollowups } from './seed-pr-workflow.ts';
@@ -39,4 +43,33 @@ it('saves its followups as Bearings would, each in a project of the scene, with 
   expect(view.rows.map((row) => row.title).sort()).toEqual(PR_WORKFLOW_FOLLOWUPS.map((f) => f.title).sort());
   expect(view.rows.every((row) => ['app', 'api'].includes(row.projectId ?? ''))).toBe(true);
   expect(view.pinned).toBeNull();
+});
+
+it('remembers a skipped offer after reopening and can still start an offered workflow', async () => {
+  const db = memoryPersistence();
+  const ws = new Workspace(db);
+  await seedPRWorkflow(ws);
+  const runtime = new SessionRuntime(ws, {}, mkdtempSync(join(tmpdir(), 'kestrel-workflow-')));
+  try {
+    const offered = (await ws.prWorkflowRecords()).asking!;
+    await expect(runtime.skipLinkedPRWorkflow('asking', -1)).rejects.toThrow('no longer available');
+
+    await runtime.startLinkedPRWorkflow('asking', offered.number, offered.choices, false);
+    expect((await ws.prWorkflowRecords()).asking).toMatchObject({ awaitingStart: false, choices: offered.choices });
+
+    await ws.setPRWorkflow('asking', offered);
+    const prefs = await runtime.completionPrefs.prefs();
+    await runtime.skipLinkedPRWorkflow('asking', offered.number);
+    const reopened = new Workspace(db);
+    expect((await reopened.state()).sessions.find(session => session.id === 'asking')?.prWorkflow).toBeUndefined();
+    expect((await reopened.prWorkflowRecords()).asking).toMatchObject({ number: offered.number, host: offered.host, skipped: true, terminal: true });
+    expect(await runtime.completionPrefs.prefs()).toEqual(prefs);
+    await expect(runtime.startLinkedPRWorkflow('asking', offered.number, offered.choices, false)).rejects.toThrow('no longer available');
+    await expect(runtime.restoreLinkedPROffer('asking', -1, offered.id)).rejects.toThrow('no longer available');
+    await runtime.restoreLinkedPROffer('asking', offered.number, offered.id);
+    expect((await ws.prWorkflowRecords()).asking).toEqual(offered);
+    await runtime.startLinkedPRWorkflow('asking', offered.number, offered.choices, false);
+  } finally {
+    await runtime.shutdown();
+  }
 });

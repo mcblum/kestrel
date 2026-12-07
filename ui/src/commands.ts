@@ -281,6 +281,10 @@ export async function runMenuAction(action: MenuAction, newTab = false): Promise
         if (!created) return;
         // A project's new group shows only under an open project: open it, then name it in its row.
         if (action.projectId) openProjectInSidebar(action.projectId);
+        if (action.pinned) {
+          await actions.setPinned('group', created.id, true);
+          if (tabsView().sidebar.collapsed.includes('pinned')) tabActions.toggleCollapsed('pinned');
+        }
         actions.startRename(created.id);
       } finally {
         creatingGroup = false;
@@ -310,7 +314,7 @@ export async function runMenuAction(action: MenuAction, newTab = false): Promise
     case 'delete-folder': {
       const ws = appStore.get().workspace;
       const group = ws?.groups.find((g) => g.id === action.groupId);
-      if (group && ws) actions.deleteFolder(group, ws.sessions.filter((s) => s.groupId === group.id).length);
+      if (group && ws) actions.deleteFolder(group, ws.sessions.filter((s) => s.groupId === group.id).length, action.unpinSessions);
       return;
     }
     case 'open-new-tab': {

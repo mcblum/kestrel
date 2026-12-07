@@ -1030,7 +1030,7 @@ export const actions = {
   /** A Sessions-list group, with its sessions, into a project; refused with the reason when something in it belongs elsewhere. */
   moveGroupToProject: async (groupId: string, projectId: string): Promise<boolean> => (await act(() => call(`/api/groups/${encodeURIComponent(groupId)}/project`, { method: 'POST', body: JSON.stringify({ projectId }) }).then(() => true))) ?? false,
   renameGroup: (id: string, name: string): Promise<unknown> => act(() => call(`/api/groups/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) })),
-  deleteGroup: (id: string) => act(() => call(`/api/groups/${encodeURIComponent(id)}`, { method: 'DELETE' })),
+  deleteGroup: (id: string, unpinSessions = false) => act(() => call(`/api/groups/${encodeURIComponent(id)}${unpinSessions ? '?unpinSessions=1' : ''}`, { method: 'DELETE' })),
   createSession: (input: { prompt: string; agent: Agent; projectId: string | null; groupId: string | null; folderId?: string | null; model?: string; effort?: string; fast?: boolean; modelChosen?: boolean; permission?: PermissionLevel; base?: BaseChoice; rememberBase?: boolean; purpose?: 'setup'; machine?: string | null; startId?: string } & Partial<AttachmentRefs>, onError?: (reason: string) => void) => act(() => call<{ id: string }>('/api/sessions', { method: 'POST', body: JSON.stringify(input) }), onError),
   /** A start on another computer: its reason comes back to be shown on the page that waited for it, not in the error line. */
   startThere: async (input: { machine: string; prompt: string; agent: Agent; projectId: string | null; model?: string; permission: PermissionLevel; startId: string } & Partial<AttachmentRefs>): Promise<{ id: string } | { error: string }> => {
@@ -1352,7 +1352,11 @@ export const actions = {
     if (await askDialog(`Delete the workstream “${workstream.name}”? Its ${n} session${n === 1 ? '' : 's'} stay where they are; only the grouping goes.`, 'Delete workstream')) void act(() => call(`/api/workstreams/${encodeURIComponent(workstream.id)}`, { method: 'DELETE' }));
   },
   /** Delete a folder; its sessions stay, ungrouped. Asks first when it holds sessions. */
-  async deleteFolder(group: Group, sessionCount: number): Promise<void> {
+  async deleteFolder(group: Group, sessionCount: number, unpinSessions = false): Promise<void> {
+    if (unpinSessions) {
+      if (await askDialog(`Remove “${group.name}” and unpin its sessions? All conversations stay available.`, 'Remove group and unpin sessions')) await actions.deleteGroup(group.id, true);
+      return;
+    }
     if (await askDialog(sessionCount === 0 ? `Delete the group “${group.name}”?` : `Delete the group “${group.name}”? Its ${sessionCount} session${sessionCount === 1 ? '' : 's'} stay in the list, ungrouped.`, 'Delete group')) void actions.deleteGroup(group.id);
   },
 };

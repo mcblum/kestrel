@@ -421,27 +421,37 @@
 .br-daily h2 { font-size: clamp(18px, 2.5cqi, 25px); letter-spacing: -.04em; }
 .br-yesterday footer { grid-area: 3 / 1; position: relative; }
 .br-ribbon-layer { grid-area: 2 / 1 / 4 / 2; position: relative; pointer-events: none; }
-.br-feature { grid-area: 2 / 1; position: relative; display: flex; align-items: flex-start; overflow: hidden; }
-.br-feature-copy { margin-block: 20px; width: 60%; padding-inline-start: 3.2%; overflow-wrap: anywhere; }
+.br-feature { grid-area: 2 / 1; position: relative; display: flex; overflow: hidden; }
+.br-feature-copy { display: flex; flex-direction: column; margin-block: 20px; width: 60%; padding-inline-start: 3.2%; overflow-wrap: anywhere; }
 .kestrel .br-daily .br-feature-copy h3 {
   --br-heading-size: clamp(44px, 7.5cqi, 57px);
   --br-heading-leading: 1.14;
   font: 500 var(--br-heading-size)/var(--br-heading-leading) Georgia, serif;
-  min-block-size: calc(2 * var(--br-heading-size) * var(--br-heading-leading));
   letter-spacing: -.055em;
-  margin: 13px 0 17px;
+  margin: 13px 0 8px;
 }
-.br-feature-copy h3 > span { display: block; }
 .kestrel .br-feature-copy h3 > button { display: block; background: none; border: 0; text-align: left; padding: 0; font: inherit; letter-spacing: inherit; overflow-wrap: anywhere; max-width: 100%; text-wrap: balance; }
 .br-feature-copy > small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.br-feature-copy p { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
-
-.br-feature-copy p { min-height: 3lh; -webkit-line-clamp: 3; }
+/* Measure the remaining height in summary lines, reserving one line and the gap for Show all. */
+.br-feature-summary {
+  flex: 1;
+  container-type: size;
+  min-block-size: calc(2lh + 5px);
+  font-size: 14px;
+  line-height: 1.48;
+}
+.br-feature-summary p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  -webkit-line-clamp: 1;
+  -webkit-line-clamp: max(1, round(down, calc((100cqh - 1lh - 5px) / 1lh), 1));
+}
 .br-full-summary { white-space: pre-wrap; overflow-wrap: anywhere; }
 .br-feature-copy button:hover { text-decoration: underline; text-decoration-thickness: 1px; }
-.br-feature-copy p { font-size: 14px; color: #385d55; line-height: 1.48; }
+.br-feature-copy p { color: #385d55; }
 .kestrel .br-ribbon-layer > svg.br-thread-drawing { position: absolute; right: 0; height: 100%; width: 40%; pointer-events: none; }
-.br-feature-copy.br-outgoing { position: absolute; pointer-events: none; animation: br-slide-out 240ms ease-out both; }
+.br-feature-copy.br-outgoing { position: absolute; inset-block: 0; pointer-events: none; animation: br-slide-out 240ms ease-out both; }
 .br-feature-copy.br-incoming { animation: br-slide-in 320ms ease-in 110ms both; }
 .br-outgoing h3 { text-wrap: balance; }
 @keyframes br-slide-out { to { opacity: 0; } }

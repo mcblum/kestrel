@@ -31,7 +31,7 @@ function cleanUpItems(workstreamId: string, members: readonly Pick<Session, 'id'
 export type MenuAction =
   | { type: 'new-session'; projectId?: string; groupId?: string; /** Pin it as soon as it exists. */ pinned?: boolean }
   /** A new group: in the Sessions list, or in a project when `projectId` is given. */
-  | { type: 'new-folder'; projectId?: string }
+  | { type: 'new-folder'; projectId?: string; pinned?: boolean }
   | { type: 'open-project'; projectId: string }
   | { type: 'add-project' }
   | { type: 'remove-project'; projectId: string }
@@ -74,7 +74,7 @@ export type MenuAction =
   /** `key`: who to tell it was copied (the button that opened the menu shows a tick). */
   | { type: 'copy'; text: string; what: string; key?: string }
   | { type: 'rename-folder'; groupId: string }
-  | { type: 'delete-folder'; groupId: string }
+  | { type: 'delete-folder'; groupId: string; unpinSessions?: boolean }
   /** Open the item in a tab of its own, leaving the tab in front as it is. */
   | { type: 'open-new-tab'; item: OpenItem }
   | { type: 'move-session'; sessionId: string; groupId: string | null }
@@ -260,6 +260,7 @@ export type MenuTarget =
       /** Something in it is running. */
       running?: boolean;
       pinned?: boolean;
+      hasPinnedMembers?: boolean;
       /** Opened from the group's own page. */
       onPage?: boolean;
       /** The project it belongs to; absent or null for a group in the Sessions list. */
@@ -385,7 +386,7 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
     case 'empty':
       return [item.newSession(), item.newFolder(), item.addProject()];
     case 'pinned':
-      return [item.newPinnedSession()];
+      return [item.newPinnedSession(), { id: 'new-pinned-group', label: 'New pinned group', action: { type: 'new-folder', pinned: true } }];
     case 'overview':
       return [item.openNewTab({ kind: 'overview' }), { ...item.importSessions(), separatorBefore: true }];
     case 'project': {
@@ -415,13 +416,15 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
       // Like a project's: create · open · its name · stop · archive and delete. A group holds no
       // group, so New group is on the project or the Sessions list, not here.
       const g = target.groupId;
+      const scope = { groupId: g, ...(target.projectId ? { projectId: target.projectId } : {}) };
       const open: MenuItem[] = [
         ...(target.onPage ? [] : [{ id: 'open-group', label: 'Open group page', action: { type: 'open-group', groupId: g } } satisfies MenuItem]),
         item.openNewTab({ kind: 'group', id: g }),
         ...pinItem('group', g, target.pinned),
       ];
       return [
-        { ...item.newSession({ groupId: g, ...(target.projectId ? { projectId: target.projectId } : {}) }), label: `New session in ${target.name}` },
+        { ...item.newSession(scope), label: `New session in ${target.name}` },
+        ...(target.pinned ? [] : [{ id: 'new-pinned-session', label: `New pinned session in ${target.name}`, action: { type: 'new-session', ...scope, pinned: true } } satisfies MenuItem]),
         { ...open[0]!, separatorBefore: true },
         ...open.slice(1),
         { id: 'rename-folder', label: `Rename ${target.name}`, action: { type: 'rename-folder', groupId: g }, separatorBefore: true },
@@ -438,6 +441,7 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
           : []),
         ...(target.running ? [{ id: 'stop-folder', label: 'Stop all sessions', action: { type: 'stop-folder', groupId: g } as MenuAction, separatorBefore: true }] : []),
         { id: 'archive', label: 'Archive', action: { type: 'archive', kind: 'group', id: g }, disabled: target.running === true, separatorBefore: true },
+        ...(target.hasPinnedMembers ? [{ id: 'remove-group-unpin', label: 'Remove group and unpin sessions…', action: { type: 'delete-folder', groupId: g, unpinSessions: true } } satisfies MenuItem] : []),
         { id: 'delete-folder', label: 'Delete', action: { type: 'delete-folder', groupId: g } },
       ];
     }

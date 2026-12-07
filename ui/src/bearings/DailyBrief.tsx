@@ -10,7 +10,6 @@ import { toasts } from '../toasts.ts';
 import { bearingsActions } from './actions.ts';
 import { openExchange } from './openExchange.ts';
 import { MomentItem } from './MomentItem.tsx';
-import { StoryHeading } from './StoryHeading.tsx';
 import { ThreadDrawing } from './ThreadDrawing.tsx';
 
 function StoryLabel({ row }: { row: BearingsMomentRow }) {
@@ -78,15 +77,17 @@ export function DailyBrief({ view, brief: { date, end, heading, stories, open },
         <div className="br-ribbon-layer"><ThreadDrawing seed={seed} count={stories.length} index={index}/></div>
         <div className="br-feature" aria-live="polite">
           {outgoing && outgoing.id !== story.id && <div key={'old-' + outgoing.id} className="br-feature-copy br-outgoing" aria-hidden="true">
-            <small>{outgoing.outcomes.length} {outgoing.outcomes.length === 1 ? 'outcome' : 'outcomes'}</small><StoryHeading title={outgoing.title} />
-            <p>{storySummary(outgoing)}</p>
+            <small>{outgoing.outcomes.length} {outgoing.outcomes.length === 1 ? 'outcome' : 'outcomes'}</small><h3>{outgoing.title}</h3>
+            <div className="br-feature-summary"><p>{storySummary(outgoing)}</p></div>
           </div>}
           <div key={story.id} className={outgoing ? "br-feature-copy br-incoming" : "br-feature-copy"} onAnimationEnd={() => setOutgoing(null)}><small>{story.outcomes.length} {story.outcomes.length === 1 ? 'outcome' : 'outcomes'}</small>
-            <StoryHeading title={story.title} buttonProps={story.outcomes.length === 1
+            <h3><button type="button" {...(story.outcomes.length === 1
               ? opener(newTab => openExchange(story.outcomes[0]!, newTab))
-              : { onClick: () => setExpanded(story.id) }} />
-            <p>{storySummary(story)}</p>
-            <button className="br-show-all" aria-haspopup="dialog" onClick={() => setExpanded(story.id)}>Show all</button>
+              : { onClick: () => setExpanded(story.id) })}>{story.title}</button></h3>
+            <div className="br-feature-summary">
+              <p>{storySummary(story)}</p>
+              <button className="br-show-all" aria-haspopup="dialog" onClick={() => setExpanded(story.id)}>Show all</button>
+            </div>
           </div>
         </div>
         <footer><span className="br-position">{stories.map((m, i) => <i key={m.id} data-active={i === index} />)} {index + 1} / {stories.length}</span>

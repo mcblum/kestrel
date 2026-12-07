@@ -318,6 +318,7 @@ function useDrop(groupId: string) {
   const accepts = (event: DragEvent) => carries(event, SESSION_MIME) && !ownMember(event);
   return {
     over,
+    clear: () => setOver(false),
     props: {
       onDragOver: (event: DragEvent) => {
         if (ownMember(event)) event.stopPropagation();
@@ -335,8 +336,9 @@ function useDrop(groupId: string) {
         if (ownMember(event)) event.stopPropagation();
         if (!id || !accepts(event)) return;
         event.preventDefault();
-        unpinIfPinned('session', id);
-        void joinGroup(id, groupId);
+        void joinGroup(id, groupId).then((joined) => {
+          if (joined) unpinIfPinned('session', id);
+        });
       },
     },
   };
@@ -367,8 +369,14 @@ const FolderBlock = memo(function FolderBlock({ group, tree, route, activeId, on
   // Another group dragged here lands above or below this one, never inside it.
   const reorder = useReorderTarget(GROUP_MIME, (id, after) => void dropGroup(id, group.id, after, group.projectId ?? null));
   const container = { groupId: group.id, ...(group.projectId ? { projectId: group.projectId } : {}) };
-  // Under PINNED the pinned row around this block takes every drop.
+  // Under PINNED the surrounding pin slot handles ordering.
   const takesDrops = !useContext(InPinned);
+  // The middle of a pinned group's heading files a session. Its edges still place pins.
+  const filesInPin = (event: DragEvent) => {
+    if (takesDrops || !carries(event, SESSION_MIME)) return false;
+    const { top, bottom } = event.currentTarget.getBoundingClientRect();
+    return event.clientY >= top + 7 && event.clientY < bottom - 7;
+  };
   const view: View = { kind: 'group', id: group.id };
   // The rows drawn here; sessions pinned on their own are drawn under PINNED instead.
   const count = countNodes(tree);
@@ -409,10 +417,23 @@ const FolderBlock = memo(function FolderBlock({ group, tree, route, activeId, on
         data-menu-id={group.id}
         draggable={!renaming}
         onDragStart={startDrag(GROUP_MIME, group.id)}
-        onDragOver={(event) => setBefore(placesAbove && takesDrops && carries(event, SESSION_MIME) && nearTop(event))}
-        onDragLeave={() => setBefore(false)}
+        onDragOver={(event) => {
+          if (filesInPin(event)) {
+            event.stopPropagation();
+            drop.props.onDragOver(event);
+          } else {
+            if (!takesDrops) drop.clear();
+            setBefore(placesAbove && takesDrops && carries(event, SESSION_MIME) && nearTop(event));
+          }
+        }}
+        onDragLeave={(event) => { setBefore(false); if (!takesDrops) drop.props.onDragLeave(event); }}
         onDrop={(event) => {
           setBefore(false);
+          if (filesInPin(event)) {
+            event.stopPropagation();
+            drop.props.onDrop(event);
+            return;
+          }
           if (!takesDrops || !placesAbove) return;
           const id = event.dataTransfer.getData(SESSION_MIME);
           if (!id || !nearTop(event)) return; // anywhere else on the row drops into the group
@@ -615,7 +636,7 @@ function ProjectBlock({ project, workspace, homes, leaveOut, route, activeId, on
     const session = id ? appStore.get().sessionsById.get(id) : undefined;
     return !!session && (session.landedIn ?? session.startedIn) === project.id && session.groupId !== null && grouped.has(session.groupId);
   };
-  // Under PINNED the pinned row around this block takes every drop.
+  // Under PINNED the surrounding pin slot handles ordering.
   const takesDrops = !useContext(InPinned);
   const view: View = { kind: 'project', id: project.id };
   const dropProps = {

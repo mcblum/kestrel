@@ -139,7 +139,7 @@ export function menuTargetFor(ws: WorkspaceState, kind: string | undefined, id: 
     const projectId = group?.projectId ?? null;
     // A project's group stays in its project; a Sessions-list group may move into any project.
     const where = projectId ? { projectId } : { projects: ws.projects.filter((p) => !p.away).map((p) => ({ id: p.id, name: p.name })) };
-    return { kind: 'folder', groupId: id, name: group?.name ?? 'this group', sessionCount: inFolder.length, running: inFolder.some(busy), pinned: pinned('group'), ...where };
+    return { kind: 'folder', groupId: id, name: group?.name ?? 'this group', sessionCount: inFolder.length, hasPinnedMembers: inFolder.some(s => isPinned(ws.pins, 'session', s.id)), running: inFolder.some(busy), pinned: pinned('group'), ...where };
   }
   return { kind: 'empty' };
 }

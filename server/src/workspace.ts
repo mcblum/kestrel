@@ -13,7 +13,7 @@ import { defaultFolder } from './shared/project-folders.ts';
 import type { ProjectSetup } from './shared/setup.ts';
 import { randomUUID } from 'node:crypto';
 import { Onboarding } from './onboarding/setup.ts';
-import { sessionField } from './shared/account-arrangement.ts';
+import { arrangedElsewhere, sessionField } from './shared/account-arrangement.ts';
 import { addTag, parseTag, removeTag } from './shared/tags.ts';
 import { isPermutation, placePin, pinKey, storedPinOrder, visiblePins, type PinRef } from './shared/pins.ts';
 import { asPinsState, samePins, type PinsState } from './shared/account-pins.ts';
@@ -198,7 +198,7 @@ export class Workspace {
       const allWaits = elsewhere.expects.length > 0 ? [...waits, ...waitsElsewhere(elsewhere)] : waits;
       const withWorkflows = derived.sessions.map(session => {
         const record = workflows[session.id];
-        if (!record) return session;
+        if (!record || record.skipped) return session;
         const { choices, index, status, line, awaitingStart, existing, canReview, number, completion, mergedAt } = record;
         const instance = record.id;
         const base = record.base ?? record.form?.base;
@@ -1078,11 +1078,21 @@ export class Workspace {
    * Deleting a group never deletes sessions or links; its sessions become ungrouped (the provider
    * clears their group with the record). Its pin and its place in the archive go with it.
    */
-  async deleteGroup(id: string): Promise<void> {
+  async deleteGroup(id: string, unpinSessions = false): Promise<void> {
     const unpinned = await this.db.transaction(async (tx) => {
+      const refs: PinRef[] = [{ kind: 'group', id }];
+      if (unpinSessions) {
+        const groups = new Map((await tx.listSessions()).map(s => [s.id, s.groupId]));
+        const book = await this.arrangement.book(tx);
+        for (const pin of await tx.listPins()) {
+          if (pin.kind !== 'session') continue;
+          const group = groups.has(pin.id) ? groups.get(pin.id) : book && arrangedElsewhere(book, pin.id).groupId;
+          if (group === id) refs.push(pin);
+        }
+      }
       await tx.deleteGroup(id);
       await settings.unarchive(tx, 'group', id);
-      return this.takePinsOff(tx, [{ kind: 'group', id }]);
+      return this.takePinsOff(tx, refs);
     });
     this.wrote(unpinned);
   }

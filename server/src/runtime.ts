@@ -1831,6 +1831,22 @@ export class SessionRuntime implements McpSessions {
     await this.completionPrefs.change({ lastPRWorkflow: choices, ...(remember ? { prWorkflow: choices } : {}) });
   }
 
+  async skipLinkedPRWorkflow(id: string, number: unknown): Promise<string> {
+    const flow = (await this.workspace.prWorkflowRecords())[id];
+    if (!flow?.awaitingStart || flow.number !== number) throw new Refused('This pull request workflow is no longer available.');
+    const workflowId = flow.id ?? randomUUID();
+    const skipped = await this.workspace.setPRWorkflow(id, { ...flow, id: workflowId, awaitingStart: false, terminal: true, skipped: true }, flow);
+    if (!skipped) throw new Refused('The pull request workflow changed. Try again.');
+    return workflowId;
+  }
+
+  async restoreLinkedPROffer(id: string, number: unknown, workflowId: unknown): Promise<void> {
+    const flow = (await this.workspace.prWorkflowRecords())[id];
+    if (!flow?.skipped || flow.number !== number || flow.id !== workflowId) throw new Refused('This pull request workflow is no longer available.');
+    const { terminal, skipped, ...offer } = flow;
+    if (!(await this.workspace.setPRWorkflow(id, { ...offer, awaitingStart: true }, flow))) throw new Refused('The pull request workflow changed. Try again.');
+  }
+
   private readonly formRequests = new Map<string, AutopilotChoice | null>();
 
   /**

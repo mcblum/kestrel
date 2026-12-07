@@ -18,6 +18,7 @@ export interface PRWorkflowRecord extends PRWorkflowProgress {
   autopilotRun?: string;
   terminal?: true;
   retry?: true;
+  skipped?: true;
 }
 
 interface Deps {

@@ -14,6 +14,7 @@ import { changeCompletionPrefs, useCompletionPrefs } from '../completionPrefs.ts
 import { workflowChoicesFrom } from '@kestrel/server/completion-prefs';
 import { SettingSection } from './SettingHelp.tsx';
 import { ProjectChoicePicker } from './ProjectPicker.tsx';
+import { toasts } from '../toasts.ts';
 import './pr-workflow.css';
 
 const labels = {
@@ -132,13 +133,21 @@ function ExistingPlan({ session, progress, draft, change }: { session: SessionVi
   const setChoices = (next: PRWorkflowChoices) => change({ choices: next, remember });
   const setRemember = (next: boolean) => change({ choices, remember: next });
   const [busy, setBusy] = useState(false);
-  const start = async () => {
+  const submit = async (skip: boolean) => {
     setBusy(true);
-    showWorkflowCard(session.id);
+    if (!skip) showWorkflowCard(session.id);
     try {
-      await act(() => call(`/api/sessions/${encodeURIComponent(session.id)}/pr-workflow`, {
-        method: 'POST', body: JSON.stringify({ number: progress.number, workflow: choices, rememberWorkflow: remember }),
-      }));
+      const path = `/api/sessions/${encodeURIComponent(session.id)}/pr-workflow`;
+      await act(async () => {
+        if (skip) {
+          const { workflowId } = await call<{ workflowId: string }>(path, { method: 'POST', body: JSON.stringify({ number: progress.number, skip: true }) });
+          toasts.show('Skipped PR workflow', () => {
+            void act(() => call(path, { method: 'POST', body: JSON.stringify({ number: progress.number, workflowId, skip: false }) }));
+          });
+        } else {
+          await call(path, { method: 'POST', body: JSON.stringify({ number: progress.number, workflow: choices, rememberWorkflow: remember }) });
+        }
+      });
     } finally {
       setBusy(false);
     }
@@ -146,7 +155,10 @@ function ExistingPlan({ session, progress, draft, change }: { session: SessionVi
   return <fieldset disabled={busy}>
     <WorkflowChoices value={choices} change={setChoices} canReview={progress.canReview === true} existing={progress.existing} />
     <footer><label><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> Use these choices next time and skip asking</label>
-      <button type="button" className="primary-button" onClick={() => void start()}>Start workflow</button>
+      <span className="pr-wf-actions">
+        <button type="button" className="link-button" onClick={() => void submit(true)}>Skip PR workflow</button>
+        <button type="button" className="primary-button" onClick={() => void submit(false)}>Start workflow</button>
+      </span>
     </footer>
   </fieldset>;
 }
