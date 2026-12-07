@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { Workspace } from '../workspace.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
-import { FINISHED_WORKFLOWS_LISTED, childWorkflows, workflowCardKey, workflowCardShown, workflowShown, workflowsListed, workflowStepStates, type PRWorkflowChoices } from '../shared/pr-workflow.ts';
+import { workflowIssue, FINISHED_WORKFLOWS_LISTED, childWorkflows, workflowCardKey, workflowCardShown, workflowShown, workflowsListed, workflowStepStates, type PRWorkflowChoices } from '../shared/pr-workflow.ts';
 import type { Review } from '../shared/worktree-guests.ts';
 import type { PullRequest } from '../shared/details.ts';
 import { PRWorkflow } from './workflow.ts';
@@ -413,4 +413,12 @@ it('always draws a card that asks how to run, and one stored without an instance
   // Even remembered as closed, a prompt is drawn: nothing starts without its answer.
   expect(workflowCardShown({ ...progress, awaitingStart: true }, true)).toBe(true);
   expect(workflowCardShown({ ...progress, awaitingStart: true, mergedAt: 1 }, true)).toBe(false);
+});
+
+it('shows the specific issue for a stopped workflow and clears it once work resumes', () => {
+  const paused = { choices, index: 1, status: 'needs your input' as const, line: 'You sent a message, so it is yours again' };
+  expect(workflowIssue(paused)).toBe('Autopilot paused because you sent a message.');
+  expect(workflowIssue({ ...paused, status: 'failed', line: 'Checkout failed twice.' })).toBe('Checkout failed twice.');
+  expect(workflowIssue({ ...paused, awaitingStart: true })).toBe('Choose how to run this workflow.');
+  expect(workflowIssue({ ...paused, status: 'working' })).toBeUndefined();
 });

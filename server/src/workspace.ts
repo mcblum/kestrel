@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { Onboarding } from './onboarding/setup.ts';
 import { arrangedElsewhere, sessionField } from './shared/account-arrangement.ts';
 import { addTag, parseTag, removeTag } from './shared/tags.ts';
-import { isPermutation, placePin, pinKey, storedPinOrder, visiblePins, type PinRef } from './shared/pins.ts';
+import { isPermutation, isPinned, placePin, pinKey, storedPinOrder, visiblePins, type PinRef } from './shared/pins.ts';
 import { asPinsState, samePins, type PinsState } from './shared/account-pins.ts';
 import { DelegationLimitsPrefs, limitMessage } from './limits.ts';
 import { ReviewRoundsPrefs } from './review-rounds.ts';
@@ -676,7 +676,7 @@ export class Workspace {
    * under it (`archivePlan`), and comes back with the ones that archive took. `only`: archive exactly these
    * sessions (the plan the caller already acted on, or the session alone), never more.
    */
-  async setArchived(kind: ArchiveKind, id: string, on: boolean, opts: { only?: readonly string[]; changedIds?: string[]; exactRestore?: boolean } = {}): Promise<void> {
+  async setArchived(kind: ArchiveKind, id: string, on: boolean, opts: { only?: readonly string[]; changedIds?: string[]; exactRestore?: boolean; replacement?: string; onArchived?: () => void } = {}): Promise<void> {
     // What is in sight says which sessions under one go with it (`archivePlanOf`); read before the write, as the caller's own plan was.
     const inSight = kind === 'session' && on && !opts.only ? new Set((await this.state()).sessions.map((s) => s.id)) : null;
     // The three full lists are needed anyway: pruning forgets every id that no longer exists.
@@ -690,13 +690,21 @@ export class Workspace {
       if (on) refuseWhileWorking(kind, id, sessions, ids);
       const next = kind === 'session' && !on && opts.exactRestore ? restoreArchivedIds(pruned, new Set([id])) : kind === 'session' && on ? archiveSessions(pruned, id, ids) : setArchived(pruned, kind, id, on);
       // Archiving something takes its pin off; restoring it does not pin it again.
+      if (kind === 'session' && on && opts.replacement) {
+        if (!sessions.some(s => s.id === opts.replacement) || next.sessions.includes(opts.replacement)) throw new Refused('The handoff session is no longer available.');
+        const pins = await tx.listPins();
+        if (isPinned(pins, 'session', id) && !isPinned(pins, 'session', opts.replacement)) await this.addPin(tx, kind, opts.replacement, this.clock());
+      }
       const unpinned = on ? await this.takePinsOff(tx, ids.map((each) => ({ kind, id: each }))) : false;
       if (next === current && !unpinned) return { changed: false, unpinned };
       if (next !== current) await settings.saveArchived(tx, next);
       const added = opts.changedIds && on ? ids.filter(sid => next.sessions.includes(sid) && !pruned.sessions.includes(sid)) : [];
       return { changed: true, unpinned, ids: added };
     });
-    if (changed.changed) this.wrote(changed.unpinned);
+    if (changed.changed) {
+      opts.onArchived?.();
+      this.wrote(changed.unpinned);
+    }
     if (changed.ids) opts.changedIds?.push(...changed.ids);
   }
 
@@ -838,6 +846,17 @@ export class Workspace {
 
   // ---- pins ---------------------------------------------------------------------------
 
+  private async addPin(tx: Persistence, kind: PinKind, id: string, at: number): Promise<void> {
+    const key = pinKey({ kind, id });
+    let unpinnedAt = -1;
+    await this.putPinTimes(tx, (t) => {
+      unpinnedAt = t.unpinned[key] ?? -1;
+      return key in t.unpinned ? { ...t, unpinned: Object.fromEntries(Object.entries(t.unpinned).filter(([k]) => k !== key)) } : t;
+    });
+    // Later than the unpin it undoes, whatever this computer's clock says, so the account's merge keeps it.
+    await tx.putPin({ kind, id, pinnedAt: Math.max(at, unpinnedAt + 1) });
+  }
+
   /**
    * Pin or unpin a session, a project or a group. Pinning one already pinned keeps its place. Unpinning a session
    * unpins the sessions under it too (Matt, 2026-11-28): one with a pin of its own was drawn under its parent's row,
@@ -870,14 +889,7 @@ export class Workspace {
       const pins = await tx.listPins();
       const existing = pins.find((p) => p.kind === kind && p.id === id);
       if (!existing) {
-        const key = pinKey({ kind, id });
-        let unpinnedAt = -1;
-        await this.putPinTimes(tx, (t) => {
-          unpinnedAt = t.unpinned[key] ?? -1;
-          return key in t.unpinned ? { ...t, unpinned: Object.fromEntries(Object.entries(t.unpinned).filter(([k]) => k !== key)) } : t;
-        });
-        // Later than the unpin it undoes, whatever this computer's clock says, so the account's merge keeps it.
-        await tx.putPin({ kind, id, pinnedAt: Math.max(at, unpinnedAt + 1) });
+        await this.addPin(tx, kind, id, at);
       }
       if (placement && view) {
         const stored = await tx.listPins();

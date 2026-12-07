@@ -148,7 +148,7 @@ export class Delegation {
   /** What the user approved for a session that can only be done once its turn has ended: moving it into a project, or archiving it after a handoff. Live only. */
   /** Sessions whose agent has asked the user about moving: Kestrel does not ask them again itself. Live only. */
   private readonly moveAsked = new Set<string>();
-  private readonly afterTurn = new Map<string, { move: Target & { folder: ProjectFolder } } | { archive: { reason: string } } | { replacedBy: string }>();
+  private readonly afterTurn = new Map<string, { move: Target & { folder: ProjectFolder } } | { archive: { reason: string; replacement?: string } } | { replacedBy: string }>();
 
   /**
    * `Workspace.delegate`, and a workstream it made is given its colour (Matt, 2026-11-22;
@@ -442,7 +442,7 @@ export class Delegation {
     if ('archive' in pending) {
       // The one way a session is archived at the end of its own turn: `handoff` with `archive_self`, and `archive_session` for itself.
       try {
-        await this.archiveNow(session.id, session, pending.archive.reason);
+        await this.archiveNow(session.id, session, pending.archive.reason, undefined, pending.archive.replacement);
       } catch (error) {
         this.rt.notice(session.id, notArchivedSelf(error instanceof Error ? error.message : String(error)), 'warning');
       }
@@ -549,7 +549,9 @@ export class Delegation {
     this.noteStarted(callerId, child.id, 'handoff');
     const launched = await this.rt.launchChild(child, project, folder, summary, 'handoff', this.modelFor(callerId, caller, agent), await this.rt.permissionOf(callerId), {}, undefined, null, null, carriedOf(await this.userSaidFor(callerId), callerId, null));
     if (!launched.ok) return { isError: true, text: `The handoff session was created (${child.id}) but could not start: ${launched.reason}` };
-    if (a.archive_self) this.setAfterTurn(callerId, { archive: { reason: handedOffReason(targetName(target)) } });
+    if (a.archive_self) {
+      this.setAfterTurn(callerId, { archive: { reason: handedOffReason(targetName(target)), replacement: child.id } });
+    }
     return { text: `Handed off to ${targetName(target)}: session "${child.title}" (${child.id}) is now working on it in its own worktree. That session owns this work now. Stop working on it here: make no further changes for it, tell the user in one sentence where it went, and end your turn.` };
   }
 
@@ -1274,8 +1276,8 @@ export class Delegation {
   }
 
   /** Archive `target` through the user's one archive, leaving the line with Undo in `whereId`'s conversation. Throws `Refused` with the archive's own reason. */
-  private async archiveNow(whereId: string, target: Pick<Session, 'id' | 'title'>, reason: string, along?: readonly string[]): Promise<void> {
-    await this.rt.suggestions.act(whereId, { kind: ARCHIVE_SESSION_KIND, target: target.id, title: target.title, reason, ...(along ? { along: [...along] } : {}) });
+  private async archiveNow(whereId: string, target: Pick<Session, 'id' | 'title'>, reason: string, along?: readonly string[], replacement?: string): Promise<void> {
+    await this.rt.suggestions.act(whereId, { kind: ARCHIVE_SESSION_KIND, target: target.id, title: target.title, reason, ...(replacement ? { replacement } : {}), ...(along ? { along: [...along] } : {}) });
   }
 
   /**

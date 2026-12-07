@@ -12,7 +12,7 @@ import { activityAt, parseSessionOrder, type SessionOrder } from '@kestrel/serve
 import type { StackWeights } from '@kestrel/server/pane-layout';
 import type { ScopeKind } from '@kestrel/server/scope';
 import { markSeen } from '@kestrel/server/unread';
-import { actions, appStore, call, drafts, setApp, sidebarOrdersSocket, useApp } from './store.ts';
+import { actions, appStore, call, drafts, setApp, sidebarOrdersSocket, takeSessionReplacements, useApp } from './store.ts';
 
 export interface TabsView {
   /** False until the saved tabs have been read from the server. */
@@ -124,19 +124,13 @@ function pruneMissing() {
   if (next !== tabsView().state) setView({ ...tabsView(), state: next });
 }
 
-/**
- * A session that gave way to another (a first-message review request made into a review session,
- * server: review-requests/convert.ts): its tab shows the one that replaced it, before the old one
- * is pruned as deleted. The new one may not be in the pushed workspace yet, so it is awaited.
- */
+/** Follow a review conversion or handoff before pruning the source tab. */
 function followReplaced() {
-  const live = appStore.get().live;
   let state = tabsView().state;
-  for (const tab of state.tabs) {
-    const to = tab.kind === 'session' ? live.get(tab.sessionId)?.replacedBy : undefined;
-    if (!to || tab.kind !== 'session') continue;
-    awaited.add(to);
-    state = replaceSession(state, tab.sessionId, to);
+  for (const [from, to] of takeSessionReplacements()) {
+    const next = replaceSession(state, from, to);
+    if (next !== state) awaited.add(to);
+    state = next;
   }
   if (state !== tabsView().state) setView({ ...tabsView(), state });
 }

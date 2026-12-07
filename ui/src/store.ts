@@ -109,7 +109,7 @@ export type Connection = 'connecting' | 'live' | 'offline' | 'no-server';
 /** Streaming state of one session, built from the live channel. Separate from the workspace. */
 /** What is held for a watched session: every field of a patch, except the one-off removals already applied. */
 /** What the live channel said of a session. Settings stay absent until its computer says them, so another computer's session never shows a placeholder model or mode as its own. */
-export type LiveState = Required<Omit<LivePatch, 'removedMessages' | 'replacedBy' | 'settings' | 'unreached'>> & Pick<LivePatch, 'replacedBy' | 'settings' | 'unreached'>;
+export type LiveState = Required<Omit<LivePatch, 'removedMessages' | 'replacedBy' | 'settings' | 'unreached'>> & Pick<LivePatch, 'settings' | 'unreached'>;
 
 interface DesktopAccounts {
   choices: NonNullable<ConnectView['accounts']>;
@@ -686,7 +686,17 @@ function withoutRemoved(messages: ChatMessage[], removed: readonly string[] | un
 const NO_QUEUE: SessionQueue = { items: [], held: false };
 const NO_SERVERS: NonNullable<LivePatch['mcpServers']> = [];
 
+// Navigation events wait for the saved tabs to load and are consumed once, so a
+// restored handoff source can be opened again after Undo.
+const sessionReplacements = new Map<string, string>();
+export function takeSessionReplacements() {
+  const pending = [...sessionReplacements];
+  sessionReplacements.clear();
+  return pending;
+}
+
 function applyLive(id: string, patch: LivePatch) {
+  if (patch.replacedBy) sessionReplacements.set(id, patch.replacedBy);
   const prev = current().live.get(id) ?? { messages: [], files: [], filesProblem: null, commands: [], slashCommands: [], agentOutput: '', kestrelTools: 'unknown' as const, kestrelMissing: [] as string[], projectMissing: [] as string[], mcpServers: NO_SERVERS, status: '', subagents: [], subagentsAfter: null, queue: NO_QUEUE, context: null, backgroundTasks: [] };
   const next: LiveState = {
     // Removed first, then merged: a message the server both removes and sends again has moved to the end.
@@ -706,7 +716,6 @@ function applyLive(id: string, patch: LivePatch) {
     backgroundTasks: patch.backgroundTasks ?? prev.backgroundTasks,
     commands: patch.commands ?? prev.commands,
     slashCommands: patch.slashCommands ?? prev.slashCommands,
-    ...(patch.replacedBy ?? prev.replacedBy ? { replacedBy: patch.replacedBy ?? prev.replacedBy } : {}),
     ...(patch.settings ?? prev.settings ? { settings: patch.settings ?? prev.settings } : {}),
     ...((patch.unreached === undefined ? prev.unreached : patch.unreached) ? { unreached: (patch.unreached === undefined ? prev.unreached : patch.unreached)! } : {}),
   };
@@ -938,6 +947,11 @@ function reportCompletion(id: string, result: { changed: string[]; unpinned?: st
 }
 
 export const actions = {
+  async resumePRWorkflow(sessionId: string, index: number, number?: number): Promise<void> {
+    await act(() => call(`/api/sessions/${encodeURIComponent(sessionId)}/pr-workflow`, {
+      method: 'POST', body: JSON.stringify({ action: 'resume', index, number }),
+    }));
+  },
   setSessionComplete: async (id: string, complete: boolean, only?: string[]): Promise<void> => {
     const body = JSON.stringify({ complete, only, requestId: crypto.randomUUID() });
     const send = () => call<{ changed: string[]; unpinned?: string[] }>(`/api/sessions/${encodeURIComponent(id)}/completion`, { method: 'POST', body });

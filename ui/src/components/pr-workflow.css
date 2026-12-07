@@ -43,7 +43,7 @@
 }
 .kestrel .pr-wf footer label { font-size: 12px; display: flex; align-items: center; gap: 6px; }
 .kestrel .pr-wf-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kestrel .pr-wf-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.kestrel .pr-wf-actions { margin-left: auto; display: flex; gap: 8px; flex-shrink: 0; }
 
 .kestrel .pr-wf-steps { list-style: none; margin: 0; padding: 0; }
 .kestrel .pr-wf-steps li { display: flex; align-items: center; justify-content: flex-start; gap: 12px; padding: 6px 0; min-height: 36px; }
@@ -51,6 +51,12 @@
 .kestrel .pr-wf-steps li.pr-wf-step-child { padding-left: 28px; }
 /* The state stays whole on one line; when the row is narrow only the step's name wraps. */
 .kestrel .pr-wf-steps .pr-wf-detail { flex: none; margin-left: auto; padding-left: 8px; color: var(--s-muted); white-space: nowrap; }
+.kestrel .pr-wf-step-issue { min-width: 0; overflow-wrap: anywhere; }
+.kestrel .pr-wf-step-issue small { display: block; color: var(--s-muted); font-weight: 400; }
+.kestrel .pr-wf-resume-row { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: inherit; }
+.kestrel .pr-wf-resume-row > .secondary-button { justify-self: end; }
+.kestrel .pr-wf-step-link { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.kestrel .pr-wf-step-link:hover { text-decoration: underline; }
 .kestrel .pr-wf-mark { width: 16px; flex: none; display: grid; place-items: center; color: var(--s-green); font-weight: 700; }
 .kestrel .pr-wf-mark i { display: block; width: 8px; height: 8px; border-radius: 50%; }
 .kestrel .pr-wf-mark.not-yet i { border: 1px solid var(--s-line); }
@@ -84,7 +90,7 @@
 .kestrel .pr-wf-minimized-dots { display: inline-flex; flex: none; align-items: center; gap: 2px; }
 /* Many workflows, or a narrow message box: the dots wrap onto more lines, so none is cut off or out of reach. */
 .kestrel .pr-wf-pager-dots { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px; min-width: 0; }
-.kestrel .pr-wf-pager > .secondary-button { flex: none; }
+.kestrel .pr-wf-pager-controls { display: flex; flex: none; gap: 6px; }
 .kestrel .pr-wf-pager-dot:focus-visible { outline: 2px solid var(--s-ink); outline-offset: 1px; }
 .kestrel .pr-wf-pager-dot { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 1px solid transparent; border-radius: 50%; background: none; cursor: pointer; }
 .kestrel .pr-wf-pager-dot:hover { background: var(--s-soft); }

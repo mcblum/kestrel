@@ -256,6 +256,12 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
         (args) => guarded(() => host.startReview(args)),
       ),
       tool(
+        'offer_pr_workflow',
+        'When asked to create a PR or MR, prepare its title, description and target branch and show the workflow card before publishing. The user chooses review-first, draft-first or no review. End the turn after offering it.',
+        { title: z.string(), body: z.string(), base: z.string() },
+        (args) => guarded(() => host.offerPRWorkflow(args)),
+      ),
+      tool(
         'post_review',
         "Only when this session is reviewing somebody else's pull or merge request (Kestrel started it as a review), or reviewing another session's work in its worktree: hand over your finished review. For a pull request it is shown to the user as a card they can change and post; nothing reaches the host from this call unless the user chose that. For another session's work, its findings go to that session and to the user as a card. Call it once, at the end, instead of commenting or approving on the host yourself. " + REVIEW_IS_LAST,
         {

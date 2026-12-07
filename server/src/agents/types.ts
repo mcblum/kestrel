@@ -228,6 +228,7 @@ export const KESTREL_TOOLS = [
   'next_step',
   'post_review',
   'start_review',
+  'offer_pr_workflow',
   'suggest',
   'ticket_read',
   'ticket_update',
@@ -307,6 +308,7 @@ export interface KestrelToolHost {
   handoff(args: { project: string; folder?: string; summary: string; agent?: string; archive_self?: boolean; title?: string }): Promise<ToolResult>;
   /** A session with no project moves itself into one, keeping its conversation, after the user approves. */
   moveToProject(args: { project: string; folder?: string; reason?: string }): Promise<ToolResult>;
+  offerPRWorkflow(args: { title: string; body: string; base: string }): Promise<ToolResult>;
   /** `start_review`: the user's first message asked for a review of a pull request; offer to make this a review session. */
   startReview(args: { pull_request: string }): Promise<ToolResult>;
   /** Work for one or more sessions of their own, which report back: one child session each; the caller stays as the orchestrator. `name` and `objective` describe the workstream a split across projects makes. A review task's `session` names one of the caller's own sessions, here or on another computer, whose work is reviewed, at once (issues 140, 141). */

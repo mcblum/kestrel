@@ -161,12 +161,33 @@ describe('a session in the wrong project', () => {
     await until(() => card(session.id) !== undefined, 'the card');
     expect(card(session.id)!.title).toBe('Hand this task to configuration-management and archive this session?');
     expect(claude.starts).toHaveLength(1);
+    await workspace.setPinned('session', session.id, true);
+    const replacements: string[] = [];
+    runtime.onLive((id, patch) => {
+      if (id === session.id && patch.replacedBy) replacements.push(patch.replacedBy);
+    });
     await runtime.answer(session.id, card(session.id)!.id, { optionId: 'allow' });
     await quiet(async () => (await workspace.state()).archived.sessions.some((s) => s.id === session.id), 'the session archived');
     expect(results[0]!.text).toContain('Handed off to configuration-management');
     const child = (await workspace.state()).sessions.find((s) => s.id !== session.id)!;
     expect(child.startedIn).toBe(config.id);
+    expect(replacements).toEqual([child.id]);
+    expect((await workspace.state()).pins.map(pin => pin.id)).toEqual([child.id]);
     expect(claude.starts[1]!.prompt).toContain('Add the porch light to Home Assistant.');
+  });
+
+  it('keeps the source tab and pin if the archive fails after handoff', async () => {
+    const { workspace, runtime, other, start, card, notices } = await world();
+    vi.spyOn(runtime, 'archiveSession').mockResolvedValue({ reason: 'archive script failed', output: '' });
+    const session = await start(other.id, tools => tools.handoff({ project: 'configuration-management', summary: 'Continue there.', archive_self: true }));
+    await until(() => !!card(session.id), 'handoff approval');
+    await workspace.setPinned('session', session.id, true);
+    const replacements: string[] = [];
+    runtime.onLive((id, patch) => { if (id === session.id && patch.replacedBy) replacements.push(patch.replacedBy); });
+    await runtime.answer(session.id, card(session.id)!.id, { optionId: 'allow' });
+    await quiet(() => notices(session.id).some(line => line.includes('archive script failed')), 'archive failure notice');
+    expect(replacements).toEqual([]);
+    expect((await workspace.state()).pins.map(pin => pin.id)).toEqual([session.id]);
   });
 
   it('starts nothing and stays on a no, and a plain handoff asks nothing and archives nothing', async () => {

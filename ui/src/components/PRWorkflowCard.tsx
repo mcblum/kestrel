@@ -1,20 +1,21 @@
 import { useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CornerDownRight, GitMerge, Pin, X } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CornerDownRight, Ellipsis, GitMerge, Pin, X } from 'lucide-react';
 import type { SessionView } from '@kestrel/server/model';
 import type { PullRequestLookup } from '@kestrel/server/details';
 import type { Sourced } from '@kestrel/server/sourced';
 import { requestCardHome } from '@kestrel/server/request-cards';
-import { PR_ORDERS, childWorkflows, workflowCardKey, workflowCardShown, workflowFinished, workflowShown, workflowsListed, workflowStepStates, workflowSteps, type PRStepState, type PRWorkflowChoices, type PRWorkflowProgress } from '@kestrel/server/pr-workflow';
+import { PR_ORDERS, childWorkflows, resumableStep, workflowCardKey, workflowCardShown, workflowFinished, workflowIssue, workflowShown, workflowsListed, workflowStepStates, type PRStepState, type PRWorkflowChoices, type PRWorkflowProgress } from '@kestrel/server/pr-workflow';
 import { activityAt } from '@kestrel/server/session-order';
 import { finishedText } from '@kestrel/server/when';
 import { useMinuteNow } from '../useNow.ts';
-import { act, appStore, bringBackCard, call, putAwayCard, setApp, useApp } from '../store.ts';
+import { act, actions, appStore, bringBackCard, call, putAwayCard, setApp, useApp } from '../store.ts';
 import { actionClick, openSession, openView, wantsNewTab } from '../route.ts';
 import { changeCompletionPrefs, useCompletionPrefs } from '../completionPrefs.ts';
 import { workflowChoicesFrom } from '@kestrel/server/completion-prefs';
 import { SettingSection } from './SettingHelp.tsx';
 import { ProjectChoicePicker } from './ProjectPicker.tsx';
 import { toasts } from '../toasts.ts';
+import { TwoLineMenu } from './controls/TwoLineMenu.tsx';
 import './pr-workflow.css';
 
 const labels = {
@@ -98,17 +99,41 @@ const details = { done: 'Complete', queued: 'Queued', working: 'Working', incomp
 // `not-yet`, never `queued`: that class is the queued messages' strip above the message box, whose margins a mark in a card there would take.
 const marks = { done: 'done', queued: 'not-yet', working: 'working', incomplete: 'waiting', 'needs your input': 'waiting', failed: 'failed' } as const;
 
-export function WorkflowSteps({ progress, compact, open }: { progress: PRWorkflowProgress; compact?: boolean; open?: (e: MouseEvent) => void }) {
+function ResumeWorkflow({ sessionId, progress }: { sessionId: string; progress: PRWorkflowProgress }) {
+  const [busy, setBusy] = useState(false);
+  const resume = async () => {
+    setBusy(true);
+    try {
+      await actions.resumePRWorkflow(sessionId, progress.index, progress.number);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <button type="button" className="secondary-button small" disabled={busy} onClick={resume}>Resume workflow</button>;
+}
+
+export function WorkflowSteps({ sessionId, progress, compact, open }: { sessionId: string; progress: PRWorkflowProgress; compact?: boolean; open?: (e: MouseEvent) => void }) {
+  const resumeAt = resumableStep(progress);
   return <ol className="pr-wf-steps">
     {workflowStepStates(progress).map(({ id, label, state, child }, index) => {
+      const issue = index === progress.index && workflowIssue(progress);
       const row = <>
         <Mark state={state} />
-        {compact ? label : <b>{label}</b>}<span className="pr-wf-detail">{details[state]}</span>
+        {issue ? <span className="pr-wf-step-issue">{compact ? label : <b>{label}</b>}<small>{issue}</small></span>
+          : <>{compact ? label : <b>{label}</b>}<span className="pr-wf-detail">{details[state]}</span></>}
       </>;
       // A step waiting on the user goes to the session, where it is answered (Matt, 2026-12-06).
       const goes = open && (state === 'needs your input' || state === 'incomplete');
+      const content = goes ? <button type="button" className="pr-wfs-go" title="Open the session to answer it" onClick={open}>{row}</button> : row;
       return <li key={id} className={[compact && index === progress.index ? 'pr-wfs-active' : '', child ? 'pr-wf-step-child' : ''].filter(Boolean).join(' ') || undefined}>
-        {goes ? <button type="button" className="pr-wfs-go" title="Open the session to answer it" onClick={open}>{row}</button> : row}
+        {resumeAt === id ? <div className="pr-wf-resume-row">
+          <Mark state={state} />
+          <span className="pr-wf-step-issue">
+            {goes ? <button type="button" className="pr-wf-step-link" title="Open the session" onClick={open}>{label}</button> : <b>{label}</b>}
+            {issue && <small>{issue}</small>}
+          </span>
+          <ResumeWorkflow key={sessionId} sessionId={sessionId} progress={progress} />
+        </div> : content}
       </li>;
     })}
   </ol>;
@@ -116,12 +141,6 @@ export function WorkflowSteps({ progress, compact, open }: { progress: PRWorkflo
 
 function Mark({ state }: { state: PRStepState }) {
   return <span aria-hidden className={`pr-wf-mark ${marks[state]}`}>{state === 'done' ? '✓' : <i className={state === 'working' ? 'working-pulse' : undefined} />}</span>;
-}
-
-/** The footer's words: in progress or complete as drawn; a stop says what it is waiting on. */
-export function workflowSummary(progress: PRWorkflowProgress): string {
-  if (progress.status !== 'working') return progress.line;
-  return progress.index >= workflowSteps(progress.choices, progress.existing).length ? 'Workflow complete' : 'Workflow in progress';
 }
 
 /** The choices being made on a card that asks how its workflow should run, before Start. */
@@ -140,12 +159,12 @@ function ExistingPlan({ session, progress, draft, change }: { session: SessionVi
       const path = `/api/sessions/${encodeURIComponent(session.id)}/pr-workflow`;
       await act(async () => {
         if (skip) {
-          const { workflowId } = await call<{ workflowId: string }>(path, { method: 'POST', body: JSON.stringify({ number: progress.number, skip: true }) });
-          toasts.show('Skipped PR workflow', () => {
+          const { workflowId } = await call<{ workflowId: string }>(path, { method: 'POST', body: JSON.stringify({ number: progress.number, workflowId: progress.id, skip: true }) });
+          toasts.show(progress.existing ? 'Skipped PR workflow' : 'Cancelled pull request creation', () => {
             void act(() => call(path, { method: 'POST', body: JSON.stringify({ number: progress.number, workflowId, skip: false }) }));
           });
         } else {
-          await call(path, { method: 'POST', body: JSON.stringify({ number: progress.number, workflow: choices, rememberWorkflow: remember }) });
+          await call(path, { method: 'POST', body: JSON.stringify({ number: progress.number, workflowId: progress.id, workflow: choices, rememberWorkflow: remember }) });
         }
       });
     } finally {
@@ -156,7 +175,7 @@ function ExistingPlan({ session, progress, draft, change }: { session: SessionVi
     <WorkflowChoices value={choices} change={setChoices} canReview={progress.canReview === true} existing={progress.existing} />
     <footer><label><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> Use these choices next time and skip asking</label>
       <span className="pr-wf-actions">
-        <button type="button" className="link-button" onClick={() => void submit(true)}>Skip PR workflow</button>
+        <button type="button" className="link-button" onClick={() => void submit(true)}>{progress.existing ? 'Skip PR workflow' : 'Cancel request'}</button>
         <button type="button" className="primary-button" onClick={() => void submit(false)}>Start workflow</button>
       </span>
     </footer>
@@ -192,18 +211,28 @@ export function PRWorkflowCards({ sessionId }: { sessionId: string }) {
   const cards = [...here.filter(session => session.id === sessionId), ...here.filter(session => session.id !== sessionId)];
   const session = cards.find(card => card.id === turnedTo) ?? cards[0];
   if (!session) return null;
+  const progress = session.prWorkflow!;
+  const showInSidebar = () => setWorkflowSidebar(true, { id: session.id, front: sessionId });
+  const preferences = (event: MouseEvent<HTMLButtonElement>) => openView({ kind: 'settings', section: 'workflow' }, wantsNewTab(event));
+  const summary = workflowFinished(progress) && <span className="pr-wf-summary" role="status">Workflow complete</span>;
   const at = cards.indexOf(session);
   const pager = cards.length > 1 ? <nav className="pr-wf-pager" aria-label="Pull request workflows here">
-    <button type="button" className="secondary-button small" disabled={at === 0} onClick={() => setTurnedTo(cards[at - 1]!.id)}><ChevronLeft aria-hidden />Previous</button>
     <span className="pr-wf-pager-dots">
       {cards.map(card => {
         const label = `${card.title} · ${standing(card.prWorkflow!)}`;
         return <button key={card.id} type="button" className="pr-wf-pager-dot" aria-current={card.id === session.id ? 'true' : undefined} aria-label={label} title={label} onClick={() => setTurnedTo(card.id)}><Mark state={currentState(card.prWorkflow!)} /></button>;
       })}
     </span>
-    <button type="button" className="secondary-button small" disabled={at === cards.length - 1} onClick={() => setTurnedTo(cards[at + 1]!.id)}>Next<ChevronRight aria-hidden /></button>
+    {summary}
+    <div className="pr-wf-pager-controls">
+      <button type="button" className="secondary-button small" disabled={at === 0} onClick={() => setTurnedTo(cards[at - 1]!.id)}><ChevronLeft aria-hidden />Previous</button>
+      <button type="button" className="secondary-button small" disabled={at === cards.length - 1} onClick={() => setTurnedTo(cards[at + 1]!.id)}>Next<ChevronRight aria-hidden /></button>
+      <TwoLineMenu label="Workflow options" side="above" triggerClassName="secondary-button small" triggerIcon={<Ellipsis size={16} aria-hidden />} choices={[
+        { key: 'sidebar', name: 'Show in sidebar', run: showInSidebar },
+        { key: 'preferences', name: 'Workflow preferences', run: preferences },
+      ]} />
+    </div>
   </nav> : null;
-  const progress = session.prWorkflow!;
   const elsewhere = session.id !== sessionId;
   const key = minimizedKey(session.id);
   const finished = workflowFinished(progress);
@@ -224,13 +253,13 @@ export function PRWorkflowCards({ sessionId }: { sessionId: string }) {
   return <WorkflowCard key={key} branch={session.branch} base={progress.base ?? baseOf(pullRequests.get(session.id), progress.number)}
     title={elsewhere ? session.title : undefined} open={elsewhere ? e => openSession(session.id, wantsNewTab(e)) : undefined} minimize={progress.awaitingStart ? undefined : () => resize(true)} close={progress.awaitingStart ? undefined : close}>
     {progress.awaitingStart ? <ExistingPlan session={session} progress={progress} draft={drafts[draftKey]} change={draft => setDrafts(all => ({ ...all, [draftKey]: draft }))} /> : <>
-      <section><WorkflowSteps progress={progress} /></section>
-      <footer><span className="pr-wf-summary" role="status" title={progress.line}>{workflowSummary(progress)}</span>
+      <section><WorkflowSteps sessionId={session.id} progress={progress} /></section>
+      {!pager && <footer>{summary}
         <span className="pr-wf-actions">
-          <button type="button" className="secondary-button" onClick={() => setWorkflowSidebar(true, { id: session.id, front: sessionId })}>Show in sidebar</button>
-          <button type="button" className="secondary-button" onClick={e => openView({ kind: 'settings', section: 'workflow' }, wantsNewTab(e))}>Workflow preferences</button>
+          <button type="button" className="secondary-button" onClick={showInSidebar}>Show in sidebar</button>
+          <button type="button" className="secondary-button" onClick={preferences}>Workflow preferences</button>
         </span>
-      </footer>
+      </footer>}
     </>}
     {pager}
   </WorkflowCard>;
@@ -249,10 +278,10 @@ function mergedText(workflow: PRWorkflowProgress, now: number): string {
 
 /** Where a workflow stands, in one line: its step, then that step's state; a finished one says when its request merged. */
 function standing(workflow: PRWorkflowProgress, now?: number, child = false): string {
-  if (workflow.awaitingStart) return 'Choose workflow · Needs your input';
+  if (workflow.awaitingStart) return 'Choose how to run this workflow.';
   const steps = workflowStepStates(workflow);
   const step = steps[workflow.index];
-  if (step) return `${step.label} · ${details[step.state]}`;
+  if (step) return `${step.label} · ${workflowIssue(workflow) ?? details[step.state]}`;
   if (child && workflow.mergedAt !== undefined && now !== undefined) return `Merged · ${finishedText(workflow.mergedAt, now)}`;
   return workflow.mergedAt !== undefined && now !== undefined ? `Complete · ${mergedText(workflow, now)}` : 'Workflow complete';
 }
@@ -301,7 +330,7 @@ export function WorkflowSidebar({ activeId }: { activeId: string | null }) {
           {shown.id !== activeId && <button type="button" className="quiet-button pr-wfs-open" onClick={e => openSession(shown.id, wantsNewTab(e))}>Open session <ArrowUpRight size={13} aria-hidden /></button>}
         </div>
         {shown.prWorkflow.mergedAt !== undefined && <p className="pr-wfs-merged"><GitMerge size={13} aria-hidden />{mergedText(shown.prWorkflow, now)}</p>}
-        <div className="pr-wfs-steps"><WorkflowSteps progress={shown.prWorkflow} compact open={e => openSession(shown.id, wantsNewTab(e))} /></div>
+        <div className="pr-wfs-steps"><WorkflowSteps sessionId={shown.id} progress={shown.prWorkflow} compact open={e => openSession(shown.id, wantsNewTab(e))} /></div>
       </> : shown ? <>
         {title}
         <small className="rc-sub">No pull request for this session</small>

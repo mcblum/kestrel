@@ -3,7 +3,7 @@ import { childLinkOf, subtreeIds } from '../tree.ts';
 import { activityAt } from './session-order.ts';
 import { leadOf } from './workstreams.ts';
 
-export const PR_ORDERS = ['draft', 'review', 'skip'] as const;
+export const PR_ORDERS = ['review', 'draft', 'skip'] as const;
 export type PROrder = typeof PR_ORDERS[number];
 /**
  * A followup item the workflow checked off when its session completed, for Undo: the item by its key and the session it
@@ -87,6 +87,14 @@ export function resumableStep(flow: PRWorkflowProgress | undefined): PRStep | un
   const step = workflowSteps(flow.choices, flow.existing)[flow.index];
   if (step === 'ci' || step === 'merge' || step === 'pipeline') return step;
   if (flow.status === 'failed') return step;
+}
+
+/** The reason shown beside the current step, including workflows saved with the original takeover wording. */
+export function workflowIssue(progress: PRWorkflowProgress): string | undefined {
+  if (progress.awaitingStart) return 'Choose how to run this workflow.';
+  if (progress.status === 'working') return;
+  if (progress.line === 'You sent a message, so it is yours again') return 'Autopilot paused because you sent a message.';
+  return progress.line.trim() || undefined;
 }
 
 export type PRStepState = PRWorkflowProgress['status'] | 'incomplete' | 'done' | 'queued';

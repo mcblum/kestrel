@@ -3,7 +3,7 @@ import type { KestrelToolHost } from './types.ts';
 
 const refuse = async () => ({ text: 'not available in this test', isError: true });
 export const NO_TOOLS: KestrelToolHost = {
-  listProjects: async () => [], addProject: refuse, handoff: refuse, startReview: async () => ({ text: 'declined' }),
+  listProjects: async () => [], addProject: refuse, handoff: refuse, offerPRWorkflow: refuse, startReview: async () => ({ text: 'declined' }),
   moveToProject: refuse, delegate: refuse, spawn: refuse, sessionStatus: refuse, askSession: refuse, sendNote: refuse, completeSessions: refuse, completeWorkstream: refuse, waitFor: refuse, archiveSession: refuse, foldSession: refuse, stopSession: refuse, renameSession: refuse, restoreSession: refuse, compactSession: refuse, sessionCommands: refuse, takeBackMessages: refuse, showWidget: refuse, sendFile: refuse, nextStep: refuse, postReview: refuse, suggest: refuse, ticketRead: refuse, ticketUpdate: refuse, followupRead: refuse, followupCheck: refuse, knowledgeSearch: refuse, knowledgeRead: refuse, knowledgePropose: refuse, setupList: refuse, setupRunStep: refuse, setupRunCommand: refuse,
   importedList: refuse, importedRead: refuse, importedFile: refuse, importedProposeProject: refuse,
   browserNavigate: refuse, browserRead: refuse, browserClick: refuse, browserType: refuse, browserScreenshot: refuse, browserConsole: refuse,

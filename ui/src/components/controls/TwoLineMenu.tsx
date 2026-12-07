@@ -2,7 +2,7 @@
 // native select's one line is not enough (Who does what: a role's presets, and how its work is
 // sent). The box itself shows the chosen name and its second line. The menu is the app's own:
 // Escape or a press outside closes it, arrows move, Enter chooses.
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import { Popup } from '../Popup.tsx';
 import '../../styles/preset-menu.css';
@@ -18,7 +18,7 @@ export interface MenuChoice {
   icon?: ReactNode;
   /** A rule above it. */
   separated?: boolean;
-  run: () => void;
+  run: (event: ReactMouseEvent<HTMLButtonElement>) => void;
 }
 
 interface Props {
@@ -98,9 +98,9 @@ export function TwoLineMenu({ id, label, name, triggerIcon, triggerClassName, si
                 className="preset-row-item"
                 tabIndex={focus === i ? 0 : -1}
                 onMouseEnter={() => setFocus(i)}
-                onClick={() => {
+                onClick={event => {
                   close(true);
-                  choice.run();
+                  choice.run(event);
                 }}
               >
                 <span className="preset-tick">{choice.icon ?? (choice.checked && <Check aria-hidden />)}</span>

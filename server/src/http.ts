@@ -1281,7 +1281,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
   const unsubscribeMaterial = workspace.projectMaterial.onChange((projectId) => everyone({ type: 'project-material', projectId }));
   const unsubscribeHeldMaterial = workspace.accountProjects.onMaterial(() => everyone({ type: 'project-material', projectId: null }));
 
-  // A session that gives way to another is deleted next: every window hears which one took its place
+  // A session that gives way to another will be archived or deleted: every window hears which one took its place
   // at once and before the workspace without it, whether or not it was watching (the live channel
   // holds a patch for LIVE_FLUSH_MS and sends it to watchers only), so its tab follows instead of closing.
   const unsubscribeReplaced = runtime?.onLive((sessionId, patch) => {
