@@ -32,6 +32,8 @@ test('the pinned followup is a column of the window grid beside every page, clos
   assert.match(pinned, /aria-haspopup="menu"/);
   assert.match(pinned, /<ResizeEdge width=\{width\} limits=\{FOLLOWUP_WIDTH\} onResize=\{tabActions\.setFollowupWidth\}/);
   assert.match(pinned, /e\.detail === 0/);
+  assert.match(pinned, /label: 'Session unavailable here', disabled: true/);
+  assert.match(pinned, /if \(status === 'live'\) return openSession\(id\)/);
   assert.match(pinned, /'Start session'[\s\S]*'Ask a question'/);
   assert.doesNotMatch(source('followups/followups.css'), /position: fixed/);
 });

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { itemSession, parseFollowupItems } from '../shared/followups.ts';
+import { parseFollowupItems, type sessionAvailability } from '../shared/followups.ts';
 import type { Followup } from '../model.ts';
 import { BadRequest } from '../request-fields.ts';
 import { Refused } from '../refused.ts';
@@ -33,14 +33,13 @@ function withoutKeys(value: unknown): unknown {
   }) };
 }
 
-const NONE_ARCHIVED = (): boolean => false;
+type Availability = ReturnType<typeof sessionAvailability>;
 
 /**
- * During a run, a heading summarizes its direct children at every depth. `isArchived` says which sessions are archived:
- * an item whose session was archived may be linked to a new one.
+ * During a run, a heading summarizes its direct children at every depth.
  */
-export function changeChecklist(current: Followup, change: Record<string, unknown>, internal = false, isArchived: (id: string) => boolean = NONE_ARCHIVED): Followup {
-  const next = updateChecklist(current, change, internal, isArchived);
+export function changeChecklist(current: Followup, change: Record<string, unknown>, internal = false, availability: Availability = () => 'live'): Followup {
+  const next = updateChecklist(current, change, internal, availability);
   if (!next.runSessionId) return next;
   const complete = new Map<number, boolean>();
   const items = [...next.items];
@@ -57,7 +56,12 @@ export function changeChecklist(current: Followup, change: Record<string, unknow
   return { ...next, items };
 }
 
-function updateChecklist(current: Followup, { item, checked, edit, original, outline, followupArchived, itemOrigins, launchKey, launchedSessionId, expectSession, runSessionId, completion, undoCompletion }: Record<string, unknown>, internal: boolean, isArchived: (id: string) => boolean): Followup {
+function checkLaunch(holder: string | undefined, expected: unknown, availability: Availability): void {
+  if (expected !== undefined && (holder ?? null) !== expected) throw new Refused('That item now belongs to another session.');
+  if (holder && availability(holder) !== 'archived') throw new Refused('That item already has an assigned session.');
+}
+
+function updateChecklist(current: Followup, { item, checked, edit, original, outline, followupArchived, itemOrigins, launchKey, launchedSessionId, expectSession, runSessionId, completion, undoCompletion }: Record<string, unknown>, internal: boolean, availability: Availability): Followup {
   if (internal && typeof runSessionId === 'string') return { ...current, runSessionId,
     items: current.items.map(entry => ({ ...entry, launchKey: entry.launchKey ?? randomUUID() })) };
   if (internal && (completion || undoCompletion)) {
@@ -83,8 +87,9 @@ function updateChecklist(current: Followup, { item, checked, edit, original, out
     }
     const existing = current.items.find(entry => entry.launchKey === launchKey);
     if (!existing) throw new Refused('That item was removed.');
-    const holder = itemSession(existing, isArchived);
-    if (holder && holder !== launchedSessionId) throw new Refused('That item already has an assigned session.');
+    const holder = existing.launchedSessionId;
+    if (holder === launchedSessionId) return current;
+    checkLaunch(holder, expectSession, availability);
     return { ...current, items: current.items.map(entry => entry.launchKey === launchKey ? { ...entry, launchedSessionId } : entry) };
   }
   if (current.followupArchived) throw new Refused('Restore this followup before editing it.');
@@ -119,6 +124,7 @@ function updateChecklist(current: Followup, { item, checked, edit, original, out
       || (current.items[item].launchKey && current.items[item].launchKey !== launchKey)) {
       throw new Refused('The checklist changed. Try again on the updated item.');
     }
+    if (expectSession !== undefined) checkLaunch(current.items[item].launchedSessionId, expectSession, availability);
     return { ...current, items: current.items.map((entry, i) => i === item ? { ...entry, launchKey } : entry) };
   }
   if (typeof checked !== 'boolean') throw new BadRequest('Expected a checked state.');

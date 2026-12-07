@@ -61,7 +61,7 @@ export function ItemDialog({ row: latest, action, onClose }: { row: FollowupRow;
       submitLabel={asking ? 'Ask in a new session (Enter)' : undefined}
       onBusy={setBusy} onError={setError} beforeCreate={beforeCreate}
       onCreated={async id => {
-        if (!asking && launchKey.current) await linkItemLaunch(row, launchKey.current, id);
+        if (!asking && launchKey.current) await linkItemLaunch(row, launchKey.current, id, entry?.launchedSessionId ?? null);
         onClose();
         // Not in the pushed workspace yet: without this its tab is pruned as a missing session and Overview shows.
         tabActions.expect(id);

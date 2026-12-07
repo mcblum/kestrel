@@ -37,7 +37,11 @@ function setup() {
     state = { ...state, sessions: state.sessions.map((s) => s.id === id ? { ...s, title } : s) };
     for (const l of changes) l();
   };
-  return { service, deps, save, rename, settings };
+  const addSession = (id: string) => {
+    state = { ...state, sessions: [...state.sessions, session(id, 'Arrived session')] };
+    for (const listener of changes) listener();
+  };
+  return { service, deps, save, rename, settings, addSession };
 }
 
 const merge = { title: 'Release merge order', items: [{ text: 'Merge the schema migration', checked: false }, { text: 'Merge the server changes', checked: false }] };
@@ -71,6 +75,7 @@ describe('FollowupsService', () => {
     // s3 is archived: its item goes to the new session.
     await service.saveManual(id, { launchKey: 'k0', launchedSessionId: 's3' });
     await service.saveManual(id, { launchKey: 'k0', launchedSessionId: 's9' });
+    await expect(service.saveManual(id, { launchKey: 'k0', launchedSessionId: 'later', expectSession: 's3' })).rejects.toThrow('another session');
     // s1 is live: the item stays with it.
     await service.saveManual(id, { launchKey: 'k1', launchedSessionId: 's1' });
     await expect(service.saveManual(id, { launchKey: 'k1', launchedSessionId: 's9' })).rejects.toThrow('already has an assigned session');
@@ -85,6 +90,20 @@ describe('FollowupsService', () => {
     await service.saveManual(id, { launchKey: 'k0', launchedSessionId: 's-elsewhere' });
     await service.saveManual(id, { launchKey: 'k0', launchedSessionId: 's9' });
     expect((await service.view()).rows[0]!.items[0]!.launchedSessionId).toBe('s9');
+  });
+
+  it('protects an assignment before its session arrives, including before creating another session', async () => {
+    const { service, save, addSession } = setup();
+    await save({ sessionId: 's1', turn: 'turn', replyId: 'reply', followup: {
+      title: 'Release', items: [{ text: 'Verify', checked: false, launchKey: 'key', launchedSessionId: 'arriving' }],
+    } });
+    const row = (await service.view()).rows[0]!;
+    const replacement = { launchKey: 'key', launchedSessionId: 'replacement', expectSession: 'arriving' };
+    await expect(service.patch(row, { item: 0, outline: [['Verify', 0]], launchKey: 'key', expectSession: 'arriving' })).rejects.toThrow('already has an assigned session');
+    await expect(service.patch(row, replacement)).rejects.toThrow('already has an assigned session');
+    addSession('arriving');
+    await expect(service.patch(row, replacement)).rejects.toThrow('already has an assigned session');
+    expect((await service.view()).rows[0]!.items[0]!.launchedSessionId).toBe('arriving');
   });
 
   it('refuses a check made for the session an item no longer belongs to', async () => {

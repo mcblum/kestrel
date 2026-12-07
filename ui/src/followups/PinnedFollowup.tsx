@@ -4,10 +4,10 @@ import { Editor } from './EditFollowup.tsx';
 // The pinned followup (design/bearings-followups/): a column at the right of the window, beside whatever page or
 // session is open, until × closes it, which unpins it. Not a panel that slides over the page: it takes its own column
 // of the window's grid (App.tsx), and its left edge drags to resize it like every side column. Each item has a ··· menu, from the keyboard too: Start session, Ask a question.
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { ArrowUpRight, Ellipsis, Plus, X } from 'lucide-react';
-import { archivedIn, itemSession, type FollowupRow } from '@kestrel/server/followups';
-import { NEW_FOLLOWUP, openNewFollowup, useApp } from '../store.ts';
+import type { FollowupRow } from '@kestrel/server/followups';
+import { appStore, NEW_FOLLOWUP, openNewFollowup, useApp } from '../store.ts';
 import { FOLLOWUP_WIDTH } from '@kestrel/server/sidebar';
 import { ResizeEdge } from '../components/ResizeEdge.tsx';
 import { tabActions } from '../tabsStore.ts';
@@ -28,9 +28,6 @@ export const usePinnedFollowup = (): FollowupRow | null =>
 export function PinnedFollowup({ row, width, children }: { row: FollowupRow; width: number; children?: React.ReactNode }) {
   const editing = useApp(s => s.editingFollowup === row.id);
   const [action, setAction] = useState<ItemAction | null>(null);
-  // An item whose session was archived offers Start session again: an archived session cannot be opened as a tab.
-  const archived = useApp(s => s.workspace?.archived.sessions);
-  const isArchived = useMemo(() => archivedIn({ archived: { sessions: archived ?? [] } }), [archived]);
   return <aside className="fu-pinned" aria-label={row === blank ? "New Followup" : editing ? "Edit followup" : "Followup in the sidebar"}>
     {/* Like every side column: drag its left edge, double-click for the usual width, arrow keys when focused. */}
     <ResizeEdge width={width} limits={FOLLOWUP_WIDTH} onResize={tabActions.setFollowupWidth} label="Resize followup sidebar" />
@@ -42,10 +39,14 @@ export function PinnedFollowup({ row, width, children }: { row: FollowupRow; wid
       <FollowupProgress followup={row} row={row} />
       <FollowupItems followup={row} where={row} className="fu-items fu-pin-items"
         trailing={(item, text) => {
-          const assigned = itemSession(row.items[item], isArchived);
-          return <ItemMenu text={text} assigned={assigned} onPick={(kind) => {
-            if (assigned && kind === 'start') openSession(assigned);
-            else setAction({ kind, item });
+          const id = row.items[item]?.launchedSessionId;
+          return <ItemMenu text={text} sessionId={id} onPick={(kind) => {
+            if (kind === 'start' && id) {
+              const status = linkedSessionStatus(id);
+              if (status === 'live') return openSession(id);
+              if (status === 'missing') return;
+            }
+            setAction({ kind, item });
           }} />;
         }} />
     </section>
@@ -83,13 +84,21 @@ function PinnedHeader({ onClose, busy = false, editing }: { onClose: () => void;
     </header>;
 }
 
-function ItemMenu({ text, assigned, onPick }: { text: string; assigned?: string; onPick: (kind: ItemAction['kind']) => void }) {
+function linkedSessionStatus(id: string) {
+  const { sessionsById, workspace } = appStore.get();
+  if (sessionsById.has(id)) return 'live';
+  return workspace?.archived.sessions.some(session => session.id === id) ? 'archived' : 'missing';
+}
+
+function ItemMenu({ text, sessionId, onPick }: { text: string; sessionId?: string; onPick: (kind: ItemAction['kind']) => void }) {
   const wasOpen = useRef(false);
   return <button type="button" className="fu-item-menu" aria-label={`Actions for ${text}`} title="Actions" aria-haspopup="menu"
     onPointerDown={(e) => { wasOpen.current = menuOpenFrom(e.currentTarget); }}
     onClick={(e) => {
+      const status = sessionId && linkedSessionStatus(sessionId);
       if (!wasOpen.current || e.detail === 0) openFrom(e.currentTarget, [
-        { id: 'start', label: assigned ? 'Open session' : 'Start session' },
+        status === 'missing' ? { id: 'start', label: 'Session unavailable here', disabled: true }
+          : { id: 'start', label: status === 'live' ? 'Open session' : 'Start session' },
         { id: 'ask', label: 'Ask a question' },
       ], (picked) => onPick(picked.id === 'ask' ? 'ask' : 'start'));
       wasOpen.current = false;

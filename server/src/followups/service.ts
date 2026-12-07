@@ -9,7 +9,7 @@ import type { FollowupBook } from './book.ts';
 import type { WorkspaceState } from '../model.ts';
 import { stampSet } from '../shared/arrangement.ts';
 import { bookWithChange, bookWithNew, followupOf, followupsOf, PIN_FIELD, pinnedOf, withKeys } from '../shared/account-followups.ts';
-import { archivedIn, followupsView, type FollowupEntry, type FollowupRow, type FollowupsView } from '../shared/followups.ts';
+import { sessionAvailability, followupsView, type FollowupEntry, type FollowupRow, type FollowupsView } from '../shared/followups.ts';
 import type { Followup } from '../model.ts';
 import type { FollowupRuns } from './runs.ts';
 import { Refused } from '../refused.ts';
@@ -87,11 +87,11 @@ export class FollowupsService {
     await this.taken();
     if (id !== null) {
       // The account's view: an archived session on another computer frees its item as one here does.
-      const isArchived = archivedIn(await this.deps.workspace.view());
+      const availability = sessionAvailability(await this.deps.workspace.view());
       await this.deps.book.change((book, now) => {
         const current = followupOf(book, id);
         if (!current || current.head.session !== null) throw new Refused('That followup is no longer listed.');
-        return { book: bookWithChange(book, id, current.followup, withKeys(changeChecklist(current.followup, body, internal, isArchived), mint), now), answer: undefined };
+        return { book: bookWithChange(book, id, current.followup, withKeys(changeChecklist(current.followup, body, internal, availability), mint), now), answer: undefined };
       });
       return this.view();
     }
@@ -114,11 +114,11 @@ export class FollowupsService {
   /** The one write of a change to a followup: a check, an edit, an archive, a run's assignment or completion. */
   async patch(row: Pick<FollowupRow, 'id'> & Partial<FollowupRow>, body: Record<string, unknown>, internal = true): Promise<FollowupRow> {
     await this.taken();
-    const isArchived = archivedIn(await this.deps.workspace.view());
+    const availability = sessionAvailability(await this.deps.workspace.view());
     const changed = await this.deps.book.change((book, now) => {
       const current = followupOf(book, row.id);
       if (!current) throw new Refused('The source followup is unavailable.');
-      const next = withKeys(changeChecklist(current.followup, body, internal, isArchived), mint);
+      const next = withKeys(changeChecklist(current.followup, body, internal, availability), mint);
       return { book: bookWithChange(book, row.id, current.followup, next, now), answer: next };
     });
     const latest = (await this.view()).rows.find((entry) => entry.id === row.id);

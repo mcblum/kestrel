@@ -88,19 +88,13 @@ export function hasSubsteps(list: Followup, index: number): boolean {
   return (list.items[index + 1]?.depth ?? 0) > (list.items[index]?.depth ?? 0);
 }
 
-/**
- * The session an item was started in, while it still holds the item. An archived one gives the item back, so a new
- * session can be started from it (one rule for the item's menu and the server's link check).
- */
-export function itemSession(item: Followup['items'][number] | undefined, isArchived: (id: string) => boolean): string | undefined {
-  const id = item?.launchedSessionId;
-  return id && !isArchived(id) ? id : undefined;
-}
-
-/** Whether a session is archived, read from a workspace state or view. */
-export function archivedIn(state: { archived: { sessions: readonly { id: string }[] } }): (id: string) => boolean {
-  const ids = new Set(state.archived.sessions.map(session => session.id));
-  return id => ids.has(id);
+/** Resolve an item's previous assignment against the account workspace when saving its replacement. */
+export function sessionAvailability(state: { sessions: readonly { id: string }[]; archived: { sessions: readonly { id: string }[] } }) {
+  return (id: string): 'live' | 'archived' | 'missing' => {
+    if (state.sessions.some(session => session.id === id)) return 'live';
+    if (state.archived.sessions.some(session => session.id === id)) return 'archived';
+    return 'missing';
+  };
 }
 
 export function hasUnassignedWork(list: Followup): boolean {

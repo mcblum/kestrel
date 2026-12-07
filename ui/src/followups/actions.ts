@@ -73,13 +73,13 @@ export function openSource(row: Pick<FollowupRow, 'sessionId' | 'replyId' | 'tur
 
 export async function registerItemLaunch(row: FollowupRow, item: number, launchKey: string): Promise<void> {
   await call(endpoint(row.sessionId, row.turn), { method: 'PATCH', body: JSON.stringify({
-    item, launchKey, outline: row.items.map(entry => [entry.text, entry.depth ?? 0]),
+    item, launchKey, expectSession: row.items[item]?.launchedSessionId ?? null, outline: row.items.map(entry => [entry.text, entry.depth ?? 0]),
   }) });
 }
 
-export async function linkItemLaunch(row: FollowupRow, launchKey: string, id: string): Promise<void> {
+export async function linkItemLaunch(row: FollowupRow, launchKey: string, id: string, expectSession: string | null): Promise<void> {
   try {
-    await call(endpoint(row.sessionId, row.turn), { method: 'PATCH', body: JSON.stringify({ launchKey, launchedSessionId: id }) });
+    await call(endpoint(row.sessionId, row.turn), { method: 'PATCH', body: JSON.stringify({ launchKey, launchedSessionId: id, expectSession }) });
   } catch (error) {
     reportRefusal(`Session started, but its followup link could not be saved. ${messageFor(error)}`);
   }
