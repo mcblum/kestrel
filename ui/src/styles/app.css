@@ -163,6 +163,8 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel :is(.primary-button, .secondary-button) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
 .kestrel :is(.primary-button, .secondary-button) > svg { width: 12px; height: 12px; flex: none; }
 .kestrel a:is(.primary-button, .secondary-button) { text-decoration: none; }
+/* A button that cannot be pressed looks it, on every page (a page that sets its own opacity keeps it). */
+.kestrel :is(.primary-button, .secondary-button):disabled { opacity: .6; cursor: default; }
 .kestrel a.secondary-button { color: var(--s-ink); }
 .kestrel .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 30; box-sizing: border-box; max-width: calc(100vw - 16px); display: flex; align-items: center; gap: 10px; background: var(--s-warm); color: var(--s-ink); border: 1px solid color-mix(in srgb, var(--s-amber) 40%, var(--s-line)); border-radius: 8px; padding: 9px 12px; font-size: 11px; box-shadow: 0 8px 30px #0000001f; }
 .kestrel .settings-version { color: var(--s-muted); font-size: 11px; }

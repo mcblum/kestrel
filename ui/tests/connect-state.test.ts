@@ -35,12 +35,12 @@ test('Connect preserves its display on reconnect and rejects older replies withi
   socket.onopen();
   socket.push(view(10));
   requests.shift()!(view(9));
-  const action = connectActions.selectAccount('saved');
+  const action = connectActions.setSetupPermissions({ allowJobs: false });
   requests.shift()!(view(8));
   await action;
   assert.equal(appStore.get().connect?.accountRevision, 10);
 
-  const previousSocketAction = connectActions.selectAccount('saved');
+  const previousSocketAction = connectActions.setSetupPermissions({ allowJobs: true });
   const delayed = requests.shift()!;
   socket.onopen();
   assert.equal(appStore.get().connect?.accountRevision, 10);

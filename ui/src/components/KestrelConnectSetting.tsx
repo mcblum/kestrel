@@ -14,6 +14,7 @@ import { opener, openView, workerNodeSection } from '../route.ts';
 import { useDraft } from '../unsaved.ts';
 import { SettingSection } from './SettingHelp.tsx';
 import { ConnectHeldSetting, ConnectPushSetting } from './ConnectHeldSetting.tsx';
+import { ACCOUNT_SETUP_CHOICES } from '../onboarding/account-setup.ts';
 import { JoinRequestCard, untilText } from './JoinRequestCard.tsx';
 
 function AccountNickname({ id, nickname, disabled }: { id: string; nickname: string; disabled: boolean }) {
@@ -91,7 +92,7 @@ function Account({ view }: { view: ConnectView }) {
 const openSetup = opener((newTab) => openView({ kind: 'settings', section: 'connections/setup' }, newTab));
 
 /** Whether another computer of the account could have a set-up record to build this one's list from. */
-const canSetUp = (view: ConnectView) => view.link.state === 'connected' && view.keys.state === 'ready' && view.devices.some((d) => !d.here && isComputerKind(d.kind) && d.inAccount);
+const canSetUp = (view: ConnectView) => view.setupPermissions?.syncSettings !== false && view.link.state === 'connected' && view.keys.state === 'ready' && view.devices.some((d) => !d.here && isComputerKind(d.kind) && d.inAccount);
 
 /** Right after this computer was let in (onboarding.md 7, step 2): the offer to build its set-up list. */
 function SetupOffer({ view }: { view: ConnectView }) {
@@ -144,7 +145,7 @@ function SecondCode({ by, problem, name }: { by: string; problem: string | null;
 }
 
 /** This computer asking to be let into the account: the code to type on the other device, then the last check (step 8a). */
-function ThisComputerJoining({ view }: { view: ConnectView }) {
+export function ThisComputerJoining({ view }: { view: ConnectView }) {
   const joining = view.joining;
   const name = view.computerName;
   const askAgain = (
@@ -165,6 +166,8 @@ function ThisComputerJoining({ view }: { view: ConnectView }) {
   if (joining?.state === 'code')
     return (
       <div className="connect-join" role="status">
+        {/* Waiting on the other device: the Visualizer's moving line, around this box (styles/working-trace.css). */}
+        <span className="working-trace" aria-hidden />
         <p className="connect-join-title">Type this code on {joining.by}</p>
         <code className="connect-join-code">{joining.code}</code>
         <p className="settings-help">Until {untilText(joining.expiresAt)}.</p>
@@ -173,6 +176,7 @@ function ThisComputerJoining({ view }: { view: ConnectView }) {
   if (joining?.state === 'asking')
     return (
       <div className="connect-join" role="status">
+        <span className="working-trace" aria-hidden />
         <p className="connect-join-title">{name} is asking to join your account</p>
         <p className="settings-help">On your phone or another computer signed in to Kestrel Connect, open the request and choose Let in. It shows a code to type there. The request is open until {untilText(joining.expiresAt)}.</p>
       </div>
@@ -349,6 +353,27 @@ function Devices({ view }: { view: ConnectView }) {
   );
 }
 
+function AccountSetupPermissions({ view }: { view: ConnectView }) {
+  const [saving, setSaving] = useState(false);
+  return ACCOUNT_SETUP_CHOICES.map(({ key, options, explanation }) => {
+    const on = view.setupPermissions![key];
+    return <div key={key}>
+      <label className="tag-rule-switch">
+        <input type="checkbox" role="switch" aria-label={options[1]} checked={on} disabled={saving || view.accountSwitching} onChange={async (event) => {
+          setSaving(true);
+          try {
+            await connectActions.setSetupPermissions({ [key]: event.target.checked });
+          } finally {
+            setSaving(false);
+          }
+        }} />
+        {options[Number(on)]}
+      </label>
+      <p className="settings-help">{explanation}</p>
+    </div>;
+  });
+}
+
 function Controls() {
   const view = useConnect();
   if (!view) return <p className="settings-help">Loading…</p>;
@@ -369,6 +394,7 @@ function Controls() {
       )}
       {view.enabled && !signedIn && view.account.state !== 'signing-in' && <p className="settings-help">Sign in to connect.</p>}
       {signedIn && <Devices view={view} />}
+      {signedIn && view.setupPermissions && view.setupFinished && <AccountSetupPermissions view={view} />}
       {signedIn && view.enabled && <ConnectHeldSetting view={view} />}
       {signedIn && view.enabled && <ConnectPushSetting view={view} />}
       {view.storage === 'file' && <p className="settings-help">There is no keychain Kestrel can use on {thisComputer()}, so your sign-in is kept in a file only your user account can read.</p>}

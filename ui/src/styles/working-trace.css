@@ -1,0 +1,51 @@
+/* Work under way, drawn on the box it belongs to: a line with a lead bulb and a softer tail tracing the box's outline.
+   One definition, first drawn for the Visualizer's working cards (pages/session-canvas.css) and used by the code a
+   computer shows while it waits to be let into an account. The box is positioned, rounds its own corners and says
+   their radius in --card-radius; the element is an empty, aria-hidden span inside it. */
+/* Start at the box's outer edge, one pixel outside its padding box. */
+.kestrel .working-trace {
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+  border: 1px solid var(--s-accent);
+  border-radius: inherit;
+  opacity: .42;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (mask-composite: exclude) and (offset-path: inset(1px round 12px)) {
+    .kestrel .working-trace {
+      --working-stroke: 1.5px;
+      border: 0;
+      padding: var(--working-stroke);
+      mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      mask-composite: exclude;
+    }
+    .kestrel .working-trace::before,
+    .kestrel .working-trace::after {
+      content: "";
+      position: absolute;
+      inset: 0 auto auto 0;
+      width: var(--glow-size, 36px);
+      height: var(--glow-size, 36px);
+      background: radial-gradient(closest-side, var(--s-accent),
+        color-mix(in srgb, var(--s-accent) var(--glow-fade, 32%), transparent) 60%, transparent);
+      /* Travel along the center of the masked stroke. */
+      offset-path: inset(calc(var(--working-stroke) / 2) round calc(var(--card-radius) - var(--working-stroke) / 2));
+      offset-anchor: center;
+      offset-rotate: 0deg;
+      will-change: transform;
+      animation: working-trace 7.2s linear infinite var(--working-delay, 0s);
+    }
+    .kestrel .working-trace::before {
+      /* Keep the softer tail a fixed distance behind the head on any box size. */
+      --glow-size: 52px;
+      --glow-fade: 60%;
+      --working-offset: -22px;
+      opacity: .58;
+    }
+    @keyframes working-trace {
+      from { offset-distance: var(--working-offset, 0px); }
+      to { offset-distance: calc(100% + var(--working-offset, 0px)); }
+    }
+  }
+}

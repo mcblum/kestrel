@@ -6,6 +6,10 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('kestrelShell', {
   launch: ipcRenderer.sendSync('kestrel:launch'),
+  accounts: () => ipcRenderer.invoke('kestrel:accounts'),
+  cancelAccount: () => ipcRenderer.invoke('kestrel:cancel-account'),
+  selectAccount: (id) => ipcRenderer.invoke('kestrel:select-account', id),
+  addAccount: (email) => ipcRenderer.invoke('kestrel:add-account', email),
   /** {name, version, packaged, updateChannel: {beta, build}}: the version and channel are shown in Settings. */
   app: ipcRenderer.sendSync('kestrel:app-info'),
   /** Settings → General → Get beta versions: resolves the channel now, or {error} with the reason. */

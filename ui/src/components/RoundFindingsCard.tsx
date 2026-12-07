@@ -1,3 +1,4 @@
+import { accountStorageKey } from '../account-storage.ts';
 import { useReviewLightbox } from '../reviewLightbox.ts';
 import { FindingFooter, FindingPager } from './FindingPager.tsx';
 import { memo, useState } from 'react';
@@ -81,7 +82,7 @@ function reviewerCaption(reviewer: string): string {
 
 export function FinalRound({ round, sessionId, cardId, readOnly = false, expanded = false, onSubmitted, putAway, problem }: Props & { putAway?: () => void; problem?: string; readOnly?: boolean; expanded?: boolean; onSubmitted?: () => void }) {
   const { shown, numberOf } = roundNumbered(round.findings);
-  const key = 'kestrel.review-draft.' + JSON.stringify([sessionId, cardId, round.reviewerId, round.round, round.at ?? '']);
+  const key = accountStorageKey('kestrel.review-draft.' + JSON.stringify([sessionId, cardId, round.reviewerId, round.round, round.at ?? '']));
   const [storageAvailable, setStorageAvailable] = useState(true);
   const [draft, setDraft] = useState<ReviewDraft>(() => {
     const cached = drafts.get(key);

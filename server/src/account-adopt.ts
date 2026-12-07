@@ -17,7 +17,10 @@ export interface AdoptDeps {
   /** The server's background registry (workspace.background); absent in a test of this alone. */
   registry?: Background | null;
   view(): Promise<Pick<WorkspaceState, 'projects'>>;
+  allowed?(): boolean;
   find(project: Project): Promise<FolderHere | null>;
+  /** A look begins: what the last one read of this disk is forgotten (account-project-here.ts, `oneLook`). */
+  begin?(): void;
   /** Adds the folder as a project of that name; throws when it cannot (the name is taken, the folder is held). */
   create(name: string, path: string): Promise<unknown>;
   settings: { getSetting(key: string): Promise<string | null>; putSetting(key: string, value: string): Promise<void> };
@@ -81,19 +84,22 @@ export class AdoptHere {
 
   private async once(): Promise<string[]> {
     const lacking = (await this.deps.view()).projects.filter((p) => p.away && (p.elsewhere?.repos.length ?? 0) > 0);
+    if (this.deps.allowed?.() === false) return [];
     const signature = lacking.map((p) => p.id).sort().join('\n');
     if (signature === this.looked) return [];
-    this.looked = signature;
+    this.deps.begin?.();
     const adopted = new Set(keysOf(await this.deps.settings.getSetting(ADOPTED_KEY)));
     const added: string[] = [];
     let missing = 0;
     for (const project of lacking) {
+      if (this.deps.allowed?.() === false) return added;
       const repos = project.elsewhere?.repos ?? [];
       if (repos.some((k) => adopted.has(k))) continue;
       const found = await this.deps.find(project).catch((error: unknown) => {
         this.deps.log?.(`could not look for ${project.name} on this computer: ${error instanceof Error ? error.message : String(error)}`);
         return null;
       });
+      if (this.deps.allowed?.() === false) return added;
       if (!found) {
         missing += 1;
         if (this.deps.quiet) continue;
@@ -113,6 +119,7 @@ export class AdoptHere {
       this.deps.log?.(`${project.name} was found on this computer and added`);
       added.push(project.name);
     }
+    this.looked = signature;
     if (this.deps.quiet && missing > 0) this.deps.log?.(notHereCount(missing));
     return added;
   }

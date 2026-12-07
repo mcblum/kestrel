@@ -11,7 +11,7 @@ import { AccountJoin } from './join.ts';
 import { asJoinRequest, JoinApi, type ServiceDevice } from './join-api.ts';
 import { Refused } from '../../refused.ts';
 import type { SettingStore } from '../../suggestions/prefs.ts';
-import { SignInEnded, tokenIssuer, type AuthorizationRequest, type DeviceAuthorization, type IdentityProvider } from './identity.ts';
+import { SignInEnded, type AuthorizationRequest, type DeviceAuthorization, type IdentityProvider } from './identity.ts';
 import { pollDeviceGrant, promptOf, type DeviceSignInPrompt } from './device-sign-in.ts';
 import type { KestrelKind } from '../../shared/host-kind.ts';
 import { listenForCallback, type LoopbackCallback } from './loopback.ts';
@@ -23,7 +23,11 @@ import { PushApi } from './push-api.ts';
 import { PushNotices, type PushSource } from './push.ts';
 import { DEFAULT_HELD_PREFS, NO_PROJECT, HeldConversations, type HeldPrefs, type HeldSource } from './held.ts';
 import type { QueueStore } from './held-queue.ts';
-import type { AccountSharing, SavedAccount, StoredDevice, StoredTokens, Vault, VaultData } from './vault.ts';
+import { accountId } from './desktop-accounts.ts';
+import type { AccountSharing, StoredDevice, StoredTokens, Vault, VaultData } from './vault.ts';
+import { RemoteStarts } from '../../remote-starts/prefs.ts';
+import type { SetupPermissions } from '../../shared/connect.ts';
+import type { WhoDoesWhatPrefs } from '../../who-does-what/prefs.ts';
 import { SetupRecords } from './setup-records.ts';
 import type { PublishedGit } from '../../shared/node-commands.ts';
 import type { DeskOps } from '../dispatcher.ts';
@@ -51,6 +55,21 @@ import { Runner } from '../../background/runner.ts';
 import { Inflight } from '../../background/inflight.ts';
 import { Background } from '../../background/registry.ts';
 
+/** A failed withdrawal of the set-up records is tried again this long after, doubling to at most the second. */
+export const WITHDRAW_RETRY_MS = 30_000;
+export const WITHDRAW_RETRY_MAX_MS = 15 * 60_000;
+
+/** The setting the lines of this computer's published set-up file records are kept under: a JSON array of line names. */
+export const SETUP_PUBLISHED_KEY = 'connect-setup-published';
+function linesOf(json: string | null): string[] {
+  try {
+    const raw: unknown = json === null ? [] : JSON.parse(json);
+    return Array.isArray(raw) ? raw.filter((line): line is string => typeof line === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 export const CONNECT_PREFS_KEY = 'kestrel-connect';
 /** The name the user gave this computer, kept here whether or not Connect is on: `{ name, unsent }`. */
 export const COMPUTER_NAME_KEY = 'connect.computerName';
@@ -59,9 +78,13 @@ const FRESH_FOR_MS = 60_000;
 
 export interface ConnectDeps {
   vault: Vault;
+  claimAccount?: (id: string) => void;
+  setupRequired?: boolean;
   identity: IdentityProvider;
   service: ConnectService;
   settings: SettingStore;
+  remoteStarts?: RemoteStarts;
+  models?: WhoDoesWhatPrefs;
   /** The host name, the name when the user gave none. */
   computerName: string;
   /** Why Connect cannot be used in this copy (sample data), or null. */
@@ -110,6 +133,8 @@ export interface ConnectDeps {
   offers?: { source: OffersSource; store: AccountOffers; watch: OffersSyncDeps['watch'] };
   /** How long a call to another computer waits for its answer (caller.ts); tests make it short. */
   callTimeoutMs?: number;
+  /** How long after a failed withdrawal of the set-up records the first retry is made; tests make it short. */
+  withdrawRetryMs?: number;
   now?(): number;
   random?(): number;
   /** The server's background registry (workspace.background), which the syncs register with; one of its own when absent. */
@@ -173,17 +198,11 @@ function nameOrRefuse(text: string): string | null {
 
 const NO_HELD: ConnectHeld = { ...DEFAULT_HELD_PREFS, problem: null, usage: null, lastUploadAt: null, toSend: 0 };
 
-const ATTENTION_POLL_MS = 20_000;
 const ATTENTION_LEASE_REFRESH_MS = 30_000;
-const ATTENTION_DISPLAY_MS = 30_000;
 
-const accountId = (tokens: StoredTokens): string => JSON.stringify([tokenIssuer(tokens), tokens.subject]);
 
-function savedAccount(data: VaultData): SavedAccount | null {
-  const { accounts: _accounts, tokens, ...rest } = data;
-  const nickname = rest.accountNickname ?? tokens?.nickname;
-  return tokens ? { id: accountId(tokens), email: tokens.email, ...(nickname ? { nickname } : {}), data: { ...rest, tokens } } : null;
-}
+
+
 
 export class KestrelConnect {
   /** Where its background passes register (background/registry.ts): the server's, or one of its own. */
@@ -192,6 +211,8 @@ export class KestrelConnect {
   private readonly inflight: Inflight;
   private data: VaultData = { tokens: null, device: null };
   private switching = false;
+  /** Ends every call to the service made for the account signed in now, when that account changes (`changeAccount`). */
+  private accountCalls = new AbortController();
   private blocked = false;
   private switchingView: ConnectView | null = null;
   private readonly accountRequests = new Set<Promise<unknown>>();
@@ -200,11 +221,12 @@ export class KestrelConnect {
   private generation = 0;
   private viewRevision = 0;
   private readonly attention: Runner<boolean>;
+  /** Takes this computer's published set-up records down once configuration sync is off (`withdrawSetupRecord`). */
+  private readonly withdrawal: Runner;
+  private withdrawFailures = 0;
   private attentionStarted = false;
   private attentionWriting: Promise<void> | undefined;
   private attentionPublished: { device: string; active: boolean; at: number } | null = null;
-  private attentionReadAt = -Infinity;
-  private readonly attentionUntil = new Map<string, number>();
   private enabled = false;
   private sharing: AccountSharing = DEFAULT_HELD_PREFS;
   private projectIds: readonly string[] = [];
@@ -269,7 +291,17 @@ export class KestrelConnect {
   /** Shares what this computer offers for a new session, and reads the other computers' (offers-sync.ts). */
   readonly offers: OffersSync | null;
 
+  private readonly remoteStarts: RemoteStarts;
+  private stopModelWatch?: () => void;
+  private stopRemoteStartsWatch?: () => void;
+  private allowJobs = true;
+  private finishingSetup = false;
+  private permissionWrites: Promise<unknown> = Promise.resolve();
+  private modelSync: Promise<void> | null = null;
+  private modelSyncAgain = false;
+
   constructor(private readonly deps: ConnectDeps) {
+    this.remoteStarts = deps.remoteStarts ?? new RemoteStarts({ settings: deps.settings });
     this.background = deps.background ?? new Background();
     this.inflight = new Inflight('connect', this.background);
     this.attention = new Runner<boolean>({
@@ -279,11 +311,19 @@ export class KestrelConnect {
       merge: (earlier, later) => earlier || later,
       pass: (read) => this.checkAttention(read),
     });
+    this.withdrawal = new Runner({
+      name: 'connect-setup-withdraw',
+      failure: 'could not withdraw this computer’s set-up record',
+      registry: this.background,
+      pass: () => this.withdrawPass(),
+      onError: (error) => this.withdrawFailed(error),
+    });
     this.kind = deps.kind ?? 'app';
     this.wordsRefusal = recoveryWordsRefusal(this.kind);
     const kind = deviceKindFor(this.kind);
     this.keys = new AccountKeys({
       api: () => this.api(),
+      maintain: () => this.isSetupFinished(),
       me: () => {
         const device = this.data.device;
         return device && device.subject === this.data.tokens?.subject ? { id: device.id, name: this.name(), kind, identity: device } : null;
@@ -300,7 +340,7 @@ export class KestrelConnect {
           source: deps.held.source,
           queue: deps.held.queue,
           api: () => (this.link.link.state === 'connected' ? this.api() : null),
-          key: () => this.keys.ready(),
+          key: () => this.isSetupFinished() ? this.keys.ready() : null,
           keyFor: (generation) => this.keys.keyFor(generation),
           resync: () => this.keys.sync(),
           desk: () => {
@@ -319,7 +359,7 @@ export class KestrelConnect {
           registry: this.background,
           source: deps.push.source,
           api: () => (this.link.link.state === 'connected' ? new PushApi(this.call()) : null),
-          key: () => this.keys.ready(),
+          key: () => this.isSetupFinished() ? this.keys.ready() : null,
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => {
             const device = this.data.device;
@@ -333,12 +373,18 @@ export class KestrelConnect {
     this.setup = setup
       ? new SetupRecords({
           api: () => (this.link.link.state === 'connected' ? this.api() : null),
-          key: () => this.keys.ready(),
+          key: () => this.isSetupFinished() && this.data.syncSettings !== false ? this.keys.ready() : null,
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => {
             const device = this.data.device;
             // The name the user gave this computer, as every other screen calls it.
             return device && device.subject === this.data.tokens?.subject ? { id: device.id, name: this.name() } : null;
+          },
+          notify: () => this.data.syncSettings === true,
+          published: {
+            // A store that cannot be read is an error, never "nothing published": the withdrawal waits for it.
+            read: async () => linesOf(await this.deps.settings.getSetting(SETUP_PUBLISHED_KEY)),
+            write: (lines) => this.deps.settings.putSetting(SETUP_PUBLISHED_KEY, JSON.stringify(lines)),
           },
           inventory: (desk) => this.currentKeptOff().then((off) => setup.inventory(desk, off)),
           ...(setup.fileRecords ? { fileRecords: setup.fileRecords } : {}),
@@ -365,7 +411,7 @@ export class KestrelConnect {
           registry: this.background,
           source: deps.seen,
           api: () => (this.link.link.state === 'connected' ? this.api() : null),
-          key: () => this.keys.ready(),
+          key: () => this.isSetupFinished() ? this.keys.ready() : null,
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
           machines,
@@ -379,7 +425,7 @@ export class KestrelConnect {
           registry: this.background,
           source: deps.arrangement,
           api: () => (this.link.link.state === 'connected' ? this.api() : null),
-          key: () => this.keys.ready(),
+          key: () => this.isSetupFinished() ? this.keys.ready() : null,
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
           machines,
@@ -393,7 +439,7 @@ export class KestrelConnect {
           registry: this.background,
           source: deps.followups,
           api: () => (this.link.link.state === 'connected' ? this.api() : null),
-          key: () => this.keys.ready(),
+          key: () => this.isSetupFinished() ? this.keys.ready() : null,
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
           machines,
@@ -407,7 +453,7 @@ export class KestrelConnect {
           registry: this.background,
           source: deps.bearings,
           api: () => (this.link.link.state === 'connected' ? this.api() : null),
-          key: () => this.keys.ready(),
+          key: () => this.isSetupFinished() ? this.keys.ready() : null,
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
           machines,
@@ -424,7 +470,13 @@ export class KestrelConnect {
     this.offers = offers
       ? new OffersSync({
           registry: this.background,
-          source: offers.source,
+          source: {
+            ...offers.source,
+            settings: async () => {
+              const settings = await offers.source.settings();
+              return this.data.syncSettings === false ? { ...settings, presets: [] } : settings;
+            },
+          },
           store: offers.store,
           // The projects kept off are this module's: a change of them is a change of the record too.
           watch: (changed) => {
@@ -432,7 +484,7 @@ export class KestrelConnect {
             return () => offs.forEach((off) => off());
           },
           api: () => (this.link.link.state === 'connected' ? this.api() : null),
-          key: () => this.keys.ready(),
+          key: () => this.isSetupFinished() ? this.keys.ready() : null,
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
           machines,
@@ -445,7 +497,7 @@ export class KestrelConnect {
           registry: this.background,
           replica: deps.replica,
           api: () => (this.link.link.state === 'connected' ? this.api() : null),
-          key: () => this.keys.ready(),
+          key: () => this.isSetupFinished() ? this.keys.ready() : null,
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => this.myDevice(),
           now: deps.now,
@@ -458,7 +510,7 @@ export class KestrelConnect {
           registry: this.background,
           store: deps.projects,
           api: () => (this.link.link.state === 'connected' ? this.api() : null),
-          key: () => this.keys.ready(),
+          key: () => this.isSetupFinished() ? this.keys.ready() : null,
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => this.myDevice(),
           now: deps.now,
@@ -469,7 +521,7 @@ export class KestrelConnect {
       deps.projects && deps.dataDir
         ? new HeldProjectFiles({
             api: () => (this.link.link.state === 'connected' ? this.api() : null),
-            key: () => this.keys.ready(),
+            key: () => this.isSetupFinished() ? this.keys.ready() : null,
             keyFor: (generation) => this.keys.keyFor(generation),
             dataDir: deps.dataDir,
           })
@@ -485,18 +537,19 @@ export class KestrelConnect {
         } else {
           this.channel.linkBack();
           this.inflight.track(this.linkUp(), 'could not take up the link');
-          this.attentionReadAt = -Infinity;
         }
         this.changed();
         this.kickAttention(link.state === 'connected');
       },
       notice: (kind, notice) => {
+        if (!this.isSetupFinished() && kind !== 'key-changed' && kind !== 'join-ended') return;
         if (kind === 'held-messages') this.inflight.track(this.held?.deliverWaiting(), 'could not deliver the held messages');
         if (kind === 'push-devices') this.inflight.track(this.push?.refreshPhones(), 'could not read the phones');
         // A device of the account was renamed (or added or removed): read the list again.
         if (kind === 'devices-changed') this.inflight.track(this.refreshDevices(), "could not read the account's devices");
         // A session head was written or deleted somewhere in the account: read the change feed.
         if (kind === 'changed') {
+          this.syncModels();
           this.seen?.kick();
           this.arrangement?.kick();
           this.followups?.kick();
@@ -532,10 +585,10 @@ export class KestrelConnect {
         const device = this.data.device;
         return device && device.subject === this.data.tokens?.subject ? { id: device.id, identity: device } : null;
       },
-      member: (id) => (this.removedHere.has(id) ? null : this.keys.member(id)),
+      member: (id) => (!this.isSetupFinished() || this.removedHere.has(id) ? null : this.keys.member(id)),
       holdsKey: () => {
         const device = this.data.device;
-        return device !== null && this.keys.member(device.id) !== null;
+        return this.isSetupFinished() && device !== null && this.keys.member(device.id) !== null;
       },
       join: (from, body) => this.join.receive(from, body),
       send: (text) => this.link.send(text),
@@ -547,7 +600,7 @@ export class KestrelConnect {
     });
     ({ caller: this.caller, remote: this.remote } = remoteCalls({
       me: () => ((device) => device && { id: device.id, identity: device })(this.myDevice()),
-      member: (id) => (this.removedHere.has(id) ? null : this.keys.member(id)),
+      member: (id) => (!this.isSetupFinished() || this.removedHere.has(id) ? null : this.keys.member(id)),
       send: (text) => this.link.send(text),
       now: deps.now,
       timeoutMs: deps.callTimeoutMs,
@@ -576,15 +629,22 @@ export class KestrelConnect {
   private call(): ServiceCall {
     const generation = this.generation;
     const sharing = this.sharingRevision;
+    // Given up when the account changes, so a sign-out or a switch never waits out a call's time limit.
+    const given = this.accountCalls;
     const check = () => {
       if (this.blocked || generation !== this.generation || sharing !== this.sharingRevision) throw new SignInEnded('The Connect account changed.');
     };
     return async (method: ServiceMethod, path: string, body?: unknown) => {
       check();
+      if (!this.isSetupFinished() && !(
+        path === '/keys' || path === '/keys/copy' ||
+        (method === 'POST' && path === '/devices') || path === '/devices/keys' || (method === 'PATCH' && path.startsWith('/devices/')) ||
+        path === '/join' || path.startsWith('/join/')
+      )) throw new Refused('Finish setting up this account to use Connect sync.');
       const deviceId = await this.deviceId();
       const result = await this.signedIn(async (token) => {
         check();
-        const request = this.deps.service.call(token, deviceId, method, path, body);
+        const request = this.deps.service.call(token, deviceId, method, path, body, given.signal);
         if (method === 'GET') return request;
         this.serviceWrites.add(request);
         try {
@@ -626,7 +686,7 @@ export class KestrelConnect {
     // here may register it again).
     if (!up()) return;
     await this.sendName();
-    this.inflight.track(this.refreshDevices(), "could not read the account's devices");
+    if (this.isSetupFinished()) this.inflight.track(this.refreshDevices(), "could not read the account's devices");
     this.channel.endStrangers();
     this.caller.endStrangers();
     if (!this.keys.ready()) {
@@ -636,6 +696,7 @@ export class KestrelConnect {
       if (this.keys.keysState() === 'locked') await this.join.askOnce();
       return;
     }
+    if (!this.isSetupFinished()) return;
     await this.join.refresh().catch((error: unknown) => console.error(`[kestrel] could not read requests to join the account: ${message(error)}`));
     this.kickAttention();
     this.held?.kick();
@@ -646,6 +707,8 @@ export class KestrelConnect {
     this.offers?.connected();
     this.replica?.kick();
     this.projects?.kick();
+    this.syncModels();
+    this.withdrawSetupRecord();
     this.inflight.track(this.setup?.refreshOnce(), "could not write this computer's set-up record");
     this.inflight.track(this.push?.refreshPhones(), 'could not read the phones');
     // What a window watches on another computer is asked for again over a new channel.
@@ -669,7 +732,7 @@ export class KestrelConnect {
 
   /** Reads the account's devices again, for the device list. */
   private async refreshDevices(): Promise<void> {
-    if (this.link.link.state !== 'connected') return;
+    if (!this.isSetupFinished() || this.link.link.state !== 'connected') return;
     try {
       this.accountDevices = await new JoinApi(this.call()).devices();
       await this.adoptName();
@@ -691,10 +754,10 @@ export class KestrelConnect {
 
   /** The dispatcher for this computer's id, made when first needed and remade if the id changes. */
   private dispatchFor(deviceId: string): Dispatch | null {
-    if (!this.deps.dispatch || this.blocked) return null;
+    if (!this.isSetupFinished() || !this.deps.dispatch || this.blocked) return null;
     if (this.dispatcher?.deviceId !== deviceId) {
       this.dispatcher?.dispatch.close();
-      const desk: DeskOps = { kindOf: (id) => (this.removedHere.has(id) ? null : (this.keys.device(id)?.kind ?? null)), values: this.values };
+      const desk: DeskOps = { kindOf: (id) => (this.removedHere.has(id) ? null : (this.keys.device(id)?.kind ?? null)), values: this.values, sharePresets: () => this.data.syncSettings !== false };
       const generation = this.generation;
       this.dispatcher = { deviceId, dispatch: this.deps.dispatch(deviceId, (frame) => {
         if (!this.blocked && this.generation === generation) this.channel.sendSealed(frame);
@@ -705,7 +768,23 @@ export class KestrelConnect {
 
   /** Reads the stored sign-in and switch, and starts the link when both say so. */
   async start(): Promise<void> {
+    this.allowJobs = (await this.remoteStarts.prefs()).allowed;
+    this.stopRemoteStartsWatch = this.remoteStarts.onChange(() => {
+      this.inflight.track(this.remoteStarts.prefs().then(({ allowed }) => {
+        this.allowJobs = allowed;
+        if (this.isSetupFinished()) this.changed();
+      }), 'could not read remote jobs permission');
+    });
+    this.stopModelWatch = this.deps.models?.onChange(() => {
+      if (this.data.syncSettings === true) {
+        const refresh = this.setup?.refresh();
+        this.inflight.track(refresh?.then(() => this.setup?.refresh()), "could not publish changes to presets and roles");
+      }
+    });
     this.data = await this.deps.vault.read();
+    if (this.deps.setupRequired && this.data.setupFinished === undefined) {
+      await this.save({ ...this.data, setupFinished: false });
+    }
     // Protocol 3: nothing is paired any more; the list kept for part B is gone (kestrel-connect.md, "Account stage 1 as built").
     if (this.data.paired !== undefined) {
       const { paired: _gone, ...rest } = this.data;
@@ -715,7 +794,7 @@ export class KestrelConnect {
     this.given = givenOf(await this.deps.settings.getSetting(COMPUTER_NAME_KEY).catch(() => null));
     const prefs = prefsOf(await this.deps.settings.getSetting(CONNECT_PREFS_KEY).catch(() => null));
     this.enabled = this.data.enabled ?? prefs.enabled;
-    this.sharing = this.data.sharing ?? prefs.held;
+    this.sharing = this.data.sharing ?? (this.deps.setupRequired ? { ...DEFAULT_HELD_PREFS, shared: [] } : prefs.held);
     // The active pre-multi-account sign-in owns the old machine preferences.
     if (this.kind === 'app' && this.data.tokens && (this.data.sharing === undefined || this.data.enabled === undefined)) {
       await this.save({ ...this.data, enabled: this.enabled, sharing: this.sharing });
@@ -725,6 +804,9 @@ export class KestrelConnect {
       if (this.sharing.shared) this.inflight.track(this.refreshProjectIds(), 'could not read Connect projects');
     });
     const tokens = this.data.tokens;
+    if (this.kind === 'app' && tokens && (!this.data.deviceAccount || !this.data.accountEmail)) {
+      await this.save({ ...this.data, deviceAccount: accountId(tokens), accountEmail: tokens.email });
+    }
     this.account = tokens ? { state: 'signed-in', email: tokens.email } : { state: 'signed-out', reason: null };
     this.follow();
     this.attentionStarted = !this.deps.unavailable && Boolean(this.deps.service.readAttention);
@@ -736,59 +818,19 @@ export class KestrelConnect {
     if (this.attentionStarted && !this.switching) void this.attention.run(read);
   }
 
-  private async checkAttention(read: boolean): Promise<void> {
-    if (!this.attentionStarted || this.switching) return;
-    const generation = this.generation;
-    const now = this.deps.now?.() ?? Date.now();
-    const active = this.data.tokens && accountId(this.data.tokens);
-    const subscriptions = this.kind === 'app' ? this.data.accounts?.flatMap(({ id, data }) =>
-      id !== active && data.tokens && data.attentionToken ? [{ id, token: data.attentionToken }] : []) ?? [] : [];
-    const poll = read && now - this.attentionReadAt >= ATTENTION_POLL_MS;
-    if (poll) this.attentionReadAt = now;
-    const readAttention = this.deps.service.readAttention!;
+  private async checkAttention(_read: boolean): Promise<void> {
+    if (!this.attentionStarted || this.switching || !this.isSetupFinished()) return;
     const writing = this.publishAttention().catch(() => undefined);
     this.attentionWriting = writing;
-    const [results] = await Promise.all([
-      poll ? Promise.all(subscriptions.map(async (entry) => ({
-        ...entry, result: await readAttention.call(this.deps.service, entry.token).catch(() => false),
-      }))) : [],
-      writing.finally(() => { this.attentionWriting = undefined; }),
-    ]);
-    if (!this.attentionStarted || this.switching || generation !== this.generation) return;
-
-    let changed = false;
-    const invalid = new Map<string, string>();
-    const at = this.deps.now?.() ?? Date.now();
-    for (const { id, token, result } of results) {
-      if (!this.data.accounts?.some((entry) => entry.id === id && entry.data.attentionToken === token)) continue;
-      const before = this.attentionUntil.has(token);
-      if (result) this.attentionUntil.set(token, at + ATTENTION_DISPLAY_MS);
-      else this.attentionUntil.delete(token);
-      if (before !== (result === true)) changed = true;
-      if (result === null) invalid.set(id, token);
-    }
-    for (const [token, until] of this.attentionUntil) {
-      if (until > at) continue;
-      this.attentionUntil.delete(token);
-      changed = true;
-    }
-    if (invalid.size) {
-      const accounts = this.data.accounts?.map((entry) => invalid.get(entry.id) === entry.data.attentionToken && invalid.has(entry.id)
-        ? { ...entry, data: { ...entry.data, attentionToken: undefined } }
-        : entry);
-      await this.save({ ...this.data, accounts }).catch(() => undefined);
-    }
-    if (!this.attentionStarted || this.switching || generation !== this.generation) return;
-    if (changed) this.changed();
-    const lease = this.attentionPublished?.active ? this.attentionPublished.at + ATTENTION_LEASE_REFRESH_MS - at : Infinity;
-    // A future poll or renewal is periodic work, so quiesce waits only for passes already due.
-    const nextPoll = Math.max(0, this.attentionReadAt + ATTENTION_POLL_MS - at);
-    this.attention.later(Math.min(nextPoll, lease > 0 ? lease : ATTENTION_POLL_MS), true, { retry: true });
+    await writing;
+    this.attentionWriting = undefined;
+    if (this.attentionPublished?.active) this.attention.later(ATTENTION_LEASE_REFRESH_MS, true, { retry: true });
   }
 
   private attentionCall(): ServiceCall {
     const device = this.myDevice()?.id;
     const generation = this.generation;
+    const given = this.accountCalls;
     const check = () => {
       if (!device || this.myDevice()?.id !== device || this.blocked || generation !== this.generation) {
         throw new SignInEnded('The Connect account or device changed.');
@@ -797,7 +839,7 @@ export class KestrelConnect {
     };
     return async (method, path, body) => {
       check();
-      const result = await this.signedIn((token) => this.deps.service.call(token, check(), method, path, body));
+      const result = await this.signedIn((token) => this.deps.service.call(token, check(), method, path, body, given.signal));
       check();
       return result;
     };
@@ -839,13 +881,14 @@ export class KestrelConnect {
       account: this.account,
       ...(this.kind === 'app' ? {
         accountRevision: this.viewRevision,
-        accounts: this.accounts().map(({ id, email, nickname, data }) => ({
-          id, email, ...(nickname ? { nickname } : {}),
-          active: this.data.tokens !== null && id === accountId(this.data.tokens),
-          expired: data.tokens === null,
-          ...(data.tokens && data.attentionToken && id !== (this.data.tokens && accountId(this.data.tokens))
-            && (this.attentionUntil.get(data.attentionToken) ?? 0) > (this.deps.now?.() ?? Date.now()) ? { needsAttention: true } : {}),
-        })),
+        accounts: this.accountChoices(),
+        setupFinished: this.isSetupFinished(),
+        accountSetupRequired: this.deps.setupRequired,
+        setupPermissions: {
+          syncSettings: this.data.syncSettings !== false,
+          allowJobs: this.allowJobs,
+          adoptProjects: this.data.adoptProjects !== false,
+        },
         accountSwitching: this.switching,
         accountError: this.accountError,
         ...(this.signInUnderWay ? { accountSignIn: { url: this.signInUnderWay.request.url } } : {}),
@@ -993,6 +1036,7 @@ export class KestrelConnect {
    */
   async publishedGit(): Promise<PublishedGit[]> {
     if (!this.setup) throw new Refused('This copy of Kestrel does not read set-up records.');
+    if (!this.isSetupFinished() || this.data.syncSettings === false) throw new Refused('Configuration sync is off.');
     if (this.link.link.state !== 'connected' || !this.keys.ready()) throw new Refused('Not connected to your Kestrel Connect account, so what your other computers use could not be read.');
     const others = await this.setup.others(await this.api().devices());
     return [...others].sort((a, b) => b.readAt - a.readAt).map((r) => ({ computer: r.machine.name, name: r.git.name, email: r.git.email, signs: r.git.signs }));
@@ -1006,6 +1050,7 @@ export class KestrelConnect {
     // A checkout looking at the page with this computer's real record, as a new Mac would be shown it.
     if (this.deps.setup.preview) return this.deps.setup.preview(this.name());
     if (this.link.link.state !== 'connected' || !this.keys.ready()) throw new Refused('Set up this computer needs Kestrel Connect on, signed in, connected, and this computer let into your account.');
+    if (!this.isSetupFinished() || this.data.syncSettings === false) throw new Refused('Configuration sync is off.');
     const { here, others } = await this.setup.read(await this.api().devices());
     await this.deps.setup.refresh?.();
     return setupListOf(here, others, this.deps.setup.checks);
@@ -1055,7 +1100,7 @@ export class KestrelConnect {
   async signIn(addAccount = false, email?: string): Promise<{ url: string }> {
     if (this.deps.unavailable) throw new Refused(this.deps.unavailable);
     if (CONNECT_SIGN_IN[this.kind].grant !== 'loopback') throw new Refused('A worker node has no browser. Sign it in from its terminal with "kestrel node join".');
-    if (!addAccount && this.account.state === 'signed-in') throw new Refused(`Already signed in as ${this.account.email}. Sign out first to use another account.`);
+    if (this.account.state === 'signed-in') throw new Refused(`Already signed in as ${this.account.email}. Sign out first to use another account.`);
     if (this.signInUnderWay) return { url: this.signInUnderWay.request.url };
     if (this.switching || this.signInStarting) throw new Refused('A Connect account change is already under way.');
     this.signInStarting = true;
@@ -1104,16 +1149,17 @@ export class KestrelConnect {
   private async adopt(tokens: StoredTokens): Promise<void> {
     if (this.kind === 'app') {
       const id = accountId(tokens);
-      const saved = this.accounts().find((entry) => entry.id === id);
+      if (this.data.deviceAccount && this.data.deviceAccount !== id) {
+        throw new Refused('This store belongs to another account. Add or switch accounts in the desktop app.');
+      }
+      this.deps.claimAccount?.(id);
       const { accounts: _accounts, ...local } = this.data;
-      const legacy = !local.tokens && local.device?.subject === tokens.subject &&
-        (local.deviceAccount === id || (local.deviceAccount === undefined && this.data.accounts === undefined));
-      const returning = saved?.data ?? (legacy || local.deviceAccount === id ? local : null);
+      const returning = local.deviceAccount === id || local.device?.subject === tokens.subject;
       const next = {
-        ...(saved?.data ?? (legacy ? local : { device: null })),
-        deviceAccount: id, tokens,
-        enabled: returning?.enabled ?? (legacy ? this.enabled : true),
-        sharing: returning?.sharing ?? (legacy ? this.sharing : { ...DEFAULT_HELD_PREFS, shared: [] }),
+        ...local, device: returning ? local.device : null,
+        deviceAccount: id, accountEmail: tokens.email, tokens,
+        enabled: returning ? this.enabled : true,
+        sharing: this.sharing,
       };
       await this.changeAccount(next);
       return;
@@ -1200,10 +1246,136 @@ export class KestrelConnect {
     this.changed();
   }
 
-  private accounts(): SavedAccount[] {
-    const current = savedAccount(this.data);
-    const others = (this.data.accounts ?? []).filter((entry) => entry.id !== current?.id);
-    return current ? [current, ...others] : others;
+  private accountChoices(): NonNullable<ConnectView['accounts']> {
+    const { tokens, deviceAccount, accountEmail, accountNickname } = this.data;
+    const id = tokens ? accountId(tokens) : deviceAccount;
+    const email = tokens?.email ?? accountEmail;
+    if (!id || !email) return [];
+    const nickname = accountNickname ?? tokens?.nickname;
+    return [{ id, email, ...(nickname ? { nickname } : {}), active: Boolean(tokens), expired: !tokens,
+      needsAttention: this.isSetupFinished() && this.join.requests().some(
+        (request) => request.expiresAt > (this.deps.now?.() ?? Date.now()) && ['waiting', 'typing', 'showing'].includes(request.state),
+      ) }];
+  }
+
+  isSetupFinished(): boolean {
+    return !this.finishingSetup && (this.data.setupFinished ?? !this.deps.setupRequired);
+  }
+
+  mayAdoptProjects(): boolean {
+    return this.isSetupFinished() && this.data.adoptProjects !== false;
+  }
+
+  finishSetup(choices: Partial<SetupPermissions> = {}): Promise<ConnectView> {
+    return this.writeSetupPermissions(choices, true);
+  }
+
+  setSetupPermissions(choices: Partial<SetupPermissions>): Promise<ConnectView> {
+    return this.writeSetupPermissions(choices, false);
+  }
+
+  private writeSetupPermissions(choices: Partial<SetupPermissions>, finish: boolean): Promise<ConnectView> {
+    const work = this.permissionWrites.then(() => this.accountRequest(async () => {
+      if (finish && this.isSetupFinished()) return this.view();
+      if (finish && !this.inAccount()) throw new Refused('Let this computer into your account before finishing setup.');
+      if (!finish && (!this.isSetupFinished() || !this.data.tokens)) throw new Refused('Finish setting up this account before changing setup permissions.');
+      const { allowJobs, syncSettings = this.data.syncSettings, adoptProjects = this.data.adoptProjects } = choices;
+      const previous = {
+        setupFinished: this.data.setupFinished,
+        syncSettings: this.data.syncSettings,
+        adoptProjects: this.data.adoptProjects,
+        withdrawSetupRecord: this.data.withdrawSetupRecord,
+      };
+      const previousJobs = this.allowJobs;
+      const withdrawSetupRecord = syncSettings === false && (previous.withdrawSetupRecord || (!finish && previous.syncSettings !== false));
+      this.finishingSetup = finish;
+      try {
+        if (allowJobs !== undefined) this.allowJobs = (await this.remoteStarts.setAllowed(allowJobs)).allowed;
+        await this.save({ ...this.data, setupFinished: true, syncSettings, adoptProjects, withdrawSetupRecord });
+      } catch (error) {
+        await this.save({ ...this.data, ...previous }).catch(() => undefined);
+        if (this.allowJobs !== previousJobs) await this.remoteStarts.setAllowed(previousJobs);
+        throw error;
+      } finally {
+        this.finishingSetup = false;
+      }
+      this.changed();
+      if (choices.syncSettings !== undefined) {
+        if (syncSettings === true) this.setup?.reset();
+        if (!finish) this.offers?.kick();
+      }
+      if (finish) this.inflight.track(this.linkUp(), 'could not start Connect after setup');
+      else if (choices.syncSettings === true) {
+        this.setupRefresh();
+        this.syncModels();
+      } else if (withdrawSetupRecord) this.withdrawSetupRecord();
+      return this.view();
+    }));
+    this.permissionWrites = work.catch(() => undefined);
+    return work;
+  }
+
+  /** A withdrawal is owed and the link is up: it is made now (one at a time, through the one runner). */
+  private withdrawSetupRecord(): void {
+    if (!this.data.withdrawSetupRecord || this.link.link.state !== 'connected') return;
+    void this.withdrawal.run();
+  }
+
+  private async withdrawPass(): Promise<void> {
+    // No longer owed (sync switched back on, another account) or not connected (the link coming up asks again).
+    if (!this.data.withdrawSetupRecord || this.link.link.state !== 'connected') {
+      this.withdrawFailures = 0;
+      return;
+    }
+    const work = this.permissionWrites.then(() => this.accountRequest(async () => {
+      const key = this.keys.ready();
+      if (!this.data.withdrawSetupRecord || !key || !this.setup) return;
+      await this.setup.withdraw(key);
+      await this.save({ ...this.data, withdrawSetupRecord: false });
+    }));
+    this.permissionWrites = work.catch(() => undefined);
+    await work;
+    this.withdrawFailures = 0;
+  }
+
+  /**
+   * A withdrawal failed (the service, this computer's own files or settings could not be read): what was published
+   * is still online with sync off, and nothing else would ask again while the link stays up. So it is tried again
+   * by itself, `withdrawRetryMs` later and twice as long after each failure up to `WITHDRAW_RETRY_MAX_MS`, for as
+   * long as it is owed and the link is up. The pass itself does nothing once it is no longer owed.
+   */
+  private withdrawFailed(error: unknown): void {
+    console.error(`[kestrel] could not withdraw this computer’s set-up record: ${message(error)}`);
+    if (!this.data.withdrawSetupRecord || this.link.link.state !== 'connected') return;
+    const delay = Math.min((this.deps.withdrawRetryMs ?? WITHDRAW_RETRY_MS) * 2 ** this.withdrawFailures, WITHDRAW_RETRY_MAX_MS);
+    this.withdrawFailures += 1;
+    this.withdrawal.later(delay, undefined, { retry: true });
+  }
+
+  private syncModels(): void {
+    const { setup, modelSync, deps: { models } } = this;
+    if (!setup || !models || this.data.syncSettings !== true || !this.isSetupFinished()
+      || this.link.link.state !== 'connected' || !this.inAccount()) return;
+    if (modelSync) {
+      this.modelSyncAgain = true;
+      return;
+    }
+    const generation = this.generation;
+    const device = this.data.device?.id;
+    const work = (async () => {
+      for (const record of await setup.others(await this.api().devices())) {
+        if (this.data.syncSettings !== true || this.generation !== generation || this.data.device?.id !== device) return;
+        if (record.models) await models.mergeMissing(record.models.who);
+      }
+    })();
+    this.modelSync = work.finally(() => {
+      this.modelSync = null;
+      if (this.modelSyncAgain) {
+        this.modelSyncAgain = false;
+        this.syncModels();
+      }
+    });
+    this.inflight.track(this.modelSync, 'could not sync model presets and roles');
   }
 
   assertAccountStable(): void {
@@ -1221,21 +1393,6 @@ export class KestrelConnect {
     }
   }
 
-  async selectAccount(id: string): Promise<ConnectView> {
-    if (this.kind !== 'app') throw new Refused('Account switching is available on desktop.');
-    this.assertAccountStable();
-    if (this.signInUnderWay || this.signInStarting) throw new Refused('Finish or cancel the browser sign-in first.');
-    const selected = this.accounts().find((entry) => entry.id === id);
-    if (!selected?.data.tokens) throw new Refused('Sign in to this account again.');
-    if (this.data.tokens && accountId(this.data.tokens) === id) return this.view();
-    try {
-      await this.changeAccount(selected.data, { verify: true });
-    } catch (error) {
-      throw new Refused(message(error));
-    }
-    return this.view();
-  }
-
   async setAccountNickname(id: string, nickname: string): Promise<ConnectView> {
     if (this.kind !== 'app') throw new Refused('Account nicknames are available on desktop.');
     this.assertAccountStable();
@@ -1245,62 +1402,14 @@ export class KestrelConnect {
     return this.view();
   }
 
-  async removeAccount(id: string): Promise<ConnectView> {
-    if (this.kind !== 'app') throw new Refused('Saved accounts are available on desktop.');
-    this.assertAccountStable();
-    if (this.signInUnderWay || this.signInStarting) throw new Refused('Finish or cancel the browser sign-in first.');
-    if (this.data.tokens && accountId(this.data.tokens) === id) throw new Refused('Sign out to remove the active account.');
-    const saved = this.data.accounts ?? [];
-    const removed = saved.find((entry) => entry.id === id);
-    if (!removed) return this.view();
-
-    const { tokens, device, attentionToken } = removed.data;
-    const accounts = saved.filter((entry) => entry.id !== id);
-    const forgetLocal = !this.data.tokens && this.data.deviceAccount === id;
-    await this.save(forgetLocal ? { tokens: null, device: null, accounts } : { ...this.data, accounts });
-    if (forgetLocal) this.sharing = DEFAULT_HELD_PREFS;
-    if (attentionToken) this.attentionUntil.delete(attentionToken);
-    this.changed();
-
-    if (tokens && device && attentionToken) {
-      const revoke = (accessToken: string) => this.deps.service.call(accessToken, device.id, 'DELETE', '/attention/subscription');
-      try {
-        await revoke(tokens.accessToken);
-      } catch (error) {
-        if (error instanceof ServiceRefusal && error.status === 401) {
-          await this.deps.identity.refresh(tokens).then(async (renewed) => {
-            if (accountId(renewed) === id) await revoke(renewed.accessToken);
-          }).catch(() => undefined);
-        }
-      }
-    }
-    return this.view();
-  }
-
-  private async changeAccount(next: Omit<VaultData, 'accounts'>, options: { verify?: boolean; forget?: boolean; expired?: string } = {}): Promise<void> {
+  private async changeAccount(next: Omit<VaultData, 'accounts'>, options: { forget?: boolean; expired?: string } = {}): Promise<void> {
     this.assertAccountStable();
     this.switching = true;
     this.accountError = null;
     this.changed();
     try {
-      if (options.verify && next.tokens) {
-        const previous = next.tokens;
-        try {
-          const tokens = previous.accessExpiresAt - (this.deps.now?.() ?? Date.now()) > FRESH_FOR_MS
-            ? previous
-            : await this.deps.identity.refresh(previous);
-          if (accountId(tokens) !== accountId(previous)) throw new SignInEnded('The sign-in identity changed.');
-          next = { ...next, tokens };
-        } catch (error) {
-          if (error instanceof SignInEnded) {
-            const accounts = (this.data.accounts ?? []).map((entry) => entry.id === accountId(previous) ? { ...entry, data: { ...entry.data, tokens: null, attentionToken: undefined } } : entry);
-            await this.save({ ...this.data, accounts });
-          }
-          throw error;
-        }
-      }
       await this.attentionWriting;
-      if (this.attentionStarted && this.myDevice() && !options.expired) {
+      if (this.isSetupFinished() && this.attentionStarted && this.myDevice() && !options.expired) {
         if (next.tokens && this.data.tokens && accountId(next.tokens) === accountId(this.data.tokens)) {
           next = { ...next, attentionToken: this.data.attentionToken };
         }
@@ -1313,6 +1422,10 @@ export class KestrelConnect {
       this.switchingView = this.view();
       this.blocked = true;
       this.generation++;
+      // What is still being asked of the service for the outgoing account is given up, not waited for: a call may
+      // take two minutes to time out, and a sign-out that waited that long was lost when the person quit meanwhile.
+      this.accountCalls.abort(new SignInEnded('The Connect account changed.'));
+      this.accountCalls = new AbortController();
       this.attentionPublished = null;
       this.link.stop();
       this.dispatcher?.dispatch.close();
@@ -1321,25 +1434,17 @@ export class KestrelConnect {
       // Drain running readers before clearing the remote database rows.
       await this.inflight.settled();
       await this.clearAccountView();
-      const current = savedAccount(this.data);
-      const selected = savedAccount(next);
-      const accounts = this.accounts().flatMap((entry) => {
-        if (entry.id === current?.id) entry = { ...entry, data: { ...entry.data, enabled: this.enabled, sharing: this.sharing } };
-        if (entry.id === selected?.id || (entry.id === current?.id && options.forget)) return [];
-        return entry.id === current?.id && options.expired ? [{ ...entry, data: { ...entry.data, tokens: null, attentionToken: undefined } }] : [entry];
-      });
       await this.writes;
       if (next.tokens && this.kind === 'app') next = {
         ...next, enabled: next.enabled ?? true, sharing: next.sharing ?? { ...DEFAULT_HELD_PREFS, shared: [] },
       };
-      const data = { ...next, accounts };
+      const data = next;
       await this.deps.vault.write(data);
       this.data = data;
       if (this.kind === 'app') {
         this.sharing = next.sharing ?? DEFAULT_HELD_PREFS;
         if (next.tokens && next.device) this.held?.reconcileSharing();
       }
-      if (next.attentionToken) this.attentionUntil.delete(next.attentionToken);
       if (next.tokens && next.enabled !== undefined) this.enabled = next.enabled;
       this.account = next.tokens ? { state: 'signed-in', email: next.tokens.email } : { state: 'signed-out', reason: options.expired ?? null };
     } catch (error) {
@@ -1350,7 +1455,6 @@ export class KestrelConnect {
       this.blocked = false;
       this.switching = false;
       this.follow();
-      this.attentionReadAt = -Infinity;
       this.kickAttention(true);
       this.inflight.track(this.refreshProjectIds(), 'could not read Connect projects');
       this.changed();
@@ -1647,10 +1751,12 @@ export class KestrelConnect {
     this.unwatchProjects?.();
     this.cancelSignIn();
     await this.attention.close();
+    await this.withdrawal.close();
     if (this.attentionPublished?.active && this.myDevice()) {
       await this.attentionCall()('PUT', '/attention', { needsAttention: false }).catch(() => undefined);
     }
     await this.expiry;
+    await this.permissionWrites;
     this.link.stop();
     this.caller.close();
     this.dispatcher?.dispatch.close();
@@ -1664,8 +1770,9 @@ export class KestrelConnect {
     await this.replica?.close();
     await this.projects?.close();
     this.push?.close();
+    this.stopModelWatch?.();
+    this.stopRemoteStartsWatch?.();
     this.listeners.clear();
-    this.attentionUntil.clear();
     await this.writes;
   }
 }

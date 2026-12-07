@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { chosenFolderHere, folderHere, remotesOfConfig, type HereDeps } from './account-project-here.ts';
+import { chosenFolderHere, folderHere, oneLook, remotesOfConfig, type HereDeps } from './account-project-here.ts';
 
 const where = (repos: string[], paths: (string | undefined)[]) => ({
   elsewhere: { machines: [{ id: 'm1', name: 'Laptop' }], repos, folders: paths.map((path, i) => ({ name: `f${i}`, isGit: true, ...(path ? { path } : {}) })) },
@@ -39,6 +39,21 @@ test('finds a clone named after the repository beside where the other computer h
   expect(await folderHere(project, [], deps({ '/home/me/Code/core': ['git@git.example.com:team/core.git'], '/home/me/Code/other': ['git@git.example.com:team/other.git'] }))).toEqual({ path: '/home/me/Code/core', shown: '~/Code/core' });
   expect(await folderHere(project, ['/work/repos/site'], deps({ '/work/repos/core': ['https://git.example.com/team/core'] }))).toEqual({ path: '/work/repos/core', shown: '/work/repos/core' });
   expect(await folderHere(project, [], deps({ '/work/repos/core': ['https://git.example.com/team/core'] }))).toBeNull();
+});
+
+test('one look for many projects reads each parent folder once, and the next look reads it again', async () => {
+  const base = deps({ '/home/me/Code/core': ['git@git.example.com:team/core.git'] });
+  const read: string[] = [];
+  const look = oneLook({ ...base, clonesIn: (dir) => (read.push(dir), base.clonesIn(dir)) });
+  const projects = ['a', 'b', 'c', 'd'].map((name) => where([`git.example.com/team/${name}`], [`~/Code/${name}`]));
+  for (const project of projects) expect(await folderHere(project, ['/work/repos/site'], look)).toBeNull();
+  expect(read).toEqual(['/home/me/Code', '/work/repos']);
+  // Found from what was read once.
+  expect(await folderHere(where(['git.example.com/team/core'], ['~/Code/Vireo']), [], look)).toEqual({ path: '/home/me/Code/core', shown: '~/Code/core' });
+  expect(read).toHaveLength(2);
+  look.forget();
+  await folderHere(projects[0]!, [], look);
+  expect(read).toEqual(['/home/me/Code', '/work/repos', '/home/me/Code']);
 });
 
 test('reads every remote from a git config, origin first', () => {

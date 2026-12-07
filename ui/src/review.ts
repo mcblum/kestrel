@@ -1,3 +1,4 @@
+import { accountStorageKey } from './account-storage.ts';
 // A review of a session's work by the Review role's agent (server: shared/worktree-guests.ts,
 // delegation.ts `startReview`): where it stands, held once in the app store per session, and
 // starting one. "Don't ask again for this session" is remembered in this browser.
@@ -51,7 +52,7 @@ export function startRequestedReview(target: { key: string } | { url: string }, 
   return start;
 }
 
-const SKIPPED = 'kestrel.reviewSkipped';
+const SKIPPED = accountStorageKey('kestrel.reviewSkipped');
 const MAX_REMEMBERED = 200;
 
 function skipped(): string[] {

@@ -6,7 +6,7 @@
 // any depth, become named blanks, entered on the computer it is brought to. Pure.
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
 import type { Agent } from '../model.ts';
-import { homePath, keyLineIn, looksLikeKey, type FoundFile, type MachineInventory } from './setup-record.ts';
+import { homePath, keyLineIn, looksLikeKey, type FoundFile, type MachineInventory, type SetupFile } from './setup-record.ts';
 
 export const SETUP_FILES_VERSION = 1;
 
@@ -89,9 +89,12 @@ export function settingsFileOf(path: string, text: string): { text: string; blan
   return { text: JSON.stringify(blankOut(parsed, [], blanks), null, 2) + '\n', blanks };
 }
 
-/** The line a found file belongs to, as `setupListOf` names it. */
+/** The line a file belongs to, as `setupListOf` names it, from what a set-up record lists of it (its path as `~/…`). */
+export const fileLineOf = (file: Pick<SetupFile, 'agent' | 'kind' | 'path'>): string => (GROUPED.has(file.kind) ? `files:${file.agent}:${file.kind}` : `file:${file.path}`);
+
+/** The line a found file belongs to. */
 function lineIdOf(found: FoundFile, home: string): string {
-  return GROUPED.has(found.kind) ? `files:${found.agent}:${found.kind}` : `file:${homePath(found.path, home)}`;
+  return fileLineOf({ agent: found.agent, kind: found.kind, path: homePath(found.path, home) });
 }
 
 /** Every file record of this machine, by line. Files with a key in them are left out whole. Pure. */

@@ -1,3 +1,4 @@
+import { accountStorageKey } from './account-storage.ts';
 // The browser outside React, per scope, for the life of the window: where each scope's page is
 // (address, title, loading), its console, and a session agent's calls. The server sends a call to
 // the window that shows the session (`browser-serve`), or else to any desktop window
@@ -31,7 +32,7 @@ const EMPTY: BrowserView = { url: '', title: '', loading: false, canGoBack: fals
  * Each session's last address, kept for the life of the window: sessionStorage survives reloading
  * the window (⌘R) and is gone when it closes. Storage that throws just means nothing is remembered.
  */
-const URL_KEY = 'kestrel.browser.url.';
+const URL_KEY = accountStorageKey('kestrel.browser.url.');
 function rememberedViews(): Map<string, BrowserView> {
   const found = new Map<string, BrowserView>();
   try {

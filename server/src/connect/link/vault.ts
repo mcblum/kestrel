@@ -51,6 +51,11 @@ export interface AccountSharing {
 
 export interface VaultData {
   accountNickname?: string;
+  accountEmail?: string;
+  setupFinished?: boolean;
+  adoptProjects?: boolean;
+  syncSettings?: boolean;
+  withdrawSetupRecord?: boolean;
   sharing?: AccountSharing;
   accounts?: SavedAccount[];
   attentionToken?: string;
@@ -92,6 +97,11 @@ function readAccountData(data: Partial<VaultData>): Omit<VaultData, 'accounts'> 
   const sharing = data.sharing;
   const ids = (value: unknown): string[] => Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
   return {
+    ...(typeof data.accountEmail === 'string' ? { accountEmail: data.accountEmail } : {}),
+    ...(data.withdrawSetupRecord === true ? { withdrawSetupRecord: true } : {}),
+    ...(typeof data.syncSettings === 'boolean' ? { syncSettings: data.syncSettings } : {}),
+    ...(typeof data.adoptProjects === 'boolean' ? { adoptProjects: data.adoptProjects } : {}),
+    ...(typeof data.setupFinished === 'boolean' ? { setupFinished: data.setupFinished } : {}),
     ...(typeof data.accountNickname === 'string' ? { accountNickname: data.accountNickname } : {}),
     ...(sharing && typeof sharing === 'object' ? { sharing: {
       keptOff: ids(sharing.keptOff),

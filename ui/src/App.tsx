@@ -27,7 +27,9 @@ import { OnboardingWizard } from './onboarding/OnboardingWizard.tsx';
 import './onboarding/onboarding.css';
 import { commandForKey, onArrowNavKey, runCommand, setSwitcherOpener } from './commands.ts';
 import { openFoldersInCreateProject } from './openedFolders.ts';
-import { tabRoute } from './route.ts';
+import { useConnect } from './connectStore.ts';
+import { AccountSetupWizard } from './onboarding/AccountSetupWizard.tsx';
+import { openView, tabRoute } from './route.ts';
 import { useCrashReporting } from './components/CrashReportsSetting.tsx';
 import { RAIL_WIDTH } from '@kestrel/server/sidebar-mode';
 import { setSidebarFloating, useSidebarFloating, useSidebarMode } from './sidebarRail.ts';
@@ -65,6 +67,13 @@ export function App() {
   const tab = useTabs(activeTab);
   const route = tabRoute(tab);
   const activeId = tab.kind === 'session' ? tab.sessionId : null;
+  const connect = useConnect();
+  const account = connect?.account.state === 'signed-in' ? connect.account : null;
+  const accountKey = account && (connect?.accounts?.find(({ active }) => active)?.id ?? account.email);
+  const [submittingAccount, setSubmittingAccount] = useState<string | null>(null);
+  const [completeAccount, setCompleteAccount] = useState<string | null>(null);
+  const accountComplete = accountKey !== null && completeAccount === accountKey;
+  const accountSetup = account !== null && (connect?.setupFinished === false || submittingAccount === accountKey || accountComplete);
   const [switcher, setSwitcher] = useState(false);
   const close = useCallback(() => setSwitcher(false), []);
   // The floating sidebar belongs to the rail: gone once the full sidebar fits again.
@@ -79,28 +88,28 @@ export function App() {
       const command = commandForKey(event);
       if (!command) return;
       event.preventDefault();
-      runCommand(command);
+      if (!accountSetup) runCommand(command);
     };
     // In Electron the app menu owns these shortcuts; handling the key here as well would run each twice.
     if (!window.kestrelShell) window.addEventListener('keydown', onKey);
     // Cmd with an arrow is the page's in both, since only the page knows whether a text field has the focus.
-    window.addEventListener('keydown', onArrowNavKey);
-    const offShell = window.kestrelShell?.onCommand(runCommand);
+    if (!accountSetup) window.addEventListener('keydown', onArrowNavKey);
+    const offShell = window.kestrelShell?.onCommand((command) => { if (!accountSetup) runCommand(command); });
     return () => {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keydown', onArrowNavKey);
       offShell?.();
     };
-  }, []);
+  }, [accountSetup]);
 
   // Not ready until setup progress is known: a new install goes from the launch screen straight to
   // setup, never through a glimpse of the empty app.
-  const ready = loaded && tabsLoaded && setup.state !== 'loading';
-  const setupOpen = isSetupOpen(setup);
+  const ready = loaded && tabsLoaded && setup.state !== 'loading' && (!window.kestrelShell?.accounts || connect !== null);
+  const setupOpen = !connect?.accountSetupRequired && isSetupOpen(setup);
   // Folders dropped on the Dock icon go to Create project, once the tabs exist to show it in and setup
   // is finished (its window has no tabs). The shell holds them until this asks, so a cold launch with
   // a folder, or one dropped during setup, loses nothing.
-  const takesFolders = ready && !setupOpen;
+  const takesFolders = ready && !setupOpen && !accountSetup;
   useEffect(() => (takesFolders ? window.kestrelShell?.onOpenFolders?.(openFoldersInCreateProject) : undefined), [takesFolders]);
   // What each connected agent offers is asked once at start, so a draft draws its model as itself at once.
   const agents = useAgentStatus(ready)?.available;
@@ -125,9 +134,19 @@ export function App() {
     );
   }
 
-  // Setup takes the whole window: no sidebar and no tabs until it is finished or skipped (Matt,
-  // 2026-11-19). Finishing it writes the step, and the app below is drawn in its place.
-  if (isSetupOpen(setup)) {
+  if (accountSetup) {
+    return <div className={`kestrel${window.kestrelShell?.platform === 'darwin' ? ' mac-chrome' : ''}`}>
+      <AccountSetupWizard key={accountKey} complete={accountComplete} onSubmitting={(saving) => setSubmittingAccount(saving ? accountKey : null)} onComplete={() => setCompleteAccount(accountKey)} onOverview={() => {
+        openView({ kind: 'overview' });
+        setCompleteAccount(null);
+      }} />
+      <ToastHost />
+      {veil}
+    </div>;
+  }
+
+  // First-install setup takes the whole window until it is finished or skipped.
+  if (setupOpen && isSetupOpen(setup)) {
     return (
       <div className={`kestrel setup-open${window.kestrelShell?.platform === 'darwin' ? ' mac-chrome' : ''}`}>
         <div className="setup-screen">

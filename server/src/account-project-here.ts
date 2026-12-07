@@ -57,6 +57,24 @@ const real: HereDeps = {
   clonesIn,
 };
 
+/**
+ * One look for several projects: each parent folder is read once, however many projects are looked for beside it.
+ * Without it every project of the account read the same folders again (up to `PARENTS_MAX` of `CHILDREN_MAX` each),
+ * which for an account of many projects was tens of thousands of file reads at once. `forget` starts the next look.
+ */
+export function oneLook(deps: HereDeps = real): HereDeps & { forget(): void } {
+  const read = new Map<string, Promise<{ path: string; remotes: string[] }[]>>();
+  return {
+    ...deps,
+    clonesIn: (dir) => {
+      const known = read.get(dir) ?? deps.clonesIn(dir);
+      read.set(dir, known);
+      return known;
+    },
+    forget: () => read.clear(),
+  };
+}
+
 const isOneOf = (remotes: readonly string[], repos: readonly string[]): boolean => remotes.some((url) => {
   const key = repositoryKey(url);
   return key !== null && repos.includes(key);

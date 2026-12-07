@@ -367,6 +367,25 @@ describe('the day’s desk changes, held (2026-11-24)', () => {
 });
 
 describe('what is sent, and when', () => {
+  it('writes the queue file once for a pass, not after every record it sends', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    const s = stubSource({ sessions: [1, 2, 3, 4].map((n) => ({ id: `s${n}`, project: 'p1', messages: msgs(CHUNK_MESSAGES + 10) })) });
+    const memory = memoryQueueStore();
+    let writes = 0;
+    const queue: QueueStore = { read: () => memory.read(), write: async (state) => { writes += 1; await memory.write(state); } };
+    const held = uploader(service, keys, s.source, { queue });
+    await held.run();
+    // Four conversations, four heads, the index and three lists were sent; the file was written once, as the pass ended.
+    expect(puts(service)).toBe(16);
+    expect(writes).toBe(1);
+    expect(Object.keys(memory.current().held)).toEqual(['s1', 's2', 's3', 's4']);
+    expect(Object.keys(memory.current().heads)).toHaveLength(4);
+    // A pass with nothing to send writes nothing.
+    await held.run();
+    expect(writes).toBe(1);
+  });
+
   it('sends only the chunks whose content changed', async () => {
     const service = new FakeHeldService();
     const keys = await openKeys(service);

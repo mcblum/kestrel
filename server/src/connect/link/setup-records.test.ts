@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { memorySettings } from '../../suggestions/prefs.ts';
 import { setupListOf } from '../../shared/setup-list.ts';
 import { setupLabel, SETUP_RECORD_VERSION, type SetupRecord } from '../../shared/setup-record.ts';
+import { SETUP_FILES_VERSION, setupFilesLabel, type SetupFileRecord } from '../../shared/setup-files.ts';
 import { tagOf } from '../account-key.ts';
 import { newIdentity } from '../keys.ts';
 import { connectRoute } from './api.ts';
@@ -14,6 +15,7 @@ import { FakeHeldService, FakeIdentity, FakeService, fakeListener, tokensFor } f
 import { CONNECT_PREFS_KEY, KestrelConnect } from './connect.ts';
 import { HeldApi } from './held-api.ts';
 import { SetupRecords } from './setup-records.ts';
+import { ServiceRefusal } from './service.ts';
 import { memoryVault } from './vault.ts';
 
 afterEach(() => vi.useRealTimers());
@@ -95,6 +97,115 @@ describe('set-up records', () => {
     laptop = { ...laptop, agents: [] };
     await onLaptop.write();
     expect(puts()).toBe(before + 1);
+  });
+
+  it('switching sync off after a restart removes every record published before, one already gone included', async () => {
+    const { service, keys } = await account();
+    const key = keys.ready()!;
+    const listed: SetupRecord['files'] = [
+      { agent: 'claude', kind: 'instructions', path: '~/.claude/CLAUDE.md', files: 1, keyAt: null, env: [], plugins: [] },
+      { agent: 'claude', kind: 'skill', path: '~/.claude/skills/deploy', files: 2, keyAt: null, env: [], plugins: [] },
+      { agent: 'codex', kind: 'rules', path: '~/.codex/rules', files: 1, keyAt: null, env: [], plugins: [] },
+    ];
+    const lines = ['file:~/.claude/CLAUDE.md', 'files:claude:skill', 'files:codex:rules'];
+    const made = (read: () => SetupRecord, files: () => readonly SetupFileRecord[]) =>
+      new SetupRecords({ api: () => new HeldApi((m, p, b) => service.call(LAPTOP, m, p, b)), key: () => keys.ready(), keyFor: (g) => keys.keyFor(g), desk: () => ({ id: LAPTOP, name: 'MacBook Pro' }), inventory: async () => read(), fileRecords: files });
+    const fileRecord = (line: string): SetupFileRecord => ({ v: SETUP_FILES_VERSION, kind: 'setup-files', machine: LAPTOP, line, agent: 'claude', files: [{ path: '~/x', text: 'x' }], blanks: [], skipped: [] });
+    await made(() => recordOf(LAPTOP, 'MacBook Pro', { files: listed }), () => lines.map(fileRecord)).write();
+    const ids = [setupLabel(LAPTOP), ...lines.map((line) => setupFilesLabel(LAPTOP, line))].map((label) => tagOf(key.idKey, label));
+    expect(ids.every((id) => service.records.has(id))).toBe(true);
+
+    // Restarted: nothing remembered of what was written, and two of the files are no longer on this computer.
+    // One file record has gone from the service already, which answers 404 and must not stop the rest.
+    service.records.delete(ids[2]!);
+    const restarted = made(() => recordOf(LAPTOP, 'MacBook Pro', { files: [listed[0]!] }), () => [fileRecord(lines[0]!)]);
+    await restarted.withdraw(key);
+    expect(ids.filter((id) => service.records.has(id))).toEqual([]);
+    // Withdrawing again, with nothing left, is not an error.
+    await restarted.withdraw(key);
+  });
+
+  it('remembers across a restart which file records it published, when neither its record nor this computer says any more', async () => {
+    const { service, keys } = await account();
+    const key = keys.ready()!;
+    let kept: readonly string[] = [];
+    const published = { read: async () => kept, write: async (lines: readonly string[]) => void (kept = lines) };
+    const line = 'file:~/.claude/CLAUDE.md';
+    const file: SetupRecord['files'][number] = { agent: 'claude', kind: 'instructions', path: '~/.claude/CLAUDE.md', files: 1, keyAt: null, env: [], plugins: [] };
+    const made = (read: () => SetupRecord, files: () => readonly SetupFileRecord[]) =>
+      new SetupRecords({ api: () => new HeldApi((m, p, b) => service.call(LAPTOP, m, p, b)), key: () => keys.ready(), keyFor: (g) => keys.keyFor(g), desk: () => ({ id: LAPTOP, name: 'MacBook Pro' }), inventory: async () => read(), fileRecords: files, published });
+    await made(() => recordOf(LAPTOP, 'MacBook Pro', { files: [file] }), () => [{ v: SETUP_FILES_VERSION, kind: 'setup-files', machine: LAPTOP, line, agent: 'claude', files: [{ path: '~/x', text: 'x' }], blanks: [], skipped: [] }]).write();
+    expect(kept).toEqual([line]);
+    const mainId = tagOf(key.idKey, setupLabel(LAPTOP));
+    const fileId = tagOf(key.idKey, setupFilesLabel(LAPTOP, line));
+    // The computer's own record is gone from the service, the file is gone from the computer, and Kestrel restarted.
+    service.records.delete(mainId);
+    await made(() => recordOf(LAPTOP, 'MacBook Pro'), () => []).withdraw(key);
+    expect(service.records.has(fileId)).toBe(false);
+    expect(kept).toEqual([]);
+  });
+
+  it('keeps what it published when a withdrawal fails part-way, so the next one still removes it all', async () => {
+    const { service, keys } = await account();
+    const key = keys.ready()!;
+    let kept: readonly string[] = ['file:~/a', 'file:~/b'];
+    const published = { read: async () => kept, write: async (lines: readonly string[]) => void (kept = lines) };
+    let fail = true;
+    const api = new HeldApi((m, p, b) => {
+      if (fail && m === 'DELETE') throw new ServiceRefusal(503, 'unavailable', 'The service is busy.');
+      return service.call(LAPTOP, m, p, b);
+    });
+    const records = new SetupRecords({ api: () => api, key: () => keys.ready(), keyFor: (g) => keys.keyFor(g), desk: () => ({ id: LAPTOP, name: 'MacBook Pro' }), inventory: async () => recordOf(LAPTOP, 'MacBook Pro'), fileRecords: () => [], published });
+    await expect(records.withdraw(key)).rejects.toThrow(/busy/);
+    expect(kept).toEqual(['file:~/a', 'file:~/b']);
+    fail = false;
+    await records.withdraw(key);
+    expect(kept).toEqual([]);
+  });
+
+  it('deletes nothing while a source cannot be read, so records from before the note are still removed on the retry', async () => {
+    const { service, keys } = await account();
+    const key = keys.ready()!;
+    const listed: SetupRecord['files'] = [
+      { agent: 'claude', kind: 'instructions', path: '~/.claude/CLAUDE.md', files: 1, keyAt: null, env: [], plugins: [] },
+      { agent: 'codex', kind: 'rules', path: '~/.codex/rules', files: 1, keyAt: null, env: [], plugins: [] },
+    ];
+    const lines = ['file:~/.claude/CLAUDE.md', 'files:codex:rules'];
+    const fileRecord = (line: string): SetupFileRecord => ({ v: SETUP_FILES_VERSION, kind: 'setup-files', machine: LAPTOP, line, agent: 'claude', files: [{ path: '~/x', text: 'x' }], blanks: [], skipped: [] });
+    // As a build from before the note left it: the records are on the service and nothing is noted here.
+    await new SetupRecords({ api: () => new HeldApi((m, p, b) => service.call(LAPTOP, m, p, b)), key: () => keys.ready(), keyFor: (g) => keys.keyFor(g), desk: () => ({ id: LAPTOP, name: 'MacBook Pro' }), inventory: async () => recordOf(LAPTOP, 'MacBook Pro', { files: listed }), fileRecords: () => lines.map(fileRecord) }).write();
+    const ids = [setupLabel(LAPTOP), ...lines.map((line) => setupFilesLabel(LAPTOP, line))].map((label) => tagOf(key.idKey, label));
+
+    // Upgraded and restarted: the files are no longer on this computer, so only its own record names them.
+    let kept: readonly string[] = [];
+    let failing: 'service' | 'note' | 'computer' | null = 'service';
+    const published = {
+      read: async () => {
+        if (failing === 'note') throw new Error('the settings could not be read');
+        return kept;
+      },
+      write: async (next: readonly string[]) => void (kept = next),
+    };
+    const api = new HeldApi((m, p, b) => {
+      if (failing === 'service' && m !== 'DELETE') throw new ServiceRefusal(503, 'unavailable', 'The service is busy.');
+      return service.call(LAPTOP, m, p, b);
+    });
+    const upgraded = new SetupRecords({
+      api: () => api, key: () => keys.ready(), keyFor: (g) => keys.keyFor(g), desk: () => ({ id: LAPTOP, name: 'MacBook Pro' }), fileRecords: () => [], published,
+      inventory: async () => {
+        if (failing === 'computer') throw new Error('this computer could not be read');
+        return recordOf(LAPTOP, 'MacBook Pro');
+      },
+    });
+    for (const [source, words] of [['service', /busy/], ['note', /settings could not be read/], ['computer', /could not be read/]] as const) {
+      failing = source;
+      await expect(upgraded.withdraw(key)).rejects.toThrow(words);
+      // Its own record included: it is what still says which file records exist.
+      expect(ids.every((id) => service.records.has(id))).toBe(true);
+    }
+    failing = null;
+    await upgraded.withdraw(key);
+    expect(ids.filter((id) => service.records.has(id))).toEqual([]);
   });
 
   it('ignores a record that claims to be another machine', async () => {

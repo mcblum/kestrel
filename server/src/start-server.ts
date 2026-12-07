@@ -5,7 +5,7 @@
 // the entry ends the process (process-exit.ts).
 import { createProject } from './project-store.ts';
 import { AdoptHere } from './account-adopt.ts';
-import { folderHere, lookReport } from './account-project-here.ts';
+import { folderHere, lookReport, oneLook } from './account-project-here.ts';
 import { fileURLToPath } from 'node:url';
 import { hasNoWindow, type KestrelKind } from './shared/host-kind.ts';
 import { applyNodeDefaults } from './node-control/defaults.ts';
@@ -204,19 +204,20 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   }
   // A project another computer lists whose folder is already on this disk is added by itself, at start and
   // when such a project first shows up (account-adopt.ts).
+  let connectNow: KestrelConnect | null = null;
+  const look = oneLook();
   const adoptHere = new AdoptHere({
     registry: workspace.background,
+    allowed: () => connectNow?.mayAdoptProjects() === true,
     view: () => workspace.view(),
-    find: async (project) => folderHere(project, (await workspace.state()).projects.flatMap((p) => p.folders.map((f) => f.path))),
+    begin: () => look.forget(),
+    find: async (project) => folderHere(project, (await workspace.state()).projects.flatMap((p) => p.folders.map((f) => f.path)), look),
     create: (name, path) => createProject(workspace, { name, folders: [path] }),
     report: (project) => lookReport(project),
     settings: db,
     log: (text) => console.error(`[kestrel] ${text}`),
     quiet: kind === 'node',
   });
-  const adoptNow = () => void adoptHere.check();
-  workspace.onChange(adoptNow);
-  adoptNow();
   const interrupted = await runtime.recoverAfterRestart();
   // Each agent's plan usage, asked once now so Settings → Usage has it before any turn runs. Not waited for.
   if (!fake) void runtime.askPlanUsage();
@@ -350,7 +351,6 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   // the dispatcher's and the mirror's, so a project is cloned once. Made before Kestrel Connect, whose push sender reads
   // the pusher's refusals; what they need of Connect is read when they run.
   const clones = nodeClones(kind, dataDir, workspace);
-  let connectNow: KestrelConnect | null = null;
   const keptOffNow = (): readonly string[] => connectNow?.keptOff() ?? [];
   const nodePrefs = new NodeProjectPrefsStore(db);
   const mirror = clones ? new ProjectMirror({ workspace, registry: workspace.background, clones, root: join(dataDir, CLONES_FOLDER), here: () => connectNow?.view().computerName || here, keptOff: keptOffNow, prefs: nodePrefs }) : null;
@@ -367,8 +367,17 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   // Kestrel Connect, whose offers record publishes them and whose dispatcher carries out `node.settings.set`.
   const settingsOfNode = nodeSettings({ kind, settings: db, version, dataDir, workspace, runtime, name: () => connectNow?.view().computerName || here, connect: () => connectNow, projects: nodePrefs, update: updates ? { store: updates.store, updater: updates.updater } : null, mirror });
   runtime.useNodeSettings(settingsOfNode);
-  const connect = await startConnect({ kind, dataDir, settings: db, fake, workspace, runtime, reviewRequests, tickets, ticketsApi, pullRequests: details.store, mcpServers, vaultKey, sessionRoute: sessionPage.route, clones, version });
+  const connect = await startConnect({ kind, dataDir, settings: db, fake, workspace, runtime, reviewRequests, tickets, ticketsApi, pullRequests: details.store, mcpServers, vaultKey, sessionRoute: sessionPage.route, clones, version, desktopRoot: kind === 'app' ? env.KESTREL_DESKTOP_ROOT : undefined, setupRequired: kind === 'app' && env.KESTREL_ACCOUNT_SETUP_REQUIRED === '1' });
   connectNow = connect;
+  const adoptNow = () => { if (connect.mayAdoptProjects()) void adoptHere.check(); };
+  const unwatchWorkspaceAdopt = workspace.onChange(adoptNow);
+  let couldAdopt = connect.mayAdoptProjects();
+  const unwatchAdopt = connect.onChange(() => {
+    const canAdopt = connect.mayAdoptProjects();
+    if (canAdopt && !couldAdopt) adoptNow();
+    couldAdopt = canAdopt;
+  });
+  adoptNow();
   // Other computers' project files, read from Kestrel Connect when a session or the Files tab needs them (issue 92).
   runtime.useHeldProjectFiles(connect.projectFiles);
   // What an imported session's filing line says about Kestrel Connect (import/sort-tools.ts): only while it holds anything.
@@ -506,7 +515,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
         ['delegate-elsewhere', () => unwireElsewhere()],
         ['bearings', async () => bearings.close()],
         ['followups', async () => followups.close()],
-        ['connect', () => connect.close()],
+        ['connect', () => { unwatchAdopt(); unwatchWorkspaceAdopt(); return connect.close(); }],
         ['http', () => app.close()],
         ['store', () => db.close()],
       ]);

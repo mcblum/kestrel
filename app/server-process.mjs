@@ -32,7 +32,7 @@ function serverArgs(launch) {
  * `baseEnv` is the environment to run with (the login shell's, for a packaged app; see shell-env.mjs).
  * `writeLog`, when given, also gets everything the server prints (server-log.mjs).
  */
-export async function startServer({ port, token, origin, dataDir, baseEnv = process.env, writeLog, vaultKey = null }) {
+export async function startServer({ port, token, origin, dataDir, desktopRoot, setupRequired, baseEnv = process.env, writeLog, vaultKey = null }) {
   const launch = serverLaunch();
   const child = spawn(process.execPath, serverArgs(launch), {
     cwd: launch.dir,
@@ -53,6 +53,7 @@ export async function startServer({ port, token, origin, dataDir, baseEnv = proc
       KESTREL_NO_LAUNCH_FILE: '1',
       KESTREL_EXIT_ON_STDIN_CLOSE: '1',
       ...(dataDir ? { KESTREL_DATA_DIR: dataDir } : {}),
+      ...(desktopRoot ? { KESTREL_DESKTOP_ROOT: desktopRoot, KESTREL_ACCOUNT_SETUP_REQUIRED: setupRequired ? '1' : '0' } : {}),
       // Says where the key is, never what it is.
       ...(vaultKey ? { KESTREL_VAULT_KEY_FD: '3' } : {}),
     },
@@ -61,9 +62,10 @@ export async function startServer({ port, token, origin, dataDir, baseEnv = proc
   if (vaultKey) keyPipe.end(vaultKey.toString('base64'));
   else keyPipe.end();
   let log = '';
-  const exited = new Promise((resolve) => child.once('exit', (code) => resolve(code)));
+  const exited = new Promise((resolve) => child.once('close', (code) => resolve(code)));
   const ready = new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`The Kestrel server did not start within ${START_TIMEOUT_MS / 1000}s.\n${log}`)), START_TIMEOUT_MS);
+    child.once('error', (error) => { clearTimeout(timer); reject(error); });
     let started = false;
     const onData = (chunk) => {
       process.stdout.write(`[server] ${chunk}`);
@@ -84,18 +86,21 @@ export async function startServer({ port, token, origin, dataDir, baseEnv = proc
       reject(new Error(`The Kestrel server exited (code ${code}) before it was ready.\n${log}`));
     });
   });
-  await ready;
+  /** Ask the server to shut down (it stops agents and flushes the store), then force it if it hangs. */
+  async function stop() {
+    if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+    child.stdin.end();
+    child.kill('SIGTERM');
+    const timer = setTimeout(() => child.kill('SIGKILL'), STOP_TIMEOUT_MS);
+    await exited;
+    clearTimeout(timer);
+  }
 
-  return {
-    exited,
-    /** Ask the server to shut down (it stops agents and flushes the store), then force it if it hangs. */
-    async stop() {
-      if (child.exitCode !== null) return;
-      child.stdin.end();
-      child.kill('SIGTERM');
-      const timer = setTimeout(() => child.kill('SIGKILL'), STOP_TIMEOUT_MS);
-      await exited;
-      clearTimeout(timer);
-    },
-  };
+  try {
+    await ready;
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+  return { exited, stop };
 }

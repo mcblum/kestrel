@@ -11,9 +11,10 @@ import { rendererDialog } from './renderer-dialog.mjs';
 import { standaloneDialog } from './shell-dialog.mjs';
 import { vaultKey } from './vault-key.mjs';
 import { app, BrowserWindow, Menu, Notification, dialog, ipcMain, nativeTheme, net, powerMonitor, protocol, session, shell, webContents } from 'electron';
-import { randomBytes } from 'node:crypto';
+import { homedir } from 'node:os';
+import { accountServers } from './account-servers.mjs';
 import { existsSync, statSync } from 'node:fs';
-import { join, normalize, sep } from 'node:path';
+import { join, normalize, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setAppIdentity } from './identity.mjs';
 import { createExportChooser, createFolderChooser } from './folder-chooser.mjs';
@@ -21,7 +22,7 @@ import { editMenuItems, editMenuTemplate, spellLanguages } from './edit-menu.mjs
 import { buildMenu, cleanAccelerators } from './menu.mjs';
 import { createFolderQueue, foldersInArgs, foldersOnly } from './open-folders.mjs';
 import { isPackaged, preloadPath, uiDist } from './paths.mjs';
-import { askServer, askUpdateRestart, createQuitGuard, shellPlatform } from './quit-guard.mjs';
+import { createQuitGuard, shellPlatform } from './quit-guard.mjs';
 import { openServerLog } from './server-log.mjs';
 import { freePort, startServer } from './server-process.mjs';
 import { resolveShellEnv } from './shell-env.mjs';
@@ -47,7 +48,8 @@ let server = null;
 let win = null;
 let quitting = false;
 let updater = null;
-const launch = { port: 0, token: randomBytes(32).toString('hex') };
+let launch = null;
+let accounts = null;
 
 // ---- quitting while agents work (quit-guard.mjs) -------------------------------------------
 // Every way the app ends asks the guard first: before-quit (Quit, its shortcut, the Dock, the
@@ -58,7 +60,7 @@ let quitApproved = false;
 const platform = shellPlatform();
 const quitGuard = createQuitGuard({
   platform,
-  ask: () => (server ? askServer({ port: launch.port, token: launch.token }) : Promise.resolve(null)),
+  ask: () => accounts?.quitCheck() ?? Promise.resolve(null),
   show: showQuitDialog,
 });
 
@@ -98,7 +100,7 @@ async function endApp(purpose) {
   quitting = true;
   hideWindows();
   try {
-    await server?.stop();
+    await accounts?.stop();
   } finally {
     app.exit(0);
   }
@@ -113,7 +115,8 @@ async function endApp(purpose) {
 //   - it only ever loads http and https, and never Kestrel's own server or the app's own origin,
 //     so a page (or an agent driving it) cannot reach the loopback API or load the UI with its token;
 //   - it cannot open windows: a popup or target=_blank link loads in the same pane instead.
-const BROWSER_PARTITION = 'persist:kestrel-browser'; // same name as server/src/shared/browser.ts
+const BROWSER_PARTITION = 'persist:kestrel-browser';
+const browserPartition = () => launch?.accountStore ? `${BROWSER_PARTITION}-${launch.accountStore}` : BROWSER_PARTITION; // same name as server/src/shared/browser.ts
 const SCREENSHOT_MAX_WIDTH = 1600;
 /** Webviews attached to the app window, by their webContents id: the only ones the UI may capture. */
 const browserGuests = new Set();
@@ -141,12 +144,12 @@ function browserUrlAllowed(raw) {
   if (url.origin === origin) return false;
   const port = portOf(url);
   if (isLoopbackHost(url.hostname) && devUiPort !== null && port === devUiPort) return false;
-  return !(isLoopbackHost(url.hostname) && port === launch.port);
+  return !(isLoopbackHost(url.hostname) && accounts?.ownsPort(port));
 }
 
 /** Requests from the browser pane's session (any resource, not only pages) to Kestrel itself are cancelled. */
 function guardBrowserSession() {
-  const ses = session.fromPartition(BROWSER_PARTITION);
+  const ses = session.fromPartition(browserPartition());
   ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (details, callback) => {
     const asHttp = details.url.replace(/^ws/, 'http');
     callback({ cancel: !browserUrlAllowed(asHttp) });
@@ -180,8 +183,8 @@ function guardWebviews(host) {
     webPreferences.sandbox = true;
     webPreferences.webSecurity = true;
     webPreferences.allowRunningInsecureContent = false;
-    webPreferences.partition = BROWSER_PARTITION;
-    params.partition = BROWSER_PARTITION;
+    webPreferences.partition = browserPartition();
+    params.partition = browserPartition();
     if (!browserUrlAllowed(params.src ?? '')) event.preventDefault();
   });
   host.on('did-attach-webview', (_event, guest) => {
@@ -393,7 +396,7 @@ function createWindow() {
     win.on('session-end', () => {
       if (quitting) return;
       quitting = true;
-      void server?.stop();
+      void accounts?.stop();
     });
   }
   win.on('closed', () => (win = null));
@@ -416,13 +419,13 @@ async function capture(path) {
 async function restartForUpdate(automatic = false) {
   if (quitting) return false;
   if (automatic) {
-    if (!server || !(await askUpdateRestart({ port: launch.port, token: launch.token }))) return false;
+    if (!server || !(await accounts.canRestart())) return false;
   } else if (!quitApproved && !(await quitGuard.confirm('update'))) return false;
   if (quitting) return false;
   quitApproved = true;
   quitting = true;
   hideWindows();
-  await server?.stop();
+  await accounts?.stop();
   return true;
 }
 
@@ -435,7 +438,6 @@ function hideWindows() {
 }
 
 async function boot() {
-  launch.port = await freePort();
   // An app opened from Finder has a minimal PATH; the server and everything it starts get the
   // user's login-shell environment instead (shell-env.mjs). A checkout already has it.
   const shellEnv = isPackaged ? await resolveShellEnv() : { env: process.env, source: 'inherited' };
@@ -444,12 +446,54 @@ async function boot() {
   // folder for Kestrel (server-log.mjs says where that is on each platform).
   const writeLog = isPackaged ? openServerLog(app.getPath('logs')) : undefined;
   writeLog?.(`[kestrel] environment: ${shellEnv.source}\n`);
-  server = await startServer({ port: launch.port, token: launch.token, origin, dataDir: process.env.KESTREL_DATA_DIR, baseEnv: shellEnv.env, writeLog, vaultKey: vaultKey() });
-  // If the server dies while the app is open there is nothing useful left to show.
-  void server.exited.then(async (code) => {
-    if (quitting) return;
-    await showShellMessage({ message: 'Kestrel’s server stopped', detail: `The server exited unexpectedly (code ${code}). Kestrel will quit.`, buttons: ['Close'] });
-    app.exit(1);
+  const key = vaultKey();
+  const root = resolve(process.env.KESTREL_DATA_DIR || join(homedir(), isPackaged ? '.kestrel' : '.kestrel-dev'));
+  accounts = accountServers({
+    root, freePort,
+    start: async (options) => {
+      const accountLog = isPackaged && options.accountStore ? openServerLog(join(options.dataDir, 'logs')) : writeLog;
+      const child = await startServer({ ...options, origin, baseEnv: shellEnv.env, writeLog: accountLog, vaultKey: key });
+      void child.exited.then(async (code) => {
+        if (quitting || server !== child) return;
+        await showShellMessage({ message: 'Kestrel’s server stopped', detail: `The server exited unexpectedly (code ${code}). Kestrel will quit.`, buttons: ['Close'] });
+        quitApproved = true;
+        await endApp('quit');
+      });
+      return child;
+    },
+  });
+  const showAccount = ({ process, launch: selected }) => {
+    if (server === process || quitting) return;
+    server = process;
+    launch = selected;
+    guardBrowserSession();
+    if (win) {
+      const target = new URL(devUrl ?? `${APP_ORIGIN}/`);
+      target.searchParams.set('account', selected.accountStore);
+      target.hash = '/';
+      void win.loadURL(target.href);
+    }
+  };
+  showAccount(await accounts.start());
+  const fromWindow = (event) => win && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame;
+  ipcMain.handle('kestrel:accounts', async (event) => {
+    if (!fromWindow(event)) return { choices: [] };
+    const { selected, ...status } = await accounts.status();
+    if (selected) showAccount(selected);
+    return status;
+  });
+  ipcMain.handle('kestrel:cancel-account', (event) => fromWindow(event) ? accounts.cancel() : undefined);
+  ipcMain.handle('kestrel:select-account', async (event, id) => {
+    if (fromWindow(event) && typeof id === 'string') showAccount(await accounts.select(id));
+  });
+  ipcMain.handle('kestrel:add-account', async (event, email) => {
+    if (!fromWindow(event) || quitting) return;
+    const { url } = await accounts.add(typeof email === 'string' ? email : undefined);
+    const signIn = new URL(url);
+    if (signIn.protocol !== 'https:' && !(signIn.protocol === 'http:' && isLoopbackHost(signIn.hostname))) {
+      throw new Error('Kestrel received an invalid sign-in address.');
+    }
+    await shell.openExternal(url);
   });
   ipcMain.on('kestrel:launch', (event) => {
     // Only our own window gets the token.
@@ -483,21 +527,17 @@ async function boot() {
   ipcMain.handle('kestrel:update-state', (event) => (win && event.sender === win.webContents ? updater.state() : null));
   ipcMain.handle('kestrel:update-restart', (event) => (win && event.sender === win.webContents ? updater.restart() : false));
   // Every folder chooser in the app comes through here; it reopens where the last pick was made.
-  const pickFolder = createFolderChooser({
-    file: join(app.getPath('userData'), 'folder-chooser.json'),
+  const chooserOptions = () => ({
+    file: join(launch?.accountStore ? accounts.current.dataDir : app.getPath('userData'), 'folder-chooser.json'),
     showOpenDialog: (options) => dialog.showOpenDialog(win, options),
   });
   ipcMain.handle('kestrel:pick-folder', (event) => {
     if (!win || event.sender !== win.webContents) return null;
-    return pickFolder({ title: 'Choose a folder' });
-  });
-  const pickExport = createExportChooser({
-    file: join(app.getPath('userData'), 'folder-chooser.json'),
-    showOpenDialog: (options) => dialog.showOpenDialog(win, options),
+    return createFolderChooser(chooserOptions())({ title: 'Choose a folder' });
   });
   ipcMain.handle('kestrel:pick-export', (event) => {
     if (!win || event.sender !== win.webContents) return [];
-    return pickExport();
+    return createExportChooser(chooserOptions())();
   });
   ipcMain.handle('kestrel:take-open-folders', (event) => (win && event.sender === win.webContents ? openedFolders.take() : []));
   ipcMain.handle('kestrel:capture-browser', (event, id) => {
@@ -511,7 +551,6 @@ async function boot() {
     shell.showItemInFolder(path);
   });
   if (!devUrl) serveBuiltUi();
-  guardBrowserSession();
   const menuOptions = { about: () => void showShellMessage({ message: app.name, detail: `Version ${app.getVersion()} · ${updater.channel().beta ? "Beta" : "Stable"} channel`, buttons: ["Close"] }), devTools: Boolean(devUrl) || process.env.KESTREL_APP_DEVTOOLS === '1', checkForUpdates: () => void updater.checkNow() };
   Menu.setApplicationMenu(buildMenu(sendCommand, menuOptions));
   // The user's own keys for Kestrel's commands: the menu is built again with them (ui/src/shortcuts.ts).
@@ -557,6 +596,8 @@ async function boot() {
 
 app.whenReady().then(() => boot().catch(async (error) => {
   await showShellMessage({ message: 'Kestrel could not start', detail: String(error?.message ?? error), buttons: ['Close'] });
+  // Servers already started are stopped as a quit stops them, so none is left running with no window.
+  await accounts?.stop().catch(() => undefined);
   app.exit(1);
 }));
 

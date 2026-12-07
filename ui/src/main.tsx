@@ -6,6 +6,7 @@ import './styles/appearance.css';
 import './styles/prototype.css';
 import './styles/tokens.css';
 import './styles/app.css';
+import './styles/working-trace.css';
 import './styles/step-notes.css';
 import './styles/terminal-tabs.css';
 import './styles/browser-pane.css';

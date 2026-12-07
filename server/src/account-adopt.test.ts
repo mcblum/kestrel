@@ -4,11 +4,12 @@ import type { Project } from './model.ts';
 
 const away = (name: string, repos: string[]): Project => ({ id: `account|${repos[0] ?? name}`, name, folders: [], defaultFolderId: null, away: true, elsewhere: { machines: [{ id: 'm1', name: 'Laptop' }], repos, folders: [{ name, isGit: true, path: `~/Code/${name}` }] } }) as Project;
 
-function world(projects: Project[], onDisk: string[]) {
+function world(projects: Project[], onDisk: string[], allowed?: () => boolean) {
   const settings = new Map<string, string>();
   const created: string[] = [];
   let finds = 0;
   const deps: AdoptDeps = {
+    allowed,
     view: async () => ({ projects }),
     find: async (p) => {
       finds++;
@@ -63,4 +64,16 @@ test('on a worker node, where not having a project is normal, it says one line w
   const quiet = new AdoptHere({ view: async () => ({ projects: w.projects }), find: async () => null, create: async () => undefined, settings: { getSetting: async (k) => w.settings.get(k) ?? null, putSetting: async (k, v) => void w.settings.set(k, v) }, report: async () => 'wanted ~/Code/docs', log: (t) => logged.push(t), quiet: true });
   await quiet.check();
   expect(logged).toEqual(['2 projects of the account are not on this computer; each is cloned when a session starts in it']);
+});
+
+test('project setup controls local disk lookups without changing the account project list', async () => {
+  let allowed = false;
+  const project = away('core', ['git.example.com/team/core']);
+  const w = world([project], ['core'], () => allowed);
+  expect(await w.adopt.check()).toEqual([]);
+  expect(w.finds()).toBe(0);
+  expect(w.projects).toEqual([project]);
+  allowed = true;
+  expect(await w.adopt.check()).toEqual(['core']);
+  expect(w.finds()).toBe(1);
 });

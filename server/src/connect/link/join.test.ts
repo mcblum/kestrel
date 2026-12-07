@@ -12,6 +12,7 @@ import { memoryPersistence } from '../../persistence/memory.ts';
 import { SessionRuntime } from '../../runtime.ts';
 import { memorySettings } from '../../suggestions/prefs.ts';
 import { FakeAgents, type Quiescent, until, whenQuiet } from '../../test-agent.ts';
+import { ServiceRefusal } from './service.ts';
 import { Workspace } from '../../workspace.ts';
 import { ConnectDispatcher } from '../dispatcher.ts';
 import { newIdentity, newJoinNonce, publicIdentity, signJoinWelcome, type Identity } from '../keys.ts';
@@ -27,9 +28,23 @@ import { PhoneChannel, type KnownDesk } from './phone.ts';
 import { memoryVault } from './vault.ts';
 import { pushSource } from './push.ts';
 import { heldSource } from './held.ts';
+import { seenSource } from './seen-sync.ts';
+import { arrangementSource } from './arrangement-sync.ts';
+import { followupsSource } from './followups-sync.ts';
+import { offersSource, offersWatch } from '../../remote-starts/offers.ts';
+import { offersLabel } from '../../shared/machine-offers.ts';
+import { arrangementLabel } from '../../shared/arrangement.ts';
+import { seenLabel } from '../../shared/account-seen.ts';
+import { FollowupsService } from '../../followups/service.ts';
+import { headLabel } from '../../shared/machines.ts';
+import { followupsLabel } from '../../shared/account-followups.ts';
 import { memoryQueueStore } from './held-queue.ts';
-import { sealRecord, tagOf } from '../account-key.ts';
-import { setupLabel, SETUP_RECORD_VERSION, type SetupRecord } from '../../shared/setup-record.ts';
+import { openRecord, sealRecord, tagOf } from '../account-key.ts';
+import { modelsOf, setupLabel, SETUP_RECORD_VERSION, type SetupRecord } from '../../shared/setup-record.ts';
+import { defaultComputer, projectOn } from '../../shared/start-computer.ts';
+import { NOBODY } from '../../shared/who-does-what.ts';
+import { createKestrelServer } from '../../http.ts';
+import type { AddressInfo } from 'node:net';
 import { createProject } from '../../project-store.ts';
 import { keptOffWith, type ConnectJoinRequest } from '../../shared/connect.ts';
 
@@ -82,13 +97,15 @@ function agents(fake: FakeAgents): Record<'claude' | 'codex' | 'opencode', Agent
   return { claude: fake.adapter(), codex: { ...fake.adapter(), agent: 'codex' }, opencode: { ...fake.adapter(), agent: 'opencode' } } as Record<'claude' | 'codex' | 'opencode', AgentAdapter>;
 }
 
-async function newDesk(service: FakeService, wires: Relay, name = 'Desk', setup?: ConnectDeps['setup']) {
+async function newDesk(service: FakeService, wires: Relay, name = 'Desk', setup?: ConnectDeps['setup'], account?: { subject: string; setupRequired?: boolean }) {
   const workspace = new Workspace(memoryPersistence());
   const fake = new FakeAgents();
   const runtime = new SessionRuntime(workspace, agents(fake), realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-join-'))));
   const settings = memorySettings();
   await settings.putSetting(CONNECT_PREFS_KEY, JSON.stringify({ enabled: true }));
-  const vault = memoryVault({ tokens: tokensFor(0, Date.now()), device: null });
+  const tokens = tokensFor(0, Date.now(), account?.subject, account ? `${account.subject}@example.test` : undefined);
+  if (account) tokens.accessToken = `access-${account.subject}`;
+  const vault = memoryVault({ tokens, device: null });
   const here = name === 'Desk' ? 'your Mac' : name;
   const desk = new KestrelConnect({
     background: workspace.background,
@@ -96,13 +113,28 @@ async function newDesk(service: FakeService, wires: Relay, name = 'Desk', setup?
     identity: new FakeIdentity(),
     service,
     settings,
+    remoteStarts: runtime.remoteStarts,
+    models: runtime.whoDoesWhat,
     computerName: name,
     listen: fakeListener().listen,
     here,
+    withdrawRetryMs: 20,
     dispatch: (deviceId, send) => new ConnectDispatcher({ workspace, runtime, deviceId, here, send, keptOff: () => [] }),
     held: { source: heldSource(workspace, runtime, connectLists(runtime.reviewPrefs, null, null)), queue: memoryQueueStore() },
     push: { source: pushSource(workspace, runtime, null, null) },
-    ...(setup ? { setup } : {}),
+    ...(setup ? { setup: { ...setup, inventory: async (...args) => {
+      const inventory = await setup.inventory(...args);
+      return account ? { ...inventory, models: modelsOf(await runtime.whoDoesWhat.current()) } : inventory;
+    } } } : {}),
+    ...(account ? {
+      setupRequired: account.setupRequired,
+      replica: workspace.account,
+      projects: workspace.accountProjects,
+      seen: seenSource(workspace),
+      arrangement: arrangementSource(workspace),
+      followups: followupsSource(workspace),
+      offers: { source: offersSource(runtime, workspace, here), store: workspace.accountOffers, watch: offersWatch(runtime, workspace) },
+    } : {}),
   });
   cleanup.push(() => desk.close());
   quiets.push(workspace, fake);
@@ -966,4 +998,153 @@ describe('waiting out the link coming up (quiesce)', () => {
     const tag = tagOf(desk.desk.keys.ready()!.idKey, setupLabel(desk.id()));
     expect(service.held.calls).toContain(`PUT /held/records/${encodeURIComponent(tag)}`);
   });
+});
+
+
+it('keeps two accounts apart while a new store joins and later reads its own account', async () => {
+  // Each lane models the service's isolated keyring, device IDs, records and relay for one account.
+  const work = new FakeService('access-work');
+  const home = new FakeService('access-home');
+  const workRelay = relay(work);
+  const homeRelay = relay(home);
+  const setup: ConnectDeps['setup'] = {
+    checks: { tool: () => true },
+    inventory: async (desk) => ({
+      v: SETUP_RECORD_VERSION, kind: 'setup', machine: { ...desk, platform: 'mac' },
+      readAt: 1, agents: [], hosts: [], git: { name: null, email: null, signs: false, format: null, signingKey: null },
+      ssh: { hosts: [], keyFiles: [] }, mcp: [], files: [], tools: [], projects: [], problems: [],
+    }),
+  };
+  const first = await newDesk(work, workRelay, 'Desk', setup, { subject: 'work' });
+  const project = await createProject(first.workspace, { name: 'Work project' });
+  const group = await first.workspace.addGroup('Work group');
+  const session = await first.runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Working across the switch' });
+  await first.workspace.tagSession(session.id, 'work-only');
+  await first.workspace.setPinned('session', session.id, true);
+  await first.workspace.seen.mark([session.id]);
+  await first.settings.putSetting('test-account-setting', 'work');
+  const workFollowups = new FollowupsService({ book: first.workspace.followups, workspace: first.workspace, runtime: first.runtime });
+  cleanup.push(() => workFollowups.close());
+  await workFollowups.saveManual(null, { title: 'Work checklist', items: [{ text: 'A work followup', checked: false }] });
+  await quiet(() => first.fake.turns.length === 1, 'the work turn starts');
+
+  const joinedHome = await newDesk(home, homeRelay, 'Other home computer', setup, { subject: 'home' });
+  const everyday = { id: 'everyday', name: 'Everyday', agent: 'claude', model: '', effort: '', fast: false } as const;
+  await joinedHome.runtime.whoDoesWhat.set({ ...NOBODY, presets: [everyday], instruction: 'Review changes with care.' });
+  await joinedHome.desk.setSetupPermissions({ syncSettings: true });
+  const homeProject = await createProject(joinedHome.workspace, { name: 'Home project' });
+  const homeSession = await joinedHome.runtime.start({ agent: 'claude', projectId: homeProject.id, prompt: 'Home turn' });
+  await quiet(() => joinedHome.fake.turns.length === 1, 'the home turn starts');
+  joinedHome.fake.turns[0]!.done();
+
+  const requestsBefore = home.seen.length;
+  const pending = await newDesk(home, homeRelay, 'Desk', setup, { subject: 'home', setupRequired: true });
+  const permissionRoute = (path: string, method: string, body: Record<string, boolean>) =>
+    connectRoute(['api', 'connect', path], method, async () => body, pending.desk);
+  expect(await permissionRoute('setup-finished', 'POST', { allowJobs: false })).toMatchObject({ status: 409 });
+  const pendingRequests = () => home.requests.filter(({ deviceId }) => deviceId === pending.id());
+  await quiet(() => joinedHome.desk.view().requests.length === 1, 'home desktop hears the join');
+  const request = joinedHome.desk.view().requests[0]!.id;
+  await joinedHome.desk.openRequest(request);
+  await quiet(() => pending.desk.view().joining?.state === 'code', 'the new store shows its code');
+  await joinedHome.desk.typeCode(request, codeOn(pending.desk.join));
+  await quiet(() => pending.desk.view().joining?.state === 'confirm', 'the new store can confirm');
+  await pending.desk.confirmJoin(secondOn(joinedHome.desk.view().requests, request));
+  await quiet(() => pending.desk.inAccount(), 'the new store is in its own account');
+  expect(home.seen.slice(requestsBefore).some((call) => call.startsWith('POST /join '))).toBe(true);
+  expect(pending.desk.mayAdoptProjects()).toBe(false);
+  expect(await pending.workspace.accountProjects.list()).toEqual([]);
+
+  const labels = [setupLabel, offersLabel, arrangementLabel, seenLabel, followupsLabel];
+  const tags = (desk: typeof first) => labels.map((label) => tagOf(desk.desk.keys.ready()!.idKey, label(desk.id())));
+  expect(tags(pending).some((id) => home.held.records.has(id))).toBe(false);
+  expect(tags(first).some((id) => home.held.records.has(id))).toBe(false);
+  expect(pendingRequests().map(({ path }) => path).filter((path) => !/^\/(?:keys(?:\/copy)?|join(?:\/.*)?|devices(?:\/.*)?)$/.test(path))).toEqual([]);
+
+  const off = { adoptProjects: false, syncSettings: false, allowJobs: false };
+  expect(await permissionRoute('setup-finished', 'POST', off)).toMatchObject({ status: 200, body: { setupPermissions: off } });
+  await quiet(async () => {
+    const view = await pending.workspace.view();
+    return view.projects.some(({ name, away }) => name === homeProject.name && away)
+      && view.sessions.some(({ id }) => id === homeSession.id);
+  }, 'the home project and session arrive without local project setup');
+  const state = await pending.workspace.state();
+  expect(state.projects).toEqual([]);
+  expect(state.groups.map(({ id }) => id)).not.toContain(group.id);
+  expect(state.sessions.map(({ id }) => id)).not.toContain(session.id);
+  expect(await pending.workspace.seen.view()).not.toHaveProperty(session.id);
+  expect(await pending.workspace.followups.book()).toEqual({});
+  expect(await pending.workspace.pinsState()).not.toEqual(await first.workspace.pinsState());
+  expect(await pending.settings.getSetting('test-account-setting')).toBeNull();
+  expect((await pending.workspace.accountProjects.list()).some((row) => row.project.id === project.id)).toBe(false);
+  expect(pending.desk.mayAdoptProjects()).toBe(false);
+  expect(tags(first).some((id) => home.held.records.has(id))).toBe(false);
+  expect(first.socket.closedWith).toBeNull();
+  first.fake.turns[0]!.done();
+  await quiet(async () => (await first.workspace.state()).sessions.some((row) => row.id === session.id && row.state === 'done'), 'the work turn finishes');
+  const workHead = tagOf(first.desk.keys.ready()!.idKey, headLabel(session.id));
+  const homeHead = tagOf(pending.desk.keys.ready()!.idKey, headLabel(homeSession.id));
+  await quiet(() => work.held.records.has(workHead) && home.held.records.has(homeHead), 'both accounts publish their own session heads');
+  await expect(home.call('access-work', pending.id(), 'GET', '/held/changes')).rejects.toMatchObject({ status: 401 });
+  expect(home.held.records.has(workHead)).toBe(false);
+  expect(work.held.records.has(homeHead)).toBe(false);
+
+  const [setupTag, offerTag] = tags(pending);
+  await pending.runtime.whoDoesWhat.set({ ...NOBODY, presets: [{ ...everyday, id: 'local', name: 'Local' }] });
+  expect(home.held.records.has(setupTag!)).toBe(false);
+  expect((await pending.runtime.whoDoesWhat.current()).instruction).toBe('');
+  await expect(pending.desk.setupList()).rejects.toThrow('Configuration sync is off');
+  await quiet(() => home.held.records.has(offerTag!), 'the first offers arrive');
+  const offer = home.held.records.get(offerTag!)!;
+  const key = pending.desk.keys.ready()!;
+  expect(openRecord(key.adk, offer.body!, 'record', offerTag!, offer.generation)).toMatchObject({ offers: { allowed: false, presets: [] } });
+
+  const away = (await pending.workspace.view()).projects.find(({ name }) => name === homeProject.name)!;
+  expect(projectOn(away, null)).toBeUndefined();
+  const machine = defaultComputer(away);
+  expect(machine).toBe(joinedHome.id());
+  const policy = { token: 'test-token', allowedOrigins: [], port: 0 };
+  const app = createKestrelServer(pending.workspace, policy, pending.runtime, { connect: pending.desk });
+  await app.listen();
+  cleanup.unshift(() => app.close());
+  policy.port = (app.server.address() as AddressInfo).port;
+  const started = await fetch(`http://127.0.0.1:${policy.port}/api/sessions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${policy.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ machine, projectId: away.id, agent: 'claude', prompt: 'Run on the other home computer', permission: 'ask' }),
+  });
+  expect(started.status).toBe(201);
+  const sessionId = (await started.json()).id;
+  expect((await joinedHome.workspace.state()).sessions.some(({ id, startedIn }) => id === sessionId && startedIn === homeProject.id)).toBe(true);
+  expect((await pending.workspace.state()).sessions.some(({ id }) => id === sessionId)).toBe(false);
+
+  const on = { adoptProjects: true, syncSettings: true, allowJobs: true };
+  expect(await permissionRoute('setup-permissions', 'PATCH', on)).toMatchObject({ status: 200, body: { setupPermissions: on } });
+  expect(pending.desk.mayAdoptProjects()).toBe(true);
+  expect((await pending.runtime.remoteStarts.prefs()).allowed).toBe(true);
+  await quiet(async () => home.held.records.has(setupTag!) && (await pending.runtime.whoDoesWhat.current()).instruction === 'Review changes with care.', 'configuration is published and merged after enabling sync');
+  await quiet(async () => (await joinedHome.runtime.whoDoesWhat.current()).presets.some(({ name }) => name === 'Local'), 'new presets can flow back to the other opted-in computer');
+  expect(await permissionRoute('setup-permissions', 'PATCH', off)).toMatchObject({ status: 200, body: { setupPermissions: off } });
+  expect(pending.desk.mayAdoptProjects()).toBe(false);
+  expect((await pending.runtime.remoteStarts.prefs()).allowed).toBe(false);
+  await quiet(() => !home.held.records.has(setupTag!), 'turning off sync withdraws the published setup inventory');
+
+  // A withdrawal that fails once is made again by itself, with the link up throughout: nothing else would ask.
+  expect(await permissionRoute('setup-permissions', 'PATCH', on)).toMatchObject({ status: 200 });
+  await quiet(() => home.held.records.has(setupTag!), 'configuration is published again');
+  const socket = home.sockets.at(-1)!;
+  const call = home.held.call.bind(home.held);
+  let refused = 0;
+  home.held.call = async (deviceId, method, path, body) => {
+    if (method === 'DELETE' && refused === 0) {
+      refused += 1;
+      throw new ServiceRefusal(503, 'unavailable', 'The service is busy.');
+    }
+    return call(deviceId, method, path, body);
+  };
+  expect(await permissionRoute('setup-permissions', 'PATCH', off)).toMatchObject({ status: 200 });
+  await quiet(() => refused === 1 && home.held.records.has(setupTag!), 'the first withdrawal failed and left the record published');
+  await until(() => !home.held.records.has(setupTag!), 'the withdrawal is made again by itself');
+  expect(socket.closedWith).toBeNull();
+  expect(home.sockets.at(-1)).toBe(socket);
 });

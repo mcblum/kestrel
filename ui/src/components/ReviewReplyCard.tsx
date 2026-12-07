@@ -1,3 +1,4 @@
+import { accountStorageKey } from '../account-storage.ts';
 // A finished review of somebody else's pull request, handed over by the agent with `post_review`
 // (server: shared/review-reply.ts, review-requests/reply.ts). Until it is posted the verdict and
 // the summary and each finding can be changed here, and a finding dismissed (FindingCard.tsx, the one
@@ -111,7 +112,7 @@ function findingChanged(finding: Finding, original?: Finding): boolean {
 }
 
 export const ReviewReplyCard = memo(function ReviewReplyCard({ review, sessionId, cardId, minimize, exit, resize, expanded }: Props & { minimize?: () => void; exit?: () => void; resize?: () => void; expanded?: boolean }) {
-  const draftKey = 'kestrel.reply-draft.' + JSON.stringify([sessionId, cardId]);
+  const draftKey = accountStorageKey('kestrel.reply-draft.' + JSON.stringify([sessionId, cardId]));
   const [draft, setDraft] = useState<ReplyDraft>(() => {
     const initial = { verdict: review.verdict, summary: review.summary, findings: review.findings ?? [], bare: null, picked: false };
     try {

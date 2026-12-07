@@ -155,6 +155,9 @@ export interface ConnectAccountChoice {
 }
 
 export interface ConnectView {
+  setupFinished?: boolean;
+  accountSetupRequired?: boolean;
+  setupPermissions?: SetupPermissions;
   accounts?: ConnectAccountChoice[];
   accountRevision?: number;
   accountSwitching?: boolean;
@@ -220,4 +223,11 @@ export function deviceNameOf(text: string): string | null {
   if (!name) return null;
   if ([...name].length > DEVICE_NAME_MAX) throw new Error(`A device name is at most ${DEVICE_NAME_MAX} characters.`);
   return name;
+}
+
+/** Choices for the active account on this computer. */
+export interface SetupPermissions {
+  syncSettings: boolean;
+  allowJobs: boolean;
+  adoptProjects: boolean;
 }

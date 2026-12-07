@@ -106,6 +106,7 @@ interface StartAnswer {
 export interface DeskOps {
   /** What the keyring this computer accepted says a device is; null when it is not in it. */
   kindOf(device: string): DeviceKind | null;
+  sharePresets?(): boolean;
   values?: Pick<ValueRequests, 'ask' | 'withdraw' | 'dropDevice' | 'close'> | null;
 }
 
@@ -768,7 +769,8 @@ export class ConnectDispatcher {
   private async startChoices() {
     const { projects } = await this.deps.workspace.state();
     const off = this.deps.projectKeptOff ? projects.filter((p) => this.deps.projectKeptOff!(p.id)).map((p) => p.id) : this.deps.keptOff();
-    return offersNow(offersSource(this.deps.runtime, this.deps.workspace, this.deps.here, undefined, undefined, this.deps.kind ?? 'app', this.deps.version), off);
+    const offers = await offersNow(offersSource(this.deps.runtime, this.deps.workspace, this.deps.here, undefined, undefined, this.deps.kind ?? 'app', this.deps.version), off);
+    return this.deps.desk?.sharePresets?.() === false ? { ...offers, presets: [] } : offers;
   }
 
   /**

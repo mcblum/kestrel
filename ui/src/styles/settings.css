@@ -252,7 +252,7 @@
 .kestrel .node-defaults legend { margin-bottom: 3px; padding: 0; font-size: 12px; font-weight: 500; }
 .kestrel .node-sessions > li { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .kestrel .node-session-detail { min-width: 0; }
-.kestrel .connect-join { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-paper); }
+.kestrel .connect-join { --card-radius: 8px; position: relative; display: grid; gap: 6px; padding: 12px; border: 1px solid var(--s-line); border-radius: var(--card-radius); background: var(--s-paper); }
 .kestrel .connect-join p { margin: 0; }
 .kestrel .connect-join-title { font-size: 13px; font-weight: 600; }
 .kestrel .connect-join-code { font-family: var(--mono); font-size: 28px; letter-spacing: 0.12em; user-select: all; }

@@ -120,10 +120,18 @@ export class FakeService implements ConnectService {
   rejected = new Set<string>();
   /** Every HTTP call, with the token it carried: `METHOD path token`. */
   seen: string[] = [];
+  requests: { deviceId: string; method: ServiceMethod; path: string }[] = [];
+
+  /** Set an accepted token to model one isolated account on a service shared by multiple accounts. */
+  constructor(private readonly acceptedToken?: string) {}
+
+  private checkAccess(token: string): void {
+    if ((this.acceptedToken && token !== this.acceptedToken) || this.rejected.has(token)) throw new ServiceRefusal(401, 'sign-in', 'Your sign-in has expired. Sign in again.');
+  }
 
   private check(token: string, what: string): void {
     this.seen.push(`${what} ${token}`);
-    if (this.rejected.has(token)) throw new ServiceRefusal(401, 'sign-in', 'Your sign-in has expired. Sign in again.');
+    this.checkAccess(token);
   }
 
   async config(): Promise<ServiceConfig> {
@@ -141,6 +149,7 @@ export class FakeService implements ConnectService {
 
   async call(token: string, deviceId: string, method: ServiceMethod, path: string, body?: unknown): Promise<unknown> {
     this.check(token, `${method} ${path}`);
+    this.requests.push({ deviceId, method, path });
     const answer = await this.held.call(deviceId, method, path, body);
     this.tell();
     return answer;
@@ -163,6 +172,7 @@ export class FakeService implements ConnectService {
   }
 
   openRelay(token: string, deviceId: string, events: RelayEvents): RelaySocket {
+    if (this.acceptedToken) this.checkAccess(token);
     const socket: FakeSocket = {
       token,
       deviceId,

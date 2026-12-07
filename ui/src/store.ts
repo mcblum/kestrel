@@ -1,3 +1,4 @@
+import { accountStorageKey } from './account-storage.ts';
 import { askDialog } from './components/askDialog.ts';
 import { buildTree, foldIdOf } from '@kestrel/server/tree';
 // Client state. One store (Zustand), read through selectors so a component re-renders only when the
@@ -50,7 +51,11 @@ declare global {
     __KESTREL__?: { port: number; token: string } | null;
     /** Set by the Electron preload script; absent in a plain browser. */
     kestrelShell?: {
-      launch: { port: number; token: string };
+      launch: { port: number; token: string; accountStore?: string };
+      accounts?(): Promise<DesktopAccounts>;
+      cancelAccount?(): Promise<void>;
+      selectAccount?(id: string): Promise<void>;
+      addAccount?(email?: string): Promise<void>;
       /** The operating system, e.g. `darwin`. */
       platform?: string;
       pickFolder(): Promise<string | null>;
@@ -105,6 +110,12 @@ export type Connection = 'connecting' | 'live' | 'offline' | 'no-server';
 /** What is held for a watched session: every field of a patch, except the one-off removals already applied. */
 /** What the live channel said of a session. Settings stay absent until its computer says them, so another computer's session never shows a placeholder model or mode as its own. */
 export type LiveState = Required<Omit<LivePatch, 'removedMessages' | 'replacedBy' | 'settings' | 'unreached'>> & Pick<LivePatch, 'replacedBy' | 'settings' | 'unreached'>;
+
+interface DesktopAccounts {
+  choices: NonNullable<ConnectView['accounts']>;
+  signIn?: ConnectView['accountSignIn'];
+  error?: string;
+}
 
 export interface AppState {
   connection: Connection;
@@ -164,6 +175,7 @@ export interface AppState {
   signIn: Readonly<Partial<Record<Agent, SignInProgress>>>;
   /** Kestrel Connect's sign-in, switch and link, as the server pushes it (connectStore.ts owns the writes); null until the first push. */
   connect: ConnectView | null;
+  desktopAccounts?: DesktopAccounts;
   /** Set up this computer's runs, as the server pushes them (setupSteps.ts owns the writes). */
   setupRuns: SetupRuns;
   /** The imports kept by the server, newest first, as it pushes them (`import-runs`; importRuns.ts owns the writes). */
@@ -255,7 +267,7 @@ function set(patch: Partial<AppState>) {
 }
 
 /** For the modules that own a slice's writes: the tabs (tabsStore.ts), the simulator (simulatorStore.ts) and agent sign-ins (signIn.ts). */
-export function setApp(patch: Pick<Partial<AppState>, 'tabs' | 'simulator' | 'signIn' | 'connect' | 'setupRuns' | 'importRuns' | 'importStarting' | 'setupValueRequests' | 'updateChannel' | 'workflowSidebar' | 'workflowPinned' | 'workflowChosen'>) {
+export function setApp(patch: Pick<Partial<AppState>, 'tabs' | 'simulator' | 'signIn' | 'connect' | 'desktopAccounts' | 'setupRuns' | 'importRuns' | 'importStarting' | 'setupValueRequests' | 'updateChannel' | 'workflowSidebar' | 'workflowPinned' | 'workflowChosen'>) {
   set(patch);
 }
 
@@ -1347,7 +1359,7 @@ export const actions = {
 
 // ---- drafts: kept per session, on this machine ------------------------------------
 
-const DRAFT_PREFIX = 'kestrel.draft.';
+const DRAFT_PREFIX = accountStorageKey('kestrel.draft.');
 const draftListeners = new Map<string, Set<(text: string) => void>>();
 export const drafts = {
   subscribe(id: string, listener: (text: string) => void): () => void {

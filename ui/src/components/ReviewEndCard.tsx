@@ -1,3 +1,4 @@
+import { accountStorageKey } from '../account-storage.ts';
 import { memo, useMemo, useState } from 'react';
 import { ChevronUp, Eye } from 'lucide-react';
 import type { ChatMessage } from '@kestrel/server/model';
@@ -49,7 +50,7 @@ export const ReviewEndDock = memo(function ReviewEndDock({ sessionId, messages }
   if (!shown && (!cardId || putAway.has(optionalReviewMark(sessionId, cardId)) || !round?.final ||
     !round.findings.some((f) => !f.dismissed && !f.fixAsked))) return null;
   const mark = shown ? reviewEndMark(shown.id, shown.end) : cardId;
-  const storageKey = 'kestrel.minimized-review.' + JSON.stringify([sessionId, mark]);
+  const storageKey = accountStorageKey('kestrel.minimized-review.' + JSON.stringify([sessionId, mark]));
   return <Dock key={storageKey} optional={!shown} storageKey={storageKey} sessionId={sessionId} cardId={cardId} round={round} problem={shown?.end.problem} />;
 });
 

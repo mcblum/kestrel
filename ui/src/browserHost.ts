@@ -112,7 +112,8 @@ export class WebviewHost implements PaneDriver {
   private create(url: string): WebviewElement {
     const view = document.createElement('webview') as WebviewElement;
     // The browser's own cookies and storage. The shell forces this too.
-    view.setAttribute('partition', BROWSER_PARTITION);
+    const account = window.kestrelShell?.launch?.accountStore;
+    view.setAttribute('partition', account ? `${BROWSER_PARTITION}-${account}` : BROWSER_PARTITION);
     // Lets the page ask for popups at all, so the shell can load them here instead (it never opens a window).
     view.setAttribute('allowpopups', 'true');
     view.setAttribute('src', url);

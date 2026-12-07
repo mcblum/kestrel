@@ -1,3 +1,4 @@
+import { accountStorageKey } from '../account-storage.ts';
 import { localOpener, openSession, openView, opener } from '../route.ts';
 import { destinationOf } from '../splitNavigation.ts';
 // Reviews assigned to the user. Active review sessions are grouped above the queue. The toolbar
@@ -103,7 +104,7 @@ function Empty({ dismissed, off }: { dismissed: boolean; off: boolean }) {
 }
 
 /** The order the page was last left in: a convenience of this browser, not server data. */
-const SORT_KEY = 'kestrel.code-reviews.sort';
+const SORT_KEY = accountStorageKey('kestrel.code-reviews.sort');
 
 function storedSort(): ReviewSort {
   try {

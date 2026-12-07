@@ -177,7 +177,7 @@ export function SessionCanvas({ sessions, workspace, needs }: {
           {marks.length > CANVAS_REQUEST_MARKS && <span className="canvas-requests-more" title={marks.slice(CANVAS_REQUEST_MARKS).map(mark => mark.label).join('\n')}>+{marks.length - CANVAS_REQUEST_MARKS}</span>}
         </span>}
         </span>
-        {running && <span className="canvas-working-border" aria-hidden />}
+        {running && <span className="working-trace" aria-hidden />}
       </button>
       {node.children.length > 0 && <ul>{node.children.map(child => branch(child))}</ul>}
     </li>;

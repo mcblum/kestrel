@@ -9,10 +9,11 @@
 import { createHash } from 'node:crypto';
 import { Refused } from '../../refused.ts';
 import { asSetupRecord, setupLabel, type SetupRecord } from '../../shared/setup-record.ts';
-import { asSetupFileRecord, FILE_RECORD_MAX_BYTES, setupFilesLabel, type SetupFileRecord } from '../../shared/setup-files.ts';
+import { asSetupFileRecord, fileLineOf, FILE_RECORD_MAX_BYTES, setupFilesLabel, type SetupFileRecord } from '../../shared/setup-files.ts';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { AccountDevice, HeldApi } from './held-api.ts';
+import { ServiceRefusal } from './service.ts';
 import { isComputerKind } from '../../shared/connect.ts';
 
 export interface SetupRecordsDeps {
@@ -26,6 +27,13 @@ export interface SetupRecordsDeps {
   inventory(desk: { id: string; name: string }): Promise<SetupRecord>;
   /** The file records of the read `inventory` just made (18.3); none when this copy does not carry files. */
   fileRecords?(): readonly SetupFileRecord[];
+  /** Use the change feed to tell other opted-in computers of updated model presets and roles. */
+  notify?(): boolean;
+  /**
+   * The lines whose file records this computer has published, kept across restarts so every one can be withdrawn
+   * later, whatever this computer and the service still say of them. Line names only; nothing of a file's content.
+   */
+  published?: { read(): Promise<readonly string[]>; write(lines: readonly string[]): Promise<void> };
 }
 
 const NOT_READY = 'Set up this computer needs Kestrel Connect on, signed in, connected, and this computer let into your account.';
@@ -63,7 +71,19 @@ export class SetupRecords {
     const hash = `${key.generation}|${hashOf(record)}`;
     if (hash === this.lastHash) return record;
     const id = tagOf(key.idKey, setupLabel(desk.id));
-    await api.putRecord(id, { generation: key.generation, session: null, project: null, body: sealRecord(key.adk, 'record', id, key.generation, record) });
+    this.ready();
+    const put = { generation: key.generation, session: null, project: null, body: sealRecord(key.adk, 'record', id, key.generation, record) };
+    if (this.deps.notify?.()) {
+      try {
+        await api.putRecord(id, { ...put, list: tagOf(key.idKey, 'setup') });
+      } catch (error) {
+        if (!(error instanceof ServiceRefusal && (error.status === 400 || error.status === 404))) throw error;
+        this.ready();
+        await api.putRecord(id, put);
+      }
+    } else {
+      await api.putRecord(id, put);
+    }
     this.lastHash = hash;
     await this.writeFiles(api, key, desk.id);
     return record;
@@ -80,9 +100,19 @@ export class SetupRecords {
         continue;
       }
       const id = tagOf(key.idKey, setupFilesLabel(deskId, files.line));
+      this.ready();
+      // Noted before it is sent: a line noted and never sent only costs a delete of nothing later.
+      await this.notePublished(files.line);
       await api.putRecord(id, { generation: key.generation, session: null, project: null, body: sealRecord(key.adk, 'record', id, key.generation, files) });
       this.fileHashes.set(files.line, hash);
     }
+  }
+
+  private async notePublished(line: string): Promise<void> {
+    const store = this.deps.published;
+    if (!store) return;
+    const known = await store.read();
+    if (!known.includes(line)) await store.write([...known, line]);
   }
 
   /** A line's files as the computers named hold them, the most recently read first; null when none does. */
@@ -154,9 +184,49 @@ export class SetupRecords {
     return this.lastHash === null ? this.refresh() : null;
   }
 
+  /** Removes the published inventory after any write already in progress settles. */
+  async withdraw(key: ReadyKey): Promise<void> {
+    await this.writing?.catch(() => undefined);
+    const api = this.deps.api();
+    const desk = this.deps.desk();
+    if (!api || !desk) throw new Refused(NOT_READY);
+    // Every record this computer may have published: its own record, and a file record for each line it noted as
+    // published (kept across restarts), each line its own record lists, each line this run wrote and each line this
+    // computer has now. The memory of this run alone is empty after a restart, and the note does not know what a
+    // version from before it wrote, which the other three cover.
+    const mainId = tagOf(key.idKey, setupLabel(desk.id));
+    const lines = new Set([...this.fileHashes.keys(), ...((await this.deps.published?.read()) ?? [])]);
+    // Nothing is deleted until every source has been read: a read that fails (the note, the service, this computer)
+    // ends the withdrawal as it stands, with its own record still there to say what exists, and it is tried again.
+    // A source that could not be read is never taken for one that names nothing.
+    for (const held of await api.readRecords([mainId])) {
+      let record: SetupRecord | null;
+      try {
+        record = asSetupRecord(openRecord(this.deps.keyFor(held.generation), held.body ?? '', 'record', held.id, held.generation));
+      } catch {
+        // Sealed under a key this computer cannot open, so it can never be read: the other sources still count.
+        continue;
+      }
+      for (const file of record?.files ?? []) lines.add(fileLineOf(file));
+    }
+    await this.deps.inventory(desk);
+    for (const files of this.deps.fileRecords?.() ?? []) lines.add(files.line);
+    // Its own record goes last: while it is there it says which file records exist, so a withdrawal cut short starts again whole.
+    for (const id of [...[...lines].map((line) => tagOf(key.idKey, setupFilesLabel(desk.id, line))), mainId]) {
+      await api.deleteRecord(id).catch((error: unknown) => {
+        // Already gone is what was wanted.
+        if (!(error instanceof ServiceRefusal && error.status === 404)) throw error;
+      });
+    }
+    // Only once every one is gone: a withdrawal that failed part-way still knows them all next time.
+    await this.deps.published?.write([]);
+    this.reset();
+  }
+
   /** Signed out, switched off, or a new account: the next write is made in full. */
   reset(): void {
     this.lastHash = null;
     this.fileHashes = new Map();
+    this.othersByName.clear();
   }
 }

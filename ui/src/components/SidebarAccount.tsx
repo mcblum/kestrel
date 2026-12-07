@@ -1,15 +1,15 @@
-import { askDialog } from './askDialog.ts';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Check, CircleUserRound } from 'lucide-react';
 import { connectActions, useConnect } from '../connectStore.ts';
 import { useApp } from '../store.ts';
+import { guardLeave } from '../unsaved.ts';
 
-export function SidebarAccount({ rail = false }: { rail?: boolean }) {
+export function SidebarAccount({ rail = false, draftNickname }: { rail?: boolean; draftNickname?: string }) {
   const view = useConnect();
   const reconnecting = useApp((state) => state.connection === 'offline');
   const accounts = view?.accounts ?? [];
   const active = accounts.find((account) => account.active);
-  const label = active?.nickname ?? active?.email ?? (accounts.length ? 'Choose account' : reconnecting ? 'Reconnecting…' : 'Sign in');
+  const label = draftNickname ?? active?.nickname ?? active?.email ?? (accounts.length ? 'Choose account' : reconnecting ? 'Reconnecting…' : 'Sign in');
   const connectOff = active && view?.enabled === false;
   const attention = accounts.some((account) => !account.active && !account.expired && account.needsAttention);
   const attentionStatus = attention ? '. Another account needs attention' : '';
@@ -33,6 +33,11 @@ export function SidebarAccount({ rail = false }: { rail?: boolean }) {
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'The account change failed. Try again.');
     }
+  };
+
+  const changeAccount = (action: () => Promise<unknown>) => {
+    dismiss();
+    guardLeave(() => void act(action), 'all');
   };
 
   useEffect(() => {
@@ -64,7 +69,7 @@ export function SidebarAccount({ rail = false }: { rail?: boolean }) {
         title={view?.unavailable ?? (reconnecting ? 'Reconnecting…' : label)}
         onClick={() => {
           if (busy || reconnecting || !view || view.unavailable) return;
-          if (!accounts.length && !pending) void act(() => connectActions.signInFromSidebar());
+          if (!accounts.length && !pending) changeAccount(() => connectActions.signInFromSidebar());
           else setOpen(!open);
         }}
       >
@@ -108,7 +113,7 @@ export function SidebarAccount({ rail = false }: { rail?: boolean }) {
             }}>
               {accounts.map((account) => (
                 <div key={account.id} role="presentation" className="sidebar-account-row">
-                  <button type="button" role="menuitemradio" aria-checked={account.active} tabIndex={-1} onClick={() => void act(() => account.expired ? connectActions.signInFromSidebar(account.email) : connectActions.selectAccount(account.id))}>
+                  <button type="button" role="menuitemradio" aria-checked={account.active} tabIndex={-1} onClick={() => changeAccount(() => account.expired ? connectActions.signInFromSidebar(account.email) : connectActions.selectAccount(account.id))}>
                     <span>
                       {account.nickname ?? account.email}
                       {account.nickname && <small>{account.email}</small>}
@@ -119,13 +124,10 @@ export function SidebarAccount({ rail = false }: { rail?: boolean }) {
                     {account.active && <Check aria-hidden />}
                     {account.needsAttention && <i className="account-attention-dot" aria-hidden />}
                   </button>
-                  {!account.active && <button type="button" role="menuitem" tabIndex={-1} aria-label={`Remove ${account.email} from this computer`} title={`Remove ${account.email} from this computer`} onClick={async () => {
-                    if (await askDialog(`Remove ${account.email} from the saved accounts on this computer?`, 'Remove account')) void act(() => connectActions.removeAccount(account.id));
-                  }}>Remove</button>}
                 </div>
               ))}
               <hr role="separator" />
-              <button type="button" role="menuitem" tabIndex={-1} onClick={() => void act(() => connectActions.signInFromSidebar())}>
+              <button type="button" role="menuitem" tabIndex={-1} onClick={() => changeAccount(() => connectActions.signInFromSidebar())}>
                 Add account…
               </button>
             </div>

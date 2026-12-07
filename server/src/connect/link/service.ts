@@ -35,9 +35,10 @@ export interface ConnectService {
   registerDevice(accessToken: string, name: string, kind?: DeviceKind, keys?: PublicIdentity): Promise<RegisteredDevice>;
   /**
    * One call to the service's API for a device (`/api/v1` + `path`): the account data key, held
-   * records and waiting messages. The JSON answer, null for 204, or throws `ServiceRefusal`.
+   * records and waiting messages. The JSON answer, null for 204, or throws `ServiceRefusal`. `signal` gives the call
+   * up before its time limit: the account changed, and nothing waits for an answer nobody will use.
    */
-  call(accessToken: string, deviceId: string, method: ServiceMethod, path: string, body?: unknown): Promise<unknown>;
+  call(accessToken: string, deviceId: string, method: ServiceMethod, path: string, body?: unknown, signal?: AbortSignal): Promise<unknown>;
   /** Removes a device from the account (`DELETE /api/v1/devices/:id`). */
   removeDevice(accessToken: string, deviceId: string): Promise<void>;
   /** Opens the relay socket; the caller watches it through `RelayEvents`. */
@@ -65,6 +66,9 @@ export type ServiceMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 const TIMEOUT_MS = 15_000;
 /** A held record can be tens of megabytes. */
 const CALL_TIMEOUT_MS = 120_000;
+
+/** A call's time limit, ended sooner when the caller gives it up. */
+const within = (ms: number, signal?: AbortSignal): AbortSignal => (signal ? AbortSignal.any([AbortSignal.timeout(ms), signal]) : AbortSignal.timeout(ms));
 
 async function refusalOf(res: Response): Promise<ServiceRefusal> {
   const body = (await res.json().catch(() => ({}))) as { code?: unknown; reason?: unknown };
@@ -105,11 +109,11 @@ export class HttpConnectService implements ConnectService {
     return { id: body.device.id, name: typeof body.device.name === 'string' ? body.device.name : name };
   }
 
-  async call(accessToken: string, deviceId: string, method: ServiceMethod, path: string, body?: unknown): Promise<unknown> {
+  async call(accessToken: string, deviceId: string, method: ServiceMethod, path: string, body?: unknown, signal?: AbortSignal): Promise<unknown> {
     const headers: Record<string, string> = { Authorization: `Bearer ${accessToken}`, 'Kestrel-Device': deviceId };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     const attention = path === '/attention' || path === '/attention/subscription';
-    const res = await this.fetcher(`${this.baseUrl}/api/v1${path}`, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}), ...(attention ? { redirect: 'error' } : {}), signal: AbortSignal.timeout(attention ? TIMEOUT_MS : CALL_TIMEOUT_MS) });
+    const res = await this.fetcher(`${this.baseUrl}/api/v1${path}`, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}), ...(attention ? { redirect: 'error' } : {}), signal: within(attention ? TIMEOUT_MS : CALL_TIMEOUT_MS, signal) });
     if (!res.ok) throw await refusalOf(res);
     return res.status === 204 ? null : res.json();
   }

@@ -1,0 +1,77 @@
+.kestrel .account-setup-shell {
+  display: grid;
+  grid-template-columns: minmax(150px, 232px) minmax(0, 1fr);
+  grid-template-rows: 42px minmax(0, 1fr);
+  height: 100%;
+  background: var(--s-bg);
+  color: var(--s-ink);
+  font: 14px -apple-system, BlinkMacSystemFont, sans-serif;
+}
+.kestrel .account-setup-titlebar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  padding-inline: 15px;
+  border-bottom: 1px solid var(--s-line);
+  background: var(--s-side);
+  font-size: 14px;
+  font-weight: 700;
+}
+.kestrel.mac-chrome .account-setup-titlebar { padding-left: 94px; -webkit-app-region: drag; }
+.kestrel .account-setup-sidebar {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 22px 12px 0;
+  border-right: 1px solid var(--s-line);
+  background: var(--s-side);
+}
+.kestrel .account-setup-sidebar > small {
+  padding-inline: 10px;
+  letter-spacing: 1px;
+}
+.kestrel .account-setup-sidebar .side-link {
+  margin-block: 10px;
+  padding: 9px 10px;
+  border-radius: 6px;
+  background: var(--s-soft);
+  font-size: 14px;
+}
+.kestrel .account-setup-sidebar .side-link > svg { width: 14px; height: 14px; }
+.kestrel .account-setup-sidebar .sidebar-account-footer { margin-top: auto; padding: 14px 8px; }
+.kestrel .account-setup-canvas { overflow: auto; }
+.kestrel .account-setup-crumb {
+  padding: 15px 30px;
+  border-bottom: 1px solid var(--s-line);
+  color: var(--s-muted);
+  font-size: 12px;
+}
+.kestrel .account-setup { width: min(610px, calc(100% - 48px)); margin: 42px auto 32px; font-size: 14px; }
+.kestrel .account-setup-context { margin-bottom: 18px; color: var(--s-muted); font-size: 12px; }
+.kestrel .account-setup h1 { margin: 18px 0 8px; font-family: inherit; font-size: 30px; font-weight: 700; line-height: normal; letter-spacing: -1px; }
+.kestrel .account-setup p { margin: 0 0 25px; color: var(--s-muted); line-height: 1.55; }
+.kestrel .account-setup small, .kestrel .account-setup-sidebar small { color: var(--s-muted); font-size: 11px; }
+.kestrel .account-setup-steps { display: flex; gap: 5px; margin: 35px 0 10px; }
+.kestrel .account-setup-steps i { flex: 1; height: 3px; background: var(--s-line); }
+.kestrel .account-setup-steps i.on { background: var(--s-muted); }
+.kestrel .account-setup-privacy {
+  padding: 16px 18px;
+  margin-bottom: 24px;
+  border: 1px solid var(--s-line);
+  border-radius: 8px;
+  background: var(--s-side);
+}
+.kestrel .account-setup-privacy strong { font-size: 13px; }
+.kestrel .account-setup-privacy p { margin: 5px 0 0; }
+.kestrel .account-setup-nickname { display: block; font-weight: 600; }
+.kestrel .account-setup-nickname input { display: block; width: min(100%, 360px); margin: 8px 0 6px; padding: 9px 12px; font: inherit; }
+.kestrel .account-setup-choice, .kestrel .account-setup-summary > div { display: flex; align-items: center; gap: 12px; padding: 16px 0; }
+.kestrel .account-setup-choice, .kestrel .account-setup-summary > div { border-top: 1px solid var(--s-line); }
+.kestrel .account-setup-choice input { accent-color: var(--s-ink); }
+.kestrel .account-setup .connect-join { margin-top: 18px; }
+.kestrel .account-setup-summary { margin-top: 22px; }
+.kestrel .account-setup-summary > div { padding: 11px 0; }
+.kestrel .account-setup-summary span { margin-left: auto; color: var(--s-muted); }
+.kestrel .account-setup-actions { display: flex; align-items: center; gap: 8px; margin-top: 25px; padding-top: 16px; border-top: 1px solid var(--s-line); }
+.kestrel .account-setup-leave { margin-right: auto; border: 0; background: transparent; color: var(--s-muted); font-size: 12px; cursor: pointer; }
+

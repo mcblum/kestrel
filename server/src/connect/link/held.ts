@@ -38,6 +38,8 @@ export const CHUNK_MESSAGES = 50;
 export const SETTLE_MS = 1_000;
 export const STREAM_MS = 5_000;
 export const RETRY_MS = 30_000;
+/** While a pass runs, its progress is written to the queue file at most this often (and once as the pass ends). */
+export const PROGRESS_SAVE_MS = 10_000;
 /** How often, at most, a window hears a new count of conversations still to send while a pass sends them. */
 export const TO_SEND_TOLD_MS = 1_000;
 /** Attachments and pictures larger than this are not held. */
@@ -222,6 +224,9 @@ export class HeldConversations {
   /** The service refused a head as a request it does not know (it predates the change feed): not tried again this run. */
   private headsRefused = false;
   private reconcileProjectPrefs = false;
+  /** Progress of the pass under way that the queue file does not have yet (`progress`), and when the file was last written or the pass began. */
+  private unsaved = false;
+  private savedAt = -Infinity;
   private readonly unsubscribe: (() => void)[];
 
   constructor(private readonly deps: HeldDeps) {
@@ -229,10 +234,13 @@ export class HeldConversations {
       name: 'held-conversations',
       failure: 'could not hold conversations on Kestrel Connect',
       pass: async () => {
+        // A pass's progress is first written `PROGRESS_SAVE_MS` into it, not at its first record.
+        this.savedAt = this.now();
         try {
           await this.pass();
         } finally {
           this.lastRunAt = this.now();
+          if (this.unsaved) await this.save();
         }
       },
       onError: (error) => this.failed(error),
@@ -340,7 +348,20 @@ export class HeldConversations {
 
   private async save(): Promise<void> {
     this.q = { ...this.q, dirty: [...this.dirty] };
+    this.unsaved = false;
+    this.savedAt = this.now();
     await this.deps.queue.write(this.q);
+  }
+
+  /**
+   * What a pass got done is noted, and written at most every `PROGRESS_SAVE_MS` while the pass runs and once as it
+   * ends: the queue is one file written whole, and a pass that wrote it after every record rewrote it several times
+   * every few seconds while an agent streamed. What a crash loses of it is sent or deleted again, and both are safe to
+   * repeat. What must not be lost (a message taken, a deletion newly owed) is written at once with `save`.
+   */
+  private async progress(): Promise<void> {
+    this.unsaved = true;
+    if (this.now() - this.savedAt >= PROGRESS_SAVE_MS) await this.save();
   }
 
   private async pass(): Promise<void> {
@@ -394,7 +415,7 @@ export class HeldConversations {
       const { [id]: _head, ...heads } = this.q.heads;
       this.q = { ...this.q, held: rest, heads };
       this.dirty.delete(id);
-      await this.save();
+      await this.progress();
     }
     // A head held for an archived session that is now gone (deleted, or its project kept off): it goes too.
     for (const id of Object.keys(this.q.heads)) {
@@ -402,7 +423,7 @@ export class HeldConversations {
       await api.deleteRecords({ session: tag(`session|${desk.id}|${id}`) });
       const { [id]: _head, ...heads } = this.q.heads;
       this.q = { ...this.q, heads };
-      await this.save();
+      await this.progress();
     }
     await this.sendOwed(api, key, desk.id, tag);
     // Sending can take long (a large import): what follows is by the preferences as they are now.
@@ -477,9 +498,13 @@ export class HeldConversations {
       if (after.files.length > 0 && !this.deps.prefs().attachments) {
         this.q = { ...this.q, deleteRecords: [...new Set([...this.q.deleteRecords, ...after.files])] };
         after = { ...after, files: [] };
+        this.q = { ...this.q, held: { ...this.q.held, [session.id]: after } };
+        // A deletion newly owed is never left to the next write.
+        await this.save();
+        continue;
       }
       this.q = { ...this.q, held: { ...this.q.held, [session.id]: after } };
-      await this.save();
+      await this.progress();
     }
   }
 
@@ -497,14 +522,14 @@ export class HeldConversations {
     for (const project of this.q.deleteProjects) {
       await api.deleteRecords({ project: tag(`project|${deskId}|${project}`) });
       this.q = { ...this.q, deleteProjects: this.q.deleteProjects.filter((p) => p !== project) };
-      await this.save();
+      await this.progress();
     }
     for (const id of this.q.deleteRecords) {
       await api.deleteRecord(id).catch((error: unknown) => {
         if (!(error instanceof ServiceRefusal && error.status === 404)) throw error;
       });
       this.q = { ...this.q, deleteRecords: this.q.deleteRecords.filter((r) => r !== id) };
-      await this.save();
+      await this.progress();
     }
   }
 
@@ -664,7 +689,7 @@ export class HeldConversations {
       }
       if (!sent) continue;
       this.q = { ...this.q, heads: { ...this.q.heads, [session.id]: h } };
-      await this.save();
+      await this.progress();
     }
   }
 
@@ -676,7 +701,7 @@ export class HeldConversations {
     if (h === this.q.indexHash) return;
     await this.put(api, key, tag(`index|${desk.id}`), { ...content, asOf: this.now() }, null, null);
     this.q = { ...this.q, indexHash: h, contexts };
-    await this.save();
+    await this.progress();
   }
 
   /**
@@ -697,7 +722,7 @@ export class HeldConversations {
       if (h === this.q.listHashes[kind]) continue;
       if (!(await this.put(api, key, tag(`${kind}|${deskId}`), { ...content, asOf: this.now() }, null, null))) continue;
       this.q = { ...this.q, listHashes: { ...this.q.listHashes, [kind]: h } };
-      await this.save();
+      await this.progress();
     }
   }
 
@@ -792,6 +817,7 @@ export class HeldConversations {
     for (const off of this.unsubscribe) off();
     await this.runner.close();
     await this.delivering;
+    if (this.unsaved) await this.save();
   }
 }
 

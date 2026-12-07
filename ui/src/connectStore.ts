@@ -1,8 +1,9 @@
+import { useMemo } from 'react';
 import { askDialog } from './components/askDialog.ts';
 // Kestrel Connect outside React. Its state is the store's `connect` slice (this module owns the
 // writes), filled from the server's `connect-state` push and from the answer to each action; the
 // server holds the one copy (server/src/connect/link/connect.ts). Registered on import.
-import type { ConnectView } from '@kestrel/server/connect';
+import type { ConnectView, SetupPermissions } from '@kestrel/server/connect';
 import type { UpdateNowAnswer } from '@kestrel/server/node-update';
 import { computerSettingsPath, type NodeRestartAnswer, type NodeSettingKey } from '@kestrel/server/node-settings';
 import { act, appStore, call, connectSocket, setApp, useApp } from './store.ts';
@@ -39,12 +40,35 @@ connectSocket.register({
     epoch++;
     revision = undefined;
     void requestView(CONNECT_PATH).then(put, () => undefined);
+    void refreshAccounts().catch(() => undefined);
   },
 });
 
 const activeAccountId = () => appStore.get().connect?.accounts?.find((account) => account.active)?.id ?? null;
 
-export const useConnect = (): ConnectView | null => useApp((s) => s.connect);
+// The shell exposes only account summaries. A server still pushes the selected account's view.
+async function refreshAccounts() {
+  if (!window.kestrelShell?.accounts) return;
+  setApp({ desktopAccounts: await window.kestrelShell.accounts() });
+}
+if (window.kestrelShell?.accounts) {
+  window.setInterval(() => void refreshAccounts().catch(() => undefined), 4000);
+}
+
+export const useConnect = (): ConnectView | null => {
+  const view = useApp((s) => s.connect);
+  const desktopAccounts = useApp((s) => s.desktopAccounts);
+  return useMemo(() => {
+    if (!view || !desktopAccounts) return view;
+    const local = new Set(view.accounts?.map(({ id }) => id));
+    return {
+      ...view,
+      accounts: [...(view.accounts ?? []), ...desktopAccounts.choices.filter(({ id }) => !local.has(id))],
+      accountSignIn: desktopAccounts.signIn ?? view.accountSignIn,
+      accountError: desktopAccounts.error ?? view.accountError,
+    };
+  }, [view, desktopAccounts]);
+};
 
 export const connectActions = {
   setEnabled: async (enabled: boolean) => put(await act(() => requestView(CONNECT_PATH, { method: 'PATCH', body: JSON.stringify({ enabled, accountId: activeAccountId() }) }))),
@@ -54,18 +78,37 @@ export const connectActions = {
     if (answer) window.open(answer.url, '_blank', 'noopener');
   },
   signInFromSidebar: async (email?: string) => {
+    if (window.kestrelShell?.addAccount) {
+      await window.kestrelShell.addAccount(email);
+      await refreshAccounts();
+      return;
+    }
+    if (!email && appStore.get().connect?.accounts?.length) throw new Error('This browser uses one local server. Add accounts in the Kestrel desktop app.');
     const { url } = await call<{ url: string }>(`${CONNECT_PATH}/sign-in/add`, { method: 'POST', body: JSON.stringify({ email }) });
     window.open(url, '_blank', 'noopener');
   },
-  selectAccount: async (id: string) => put(await requestView(`${CONNECT_PATH}/accounts/select`, { method: 'POST', body: JSON.stringify({ id }) })),
+  selectAccount: async (id: string) => window.kestrelShell?.selectAccount?.(id),
+  finishSetup: async (choices: SetupPermissions, finished: () => void) => {
+    const view = await act(() => requestView(`${CONNECT_PATH}/setup-finished`, { method: 'POST', body: JSON.stringify(choices) }));
+    if (view?.setupFinished) finished();
+    put(view);
+  },
+  setSetupPermissions: async (choices: Partial<SetupPermissions>) => put(await act(() => requestView(
+    `${CONNECT_PATH}/setup-permissions`, { method: 'PATCH', body: JSON.stringify(choices) },
+  ))),
   setAccountNickname: async (id: string, nickname: string) => {
     if (activeAccountId() !== id || appStore.get().connect?.accountSwitching) return false;
     const view = await act(() => requestView(`${CONNECT_PATH}/accounts/nickname`, { method: 'PATCH', body: JSON.stringify({ id, nickname }) }));
     put(view);
     return view !== undefined;
   },
-  removeAccount: async (id: string) => put(await requestView(`${CONNECT_PATH}/accounts/remove`, { method: 'POST', body: JSON.stringify({ id }) })),
-  cancelSignIn: () => act(() => call(`${CONNECT_PATH}/sign-in`, { method: 'DELETE' })),
+  cancelSignIn: () => act(async () => {
+    if (window.kestrelShell?.cancelAccount) {
+      await window.kestrelShell.cancelAccount();
+      await refreshAccounts();
+    }
+    if (appStore.get().connect?.accountSignIn) await call(`${CONNECT_PATH}/sign-in`, { method: 'DELETE' });
+  }),
   signOut: async () => put(await act(() => requestView(`${CONNECT_PATH}/sign-out`, { method: 'POST' }))),
   /** This computer asks again to be let into the account. */
   askToJoin: async () => put(await act(() => requestView(`${CONNECT_PATH}/join`, { method: 'POST' }))),

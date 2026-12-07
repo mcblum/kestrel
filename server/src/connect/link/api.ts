@@ -134,15 +134,28 @@ async function connectRouteInner(parts: readonly string[], method: string, readB
       }
       return { status: 200, body: await connect.setEnabled(body.enabled) };
     }
+    if (parts[2] === 'desktop-summary' && parts.length === 3 && method === 'GET') {
+      const { accounts, account, accountSignIn, accountError } = connect.view();
+      return { status: 200, body: { accounts, account: { state: account.state }, accountSignIn, accountError } };
+    }
     if (parts[2] === 'accounts' && parts[3] === 'nickname' && method === 'PATCH' && parts.length === 4) {
       const body = await readBody();
       if (typeof body.id !== 'string' || typeof body.nickname !== 'string') return { status: 400, body: { error: 'An account id and nickname are required.' } };
       return { status: 200, body: await connect.setAccountNickname(body.id, body.nickname) };
     }
-    if (parts[2] === 'accounts' && (parts[3] === 'select' || parts[3] === 'remove') && method === 'POST' && parts.length === 4) {
-      const body = await readBody();
-      if (typeof body.id !== 'string') return { status: 400, body: { error: 'An account id is required.' } };
-      return { status: 200, body: await (parts[3] === 'select' ? connect.selectAccount(body.id) : connect.removeAccount(body.id)) };
+    const finishingSetup = parts[2] === 'setup-finished' && method === 'POST';
+    if (parts.length === 3 && (finishingSetup || (parts[2] === 'setup-permissions' && method === 'PATCH'))) {
+      const { adoptProjects, syncSettings, allowJobs } = await readBody();
+      const choices = { adoptProjects, syncSettings, allowJobs };
+      for (const [key, value] of Object.entries(choices)) {
+        if (value !== undefined && typeof value !== 'boolean') return { status: 400, body: { error: `${key} must be true or false.` } };
+      }
+      const permissions = {
+        adoptProjects: typeof adoptProjects === 'boolean' ? adoptProjects : undefined,
+        syncSettings: typeof syncSettings === 'boolean' ? syncSettings : undefined,
+        allowJobs: typeof allowJobs === 'boolean' ? allowJobs : undefined,
+      };
+      return { status: 200, body: await (finishingSetup ? connect.finishSetup(permissions) : connect.setSetupPermissions(permissions)) };
     }
     if (parts[2] === 'recovery' && parts.length === 4 && parts[3] === 'put-away' && method === 'POST') return { status: 200, body: await connect.recoveryPutAway() };
     if (parts[2] === 'join' && method === 'POST') {

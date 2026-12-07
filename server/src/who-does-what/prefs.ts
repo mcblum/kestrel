@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { cleanWhoDoesWhat, NOBODY, sanitizeWhoDoesWhat, type WhoDoesWhat } from '../shared/who-does-what.ts';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
 
+import { mergeChanges, mergeWhoDoesWhat } from '../shared/who-does-what-merge.ts';
+
 export const WHO_DOES_WHAT_KEY = 'who-does-what';
 
 export class WhoDoesWhatPrefs {
@@ -31,14 +33,25 @@ export class WhoDoesWhatPrefs {
     }
   }
 
+  mergeMissing(other: WhoDoesWhat): Promise<void> {
+    const work = this.writes.then(async () => {
+      const merged = mergeWhoDoesWhat(await this.current(), other, () => randomUUID().slice(0, 8));
+      if (mergeChanges(merged)) await this.storeWho(merged.who);
+    });
+    this.writes = work.catch(() => undefined);
+    return work;
+  }
+
+  private async storeWho(value: unknown): Promise<WhoDoesWhat> {
+    const updated = cleanWhoDoesWhat(value, () => randomUUID().slice(0, 8));
+    await this.store.putSetting(WHO_DOES_WHAT_KEY, JSON.stringify(updated));
+    for (const listener of this.listeners) listener();
+    return updated;
+  }
+
   /** Stores a record that passed `whoDoesWhatProblem`; new presets get an id. */
   set(value: unknown): Promise<WhoDoesWhat> {
-    const work = this.writes.then(async () => {
-      const updated = cleanWhoDoesWhat(value, () => randomUUID().slice(0, 8));
-      await this.store.putSetting(WHO_DOES_WHAT_KEY, JSON.stringify(updated));
-      for (const listener of this.listeners) listener();
-      return updated;
-    });
+    const work = this.writes.then(() => this.storeWho(value));
     this.writes = work.catch(() => undefined);
     return work;
   }

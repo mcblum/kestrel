@@ -42,6 +42,7 @@ export interface KeysTrust {
 
 export interface KeysDeps {
   api(): HeldApi;
+  maintain?: () => boolean;
   me(): { id: string; name: string; kind?: DeviceKind; identity: Identity } | null;
   trust(): KeysTrust | null;
   saveTrust(next: KeysTrust): Promise<void>;
@@ -191,7 +192,7 @@ export class AccountKeys {
       const answer = await this.deps.api().keys();
       if (answer.generation === null) return this.deps.wordsRefusal ? this.set({ state: 'failed', reason: NO_KEY_YET_HERE }) : await this.create(attempt);
       await this.open(answer);
-      if (!this.current) return;
+      if (!this.current || this.deps.maintain?.() === false) return;
       // A device that may not hold the words leaves the rotation to one that may.
       if (answer.rotationDue && !this.deps.wordsRefusal) return await this.rotate(answer.rotationDue.removed.map((d) => d.name), attempt);
       await this.withdrawCopyless(answer.holders);
