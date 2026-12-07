@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { PR_WORKFLOW_FOLLOWUPS, seedPRWorkflow, seedPRWorkflowFollowups } from './seed-pr-workflow.ts';
 import { FollowupsService } from './followups/service.ts';
-import { workflowStepStates } from './shared/pr-workflow.ts';
+import { childWorkflows, workflowStepStates } from './shared/pr-workflow.ts';
 import { sanitize } from './shared/tabs.ts';
 import { Workspace } from './workspace.ts';
 
@@ -19,6 +19,11 @@ it('has one workflow asking, three under way at different steps, and one session
   expect(current('needs-you')).toMatchObject({ id: 'ci', state: 'needs your input' });
   expect(current('pipeline')).toMatchObject({ id: 'pipeline', state: 'working' });
   expect(of('ready')).toBeUndefined();
+  const childrenOf = (id: string) => childWorkflows(id, state.sessions, state.links, state.workstreams).map(child => child.id);
+  expect(childrenOf('working')).toEqual(expect.arrayContaining(['needs-you', 'pipeline', 'previews']));
+  expect(childrenOf('working').at(-1)).toBe('previews');
+  expect(childrenOf('ready')).toEqual(expect.arrayContaining(['release', 'invoices']));
+  expect(childrenOf('needs-you')).toEqual([]);
   const tabs = sanitize((JSON.parse((await ws.getUiState())!) as { tabs: unknown }).tabs);
   expect(tabs.tabs.find((t) => t.id === tabs.activeId)).toMatchObject({ kind: 'session', sessionId: 'asking' });
 });

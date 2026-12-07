@@ -1,7 +1,7 @@
 /* A project only another computer of the account has: a missing-folder mark on its sidebar row, in the
    yellow of "waiting on you" (Matt, 2026-11-26), which gives way to the row's actions on hover; and a quiet
    line on its page (account-sessions.md, 10.2). */
-.kestrel .side-link .row-elsewhere { flex: none; display: inline-flex; margin-left: auto; margin-right: 3px; color: var(--s-amber); }
+.kestrel .side-link .row-elsewhere { flex: none; display: inline-flex; margin-left: auto; margin-right: 3px; color: var(--s-muted); }
 .kestrel .side-link .row-elsewhere svg { width: 13px; height: 13px; }
 .kestrel .side-link .row-elsewhere + .row-dot { margin-left: 0; }
 .kestrel .fold-row:hover .row-elsewhere, .kestrel .fold-row:focus-within .row-elsewhere { display: none; }

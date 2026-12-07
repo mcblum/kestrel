@@ -27,10 +27,15 @@ interface Scene {
   answer: string;
   file: Parameters<typeof diff>;
   workflow?: PRWorkflowRecord;
+  parent?: string;
 }
 
 async function session(ws: Workspace, s: Scene): Promise<void> {
-  await ws.addSession({ id: s.id, title: s.title, agent: 'claude', startedIn: s.project, landedIn: s.project, state: 'done', note: 'Finished', branch: s.branch });
+  if (s.parent) {
+    await ws.delegate(s.parent, [{ id: s.id, title: s.title, projectId: s.project, brief: s.ask }]);
+    await ws.setBranch(s.id, s.branch);
+    await ws.setState(s.id, 'done', 'Finished');
+  } else await ws.addSession({ id: s.id, title: s.title, agent: 'claude', startedIn: s.project, landedIn: s.project, state: 'done', note: 'Finished', branch: s.branch });
   await ws.setDetail(s.id, {
     messages: [
       { author: 'you', time: '09:12', text: s.ask },
@@ -69,7 +74,7 @@ export async function seedPRWorkflow(ws: Workspace, paths: Readonly<Record<strin
 
   // Needs you: Autopilot stopped after the same check failed twice.
   await session(ws, {
-    id: 'needs-you', title: 'Fix the flaky checkout test', project: 'app', branch: 'kestrel/checkout-flake',
+    id: 'needs-you', parent: 'working', title: 'Fix the flaky checkout test', project: 'app', branch: 'kestrel/checkout-flake',
     ask: 'The checkout end-to-end test fails about one run in five. Make it reliable.',
     answer: 'The test raced the totals request. It now waits for the total to settle before asserting.',
     file: ['e2e/checkout.spec.ts', [[' ', "await page.fill('#qty', '3');"], ['-', "expect(await total()).toBe('$29.97');"], ['+', "await expect(page.locator('#total')).toHaveText('$29.97');"]], 22],
@@ -78,34 +83,11 @@ export async function seedPRWorkflow(ws: Workspace, paths: Readonly<Record<strin
 
   // Merged, watching the pipeline on main.
   await session(ws, {
-    id: 'pipeline', title: 'Debounce cart recalculation', project: 'app', branch: 'kestrel/cart-debounce',
+    id: 'pipeline', parent: 'working', title: 'Debounce cart recalculation', project: 'app', branch: 'kestrel/cart-debounce',
     ask: 'The cart recalculates on every keystroke. Make it wait until typing settles.',
     answer: 'The cart now recalculates 250 ms after the last edit. The rapid-edit test passes.',
     file: ['src/cart/useCartTotals.ts', [[' ', 'export function useCartTotals(lines: Line[]) {'], ['-', '  useEffect(() => { recalculate(lines); }, [lines]);'], ['+', '  const settled = useDebounced(lines, 250);'], ['+', '  useEffect(() => { recalculate(settled); }, [settled]);'], [' ', '}']], 8],
-    workflow: { choices: { ...EVERYTHING, order: 'skip' }, number: 401, host: 'gitlab', base: 'main', index: 3, status: 'working', line: 'Monitor main pipeline' },
-  });
-
-  // More under way, so the column's list runs past five: one failed on main, one finished, one just opened.
-  await session(ws, {
-    id: 'release', title: 'Repair the release pipeline', project: 'api', branch: 'kestrel/release-fix',
-    ask: 'The release job cannot find the signing key. Fix it.',
-    answer: 'The job now reads the key from the protected variable. The pipeline on main is running.',
-    file: ['.gitlab-ci.yml', [[' ', 'release:'], ['-', '  script: ./release.sh'], ['+', '  script: ./release.sh --key "$SIGNING_KEY_FILE"']], 31],
-    workflow: { choices: { ...EVERYTHING, order: 'skip' }, number: 398, host: 'gitlab', base: 'main', index: 3, status: 'failed', line: 'The pipeline on main failed: release / sign.' },
-  });
-  await session(ws, {
-    id: 'previews', title: 'Clean up preview builds', project: 'app', branch: 'kestrel/preview-cleanup',
-    ask: 'Delete preview builds once their merge request closes.',
-    answer: 'Closed merge requests now remove their preview build. Merged and the pipeline on main passed.',
-    file: ['ci/previews.yml', [[' ', 'stop_preview:'], ['+', '  when: on_close']], 12],
-    workflow: { choices: { ...EVERYTHING, order: 'skip', complete: false }, number: 390, host: 'gitlab', base: 'main', index: 4, status: 'working', line: 'Workflow complete' },
-  });
-  await session(ws, {
-    id: 'invoices', title: 'Update invoice exports', project: 'api', branch: 'kestrel/invoice-export',
-    ask: 'Add the tax number column to the invoice CSV export.',
-    answer: 'The export has a Tax number column after Customer. Opening a draft.',
-    file: ['src/invoices/export.ts', [[' ', "const columns = ['Number', 'Customer',"], ['+', "  'Tax number',"]], 18],
-    workflow: { choices: EVERYTHING, number: 415, host: 'gitlab', base: 'main', index: 0, status: 'working', line: 'Open a draft PR' },
+    workflow: { choices: { ...EVERYTHING, order: 'skip' }, number: 401, host: 'gitlab', base: 'main', mergedAt: Date.now() - 2 * 3_600_000, index: 3, status: 'working', line: 'Monitor main pipeline' },
   });
 
   // No request yet: Create pull request (from the session's header) shows the workflow question before anything opens.
@@ -114,6 +96,29 @@ export async function seedPRWorkflow(ws: Workspace, paths: Readonly<Record<strin
     ask: 'Show whether a price came from the cache in the admin price inspector.',
     answer: 'The inspector shows a Cached badge on prices served from the request cache. Ready for a pull request.',
     file: ['src/admin/PriceInspector.tsx', [[' ', '<td>{price.amount}</td>'], ['+', "<td>{price.cached ? <Badge>Cached</Badge> : null}</td>"]], 40],
+  });
+
+  // More under way, so the column's list runs past five: one failed on main, one finished, one just opened.
+  await session(ws, {
+    id: 'release', parent: 'ready', title: 'Repair the release pipeline', project: 'api', branch: 'kestrel/release-fix',
+    ask: 'The release job cannot find the signing key. Fix it.',
+    answer: 'The job now reads the key from the protected variable. The pipeline on main is running.',
+    file: ['.gitlab-ci.yml', [[' ', 'release:'], ['-', '  script: ./release.sh'], ['+', '  script: ./release.sh --key "$SIGNING_KEY_FILE"']], 31],
+    workflow: { choices: { ...EVERYTHING, order: 'skip' }, number: 398, host: 'gitlab', base: 'main', mergedAt: Date.now() - 5 * 3_600_000, index: 3, status: 'failed', line: 'The pipeline on main failed: release / sign.' },
+  });
+  await session(ws, {
+    id: 'previews', parent: 'needs-you', title: 'Clean up preview builds', project: 'app', branch: 'kestrel/preview-cleanup',
+    ask: 'Delete preview builds once their merge request closes.',
+    answer: 'Closed merge requests now remove their preview build. Merged and the pipeline on main passed.',
+    file: ['ci/previews.yml', [[' ', 'stop_preview:'], ['+', '  when: on_close']], 12],
+    workflow: { choices: { ...EVERYTHING, order: 'skip', complete: false }, number: 390, host: 'gitlab', base: 'main', mergedAt: Date.now() - 26 * 3_600_000, index: 4, status: 'working', line: 'Workflow complete' },
+  });
+  await session(ws, {
+    id: 'invoices', parent: 'ready', title: 'Update invoice exports', project: 'api', branch: 'kestrel/invoice-export',
+    ask: 'Add the tax number column to the invoice CSV export.',
+    answer: 'The export has a Tax number column after Customer. Opening a draft.',
+    file: ['src/invoices/export.ts', [[' ', "const columns = ['Number', 'Customer',"], ['+', "  'Tax number',"]], 18],
+    workflow: { choices: EVERYTHING, number: 415, host: 'gitlab', base: 'main', index: 0, status: 'working', line: 'Open a draft PR' },
   });
 
   const tabs: Tab[] = ['asking', 'working', 'needs-you', 'pipeline', 'ready'].map((id) => ({ id: `t-${id}`, kind: 'session', sessionId: id }));

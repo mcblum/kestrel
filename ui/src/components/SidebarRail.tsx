@@ -14,7 +14,7 @@ import { TicketsRailButton } from './TicketsLink.tsx';
 import { useSessionTint } from '../colours.ts';
 import { Fragment, useMemo, type MouseEvent, type ReactNode } from 'react';
 import { menuOrder, type MenuItem } from '@kestrel/server/sidebar';
-import { Check, Eye, Compass, LayoutDashboard, Plus, Search, Settings } from 'lucide-react';
+import { Eye, Compass, LayoutDashboard, Plus, Search, Settings } from 'lucide-react';
 import { hasReviewLink } from '@kestrel/server/review-settings';
 import { useReviewSettings } from '../reviewSettings.ts';
 import { useReviewsToLookAt } from './SidebarReviews.tsx';
@@ -68,7 +68,7 @@ function RailSessionButton({ entry, selected }: { entry: RailSession; selected: 
   return (
     <button className={`rail-button rail-session${session.review ? ' review-session' : ''}${selected ? ' selected' : ''}${tint.className}`} style={tint.style} aria-label={tip} title={tip} aria-current={selected ? 'page' : undefined} data-menu-kind="session" data-menu-id={session.id} {...opener((newTab) => openSession(session.id, newTab))}>
       <span className="rail-initial" aria-hidden>
-        {session.markedComplete ? <Check size={14} /> : [...session.title.trim()][0]?.toUpperCase() ?? '·'}
+        {[...session.title.trim()][0]?.toUpperCase() ?? '·'}
       </span>
       {dot !== 'none' && <span className={`status-dot rail-dot ${dot}`} aria-hidden />}
       {asksForRequest(dot !== 'none', side.branch) && <RowRequest sessionId={session.id} updatedAt={session.updatedAt} className="rail-dot" />}

@@ -34,7 +34,7 @@ import { rollupLabel } from './useRowDot.ts';
 // Not drawn at all while there is no workstream.
 import { useWorkstreamTint } from '../colours.ts';
 import { useMemo, type ReactNode } from 'react';
-import { Check, Waypoints } from 'lucide-react';
+import { Waypoints } from 'lucide-react';
 import type { TreeNode, WorkspaceState, Workstream } from '@kestrel/server/model';
 import { arrange } from '@kestrel/server/sidebar';
 import { counted } from '@kestrel/server/toasts';
@@ -142,9 +142,8 @@ export function WorkstreamBlock({ workstream, present, pinned = false, kept = fa
           <span className="fold-label workstream-label">
             <span className="workstream-first">
               <span className="tree-main">
-                {lead && renamingLead ? <RenameInput label="Session name" value={lead.title} onDone={(next) => next !== lead.title && void actions.renameSession(lead.id, next)} /> : lead ? lead.title : name}
+                {lead && renamingLead ? <RenameInput label="Session name" value={lead.title} onDone={(next) => next !== lead.title && void actions.renameSession(lead.id, next)} /> : <>{machine && <RowMachine machine={machine} held={!lead} />}{lead ? lead.title : name}</>}
               </span>
-              {lead?.markedComplete && <Check size={14} role="img" aria-label="Marked complete" />}
               {/* After the title, as a project's chevron follows its name (Matt, 2026-11-22). */}
               {/* The fold; the row itself opens the lead's conversation. A span, since a button cannot hold a button. */}
               <FoldToggle open={open} toggle={toggle} label={`the sessions of ${name}`} />
@@ -164,13 +163,12 @@ export function WorkstreamBlock({ workstream, present, pinned = false, kept = fa
           {/* The row's end marks, in one box at least as wide as the ↗ and … that take their place on hover or
               focus (organize.css), so the title does not move between the two. */}
           <span className="workstream-marks">
-            {!machine && <RollupDots dots={dots} folded={!open} />}
+            <RollupDots dots={dots} folded={!open} />
             {/* The lead's own pull request and changed files, as on its row anywhere else. */}
             {lead && <RowIcons session={lead} hasDot={dots.length > 0} />}
             {/* After them, on the first line: how many open requests the sessions under it have, as the icon and a number, red with a cross when one needs you. */}
             {broughtIn && <BroughtInMark rollup={broughtIn} description={workstreamRequestsDescription(broughtIn)} />}
           </span>
-          {machine && <RowMachine machine={machine} held={!lead} status={dots.map(rollupLabel).join(', ')}>{dots.length ? <RollupDots dots={dots} folded={!open} /> : null}</RowMachine>}
         </button>
         <RowOpen view={{ kind: 'workstream', id }} name={name} what="workstream" />
         <RowMore kind="workstream" id={id} name={name} />

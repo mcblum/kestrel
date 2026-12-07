@@ -9,7 +9,7 @@ import { FollowupsButton, WorkflowsButton } from './SideColumnLinks.tsx';
 import { isMac, useShortcuts } from '../shortcuts.ts';
 import { memo, createContext, useContext, useMemo, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { setupLeftText, useSetupLeft } from '../setupList.ts';
-import { Check, Settings, Folder, FolderOpen, FolderX, Compass, LayoutDashboard, Search, Plus } from 'lucide-react';
+import { Settings, Folder, FolderOpen, FolderX, Compass, LayoutDashboard, Search, Plus } from 'lucide-react';
 import type { Group, Project, SessionView, TreeNode, WorkspaceState } from '@kestrel/server/model';
 import { emptyListKind, groupSessionCount, nestedIds, projectRowIds, sidebarHomes, type PinnedRow, type SidebarHomes } from '@kestrel/server/pinned-homes';
 import { EmptyList, RowPlus } from './SidebarCreate.tsx';
@@ -21,7 +21,6 @@ import { activityAt, orderSessions, orderTree } from '@kestrel/server/session-or
 import { foldRows } from '@kestrel/server/sidebar-fold';
 import { orderPinned } from '@kestrel/server/pinned-order';
 import { activeHome, treeContains } from '@kestrel/server/active-home';
-import { summaryDot } from '@kestrel/server/unread';
 import { dotFor, rollupLabel, rowDotClass, useRowDot } from './useRowDot.ts';
 import { offersArchive } from '@kestrel/server/row-slot';
 import { RowIcons } from './RowIcons.tsx';
@@ -54,9 +53,9 @@ import { cardTrigger } from '../hoverCardState.ts';
 import { cameFromText } from '@kestrel/server/session-card';
 import { HoverCardHost } from './HoverCard.tsx';
 import { FoldChevron, foldClick, FoldToggle, RollupDots, RowMore, RowOpen, useFold } from './SidebarRowParts.tsx';
-import { workstreamDots } from '@kestrel/server/status';
+import { containerDots, workstreamDots } from '@kestrel/server/status';
 import { openRowMenu } from './sidebarMenuTarget.ts';
-import { filingMark, GROUP_MIME, MENU_MIME, projectName, PROJECT_MIME, SESSION_MIME, statusText, UNSCOPED } from '../labels.ts';
+import { age, filingMark, GROUP_MIME, MENU_MIME, projectName, PROJECT_MIME, SESSION_MIME, statusText, UNSCOPED } from '../labels.ts';
 import { opener, openSession, openView, type Route, type View } from '../route.ts';
 import { selectsRow } from '@kestrel/server/routes';
 import { useProjectTint, useSessionTint } from '../colours.ts';
@@ -136,6 +135,11 @@ function useFoldedDots(node: TreeNode, folded: boolean): readonly string[] {
   return useMemo(() => (dots ? dots.split(' ') : []), [dots]);
 }
 
+/** How long ago a row's session last did something ("12m"), kept current by the one minute clock. Its own component, so only these redraw on the tick. */
+function RowAge({ at }: { at: number }) {
+  return <>{age(at, useMinuteNow())}</>;
+}
+
 const TreeRow = memo(function TreeRow({ node, depth, activeId, rootId, groupId, parentId, path }: { node: TreeNode; depth: number; activeId: string | null; /** The top session of this row's tree. */ rootId: string; /** The group this row is listed in; `undefined` in a project's list, where a drop only reorders. */ groupId: string | null | undefined; /** The row this one is drawn under, if any. */ parentId?: string; /** Drawn alone below folded containers to keep it in sight: their path (sidebarPath.ts). It is drawn folded, and its chevron opens the whole way to it. */ path?: string }) {
   const [edge, setEdge] = useDragHighlight<Edge>(null);
   const session = useApp((s) => s.sessionsById.get(node.sessionId));
@@ -169,17 +173,19 @@ const TreeRow = memo(function TreeRow({ node, depth, activeId, rootId, groupId, 
   if (!session || !projects) return null;
   const hasStatus = folded ? foldedDots.length > 0 : dot.className !== 'none';
   const statusMark = !hasStatus ? null : folded ? <RollupDots dots={foldedDots} folded />
-    : <span className={`status-dot ${machine ? '' : 'row-dot '}${dot.className}`} aria-label={dot.label || undefined} title={dot.label || undefined} />;
+    : <span className={`status-dot row-dot ${dot.className}`} aria-label={dot.label || undefined} title={dot.label || undefined} />;
   // The chevron after the title, on a row with sessions under it.
   const foldToggle = hasUnder ? <FoldToggle open={fold.open} toggle={fold.toggle} label={`the sessions under ${session.title}`} /> : null;
+  // A session on another computer says so before its title, where a container row has its icon; its status keeps the last slot.
+  const where = machine ? <RowMachine machine={machine} /> : null;
   const firstLine = (title: string) =>
     foldToggle ? (
       <span className="tree-first">
-        <span className="tree-main">{title}</span>
+        <span className="tree-main">{where}{title}</span>
         {foldToggle}
       </span>
     ) : (
-      <span className="tree-main">{title}</span>
+      <span className="tree-main">{where}{title}</span>
     );
   const isOpen = activeId === session.id;
   const primary = isOpen && (reference ? viaReference : !viaReference);
@@ -237,12 +243,12 @@ const TreeRow = memo(function TreeRow({ node, depth, activeId, rootId, groupId, 
             </span>
           ) : (
             <span className="tree-title">
-              {/* A reference under a workstream is two lines: what it is, then, quieter, its project and status. */}
+              {/* A reference under a workstream is two lines: what it is, then, quieter, its project and how long ago it last did something. Its state is the dot's to say. */}
               {inWorkstream ? (
                 <>
                   {firstLine(session.title)}
                   <span className="tree-where">
-                    {projectName(session, projects)} · {statusText(session)}
+                    {projectName(session, projects)} · <RowAge at={activityAt(session)} />
                   </span>
                 </>
               ) : session.review ? (
@@ -256,18 +262,16 @@ const TreeRow = memo(function TreeRow({ node, depth, activeId, rootId, groupId, 
               ) : foldToggle ? (
                 firstLine(session.title)
               ) : (
-                session.title
+                <>{where}{session.title}</>
               )}
             </span>
           )}
+          {/* Status last: the row's last slot is always its dot (folded, the dots of the sessions under it
+              too, useFoldedDots), or the changed-files and pull request icons when there is none. */}
           <span className="session-row-marks">
-            {session.markedComplete && <Check size={14} role="img" aria-label="Marked complete" />}
-            {/* Folded, the dots stand for the sessions under it too (useFoldedDots). */}
-            {!machine && statusMark}
-            {/* A review always says where it stands: with nothing new and nothing waiting, a quiet ring with its status. */}
-            {!machine && dot.className === 'none' && !folded && session.review && !inWorkstream ? <span className="status-dot row-dot idle" role="img" aria-label={statusText(session)} title={statusText(session)} /> : <RowIcons session={session} hasDot={hasStatus} />}
+            {statusMark}
+            <RowIcons session={session} hasDot={hasStatus} />
           </span>
-          {machine && <RowMachine machine={machine} status={folded ? foldedDots.map(rollupLabel).join(', ') : dot.label || undefined}>{statusMark}</RowMachine>}
         </button>
         {offersArchive(session.state, renaming) && <RowArchive sessionId={session.id} title={session.title} />}
       </div>
@@ -370,15 +374,15 @@ const FolderBlock = memo(function FolderBlock({ group, tree, route, activeId, on
   const count = countNodes(tree);
   const members = useApp((st) => groupSessionCount(sidebarWorkspace(st)?.sessions ?? [], group.id));
   const pinnedAway = members - count;
-  // A group shows yellow or green when any session in it does, however deep in its tree.
+  // Folded, a group answers for every session in it, however deep in its tree (status.ts, `containerDots`).
   const seen = useApp((s) => s.seen);
   const sessionsById = useApp((st) => st.sessionsById);
-  const dot = useMemo(() => {
+  const dots = useMemo(() => {
     const ids: string[] = [];
     const walk = (nodes: readonly TreeNode[]) => nodes.forEach((n) => (ids.push(n.sessionId), walk(n.children)));
     walk(tree);
-    return rowDotClass(summaryDot(ids.flatMap((id) => (sessionsById.get(id) ? [dotFor(sessionsById.get(id)!, seen)] : []))));
-  }, [tree, sessionsById, seen]);
+    return containerDots(ids.flatMap((id) => (sessionsById.get(id) ? [dotFor(sessionsById.get(id)!, seen)] : [])), !open).map(rowDotClass);
+  }, [tree, sessionsById, seen, open]);
   const Icon = open ? FolderOpen : Folder;
   const tip = [
     group.name,
@@ -455,7 +459,7 @@ const FolderBlock = memo(function FolderBlock({ group, tree, route, activeId, on
             <RowPlus container={container} name={group.name} />
           </span>
         )}
-        {dot !== 'none' && <span className={`status-dot row-dot ${dot}`} title={rollupLabel(dot)} />}
+        <RollupDots dots={dots} folded />
       </div>
       {!open && kept && (
         <ul className="tree">
@@ -593,10 +597,9 @@ function ProjectBlock({ project, workspace, homes, leaveOut, route, activeId, on
     return { shown: split.shown.map((x) => x.session), folded: split.folded.map((x) => x.session) };
   }, [rows, seen, activeId]);
   const drawn = showAll ? [...fold.shown, ...fold.folded] : fold.shown;
-  // The row lights up for anything in it, its groups' sessions too.
-  // The row lights up for anything drawn in it: its rows, what is nested under them, its groups' sessions.
+  // Folded, the row answers for anything drawn in it (status.ts, `containerDots`): its rows, what is nested under them, its groups' sessions.
   const nested = useMemo(() => new Set(nestedIds(rows.map((x) => x.id), homes.nestedInProject)), [rows, homes.nestedInProject]);
-  const dot = rowDotClass(summaryDot([...rows, ...workspace.sessions.filter((x) => nested.has(x.id) || (x.groupId !== null && grouped.has(x.groupId)))].map((x) => dotFor(x, seen))));
+  const dots = containerDots([...rows, ...workspace.sessions.filter((x) => nested.has(x.id) || (x.groupId !== null && grouped.has(x.groupId)))].map((x) => dotFor(x, seen)), !open).map(rowDotClass);
   // Another project dragged here lands above or below this one.
   const reorder = useReorderTarget(PROJECT_MIME, (id, after) => dropProject(id, project.id, after));
   // It also takes a Sessions-list group (which moves into the project), and one of its own
@@ -663,7 +666,7 @@ function ProjectBlock({ project, workspace, homes, leaveOut, route, activeId, on
               <FolderX aria-hidden />
             </span>
           )}
-          {dot !== 'none' && <span className={`status-dot row-dot ${dot}`} title={rollupLabel(dot)} />}
+          <RollupDots dots={dots} folded />
         </button>
         {!renaming && <RowOpen view={view} name={project.name} what="project" />}
         {!renaming && <RowMore kind="project" id={project.id} name={project.name} />}

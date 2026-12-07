@@ -14,7 +14,7 @@
 //   Failed           a kind of Needs you: the run broke, and the row says why
 import type { SessionState, SessionView } from '../model.ts';
 import { hasTag } from './tags.ts';
-import { sessionDot, summaryDot, type RowDot, type Seen } from './unread.ts';
+import { sessionDot, type RowDot, type Seen } from './unread.ts';
 
 export type StatusKey = 'needs-you' | 'working' | 'review' | 'done' | 'stopped' | 'interrupted' | 'failed';
 
@@ -224,8 +224,19 @@ export const WORKSTREAM_DOT_ORDER: readonly Exclude<RowDot, 'none'>[] = ['workin
  */
 export function workstreamDots(sessions: readonly SessionView[], sessionIds: readonly string[], leadId: string | null, folded: boolean, seen: Seen | null): Exclude<RowDot, 'none'>[] {
   const shown = new Set(folded ? sessionIds : leadId ? [leadId] : []);
-  const present = new Set(sessions.filter((s) => shown.has(s.id)).map((s) => sessionDot(s, seen)));
-  return WORKSTREAM_DOT_ORDER.filter((dot) => present.has(dot));
+  return dotKinds(sessions.filter((s) => shown.has(s.id)).map((s) => sessionDot(s, seen)));
+}
+
+/** One dot for each kind of state among `dots`, each kind once, in `WORKSTREAM_DOT_ORDER`. */
+const dotKinds = (dots: readonly RowDot[]): Exclude<RowDot, 'none'>[] => WORKSTREAM_DOT_ORDER.filter((dot) => dots.includes(dot));
+
+/**
+ * The dots on a project's, group's or tag's sidebar row, by the workstream's rule (Matt, 2026-12-07): folded, the
+ * row answers for every session in it, so it carries one dot for each kind of state among them; unfolded, each
+ * session shows its own dot and the row, which has no state of its own, carries none.
+ */
+export function containerDots(dots: readonly RowDot[], folded: boolean): Exclude<RowDot, 'none'>[] {
+  return folded ? dotKinds(dots) : [];
 }
 
 export function tagSessionIds(sessions: readonly SessionView[], tag: string): string[] {
@@ -233,11 +244,11 @@ export function tagSessionIds(sessions: readonly SessionView[], tag: string): st
 }
 
 /**
- * The dot on a tag's sidebar row: the same roll-up a group row shows for its sessions, over every
- * session carrying the tag (yellow when one needs the user, else green when one is unread). `seen`
- * is null until the first run has recorded what exists; nothing is unread before then.
+ * The dots on a tag's sidebar row: the same roll-up a group row shows for its sessions (`containerDots`), over
+ * every session carrying the tag. `seen` is null until the first run has recorded what exists; nothing is unread
+ * before then.
  */
-export function tagDot(sessions: readonly SessionView[], tag: string, seen: Seen | null): 'needs-you' | 'unread' | 'none' {
+export function tagDots(sessions: readonly SessionView[], tag: string, folded: boolean, seen: Seen | null): Exclude<RowDot, 'none'>[] {
   const tagged = sessions.filter((s) => inView(s, { kind: 'tag', id: tag }));
-  return summaryDot(tagged.map((s) => sessionDot(s, seen)));
+  return containerDots(tagged.map((s) => sessionDot(s, seen)), folded);
 }

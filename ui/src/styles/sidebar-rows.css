@@ -38,7 +38,7 @@
 /* Over the button the row still reads as hovered. */
 .kestrel .studio-sidebar .tree-row-box:has(> .row-archive:hover) > .tree-row { background: var(--s-soft); }
 .kestrel .studio-sidebar .tree-row-box:has(> .row-archive:hover) > .tree-row .tree-title { color: var(--s-label); }
-.kestrel .studio-sidebar .tree-row-box:has(> .row-archive):is(:hover, :has(> :focus-visible)) > .tree-row .row-dot { visibility: hidden; }
+.kestrel .studio-sidebar .tree-row-box:has(> .row-archive):is(:hover, :has(> :focus-visible)) > .tree-row .session-row-marks { visibility: hidden; }
 
 .kestrel .studio-sidebar .folder-name { flex: 1 1 auto; }
 .kestrel .studio-sidebar .tag-link .fold-label { min-width: 0; }

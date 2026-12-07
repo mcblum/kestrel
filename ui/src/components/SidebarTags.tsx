@@ -3,7 +3,7 @@
 // does (SidebarRowParts.tsx): a click on its name folds its list of sessions open or shut, flat,
 // most recent first when the sidebar sorts that way (shared/session-order.ts) and otherwise in the
 // tag page's order (`tagSessionIds`), with the sidebar's own session rows; its dot is the
-// group roll-up over those sessions (`tagDot`); its … and its right-click menu open the tag page.
+// group roll-up over those sessions (`tagDots`); its … and its right-click menu open the tag page.
 // A double-click on its name renames it in place, on every session that has it; onto another tag's name the two
 // merge. Its menu's Remove tag takes it off every session, with a toast whose Undo puts it back (tag-actions.ts).
 // Tags are the account's (Matt, 2026-11-29): every computer and the phone see both.
@@ -15,7 +15,7 @@ import { Tag } from 'lucide-react';
 import type { SessionView } from '@kestrel/server/model';
 import { arrange } from '@kestrel/server/sidebar';
 import { orderSessions } from '@kestrel/server/session-order';
-import { tagDot, tagSessionIds } from '@kestrel/server/status';
+import { tagDots, tagSessionIds } from '@kestrel/server/status';
 import { hasTag, sameTag, tagCounts, tagKey, type TagCount } from '@kestrel/server/tags';
 import { SESSION_MIME, TAG_MIME, tagRenameKey } from '../labels.ts';
 import { RenameInput } from './SidebarRename.tsx';
@@ -24,9 +24,9 @@ import type { Route } from '../route.ts';
 import { actions, useApp } from '../store.ts';
 import { tabActions, useSessionOrder, useTabs } from '../tabsStore.ts';
 import { Heading, useSectionOpen } from './SidebarHeading.tsx';
-import { FoldChevron, foldClick, RowMore, RowOpen } from './SidebarRowParts.tsx';
+import { FoldChevron, foldClick, RollupDots, RowMore, RowOpen } from './SidebarRowParts.tsx';
 import { carries, InTag, startDrag, useDragHighlight, useReorderTarget } from './sidebarDrag.ts';
-import { rollupLabel, rowDotClass } from './useRowDot.ts';
+import { rowDotClass } from './useRowDot.ts';
 
 const NO_ORDER: readonly string[] = [];
 
@@ -80,7 +80,7 @@ function TagBlock({ entry, present, active, sessions, renderSession }: TagProps)
     const byId = new Map(sessions.map((s) => [s.id, s]));
     return orderSessions(tagged.flatMap((id) => byId.get(id) ?? []), mode, null).map((s) => s.id);
   }, [open, sessions, tag, mode]);
-  const dot = rowDotClass(useMemo(() => tagDot(sessions, tag, seen), [sessions, tag, seen]));
+  const dots = useMemo(() => tagDots(sessions, tag, !open, seen).map(rowDotClass), [sessions, tag, open, seen]);
   const reorder = useReorderTarget(TAG_MIME, (moving, after) => moving !== key && tabActions.placeTag(present, moving, key, after));
   const drop = useTagDrop(tag, sessions);
   const tint = useTagTint(tag);
@@ -107,7 +107,7 @@ function TagBlock({ entry, present, active, sessions, renderSession }: TagProps)
           <Tag aria-hidden />
           <span className="fold-label">{renaming ? <RenameInput label="Tag name" value={tag} onDone={rename} /> : tag}</span>
           <FoldChevron open={open} />
-          {dot !== 'none' && <span className={`status-dot row-dot ${dot}`} title={rollupLabel(dot)} />}
+          <RollupDots dots={dots} folded />
         </button>
         <RowOpen view={{ kind: 'tag', id: tag }} name={tag} what="tag" />
         <RowMore kind="tag" id={tag} name={tag} />

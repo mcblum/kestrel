@@ -1,12 +1,15 @@
-import { useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { ArrowUpRight, ChevronDown, ChevronUp, CornerDownRight, Pin, X } from 'lucide-react';
+import { useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CornerDownRight, GitMerge, Pin, X } from 'lucide-react';
 import type { SessionView } from '@kestrel/server/model';
 import type { PullRequestLookup } from '@kestrel/server/details';
 import type { Sourced } from '@kestrel/server/sourced';
 import { requestCardHome } from '@kestrel/server/request-cards';
-import { PR_ORDERS, workflowShown, workflowStepStates, workflowSteps, type PRStepState, type PRWorkflowChoices, type PRWorkflowProgress } from '@kestrel/server/pr-workflow';
+import { PR_ORDERS, childWorkflows, workflowCardKey, workflowCardShown, workflowFinished, workflowShown, workflowsListed, workflowStepStates, workflowSteps, type PRStepState, type PRWorkflowChoices, type PRWorkflowProgress } from '@kestrel/server/pr-workflow';
+import { activityAt } from '@kestrel/server/session-order';
+import { finishedText } from '@kestrel/server/when';
+import { useMinuteNow } from '../useNow.ts';
 import { act, appStore, bringBackCard, call, putAwayCard, setApp, useApp } from '../store.ts';
-import { openSession, openView, wantsNewTab } from '../route.ts';
+import { actionClick, openSession, openView, wantsNewTab } from '../route.ts';
 import { changeCompletionPrefs, useCompletionPrefs } from '../completionPrefs.ts';
 import { workflowChoicesFrom } from '@kestrel/server/completion-prefs';
 import { SettingSection } from './SettingHelp.tsx';
@@ -41,20 +44,26 @@ const minimizedKey = (sessionId: string): string => JSON.stringify(['pr-workflow
 export function showWorkflowCard(sessionId: string): void {
   bringBackCard(minimizedKey(sessionId));
   bringBackCard(minimizedKey(sessionId) + '.open');
+  // Whichever of the session's cards was closed (`workflowCardKey`: one per request).
+  const closed = JSON.stringify(['pr-workflow', sessionId, 'closed']).slice(0, -1);
+  for (const key of appStore.get().putAway) if (key.startsWith(closed)) bringBackCard(key);
 }
 
 /** The card's head, as drawn: the serif title and the branch line under it. */
-function Heading({ branch, base, title, open, minimize }: { branch?: string | null; base?: string; title?: string; open?: (e: MouseEvent) => void; minimize?: () => void }) {
+function Heading({ branch, base, title, open, minimize, close }: { branch?: string | null; base?: string; title?: string; open?: (e: MouseEvent) => void; minimize?: () => void; close?: () => void }) {
   const line = branch ? (base ? `${branch} → ${base}` : branch) : null;
   return <div className="pr-wf-heading"><h1>Pull request workflow</h1>
-    {minimize && <button type="button" className="fu-close pr-wf-minimize" aria-label="Minimize pull request workflow" title="Minimize" onClick={minimize}><ChevronDown size={16} aria-hidden /></button>}
+    {(minimize || close) && <span className="pr-wf-window">
+      {minimize && <button type="button" className="fu-close" aria-label="Minimize pull request workflow" title="Minimize" onClick={minimize}><ChevronDown size={16} aria-hidden /></button>}
+      {close && <button type="button" className="fu-close" aria-label="Close this card; the workflow carries on" title="Close this card. The workflow carries on, and stays in the Pull request workflows column." onClick={close}><X size={16} aria-hidden /></button>}
+    </span>}
     {(line || title) && <small className="pr-wf-branch">{line}{title && open && <>{line ? ' · ' : ''}<button type="button" onClick={open}>{title}</button></>}</small>}
   </div>;
 }
 
 /** The whole card: an outlined box with the heading, then its sections and footer. */
-export function WorkflowCard({ branch, base, title, open, minimize, children }: { branch?: string | null; base?: string; title?: string; open?: (e: MouseEvent) => void; minimize?: () => void; children: ReactNode }) {
-  return <article className="pr-wf" aria-label="Pull request workflow"><Heading branch={branch} base={base} title={title} open={open} minimize={minimize} />{children}</article>;
+export function WorkflowCard({ branch, base, title, open, minimize, close, children }: { branch?: string | null; base?: string; title?: string; open?: (e: MouseEvent) => void; minimize?: () => void; close?: () => void; children: ReactNode }) {
+  return <article className="pr-wf" aria-label="Pull request workflow"><Heading branch={branch} base={base} title={title} open={open} minimize={minimize} close={close} />{children}</article>;
 }
 
 export function WorkflowChoices({ value, change, canReview, existing }: {
@@ -85,18 +94,19 @@ export function WorkflowChoices({ value, change, canReview, existing }: {
 }
 
 const details = { done: 'Complete', queued: 'Queued', working: 'Working', 'needs your input': 'Needs your input', failed: 'Failed' } as const;
-const marks = { done: 'done', queued: 'queued', working: 'working', 'needs your input': 'waiting', failed: 'failed' } as const;
+// `not-yet`, never `queued`: that class is the queued messages' strip above the message box, whose margins a mark in a card there would take.
+const marks = { done: 'done', queued: 'not-yet', working: 'working', 'needs your input': 'waiting', failed: 'failed' } as const;
 
 export function WorkflowSteps({ progress, compact, open }: { progress: PRWorkflowProgress; compact?: boolean; open?: (e: MouseEvent) => void }) {
   return <ol className="pr-wf-steps">
-    {workflowStepStates(progress).map(({ id, label, state }, index) => {
+    {workflowStepStates(progress).map(({ id, label, state, child }, index) => {
       const row = <>
         <Mark state={state} />
         {compact ? label : <b>{label}</b>}<span className="pr-wf-detail">{details[state]}</span>
       </>;
       // A step waiting on the user goes to the session, where it is answered (Matt, 2026-12-06).
       const goes = open && state === 'needs your input';
-      return <li key={id} className={compact && index === progress.index ? 'pr-wfs-active' : undefined}>
+      return <li key={id} className={[compact && index === progress.index ? 'pr-wfs-active' : '', child ? 'pr-wf-step-child' : ''].filter(Boolean).join(' ') || undefined}>
         {goes ? <button type="button" className="pr-wfs-go" title="Open the session to answer it" onClick={open}>{row}</button> : row}
       </li>;
     })}
@@ -113,9 +123,14 @@ export function workflowSummary(progress: PRWorkflowProgress): string {
   return progress.index >= workflowSteps(progress.choices, progress.existing).length ? 'Workflow complete' : 'Workflow in progress';
 }
 
-function ExistingPlan({ session, progress }: { session: SessionView; progress: PRWorkflowProgress }) {
-  const [choices, setChoices] = useState(progress.choices);
-  const [remember, setRemember] = useState(false);
+/** The choices being made on a card that asks how its workflow should run, before Start. */
+interface PlanDraft { choices: PRWorkflowChoices; remember: boolean }
+
+/** `draft` is kept by the cards' pager, above this card, so turning to another workflow and back loses nothing typed. */
+function ExistingPlan({ session, progress, draft, change }: { session: SessionView; progress: PRWorkflowProgress; draft: PlanDraft | undefined; change: (draft: PlanDraft) => void }) {
+  const { choices, remember } = draft ?? { choices: progress.choices, remember: false };
+  const setChoices = (next: PRWorkflowChoices) => change({ choices: next, remember });
+  const setRemember = (next: boolean) => change({ choices, remember: next });
   const [busy, setBusy] = useState(false);
   const start = async () => {
     setBusy(true);
@@ -146,38 +161,67 @@ function baseOf(lookup: Sourced<PullRequestLookup> | undefined, number: number |
  * A session's workflow cards float above the message box, never in the conversation (Matt, 2026-12-06: a card that
  * persists "needs to be a hover card just above the text input box with the ability to minimize"). One still waiting
  * for the user's choices stays whole until they are made; one under way can be minimized to a line saying where it
- * stands, and a finished one starts that way. Minimized is this window's view state (the store's `putAway`).
+ * stands, and a finished one starts that way; its x closes it for good, the workflow carrying on and still read in the
+ * column. Once the request is merged no card is drawn at all (`workflowCardShown`). Minimized and closed are this
+ * window's view state (the store's `putAway`).
  */
 export function PRWorkflowCards({ sessionId }: { sessionId: string }) {
   const workspace = useApp(s => s.workspace);
   const pullRequests = useApp(s => s.pullRequests);
   const putAway = useApp(s => s.putAway);
+  // Which of several is in front: this window's view state. The session's own until another is turned to.
+  const [turnedTo, setTurnedTo] = useState<string | null>(null);
+  // A setup prompt's choices before Start, by workflow: an unsent draft, this window's, kept while its card is turned away from.
+  const [drafts, setDrafts] = useState<Readonly<Record<string, PlanDraft>>>({});
   if (!workspace) return null;
   const present = new Set(workspace.sessions.map(session => session.id));
-  return workspace.sessions.filter(session => session.prWorkflow && requestCardHome(session.id, workspace.links, workspace.workstreams, id => present.has(id)) === sessionId)
-    .map(session => {
-      const progress = session.prWorkflow!;
-      const elsewhere = session.id !== sessionId;
-      const key = minimizedKey(session.id);
-      const finished = !progress.awaitingStart && progress.status === 'working' && progress.index >= workflowSteps(progress.choices, progress.existing).length;
-      const minimized = !progress.awaitingStart && (finished ? !putAway.has(key + '.open') : putAway.has(key));
-      const resize = (small: boolean) => (finished ? (small ? bringBackCard : putAwayCard)(key + '.open') : (small ? putAwayCard : bringBackCard)(key));
-      if (minimized) return <button key={key} type="button" className="review-minimized pr-wf-minimized" aria-expanded={false} aria-label="Restore pull request workflow" onClick={() => resize(false)}>
-        <Mark state={currentState(progress)} /><b>Pull request workflow</b><span className="pr-wf-standing">{elsewhere ? `${session.title} · ` : ''}{standing(progress)}</span><ChevronUp aria-hidden />
-      </button>;
-      return <WorkflowCard key={key} branch={session.branch} base={progress.base ?? baseOf(pullRequests.get(session.id), progress.number)}
-        title={elsewhere ? session.title : undefined} open={elsewhere ? e => openSession(session.id, wantsNewTab(e)) : undefined} minimize={progress.awaitingStart ? undefined : () => resize(true)}>
-        {progress.awaitingStart ? <ExistingPlan session={session} progress={progress} /> : <>
-          <section><WorkflowSteps progress={progress} /></section>
-          <footer><span className="pr-wf-summary" role="status" title={progress.line}>{workflowSummary(progress)}</span>
-            <span className="pr-wf-actions">
-              <button type="button" className="secondary-button" onClick={() => setWorkflowSidebar(true, { id: session.id, front: sessionId })}>Show in sidebar</button>
-              <button type="button" className="secondary-button" onClick={e => openView({ kind: 'settings', section: 'workflow' }, wantsNewTab(e))}>Workflow preferences</button>
-            </span>
-          </footer>
-        </>}
-      </WorkflowCard>;
-    });
+  const here = workspace.sessions.filter(session => session.prWorkflow && workflowCardShown(session.prWorkflow, putAway.has(workflowCardKey(session.id, session.prWorkflow))) && requestCardHome(session.id, workspace.links, workspace.workstreams, id => present.has(id)) === sessionId);
+  // One card at a time (Matt, 2026-12-07): the session's own first, then those of the sessions under it, turned through below the card.
+  const cards = [...here.filter(session => session.id === sessionId), ...here.filter(session => session.id !== sessionId)];
+  const session = cards.find(card => card.id === turnedTo) ?? cards[0];
+  if (!session) return null;
+  const at = cards.indexOf(session);
+  const pager = cards.length > 1 ? <nav className="pr-wf-pager" aria-label="Pull request workflows here">
+    <button type="button" className="secondary-button small" disabled={at === 0} onClick={() => setTurnedTo(cards[at - 1]!.id)}><ChevronLeft aria-hidden />Previous</button>
+    <span className="pr-wf-pager-dots">
+      {cards.map(card => {
+        const label = `${card.title} · ${standing(card.prWorkflow!)}`;
+        return <button key={card.id} type="button" className="pr-wf-pager-dot" aria-current={card.id === session.id ? 'true' : undefined} aria-label={label} title={label} onClick={() => setTurnedTo(card.id)}><Mark state={currentState(card.prWorkflow!)} /></button>;
+      })}
+    </span>
+    <button type="button" className="secondary-button small" disabled={at === cards.length - 1} onClick={() => setTurnedTo(cards[at + 1]!.id)}>Next<ChevronRight aria-hidden /></button>
+  </nav> : null;
+  const progress = session.prWorkflow!;
+  const elsewhere = session.id !== sessionId;
+  const key = minimizedKey(session.id);
+  const finished = workflowFinished(progress);
+  const minimized = !progress.awaitingStart && (finished ? !putAway.has(key + '.open') : putAway.has(key));
+  const resize = (small: boolean) => (finished ? (small ? bringBackCard : putAwayCard)(key + '.open') : (small ? putAwayCard : bringBackCard)(key));
+  const close = () => putAwayCard(workflowCardKey(session.id, progress));
+  const draftKey = workflowCardKey(session.id, progress);
+  if (minimized) return <div key={key} className="pr-wf-minimized-row">
+    <div className="pr-wf-minimized-strip">
+      <button type="button" className="review-minimized pr-wf-minimized" aria-expanded={false} aria-label="Restore pull request workflow" onClick={() => resize(false)}>
+        {/* Minimized, the strip answers for every workflow here: a dot for each, then where the one in front stands. */}
+        <span className="pr-wf-minimized-dots">{cards.map(card => <Mark key={card.id} state={currentState(card.prWorkflow!)} />)}</span>
+        <b>{cards.length > 1 ? 'Pull request workflows' : 'Pull request workflow'}</b><span className="pr-wf-standing">{elsewhere || cards.length > 1 ? `${session.title} · ` : ''}{standing(progress)}</span><ChevronUp aria-hidden />
+      </button>
+      <button type="button" className="fu-close pr-wf-minimized-close" aria-label="Close this card; the workflow carries on" title="Close this card. The workflow carries on, and stays in the Pull request workflows column." onClick={close}><X size={14} aria-hidden /></button>
+    </div>
+  </div>;
+  return <WorkflowCard key={key} branch={session.branch} base={progress.base ?? baseOf(pullRequests.get(session.id), progress.number)}
+    title={elsewhere ? session.title : undefined} open={elsewhere ? e => openSession(session.id, wantsNewTab(e)) : undefined} minimize={progress.awaitingStart ? undefined : () => resize(true)} close={progress.awaitingStart ? undefined : close}>
+    {progress.awaitingStart ? <ExistingPlan session={session} progress={progress} draft={drafts[draftKey]} change={draft => setDrafts(all => ({ ...all, [draftKey]: draft }))} /> : <>
+      <section><WorkflowSteps progress={progress} /></section>
+      <footer><span className="pr-wf-summary" role="status" title={progress.line}>{workflowSummary(progress)}</span>
+        <span className="pr-wf-actions">
+          <button type="button" className="secondary-button" onClick={() => setWorkflowSidebar(true, { id: session.id, front: sessionId })}>Show in sidebar</button>
+          <button type="button" className="secondary-button" onClick={e => openView({ kind: 'settings', section: 'workflow' }, wantsNewTab(e))}>Workflow preferences</button>
+        </span>
+      </footer>
+    </>}
+    {pager}
+  </WorkflowCard>;
 }
 
 /** The state of the step a workflow is on, for its dot: done once every step is. */
@@ -186,12 +230,19 @@ function currentState(workflow: PRWorkflowProgress): PRStepState {
   return workflowStepStates(workflow)[workflow.index]?.state ?? 'done';
 }
 
-/** Where a workflow stands, in one line: its step, then that step's state. */
-function standing(workflow: PRWorkflowProgress): string {
+/** "Merged 3:42 PM", or with the date before the time when it was an earlier day; with the request's number where it is known. */
+function mergedText(workflow: PRWorkflowProgress, now: number): string {
+  return `${workflow.number === undefined ? 'Merged' : `#${workflow.number} merged`} ${finishedText(workflow.mergedAt!, now)}`;
+}
+
+/** Where a workflow stands, in one line: its step, then that step's state; a finished one says when its request merged. */
+function standing(workflow: PRWorkflowProgress, now?: number, child = false): string {
   if (workflow.awaitingStart) return 'Choose workflow · Needs your input';
   const steps = workflowStepStates(workflow);
   const step = steps[workflow.index];
-  return step ? `${step.label} · ${details[step.state]}` : 'Workflow complete';
+  if (step) return `${step.label} · ${details[step.state]}`;
+  if (child && workflow.mergedAt !== undefined && now !== undefined) return `Merged · ${finishedText(workflow.mergedAt, now)}`;
+  return workflow.mergedAt !== undefined && now !== undefined ? `Complete · ${mergedText(workflow, now)}` : 'Workflow complete';
 }
 
 /**
@@ -199,34 +250,63 @@ function standing(workflow: PRWorkflowProgress): string {
  * session's title (the project picker's finder), the session in front's until another is chosen.
  */
 export function WorkflowSidebar({ activeId }: { activeId: string | null }) {
-  const sessions = useApp(s => s.workspace?.sessions);
+  const workspace = useApp(s => s.workspace);
   const pinned = useApp(s => s.workflowPinned);
   const chosen = useApp(s => s.workflowChosen);
-  const flows = sessions?.filter(s => s.prWorkflow) ?? [];
-  // A pinned workflow stays whatever is in front (Matt, 2026-12-06). Otherwise a choice holds while the same session
-  // is in front, and bringing another forward shows its own; one with no workflow changes nothing (`workflowShown`).
-  const held = pinned && flows.some(s => s.id === pinned) ? pinned : null;
-  // What the column showed last: this window's view state, kept while the column is open.
+  const { byId, having, listed } = useMemo(() => {
+    const sessions = workspace?.sessions ?? [];
+    const byId = new Map(sessions.map(s => [s.id, s]));
+    const having = sessions.filter(s => s.prWorkflow);
+    const listed = workflowsListed(having.map(s => ({ id: s.id, progress: s.prWorkflow!, at: activityAt(s) })));
+    return { byId, having: having.map(s => s.id), listed };
+  }, [workspace]);
+  const now = useMinuteNow();
+  const held = pinned && having.includes(pinned) ? pinned : null;
   const last = useRef<string | null>(null);
-  const shownId = workflowShown(flows.map(s => s.id), { pinned, chosen, front: activeId, last: last.current });
+  const childrenOf = (id: string | null) => id && workspace ? childWorkflows(id, workspace.sessions, workspace.links, workspace.workstreams) : [];
+  const leads = [activeId, last.current].filter((id): id is string => !!id && !having.includes(id) && childrenOf(id).length > 0);
+  const shownId = workflowShown(having, { pinned, chosen, front: activeId, last: last.current }, leads, listed[0]);
   last.current = shownId;
-  const shown = flows.find(s => s.id === shownId);
-  const choices = flows.map(s => ({ value: s.id, label: s.title, detail: <small>{standing(s.prWorkflow!)}</small>, mark: <Mark state={currentState(s.prWorkflow!)} /> }));
+  const shown = shownId ? byId.get(shownId) : undefined;
+  const children = childrenOf(shownId);
+  const choices = listed.map(id => {
+    const s = byId.get(id)!;
+    return { value: id, label: s.title, detail: <small>{standing(s.prWorkflow!, now)}</small>, mark: <Mark state={currentState(s.prWorkflow!)} /> };
+  });
+  // The title is the picker in both views: a lead with no request of its own still chooses among the workflows listed.
+  const title = shown ? <h2 className="rc-title pr-wfs-title"><div className="rc-select"><ProjectChoicePicker label="Pull request workflow" dialogLabel="Choose a pull request workflow" noun="workflow" selectedLabel={shown.title} value={shown.id} choices={choices} onSelect={id => held ? setApp({ workflowPinned: id }) : setApp({ workflowChosen: { id, front: activeId } })} /></div>
+          <button type="button" className={`fu-close pr-wfs-pin${held ? ' on' : ''}`} aria-pressed={!!held}
+            aria-label={held ? 'Unpin: follow the session in front' : 'Pin this workflow in place'} title={held ? 'Pinned: stays while you change sessions' : 'Keep this workflow in place'}
+            disabled={!shown.prWorkflow} onClick={() => setApp({ workflowPinned: held ? null : shown.id })}><Pin size={14} aria-hidden /></button>
+        </h2> : null;
   return <section className="pr-wfs">
     <header className="fu-railhead pr-wfs-head"><b>Pull request workflows</b><button type="button" className="fu-close" aria-label="Close pull request workflows" onClick={() => setWorkflowSidebar(false)}><X size={16} /></button></header>
     <div className="pr-wfs-body">
       {shown?.prWorkflow ? <>
-        <h2 className="rc-title pr-wfs-title"><div className="rc-select"><ProjectChoicePicker label="Pull request workflow" dialogLabel="Choose a pull request workflow" noun="workflow" value={shown.id} choices={choices} onSelect={id => held ? setApp({ workflowPinned: id }) : setApp({ workflowChosen: { id, front: activeId } })} /></div>
-          <button type="button" className={`fu-close pr-wfs-pin${held ? ' on' : ''}`} aria-pressed={!!held}
-            aria-label={held ? 'Unpin: follow the session in front' : 'Pin this workflow in place'} title={held ? 'Pinned: stays while you change sessions' : 'Keep this workflow in place'}
-            onClick={() => setApp({ workflowPinned: held ? null : shown.id })}><Pin size={14} aria-hidden /></button>
-        </h2>
+        {title}
         <div className="pr-wfs-sub">
           {shown.branch && <small className="rc-sub">{shown.prWorkflow.base ? `${shown.branch} → ${shown.prWorkflow.base}` : shown.branch}</small>}
           {shown.id !== activeId && <button type="button" className="quiet-button pr-wfs-open" onClick={e => openSession(shown.id, wantsNewTab(e))}>Open session <ArrowUpRight size={13} aria-hidden /></button>}
         </div>
+        {shown.prWorkflow.mergedAt !== undefined && <p className="pr-wfs-merged"><GitMerge size={13} aria-hidden />{mergedText(shown.prWorkflow, now)}</p>}
         <div className="pr-wfs-steps"><WorkflowSteps progress={shown.prWorkflow} compact open={e => openSession(shown.id, wantsNewTab(e))} /></div>
+      </> : shown ? <>
+        {title}
+        <small className="rc-sub">No pull request for this session</small>
       </> : <p className="rc-sub">No pull request workflows yet. One starts when a session opens a pull request.</p>}
+      {children.length > 0 && <section className="pr-wfs-children">
+        <h3>Child workflows</h3>
+        <ul>{children.map(child => <li key={child.id}>
+          <button type="button" {...actionClick(newTab => {
+            setWorkflowSidebar(true, { id: child.id, front: child.id });
+            openSession(child.id, newTab);
+          })}>
+            <Mark state={currentState(child.prWorkflow)} />
+            <span><b>{child.title}</b><small>{standing(child.prWorkflow, now, true)}</small></span>
+            <ArrowUpRight className="pr-wfs-child-arrow" size={13} aria-hidden />
+          </button>
+        </li>)}</ul>
+      </section>}
     </div>
   </section>;
 }

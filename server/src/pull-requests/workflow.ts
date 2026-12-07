@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { SessionView } from '../model.ts';
 import type { Workspace } from '../workspace.ts';
 import { Runner } from '../background/runner.ts';
@@ -49,8 +50,15 @@ export class PRWorkflow {
     if (!state.sessions.some(session => session.prWorkflow)) return;
     const records = await workspace.prWorkflowRecords();
     for (const session of state.sessions) {
-      const flow = records[session.id];
-      if (!flow || flow.terminal) continue;
+      const stored = records[session.id];
+      if (!stored) continue;
+      // A merge is noted once, whatever step the workflow is on and after it has finished or stopped: the card
+      // above the message box goes then, and the column says when.
+      const merged = stored.mergedAt === undefined && stored.number !== undefined && this.deps.pullRequest(session.id, stored.number)?.state === 'merged';
+      // One stored before instances had ids is given its id here, once, so its steps carry it from now on.
+      const flow = merged || !stored.id ? { ...stored, id: stored.id ?? randomUUID(), ...(merged ? { mergedAt: Date.now() } : {}) } : stored;
+      if (flow !== stored && !(await workspace.setPRWorkflow(session.id, flow, stored))) continue;
+      if (flow.terminal) continue;
       const step = workflowSteps(flow.choices, flow.existing)[flow.index];
       if (!step && !flow.awaitingStart) continue;
       const save = async (change: Partial<PRWorkflowRecord>) => {

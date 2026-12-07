@@ -47,10 +47,13 @@
 
 .kestrel .pr-wf-steps { list-style: none; margin: 0; padding: 0; }
 .kestrel .pr-wf-steps li { display: flex; align-items: center; justify-content: flex-start; gap: 12px; padding: 6px 0; min-height: 36px; }
-.kestrel .pr-wf-steps .pr-wf-detail { margin-left: auto; color: var(--s-muted); }
+/* A step that is part of the one above it (Autopilot's merge and pipeline watch, `stepIsChild`), and no other, is set in. */
+.kestrel .pr-wf-steps li.pr-wf-step-child { padding-left: 28px; }
+/* The state stays whole on one line; when the row is narrow only the step's name wraps. */
+.kestrel .pr-wf-steps .pr-wf-detail { flex: none; margin-left: auto; padding-left: 8px; color: var(--s-muted); white-space: nowrap; }
 .kestrel .pr-wf-mark { width: 16px; flex: none; display: grid; place-items: center; color: var(--s-green); font-weight: 700; }
 .kestrel .pr-wf-mark i { display: block; width: 8px; height: 8px; border-radius: 50%; }
-.kestrel .pr-wf-mark.queued i { border: 1px solid var(--s-line); }
+.kestrel .pr-wf-mark.not-yet i { border: 1px solid var(--s-line); }
 .kestrel .pr-wf-mark.waiting i { background: var(--s-amber); }
 .kestrel .pr-wf-mark.failed i { background: light-dark(#b3403a, #e07b74); }
 
@@ -59,6 +62,7 @@
 .kestrel .pr-wfs-body { flex: 1; min-height: 0; overflow: auto; padding: 18px 16px; }
 .kestrel .pr-wfs-steps { border-top: 1px solid var(--s-line); margin-top: 16px; padding-top: 8px; }
 .kestrel .pr-wfs-steps .pr-wf-steps li { min-height: 35px; padding: 0 8px; gap: 9px; font-size: 12px; border-radius: 5px; }
+.kestrel .pr-wfs-steps .pr-wf-steps li.pr-wf-step-child { padding-left: 28px; }
 .kestrel .pr-wfs-steps .pr-wf-steps li.pr-wfs-active { background: var(--s-soft); font-weight: 600; }
 
 /* Settings → Workflow reuses the choices without the card around them. */
@@ -69,9 +73,26 @@
 .kestrel .composer-wrap > .pr-wf { margin: 0 0 10px; max-height: min(62vh, 560px); overflow: auto; box-shadow: 0 6px 24px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.4)); }
 /* Minimize, at the heading's top right; minimized, the card is one line saying where the workflow stands. */
 .kestrel .pr-wf-heading { position: relative; }
-.kestrel .pr-wf-minimize { position: absolute; top: 12px; right: 14px; width: 26px; height: 26px; color: var(--s-muted); }
-.kestrel .pr-wf-minimize:hover { color: var(--s-ink); }
-.kestrel .pr-wf-minimized { margin-bottom: 10px; text-align: left; }
+/* Minimize, then close, at the card's top right. Close takes the card away; the workflow carries on in the column. */
+.kestrel .pr-wf-window { position: absolute; top: 12px; right: 14px; display: flex; gap: 2px; }
+.kestrel .pr-wf-window .fu-close { width: 26px; height: 26px; color: var(--s-muted); }
+.kestrel .pr-wf-window .fu-close:hover { color: var(--s-ink); }
+.kestrel .pr-wf-minimized-row { margin-bottom: 10px; }
+.kestrel .pr-wf-minimized-strip { position: relative; }
+/* Several workflows here, one card at a time: Previous, a dot for each saying where it stands, Next. */
+.kestrel .pr-wf-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 23px; border-top: 1px solid var(--s-line); background: var(--s-bg); }
+.kestrel .pr-wf-minimized-dots { display: inline-flex; flex: none; align-items: center; gap: 2px; }
+/* Many workflows, or a narrow message box: the dots wrap onto more lines, so none is cut off or out of reach. */
+.kestrel .pr-wf-pager-dots { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px; min-width: 0; }
+.kestrel .pr-wf-pager > .secondary-button { flex: none; }
+.kestrel .pr-wf-pager-dot:focus-visible { outline: 2px solid var(--s-ink); outline-offset: 1px; }
+.kestrel .pr-wf-pager-dot { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 1px solid transparent; border-radius: 50%; background: none; cursor: pointer; }
+.kestrel .pr-wf-pager-dot:hover { background: var(--s-soft); }
+.kestrel .pr-wf-pager-dot[aria-current] { border-color: var(--s-muted); }
+.kestrel .pr-wf-minimized-row .pr-wf-minimized { width: 100%; box-sizing: border-box; margin-bottom: 0; padding-right: 40px; text-align: left; }
+.kestrel .pr-wf-minimized-close { position: absolute; top: 50%; right: 8px; width: 24px; height: 24px; transform: translateY(-50%); color: var(--s-muted); }
+.kestrel .pr-wf-minimized-close:hover { color: var(--s-ink); }
+.kestrel .pr-wfs-merged { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 12px; color: var(--s-muted); }
 .kestrel .pr-wf-minimized b { font-weight: 600; flex: none; }
 .kestrel .pr-wf-standing { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--s-muted); }
 
@@ -92,6 +113,9 @@
 .kestrel .pr-wfs-open { flex: none; gap: 4px; height: 20px; padding: 0; font-size: 12px; line-height: 20px; }
 .kestrel .pr-wf-steps li:has(> .pr-wfs-go) { padding: 0; }
 .kestrel .pr-wfs-go { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: inherit; width: 100%; min-height: inherit; padding: 0 8px; border-radius: 5px; cursor: pointer; }
+/* A wrapped name gets air above and below, and a set-in step that is a button keeps the same indent as one that is not. */
+.kestrel .pr-wfs-steps .pr-wf-steps li:not(:has(> .pr-wfs-go)), .kestrel .pr-wfs-go { padding-block: 6px; line-height: 1.35; }
+.kestrel .pr-wf-steps li.pr-wf-step-child:has(> .pr-wfs-go) { padding-left: 20px; }
 .kestrel .pr-wfs-go:hover .pr-wf-detail { color: var(--s-ink); text-decoration: underline; text-underline-offset: 2px; }
 .kestrel .pr-wfs-go:focus-visible { outline: 2px solid var(--s-accent); outline-offset: -2px; }
 
@@ -102,3 +126,14 @@
 .kestrel .pr-wfs-pin:hover { background: none; color: var(--s-ink); }
 .kestrel .pr-wfs-pin.on { color: var(--s-ink); }
 .kestrel .pr-wfs-pin.on svg { fill: currentColor; }
+
+.kestrel .pr-wfs-children { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--s-line); }
+.kestrel .pr-wfs-children h3 { margin: 0; font-size: 13px; }
+.kestrel .pr-wfs-children ul { margin: 0; padding: 0; list-style: none; }
+.kestrel .pr-wfs-children li { border-bottom: 1px solid var(--s-line); }
+.kestrel .pr-wfs-children button { all: unset; box-sizing: border-box; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; padding: 10px 0; cursor: pointer; }
+.kestrel .pr-wfs-children button:hover { background: var(--s-soft); }
+.kestrel .pr-wfs-children button:focus-visible { outline: 2px solid var(--s-accent); outline-offset: -2px; }
+.kestrel .pr-wfs-children b, .kestrel .pr-wfs-children small { display: block; overflow-wrap: anywhere; }
+.kestrel .pr-wfs-children small, .kestrel .pr-wfs-child-arrow { color: var(--s-muted); }
+.kestrel .pr-wfs-children small { font-size: 12px; }

@@ -1,3 +1,8 @@
+import type { Link, SessionView, Workstream } from '../model.ts';
+import { childLinkOf, subtreeIds } from '../tree.ts';
+import { activityAt } from './session-order.ts';
+import { leadOf } from './workstreams.ts';
+
 export const PR_ORDERS = ['draft', 'review', 'skip'] as const;
 export type PROrder = typeof PR_ORDERS[number];
 /**
@@ -40,6 +45,11 @@ export const PR_STEPS = {
 export type PRStep = keyof typeof PR_STEPS;
 
 export interface PRWorkflowProgress {
+  /**
+   * This workflow, as one instance: given when it is made, kept through every step (publishing its request included),
+   * and new when another workflow replaces it in the same session. Absent only on one stored before instances had ids.
+   */
+  id?: string;
   choices: PRWorkflowChoices;
   index: number;
   awaitingStart?: boolean;
@@ -48,6 +58,8 @@ export interface PRWorkflowProgress {
   number?: number;
   /** The branch the request merges into, for the card's branch line. */
   base?: string;
+  /** When the workflow first saw its request merged (ms since the epoch): the card above the message box goes then, and the column says so. */
+  mergedAt?: number;
   completion?: { changed: string[]; unpinned: string[]; askFollowup: boolean; checkedFollowups?: CheckedFollowup[] };
   status: 'working' | 'needs your input' | 'failed';
   line: string;
@@ -71,21 +83,83 @@ export function workflowSteps(choices: PRWorkflowChoices, existing?: PRWorkflowP
 
 export type PRStepState = PRWorkflowProgress['status'] | 'done' | 'queued';
 
-export function workflowStepStates(progress: PRWorkflowProgress): { id: PRStep; label: string; state: PRStepState }[] {
-  return workflowSteps(progress.choices, progress.existing).map((id, index) => ({
+/**
+ * Whether a step is drawn indented, as part of the step above it (Matt, 2026-12-07: "nothing should be indented unless
+ * it's a child of the above step"). Only Autopilot's own continuation is: merging when checks pass, and watching the
+ * main pipeline, while they follow Watch CI with Autopilot with nothing of the user's in between. A pipeline watch
+ * after a manual merge, or with no CI step, stands on its own.
+ */
+export function stepIsChild(steps: readonly PRStep[], index: number): boolean {
+  const id = steps[index];
+  const above = steps[index - 1];
+  if (id === 'merge') return above === 'ci';
+  if (id === 'pipeline') return above === 'ci' || (above === 'merge' && stepIsChild(steps, index - 1));
+  return false;
+}
+
+export function workflowStepStates(progress: PRWorkflowProgress): { id: PRStep; label: string; state: PRStepState; child: boolean }[] {
+  return workflowSteps(progress.choices, progress.existing).map((id, index, steps) => ({
     id,
     label: PR_STEPS[id],
+    child: stepIsChild(steps, index),
     state: index < progress.index ? 'done' : index === progress.index ? (progress.awaitingStart ? 'needs your input' : progress.status) : 'queued',
   }));
 }
 
 /**
- * Which session's workflow the side column shows. A pinned one stays; a choice holds while the same session is in
- * front; otherwise the session in front's own. When that session has none (a new session, one with no pull request,
- * a page), nothing changes: the one shown before stays (Matt, 2026-12-06), and only a column that has shown nothing
- * yet falls back to the first there is.
+ * A pin or a choice for the current tab takes precedence. Then show the front session if it has
+ * a workflow or leads child workflows. Otherwise keep the last selection, or use the first listed workflow.
  */
-export function workflowShown(flows: readonly string[], at: { pinned: string | null; chosen: { id: string; front: string | null } | null; front: string | null; last: string | null }): string | null {
-  const candidates = [at.pinned, at.chosen && at.chosen.front === at.front ? at.chosen.id : at.front, at.last, flows[0]];
-  return candidates.find((id): id is string => !!id && flows.includes(id)) ?? null;
+export function workflowShown(flows: readonly string[], at: { pinned: string | null; chosen: { id: string; front: string | null } | null; front: string | null; last: string | null }, leads: readonly string[] = [], fallback = flows[0]): string | null {
+  const chosen = at.chosen?.front === at.front ? at.chosen.id : null;
+  const candidates = [at.pinned && flows.includes(at.pinned) ? at.pinned : null, chosen, at.front, at.last, fallback];
+  return candidates.find((id): id is string => !!id && (flows.includes(id) || leads.includes(id))) ?? null;
+}
+
+/** Every step is done: the workflow has nothing left to do. */
+export const workflowFinished = (progress: PRWorkflowProgress): boolean =>
+  !progress.awaitingStart && progress.status === 'working' && progress.index >= workflowSteps(progress.choices, progress.existing).length;
+
+/**
+ * Whether a session's workflow card is drawn above its message box. Once the request is merged it is not (Matt,
+ * 2026-12-07), minimized or whole: what is left of the workflow is read in the column. Nor once the user closed it;
+ * but a card asking how the workflow should run is always drawn, since nothing starts without that answer.
+ */
+export const workflowCardShown = (progress: PRWorkflowProgress, closed: boolean): boolean =>
+  progress.mergedAt === undefined && (!closed || progress.awaitingStart === true);
+
+/**
+ * What a closed card is remembered by: its session and its workflow instance. So a card closed before its request
+ * opens stays closed when the request is published, and closing one workflow's card never hides the card of the
+ * next workflow the same session starts. One stored before instances had ids falls back to its request's number.
+ */
+export const workflowCardKey = (sessionId: string, progress: Pick<PRWorkflowProgress, 'id' | 'number'>): string =>
+  JSON.stringify(['pr-workflow', sessionId, 'closed', progress.id ?? progress.number ?? null]);
+
+/** How many finished workflows the column's selector lists. */
+export const FINISHED_WORKFLOWS_LISTED = 10;
+
+/**
+ * The workflows the column's selector lists, in order (Matt, 2026-12-07): those with something left to do first, as
+ * they came; then the finished ones, the most recently finished first, and only the last `FINISHED_WORKFLOWS_LISTED`
+ * of them. `at` is when a workflow last moved (its merge, else its session's last activity).
+ */
+export function workflowsListed(flows: readonly { id: string; progress: PRWorkflowProgress; at: number }[], finishedLimit = FINISHED_WORKFLOWS_LISTED): string[] {
+  const finished = flows.filter(flow => workflowFinished(flow.progress)).sort((a, b) => (b.progress.mergedAt ?? b.at) - (a.progress.mergedAt ?? a.at));
+  return [...flows.filter(flow => !workflowFinished(flow.progress)), ...finished.slice(0, finishedLimit)].map(flow => flow.id);
+}
+
+
+/** Workflows under a lead, including workstream members and delegated descendants at every depth. */
+export function childWorkflows<S extends Pick<SessionView, 'id' | 'prWorkflow' | 'updatedAt' | 'lastActivityAt'>>(
+  leadId: string, sessions: readonly S[], links: readonly Link[], workstreams: readonly Pick<Workstream, 'sessionIds'>[],
+): (S & { prWorkflow: PRWorkflowProgress })[] {
+  const workstream = workstreams.find(work => leadOf(work) === leadId);
+  if (!workstream && childLinkOf(leadId, links)) return [];
+  const under = new Set([...subtreeIds(leadId, links), ...(workstream?.sessionIds ?? [])]);
+  under.delete(leadId);
+  const children = sessions.filter((session): session is S & { prWorkflow: PRWorkflowProgress } => under.has(session.id) && !!session.prWorkflow);
+  const byId = new Map(children.map(session => [session.id, session]));
+  return workflowsListed(children.map(session => ({ id: session.id, progress: session.prWorkflow, at: activityAt(session) })), Infinity)
+    .flatMap(id => byId.get(id) ?? []);
 }

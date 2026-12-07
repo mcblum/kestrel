@@ -69,8 +69,9 @@ export function ProjectPicker({ value, onSelect, projects: offered, computer, cl
     directory={computer ? undefined : useDirectory} computer={computer} busy={busy} />;
 }
 
-export function ProjectChoicePicker({ choices, value, onSelect, label = 'Project', id, describedBy, selectedValues, directory, computer, busy, dialogLabel = 'Choose a project', noun }: ChoiceProps & {
+export function ProjectChoicePicker({ choices, value, onSelect, label = 'Project', id, describedBy, selectedValues, directory, computer, busy, dialogLabel = 'Choose a project', noun, selectedLabel }: ChoiceProps & {
   dialogLabel?: string;
+  selectedLabel?: string;
   /** What is listed ("followup"), for the finder's search box; projects unless said. */
   noun?: string;
   directory?: (path: string) => Promise<string | undefined>;
@@ -80,7 +81,7 @@ export function ProjectChoicePicker({ choices, value, onSelect, label = 'Project
   const [open, setOpen] = useState(false);
   const host = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const selected = selectedValues ? value : choices.find(choice => choice.value === value)?.label ?? value;
+  const selected = selectedLabel ?? (selectedValues ? value : choices.find(choice => choice.value === value)?.label ?? value);
   const close = () => setOpen(false);
 
   useEffect(() => {

@@ -32,7 +32,7 @@ import { useMinuteNow } from '../useNow.ts';
 import { Heading, useSectionOpen } from './SidebarHeading.tsx';
 import { carries, InReviews, startDrag, useEdgeTarget } from './sidebarDrag.ts';
 
-const DOT_CLASS = { idle: 'idle', unread: 'green', 'needs-you': 'amber', approved: 'idle' } as const;
+const DOT_CLASS = { unread: 'green', 'needs-you': 'amber' } as const;
 
 /** A request with no review session yet, as a row: in CODE REVIEWS, or under PINNED when it is pinned. */
 export const ReviewRequestRow = memo(function ReviewRequestRow({ request, active }: { request: ReviewRequest; active: boolean }) {
@@ -60,7 +60,8 @@ export const ReviewRequestRow = memo(function ReviewRequestRow({ request, active
           {opened && <span className="review-age" title={`Opened ${opened}`}>{opened}</span>}
         </span>
       </span>
-      {status.tone === 'approved' ? <ApprovedMark label={status.label} /> : <span className={`status-dot row-dot ${DOT_CLASS[status.tone]}`} role="img" aria-label={status.label} title={status.label} />}
+      {/* Nothing new and nothing waiting draws nothing, as on a session row. */}
+      {status.tone === 'approved' ? <ApprovedMark label={status.label} /> : status.tone === 'idle' ? null : <span className={`status-dot row-dot ${DOT_CLASS[status.tone]}`} role="img" aria-label={status.label} title={status.label} />}
     </button>
   );
 });

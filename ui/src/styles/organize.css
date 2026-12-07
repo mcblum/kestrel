@@ -137,6 +137,8 @@
 .kestrel .studio-sidebar .workstream-block > .fold-row > .row-more { top: 50%; transform: translateY(-50%); }
 .kestrel .studio-sidebar .workstream-marks { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; gap: inherit; margin-left: auto; min-width: calc(2 * var(--slot) + 2px); }
 .kestrel .studio-sidebar .workstream-marks > * { margin-left: 0; }
+/* The row's last slot is its status, on every row: the count of requests under it sits before the dot or icons, never after. */
+.kestrel .studio-sidebar .workstream-marks > .brought-in-mark { order: -1; }
 .kestrel .studio-sidebar .workstream-block > .fold-row:is(:hover, :has(> :focus-visible)) > .side-link .workstream-marks { opacity: 0; }
 .kestrel .studio-sidebar .workstream-block > .fold-row:is(:hover, :has(> :focus-visible)) > .side-link .workstream-marks .row-dot { visibility: visible; }
 /* The lead open from its other row: the title brightens; no bar at the far left (Matt, 2026-11-22). */

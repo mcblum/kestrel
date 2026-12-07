@@ -41,7 +41,7 @@ const TicketRow = memo(function TicketRow({ ticket, active }: { ticket: Ticket; 
           {ticket.updatedAt ? <span className="review-age" title={`Changed ${updated}`}>{updated}</span> : null}
         </span>
       </span>
-      <span className={`status-dot row-dot ${unread ? 'green' : 'idle'}`} role="img" aria-label={unread ? 'New' : 'Assigned to you'} title={unread ? 'New: you have not opened it yet' : 'Assigned to you'} />
+      {unread && <span className="status-dot row-dot green" role="img" aria-label="New" title="New: you have not opened it yet" />}
     </button>
   );
 });

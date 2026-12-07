@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { Workspace } from '../workspace.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
-import { workflowShown, workflowStepStates, type PRWorkflowChoices } from '../shared/pr-workflow.ts';
+import { FINISHED_WORKFLOWS_LISTED, childWorkflows, workflowCardKey, workflowCardShown, workflowShown, workflowsListed, workflowStepStates, type PRWorkflowChoices } from '../shared/pr-workflow.ts';
 import type { Review } from '../shared/worktree-guests.ts';
 import type { PullRequest } from '../shared/details.ts';
 import { PRWorkflow } from './workflow.ts';
@@ -48,7 +48,7 @@ async function setup(order: PRWorkflowChoices['order']) {
     flow.nudge();
   };
   const steps = async () => workflowStepStates((await workspace.state()).sessions[0]!.prWorkflow!).map(step => step.state);
-  return { flow, settle, publish, ready, startReview, reviewDone, complete, steps };
+  return { workspace, flow, settle, publish, ready, startReview, reviewDone, complete, steps };
 }
 
 it('opens a draft, waits for the review decision, then marks ready and completes', async () => {
@@ -228,4 +228,115 @@ it('keeps the side column on the workflow it showed when the session in front ha
   // The one shown before is gone, or nothing was shown yet: the first there is.
   expect(workflowShown(flows, { ...at, front: 'none', last: 'gone' })).toBe('a');
   expect(workflowShown([], { ...at, front: 'none', last: 'gone' })).toBeNull();
+});
+
+it('notes once when the request merged, even after the workflow has finished', async () => {
+  const workspace = new Workspace(memoryPersistence());
+  await workspace.addSession({ id: 'author', agent: 'codex', title: 'Change', state: 'done', note: '', worktreePath: null, branch: 'change', startedIn: null, landedIn: null, groupId: null });
+  let pr: PullRequest = { number: 17, title: 'Change', url: 'https://example.com/pull/17', state: 'open', checks: 'none', review: 'none' };
+  const flow = new PRWorkflow({
+    workspace, publish: async () => ({ number: 17, host: 'github' as const }), ready: async () => {}, review: async () => { throw new Error('no review'); },
+    reviewState: async () => ({ review: null, held: false }), pullRequest: () => pr, autopilot: async () => {}, complete: async () => ({ changed: [], unpinned: [], askFollowup: false }),
+  });
+  try {
+    // Finished already: its one step, opening the request, is done.
+    await workspace.setPRWorkflow('author', { choices: { ...choices, order: 'skip' }, index: 1, status: 'working', line: 'Workflow complete', number: 17, host: 'github' });
+    await workspace.background.quiesce();
+    expect((await workspace.state()).sessions[0]!.prWorkflow!.mergedAt).toBeUndefined();
+    pr = { ...pr, state: 'merged' };
+    flow.nudge();
+    await workspace.background.quiesce();
+    const at = (await workspace.state()).sessions[0]!.prWorkflow!.mergedAt;
+    expect(at).toBeTypeOf('number');
+    flow.nudge();
+    await workspace.background.quiesce();
+    expect((await workspace.state()).sessions[0]!.prWorkflow!.mergedAt).toBe(at);
+  } finally {
+    await flow.stop();
+  }
+});
+
+it('shows a session its workflow card until the request is merged or the card is closed', () => {
+  const progress = { choices, index: 1, status: 'working' as const, line: '' };
+  expect(workflowCardShown(progress, false)).toBe(true);
+  expect(workflowCardShown(progress, true)).toBe(false);
+  expect(workflowCardShown({ ...progress, mergedAt: 5 }, false)).toBe(false);
+});
+
+it('lists workflows with something left first, then only the last ten finished, the most recent first', () => {
+  const open = (id: string) => ({ id, at: 1, progress: { choices, index: 1, status: 'working' as const, line: '' } });
+  const done = (id: string, at: number, mergedAt?: number) => ({ id, at, progress: { choices, index: 3, status: 'working' as const, line: '', ...(mergedAt === undefined ? {} : { mergedAt }) } });
+  const finished = Array.from({ length: 12 }, (_, i) => done(`d${i}`, i));
+  expect(workflowsListed([finished[0]!, open('a'), ...finished.slice(1), open('b')])).toEqual(['a', 'b', 'd11', 'd10', 'd9', 'd8', 'd7', 'd6', 'd5', 'd4', 'd3', 'd2']);
+  expect(FINISHED_WORKFLOWS_LISTED).toBe(10);
+  // A merge time, where there is one, says when it finished, over the session's last activity.
+  expect(workflowsListed([done('old', 900, 10), done('new', 5, 20)])).toEqual(['new', 'old']);
+  // A stopped or waiting workflow is not finished, whatever its step.
+  expect(workflowsListed([done('x', 1), { id: 'f', at: 1, progress: { choices, index: 3, status: 'failed' as const, line: '' } }])).toEqual(['f', 'x']);
+});
+
+it('shows a lead with child workflows ahead of the previous selection and preserves choices and pins', () => {
+  const at = { pinned: null, chosen: null, front: 'lead', last: 'child' };
+  expect(workflowShown(['child'], at, ['lead'])).toBe('lead');
+  expect(workflowShown(['child'], { ...at, pinned: 'child' }, ['lead'])).toBe('child');
+  expect(workflowShown(['child'], { ...at, chosen: { id: 'child', front: 'lead' } }, ['lead'])).toBe('child');
+  expect(workflowShown(['child'], { ...at, front: 'elsewhere', last: 'lead' }, ['lead'])).toBe('lead');
+});
+
+it('lists all child workflows under leads, preserving active work first and newest merges first', () => {
+  const link = (parentId: string, childId: string, kind: 'delegate' | 'fork' = 'delegate') => ({ id: childId, parentId, childId, kind });
+  const flow = (id: string, index: number, mergedAt?: number) => ({ id, updatedAt: 1, prWorkflow: { choices, index, status: 'working' as const, line: '', mergedAt } });
+  const links = [link('lead', 'child'), link('child', 'grandchild'), link('lead', 'unrelated', 'fork')];
+  const done = Array.from({ length: 11 }, (_, i) => flow(`done-${i}`, 3, i));
+  const sessions = [flow('lead', 0), flow('grandchild', 3, 20), flow('child', 1, 10), flow('unrelated', 0), ...done];
+  const ids = (rows: { id: string }[]) => rows.map(row => row.id);
+  expect(ids(childWorkflows('lead', sessions, links, []))).toEqual(['child', 'grandchild']);
+  expect(childWorkflows('child', sessions, links, [])).toEqual([]);
+  const workstreams = [{ sessionIds: ['lead', ...done.map(row => row.id)] }];
+  expect(ids(childWorkflows('lead', sessions, links, workstreams))).toEqual(['child', 'grandchild', ...done.map(row => row.id).reverse()]);
+});
+
+it('sets in only the steps that are part of Watch CI with Autopilot', () => {
+  const children = (c: Partial<PRWorkflowChoices>) => workflowStepStates({ choices: { ...choices, order: 'skip', ...c }, index: 0, status: 'working', line: '' }).filter(step => step.child).map(step => step.id);
+  expect(children({ ci: true, merge: true, pipeline: true, complete: true })).toEqual(['merge', 'pipeline']);
+  expect(children({ ci: true, pipeline: true })).toEqual([]); // after a manual merge, the pipeline watch stands on its own
+  expect(children({ pipeline: true, complete: true })).toEqual([]);
+  expect(children({ ci: true, complete: true })).toEqual([]);
+});
+
+it('keeps a closed card closed through publishing, and shows the next workflow of the same session', async () => {
+  const test = await setup('review');
+  try {
+    const progress = async () => (await test.workspace.state()).sessions[0]!.prWorkflow!;
+    await test.settle();
+    // Review first: the workflow has no request yet. Its card is closed now.
+    const before = await progress();
+    expect(before.number).toBeUndefined();
+    expect(before.id).toBeTypeOf('string');
+    const closed = new Set([workflowCardKey('author', before)]);
+    test.reviewDone(false);
+    await test.settle();
+    // Published: the same workflow now has its number, and is still the closed one.
+    const published = await progress();
+    expect(published.number).toBe(17);
+    expect(published.id).toBe(before.id);
+    expect(workflowCardShown(published, closed.has(workflowCardKey('author', published)))).toBe(false);
+    // A later workflow in the same session is another instance: its card shows.
+    await test.workspace.setPRWorkflow('author', { choices, index: 0, status: 'working', line: '', number: 18, host: 'github' });
+    const later = await progress();
+    expect(later.id).not.toBe(before.id);
+    expect(workflowCardShown(later, closed.has(workflowCardKey('author', later)))).toBe(true);
+  } finally {
+    await test.flow.stop();
+  }
+});
+
+it('always draws a card that asks how to run, and one stored without an instance id is closed by its request', () => {
+  const progress = { choices, index: 3, status: 'working' as const, line: '' };
+  expect(workflowCardKey('author', { number: 17 })).not.toBe(workflowCardKey('author', { number: 18 }));
+  expect(workflowCardKey('author', { number: 17 })).not.toBe(workflowCardKey('other', { number: 17 }));
+  expect(workflowCardKey('author', { id: 'a', number: 17 })).toBe(workflowCardKey('author', { id: 'a' }));
+  // Even remembered as closed, a prompt is drawn: nothing starts without its answer.
+  expect(workflowCardShown({ ...progress, awaitingStart: true }, true)).toBe(true);
+  expect(workflowCardShown({ ...progress, awaitingStart: true, mergedAt: 1 }, true)).toBe(false);
 });

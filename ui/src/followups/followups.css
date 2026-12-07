@@ -27,7 +27,7 @@
 .kestrel .fu-pin:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
 .kestrel .fu-pin.on { color: var(--fu-accent); background: var(--fu-soft); }
 
-.kestrel .fu-wall { columns: 2 260px; column-gap: 12px; }
+.kestrel .fu-wall { columns: 3 260px; column-gap: 12px; }
 .kestrel .br-tabs { margin: 4px 0 22px; }
 
 .kestrel .br-open-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; }

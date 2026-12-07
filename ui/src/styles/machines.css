@@ -1,22 +1,13 @@
-/* In the sidebar the machine and its status share the outer slot. Status and request marks grow toward the title,
-   leaving room for the dot or hover action even when there is nothing to draw there. */
+/* In the sidebar the machine is drawn before the row's title, in line with it; the row's last slot stays its status. */
 .kestrel .row-machine { display: inline-grid; flex: none; place-items: center; color: var(--s-muted); }
 .kestrel .row-machine svg { width: 13px; height: 13px; }
-.kestrel .studio-sidebar .row-machine { width: var(--slot); height: var(--slot); }
-.kestrel .studio-sidebar .row-machine:has(.row-dots) { width: max-content; min-width: var(--slot); }
-.kestrel .studio-sidebar .row-machine > .row-dots.row-dot { margin: 0; visibility: visible; }
-.kestrel .studio-sidebar :is(.tree-row-box, .workstream-block) { --machine-slot-offset: calc(var(--slot) + 8px); }
+.kestrel .studio-sidebar .row-machine { display: inline-flex; margin-right: 5px; vertical-align: -2px; }
 .kestrel .studio-sidebar .session-row-marks { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; gap: inherit; }
-.kestrel .studio-sidebar .session-row-marks:empty:not(:has(+ .row-machine)) { display: none; }
+.kestrel .studio-sidebar .session-row-marks:empty { display: none; }
 /* A row with a fold chevron after its title keeps the slot, empty or not, as wide as the Archive button, so a cut
    title stops early enough that the chevron ends left of the button's place and the two never cover each other
    (issue 125). More specific than the rule above, so it wins wherever this file lands in the cascade. */
 .kestrel .studio-sidebar .tree-row-box > .tree-row:has(.fold-toggle) > .session-row-marks { display: inline-flex; min-width: var(--slot); }
-.kestrel .studio-sidebar .session-row-marks:has(+ .row-machine) { min-width: var(--slot); }
-.kestrel .studio-sidebar .workstream-marks:has(+ .row-machine) > .brought-in-mark { order: -1; }
-.kestrel .studio-sidebar .tree-row-box:has(.row-machine) > .row-archive,
-.kestrel .studio-sidebar .workstream-block > .fold-row:has(.row-machine) > .row-more:last-child { right: calc(var(--edge) + var(--machine-slot-offset)); }
-.kestrel .studio-sidebar .workstream-block > .fold-row:has(.row-machine) > .row-open { right: calc(var(--edge) + var(--machine-slot-offset) + var(--slot) + 2px); }
 
 /* The remote session page is read here and acted on where it runs. */
 .kestrel .remote-as-of { display: flex; align-items: center; gap: 12px; max-width: var(--measure); margin: 0 auto; padding: 8px 16px; border-bottom: 1px solid var(--s-line); font-size: 12px; color: var(--s-muted); box-sizing: border-box; width: 100%; }

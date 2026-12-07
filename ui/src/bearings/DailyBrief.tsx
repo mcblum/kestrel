@@ -30,6 +30,9 @@ function storySummary(group: DailyStory) {
   return lead.brief?.summary ?? lead.text;
 }
 
+/** Still open shows three rows of three, and Show more brings in three more rows. */
+const STILL_OPEN_PAGE = 9;
+
 /** A Still open card's link to the followup made in its exchange, when there is one (design/bearings-followups/). */
 function FollowupLink({ row, show }: { row: BearingsMomentRow; show: (id: string) => void }) {
   const followup = useApp((s) => (s.followups ? followupForMoment(s.followups.rows, row) : null));
@@ -55,7 +58,7 @@ export function DailyBrief({ view, brief: { date, end, heading, stories, open },
     }
   }
   const [openPages, setOpenPages] = useState(1);
-  const visibleOpen = open.slice(0, openPages * view.status.settings.limits.threadsAPage);
+  const visibleOpen = open.slice(0, openPages * STILL_OPEN_PAGE);
   const [selected, select] = useState('');
   const [outgoing, setOutgoing] = useState<DailyStory | null>(null);
   const index = Math.max(0, stories.findIndex(m => m.id === selected));

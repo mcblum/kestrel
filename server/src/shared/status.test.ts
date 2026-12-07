@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionView } from '../model.ts';
-import { DEFAULT_SORT, NO_FILTERS, STATUS_LABEL, applyFilters, countByFilter, emptyState, filterChips, hasFilters, inView, isFailureNote, matchesFilter, overviewLine, sortSessions, statusLabel, statusOf, tagDot, workstreamDots, tagSessionIds } from './status.ts';
+import { DEFAULT_SORT, NO_FILTERS, STATUS_LABEL, applyFilters, countByFilter, emptyState, filterChips, hasFilters, inView, isFailureNote, matchesFilter, overviewLine, sortSessions, statusLabel, statusOf, tagDots, workstreamDots, tagSessionIds } from './status.ts';
 
 let n = 0;
 const s = (over: Partial<SessionView> = {}): SessionView => ({
@@ -165,20 +165,21 @@ describe('the sessions under a tag in the sidebar', () => {
   });
 });
 
-describe('the dot on a tag in the sidebar', () => {
+describe('the dots on a tag in the sidebar', () => {
   const waiting = s({ id: 'w', tags: ['plat-1'], state: 'attention', note: 'Needs you · q', updatedAt: 3 });
   const finished = s({ id: 'f', tags: ['PLAT-1'], state: 'done', updatedAt: 9 });
   const busy = s({ id: 'b', tags: ['plat-1'], state: 'running', updatedAt: 4 });
   const elsewhere = s({ id: 'x', tags: ['infra'], state: 'attention', updatedAt: 5 });
-  it('is yellow when any session with the tag needs the user, whatever else is unread', () => {
-    expect(tagDot([waiting, finished, busy], 'Plat-1', {})).toBe('needs-you');
+  it('folded, carries one dot for each kind of state among the sessions with the tag, as a folded workstream does', () => {
+    expect(tagDots([waiting, finished, busy], 'Plat-1', true, {})).toEqual(['working', 'needs-you', 'unread']);
+    expect(tagDots([finished, busy], 'plat-1', true, { f: 8 })).toEqual(['working', 'unread']);
   });
-  it('is green when one finished since it was last looked at, and nothing needs the user', () => {
-    expect(tagDot([finished, busy], 'plat-1', { f: 8 })).toBe('unread');
+  it('folded, shows nothing for already-read sessions, nor for sessions with other tags', () => {
+    expect(tagDots([finished, elsewhere], 'plat-1', true, { f: 9 })).toEqual([]);
+    expect(tagDots([finished], 'plat-1', true, null)).toEqual([]);
   });
-  it('shows nothing for working or already-read sessions, nor for sessions with other tags', () => {
-    expect(tagDot([finished, busy, elsewhere], 'plat-1', { f: 9 })).toBe('none');
-    expect(tagDot([finished], 'plat-1', null)).toBe('none');
+  it('unfolded, carries none: each session under it shows its own', () => {
+    expect(tagDots([waiting, finished, busy], 'plat-1', false, {})).toEqual([]);
   });
 });
 

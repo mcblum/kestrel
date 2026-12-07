@@ -199,9 +199,10 @@ export class Workspace {
       const withWorkflows = derived.sessions.map(session => {
         const record = workflows[session.id];
         if (!record) return session;
-        const { choices, index, status, line, awaitingStart, existing, canReview, number, completion } = record;
+        const { choices, index, status, line, awaitingStart, existing, canReview, number, completion, mergedAt } = record;
+        const instance = record.id;
         const base = record.base ?? record.form?.base;
-        return { ...session, prWorkflow: { choices, index, status, line, awaitingStart, existing, canReview, number, base, completion } };
+        return { ...session, prWorkflow: { ...(instance ? { id: instance } : {}), choices, index, status, line, awaitingStart, existing, canReview, number, base, completion, ...(mergedAt === undefined ? {} : { mergedAt }) } };
       });
       const state: WorkspaceState = { ...derived, sessions: withWorkflows, workstreams: split.active, archivedWorkstreams: split.archived, waits: visibleWaits(allWaits, visibleWorkstreams(all, inWorkstreams)), pins: visiblePins(pins, shown) };
       if (version === this.version) this.cache = state;
@@ -365,7 +366,9 @@ export class Workspace {
     return readPRWorkflows(this.db);
   }
 
-  async setPRWorkflow(id: string, record: PRWorkflowRecord, expected?: PRWorkflowRecord | null): Promise<boolean> {
+  async setPRWorkflow(id: string, given: PRWorkflowRecord, expected?: PRWorkflowRecord | null): Promise<boolean> {
+    // A record made new has no instance id yet and is given one here; a step's update carries its workflow's own.
+    const record: PRWorkflowRecord = given.id ? given : { ...given, id: randomUUID() };
     const saved = await this.db.transaction(async tx => {
       const all = await readPRWorkflows(tx);
       const before = all[id] ?? null;
