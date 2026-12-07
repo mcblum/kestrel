@@ -93,9 +93,9 @@ export function WorkflowChoices({ value, change, canReview, existing }: {
   </>;
 }
 
-const details = { done: 'Complete', queued: 'Queued', working: 'Working', 'needs your input': 'Needs your input', failed: 'Failed' } as const;
+const details = { done: 'Complete', queued: 'Queued', working: 'Working', incomplete: 'Incomplete', 'needs your input': 'Needs your input', failed: 'Failed' } as const;
 // `not-yet`, never `queued`: that class is the queued messages' strip above the message box, whose margins a mark in a card there would take.
-const marks = { done: 'done', queued: 'not-yet', working: 'working', 'needs your input': 'waiting', failed: 'failed' } as const;
+const marks = { done: 'done', queued: 'not-yet', working: 'working', incomplete: 'waiting', 'needs your input': 'waiting', failed: 'failed' } as const;
 
 export function WorkflowSteps({ progress, compact, open }: { progress: PRWorkflowProgress; compact?: boolean; open?: (e: MouseEvent) => void }) {
   return <ol className="pr-wf-steps">
@@ -105,7 +105,7 @@ export function WorkflowSteps({ progress, compact, open }: { progress: PRWorkflo
         {compact ? label : <b>{label}</b>}<span className="pr-wf-detail">{details[state]}</span>
       </>;
       // A step waiting on the user goes to the session, where it is answered (Matt, 2026-12-06).
-      const goes = open && state === 'needs your input';
+      const goes = open && (state === 'needs your input' || state === 'incomplete');
       return <li key={id} className={[compact && index === progress.index ? 'pr-wfs-active' : '', child ? 'pr-wf-step-child' : ''].filter(Boolean).join(' ') || undefined}>
         {goes ? <button type="button" className="pr-wfs-go" title="Open the session to answer it" onClick={open}>{row}</button> : row}
       </li>;

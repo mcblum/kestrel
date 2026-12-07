@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { Refused } from '../refused.ts';
 import type { SessionView } from '../model.ts';
 import type { Workspace } from '../workspace.ts';
 import { Runner } from '../background/runner.ts';
-import { PR_STEPS, workflowSteps, type PRWorkflowProgress } from '../shared/pr-workflow.ts';
+import { PR_STEPS, resumableStep, workflowSteps, type PRWorkflowProgress } from '../shared/pr-workflow.ts';
 import type { PRForm } from './create.ts';
 import type { PullRequest } from '../shared/details.ts';
 import type { Review } from '../shared/worktree-guests.ts';
@@ -16,6 +17,7 @@ export interface PRWorkflowRecord extends PRWorkflowProgress {
   reviewerId?: string;
   autopilotRun?: string;
   terminal?: true;
+  retry?: true;
 }
 
 interface Deps {
@@ -24,6 +26,7 @@ interface Deps {
   ready(session: SessionView, url: string, host: HostKind): Promise<void>;
   review(session: SessionView, comment: boolean): Promise<Review>;
   reviewState(session: SessionView): Promise<{ review: Review | null; held: boolean; problem?: string }>;
+  closeFailedReview?(session: SessionView, review: Review): Promise<void>;
   pullRequest(id: string, number: number): PullRequest | undefined;
   autopilot(id: string, merge: boolean, watch: boolean, number: number): Promise<void>;
   complete(id: string): Promise<NonNullable<PRWorkflowProgress['completion']>>;
@@ -43,6 +46,16 @@ export class PRWorkflow {
 
   nudge(): void { this.runner.later(50, undefined); }
   stop(): Promise<void> { this.off(); return this.runner.close(); }
+
+  async resume(id: string, index: unknown, number: unknown): Promise<void> {
+    const flow = (await this.deps.workspace.prWorkflowRecords())[id];
+    const step = resumableStep(flow);
+    if (!flow || !step || flow.index !== index || flow.number !== number) throw new Refused('This workflow step has changed.');
+    const saved = await this.deps.workspace.setPRWorkflow(id, {
+      ...flow, terminal: undefined, retry: true, status: 'working', line: PR_STEPS[step],
+    }, flow);
+    if (!saved) throw new Refused('This workflow step has changed.');
+  }
 
   private async advance(): Promise<void> {
     const { workspace } = this.deps;
@@ -67,7 +80,7 @@ export class PRWorkflow {
       };
       const next = (change: Partial<PRWorkflowRecord> = {}) => {
         const following = workflowSteps(flow.choices, flow.existing)[flow.index + 1];
-        return save({ ...change, index: flow.index + 1, status: 'working', line: following ? PR_STEPS[following] : 'Workflow complete' });
+        return save({ retry: undefined, ...change, index: flow.index + 1, status: 'working', line: following ? PR_STEPS[following] : 'Workflow complete' });
       };
       const needs = (line: string) => save({ status: 'needs your input', line });
       const blocked = (stop: { notify: boolean; why: string } | undefined) => stop?.notify
@@ -75,6 +88,12 @@ export class PRWorkflow {
         : needs(stop?.why ?? 'Autopilot was turned off.');
       const pr = flow.number === undefined ? undefined : this.deps.pullRequest(session.id, flow.number);
       const ap = session.autopilot;
+      const startAutopilot = async (number: number, merge: boolean, watch: boolean) => {
+        await this.deps.autopilot(session.id, merge, watch, number);
+        const record = await workspace.autopilot(session.id);
+        if (!record?.runId) throw new Error('Autopilot did not start.');
+        await save({ autopilotRun: record.runId, retry: undefined });
+      };
       try {
         if (pr?.state === 'closed') {
           await save({ awaitingStart: false, status: 'failed', terminal: true, line: 'The pull request was closed.', form: undefined });
@@ -91,14 +110,19 @@ export class PRWorkflow {
         } else if (step === 'review') {
           if (flow.number !== undefined && !pr) continue;
           const { review, held, problem } = await this.deps.reviewState(session);
-          if (!flow.reviewerId) {
+          if (flow.retry && review && (review.status !== 'done' || (review.reviewerId === flow.reviewerId && !problem))) {
+            await save({ reviewerId: review.reviewerId, retry: undefined });
+          } else if (!flow.reviewerId || flow.retry) {
+            if (flow.retry && review && problem && held) {
+              await this.deps.closeFailedReview?.(session, review);
+            }
             if (session.state === 'running' || session.state === 'attention') continue;
             const started = await this.deps.review(session, flow.number !== undefined);
-            await save({ reviewerId: started.reviewerId });
+            await save({ reviewerId: started.reviewerId, retry: undefined });
           } else if (review?.reviewerId !== flow.reviewerId) {
             throw new Error('The workflow review is no longer available.');
           } else if (review.status === 'done' && problem) {
-            throw new Error(problem);
+            await save({ status: 'failed', line: problem });
           } else if (review.status === 'done' && held) {
             await needs('Resolve the review findings to continue.');
           } else if (review.status === 'done') {
@@ -110,13 +134,17 @@ export class PRWorkflow {
           if (!pr) continue;
           if (pr.state === 'draft') await this.deps.ready(session, pr.url, flow.host);
           await next();
+        } else if (flow.retry && (step === 'ci' || step === 'merge' || step === 'pipeline') && flow.number !== undefined) {
+          if (!pr) continue;
+          if (step !== 'pipeline' && pr.state === 'merged') { await next(); continue; }
+          // A stopped watch can already be looking after the PR opened to repair its pipeline.
+          const repair = step === 'pipeline' && flow.autopilotRun && ap?.number &&
+            (ap.runId === flow.autopilotRun || ap.repairOf === flow.autopilotRun) ? ap.number : undefined;
+          await startAutopilot(repair ?? flow.number, flow.choices.merge, flow.choices.pipeline);
         } else if (step === 'ci' && flow.number !== undefined) {
           if (pr?.state === 'merged') { await next(); continue; }
           if (!flow.autopilotRun) {
-            await this.deps.autopilot(session.id, flow.choices.merge, flow.choices.pipeline, flow.number);
-            const record = await workspace.autopilot(session.id);
-            if (!record?.runId) throw new Error('Autopilot did not start.');
-            await save({ autopilotRun: record.runId });
+            await startAutopilot(flow.number, flow.choices.merge, flow.choices.pipeline);
           } else if (ap?.runId && ap.runId !== flow.autopilotRun && ap.number === flow.number && !ap.stopped && ap.merge === flow.choices.merge && ap.watch === flow.choices.pipeline) {
             await save({ autopilotRun: ap.runId, status: 'working', line: PR_STEPS.ci });
           } else if (ap?.runId !== flow.autopilotRun || ap.stopped) {
@@ -134,10 +162,7 @@ export class PRWorkflow {
           else await needs('Enable Merge when green in Autopilot to continue.');
         } else if (step === 'pipeline') {
           if (!flow.autopilotRun && flow.number !== undefined && pr?.state === 'merged') {
-            await this.deps.autopilot(session.id, false, true, flow.number);
-            const record = await workspace.autopilot(session.id);
-            if (!record?.runId) throw new Error('Autopilot did not start watching the pipeline.');
-            await save({ autopilotRun: record.runId });
+            await startAutopilot(flow.number, false, true);
           } else if (!flow.autopilotRun) {
             continue;
           } else if (ap?.runId && ap.runId !== flow.autopilotRun && ap.repairOf !== flow.autopilotRun && ap.number === flow.number && ap.watch && !ap.stopped) {

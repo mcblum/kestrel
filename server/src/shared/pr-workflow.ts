@@ -81,7 +81,15 @@ export function workflowSteps(choices: PRWorkflowChoices, existing?: PRWorkflowP
   return steps;
 }
 
-export type PRStepState = PRWorkflowProgress['status'] | 'done' | 'queued';
+/** An explicit retry keeps the plan and the finished steps. Decisions on findings and manual merges use their own controls. */
+export function resumableStep(flow: PRWorkflowProgress | undefined): PRStep | undefined {
+  if (!flow || flow.awaitingStart || flow.status === 'working' || flow.line === 'The pull request was closed.') return;
+  const step = workflowSteps(flow.choices, flow.existing)[flow.index];
+  if (step === 'ci' || step === 'merge' || step === 'pipeline') return step;
+  if (flow.status === 'failed') return step;
+}
+
+export type PRStepState = PRWorkflowProgress['status'] | 'incomplete' | 'done' | 'queued';
 
 /**
  * Whether a step is drawn indented, as part of the step above it (Matt, 2026-12-07: "nothing should be indented unless
@@ -98,11 +106,15 @@ export function stepIsChild(steps: readonly PRStep[], index: number): boolean {
 }
 
 export function workflowStepStates(progress: PRWorkflowProgress): { id: PRStep; label: string; state: PRStepState; child: boolean }[] {
-  return workflowSteps(progress.choices, progress.existing).map((id, index, steps) => ({
+  const steps = workflowSteps(progress.choices, progress.existing);
+  let current: PRStepState = progress.status;
+  if (progress.awaitingStart) current = 'needs your input';
+  else if (steps[progress.index] === 'review' && current !== 'working') current = 'incomplete';
+  return steps.map((id, index) => ({
     id,
     label: PR_STEPS[id],
     child: stepIsChild(steps, index),
-    state: index < progress.index ? 'done' : index === progress.index ? (progress.awaitingStart ? 'needs your input' : progress.status) : 'queued',
+    state: index < progress.index ? 'done' : index === progress.index ? current : 'queued',
   }));
 }
 

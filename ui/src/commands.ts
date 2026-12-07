@@ -11,7 +11,7 @@ import { scopeOfActive, type Controls, type Preselect, type Scope } from '@kestr
 import type { Project } from '@kestrel/server/model';
 import { defaultComputer } from '@kestrel/server/start-computer';
 import { currentRoute, openSession, openView } from './route.ts';
-import { appStore, actions, openNewFollowup } from './store.ts';
+import { act, call, appStore, actions, openNewFollowup } from './store.ts';
 import { awayProject, notHere } from './awayProjects.ts';
 import { tabActions, tabsView } from './tabsStore.ts';
 import { revealSidebar, toggleSidebarOrFloat } from './sidebarRail.ts';
@@ -253,6 +253,9 @@ export async function runMenuAction(action: MenuAction, newTab = false): Promise
       return;
     case 'mark-read':
       await actions.markSessionsSeen(action.sessionIds, true, true);
+      return;
+    case 'resume-pr-workflow':
+      await act(() => call(`/api/sessions/${encodeURIComponent(action.sessionId)}/pr-workflow`, { method: 'POST', body: JSON.stringify({ action: 'resume', index: action.index, number: action.number }) }));
       return;
     case 'show-pr-workflow':
       setWorkflowSidebar(true);

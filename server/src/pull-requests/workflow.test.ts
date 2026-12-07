@@ -13,8 +13,10 @@ const choices: PRWorkflowChoices = { order: 'draft', ci: false, merge: false, pi
 it('assigns one current step and preserves finished and queued steps', () => {
   const states = (index: number, status: 'working' | 'needs your input' | 'failed') =>
     workflowStepStates({ choices, index, status, line: '' }).map(step => step.state);
-  expect(states(1, 'needs your input')).toEqual(['done', 'needs your input', 'queued']);
-  expect(states(1, 'failed')).toEqual(['done', 'failed', 'queued']);
+  expect(states(1, 'needs your input')).toEqual(['done', 'incomplete', 'queued']);
+  expect(states(1, 'working')).toEqual(['done', 'working', 'queued']);
+  expect(states(2, 'failed')).toEqual(['done', 'done', 'failed']);
+  expect(states(1, 'failed')).toEqual(['done', 'incomplete', 'queued']);
   expect(states(3, 'working')).toEqual(['done', 'done', 'done']);
   expect(workflowStepStates({ choices: { ...choices, order: 'review', ci: true, merge: true, pipeline: true, complete: true }, index: 0, status: 'working', line: '' }).map(step => step.id))
     .toEqual(['review', 'open', 'ci', 'merge', 'pipeline', 'complete']);
@@ -60,7 +62,7 @@ it('opens a draft, waits for the review decision, then marks ready and completes
     expect(test.ready).not.toHaveBeenCalled();
     test.reviewDone(true);
     await test.settle();
-    expect(await test.steps()).toEqual(['done', 'needs your input', 'queued', 'queued']);
+    expect(await test.steps()).toEqual(['done', 'incomplete', 'queued', 'queued']);
     test.reviewDone(false);
     await test.settle();
     expect(test.ready).toHaveBeenCalledTimes(1);
@@ -84,6 +86,78 @@ it('waits for review before creating an open request', async () => {
     expect(await test.steps()).toEqual(['done', 'done', 'done']);
   } finally {
     await test.flow.stop();
+  }
+});
+
+it('resumes a saved terminal review failure on its draft and waits for the replacement review', async () => {
+  const workspace = new Workspace(memoryPersistence());
+  await workspace.addSession({ id: 'author', agent: 'codex', title: 'Change', state: 'attention', note: 'Review ended', branch: 'change', startedIn: null, landedIn: null, groupId: null });
+  const pr: PullRequest = { number: 17, title: 'Change', url: '', state: 'draft', checks: 'none', review: 'none' };
+  let review: Review = { reviewer: 'Reviewer', reviewerId: 'first', round: 1, rounds: 3, status: 'done' };
+  let problem: string | undefined = 'Reviewer interrupted';
+  let held = true;
+  const publish = vi.fn();
+  const ready = vi.fn();
+  const start = vi.fn(async () => {
+    problem = undefined;
+    review = { ...review, reviewerId: 'second', status: 'reviewing' };
+    return review;
+  });
+  const closeFailedReview = vi.fn(async () => {
+    held = false;
+    await workspace.setState('author', 'done', 'Finished');
+  });
+  const flow = new PRWorkflow({
+    workspace, publish, ready, review: start, closeFailedReview, reviewState: async () => ({ review, held, problem }),
+    pullRequest: () => pr, autopilot: vi.fn(), complete: vi.fn(),
+  });
+  try {
+    await workspace.setPRWorkflow('author', { choices, index: 1, number: 17, host: 'github',
+      reviewerId: 'first', terminal: true, status: 'failed', line: problem! });
+    await workspace.background.quiesce();
+    expect(start).not.toHaveBeenCalled();
+    await expect(flow.resume('author', 1, 18)).rejects.toThrow();
+    await flow.resume('author', 1, 17);
+    await expect(flow.resume('author', 1, 17)).rejects.toThrow();
+    await workspace.background.quiesce();
+    expect(closeFailedReview).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect((await workspace.prWorkflowRecords()).author).toMatchObject({ reviewerId: 'second', status: 'working', index: 1 });
+    expect(ready).not.toHaveBeenCalled();
+    review.status = 'done';
+    held = true;
+    flow.nudge();
+    await workspace.background.quiesce();
+    await expect(flow.resume('author', 1, 17)).rejects.toThrow();
+    held = false;
+    flow.nudge();
+    await workspace.background.quiesce();
+    expect(publish).not.toHaveBeenCalled();
+    expect(ready).toHaveBeenCalledTimes(1);
+  } finally {
+    await flow.stop();
+  }
+});
+
+it('re-engages CI on the workflow request with its saved merge and pipeline choices', async () => {
+  const workspace = new Workspace(memoryPersistence());
+  await workspace.addSession({ id: 'author', agent: 'codex', title: 'Change', state: 'done', note: '', branch: 'change', startedIn: null, landedIn: null, groupId: null });
+  const pr: PullRequest = { number: 9, title: 'Change', url: '', state: 'open', checks: 'running', review: 'none' };
+  const autopilot = vi.fn(async (id: string, merge: boolean, watch: boolean, number: number) => {
+    await workspace.setAutopilot(id, { runId: 'resumed', number, merge, watch, rounds: 0, maxRounds: 3, watchMinutes: 5, roundMinutes: 5, handled: [] });
+  });
+  const flow = new PRWorkflow({ workspace, publish: vi.fn(), ready: vi.fn(), review: vi.fn(), reviewState: vi.fn(),
+    pullRequest: () => pr, autopilot, complete: vi.fn() });
+  try {
+    await workspace.setPRWorkflow('author', { choices: { ...choices, order: 'skip', ci: true, merge: true, pipeline: true },
+      index: 1, number: 9, autopilotRun: 'stopped', status: 'needs your input', line: 'Autopilot stopped' });
+    await workspace.background.quiesce();
+    await flow.resume('author', 1, 9);
+    await workspace.background.quiesce();
+    expect(autopilot).toHaveBeenCalledExactlyOnceWith('author', true, true, 9);
+    expect((await workspace.prWorkflowRecords()).author).toMatchObject({ index: 1, status: 'working', autopilotRun: 'resumed' });
+  } finally {
+    await flow.stop();
   }
 });
 

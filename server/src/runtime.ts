@@ -103,6 +103,7 @@ import { sharedGlabSignIn } from './pull-requests/glab.ts';
 import { pullRequestNumberOf } from './shared/session-documents.ts';
 import type { SessionView } from './model.ts';
 import { PRWorkflow } from './pull-requests/workflow.ts';
+import { reviewEndId } from './shared/round-findings.ts';
 import { PR_STEPS, readPRWorkflow, workflowSteps, type CheckedFollowup, type PRWorkflowChoices } from './shared/pr-workflow.ts';
 import { workflowChoicesFrom } from './shared/completion-prefs.ts';
 import type { ReviewRequest } from './shared/review-requests.ts';
@@ -1363,8 +1364,11 @@ export class SessionRuntime implements McpSessions {
         reviewState: async (session) => {
           const record = await this.recordFor(session);
           const review = this.delegation.reviewOf(session.id);
-          const problem = review?.status === 'done' ? record?.messages.findLast(message => message.reviewEnd?.reviewerId === review.reviewerId)?.reviewEnd?.problem : undefined;
+          const problem = review?.status === 'done' ? record?.messages.find(message => message.id === reviewEndId(review.reviewerId, review.verification ? review.round : undefined))?.reviewEnd?.problem : undefined;
           return { review, held: this.reviewUnderWay(session.id), problem };
+        },
+        closeFailedReview: async (session, review) => {
+          await this.reviewEnds.act(session.id, reviewEndId(review.reviewerId, review.verification ? review.round : undefined), 'close');
         },
         pullRequest: (id, number) => {
           const lookup = store.peek(id);
@@ -1434,10 +1438,10 @@ export class SessionRuntime implements McpSessions {
       // Read from the session's own record, loaded when this run has not opened it yet: after a restart the hold is
       // what was stored, never "no review" for want of looking.
       reviewing: async (id) => {
-        if (!this.records.has(id)) {
-          const session = (await this.workspace.state()).sessions.find((s) => s.id === id);
-          if (session) await this.recordFor(session);
-        }
+        const session = (await this.workspace.state()).sessions.find(s => s.id === id);
+        const flow = session?.prWorkflow;
+        if (flow && !flow.awaitingStart && workflowSteps(flow.choices, flow.existing)[flow.index] === 'review') return true;
+        if (session && !this.records.has(id)) await this.recordFor(session);
         return this.reviewUnderWay(id);
       },
       reviewStuck: (id) => this.reviewStuck(id),
@@ -1810,6 +1814,11 @@ export class SessionRuntime implements McpSessions {
       choices, form, branch, base: form.base, index: 0, status: 'working', line: PR_STEPS[workflowSteps(choices)[0]!],
     }, progress ?? null);
     if (!started) throw new Refused('The pull request workflow changed. Try again.');
+  }
+
+  async resumePRWorkflow(id: string, index: unknown, number: unknown): Promise<void> {
+    if (!this.prWorkflow) throw new Refused('The pull request workflow is unavailable.');
+    await this.prWorkflow.resume(id, index, number);
   }
 
   async startLinkedPRWorkflow(id: string, number: unknown, raw: unknown, remember: boolean): Promise<void> {

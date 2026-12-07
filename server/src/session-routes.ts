@@ -251,7 +251,8 @@ export function sessionRoutes(deps: SessionRouteDeps): SessionRoutes {
     const id = parts[2];
     if (parts.length === 4 && parts[3] === 'pr-workflow' && method === 'POST' && runtime) {
       const body = await read();
-      await runtime.startLinkedPRWorkflow(decodedSegment(id), body.number, body.workflow, body.rememberWorkflow === true);
+      if (body.action === 'resume') await runtime.resumePRWorkflow(decodedSegment(id), body.index, body.number);
+      else await runtime.startLinkedPRWorkflow(decodedSegment(id), body.number, body.workflow, body.rememberWorkflow === true);
       return { status: 204 };
     }
     if (parts.length === 3 && method === 'PATCH') {

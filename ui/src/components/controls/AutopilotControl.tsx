@@ -5,6 +5,7 @@
 // Watch the target branch's pipeline (named by the session's request's target branch).
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { autopilotLabel, autopilotMenu, autopilotText, isWanted, offeredRequest } from '@kestrel/server/autopilot';
+import { resumableStep } from '@kestrel/server/pr-workflow';
 import { primaryPullRequest } from '@kestrel/server/details';
 import { contextMenu, useContextMenu } from '../../menuState.ts';
 import type { MenuItem } from '@kestrel/server/menu';
@@ -27,13 +28,21 @@ export function AutopilotControl({ sessionId }: { sessionId: string }) {
   const [changingWatch, setChangingWatch] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const open = useContextMenu();
-  const menu = () => [...autopilotMenu(sessionId, record, base), { id: 'show-pr-workflow', label: 'Show workflow sidebar', action: { type: 'show-pr-workflow' } } satisfies MenuItem];
+  const flow = session?.prWorkflow;
+  const menu = (): MenuItem[] => {
+    const items = autopilotMenu(sessionId, record, base);
+    if (flow && resumableStep(flow)) {
+      items.splice(0, on ? 0 : 1, { id: 'resume-pr-workflow', label: 'Resume workflow', heading: flow.line,
+        action: { type: 'resume-pr-workflow', sessionId, index: flow.index, number: flow.number } });
+    }
+    return [...items, { id: 'show-pr-workflow', label: 'Show workflow sidebar', action: { type: 'show-pr-workflow' } }];
+  };
   const ours = open !== null && open.returnFocus === button.current;
   // Its switches leave the menu open: as the server answers, the open menu shows the new state (and
   // Merge when green appears once Autopilot is on).
   useEffect(() => {
     if (ours) contextMenu.replace(menu());
-  }, [ours, sessionId, record, base]);
+  }, [ours, sessionId, record, base, flow]);
   // A guest's request is its host's; a review session reviews somebody else's.
   if (!session || session.hostId) return null;
   if (session.review && !session.worktreeDiscarded && (session.worktreePath || session.runsOn)) {
