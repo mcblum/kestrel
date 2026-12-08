@@ -52,6 +52,8 @@ test('the sent transcript renders the composer’s quote, nested list and headin
   const { renderToStaticMarkup } = await import('react-dom/server');
   const { fileURLToPath } = await import('node:url');
   const vite = await createServer({
+    configFile: false,
+    esbuild: { jsx: 'automatic' },
     root: fileURLToPath(new URL('..', import.meta.url)),
     server: { middlewareMode: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true },
@@ -62,6 +64,7 @@ test('the sent transcript renders the composer’s quote, nested list and headin
     }],
   });
   try {
+    assert.equal(vite.config.server.watch, null);
     const { UserText } = await vite.ssrLoadModule('/src/components/UserText.tsx');
     const html = renderToStaticMarkup(createElement(UserText, { text: '> **<u>quoted</u>**\n  - nested\n# Heading' }));
     assert.match(html, /class="mi-line mi-quote".*<strong><u>quoted<\/u><\/strong>/);

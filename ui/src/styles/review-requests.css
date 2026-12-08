@@ -450,9 +450,12 @@
   scrollbar-gutter: stable;
 }
 .kestrel .composer-dock .composer-wrap:has(.finding-pager)::before { display: none; }
+.kestrel .minimized-card-controls {
+  padding-inline: 8px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-side);
+}
 .kestrel .review-minimized {
-  display: flex; align-items: center; gap: 8px; width: 100%; margin-bottom: 8px; padding: 8px 12px;
-  border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-side); color: var(--s-ink);
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 4px;
+  border: 0; background: transparent; color: var(--s-ink);
   font: inherit; font-size: 12px; cursor: pointer;
 }
 .kestrel .review-minimized svg { width: 14px; height: 14px; }
@@ -513,3 +516,14 @@
 .kestrel .finding-pager .interaction-card-footer { flex: none; }
 .kestrel .finding-pager .finding-navigation { padding: 0; border: 0; }
 .kestrel .finding-pager.interaction-card-minimized { max-height: none; box-shadow: none; border: 0; background: none; }
+
+.kestrel .review-running-status { display: flex; align-items: center; gap: 6px; }
+.kestrel .review-running-output {
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+  overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap;
+}
+
+.kestrel .review-minimized > .working-pulse { flex: none; }
+.kestrel .review-minimized > b { flex: none; }
+.kestrel .review-running-preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--s-muted); }
+.kestrel .composer-dock .interaction-card + .interaction-card { margin-block-start: 0; }

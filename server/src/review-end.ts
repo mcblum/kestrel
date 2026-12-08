@@ -52,7 +52,10 @@ export class ReviewEndActions {
       try {
         await this.host.cancelNext?.(sessionId, end);
         const current = this.endOf(sessionId, cardId);
-        return current.state === 'closed' ? current : await this.close(sessionId, cardId, current);
+        // The workflow reads the review outcome when this card closes. A cancelled decision needs a retry.
+        return current.state === 'closed' ? current : await this.close(sessionId, cardId, {
+          ...current, problem: current.problem ?? 'The review was cancelled.',
+        });
       } finally {
         this.sending.delete(cardId);
       }

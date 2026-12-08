@@ -13,6 +13,7 @@ export interface CheckedFollowup { id: string; launchKey: string; launchedSessio
 
 export interface PRWorkflowChoices {
   order: PROrder;
+  askBeforeFixing?: boolean;
   ci: boolean;
   merge: boolean;
   pipeline: boolean;
@@ -28,7 +29,7 @@ export function readPRWorkflow(value: unknown): PRWorkflowChoices | null {
   if (v.order !== 'draft' && v.order !== 'review' && v.order !== 'skip') return null;
   if (typeof v.ci !== 'boolean' || typeof v.merge !== 'boolean' || typeof v.pipeline !== 'boolean' || typeof v.complete !== 'boolean') return null;
   if (v.merge && !v.ci) return null;
-  return { order: v.order, ci: v.ci, merge: v.merge, pipeline: v.pipeline, complete: v.complete };
+  return { ...(v.askBeforeFixing === true ? { askBeforeFixing: true } : {}), order: v.order, ci: v.ci, merge: v.merge, pipeline: v.pipeline, complete: v.complete };
 }
 
 export const PR_STEPS = {

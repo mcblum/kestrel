@@ -907,7 +907,7 @@ describe('a pull request the agent opened itself', () => {
     expect(card).toMatchObject({ kind: 'review', title: 'Have Critic (Codex · gpt-6.2) review this pull request?', state: 'open' });
     expect(card.buttons.map((b) => b.label)).toEqual(['Start review', 'Always start reviews', 'Not now', "Don't ask again"]);
     // Always start reviews is an item of Start review's menu; a client with no menu draws it as a button.
-    expect(card.buttons.find((b) => b.id === 'always')).toEqual({ id: 'always', label: 'Always start reviews', menuOf: 'start' });
+    expect(card.buttons.find((b) => b.id === 'always')).toEqual({ id: 'always', label: 'Always start reviews', menuOf: 'start', choicesOf: 'start' });
     expect(allCards(session.id).find((c) => c.kind === 'autopilot')).toMatchObject({ title: 'Look after pull request #12?', state: 'open' });
     // Seen again by a later lookup: not offered twice.
     await workspace.recordRequests(session.id, [link]);
@@ -1005,9 +1005,33 @@ describe('a pull request the agent opened itself', () => {
       return { ...w, store, another, ...(await another('Add the average', 12)) };
     }
 
+    it.each(['fixed', 'open'] as const)('verifies a selected advisory without Autopilot and stops when it is %s in round two', async outcome => {
+      const { claude, codex, runtime, session, card, posted } = await withAutopilot();
+      codex.script = async turn => {
+        if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'approve', summary: 'Optional improvement.', findings: [{ brief: 'Check the empty case.', priority: 'low', blocking: false }] });
+        else await turn.options.tools.postReview({ verdict: 'approve', summary: 'Checked the fix.', earlier: [{ id: 'f1', status: outcome, note: 'Checked the empty case.' }] });
+      };
+      const turns = claude.turns.length;
+      const end = () => shownReviewEnd(runtime.overlay(session.id)?.messages);
+      const review = () => runtime.delegation.reviewOf(session.id);
+      await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['ask-before-fixing']);
+      await quiet(() => !!end(), 'the first round to wait for a decision');
+      expect(claude.turns).toHaveLength(turns);
+      expect(review()).toMatchObject({ verdict: 'clean', askBeforeFixing: true, round: 1, rounds: 2 });
+      expect(posted[0]?.[2]).toContain('nothing that must change');
+      await runtime.reviewEnds.act(session.id, end()!.id, 'fix', ['f1']);
+      await quiet(() => review()?.round === 2 && review()?.status === 'done', 'the verification round to end');
+      expect(review()?.rounds).toBe(2);
+      expect(claude.turns).toHaveLength(turns + 1);
+      expect(codex.turns).toHaveLength(2);
+      if (outcome === 'open') expect(end()?.end.problem).toContain('round limit');
+      else expect(end()).toBeNull();
+    });
+
     it('asks on the review card; ticked, it is on at once, holds through the review’s rounds, then takes over', async () => {
       const { claude, codex, runtime, workspace, session, card, cards } = await withAutopilot();
       expect(card.buttons[0]!.toggles).toEqual([
+        { id: 'ask-before-fixing', label: 'Ask me before fixing findings', checked: false },
         { id: 'autopilot', label: 'Then hand it to Autopilot', checked: false },
         { id: 'merge', label: 'Merge it when it is green', checked: false, under: 'autopilot' },
         { id: 'watch', label: 'Watch the main pipeline after merging', checked: false, under: 'autopilot' },
@@ -1273,7 +1297,21 @@ describe('a pull request the agent opened itself', () => {
       expect((await workspace.prWorkflowRecords())[session.id]).toMatchObject({ cancelled: true });
     });
 
-    it('cancels the findings decision without releasing an automatic merge', async () => {
+    it('keeps a pending PR workflow when a review offer from before the workflow is dismissed', async () => {
+      const { runtime, workspace, session, card, store } = await withAutopilot();
+      runtime.watchRequestAttention(store);
+      await workspace.setPRWorkflow(session.id, {
+        id: 'pending-workflow', existing: 'open', number: 12, host: 'github', awaitingStart: true,
+        choices: { order: 'review', ci: true, merge: false, pipeline: false, complete: false },
+        index: 1, status: 'working', line: 'Choose how to run this workflow.',
+      });
+      expect((await runtime.suggestions.dismiss(session.id, card.id)).state).toBe('dismissed');
+      expect((await workspace.state()).sessions.find(s => s.id === session.id)?.prWorkflow).toMatchObject({
+        id: 'pending-workflow', awaitingStart: true,
+      });
+    });
+
+    it('closes the findings decision and keeps the PR workflow at review without releasing an automatic merge', async () => {
       const { codex, runtime, workspace, session, card, store } = await withAutopilot();
       codex.script = async (turn) => {
         await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'One remaining issue.', findings: [{ brief: 'Fix edge case', priority: 'high', blocking: true }] });
@@ -1282,15 +1320,22 @@ describe('a pull request the agent opened itself', () => {
       await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'merge']);
       const end = () => shownReviewEnd(runtime.overlay(session.id)?.messages);
       await quiet(() => !!end(), 'the decision card');
+      runtime.watchRequestAttention(store);
+      await workspace.setPRWorkflow(session.id, {
+        choices: { order: 'review', ci: true, merge: true, pipeline: false, complete: false },
+        reviewerId: end()!.end.reviewerId, index: 0, status: 'working', line: 'Adversarial review',
+      });
       await runtime.reviewEnds.act(session.id, end()!.id, 'cancel');
       await store.get(session.id, 'k12', async () => ready({ host: 'github', pullRequests: [{ ...failing(), checks: 'passing', readiness: 'ready' }] }), true);
       await runtime.autopilot!.look();
       expect((await workspace.autopilot(session.id))?.stopped?.why).toBe('The review was cancelled.');
+      await quiet(async () => (await workspace.state()).sessions.find(s => s.id === session.id)?.prWorkflow?.line === 'The review was cancelled.', 'the workflow to offer a review retry');
+      expect((await workspace.prWorkflowRecords())[session.id]).toMatchObject({ index: 0, status: 'failed' });
       expect(end()).toBeNull();
     });
 
     it('stops a running review from its author’s card and leaves automatic merge off', async () => {
-      const { codex, runtime, workspace, session, card } = await withAutopilot();
+      const { codex, runtime, workspace, session, card, store } = await withAutopilot();
       let release!: () => void;
       const reading = new Promise<void>(resolve => { release = resolve; });
       codex.script = () => reading;
@@ -1305,7 +1350,13 @@ describe('a pull request the agent opened itself', () => {
           { id: 'review-response', text: 'Review-owned work', fromAgent: true, reviewRun: reviewerId },
           { id: 'unrelated', text: 'Unrelated user work' },
         ] };
-        await runtime.delegation.stopReview(session.id, reviewerId);
+        runtime.watchRequestAttention(store);
+        await workspace.setPRWorkflow(session.id, {
+          choices: { order: 'review', ci: false, merge: false, pipeline: false, complete: false },
+          reviewerId, index: 0, status: 'working', line: 'Adversarial review',
+        });
+        await runtime.stopOwnReview(session.id, reviewerId);
+        await until(async () => (await workspace.state()).sessions.find(s => s.id === session.id)?.prWorkflow?.status === 'failed', 'the stopped review to remain in the workflow');
         expect((await runtime.snapshot(session.id))?.activeReview).toBeNull();
         expect(live.queue.items.map(item => item.id)).toEqual(['unrelated']);
         expect(runtime.reviewUnderWay(session.id)).toBe(false);
@@ -1401,16 +1452,16 @@ describe('a pull request the agent opened itself', () => {
 
     it('begins the next card with the ticks it was last answered with; Merge and Watch are kept only when Autopilot was ticked', async () => {
       const { runtime, session, card, another } = await withAutopilot();
-      await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'watch']);
+      await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['ask-before-fixing', 'autopilot', 'watch']);
       expect(await runtime.gitPrefs.autopilot()).toMatchObject({ afterReview: true, merge: false, watch: true, always: false });
       const next = await another('Add the median', 13);
-      expect(next.card.buttons[0]!.toggles!.map((t) => [t.id, t.checked])).toEqual([['autopilot', true], ['merge', false], ['watch', true]]);
+      expect(next.card.buttons[0]!.toggles!.map((t) => [t.id, t.checked])).toEqual([['ask-before-fixing', true], ['autopilot', true], ['merge', false], ['watch', true]]);
 
       // Answered with Autopilot unticked: only that is kept, and Merge and Watch stay as they were.
       await runtime.suggestions.answer(next.session.id, next.card.id, 'start', undefined, []);
       expect(await runtime.gitPrefs.autopilot()).toMatchObject({ afterReview: false, merge: false, watch: true });
       const third = await another('Add the mode', 14);
-      expect(third.card.buttons[0]!.toggles!.map((t) => [t.id, t.checked])).toEqual([['autopilot', false], ['merge', false], ['watch', true]]);
+      expect(third.card.buttons[0]!.toggles!.map((t) => [t.id, t.checked])).toEqual([['ask-before-fixing', false], ['autopilot', false], ['merge', false], ['watch', true]]);
     });
 
     it('Always start reviews from the menu starts this review with the ticks, as Start review does, and reviews start on their own after', async () => {

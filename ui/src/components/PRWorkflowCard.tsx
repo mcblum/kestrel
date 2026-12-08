@@ -79,6 +79,7 @@ export function WorkflowChoices({ value, change, canReview, existing }: {
       ))}
     </section>
     <section className="pr-wf-choices">
+      {canReview && value.order !== 'skip' && <label><span>Ask me before fixing findings</span><input type="checkbox" checked={!!value.askBeforeFixing} onChange={e => change({ ...value, askBeforeFixing: e.target.checked })} /></label>}
       {options.map(([key, label]) => (
         <label key={key} className={key === 'merge' ? 'pr-wf-choice pr-wf-child' : 'pr-wf-choice'}>
           <span>{key === 'merge' && <CornerDownRight size={14} aria-hidden className="pr-wf-elbow" />}{label}</span>

@@ -1,12 +1,12 @@
 import { InteractionCard } from './InteractionCard.tsx';
 import { accountStorageKey } from '../account-storage.ts';
-import { memo, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { Eye } from 'lucide-react';
 import type { ChatMessage, LivePatch } from '@kestrel/server/model';
 import { openFindings, reviewEndLine, reviewEndMark, shownReviewEnd, type ReviewEnd, type RoundFindings } from '@kestrel/server/round-findings';
 import { optionalReviewMark, reviewEndActions, roundMinimizedKey } from '../reviewLinks.ts';
 import { useReviewLightbox } from '../reviewLightbox.ts';
-import { act, bringBackCard, call, putAwayCard, useApp } from '../store.ts';
+import { act, actions, bringBackCard, call, putAwayCard, useApp } from '../store.ts';
 import { FinalRound, OpenReviewButton } from './RoundFindingsCard.tsx';
 
 function Dock({ sessionId, cardId, round, problem, storageKey, optional, exit }: {
@@ -42,6 +42,14 @@ function Dock({ sessionId, cardId, round, problem, storageKey, optional, exit }:
 }
 
 function RunningReview({ sessionId, review }: { sessionId: string; review: NonNullable<LivePatch['activeReview']> }) {
+  const answering = review.phase === 'answering';
+  const speaker = answering ? sessionId : review.reviewerId;
+  useEffect(() => actions.watch(speaker), [speaker]);
+  const status = useApp(s => s.live.get(speaker)?.status);
+  const output = useApp(s => {
+    const message = s.live.get(speaker)?.messages?.findLast(m => m.author === 'agent' && !m.notice && (m.activity?.length || m.text.trim()));
+    return message?.activity?.at(-1)?.text || message?.text;
+  });
   const [stopping, setStopping] = useState(false);
   const stop = async () => {
     setStopping(true);
@@ -52,9 +60,14 @@ function RunningReview({ sessionId, review }: { sessionId: string; review: NonNu
   const context = `Round ${review.round} of ${review.rounds}`;
   return <InteractionCard title={stopping ? 'Stopping review…' : 'Review in progress'} exitLabel="Stop review"
     busy={stopping} onExit={stop} minimizeLabel="Minimize review" restoreLabel="Restore review"
-    minimizedContent={`Review in progress · ${context}`}
+    minimizedContent={<><span className="working-pulse" aria-hidden /><b>Review in progress</b>
+      <span className="review-running-preview">{context} · {output?.trim() || status || (answering ? 'Author responding' : 'Reviewing')}</span></>}
     footer={<div className="interaction-card-actions"><button type="button" className="secondary-button" disabled={stopping} onClick={stop}>Stop review</button></div>}>
-    <div className="interaction-context">{context}</div>
+    <div className="review-running-status interaction-context" role="status">
+      <span className="working-pulse" aria-hidden />{context} · {status || (answering ? 'Author responding' : 'Reviewing')}
+    </div>
+    {output && <p className="review-running-output">{output.slice(0, 600)}</p>}
+    <OpenReviewButton reviewerId={review.reviewerId} />
   </InteractionCard>;
 }
 

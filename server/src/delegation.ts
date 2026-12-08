@@ -1478,7 +1478,8 @@ export class Delegation {
     // A PR workflow on its review step has no Autopilot yet (it starts at Watch CI): what the user asks to be fixed is
     // verified by the reviewer all the same, so the step is not over, and nothing after it starts, until it signs off.
     const flow = isWanted(pilot) || previous?.status !== 'done' ? undefined : await this.workflowReview(authorId, previous.reviewerId);
-    const verify = rec && previous?.status === 'done' && (isWanted(pilot) ? pilot.merge || feedback : !!flow);
+    const roundsLeft = previous && previous.round < previous.rounds;
+    const verify = rec && previous?.status === 'done' && ((previous.askBeforeFixing && roundsLeft) || (isWanted(pilot) ? pilot.merge || feedback : !!flow));
     const continuing = isWanted(pilot) && previous?.verification && previous.verification.request === pilot.number && previous.verification.runId === pilot.runId;
     if (verify && continuing && previous.round >= previous.rounds) {
       await this.rt.autopilot?.turnOff(authorId, 'the review round limit was reached');
@@ -1487,7 +1488,7 @@ export class Delegation {
       rec.review = {
         ...review,
         status: 'answering',
-        rounds: continuing ? review.rounds : review.round + await this.ws.reviewRounds.current(),
+        rounds: continuing || (review.askBeforeFixing && roundsLeft) ? review.rounds : review.round + await this.ws.reviewRounds.current(),
         verification: isWanted(pilot)
           ? { ...(pilot.runId ? { runId: pilot.runId } : {}), request: pilot.number, ids, head: '' }
           : { ...(flow?.number !== undefined ? { request: flow.number } : {}), ids, head: '' },
@@ -1873,7 +1874,7 @@ export class Delegation {
    * Start a review of a session's work by the Review role's agent, in that session's worktree,
    * reading only. Asked for by the user (the Create pull request form), so it needs no card.
    */
-  async startReview(authorId: string, opts: { comment?: boolean; mergeAfterReview?: boolean; askedBy?: string; askedFrom?: { title: string; machine: Machine } } = {}): Promise<Review> {
+  async startReview(authorId: string, opts: { comment?: boolean; askBeforeFixing?: boolean; mergeAfterReview?: boolean; askedBy?: string; askedFrom?: { title: string; machine: Machine } } = {}): Promise<Review> {
     const state = await this.ws.state();
     const author = state.sessions.find((s) => s.id === authorId);
     if (!author) throw new Refused('No such session.');
@@ -1906,7 +1907,7 @@ export class Delegation {
     const brief = reviewBrief(rec.base, context.map((m) => reportOf(m.text)).join('\n\n'));
     const launched = await this.rt.launchChild(child, project, folder, `${guestIntro('review', author.title)}\n\n${brief}`, 'delegate', preset.model, 'auto', { effort: preset.effort, fast: preset.fast }, { guest, host: author });
     if (!launched.ok) throw new Refused(`The review could not start: ${launched.reason}`);
-    rec.review = { reviewerId: child.id, reviewer, round: 1, rounds, status: 'reviewing', ...(opts.mergeAfterReview || (isWanted(author.autopilot) && author.autopilot.merge) ? { mergeAfterReview: true as const } : {}), ...(opts.comment ? { comment: true } : {}), reportOwed: true, ...(opts.askedBy ? { askedBy: opts.askedBy, ...(opts.askedFrom ? { askedFrom: opts.askedFrom } : {}) } : {}) };
+    rec.review = { reviewerId: child.id, reviewer, round: 1, rounds, status: 'reviewing', ...(opts.askBeforeFixing ? { askBeforeFixing: true as const } : {}), ...(opts.mergeAfterReview || (isWanted(author.autopilot) && author.autopilot.merge) ? { mergeAfterReview: true as const } : {}), ...(opts.comment ? { comment: true } : {}), reportOwed: true, ...(opts.askedBy ? { askedBy: opts.askedBy, ...(opts.askedFrom ? { askedFrom: opts.askedFrom } : {}) } : {}) };
     this.rt.saveRecord(authorId);
     this.rt.notice(authorId, `${reviewer} is reviewing this work, in this worktree, without changing it (round 1 of ${rounds}).${preset.agent === author.agent ? ` ${sameAgentNote(reviewer, AGENT_LABEL[preset.agent])}` : ''}`, 'info');
     return rec.review;
@@ -2107,6 +2108,10 @@ export class Delegation {
       await this.endReview(guest.hostId, 'findings', handed ? 'The requested fixes are still open at the review round limit.' : 'The reviewer could not verify the requested fixes.', false);
       return true;
     }
+    if (review.askBeforeFixing && card?.findings.some(f => !f.dismissed) && (!verification || requestedOpen.length > 0)) {
+      await this.endReview(guest.hostId, verdict, '', !verification);
+      return true;
+    }
     const finished = review.verification ? requestedOpen.length === 0 : verdict === 'clean' || review.round >= review.rounds;
     if (finished) {
       await this.endReview(guest.hostId, verdict);
@@ -2176,8 +2181,8 @@ export class Delegation {
     if (!rec?.review) return;
     // With findings, "the user has not decided" is stored in the same write as "done", and written out before
     // anything slow (the comment on the request): a restart from here on still holds Autopilot and still owes the card.
-    const merging = rec.review.mergeAfterReview || rec.review.verification;
-    const needsDecision = verdict === 'findings' || (merging && this.lastRound(authorId)?.findings.some((f) => !f.dismissed && !f.fixAsked));
+    const askAboutAdvisories = rec.review.askBeforeFixing || rec.review.mergeAfterReview || rec.review.verification;
+    const needsDecision = verdict === 'findings' || (askAboutAdvisories && this.lastRound(authorId)?.findings.some((f) => !f.dismissed && !f.fixAsked));
     rec.review = { ...rec.review, status: 'done', verdict, ...(needsDecision ? { pending: true as const } : {}) };
     this.answerQueued.delete(authorId);
     this.queuedRoundMessage.delete(authorId);

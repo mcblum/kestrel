@@ -33,6 +33,11 @@ describe('completion prefs', () => {
     expect(workflowChoicesFrom(null)).toEqual({ order: 'draft', ci: true, merge: false, pipeline: false, complete: false });
     expect(workflowChoicesFrom(sanitizeCompletionPrefs({ lastPRWorkflow: last }))).toEqual(last);
     expect(workflowChoicesFrom(sanitizeCompletionPrefs({ lastPRWorkflow: last, prWorkflow: saved }))).toEqual(saved);
+    for (const askBeforeFixing of [true, false]) {
+      const prefs = sanitizeCompletionPrefs({ prWorkflow: { ...saved, askBeforeFixing }, askBeforeFixing: !askBeforeFixing });
+      expect(!!workflowChoicesFrom(prefs).askBeforeFixing).toBe(askBeforeFixing);
+      expect(workflowChoicesFrom({ ...prefs, prWorkflow: null }).askBeforeFixing).toBe(!askBeforeFixing);
+    }
     expect(sanitizeCompletionPrefs({ lastPRWorkflow: { order: 'skip', ci: false, merge: true } }).lastPRWorkflow).toBeNull();
   });
 });

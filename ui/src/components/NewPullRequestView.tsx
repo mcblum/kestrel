@@ -43,7 +43,7 @@ export function NewPullRequestView({ sessionId, doc, terms, branch, uncommitted,
   const canReview = !!reviewer && (offersReview(who) || startsReviewAlone(who)) && !reviewSkippedFor(sessionId);
   const [picked, setPicked] = useState<PRWorkflowChoices | null>(null);
   const [remember, setRemember] = useState(false);
-  const selected = saved ?? picked ?? workflowChoicesFrom(prefs.state === 'ready' ? prefs.value : null);
+  const selected = picked ?? workflowChoicesFrom(prefs.state === 'ready' ? prefs.value : null);
   const choices: PRWorkflowChoices = canReview ? selected : { ...selected, order: 'skip' };
   const titleField = useRef<HTMLInputElement>(null);
   const createButton = useRef<HTMLButtonElement>(null);

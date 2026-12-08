@@ -26,7 +26,8 @@ export interface ReviewKindDeps {
    * Starts the review, to be posted to the pull request when it ends; while the session is still on
    * a turn, it starts when that turn ends (`waiting`). Throws a reason when it cannot.
    */
-  start(sessionId: string, mergeAfterReview?: boolean): Promise<{ reviewer: string; waiting: boolean }>;
+  lastAskBeforeFixing?(): Promise<boolean>;
+  start(sessionId: string, mergeAfterReview?: boolean, askBeforeFixing?: boolean): Promise<{ reviewer: string; waiting: boolean }>;
   /** "Don't ask again": the offer is switched off, for the form and the card alike. */
   stopOffering(): Promise<void>;
   /** "Always start reviews": from now on a review starts without the question. */
@@ -72,8 +73,8 @@ export const REVIEW_KIND = 'review';
 const WHERE = 'Settings → Models & roles → Who does what';
 
 export function reviewKind(deps: ReviewKindDeps): SuggestionKind {
-  const started = async (sessionId: string, mergeAfterReview = false): Promise<string> => {
-    const review = await deps.start(sessionId, mergeAfterReview);
+  const started = async (sessionId: string, mergeAfterReview = false, askBeforeFixing?: boolean): Promise<string> => {
+    const review = await deps.start(sessionId, mergeAfterReview, askBeforeFixing);
     return review.waiting ? `Review by ${review.reviewer} starts when this turn ends` : `Review started: ${review.reviewer}`;
   };
   return {
@@ -108,18 +109,17 @@ export function reviewKind(deps: ReviewKindDeps): SuggestionKind {
               id: 'start',
               label: REVIEW_CARD.start,
               primary: true,
-              ...(autopilot
-                ? {
-                    toggles: [
+              toggles: [
+                { id: 'ask-before-fixing', label: 'Ask me before fixing findings', checked: await deps.lastAskBeforeFixing?.() ?? false },
+                ...(autopilot ? [
                       { id: REVIEW_AUTOPILOT.on, label: REVIEW_AUTOPILOT_LABEL, checked: autopilot.afterReview },
                       { id: REVIEW_AUTOPILOT.merge, label: 'Merge it when it is green', checked: autopilot.merge, under: REVIEW_AUTOPILOT.on },
                       { id: REVIEW_AUTOPILOT.watch, label: watchLabel(base), checked: autopilot.watch, under: REVIEW_AUTOPILOT.on },
-                    ],
-                  }
-                : {}),
+                ] : []),
+              ],
             },
             // In Start review's menu, answering with its ticks; a client that draws no menu shows it as a button.
-            { id: 'always', label: REVIEW_CARD.always, menuOf: 'start', ...(autopilot ? { choicesOf: 'start' } : {}) },
+            { id: 'always', label: REVIEW_CARD.always, menuOf: 'start', choicesOf: 'start' },
             { id: 'skip', label: REVIEW_CARD.skip },
             { id: 'never', label: REVIEW_CARD.never },
           ],
@@ -138,7 +138,9 @@ export function reviewKind(deps: ReviewKindDeps): SuggestionKind {
       /** Start review with the ticks sent: Autopilot turned on as ticked, held through the review, and the ticks kept for the next card. */
       const startWith = async (): Promise<string> => {
         const choice = toggles && number !== null ? autopilotChoiceOf(toggles) : null;
-        const line = await started(ctx.sessionId, choice?.merge);
+        const offered = suggestion.buttons.some(b => b.toggles?.some(t => t.id === 'ask-before-fixing'));
+        const ask = offered && toggles ? toggles.includes('ask-before-fixing') : undefined;
+        const line = await started(ctx.sessionId, choice?.merge, ask);
         if (number === null) return line;
         if (!toggles) {
           offerLater();

@@ -9,6 +9,7 @@ export type FollowupItemOnComplete = 'ask' | 'always';
 export interface CompletionPrefs {
   /** Take a session's pin off when it is marked complete. */
   unpinOnComplete: boolean;
+  askBeforeFixing?: boolean;
   /** The pull request workflow used without asking ("Use these choices next time and skip asking"). */
   prWorkflow?: PRWorkflowChoices | null;
   /** The choices last started with: where the card's choices begin next time (Matt, 2026-12-06). */
@@ -23,6 +24,7 @@ export const DEFAULT_COMPLETION_PREFS: CompletionPrefs = { unpinOnComplete: true
 export function sanitizeCompletionPrefs(value: unknown): CompletionPrefs {
   const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
   return {
+    ...(typeof v.askBeforeFixing === 'boolean' ? { askBeforeFixing: v.askBeforeFixing } : {}),
     ...(v.prWorkflow !== undefined ? { prWorkflow: readPRWorkflow(v.prWorkflow) } : {}),
     ...(v.lastPRWorkflow !== undefined ? { lastPRWorkflow: readPRWorkflow(v.lastPRWorkflow) } : {}),
     unpinOnComplete: v.unpinOnComplete !== false,
@@ -50,6 +52,8 @@ export function completionPrefsChange(body: Record<string, unknown>): Partial<Co
 }
 
 /** Where the workflow's choices begin: the saved ones, else the last started with, else only Watch CI checked. */
-export function workflowChoicesFrom(prefs: Pick<CompletionPrefs, 'prWorkflow' | 'lastPRWorkflow'> | null): PRWorkflowChoices {
-  return prefs?.prWorkflow ?? prefs?.lastPRWorkflow ?? DEFAULT_PR_WORKFLOW;
+export function workflowChoicesFrom(prefs: Pick<CompletionPrefs, 'prWorkflow' | 'lastPRWorkflow' | 'askBeforeFixing'> | null): PRWorkflowChoices {
+  if (prefs?.prWorkflow) return prefs.prWorkflow;
+  const choices = prefs?.lastPRWorkflow ?? DEFAULT_PR_WORKFLOW;
+  return prefs?.askBeforeFixing === undefined ? choices : { ...choices, askBeforeFixing: prefs.askBeforeFixing };
 }
