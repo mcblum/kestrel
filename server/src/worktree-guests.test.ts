@@ -314,7 +314,7 @@ describe('a review of a session’s work', () => {
     const { claude, codex, runtime, project, sessions, workspace } = await world();
     codex.script = async (turn) => {
       if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Three problems.', findings: [{ brief: 'Divides by zero.', priority: 'high', blocking: true }, { brief: 'No test.', priority: 'low', blocking: false }, { brief: 'Logs a secret.', priority: 'medium', blocking: true }] });
-      else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Still there.', earlier: [{ id: 'f1', status: 'open' }, { id: 'f2', status: 'open' }, { id: 'f3', status: 'open' }] });
+      else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Still there.', earlier: [{ id: 'f1', status: 'open', note: 'The empty input path still divides by zero.' }, { id: 'f2', status: 'open', note: 'The debug log still includes the credential.' }, { id: 'f3', status: 'open', note: 'The regression case still lacks coverage.' }] });
       turn.emit({ type: 'message', id: `r${turn.n}`, text: 'Handed over.', delta: '', done: true });
     };
     const author: string[] = [];
@@ -339,6 +339,8 @@ describe('a review of a session’s work', () => {
     expect(author[2]).toMatch(/^Please fix these 2 findings from Critic \(Codex · gpt-6.2\)'s review:/);
     expect(author[2]).toContain('Finding 1 · High priority · Blocks. Divides by zero.');
     expect(author[2]).toContain('Finding 2 · Medium priority · Blocks. Logs a secret.');
+    expect(author[2]).toContain('The empty input path still divides by zero.');
+    expect(author[2]).not.toContain('The regression case still lacks coverage.');
     expect(author[2]).not.toContain('No test.');
     const round = runtime.overlay(session.id)!.messages.find((m) => m.id === roundId)!.roundFindings!;
     expect(round.findings.filter((f) => f.fixAsked).map((f) => f.id)).toEqual(['f1', 'f2']);
@@ -359,7 +361,7 @@ describe('a review of a session’s work', () => {
     const { claude, codex, runtime, project, sessions, workspace } = await world();
     codex.script = async (turn) => {
       if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Three problems.', findings: [{ brief: 'Divides by zero.', priority: 'high', blocking: true }, { brief: 'No test.', priority: 'low', blocking: false }, { brief: 'Logs a secret.', priority: 'medium', blocking: true }] });
-      else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Still there.', earlier: [{ id: 'f1', status: 'open' }, { id: 'f2', status: 'open' }, { id: 'f3', status: 'open' }] });
+      else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Still there.', earlier: [{ id: 'f1', status: 'open', note: 'The empty input path still divides by zero.' }, { id: 'f2', status: 'open', note: 'The debug log still includes the credential.' }, { id: 'f3', status: 'open', note: 'The regression case still lacks coverage.' }] });
       turn.emit({ type: 'message', id: `r${turn.n}`, text: 'Handed over.', delta: '', done: true });
     };
     claude.script = (turn) => {
@@ -670,7 +672,7 @@ describe('what the delegate parent of a reviewed session hears', () => {
     codex.script = async (turn) => {
       if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Two problems.', findings: [{ brief: 'Divides by zero.', priority: 'high', blocking: true }, { brief: 'No test.', priority: 'low', blocking: false }, { brief: 'Logs a secret.', priority: 'medium', blocking: false }] });
       else if (rounds === 'clean') await turn.options.tools.postReview({ verdict: 'approve', summary: 'Fixed.', earlier: [{ id: 'f1', status: 'fixed' }, { id: 'f2', status: 'fixed' }, { id: 'f3', status: 'fixed' }] });
-      else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Still there.', earlier: [{ id: 'f1', status: 'open' }, { id: 'f2', status: 'open' }, { id: 'f3', status: 'open' }] });
+      else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Still there.', earlier: [{ id: 'f1', status: 'open', note: 'The empty input path still divides by zero.' }, { id: 'f2', status: 'open', note: 'The debug log still includes the credential.' }, { id: 'f3', status: 'open', note: 'The regression case still lacks coverage.' }] });
       turn.emit({ type: 'message', id: `r${turn.n}`, text: 'Handed over.', delta: '', done: true });
     };
     const author: string[] = [];
@@ -1081,7 +1083,7 @@ describe('a pull request the agent opened itself', () => {
       try {
         codex.script = async (turn) => {
           if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'approve', summary: 'One question.', findings: [{ brief: 'Check the wording.', question: 'Which wording?', priority: 'low', blocking: false }] });
-          else if (turn.n === 2 && outcome !== 'clarification') await turn.options.tools.postReview({ verdict: 'request_changes', summary: outcome === 'edit' ? 'Update the wording.' : 'Upstream owns the wording.\nFIX UNAVAILABLE', earlier: [{ id: 'f1', status: 'open' }] });
+          else if (turn.n === 2 && outcome !== 'clarification') await turn.options.tools.postReview({ verdict: 'request_changes', summary: outcome === 'edit' ? 'Update the wording.' : 'Upstream owns the wording.\nFIX UNAVAILABLE', earlier: [{ id: 'f1', status: 'open', note: 'The error path still uses the old wording.' }] });
           else await turn.options.tools.postReview({ verdict: 'approve', summary: 'Resolved.', earlier: [{ id: 'f1', status: turn.n === 2 ? 'withdrawn' : 'fixed' }] });
         };
         await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'merge']);
@@ -1099,7 +1101,7 @@ describe('a pull request the agent opened itself', () => {
           expect((await workspace.autopilot(session.id))?.stopped?.why).toContain('Upstream owns the wording');
           expect(merge).not.toHaveBeenCalled();
         } else {
-          expect(merge).toHaveBeenCalledWith(workspace, store, session.id, 12, headSha);
+          expect(merge).toHaveBeenCalledWith(workspace, store, session.id, 12, headSha, expect.any(String));
         }
       } finally {
         merge.mockRestore();
@@ -1155,7 +1157,7 @@ describe('a pull request the agent opened itself', () => {
         if (turn.n === 4) await verifying;
         if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Two problems.', findings: [{ brief: 'Divides by zero.', priority: 'high', blocking: true }, { brief: 'No test.', priority: 'low', blocking: false }] });
         else if (turn.n === 4) await turn.options.tools.postReview({ verdict: 'approve', summary: 'Verified both fixes.', earlier: [{ id: 'f1', status: 'fixed' }, { id: 'f2', status: 'fixed' }] });
-        else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Still there.', earlier: [{ id: 'f1', status: 'open' }, { id: 'f2', status: 'open' }] });
+        else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Still there.', earlier: [{ id: 'f1', status: 'open', note: 'The empty input path still divides by zero.' }, { id: 'f2', status: 'open', note: 'The empty-input regression still lacks a test.' }] });
         turn.emit({ type: 'message', id: `r${turn.n}`, text: 'VERDICT: FIX FIRST', delta: '', done: true });
       };
       claude.script = (turn) => turn.emit({ type: 'message', id: `a${turn.n}`, text: 'Worked on it.', delta: '', done: true });
@@ -1205,7 +1207,7 @@ describe('a pull request the agent opened itself', () => {
       expect(merge).not.toHaveBeenCalled();
       await checks('passing');
       await runtime.autopilot!.look();
-      expect(merge).toHaveBeenCalledWith(workspace, store, session.id, 12, headSha);
+      expect(merge).toHaveBeenCalledWith(workspace, store, session.id, 12, headSha, expect.any(String));
       merge.mockRestore();
     });
 
@@ -1231,7 +1233,7 @@ describe('a pull request the agent opened itself', () => {
       await workspace.reviewRounds.set(1);
       codex.script = async (turn) => {
         if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'approve', summary: 'Optional fix.', findings: [{ brief: 'Improve the error message.', priority: 'low', blocking: false }] });
-        else await turn.options.tools.postReview({ verdict: 'approve', summary: 'Still open.', earlier: [{ id: 'f1', status: 'open' }] });
+        else await turn.options.tools.postReview({ verdict: 'approve', summary: 'Still open.', earlier: [{ id: 'f1', status: 'open', note: 'The error path still uses the old wording.' }] });
       };
       claude.script = (turn) => turn.emit({ type: 'message', id: 'fix', text: ending !== 'unavailable' ? 'Fixed the message.' : 'The upstream library owns the message.\nFIX UNAVAILABLE', delta: '', done: true });
       await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'merge']);
@@ -1246,6 +1248,70 @@ describe('a pull request the agent opened itself', () => {
       expect(await runtime.delegation.mayMerge(session.id, 12, 'next-head')).toBe(true);
       expect((await workspace.autopilot(session.id))?.stopped).toBeUndefined();
 
+    });
+
+    it('cancels a workflow’s running repair and preserves unrelated queued work', async () => {
+      const { claude, runtime, workspace, session, store } = await withAutopilot();
+      runtime.watchRequestAttention(store);
+      const pilot = await runtime.autopilot!.turnOn(session.id, { merge: false, watch: false }, 12, undefined, 'owned-flow');
+      claude.hold = true;
+      await runtime.reply(session.id, 'Repair the checks', {}, { autopilot: true, autopilotRun: pilot.runId });
+      const live = runtime.recordOf(session.id)!;
+      expect(live.autopilotTurn).toBe(pilot.runId);
+      live.queue = { held: false, items: [
+        { id: 'owned', text: 'Repair again', fromAgent: true, autopilotRun: pilot.runId },
+        { id: 'unrelated', text: 'Keep this message' },
+      ] };
+      await workspace.setPRWorkflow(session.id, {
+        id: 'owned-flow', choices: { order: 'skip', ci: true, merge: false, pipeline: false, complete: false },
+        index: 1, status: 'working', line: 'Watch CI', number: 12,
+      });
+      await runtime.cancelPRWorkflow(session.id, 'owned-flow');
+      expect(runtime.isRunning(session.id)).toBe(false);
+      expect(live.queue.items.map(item => item.id)).toEqual(['unrelated']);
+      expect((await workspace.autopilot(session.id))?.stopped?.why).toContain('workflow was cancelled');
+      expect((await workspace.prWorkflowRecords())[session.id]).toMatchObject({ cancelled: true });
+    });
+
+    it('cancels the findings decision without releasing an automatic merge', async () => {
+      const { codex, runtime, workspace, session, card, store } = await withAutopilot();
+      codex.script = async (turn) => {
+        await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'One remaining issue.', findings: [{ brief: 'Fix edge case', priority: 'high', blocking: true }] });
+      };
+      await workspace.reviewRounds.set(1);
+      await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'merge']);
+      const end = () => shownReviewEnd(runtime.overlay(session.id)?.messages);
+      await quiet(() => !!end(), 'the decision card');
+      await runtime.reviewEnds.act(session.id, end()!.id, 'cancel');
+      await store.get(session.id, 'k12', async () => ready({ host: 'github', pullRequests: [{ ...failing(), checks: 'passing', readiness: 'ready' }] }), true);
+      await runtime.autopilot!.look();
+      expect((await workspace.autopilot(session.id))?.stopped?.why).toBe('The review was cancelled.');
+      expect(end()).toBeNull();
+    });
+
+    it('stops a running review from its author’s card and leaves automatic merge off', async () => {
+      const { codex, runtime, workspace, session, card } = await withAutopilot();
+      let release!: () => void;
+      const reading = new Promise<void>(resolve => { release = resolve; });
+      codex.script = () => reading;
+      await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'merge']);
+      await until(() => !!runtime.delegation.reviewOf(session.id), 'the review to start');
+      const reviewerId = runtime.delegation.reviewOf(session.id)!.reviewerId;
+      try {
+        expect((await runtime.snapshot(session.id))?.activeReview?.reviewerId).toBe(reviewerId);
+        await expect(runtime.delegation.stopReview(session.id, 'older-review')).rejects.toThrow('ended');
+        const live = runtime.recordOf(session.id)!;
+        live.queue = { held: true, items: [
+          { id: 'review-response', text: 'Review-owned work', fromAgent: true, reviewRun: reviewerId },
+          { id: 'unrelated', text: 'Unrelated user work' },
+        ] };
+        await runtime.delegation.stopReview(session.id, reviewerId);
+        expect((await runtime.snapshot(session.id))?.activeReview).toBeNull();
+        expect(live.queue.items.map(item => item.id)).toEqual(['unrelated']);
+        expect(runtime.reviewUnderWay(session.id)).toBe(false);
+        expect((await workspace.autopilot(session.id))?.stopped).toBeDefined();
+        expect(runtime.overlay(session.id)?.messages.find(m => m.reviewEnd)?.reviewEnd).toMatchObject({ state: 'closed', problem: 'The user stopped the review.' });
+      } finally { release(); }
     });
 
     it('ends the review there when the reviewer is stopped before it finished: the card says why, and Autopilot waits for the user', async () => {
@@ -1297,7 +1363,7 @@ describe('a pull request the agent opened itself', () => {
       const { claude, codex, runtime, workspace, session, card, restarted } = await withAutopilot();
       codex.script = async (turn) => {
         if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'One problem.', findings: [{ brief: 'Divides by zero.', priority: 'high', blocking: true }] });
-        else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Still there.', earlier: [{ id: 'f1', status: 'open' }] });
+        else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Still there.', earlier: [{ id: 'f1', status: 'open', note: 'The empty input path still divides by zero.' }] });
         turn.emit({ type: 'message', id: `r${turn.n}`, text: 'VERDICT: FIX FIRST', delta: '', done: true });
       };
       claude.script = (turn) => turn.emit({ type: 'message', id: `a${turn.n}`, text: 'Worked on it.', delta: '', done: true });

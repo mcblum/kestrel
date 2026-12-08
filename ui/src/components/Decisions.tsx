@@ -1,3 +1,4 @@
+import { InteractionCard } from './InteractionCard.tsx';
 // An agent waiting on you: an approval, a plan to accept, or questions to answer.
 import { useState } from 'react';
 import { Check } from 'lucide-react';
@@ -26,8 +27,7 @@ function SubmissionStatus({ submission }: Pick<Decision, 'submission'>) {
 function Resolved({ card, sessionId }: { card: InputCard; sessionId: string }) {
   return (
     <div className="decision-box resolved">
-      <strong>{card.title}</strong>
-      <p className="resolved-answer">{card.resolved}</p>
+      <p className="resolved-answer interaction-outcome">{card.resolved}</p>
       {card.markdown && card.detail && (
         <details className="plan-fold">
           <summary>Show plan</summary>
@@ -44,12 +44,8 @@ const PLAN_KICKER = 'Plan ready';
 
 /** A plan to read and accept, rendered as markdown. */
 function PlanCard({ card, sessionId, send, submission }: { card: InputCard; sessionId: string } & Decision) {
-  // The card's title is usually the kicker again; a title that says something else still shows.
-  const title = card.title && card.title.trim().toLowerCase() !== PLAN_KICKER.toLowerCase() ? card.title : null;
   return (
     <div className="decision-box plan-card" role="group" aria-label={card.title || PLAN_KICKER} data-pending-card>
-      <strong>{PLAN_KICKER}</strong>
-      {title && <p className="decision-title">{title}</p>}
       <div className="plan-body prose">
         <Markdown text={card.detail} sessionId={sessionId} />
       </div>
@@ -64,7 +60,7 @@ function PlanCard({ card, sessionId, send, submission }: { card: InputCard; sess
  * break. A short one reads as the card's title; a long one (a recommendation with its pros and cons) is paragraphs.
  */
 function QuestionText({ text }: { text: string }) {
-  return <div className="decision-title decision-question prose"><Markdown text={text} /></div>;
+  return <div className="decision-title decision-question prose interaction-heading"><Markdown text={text} /></div>;
 }
 
 /** A choice shown as a row: its label, what it means, and a mark when it is picked. */
@@ -85,19 +81,22 @@ function SingleQuestion({ card, question, send, submission }: { card: InputCard;
   const [text, setText] = useState('');
   const typed = () => text.trim() && send({ text: text.trim(), answers: { [question.question]: text.trim() } });
   return (
-    <div className="decision-box" role="group" aria-label={card.title} data-pending-card>
-      <strong>{question.header || 'Your call'}</strong>
-      <QuestionText text={question.question} />
-      <div className="choice-list">
-        {question.options.map((o, i) => (
-          <ChoiceRow key={o.label} label={o.label} description={o.description} disabled={!!submission} onClick={() => send({ optionId: String(i), answers: { [question.question]: o.label } })} />
-        ))}
+    <InteractionCard title={question.question} heading={<QuestionText text={question.question} />} label="Needs input"
+      exitLabel="Cancel request" busy={!!submission} onExit={() => send({ cancelled: true })}
+      footer={<div className="interaction-card-reply">
+        <input aria-label="Type another answer" placeholder="Write another answer…" value={text} disabled={!!submission} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && typed()} />
+        <button type="button" className="secondary-button" disabled={!!submission || !text.trim()} onClick={typed}>Send</button>
+      </div>}>
+      <div className="decision-box" role="group" aria-label={card.title} data-pending-card>
+        {question.header && <div className="question-header">{question.header}</div>}
+        {question.options.length > 0 && <div className="choice-list">
+          {question.options.map((o, i) => (
+            <ChoiceRow key={o.label} label={o.label} description={o.description} disabled={!!submission} onClick={() => send({ optionId: String(i), answers: { [question.question]: o.label } })} />
+          ))}
+        </div>}
+        <SubmissionStatus submission={submission} />
       </div>
-      <div className="decision-free">
-        <input aria-label="Type another answer" placeholder="Or type another answer" value={text} disabled={!!submission} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && typed()} />
-      </div>
-      <SubmissionStatus submission={submission} />
-    </div>
+    </InteractionCard>
   );
 }
 
@@ -127,11 +126,11 @@ function QuestionBlock({ q, draft, disabled, onChange, onEnter }: { q: CardQuest
       {q.header && <div className="question-header">{q.header}</div>}
       <QuestionText text={q.question} />
       {q.multi && <div className="question-hint">Pick any that apply</div>}
-      <div className={`choice-list ${q.multi ? 'multi' : 'single'}`}>
+      {q.options.length > 0 && <div className={`choice-list ${q.multi ? 'multi' : 'single'}`}>
         {q.options.map((o) => (
           <ChoiceRow key={o.label} label={o.label} description={o.description} disabled={disabled} picked={draft.picked.includes(o.label)} onClick={() => onChange(pick(q, draft, o.label))} />
         ))}
-      </div>
+      </div>}
       <input className="question-other" aria-label={`Other answer to: ${q.question}`} placeholder="Other…" value={draft.other} disabled={disabled} onChange={(e) => onChange(q.multi ? { ...draft, other: e.target.value } : { picked: [], other: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && onEnter()} />
     </div>
   );
@@ -165,8 +164,6 @@ function PlainCard({ card, send, submission }: { card: InputCard } & Decision) {
   const [text, setText] = useState('');
   return (
     <div className="decision-box" role="group" aria-label={card.title} data-pending-card>
-      <strong>{card.kind === 'approval' ? 'Approval needed' : 'Your call'}</strong>
-      <p className="decision-title">{card.title}</p>
       {card.detail && <pre className="decision-detail">{card.detail}</pre>}
       <CardOptions card={card} variant="plain" disabled={!!submission} pendingId={submission?.optionId ?? null} onPick={(optionId, confirm) => send({ optionId, ...confirm })} />
       {card.sandboxOffer && <SandboxOfferNote />}
@@ -185,16 +182,18 @@ export function InputCardView({ card, sessionId }: { card: InputCard; sessionId:
   const submission = useCardSubmission(sessionId, 'input', card.id);
   const send: Decision['send'] = (answer) => void actions.answer(sessionId, card.id, answer);
   if (isAnsweredApproval(card)) return <ApprovalRun cards={[card]} />;
-  if (card.resolved) return <Resolved card={card} sessionId={sessionId} />;
-  if (isDelegationRequest(card)) return (
-    <>
-      <DelegationRequest key={card.id} card={card} disabled={!!submission} onAnswer={send} />
-      <SubmissionStatus submission={submission} />
-    </>
-  );
-  if (card.markdown) return <PlanCard card={card} sessionId={sessionId} send={send} submission={submission} />;
+  if (card.resolved) return <InteractionCard title={card.title} acknowledge><Resolved card={card} sessionId={sessionId} /></InteractionCard>;
+  if (isDelegationRequest(card)) return <>
+    <DelegationRequest key={card.id} card={card} disabled={!!submission} onAnswer={send} />
+    <SubmissionStatus submission={submission} />
+  </>;
   const questions = card.questions ?? [];
-  if (questions.length === 1 && !questions[0]!.multi) return <SingleQuestion card={card} question={questions[0]!} send={send} submission={submission} />;
-  if (questions.length > 0) return <QuestionForm card={card} questions={questions} send={send} submission={submission} />;
-  return <PlainCard card={card} send={send} submission={submission} />;
+  const props = { card, send, submission };
+  if (!card.markdown && questions.length === 1 && !questions[0]!.multi) return <SingleQuestion key={card.id} {...props} question={questions[0]!} />;
+  const content = card.markdown ? <PlanCard {...props} sessionId={sessionId} />
+    : questions.length > 0 ? <QuestionForm {...props} questions={questions} />
+    : <PlainCard {...props} />;
+  return <InteractionCard key={card.id} title={card.title || PLAN_KICKER} label={card.markdown ? (card.title === PLAN_KICKER ? undefined : PLAN_KICKER) : card.kind === 'approval' ? 'Approval needed' : 'Needs input'} exitLabel="Cancel request" busy={!!submission}
+    acknowledge={card.options.length === 0 && (!!card.markdown || (questions.length === 0 && card.kind !== 'question'))}
+    onExit={() => send({ cancelled: true })}>{content}</InteractionCard>;
 }

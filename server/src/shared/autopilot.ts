@@ -143,6 +143,8 @@ export interface AutopilotWatch {
 export interface AutopilotRecord {
   /** Identifies one activation, including across a server restart. */
   runId?: string;
+  /** The PR workflow that created this activation, stored before the workflow receives its result. */
+  workflowId?: string;
   /** The request it looks after. */
   number: number;
   merge: boolean;
@@ -219,6 +221,7 @@ export function carriedOver(from: AutopilotRecord | null | undefined, fresh: Aut
     watchMinutes: from.watchMinutes,
     round: from.round,
     ...(from.pipelineFailed ? { pipelineFailed: from.pipelineFailed } : {}),
+    ...(repairOf.repairOf && from.workflowId ? { workflowId: from.workflowId } : {}),
     ...repairOf,
   };
 }

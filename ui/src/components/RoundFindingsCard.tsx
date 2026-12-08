@@ -2,7 +2,7 @@ import { accountStorageKey } from '../account-storage.ts';
 import { useReviewLightbox } from '../reviewLightbox.ts';
 import { FindingFooter, FindingPager } from './FindingPager.tsx';
 import { memo, useState } from 'react';
-import { ChevronDown, ChevronRight, ExternalLink, MessageSquare, Minus } from 'lucide-react';
+import { ChevronDown, ChevronRight, ExternalLink, MessageSquare } from 'lucide-react';
 import { ANSWER_MAX, priorityMark } from '@kestrel/server/findings';
 import { earlierText, roundNumbered, shownReviewEnd, type RoundFindings } from '@kestrel/server/round-findings';
 import { askToFixFindings } from '../asides.ts';
@@ -80,7 +80,7 @@ function reviewerCaption(reviewer: string): string {
   return `${agent} ${name}`;
 }
 
-export function FinalRound({ round, sessionId, cardId, readOnly = false, expanded = false, onSubmitted, putAway, problem }: Props & { putAway?: () => void; problem?: string; readOnly?: boolean; expanded?: boolean; onSubmitted?: () => void }) {
+export function FinalRound({ round, sessionId, cardId, readOnly = false, expanded = false, onSubmitted, putAway, exit, problem, minimized, onMinimize, minimizedContent }: Props & { minimized?: boolean; onMinimize?: (small: boolean) => void; minimizedContent?: React.ReactNode; exit?: () => void; putAway?: () => void; problem?: string; readOnly?: boolean; expanded?: boolean; onSubmitted?: () => void }) {
   const { shown, numberOf } = roundNumbered(round.findings);
   const key = accountStorageKey('kestrel.review-draft.' + JSON.stringify([sessionId, cardId, round.reviewerId, round.round, round.at ?? '']));
   const [storageAvailable, setStorageAvailable] = useState(true);
@@ -172,6 +172,7 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
       </div>
     </>}
     <FindingFooter index={index} count={shown.length} disabled={busy} onStep={direction => update({ index: index + direction })}
+      secondary={!current && !expanded ? <OpenReviewButton {...review} /> : undefined}
       progress={<>
         {current && editingComment === current.id && <span>{storageAvailable ? 'Responses autosave on this device.' : 'Responses are kept in this window.'}</span>}
         {current ? <span>{picked.length} {picked.length === 1 ? 'fix' : 'fixes'} selected · {commentCount} {commentCount === 1 ? 'comment' : 'comments'}{answerCount > 0 && ` · ${answerCount} ${answerCount === 1 ? 'answer' : 'answers'}`}</span> : <span>{shown.length} {shown.length === 1 ? 'finding' : 'findings'}</span>}
@@ -185,28 +186,24 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
   return (
     <FindingPager cardId={cardId} page={current?.id} summary={!current && !readOnly} editorial={!readOnly}
       onStep={!busy && !readOnly ? (step) => update({ index: Math.max(SUMMARY_PAGE, Math.min(shown.length - 1, index + step)) }) : undefined}
-      controls={!readOnly ? controls : null}>
-        <header className="finding-page-header">
-          {!readOnly ? (
-            <>
-              <div className="finding-page-meta">
-                <strong aria-live="polite">{current ? `Finding ${index + 1} of ${shown.length}` : 'Review summary'}</strong>
-                {current && <>
-                  <span className={`finding-priority ${priorityMark(current.priority).kind}`}>{priorityMark(current.priority).label}</span>
-                  <span className="finding-page-status">{[
-                    current.blocking && 'Blocking',
-                    current.since !== undefined ? `Open since round ${current.since}` : round.round > 1 && 'New this round',
-                  ].filter(Boolean).join(' · ')}</span>
-                </>}
-                {putAway && <button type="button" className="link-button finding-put-away" onClick={putAway} aria-label="Minimize findings"><Minus aria-hidden /> Minimize</button>}
-              </div>
-              <div className="finding-page-title prose" role="heading" aria-level={3}>
-                <Markdown text={current?.brief ?? verdict} sessionId={sessionId} />
-              </div>
-              <div className="finding-round-caption">{reviewerCaption(round.reviewer)} and Round {round.round} of {round.rounds}</div>
-            </>
-          ) : <strong>Review by {round.reviewer}</strong>}
-        </header>
+      controls={!readOnly ? controls : null}
+      shell={{
+        title: readOnly ? `Review by ${round.reviewer}` : current?.brief ?? 'Review summary',
+        heading: !readOnly && current ? <Markdown text={current.brief} sessionId={sessionId} /> : undefined,
+        label: !readOnly && current && <div className="finding-page-meta">
+          <strong aria-live="polite">{`Finding ${index + 1} of ${shown.length}`}</strong>
+          <span className={`finding-priority ${priorityMark(current.priority).kind}`}>{priorityMark(current.priority).label}</span>
+          <span className="finding-page-status">{[
+            current.blocking && 'Blocking',
+            current.since !== undefined ? `Open since round ${current.since}` : round.round > 1 && 'New this round',
+          ].filter(Boolean).join(' · ')}</span>
+        </div>,
+        exitLabel: exit ? 'Exit findings' : undefined, onExit: exit, busy,
+        minimizeLabel: 'Minimize findings', restoreLabel: 'Restore findings',
+        acknowledge: readOnly, minimized, minimizedContent, onMinimize: onMinimize ?? (putAway && (() => putAway())),
+        expanded, resize: review.onExpand && { label: 'Expand findings', onClick: review.onExpand },
+      }}>
+        {!readOnly && <div className="finding-round-caption interaction-context">{reviewerCaption(round.reviewer)} and Round {round.round} of {round.rounds}</div>}
         {problem && <p role="status">{problem}</p>}
         {(readOnly || current) && (
           <>
@@ -226,10 +223,7 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
           </>
         )}
         {(readOnly || !current) && <section className="finding-round-context" aria-label="Review summary">
-          {readOnly && <>
-            <div className="finding-round-caption">Review summary</div>
-            <div className="review-reply-decision"><strong>{verdict}</strong></div>
-          </>}
+          <strong className="interaction-outcome">{verdict}</strong>
           {round.summary && (
             <div className="prose review-reply-summary">
               <Markdown text={round.summary} sessionId={sessionId} />

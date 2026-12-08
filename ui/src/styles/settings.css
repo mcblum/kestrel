@@ -227,9 +227,6 @@
 .kestrel .join-request-float { border-radius: 12px; box-shadow: 0 10px 28px rgba(0, 0, 0, .28), 0 2px 6px rgba(0, 0, 0, .16); outline: none; }
 .kestrel .join-request-float:focus-visible { outline: 2px solid var(--s-ink); outline-offset: 2px; }
 .kestrel .join-request-float .connect-join-request { --join-surface: color-mix(in srgb, var(--s-ink) 6%, var(--s-paper)); border-color: color-mix(in srgb, var(--s-ink) 24%, var(--join-surface)); }
-.kestrel .join-request-float .connect-join-header { padding-inline-end: 54px; }
-.kestrel .join-request-put-aside { position: absolute; inset: 14px 14px auto auto; width: 34px; height: 34px; border-radius: 8px; color: var(--s-label); }
-.kestrel .join-request-put-aside:hover { background: var(--s-soft); color: var(--s-ink); }
 .kestrel .connect-device-icon { width: 20px; height: 20px; flex: none; color: var(--s-label); }
 .kestrel .connect-device-detail { display: grid; gap: 3px; min-width: 0; flex: 1; }
 .kestrel .connect-name { display: grid; gap: 6px; }

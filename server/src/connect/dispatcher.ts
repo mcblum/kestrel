@@ -135,6 +135,7 @@ type ReadKind = ListKind | 'state';
 /** What only a desktop is sent of a live patch (`remotePatch`). */
 function deskPart(patch: LivePatch): LivePatch {
   return {
+    ...(patch.activeReview !== undefined ? { activeReview: patch.activeReview } : {}),
     ...(patch.files ? { files: carriedFiles(patch.files) } : {}),
     ...(patch.filesProblem !== undefined ? { filesProblem: patch.filesProblem } : {}),
     ...(patch.subagents ? { subagents: patch.subagents } : {}),
@@ -521,14 +522,14 @@ export class ConnectDispatcher {
     return { outcome };
   }
 
-  private async answerCard({ sessionId, requestId, optionId, text, answers, confirmed }: ConnectOpArgs['session.answer']) {
+  private async answerCard({ sessionId, requestId, optionId, text, answers, confirmed, cancelled }: ConnectOpArgs['session.answer']) {
     const { messages } = await this.messages(sessionId);
     const card = messages.find((m) => m.input?.id === requestId)?.input;
     if (!card || card.resolved) throw new Refused('That card is no longer waiting for an answer.');
     // A set-up command runs on this computer only on the word of the person at it (onboarding.md 18.14).
     if (isSetupRunTool(card.tool)) throw new Refused(SETUP_AT_DESK);
     if (optionId !== undefined && !card.options.some((o) => o.id === optionId)) throw new Refused('That is not one of the card\'s choices.');
-    await this.deps.runtime.answer(sessionId, requestId, { ...(optionId !== undefined ? { optionId } : {}), ...(text !== undefined ? { text } : {}), ...(answers ? { answers } : {}), ...(confirmed === true ? { confirmed: true } : {}) });
+    await this.deps.runtime.answer(sessionId, requestId, { ...(optionId !== undefined ? { optionId } : {}), ...(text !== undefined ? { text } : {}), ...(answers ? { answers } : {}), ...(confirmed === true ? { confirmed: true } : {}), ...(cancelled === true ? { cancelled: true } : {}) });
     return { answered: true };
   }
 

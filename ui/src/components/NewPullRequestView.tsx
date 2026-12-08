@@ -78,6 +78,9 @@ export function NewPullRequestView({ sessionId, doc, terms, branch, uncommitted,
       leaveConfirm();
     }
   };
+  const cancelButton = <button type="button" className="quiet-button" disabled={phase === 'creating'} onClick={() => closeSessionDocument(sessionId, doc.id)}>
+    Cancel
+  </button>;
   const startButton = <button ref={createButton} type="submit" className="primary-button" disabled={!canCreate(doc) || prefs.state === 'loading'} aria-busy={phase === 'creating'}>
     {phase === 'creating' ? 'Starting…' : 'Start workflow'}
   </button>;
@@ -118,13 +121,14 @@ export function NewPullRequestView({ sessionId, doc, terms, branch, uncommitted,
             </div>
           </div>
         </fieldset>
-        {!saved && <WorkflowCard branch={branch} base={form.base}><fieldset disabled={locked}>
-          <WorkflowChoices value={choices} change={setPicked} canReview={canReview} />
-          <footer>
+        {!saved && <WorkflowCard branch={branch} base={form.base} exitLabel="Cancel pull request creation" busy={locked}
+          onExit={() => closeSessionDocument(sessionId, doc.id)}
+          footer={<fieldset disabled={locked} className="pr-wf-footer-row">
             <label><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> Use these choices next time and skip asking</label>
-            {!confirming && startButton}
-          </footer>
-        </fieldset></WorkflowCard>}
+            {!confirming && <span className="pr-wf-actions interaction-card-actions">{cancelButton}{startButton}</span>}
+          </fieldset>}>
+          <fieldset disabled={locked}><WorkflowChoices value={choices} change={setPicked} canReview={canReview} /></fieldset>
+        </WorkflowCard>}
         <div className="pr-form-notes">
           <p className="form-note">
             Creating pushes <code>{branch}</code> to origin.
@@ -133,12 +137,9 @@ export function NewPullRequestView({ sessionId, doc, terms, branch, uncommitted,
         </div>
         {confirming ? (
           <ConfirmCreateRow terms={terms} commit={commit} onCreate={create} onCancel={leaveConfirm} />
-        ) : (
-          <div className="form-actions">
-            <button type="button" className="quiet-button" disabled={phase === 'creating'} onClick={() => closeSessionDocument(sessionId, doc.id)}>
-              Cancel
-            </button>
-            {saved && startButton}
+        ) : saved && (
+          <div className="form-actions interaction-card-actions">
+            {cancelButton}{startButton}
           </div>
         )}
       </form>

@@ -112,3 +112,24 @@ describe('running', () => {
     await expect(steps.undo(report.undo!)).rejects.toThrow(/no longer/);
   });
 });
+
+it('cancels the rest of a setup section while keeping its completed step and an independently queued section', async () => {
+  let entered!: () => void;
+  let release!: () => void;
+  const running = new Promise<void>(done => { entered = done; });
+  const held = new Promise<void>(done => { release = done; });
+  const seen: string[] = [];
+  const { steps } = harness(async (_action, { line }) => {
+    seen.push(line.id);
+    if (seen.length === 1) { entered(); await held; }
+    return { state: 'done', said: 'Done' };
+  });
+  const projects = steps.runSection('projects');
+  await running;
+  const git = steps.runSection('git');
+  steps.cancelSection('projects');
+  release();
+  expect((await projects).done).toHaveLength(1);
+  expect((await git).done.length).toBeGreaterThan(0);
+  expect(seen.some(id => id.toLowerCase().includes('wren'))).toBe(false);
+});

@@ -117,6 +117,10 @@ async function runtimeRoute(runtime: SessionRuntime, workspace: Workspace, parts
   // starting one; with who would review it, or why nobody can: whoever wrote the code does not review it.
   if (what === 'review' && parts.length === 4 && method === 'GET') return { status: 200, body: { review: runtime.delegation.reviewOf(id), ...(await runtime.delegation.reviewerFor(id)) } };
   if (what === 'review' && parts.length === 4 && method === 'POST') return { status: 200, body: { review: await runtime.startOwnReview(id, { comment: (await read()).comment === true }) } };
+  if (what === 'review' && sub === 'stop' && parts.length === 5 && method === 'POST') {
+    await runtime.stopOwnReview(decodedSegment(id), (await read()).reviewerId);
+    return { status: 204 };
+  }
   // A role's part started by the user from the message box (delegation.ts `startRole`).
   if (what === 'role' && parts.length === 4 && method === 'POST') {
     const body = await read();
@@ -251,7 +255,8 @@ export function sessionRoutes(deps: SessionRouteDeps): SessionRoutes {
     const id = parts[2];
     if (parts.length === 4 && parts[3] === 'pr-workflow' && method === 'POST' && runtime) {
       const body = await read();
-      if (body.action === 'resume') await runtime.resumePRWorkflow(decodedSegment(id), body.index, body.number);
+      if (body.action === 'cancel') await runtime.cancelPRWorkflow(decodedSegment(id), body.workflowId);
+      else if (body.action === 'resume') await runtime.resumePRWorkflow(decodedSegment(id), body.index, body.number);
       else if (body.skip === true) return { status: 200, body: { workflowId: await runtime.skipLinkedPRWorkflow(decodedSegment(id), body.number, body.workflowId) } };
       else if (body.skip === false) await runtime.restoreLinkedPROffer(decodedSegment(id), body.number, body.workflowId);
       else await runtime.startLinkedPRWorkflow(decodedSegment(id), body.number, body.workflow, body.rememberWorkflow === true, body.workflowId);

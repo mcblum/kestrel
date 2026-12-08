@@ -67,10 +67,16 @@ async function setupStepRoute(part: string, method: string, readBody: ReadBody, 
     if (!Array.isArray(body.ids) || body.ids.some((id) => typeof id !== 'string') || typeof body.dismissed !== 'boolean') return { status: 400, body: { error: 'ids must list lines and dismissed must be true or false.' } };
     return { status: 200, body: await steps.dismiss(body.ids as string[], body.dismissed) };
   }
+  if (part === 'cancel-section') {
+    if (typeof body.section !== 'string' || !SECTIONS.includes(body.section)) return { status: 400, body: { error: 'section must be one of the list’s sections.' } };
+    steps.cancelSection(body.section as SetupGroup);
+    return { status: 204 };
+  }
   if (part === 'run') {
     if (typeof body.section === 'string') {
       if (!SECTIONS.includes(body.section)) return { status: 400, body: { error: 'section must be one of the list\'s sections.' } };
-      return { status: 200, body: await steps.runSection(body.section as SetupGroup) };
+      if (body.line !== undefined && typeof body.line !== 'string') return { status: 400, body: { error: 'line must name a line in the section.' } };
+      return { status: 200, body: await steps.runSection(body.section as SetupGroup, body.line) };
     }
     if (typeof body.line !== 'string') return { status: 400, body: { error: 'line must name a line, or section a section.' } };
     const input = typeof body.input === 'object' && body.input !== null && !Array.isArray(body.input) ? Object.fromEntries(Object.entries(body.input).filter((e): e is [string, string] => typeof e[1] === 'string' && e[1].length <= 4000)) : {};

@@ -1,3 +1,4 @@
+import { InteractionCard } from './InteractionCard.tsx';
 // Copying set-up values between computers (docs/designs/onboarding.md, section 19), the parts drawn here:
 // another computer's request, answered with Allow or Deny at the top of Set up this computer and of
 // Settings → Connections (19.7); the button on a line's missing-values row (19.4); and the names-only
@@ -35,10 +36,18 @@ function RequestCard({ request }: { request: ValueRequestView }) {
     }
   };
   return (
-    <section className="setup-value-request" aria-labelledby={`value-request-${request.id}`}>
+    <InteractionCard title={`Setup values for ${request.from.name}`} heading={`${request.from.name} asks for values from this computer`} headingId={`value-request-${request.id}`} exitLabel="Deny setup values request" busy={busy !== null || left === 0} onExit={() => void answer(false)}
+      acknowledge={left === 0} footer={left > 0 && <div className="setup-line-actions interaction-card-actions">
+        <button type="button" className="secondary-button small" disabled={busy !== null || left === 0} aria-busy={busy === 'deny'} onClick={() => void answer(false)}>
+          {busy === 'deny' && <LoaderCircle className="is-running" aria-hidden />} {busy === 'deny' ? 'Denying…' : 'Deny'}
+        </button>
+        <button type="button" className="primary-button small" disabled={busy !== null || left === 0} aria-busy={busy === 'allow'} onClick={() => void answer(true)}>
+          {busy === 'allow' && <LoaderCircle className="is-running" aria-hidden />} {busy === 'allow' ? 'Sending…' : 'Allow'}
+        </button>
+      </div>}><section className="setup-value-request" aria-labelledby={`value-request-${request.id}`}>
       <div className="setup-value-request-heading">
         <KeyRound aria-hidden />
-        <h2 id={`value-request-${request.id}`}>{request.from.name} asks for values from this computer</h2>
+
         <span className="settings-status" aria-live="off">{leftText(left)}</span>
       </div>
       <p className="settings-help">
@@ -53,15 +62,8 @@ function RequestCard({ request }: { request: ValueRequestView }) {
       </ul>
       <p className="settings-help">They would be read {request.source}.</p>
       <p className="settings-help">Allow only if you are setting up {request.from.name} yourself, now.</p>
-      <div className="setup-line-actions">
-        <button type="button" className="primary-button small" disabled={busy !== null || left === 0} aria-busy={busy === 'allow'} onClick={() => void answer(true)}>
-          {busy === 'allow' && <LoaderCircle className="is-running" aria-hidden />} {busy === 'allow' ? 'Sending…' : 'Allow'}
-        </button>
-        <button type="button" className="secondary-button small" disabled={busy !== null || left === 0} aria-busy={busy === 'deny'} onClick={() => void answer(false)}>
-          {busy === 'deny' && <LoaderCircle className="is-running" aria-hidden />} {busy === 'deny' ? 'Denying…' : 'Deny'}
-        </button>
-      </div>
-    </section>
+
+    </section></InteractionCard>
   );
 }
 

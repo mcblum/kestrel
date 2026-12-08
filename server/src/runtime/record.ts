@@ -15,6 +15,8 @@ import type { SessionUsage } from '../shared/details.ts';
 import type { ContextUsage } from '../shared/context-usage.ts';
 
 export interface Live {
+  /** Set only for a live turn consisting entirely of one Autopilot run’s repair work. */
+  autopilotTurn?: string;
   reviewTarget?: import('../review-requests/autopilot.ts').ReviewTarget;
   messages: ChatMessage[];
   files: ChangedFile[];

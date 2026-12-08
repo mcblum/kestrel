@@ -184,7 +184,11 @@ export class CodexHandle implements AgentHandle {
     const card = this.cards.get(requestId);
     if (!card) throw new Error('That question is no longer waiting for an answer.');
     this.cards.delete(requestId);
-    if (card.settle) return card.settle(answer);
+    if (card.settle) return card.settle(answer.cancelled ? null : answer);
+    if (answer.cancelled && card.rpcId !== null) {
+      this.server?.rpc.respond(card.rpcId, card.cancel);
+      return;
+    }
     const reply = card.reply(answer);
     if (card.rpcId !== null) this.server?.rpc.respond(card.rpcId, reply.result);
     if (reply.steer) void this.tell(reply.steer);

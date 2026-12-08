@@ -28,6 +28,7 @@ export interface ReviewEndHost {
   settle(sessionId: string): Promise<void>;
   /** The card closed: the review may be over, and whoever is owed its one report hears (delegation.ts `reviewOver`). */
   closed?(sessionId: string): Promise<void>;
+  cancelNext?(sessionId: string, end: ReviewEnd): Promise<void>;
   /**
    * `work` once for these findings, by the guard the round card's own fix uses (finding-actions.ts `once`): a fix asked
    * for from this card and from the round's card at the same moment is sent once, and the other is refused.
@@ -44,6 +45,18 @@ export class ReviewEndActions {
   async act(sessionId: string, cardId: string, action: ReviewEndAction, findingIds: readonly string[] = []): Promise<ReviewEnd> {
     const end = this.endOf(sessionId, cardId);
     if (action === 'fix') return this.fix(sessionId, cardId, end, findingIds);
+    if (action === 'cancel') {
+      if (end.state !== 'open') return end;
+      if (this.sending.has(cardId)) throw new Refused('Findings are being sent. Try again in a moment.');
+      this.sending.add(cardId);
+      try {
+        await this.host.cancelNext?.(sessionId, end);
+        const current = this.endOf(sessionId, cardId);
+        return current.state === 'closed' ? current : await this.close(sessionId, cardId, current);
+      } finally {
+        this.sending.delete(cardId);
+      }
+    }
     if (action === 'close') return this.close(sessionId, cardId, end);
     const next: ReviewEnd = { ...end, state: 'open' };
     this.put(sessionId, cardId, next);
@@ -90,7 +103,7 @@ export class ReviewEndActions {
   private async fix(sessionId: string, cardId: string, end: ReviewEnd, ids: readonly string[]): Promise<ReviewEnd> {
     if (ids.length === 0) throw new Refused('Choose the findings to be fixed first.');
     const messages = this.host.messages(sessionId);
-    const { findings, numberOf } = openFindings(messages, end);
+    const { findings, numberOf, earlier } = openFindings(messages, end);
     const chosen = ids.map((id) => findings.find((f) => f.id === id));
     if (chosen.some((f) => !f)) throw new Refused('One of those findings is not open on this card any more: it was dismissed, or the card changed.');
     const asking = chosen.filter((f) => !f!.fixAsked).map((f) => ({ finding: f!, number: numberOf.get(f!.id) }));
@@ -99,7 +112,7 @@ export class ReviewEndActions {
     this.sending.add(cardId);
     // Sent and marked under one guard, shared with the round card's own fix (`once`): the same finding is never asked for twice.
     const sendAndMark = async (): Promise<void> => {
-      await this.host.send(sessionId, fixAllMessage(asking, end.reviewer), asking.map((a) => a.finding.id));
+      await this.host.send(sessionId, fixAllMessage(asking, end.reviewer, earlier), asking.map((a) => a.finding.id));
       // Read again after sending: the round's card may have changed while the message went.
       const round = end.card ? this.host.messages(sessionId).find((m) => m.id === end.card) : undefined;
       if (!round?.roundFindings || !end.card) return;

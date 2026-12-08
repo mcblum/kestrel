@@ -35,6 +35,10 @@ export interface QueuedMessage {
   fromAgent?: true;
   /** Kestrel composed this reply on the user’s behalf. */
   byKestrel?: true;
+  /** The activation that owns this automatic repair message. */
+  autopilotRun?: string;
+  /** The review that owns this queued response. */
+  reviewRun?: string;
   /** Which session sent it, its own words and whether it is work or a note (shared/notes.ts). Absent on the user's messages and on older stored queues. */
   from?: MessageFrom;
   /** Why the user's message is held rather than gone to the agent (shared/mid-turn.ts). Absent on older stored queues. */
@@ -86,7 +90,17 @@ export function enqueue(queue: SessionQueue, item: QueuedMessage): SessionQueue 
   const text = item.text.trim() ? item.text : '';
   if (!text && !hasFiles(item)) return queue;
   const change = cleanChange(item.change);
-  const queued: QueuedMessage = { id: item.id, text, ...(change ? { change } : {}), ...(hasFiles(item) ? { attachments: item.attachments } : {}), ...(item.fromAgent ? { fromAgent: true as const } : {}), ...(item.byKestrel ? { byKestrel: true as const } : {}), ...(item.from ? { from: item.from } : {}), ...(item.why ? { why: item.why } : {}) };
+  const queued: QueuedMessage = {
+    id: item.id, text,
+    ...(item.reviewRun ? { reviewRun: item.reviewRun } : {}),
+    ...(item.autopilotRun ? { autopilotRun: item.autopilotRun } : {}),
+    ...(change ? { change } : {}),
+    ...(hasFiles(item) ? { attachments: item.attachments } : {}),
+    ...(item.fromAgent ? { fromAgent: true } : {}),
+    ...(item.byKestrel ? { byKestrel: true } : {}),
+    ...(item.from ? { from: item.from } : {}),
+    ...(item.why ? { why: item.why } : {}),
+  };
   return { items: [...queue.items, queued], held: false };
 }
 

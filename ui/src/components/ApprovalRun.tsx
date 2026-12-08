@@ -1,3 +1,4 @@
+import { InteractionCard } from './InteractionCard.tsx';
 // Approvals you have already answered, as one quiet line ("12 commands allowed", "9 commands
 // allowed · 1 denied") that opens to list each: what was asked, and the outcome as plain text. A
 // denial or an approval nobody answered keeps its meaning colour in the closed line. The rule for
@@ -16,7 +17,7 @@ function ApprovalItem({ card }: { card: InputCard }) {
       <span className="approval-asked" title={line}>
         {line}
       </span>
-      <span className={`approval-outcome outcome-${outcome}`}>{outcomeText(card)}</span>
+      <span className={`approval-outcome interaction-outcome outcome-${outcome}`}>{outcomeText(card)}</span>
     </>
   );
   // Only a row with more to read than its one line opens.
@@ -37,7 +38,7 @@ export const ApprovalRun = memo(
     const Icon = summary.denied ? X : summary.other ? Ban : Check;
     const mark = summary.denied ? 'outcome-denied' : summary.other ? 'outcome-other' : '';
     return (
-      <details className="tool-activity approval-run">
+      <InteractionCard title={summary.text}><details className="tool-activity approval-run">
         <summary aria-label={`${summary.text}. Show each`}>
           <Icon aria-hidden className={mark} />
           <span className="step-summary">
@@ -54,7 +55,7 @@ export const ApprovalRun = memo(
             <ApprovalItem key={card.id} card={card} />
           ))}
         </ul>
-      </details>
+      </details></InteractionCard>
     );
   },
   // A new list with the same cards (unchanged objects) does not redraw the line.

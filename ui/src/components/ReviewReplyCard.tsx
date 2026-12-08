@@ -8,14 +8,13 @@ import { accountStorageKey } from '../account-storage.ts';
 // only says what went up. The card itself is server data and comes from the conversation; what is
 // typed here before posting is a draft of this card's own.
 import { memo, useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Ellipsis, Eye, LogOut, TriangleAlert } from 'lucide-react';
+import { Check, ChevronDown, Ellipsis, Eye, LogOut, TriangleAlert } from 'lucide-react';
 import { blockingFindings, isCleanApproval, keptFindings, postable, postedSummary, VERDICT_LABEL, VERDICT_POSTED, verdictFor, type ReviewFinding, type ReviewReply, type ReviewVerdict } from '@kestrel/server/review-reply';
 import { ANSWER_MAX, priorityMark, numberedFindings, type Finding } from '@kestrel/server/findings';
 import { placeFinding, placementText } from '@kestrel/server/diff-anchors';
 import type { ChatMessage } from '@kestrel/server/model';
 import { useReviewLightbox } from '../reviewLightbox.ts';
 import { TwoLineMenu } from './controls/TwoLineMenu.tsx';
-import { CardStoplights } from './CardStoplights.tsx';
 import { FindingFooter, FindingPager } from './FindingPager.tsx';
 import { act, call, useApp, putAwayCard, bringBackCard } from '../store.ts';
 import { DialogShell } from './DialogShell.tsx';
@@ -41,14 +40,14 @@ function ReviewSubmitButton({ action, posting, disabled, onChoose, onSubmit }: {
   onChoose: (action: ReviewAction) => void; onSubmit: () => void;
 }) {
   return <div className="review-submit-split" role="group" aria-label="Submit review">
-    <button type="button" className="primary-button" disabled={posting || disabled} onClick={onSubmit}>
-      {posting ? 'Submitting…' : reviewActions[action]}
-    </button>
     <TwoLineMenu label="Choose review action" triggerClassName="review-submit-choice" side="above"
       triggerIcon={<ChevronDown size={16} aria-hidden />} disabled={posting}
       choices={(Object.keys(reviewActions) as ReviewAction[]).map(value => ({
         key: value, name: reviewActions[value], checked: value === action, run: () => onChoose(value),
       }))} />
+    <button type="button" className="primary-button" disabled={posting || disabled} onClick={onSubmit}>
+      {posting ? 'Submitting…' : reviewActions[action]}
+    </button>
   </div>;
 }
 
@@ -89,8 +88,7 @@ export function ReviewReplyDock({ messages, sessionId }: { messages?: readonly C
   const exited = useApp(s => s.putAway.has(key + '.exited'));
   const viewer = useReviewLightbox();
   if (exited || !cardId || !latest?.review || latest.review.posted || viewer?.active === cardId) return null;
-  if (minimized) return <button type="button" className="review-minimized" onClick={() => bringBackCard(key)}><Eye aria-hidden /> Review findings <ChevronUp aria-hidden /></button>;
-  return <ReviewReplyCard key={cardId} review={latest.review} cardId={cardId} sessionId={sessionId} minimize={() => putAwayCard(key)} exit={() => putAwayCard(key + '.exited')} resize={viewer ? () => viewer.open(cardId) : undefined} />;
+  return <ReviewReplyCard key={cardId} review={latest.review} cardId={cardId} sessionId={sessionId} minimized={minimized} restore={() => bringBackCard(key)} minimize={() => putAwayCard(key)} exit={() => putAwayCard(key + '.exited')} resize={viewer ? () => viewer.open(cardId) : undefined} />;
 }
 
 interface ReplyDraft {
@@ -111,7 +109,7 @@ function findingChanged(finding: Finding, original?: Finding): boolean {
     || (finding.userComment ?? '') !== (original.userComment ?? '');
 }
 
-export const ReviewReplyCard = memo(function ReviewReplyCard({ review, sessionId, cardId, minimize, exit, resize, expanded }: Props & { minimize?: () => void; exit?: () => void; resize?: () => void; expanded?: boolean }) {
+export const ReviewReplyCard = memo(function ReviewReplyCard({ review, sessionId, cardId, minimized, restore, minimize, exit, resize, expanded }: Props & { minimized?: boolean; restore?: () => void; minimize?: () => void; exit?: () => void; resize?: () => void; expanded?: boolean }) {
   const draftKey = accountStorageKey('kestrel.reply-draft.' + JSON.stringify([sessionId, cardId]));
   const [draft, setDraft] = useState<ReplyDraft>(() => {
     const initial = { verdict: review.verdict, summary: review.summary, findings: review.findings ?? [], bare: null, picked: false };
@@ -211,9 +209,9 @@ export const ReviewReplyCard = memo(function ReviewReplyCard({ review, sessionId
   const decision = { approve: 'Approval recommended', request_changes: 'Changes recommended', comment: 'Review comments' };
   const title = current?.brief ?? (posted ? 'Posted as ' + VERDICT_POSTED[posted.verdict] : decision[proposed]);
   const findingProps = current && { finding: current, number: numberOf.get(current.id), sessionId, cardId, kind: 'review' as const, titleInHeader: true, disabled: posting };
-  if (closed) return <button type="button" className="review-minimized" onClick={() => setClosed(false)}><Eye aria-hidden /> Open review findings</button>;
   const collapse = minimize ?? (() => setClosed(true));
-  const leave = exit ?? collapse;
+  const leave = exit ?? (() => setDismissed(true));
+  const [dismissed, setDismissed] = useState(false);
   const requestExit = () => {
     const originalVerdict = verdictFor(review.verdict, review.findings ?? []);
     const changed = summary !== review.summary || verdict !== originalVerdict
@@ -229,6 +227,13 @@ export const ReviewReplyCard = memo(function ReviewReplyCard({ review, sessionId
     setExitPrompt(null);
     leave();
   };
+  const exitDialog = exitPrompt && <DialogShell icon={<LogOut aria-hidden />} eyebrow="PULL REQUEST REVIEW" title="Exit with an unposted draft?"
+        busy={false} closeLabel="Keep reviewing" onClose={() => setExitPrompt(null)}
+        actions={<button type="button" className="primary-button" onClick={saveAndExit}>Exit findings</button>}>
+        <p>Your edits and comments will stay in this tab. Choose Open review in the conversation to pick up where you left off.</p>
+        {exitPrompt === 'storage-error' && <p role="alert">Kestrel couldn’t save this draft in the tab. Keep reviewing or try exiting again.</p>}
+      </DialogShell>;
+  if (dismissed) return null;
   const controls = <>
     {current && !posted && !current.dismissed && <label className="finding-fix-choice">
       <input type="checkbox" checked={current.blocking} disabled={posting} onChange={e => changeFinding({ ...current, blocking: e.target.checked })} />
@@ -259,32 +264,28 @@ export const ReviewReplyCard = memo(function ReviewReplyCard({ review, sessionId
       finish={!posted && submitButton} />
   </>;
   return (
-    <FindingPager cardId={cardId} page={current?.id} summary={!current} controls={controls} onStep={posting ? undefined : step}>
-      <header className="finding-page-header">
-        <div className="review-window-bar">
-          <CardStoplights label="Review window controls" expanded={expanded}
-            close={{ label: 'Exit findings', onClick: posting ? undefined : requestExit }}
-            minimize={{ label: 'Minimize findings', onClick: collapse }}
-            resize={{ label: expanded ? 'Return to dock' : 'Expand findings', onClick: resize }} />
-          <div className="review-header-actions">
-            {!posted && <TwoLineMenu label="Review options" triggerClassName="review-more-choice"
+    <><FindingPager cardId={cardId} page={current?.id} summary={!current} controls={controls} onStep={posting ? undefined : step}
+      shell={{
+        className: "pr-review-reply", title, heading: <Markdown text={title} sessionId={sessionId} />, label: <div className="finding-page-meta">
+          <strong aria-live="polite">{current ? `Finding ${index + 1} of ${ordered.length}` : 'Review summary'}</strong>
+          {current && <span className={`finding-priority ${priorityMark(current.priority).kind}`}>{priorityMark(current.priority).label}</span>}
+          {current?.blocking && <span className="finding-page-status">Blocking</span>}
+        </div>,
+        acknowledge: !!posted && ordered.length === 0, exitLabel: 'Exit findings', onExit: requestExit, busy: posting,
+        minimized: closed || !!minimized, minimizedContent: <><Eye aria-hidden /> Review findings</>,
+        minimizeLabel: 'Minimize findings', restoreLabel: 'Restore review findings',
+        onMinimize: small => small ? collapse() : (restore ?? (() => setClosed(false)))(),
+        expanded, resize: resize && { label: expanded ? 'Return to dock' : 'Expand findings', onClick: resize },
+        headerAction: !posted && <TwoLineMenu label="Review options" triggerClassName="review-more-choice"
               triggerIcon={<Ellipsis size={18} aria-hidden />} disabled={posting} choices={[
                 ...(current && !current.dismissed ? [
                   { key: 'edit', name: 'Edit finding', run: () => setFindingEditor('edit') },
                   { key: 'exclude', name: 'Exclude from review', run: () => changeFinding({ ...current, dismissed: true }, true) },
                 ] : []),
                 { key: 'preview', name: 'Preview submission', run: () => setPreviewing(true) },
-              ]} />}
-          </div>
-        </div>
-        <div className="finding-page-meta">
-          <strong aria-live="polite">{current ? `Finding ${index + 1} of ${ordered.length}` : 'Review summary'}</strong>
-          {current && <span className={`finding-priority ${priorityMark(current.priority).kind}`}>{priorityMark(current.priority).label}</span>}
-          {current?.blocking && <span className="finding-page-status">Blocking</span>}
-        </div>
-        <div className="finding-page-title prose" role="heading" aria-level={3}><Markdown text={title} sessionId={sessionId} /></div>
-        <div className="finding-round-caption">Review of {review.sha.slice(0, 7)}{posted?.onItsOwn ? ' · Posted automatically' : ''}</div>
-      </header>
+              ]} />,
+      }}>
+      <div className="finding-round-caption interaction-context">Review of {review.sha.slice(0, 7)}{posted?.onItsOwn ? ' · Posted automatically' : ''}</div>
       {current && findingProps ? <ul className="review-reply-findings">
         <FindingCard key={current.id} {...findingProps} actionsInFooter editor={findingEditor} editDraft={draft.editDraft} updateEditDraft={editDraft => edit({ editDraft })} closeEditor={() => setFindingEditor(null)} place={whereItGoes(current)} {...(posted ? {} : { onChange: (next: Finding) => changeFinding(next, findingEditor === 'edit') })} />
       </ul> : <>
@@ -323,13 +324,7 @@ export const ReviewReplyCard = memo(function ReviewReplyCard({ review, sessionId
           </div>)}
         </DialogShell>
       )}
-      {exitPrompt && <DialogShell icon={<LogOut aria-hidden />} eyebrow="PULL REQUEST REVIEW" title="Exit with an unposted draft?"
-        busy={false} closeLabel="Keep reviewing" onClose={() => setExitPrompt(null)}
-        actions={<button type="button" className="primary-button" onClick={saveAndExit}>Exit findings</button>}>
-        <p>Your edits and comments will stay in this tab. Choose Open review in the conversation to pick up where you left off.</p>
-        {exitPrompt === 'storage-error' && <p role="alert">Kestrel couldn’t save this draft in the tab. Keep reviewing or try exiting again.</p>}
-      </DialogShell>}
       {confirming && <ApproveOverBlocking blocking={blocking} withoutComment={withoutComment} onClose={() => setConfirming(false)} onApprove={() => (setConfirming(false), void post())} />}
-    </FindingPager>
+    </FindingPager>{exitDialog}</>
   );
 });

@@ -1,14 +1,16 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { InteractionCard } from './InteractionCard.tsx';
+import { useLayoutEffect, useRef, type ReactNode, type ComponentProps } from 'react';
 
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
-export function FindingFooter({ index, count, progress, disabled, onStep, finish }: {
+export function FindingFooter({ index, count, progress, disabled, onStep, finish, secondary }: {
   index: number; count: number; progress: ReactNode; disabled: boolean;
-  onStep: (direction: number) => void; finish?: ReactNode;
+  onStep: (direction: number) => void; finish?: ReactNode; secondary?: ReactNode;
 }) {
-  return <footer className="finding-navigation" aria-label="Finding navigation">
+  return <div className="finding-navigation" aria-label="Finding navigation">
     <div className="finding-progress">{progress}</div>
     <div className="finding-navigation-buttons">
+      {secondary}
       {index >= 0 && <button type="button" className="secondary-button" disabled={disabled} onClick={() => onStep(-1)}>
         <ChevronLeft aria-hidden /> {index === 0 ? 'Review summary' : 'Previous'}
       </button>}
@@ -16,12 +18,12 @@ export function FindingFooter({ index, count, progress, disabled, onStep, finish
         {index < 0 ? 'View first finding' : 'Next finding'} <ChevronRight aria-hidden />
       </button> : finish}
     </div>
-  </footer>;
+  </div>;
 }
 
-export function FindingPager({ cardId, page, summary, editorial = true, onStep, controls, children }: {
+export function FindingPager({ cardId, page, summary, editorial = true, onStep, controls, children, shell }: {
   cardId: string; page?: string; summary: boolean; editorial?: boolean;
-  onStep?: (direction: number) => void; controls?: ReactNode; children: ReactNode;
+  onStep?: (direction: number) => void; controls?: ReactNode; children: ReactNode; shell: ComponentProps<typeof InteractionCard>;
 }) {
   const card = useRef<HTMLDivElement>(null);
   const swipe = useRef<{ x: number; y: number } | null>(null);
@@ -46,7 +48,8 @@ export function FindingPager({ cardId, page, summary, editorial = true, onStep, 
     return () => observer.disconnect();
   }, []);
   return (
-    <div ref={card} className={`review-reply finding-pager${editorial ? ' finding-editorial' : ''}`} role="group" aria-label="Review findings" data-card={cardId}>
+    <InteractionCard {...shell} cardRef={card} cardId={cardId} className={`review-reply finding-pager${editorial ? ' finding-editorial' : ''}${shell.className ? ` ${shell.className}` : ''}`}
+      footer={controls && <div className="finding-page-controls">{controls}</div>}>
       <div key={page} className="finding-page-content" tabIndex={0} role="region" aria-label={summary ? 'Review summary' : 'Finding content'}
         onTouchStart={(event) => {
           const point = event.touches[0];
@@ -64,7 +67,6 @@ export function FindingPager({ cardId, page, summary, editorial = true, onStep, 
         }}>
         {children}
       </div>
-      {controls && <div className="finding-page-controls">{controls}</div>}
-    </div>
+    </InteractionCard>
   );
 }

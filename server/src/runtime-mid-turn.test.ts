@@ -59,6 +59,14 @@ describe('a message written while the agent works', () => {
     expect(patches.some((p) => p.messages?.some((m) => m.text === 'also do this' && m.midTurn === 'sent'))).toBe(true);
   });
 
+  it('queues review-owned fixes even when the running agent accepts messages', async () => {
+    const { runtime, session, agents } = await setup();
+    runtime.recordOf(session.id)!.review = { reviewerId: 'critic', reviewer: 'Critic', round: 1, rounds: 2, status: 'answering' };
+    await expect(runtime.reply(session.id, 'Fix finding 1', {}, { autopilot: true, reviewRun: 'critic' })).resolves.toBe('queued');
+    expect(runtime.overlay(session.id)?.queue?.items).toMatchObject([{ text: 'Fix finding 1', reviewRun: 'critic' }]);
+    expect(agents.turns[0]!.midTurn).toHaveLength(0);
+  });
+
   it.each(['accept', 'refuse'] as const)('keeps the origin of a review fix when the agent answers %s', async (mode) => {
     const { runtime, session, agents, messages, settle } = await setup(mode);
     const text = 'Fix the review findings.';

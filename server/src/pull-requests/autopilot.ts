@@ -34,11 +34,12 @@ export interface AutopilotDeps {
   current?(sessionId: string): Promise<Sourced<PullRequestLookup> | undefined>;
   attention(): Promise<AttentionPrefs>;
   prefs(): Promise<AutopilotPrefs>;
+  replace?(sessionId: string, record: AutopilotRecord, expected: AutopilotRecord): Promise<boolean>;
   save(sessionId: string, record: AutopilotRecord | null): Promise<void>;
   /** Sends the session a message as a turn (queued behind one that runs). */
-  send(sessionId: string, text: string): Promise<unknown>;
+  send(sessionId: string, text: string, runId?: string): Promise<unknown>;
   mayMerge?(sessionId: string, number: number, head: string): Promise<boolean>;
-  merge(sessionId: string, pr: PullRequest): Promise<void | false>;
+  merge(sessionId: string, pr: PullRequest, runId?: string): Promise<void | false>;
   /** A line in the session's conversation. */
   notice(sessionId: string, text: string, tone: 'info' | 'warning'): void;
   /** Whether a commit is one this session's worktree has (made here); false when a person pushed it. */
@@ -132,7 +133,7 @@ export class Autopilot {
    * stale or missing, and the step runs at once on it (issue 82): what the request already needs is
    * started on now, not on the next change; a session on a turn is acted on when that turn ends.
    */
-  async turnOn(sessionId: string, choice: AutopilotChoice, number?: number): Promise<AutopilotRecord> {
+  async turnOn(sessionId: string, choice: AutopilotChoice, number?: number, expected?: AutopilotRecord, workflowId?: string): Promise<AutopilotRecord> {
     const session = await this.session(sessionId);
     const lookup = (await this.deps.current?.(sessionId).catch(() => undefined)) ?? this.deps.lookup(sessionId);
     const pr = number === undefined ? offeredRequest(lookup) : lookup?.state === 'ready'
@@ -143,8 +144,10 @@ export class Autopilot {
     // A round opening a request to fix the target branch's pipeline goes on with that request (`carriedOver`).
     const was = session.autopilot;
     const attached = pr ?? (lookup?.state === 'ready' ? lookup.value.pullRequests.find((p) => p.number === known) : undefined) ?? { number: known };
-    const record = { ...carriedOver(was, recordFor(pr, known, choice, await this.deps.prefs(), this.now()), attached), runId: randomUUID() };
-    await this.deps.save(session.id, record);
+    const record = { ...carriedOver(was, recordFor(pr, known, choice, await this.deps.prefs(), this.now()), attached), runId: randomUUID(), ...(workflowId ? { workflowId } : {}) };
+    if (expected) {
+      if (!await this.saveCurrent(session.id, record, expected)) throw new Refused('Autopilot changed.');
+    } else await this.deps.save(session.id, record);
     this.on.add(session.id);
     this.armed.delete(session.id);
     this.fixing.delete(session.id);
@@ -199,17 +202,29 @@ export class Autopilot {
     return next;
   }
 
-  /** Turn it off: by the user's hand (no notice to them beyond the line), or because they took over. */
-  async turnOff(sessionId: string, why = 'Turned off'): Promise<void> {
-    const session = (await this.deps.sessions()).find((s) => s.id === sessionId);
-    if (!session || !isWanted(session.autopilot)) return;
-    const { round: _round, watching, ...rest } = session.autopilot;
-    await this.deps.save(sessionId, { ...rest, stopped: { at: this.now(), why, notify: false } });
-    if (watching) this.deps.unwatchPipeline?.(sessionId);
-    this.on.delete(sessionId);
-    this.armed.delete(sessionId);
-    this.fixing.delete(sessionId);
-    this.deps.notice(sessionId, `Autopilot is off: ${why}.`, 'info');
+  private async saveCurrent(id: string, next: AutopilotRecord, expected: AutopilotRecord): Promise<boolean> {
+    if (this.deps.replace) return this.deps.replace(id, next, expected);
+    if (next !== expected) await this.deps.save(id, next);
+    return true;
+  }
+
+  /** Turn it off, retrying only while the same activation is still current. */
+  async turnOff(sessionId: string, why = 'Turned off', expectedRun?: string): Promise<void> {
+    let owner = expectedRun;
+    for (;;) {
+      const session = (await this.deps.sessions()).find((s) => s.id === sessionId);
+      const pilot = session?.autopilot;
+      if (!isWanted(pilot) || (owner !== undefined && pilot.runId !== owner)) return;
+      owner = pilot.runId;
+      const { round: _round, watching, ...rest } = pilot;
+      if (!await this.saveCurrent(sessionId, { ...rest, stopped: { at: this.now(), why, notify: false } }, pilot)) continue;
+      if (watching) this.deps.unwatchPipeline?.(sessionId);
+      this.on.delete(sessionId);
+      this.armed.delete(sessionId);
+      this.fixing.delete(sessionId);
+      this.deps.notice(sessionId, `Autopilot is off: ${why}.`, 'info');
+      return;
+    }
   }
 
   /** The user sent a message in the session: it is theirs again. */
@@ -252,7 +267,7 @@ export class Autopilot {
     for (const session of waiting) {
       const pr = offeredRequest(this.deps.lookup(session.id), session.autopilot);
       if (!pr) continue;
-      await this.turnOn(session.id, { merge: session.autopilot!.merge, watch: session.autopilot!.watch }, pr.number);
+      await this.turnOn(session.id, { merge: session.autopilot!.merge, watch: session.autopilot!.watch }, pr.number, session.autopilot).catch(error => { if (!(error instanceof Refused)) throw error; });
       started.add(session.id);
     }
     // Its record was just replaced: it is stepped on the next look, never from the copy read before.
@@ -273,7 +288,7 @@ export class Autopilot {
       const reviewStuck = reviewing && (await this.deps.reviewStuck?.(session.id)) === true;
       const foreignPush = !reviewing && !record.round && !!head && record.head?.sha !== head ? !(await this.deps.madeHere(session, head)) : false;
       const step = autopilotStep({ record, lookup, attention, idle: isIdle(session), failed: session.state === 'interrupted' || session.stopped === true, foreignPush, reviewing, reviewStuck, ...(pipeline ? { pipeline } : {}), now: this.now() });
-      if (step.record !== record) await this.deps.save(session.id, step.record);
+      if (!await this.saveCurrent(session.id, step.record, record)) continue;
       if (w && !step.record.watching) this.deps.unwatchPipeline?.(session.id);
       await this.act(session, step.act, step.record);
     }
@@ -284,7 +299,7 @@ export class Autopilot {
     if (act.type === 'round') {
       // A round fixing the target branch's pipeline waits for the request it opens: the store keeps asking.
       if (record.waiting) this.fixing.add(session.id);
-      await this.deps.send(session.id, act.message);
+      await this.deps.send(session.id, act.message, record.runId);
       return;
     }
     if (act.type === 'green') return this.deps.notice(session.id, `Autopilot: ${act.line}. Merge it yourself, or tick Merge when green.`, 'info');
@@ -309,7 +324,7 @@ export class Autopilot {
     if (this.merging.has(key)) return;
     this.merging.add(key);
     try {
-      if (await this.deps.merge(session.id, act.pr) === false) {
+      if (await this.deps.merge(session.id, act.pr, record.runId) === false) {
         this.merging.delete(key);
         return;
       }
@@ -318,7 +333,7 @@ export class Autopilot {
       this.merging.delete(key);
       const why = `${AUTOPILOT_DISENGAGED} It could not merge #${act.pr.number}: ${error instanceof Error ? error.message : String(error)}`;
       const { round: _round, watching: _watching, ...rest } = record;
-      await this.deps.save(session.id, { ...rest, stopped: { at: this.now(), why, notify: true } });
+      if (!await this.saveCurrent(session.id, { ...rest, stopped: { at: this.now(), why, notify: true } }, record)) return;
       this.on.delete(session.id);
       this.deps.notice(session.id, `${why}. ${CONTROLS_YOURS}`, 'warning');
     }

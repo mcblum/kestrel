@@ -8,9 +8,9 @@ interface StoplightAction {
 
 interface Props {
   label: string;
-  close: StoplightAction;
-  minimize: StoplightAction;
-  resize: StoplightAction;
+  close?: StoplightAction;
+  minimize?: StoplightAction;
+  resize?: StoplightAction;
   expanded?: boolean;
 }
 
@@ -24,8 +24,8 @@ function Stoplight({ color, icon: Icon, action }: {
 
 export function CardStoplights({ label, close, minimize, resize, expanded }: Props) {
   return <div className="card-stoplights" role="group" aria-label={label}>
-    <Stoplight color="red" icon={X} action={close} />
-    <Stoplight color="yellow" icon={Minus} action={minimize} />
-    <Stoplight color="green" icon={expanded ? Shrink : Expand} action={resize} />
+    {close && <Stoplight color="red" icon={X} action={close} />}
+    {minimize && <Stoplight color="yellow" icon={Minus} action={minimize} />}
+    {resize && <Stoplight color="green" icon={expanded ? Shrink : Expand} action={resize} />}
   </div>;
 }

@@ -1,3 +1,4 @@
+import { isWanted } from '../shared/autopilot.ts';
 // The turn loop, the user's side: a message for the agent (`reply`), what is queued and sent as the
 // next turn, a settings change between turns, an answered card, and Stop. A turn's end, the agent's
 // side, is in `events.ts`. The order of side effects when a turn starts is what delegation and the
@@ -39,6 +40,8 @@ export interface ReplyOptions {
    * or the fix asked for from the card that ends a review of the session's work (review-end.ts).
    */
   autopilot?: boolean;
+  autopilotRun?: string;
+  reviewRun?: string;
   reviewTarget?: Live['reviewTarget'];
   /** A user-initiated reply written by Kestrel, such as the fix message from a pull request card. */
   composed?: boolean;
@@ -107,6 +110,21 @@ function carriedChange(asked: Partial<SessionSettings>, session: Pick<Session, '
   return { ...rest, permission: remoteStartPermission(permission) };
 }
 
+/** Queued repair messages are scoped to their activation, including after a restart. */
+async function discardCancelledRepairs(host: TurnHost, sessionId: string, rec: Live): Promise<void> {
+  if (!rec.queue.items.some(item => item.autopilotRun || item.reviewRun)) return;
+  const [pilot, flows] = await Promise.all([host.workspace.autopilot(sessionId), host.workspace.prWorkflowRecords()]);
+  const flow = flows[sessionId];
+  const items = rec.queue.items.filter(item => {
+    if (item.autopilotRun) return isWanted(pilot) && pilot.runId === item.autopilotRun &&
+      !(flow?.cancelled && ((flow.id && flow.id === pilot.workflowId) || (flow.autopilotRun && (flow.autopilotRun === item.autopilotRun || flow.autopilotRun === pilot.repairOf))));
+    if (item.reviewRun) return rec.review?.reviewerId === item.reviewRun && rec.review.status === 'answering' &&
+      !(flow?.cancelled && flow.reviewerId === item.reviewRun);
+    return true;
+  });
+  if (items.length !== rec.queue.items.length) host.setQueue(sessionId, rec, { ...rec.queue, items });
+}
+
 /**
  * A message for the agent. One the user typed while a turn runs goes into that turn at once and is
  * 'delivered', or is held with why and 'queued' (runtime/mid-turn.ts); another session's waits for
@@ -135,16 +153,35 @@ export async function reply(host: TurnHost, sessionId: string, text: string, ask
     await sendTurn(host, session, rec, [{ text: message, composed: true }], {}, false, false, target);
     return 'sent';
   }
+  if (opts.autopilotRun) {
+    const [pilot, flows] = await Promise.all([host.workspace.autopilot(sessionId), host.workspace.prWorkflowRecords()]);
+    const flow = flows[sessionId];
+    if (flow?.cancelled && ((flow.id && flow.id === pilot?.workflowId) || (flow.autopilotRun && (flow.autopilotRun === opts.autopilotRun || flow.autopilotRun === pilot?.repairOf)))) return 'sent';
+    if (!isWanted(pilot) || pilot.runId !== opts.autopilotRun) return 'sent';
+  }
+  if (opts.reviewRun && (rec.review?.reviewerId !== opts.reviewRun || rec.review.status !== 'answering')) {
+    throw new Refused('This review has ended.');
+  }
   if (isWorking(rec)) {
     if (opts.notice) throw new Refused('The agent is still working. Wait for it to finish, or stop it first.');
     const attachments = host.attachments.claim(sessionId, opts.draft);
     // The user's own words go into the running turn; another session's wait for it to end.
+    if (opts.autopilotRun || opts.reviewRun) {
+      host.setQueue(sessionId, rec, enqueue(rec.queue, {
+        id: `queued-${randomUUID()}`, text: message, change, attachments, fromAgent: true,
+        ...(opts.autopilotRun ? { autopilotRun: opts.autopilotRun } : {}),
+        ...(opts.reviewRun ? { reviewRun: opts.reviewRun } : {}),
+      }));
+      return 'queued';
+    }
     if (typedByUser) {
       const nextSettings = { ...rec.settings, ...queuedChanges(rec.queue.items) };
       const requested = definedChange(change);
       const changesSettings = !sameSettings({ ...rec.settings, ...requested }, rec.settings)
         || !sameSettings({ ...nextSettings, ...requested }, nextSettings);
-      return sendDuringTurn(host.midTurn, sessionId, rec, { text: message, change, changesSettings, attachments, byKestrel: opts.autopilot || opts.composed });
+      const outcome = await sendDuringTurn(host.midTurn, sessionId, rec, { text: message, change, changesSettings, attachments, byKestrel: opts.autopilot || opts.composed });
+      if (outcome === 'delivered' && !opts.autopilot) rec.autopilotTurn = undefined;
+      return outcome;
     }
     host.setQueue(sessionId, rec, enqueue(rec.queue, { id: `queued-${randomUUID()}`, text: message, change, attachments, fromAgent: true, ...(opts.from ? { from: opts.from } : {}) }));
     return 'queued';
@@ -154,8 +191,10 @@ export async function reply(host: TurnHost, sessionId: string, text: string, ask
     await sendTurn(host, session, rec, [{ text: message }], {}, opts.inbox ? 'inbox' : true);
     return 'sent';
   }
+  await discardCancelledRepairs(host, sessionId, rec);
   const all = takeAll(rec.queue, { text: message, change, attachments: host.attachments.claim(sessionId, opts.draft), fromAgent: opts.fromAgent, from: opts.from, byKestrel: opts.autopilot || opts.composed });
-  await sendTurn(host, session, rec, all.parts, all.change, false, all.byUser && !opts.relay);
+  const owner = rec.queue.items.every(item => item.autopilotRun === opts.autopilotRun) ? opts.autopilotRun : undefined;
+  await sendTurn(host, session, rec, all.parts, all.change, false, all.byUser && !opts.relay, undefined, owner);
   host.setQueue(sessionId, rec, all.queue);
   return 'sent';
 }
@@ -181,10 +220,13 @@ export async function note(host: TurnHost, sessionId: string, text: string, from
 /** Send what is queued now, as one turn: "Send now" after a stop, a failure or a restart. */
 export async function sendQueued(host: TurnHost, sessionId: string): Promise<void> {
   const { session, rec } = await liveSession(host, sessionId);
+  await discardCancelledRepairs(host, sessionId, rec);
   if (rec.queue.items.length === 0) throw new Refused('Nothing is queued.');
   if (isWorking(rec)) throw new Refused('The agent is still working. Queued messages go when this turn ends.');
   const all = takeAll(rec.queue);
-  await sendTurn(host, session, rec, all.parts, all.change, false, all.byUser);
+  const firstRun = rec.queue.items[0]?.autopilotRun;
+  const owner = firstRun && rec.queue.items.every(item => item.autopilotRun === firstRun) ? firstRun : undefined;
+  await sendTurn(host, session, rec, all.parts, all.change, false, all.byUser, undefined, owner);
   host.setQueue(sessionId, rec, all.queue);
 }
 
@@ -209,18 +251,19 @@ export async function flushQueue(host: TurnHost, id: string): Promise<void> {
 
 /** Start a turn on an idle session: the user's message(s), or a notice from Kestrel. `byUser`: the user wrote any of it. */
 /** The one place a turn begins: refused, before anything is changed, while a restart holds the computer (`admitTurn`). */
-async function sendTurn(host: TurnHost, session: Session, rec: Live, parts: OutgoingPart[], change: Partial<SessionSettings>, notice: boolean | 'inbox', byUser = false, reviewTarget?: Live['reviewTarget']): Promise<void> {
+async function sendTurn(host: TurnHost, session: Session, rec: Live, parts: OutgoingPart[], change: Partial<SessionSettings>, notice: boolean | 'inbox', byUser = false, reviewTarget?: Live['reviewTarget'], autopilotRun?: string): Promise<void> {
   const admitted = host.admitTurn();
   try {
-    await sendAdmitted(host, session, rec, parts, change, notice, byUser, reviewTarget);
+    await sendAdmitted(host, session, rec, parts, change, notice, byUser, reviewTarget, autopilotRun);
   } finally {
     admitted();
   }
 }
 
-async function sendAdmitted(host: TurnHost, session: Session, rec: Live, parts: OutgoingPart[], change: Partial<SessionSettings>, notice: boolean | 'inbox', byUser: boolean, reviewTarget: Live['reviewTarget']): Promise<void> {
+async function sendAdmitted(host: TurnHost, session: Session, rec: Live, parts: OutgoingPart[], change: Partial<SessionSettings>, notice: boolean | 'inbox', byUser: boolean, reviewTarget: Live['reviewTarget'], autopilotRun?: string): Promise<void> {
   const sessionId = session.id;
   rec.reviewTarget = reviewTarget;
+  rec.autopilotTurn = undefined;
   rec.turnByUser = !notice && byUser;
   const outgoing = parts.map((p) => p.text).filter(Boolean).join('\n\n');
   applySettings(host, session, rec, change);
@@ -263,6 +306,7 @@ async function sendAdmitted(host: TurnHost, session: Session, rec: Live, parts: 
   else showUserParts(host, sessionId, rec, parts);
   const prompt = [recorded, news, text].filter(Boolean).join('\n\n');
   const attachments = host.attachments.forAgent(sessionId, parts.flatMap((p) => p.attachments ?? []));
+  rec.autopilotTurn = !recorded && !news ? autopilotRun : undefined;
   if (sidebarOptions && adapter) {
     host.agents.set(sessionId, session.agent);
     rec.handle = adapter.start(sidebarOptions, prompt, (event) => {
@@ -414,6 +458,11 @@ export async function answerCard(host: TurnHost, sessionId: string, requestId: s
   const rec = host.records.get(sessionId) ?? (await host.recordFor(await host.sessionOrThrow(sessionId))) ?? undefined;
   const waiting = rec?.kestrelRequests.get(requestId);
   const openCard = rec?.messages.find((m) => m.input?.id === requestId && !m.input.resolved)?.input;
+  if (answer.cancelled) {
+    const decline = openCard?.options.find(option => option.role === 'deny');
+    // A cancellation never carries the choices or text of a concurrent affirmative submission.
+    answer = { optionId: decline?.id, text: 'Cancelled', cancelled: true };
+  }
   const stored = rec && !waiting && openCard?.kestrel ? await host.steps.find(sessionId, requestId) : null;
   const choice = openCard?.options.find((option) => option.id === answer.optionId)?.id ?? null;
   if (rec && stored?.status === 'waiting') {

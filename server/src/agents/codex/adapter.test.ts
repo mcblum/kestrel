@@ -284,6 +284,16 @@ describe('Codex adapter, against a fake app-server', () => {
     await handle.close!();
   });
 
+  it('cancels the plan without starting another turn', async () => {
+    const t = setup('plan', 'plan');
+    const handle = t.adapter.start(t.options, 'plan it', t.emit);
+    const card = await t.next('needs-input');
+    handle.answer(card.request.id, { optionId: 'deny', text: 'Cancelled', cancelled: true });
+    await t.next('done');
+    expect(t.received().filter(m => m.method === 'turn/start')).toHaveLength(1);
+    await handle.close!();
+  });
+
   it('stopping while the plan card waits ends the turn as stopped', async () => {
     const t = setup('plan', 'plan');
     const handle: AgentHandle = t.adapter.start(t.options, 'plan it', t.emit);

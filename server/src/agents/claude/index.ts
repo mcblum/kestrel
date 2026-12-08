@@ -482,6 +482,7 @@ function buildRequest(id: string, tool: string, input: Record<string, unknown>, 
 
 function resolution(pending: Pending, answer: InputAnswer): Awaited<ReturnType<CanUseTool>> {
   const { request, input } = pending;
+  if (answer.cancelled) return { behavior: 'deny', message: 'The user cancelled this request.', interrupt: false };
   if (request.kind === 'question') {
     const first = questionsOf(input)[0]?.question ?? '';
     const label = request.options.find((o) => o.id === answer.optionId)?.label ?? answer.text ?? '';

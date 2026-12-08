@@ -166,6 +166,7 @@ export interface InputOption {
 
 /** What the user chose. `optionId` is one of the request's options; `text` is a free reply. */
 export interface InputAnswer {
+  cancelled?: boolean;
   optionId?: string;
   text?: string;
   /** For a card with questions: the answer to each, keyed by the question's text. */

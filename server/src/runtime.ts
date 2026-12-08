@@ -169,7 +169,7 @@ import { parseScope } from './shared/scope.ts';
 import { canRetry, retryMessage, type CommandOutput } from './shared/commands.ts';
 import type { ContextUsage } from './shared/context-usage.ts';
 import type { PermissionLevel } from './shared/permissions.ts';
-import type { SessionQueue } from './shared/queue.ts';
+import { removeQueued, type SessionQueue } from './shared/queue.ts';
 import type { SlashCommand } from './shared/slash-commands.ts';
 import type { BulkRemoval } from './shared/stale-worktrees.ts';
 import { SimTools } from './sim-tools.ts';
@@ -397,6 +397,14 @@ export class SessionRuntime implements McpSessions {
       stateOf: async (id) => (await workspace.state()).sessions.find((s) => s.id === id) ?? null,
       settle: async (id) => workspace.setState(id, 'done', await this.delegation.doneNote(id, false)),
       closed: (id) => this.delegation.reviewOver(id),
+      cancelNext: async (id, end) => {
+        if (this.delegation.reviewOf(id)?.reviewerId !== end.reviewerId) return;
+        if (await this.cancelWorkflowForReview(id, end.reviewerId)) return;
+        const pilot = await this.workspace.autopilot(id);
+        if (this.delegation.reviewOf(id)?.reviewerId === end.reviewerId && isWanted(pilot) && pilot.merge) {
+          await this.autopilot?.turnOff(id, 'The review was cancelled.', pilot.runId);
+        }
+      },
       once: (id, findingIds, work) => this.findingActions.once(id, findingIds, work),
     });
     this.stopper = new WorkStopper(this.background, this.commands, opts.processes ?? systemProcesses);
@@ -812,7 +820,7 @@ export class SessionRuntime implements McpSessions {
     // Opening a session looks at its worktree again: files changed outside a turn (in the terminal,
     // or before a base was recovered for a branch made inside the worktree) show without waiting for one.
     this.upkeep.scheduleRefresh(sessionId, rec);
-    return { messages, ...(rec.status !== undefined ? { status: rec.status } : {}), files, filesProblem: rec.filesProblem, agentOutput, kestrelTools, kestrelMissing, projectMissing: projectMissing ?? [], mcpServers, settings, queue, subagents: rec.subagents, subagentsAfter: rec.subagentsAfter, backgroundTasks, commands: this.commands.list(sessionId), slashCommands: rec.slashCommands };
+    return { messages, activeReview: this.activeReview(sessionId), ...(rec.status !== undefined ? { status: rec.status } : {}), files, filesProblem: rec.filesProblem, agentOutput, kestrelTools, kestrelMissing, projectMissing: projectMissing ?? [], mcpServers, settings, queue, subagents: rec.subagents, subagentsAfter: rec.subagentsAfter, backgroundTasks, commands: this.commands.list(sessionId), slashCommands: rec.slashCommands };
   }
 
   /** What is stored for a session with no agent behind it, with its (sample) background work. */
@@ -1135,6 +1143,12 @@ export class SessionRuntime implements McpSessions {
     return askers;
   }
 
+  /** Withdraw queued work before yielding to the next turn's queue flush. */
+  withdrawQueued(sessionId: string, ids: readonly string[]): void {
+    const rec = this.records.get(sessionId);
+    if (rec) this.setQueue(sessionId, rec, ids.reduce(removeQueued, rec.queue));
+  }
+
   private setQueue(id: string, rec: Live, queue: SessionQueue): void {
     if (queue === rec.queue) return;
     rec.queue = queue;
@@ -1185,8 +1199,8 @@ export class SessionRuntime implements McpSessions {
   }
 
   /** Stop a running turn, or abandon a start still under way (runtime/turns.ts). */
-  async stop(sessionId: string): Promise<void> {
-    await this.autopilot?.userSpoke(sessionId);
+  async stop(sessionId: string, { preserveAutopilot = false } = {}): Promise<void> {
+    if (!preserveAutopilot) await this.autopilot?.userSpoke(sessionId);
     return stopTurn(this.host, sessionId);
   }
 
@@ -1389,6 +1403,44 @@ export class SessionRuntime implements McpSessions {
           const problem = review?.status === 'done' ? record?.messages.find(message => message.id === reviewEndId(review.reviewerId, review.verification ? review.round : undefined))?.reviewEnd?.problem : undefined;
           return { review, held: this.reviewUnderWay(session.id), problem };
         },
+        cancelOwned: async (id, flow) => {
+          const session = (await this.workspace.state()).sessions.find(item => item.id === id);
+          if (session) await this.recordFor(session);
+          const pilot = await this.workspace.autopilot(id);
+          const ownedRuns = new Set([flow.autopilotRun]);
+          if (pilot && ((flow.id && pilot.workflowId === flow.id) || (flow.autopilotRun && (pilot.runId === flow.autopilotRun || pilot.repairOf === flow.autopilotRun)))) {
+            await this.autopilot?.turnOff(id, 'The pull request workflow was cancelled.', pilot.runId);
+            ownedRuns.add(pilot.runId);
+          }
+          const queued = (this.recordOf(id)?.queue.items ?? []).filter(item =>
+            (item.autopilotRun && ownedRuns.has(item.autopilotRun)) ||
+            (item.reviewRun && item.reviewRun === flow.reviewerId),
+          );
+          // Leave active review responses in place for stopReview to identify whether the author is
+          // working on this review or is still on the unrelated turn a response is queued behind.
+          const review = this.delegation.reviewOf(id);
+          const activeReview = review?.reviewerId === flow.reviewerId && review?.status !== 'done';
+          const withdrawn = queued.filter(item => !item.reviewRun || !activeReview);
+          if (withdrawn.length) {
+            this.withdrawQueued(id, withdrawn.map(item => item.id));
+            await this.saveRecordNow(id);
+          }
+          const author = this.recordOf(id);
+          const hasIndependentPilot = isWanted(pilot) && !ownedRuns.has(pilot.runId);
+          if (!hasIndependentPilot && author?.autopilotTurn && ownedRuns.has(author.autopilotTurn) && this.isRunning(id)) {
+            await this.stop(id, { preserveAutopilot: true }).catch(error => {
+              if (!(error instanceof Refused) || this.isRunning(id)) throw error;
+            });
+          }
+          if (!review || review.reviewerId !== flow.reviewerId) return;
+          if (review.status !== 'done') await this.delegation.stopReview(id, review.reviewerId, false);
+          else {
+            const end = reviewEndId(review.reviewerId, review.verification ? review.round : undefined);
+            if (this.recordOf(id)?.messages.some(message => message.id === end && message.reviewEnd?.state === 'open')) {
+              await this.reviewEnds.act(id, end, 'close');
+            }
+          }
+        },
         closeFailedReview: async (session, review) => {
           await this.reviewEnds.act(session.id, reviewEndId(review.reviewerId, review.verification ? review.round : undefined), 'close');
         },
@@ -1396,9 +1448,10 @@ export class SessionRuntime implements McpSessions {
           const lookup = store.peek(id);
           return lookup?.state === 'ready' ? lookup.value.pullRequests.find(pr => pr.number === number) : undefined;
         },
-        autopilot: async (id, merge, watch, number) => {
-          await this.autopilotOrThrow().turnOn(id, { merge, watch }, number);
+        autopilot: async (id, merge, watch, number, workflowId) => {
+          const pilot = await this.autopilotOrThrow().turnOn(id, { merge, watch }, number, undefined, workflowId);
           await this.delegation.adoptVerification(id, number);
+          return pilot.runId;
         },
         complete: async (id) => {
           const prefs = await this.completionPrefs.prefs();
@@ -1450,10 +1503,11 @@ export class SessionRuntime implements McpSessions {
       attention: () => this.gitPrefs.attention(),
       prefs: () => this.gitPrefs.autopilot(),
       save: (id, record) => this.workspace.setAutopilot(id, record),
-      send: (id, text) => this.reply(id, text, {}, { autopilot: true }),
+      replace: (id, record, expected) => this.workspace.replaceAutopilot(id, record, expected),
+      send: (id, text, runId) => this.reply(id, text, {}, { autopilot: true, autopilotRun: runId }),
       // Sample requests are made up: a merge of one could reach a real repository's request of the same number.
       mayMerge: (id, number, head) => this.delegation.mayMerge(id, number, head),
-      merge: (id, pr) => (sample ? Promise.reject(new Error('merging is unavailable for sample pull requests')) : mergeWhenGreen(this.workspace, store, id, pr.number, pr.headSha)),
+      merge: (id, pr, runId) => (sample ? Promise.reject(new Error('merging is unavailable for sample pull requests')) : mergeWhenGreen(this.workspace, store, id, pr.number, pr.headSha, runId)),
       notice: (id, text, level) => this.notice(id, text, level),
       madeHere: (session, sha) => commitIsHere(session.worktreePath, sha),
       // It holds while a review of the session's own work is under way: read from the review's own record each time.
@@ -1794,7 +1848,7 @@ export class SessionRuntime implements McpSessions {
   private async handleLinkedRequest(id: string, link: RequestLink): Promise<void> {
     const fromForm = this.formRequests.has(id);
     const workflow = (await this.workspace.prWorkflowRecords())[id];
-    if (workflow && ((workflow.number === link.number && workflow.host === link.host) || (workflow.form && !workflow.terminal))) return;
+    if (workflow && ((workflow.cancelled && (workflow.cancellationPending || workflow.reviewerId || workflow.autopilotRun)) || (workflow.number === link.number && workflow.host === link.host) || (workflow.form && !workflow.terminal))) return;
     if (this.prWorkflow && !fromForm && (link.state === 'draft' || link.state === 'open')) {
       const session = (await this.workspace.state()).sessions.find(s => s.id === id);
       if (!session || session.hostId || session.review || isWanted(session.autopilot)) return;
@@ -1835,6 +1889,7 @@ export class SessionRuntime implements McpSessions {
     if (!this.prWorkflow || !session?.branch || session.hostId || session.review || await this.permissionOf(id) === 'readonly') throw new Refused('A pull request workflow is unavailable for this session.');
     const form = validatePRForm({ ...args, draft: false });
     const current = (await this.workspace.prWorkflowRecords())[id];
+    if (current?.cancelled && (current.cancellationPending || current.reviewerId || current.autopilotRun)) throw new Refused('The previous workflow is still being cancelled.');
     if (current && !current.terminal && workflowSteps(current.choices, current.existing)[current.index]) {
       if (current.awaitingStart) return { text: 'The workflow card is already waiting for your choice. End your turn.' };
       throw new Refused('A pull request workflow is already running.');
@@ -1857,12 +1912,33 @@ export class SessionRuntime implements McpSessions {
     if (!this.prWorkflow || session.hostId || session.review) throw new Refused('A pull request workflow is unavailable for this session.');
     if (choices.order !== 'skip' && !(await this.delegation.reviewerFor(session.id)).reviewer) throw new Refused('Choose a reviewer in Settings before starting a review.');
     const progress = (await this.workspace.prWorkflowRecords())[session.id];
+    if (progress?.cancelled && (progress.cancellationPending || progress.reviewerId || progress.autopilotRun)) throw new Refused('The previous workflow is still being cancelled.');
     if (progress && !progress.terminal && workflowSteps(progress.choices, progress.existing)[progress.index]) throw new Refused('A pull request workflow is already running.');
     await this.completionPrefs.change({ lastPRWorkflow: choices, ...(remember ? { prWorkflow: choices } : {}) });
     const started = await this.workspace.setPRWorkflow(session.id, {
       choices, form, branch, base: form.base, index: 0, status: 'working', line: PR_STEPS[workflowSteps(choices)[0]!],
     }, progress ?? null);
     if (!started) throw new Refused('The pull request workflow changed. Try again.');
+  }
+
+  private async cancelWorkflowForReview(id: string, reviewerId: string): Promise<boolean> {
+    const flow = (await this.workspace.prWorkflowRecords())[id];
+    if (!this.prWorkflow || !flow?.id || flow.cancelled || flow.reviewerId !== reviewerId
+      || workflowSteps(flow.choices, flow.existing)[flow.index] !== 'review') return false;
+    await this.prWorkflow.cancel(id, flow.id);
+    return true;
+  }
+
+  async stopOwnReview(id: string, reviewerId: unknown): Promise<void> {
+    const review = this.delegation.reviewOf(id);
+    if (typeof reviewerId === 'string' && review?.reviewerId === reviewerId && review.status !== 'done'
+      && await this.cancelWorkflowForReview(id, reviewerId)) return;
+    await this.delegation.stopReview(id, reviewerId);
+  }
+
+  async cancelPRWorkflow(id: string, workflowId: unknown): Promise<void> {
+    if (!this.prWorkflow) throw new Refused('The pull request workflow is unavailable.');
+    await this.prWorkflow.cancel(id, workflowId);
   }
 
   async resumePRWorkflow(id: string, index: unknown, number: unknown): Promise<void> {
@@ -2161,16 +2237,27 @@ export class SessionRuntime implements McpSessions {
     return { text: result.text === SHOWN_TEXT ? REVIEW_ASKED : `No review was started. ${result.text}` };
   }
 
+  private activeReview(sessionId: string): LivePatch['activeReview'] {
+    const review = this.records.get(sessionId)?.review;
+    return review && review.status !== 'done' ? { reviewerId: review.reviewerId, round: review.round, rounds: review.rounds } : null;
+  }
+
   /** Store a session's record soon: something kept with it changed (its review, say). */
   saveRecord(sessionId: string): void {
     const rec = this.records.get(sessionId);
-    if (rec) this.upkeep.schedulePersist(sessionId, rec);
+    if (rec) {
+      this.emitLive(sessionId, { activeReview: this.activeReview(sessionId) });
+      this.upkeep.schedulePersist(sessionId, rec);
+    }
   }
 
   /** Write a session's record out now, and wait for it: for a state a restart must find (a review's end). */
   async saveRecordNow(sessionId: string): Promise<void> {
     const rec = this.records.get(sessionId);
-    if (rec) await this.upkeep.flush(sessionId, rec);
+    if (rec) {
+      this.emitLive(sessionId, { activeReview: this.activeReview(sessionId) });
+      await this.upkeep.flush(sessionId, rec);
+    }
   }
 
   /**

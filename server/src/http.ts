@@ -883,7 +883,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
           return send(req, res, 200, { outcome });
         }
         else if (parts[3] === 'stop') await runtime.stop(id);
-        else await runtime.answer(id, str(body.requestId, 'requestId', 200), { optionId: typeof body.optionId === 'string' ? body.optionId : undefined, text: typeof body.text === 'string' ? body.text : undefined, answers: answersOf(body.answers), ...(body.confirmed === true ? { confirmed: true } : {}) });
+        else await runtime.answer(id, str(body.requestId, 'requestId', 200), { optionId: typeof body.optionId === 'string' ? body.optionId : undefined, text: typeof body.text === 'string' ? body.text : undefined, answers: answersOf(body.answers), ...(body.confirmed === true ? { confirmed: true } : {}), ...(body.cancelled === true ? { cancelled: true } : {}) });
         return send(req, res, 204);
       }
       if (runtime && method === 'POST' && parts.length === 4 && parts[3] === 'draft-summary') {

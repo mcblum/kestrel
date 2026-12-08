@@ -65,7 +65,8 @@ export const setupSteps = {
   /** Runs one line, on its own click; `input` is what the person typed on it (a token), sent once. */
   runLine: async (line: string, input: Record<string, string> = {}) => afterRun(await act(() => post<RunReport>('run', { line, input }))),
   /** Runs a section, in need order (18.5). */
-  runSection: async (section: SetupGroup) => afterRun(await act(() => post<RunReport>('run', { section }))),
+  runSection: async (section: SetupGroup, line?: string) => afterRun(await act(() => post<RunReport>('run', { section, line }))),
+  cancelSection: (section: SetupGroup) => act(() => post('cancel-section', { section }).then(() => true)),
   /** Dismisses or restores lines on this computer; the list shows it, and nothing more is said. */
   dismiss: async (ids: string[], dismissed: boolean) => {
     const list = await act(() => post<SetupList>('dismiss', { ids, dismissed }));

@@ -154,7 +154,7 @@ it('re-engages CI on the workflow request with its saved merge and pipeline choi
     await workspace.background.quiesce();
     await flow.resume('author', 1, 9);
     await workspace.background.quiesce();
-    expect(autopilot).toHaveBeenCalledExactlyOnceWith('author', true, true, 9);
+    expect(autopilot).toHaveBeenCalledExactlyOnceWith('author', true, true, 9, expect.any(String));
     expect((await workspace.prWorkflowRecords()).author).toMatchObject({ index: 1, status: 'working', autopilotRun: 'resumed' });
   } finally {
     await flow.stop();
@@ -184,7 +184,7 @@ it('can watch the pipeline after a manual merge without turning on CI Autopilot'
     pr.state = 'merged';
     flow.nudge();
     await workspace.background.quiesce();
-    expect(autopilot).toHaveBeenCalledExactlyOnceWith('author', false, true, 17);
+    expect(autopilot).toHaveBeenCalledExactlyOnceWith('author', false, true, 17, expect.any(String));
     const record = (await workspace.autopilot('author'))!;
     await workspace.setAutopilot('author', { ...record, pipelineResult: 'passed', stopped: { at: 1, why: 'Pipeline passed', notify: false } });
     await workspace.background.quiesce();
@@ -322,6 +322,7 @@ it('notes once when the request merged, even after the workflow has finished', a
     await workspace.background.quiesce();
     const at = (await workspace.state()).sessions[0]!.prWorkflow!.mergedAt;
     expect(at).toBeTypeOf('number');
+    await expect(flow.cancel('author', (await workspace.prWorkflowRecords()).author!.id)).rejects.toThrow('already finished');
     flow.nudge();
     await workspace.background.quiesce();
     expect((await workspace.state()).sessions[0]!.prWorkflow!.mergedAt).toBe(at);
@@ -421,4 +422,74 @@ it('shows the specific issue for a stopped workflow and clears it once work resu
   expect(workflowIssue({ ...paused, status: 'failed', line: 'Checkout failed twice.' })).toBe('Checkout failed twice.');
   expect(workflowIssue({ ...paused, awaitingStart: true })).toBe('Choose how to run this workflow.');
   expect(workflowIssue({ ...paused, status: 'working' })).toBeUndefined();
+});
+
+it('cancels an awaiting workflow before it has published or started a review', async () => {
+  const test = await setup('draft');
+  try {
+    const record = (await test.workspace.prWorkflowRecords()).author!;
+    await test.workspace.setPRWorkflow('author', { ...record, awaitingStart: true }, record);
+    await test.flow.cancel('author', record.id);
+    await test.settle();
+    expect(test.publish).not.toHaveBeenCalled();
+    expect(test.startReview).not.toHaveBeenCalled();
+    expect((await test.workspace.prWorkflowRecords()).author).toMatchObject({ cancelled: true, terminal: true, awaitingStart: false });
+    expect((await test.workspace.state()).sessions[0]!.prWorkflow).toBeUndefined();
+  } finally {
+    await test.flow.stop();
+  }
+});
+
+it('records the result of a publish already underway without starting the queued review or completing the session', async () => {
+  const test = await setup('draft');
+  let published!: () => void;
+  let release!: () => void;
+  const entered = new Promise<void>(done => { published = done; });
+  const hold = new Promise<void>(done => { release = done; });
+  test.publish.mockImplementationOnce(async () => {
+    published();
+    await hold;
+    return { number: 17, host: 'github' };
+  });
+  try {
+    await entered;
+    const record = (await test.workspace.prWorkflowRecords()).author!;
+    const cancelled = test.flow.cancel('author', record.id);
+    await vi.waitFor(async () => expect((await test.workspace.prWorkflowRecords()).author?.cancellationPending).toBe(true));
+    release();
+    await cancelled;
+    await test.settle();
+    expect((await test.workspace.prWorkflowRecords()).author).toMatchObject({ number: 17, index: 1, cancelled: true });
+    expect(test.startReview).not.toHaveBeenCalled();
+    expect(test.complete).not.toHaveBeenCalled();
+    await expect(test.flow.resume('author', 1, 17)).rejects.toThrow();
+  } finally {
+    release();
+    await test.flow.stop();
+  }
+});
+
+it('retries cleanup of only the cancelled workflow’s owned work after a restart', async () => {
+  const test = await setup('draft');
+  await test.flow.stop();
+  const record = (await test.workspace.prWorkflowRecords()).author!;
+  await test.workspace.setPRWorkflow('author', {
+    ...record, cancelled: true, terminal: true, reviewerId: 'owned-review', autopilotRun: 'owned-run',
+  }, record);
+  const cancelOwned = vi.fn(async () => {});
+  const restarted = new PRWorkflow({
+    workspace: test.workspace, publish: test.publish, ready: test.ready, review: test.startReview,
+    reviewState: async () => ({ review: null, held: false }), pullRequest: () => undefined,
+    autopilot: async () => {}, complete: test.complete, cancelOwned,
+  });
+  try {
+    restarted.nudge();
+    await test.settle();
+    expect(cancelOwned).toHaveBeenCalledExactlyOnceWith('author', expect.objectContaining({ reviewerId: 'owned-review', autopilotRun: 'owned-run' }));
+    expect((await test.workspace.prWorkflowRecords()).author?.autopilotRun).toBeUndefined();
+    expect(test.publish).not.toHaveBeenCalled();
+    expect(test.startReview).not.toHaveBeenCalled();
+  } finally {
+    await restarted.stop();
+  }
 });

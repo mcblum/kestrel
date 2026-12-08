@@ -1,8 +1,9 @@
+import { InteractionCard } from './InteractionCard.tsx';
 // What the agent leaves in the conversation besides text: its task list, a file it made for
 // you, and the next-step box at the end of a turn.
 import { memo } from 'react';
 import { showInManager } from '../platform.ts';
-import { ArrowUpRight, Check, FileText, FolderOpen, MessageCircle } from 'lucide-react';
+import { ArrowUpRight, Check, FileText, FolderOpen } from 'lucide-react';
 import type { FileCard, NextStep, TodoItem } from '@kestrel/server/model';
 import { Markdown } from './Markdown.tsx';
 import { Thumb } from './Pictures.tsx';
@@ -131,27 +132,23 @@ function AboutLink({ id }: { id: string }) {
 export function NextStepBox({ next, sessionId, onReply }: { next: NextStep; sessionId: string; onReply: (text: string) => void }) {
   const live = !next.done && next.replies.length > 0;
   return (
-    <div className={`next-step${live ? ' next-step-prompt' : ''}`} role="group" aria-label="Next step">
-      {live && <div className="next-step-heading"><MessageCircle size={14} aria-hidden /><span>Next step</span></div>}
-      <div className="next-recap prose">
-        <Markdown text={next.recap} sessionId={sessionId} />
-      </div>
+    <InteractionCard title={(!next.done && next.ask) || 'Next step'} label={(!next.done && next.ask) ? 'Next step' : undefined}
+      exitLabel={live ? 'Cancel suggested replies' : 'Dismiss next step'}
+      acknowledge={!live}
+      footer={live && <div className="interaction-card-actions">
+        {[...next.replies.slice(1), ...next.replies.slice(0, 1)].map((reply, i) => (
+          <button type="button" key={reply} className={i === next.replies.length - 1 ? 'primary-button' : 'secondary-button'} onClick={() => onReply(reply)}>
+            {reply}
+          </button>
+        ))}
+      </div>}>
+      <div className="next-recap prose"><Markdown text={next.recap} sessionId={sessionId} /></div>
       {live && next.about && next.about.length > 0 && (
         <div className="next-about">
           <span>This follows from</span>
           {next.about.map((id) => <AboutLink key={id} id={id} />)}
         </div>
       )}
-      {!next.done && next.ask && <p className="next-ask">{next.ask}</p>}
-      {live && (
-        <div className="decision-options explicit">
-          {next.replies.map((reply, i) => (
-            <button key={reply} className={i === 0 ? 'primary' : ''} onClick={() => onReply(reply)}>
-              {reply}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+    </InteractionCard>
   );
 }

@@ -1,6 +1,7 @@
+import { InteractionCard } from './InteractionCard.tsx';
 import { TwoLineMenu } from './controls/TwoLineMenu.tsx';
 import { useState } from 'react';
-import { ArrowUpRight, X } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import type { InputCard } from '@kestrel/server/model';
 import type { CardAnswer } from '../store.ts';
 
@@ -17,7 +18,6 @@ export function DelegationRequest({ card, disabled, onAnswer }: {
   const [selection, setSelection] = useState(routes.find(({ id }) => id === 'allow')?.id ?? '');
   const selected = routes.find(({ id }) => id === selection);
   const stay = card.options.find(({ id }) => id === 'continue-here');
-  const decline = card.options.find(({ id }) => id === 'deny');
 
   const choices = routes.map(({ id, label }) => {
     const details = card.delegationTasks?.flatMap((task) => task.routes?.[id] ?? []);
@@ -35,20 +35,26 @@ export function DelegationRequest({ card, disabled, onAnswer }: {
   });
 
   return (
-    <article className="delegation-request" aria-label={card.title} data-pending-card>
+    <InteractionCard title={card.title} className="delegation-request" label={<span className="interaction-card-label-icon"><ArrowUpRight aria-hidden /> New session request</span>} exitLabel="Cancel delegation" busy={disabled} acknowledge={!selected && !stay && routes.length === 0} onExit={() => onAnswer({ cancelled: true })}
+      footer={<div className="delegation-request-actions interaction-card-actions">
+        {routes.length > 0 && (
+          <TwoLineMenu label="Routing preset" name={choices.find((choice) => choice.checked)?.name ?? 'Choose a preset'} choices={choices} disabled={disabled} />
+        )}
+        {stay && (
+          <button type="button" className="delegation-stay" disabled={disabled} onClick={() => onAnswer({ optionId: stay.id })}>
+            Keep in this session
+          </button>
+        )}
+        <button type="button" className="delegation-start" disabled={disabled || !selected} onClick={() => selected && onAnswer({ optionId: selected.id })}>
+          {card.title === 'Start 1 session' ? 'Start new session' : 'Start new sessions'}
+        </button>
+      </div>}><article aria-label={card.title} data-pending-card>
       <div className="delegation-request-body">
-        <header>
-          <span><ArrowUpRight aria-hidden /> New session request</span>
-          <button type="button" disabled={disabled} onClick={() => {
-            // With no deny option, a text-only answer resolves this request with a null choice.
-            onAnswer(decline ? { optionId: decline.id } : { text: 'Cancelled' });
-          }}><X aria-hidden /> Cancel</button>
-        </header>
         {card.delegationTasks?.length ? card.delegationTasks.map((task, index) => {
           const route = selected && (task.routes?.[selected.id] ?? task.routes?.allow);
           return (
             <section key={index}>
-              <h3>{task.title}</h3>
+              <h3 className="interaction-heading">{task.title}</h3>
               <p>{task.brief}</p>
               <dl>
                 <div><dt>Project</dt><dd>{task.project}</dd></div>
@@ -58,21 +64,9 @@ export function DelegationRequest({ card, disabled, onAnswer }: {
               </dl>
             </section>
           );
-        }) : <><h3>{card.title}</h3><p>{card.detail}</p></>}
+        }) : <p>{card.detail}</p>}
       </div>
-      <footer>
-        {routes.length > 0 && (
-          <TwoLineMenu label="Routing preset" name={choices.find((choice) => choice.checked)?.name ?? 'Choose a preset'} choices={choices} disabled={disabled} />
-        )}
-        <button type="button" className="delegation-start" disabled={disabled || !selected} onClick={() => selected && onAnswer({ optionId: selected.id })}>
-          {card.title === 'Start 1 session' ? 'Start new session' : 'Start new sessions'}
-        </button>
-        {stay && (
-          <button type="button" className="delegation-stay" disabled={disabled} onClick={() => onAnswer({ optionId: stay.id })}>
-            Keep in this session
-          </button>
-        )}
-      </footer>
-    </article>
+
+    </article></InteractionCard>
   );
 }

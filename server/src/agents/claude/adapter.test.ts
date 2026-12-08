@@ -110,6 +110,13 @@ describe('AskUserQuestion', () => {
     expect(await pending).toMatchObject({ behavior: 'allow', updatedInput: { answers: { 'Which colour?': 'Blue', 'Which sizes?': 'S, L' } } });
   });
 
+  it('declines a cancelled question even if the request carries a choice', async () => {
+    const { handle, call } = await ask({ questions: [{ question: 'Which?', options: [{ label: 'Red' }] }] });
+    const pending = call();
+    handle.answer('q1', { cancelled: true, optionId: '0' });
+    expect(await pending).toMatchObject({ behavior: 'deny' });
+  });
+
   it('shows one question and passes back exactly the answer given', async () => {
     const { handle, events, call } = await ask({ questions: [{ question: 'Which?', options: [{ label: 'Red' }, { label: 'Blue' }] }] });
     const pending = call();

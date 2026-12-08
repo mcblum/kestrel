@@ -140,6 +140,7 @@ export class SetupSteps {
   private runState: SetupRuns = {};
   private readonly listeners = new Set<(runs: SetupRuns) => void>();
   private readonly undos = new Map<string, () => Promise<void>>();
+  private readonly sectionRuns = new Map<SetupGroup, Set<AbortController>>();
   private chain: Promise<unknown> = Promise.resolve();
   private undoCount = 0;
 
@@ -212,16 +213,33 @@ export class SetupSteps {
   }
 
   /** Runs a section's lines in need order, its fully defined needs from other sections first (18.5). */
-  runSection(group: SetupGroup): Promise<RunReport> {
+  runSection(group: SetupGroup, lineId?: string): Promise<RunReport> {
+    const current = this.sectionRuns.get(group) ?? new Set<AbortController>();
+    const abort = new AbortController();
+    current.add(abort);
+    this.sectionRuns.set(group, current);
     return this.queued(async () => {
+      if (abort.signal.aborted) return { done: [], waiting: [], failed: [], also: [], undo: null };
       const list = await this.list();
-      const { order, also } = sectionPlan(group, list);
+      const line = lineId ? list.lines.find(item => item.id === lineId && item.group === group) : undefined;
+      if (lineId) {
+        const refused = refusalOf(line, list);
+        if (refused) throw new Refused(refused);
+      }
+      const { order, also } = line ? planOf([line], list, null) : sectionPlan(group, list);
       if (order.length === 0) throw new Refused('Nothing in this section is left to do.');
-      return this.carryOut(order, list, also, {}, true);
+      return this.carryOut(order, list, also, {}, !line, abort.signal);
+    }).finally(() => {
+      current.delete(abort);
+      if (current.size === 0) this.sectionRuns.delete(group);
     });
   }
 
-  private async carryOut(order: SetupLine[], list: SetupList, also: SetupLine[], input: Record<string, string>, section = false): Promise<RunReport> {
+  cancelSection(group: SetupGroup): void {
+    for (const run of this.sectionRuns.get(group) ?? []) run.abort();
+  }
+
+  private async carryOut(order: SetupLine[], list: SetupList, also: SetupLine[], input: Record<string, string>, section = false, signal?: AbortSignal): Promise<RunReport> {
     const execute = this.deps.execute;
     if (!execute) throw new Refused('This copy of Kestrel cannot run set-up steps.');
     const report: RunReport = { done: [], waiting: [], failed: [], also: also.map((l) => l.title), undo: null };
@@ -229,6 +247,7 @@ export class SetupSteps {
     const stopped = new Map<string, string>(); // line id → what it waits on
     const undos: (() => Promise<void>)[] = [];
     for (const line of order) {
+      if (signal?.aborted) break;
       const blocking = line.needs.find((id) => !finished.has(id));
       if (blocking) {
         const need = list.lines.find((l) => l.id === blocking);

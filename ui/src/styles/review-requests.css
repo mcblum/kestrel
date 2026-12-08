@@ -27,20 +27,18 @@
 .kestrel .review-reply-head > svg { flex: none; width: 14px; height: 14px; color: var(--s-muted); }
 .kestrel .review-reply-title { flex: 1; min-width: 0; font-weight: 500; color: var(--s-ink); }
 .kestrel .review-submit-split { display: inline-flex; align-items: stretch; max-width: 100%; }
-.kestrel .review-submit-split .primary-button { border-start-end-radius: 0; border-end-end-radius: 0; }
+.kestrel .review-submit-split .primary-button { border-start-start-radius: 0; border-end-start-radius: 0; }
 .kestrel .review-submit-split > .roles-pick-host { display: flex; }
 .kestrel .review-submit-choice {
   position: relative; display: grid; place-items: center; width: 32px; flex: none; padding: 0; border: 0; cursor: pointer;
-  background: var(--s-ink); color: var(--s-bg); border-radius: 0 6px 6px 0;
-  border-inline-start: 1px solid color-mix(in srgb, var(--s-bg) 30%, transparent);
+  background: var(--s-ink); color: var(--s-bg); border-radius: 6px 0 0 6px;
+  border-inline-end: 1px solid color-mix(in srgb, var(--s-bg) 30%, transparent);
 }
-.kestrel .review-window-bar { display: flex; align-items: center; margin-bottom: 8px; color: var(--s-muted); }
-.kestrel .review-header-actions { display: inline-flex; align-items: center; gap: 8px; margin-inline-start: auto; }
 .kestrel .review-more-choice { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; }
 .kestrel .review-more-choice:hover { background: var(--s-soft); }
 .kestrel :is(.review-more-choice, .review-submit-choice):focus-visible { outline: 2px solid var(--s-ink); outline-offset: 2px; }
 .kestrel .review-submit-choice:disabled { opacity: .45; }
-.kestrel :is(.review-submit-split, .review-header-actions) .preset-menu { margin: 0; min-width: 180px; }
+.kestrel :is(.review-submit-split, .interaction-card-header-action) .preset-menu { margin: 0; min-width: 180px; }
 .kestrel .review-reply-posted { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--s-muted); }
 .kestrel .review-reply-posted svg { width: 13px; height: 13px; }
 .kestrel .review-reply-summary { font-size: 14px; line-height: 1.65; }
@@ -339,9 +337,9 @@
 .kestrel .finding-page-content .finding { padding: 0; background: none; border: 0; }
 
 .kestrel .finding-editorial {
-  --finding-inset: 16px;
+  --finding-inset: 20px;
   container-type: inline-size;
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--s-paper);
 }
 .kestrel .finding-editorial .finding-page-content { padding: 14px var(--finding-inset); }
@@ -392,7 +390,7 @@
 .kestrel .finding-editorial .finding-navigation {
   padding: 12px var(--finding-inset);
   border-top: 1px solid var(--s-line);
-  background: var(--s-soft);
+  background: var(--s-paper);
 }
 .kestrel .finding-editorial .finding-navigation-buttons { margin-inline-start: auto; }
 .kestrel .finding-editorial .finding-navigation-buttons button { font-size: 14px; }
@@ -409,12 +407,12 @@
 }
 .kestrel .finding-toolbar .finding-foot { display: contents; }
 .kestrel .finding-toolbar :is(.finding-open-review, .review-options) { margin-inline-start: auto; }
-.kestrel :is(.finding-toolbar .link-button, .finding-page-meta .finding-put-away) {
+.kestrel .finding-toolbar .link-button {
   display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding-inline: 4px;
   border-radius: 4px; font-size: 13px; color: var(--s-muted); text-decoration: none; white-space: nowrap;
 }
 .kestrel .finding-toolbar .finding-comment-action { padding-inline-start: 0; }
-.kestrel :is(.finding-toolbar .link-button, .finding-page-meta .finding-put-away):hover {
+.kestrel .finding-toolbar .link-button:hover {
   background: var(--s-soft); text-decoration: none;
 }
 .kestrel :is(.finding-toolbar, .finding-page-meta) button svg { width: 14px; height: 14px; flex: none; }
@@ -451,8 +449,6 @@
   min-height: 5rem;
   scrollbar-gutter: stable;
 }
-.kestrel .finding-page-meta .finding-put-away { margin-inline-start: auto; }
-.kestrel .finding-put-away { white-space: nowrap; }
 .kestrel .composer-dock .composer-wrap:has(.finding-pager)::before { display: none; }
 .kestrel .review-minimized {
   display: flex; align-items: center; gap: 8px; width: 100%; margin-bottom: 8px; padding: 8px 12px;
@@ -468,11 +464,11 @@
   width: 100%; min-width: 0; height: auto; min-height: var(--form-control); max-height: 25dvh;
   field-sizing: content; padding: 9px 12px; line-height: 1.5; overflow-wrap: anywhere; resize: none;
 }
-.kestrel.review-lightbox:has(.review-window-bar) { width: min(1200px, 94vw); }
-.kestrel.review-lightbox .finding-pager:has(.review-window-bar) {
+.kestrel.review-lightbox:has(.pr-review-reply) { width: min(1200px, 94vw); }
+.kestrel.review-lightbox .finding-pager.pr-review-reply {
   height: min(900px, 86dvh); max-height: 94dvh; border: 0;
 }
-.kestrel.review-lightbox .finding-page-content:has(.review-window-bar) { flex: 1; }
+.kestrel.review-lightbox .pr-review-reply .finding-page-content { flex: 1; }
 
 .kestrel .review-permission-choice { display: grid; gap: 3px; }
 .kestrel .review-permission-choice small { color: var(--s-muted); }
@@ -499,3 +495,21 @@
   .kestrel .review-permission-choice input { appearance: auto; }
   .kestrel .review-permission-choice input:checked::after { content: none; }
 }
+
+.kestrel .finding-editorial .interaction-summary-header {
+  margin: 0 calc(-1 * var(--finding-inset)) 12px;
+  padding: 0 var(--finding-inset) 12px;
+  border-bottom: 1px solid var(--s-line);
+}
+
+.kestrel .finding-pager > .interaction-card-content:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.kestrel .finding-pager .interaction-card-body { display: flex; min-height: 0; flex: 1; }
+.kestrel .finding-pager .finding-page-content { padding: 0; width: 100%; }
+.kestrel .finding-pager .interaction-card-footer { flex: none; }
+.kestrel .finding-pager .finding-navigation { padding: 0; border: 0; }
+.kestrel .finding-pager.interaction-card-minimized { max-height: none; box-shadow: none; border: 0; background: none; }

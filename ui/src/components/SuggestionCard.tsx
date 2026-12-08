@@ -1,7 +1,8 @@
+import { InteractionCard } from './InteractionCard.tsx';
 import { opener, openSession } from '../route.ts';
 // Optional actions the agent dropped in (shared/suggestions.ts). The open one is a small card at the
 // foot of the conversation, just above the message box, in the same stack as queued messages: its
-// title, the reason in quiet text, and its buttons (the primary first). The small x is the kind's
+// title, the reason in quiet text, and its buttons (the primary last). The small x is the kind's
 // "not now". Newer ones wait behind it ("+1"). Nothing here takes focus: the message box keeps it.
 // Once answered or dismissed, the card goes and one quiet line stays where it was raised, with Undo
 // where the kind offers it. Any kind is drawn the same way: the server owns titles, buttons and lines.
@@ -14,9 +15,9 @@ import { opener, openSession } from '../route.ts';
 // (the store's `putAway`), before the server answers. A card whose work carries on after
 // the answer (a move) leaves its line drawn as in progress until the work ends.
 import { memo, useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Lightbulb, X } from 'lucide-react';
+import { ChevronDown, Lightbulb } from 'lucide-react';
 import type { ChatMessage } from '@kestrel/server/model';
-import { orderedButtons, shownSuggestion, tickedChoices, type Suggestion, type SuggestionButton } from '@kestrel/server/suggestions';
+import { shownSuggestion, tickedChoices, type Suggestion, type SuggestionButton } from '@kestrel/server/suggestions';
 import { cardSession, requestCardGone } from '@kestrel/server/request-cards';
 import { DESIGN_KIND } from '@kestrel/server/design-review';
 import { useApp, useCardSubmission } from '../store.ts';
@@ -100,20 +101,15 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
   };
   /** Answers with `id`, and the ticked choices of its group (a choice under another, such as Merge it when it is green, only with it). */
   const press = (id: string, choices: Choice[] | undefined) => void suggestionActions.answer(sessionId, suggestion.id, id, picked(id), choices && tickedChoices(choices, (c) => c.on));
+  const footerButtons = suggestion.buttons.filter((b) => !b.folded && !inMenu(b)).sort((a, b) => Number(!!a.primary) - Number(!!b.primary));
   return (
+    <InteractionCard acknowledge={footerButtons.length === 0} title={suggestion.title} exitLabel="Not now" busy={busy} onExit={() => void suggestionActions.dismiss(sessionId, suggestion.id)}>
     <div className="suggestion-card" role="group" aria-label={`Suggestion: ${suggestion.title}`}>
-      <div className="suggestion-head">
-        <Lightbulb className="suggestion-icon" aria-hidden />
-        <span className="suggestion-title">{suggestion.title}</span>
         {waiting > 0 && (
           <span className="suggestion-more" title={`${waiting} more ${waiting === 1 ? 'suggestion waits' : 'suggestions wait'} behind this one`}>
             +{waiting}
           </span>
         )}
-        <button type="button" className="suggestion-x" aria-label="Not now" title="Not now" onClick={() => void suggestionActions.dismiss(sessionId, suggestion.id)}>
-          <X aria-hidden />
-        </button>
-      </div>
       {submission && <p className="suggestion-reason" role="status">{submission.sent ? 'Sent' : 'Sending…'}</p>}
       {suggestion.kind === 'followup' && Array.isArray(suggestion.payload.items) && (
         <SuggestedFollowup suggestion={suggestion} />
@@ -126,9 +122,8 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
         </div>
       )}
       {picks && <SuggestionPicks picks={picks} known={known} chosen={chosen} untouched={choice.untouched} typing={typing} disabled={busy} onChosen={setChosen} onTyping={setTyping} />}
-      <div className="suggestion-buttons">
-        {orderedButtons(suggestion.buttons)
-          .filter((b) => !b.folded && !inMenu(b))
+      <div className="suggestion-buttons interaction-card-actions">
+        {footerButtons
           .map((b) => {
             const on = b.toggle ? (ticked[b.id] ?? b.toggle.checked) : false;
             const choices = choicesOf(b);
@@ -144,14 +139,6 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
             );
             return (
               <span key={b.id} className={`suggestion-button-group${(choices?.length ?? b.toggle) ? ' has-choices' : ''}`}>
-                {menu.length ? (
-                  <span className="suggestion-split">
-                    {main}
-                    <SplitCaret button={b} items={menu} disabled={busy} onPick={(id) => press(id, choicesOf(menu.find((m) => m.id === id)!))} />
-                  </span>
-                ) : (
-                  main
-                )}
                 {choices ? (
                   <span className="suggestion-choices" role="group" aria-label={`${b.label}: choices`}>
                     {choices.map((c) => (
@@ -167,11 +154,20 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
                     <span className="suggestion-choice-label">{b.toggle.label}</span>
                   </label>
                 )}
+                {menu.length ? (
+                  <span className="suggestion-split">
+                    <SplitCaret button={b} items={menu} disabled={busy} onPick={(id) => press(id, choicesOf(menu.find((m) => m.id === id)!))} />
+                    {main}
+                  </span>
+                ) : (
+                  main
+                )}
               </span>
             );
           })}
       </div>
     </div>
+    </InteractionCard>
   );
 }
 

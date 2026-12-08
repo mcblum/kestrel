@@ -130,7 +130,7 @@ describe('an orchestrator starts a review of its own session’s work by naming 
     const { runtime, sub, told, author, ask, setWho } = await ledWorld({
       reviewer: async (turn) => {
         if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'One problem.', findings: [{ brief: 'Divides by zero.', priority: 'high', blocking: true }] });
-        else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Still there.', earlier: [{ id: 'f1', status: 'open' }] });
+        else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Still there.', earlier: [{ id: 'f1', status: 'open', note: 'The empty input path still divides by zero.' }] });
         say(turn, 'Handed over.');
       },
     });

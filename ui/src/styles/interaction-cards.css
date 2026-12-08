@@ -1,0 +1,79 @@
+.kestrel .interaction-heading.interaction-heading {
+  font: 600 18px/24px -apple-system, BlinkMacSystemFont, sans-serif;
+  letter-spacing: -.3px;
+  color: var(--s-ink);
+}
+.kestrel :is(h2, h3).interaction-heading { margin: 2px 0 0; }
+.kestrel .interaction-context.interaction-context {
+  font: 400 12px/16px -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--s-muted);
+}
+.kestrel .interaction-outcome.interaction-outcome {
+  font: 600 14px/20px -apple-system, BlinkMacSystemFont, sans-serif;
+}
+.kestrel .interaction-card:not(.interaction-card-minimized) {
+  margin-block: 8px 16px;
+  border: 1px solid var(--s-line);
+  border-radius: 12px;
+  background: var(--s-paper);
+}
+.kestrel .interaction-card-header { padding: 8px 18px 0; }
+.kestrel .interaction-card-controls { display: flex; align-items: center; gap: 10px; }
+.kestrel .interaction-card-label { font-size: 12px; color: var(--s-muted); }
+.kestrel .interaction-card-header-action { margin-inline-start: auto; }
+.kestrel .interaction-card-title {
+  margin: 4px 0 12px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  letter-spacing: -.3px;
+  overflow-wrap: anywhere;
+}
+.kestrel .interaction-card-title .decision-question { margin: 0; font: inherit; letter-spacing: inherit; }
+.kestrel .interaction-card-title p { margin: 0; }
+.kestrel .interaction-card-body { padding: 0 18px 16px; }
+.kestrel .interaction-card-footer { padding: 10px 18px; border-top: 1px solid var(--s-line); }
+.kestrel .interaction-card-body > :is(.decision-box, .suggestion-card, .delegation-request, .design-review, .connect-join-request, .pr-wf, .fu-card, .setup-group, .setup-value-request) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.kestrel .interaction-card:has(.fu-card) { break-inside: avoid; }
+.kestrel .interaction-card-actions, .kestrel .interaction-card-reply { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.kestrel .interaction-card-actions { justify-content: flex-end; }
+.kestrel .interaction-card-actions > button { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+.kestrel .interaction-card-reply input {
+  background: var(--s-paper);
+  color: var(--s-ink);
+  border: 1px solid var(--s-line);
+  border-radius: 6px;
+  padding: 7px 10px;
+  flex: 1;
+  min-width: min(100px, 100%);
+}
+.kestrel .interaction-card .choice-list { gap: 0; margin: 0; border: 1px solid var(--s-line); border-radius: 7px; overflow: hidden; }
+.kestrel .interaction-card .choice-row { padding: 8px 12px; border: 0; border-radius: 0; background: transparent; }
+.kestrel .interaction-card .choice-row + .choice-row { border-top: 1px solid var(--s-line); }
+.kestrel .interaction-card .choice-row:hover { background: var(--s-side); }
+.kestrel .interaction-card .choice-row:focus-visible { outline: 2px solid var(--s-muted); outline-offset: -2px; }
+.kestrel .interaction-card .next-recap.prose { font: inherit; color: inherit; }
+.kestrel .interaction-card .next-recap > :first-child { margin-top: 0; }
+.kestrel .interaction-card .next-recap > :last-child { margin-bottom: 0; }
+
+.kestrel .interaction-card .choice-label { font-size: 13px; font-weight: 600; }
+.kestrel .interaction-card .choice-desc { font-size: 12px; }
+.kestrel .interaction-card .fu-foot { margin: 0; padding: 0; border: 0; }
+.kestrel .connect-join-request:has(> .interaction-card) { border: 0; background: transparent; }
+.kestrel .connect-join-request > .interaction-card { margin: 0; }
+.kestrel .interaction-card .connect-join-body { padding: 0; }
+.kestrel .interaction-card-label-icon { display: inline-flex; align-items: center; gap: 6px; }
+.kestrel .interaction-card-label-icon svg { width: 14px; height: 14px; }
+
+.kestrel .interaction-card-reply { justify-content: flex-end; }
+.kestrel .interaction-card :is(.sign-in-code, .connect-join-form) > .interaction-card-actions,
+.kestrel .interaction-card .connect-join-footer > .interaction-card-actions,
+.kestrel .interaction-card .fu-foot > .fu-actions { margin-inline-start: auto; }
+.kestrel .interaction-card .choice-text { min-width: 0; overflow-wrap: anywhere; }
+.kestrel .interaction-card-footer .dr-footer > .interaction-card-actions { justify-self: stretch; }
+.kestrel .interaction-card .fu-foot { flex-wrap: wrap; }

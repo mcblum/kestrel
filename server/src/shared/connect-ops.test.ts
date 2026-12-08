@@ -119,6 +119,8 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'session.tag': { sessionId: 's1', tag: 'release', on: true },
   'session.group': { sessionId: 's1', groupId: 'g1' },
   'session.role': { sessionId: 's1', role: 'build', brief: 'Wire it in.' },
+  'pr.cancelWorkflow': { sessionId: 's1', workflowId: 'w1' },
+  'session.stopReview': { sessionId: 's1', reviewerId: 'r1' },
   'session.reviewOf': { sessionId: 's1' },
   'session.review': { sessionId: 's1', comment: true },
   'session.fork': { sessionId: 's1', turn: 'm3' },
@@ -138,7 +140,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
 };
 
 /** Every operation only a desktop of the keyring may ask (Matt, 2026-11-27, and onboarding.md 19.6). */
-const DESK_ONLY = ['setup.values', 'setup.values.withdraw', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus'];
+const DESK_ONLY = ['setup.values', 'setup.values.withdraw', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.cancelWorkflow', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus'];
 
 describe('the operations', () => {
   it('are the ones in the spec, each saying what it maps to', () => {
@@ -186,7 +188,7 @@ describe('the operations', () => {
     ['findings.act', { sessionId: 's1', cardId: 'c1', findingIds: [], action: 'fix' }, /findingIds must name 1 to 50 findings/],
     ['findings.act', { sessionId: 's1', cardId: 'c1', findingIds: Array.from({ length: 51 }, (_, i) => `f${i}`), action: 'fix' }, /at most 50 ids/],
     ['findings.act', { sessionId: 's1', cardId: 'c1', findingIds: ['f1', 'bad id!'], action: 'fix' }, /at most 50 ids/],
-    ['reviewEnd.act', { sessionId: 's1', cardId: 'c1', action: 'archive' }, /action must be one of: fix, close, reopen/],
+    ['reviewEnd.act', { sessionId: 's1', cardId: 'c1', action: 'archive' }, /action must be one of: fix, close, cancel, reopen/],
     ['reviewEnd.act', { sessionId: 's1', cardId: 'c1', action: 'fix', findingIds: Array.from({ length: 51 }, (_, i) => `f${i}`) }, /at most 50 ids/],
   ])('%s refuses bad arguments with a reason', (op, args, reason) => {
     const checked = checkRequest({ op, args });

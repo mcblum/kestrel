@@ -18,3 +18,7 @@
 .card-stoplights:is(:hover, :focus-within) button:enabled svg { opacity: 1; }
 .card-stoplights button:disabled { cursor: default; }
 .card-stoplights button:disabled .card-stoplight-bubble { background: var(--s-line); }
+
+.minimized-card-controls { display: flex; align-items: center; gap: 6px; }
+.minimized-card-controls > .card-stoplights { flex: none; margin-inline-start: 0; }
+.minimized-card-controls > .review-minimized { flex: 1; min-width: 0; margin-bottom: 0; }

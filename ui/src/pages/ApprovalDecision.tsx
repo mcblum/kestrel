@@ -3,6 +3,7 @@
 // it is on its way the buttons wait, and a refusal shows here, on the row.
 import { useEffect, useState } from 'react';
 import type { InputCard } from '@kestrel/server/model';
+import { InteractionCard } from '../components/InteractionCard.tsx';
 import { CardOptions } from '../components/CardOptions.tsx';
 import { DelegationRequest, isDelegationRequest } from '../components/DelegationRequest.tsx';
 import { actions, useCardSubmission, type CardAnswer } from '../store.ts';
@@ -49,10 +50,10 @@ export function ApprovalDecision({ sessionId, card }: { sessionId: string; card:
       {isDelegationRequest(card) ? (
         <DelegationRequest key={card.id} card={card} disabled={!!submission} onAnswer={(answer) => void pick(answer)} />
       ) : (
-        <>
+        <InteractionCard title={card.title} exitLabel="Cancel approval" acknowledge={card.options.length === 0} busy={!!submission} onExit={() => void pick({ cancelled: true })}>
           <CommandDetail text={card.detail} />
           <CardOptions card={card} onPick={(optionId, confirm) => void pick({ optionId, ...confirm })} pendingId={submission?.optionId ?? null} disabled={!!submission} />
-        </>
+        </InteractionCard>
       )}
       {submission && <div role="status">{submission.sent ? 'Sent' : 'Sending…'}</div>}
       {error && (

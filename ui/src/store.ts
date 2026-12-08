@@ -102,14 +102,14 @@ export type UpdateState = { status: 'idle' | 'checking' | 'downloading' | 'ready
 export type AttachmentRefs = { draftId: string; attachments: string[] };
 
 /** An answer to a card: an option, typed text, or each question's chosen label(s). */
-export type CardAnswer = { optionId?: string; text?: string; answers?: Record<string, string>; /** The person confirmed a choice that asks first (CardOptions.tsx). */ confirmed?: true };
+export type CardAnswer = { cancelled?: true; optionId?: string; text?: string; answers?: Record<string, string>; /** The person confirmed a choice that asks first (CardOptions.tsx). */ confirmed?: true };
 
 export type Connection = 'connecting' | 'live' | 'offline' | 'no-server';
 
 /** Streaming state of one session, built from the live channel. Separate from the workspace. */
 /** What is held for a watched session: every field of a patch, except the one-off removals already applied. */
 /** What the live channel said of a session. Settings stay absent until its computer says them, so another computer's session never shows a placeholder model or mode as its own. */
-export type LiveState = Required<Omit<LivePatch, 'removedMessages' | 'replacedBy' | 'settings' | 'unreached'>> & Pick<LivePatch, 'settings' | 'unreached'>;
+export type LiveState = Required<Omit<LivePatch, 'removedMessages' | 'replacedBy' | 'settings' | 'unreached' | 'activeReview'>> & Pick<LivePatch, 'settings' | 'unreached' | 'activeReview'>;
 
 interface DesktopAccounts {
   choices: NonNullable<ConnectView['accounts']>;
@@ -711,6 +711,7 @@ function applyLive(id: string, patch: LivePatch) {
     status: patch.status ?? prev.status,
     subagents: patch.subagents ?? prev.subagents,
     subagentsAfter: patch.subagentsAfter === undefined ? prev.subagentsAfter : patch.subagentsAfter,
+    activeReview: patch.activeReview === undefined ? prev.activeReview : patch.activeReview,
     queue: patch.queue ?? prev.queue,
     context: patch.context ?? prev.context,
     backgroundTasks: patch.backgroundTasks ?? prev.backgroundTasks,

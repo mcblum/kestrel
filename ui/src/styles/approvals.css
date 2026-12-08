@@ -36,8 +36,8 @@
   text-align: left;
 }
 
-.kestrel .delegation-request-body { padding: 14px 16px 16px; }
-.kestrel .delegation-request :is(header, footer) { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.kestrel .delegation-request-body { padding: 0; }
+.kestrel .delegation-request-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .kestrel .delegation-request header { justify-content: space-between; color: var(--request-muted); font-size: 12px; line-height: 16px; }
 .kestrel .delegation-request header :is(span, button) { display: inline-flex; align-items: center; gap: 6px; }
 .kestrel .delegation-request header svg { width: 14px; height: 14px; }
@@ -51,12 +51,7 @@
 .kestrel .delegation-request dt { color: var(--request-muted); }
 .kestrel .delegation-request dd { margin: 0; overflow-wrap: anywhere; }
 
-.kestrel .delegation-request footer {
-  background: var(--request-footer);
-  border-top: 1px solid var(--request-line);
-  padding: 10px 16px;
-  font-size: 12px;
-}
+.kestrel .delegation-request-actions { font-size: 12px; }
 
 .kestrel .delegation-request button { font: inherit; color: inherit; cursor: pointer; }
 .kestrel .delegation-request :is(header > button, .delegation-stay, .delegation-start) { background: transparent; border: 0; padding: 2px; }

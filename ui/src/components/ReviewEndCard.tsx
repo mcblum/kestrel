@@ -1,40 +1,61 @@
+import { InteractionCard } from './InteractionCard.tsx';
 import { accountStorageKey } from '../account-storage.ts';
 import { memo, useMemo, useState } from 'react';
-import { ChevronUp, Eye } from 'lucide-react';
-import type { ChatMessage } from '@kestrel/server/model';
+import { Eye } from 'lucide-react';
+import type { ChatMessage, LivePatch } from '@kestrel/server/model';
 import { openFindings, reviewEndLine, reviewEndMark, shownReviewEnd, type ReviewEnd, type RoundFindings } from '@kestrel/server/round-findings';
-import { optionalReviewMark, reviewEndActions } from '../reviewLinks.ts';
+import { optionalReviewMark, reviewEndActions, roundMinimizedKey } from '../reviewLinks.ts';
 import { useReviewLightbox } from '../reviewLightbox.ts';
-import { useApp } from '../store.ts';
+import { act, bringBackCard, call, putAwayCard, useApp } from '../store.ts';
 import { FinalRound, OpenReviewButton } from './RoundFindingsCard.tsx';
 
-function Dock({ sessionId, cardId, round, problem, storageKey, optional }: {
-  sessionId: string; cardId?: string; round?: RoundFindings; problem?: string; storageKey: string; optional: boolean;
+function Dock({ sessionId, cardId, round, problem, storageKey, optional, exit }: {
+  sessionId: string; cardId?: string; round?: RoundFindings; problem?: string; storageKey: string; optional: boolean; exit: () => void;
 }) {
   const viewer = useReviewLightbox();
+  const externalKey = cardId && roundMinimizedKey(sessionId, cardId);
+  const externalMinimized = useApp(state => !!externalKey && state.putAway.has(externalKey));
   const [minimized, setMinimized] = useState(() => {
     if (optional) return true;
     try { return localStorage.getItem(storageKey) === '1'; } catch { return false; }
   });
   const resize = (small: boolean) => {
     setMinimized(small);
+    if (!small && externalKey) bringBackCard(externalKey);
     if (optional) return;
     try {
       if (small) localStorage.setItem(storageKey, '1');
       else localStorage.removeItem(storageKey);
     } catch { /* The control still works in this window. */ }
   };
-  if (minimized) {
-    const count = round?.findings.filter((f) => !f.dismissed).length ?? 0;
-    return <button type="button" className="review-minimized" aria-expanded={false} aria-label="Restore findings" onClick={() => resize(false)}>
-      <Eye aria-hidden /> {count ? `${count} review ${count === 1 ? 'finding' : 'findings'}` : 'Review findings'} <ChevronUp aria-hidden />
-    </button>;
-  }
-  const putAway = () => resize(true);
+  const count = round?.findings.filter((f) => !f.dismissed).length ?? 0;
+  const title = count ? `${count} review ${count === 1 ? 'finding' : 'findings'}` : 'Review findings';
+  const small = minimized || externalMinimized;
   if (!round || !cardId) {
-    return <div className="suggestion-line"><span>{problem ?? 'The findings for this review are unavailable.'}</span><button type="button" className="link-button" onClick={putAway}>Minimize</button></div>;
+    return <InteractionCard title={title} exitLabel="Exit findings" onExit={exit} acknowledge minimizeLabel="Minimize findings"
+      restoreLabel="Restore findings" minimized={small} onMinimize={resize}>
+      {problem ?? 'The findings for this review are unavailable.'}
+    </InteractionCard>;
   }
-  return <FinalRound key={viewer?.active === cardId ? 'expanded' : 'docked'} sessionId={sessionId} cardId={cardId} round={round} putAway={putAway} problem={problem} />;
+  return <FinalRound key={viewer?.active === cardId ? 'expanded' : 'docked'} sessionId={sessionId} cardId={cardId}
+    round={round} minimized={small} onMinimize={resize} minimizedContent={<><Eye aria-hidden /> {title}</>} exit={exit} problem={problem} />;
+}
+
+function RunningReview({ sessionId, review }: { sessionId: string; review: NonNullable<LivePatch['activeReview']> }) {
+  const [stopping, setStopping] = useState(false);
+  const stop = async () => {
+    setStopping(true);
+    try {
+      await act(() => call(`/api/sessions/${encodeURIComponent(sessionId)}/review/stop`, { method: 'POST', body: JSON.stringify({ reviewerId: review.reviewerId }) }));
+    } finally { setStopping(false); }
+  };
+  const context = `Round ${review.round} of ${review.rounds}`;
+  return <InteractionCard title={stopping ? 'Stopping review…' : 'Review in progress'} exitLabel="Stop review"
+    busy={stopping} onExit={stop} minimizeLabel="Minimize review" restoreLabel="Restore review"
+    minimizedContent={`Review in progress · ${context}`}
+    footer={<div className="interaction-card-actions"><button type="button" className="secondary-button" disabled={stopping} onClick={stop}>Stop review</button></div>}>
+    <div className="interaction-context">{context}</div>
+  </InteractionCard>;
 }
 
 /** The open review-end card of a session, above the message box; nothing when there is none. */
@@ -45,13 +66,19 @@ export const ReviewEndDock = memo(function ReviewEndDock({ sessionId, messages }
   // `settleMark`), so a card shown again from anywhere shows. A later review's card is never hidden by one (`reviewEndMark`).
   // A clean verdict can still leave optional findings. Those rounds have no review-end message.
   const latest = useMemo(() => messages?.findLast((m) => m.roundFindings || m.reviewEnd), [messages]);
+  const active = useApp(s => s.live.get(sessionId)?.activeReview);
+  if (active) return <RunningReview key={active.reviewerId} sessionId={sessionId} review={active} />;
   const cardId = shown ? shown.end.card : latest?.id;
   const round = shown ? messages?.find((m) => m.id === cardId)?.roundFindings : latest?.roundFindings;
   if (!shown && (!cardId || putAway.has(optionalReviewMark(sessionId, cardId)) || !round?.final ||
     !round.findings.some((f) => !f.dismissed && !f.fixAsked))) return null;
   const mark = shown ? reviewEndMark(shown.id, shown.end) : cardId;
   const storageKey = accountStorageKey('kestrel.minimized-review.' + JSON.stringify([sessionId, mark]));
-  return <Dock key={storageKey} optional={!shown} storageKey={storageKey} sessionId={sessionId} cardId={cardId} round={round} problem={shown?.end.problem} />;
+  const exit = () => {
+    if (shown) void reviewEndActions.cancel(sessionId, shown.id, shown.end);
+    else if (cardId) putAwayCard(optionalReviewMark(sessionId, cardId));
+  };
+  return <Dock exit={exit} key={storageKey} optional={!shown} storageKey={storageKey} sessionId={sessionId} cardId={cardId} round={round} problem={shown?.end.problem} />;
 });
 
 /** What stays in the conversation where the review ended: one quiet line, the link to the review, and Show again once put away. */

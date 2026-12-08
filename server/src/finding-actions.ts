@@ -14,7 +14,7 @@
 // `findings.act` with `findingIds` alike. One finding asked for alone is the same message for one.
 import type { ChatMessage } from './model.ts';
 import { ANSWER_MAX, numberedFindings, type Finding } from './shared/findings.ts';
-import { answerMessage, fixAllMessage } from './shared/round-findings.ts';
+import { answerMessage, fixAllMessage, type EarlierFinding } from './shared/round-findings.ts';
 import type { TranscriptAction } from './transcript.ts';
 import { Refused } from './workspace.ts';
 
@@ -44,6 +44,7 @@ interface FindingsCard {
   id: string;
   findings: readonly Finding[];
   kind: 'review' | 'rounds';
+  earlier?: EarlierFinding[];
   reviewer: string;
   with(findings: Finding[]): Card;
 }
@@ -57,7 +58,7 @@ function cardOf(message: ChatMessage | undefined): FindingsCard | null {
   }
   if (message.roundFindings) {
     const round = message.roundFindings;
-    return { id, findings: round.findings, kind: 'rounds', reviewer: round.reviewer, with: (findings) => ({ type: 'card', id, roundFindings: { ...round, findings }, ...(message.at !== undefined ? { at: message.at } : {}) }) };
+    return { id, findings: round.findings, kind: 'rounds', reviewer: round.reviewer, earlier: round.earlier, with: (findings) => ({ type: 'card', id, roundFindings: { ...round, findings }, ...(message.at !== undefined ? { at: message.at } : {}) }) };
   }
   return null;
 }
@@ -110,7 +111,7 @@ export class FindingActions {
       if (finding.dismissed) throw new Refused('This finding was dismissed. Take it back first.');
       if (finding.fixAsked) throw new Refused('A fix was asked for already.');
       await this.once(sessionId, [finding.id], async () => {
-        await this.host.send(sessionId, fixAllMessage([{ finding, number }], card.reviewer), true, [finding.id]);
+        await this.host.send(sessionId, fixAllMessage([{ finding, number }], card.reviewer, card.earlier), true, [finding.id]);
         // Marked under the same guard, so no other request reads it as not asked for meanwhile (`act` writes it again, the same).
         const now = cardOf(this.host.messages(sessionId).find((m) => m.id === card.id));
         if (now) this.host.showCard(sessionId, now.with(now.findings.map((f) => (f.id === finding.id ? { ...f, fixAsked: true } : f))));
@@ -153,7 +154,7 @@ export class FindingActions {
     const withAnswer = (f: Finding) => answered.has(f.id) ? { ...f, answer: answered.get(f.id)! } : f;
     await this.once(sessionId, [...answered.keys(), ...commented.keys(), ...asking.map((f) => f.id)], async () => {
       const parts: string[] = [];
-      if (asking.length) parts.push(fixAllMessage(asking.map((f) => ({ finding: withAnswer(f), number: numberOf.get(f.id) })), card.reviewer));
+      if (asking.length) parts.push(fixAllMessage(asking.map((f) => ({ finding: withAnswer(f), number: numberOf.get(f.id) })), card.reviewer, card.earlier));
       for (const f of card.findings) {
         if (commented.has(f.id)) parts.push(`Comment on ${numberOf.has(f.id) ? "finding " + numberOf.get(f.id) : f.id} ("${f.brief}"):\n${commented.get(f.id)}`);
         if (answered.has(f.id) && !asking.includes(f)) parts.push(answerMessage(f, numberOf.get(f.id), answered.get(f.id)!));

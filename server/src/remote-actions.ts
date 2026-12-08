@@ -123,7 +123,7 @@ function readRoute({ parts, url, sessionId }: Asked): Mapped | null {
 function actionRoute({ parts, body, sessionId }: Asked): Mapped | null {
   switch (parts[3]) {
     case 'answer':
-      return { op: 'session.answer', args: { sessionId, ...given(body, ['requestId', 'optionId', 'text', 'answers', 'confirmed']) }, shape: nothing };
+      return { op: 'session.answer', args: { sessionId, ...given(body, ['requestId', 'optionId', 'text', 'answers', 'confirmed', 'cancelled']) }, shape: nothing };
     case 'stop':
       return { op: 'session.stop', args: { sessionId }, shape: nothing };
     case 'archive':
@@ -148,6 +148,8 @@ function actionRoute({ parts, body, sessionId }: Asked): Mapped | null {
       return { op: 'session.review', args: { sessionId, comment: body.comment === true }, shape: asIs };
     case 'fork':
       return { op: 'session.fork', args: { sessionId, ...given(body, ['turn']) }, shape: created };
+    case 'pr-workflow':
+      return body.action === 'cancel' ? { op: 'pr.cancelWorkflow', args: { sessionId, ...given(body, ['workflowId']) }, shape: nothing } : null;
     case 'pr-prepare':
       return { op: 'pr.prepare', args: { sessionId, generated: body.generated === true }, shape: asIs };
     case 'pr-create':
@@ -166,6 +168,7 @@ export function mapRoute(asked: Asked): Mapped | null {
   const { parts, method, body, sessionId } = asked;
   if (parts.length === 3 && method === 'PATCH') return { op: 'session.rename', args: { sessionId, title: typeof body.title === 'string' ? body.title.trim() : body.title }, shape: nothing };
   if (parts.length === 3 && method === 'DELETE') return { op: 'session.delete', args: { sessionId }, shape: nothing };
+  if (parts[3] === 'review' && parts[4] === 'stop' && parts.length === 5 && method === 'POST') return { op: 'session.stopReview', args: { sessionId, ...given(body, ['reviewerId']) }, shape: nothing };
   if (parts.length === 6) return itemRoute(asked);
   if (parts.length === 5 && parts[3] === 'attachments' && parts[4] && method === 'GET') {
     return { op: 'attachment.read', args: { sessionId, attachmentId: decodedSegment(parts[4]) }, shape: bytes };

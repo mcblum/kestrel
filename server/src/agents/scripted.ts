@@ -196,7 +196,7 @@ function handle(emit: (e: AgentEvent) => void, id: string, tools: KestrelToolHos
           summary: 'Better: the test is there now. The offline save still loses the draft.',
           earlier: [
             { id: 'f1', status: 'open', author_says_fixed: true, commit: 'a1b2c3d', note: 'The draft is kept now, but only until the tab reloads.' },
-            { id: 'f2', status: 'open' },
+            { id: 'f2', status: 'open', note: 'The cleanup still deletes old drafts and the retention question is unanswered.' },
             { id: 'f3', status: 'fixed', author_says_fixed: true, commit: 'a1b2c3d' },
           ],
           findings: [{ brief: 'The waiting draft is never retried after the network comes back.', fix: 'Retry the save on the online event.', priority: 'medium', blocking: false, refs: [{ path: 'README.md', line: 1 }] }],

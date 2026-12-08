@@ -299,7 +299,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
                 status: z.enum(['fixed', 'open', 'withdrawn']).describe('fixed: you checked it is. open: it still holds; it is carried forward as the same finding, so do not list it again in findings. withdrawn: the author convinced you.'),
                 author_says_fixed: z.boolean().optional().describe('The author says it fixed it.'),
                 commit: z.string().optional().describe('The commit the author says the fix is in, as a hash.'),
-                note: z.string().optional().describe('A sentence on it, when there is something to say (why it still holds, say).'),
+                note: z.string().optional().describe('Required for open findings. Say what you checked in the current work and why it still holds.'),
               }),
             )
             .max(50)

@@ -198,7 +198,7 @@ export class Workspace {
       const allWaits = elsewhere.expects.length > 0 ? [...waits, ...waitsElsewhere(elsewhere)] : waits;
       const withWorkflows = derived.sessions.map(session => {
         const record = workflows[session.id];
-        if (!record || record.skipped) return session;
+        if (!record || record.skipped || record.cancelled) return session;
         const { choices, index, status, line, awaitingStart, existing, canReview, number, completion, mergedAt } = record;
         const instance = record.id;
         const base = record.base ?? record.form?.base;
@@ -348,15 +348,21 @@ export class Workspace {
    * Set or clear one session's Autopilot (shared/autopilot.ts). Writes run one after another, and the
    * state changes only when the record really did, so a look that changes nothing broadcasts nothing.
    */
-  setAutopilot(sessionId: string, record: AutopilotRecord | null): Promise<void> {
+  async setAutopilot(sessionId: string, record: AutopilotRecord | null): Promise<void> {
+    await this.replaceAutopilot(sessionId, record);
+  }
+
+  replaceAutopilot(sessionId: string, record: AutopilotRecord | null, expected?: AutopilotRecord | null): Promise<boolean> {
     const work = this.autopilotWrites.then(async () => {
       const all = new Map(await settings.readAutopilot(this.db));
-      const before = all.get(sessionId);
-      if (JSON.stringify(before ?? null) === JSON.stringify(record)) return;
+      const before = all.get(sessionId) ?? null;
+      if (expected !== undefined && JSON.stringify(before) !== JSON.stringify(expected)) return false;
+      if (JSON.stringify(before) === JSON.stringify(record)) return true;
       if (record) all.set(sessionId, record);
       else all.delete(sessionId);
       await settings.saveAutopilot(this.db, all);
       this.changed();
+      return true;
     });
     this.autopilotWrites = work.catch(() => undefined);
     return work;

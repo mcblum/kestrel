@@ -112,13 +112,17 @@ export const roundNews = (card: RoundFindings): string => `[Kestrel] ${card.revi
 
 /** What the user's "Ask to fix" sends to the session whose work it is. */
 export function fixMessage(f: Finding, number: number | undefined, reviewer: string): string {
-  return `Please fix this finding from ${reviewer}'s review:\n\n${findingText(f, number)}`;
+  return fixAllMessage([{ finding: f, number }], reviewer);
 }
 
 /** What "Ask to fix" sends for several findings at once, from the card that stays after the review. */
-export function fixAllMessage(findings: readonly { finding: Finding; number: number | undefined }[], reviewer: string): string {
-  if (findings.length === 1) return fixMessage(findings[0]!.finding, findings[0]!.number, reviewer);
-  return `Please fix these ${findings.length} findings from ${reviewer}'s review:\n\n${findings.map(({ finding, number }) => findingText(finding, number)).join('\n\n')}`;
+export function fixAllMessage(findings: readonly { finding: Finding; number: number | undefined }[], reviewer: string, earlier: readonly EarlierFinding[] = []): string {
+  const what = findings.length === 1 ? 'this finding' : `these ${findings.length} findings`;
+  const details = findings.map(({ finding, number }) => {
+    const latest = earlier.find((e) => e.id === finding.id && e.status === 'open');
+    return [findingText(finding, number), latest?.note && earlierText(latest)].filter(Boolean).join('\n');
+  });
+  return `Please fix ${what} from ${reviewer}'s review:\n\n${details.join('\n\n')}`;
 }
 
 /** What answering a finding's question sends to the session the card is in. */
@@ -149,6 +153,9 @@ export function checkEarlier(given: unknown, previous: readonly Finding[]): { ea
     const commit = typeof e.commit === 'string' ? e.commit.trim() : '';
     if (commit && !COMMIT.test(commit)) return { problem: `${id}: commit must be a commit's hash (7 to 40 hex characters).` };
     const note = typeof e.note === 'string' ? e.note.trim() : '';
+    if (e.status === 'open' && (!note || [was.brief, was.detail, was.fix].includes(note))) {
+      return { problem: `${id}: explain in note what you checked in the current work and why the finding still holds.` };
+    }
     if (note.length > NOTE_MAX) return { problem: `${id}: note is longer than ${NOTE_MAX} characters.` };
     earlier.push({ id, brief: was.brief, priority: was.priority, status: e.status as EarlierStatus, ...(e.author_says_fixed === true ? { claimed: true } : {}), ...(commit ? { commit } : {}), ...(note ? { note } : {}) });
   }
@@ -235,10 +242,10 @@ export function sanitizeReviewEnd(value: unknown): ReviewEnd | null {
 type Messages = readonly { id?: string; roundFindings?: RoundFindings; reviewEnd?: ReviewEnd }[];
 
 /** The findings a review-end card is about: its last round's kept ones, highest priority first, with their numbers. */
-export function openFindings(messages: Messages, end: Pick<ReviewEnd, 'card'>): { findings: Finding[]; numberOf: Map<string, number> } {
+export function openFindings(messages: Messages, end: Pick<ReviewEnd, 'card'>): { findings: Finding[]; numberOf: Map<string, number>; earlier?: EarlierFinding[] } {
   const round = end.card ? messages.find((m) => m.id === end.card)?.roundFindings : undefined;
   const { shown, numberOf } = roundNumbered(round?.findings ?? []);
-  return { findings: shown.filter((f) => !f.dismissed), numberOf };
+  return { findings: shown.filter((f) => !f.dismissed), numberOf, earlier: round?.earlier };
 }
 
 /** Choices on a card's findings that are not saved yet (a click the server has not answered), counted as made. */
@@ -309,5 +316,5 @@ export function reviewEndLine(end: Pick<ReviewEnd, 'reviewer' | 'rounds' | 'stat
 export const REVIEW_END_NOTE = 'Needs you · Review findings';
 
 /** What the user does with the review-end card (review-end.ts): the window's buttons and a phone's `reviewEnd.act`. */
-export const REVIEW_END_ACTIONS = ['fix', 'close', 'reopen'] as const;
+export const REVIEW_END_ACTIONS = ['fix', 'close', 'cancel', 'reopen'] as const;
 export type ReviewEndAction = (typeof REVIEW_END_ACTIONS)[number];

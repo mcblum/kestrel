@@ -1,3 +1,4 @@
+import { InteractionCard } from '../components/InteractionCard.tsx';
 // A followup's checklist as a card (design/bearings-followups/): on the Bearings Followups tab, with its project, Pin
 // and the session it came from; and under the reply it came from, labelled Followup. Every copy reads the one row in
 // the store, so a check made in one shows in all of them.
@@ -69,7 +70,7 @@ export function FollowupItems({ followup, where, trailing, editing, className = 
 
 export function FollowupActions({ row }: { row: Pick<FollowupRow, 'id' | 'title' | 'sessionId' | 'turn' | 'followupArchived'> }) {
   const wasOpen = useRef(false);
-  return <div className="fu-actions">
+  return <div className="fu-actions interaction-card-actions">
     {!row.followupArchived && <button type="button" className="fu-pin" aria-label={`Edit ${row.title}`}
       onClick={() => setEditingFollowup(row.id)}>Edit</button>}
     <button type="button" className="fu-pin" aria-label={`More actions for ${row.title}`} title="More actions" aria-haspopup="menu"
@@ -125,16 +126,16 @@ function CardPreview({ row }: { row: FollowupRow }) {
 /** The card on the Followups tab. */
 export const FollowupCard = memo(function FollowupCard({ row }: { row: FollowupRow }) {
   const titleId = useId();
-  return <article className="fu-card" data-followup-id={row.id} aria-labelledby={titleId} tabIndex={-1}>
-    <h3 id={titleId}>{row.title}</h3>
-    <div className="fu-meta"><span><ProjectName projectId={row.projectId} /></span>{!row.followupArchived && <PinButton row={row} />}</div>
-    <FollowupProgress followup={row} row={row} />
-    <CardPreview row={row} />
-    <footer className="fu-foot">
-      {row.sessionId && <button type="button" className="fu-source" onClick={(e) => openSource(row, wantsNewTab(e))}>
+  return <InteractionCard title={row.title} headingId={titleId}
+      footer={<div className="fu-foot">
+        {row.sessionId && <button type="button" className="fu-source" onClick={(e) => openSource(row, wantsNewTab(e))}>
         <span className="fu-source-title">{row.sessionTitle}</span><ArrowUpRight size={13} aria-hidden />
       </button>}
       <FollowupActions row={row} />
-    </footer>
-  </article>;
+      </div>}><article className="fu-card" data-followup-id={row.id} aria-labelledby={titleId} tabIndex={-1}>
+    <div className="fu-meta"><span><ProjectName projectId={row.projectId} /></span>{!row.followupArchived && <PinButton row={row} />}</div>
+    <FollowupProgress followup={row} row={row} />
+    <CardPreview row={row} />
+
+  </article></InteractionCard>;
 });

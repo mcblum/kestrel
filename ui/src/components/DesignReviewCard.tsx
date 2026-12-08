@@ -1,5 +1,6 @@
+import { InteractionCard } from './InteractionCard.tsx';
 import { useState } from 'react';
-import { Check, ExternalLink, Image as ImageIcon, MessageSquare, Pencil, X } from 'lucide-react';
+import { Check, ExternalLink, Image as ImageIcon, MessageSquare, Pencil } from 'lucide-react';
 import '../styles/design-review.css';
 
 export type DesignAnswer = { kind: 'approved' | 'discuss' } | { kind: 'returned'; note: string };
@@ -39,9 +40,15 @@ export function DesignReviewCard(p: Props) {
   const approvalLabel = p.finalPass ? 'Looks good' : 'Looks right';
   const talk = () => { if (!p.answer && !p.finalPass) p.onAnswer({kind:'discuss'}); p.openDesigner(); };
   const talkButton = <button className={image ? 'secondary-button small' : 'primary-button small'} onClick={talk}><MessageSquare/>{p.finalPass ? 'Chat with designer' : 'Talk to the designer'}</button>;
-  return <article className="design-review">
-    <header>{p.onClose && !p.answer && <button type="button" className="dr-close" aria-label="Close" title="Close" onClick={p.onClose}><X aria-hidden/></button>}<div className="dr-kicker"><ImageIcon/>Design review</div><h2>{p.title}</h2>
-      <div className="dr-credit">Drawn by {p.designer} <span>· {p.model}</span><span className="dr-cost">{p.spend ?? `${p.tokens.toLocaleString()} tokens`}</span></div></header>
+  return <InteractionCard title={p.title} className="design-review" label={<span className="dr-kicker"><ImageIcon/>Design review</span>} exitLabel="Close design review" busy={!!p.submissionStatus}
+    acknowledge={!!p.answer} onExit={p.answer ? undefined : p.onClose}
+      footer={<div className="dr-footer">
+        {p.answer ? <><b>{p.answer.kind==='approved'?approvalLabel:p.answer.kind==='returned'?'Sent back with your note':'Opened the designer’s conversation'}</b>{p.answer.kind==='returned' && <blockquote>{p.answer.note}</blockquote>}</> :
+    p.paused ? <><p>You’ve sent this back {p.passes === undefined || p.passes === 2 ? 'twice' : p.passes === 1 ? 'once' : `${p.passes} times`}. Further passes are paused until you talk it through.</p><div className="interaction-card-actions"><button className="primary-button small" onClick={talk}><MessageSquare/>Talk to the designer</button></div></> :
+    editing && !p.finalPass ? <><label htmlFor="design-note">What should change?</label><textarea id="design-note" autoFocus value={note} disabled={!!p.submissionStatus} onChange={e=>write(e.target.value)}/><div className="dr-actions interaction-card-actions"><button className="secondary-button small" disabled={!!p.submissionStatus} onClick={()=>edit(false)}>Cancel</button><button className="primary-button small" disabled={!!p.submissionStatus || !note.trim()} onClick={()=>p.onAnswer({kind:'returned',note})}>Send note to designer</button></div></> :
+    <div className="dr-actions interaction-card-actions">{!p.finalPass && <button className="secondary-button small" disabled={!!p.submissionStatus} onClick={()=>edit(true)}><Pencil/>Send back with a note</button>}{image && talkButton}{p.canApprove !== false && <button className={image ? 'primary-button small' : 'secondary-button small'} disabled={!!p.submissionStatus} onClick={()=>p.onAnswer({kind:'approved'})}><Check/>{approvalLabel}</button>}{!image && talkButton}</div>}{p.submissionStatus && <span role="status">{p.submissionStatus}</span>}
+      </div>}>
+    <div className="dr-credit interaction-context">Drawn by {p.designer} <span>· {p.model}</span><span className="dr-cost">{p.spend ?? `${p.tokens.toLocaleString()} tokens`}</span></div>
     {screen && image && <figure><a href={image.url} target="_blank" rel="noreferrer"><img src={image.url} alt={screen.name + ' in ' + image.label}/></a>
       <figcaption>{p.screens.length > 1 ? <div className="dr-segments" role="group" aria-label="Screenshot">
         {p.screens.map((s,i)=><button key={s.name} aria-pressed={index===i} onClick={()=>{select(i); choose(0);}}>{s.name}</button>)}
@@ -50,10 +57,7 @@ export function DesignReviewCard(p: Props) {
         {screen.variants.map((v,i)=><button key={v.label} aria-pressed={v===image} onClick={()=>choose(i)}>{v.label}</button>)}
       </div>
       {p.previewUrl && <a href={p.previewUrl} target="_blank" rel="noreferrer">Live preview <ExternalLink/></a>}</figcaption></figure>}
-    {!image && <div className="dr-missing"><strong>No screenshot available</strong><p>{p.unavailable}</p>{p.previewUrl && <a href={p.previewUrl}>Open live preview</a>}</div>}
-    <footer>{p.answer ? <><b>{p.answer.kind==='approved'?approvalLabel:p.answer.kind==='returned'?'Sent back with your note':'Opened the designer’s conversation'}</b>{p.answer.kind==='returned' && <blockquote>{p.answer.note}</blockquote>}</> :
-    p.paused ? <><p>You’ve sent this back {p.passes === undefined || p.passes === 2 ? 'twice' : p.passes === 1 ? 'once' : `${p.passes} times`}. Further passes are paused until you talk it through.</p><button className="primary-button small" onClick={talk}><MessageSquare/>Talk to the designer</button></> :
-    editing && !p.finalPass ? <><label htmlFor="design-note">What should change?</label><textarea id="design-note" autoFocus value={note} disabled={!!p.submissionStatus} onChange={e=>write(e.target.value)}/><div className="dr-actions"><button className="primary-button small" disabled={!!p.submissionStatus || !note.trim()} onClick={()=>p.onAnswer({kind:'returned',note})}>Send note to designer</button><button className="secondary-button small" disabled={!!p.submissionStatus} onClick={()=>edit(false)}>Cancel</button></div></> :
-    <div className="dr-actions">{!image && talkButton}{p.canApprove !== false && <button className={image ? 'primary-button small' : 'secondary-button small'} disabled={!!p.submissionStatus} onClick={()=>p.onAnswer({kind:'approved'})}><Check/>{approvalLabel}</button>}{!p.finalPass && <button className="secondary-button small" disabled={!!p.submissionStatus} onClick={()=>edit(true)}><Pencil/>Send back with a note</button>}{image && talkButton}</div>}{p.submissionStatus && <span role="status">{p.submissionStatus}</span>}</footer>
-  </article>;
+    {!image && <div className="dr-missing"><strong className="interaction-outcome">No screenshot available</strong><p>{p.unavailable}</p>{p.previewUrl && <a href={p.previewUrl}>Open live preview</a>}</div>}
+
+  </InteractionCard>;
 }

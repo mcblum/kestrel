@@ -1,3 +1,4 @@
+import { deskSessionOp } from './desk-session.ts';
 // Kestrel Connect's dispatcher, end to end with no service: a fake phone sends frames, the real
 // runtime carries them out, and what comes back is checked. The same tables run for Claude, Codex
 // and OpenCode sessions alike, since Connect sits above the runtime and knows none of them.
@@ -257,6 +258,41 @@ const AGENT_CARDS: { name: string; request: InputRequest; choices: InputAnswer[]
     choices: [{ answers: { 'Which?': 'That' } }, { text: 'Neither: something else' }],
   },
 ];
+
+it('cancels an approval without forwarding the affirmative choice or confirmation', async () => {
+  const d = await desk();
+  const fake = d.fakes.claude;
+  fake.hold = true;
+  fake.script = turn => turn.emit({ type: 'needs-input', request: AGENT_CARDS[0]!.request });
+  const session = await d.start('claude');
+  const card = await d.waiting(session.id);
+  expect(await d.ok('session.answer', {
+    sessionId: session.id, requestId: card.id, optionId: ALWAYS_COMMAND, confirmed: true, cancelled: true,
+  })).toEqual({ answered: true });
+  expect(d.answered).toEqual([{ optionId: 'deny', text: 'Cancelled', cancelled: true }]);
+  fake.turns.at(-1)!.done();
+  await d.settle();
+});
+
+it('routes a desktop’s workflow cancellation to its owner and rejects a stale workflow ID', async () => {
+  const d = await desk();
+  const session = await d.start('claude');
+  await d.settle();
+  d.runtime.watchRequestAttention(new PullRequestStore(() => 0));
+  try {
+    await d.workspace.setPRWorkflow(session.id, {
+      id: 'current', index: 0, status: 'working', line: 'Choose a plan', awaitingStart: true,
+      choices: { order: 'skip', ci: false, merge: false, complete: false, pipeline: false },
+    });
+    const { route } = sessionRoutes({ workspace: d.workspace, runtime: d.runtime, details: { sources: detailsSources(true), sample: true } });
+    const cancel = (workflowId: string) => deskSessionOp({ op: 'pr.cancelWorkflow', args: { sessionId: session.id, workflowId } }, route, d.runtime, 'owner');
+    await expect(cancel('older')).rejects.toThrow('changed');
+    expect(await cancel('current')).toEqual({});
+    expect((await d.workspace.prWorkflowRecords())[session.id]).toMatchObject({ cancelled: true, terminal: true });
+  } finally {
+    await d.runtime.shutdown();
+  }
+});
 
 describe.each(SELECTABLE_AGENTS)('archiving from a phone, for a %s session (Matt, 2026-11-27: "Archive should be allowed from anywhere")', (agent) => {
   /** A desk whose dispatcher has the session page's routes, as index.ts gives it. */
@@ -1091,7 +1127,7 @@ describe('the day’s desk changes on a phone (2026-11-24)', () => {
 
   it('the action lists are the routes’ own', () => {
     expect(FINDING_ACTIONS).toEqual(['answer', 'fix', 'dismiss', 'restore']);
-    expect(REVIEW_END_ACTIONS).toEqual(['fix', 'close', 'reopen']);
+    expect(REVIEW_END_ACTIONS).toEqual(['fix', 'close', 'cancel', 'reopen']);
   });
 
   it('refuses every op on a sidebar, which a phone leaves out by its mark', async () => {

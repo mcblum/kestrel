@@ -84,6 +84,7 @@ function applyTurnEvent(host: EventHost, id: string, rec: Live, event: TurnEvent
   const quiet = event.type === 'done' && rec.endedForUser;
   if (event.type === 'phase') rec.endedForUser = event.phase === 'background';
   if (event.type === 'done' || event.type === 'failed') {
+    rec.autopilotTurn = undefined;
     rec.endedForUser = false;
     runEnded(rec);
   }

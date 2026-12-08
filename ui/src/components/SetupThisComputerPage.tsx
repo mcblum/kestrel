@@ -1,3 +1,4 @@
+import { InteractionCard } from './InteractionCard.tsx';
 // Settings → Connections → Kestrel Connect → Set up this computer (`#/settings/connections/setup`;
 // docs/designs/onboarding.md, sections 3, 7 and 18): a page in the main canvas, never a panel from the
 // side. Each section starts with a summary and its commands in a terminal block that copies and runs,
@@ -355,6 +356,7 @@ function Line({ line, list, runs }: { line: SetupLine; list: SetupList; runs: Se
 function SectionCard({ section, list, runs }: { section: SetupSection; list: SetupList; runs: SetupRuns }) {
   const id = useId();
   const [open, setOpen] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
   const lines = list.lines.filter((l) => l.group === section.group && !l.dismissed);
   const toDo = lines.filter(setupToDo);
   const here = lines.filter((l) => !setupToDo(l));
@@ -365,11 +367,14 @@ function SectionCard({ section, list, runs }: { section: SetupSection; list: Set
    */
   const runSection = (): Promise<unknown> => {
     setOpen(true);
-    return toDo.length === 1 ? setupSteps.runLine(toDo[0]!.id) : setupSteps.runSection(section.group);
+    return setupSteps.runSection(section.group, toDo.length === 1 ? toDo[0]!.id : undefined);
   };
   const steps = toDo.length === 1 ? '1 step' : `${toDo.length} steps`;
+  if (dismissed) return null;
   return (
-    <section className="setup-group" aria-labelledby={`${id}-title`}>
+    <InteractionCard title={section.title} headingId={`${id}-title`} exitLabel={`Cancel ${section.title}`} onExit={() => {
+      void setupSteps.cancelSection(section.group).then(cancelled => { if (cancelled) setDismissed(true); });
+    }}><section className="setup-group" aria-labelledby={`${id}-title`}>
       <div className="setup-group-header">
         <h2 className="setup-group-heading">
           <button
@@ -384,7 +389,6 @@ function SectionCard({ section, list, runs }: { section: SetupSection; list: Set
             <ChevronRight aria-hidden />
             <span className="setup-group-overview">
               <span className="setup-group-title">
-                <span id={`${id}-title`}>{section.title}</span>
                 <span id={`${id}-status`} className="settings-status">{section.finished ? 'Done' : `${section.left} to do`}</span>
               </span>
               <span id={`${id}-summary`} className="settings-help">{section.summary}</span>
@@ -438,7 +442,7 @@ function SectionCard({ section, list, runs }: { section: SetupSection; list: Set
           </>
         )}
       </div>
-    </section>
+    </section></InteractionCard>
   );
 }
 

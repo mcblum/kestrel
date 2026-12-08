@@ -88,6 +88,48 @@ const make = (prefs?: AutopilotPrefs, current?: (sessionId: string) => Promise<S
   return h;
 };
 
+test('a tick delayed behind cancellation cannot restore the stopped run or dispatch a merge', async () => {
+  let arrived!: () => void;
+  let release!: () => void;
+  const reading = new Promise<void>(done => { arrived = done; });
+  const wait = new Promise<void>(done => { release = done; });
+  let record: AutopilotRecord | undefined;
+  const merges: number[] = [];
+  const autopilot = new Autopilot({
+    sessions: async () => [{ id: 's1', state: 'done', note: '', title: 'Test', autopilot: record }],
+    lookup: () => ready(pr()),
+    attention: async () => { arrived(); await wait; return DEFAULT_ATTENTION_PREFS; },
+    prefs: async () => DEFAULT_AUTOPILOT_PREFS,
+    save: async (_id, next) => { record = next ?? undefined; },
+    replace: async (_id, next, expected) => {
+      if (record !== expected) return false;
+      record = next;
+      return true;
+    },
+    send: async () => {},
+    merge: async (_id, request) => { merges.push(request.number); },
+    notice: () => {},
+    madeHere: async () => true,
+    onChange: () => () => undefined,
+    lookMs: 1_000_000,
+  });
+  try {
+    const owned = await autopilot.turnOn('s1', { merge: true, watch: false }, 7);
+    const tick = autopilot.look();
+    await reading;
+    await autopilot.turnOff('s1', 'Cancelled', 'unrelated');
+    expect(record?.stopped).toBeUndefined();
+    await autopilot.turnOff('s1', 'Cancelled', owned.runId);
+    release();
+    await tick;
+    expect(record?.stopped?.why).toBe('Cancelled');
+    expect(merges).toEqual([]);
+  } finally {
+    release();
+    autopilot.stop();
+  }
+});
+
 describe('the watcher', () => {
   test('it holds while a review of the session’s work goes on, then takes over from what the request shows', async () => {
     const h = make();

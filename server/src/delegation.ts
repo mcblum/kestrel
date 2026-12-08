@@ -1525,7 +1525,8 @@ export class Delegation {
       text += `\n\n${fixReportText(rec.review.verification!)}`;
     }
     try {
-      const outcome = await this.rt.reply(authorId, text, {}, { autopilot: true });
+      const reviewRun = rec?.review?.status === 'answering' ? rec.review.reviewerId : undefined;
+      const outcome = await this.rt.reply(authorId, text, {}, { autopilot: true, reviewRun });
       // Queued behind the author's running turn: that turn's end is not the answer, so the reviewer waits for this one.
       if ((verify || joined) && rec?.review?.status === 'answering' && outcome === 'queued') this.answerQueued.add(authorId);
       this.fixSent(authorId, text, outcome);
@@ -1703,10 +1704,11 @@ export class Delegation {
 
   /** Authors whose answer to a round of findings is still queued behind a turn they were already on: that turn's end is not the answer. */
   private readonly answerQueued = new Set<string>();
+  private readonly queuedRoundMessage = new Map<string, string>();
   /** Authors whose review is being closed now (`endReview`): its last card, its comment and its end card are on their way. */
   private readonly ending = new Set<string>();
   /** Authors whose review is being passed on now (to the reviewer, or its findings to the author): nobody is at work for a moment. */
-  private readonly passing = new Set<string>();
+  private readonly passing = new Map<string, Promise<unknown>>();
 
   /**
    * Whether the review of `sessionId`'s own work is still the one answering for it: in its rounds, being closed, or
@@ -1847,11 +1849,12 @@ export class Delegation {
 
   /** Pass the review of `authorId`'s work on: while `send` is on its way nobody is at work, and that is not being stuck. */
   private async pass<T>(authorId: string, send: () => Promise<T>): Promise<T> {
-    this.passing.add(authorId);
+    const pending = Promise.resolve().then(send);
+    this.passing.set(authorId, pending);
     try {
-      return await send();
+      return await pending;
     } finally {
-      this.passing.delete(authorId);
+      if (this.passing.get(authorId) === pending) this.passing.delete(authorId);
     }
   }
 
@@ -1944,6 +1947,39 @@ export class Delegation {
     return reviewAuthors(await writer(own), guests);
   }
 
+  /** The red stoplight ends this review and keeps an automatic merge from proceeding on a cancelled review. */
+  async stopReview(authorId: string, reviewerId: unknown, stopAutopilot = true): Promise<void> {
+    const rec = this.rt.recordOf(authorId);
+    const review = rec?.review;
+    if (!review || review.reviewerId !== reviewerId || review.status === 'done') throw new Refused('This review has ended.');
+    const pending = this.passing.get(authorId);
+    if (pending) await pending.catch(() => undefined);
+    const current = rec.review;
+    if (!current || current.reviewerId !== reviewerId) throw new Refused('This review has ended.');
+    if (current.status === 'done') return;
+    const reason = 'The user stopped the review.';
+    const participant = current.status === 'reviewing' ? current.reviewerId : authorId;
+    const queued = current.status === 'answering' && (this.answerQueued.has(authorId) || rec.queue.items.some(item => item.reviewRun === reviewerId));
+    const endId = endIdOf(current);
+    // End the rounds before interrupting their participant, so its stopped event cannot start another round.
+    const queuedId = this.queuedRoundMessage.get(authorId);
+    const pendingMessages = rec.queue.items.filter(item => item.reviewRun === reviewerId || item.id === queuedId || this.queuedFixes.get(authorId)?.has(item.id));
+    if (queued) {
+      const card = this.lastRound(authorId);
+      if (card) rec.inbox = rec.inbox.filter(text => text !== roundNews(card));
+    }
+    this.rt.withdrawQueued(authorId, pendingMessages.map(item => item.id));
+    await Promise.all([
+      this.endReview(authorId, 'findings', reason, false, { stopAutopilot }),
+      !queued && this.rt.isRunning(participant) && this.rt.stop(participant, { preserveAutopilot: true }).catch(error => {
+        if (!(error instanceof Refused) || this.rt.isRunning(participant)) throw error;
+      }),
+    ]);
+    if (rec.review?.reviewerId === reviewerId && rec.messages.some(m => m.id === endId && m.reviewEnd?.state === 'open')) {
+      await this.rt.reviewEnds.act(authorId, endId, 'close');
+    }
+  }
+
   /** Where the review of a session's work stands; null when there has been none. */
   reviewOf(sessionId: string): Review | null {
     return this.rt.recordOf(sessionId)?.review ?? null;
@@ -2005,7 +2041,9 @@ export class Delegation {
           await this.endReview(session.id, 'findings', 'The author could not provide a committed fix for verification.', false);
           return true;
         }
+        const answeringReview = own.review;
         const head = await headCommit(session.worktreePath).catch(() => '');
+        if (own.review !== answeringReview) return true;
         if (!head) {
           await this.endReview(session.id, 'findings', 'The fix commit could not be read.', false);
           return true;
@@ -2087,9 +2125,14 @@ export class Delegation {
     let message = card ? roundNotice(card) : findingsText(answering, said);
     if (review.verification) {
       const fixes = requestedOpen.map((finding) => ({ finding, number: idNumber(finding.id) }));
-      message = [review.verification.feedback, fixAllMessage(fixes, review.reviewer), fixReportText(review.verification)].filter(Boolean).join('\n\n');
+      message = [review.verification.feedback, fixAllMessage(fixes, review.reviewer, card?.earlier), fixReportText(review.verification)].filter(Boolean).join('\n\n');
     }
-    await this.pass(guest.hostId, () => this.rt.reply(guest.hostId, message, {}, { fromAgent: true })).catch((error: unknown) => this.endReview(guest.hostId, 'findings', `The session could not be given the findings: ${error instanceof Error ? error.message : String(error)}`));
+    await this.pass(guest.hostId, async () => {
+      if (await this.rt.reply(guest.hostId, message, {}, { fromAgent: true, reviewRun: answering.reviewerId }) === 'queued') {
+        const item = author.queue.items.findLast(item => item.fromAgent && item.text === message);
+        if (item) this.queuedRoundMessage.set(guest.hostId, item.id);
+      }
+    }).catch((error: unknown) => this.endReview(guest.hostId, 'findings', `The session could not be given the findings: ${error instanceof Error ? error.message : String(error)}`));
     return true;
   }
 
@@ -2113,12 +2156,12 @@ export class Delegation {
    * until the user carries on, and the session needs the user until they act (Matt, 2026-11-24: a
    * warning line scrolls away). Findings warn; they never block.
    */
-  private async endReview(authorId: string, verdict: 'clean' | 'findings', problem = '', post = true): Promise<void> {
+  private async endReview(authorId: string, verdict: 'clean' | 'findings', problem = '', post = true, cancelled?: { stopAutopilot: boolean }): Promise<void> {
     if (!this.rt.recordOf(authorId)?.review) return;
     // Held until what it found is in front of the user: Autopilot looks only once this is done (`reviewHolds`).
     this.ending.add(authorId);
     try {
-      await this.closeReview(authorId, verdict, problem, post);
+      await this.closeReview(authorId, verdict, problem, post, cancelled);
     } finally {
       this.ending.delete(authorId);
       // The user may have answered the card while the host was posting the review.
@@ -2128,20 +2171,23 @@ export class Delegation {
     }
   }
 
-  private async closeReview(authorId: string, verdict: 'clean' | 'findings', problem: string, post: boolean): Promise<void> {
+  private async closeReview(authorId: string, verdict: 'clean' | 'findings', problem: string, post: boolean, cancelled?: { stopAutopilot: boolean }): Promise<void> {
     const rec = this.rt.recordOf(authorId);
     if (!rec?.review) return;
     // With findings, "the user has not decided" is stored in the same write as "done", and written out before
     // anything slow (the comment on the request): a restart from here on still holds Autopilot and still owes the card.
-    if (problem && rec.review.verification) {
-      const pilot = await this.ws.autopilot(authorId);
-      if (isWanted(pilot) && rec.review.verification.runId === pilot.runId) await this.rt.autopilot?.turnOff(authorId, problem);
-    }
     const merging = rec.review.mergeAfterReview || rec.review.verification;
     const needsDecision = verdict === 'findings' || (merging && this.lastRound(authorId)?.findings.some((f) => !f.dismissed && !f.fixAsked));
     rec.review = { ...rec.review, status: 'done', verdict, ...(needsDecision ? { pending: true as const } : {}) };
     this.answerQueued.delete(authorId);
+    this.queuedRoundMessage.delete(authorId);
     await this.rt.saveRecordNow(authorId);
+    if (cancelled?.stopAutopilot) {
+      await this.rt.autopilot?.turnOff(authorId, problem);
+    } else if (!cancelled && problem && rec.review.verification) {
+      const pilot = await this.ws.autopilot(authorId);
+      if (isWanted(pilot) && rec.review.verification.runId === pilot.runId) await this.rt.autopilot?.turnOff(authorId, problem);
+    }
     // The last round's findings are the findings: its card is drawn in full from now on.
     const last = rec.review.lastCard ? rec.messages.find((m) => m.id === rec.review!.lastCard) : undefined;
     if (last?.roundFindings && !last.roundFindings.final) this.rt.showCard(authorId, { type: 'card', id: last.id!, roundFindings: { ...last.roundFindings, final: true }, ...(last.at !== undefined ? { at: last.at } : {}) });

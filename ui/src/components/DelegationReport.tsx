@@ -1,3 +1,4 @@
+import { InteractionCard } from './InteractionCard.tsx';
 import { createContext, useContext, useEffect, useRef } from 'react';
 import { FileText, X } from 'lucide-react';
 import type { ReportCard } from '@kestrel/server/delegation-report';
@@ -37,13 +38,12 @@ export function DelegationReportCard({ report, metadata }: ReportCard) {
   const show = useContext(ReportContext);
   const preview = report.markdown.split(/\r\n|\n|\r/, PREVIEW_LINES).join('\n');
   return (
-    <article className="chat-message delegation-report">
-      <header><FileText aria-hidden /> <strong>{report.title}</strong></header>
+    <InteractionCard title={report.title} label="Delegation report" acknowledge={!show && !metadata && !report.truncated}><article className="chat-message delegation-report">
       <ReportMarkdown text={show ? preview : report.markdown} sessionId={report.sessionId} />
       {metadata && <details className="report-details"><summary>Report details</summary><p>{metadata}</p></details>}
       {show && <button type="button" className="link-button" onClick={(event) => show({ report, metadata }, event.currentTarget)}>Open full report</button>}
       {report.truncated && <OriginalSession report={report} />}
-    </article>
+    </article></InteractionCard>
   );
 }
 

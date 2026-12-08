@@ -33,6 +33,10 @@ describe('what became of the round before’s findings', () => {
     expect(checkEarlier([{ id: 'f1', status: 'gone' }], round1.findings)).toEqual({ problem: 'f1: status must be one of fixed, open, withdrawn.' });
   });
 
+  it.each([undefined, '  ', round1.findings[0]!.brief])('asks for current evidence when an open note is %s', (note) => {
+    expect(checkEarlier([{ id: 'f1', status: 'open', note }], round1.findings)).toEqual({ problem: expect.stringContaining('f1: explain in note') });
+  });
+
   it('asks for nothing in the first round, and refuses earlier there', () => {
     expect(checkEarlier(undefined, [])).toEqual({ earlier: [] });
     expect(checkEarlier([{ id: 'f1', status: 'open' }], [])).toEqual({ problem: expect.stringContaining('no finding of an earlier round') });

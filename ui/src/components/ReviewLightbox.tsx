@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
 import type { RoundFindings } from '@kestrel/server/round-findings';
 import { AsideContext, useAsideHost } from '../asides.ts';
 import type { ReviewReply } from '@kestrel/server/review-reply';
@@ -8,7 +7,7 @@ import { ReviewReplyCard } from './ReviewReplyCard.tsx';
 import { FinalRound } from './RoundFindingsCard.tsx';
 import { opener } from '../route.ts';
 import { bringBackCard, putAwayCard } from '../store.ts';
-import { openReview } from '../reviewLinks.ts';
+import { cancelRoundFindings, openReview, roundMinimizedKey } from '../reviewLinks.ts';
 
 export function ReviewLightbox({ round, reply, sessionId, cardId, close, canDock }: { canDock?: boolean; round?: RoundFindings; reply?: ReviewReply; sessionId: string; cardId: string; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -25,14 +24,15 @@ export function ReviewLightbox({ round, reply, sessionId, cardId, close, canDock
       {round && <div className="review-lightbox-bar">
         <strong>Review by {round.reviewer}</strong>
         <button className="link-button" type="button" {...opener(newTab => { close(); openReview(round.reviewerId, round.at, newTab); })}>Reviewer’s conversation</button>
-        <button className="icon-button" type="button" aria-label="Close review" onClick={close}><X size={18} /></button>
       </div>}
       <AsideContext.Provider value={aside && { ...aside, show: (id) => { close(); aside.show(id); } }}>
         {reply && <ReviewReplyCard sessionId={sessionId} cardId={cardId} review={reply} expanded
           exit={() => { putAwayCard(dockKey + '.exited'); close(); }}
           minimize={() => { bringBackCard(dockKey + '.exited'); putAwayCard(dockKey); close(); }}
           resize={!canDock ? undefined : () => { bringBackCard(dockKey + '.exited'); bringBackCard(dockKey); close(); }} />}
-        {round && <FinalRound round={round} sessionId={sessionId} cardId={cardId} readOnly={!round.final} expanded onSubmitted={close} />}
+        {round && <FinalRound round={round} sessionId={sessionId} cardId={cardId} readOnly={!round.final} expanded onSubmitted={close}
+          exit={() => { void cancelRoundFindings(sessionId, cardId).then(done => { if (done) close(); }); }}
+          putAway={() => { putAwayCard(roundMinimizedKey(sessionId, cardId)); close(); }} />}
       </AsideContext.Provider>
     </dialog>, document.body,
   );

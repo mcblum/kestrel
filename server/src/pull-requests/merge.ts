@@ -41,10 +41,11 @@ export async function inspectMerge(ctx: MergeContext, number: number, run: Comma
   if (!methods.length) throw new Error('No merge method is available for this repository.');
   return { pr, methods };
 }
-export async function performMerge(ctx: MergeContext, number: number, expected: { sha: string; base: string; method: string }, run: CommandRunner = execRunner) {
+export async function performMerge(ctx: MergeContext, number: number, expected: { sha: string; base: string; method: string }, run: CommandRunner = execRunner, stillWanted?: () => Promise<boolean>) {
   const offer = await inspectMerge(ctx, number, run);
   if (offer.pr.headSha !== expected.sha || offer.pr.baseBranch !== expected.base) throw new Error('The commit or target branch changed. Close this confirmation and review the latest version.');
   if (!offer.methods.some(m => m.id === expected.method)) throw new Error('That merge method is no longer allowed.');
+  if (stillWanted && !await stillWanted()) return false;
   const command = commands(ctx, run);
   if (ctx.host === 'github') {
     const result = await command(['api', '--method', 'PUT', `repos/${ctx.repository}/pulls/${number}/merge`, '-f', `sha=${expected.sha}`, '-f', `merge_method=${expected.method}`]);

@@ -19,6 +19,13 @@ function computer(answer: RemoteAnswer) {
 }
 
 describe('a session route as an operation of the list', () => {
+  it('stops the specified remote review and requires a reviewer ID', async () => {
+    const c = computer({ ok: true, result: {} });
+    expect(await c.route('review/stop', { reviewerId: 'critic' })).toEqual({ status: 204 });
+    expect((await c.route('review/stop'))?.status).toBe(400);
+    expect(c.asked).toEqual([{ op: 'session.stopReview', args: { sessionId: 's1', reviewerId: 'critic' } }]);
+  });
+
   it.each([
     ['review-autopilot', { on: true }, 'review.watch', { sessionId: 's1', on: true }],
     ['autopilot', { on: true, merge: true }, 'autopilot.set', { sessionId: 's1', on: true, merge: true }],
@@ -29,6 +36,7 @@ describe('a session route as an operation of the list', () => {
     ['review-reply', { cardId: 'c1', verdict: 'approve' }, 'review.post', { sessionId: 's1', cardId: 'c1', verdict: 'approve' }],
     ['suggestions/g1/dismiss', {}, 'suggestion.dismiss', { sessionId: 's1', suggestionId: 'g1' }],
     ['suggestions/g1/undo', {}, 'suggestion.undo', { sessionId: 's1', suggestionId: 'g1' }],
+    ['answer', { requestId: 'r1', cancelled: true }, 'session.answer', { sessionId: 's1', requestId: 'r1', cancelled: true }],
     ['answer', { requestId: 'r1', optionId: 'allow' }, 'session.answer', { sessionId: 's1', requestId: 'r1', optionId: 'allow' }],
     ['stop', {}, 'session.stop', { sessionId: 's1' }],
     ['archive', { archived: true }, 'session.archive', { sessionId: 's1', archived: true }],
@@ -43,6 +51,7 @@ describe('a session route as an operation of the list', () => {
     ['background-tasks/t1/stop', {}, 'background.stop', { sessionId: 's1', taskId: 't1' }],
     ['commands/c%3A1/retry', {}, 'command.retry', { sessionId: 's1', commandId: 'c:1' }],
     ['commands/c1/stop', {}, 'command.stop', { sessionId: 's1', commandId: 'c1' }],
+    ['pr-workflow', { action: 'cancel', workflowId: 'w1' }, 'pr.cancelWorkflow', { sessionId: 's1', workflowId: 'w1' }],
     ['pr-prepare', { generated: true }, 'pr.prepare', { sessionId: 's1', generated: true }],
     ['pr-create', { title: 'Fix', body: '', base: 'main', draft: false, autopilot: 'merge' }, 'pr.create', { sessionId: 's1', title: 'Fix', body: '', base: 'main', draft: false, autopilot: 'merge' }],
     ['pr-merge-preview', { number: 12 }, 'pr.mergePreview', { sessionId: 's1', number: 12 }],

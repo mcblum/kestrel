@@ -1,3 +1,4 @@
+import { InteractionCard } from './InteractionCard.tsx';
 import { ThinkingMark } from './ThinkingMark.tsx';
 // The quiet line under a turn. While the agent works it says so (WorkingFoot); once the turn is
 // finished the SAME line, in the same place and the same box, becomes: how long it took, when it finished, and a copy button that
@@ -116,13 +117,16 @@ export const TurnFoot = memo(function TurnFoot({ copyKey, markdown, startedAt, e
       </div>
       {status && <p className="followup-status" role="status">{status}</p>}
       {expanded && shown && (
-        <section id={cardId} className="followup-card fu-card" aria-labelledby={`${cardId}-title`}>
-          <div className="fu-meta"><span>{shown.followupArchived ? 'Archived followup' : 'Followup'}</span>{row && !row.followupArchived && <PinButton row={row} />}</div>
-          <h3 id={`${cardId}-title`}>{shown.title}</h3>
-          <FollowupProgress followup={shown} row={row} />
-          <FollowupItems followup={shown} where={shown.followupArchived ? null : where} />
-          <footer className="fu-foot"><span>From the reply above</span>{where && <FollowupActions row={{ ...shown, ...where }} />}</footer>
-        </section>
+        <div id={cardId}>
+          <InteractionCard title={shown.title} label={shown.followupArchived ? 'Archived followup' : 'Followup'}
+            exitLabel="Hide followup" onExit={() => setOpen(false)}
+            headerAction={row && !row.followupArchived && <PinButton row={row} />}
+            acknowledge={!where && (() => setOpen(false))}
+            footer={<div className="fu-foot"><span>From the reply above</span>{where && <FollowupActions row={{ ...shown, ...where }} />}</div>}>
+            <FollowupProgress followup={shown} row={row} />
+            <FollowupItems followup={shown} where={shown.followupArchived ? null : where} />
+          </InteractionCard>
+        </div>
       )}
     </>
   );

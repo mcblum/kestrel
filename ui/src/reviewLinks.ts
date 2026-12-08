@@ -3,7 +3,7 @@
 // review-end.ts). Opening the review is the app's own way of opening a session, with a request to
 // land on the reviewer's message the findings came from.
 import { isWanted } from '@kestrel/server/autopilot';
-import { fixLeftText, reviewEndMark, type ReviewEnd } from '@kestrel/server/round-findings';
+import { fixLeftText, reviewEndMark, reviewEndsOf, type ReviewEnd } from '@kestrel/server/round-findings';
 import { openSession } from './route.ts';
 import { act, appStore, bringBackCard, call, messageFocus, putAwayCard } from './store.ts';
 import { toasts } from './toasts.ts';
@@ -23,7 +23,7 @@ export const askToFixLabel = (chosen: number): string => (chosen === 0 ? 'Ask to
 /** Window-local dismissal for optional findings, which have no review-end record to close. */
 export const optionalReviewMark = (sessionId: string, cardId: string) => JSON.stringify(['optional-review', sessionId, cardId]);
 
-type EndAction = 'fix' | 'close' | 'reopen';
+type EndAction = 'fix' | 'close' | 'cancel' | 'reopen';
 
 async function endAction(sessionId: string, cardId: string, action: EndAction, findingIds: readonly string[] = []): Promise<boolean> {
   const done = await act(() => call<{ reviewEnd: ReviewEnd }>(`/api/sessions/${encodeURIComponent(sessionId)}/review-end`, { method: 'POST', body: JSON.stringify({ cardId, action, findingIds }) }).then(() => true));
@@ -90,9 +90,27 @@ export const reviewEndActions = {
     else toasts.show('Findings card closed.', () => void reviewEndActions.reopen(sessionId, cardId, end));
     return true;
   },
+  async cancel(sessionId: string, cardId: string, end: ReviewEnd): Promise<boolean> {
+    const mark = reviewEndMark(cardId, end);
+    putAwayCard(mark);
+    const done = await endAction(sessionId, cardId, 'cancel');
+    if (done) settleMark(sessionId, cardId, mark);
+    else bringBackCard(mark);
+    return done;
+  },
   /** Bring the card back above the message box. */
   reopen: (sessionId: string, cardId: string, end: ReviewEnd) => {
     bringBackCard(reviewEndMark(cardId, end));
     return endAction(sessionId, cardId, 'reopen');
   },
 };
+
+/** The dock and expanded viewer cancel the same decision. An optional review has no pending action. */
+export async function cancelRoundFindings(sessionId: string, cardId: string): Promise<boolean> {
+  const end = reviewEndsOf(appStore.get().details.get(sessionId)?.messages ?? [], cardId)[0];
+  if (end) return reviewEndActions.cancel(sessionId, end.id, end.end);
+  putAwayCard(optionalReviewMark(sessionId, cardId));
+  return true;
+}
+
+export const roundMinimizedKey = (sessionId: string, cardId: string) => JSON.stringify(['minimized-round', sessionId, cardId]);

@@ -61,13 +61,13 @@ export function ConfirmCreateRow({ terms, commit, onCreate, onCancel }: ConfirmP
   return (
     <div className="form-actions pr-form-confirm" role="group" aria-label="Uncommitted changes" onKeyDown={onKeyDown}>
       <p className="pr-form-confirm-text">{uncommittedNotice(terms)}</p>
-      <div className="pr-form-confirm-buttons">
+      <div className="pr-form-confirm-buttons interaction-card-actions">
         <CommitButton commit={commit} label="Commit them first" focus={canCommit} onSent={onCancel} />
-        <button ref={first} type="button" className="primary-button" onClick={onCreate}>
-          Create without them
-        </button>
         <button type="button" className="quiet-button" onClick={onCancel}>
           Cancel
+        </button>
+        <button ref={first} type="button" className="primary-button" onClick={onCreate}>
+          Create without them
         </button>
       </div>
     </div>

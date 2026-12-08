@@ -69,7 +69,7 @@ export class AskDesk {
     const card = this.cards.get(requestId);
     if (!card) throw new Error('That question is no longer waiting for an answer.');
     this.cards.delete(requestId);
-    void card.answer(answer).catch((error) => this.deps.log(`could not answer OpenCode: ${error instanceof Error ? error.message : String(error)}`));
+    void (answer.cancelled ? card.drop() : card.answer(answer)).catch((error) => this.deps.log(`could not answer OpenCode: ${error instanceof Error ? error.message : String(error)}`));
   }
 
   /** Every waiting card is withdrawn: its ask is refused, its question dismissed. */

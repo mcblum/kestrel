@@ -1,3 +1,4 @@
+import { InteractionCard } from './InteractionCard.tsx';
 import { ImportedCard } from './ImportedCard.tsx';
 import { CompactedCard } from './CompactedCard.tsx';
 import { openFrom } from './controls/anchor.ts';
@@ -207,17 +208,15 @@ export const Message = memo(function Message({ message, sessionId, onChoice, onR
           </div>
         ))}
       {!withoutSteps && message.activity && message.activity.length > 0 && <Steps activity={message.activity} sessionId={sessionId} />}
-      {message.todos && message.todos.length > 0 && <TodoCard todos={message.todos} />}
+      {message.todos && message.todos.length > 0 && <InteractionCard title="Task list" acknowledge><TodoCard todos={message.todos} /></InteractionCard>}
       {message.images && message.images.length > 0 && <Pictures sessionId={sessionId} images={message.images} />}
-      {message.widget && <WidgetView widget={message.widget} onPrompt={onReply} />}
-      {message.file && <FileCardView file={message.file} sessionId={sessionId} />}
+      {message.widget && <InteractionCard title={message.widget.title} acknowledge><WidgetView widget={message.widget} onPrompt={onReply} /></InteractionCard>}
+      {message.file && <InteractionCard title={message.file.name}><FileCardView file={message.file} sessionId={sessionId} /></InteractionCard>}
       {message.review && message.id && <ReviewReplyLine review={message.review} sessionId={sessionId} cardId={message.id} />}
       {message.roundFindings && message.id && <RoundFindingsCard round={message.roundFindings} sessionId={sessionId} cardId={message.id} />}
       {message.input && <InputCardView card={message.input} sessionId={sessionId} />}
       {message.question && (
-        <div className="decision-box">
-          <strong>Your call</strong>
-          <p>{message.question.text}</p>
+        <InteractionCard title={message.question.text} label="Your call" acknowledge={message.question.choices.length === 0} exitLabel="Cancel suggested choices"><div className="decision-box">
           <div className="decision-options">
             {message.question.choices.map((choice) => (
               <button key={choice} onClick={() => onChoice(choice)}>
@@ -225,11 +224,11 @@ export const Message = memo(function Message({ message, sessionId, onChoice, onR
               </button>
             ))}
           </div>
-        </div>
+        </div></InteractionCard>
       )}
       {message.started && <StartedHere started={message.started} />}
-      {message.compacted && <CompactedCard card={message.compacted} sessionId={sessionId} />}
-      {message.imported && <ImportedCard {...message.imported} />}
+      {message.compacted && <InteractionCard title="Compaction summary" acknowledge><CompactedCard card={message.compacted} sessionId={sessionId} /></InteractionCard>}
+      {message.imported && <InteractionCard title="Import summary" acknowledge><ImportedCard {...message.imported} /></InteractionCard>}
       {message.next && <NextStepBox next={message.next} sessionId={sessionId} onReply={onReply} />}
     </div>
   );

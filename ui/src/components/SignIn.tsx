@@ -1,3 +1,4 @@
+import { InteractionCard } from './InteractionCard.tsx';
 // Sign in to an agent from Kestrel: one button, and while the browser has the sign-in page, where
 // that page is, a place for the code it may show, and Cancel. Drawn wherever an agent is found not
 // signed in (a failed turn, Settings → Connections, first-launch setup); they all share one sign-in.
@@ -33,8 +34,10 @@ export function SignIn({ agent, small = false }: { agent: Agent; small?: boolean
           }}
         >
           <input type="text" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code, if the page shows one" aria-label={`Code from the ${AGENT_LABEL[agent]} sign-in page`} autoComplete="off" spellCheck={false} />
-          <button type="submit" className={`secondary-button${size}`} disabled={!code.trim()}>Submit code</button>
-          <button type="button" className={`secondary-button${size}`} onClick={() => void signInActions.cancel(agent)}>Cancel</button>
+          <div className="interaction-card-actions">
+            <button type="button" className={`secondary-button${size}`} onClick={() => void signInActions.cancel(agent)}>Cancel</button>
+            <button type="submit" className={`primary-button${size}`} disabled={!code.trim()}>Submit code</button>
+          </div>
         </form>
       </div>
     );
@@ -55,11 +58,18 @@ export function SignIn({ agent, small = false }: { agent: Agent; small?: boolean
  * is newer than what was known.
  */
 export function SignInOffer({ sessionId }: { sessionId: string }) {
+  const [dismissed, setDismissed] = useState(false);
   const agent = useApp((s) => s.sessionsById.get(sessionId)?.agent);
   const status = useResource(AGENTS_PATH, asAgentStatus).value;
   const underWay = useApp((s) => (agent ? s.signIn[agent]?.state : undefined)) ?? 'idle';
-  if (!agent) return null;
+  if (!agent || dismissed) return null;
   const offered = status.state === 'ready' && status.value.signIn.includes(agent);
   if (!offered && underWay === 'idle') return null;
-  return <SignIn agent={agent} small />;
+  return <InteractionCard title={`Sign in to ${AGENT_LABEL[agent]}`} exitLabel="Cancel sign-in" acknowledge={underWay === 'done'}
+    onExit={() => {
+      if (underWay !== 'idle' && underWay !== 'failed') void signInActions.cancel(agent);
+      setDismissed(true);
+    }}>
+    <SignIn agent={agent} small />
+  </InteractionCard>;
 }

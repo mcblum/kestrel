@@ -122,7 +122,7 @@ export interface ConnectOpArgs {
    */
   'session.reply': { sessionId: string; text: string; draftId?: string; attachments?: string[]; model?: string; permission?: PermissionLevel; effort?: string; fast?: boolean; agent?: Agent; relay?: boolean };
   /** `confirmed`: the person confirmed, on that device, a choice that asks first (issue 74); refused without it. */
-  'session.answer': { sessionId: string; requestId: string; optionId?: string; text?: string; answers?: Record<string, string>; confirmed?: boolean };
+  'session.answer': { sessionId: string; requestId: string; optionId?: string; text?: string; answers?: Record<string, string>; confirmed?: boolean; cancelled?: boolean };
   /**
    * Stop a session's running turn, as its Stop does. From another computer's session (`stop_session`), `by` names the
    * session that stopped it and `reason` says why, for the line in its conversation; desk only, a phone sends neither.
@@ -233,6 +233,8 @@ export interface ConnectOpArgs {
   /** Into a group, or out of every group (null): the sidebar menu's Move to group (Matt, 2026-11-29: "one account, one view"). */
   'session.group': { sessionId: string; groupId: string | null };
   'session.role': { sessionId: string; role: 'design' | 'build'; brief?: string };
+  'pr.cancelWorkflow': { sessionId: string; workflowId: string };
+  'session.stopReview': { sessionId: string; reviewerId: string };
   'session.reviewOf': { sessionId: string };
   'session.review': { sessionId: string; comment?: boolean };
   'session.fork': { sessionId: string; turn?: string };
@@ -511,8 +513,8 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   },
   'session.answer': {
     mapsTo: 'POST /api/sessions/:id/answer',
-    fields: ['sessionId', 'requestId', 'optionId', 'text', 'answers', 'confirmed'],
-    check: (a) => all({ sessionId: id(a, 'sessionId'), requestId: id(a, 'requestId'), optionId: optional(a, 'optionId', id), text: optional(a, 'text', text(2000, true)), answers: answers(a), confirmed: optional(a, 'confirmed', flag) }),
+    fields: ['sessionId', 'requestId', 'optionId', 'text', 'answers', 'confirmed', 'cancelled'],
+    check: (a) => all({ sessionId: id(a, 'sessionId'), requestId: id(a, 'requestId'), optionId: optional(a, 'optionId', id), text: optional(a, 'text', text(2000, true)), answers: answers(a), confirmed: optional(a, 'confirmed', flag), cancelled: optional(a, 'cancelled', flag) }),
   },
   'session.stop': {
     mapsTo: 'POST /api/sessions/:id/stop; with by and reason (a desktop only), stop_session\'s own stop (Delegation.stopFor)',
@@ -673,6 +675,8 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   'session.tag': { mapsTo: 'POST /api/sessions/:id/tags, DELETE /api/sessions/:id/tags/:tag', fields: ['sessionId', 'tag', 'on'], check: (a) => all({ sessionId: id(a, 'sessionId'), tag: text(200)(a, 'tag'), on: flag(a, 'on') }) },
   'session.group': { mapsTo: 'POST /api/sessions/:id/move (Workspace.moveSession: with the sessions under it in the same group)', fields: ['sessionId', 'groupId'], check: (a) => all({ sessionId: id(a, 'sessionId'), groupId: a.groupId === null ? { ok: true, value: null } : id(a, 'groupId') }) },
   'session.role': { mapsTo: 'POST /api/sessions/:id/role', who: 'desk', fields: ['sessionId', 'role', 'brief'], check: (a) => all({ sessionId: id(a, 'sessionId'), role: oneOf(['design', 'build'] as const)(a, 'role'), brief: optional(a, 'brief', text(MESSAGE_MAX, true)) }) },
+  'pr.cancelWorkflow': { mapsTo: 'POST /api/sessions/:id/pr-workflow (cancel)', who: 'desk', fields: ['sessionId', 'workflowId'], check: (a) => all({ sessionId: id(a, 'sessionId'), workflowId: id(a, 'workflowId') }) },
+  'session.stopReview': { mapsTo: 'POST /api/sessions/:id/review/stop', who: 'desk', fields: ['sessionId', 'reviewerId'], check: (a) => all({ sessionId: id(a, 'sessionId'), reviewerId: id(a, 'reviewerId') }) },
   'session.reviewOf': { mapsTo: 'GET /api/sessions/:id/review', who: 'desk', fields: ['sessionId'], check: (a) => all({ sessionId: id(a, 'sessionId') }) },
   'session.review': { mapsTo: 'POST /api/sessions/:id/review', who: 'desk', fields: ['sessionId', 'comment'], check: (a) => all({ sessionId: id(a, 'sessionId'), comment: optional(a, 'comment', flag) }) },
   'session.fork': { mapsTo: 'POST /api/sessions/:id/fork', who: 'desk', fields: ['sessionId', 'turn'], check: (a) => all({ sessionId: id(a, 'sessionId'), turn: optional(a, 'turn', id) }) },

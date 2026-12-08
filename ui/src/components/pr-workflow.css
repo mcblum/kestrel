@@ -10,19 +10,10 @@
   line-height: 1.5;
 }
 .kestrel .pr-wf fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-.kestrel .pr-wf-heading { padding: 16px 23px 14px; }
-.kestrel .pr-wf-heading h1 {
-  margin: 0;
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 37px;
-  line-height: 1.12;
-  letter-spacing: -1.2px;
-  font-weight: 400;
-}
-.kestrel .pr-wf-branch { display: block; margin-top: 6px; font: 12px ui-monospace, monospace; color: var(--s-muted); }
+.kestrel .pr-wf-branch { display: block; }
 .kestrel .pr-wf-branch button { all: unset; cursor: pointer; font-family: inherit; color: var(--s-muted); }
 .kestrel .pr-wf-branch button:hover { color: var(--s-ink); text-decoration: underline; }
-.kestrel .pr-wf section { padding: 16px 23px; border-top: 1px solid var(--s-line); }
+.kestrel .pr-wf section { padding: 12px 20px; border-top: 1px solid var(--s-line); }
 .kestrel .pr-wf h2 { margin: 0; font-size: 13px; font-weight: 600; }
 .kestrel .pr-wf label { cursor: pointer; }
 .kestrel .pr-wf input { accent-color: var(--s-ink); }
@@ -32,18 +23,16 @@
 .kestrel .pr-wf-choice:first-child { padding-top: 0; }
 .kestrel .pr-wf-choice:last-child { padding-bottom: 0; }
 .kestrel .pr-wf label:has(input:disabled) { cursor: default; color: var(--s-muted); }
-.kestrel .pr-wf footer {
-  padding: 12px 23px;
+.kestrel .pr-wf .pr-wf-footer-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  min-inline-size: 0;
   gap: 10px;
-  background: var(--s-bg);
-  border-top: 1px solid var(--s-line);
+  flex-wrap: wrap;
 }
-.kestrel .pr-wf footer label { font-size: 12px; display: flex; align-items: center; gap: 6px; }
+.kestrel .pr-wf .pr-wf-footer-row label { font-size: 12px; display: flex; align-items: center; gap: 6px; }
 .kestrel .pr-wf-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kestrel .pr-wf-actions { margin-left: auto; display: flex; gap: 8px; flex-shrink: 0; }
+.kestrel .pr-wf-actions { margin-inline-start: auto; min-width: 0; max-width: 100%; }
 
 .kestrel .pr-wf-steps { list-style: none; margin: 0; padding: 0; }
 .kestrel .pr-wf-steps li { display: flex; align-items: center; justify-content: flex-start; gap: 12px; padding: 6px 0; min-height: 36px; }
@@ -77,27 +66,16 @@
 
 /* Above the message box, never in the conversation: waiting for the user's choices, or under way. */
 .kestrel .composer-wrap > .pr-wf { margin: 0 0 10px; max-height: min(62vh, 560px); overflow: auto; box-shadow: 0 6px 24px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.4)); }
-/* Minimize, at the heading's top right; minimized, the card is one line saying where the workflow stands. */
-.kestrel .pr-wf-heading { position: relative; }
-/* Minimize, then close, at the card's top right. Close takes the card away; the workflow carries on in the column. */
-.kestrel .pr-wf-window { position: absolute; top: 12px; right: 14px; display: flex; gap: 2px; }
-.kestrel .pr-wf-window .fu-close { width: 26px; height: 26px; color: var(--s-muted); }
-.kestrel .pr-wf-window .fu-close:hover { color: var(--s-ink); }
-.kestrel .pr-wf-minimized-row { margin-bottom: 10px; }
-.kestrel .pr-wf-minimized-strip { position: relative; }
 /* Several workflows here, one card at a time: Previous, a dot for each saying where it stands, Next. */
-.kestrel .pr-wf-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 23px; border-top: 1px solid var(--s-line); background: var(--s-bg); }
+.kestrel .pr-wf-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--s-line); background: var(--s-bg); }
 .kestrel .pr-wf-minimized-dots { display: inline-flex; flex: none; align-items: center; gap: 2px; }
 /* Many workflows, or a narrow message box: the dots wrap onto more lines, so none is cut off or out of reach. */
 .kestrel .pr-wf-pager-dots { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px; min-width: 0; }
-.kestrel .pr-wf-pager-controls { display: flex; flex: none; gap: 6px; }
+.kestrel .pr-wf-pager-controls { margin-inline-start: auto; max-width: 100%; gap: 6px; }
 .kestrel .pr-wf-pager-dot:focus-visible { outline: 2px solid var(--s-ink); outline-offset: 1px; }
 .kestrel .pr-wf-pager-dot { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 1px solid transparent; border-radius: 50%; background: none; cursor: pointer; }
 .kestrel .pr-wf-pager-dot:hover { background: var(--s-soft); }
 .kestrel .pr-wf-pager-dot[aria-current] { border-color: var(--s-muted); }
-.kestrel .pr-wf-minimized-row .pr-wf-minimized { width: 100%; box-sizing: border-box; margin-bottom: 0; padding-right: 40px; text-align: left; }
-.kestrel .pr-wf-minimized-close { position: absolute; top: 50%; right: 8px; width: 24px; height: 24px; transform: translateY(-50%); color: var(--s-muted); }
-.kestrel .pr-wf-minimized-close:hover { color: var(--s-ink); }
 .kestrel .pr-wfs-merged { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 12px; color: var(--s-muted); }
 .kestrel .pr-wf-minimized b { font-weight: 600; flex: none; }
 .kestrel .pr-wf-standing { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--s-muted); }
@@ -143,3 +121,10 @@
 .kestrel .pr-wfs-children b, .kestrel .pr-wfs-children small { display: block; overflow-wrap: anywhere; }
 .kestrel .pr-wfs-children small, .kestrel .pr-wfs-child-arrow { color: var(--s-muted); }
 .kestrel .pr-wfs-children small { font-size: 12px; }
+
+.kestrel .pr-wfs > .interaction-card-content:not([hidden]) { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.kestrel .pr-wfs .interaction-card-body { display: flex; flex: 1; min-height: 0; }
+.kestrel .pr-wfs-body { padding: 0; }
+.kestrel .pr-wf .interaction-card-body section { padding-inline: 0; }
+.kestrel .pr-wf.interaction-card-minimized { margin: 0 0 10px; box-shadow: none; border: 0; background: transparent; }
+.kestrel .pr-wfs.interaction-card-minimized { flex-direction: row; }
