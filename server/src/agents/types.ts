@@ -84,7 +84,7 @@ export type AgentEvent =
    */
   | { type: 'phase'; phase: 'background' | 'working' }
   /** A run ended (its last turn, and any background work it left). The session is idle until the next `send`. `costUsd` and `tokens` are the run's totals, where the agent reports them. */
-  | { type: 'done'; reason: 'complete' | 'stopped'; costUsd?: number; tokens?: TurnTokens }
+  | { type: 'done'; reason: 'complete' | 'stopped'; timeout?: string; costUsd?: number; tokens?: TurnTokens }
   /**
    * The account's plan limits as the agent just reported them (shared/plan-usage.ts): some windows or all,
    * merged into the one copy the server holds per agent. The account's, not the session's: never stored with it.
@@ -555,6 +555,8 @@ export interface AgentHandle {
   answer(requestId: string, answer: InputAnswer): void;
   /** End the running turn. Pending requests are denied. The session can be resumed later. Claude: ends any background work too. */
   stop(): Promise<void>;
+  /** End an unresponsive process without waiting for its control protocol. */
+  terminate?(): void;
   /**
    * Compact the conversation by the agent's own means, as a turn of its own that ends like any other
    * (Claude: its `/compact` command; Codex: `thread/compact/start`; OpenCode: `session.summarize`).

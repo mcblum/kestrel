@@ -18,6 +18,7 @@ import { addTag, parseTag, removeTag } from './shared/tags.ts';
 import { isPermutation, isPinned, placePin, pinKey, storedPinOrder, visiblePins, type PinRef } from './shared/pins.ts';
 import { asPinsState, samePins, type PinsState } from './shared/account-pins.ts';
 import { DelegationLimitsPrefs, limitMessage } from './limits.ts';
+import { DEFAULT_TIMEOUT_MINUTES, validTimeoutMinutes, TIMEOUT_PROBLEM } from './shared/session-timeout.ts';
 import { ReviewRoundsPrefs } from './review-rounds.ts';
 import { depthOf, isFoldLink, handoffChain, subtreeIds } from './tree.ts';
 
@@ -35,7 +36,8 @@ import { remoteLinks } from './shared/account-workstreams.ts';
 import { stampSet } from './shared/arrangement.ts';
 import { archivedOnAccountOf, withRemote } from './account-view.ts';
 import { archiveScope } from './shared/session-archive.ts';
-import { childLinks, holdFoldRelease, limitsOver, parentLinks, withParent, withoutParent, waitsElsewhere, withChild, withChildrenElsewhere, withoutChild, type ParentElsewhere, type ChildElsewhere, type ElsewhereRecord } from './shared/delegate-elsewhere.ts';
+import { TIMEOUT_NOTE } from './shared/status.ts';
+import { lostWorkerNote, childLinks, holdFoldRelease, limitsOver, parentLinks, withParent, withoutParent, waitsElsewhere, withChild, withChildrenElsewhere, withoutChild, type ParentElsewhere, type ChildElsewhere, type ElsewhereRecord } from './shared/delegate-elsewhere.ts';
 import { AccountProjects, heldProjects } from './account-projects.ts';
 import { AccountOffers } from './account-offers.ts';
 import { ArrangementStore } from './arrangement-store.ts';
@@ -230,7 +232,12 @@ export class Workspace {
       // The two owners already confirmed this fold. A replica head may still show the preceding relationship.
       const ownIds = new Set([...state.sessions, ...state.archived.sessions].map((s) => s.id));
       const folds = new Map(elsewhere.children.filter((c) => c.foldId).map((c) => [c.childId, c]));
+      const expired = new Map(elsewhere.children.filter(c => c.timedOutActivityAt !== undefined).map(c => [c.childId, c]));
       const currentHeads = heads.map((head) => {
+        const timeout = expired.get(head.id);
+        if (head.state === 'running' && timeout && timeout.timedOutActivityAt === head.lastActivityAt && timeout.machine.id === head.runsOn) {
+          head = { ...head, state: 'interrupted', note: TIMEOUT_NOTE + lostWorkerNote(timeout.machine.name, timeout.timeoutMinutes) };
+        }
         const fold = folds.get(head.id);
         if (fold && fold.machine.id === head.runsOn) return { ...head, link: { parentId: fold.parentId, kind: 'delegate' as const, foldId: fold.foldId } };
         if (head.link?.foldId && ownIds.has(head.link.parentId)) return { ...head, link: undefined };
@@ -1016,6 +1023,17 @@ export class Workspace {
   }
 
   // ---- what of the user's agent setup each project's sessions get -------------------------
+
+  async sessionTimeoutMinutes(): Promise<number> {
+    const minutes = Number(await this.db.getSetting('session-timeout-minutes'));
+    return validTimeoutMinutes(minutes) ? minutes : DEFAULT_TIMEOUT_MINUTES;
+  }
+
+  async setSessionTimeoutMinutes(minutes: unknown): Promise<number> {
+    if (!validTimeoutMinutes(minutes)) throw new Refused(TIMEOUT_PROBLEM);
+    await this.db.putSetting('session-timeout-minutes', String(minutes));
+    return minutes;
+  }
 
   /** What every project's sessions get unless the project says otherwise. Set once, in Settings. */
   defaultSetup(): Promise<ProjectSetup> {

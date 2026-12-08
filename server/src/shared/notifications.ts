@@ -14,7 +14,7 @@ import { UPDATED_REVIEW } from './review-reply.ts';
 import { isOn } from './autopilot.ts';
 import { PLATFORM_NAME, type Platform } from './platform.ts';
 import type { ReviewRequestsView } from './review-requests.ts';
-import { statusOf, type StatusKey } from './status.ts';
+import { TIMEOUT_NOTE, statusOf, type StatusKey } from './status.ts';
 import { ticketsOn, type TicketsView } from './tickets.ts';
 import type { ValueRequestView } from './setup-values.ts';
 import { joinRequestTitle, type ConnectJoinRequest } from './connect.ts';
@@ -150,7 +150,8 @@ export function notifyEvents(before: readonly Notified[] | null, after: readonly
       }
       continue;
     }
-    const kind = kindOf(statusOf(old), statusOf(session));
+    const timedOut = (session.stopped || session.state === 'interrupted') && session.note.startsWith(TIMEOUT_NOTE);
+    const kind = timedOut && !old.note.startsWith(TIMEOUT_NOTE) ? 'failed' : kindOf(statusOf(old), statusOf(session));
     if (!kind || !prefs.events[kind]) continue;
     if (kind === 'done' && delegated.has(session.id)) continue;
     if (looking.focused && looking.openSessionId === session.id) continue;

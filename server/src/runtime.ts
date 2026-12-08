@@ -1204,6 +1204,21 @@ export class SessionRuntime implements McpSessions {
     return stopTurn(this.host, sessionId);
   }
 
+  /** Live turns have their own event-driven watchdog. Only reconcile a stale running row here. */
+  async checkWorkerTurn(observed: Session): Promise<{ active: boolean }> {
+    if (this.isRunning(observed.id)) return { active: true };
+    if (observed.state !== 'running') return { active: false };
+    const detail = await this.workspace.storedDetail(observed.id);
+    const minutes = detail?.settings?.dispatchedTimeoutMinutes ?? await this.workspace.sessionTimeoutMinutes();
+    const current = await this.sessionOrThrow(observed.id);
+    if (this.isRunning(current.id)) return { active: true };
+    if (current.state === 'running' && current.updatedAt === observed.updatedAt && Date.now() - current.updatedAt >= minutes * 60_000) {
+      this.notice(current.id, 'The worker found no active agent for this timed-out turn.', 'warning');
+      await stopTurn(this.host, current.id);
+    }
+    return { active: false };
+  }
+
   /** Nothing the agent's process ran is running any more: the background strip empties and the Commands pane marks them stopped. */
   private endRunning(sessionId: string): void {
     this.background.clear(sessionId);
@@ -1546,8 +1561,7 @@ export class SessionRuntime implements McpSessions {
     this.keepAwake.stop();
     this.knowledge.stop();
     for (const rec of this.records.values()) {
-      this.upkeep.cancelRefresh(rec);
-      this.upkeep.cancelNote(rec);
+      this.upkeep.cancelTimers(rec);
     }
     await Promise.all([...this.records.values()].map((r) => r.handle?.stop().catch(() => undefined)));
     // Agents that keep a process per session (Codex) end it.

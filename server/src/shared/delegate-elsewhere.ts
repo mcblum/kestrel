@@ -7,6 +7,7 @@
 // Everything decided here is pure: which computer a name means, what the caller's worktree needs before the start,
 // the records both computers keep, the lines the agents read and every refusal's words. The carriers
 // (server/src/delegate-elsewhere/) only read facts from git and the account and carry the step out.
+import { minuteLabel, DEFAULT_TIMEOUT_MINUTES, validTimeoutMinutes } from './session-timeout.ts';
 import { readReportBody, type ReportBody } from './delegation-report.ts';
 import { DESIGN_RESULTS_MAX, sanitizeDesignResult, type DesignResult } from './design-review.ts';
 import type { Link, SessionState } from '../model.ts';
@@ -189,8 +190,13 @@ export const BETWEEN_SESSIONS_FROM_PHONE = 'What one session asks of another goe
 export type ReportAs = 'parent' | 'asker' | 'waiter' | 'review';
 export const REPORT_AS: readonly ReportAs[] = ['parent', 'asker', 'waiter', 'review'];
 
+export const lostWorkerNote = (name: string, minutes = DEFAULT_TIMEOUT_MINUTES) => `No response from ${name} for ${minuteLabel(minutes)}. Kestrel will check the turn when the worker reconnects.`;
+
 /** On the caller's computer: a child it started on another computer. */
 export interface ChildElsewhere {
+  /** The last unreachable running revision, retained across a restart for a guarded stop. */
+  timeoutMinutes?: number;
+  timedOutActivityAt?: number;
   foldId?: string;
   childId: string;
   parentId: string;
@@ -308,7 +314,7 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     const parentId = str(o.parentId, 200);
     const machine = machineOf(o.machine);
     if (!childId || !parentId || !machine) return [];
-    return [{ childId, parentId, machine, ...optional('foldId', o.foldId, 200), title: str(o.title) ?? 'Session', project: str(o.project) ?? '', startedAt: num(o.startedAt), ...optional('workstreamId', o.workstreamId, 200), ...(typeof o.lastReport === 'string' ? { lastReport: o.lastReport.slice(0, REPORT_TEXT_MAX) } : {}) }];
+    return [{ childId, parentId, machine, ...optional('foldId', o.foldId, 200), title: str(o.title) ?? 'Session', project: str(o.project) ?? '', startedAt: num(o.startedAt), ...(validTimeoutMinutes(o.timeoutMinutes) ? { timeoutMinutes: o.timeoutMinutes } : {}), ...(num(o.timedOutActivityAt) ? { timedOutActivityAt: num(o.timedOutActivityAt) } : {}), ...optional('workstreamId', o.workstreamId, 200), ...(typeof o.lastReport === 'string' ? { lastReport: o.lastReport.slice(0, REPORT_TEXT_MAX) } : {}) }];
   });
   const parents = list(r.parents).flatMap((o): ParentElsewhere[] => {
     const childId = str(o.childId, 200);

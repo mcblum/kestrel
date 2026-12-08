@@ -1,6 +1,7 @@
 // One `codex app-server` child: started with the user's own Codex (found as binary.ts finds it),
 // spoken to over stdio JSON-RPC (rpc.ts), its stderr kept as a short tail for the reason a crash
 // gives. Every child is also killed when the Kestrel server process exits, however it exits.
+import { killAgentProcess, ownProcessGroup } from '../process-group.ts';
 import { spawn } from 'node:child_process';
 import { hostPlatform } from '../../host.ts';
 import { spawnTarget } from '../find-program.ts';
@@ -20,7 +21,7 @@ export interface ExitInfo {
 export interface AppServer {
   rpc: RpcConnection;
   /** Ends the process (SIGTERM). Safe to call more than once. */
-  kill(): void;
+  kill(force?: boolean): void;
 }
 
 export interface LaunchOptions {
@@ -105,12 +106,12 @@ export const launchCodex: Launch = ({ env, handlers, onExit }) => {
 /** Starts any program that speaks the app-server protocol on stdio (the real one, or a test's fake). */
 export function launchCommand(command: string, args: string[], env: Env, handlers: RpcHandlers, onExit: (info: ExitInfo) => void): AppServer {
   const target = spawnTarget(command, hostPlatform());
-  const child = spawn(target.command, args, { stdio: ['pipe', 'pipe', 'pipe'], env: env as NodeJS.ProcessEnv, shell: target.shell, windowsHide: true });
+  const child = spawn(target.command, args, { stdio: ['pipe', 'pipe', 'pipe'], env: env as NodeJS.ProcessEnv, detached: ownProcessGroup, shell: target.shell, windowsHide: true });
   const tail = new Tail();
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', (chunk: string) => tail.push(chunk));
   const rpc = new RpcConnection(child.stdout, child.stdin, handlers);
-  const untrack = track({ kill: () => child.kill('SIGTERM') });
+  const untrack = track({ kill: () => killAgentProcess(child) });
   let ended = false;
   const end = (code: number | null, signal: string | null, extra = '') => {
     if (ended) return;
@@ -124,8 +125,8 @@ export function launchCommand(command: string, args: string[], env: Env, handler
   child.on('exit', (code, signal) => end(code, signal));
   return {
     rpc,
-    kill: () => {
-      if (!ended && child.exitCode === null) child.kill('SIGTERM');
+    kill: (force) => {
+      if (!ended) killAgentProcess(child, force);
     },
   };
 }

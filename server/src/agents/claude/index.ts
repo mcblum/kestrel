@@ -185,6 +185,12 @@ class ClaudeHandle implements AgentHandle {
    * with it (its process ends). The runtime offers this only while the agent is busy; quiet on
    * background work, the user stops each task from the strip instead.
    */
+  terminate(): void {
+    this.closed = this.stopping = true;
+    this.run?.abort.abort();
+    this.run?.query?.close();
+  }
+
   async stop(): Promise<void> {
     const run = this.run;
     if (!run) return;

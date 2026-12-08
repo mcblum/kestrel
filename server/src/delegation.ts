@@ -1320,10 +1320,10 @@ export class Delegation {
    * A turn was stopped (runtime/events.ts). Stopped by the user, nobody is told, as before; stopped by a session
    * (`stop_session`), whoever the turn was news for hears that it was stopped, by whom and why, but not the stopper.
    */
-  async onStopped(id: string): Promise<void> {
+  async onStopped(id: string, timeout?: string): Promise<void> {
     // A review it was a step of (its reviewer, or its author answering) ends there: nobody is left to carry it on.
     await this.reviewCutShort(id, 'stopped');
-    const by = this.stoppedBy.get(id);
+    const by = this.stoppedBy.get(id) ?? (timeout ? { sessionId: id, title: 'Kestrel', reason: timeout } : null);
     if (!by) return;
     this.stoppedBy.delete(id);
     const state0 = await this.ws.state();

@@ -644,6 +644,8 @@ export interface TrailEntry {
 
 /** What a running session can be changed to from the next message on. */
 export interface SessionSettings {
+  /** Inactivity limit selected by the computer that dispatched this session. */
+  dispatchedTimeoutMinutes?: number;
   /** Empty means the agent's default. */
   model: string;
   permission: PermissionLevel;

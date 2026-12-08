@@ -167,6 +167,14 @@ describe('access rules', () => {
 describe('api', () => {
   const post = (path: string, body: unknown, method = 'POST') => fetch(`${base}${path}`, { method, headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
+  test('saves the workflow inactivity timeout and rejects invalid edits', async () => {
+    const read = async () => (await fetch(`${base}/api/session-timeout`, { headers: auth })).json();
+    expect(await read()).toEqual({ minutes: 30 });
+    expect((await post('/api/session-timeout', { minutes: 65 }, 'PUT')).status).toBe(200);
+    expect((await post('/api/session-timeout', { minutes: 0 }, 'PUT')).status).toBe(400);
+    expect(await read()).toEqual({ minutes: 65 });
+  });
+
   test('the delegation limits are read and set by the user only, with a reason for a value out of range', async () => {
     const view = await fetch(`${base}/api/delegation-limits`, { headers: auth });
     expect(await view.json()).toEqual({ limits: { maxChildrenPerDelegate: 5, maxDepth: 2, maxLiveSessionsPerTree: 10, maxDesignPasses: 2 }, defaults: { maxChildrenPerDelegate: 5, maxDepth: 2, maxLiveSessionsPerTree: 10, maxDesignPasses: 2 } });

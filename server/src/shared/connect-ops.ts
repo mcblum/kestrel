@@ -1,3 +1,4 @@
+import { validTimeoutMinutes, TIMEOUT_PROBLEM } from './session-timeout.ts';
 // Kestrel Connect: the closed list of what a paired phone may ask of this computer, and the envelope
 // every frame between two devices travels in (docs/designs/kestrel-connect.md, sections 4 and 6).
 // One definition: the dispatcher (connect/dispatcher.ts) carries out only what is named here, and a
@@ -166,7 +167,7 @@ export interface ConnectOpArgs {
    * each line with a key shape left out before it left; with it, `draftId` and `attachments` are their pictures, in
    * order). A phone's start never carries them (`DELEGATE_FROM_PHONE`).
    */
-  'session.start': { projectId?: string; folderId?: string; presetId?: string; agent?: Agent; model?: string; mode?: 'ask' | 'auto'; text: string; draftId?: string; attachments?: string[]; startId?: string; base?: string; link?: ElsewhereLink; from?: ElsewhereFrom; role?: Role; title?: string; userSaid?: WireUserSaid };
+  'session.start': { timeoutMinutes?: number; projectId?: string; folderId?: string; presetId?: string; agent?: Agent; model?: string; mode?: 'ask' | 'auto'; text: string; draftId?: string; attachments?: string[]; startId?: string; base?: string; link?: ElsewhereLink; from?: ElsewhereFrom; role?: Role; title?: string; userSaid?: WireUserSaid };
   /** What `session.start` may pick from here: this computer's switch, its agents and presets, and what its New session box starts with. */
   'session.startChoices': Record<string, never>;
   'media.read': { sessionId: string; name: string };
@@ -215,6 +216,7 @@ export interface ConnectOpArgs {
   // 2026-11-27: "the view should (where possible) be exactly the same as with a local session"; account-sessions.md,
   // "A session on another computer drawn as one here"). Each calls the route's own function there (session-routes.ts).
   /** What a window watching the session starts from, less its conversation and agent output: files, settings, queue, commands. */
+  'session.checkTurn': { sessionId: string; stopActivityAt?: number };
   'session.snapshot': { sessionId: string };
   /** A Details source: git status, a row's change counts, the repository link, usage, or the pull requests (`refresh`: ask the host now). */
   'session.details': { sessionId: string; section: SessionSection; refresh?: boolean };
@@ -479,6 +481,10 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     fields: ['sessionId', 'last', 'before', 'limit'],
     check: (a) => all({ sessionId: id(a, 'sessionId'), page: checkPage(a) }),
   },
+  'session.checkTurn': {
+    mapsTo: 'worker liveness and reconciliation of abandoned turns', who: 'desk', fields: ['sessionId', 'stopActivityAt'],
+    check: a => all({ sessionId: id(a, 'sessionId'), stopActivityAt: optional(a, 'stopActivityAt', (v, k) => Number.isSafeInteger(v[k]) && Number(v[k]) > 0 ? { ok: true, value: v[k] as number } : fail('stopActivityAt must be a timestamp.')) }),
+  },
   'session.watch': { mapsTo: 'the watch message and live patches', fields: ['sessionId'], check: (a) => all({ sessionId: id(a, 'sessionId') }) },
   'session.unwatch': { mapsTo: 'the unwatch message', fields: ['sessionId'], check: (a) => all({ sessionId: id(a, 'sessionId') }) },
   'session.attach': {
@@ -547,7 +553,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     mapsTo: 'POST /api/sessions (A8: this computer\'s switch, never Bypass)',
     // `userSaid`: the user's own words a session started by another session is given (shared/user-said.ts, issue 145);
     // with it, the draft's pictures are theirs, in order, not the first message's.
-    fields: ['projectId', 'folderId', 'presetId', 'agent', 'model', 'mode', 'text', 'draftId', 'attachments', 'startId', 'base', 'link', 'from', 'role', 'title', 'userSaid'],
+    fields: ['projectId', 'folderId', 'presetId', 'agent', 'model', 'mode', 'text', 'draftId', 'attachments', 'startId', 'base', 'link', 'from', 'role', 'title', 'userSaid', 'timeoutMinutes'],
     check: (a) => {
       if (a.mode === 'bypass') return fail(BYPASS_FROM_ELSEWHERE);
       if (a.presetId !== undefined && (a.agent !== undefined || a.model !== undefined)) return fail('Give a preset or an agent, not both.');
@@ -571,6 +577,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
         agent: optional(a, 'agent', oneOf(SELECTABLE_AGENTS)),
         model: optional(a, 'model', modelId),
         mode: optional(a, 'mode', oneOf(['ask', 'auto'] as const)),
+        timeoutMinutes: optional(a, 'timeoutMinutes', (v, k) => validTimeoutMinutes(v[k]) ? { ok: true, value: Number(v[k]) } : fail(TIMEOUT_PROBLEM)),
         startId: optional(a, 'startId', givenSessionId),
         base: optional(a, 'base', branchName),
         text: text(MESSAGE_MAX, f.ok && f.value.attachments !== undefined)(a, 'text'),

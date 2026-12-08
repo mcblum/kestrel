@@ -59,6 +59,7 @@ export class OpencodeHandle implements AgentHandle {
   private sessionId: string | null;
   private server: { process: OpencodeServer; client: OpencodeClient; events: AbortController; instruction: InstructionFile } | null = null;
   private starting: Promise<OpencodeClient> | null = null;
+  private child: OpencodeServer | null = null;
   private running = false;
   private stopping = false;
   private closed = false;
@@ -142,6 +143,12 @@ export class OpencodeHandle implements AgentHandle {
       return settle(answer);
     }
     this.desk.answer(requestId, answer);
+  }
+
+  terminate(): void {
+    this.closed = this.stopping = true;
+    this.child?.kill(true);
+    this.waiter?.reject(new TurnAbandoned());
   }
 
   async stop(): Promise<void> {
@@ -301,6 +308,11 @@ export class OpencodeHandle implements AgentHandle {
     let process: OpencodeServer | null = null;
     try {
       process = await this.deps.launch({ env: { ...this.deps.env, ...this.opts.env, ...isolationEnv(this.opts.setup) }, config, pure: this.opts.setup?.loadSettings === false, onExit: (info) => this.onExit(process, info) });
+      this.child = process;
+      if (this.closed) {
+        process.kill(true);
+        throw new TurnAbandoned();
+      }
       const client = clientFor(process, this.opts.directory);
       const events = new AbortController();
       await this.listen(client, events.signal);

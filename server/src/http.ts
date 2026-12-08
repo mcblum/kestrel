@@ -54,6 +54,7 @@ import type { ProbeResult } from './mcp-servers/probe.ts';
 import { projectScriptsRoute } from './project-scripts/api.ts';
 import { commandsKeptRoute } from './commands-kept/api.ts';
 import { delegationLimitsRoute } from './limits-api.ts';
+import { validTimeoutMinutes, TIMEOUT_PROBLEM } from './shared/session-timeout.ts';
 import { reviewRoundsRoute } from './review-rounds.ts';
 import { ADMITTED_WAIT_MS, restartWhenIdle } from './shared/quit-check.ts';
 import { nodeSettingRefusal, UPDATE_SETTING } from './shared/node-settings.ts';
@@ -352,6 +353,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     if (!machine || !deps) return { status: 409, body: { error: 'That computer is not one of your account’s, or Kestrel Connect is not connected. Start the session here, or try again when it is.' } };
     return remoteStartRoute(body, machine, {
       ...deps,
+      timeoutMinutes: await workspace.sessionTimeoutMinutes(),
       projects: (await workspace.view()).projects,
       reposOf: (project) => workspace.repos.ofProject(project),
       started: (m, head) => workspace.account.started(m, head),
@@ -646,6 +648,14 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // Settings → Workflow: the delegation limits (limits-api.ts).
     const limits = await delegationLimitsRoute(parts, method, () => readJson(req), workspace.limits);
     if (limits) return send(req, res, limits.status, limits.body);
+    if (parts.length === 2 && parts[1] === 'session-timeout') {
+      if (method === 'GET') return send(req, res, 200, { minutes: await workspace.sessionTimeoutMinutes() });
+      if (method === 'PUT') {
+        const { minutes } = await readJson(req);
+        if (!validTimeoutMinutes(minutes)) return send(req, res, 400, { error: TIMEOUT_PROBLEM });
+        return send(req, res, 200, { minutes: await workspace.setSessionTimeoutMinutes(minutes) });
+      }
+    }
     // Settings → Workflow: how many rounds a review of a session's own work runs (review-rounds.ts).
     const reviewRounds = await reviewRoundsRoute(parts, method, () => readJson(req), workspace.reviewRounds);
     if (reviewRounds) return send(req, res, reviewRounds.status, reviewRounds.body);

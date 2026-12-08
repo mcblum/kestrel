@@ -3,6 +3,7 @@ import { isWanted } from '../shared/autopilot.ts';
 // next turn, a settings change between turns, an answered card, and Stop. A turn's end, the agent's
 // side, is in `events.ts`. The order of side effects when a turn starts is what delegation and the
 // queue tests rely on. Moved out of runtime.ts as it was (0.0.18).
+import { agentListener, stopWithGrace, watchTurn } from './turn-watch.ts';
 import { awaitsContinuing, chatWentOnRefusal, isClaudeChat, sessionSource } from '../shared/imported-sessions.ts';
 import { randomUUID } from 'node:crypto';
 import type { InputAnswer } from '../agents/types.ts';
@@ -262,6 +263,7 @@ async function sendTurn(host: TurnHost, session: Session, rec: Live, parts: Outg
 
 async function sendAdmitted(host: TurnHost, session: Session, rec: Live, parts: OutgoingPart[], change: Partial<SessionSettings>, notice: boolean | 'inbox', byUser: boolean, reviewTarget: Live['reviewTarget'], autopilotRun?: string): Promise<void> {
   const sessionId = session.id;
+  rec.timeoutMinutes = rec.settings.dispatchedTimeoutMinutes ?? await host.workspace.sessionTimeoutMinutes();
   rec.reviewTarget = reviewTarget;
   rec.autopilotTurn = undefined;
   rec.turnByUser = !notice && byUser;
@@ -307,12 +309,14 @@ async function sendAdmitted(host: TurnHost, session: Session, rec: Live, parts: 
   const prompt = [recorded, news, text].filter(Boolean).join('\n\n');
   const attachments = host.attachments.forAgent(sessionId, parts.flatMap((p) => p.attachments ?? []));
   rec.autopilotTurn = !recorded && !news ? autopilotRun : undefined;
+  watchTurn(host, sessionId, rec);
   if (sidebarOptions && adapter) {
+    const emit = agentListener(host, sessionId, rec);
     host.agents.set(sessionId, session.agent);
     rec.handle = adapter.start(sidebarOptions, prompt, (event) => {
       // Keep the context available for retry until the adapter has a conversation to resume.
       if (event.type === 'started' && !rec.agentSessionId) rec.inbox.splice(0, pendingNews.length);
-      host.onEvent(sessionId, rec, event);
+      emit(event);
     }, attachments);
   } else {
     rec.handle!.send(prompt, attachments);
@@ -343,6 +347,7 @@ async function compactAdmitted(host: TurnHost, sessionId: string): Promise<void>
   if (rec.pendingInput.size > 0) throw new Refused('This session is waiting on your answer to a card. Answer it first, then compact.');
   if (isWorking(rec)) throw new Refused('The agent is working. Compact once this turn ends, or stop it first.');
   if (!rec.agentSessionId) throw new Refused('This conversation has not started yet, so there is nothing to compact.');
+  rec.timeoutMinutes = rec.settings.dispatchedTimeoutMinutes ?? await host.workspace.sessionTimeoutMinutes();
   // Settings Kestrel changed while the last turn ran take effect now, as for any turn.
   if (rec.rebuild) rebuild(host, session, rec);
   if (!rec.handle) rec.handle = await reattach(host, session, rec);
@@ -354,6 +359,7 @@ async function compactAdmitted(host: TurnHost, sessionId: string): Promise<void>
   rec.endedForUser = false;
   host.delegation.onSessionRunning(sessionId);
   host.apply(sessionId, rec, { type: 'notice', id: `notice-${randomUUID()}`, text: COMPACTING, level: 'info', startsTurn: true });
+  watchTurn(host, sessionId, rec);
   handle.compact();
 }
 
@@ -490,6 +496,7 @@ export async function answerCard(host: TurnHost, sessionId: string, requestId: s
   host.apply(sessionId, rec, { type: 'resolved', requestId, label });
   if (rec.pendingInput.size > 0) return;
   await host.workspace.setState(sessionId, 'running', 'Working…', ACTIVITY);
+  if (rec.handle?.busy()) watchTurn(host, sessionId, rec);
   // What the user wrote while the card waited goes into the turn now.
   await deliverHeld(host.midTurn, sessionId, rec);
 }
@@ -540,6 +547,7 @@ export async function stopTurn(host: TurnHost, sessionId: string): Promise<void>
     rec.kestrelRequests.delete(requestId);
     resolve(null);
   }
-  await rec.handle.stop();
-  host.endRunning(sessionId);
+  const stoppedHandle = rec.handle;
+  await stopWithGrace(host, sessionId, rec);
+  if (rec.handle === stoppedHandle && !stoppedHandle.busy()) host.endRunning(sessionId);
 }

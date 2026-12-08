@@ -24,6 +24,14 @@ describe('what the user is told about', () => {
     ]);
   });
 
+  it('announces a timed-out delegate once, including one whose worker is unreachable', () => {
+    const running = session('a', 'running');
+    for (const after of [session('a', 'done', 'Timed out · No agent activity.', { stopped: true }), session('a', 'interrupted', 'Timed out · Worker unreachable.')]) {
+      expect(told([running], [after], { links: [{ childId: 'a', kind: 'delegate' }] })).toEqual([['failed', 'a', after.note]]);
+      expect(told([after], [{ ...after }])).toEqual([]);
+    }
+  });
+
   it('announces the updated verdict once and opens its review session', () => {
     const review = { key: 'github.com/acme/app/7', host: 'github' as const, number: 7, sha: '123', url: 'u' };
     const before = session('a', 'running', 'Working…', { review });

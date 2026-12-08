@@ -5,18 +5,25 @@
 import type { SessionRuntime } from '../runtime.ts';
 import type { Workspace } from '../workspace.ts';
 import type { ConnectLink } from '../shared/connect.ts';
+import { watchDelegates } from './turn-watch.ts';
 import { connectPort } from './port.ts';
 import { Runner } from '../background/runner.ts';
 
-type Connect = Parameters<typeof connectPort>[0] & { onChange(listener: (view: { link: ConnectLink }) => void): () => void };
+type Connect = Omit<Parameters<typeof connectPort>[0], 'view'> & { view(): { link: ConnectLink; computerName: string }; onChange(listener: (view: { link: ConnectLink }) => void): () => void };
 
 /** Wires it; the function returned unwires it. */
-export function wireElsewhere(runtime: Pick<SessionRuntime, 'useElsewhere' | 'elsewhereReports'>, workspace: Pick<Workspace, 'account' | 'background'>, connect: Connect): () => void {
-  runtime.useElsewhere(connectPort(connect));
+export function wireElsewhere(runtime: Pick<SessionRuntime, 'useElsewhere' | 'elsewhereReports' | 'notice' | 'snapshot'>, workspace: Pick<Workspace, 'account' | 'sessionTimeoutMinutes' | 'background' | 'elsewhere' | 'updateElsewhere'>, connect: Connect): () => void {
+  const port = connectPort(connect);
+  runtime.useElsewhere(port);
   const flush = () => void runtime.elsewhereReports.flush().catch((error: unknown) => console.error('[kestrel] could not send held reports', error));
-  let connected = false;
+  let connected = connect.view().link.state === 'connected';
+  const watch = watchDelegates(workspace, port, async (id, text, level) => {
+    await runtime.snapshot(id);
+    runtime.notice(id, text, level);
+  }, () => connected);
   const offLink = connect.onChange((view) => {
     const now = view.link.state === 'connected';
+    if (now !== connected) watch.reset();
     if (now && !connected) flush();
     connected = now;
   });
@@ -35,6 +42,7 @@ export function wireElsewhere(runtime: Pick<SessionRuntime, 'useElsewhere' | 'el
   const offHeads = workspace.account.onHeads((heads) => void wake.run(new Set(heads.map((h) => h.runsOn))));
   flush();
   return () => {
+    watch.close();
     offLink();
     offHeads();
     void wake.close();

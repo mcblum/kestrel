@@ -1,6 +1,7 @@
 // The slow, throttled work around a live session: storing its conversation, recomputing its
 // changed files from git, and writing what it is doing onto its row. Each is a timer per
 // session, so a burst of agent activity becomes one write.
+import { clearTurnWatch } from './turn-watch.ts';
 import type { StoredCommands } from '../shared/commands.ts';
 import { nextLandedIn } from '../filing.ts';
 import { currentWorkingTree } from '../working-tree.ts';
@@ -165,6 +166,7 @@ export class Upkeep {
 
   /** Stop every timer for a session that is ending or being removed. */
   cancelTimers(rec: Live): void {
+    clearTurnWatch(rec);
     this.cancelRefresh(rec);
     this.cancelNote(rec);
     if (rec.persistTimer) clearTimeout(rec.persistTimer);

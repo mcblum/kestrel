@@ -35,6 +35,7 @@ export interface StartComputers {
 }
 
 export interface RemoteStartDeps extends RemoteActionDeps {
+  timeoutMinutes?: number;
   /** The projects as the window lists them (`Workspace.view()`), to find the project's id on that computer. */
   projects: readonly Project[];
   /** A project of this computer's repository keys (repo-keys.ts), for the provisional head. */
@@ -69,6 +70,11 @@ export async function askStart(machine: Machine, args: Body, deps: Pick<RemoteSt
   for (let tries = 1; ; tries++) {
     const answer = await deps.ask(machine.id, 'session.start', args, { timeoutMs: deps.startTimeoutMs ?? START_TIMEOUT_MS });
     if (answer.ok) return answer;
+    // Older receivers reject unknown fields before creating a session.
+    if (args.timeoutMinutes !== undefined && answer.reached && answer.reason === 'session.start takes no timeoutMinutes.') {
+      const { timeoutMinutes: _unsupported, ...older } = args;
+      return askStart(machine, older, deps);
+    }
     if (!answer.late) return { ok: false, answer: failedRemoteAction(answer, machine.name) };
     if (tries >= START_TRIES) return { ok: false, answer: { status: 504, body: { error: startMayHaveHappened(machine.name) } } };
   }
@@ -197,6 +203,7 @@ async function startThere(machine: Machine, body: Body, text: string, theirs: st
     ...(body.agent !== undefined ? { agent: body.agent } : {}),
     ...(body.agent !== undefined && typeof body.model === 'string' ? { model: body.model } : {}),
     mode: body.permission,
+    ...(deps.timeoutMinutes !== undefined ? { timeoutMinutes: deps.timeoutMinutes } : {}),
     ...(pictures.attached ?? {}),
     startId,
   };

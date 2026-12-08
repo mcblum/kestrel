@@ -3,6 +3,8 @@
 // news for whoever waits) is chained after the session's earlier side effects. A turn's end is here
 // too (`turnEnded`): its order is what delegation and the queue rely on. Moved out of runtime.ts as
 // it was (0.0.18).
+import { clearTurnWatch, watchTurn } from './turn-watch.ts';
+import { TIMEOUT_NOTE } from '../shared/status.ts';
 import { lastingTrouble } from './agent-trouble.ts';
 import type { AgentEvent } from '../agents/types.ts';
 import { AGENT_LABEL, type Agent } from '../model.ts';
@@ -21,7 +23,7 @@ import { changedFiles, noteFromText, trackSubagent, type Live } from './record.t
 /** The events `onAgentEvent` deals with before the turn's own (`applyTurnEvent`). */
 type TurnEvent = Exclude<AgentEvent, { type: 'context' | 'limits' | 'picked-up' | 'unread' | 'outside-allowed' | 'slash-commands' | 'tool-output' | 'background-ended' | 'background-tasks' | 'image' | 'mode' | 'subagent-output' }>;
 
-export type EventHost = Pick<RuntimeHost, 'workspace' | 'agents' | 'upkeep' | 'background' | 'commands' | 'delegation' | 'display' | 'midTurn' | 'emitLive' | 'apply' | 'queue' | 'setQueue' | 'flushQueue' | 'turnComplete' | 'turnOver' | 'agentTurns' | 'planUsage'>;
+export type EventHost = Pick<RuntimeHost, 'onEvent' | 'endRunning' | 'notice' | 'workspace' | 'agents' | 'upkeep' | 'background' | 'commands' | 'delegation' | 'display' | 'midTurn' | 'emitLive' | 'apply' | 'queue' | 'setQueue' | 'flushQueue' | 'turnComplete' | 'turnOver' | 'agentTurns' | 'planUsage'>;
 
 /** How full the context window is, as last measured: kept on the record and sent to watchers. */
 export function noteContext(host: Pick<RuntimeHost, 'emitLive'>, id: string, rec: Live, usage: ContextUsage): void {
@@ -35,7 +37,11 @@ function agentOf(host: Pick<RuntimeHost, 'agents'>, sessionId: string): Agent {
 
 /** What the agent reported, applied: live at once, and the slower work chained (`sideEffects`). */
 export function onAgentEvent(host: EventHost, id: string, rec: Live, event: AgentEvent): void {
+  if (event.type === 'done' || event.type === 'failed' || event.type === 'needs-input' || (event.type === 'phase' && event.phase === 'background')) clearTurnWatch(rec);
+  else if (event.type === 'phase' && event.phase === 'working') watchTurn(host, id, rec);
+  else if (event.type !== 'limits' && event.type !== 'slash-commands') rec.turnWatch?.refresh();
   if (event.type === 'started') {
+    rec.unstarted = null;
     rec.agentSessionId = event.agentSessionId;
     rec.kestrelTools = event.kestrelTools;
     rec.kestrelMissing = event.missing ?? [];
@@ -116,7 +122,7 @@ async function sideEffects(host: EventHost, id: string, rec: Live, event: AgentE
       return host.delegation.onChildState(id, 'attention', event.request.title);
     case 'done':
       rec.usage = addTurnCost(rec.usage, event.costUsd, event.tokens);
-      if (!quiet) return turnEnded(host, id, rec, event.reason);
+      if (!quiet) return turnEnded(host, id, rec, event.reason, event.timeout);
       await host.upkeep.refreshFiles(id, rec);
       return host.upkeep.flush(id, rec);
     case 'phase':
@@ -170,7 +176,7 @@ async function turnFailed(host: EventHost, id: string, rec: Live, event: Extract
  * A turn ended for the user: the session is done (or stopped), its files are refreshed, whoever
  * waited on it hears, and what was queued meanwhile goes as the next turn.
  */
-async function turnEnded(host: EventHost, id: string, rec: Live, reason: 'complete' | 'stopped'): Promise<void> {
+async function turnEnded(host: EventHost, id: string, rec: Live, reason: 'complete' | 'stopped', timeout?: string): Promise<void> {
   host.upkeep.cancelRefresh(rec);
   host.upkeep.cancelNote(rec);
   keepOwnCards(rec);
@@ -186,7 +192,7 @@ async function turnEnded(host: EventHost, id: string, rec: Live, reason: 'comple
       ...mark, watch: { ...mark.watch!, cursor: target.cursor },
     }));
   }
-  const note = target && end === 'complete'
+  const note = timeout ? TIMEOUT_NOTE + timeout : target && end === 'complete'
     ? target.verdict ? UPDATED_REVIEW + VERDICT_LABEL[target.verdict] : 'Review Autopilot finished without a recommendation.'
     : await host.delegation.doneNote(id, end === 'stopped');
   await host.workspace.setState(id, 'done', note, { ...ACTIVITY, completed: end === 'complete', stopped: end === 'stopped' });
@@ -194,7 +200,7 @@ async function turnEnded(host: EventHost, id: string, rec: Live, reason: 'comple
   releaseWaiters(rec);
   if (reason !== 'stopped') await host.delegation.onChildState(id, 'done', '');
   // Stopped by another session (`stop_session`): whoever the turn was news for hears it was stopped, and why.
-  else await host.delegation.onStopped(id);
+  else await host.delegation.onStopped(id, timeout);
   if (end === 'complete') host.turnComplete(id);
   host.turnOver(id);
   await awaitOwnCards(host, id, rec);

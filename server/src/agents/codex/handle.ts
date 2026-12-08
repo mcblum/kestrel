@@ -91,6 +91,7 @@ export class CodexHandle implements AgentHandle {
   private model = '';
   private server: AppServer | null = null;
   private starting: Promise<AppServer> | null = null;
+  private child: AppServer | null = null;
   private running = false;
   private stopping = false;
   private closed = false;
@@ -192,6 +193,12 @@ export class CodexHandle implements AgentHandle {
     const reply = card.reply(answer);
     if (card.rpcId !== null) this.server?.rpc.respond(card.rpcId, reply.result);
     if (reply.steer) void this.tell(reply.steer);
+  }
+
+  terminate(): void {
+    this.closed = this.stopping = true;
+    this.child?.kill(true);
+    this.waiter?.reject(new TurnAbandoned());
   }
 
   async stop(): Promise<void> {
@@ -434,6 +441,7 @@ export class CodexHandle implements AgentHandle {
       },
       onExit: (info) => this.onExit(server, info),
     });
+    this.child = server;
     try {
       await initialize(server.rpc, this.deps.version);
       await requireSignIn(server.rpc);

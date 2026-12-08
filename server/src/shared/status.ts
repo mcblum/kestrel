@@ -16,6 +16,8 @@ import type { SessionState, SessionView } from '../model.ts';
 import { hasTag } from './tags.ts';
 import { sessionDot, type RowDot, type Seen } from './unread.ts';
 
+export const TIMEOUT_NOTE = 'Timed out · ';
+
 export type StatusKey = 'needs-you' | 'working' | 'review' | 'done' | 'stopped' | 'interrupted' | 'failed';
 
 export const STATUS_LABEL: Record<StatusKey, string> = {

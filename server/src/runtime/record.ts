@@ -63,6 +63,9 @@ export interface Live {
   subagentsStale: boolean;
   /** The latest meaningful thing the agent did, shown on its row while it works. Written at most once a second. */
   latestNote: string;
+  agentGeneration: number;
+  timeoutMinutes?: number;
+  turnWatch?: NodeJS.Timeout;
   noteTimer: NodeJS.Timeout | null;
   /** Waiting for the current turn to end (draft-a-summary). Resolved on done or failed. */
   turnWaiters: (() => void)[];
@@ -161,6 +164,7 @@ export function newRecord(stored: Partial<Live> | null, base: string | null): Li
     subagentsAfter: null,
     subagentsStale: false,
     latestNote: '',
+    agentGeneration: 0,
     noteTimer: null,
     turnWaiters: [],
     refreshing: false,

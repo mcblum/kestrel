@@ -28,6 +28,7 @@ async function withAwayProject() {
 describe.each(SELECTABLE_AGENTS)('a %s session started on another computer from this one', (agent) => {
   it('starts there in the chosen project and mode with the first message and its picture, and is listed here at once', async () => {
     const { a, w, project } = await withAwayProject();
+    await a.laptop.workspace.setSessionTimeoutMinutes(75);
     const photo = await w.upload('draft-new', 'screen.png', 'image/png', PNG);
     const sent = await w.post('/api/sessions', { machine: a.mini.id(), agent, projectId: project.id, prompt: 'fix the build', permission: 'auto', draftId: 'draft-new', attachments: [photo.id] });
     expect(sent.status).toBe(201);
@@ -37,6 +38,7 @@ describe.each(SELECTABLE_AGENTS)('a %s session started on another computer from 
     await a.mini.settle();
     const there = (await a.mini.workspace.state()).sessions.find((s) => s.id === id)!;
     expect(there).toMatchObject({ agent, startedIn: project.elsewhere!.machines[0]!.projectId });
+    expect((await a.mini.workspace.storedDetail(id))?.settings?.dispatchedTimeoutMinutes).toBe(75);
     const turn = a.mini.fake.turns.at(-1)!;
     expect(turn.options.permission).toBe('auto');
     expect(turn.text).toBe('fix the build');

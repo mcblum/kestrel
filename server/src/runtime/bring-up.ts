@@ -3,6 +3,7 @@
 // (`loadRecord`, then `reattach`). The order of what happens is what the tests and the UI rely on:
 // the row and the first message first, then the working folder, then the agent. Moved out of
 // runtime.ts as it was (0.0.18).
+import { agentListener, watchTurn } from './turn-watch.ts';
 import { sessionSource } from '../shared/imported-sessions.ts';
 import { sanitizeGuest, sanitizeReview, type Guest } from '../shared/worktree-guests.ts';
 import { sanitizeRoleRun, type RoleRun } from '../shared/who-does-what.ts';
@@ -34,6 +35,7 @@ import { newRecord, type Live } from './record.ts';
 import { Abandoned, prepareWorkdir, type CloneStart, type Launch } from './workdir.ts';
 
 export interface StartRequest {
+  dispatchedTimeoutMinutes?: number;
   /**
    * The session's id, made by the device that asked for the start (a start from another computer of the account; Matt,
    * 2026-11-28, Option A): refused when it is not in the shape ids are made in or already names a session here
@@ -132,19 +134,20 @@ async function startAdmitted(host: BringUpHost, req: StartRequest): Promise<Sess
   if (req.purpose && project) throw new Refused('A session from Set up this computer starts with no project.');
   if (req.clone && (project || req.purpose)) throw new Refused('A session whose project is cloned first starts with no project named.');
   const session = await host.workspace.addSession({ id, title, agent: req.agent, startedIn: project?.id ?? null, startedFolderId: source?.id ?? null, groupId: req.groupId ?? null, state: 'running', note: req.clone?.note ?? 'Starting…', ...(req.review ? { review: req.review } : {}), ...(req.purpose ? { purpose: req.purpose } : {}) });
-  const settings: SessionSettings = { model: req.model ?? '', permission: req.permission ?? DEFAULT_PERMISSION, ...(req.effort ? { effort: req.effort } : {}), ...(req.fast !== undefined ? { fast: req.fast } : {}) };
+  const settings: SessionSettings = { ...(req.dispatchedTimeoutMinutes ? { dispatchedTimeoutMinutes: req.dispatchedTimeoutMinutes } : {}), model: req.model ?? '', permission: req.permission ?? DEFAULT_PERMISSION, ...(req.effort ? { effort: req.effort } : {}), ...(req.fast !== undefined ? { fast: req.fast } : {}) };
   const rec = newRecord({ settings, modelChosen: req.modelChosen === true, userSaid, ...(req.roleRun ? { roleRun: req.roleRun } : {}) }, null);
   host.records.set(id, rec);
+  rec.timeoutMinutes = req.dispatchedTimeoutMinutes ?? await host.workspace.sessionTimeoutMinutes();
   for (const action of req.before ?? []) host.apply(id, rec, action);
   // A prompt the user did not type (work from another computer, a review, a ticket's) is not counted as theirs (shared/user-said.ts).
   host.apply(id, rec, { type: 'user', id: `user-${randomUUID()}`, text: prompt, attachments, ...(req.byUser ? {} : { composed: true as const }) });
   host.queue(rec, () => host.upkeep.persist(id, rec));
   const launch: Launch = { agent: req.agent, project, source, folder, prompt, ...(req.context ? { context: req.context } : {}), attachments, title, generateTitle: req.title === undefined, settings, ...(base ? { base } : {}), ...(req.start ? { start: req.start } : {}), ...(req.clone ? { clone: req.clone } : {}) };
   if (source?.isGit || req.clone) {
-    launchInBackground(host, id, rec, launch);
+    void startLaunch(host, id, rec, launch);
     return session;
   }
-  const failed = await bringUp(host, id, rec, adapter, launch);
+  const failed = await startLaunch(host, id, rec, launch);
   if (failed) {
     await host.idle(id);
     throw new Refused(`The session was created but the agent could not be started: ${failed}`);
@@ -206,7 +209,9 @@ async function bringUp(host: BringUpHost, id: string, rec: Live, adapter: AgentA
     if (signal?.aborted) throw new Abandoned();
     rec.launching = null;
     host.agents.set(id, launch.agent);
-    rec.handle = adapter.start(options, [launch.context, prompt].filter(Boolean).join('\n\n'), (event) => host.onEvent(id, rec, event), host.attachments.forAgent(id, launch.attachments));
+    rec.unstarted = { ...launch, workdir: where };
+    watchTurn(host, id, rec);
+    rec.handle = adapter.start(options, [launch.context, prompt].filter(Boolean).join('\n\n'), agentListener(host, id, rec), host.attachments.forAgent(id, launch.attachments));
     return null;
   } catch (error) {
     rec.launching = null;
@@ -214,6 +219,11 @@ async function bringUp(host: BringUpHost, id: string, rec: Live, adapter: AgentA
       // Stopped while starting: no agent, and the session ends as a stopped turn does. A worktree
       // already made stays on the row (deleting the session removes it); a reply starts the agent there.
       rec.unstarted = { ...launch, workdir: where };
+      if (signal.reason instanceof Error && signal.reason.name === 'TimeoutError') {
+        host.notice(id, signal.reason.message, 'warning');
+        host.onEvent(id, rec, { type: 'done', reason: 'stopped', timeout: signal.reason.message });
+        return signal.reason.message;
+      }
       host.onEvent(id, rec, { type: 'done', reason: 'stopped' });
       return null;
     }
@@ -261,13 +271,16 @@ async function cloned(host: BringUpHost, id: string, launch: Launch, clone: Clon
 }
 
 /** `bringUp` in the background, for a session that gets a worktree; Stop abandons it meanwhile (`stop`). */
-function launchInBackground(host: BringUpHost, id: string, rec: Live, launch: Launch): void {
+function startLaunch(host: BringUpHost, id: string, rec: Live, launch: Launch): Promise<string | null> {
   const abort = new AbortController();
   rec.launchAbort = abort;
-  rec.launching = bringUp(host, id, rec, host.adapters[launch.agent], launch, abort.signal).then(() => {
+  watchTurn(host, id, rec);
+  const started = bringUp(host, id, rec, host.adapters[launch.agent], launch, abort.signal);
+  rec.launching = started.then(() => {
     rec.launching = null;
     rec.launchAbort = null;
   });
+  return started;
 }
 
 /** A reply to a session stopped before its agent started: start it now, with its first prompt and the reply. */
@@ -278,7 +291,7 @@ export async function restartUnstarted(host: BringUpHost, session: Session, rec:
   parts.forEach((part) => host.apply(session.id, rec, { type: 'user', id: `user-${randomUUID()}`, ...part }));
   await host.workspace.setState(session.id, 'running', 'Starting…', { ...ACTIVITY, byUser: rec.turnByUser });
   host.delegation.onSessionRunning(session.id);
-  launchInBackground(host, session.id, rec, { ...launch, prompt: [launch.prompt, ...rec.recordedReports.splice(0), ...parts.map((p) => p.text)].filter(Boolean).join('\n\n'), attachments: [...(launch.attachments ?? []), ...parts.flatMap((p) => p.attachments ?? [])], title: session.title, generateTitle: false, settings: rec.settings });
+  void startLaunch(host, session.id, rec, { ...launch, prompt: [launch.prompt, ...rec.recordedReports.splice(0), ...parts.map((p) => p.text)].filter(Boolean).join('\n\n'), attachments: [...(launch.attachments ?? []), ...parts.flatMap((p) => p.attachments ?? [])], title: session.title, generateTitle: false, settings: rec.settings });
 }
 
 /**
@@ -305,13 +318,14 @@ export async function launchChild(host: BringUpHost, child: Session, project: Pr
   const userSaid = carried ? keepingImages(carried.said, host.attachments.copy(carried.from, child.id, saidImages(carried.said))) : null;
   const attachments = carried?.show ? saidImages(userSaid) : [];
   const rec = newRecord({ settings, spawned: origin === 'spawn', spawnedBy: origin === 'spawn' ? spawnedBy : null, guest: hosted?.guest ?? null, roleRun, userSaid }, null);
+  rec.timeoutMinutes = await host.workspace.sessionTimeoutMinutes();
   rec.parentCompletion = parentCompletion;
   host.records.set(child.id, rec);
   host.apply(child.id, rec, { type: 'user', id: `user-${randomUUID()}`, text: prompt, ...(attachments.length ? { attachments } : {}), byAgent: true });
   // Nobody is there to ask where it starts: the project's remembered answer, else the default branch.
   const base = project ? effectiveBase(undefined, await host.startBase.remembered(project.id), 'default') : undefined;
   // Only a title that fell back to the brief is generated: an explicit one is kept.
-  const failed = await bringUp(host, child.id, rec, host.adapters[child.agent], { agent: child.agent, project, source, folder: source?.path ?? host.scratch(), prompt, ...(attachments.length ? { attachments } : {}), title: child.title, generateTitle: child.title === titleFrom(prompt), settings, origin, base,
+  const failed = await startLaunch(host, child.id, rec, { agent: child.agent, project, source, folder: source?.path ?? host.scratch(), prompt, ...(attachments.length ? { attachments } : {}), title: child.title, generateTitle: child.title === titleFrom(prompt), settings, origin, base,
     // A guest has no worktree of its own: it works in its host's, which is already made and set up (shared/worktree-guests.ts).
     ...(hosted?.host.worktreePath ? { workdir: { directory: hosted.host.worktreePath, branch: hosted.host.branch, base: null, setupDone: true } } : {}) });
   if (failed) {
@@ -368,5 +382,5 @@ export async function reattach(host: BringUpHost, session: Session, rec: Live): 
   // A new agent process: nothing an earlier one left running is listed any more.
   host.endRunning(session.id);
   host.agents.set(session.id, session.agent);
-  return adapter.resume(rec.agentSessionId, options, (event) => host.onEvent(session.id, rec, event));
+  return adapter.resume(rec.agentSessionId, options, agentListener(host, session.id, rec));
 }

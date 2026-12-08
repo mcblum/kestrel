@@ -4,6 +4,7 @@
 // Kestrel can talk to it although it listens on a loopback port. It prints
 // "opencode server listening on http://127.0.0.1:<port>" once it is ready (opencode 1.14.25).
 // Every child is killed when the Kestrel server process exits, however it exits.
+import { killAgentProcess, ownProcessGroup } from '../process-group.ts';
 import { spawn } from 'node:child_process';
 import { hostPlatform } from '../../host.ts';
 import { spawnTarget } from '../find-program.ts';
@@ -28,7 +29,7 @@ export interface OpencodeServer {
   /** The Basic credentials every request must carry. */
   authorization: string;
   /** Ends the process (SIGTERM). Safe to call more than once. */
-  kill(): void;
+  kill(force?: boolean): void;
 }
 
 export interface LaunchOptions {
@@ -93,14 +94,15 @@ export function launchCommand(command: string, args: readonly string[], options:
   const password = randomBytes(24).toString('base64url');
   const env = childEnv(options.env, options.binaryDir ?? command, options.config, password);
   const target = spawnTarget(command, hostPlatform());
-  const child = spawn(target.command, [...args], { stdio: ['ignore', 'pipe', 'pipe'], env: env as NodeJS.ProcessEnv, shell: target.shell, windowsHide: true });
+  const child = spawn(target.command, [...args], { stdio: ['ignore', 'pipe', 'pipe'], env: env as NodeJS.ProcessEnv, detached: ownProcessGroup, shell: target.shell, windowsHide: true });
   const tail = new Tail();
-  const untrack = track(() => child.kill('SIGTERM'));
+  const kill = (force = false) => killAgentProcess(child, force);
+  const untrack = track(kill);
   return new Promise((resolve, reject) => {
     let ready = false;
     let seen = '';
     const timer = setTimeout(() => {
-      child.kill('SIGTERM');
+      kill(true);
       reject(new Error(`OpenCode did not start within ${READY_TIMEOUT_MS / 1000} seconds.${tail.toString() ? `\n\nIts last output:\n${tail.toString()}` : ''}`));
     }, READY_TIMEOUT_MS);
     timer.unref();
@@ -115,7 +117,7 @@ export function launchCommand(command: string, args: readonly string[], options:
       ready = true;
       clearTimeout(timer);
       const authorization = `Basic ${Buffer.from(`${SERVER_USER}:${password}`).toString('base64')}`;
-      resolve({ url: match[1]!, authorization, kill: () => child.exitCode === null && child.kill('SIGTERM') });
+      resolve({ url: match[1]!, authorization, kill });
     });
     child.stderr.on('data', (chunk: string) => tail.push(chunk));
     const end = (code: number | null, signal: string | null, extra = '') => {

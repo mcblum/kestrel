@@ -16,7 +16,7 @@ const startId = '6f1c2a5e-7d43-4b8e-9a10-3c2d1e0f9a8b';
 
 function attempt(answer: (op: ConnectOp, args: Record<string, unknown>) => RemoteAnswer, bytes: Buffer | null = Buffer.from('png')) {
   const asked: { op: ConnectOp; args: Record<string, unknown> }[] = [];
-  const s: StartThere = { machine: mini, project: { id: 'p', name: 'Shop' } as Project, projectThere: 'p-there', repos: [], startId, title: 'Look', text: 'Draw it.', agent: 'codex', role: 'design', mode: 'auto', from: null, said: { said, here: 'MacBook Pro', bytes: () => bytes } };
+  const s: StartThere = { timeoutMinutes: 72, machine: mini, project: { id: 'p', name: 'Shop' } as Project, projectThere: 'p-there', repos: [], startId, title: 'Look', text: 'Draw it.', agent: 'codex', role: 'design', mode: 'auto', from: null, said: { said, here: 'MacBook Pro', bytes: () => bytes } };
   const deps = {
     port: { here: () => null, computers: () => [mini], keptOff: () => [], ask: async (_m: string, op: ConnectOp, args: Record<string, unknown>) => (asked.push({ op, args }), answer(op, args)) },
     started: async () => {},
@@ -33,6 +33,7 @@ describe('the user\'s words, started on another computer', () => {
     expect(await run()).toBeNull();
     expect(asked.map((a) => a.op)).toEqual(['session.attach', 'session.start']);
     const start = asked[1]!.args;
+    expect(start.timeoutMinutes).toBe(72);
     expect(start.userSaid).toEqual({ left: 0, messages: [{ text: 'Make it calm.', images: 1 }] });
     expect(start.attachments).toEqual(['there-1']);
     expect(start.draftId).toBe(asked[0]!.args.draftId);

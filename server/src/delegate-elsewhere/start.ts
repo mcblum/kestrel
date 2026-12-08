@@ -15,6 +15,7 @@ import { imagesLeftOn, saidImages, toWire, withoutKeyLines, type UserSaid, type 
 import type { ElsewherePort } from './port.ts';
 
 export interface StartThere {
+  timeoutMinutes?: number;
   machine: Machine;
   /** The project as this computer lists it, and its id on that computer. */
   project: Project;
@@ -95,6 +96,7 @@ export async function startThere(s: StartThere, deps: StartThereDeps): Promise<s
   await deps.started(s.machine, head);
   const args = {
     text: s.text,
+    ...(s.timeoutMinutes !== undefined ? { timeoutMinutes: s.timeoutMinutes } : {}),
     projectId: s.projectThere,
     mode: s.mode,
     startId: s.startId,

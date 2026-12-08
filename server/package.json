@@ -111,6 +111,7 @@
     "./bearings-limits": "./src/shared/bearings-limits.ts",
     "./bearings-spend": "./src/shared/bearings-spend.ts",
     "./bearings-settings": "./src/shared/bearings-settings.ts",
+    "./session-timeout": "./src/shared/session-timeout.ts",
     "./review-rounds": "./src/shared/review-rounds.ts",
     "./commit-signing": "./src/shared/commit-signing.ts",
     "./crash-reports": "./src/shared/crash-reports.ts",

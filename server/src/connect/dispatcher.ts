@@ -297,6 +297,8 @@ export class ConnectDispatcher {
         return this.replyTo(request.args);
       case 'session.answer':
         return this.answerCard(request.args);
+      case 'session.checkTurn':
+        return this.deps.runtime.checkWorkerTurn(await this.session(request.args.sessionId));
       case 'session.stop':
         return request.args.by ? this.stopBy(device, request.args.sessionId, request.args.by, request.args.reason ?? '') : this.stop(request.args.sessionId);
       case 'session.compact':
@@ -821,7 +823,7 @@ export class ConnectDispatcher {
       // A role's own opening and, for a Design part, the user's words (shared/design-work.ts) are said here, where the child starts, as for one started here.
       const text = withRoleOpening(a.role, a.text, said);
       const prompt = a.link ? `${startLine(a.link, a.from ?? null)}\n\n${ASSIGNMENT_GUIDANCE}\n\n${text}` : text;
-      const session = await this.deps.runtime.start({ ...run, id, projectId: where.projectId, folderId: where.clone ? null : (a.folderId ?? null), prompt, byUser: false, ...(a.title ? { title: a.title } : {}), ...(start ? { start } : {}), ...(where.clone ? { clone: where.clone } : {}), ...(said ? { userSaid: { said, show: a.role === 'design' } } : {}), ...(a.role ? { roleRun: { role: a.role, brief: a.text, tried: pick.presetId ? [pick.presetId] : [] } } : {}) });
+      const session = await this.deps.runtime.start({ ...run, dispatchedTimeoutMinutes: a.timeoutMinutes, id, projectId: where.projectId, folderId: where.clone ? null : (a.folderId ?? null), prompt, byUser: false, ...(a.title ? { title: a.title } : {}), ...(start ? { start } : {}), ...(where.clone ? { clone: where.clone } : {}), ...(said ? { userSaid: { said, show: a.role === 'design' } } : {}), ...(a.role ? { roleRun: { role: a.role, brief: a.text, tried: pick.presetId ? [pick.presetId] : [] } } : {}) });
       return { sessionId: session.id, title: session.title, agent: session.agent, note: session.note };
     } catch (error) {
       for (const p of pictures) this.deps.runtime.attachments.removeFile(id, p.id);
@@ -859,7 +861,7 @@ export class ConnectDispatcher {
     return session ? { sessionId, title: session.title, agent: session.agent, note: session.note } : { sessionId };
   }
 
-  private async startOnce({ projectId, folderId, presetId, agent, model, mode, text, draftId, attachments, base }: Omit<ConnectOpArgs['session.start'], 'startId'>, id?: string): Promise<StartAnswer> {
+  private async startOnce({ timeoutMinutes, projectId, folderId, presetId, agent, model, mode, text, draftId, attachments, base }: Omit<ConnectOpArgs['session.start'], 'startId'>, id?: string): Promise<StartAnswer> {
     await this.mayStart();
     const { presets } = await this.deps.runtime.whoDoesWhat.current();
     // The agent's list is asked for only when a model is named, and only the agent named: a start is accepted quickly.
@@ -868,7 +870,7 @@ export class ConnectDispatcher {
     const run = remoteStartRun(pick, presets, await this.deps.workspace.getUiState(), this.deps.here, agents);
     await this.refuseAgentThatCannotRun(run.agent, agents);
     const where = await this.whereToStart(projectId ?? null, base);
-    const session = await this.deps.runtime.start({ ...run, ...(id ? { id } : {}), projectId: where.projectId, folderId: where.clone ? null : (folderId ?? null), prompt: text, draft: draftRefs({ draftId, attachments }), byUser: true, ...(where.clone ? { clone: where.clone } : {}) });
+    const session = await this.deps.runtime.start({ ...run, dispatchedTimeoutMinutes: timeoutMinutes, ...(id ? { id } : {}), projectId: where.projectId, folderId: where.clone ? null : (folderId ?? null), prompt: text, draft: draftRefs({ draftId, attachments }), byUser: true, ...(where.clone ? { clone: where.clone } : {}) });
     // The title, agent and note are for a desktop that started it, to draw its row before the head arrives (issue 52).
     return { sessionId: session.id, title: session.title, agent: session.agent, note: session.note };
   }

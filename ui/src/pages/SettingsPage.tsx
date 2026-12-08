@@ -1,3 +1,4 @@
+import { SessionTimeoutSetting } from '../components/SessionTimeoutSetting.tsx';
 // Settings, in the main canvas: a list of sections on the left, the chosen one on the right. App-wide
 // only: a project's own settings are on its page's Settings tab. Nothing opens in a panel from the side.
 import { PlanUsageOverview } from '../components/controls/PlanUsage.tsx';
@@ -142,6 +143,7 @@ function Workflow() {
       <h1>Workflow</h1>
       <ProjectEditsSetting />
       <CompletionSetting />
+      <SessionTimeoutSetting />
       <PRWorkflowSetting />
       <DelegationLimitsSetting />
       <ReviewRoundsSetting />
