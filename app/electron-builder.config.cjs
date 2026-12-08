@@ -93,13 +93,21 @@ module.exports = {
     uninstallDisplayName: 'Kestrel',
   },
   linux: {
-    // An AppImage runs on any distribution and is the form electron-updater can replace in place.
-    target: [{ target: 'AppImage' }],
+    // The portable AppImage supports in-place updates on hosts with FUSE 2 and user namespaces.
+    target: [{ target: 'AppImage' }, { target: 'deb' }],
     icon: pngIcon,
     category: 'Development',
+    syncDesktopName: true,
     synopsis: 'Runs coding agents, organized around tasks.',
     artifactName: 'Kestrel-${version}-${arch}.${ext}',
     executableName: 'kestrel',
+  },
+  // Keep the embedded desktop entry from disabling Chromium’s sandbox.
+  appImage: { executableArgs: [] },
+  deb: {
+    maintainer: 'Kestrel',
+    artifactName: 'Kestrel-${version}-${arch}.deb',
+    depends: ['libgtk-3-0 | libgtk-3-0t64', 'libnss3', 'libxss1', 'libxtst6', 'libatspi2.0-0 | libatspi2.0-0t64', 'libuuid1', 'libasound2 | libasound2t64'],
   },
   afterPack: join(root, 'scripts', 'release', 'after-pack.cjs'),
   // Notarize and staple the app before the DMG and zip are made from it, so both carry the ticket.

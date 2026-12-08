@@ -74,9 +74,11 @@ async function stageShell(appPackage) {
   const manifest = {
     name: 'kestrel',
     productName: 'Kestrel',
+    ...(OS === 'linux' ? { desktopName: 'kestrel.desktop' } : {}),
     version: appPackage.version,
     description: 'Runs coding agents, organized around tasks.',
     author: 'Matt Blum',
+    homepage: 'https://kestrelapp.ai',
     license: 'AGPL-3.0-only',
     type: 'module',
     main: 'main.mjs',

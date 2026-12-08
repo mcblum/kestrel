@@ -30,13 +30,13 @@ export const MIN_COMPOSER_FONT = 12;
 export const MAX_COMPOSER_FONT = 20;
 /** The scales a conversation's text is offered at, smallest first; anything else read back goes to the nearest. */
 export const CHAT_TEXT_SCALES: readonly number[] = [0.85, 0.9, 1, 1.1, 1.25, 1.5];
-export const DEFAULT_APPEARANCE: Appearance = { theme: 'system', codeFont: '', terminalFontSize: 12, composerFontSize: 14, chatTextScale: 1, contrast: 'standard', diffColors: 'red-green' };
+export const DEFAULT_APPEARANCE: Appearance = { theme: 'dark', codeFont: '', terminalFontSize: 12, composerFontSize: 14, chatTextScale: 1, contrast: 'standard', diffColors: 'red-green' };
 
 export const THEME_LABEL: Record<Theme, string> = { system: 'Match the system', light: 'Light', dark: 'Dark' };
 /**
  * Setup asks how Kestrel should look (0.0.23; Matt, 2026-11-21): dark, light, or as the system is
  * set, in that order, with dark chosen until the user picks. Someone who skips setup keeps
- * `DEFAULT_APPEARANCE` (the system's).
+ * `DEFAULT_APPEARANCE`.
  */
 export const SETUP_THEMES: readonly Theme[] = ['dark', 'light', 'system'];
 export const SETUP_THEME: Theme = 'dark';
@@ -78,7 +78,7 @@ export function sanitizeAppearance(value: unknown): Appearance {
   const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
   const font = typeof v.codeFont === 'string' ? v.codeFont.trim() : '';
   return {
-    theme: v.theme === 'light' || v.theme === 'dark' ? v.theme : 'system',
+    theme: v.theme === 'light' || v.theme === 'dark' || v.theme === 'system' ? v.theme : DEFAULT_APPEARANCE.theme,
     codeFont: codeFontProblem(font) === null ? font : '',
     terminalFontSize: isNumber(v.terminalFontSize) ? clampTerminalFont(v.terminalFontSize) : DEFAULT_APPEARANCE.terminalFontSize,
     composerFontSize: isNumber(v.composerFontSize) ? clampComposerFont(v.composerFontSize) : DEFAULT_APPEARANCE.composerFontSize,

@@ -13,7 +13,8 @@ const systemDark = typeof window !== 'undefined' && typeof window.matchMedia ===
 function read(): Appearance {
   try {
     const raw = window.localStorage.getItem(KEY);
-    return raw ? sanitizeAppearance(JSON.parse(raw)) : DEFAULT_APPEARANCE;
+    if (raw) return sanitizeAppearance(JSON.parse(raw));
+    return window.kestrelShell?.initialTheme === 'light' ? { ...DEFAULT_APPEARANCE, theme: 'light' } : DEFAULT_APPEARANCE;
   } catch {
     return DEFAULT_APPEARANCE;
   }
@@ -31,15 +32,6 @@ function apply(): void {
 }
 
 export const appearance = (): Appearance => current;
-
-/** Whether a look has ever been chosen in this browser; false means it is still the default. */
-export function appearanceChosen(): boolean {
-  try {
-    return window.localStorage.getItem(KEY) !== null;
-  } catch {
-    return false;
-  }
-}
 
 /** Whether the window is drawn dark now. */
 export const drawnDark = (): boolean => isDark(current.theme, systemDark?.matches ?? false);

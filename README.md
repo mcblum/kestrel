@@ -34,15 +34,12 @@ A **workstream** keeps those conversations connected. Follow the whole task, see
 
 ## A workspace for the whole job
 
-- **Your agents, together.** Run Claude Code, Codex, and OpenCode using the sign-ins already on your Mac. Kestrel never asks for an API key.
-- **Room to work in parallel.** Each session in a Git project gets its own worktree and branch, so several tasks can move forward in the same repository.
-- **The next decision, in view.** See which sessions are working and which need you. Answer a question or give direction without losing the bigger picture.
-- **Review where you work.** Inspect diffs, open a terminal or browser beside the conversation, and manage GitHub and GitLab pull requests.
-- **Reviews you were asked for.** Pull requests where you were asked to review by name are listed for you. An agent reads the change and hands you its findings as cards to edit, dismiss, and post. Nothing is posted until you say so.
-- **From ticket to pull request.** Turn on Tickets to see what is assigned to you in GitHub, GitLab, Jira Cloud, or Linear. One click starts the work across the projects a ticket touches, and Kestrel asks before it changes a ticket.
-- **What your team knows, in every session.** Point Kestrel at the repository where your team writes down how its platform works. Each session gets a short index of it and reads an entry when it needs one. When an agent learns something that is written down nowhere, Kestrel shows you the text and, on your yes, opens the pull request.
-- **The work you already did.** Import the sessions you made in Claude Code, Claude Desktop, Codex, and OpenCode, and the chats and Projects in a claude.ai export. Each conversation comes in as it was, and you can carry it on. Give any project its own instructions and reference files, then ask an agent to sort what you imported.
-- **A local workspace.** Kestrel runs on your Mac. Your chosen agents connect to their providers using their own accounts, and permission controls let you decide how much they can do without asking. The only thing Kestrel sends us is a crash report when the app itself fails, with none of your code or conversations in it, and a switch in Settings turns that off.
+- **Run your coding agents together.** Use your existing Claude Code, Codex, and OpenCode accounts. Git sessions get their own worktrees and branches, and project instructions and files travel with the work.
+- **Keep active work in view.** Split the workspace into two panes, group pinned sessions, and see how sessions connect in **Overview → Visualizer**. Bearings summarizes recent outcomes and open work. Save a follow-up checklist and start individual items or run the list as linked sessions.
+- **Review and ship.** Inspect diffs, open a terminal or browser beside the conversation, and manage GitHub and GitLab pull requests. See review requests assigned to you, review findings before posting them, and choose when review happens in a PR workflow. Autopilot can follow CI through merge with the workflow choices you approve.
+- **Start from a ticket or shared knowledge.** See assigned tickets from GitHub, GitLab, Jira Cloud, or Linear. Give sessions a shared knowledge repository and approve proposed additions before Kestrel opens a pull request.
+- **Bring your earlier conversations.** Import sessions from Claude Code, Claude Desktop, Codex, and OpenCode, plus chats and Projects from a claude.ai export. Continue a conversation or ask an agent to file it.
+- **Work across devices with optional Kestrel Connect.** Follow sessions and answer prompts from another computer or your phone. Use a Linux worker node to run sessions and delegated work while your Mac is away. Switch between Connect accounts from the sidebar. Connect encrypts conversation data between your devices.
 
 ## Get started
 
@@ -52,7 +49,13 @@ A **workstream** keeps those conversations connected. Follow the whole task, see
 
 For GitHub or GitLab pull requests, also sign in with `gh` or `glab`. Kestrel requires a Mac with Apple Silicon and checks for app updates automatically.
 
-The **[Kestrel docs](https://kestrelapp.ai/docs/)** cover installing, projects, sessions, workstreams, permissions, pull requests and reviews, and tickets. There is more about the app at **[kestrelapp.ai](https://kestrelapp.ai)**.
+See the **[Kestrel docs](https://kestrelapp.ai/docs/)** for setup and workflow guides.
+
+## What's new
+
+**[Stable 0.0.36](whats-new/0.0.36.md)** adds split workspaces, follow-up checklists, grouped pins, and PR workflows with a choice of when to review.
+
+**[0.0.37 beta](whats-new/0.0.37.md)** adds shared card controls, live review activity, a choice about approving fixes, and configurable session inactivity timeouts. Opt in under Settings → General → **Get beta versions**.
 
 ## Build, contribute, or get help
 
@@ -60,7 +63,7 @@ Found a bug or have an idea? Open an issue in this repository. Include what you 
 
 Want to work on Kestrel? The **[development guide](DEVELOPMENT.md)** covers running from source, the demo workspace, configuration, tests, and the project layout. **[Release documentation](RELEASING.md)** explains packaging, signing, and updates.
 
-Development happens on GitLab, and this GitHub mirror is updated after merges. Issues and pull requests are welcome here; accepted changes are applied upstream and arrive in the next sync.
+Development happens on GitLab, and this GitHub mirror follows merges. Issues and pull requests are welcome here; accepted changes are applied upstream and arrive in the next sync.
 
 ## License
 

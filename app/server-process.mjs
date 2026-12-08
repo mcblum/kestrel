@@ -17,7 +17,8 @@ import { bundledBinaries, isPackaged, serverLaunch } from './paths.mjs';
 export { freePort } from './free-port.mjs';
 // The server gives itself three seconds (shared/shutdown.ts); this is the backstop after that.
 const STOP_TIMEOUT_MS = 4000;
-const START_TIMEOUT_MS = 20000;
+// A fresh Windows install may still be scanning the newly installed Electron binary.
+const START_TIMEOUT_MS = process.platform === 'win32' ? 120_000 : 20_000;
 
 /** @returns {Promise<{ stop(): Promise<void>, exited: Promise<number|null> }>} */
 /** The arguments for Electron's Node: the built file, or the source through tsx. */

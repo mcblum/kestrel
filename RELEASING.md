@@ -1,14 +1,12 @@
 # Releasing Kestrel
 
-Kestrel is released for the Mac. Builds for Windows and Linux can be made (0.0.23) but are not
-released yet: neither has been installed and tried, so 0.0.23 ships as the Mac app alone (Matt,
-2026-11-21). The table says what each build is; installed copies poll one feed per platform
-(electron-updater, generic provider).
+CI publishes macOS arm64, Windows x64 and Linux x64 desktop packages together.
 
 | Platform | What is built | Feed | Signed | Built by |
 |---|---|---|---|---|
 | macOS, Apple Silicon | `Kestrel.dmg`, an update zip | `latest-mac.yml` | Developer ID, notarized | `make-release.sh`, by hand on a Mac |
 | Windows, x64 | `Kestrel-Setup-<v>-x64.exe` (NSIS, per user, no administrator prompt) | `latest.yml` | **not signed**: SmartScreen asks on first run | `make-release-desktop.sh --platform windows` (the `package-windows` CI job) |
+| Ubuntu and Debian | `Kestrel-<v>-amd64.deb` or `Kestrel-<v>-arm64.deb` | install the newer package | unsigned | `package-linux` |
 | Linux, the builder's architecture | `Kestrel-<v>-x86_64.AppImage` | `latest-linux.yml` | an AppImage carries none | `make-release-desktop.sh --platform linux` (the `package-linux` CI job) |
 | Linux worker node, x64 and arm64 | `kestrel-node-linux-<arch>.tar.gz` and its `.sha256` | none yet (self-update is a later item) | a SHA-256 checksum beside each | `node-bundle/build.sh <arch>` (the `package-node-x64` and `package-node-arm64` CI jobs) |
 
@@ -64,10 +62,10 @@ package registry, and is larger than the server accepts as an artifact (the uplo
 with 413 and turned published releases red, 0.0.23 to 0.0.27). The same limit means the upload
 after a failure is refused too until the instance's maximum artifact size is raised.
 
-`package-linux` and `package-windows` are in the pipeline to start by hand, on a merge request or on
-`main`, and nothing waits on them. Once both builds have been made and tried on real computers,
-making them part of a release is: have them start by themselves on a version bump, have `release`
-take their artifacts (`needs` with `artifacts: true`), and have `ci-release.sh` require them.
+On a release version change, `package-linux` and `package-windows` run automatically.
+Both publishing jobs require their artifacts. Stable releases link the Windows installer,
+AppImage, and Debian package. Beta builds are available from the versioned package registry;
+the Windows and AppImage updaters use their beta feeds. Install newer Debian packages manually.
 
 `release` is started by hand on purpose, so a person looks before every copy gets an update. A beta
 reaches only copies with Get beta versions on, so `release-beta` does not wait. To have a release
@@ -320,24 +318,37 @@ UI, stage for the target (`stage.mjs --platform … --arch …`), package with e
 the platform's feed.
 
 - **Linux** must be built on Linux: node-pty has no Linux prebuild and is compiled when it is
-  installed (python3, make, g++), so the AppImage is for the architecture it was built on.
+  installed (python3, make, g++), so the packages use the runner's architecture. On Ubuntu or Debian install the .deb with
+  `sudo apt install ./Kestrel-<version>-amd64.deb` (use arm64 on ARM), then open Kestrel from
+  Applications. The package installs Chromium's sandbox support without requiring FUSE.
+  The portable AppImage needs FUSE 2 and working unprivileged user namespaces.
 - **Windows** can be built on Windows, or on Linux or a Mac with `wine` on PATH (electron-builder
   uses it to write the icon and version into `Kestrel.exe`). node-pty ships a Windows prebuild, and
   the Windows Claude Code binary is fetched from npm at the Agent SDK's exact version
-  (`fetch-claude-binary.mjs`, into `dist/cache`). `--no-exe-edit` builds without wine and leaves
-  Electron's icon on the program: a packaging check, never a release.
+  (`fetch-claude-binary.mjs`, into `dist/cache`). On Debian the NSIS uninstaller also requires
+  `wine32:i386` even for an x64 build. On a Mac, `--no-exe-edit` allows a packaging check without
+  Wine and leaves Electron's icon on the program.
 - Neither is code-signed. `--allow-dirty` and `--version` work as for the Mac build.
 
-What has been checked, and what has not (2026-11-21, all work done on a Mac):
+Desktop verification (2026-12-08)
 
-- Checked: the Windows installer builds on a Mac with `--no-exe-edit` (234 MB; node-pty's prebuild
-  and `claude.exe` are in `resources`). `pnpm typecheck`, `pnpm test` and the UI build pass.
-- **Not checked: nobody has installed or run either build.** The Linux build has never been made
-  (it needs Linux). The two CI jobs have never run; `package-windows` installs wine with apt, which
-  is the likeliest thing to need a fix. Updating itself on Windows and Linux has not been tried.
-- Not checked on a real computer: Codex and OpenCode on Windows (found as `.exe` or npm's `.cmd`),
-  a signed commit inside the Linux sandbox, anything in Kestrel that compares paths written with
-  backslashes.
+**0.0.36**
+
+- The x86_64 AppImage built in GitLab. Its size and SHA-512 matched the update feed. On an Ubuntu
+  24.04 worker the extracted app opened the welcome screen headlessly and started its local server.
+  Its bundled node-pty ran a shell command and the bundled Claude Code printed its version.
+- The Windows x64 installer, uninstaller, blockmap and feeds built on the Ubuntu runner in the
+  CI Debian image with both 32-bit and 64-bit Wine installed. On Windows 11 the first launch
+  timed out at 20 seconds. Relaunching reached Welcome.
+- The 275 MiB AppImage uploaded and downloaded successfully after the shared GitLab proxy's
+  upload limit was raised. Fresh Ubuntu 24.04 needed FUSE 2 for that AppImage.
+
+**0.0.37 test builds**
+
+- Windows beta.0 installed and opened dark Welcome. Ubuntu beta.1 installed offline from the .deb and opened from the GNOME app grid with the renderer sandbox active. Light persisted across restarts.
+- Before stable, launch the published AppImage through AppRun on Ubuntu 24.04 and check its embedded desktop entry on a host that allows unprivileged user namespaces. Test updates on both systems. Exercise Codex
+  and OpenCode on Windows, project paths with spaces and backslashes, and a signed commit inside
+  the Linux sandbox.
 
 ## The worker node's bundles
 
@@ -411,7 +422,7 @@ scripts/release/publish.sh
 With a Windows installer or a Linux AppImage of the same version in `dist/release`, it publishes
 those too: uploaded with the Mac files, linked from the Release (`/Kestrel-Setup.exe`,
 `/Kestrel.AppImage`), and their feeds committed beside `latest-mac.yml`. Each must have its feed
-beside it and say the same version. The Mac build is always required. The worker node's bundles in
+beside it and say the same version. A matching .deb is uploaded and linked as `Kestrel-amd64.deb` or `Kestrel-arm64.deb`. The Mac build is always required. The worker node's bundles in
 `dist/node` (or `KESTREL_NODE_DIR`) are published too: each must match its `.sha256`, hold this version in
 `VERSION`, and carry nothing private (above, "The worker node's bundles").
 
@@ -447,7 +458,7 @@ app with no arguments, which would land a test copy on the real profile).
 
 ## Not automated yet
 
-- Code signing for Windows; a `.deb` for Linux.
+- Code signing for Windows.
 - Opening the version-bump merge request (Shrike's `release:cut`), and a release with no new commit.
 - A CI image with wine already in it, so `package-windows` does not install it on every run.
 - Tagging the source repo, and the edge outage-cache group for the releases project.

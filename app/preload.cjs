@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('kestrelShell', {
   /** Quit and reopen into the downloaded update (the server and its agents are stopped first). */
   restartToUpdate: () => ipcRenderer.invoke('kestrel:update-restart'),
   platform: process.platform,
+  initialTheme: process.env.KESTREL_APP_THEME === 'light' ? 'light' : 'dark',
   pickFolder: () => ipcRenderer.invoke('kestrel:pick-folder'),
   /** The claude.ai export's zips, or their folder, by path ([] when cancelled). */
   pickExport: () => ipcRenderer.invoke('kestrel:pick-export'),

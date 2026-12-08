@@ -1,7 +1,7 @@
 /* Appearance (ui/src/appearance.ts puts these on the root element; shared/appearance.ts).
    The colour scheme is the root's, so a theme chosen in Settings moves every light-dark() colour;
    the code font is one variable, used wherever code, diffs and the terminal are drawn. */
-:root { color-scheme: light dark; --mono: ui-monospace, SFMono-Regular, Menlo, monospace; }
+:root { color-scheme: dark; --mono: ui-monospace, SFMono-Regular, Menlo, monospace; }
 
 /* Higher contrast: every code role at least 7:1 (comments 6:1) against the code background and
    every diff background, in both themes; quieter text and lines are brought up with them. */

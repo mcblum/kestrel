@@ -58,6 +58,7 @@ declare global {
       addAccount?(email?: string): Promise<void>;
       /** The operating system, e.g. `darwin`. */
       platform?: string;
+      initialTheme?: 'light' | 'dark';
       pickFolder(): Promise<string | null>;
       /** The claude.ai export's zips, or their folder, by path ([] when cancelled). Absent in older shells. */
       pickExport?(): Promise<string[]>;

@@ -6,7 +6,7 @@ import { CHAT_TEXT_SCALES, clampComposerFont, clampTerminalFont, codeFontProblem
 describe('appearance', () => {
   it('reads back anything unreadable as the default for that part', () => {
     expect(sanitizeAppearance(null)).toEqual(DEFAULT_APPEARANCE);
-    expect(sanitizeAppearance({ theme: 'sepia', codeFont: ' Fira Code ', terminalFontSize: 99, composerFontSize: 99, chatTextScale: 9, contrast: 'high', diffColors: 'blue-orange' })).toEqual({ theme: 'system', codeFont: 'Fira Code', terminalFontSize: 24, composerFontSize: 20, chatTextScale: 1.5, contrast: 'high', diffColors: 'blue-orange' });
+    expect(sanitizeAppearance({ theme: 'sepia', codeFont: ' Fira Code ', terminalFontSize: 99, composerFontSize: 99, chatTextScale: 9, contrast: 'high', diffColors: 'blue-orange' })).toEqual({ theme: 'dark', codeFont: 'Fira Code', terminalFontSize: 24, composerFontSize: 20, chatTextScale: 1.5, contrast: 'high', diffColors: 'blue-orange' });
     expect(sanitizeAppearance({ theme: 'dark', codeFont: 'x"; } body { display:none', terminalFontSize: 'big' })).toMatchObject({ theme: 'dark', codeFont: '', terminalFontSize: 12 });
   });
 
@@ -55,7 +55,7 @@ describe('appearance', () => {
 
   it('says what goes on the page’s root', () => {
     expect(rootLook(DEFAULT_APPEARANCE)).toEqual({
-      colorScheme: 'light dark', contrast: 'standard', diff: 'red-green',
+      colorScheme: 'dark', contrast: 'standard', diff: 'red-green',
       properties: { '--mono': 'ui-monospace, SFMono-Regular, Menlo, monospace', '--composer-font-size': '14px', '--chat-text-scale': '1' },
     });
     expect(rootLook({ ...DEFAULT_APPEARANCE, theme: 'dark', contrast: 'high', diffColors: 'blue-orange', codeFont: 'Menlo', composerFontSize: 18, chatTextScale: 1.25 })).toEqual({

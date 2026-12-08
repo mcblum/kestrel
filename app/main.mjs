@@ -312,10 +312,13 @@ function createWindow() {
     // over the sidebar, and the tab strip is the drag area (see the `.mac-chrome` styles). Windows
     // and Linux keep the system's own title bar and the menu bar under it.
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 14 } } : {}),
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1c1c1d' : '#fafafa',
+    // Map the initial window during desktop activation so GNOME can present it.
+    show: process.platform === 'linux',
+    backgroundColor: '#1c1c1d',
     // webviewTag: the session's browser pane. Its pages are locked down in guardWebviews.
     webPreferences: { preload: preloadPath, contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: true },
   });
+  if (process.platform !== 'linux') win.once('ready-to-show', () => win?.show());
   trackBounds(win);
   attachEditMenu(win);
   // A browser's Back and Forward where they are not menu keys: Alt with the arrows on Windows and
@@ -438,6 +441,11 @@ function hideWindows() {
 }
 
 async function boot() {
+  if (process.platform === 'linux' && isPackaged && app.commandLine.hasSwitch('no-sandbox')) {
+    dialog.showErrorBox('Kestrel needs the Chromium sandbox', 'On Ubuntu or Debian, install the Kestrel .deb package and launch Kestrel from Applications.');
+    app.exit(1);
+    return;
+  }
   // An app opened from Finder has a minimal PATH; the server and everything it starts get the
   // user's login-shell environment instead (shell-env.mjs). A checkout already has it.
   const shellEnv = isPackaged ? await resolveShellEnv() : { env: process.env, source: 'inherited' };

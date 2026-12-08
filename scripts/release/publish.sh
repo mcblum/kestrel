@@ -108,7 +108,12 @@ feed_of() { node "$ROOT/scripts/release/version.mjs" feed "$VERSION" "$1" "$2"; 
 other win x64 "$(feed_of win x64)" "Kestrel-Setup-$VERSION-x64.exe" Kestrel-Setup.exe
 other linux x64 "$(feed_of linux x64)" "Kestrel-$VERSION-x86_64.AppImage" Kestrel.AppImage
 other linux arm64 "$(feed_of linux arm64)" "Kestrel-$VERSION-arm64.AppImage" Kestrel-arm64.AppImage
-OTHER_FILES=""
+DEBS=""
+for arch in amd64 arm64; do
+  deb="Kestrel-$VERSION-$arch.deb"
+  [ ! -f "$DIR/$deb" ] || DEBS="$DEBS $deb"
+done
+OTHER_FILES="$DEBS"
 while read -r _ _ feed artifact _; do
   [ -n "${artifact:-}" ] || continue
   OTHER_FILES="$OTHER_FILES $artifact"
@@ -273,9 +278,9 @@ if curl -fsS -o /dev/null -H @"$HEADER" "$PUBLIC/api/v4/projects/$PROJECT_ID/rel
   api_send DELETE "/projects/$PROJECT_ID/releases/v$VERSION" >/dev/null
 fi
 printf '%s' "$OTHERS" > "$WORK/others"
-python3 - "$VERSION" "$REGISTRY" "$ZIP" "$DMG" "$WORK/others" "$NOTES_BODY" "$NODE_ARCHES" "${RAW}install.sh" > "$WORK/release.json" <<'PY'
+python3 - "$VERSION" "$REGISTRY" "$ZIP" "$DMG" "$WORK/others" "$NOTES_BODY" "$NODE_ARCHES" "${RAW}install.sh" "$DEBS" > "$WORK/release.json" <<'PY'
 import json, sys
-v, registry, zip_name, dmg, others, notes, node_arches, installer = sys.argv[1:9]
+v, registry, zip_name, dmg, others, notes, node_arches, installer, debs = sys.argv[1:10]
 links = [
     {"name": "Kestrel.dmg", "url": registry + dmg, "filepath": "/Kestrel.dmg", "link_type": "package"},
     {"name": zip_name, "url": registry + zip_name, "filepath": f"/{zip_name}", "link_type": "package"},
@@ -288,14 +293,19 @@ for line in open(others).read().splitlines():
     if platform == "win":
         text.append(f"**Windows** ({arch}): download and run {permalink}. It is not code-signed yet, so Windows SmartScreen asks before it runs.")
     else:
-        text.append(f"**Linux** ({arch}): download {permalink}, make it executable (`chmod +x`) and run it. It needs FUSE 2 (libfuse2) as every AppImage does.")
+        text.append(f"**Portable Linux AppImage** ({arch}): download {permalink}, make it executable (`chmod +x`) and run it. It requires FUSE 2 and permission to create unprivileged user namespaces. On stock Ubuntu 24.04, install the .deb instead.")
+for deb in debs.split():
+    arch = deb.rsplit("-", 1)[1].split(".")[0]
+    name = f"Kestrel-{arch}.deb"
+    links.append({"name": name, "url": registry + deb, "filepath": "/" + name, "link_type": "package"})
+    text.append(f"**Ubuntu and Debian** ({arch}): download {name} and install it with `sudo apt install ./{name}`. Open Kestrel from Applications. To update, install the newer package.")
 node_arches = node_arches.split()
 for arch in node_arches:
     for name in (f"kestrel-node-linux-{arch}.tar.gz", f"kestrel-node-linux-{arch}.tar.gz.sha256"):
         links.append({"name": name, "url": registry + name, "filepath": f"/{name}", "link_type": "package"})
 if node_arches:
     text.append(f"**Linux worker node** ({', '.join(node_arches)}): on the server, as the user it will run as, `curl -fsSL {installer} | sh`. It needs no administrator; the bundles and their checksums are below.")
-text.append("Installed copies update themselves.")
+text.append("The Mac, Windows and AppImage builds support in-app updates.")
 print(json.dumps({"tag_name": f"v{v}", "ref": "main", "name": f"Kestrel {v}", "description": "\n\n".join(text), "assets": {"links": links}}))
 PY
 api_send POST "/projects/$PROJECT_ID/releases" -H "Content-Type: application/json" --data @"$WORK/release.json" >/dev/null
@@ -331,7 +341,6 @@ commit_feeds() { # platform arch
 if [ "$CHANNEL" = stable ] && ! node "$ROOT/scripts/release/version.mjs" feeds "$VERSION" "$LIVE_BETA" | grep -qx beta-mac.yml; then
   echo "    the beta feed serves $LIVE_BETA, newer than $VERSION: beta copies keep it, and its feed is left alone"
 fi
-commit_feeds mac arm64
 while read -r platform arch feed _ _; do
   [ -n "${feed:-}" ] || continue
   commit_feeds "$platform" "$arch"
@@ -354,6 +363,13 @@ if [ -n "$NODE_ARCHES" ]; then
   done
 fi
 
+# The Mac feed for this channel is the release-needed marker. Advance it last so an
+# interrupted desktop feed update can be retried for the same version.
+for name in $(node "$ROOT/scripts/release/version.mjs" feeds "$VERSION" "$LIVE_BETA" mac arm64); do
+  [ "$name" = "$MAC_FEED_NAME" ] || commit_feed mac arm64 "$name"
+done
+commit_feed mac arm64 "$MAC_FEED_NAME"
+
 if [ "$DRY" = 1 ]; then
   step "Dry run: nothing was changed"
   exit 0
@@ -374,6 +390,7 @@ if [ "$CHANNEL" = stable ]; then
     [ -n "${feed:-}" ] || continue
     permalinks="$permalinks $PUBLIC/$PROJECT/-/releases/permalink/latest/downloads/$permalink"
   done <<< "$OTHERS"
+  for f in $DEBS; do permalinks="$permalinks $PUBLIC/$PROJECT/-/releases/permalink/latest/downloads/Kestrel-${f##*-}"; done
   for f in $NODE_FILES; do permalinks="$permalinks $PUBLIC/$PROJECT/-/releases/permalink/latest/downloads/$f"; done
 fi
 # Each install script as the one-line command fetches it, naming this version, and the bundles it will fetch.
@@ -382,7 +399,7 @@ for name in $INSTALLERS; do
   echo "$served" | grep -qx "KESTREL_LATEST=$VERSION" || fail "the public $name does not name $VERSION yet"
   echo "    200  $RAW$name (names $VERSION)"
 done
-for f in $NODE_FILES; do urls="$urls $REGISTRY$f"; done
+for f in $OTHER_FILES $NODE_FILES; do urls="$urls $REGISTRY$f"; done
 for u in $(printf '%s\n' $urls | sort -u) "$REGISTRY$ZIP.blockmap" $permalinks; do
   code="$(curl -sS -o /dev/null -I -L -w '%{http_code}' "$u")"
   [ "$code" = 200 ] || fail "$u answers $code"

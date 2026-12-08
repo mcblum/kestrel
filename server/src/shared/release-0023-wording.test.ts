@@ -31,8 +31,7 @@ describe('setup asks how Kestrel should look', () => {
     expect(SETUP_THEMES).toEqual(['dark', 'light', 'system']);
     expect(SETUP_THEME).toBe('dark');
     for (const theme of SETUP_THEMES) expect(THEME_LABEL[theme] && SETUP_THEME_NOTE[theme]).toBeTruthy();
-    // Skipping setup changes nothing: the look is still the system's.
-    expect(DEFAULT_APPEARANCE.theme).toBe('system');
+    expect(DEFAULT_APPEARANCE.theme).toBe(SETUP_THEME);
   });
 });
 

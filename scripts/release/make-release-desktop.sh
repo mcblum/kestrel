@@ -7,14 +7,14 @@
 #   scripts/release/make-release-desktop.sh --platform linux|windows [--allow-dirty] [--version x.y.z]
 #                                           [--no-exe-edit]
 #
-#   --platform linux    an AppImage for this computer's architecture. Run on Linux: node-pty has no
+#   --platform linux    an AppImage and .deb for this computer's architecture. Run on Linux: node-pty has no
 #                       Linux prebuild and is compiled where it is installed (python3, make, g++).
 #   --platform windows  the NSIS installer for x64. Run on Windows, or on Linux or a Mac with wine
 #                       on PATH (electron-builder writes the icon and version into Kestrel.exe with it).
 #   --allow-dirty       build with uncommitted changes (test builds only)
 #   --version           put this version in the build instead of app/package.json's (updater tests only)
-#   --no-exe-edit       Windows only: leave Kestrel.exe's icon and version as Electron's, so no wine
-#                       is needed. For checking the packaging on a Mac; never for a release.
+#   --no-exe-edit       Windows only: leave Kestrel.exe's icon and version as Electron's. For a
+#                       packaging check on a Mac without Wine. On Linux NSIS still needs 32-bit Wine.
 #
 # Neither build is code-signed: there is no Windows certificate, and an AppImage carries none.
 # Output, in dist/release: the installer or AppImage, its blockmap where there is one, and the feed
@@ -49,8 +49,10 @@ case "$TARGET" in
     NODE_OS=linux; ARCH="$HOST_ARCH"; FEED_PLATFORM=linux; BUILDER_FLAG=--linux ;;
   windows)
     NODE_OS=win32; ARCH=x64; FEED_PLATFORM=win; BUILDER_FLAG=--win
-    if [ "$HOST_OS" != win32 ] && [ "$NO_EXE_EDIT" != 1 ]; then
-      command -v wine >/dev/null 2>&1 || fail "building the Windows installer off Windows needs wine on PATH (or --no-exe-edit for a packaging check)"
+    if [ "$HOST_OS" = linux ]; then
+      command -v wine >/dev/null 2>&1 || fail "building the Windows installer on Linux needs wine on PATH with 32-bit support for NSIS"
+    elif [ "$HOST_OS" != win32 ] && [ "$NO_EXE_EDIT" != 1 ]; then
+      command -v wine >/dev/null 2>&1 || fail "building the Windows installer on a Mac needs wine on PATH (or --no-exe-edit for a packaging check)"
     fi ;;
   *) fail "--platform is linux or windows (the Mac build is scripts/release/make-release.sh)" ;;
 esac
@@ -92,6 +94,10 @@ while IFS= read -r name; do
   [ -f "$BUILDER_OUT/$name" ] || fail "electron-builder did not make $name"
   cp "$BUILDER_OUT/$name" "$OUT/"
 done <<< "$NAMES"
+if [ "$TARGET" = linux ]; then
+  deb_arch="${ARCH/x64/amd64}"
+  cp "$BUILDER_OUT/Kestrel-$VERSION-$deb_arch.deb" "$OUT/"
+fi
 node scripts/release/write-feed.mjs --dir "$OUT" --version "$VERSION" --platform "$FEED_PLATFORM" --arch "$ARCH"
 
 step "Kestrel $VERSION for $TARGET"
