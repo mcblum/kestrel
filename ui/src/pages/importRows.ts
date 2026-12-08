@@ -109,11 +109,7 @@ export function importSelectionFrom(rows: readonly ImportListRow[], exportPaths:
   return { sessions, repositoryPath, ...(chats.length || projects.length ? { claude: { paths: exportPaths, chats, projects } } : {}) };
 }
 
-export function updateImportSelection(picked: ReadonlySet<string>, keys: readonly string[], checked: boolean): ReadonlySet<string> {
-  const next = new Set(picked);
-  for (const key of keys) checked ? next.add(key) : next.delete(key);
-  return next;
-}
+export { updateSelection as updateImportSelection } from '../selection.ts';
 
 export interface ImportFilters {
   text: string;

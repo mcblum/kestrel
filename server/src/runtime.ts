@@ -90,7 +90,7 @@ import { editVerdict, optionsFor, startOptions } from './runtime/agent-options.t
 import { BackgroundWork } from './runtime/background.ts';
 import { launchChild, loadRecord, startSession, type CarriedSaid, type StartRequest } from './runtime/bring-up.ts';
 import { githubByNumber, gitlabByNumber } from './pull-requests/by-number.ts';
-import { commitIsHere, git, originUrl } from './git.ts';
+import { commitIsHere, currentBranch, git, originUrl } from './git.ts';
 import { startReview, type StartReviewOptions } from './review-requests/start.ts';
 import type { ReviewingComments } from './review-requests/reviewing.ts';
 import { ReviewReplies } from './review-requests/reply.ts';
@@ -812,7 +812,7 @@ export class SessionRuntime implements McpSessions {
     // Opening a session looks at its worktree again: files changed outside a turn (in the terminal,
     // or before a base was recovered for a branch made inside the worktree) show without waiting for one.
     this.upkeep.scheduleRefresh(sessionId, rec);
-    return { messages, files, filesProblem: rec.filesProblem, agentOutput, kestrelTools, kestrelMissing, projectMissing: projectMissing ?? [], mcpServers, settings, queue, subagents: rec.subagents, subagentsAfter: rec.subagentsAfter, backgroundTasks, commands: this.commands.list(sessionId), slashCommands: rec.slashCommands };
+    return { messages, ...(rec.status !== undefined ? { status: rec.status } : {}), files, filesProblem: rec.filesProblem, agentOutput, kestrelTools, kestrelMissing, projectMissing: projectMissing ?? [], mcpServers, settings, queue, subagents: rec.subagents, subagentsAfter: rec.subagentsAfter, backgroundTasks, commands: this.commands.list(sessionId), slashCommands: rec.slashCommands };
   }
 
   /** What is stored for a session with no agent behind it, with its (sample) background work. */
@@ -946,11 +946,28 @@ export class SessionRuntime implements McpSessions {
     return session;
   }
 
+  private readonly startingReviews = new Map<string, Promise<Session>>();
+
   /**
    * Start reviewing a request somebody asked the user to review, or give back the review already
    * started (review-requests/start.ts): a session in the request's project, at the request's commit.
    */
   async startReview(request: ReviewRequest, opts: StartReviewOptions = {}): Promise<Session> {
+    const pending = this.startingReviews.get(request.key);
+    if (pending) opts.progress?.('Waiting for the review to start…');
+    const start = () => this.startRequestReview(request, opts);
+    // Overlapping clicks, batch starts and automatic starts share one checkout. A refusal of an
+    // automatic start still lets an explicit start make its own checks.
+    const work = pending ? pending.catch(start) : start();
+    this.startingReviews.set(request.key, work);
+    try {
+      return await work;
+    } finally {
+      if (this.startingReviews.get(request.key) === work) this.startingReviews.delete(request.key);
+    }
+  }
+
+  private async startRequestReview(request: ReviewRequest, opts: StartReviewOptions): Promise<Session> {
     const session = await startReview(
       {
         projects: async () => (await this.workspace.state()).projects,
@@ -1346,7 +1363,7 @@ export class SessionRuntime implements McpSessions {
         workspace: this.workspace,
         publish: async (session, form, branch) => {
           const cwd = await this.directoryOf(session.id);
-          if (!cwd || !branch || await git(cwd, ['branch', '--show-current']) !== branch) throw new Refused('The checkout changed branches before the pull request opened.');
+          if (!cwd || !branch || await currentBranch(cwd) !== branch) throw new Refused('The checkout changed branches before the pull request opened.');
           const provider = await resolveProvider(await originUrl(cwd), sharedGlabSignIn);
           if (provider.kind === 'none') throw new Refused(provider.reason);
           const commands = provider.kind === 'gitlab' ? gitlabCommands : githubCommands;

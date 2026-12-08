@@ -86,7 +86,8 @@ export function ReviewRequestPage({ id }: { id: string }) {
           </p>
         )}
       </section>
-      {request.notStarted && !reviewId && (
+      {request.startStatus && !reviewId && <p role="status">{request.startStatus}</p>}
+      {request.notStarted && !request.startStatus && !reviewId && (
         <section className="page-section">
           <h2>Not started on its own</h2>
           <p className="review-not-started">{request.notStarted}</p>

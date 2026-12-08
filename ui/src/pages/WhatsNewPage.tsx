@@ -55,7 +55,7 @@ export function WhatsNewPage({ release: asked }: { release?: string }) {
   return (
     <div className="page column narrow whats-new-page">
       <PageHeader title="What’s new" line={release === view.release ? entry.title : `${entry.title}, an earlier release`} />
-      <Notes release={release} />
+      <Notes key={release} release={release} />
       {earlier.length > 0 && <Earlier releases={earlier} />}
     </div>
   );

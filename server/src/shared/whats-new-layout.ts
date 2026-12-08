@@ -4,7 +4,7 @@
 // starts a section:
 //
 //   # Kestrel 0.0.32                       the title (whats-new.ts parseNotes; not part of the body here)
-//   ## Kestrel Connect                     the spotlight: its feature name, optional
+//   ## Kestrel Connect                     a spotlight’s feature name (zero or more spotlights)
 //   ### See your sessions from any computer.   its headline
 //   A sentence or two.                     its description
 //   [Open Connections](#/settings/connections)   its one action, a link on a line of its own
@@ -48,7 +48,7 @@ export interface Spotlight extends NotesEntry {
   label: string;
 }
 
-export type NotesLayout = { kind: 'plain' } | { kind: 'structured'; spotlight: Spotlight | null; also: NotesEntry[]; more: NotesEntry[] };
+export type NotesLayout = { kind: 'plain' } | { kind: 'structured'; spotlights: Spotlight[]; also: NotesEntry[]; more: NotesEntry[] };
 
 const PLAIN: NotesLayout = { kind: 'plain' };
 
@@ -125,23 +125,21 @@ function readLayout(body: string): Read {
   const names = sections.map((s) => s.name);
   const at = names.indexOf(ALSO_HEADING);
   if (at < 0) return { missing: `there is no “## ${ALSO_HEADING}” section` };
-  if (at > 1) return { missing: `“## ${ALSO_HEADING}” must come first, or right after the one spotlight section; before it are ${names.slice(0, at).map((n) => `“${n}”`).join(', ')}` };
   const after = names.slice(at + 1);
   if (after.length > 1 || (after.length === 1 && after[0] !== MORE_HEADING)) return { missing: `after “## ${ALSO_HEADING}” only “## ${MORE_HEADING}” may follow, not ${after.filter((n) => n !== MORE_HEADING).map((n) => `“${n}”`).join(', ') || 'a second one'}` };
-  if (at === 1 && names[0] === MORE_HEADING) return { missing: `“## ${MORE_HEADING}” comes after “## ${ALSO_HEADING}”, not before it` };
-  let spotlight: Spotlight | null = null;
-  if (at === 1) {
-    const { name, blocks } = sections[0]!;
+  if (names.slice(0, at).includes(MORE_HEADING)) return { missing: `“## ${MORE_HEADING}” comes after “## ${ALSO_HEADING}”, not before it` };
+  const spotlights: Spotlight[] = [];
+  for (const { name, blocks } of sections.slice(0, at)) {
     const [head, ...rest] = blocks;
     if (!head || !isHeading(head, 3)) return { missing: `the spotlight “${name}” must start with a “### ” headline` };
     if (rest.some((n) => n.type === 'heading')) return { missing: `the spotlight “${name}” has more than its one headline` };
-    spotlight = { label: name, ...entryOf(body, textOf(head.children), rest) };
+    spotlights.push({ label: name, ...entryOf(body, textOf(head.children), rest) });
   }
   const also = entriesOf(body, sections[at]!.blocks);
   if (!also) return { missing: `“## ${ALSO_HEADING}” has text before its first “### ” entry` };
   const more = sections[at + 1] ? entriesOf(body, sections[at + 1]!.blocks) : [];
   if (!more) return { missing: `“## ${MORE_HEADING}” has text before its first “### ” entry` };
-  return { layout: { kind: 'structured', spotlight, also, more } };
+  return { layout: { kind: 'structured', spotlights, also, more } };
 }
 
 /** The layout of a notes body (the Markdown under the title). */
@@ -194,9 +192,9 @@ function entryProblems(where: string, entry: NotesEntry): string[] {
 export function notesFormatProblems(body: string): string[] {
   const read = readLayout(body);
   if ('layout' in read) {
-    const { spotlight, also, more } = read.layout;
+    const { spotlights, also, more } = read.layout;
     return [
-      ...(spotlight ? entryProblems(`The spotlight “${spotlight.label}”`, spotlight) : []),
+      ...spotlights.flatMap((spotlight) => entryProblems(`The spotlight “${spotlight.label}”`, spotlight)),
       ...also.flatMap((e) => entryProblems(`“${e.title}” (${ALSO_HEADING})`, e)),
       ...more.flatMap((e) => entryProblems(`“${e.title}” (${MORE_HEADING})`, e)),
     ];

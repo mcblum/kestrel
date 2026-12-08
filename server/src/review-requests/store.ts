@@ -122,6 +122,13 @@ export class ReviewRequestStore {
   private hosts: ReadonlyMap<string, HostEntry> = new Map();
   /** Why a review of a request could not be started on its own, by the request's key. */
   private notes: ReadonlyMap<string, string> = new Map();
+  private readonly startStatuses = new Map<string, string>();
+  setStartStatus(key: string, status: string | null): void {
+    if (status) this.startStatuses.set(key, status);
+    else if (!this.startStatuses.delete(key)) return;
+    this.replace(this.hosts);
+  }
+
   private current: ReviewRequestsView;
   private json: string;
   private readonly listeners = new Set<ReviewRequestListener>();
@@ -194,9 +201,13 @@ export class ReviewRequestStore {
   private replace(hosts: ReadonlyMap<string, HostEntry>): void {
     this.hosts = hosts;
     const names = [...hosts.keys()].sort();
-    const listed = names.flatMap((name) => hosts.get(name)!.requests);
+    const listed = names.flatMap((name) => hosts.get(name)!.requests).map(request => {
+      const startStatus = this.startStatuses.get(request.key);
+      return startStatus ? { ...request, startStatus } : request;
+    });
     // A reason outlives its request only until the request leaves the list.
     const keys = new Set(listed.map((r) => r.key));
+    for (const key of this.startStatuses.keys()) if (!keys.has(key)) this.startStatuses.delete(key);
     this.notes = new Map([...this.notes].filter(([key]) => keys.has(key)));
     const gone = new Set(this.dismissedKeys);
     const seen = new Set(this.seenKeys);

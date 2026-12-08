@@ -38,6 +38,8 @@ export interface ReviewRequest extends FoundReviewRequest {
   projectId: string | null;
   /** Why Kestrel could not start a review of it on its own, when it tried and was refused. */
   notStarted?: string;
+  /** Current preparation step or failure from a selected review start. */
+  startStatus?: string;
 }
 
 /** A host that could not be asked, with why. Its last answer, if it gave one, is still listed. */
@@ -178,6 +180,7 @@ function isReviewRequest(value: unknown): value is ReviewRequest {
     (r.openedAt === undefined || typeof r.openedAt === 'number') &&
     (r.body === undefined || isString(r.body)) &&
     (r.notStarted === undefined || isString(r.notStarted)) &&
+    (r.startStatus === undefined || isString(r.startStatus)) &&
     (r.requestedBy === undefined || isString(r.requestedBy))
   );
 }

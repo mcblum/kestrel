@@ -41,6 +41,9 @@
 .kestrel .inbox-toolbar .inbox-sort { margin-left: auto; max-width: 100%; }
 .kestrel .inbox-filter-summary { display: flex; align-items: baseline; gap: 10px; color: var(--s-muted); font-size: 11px; }
 
+.kestrel .inbox-selection { display: flex; align-items: center; gap: 12px; color: var(--s-muted); font-size: 11px; }
+.kestrel .review-inbox-page input[type="checkbox"] { accent-color: var(--s-ink); }
+.kestrel .review-select-row > input { margin: 0; justify-self: center; }
 .kestrel .inbox-list { list-style: none; margin: 0; padding: 0; display: grid; }
 .kestrel .inbox-row {
   display: grid;
@@ -97,3 +100,81 @@
 /* The hidden name of the service is placed against its own reference, not the page: left to the page,
    one far down a long list made the whole window scroll. */
 .kestrel .inbox-reference { position: relative; }
+
+.kestrel .review-inbox-page { --inbox-row-start: 12px; --inbox-indicator-width: 16px; gap: 18px; }
+.kestrel .review-inbox-page .page-head h1 { font-size: 26px; line-height: 1.2; font-weight: 700; }
+.kestrel .review-inbox-page .inbox-controls { gap: 16px; }
+.kestrel .review-inbox-page .inbox-tabs { gap: 32px; padding: 0; }
+.kestrel .review-inbox-page .inbox-tabs .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: -1px;
+  padding: 8px 0 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.kestrel .review-inbox-page .inbox-tabs .chip.selected {
+  border-color: var(--s-ink);
+  color: var(--s-ink);
+  font-weight: 600;
+}
+.kestrel .review-inbox-page .chip-count { color: inherit; }
+.kestrel .review-inbox-page .inbox-search > svg { display: none; }
+.kestrel .review-queue-sort { min-width: min(150px, 100%); justify-content: space-between; }
+.kestrel .review-queue-selection {
+  flex-wrap: wrap;
+  min-height: 42px;
+  padding: 5px 10px 5px var(--inbox-row-start);
+  border: 1px solid var(--s-line);
+  border-radius: 6px;
+  background: var(--s-soft);
+  color: var(--s-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.kestrel .review-inbox-page input[type="checkbox"] { width: 16px; height: 16px; margin: 0; }
+.kestrel .review-queue-selection > :last-child { margin-inline-start: auto; }
+.kestrel .review-queue-split { display: inline-flex; }
+.kestrel .review-queue-split button:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
+.kestrel .review-queue-split button:last-child {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  border-inline-start: 1px solid color-mix(in srgb, var(--s-bg) 40%, var(--s-ink));
+  padding-inline: 9px;
+}
+.kestrel .review-queue-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  text-transform: none;
+  color: var(--s-muted);
+  cursor: pointer;
+}
+.kestrel .review-queue-fold svg { width: 14px; height: 14px; }
+.kestrel .review-inbox-page .page-section h2 { text-transform: none; letter-spacing: normal; font-size: 14px; }
+.kestrel .review-select-row { cursor: pointer; }
+.kestrel .review-title-link { align-self: flex-start; max-width: 100%; appearance: none; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: start; }
+.kestrel .review-select-row .inbox-open:hover .review-title-link { text-decoration: none; }
+.kestrel .review-select-row .inbox-open .review-title-link:hover { text-decoration: underline; }
+.kestrel .review-queue-heading {
+  padding-inline-start: var(--inbox-row-start);
+}
+.kestrel .review-queue-heading > span { margin-inline-start: 8px; color: inherit; font: inherit; }
+.kestrel .inbox-row.review-select-row {
+  grid-template-columns: var(--inbox-indicator-width) var(--inbox-indicator-width) minmax(0, 1fr) auto 28px;
+  min-height: 56px;
+  border-color: var(--s-line);
+}
+.kestrel .inbox-row.review-select-row.checked { background: color-mix(in srgb, var(--s-ink) 8%, var(--s-paper)); }
+.kestrel .review-select-row .inbox-title { font-size: 14px; }
+.kestrel .review-select-row .inbox-meta { font-size: 12px; }
+.kestrel .review-select-row .inbox-meta > .inbox-reference { display: inline-block; }
+.kestrel .review-select-row .inbox-reference svg { display: none; }

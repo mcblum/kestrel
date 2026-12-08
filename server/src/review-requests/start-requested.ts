@@ -16,3 +16,18 @@ export async function startRequestedReview(store: Pick<ReviewRequestStore, 'view
   store.markSeen([key], true);
   return startReview(request, opts);
 }
+
+/** Prepare one checkout at a time, continuing with the other requests if one fails. */
+export async function startSelectedReviews(keys: readonly string[], start: (key: string) => Promise<Session>) {
+  const started: string[] = [];
+  const failed: { key: string; reason: string }[] = [];
+  for (const key of keys) {
+    try {
+      await start(key);
+      started.push(key);
+    } catch (error) {
+      failed.push({ key, reason: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  return { started, failed };
+}

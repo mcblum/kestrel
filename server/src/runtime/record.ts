@@ -71,6 +71,8 @@ export interface Live {
   refreshTimer: NodeJS.Timeout | null;
   /** Side effects for one session run in order. */
   chain: Promise<unknown>;
+  /** The current Thinking line, replayed when a window opens during startup. */
+  status?: string;
   /** A new session still deciding its title and making its worktree; null once its agent is started (or failed to). */
   launching: Promise<void> | null;
   /** Aborts the start in `launching` (the user pressed Stop); null when nothing is starting. */

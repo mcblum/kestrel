@@ -2,7 +2,6 @@ import { useId, useState } from 'react';
 import { GitPullRequest } from 'lucide-react';
 import type { ReviewRequest } from '@kestrel/server/review-requests';
 import { startRequestedReview } from '../review.ts';
-import { messageFor } from '../store.ts';
 import { DialogShell } from './DialogShell.tsx';
 import { ReviewPermissionChoice, useReviewPermissionChoice } from './ReviewPermissionChoice.tsx';
 
@@ -10,22 +9,14 @@ export function StartReviewDialog({ request, newTab = false, close }: { request?
   const linkId = useId();
   const choice = useReviewPermissionChoice(request?.key ?? linkId);
   const [url, setUrl] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const canStart = !busy && Boolean(request || url.trim());
-  async function start() {
+  const canStart = Boolean(request || url.trim());
+  function start() {
     if (!canStart) return;
-    setBusy(true);
-    try {
-      await startRequestedReview(request ? { key: request.key } : { url: url.trim() }, newTab, choice.override);
-      close();
-    } catch (failure) {
-      setError(messageFor(failure));
-      setBusy(false);
-    }
+    startRequestedReview(request ? { key: request.key } : { url: url.trim() }, newTab, choice.override);
+    close();
   }
-  return <DialogShell icon={<GitPullRequest />} eyebrow="Code reviews" title={request ? 'Start review' : 'New Code Review'} busy={busy} onClose={close}
-    actions={<button className="pr-merge-confirm" disabled={!canStart} onClick={() => void start()}>{busy ? 'Starting…' : 'Start review'}</button>}>
+  return <DialogShell icon={<GitPullRequest />} eyebrow="Code reviews" title={request ? 'Start review' : 'New Code Review'} busy={false} onClose={close}
+    actions={<button className="pr-merge-confirm" disabled={!canStart} onClick={start}>Start review</button>}>
     {request ? <div className="review-request-summary">
       <strong>{request.title}</strong>
       <span>{request.author ? `Opened by ${request.author}` : 'Author unknown'}</span>
@@ -33,16 +24,15 @@ export function StartReviewDialog({ request, newTab = false, close }: { request?
     </div> : <div className="form-field review-link-field">
       <label htmlFor={linkId}>Pull request link</label>
       <textarea id={linkId} className="form-control" rows={2} inputMode="url" spellCheck={false} autoCapitalize="none"
-        placeholder="Paste the request URL" data-autofocus value={url} disabled={busy}
-        onChange={e => { setUrl(e.target.value); setError(''); }}
+        placeholder="Paste the request URL" data-autofocus value={url}
+        onChange={e => setUrl(e.target.value)}
         onKeyDown={e => {
           if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
             e.preventDefault();
-            void start();
+            start();
           }
         }} />
     </div>}
-    <ReviewPermissionChoice choice={choice} disabled={busy} />
-    {error && <p role="alert" className="field-error">{error}</p>}
+    <ReviewPermissionChoice choice={choice} />
   </DialogShell>;
 }

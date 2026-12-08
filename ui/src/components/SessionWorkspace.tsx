@@ -56,11 +56,11 @@ import { useBehindRetry } from '../behindRetry.ts';
 import { FilesElsewhere } from './HeldElsewhere.tsx';
 import '../styles/machines.css';
 import { presetForRole, ROLE_LABEL } from '@kestrel/server/who-does-what';
-import { startRole } from '../review.ts';
+import { preparingReview, startRole } from '../review.ts';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';
 import { useTabs } from '../tabsStore.ts';
 import { dayLabel } from '@kestrel/server/when';
-import type { ForkContext } from './TurnFoot.tsx';
+import { WorkingFoot, type ForkContext } from './TurnFoot.tsx';
 import { isOpenWork } from '@kestrel/server/workstreams';
 
 const NO_QUEUE: SessionQueue = { items: [], held: false };
@@ -241,6 +241,7 @@ export function SessionWorkspace({ id }: { id: string }) {
     if (sentHere && !sentShown) setSentThere(sentKey, null);
   }, [sentHere, sentShown, sentKey]);
   // A session just started on another computer, in the moment before its row arrives here (startThere.ts): its message, not "no longer exists".
+  if (!session && preparingReview(id)) return <section className="session-workspace"><div className="pad"><WorkingFoot text={live?.status || 'Finding the review project…'} /></div></section>;
   if (!session) return <section className="session-workspace">{sentShown ? <div className="pad"><SentThereMessage sent={sentShown} /></div> : <div className="empty-list pad">{loaded ? 'This session no longer exists.' : 'Loading…'}</div>}</section>;
 
   const settings = live?.settings ?? detail?.settings;

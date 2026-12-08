@@ -15,6 +15,7 @@ import type { DraftRefs } from '../attachments/store.ts';
 import type { TranscriptAction } from '../transcript.ts';
 import type { ChildOrigin } from '../delegation.ts';
 import { baseOf, type WorktreeStart } from '../git.ts';
+import { REVIEW_BRANCH_PREFIX } from '../review-requests/start.ts';
 import type { ReviewMark } from '../shared/review-requests.ts';
 import { isSessionIdShape, SESSION_ID_SHAPE_REFUSAL, SESSION_ID_TAKEN_REFUSAL } from '../shared/session-id.ts';
 import { AGENT_LABEL, type Agent, type Project, type ProjectFolder, type Session, type SessionSettings } from '../model.ts';
@@ -171,6 +172,10 @@ async function bringUp(host: BringUpHost, id: string, rec: Live, adapter: AgentA
     if (launch.clone) launch = await cloned(host, id, launch, launch.clone, signal);
     const { project, source, prompt, settings } = launch;
     if (source && !existsSync(source.path)) throw new Refused(`${source.path} no longer exists. Remove it from ${project?.name ?? 'the project'} and add it again.`);
+    const reviewStatus = (text: string) => {
+      if (launch.start?.prefix === REVIEW_BRANCH_PREFIX) host.onEvent(id, rec, { type: 'status', text });
+    };
+    reviewStatus('Creating the review worktree…');
     where ??= await prepareWorkdir(
       { titler: host.titler, workspace: host.workspace, worktreesDir: join(host.dataDir, 'worktrees'), branchPrefix: () => host.gitPrefs.prefixForNewBranch(), freshStart: async (repo) => (launch.start ? { start: launch.start, notice: null } : launch.base === 'default' ? host.baseRefresh.startFromDefault(repo, await host.gitDefaults.of(project?.id)) : host.baseRefresh.startFor(repo)), notice: (n) => host.notice(id, n.text, n.level) },
       { sessionId: id, agent: launch.agent, prompt: prompt || attachmentsLabel(launch.attachments ?? []), title: launch.title, generate: launch.generateTitle, repo: source?.isGit ? source.path : null, folder: launch.folder, signal },
@@ -181,6 +186,7 @@ async function bringUp(host: BringUpHost, id: string, rec: Live, adapter: AgentA
     // and opening the session earlier found no worktree to look at yet.
     if (launch.start && launch.start.head !== launch.start.base) host.queue(rec, () => host.upkeep.refreshFiles(id, rec));
     // A new worktree gets the project's untracked files first, so the setup script and the agent find them.
+    reviewStatus('Preparing the project environment…');
     const envSettings = await host.projectEnv.all();
     if (project && source && where.branch && !where.setupDone) {
       const files = await copyIntoWorktree(envSettings, project.id, source.path, where.directory);
@@ -190,10 +196,12 @@ async function bringUp(host: BringUpHost, id: string, rec: Live, adapter: AgentA
     }
     const environment = await resolveEnv(envSettings, project?.id ?? null, source?.path ?? null);
     if (!where.setupDone) environment.problems.forEach((problem) => host.notice(id, problem, 'warning'));
+    reviewStatus('Checking project setup…');
     const setup = await runSetup(host.projectScripts, { sessionId: id, project, source, where, signal, env: environment.env, emit: (event) => host.onEvent(id, rec, event) });
     if (setup?.status === 'stopped') throw new Abandoned();
     if (setup && setup.status !== 'ok') throw new SetupFailed(setup);
     where = { ...where, setupDone: true };
+    reviewStatus('Starting the reviewer…');
     const options = await host.startOptions(id, where.directory, where.branch, project, source, settings, launch.origin);
     if (signal?.aborted) throw new Abandoned();
     rec.launching = null;

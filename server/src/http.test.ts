@@ -7,6 +7,7 @@ import { WebSocket } from 'ws';
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ReviewRequestStore } from './review-requests/store.ts';
 import { SessionRuntime } from './runtime.ts';
 import { RESTART_HOLD_REFUSAL } from './shared/quit-check.ts';
 import { createKestrelServer, type KestrelServer } from './http.ts';
@@ -796,4 +797,56 @@ describe('this computer’s update switch (Settings → General)', () => {
       await server.close();
     }
   });
+});
+
+test('a review start replays progress to a late watcher and releases the id after each exit', async () => {
+  const runtime = new SessionRuntime(ws, {}, mkdtempSync(join(tmpdir(), 'review-route-')));
+  const store = new ReviewRequestStore();
+  const key = 'github.com/acme/app/1';
+  store.set('github.com', { state: 'ready', value: [{ key, host: 'github', hostName: 'github.com', number: 1, repository: 'acme/app', title: 'Review', author: 'a', url: '', projectId: 'bellbird', updatedAt: 1 }] });
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  const start = vi.spyOn(runtime, 'startReview').mockImplementation(async (_request, opts) => {
+    opts?.progress?.('Fetching review…');
+    await held;
+    throw new Error('Fetch failed');
+  });
+  const policy = { port: 0, allowedOrigins: [ORIGIN], token: TOKEN };
+  const server = createKestrelServer(ws, policy, runtime, { reviewRequests: store });
+  await server.listen();
+  policy.port = (server.server.address() as AddressInfo).port;
+  const post = (body: unknown) => fetch(`http://127.0.0.1:${policy.port}/api/review-requests/start`, { method: 'POST', headers: { ...auth, Origin: ORIGIN, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const startId = '622e84ef-72ec-42d1-a6c4-9b01977882e6';
+  const socket = new WebSocket(`ws://127.0.0.1:${policy.port}/ws?token=${TOKEN}`, { origin: ORIGIN });
+  const opened = new Promise<void>(resolve => socket.once('open', resolve));
+  try {
+    expect((await post({ key, startId: 'bad' })).status).toBe(400);
+    expect((await post({ url: 'invalid', startId })).status).toBe(400);
+    const pending = post({ key, startId });
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    const repeated = await post({ key, startId });
+    expect(repeated.status).toBe(400);
+    expect((await repeated.json()).error).toMatch(/already starting/);
+    await opened;
+    const updates: string[] = [];
+    socket.on('message', raw => {
+      const m = JSON.parse(String(raw));
+      if (m.type === 'live' && m.sessionId === startId) updates.push(m.patch.status);
+    });
+    socket.send(JSON.stringify({ type: 'watch', sessionId: startId }));
+    await vi.waitFor(() => expect(updates).toContain('Fetching review…'));
+    finish();
+    await pending;
+    await post({ key, startId });
+    expect(start).toHaveBeenCalledTimes(2);
+    const batch = await post({ keys: [key] });
+    expect((await batch.json()).failed).toEqual([{ key, reason: 'Fetch failed' }]);
+    expect(store.view().requests[0]?.startStatus).toContain('Fetch failed');
+    await post({ key, startId });
+    expect(store.view().requests[0]?.startStatus).toBeUndefined();
+  } finally {
+    finish();
+    socket.terminate();
+    await server.close();
+  }
 });

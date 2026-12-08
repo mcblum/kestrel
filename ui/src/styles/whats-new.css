@@ -72,15 +72,71 @@
 .kestrel .whats-new-earlier .link-button { font-size: 13px; padding: 0; text-align: left; }
 .kestrel .whats-new-earlier .link-button:hover { text-decoration: underline; }
 
-.kestrel [data-split-workspace] .whats-new-spotlight {
+.kestrel [data-large-spotlight] .whats-new-spotlight {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.kestrel [data-split-workspace] .whats-new-spotlight h2 {
+.kestrel [data-large-spotlight] .whats-new-spotlight h2 {
   font-size: 32px;
   line-height: 1.12;
   letter-spacing: -.03em;
 }
 @container (max-width: 560px) {
-  .kestrel [data-split-workspace] .whats-new-spotlight { grid-template-columns: minmax(0, 1fr); }
-  .kestrel [data-split-workspace] .whats-new-spotlight-picture { display: block; }
+  .kestrel [data-large-spotlight] .whats-new-spotlight { grid-template-columns: minmax(0, 1fr); }
+  .kestrel [data-large-spotlight] .whats-new-spotlight-picture { display: block; }
+}
+
+.kestrel .whats-new-feature-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--s-line);
+  margin-bottom: 12px;
+}
+.kestrel .whats-new-feature-tabs button {
+  background: none;
+  color: var(--s-muted);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  font: inherit;
+  padding: 12px 15px;
+  cursor: pointer;
+}
+.kestrel .whats-new-feature-tabs button[aria-pressed="true"] {
+  color: var(--s-ink);
+  border-bottom-color: currentColor;
+  font-weight: 600;
+}
+.kestrel [data-featured-stories] .whats-new-spotlight {
+  min-height: 245px;
+  gap: 12px;
+  border-radius: 14px;
+}
+.kestrel [data-featured-stories] .whats-new-section .whats-new-entry h3 {
+  font-size: 20px;
+  line-height: 1.25;
+  letter-spacing: -.025em;
+  margin-bottom: 5px;
+}
+.kestrel [data-featured-stories] .whats-new-more > summary { cursor: pointer; }
+
+.kestrel .whats-new-page:has([data-featured-stories]) .page-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.kestrel .whats-new-page:has([data-featured-stories]) .page-head h1 {
+  font-size: 28px;
+  line-height: 1.2;
+}
+.kestrel .whats-new-page:has([data-featured-stories]) .whats-new-earlier,
+.kestrel .whats-new-page:has([data-featured-stories]) .whats-new-earlier ul {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+.kestrel .whats-new-page:has([data-featured-stories]) .whats-new-earlier h2 {
+  margin: 0;
+  font-size: 13px;
+  color: var(--s-muted);
 }

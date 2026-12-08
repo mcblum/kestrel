@@ -21,6 +21,7 @@ import { makeRepo } from '../test-repo.ts';
 import { Workspace } from '../workspace.ts';
 import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 import { DEFAULT_REVIEW_INSTRUCTIONS } from '../shared/review-settings.ts';
+import { startSelectedReviews } from './start-requested.ts';
 import { defaultBranchOf, folderOfRequest, localReviewRef, requestHeadRef, REVIEW_BRANCH_PREFIX, reviewerPreset, reviewPrompt, reviewStart, startReview, type StartReviewDeps } from './start.ts';
 
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
@@ -75,6 +76,12 @@ describe('the commit a review starts at', () => {
     expect(git(repo, 'rev-parse', localReviewRef(7))).toBe(head);
     // The user's checkout is where it was.
     expect(git(repo, 'rev-parse', 'HEAD')).toBe(fork);
+  });
+
+  it('still reviews the fetched head when the target branch has gone', async () => {
+    const { repo, head } = withRequest('refs/pull/7/head');
+    const { start } = await reviewStart(runGit, repo, 'github', 7, 'deleted');
+    expect(start).toEqual({ head, base: head, baseRef: 'deleted' });
   });
 
   it('makes a worktree at that commit whose changes are the request’s own', async () => {
@@ -370,7 +377,29 @@ describe('starting a review', () => {
       start: { head: h.sha, base: 'd'.repeat(40), baseRef: 'develop', prefix: 'kestrel-review' },
       review: { key: 'github.com/acme/app/7', author: 'sam', host: 'github', number: 7, sha: h.sha, url: 'https://github.com/acme/app/pull/7' },
     });
-    expect(h.gitCalls[0]).toEqual(['fetch', '--quiet', 'origin', '+refs/pull/7/head:refs/kestrel/review/7']);
+    expect(h.gitCalls.filter(args => args[0] === 'fetch')).toEqual([['fetch', '--quiet', 'origin', '+refs/pull/7/head:refs/kestrel/review/7', '+refs/heads/develop:refs/remotes/origin/develop']]);
+  });
+
+  it('reports the fetch while it is pending and creates the session with the id the tab opened', async () => {
+    const h = harness();
+    let finishFetch!: () => void;
+    const fetching = new Promise<void>(resolve => { finishFetch = resolve; });
+    const git = h.deps.git;
+    h.deps.git = async (cwd, args, opts) => {
+      if (args[0] === 'fetch') {
+        await fetching;
+      }
+      return git(cwd, args, opts);
+    };
+    const steps: string[] = [];
+    const startId = '622e84ef-72ec-42d1-a6c4-9b01977882e6';
+    const starting = startReview(h.deps, request(), { startId, progress: text => steps.push(text) });
+    await vi.waitFor(() => expect(steps.at(-1)).toBe('Fetching pull request #7 and develop…'));
+    expect(h.started).toHaveLength(0);
+    finishFetch();
+    await starting;
+    expect(h.started[0]?.id).toBe(startId);
+    expect(steps.at(-1)).toBe('Finding the review base…');
   });
 
   it.each(['claude', 'codex', 'opencode'] as const)('applies the manual start checkbox to %s', async agent => {
@@ -486,4 +515,34 @@ describe('starting a review', () => {
     await expect(startReview(merged.deps, request())).rejects.toThrow('This pull request is merged now');
     expect(merged.started).toEqual([]);
   });
+});
+
+it('prepares selected reviews in order and keeps going after a refusal', async () => {
+  const order: string[] = [];
+  const result = await startSelectedReviews(['one', 'closed', 'three'], async key => {
+    order.push(key);
+    if (key === 'closed') throw new Error('Already closed');
+    return { id: key } as Session;
+  });
+  expect(order).toEqual(['one', 'closed', 'three']);
+  expect(result).toEqual({ started: ['one', 'three'], failed: [{ key: 'closed', reason: 'Already closed' }] });
+});
+
+it('shares an overlapping runtime start and retries an explicit start after an automatic refusal', async () => {
+  const workspace = new Workspace(memoryPersistence());
+  const runtime = new SessionRuntime(workspace, {}, tempDir('data'));
+  const req = request();
+  const existing = await workspace.addSession({ id: 'review', title: 'Review', agent: 'claude', startedIn: null,
+    review: { key: req.key, host: req.host, number: req.number, sha: 'abcdef0', url: req.url } });
+  const state = vi.spyOn(workspace, 'state');
+  const first = runtime.startReview(req);
+  const calls = state.mock.calls.length;
+  const second = runtime.startReview(req);
+  expect(state.mock.calls.length).toBe(calls);
+  expect(await first).toBe(await second);
+  state.mockRejectedValueOnce(new Error('Automatic start refused'));
+  const automatic = runtime.startReview(req, { automatic: true });
+  const manual = runtime.startReview(req);
+  await expect(automatic).rejects.toThrow('Automatic start refused');
+  expect((await manual).id).toBe(existing.id);
 });

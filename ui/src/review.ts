@@ -2,12 +2,13 @@ import { accountStorageKey } from './account-storage.ts';
 // A review of a session's work by the Review role's agent (server: shared/worktree-guests.ts,
 // delegation.ts `startReview`): where it stands, held once in the app store per session, and
 // starting one. "Don't ask again for this session" is remembered in this browser.
+import type { ReviewRequest } from '@kestrel/server/review-requests';
 import type { Review } from '@kestrel/server/worktree-guests';
 import { ready, type Sourced } from '@kestrel/server/sourced';
 import { useResource } from './data/resources.ts';
 import type { ModelPreset } from '@kestrel/server/who-does-what';
-import { openSession } from './route.ts';
-import { appStore, call, putResource } from './store.ts';
+import { currentRoute, openSession, pathFor } from './route.ts';
+import { appStore, call, messageFor, putResource, reportRefusal } from './store.ts';
 import { tabActions } from './tabsStore.ts';
 
 const pathOf = (sessionId: string) => `/api/sessions/${encodeURIComponent(sessionId)}/review`;
@@ -35,21 +36,45 @@ export async function startReview(sessionId: string, comment = false): Promise<R
   return review;
 }
 
-const startingRequests = new Map<string, Promise<void>>();
+const startingRequests = new Map<string, string>();
 
-/** Start an assigned review and open its session, from the inbox or the request page. */
-export function startRequestedReview(target: { key: string } | { url: string }, newTab: boolean, autoPermissions?: boolean): Promise<void> {
+export const preparingReview = (sessionId: string) => [...startingRequests.values()].includes(sessionId);
+
+/** Open the session immediately. The server starts it with this id or returns an existing review. */
+export function startRequestedReview(target: { key: string } | { url: string }, newTab: boolean, autoPermissions?: boolean): void {
   const key = 'key' in target ? target.key : target.url;
   const pending = startingRequests.get(key);
-  if (pending) return pending;
-  const start = call<{ id: string }>('/api/review-requests/start', {
-    method: 'POST', body: JSON.stringify({ ...target, autoPermissions }),
+  if (pending) return openSession(pending, newTab);
+  const startId = crypto.randomUUID();
+  const returnPath = pathFor(currentRoute().view);
+  startingRequests.set(key, startId);
+  tabActions.startSent(startId);
+  openSession(startId, newTab);
+  void call<{ id: string }>('/api/review-requests/start', {
+    method: 'POST', body: JSON.stringify({ ...target, startId, autoPermissions }),
   }).then((session) => {
-    tabActions.expect(session.id);
-    openSession(session.id, newTab);
+    if (session.id === startId) tabActions.startAnswered(startId);
+    else tabActions.followStart(startId, session.id);
+  }).catch((error: unknown) => {
+    tabActions.reviewRefused(startId, returnPath);
+    reportRefusal(messageFor(error));
   }).finally(() => startingRequests.delete(key));
-  startingRequests.set(key, start);
-  return start;
+}
+
+export async function startSelectedReviews(requests: readonly ReviewRequest[], autoPermissions?: boolean): Promise<string[]> {
+  try {
+    const result = await call<{ started: string[]; failed: { key: string; reason: string }[] }>('/api/review-requests/start', {
+      method: 'POST', body: JSON.stringify({ keys: requests.map(r => r.key), autoPermissions }),
+    });
+    if (result.failed.length) {
+      const titles = new Map(requests.map(request => [request.key, request.title]));
+      reportRefusal(result.failed.map(({ key, reason }) => `${titles.get(key) ?? key}: ${reason}`).join('\n'));
+    }
+    return result.started;
+  } catch (error) {
+    reportRefusal(messageFor(error));
+    return [];
+  }
 }
 
 const SKIPPED = accountStorageKey('kestrel.reviewSkipped');

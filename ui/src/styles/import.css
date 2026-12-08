@@ -3,7 +3,6 @@
   background: var(--s-soft);
   box-shadow: inset 0 -2px var(--s-muted);
 }
-.kestrel .import-selection { display: flex; align-items: center; gap: 12px; color: var(--s-muted); font-size: 11px; }
 .kestrel .import-found-note { margin: 0; font-size: 11px; }
 .kestrel .import-found-note .link-button { color: var(--s-muted); }
 .kestrel .import-page input[type="checkbox"] { accent-color: var(--s-ink); }

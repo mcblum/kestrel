@@ -36,7 +36,9 @@ import { projectEditsRoute } from './project-edits/api.ts';
 import { completionPrefsRoute } from './completion-prefs/api.ts';
 import { knowledgeRoute } from './knowledge/api.ts';
 import { remoteStartsRoute } from './remote-starts/api.ts';
-import { startRequestedReview } from './review-requests/start-requested.ts';
+import type { StartReviewOptions } from './review-requests/start.ts';
+import { isSessionIdShape } from './shared/session-id.ts';
+import { startRequestedReview, startSelectedReviews } from './review-requests/start-requested.ts';
 import { isBaseChoice, type BaseChoice } from './shared/start-base.ts';
 import { startBaseRoute } from './start-base/api.ts';
 import { keepAwakeRoute } from './keep-awake/api.ts';
@@ -224,6 +226,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
   // Port 0 asks for any free port: the Host check and the MCP endpoints use the one really bound, so the policy is this server's own copy.
   const policy: AccessPolicy = { ...givenPolicy };
   // A session another computer runs is watched there while some window here watches it (remote-sessions.ts).
+  const preparingReviews = new Map<string, string>();
   const live = new LiveChannel((id, watched) => void watchElsewhere(id, watched));
   const unsubscribeLive = runtime?.onLive((id, patch) => live.publish(id, patch));
   const unsubscribeRemote = options.connect?.remote.onLive((id, patch) => live.publish(id, patch));
@@ -699,23 +702,59 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     if (parts[1] === 'review-requests' && parts[2] === 'start' && parts.length === 3 && method === 'POST') {
       if (!runtime || !options.reviewRequests) return send(req, res, 409, { error: 'Reviews need a running agent runtime.' });
       const body = await readJson(req);
-      if (body.autoPermissions !== undefined && typeof body.autoPermissions !== 'boolean') throw new BadRequest('autoPermissions must be true or false');
-      let key: string;
-      if (body.url !== undefined) {
-        const ref = parseRequestRef(str(body.url, 'url', 4096));
-        if (!ref?.url || !ref.hostName || !ref.repository || !ref.number) return send(req, res, 400, { error: 'Enter a GitHub pull request or GitLab merge request link.' });
-        key = reviewRequestKey({ hostName: canonicalHost(ref.hostName), repository: ref.repository, number: ref.number });
-        const inbox = options.reviewRequests.view();
-        if (![...inbox.requests, ...inbox.dismissed].some(row => row.key === key && row.projectId)) {
-          const home = await requestHome(ref, (await workspace.state()).projects, null, originUrl);
-          if (!home) return send(req, res, 409, { error: 'Add this repository as a Kestrel project to review it.' });
-          const request = await runtime.requestToReview(home, ref.number, ref.url);
-          return send(req, res, 201, await runtime.startReview(request, { autoPermissions: body.autoPermissions }));
-        }
-      } else {
-        key = str(body.key, 'key', 400);
+      const autoPermissions = body.autoPermissions;
+      if (autoPermissions !== undefined && typeof autoPermissions !== 'boolean') throw new BadRequest('autoPermissions must be true or false');
+      const store = options.reviewRequests;
+      const startByKey = (key: string, opts: StartReviewOptions) => startRequestedReview(store, (request, options) => runtime.startReview(request, options), key, opts);
+      if (body.keys !== undefined) {
+        const keys = asReviewOrder(body.keys);
+        if (!keys?.length) throw new BadRequest('Choose at least one review request.');
+        return send(req, res, 200, await startSelectedReviews(keys, async key => {
+          const progress = (text: string) => store.setStartStatus(key, text);
+          progress('Preparing review…');
+          try {
+            const session = await startByKey(key, { autoPermissions, progress });
+            store.setStartStatus(key, null);
+            return session;
+          } catch (error) {
+            progress(`Could not start: ${error instanceof Error ? error.message : String(error)}`);
+            throw error;
+          }
+        }));
       }
-      return send(req, res, 201, await startRequestedReview(options.reviewRequests, (request, opts) => runtime.startReview(request, opts), key, { autoPermissions: body.autoPermissions }));
+      const startId = body.startId;
+      if (startId !== undefined && !isSessionIdShape(startId)) throw new BadRequest('Invalid review session id.');
+      if (startId && preparingReviews.has(startId)) throw new BadRequest('This review is already starting.');
+      const progress = (status: string) => {
+        if (!startId) return;
+        preparingReviews.set(startId, status);
+        live.publish(startId, { status });
+      };
+      progress('Finding the review project…');
+      const opts = { autoPermissions, startId, progress };
+      try {
+        let key: string;
+        if (body.url !== undefined) {
+          const ref = parseRequestRef(str(body.url, 'url', 4096));
+          if (!ref?.url || !ref.hostName || !ref.repository || !ref.number) return send(req, res, 400, { error: 'Enter a GitHub pull request or GitLab merge request link.' });
+          key = reviewRequestKey({ hostName: canonicalHost(ref.hostName), repository: ref.repository, number: ref.number });
+          store.setStartStatus(key, null);
+          const inbox = options.reviewRequests.view();
+          if (![...inbox.requests, ...inbox.dismissed].some(row => row.key === key && row.projectId)) {
+            const home = await requestHome(ref, (await workspace.state()).projects, null, originUrl);
+            if (!home) return send(req, res, 409, { error: 'Add this repository as a Kestrel project to review it.' });
+            progress('Reading request details…');
+            const request = await runtime.requestToReview(home, ref.number, ref.url);
+            return send(req, res, 201, await runtime.startReview(request, opts));
+          }
+        } else {
+          key = str(body.key, 'key', 400);
+          store.setStartStatus(key, null);
+        }
+        return send(req, res, 201, await startByKey(key, opts));
+      } finally {
+        if (startId) preparingReviews.delete(startId);
+      }
     }
     // The workspace's Pull requests page: every linked request, de-duplicated (pull-request-list-api.ts).
     const requestList = await pullRequestListRoute(parts, method, url, workspace, detailsConfig.sources, detailsConfig.sample);
@@ -1133,7 +1172,10 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
         if (m.type !== 'watch') return;
         live.watch(ws, m.sessionId);
         const id = m.sessionId;
-        void runtime?.snapshot(id).then((snapshot) => snapshot && live.sendTo(ws, id, snapshot));
+        void runtime?.snapshot(id).then((snapshot) => {
+          if (snapshot) live.sendTo(ws, id, snapshot);
+          else if (preparingReviews.has(id)) live.sendTo(ws, id, { status: preparingReviews.get(id) });
+        });
       } catch {
         // Not a message this server understands; ignore it.
       }

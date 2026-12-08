@@ -88,7 +88,10 @@ function applyTurnEvent(host: EventHost, id: string, rec: Live, event: TurnEvent
     runEnded(rec);
   }
   const status = liveStatus(event);
-  if (status !== undefined) host.emitLive(id, { status });
+  if (status !== undefined) {
+    rec.status = status;
+    host.emitLive(id, { status });
+  }
   if (event.type === 'status') return; // live only: nothing to store
   if (event.type === 'needs-input') rec.pendingInput.add(event.request.id);
   // Who wrote the work in a worktree is read from this when it is reviewed (shared/who-does-what.ts `reviewAuthors`); stored with the transcript below.

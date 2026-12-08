@@ -347,6 +347,14 @@ export const tabActions = {
   startSent(sessionId: string) {
     starting.add(sessionId);
   },
+  reviewRefused(sessionId: string, path: string) {
+    starting.delete(sessionId);
+    awaited.delete(sessionId);
+    const state = tabsView().state;
+    if (state.tabs.some(tab => tab.kind === 'session' && tab.sessionId === sessionId)) {
+      apply({ ...state, tabs: state.tabs.map(tab => tab.kind === 'session' && tab.sessionId === sessionId ? { kind: 'page', id: tab.id, path } : tab) });
+    }
+  },
   /** That computer made the session under the id sent: an ordinary session from here on (awaited until the list has it). */
   startAnswered(sessionId: string) {
     starting.delete(sessionId);

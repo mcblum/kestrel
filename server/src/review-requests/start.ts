@@ -46,14 +46,31 @@ const USUAL_DEFAULTS = ['main', 'master'] as const;
  * `targetBranch` null (the host did not say): the remote's default branch. Throws `Refused` with
  * what went wrong.
  */
-export async function reviewStart(git: GitRun, repoPath: string, host: HostKind, number: number, targetBranch: string | null): Promise<{ sha: string; start: WorktreeStart }> {
+export async function reviewStart(git: GitRun, repoPath: string, host: HostKind, number: number, targetBranch: string | null, progress?: (text: string) => void): Promise<{ sha: string; start: WorktreeStart }> {
   const terms = hostTerms(host);
   const local = localReviewRef(number);
-  try {
-    await git(repoPath, ['fetch', '--quiet', 'origin', `+${requestHeadRef(host, number)}:${local}`]);
-  } catch (error) {
-    throw new Refused(`Could not fetch ${terms.long} ${terms.sigil}${number} from origin: ${firstLine(error)}`);
+  const headRef = `+${requestHeadRef(host, number)}:${local}`;
+  const targetRef = (branch: string) => `+refs/heads/${branch}:refs/remotes/origin/${branch}`;
+  const fetch = (...refs: string[]) => git(repoPath, ['fetch', '--quiet', 'origin', ...refs]);
+  let fetchedTarget = false;
+  if (targetBranch) {
+    progress?.(`Fetching ${terms.long} ${terms.sigil}${number} and ${targetBranch}…`);
+    try {
+      await fetch(headRef, targetRef(targetBranch));
+      fetchedTarget = true;
+    } catch {
+      // A deleted or inaccessible target must still allow a review of the request's head.
+    }
   }
+  if (!fetchedTarget) {
+    progress?.(`Fetching ${terms.long} ${terms.sigil}${number}…`);
+    try {
+      await fetch(headRef);
+    } catch (error) {
+      throw new Refused(`Could not fetch ${terms.long} ${terms.sigil}${number} from origin: ${firstLine(error)}`);
+    }
+  }
+  progress?.('Finding the review base…');
   const sha = (await git(repoPath, ['rev-parse', '--verify', '--quiet', `${local}^{commit}`], { allowFail: true })).trim();
   if (!SHA.test(sha)) throw new Refused(`Fetched ${terms.long} ${terms.sigil}${number}, but its commit could not be read.`);
   const remoteDefault = (await git(repoPath, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'], { allowFail: true })).trim().replace(/^origin\//, '');
@@ -62,7 +79,11 @@ export async function reviewStart(git: GitRun, repoPath: string, host: HostKind,
   // then the usual names. Without a target there is no base, and the review's Changes pane is empty.
   let target = targetBranch || remoteDefault || defaultBranchOf(await git(repoPath, ['ls-remote', '--symref', 'origin', 'HEAD'], { allowFail: true })) || null;
   // Into the remote-tracking ref by name: a clone whose fetch is narrowed to one branch would otherwise leave `origin/<target>` unset.
-  if (target) await git(repoPath, ['fetch', '--quiet', 'origin', `+refs/heads/${target}:refs/remotes/origin/${target}`], { allowFail: true });
+  if (target && !fetchedTarget) {
+    progress?.(`Fetching target branch ${target}…`);
+    await git(repoPath, ['fetch', '--quiet', 'origin', targetRef(target)], { allowFail: true });
+    progress?.('Finding the review base…');
+  }
   for (const usual of target ? [] : USUAL_DEFAULTS) {
     if ((await git(repoPath, ['rev-parse', '--verify', '--quiet', `origin/${usual}`], { allowFail: true })).trim()) {
       target = usual;
@@ -136,7 +157,7 @@ export interface StartReviewDeps {
   who(): Promise<WhoDoesWhat>;
   connectedAgents(): readonly Agent[];
   /** Start the session (the runtime's `start`, with a given title, start point and mark). */
-  start(req: { agent: Agent; model: string; effort: string; fast: boolean; permission: PermissionLevel; projectId: string; folderId: string; prompt: string; title: string; start: WorktreeStart; review: ReviewMark }): Promise<Session>;
+  start(req: { id?: string; agent: Agent; model: string; effort: string; fast: boolean; permission: PermissionLevel; projectId: string; folderId: string; prompt: string; title: string; start: WorktreeStart; review: ReviewMark }): Promise<Session>;
   /** The "Reviewing" comments (reviewing.ts); absent where nothing is asked of a host (sample data, tests). */
   reviewing?: ReviewingComments;
   /** Whether the user chose to say so on the request when a review begins (Settings → Code reviews). */
@@ -151,6 +172,8 @@ export interface StartReviewDeps {
 }
 
 export interface StartReviewOptions {
+  startId?: string;
+  progress?(text: string): void;
   autoPermissions?: boolean;
   /** Kestrel is starting it on its own, not the user: it holds back when somebody else is already reviewing. */
   automatic?: boolean;
@@ -173,18 +196,20 @@ export async function startReview(deps: StartReviewDeps, request: ReviewRequest,
   const reviewer = reviewerPreset(await deps.who(), deps.connectedAgents());
   if (!reviewer) throw new Refused('No agent is connected, so nothing can review this. Connect one in Settings → Connections.');
   if (!deps.connectedAgents().includes(reviewer.agent)) throw new Refused(`${AGENT_LABEL[reviewer.agent]} is not connected.`);
+  opts.progress?.(`Reading ${terms.long} details…`);
   const found = await deps.byNumber(request.host).pullRequestByNumber(folder.path, request.number);
   const target = found.state === 'ready' && found.value ? (found.value.baseBranch ?? null) : null;
   if (found.state === 'ready' && found.value && (found.value.state === 'merged' || found.value.state === 'closed')) throw new Refused(`This ${terms.long} is ${found.value.state} now, so there is nothing to review.`);
   const now = deps.now?.() ?? Date.now();
   // Who has already said "Reviewing". A host that cannot be asked holds nothing up: the review starts as it would have.
+  if (deps.reviewing) opts.progress?.('Checking who is reviewing…');
   const standing = deps.reviewing ? await deps.reviewing.standing(request, now).catch(() => null) : null;
   if (opts.automatic && standing?.other) throw new Refused(alreadyReviewing(standing.other, now));
-  const { sha, start } = await reviewStart(deps.git, folder.path, request.host, request.number, target);
+  const { sha, start } = await reviewStart(deps.git, folder.path, request.host, request.number, target, opts.progress);
   const author = request.author || (found.state === 'ready' && found.value?.author);
   const review: ReviewMark = { ...(author ? { author } : {}), key: request.key, host: request.host, number: request.number, sha, url: request.url };
   const permission = reviewStartPermission((await deps.permission?.()) ?? REVIEW_PERMISSION, opts.autoPermissions);
-  const session = await deps.start({ agent: reviewer.agent, model: reviewer.model, effort: reviewer.effort, fast: reviewer.fast, permission, projectId: project.id, folderId: folder.id, prompt: reviewPrompt(request, sha, start, (await deps.instructions?.()) ?? ''), title: reviewSessionTitle(request.title), start: { ...start, prefix: REVIEW_BRANCH_PREFIX }, review });
+  const session = await deps.start({ ...(opts.startId ? { id: opts.startId } : {}), agent: reviewer.agent, model: reviewer.model, effort: reviewer.effort, fast: reviewer.fast, permission, projectId: project.id, folderId: folder.id, prompt: reviewPrompt(request, sha, start, (await deps.instructions?.()) ?? ''), title: reviewSessionTitle(request.title), start: { ...start, prefix: REVIEW_BRANCH_PREFIX }, review });
   // Said only once the review really started, and not twice: a comment of the user's own that still stands is enough.
   if (deps.reviewing && !standing?.mine && (await deps.announces?.())) {
     await deps.reviewing.announce(request, sha).catch((error: unknown) => deps.notice?.(session.id, `The review started, but Kestrel could not post the "Reviewing" comment on the ${terms.long}: ${firstLine(error)}`));

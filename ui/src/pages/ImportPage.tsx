@@ -1,7 +1,8 @@
+import { SelectAll } from '../components/SelectAll.tsx';
 import terminalArt from '../assets/import/terminal.svg';
 import archiveArt from '../assets/import/archive.svg';
 import { localOpener, openSession, opener, openView } from '../route.ts';
-import { Fragment, memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useId, useMemo, useState, type ReactNode } from 'react';
 import { ArrowRight, ChevronDown, ChevronRight, Monitor, Star } from 'lucide-react';
 import { importDone, type FoundSession, type ImportRun } from '@kestrel/server/import-runs';
 import type { Project, SessionView } from '@kestrel/server/model';
@@ -102,24 +103,6 @@ const ImportRow = memo(function ImportRow({ rowKey, sessionId, archived, title, 
   );
 });
 
-type ImportSelectionState = ReturnType<typeof importSelectionOf>;
-
-function ImportSelectAll({ selection, disabled, label, onChange }: {
-  selection: ImportSelectionState;
-  disabled: boolean;
-  label?: string;
-  onChange: (keys: readonly string[], checked: boolean) => void;
-}) {
-  const input = useRef<HTMLInputElement>(null);
-  const { keys, state } = selection;
-  useLayoutEffect(() => {
-    if (input.current) input.current.indeterminate = state === 'some';
-  }, [state]);
-  return (
-    <input ref={input} type="checkbox" aria-label={label} disabled={disabled || keys.length === 0} checked={state === 'all'} onChange={(e) => onChange(keys, e.target.checked)} />
-  );
-}
-
 function FoundGroup({ group, preference, searching, picked, running, importBlocked, heldBack, changePicked, changeView, begin, renderRow }: {
   group: ImportGroup;
   preference?: ImportGroupView;
@@ -143,7 +126,7 @@ function FoundGroup({ group, preference, searching, picked, running, importBlock
   return (
     <section className="import-group">
       <div className="import-group-head">
-        <ImportSelectAll selection={selection} disabled={running} label={`Select all in ${path ?? title}`} onChange={changePicked} />
+        <SelectAll selection={selection} disabled={running} label={`Select all in ${path ?? title}`} onChange={changePicked} />
         <Heading title={folder ? group.title : undefined}>
           <button type="button" className="heading-toggle" aria-expanded={view.open} aria-controls={listId} aria-disabled={searching || undefined} onClick={searching ? undefined : () => changeView(group.key, 'folded')}>
             {view.open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
@@ -384,9 +367,9 @@ export function ImportPage({ tab, initialProject, refreshKey, run, starting = fa
         </div>
       ) : (
         <>
-          <div className="import-selection">
+          <div className="inbox-selection">
             <label className="tag-rule-switch">
-              <ImportSelectAll selection={selection} disabled={tab === 'found' && running} onChange={changePicked} />
+              <SelectAll selection={selection} disabled={tab === 'found' && running} onChange={changePicked} />
               Select all shown
             </label>
             <span role="status">{chosen.length} selected</span>

@@ -316,13 +316,13 @@ describe('how the notes are laid out', () => {
     const layout = notesLayout(STRUCTURED);
     expect(layout).toEqual({
       kind: 'structured',
-      spotlight: {
+      spotlights: [{
         label: 'Kestrel Connect',
         title: 'See your sessions from any computer.',
         body: 'Only your devices can read your conversations.',
         action: { label: 'Open Connections', href: '#/settings/connections' },
         picture: { src: 'images/connect-devices.svg', alt: 'End-to-end encrypted' },
-      },
+      }],
       also: [
         { title: 'MCP servers', body: 'Add a server once and every session gets it.', action: { label: 'Open MCP servers', href: '#/settings/agent-setup' }, picture: null },
         { title: 'Autopilot', body: 'Sees a pull request through.', action: null, picture: null },
@@ -331,9 +331,22 @@ describe('how the notes are laid out', () => {
     });
   });
 
+  it('reads multiple spotlights in order and checks each description', () => {
+    const body = '## Split workspace\n\n### Work side by side.\n\nTwo panes.\n\n## Followups\n\n### Turn followups into sessions.\n\nStart an item.\n\n[Open Bearings](#/bearings)\n\n## Also in this release\n';
+    expect(notesLayout(body)).toMatchObject({
+      kind: 'structured',
+      spotlights: [
+        { label: 'Split workspace', body: 'Two panes.' },
+        { label: 'Followups', action: { label: 'Open Bearings', href: '#/bearings' } },
+      ],
+    });
+    expect(notesFormatProblems(body)).toEqual([]);
+    expect(notesFormatProblems(body.replace('Start an item.\n\n', ''))).toEqual(['The spotlight “Followups” has no description']);
+  });
+
   it('the spotlight and More changes are optional', () => {
     const layout = notesLayout('## Also in this release\n\n### A\n\nText.\n');
-    expect(layout).toMatchObject({ kind: 'structured', spotlight: null, more: [] });
+    expect(layout).toMatchObject({ kind: 'structured', spotlights: [], more: [] });
   });
 
   it('anything else is plain: other sections, text before the first, a section out of order, text before an entry', () => {
@@ -401,7 +414,6 @@ describe('the shape of a notes file', () => {
       ['## More changes\n\n### A\n\nB.\n', /no “## Also in this release” section/],
       ['## Connect\n\n### Headline\n\nText.\n', /no “## Also in this release” section/],
       ['## Connect\n\nNo headline.\n\n## Also in this release\n\n### A\n\nB.\n', /the spotlight “Connect” must start with a “### ” headline/],
-      ['## A\n\n### x\n\ny.\n\n## B\n\n### x\n\ny.\n\n## Also in this release\n\n### C\n\nD.\n', /must come first, or right after the one spotlight section; before it are “A”, “B”/],
       ['## Also in this release\n\n### A\n\nB.\n\n## Fixes\n\nC.\n', /only “## More changes” may follow, not “Fixes”/],
       ['## Also in this release\n\nLoose.\n\n### A\n\nB.\n', /“## Also in this release” has text before its first “### ” entry/],
     ];
