@@ -111,12 +111,8 @@
 .kestrel .pr-wfs-children small, .kestrel .pr-wfs-child-arrow { color: var(--s-muted); }
 .kestrel .pr-wfs-children small { font-size: 12px; }
 
-.kestrel .pr-wfs > .interaction-card-content:not([hidden]) { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.kestrel .pr-wfs .interaction-card-body { display: flex; flex: 1; min-height: 0; }
-.kestrel .pr-wfs-body { padding: 0; }
 .kestrel .pr-wf .interaction-card-body section { padding-inline: 0; }
 .kestrel .pr-wf.interaction-card-minimized { margin: 0; overflow: visible; box-shadow: none; border: 0; background: transparent; }
-.kestrel .pr-wfs.interaction-card-minimized { flex-direction: row; }
 
 .kestrel .pr-wf > .interaction-card-content > .interaction-card-header.with-context + .interaction-card-body > section,
 .kestrel .pr-wf > .interaction-card-content > .interaction-card-header.with-context + .interaction-card-body > fieldset > section:first-child { border-top: 0; }

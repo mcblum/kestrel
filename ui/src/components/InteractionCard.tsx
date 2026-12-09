@@ -70,7 +70,6 @@ export function InteractionCard({
   const close = onExit === null ? undefined : { label: exitLabel, onClick: busy ? undefined : onExit ?? (() => setDismissed(true)) };
   return <div ref={cardRef} onClick={onClick} data-card={cardId} className={`interaction-card${minimized ? ' interaction-card-minimized' : ''}${className ? ` ${className}` : ''}`} aria-busy={busy}>
     {minimized && <div className="minimized-card-controls" ref={node => { controls.current = node; }}>
-      <CardStoplights label={`${title} controls`} close={close} />
       <button type="button" className="review-minimized" aria-expanded={false} aria-controls={content}
         aria-label={restoreLabel} onClick={() => toggle(false)}>
         {minimizedStatus ? <MinimizedStatusRow {...minimizedStatus} /> : minimizedContent} <ChevronUp aria-hidden />

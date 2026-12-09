@@ -2,7 +2,7 @@ import { useCardMinimized } from '../cardMinimized.ts';
 import { InteractionCard } from './InteractionCard.tsx';
 import type { ComponentProps } from 'react';
 import { useCallback, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { ArrowUpRight, ChevronDown, CornerDownRight, GitMerge, Pin } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, CornerDownRight, GitMerge, Pin, X } from 'lucide-react';
 import type { ChatMessage, SessionView } from '@kestrel/server/model';
 import type { PullRequestLookup } from '@kestrel/server/details';
 import type { Sourced } from '@kestrel/server/sourced';
@@ -302,7 +302,6 @@ function standing(workflow: PRWorkflowProgress, now?: number, child = false): st
  */
 export function WorkflowSidebar({ activeId }: { activeId: string | null }) {
   const workspace = useApp(s => s.workspace);
-  const [minimized, setMinimized] = useCardMinimized('kestrel.workflow-sidebar.minimized');
   const pinned = useApp(s => s.workflowPinned);
   const chosen = useApp(s => s.workflowChosen);
   const { byId, having, listed } = useMemo(() => {
@@ -331,9 +330,13 @@ export function WorkflowSidebar({ activeId }: { activeId: string | null }) {
             aria-label={held ? 'Unpin: follow the session in front' : 'Pin this workflow in place'} title={held ? 'Pinned: stays while you change sessions' : 'Keep this workflow in place'}
             disabled={!shown.prWorkflow} onClick={() => setApp({ workflowPinned: held ? null : shown.id })}><Pin size={14} aria-hidden /></button>
         </h2> : null;
-  return <InteractionCard title="Pull request workflows" className="pr-wfs"
-    footer={!shown?.prWorkflow && <div className="interaction-card-actions"><button type="button" className="secondary-button" onClick={() => setWorkflowSidebar(false)}>Done</button></div>}
-    onExit={() => setWorkflowSidebar(false)} exitLabel="Close pull request workflows" minimized={minimized} onMinimize={setMinimized}>
+  return <section className="pr-wfs" aria-label="Pull request workflows">
+    <header className="fu-railhead">
+      <b>Pull request workflows</b>
+      <button type="button" className="fu-close" aria-label="Close pull request workflows" onClick={() => setWorkflowSidebar(false)}>
+        <X size={16} aria-hidden />
+      </button>
+    </header>
     <div className="pr-wfs-body">
       {shown?.prWorkflow ? <>
         {title}
@@ -361,7 +364,7 @@ export function WorkflowSidebar({ activeId }: { activeId: string | null }) {
         </li>)}</ul>
       </section>}
     </div>
-  </InteractionCard>;
+  </section>;
 }
 
 export function PRWorkflowSetting() {
