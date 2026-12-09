@@ -262,11 +262,28 @@ describe('the commit a review starts at', () => {
       const draft = runtime.recordOf(session.id)!.messages.find(m => m.review)!;
       const mark = async () => (await workspace.state()).sessions.find(s => s.id === session.id)?.review;
       expect((await mark())?.offer).toBeUndefined();
+      await runtime.reviewAutopilot.set(session.id, true);
+      await runtime.reviewAutopilot.set(session.id, true, undefined, true);
+      expect(asReviewMark(await mark())?.watch?.approveNextReview).toBe(true);
       await runtime.reviewReplies.post(session.id, draft.id!, { findings: [
         { ...draft.review!.findings[0], brief: 'Test cache expiry', userComment: 'Use a fake clock' },
         { ...draft.review!.findings[1], dismissed: true },
       ] });
-      await runtime.reviewAutopilot.set(session.id, true, draft.id, true);
+      const beforeComment = await mark();
+      runtime.showCard(session.id, { type: 'card', id: 'comment', review: {
+        verdict: 'comment', summary: 'Thanks for the update.', sha, findings: [],
+      } });
+      await runtime.reviewReplies.post(session.id, 'comment');
+      const afterComment = await mark();
+      expect(afterComment?.watch?.id).not.toBe(beforeComment?.watch?.id);
+      expect(afterComment?.watch?.approval).toEqual(beforeComment?.watch?.approval);
+      expect(afterComment?.lastRequestedChanges).toEqual(beforeComment?.lastRequestedChanges);
+      const authorized = afterComment?.watch;
+      expect(authorized?.approval?.cardId).toBe(draft.id);
+      await runtime.reviewAutopilot.set(session.id, true, undefined, false);
+      expect((await mark())?.watch?.id).not.toBe(authorized?.id);
+      expect((await mark())?.watch?.approval).toBeUndefined();
+      await runtime.reviewAutopilot.set(session.id, true, undefined, true);
       expect(asReviewMark(JSON.parse(JSON.stringify(await mark())))?.watch?.approval?.findings)
         .toMatchObject([{ id: 'f1', brief: 'Test cache expiry', userComment: 'Use a fake clock' }]);
       await quiesce(workspace, agents);
@@ -276,12 +293,12 @@ describe('the commit a review starts at', () => {
         push(text);
         await runtime.reviewAutopilot.tick();
         await quiesce(workspace, agents);
-        expect(posted).toHaveLength(1);
+        expect(posted).toHaveLength(2);
       }
       await runtime.reviewAutopilot.tick();
       await quiesce(workspace, agents);
-      expect(posted).toHaveLength(2);
-      expect(posted[1]).toEqual(expect.arrayContaining(['event=APPROVE', `commit_id=${sha}`]));
+      expect(posted).toHaveLength(3);
+      expect(posted[2]).toEqual(expect.arrayContaining(['event=APPROVE', `commit_id=${sha}`]));
       expect((await mark())?.watch?.approval).toBeUndefined();
 
       const nextCard = 'another-review';
@@ -290,16 +307,36 @@ describe('the commit a review starts at', () => {
         findings: [{ ...draft.review!.findings[0]!, brief: 'Test cache expiry', userComment: 'Use a fake clock' }],
       } });
       await runtime.reviewReplies.post(session.id, nextCard);
-      await runtime.reviewAutopilot.set(session.id, true, nextCard, true);
+      expect((await mark())?.watch?.approval?.cardId).toBe(nextCard);
+      expect((await mark())?.offer).toBeUndefined();
+      await runtime.reviewAutopilot.posted(session.id, 'approve');
+      expect((await mark())?.watch?.approveNextReview).toBe(true);
+      // Start a fresh watch budget and check the fix once with manual approval.
+      await runtime.reviewAutopilot.set(session.id, false);
+      await runtime.reviewAutopilot.set(session.id, true);
+      const baseline = authorized!.approval!;
+      await runtime.reviewAutopilot.posted(session.id, { ...baseline, sha });
+      const verify = agents.script;
+      agents.script = async turn => { await turn.options.tools!.postReview({ verdict: 'approve', summary: 'Looks fixed.' }); };
+      push('Already reviewed fix');
+      await runtime.reviewAutopilot.tick();
+      await quiesce(workspace, agents);
+      agents.script = verify;
+      expect(posted).toHaveLength(4);
+      await runtime.reviewAutopilot.set(session.id, true, undefined, true);
+      await quiesce(workspace, agents);
+      expect(posted[4]).toEqual(expect.arrayContaining(['event=APPROVE', `commit_id=${sha}`]));
+      expect((await mark())?.watch?.approveNextReview).toBe(true);
+      await runtime.reviewAutopilot.posted(session.id, { ...baseline, sha });
       await quiesce(workspace, agents);
       cancel = () => runtime.reviewAutopilot.set(session.id, false);
       push('Fix that is verified after cancellation');
       await runtime.reviewAutopilot.tick();
       await quiesce(workspace, agents);
-      expect(agents.turns).toHaveLength(6);
+      expect(agents.turns).toHaveLength(8);
       expect((await mark())?.watch).toBeUndefined();
       expect(posted.map(args => args.find(arg => arg.startsWith('event='))))
-        .toEqual(['event=REQUEST_CHANGES', 'event=APPROVE', 'event=REQUEST_CHANGES']);
+        .toEqual(['event=REQUEST_CHANGES', 'event=COMMENT', 'event=APPROVE', 'event=REQUEST_CHANGES', 'event=APPROVE']);
 
     } finally {
       await runtime.shutdown();

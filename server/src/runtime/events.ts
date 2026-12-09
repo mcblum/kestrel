@@ -199,7 +199,8 @@ async function turnEnded(host: EventHost, id: string, rec: Live, reason: 'comple
         approved = await host.approveReview?.(id, target) ?? false;
         if (approved) await host.workspace.updateReviewWatch(id, target.watchId, mark => {
           const { approval: _approval, ...watch } = mark.watch!;
-          return { ...mark, watch };
+          const { lastRequestedChanges: _resolved, ...review } = mark;
+          return { ...review, watch: { ...watch, approveNextReview: true } };
         });
       }
     }

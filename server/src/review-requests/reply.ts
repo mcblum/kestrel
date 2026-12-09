@@ -31,7 +31,7 @@ export interface ReviewRepliesHost {
   settings(): Promise<ReviewAutomation>;
   byNumber(host: HostKind): ByNumberProvider;
   run: CommandRunner;
-  posted?(id: string, offer?: ReviewFollowUp): Promise<void>;
+  posted?(id: string, result: ReviewFollowUp | 'approve' | 'comment'): Promise<void>;
   now(): number;
   reviewTarget?(id: string): import('./autopilot.ts').ReviewTarget | undefined;
   /**
@@ -170,7 +170,7 @@ export class ReviewReplies {
         ? { cardId, sha: reply.sha, summary: reply.summary, findings: keptFindings(reply.findings).map(({ id, brief, detail, fix, priority, blocking, refs, userComment }) => ({
           id, brief, detail, fix, priority, blocking, refs, userComment,
         })) }
-        : undefined);
+        : reply.verdict);
       if (posted.posted!.verdict === 'approve') this.host.approved?.(sessionId, `${terms.sigil}${number}`);
       return posted;
     } finally {

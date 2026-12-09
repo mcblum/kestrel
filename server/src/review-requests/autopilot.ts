@@ -96,7 +96,7 @@ export class ReviewAutopilot {
     return this.runner.close();
   }
 
-  async set(id: string, on: boolean, cardId?: string, autoApprove = false) {
+  async set(id: string, on: boolean, cardId?: string, autoApprove?: boolean) {
     const session = (await this.workspace.state()).sessions.find((s) => s.id === id);
     const review = session?.review;
     if (!review || !session.worktreePath || session.worktreeDiscarded) throw new Refused('Open a review session with a worktree to use review Autopilot.');
@@ -116,7 +116,22 @@ export class ReviewAutopilot {
       if (on) this.runner.later(0, undefined);
       return;
     }
-    if (autoApprove) throw new Refused('Auto-approval requires a submitted review.');
+    if (on && autoApprove !== undefined) {
+      if (!review.watch) throw new Refused('Turn on review Autopilot first.');
+      const saved = await this.workspace.updateReviewWatch(id, review.watch.id, ({ offer, ...mark }) => {
+        const { approval, approveNextReview, ...watch } = mark.watch!;
+        const posted = offer ?? approval ?? mark.lastRequestedChanges;
+        if (Boolean(approval || approveNextReview) === autoApprove) return mark;
+        return { ...mark, watch: {
+          ...watch, id: randomUUID(),
+          ...(autoApprove && posted ? { approval: posted, cursor: watch.cursor.startsWith(posted.sha + ':') ? watch.cursor : '' } : {}),
+          ...(autoApprove && !posted ? { approveNextReview: true } : {}),
+        } };
+      });
+      if (!saved) throw new Refused('The review watch changed. Try again.');
+      if (autoApprove) this.runner.later(0, undefined);
+      return;
+    }
     if (on === Boolean(review.watch)) {
       if (review.offer) await this.workspace.updateReviewWatch(id, review.watch?.id, ({ offer, ...mark }) => mark);
       return;
@@ -131,14 +146,21 @@ export class ReviewAutopilot {
     this.runner.later(0, undefined);
   }
 
-  async posted(id: string, offer: ReviewFollowUp | undefined) {
-    await this.workspace.updateReviewMark(id, ({ offer: _offer, watch, ...mark }) => {
-      // A new posted review supersedes the prior authorization and invalidates its in-flight turn.
-      if (watch?.approval) {
-        const { approval: _approval, ...manual } = watch;
-        watch = { ...manual, id: randomUUID() };
+  async posted(id: string, result: ReviewFollowUp | 'approve' | 'comment') {
+    await this.workspace.updateReviewMark(id, current => {
+      if (result === 'comment') {
+        return current.watch ? { ...current, watch: { ...current.watch, id: randomUUID() } } : current;
       }
-      return { ...mark, ...(offer ? { offer } : {}), ...(watch ? { watch } : {}) };
+      const offer = result === 'approve' ? undefined : result;
+      const { offer: _offer, lastRequestedChanges: _prior, watch, ...mark } = current;
+      // A new posted review supersedes the prior authorization and invalidates its in-flight turn.
+      if (watch?.approveNextReview || watch?.approval) {
+        const { approveNextReview, approval, ...manual } = watch;
+        return { ...mark, ...(offer ? { lastRequestedChanges: offer } : {}), watch: {
+          ...manual, id: randomUUID(), ...(offer ? { approval: offer } : { approveNextReview: true }),
+        } };
+      }
+      return { ...mark, ...(offer ? { offer, lastRequestedChanges: offer } : {}), ...(watch ? { watch } : {}) };
     });
   }
 

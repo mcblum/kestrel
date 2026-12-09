@@ -3,7 +3,7 @@
 // autopilot icon and give it a gentle text color"), in the git colour while it is on, grey while off; its
 // words say the state (`autopilotLabel`). A click on the words opens its menu: on or off, Merge when green,
 // Watch the target branch's pipeline (named by the session's request's target branch).
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, type MouseEvent } from 'react';
 import { autopilotLabel, autopilotMenu, autopilotText, isWanted, offeredRequest } from '@kestrel/server/autopilot';
 import { resumableStep } from '@kestrel/server/pr-workflow';
 import { primaryPullRequest } from '@kestrel/server/details';
@@ -11,9 +11,10 @@ import { contextMenu, useContextMenu } from '../../menuState.ts';
 import type { MenuItem } from '@kestrel/server/menu';
 import { opensUpward } from '../usePopupPlacement.ts';
 
+import { useApp } from '../../store.ts';
+
 /** Wide enough for every usual state on one line; a long reason reads in three or four. */
 const AUTOPILOT_MENU_WIDTH = 300;
-import { act, call, useApp } from '../../store.ts';
 
 export function AutopilotControl({ sessionId }: { sessionId: string }) {
   const session = useApp((s) => s.sessionsById.get(sessionId));
@@ -25,11 +26,22 @@ export function AutopilotControl({ sessionId }: { sessionId: string }) {
   });
   const record = session?.autopilot;
   const on = isWanted(record);
-  const [changingWatch, setChangingWatch] = useState(false);
+  const review = session?.review;
+  const watching = Boolean(review?.watch);
   const button = useRef<HTMLButtonElement>(null);
   const open = useContextMenu();
   const flow = session?.prWorkflow;
   const menu = (): MenuItem[] => {
+    if (review) {
+      const autoApprove = Boolean(review.watch?.approval || review.watch?.approveNextReview);
+      return [
+        { id: 'review-watch', label: 'Autopilot', toggle: true, checked: watching,
+          action: { type: 'set-review-autopilot', sessionId, on: !watching } },
+        { id: 'review-approval', label: 'Auto-approve when all issues are fixed', toggle: true, checked: autoApprove,
+          disabled: !watching,
+          action: { type: 'set-review-autopilot', sessionId, on: true, autoApprove: !autoApprove } },
+      ];
+    }
     const items = autopilotMenu(sessionId, record, base);
     if (flow && resumableStep(flow)) {
       items.splice(0, on ? 0 : 1, { id: 'resume-pr-workflow', label: 'Resume workflow', heading: flow.line,
@@ -42,43 +54,23 @@ export function AutopilotControl({ sessionId }: { sessionId: string }) {
   // Merge when green appears once Autopilot is on).
   useEffect(() => {
     if (ours) contextMenu.replace(menu());
-  }, [ours, sessionId, record, base, flow]);
+  }, [ours, sessionId, record, base, flow, review]);
   // A guest's request is its host's; a review session reviews somebody else's.
   if (!session || session.hostId) return null;
-  if (session.review && !session.worktreeDiscarded && (session.worktreePath || session.runsOn)) {
-    const watching = Boolean(session.review.watch);
-    const autoApprove = Boolean(session.review.watch?.approval);
-    const toggleWatch = async () => {
-      setChangingWatch(true);
-      try {
-        await act(() => call(`/api/sessions/${encodeURIComponent(sessionId)}/review-autopilot`, {
-          method: 'POST', body: JSON.stringify({ on: !watching }),
-        }));
-      } finally {
-        setChangingWatch(false);
-      }
-    };
-    return (
-      <span className="ctl ctl-autopilot">
-        <button type="button" className={`ctl-button${watching ? ' ctl-autopilot-on' : ''}`} disabled={changingWatch}
-          aria-pressed={watching} title={autoApprove
-            ? 'Review Autopilot may approve after verifying the requested fixes'
-            : 'Review Autopilot checks for new comments and commits and updates its recommendation'} onClick={toggleWatch}>
-          {autoApprove ? 'Watching · Auto-approval allowed' : watching ? 'Watching this review' : 'Watch this review'}
-        </button>
-      </span>
-    );
-  }
-  if (session.review || !(hasRequest || on || session.prWorkflow)) return null;
+  if (review && (session.worktreeDiscarded || !(session.worktreePath || session.runsOn))) return null;
+  if (!review && !(hasRequest || on || flow)) return null;
   const press = (e: MouseEvent<HTMLButtonElement>) => {
     if (contextMenu.current()) return contextMenu.close();
     // One width in every state (Matt, 2026-11-24): a long stop reason wraps and the menu grows upward.
     contextMenu.openFrom(e.currentTarget, menu(), { returnFocus: e.currentTarget, above: opensUpward(e.currentTarget), width: AUTOPILOT_MENU_WIDTH });
   };
+  const active = review ? watching : on;
+  const title = review ? (watching ? 'Watching this review' : 'Review Autopilot is off') : `Autopilot: ${autopilotText(record)}`;
   return (
     <span className="ctl ctl-autopilot">
-      <button ref={button} type="button" className={`ctl-button${on ? ' ctl-autopilot-on' : ''}`} aria-haspopup="menu" title={`Autopilot: ${autopilotText(record)}`} onClick={press}>
-        {autopilotLabel(record)}
+      <button ref={button} type="button" className={`ctl-button${active ? ' ctl-autopilot-on' : ''}`}
+        aria-haspopup="menu" aria-expanded={ours} title={title} onClick={press}>
+        {review ? 'Autopilot' : autopilotLabel(record)}
       </button>
     </span>
   );

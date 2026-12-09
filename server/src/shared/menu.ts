@@ -112,6 +112,7 @@ export type MenuAction =
   /** Autopilot for the session's pull request: on or off, Merge when green, or Watch the target branch's pipeline (docs/designs/pr-autopilot.md). */
   | { type: 'resume-pr-workflow'; sessionId: string; index: number; number?: number }
   | { type: 'show-pr-workflow' }
+  | { type: 'set-review-autopilot'; sessionId: string; on: boolean; autoApprove?: boolean }
   | { type: 'set-autopilot'; sessionId: string; on: boolean; merge?: boolean; watch?: boolean }
   /** Opens the Import page, on one project's sessions when `projectId` is given (docs/designs/import.md, section 4). */
   | { type: 'import-sessions'; projectId?: string }

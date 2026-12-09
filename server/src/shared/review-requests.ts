@@ -237,8 +237,10 @@ function asFollowUp(raw: ReviewFollowUp | undefined): ReviewFollowUp | undefined
 export interface ReviewMark {
   author?: string;
   /** One activation and the last head and discussion fingerprint dispatched for it. */
-  watch?: { id: string; cursor: string; attempts?: number[]; approval?: ReviewFollowUp };
+  watch?: { id: string; cursor: string; attempts?: number[]; approveNextReview?: true; approval?: ReviewFollowUp };
   offer?: ReviewFollowUp;
+  /** Latest posted change request, retained when its offer is dismissed. */
+  lastRequestedChanges?: ReviewFollowUp;
   base?: string;
   /** The request's key (`reviewRequestKey`). */
   key: string;
@@ -257,12 +259,14 @@ export function asReviewMark(raw: unknown): ReviewMark | null {
   const watch = m.watch as ReviewMark['watch'];
   const offer = asFollowUp(m.offer as ReviewFollowUp | undefined);
   const approval = asFollowUp(watch?.approval);
+  const lastRequestedChanges = offer ?? approval ?? asFollowUp(m.lastRequestedChanges as ReviewFollowUp | undefined);
   return {
+    ...(lastRequestedChanges ? { lastRequestedChanges } : {}),
     ...(offer ? { offer } : {}),
     ...(typeof m.author === 'string' && m.author ? { author: m.author } : {}),
     ...(typeof m.base === 'string' ? { base: m.base } : {}),
     key: m.key as string, host: m.host, number: m.number, sha: m.sha as string, url: m.url as string,
-    ...(typeof watch?.id === 'string' && typeof watch.cursor === 'string' ? { watch: { id: watch.id, cursor: watch.cursor, ...(approval ? { approval } : {}), ...(Array.isArray(watch.attempts) ? { attempts: watch.attempts.filter(Number.isFinite) } : {}) } } : {}),
+    ...(typeof watch?.id === 'string' && typeof watch.cursor === 'string' ? { watch: { id: watch.id, cursor: watch.cursor, ...(approval ? { approval } : watch.approveNextReview === true ? { approveNextReview: true } : {}), ...(Array.isArray(watch.attempts) ? { attempts: watch.attempts.filter(Number.isFinite) } : {}) } } : {}),
   };
 }
 

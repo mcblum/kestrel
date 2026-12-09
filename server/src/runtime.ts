@@ -375,7 +375,7 @@ export class SessionRuntime implements McpSessions {
       notice: (id, text, level) => this.notice(id, text, level),
       settings: () => this.reviewPrefs.current(),
       byNumber: (host) => (host === 'github' ? githubByNumber(opts.reviewRunner) : gitlabByNumber(opts.reviewRunner)),
-      posted: (id, offer) => this.reviewAutopilot.posted(id, offer),
+      posted: (id, result) => this.reviewAutopilot.posted(id, result),
       run: opts.reviewRunner ?? execRunner,
       now: () => this.now(),
       roundReview: (id, args) => this.delegation.handOverRound(id, args),
