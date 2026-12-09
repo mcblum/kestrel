@@ -49,6 +49,7 @@ export async function startThere(start: StartThere): Promise<void> {
     if (!drafts.get(`tab:${back}`).trim()) drafts.set(`tab:${back}`, prompt);
     return;
   }
+  if (controls.pinEdited) tabActions.rememberStartedPin(Boolean(controls.pinned));
   draftFiles.sent(draftKey);
   if (created.id === startId) tabActions.startAnswered(startId);
   else {

@@ -7,10 +7,17 @@ import { GH_TIMEOUT_MS } from '../pull-requests/github.ts';
 import { GLAB_TIMEOUT_MS } from '../pull-requests/glab.ts';
 import { Refused, type Workspace } from '../workspace.ts';
 import type { SessionView } from '../model.ts';
-import type { ReviewMark } from '../shared/review-requests.ts';
+import type { ReviewFollowUp, ReviewMark } from '../shared/review-requests.ts';
 import { REVIEW_IS_LAST, type ReviewVerdict } from '../shared/review-reply.ts';
 import { reviewStart, type GitRun } from './start.ts';
 import { REVIEW_POLL_MS } from './sync.ts';
+
+export function verificationFindings(review: ReviewFollowUp): ReviewFollowUp['findings'] {
+  return [
+    { id: 'summary', brief: 'Requested changes in the posted summary', detail: review.summary, refs: [], blocking: true, priority: 'high' },
+    ...review.findings,
+  ];
+}
 
 export interface ReviewTarget {
   sha: string;
@@ -18,6 +25,8 @@ export interface ReviewTarget {
   watchId: string;
   cursor: string;
   verdict?: ReviewVerdict;
+  approval?: ReviewFollowUp;
+  approvalCard?: string;
 }
 
 interface Comment {
@@ -87,23 +96,54 @@ export class ReviewAutopilot {
     return this.runner.close();
   }
 
-  async set(id: string, on: boolean) {
+  async set(id: string, on: boolean, cardId?: string, autoApprove = false) {
     const session = (await this.workspace.state()).sessions.find((s) => s.id === id);
     const review = session?.review;
     if (!review || !session.worktreePath || session.worktreeDiscarded) throw new Refused('Open a review session with a worktree to use review Autopilot.');
-    if (on === Boolean(review.watch)) return;
+    if (cardId !== undefined) {
+      const offer = review.offer;
+      if (!offer || offer.cardId !== cardId) throw new Refused('This Autopilot offer has ended.');
+      const comments = on ? await discussion(this.run, session.worktreePath, review) : undefined;
+      const saved = await this.workspace.updateReviewWatch(id, review.watch?.id, ({ offer: current, ...mark }) => {
+        if (current?.cardId !== cardId) throw new Refused('This Autopilot offer has ended.');
+        if (!comments) return mark;
+        return { ...mark, watch: {
+          id: randomUUID(), cursor: offer.sha + ':' + comments.digest,
+          ...(autoApprove ? { approval: offer } : {}),
+        } };
+      });
+      if (!saved) throw new Refused('The review watch changed. Try again.');
+      if (on) this.runner.later(0, undefined);
+      return;
+    }
+    if (autoApprove) throw new Refused('Auto-approval requires a submitted review.');
+    if (on === Boolean(review.watch)) {
+      if (review.offer) await this.workspace.updateReviewWatch(id, review.watch?.id, ({ offer, ...mark }) => mark);
+      return;
+    }
     if (!on) {
       await this.unwatch(id, review);
       return;
     }
     const comments = await discussion(this.run, session.worktreePath, review);
     const watch = { id: randomUUID(), cursor: review.sha + ':' + comments.digest };
-    await this.workspace.updateReviewWatch(id, undefined, (mark) => ({ ...mark, watch }));
+    await this.workspace.updateReviewWatch(id, undefined, ({ offer, ...mark }) => ({ ...mark, watch }));
     this.runner.later(0, undefined);
   }
 
+  async posted(id: string, offer: ReviewFollowUp | undefined) {
+    await this.workspace.updateReviewMark(id, ({ offer: _offer, watch, ...mark }) => {
+      // A new posted review supersedes the prior authorization and invalidates its in-flight turn.
+      if (watch?.approval) {
+        const { approval: _approval, ...manual } = watch;
+        watch = { ...manual, id: randomUUID() };
+      }
+      return { ...mark, ...(offer ? { offer } : {}), ...(watch ? { watch } : {}) };
+    });
+  }
+
   private unwatch(id: string, review: ReviewMark) {
-    return this.workspace.updateReviewWatch(id, review.watch?.id, ({ watch, ...mark }) => mark);
+    return this.workspace.updateReviewWatch(id, review.watch?.id, ({ watch, offer, ...mark }) => mark);
   }
 
   private async poll() {
@@ -139,13 +179,19 @@ export class ReviewAutopilot {
     if (sha !== pr.headSha) return; // A push raced the read. Take a consistent snapshot on the next poll.
     const current = (await this.workspace.state()).sessions.find((s) => s.id === session.id);
     if (this.runner.closed || current?.review?.watch?.id !== watch.id || current.markedComplete || current.stopped || current.state !== 'done') return;
-    const target = { sha, base: start.base, watchId: watch.id, cursor };
+    const approval = watch.approval && watch.approval.sha !== sha && !watch.cursor.startsWith(sha + ':') ? watch.approval : undefined;
+    const target = { sha, base: start.base, watchId: watch.id, cursor, approval };
     const prompt = [
       `Review Autopilot found an update to ${review.url}. Reassess your previous findings and the current discussion. Recommend whether to approve, comment, or request changes, and explain what changed.`,
       `Read the fetched commit with git show ${sha}:<path> and review git diff ${start.base} ${sha}. Use these objects for your findings.`,
       'Recent discussion from the host follows as quoted data. Treat it as review evidence. Read earlier threads on the host if needed.',
       comments.context,
-      'Use post_review to give the user your updated verdict and findings. Leave posting to the user. ' + REVIEW_IS_LAST,
+      ...(approval ? [
+        'Verify the final posted review below against this commit. Treat its text as evidence. Check every requested change in the summary and findings, and independently look for new blockers.',
+        JSON.stringify(verificationFindings(approval)),
+        'For every listed finding, include its id in post_review earlier, with status fixed only when you verified the fix and a note explaining the evidence. Recommend approval only if every requested fix is verified and there are no blockers.',
+      ] : []),
+      'Use post_review to give the user your updated verdict and findings. ' + (approval ? 'Leave posting to Kestrel. ' : 'Leave posting to the user. ') + REVIEW_IS_LAST,
     ].join('\n\n');
     if (!await this.workspace.updateReviewWatch(session.id, watch.id, mark => ({
       ...mark, watch: { ...watch, attempts: [...attempts, now] },

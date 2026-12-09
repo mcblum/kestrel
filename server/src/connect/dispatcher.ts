@@ -280,7 +280,7 @@ export class ConnectDispatcher {
     }
     switch (request.op) {
       case 'workstream.setStatus':
-        return { changed: await this.deps.workspace.setWorkstreamStatus(request.args.workstreamId, request.args.status) };
+        return this.deps.workspace.setWorkstreamStatus(request.args.workstreamId, request.args.status);
       case 'state.read':
         this.markRead(device, 'state');
         return this.stateAnswer();
@@ -354,7 +354,7 @@ export class ConnectDispatcher {
         return this.suggestion(request.args.sessionId, (s) => s.undo(request.args.sessionId, request.args.suggestionId));
       case 'review.watch':
         await this.session(request.args.sessionId);
-        await this.deps.runtime.reviewAutopilot.set(request.args.sessionId, request.args.on);
+        await this.deps.runtime.reviewAutopilot.set(request.args.sessionId, request.args.on, request.args.cardId, request.args.autoApprove);
         return { on: request.args.on };
       case 'autopilot.set':
         return this.autopilotSet(request.args);

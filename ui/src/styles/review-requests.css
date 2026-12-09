@@ -515,3 +515,8 @@
 }
 
 .kestrel .composer-dock .interaction-card + .interaction-card { margin-block-start: 0; }
+
+.kestrel .review-autopilot-offer .interaction-card-body > p { margin: 0 0 14px; }
+.kestrel .review-autopilot-choice { display: flex; align-items: flex-start; gap: 8px; font-weight: 600; }
+.kestrel .review-autopilot-choice input { margin-top: 3px; accent-color: var(--s-muted); }
+.kestrel .review-autopilot-choice small { display: block; margin-top: 3px; color: var(--s-muted); font-weight: 400; }

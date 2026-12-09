@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { changedFiles, createWorktree, git as runGit, headCommit } from '../git.ts';
 import type { Project, Session } from '../model.ts';
 import type { PullRequest } from '../shared/details.ts';
-import { reviewRequestKey, type ReviewRequest } from '../shared/review-requests.ts';
+import { asReviewMark, reviewRequestKey, type ReviewRequest } from '../shared/review-requests.ts';
 import { ready } from '../shared/sourced.ts';
 import { NOBODY, type WhoDoesWhat } from '../shared/who-does-what.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
@@ -140,7 +140,9 @@ describe('the commit a review starts at', () => {
       const review = { key: host + '.com/acme/app/7', host, number: 7, sha, url: request().url };
       const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Review', permission: host === 'github' ? 'auto' : 'bypass', review, start });
       await quiesce(workspace, agents);
+      await runtime.reviewAutopilot.posted(session.id, { cardId: 'prior', sha, summary: 'Please fix', findings: [] });
       await runtime.reviewAutopilot.set(session.id, true);
+      expect((await workspace.state()).sessions.find(s => s.id === session.id)?.review?.offer).toBeUndefined();
       await quiesce(workspace, agents);
       expect(agents.turns).toHaveLength(1);
       comments = [{ id: 99, user: { login: 'me' }, body: 'My posted review' }];
@@ -208,6 +210,97 @@ describe('the commit a review starts at', () => {
       state = host === 'github' ? 'MERGED' : 'merged';
       await runtime.reviewAutopilot.tick();
       expect((await workspace.state()).sessions.find(s => s.id === session.id)?.review?.watch).toBeUndefined();
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it('auto-approves only a current head with evidence for the final posted findings', async () => {
+    const ref = requestHeadRef('github', 7);
+    const { repo, head, author } = withRequest(ref);
+    const { start } = await reviewStart(runGit, repo, 'github', 7, 'main');
+    const workspace = new Workspace(memoryPersistence());
+    const agents = new FakeAgents();
+    let sha = head;
+    const posted: (readonly string[])[] = [];
+    const runtime = new SessionRuntime(workspace, { claude: agents.adapter() }, tempDir('data'), {
+      reviewRunner: async (_bin, args) => {
+        if (args[0] === 'pr') return { stdout: JSON.stringify({ number: 7, state: 'OPEN', headRefOid: sha, baseRefName: 'main' }) };
+        if (args.includes('POST')) posted.push(args);
+        if (args.at(-1) === 'user') return { stdout: JSON.stringify({ login: 'me' }) };
+        return { stdout: '[]' };
+      },
+    });
+    const finding = { brief: 'Add a cache test', priority: 'high', blocking: true, refs: [] };
+    const evidence = [{ id: 'summary', status: 'fixed', note: 'Checked the updated cache tests.' },
+      { id: 'f1', status: 'fixed', note: 'The test checks cache expiry.' }];
+    const push = (text: string) => {
+      sha = commit(author, 'cache.txt', text);
+      git(author, 'push', '-q', 'origin', 'HEAD:' + ref);
+    };
+    let cancel: (() => Promise<void>) | undefined;
+    agents.script = async (turn) => {
+      const tools = turn.options.tools!;
+      const round = agents.turns.length;
+      if (round === 1) {
+        await tools.postReview({ verdict: 'request_changes', summary: 'Add tests.', findings: [finding, { ...finding, brief: 'Unrelated' }] });
+        return;
+      }
+      expect(turn.text).toContain('Test cache expiry');
+      expect(turn.text).toContain('Use a fake clock');
+      expect(turn.text).not.toContain('Unrelated');
+      await tools.postReview({ verdict: 'approve', summary: 'Verified.', earlier: round === 2 ? evidence.slice(0, 1) : evidence,
+        findings: round === 3 ? [{ ...finding, brief: 'New blocker' }] : [] });
+      if (round === 4) push('Latest fix');
+      await cancel?.();
+    };
+    try {
+      const project = await createProject(workspace, { name: 'App', folders: [repo] });
+      const review = { key: 'github.com/acme/app/7', host: 'github' as const, number: 7, sha, url: request().url };
+      const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Review', permission: 'auto', review, start });
+      await quiesce(workspace, agents);
+      const draft = runtime.recordOf(session.id)!.messages.find(m => m.review)!;
+      const mark = async () => (await workspace.state()).sessions.find(s => s.id === session.id)?.review;
+      expect((await mark())?.offer).toBeUndefined();
+      await runtime.reviewReplies.post(session.id, draft.id!, { findings: [
+        { ...draft.review!.findings[0], brief: 'Test cache expiry', userComment: 'Use a fake clock' },
+        { ...draft.review!.findings[1], dismissed: true },
+      ] });
+      await runtime.reviewAutopilot.set(session.id, true, draft.id, true);
+      expect(asReviewMark(JSON.parse(JSON.stringify(await mark())))?.watch?.approval?.findings)
+        .toMatchObject([{ id: 'f1', brief: 'Test cache expiry', userComment: 'Use a fake clock' }]);
+      await quiesce(workspace, agents);
+      expect(agents.turns).toHaveLength(1);
+      git(author, 'checkout', '-q', 'feature');
+      for (const text of ['Partial evidence', 'New blocker', 'Stale verification']) {
+        push(text);
+        await runtime.reviewAutopilot.tick();
+        await quiesce(workspace, agents);
+        expect(posted).toHaveLength(1);
+      }
+      await runtime.reviewAutopilot.tick();
+      await quiesce(workspace, agents);
+      expect(posted).toHaveLength(2);
+      expect(posted[1]).toEqual(expect.arrayContaining(['event=APPROVE', `commit_id=${sha}`]));
+      expect((await mark())?.watch?.approval).toBeUndefined();
+
+      const nextCard = 'another-review';
+      runtime.showCard(session.id, { type: 'card', id: nextCard, review: {
+        verdict: 'request_changes', summary: 'Test the cache again.', sha,
+        findings: [{ ...draft.review!.findings[0]!, brief: 'Test cache expiry', userComment: 'Use a fake clock' }],
+      } });
+      await runtime.reviewReplies.post(session.id, nextCard);
+      await runtime.reviewAutopilot.set(session.id, true, nextCard, true);
+      await quiesce(workspace, agents);
+      cancel = () => runtime.reviewAutopilot.set(session.id, false);
+      push('Fix that is verified after cancellation');
+      await runtime.reviewAutopilot.tick();
+      await quiesce(workspace, agents);
+      expect(agents.turns).toHaveLength(6);
+      expect((await mark())?.watch).toBeUndefined();
+      expect(posted.map(args => args.find(arg => arg.startsWith('event='))))
+        .toEqual(['event=REQUEST_CHANGES', 'event=APPROVE', 'event=REQUEST_CHANGES']);
+
     } finally {
       await runtime.shutdown();
     }

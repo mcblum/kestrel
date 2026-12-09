@@ -93,8 +93,10 @@ const sent: { path: string; body: unknown }[] = [];
 const g = globalThis as Record<string, unknown>;
 g.window = { __KESTREL__: { port: 1, token: 't' }, location: { hash: '' }, addEventListener() {}, removeEventListener() {} };
 g.WebSocket = FakeSocket;
+let removedLeadPin = false;
 g.fetch = async (url: string, init?: RequestInit) => {
   sent.push({ path: new URL(url).pathname, body: init?.body ? JSON.parse(String(init.body)) : null });
+  if (new URL(url).pathname === '/api/workstreams/w') return { ok: true, status: 200, json: async () => ({ changed: true, unpinned: removedLeadPin }) };
   if (new URL(url).pathname.endsWith('/completion')) return { ok: true, status: 200, json: async () => ({ changed: ['top', 'child'] }) };
   return { ok: true, status: 204, json: async () => undefined };
 };
@@ -237,8 +239,13 @@ test('completion feedback follows workstream visibility and explains a pinned le
     setApp({ tabs });
   }
   push({ ...state, pins: [{ kind: 'session', id: 'top', pinnedAt: 1 }] });
-  await actions.setWorkstreamStatus('w', 'complete');
-  assert.match(shown[0]!.message, /stays in Pinned/);
+  push({ ...state, workstreams: state.workstreams.map(w => ({ ...w, status: 'complete' })) });
+  assert.equal(shown.length, 0, 'a workspace push does not announce another actor’s completion');
+  removedLeadPin = true;
+  try {
+    await actions.setWorkstreamStatus('w', 'complete');
+  } finally { removedLeadPin = false; }
+  assert.match(shown[0]!.message, /removed it from Pinned/);
   assert.ok(shown[0]?.undo);
 });
 

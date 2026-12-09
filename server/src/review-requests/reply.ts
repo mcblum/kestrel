@@ -10,11 +10,14 @@ import type { ChatMessage, Session } from '../model.ts';
 import type { ByNumberProvider } from '../pull-requests/by-number.ts';
 import type { CommandRunner } from '../pull-requests/types.ts';
 import { hostTerms, type HostKind } from '../shared/host-terms.ts';
-import { draftReview, editedFindings, isCleanApproval, postable, REVIEW_ENDS_TURN, summaryProblem, verdictFor, verdictProblem, VERDICT_POSTED, type ReviewReply, type ReviewVerdict } from '../shared/review-reply.ts';
+import { blockingFindings, keptFindings, draftReview, editedFindings, isCleanApproval, postable, REVIEW_ENDS_TURN, summaryProblem, verdictFor, verdictProblem, VERDICT_POSTED, type ReviewReply, type ReviewVerdict } from '../shared/review-reply.ts';
 import { repliesOnItsOwn, type ReviewAutomation } from '../shared/review-settings.ts';
 import type { TranscriptAction } from '../transcript.ts';
 import { Refused } from '../workspace.ts';
 import { postReview } from './post.ts';
+import { checkEarlier } from '../shared/round-findings.ts';
+import type { ReviewFollowUp } from '../shared/review-requests.ts';
+import { verificationFindings, type ReviewTarget } from './autopilot.ts';
 import type { DiffAnchors } from '../shared/diff-anchors.ts';
 
 type Card = Extract<TranscriptAction, { type: 'card' }>;
@@ -28,6 +31,7 @@ export interface ReviewRepliesHost {
   settings(): Promise<ReviewAutomation>;
   byNumber(host: HostKind): ByNumberProvider;
   run: CommandRunner;
+  posted?(id: string, offer?: ReviewFollowUp): Promise<void>;
   now(): number;
   reviewTarget?(id: string): import('./autopilot.ts').ReviewTarget | undefined;
   /**
@@ -85,6 +89,11 @@ export class ReviewReplies {
       this.host.showCard(sessionId, { type: 'card', id, review });
       if (target) {
         target.verdict = review.verdict;
+        target.approvalCard = undefined;
+        if (target.approval && review.verdict === 'approve' && blockingFindings(review.findings).length === 0) {
+          const checked = checkEarlier(args.earlier, verificationFindings(target.approval));
+          if ('earlier' in checked && checked.earlier.every(f => f.status === 'fixed' && f.note)) target.approvalCard = id;
+        }
         return { text: `Updated recommendation shown to the user. ${REVIEW_ENDS_TURN}` };
       }
       if (!repliesOnItsOwn(await this.host.settings(), session.startedIn)) return { text: `Shown to the user, who decides whether to post it. Nothing has been posted. ${REVIEW_ENDS_TURN}` };
@@ -105,7 +114,7 @@ export class ReviewReplies {
   }
 
   /** Post a review card to the host, with what the user changed on it. Resolves with the card as posted; throws `Refused` with the reason. */
-  async post(sessionId: string, cardId: string, edit: ReplyEdit = {}, onItsOwn = false): Promise<ReviewReply> {
+  async post(sessionId: string, cardId: string, edit: ReplyEdit = {}, onItsOwn = false, verification?: ReviewTarget): Promise<ReviewReply> {
     const session = await this.host.session(sessionId);
     const draft = this.host.messages(sessionId).find((m) => m.id === cardId)?.review;
     if (!session?.review || !draft) throw new Refused('There is no such review in this session.');
@@ -122,8 +131,8 @@ export class ReviewReplies {
     if (edit.withoutComment !== undefined && typeof edit.withoutComment !== 'boolean') throw new Refused('withoutComment must be a boolean.');
     const withoutComment = edit.withoutComment === true;
     if (withoutComment && reply.verdict !== 'approve') throw new Refused('Only an approval can be posted without comment.');
-    if (this.posting.has(cardId)) throw new Refused('This review is being posted.');
-    this.posting.add(cardId);
+    if (this.posting.has(sessionId)) throw new Refused('This review is being posted.');
+    this.posting.add(sessionId);
     try {
       const { host, number } = session.review;
       const terms = hostTerms(host);
@@ -141,16 +150,31 @@ export class ReviewReplies {
             : `Could not tell which commit the ${terms.long} is at, so an approval was not posted.`,
         );
       }
+      if (verification) {
+        const current = await this.host.session(sessionId);
+        if (!current || current.review?.watch?.id !== verification.watchId ||
+            current.review.watch.cursor !== verification.cursor || !current.review.watch.approval ||
+            verification.approvalCard !== cardId ||
+            current.markedComplete || current.stopped || current.worktreeDiscarded ||
+            reply.sha !== verification.sha || reply.verdict !== 'approve' || blockingFindings(reply.findings).length > 0) {
+          throw new Refused('The review is no longer eligible for automatic approval.');
+        }
+      }
       // Kept findings go up as comments on their lines; dismissed ones stay on the card and go nowhere.
       // Each kept finding goes on its line when that line is part of the diff, else under the summary; comments are anchored to the reviewed commit.
       const how = await postReview(this.host.run, { host, number, cwd: session.worktreePath }, { verdict: reply.verdict, sha: reply.sha, ...postable(reply, withoutComment) });
       const note = [how.note, moved ? `It was made of ${reply.sha.slice(0, 12)}; the ${terms.long} has new commits since.` : null].filter(Boolean).join(' ');
       const posted: ReviewReply = { ...reply, posted: { at: this.host.now(), verdict: reply.verdict, ...(withoutComment ? { withoutComment: true } : {}), ...(onItsOwn ? { onItsOwn: true } : {}), ...(note ? { note } : {}), ...(Object.keys(how.moved).length > 0 ? { moved: how.moved } : {}) } };
       this.host.showCard(sessionId, { type: 'card', id: cardId, review: posted });
+      if (!verification) await this.host.posted?.(sessionId, reply.verdict === 'request_changes'
+        ? { cardId, sha: reply.sha, summary: reply.summary, findings: keptFindings(reply.findings).map(({ id, brief, detail, fix, priority, blocking, refs, userComment }) => ({
+          id, brief, detail, fix, priority, blocking, refs, userComment,
+        })) }
+        : undefined);
       if (posted.posted!.verdict === 'approve') this.host.approved?.(sessionId, `${terms.sigil}${number}`);
       return posted;
     } finally {
-      this.posting.delete(cardId);
+      this.posting.delete(sessionId);
     }
   }
 }

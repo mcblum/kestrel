@@ -27,7 +27,7 @@ export const MAX_HANDOFFS_IN_A_ROW = 5;
 import { worktreeRepo } from './worktree-repo.ts';
 import { fitsGroup, joinRefusal, moveGroupRefusal } from './shared/project-groups.ts';
 import { visibleWaits } from './shared/waits.ts';
-import { isOpenWork, afterUserMessage, archiveRefusal, removeRefusal, childGroupId, delegateWorkstream, earlierDelegates, shownWorkstreams, visibleWorkstreams, workstreamName, workstreamObjective, workstreamOf } from './shared/workstreams.ts';
+import { isOpenWork, afterUserMessage, archiveRefusal, removeRefusal, childGroupId, delegateWorkstream, earlierDelegates, leadOf, shownWorkstreams, visibleWorkstreams, workstreamName, workstreamObjective, workstreamOf } from './shared/workstreams.ts';
 import { nameTakenBy, projectRecord, type NewProject } from './project-record.ts';
 import { Refused } from './refused.ts';
 import { SeenStore } from './seen.ts';
@@ -243,7 +243,8 @@ export class Workspace {
         if (head.link?.foldId && ownIds.has(head.link.parentId)) return { ...head, link: undefined };
         return head;
       });
-      const view = withArchiveRefusals(await this.withViewPins(withRemote(state, currentHeads, machineCards(records), keys, projects, arranged), state), arranged);
+      const baseView = withArchiveRefusals(await this.withViewPins(withRemote(state, currentHeads, machineCards(records), keys, projects, arranged), state), arranged);
+      const view = arranged?.['review|autoApprove']?.[1] === true ? { ...baseView, reviewAutoApprove: true } : baseView;
       if (version === this.version) this.viewCache = view;
       if (this.viewLoading === load) this.viewLoading = null;
       return view;
@@ -338,6 +339,14 @@ export class Workspace {
     // A request seen merged for the first time: whoever cleans up after a merge is told (cleanup/on-merge.ts).
     if (merged) for (const listener of this.mergedListeners) listener(sessionId);
     return added;
+  }
+
+  async updateReviewMark(id: string, change: (mark: ReviewMark) => ReviewMark): Promise<void> {
+    const saved = await this.db.transaction(async (tx) => {
+      const mark = (await tx.getSession(id))?.review;
+      return mark ? tx.updateSession(id, { review: change(mark) }) : false;
+    });
+    if (saved) this.changed();
   }
 
   /** A poll finishing after a toggle may only advance the watch it actually read. */
@@ -1668,16 +1677,36 @@ export class Workspace {
   }
 
   /** Mark the work finished, or not finished after all. It stays in the sidebar until it is archived. */
-  async setWorkstreamStatus(id: string, status: WorkstreamStatus): Promise<boolean> {
-    const changed = await this.db.transaction(async tx => {
+  async setWorkstreamStatus(id: string, status: WorkstreamStatus) {
+    const result = await this.db.transaction(async tx => {
       const workstream = (await tx.listWorkstreams()).find(w => w.id === id);
       if (!workstream) throw new Refused('No such workstream.');
-      if ((workstream.status ?? 'active') === status) return false;
+      if ((workstream.status ?? 'active') === status) return { changed: false, unpinned: false };
       await tx.updateWorkstream(id, { status });
-      return true;
+      const lead = leadOf(workstream);
+      const pins = await tx.listPins();
+      const unpinned = status === 'complete' && lead
+        ? await this.takePinsOff(tx, [{ kind: 'session', id: lead }])
+        : false;
+      const receiptKey = 'workstream-completion-pin:' + id;
+      let restored = false;
+      if (unpinned && lead) await tx.putSetting(receiptKey, JSON.stringify({ lead, index: pins.findIndex(p => p.kind === 'session' && p.id === lead) }));
+      if (status === 'active') {
+        const receipt = JSON.parse(await tx.getSetting(receiptKey) ?? 'null');
+        if (lead && receipt?.lead === lead && !pins.some(p => p.kind === 'session' && p.id === lead)) {
+          await this.addPin(tx, 'session', lead, this.clock());
+          pins.splice(receipt.index, 0, { kind: 'session', id: lead, pinnedAt: this.clock() });
+          await tx.setPinOrder(pins);
+          await this.putPinTimes(tx, t => ({ ...t, orderAt: Math.max(this.clock(), t.orderAt + 1) }));
+          restored = true;
+        }
+        await tx.deleteSetting(receiptKey);
+      }
+      return { changed: true, unpinned, restored };
     });
-    if (changed) this.changed();
-    return changed;
+    if (result.unpinned || result.restored) this.pinsChanged(true);
+    else if (result.changed) this.changed();
+    return { changed: result.changed, ...(result.unpinned ? { unpinned: true } : {}) };
   }
 
   /**

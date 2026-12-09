@@ -111,13 +111,21 @@ describe('complete_workstream', () => {
   it('the lead marks its workstream complete, through the same status the menu sets; nothing moves, stops or is archived', async () => {
     const w = await world();
     await w.settle();
+    const worker = (await theWorkstream(w)).sessionIds[1]!;
+    await w.workspace.setPinned('session', w.lead.id, true);
+    await w.workspace.setPinned('session', worker, true);
     const before = await w.workspace.state();
+    expect(before.pins.map(pin => pin.id)).toContain(w.lead.id);
     await w.runtime.reply(w.lead.id, FINISH);
     await w.settle();
     expect(w.results.get('complete')).toEqual({ text: expect.stringMatching(/^Marked “Invoices” complete\./) });
     const after = await w.workspace.state();
     expect((await theWorkstream(w)).status).toBe('complete');
     expect(after.archivedWorkstreams).toEqual([]);
+    expect(after.pins).toEqual(before.pins.filter(pin => pin.id !== w.lead.id));
+    const line = suggestionsIn(w.runtime.recordOf(w.lead.id)!.messages).find(s => s.kind === 'complete-workstream' && s.undo)!;
+    await w.runtime.suggestions.undo(w.lead.id, line.id);
+    expect((await w.workspace.state()).pins.map(p => p.id).sort()).toEqual(before.pins.map(p => p.id).sort());
     // Same sessions, same places, same links.
     expect(after.sessions.map((s) => [s.id, s.groupId, s.startedIn])).toEqual(before.sessions.map((s) => [s.id, s.groupId, s.startedIn]));
     expect(after.links).toEqual(before.links);

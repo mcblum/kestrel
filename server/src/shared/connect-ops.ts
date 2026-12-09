@@ -182,7 +182,7 @@ export interface ConnectOpArgs {
   'suggestion.dismiss': { sessionId: string; suggestionId: string };
   'suggestion.undo': { sessionId: string; suggestionId: string };
   // Toggle the incoming review session’s watch from a connected device.
-  'review.watch': { sessionId: string; on: boolean };
+  'review.watch': { sessionId: string; on: boolean; cardId?: string; autoApprove?: boolean };
   /** Autopilot for the session's pull request: on, off, Merge when green, or Watch the target branch's pipeline (docs/designs/pr-autopilot.md). */
   'autopilot.set': { sessionId: string; on: boolean; merge?: boolean; watch?: boolean };
   /** The Code reviews page's list, as the window has it, or off in the desk's words (Matt, 2026-11-24). */
@@ -614,7 +614,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   'suggestion.dismiss': { mapsTo: 'POST /api/sessions/:id/suggestions/:sid/dismiss', fields: ['sessionId', 'suggestionId'], check: (a) => all({ sessionId: id(a, 'sessionId'), suggestionId: id(a, 'suggestionId') }) },
   'suggestion.undo': { mapsTo: 'POST /api/sessions/:id/suggestions/:sid/undo', fields: ['sessionId', 'suggestionId'], check: (a) => all({ sessionId: id(a, 'sessionId'), suggestionId: id(a, 'suggestionId') }) },
   // Toggle the incoming review session’s watch from a connected device.
-  'review.watch': { mapsTo: 'POST /api/sessions/:id/review-autopilot', fields: ['sessionId', 'on'], check: (a) => all({ sessionId: id(a, 'sessionId'), on: flag(a, 'on') }) },
+  'review.watch': { mapsTo: 'POST /api/sessions/:id/review-autopilot', fields: ['sessionId', 'on', 'cardId', 'autoApprove'], check: (a) => all({ sessionId: id(a, 'sessionId'), on: flag(a, 'on'), cardId: optional(a, 'cardId', id), autoApprove: optional(a, 'autoApprove', flag) }) },
   // Matt, 2026-11-24 (pr-autopilot.md section 4): the request pill's Autopilot entry, as the desk has it.
   // 2026-11-27: and Watch the target branch's pipeline after merging (pr-autopilot.md, "Watching the target branch's pipeline").
   'autopilot.set': { mapsTo: 'POST /api/sessions/:id/autopilot', fields: ['sessionId', 'on', 'merge', 'watch'], check: (a) => all({ sessionId: id(a, 'sessionId'), on: flag(a, 'on'), merge: optional(a, 'merge', flag), watch: optional(a, 'watch', flag) }) },

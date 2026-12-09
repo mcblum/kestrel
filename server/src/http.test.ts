@@ -210,6 +210,9 @@ describe('api', () => {
       for (const [status, changed] of [['complete', true], ['complete', false], ['active', true]] as const) {
         expect(await (await post(`/api/workstreams/${id}`, { status, receipt: true }, 'PATCH')).json()).toEqual({ changed });
       }
+      await ws.setPinned('session', 's1', true);
+      expect(await (await post(`/api/workstreams/${id}`, { status: 'complete', receipt: true }, 'PATCH')).json()).toEqual({ changed: true, unpinned: true });
+      expect(await (await post(`/api/workstreams/${id}`, { status: 'active', receipt: true }, 'PATCH')).json()).toEqual({ changed: true });
       // Restoring with `sessions: true` brings back a session archived with it.
       await ws.setState(children[0]!.id, 'done');
       await ws.setArchived('session', children[0]!.id, true);

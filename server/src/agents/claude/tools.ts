@@ -147,7 +147,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'complete_workstream',
-        'You lead a workstream (Kestrel told you it made one when you delegated) and the whole task is now finished: mark it complete, so the user sees the work is done. Only the lead may, and only once every other session in it has finished; otherwise the reason comes back. It archives, moves and stops nothing.',
+        'You lead a workstream (Kestrel told you it made one when you delegated) and the whole task is now finished: mark it complete, so the user sees the work is done. Only the lead may, and only once every other session in it has finished; otherwise the reason comes back. Completion removes its pin. Reopening restores that pin.',
         {},
         () => guarded(() => host.completeWorkstream({})),
       ),
@@ -302,9 +302,9 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
                 note: z.string().optional().describe('Required for open findings. Say what you checked in the current work and why it still holds.'),
               }),
             )
-            .max(50)
+            .max(51)
             .optional()
-            .describe("Only when you look again at another session's work in a later round: what became of every finding of the round before. Leave it out otherwise."),
+            .describe("In a follow-up verification, say what became of each item Kestrel asked you to verify. For Review Autopilot, include a note with the evidence for each fixed item. Leave this out on the first review."),
         },
         (args) => guarded(() => host.postReview(args)),
       ),

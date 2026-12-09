@@ -617,6 +617,12 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     const commandsKept = runtime ? await commandsKeptRoute(parts, method, () => readJson(req), runtime.commandsKept) : null;
     if (commandsKept) return send(req, res, commandsKept.status, commandsKept.body);
     // Settings → Git: what is done with the requests the user was asked to review (review-settings/api.ts).
+    if (parts.join('/') === 'api/review-auto-approve' && method === 'PUT') {
+      const { selected } = await readJson(req);
+      if (typeof selected !== 'boolean') throw new BadRequest('selected must be boolean');
+      await workspace.arrangement.setElsewhere({ 'review|autoApprove': selected });
+      return send(req, res, 200, { selected });
+    }
     const reviewSettings = runtime ? await reviewSettingsRoute(parts, method, () => readJson(req), workspace, runtime.reviewPrefs) : null;
     if (reviewSettings) return send(req, res, reviewSettings.status, reviewSettings.body);
     // Settings → Colours: the review and workstream colours, and each tag's (colours/api.ts).
@@ -666,9 +672,12 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     const projectAnswer = await projectRoute(parts, method, url, () => readJson(req), workspace, runtime);
     if (projectAnswer) return send(req, res, projectAnswer.status, projectAnswer.body);
     if (runtime && method === 'POST' && parts.length === 4 && parts[1] === 'sessions' && parts[3] === 'review-autopilot') {
-      const { on } = await readJson(req);
-      if (typeof on !== 'boolean') return send(req, res, 400, { error: 'Choose whether to watch this review.' });
-      await runtime.reviewAutopilot.set(parts[2]!, on);
+      const { on, cardId, autoApprove } = await readJson(req);
+      if (typeof on !== 'boolean' || (cardId !== undefined && typeof cardId !== 'string') ||
+          (autoApprove !== undefined && typeof autoApprove !== 'boolean')) {
+        return send(req, res, 400, { error: 'Choose whether to watch this review.' });
+      }
+      await runtime.reviewAutopilot.set(parts[2]!, on, cardId, autoApprove);
       return send(req, res, 200, { on });
     }
     const autopilotAnswer = await autopilotRoute(parts, method, () => readJson(req), runtime?.autopilot ?? null);
@@ -1051,8 +1060,8 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         // Complete is the work's status; archiving is whether it is still in the sidebar. Separate things.
         if (body.status !== undefined) {
           if (body.status !== 'active' && body.status !== 'complete') throw new BadRequest('status must be "active" or "complete"');
-          const changed = await workspace.setWorkstreamStatus(id, body.status);
-          if (body.receipt === true && Object.keys(body).every(k => k === 'status' || k === 'receipt')) return send(req, res, 200, { changed });
+          const receipt = await workspace.setWorkstreamStatus(id, body.status);
+          if (body.receipt === true && Object.keys(body).every(k => k === 'status' || k === 'receipt')) return send(req, res, 200, receipt);
         }
         if (body.archived !== undefined) {
           if (typeof body.archived !== 'boolean') throw new BadRequest('archived must be true or false');

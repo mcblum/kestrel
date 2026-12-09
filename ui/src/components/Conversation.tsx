@@ -263,8 +263,6 @@ interface ComposerProps {
   controls: ReactNode;
   /** Shown just above the text box: messages held for the agent's next turn. */
   above?: ReactNode;
-  /** The pin toggle, first of the buttons in the box (PinButton). */
-  pin?: ReactNode;
   /** The slash commands the session's agent offers; typing "/" lists them. Absent or empty: no menu. */
   slashCommands?: readonly SlashCommand[];
   idlePlaceholder?: string;
@@ -275,7 +273,7 @@ interface ComposerProps {
   sendTo?: { options: readonly { id: string; label: string; hint: string }[]; send: (id: string, text: string) => Promise<boolean> };
 }
 
-export function Composer({ draftKey, running, waiting, interrupted, inject, autoFocus, onSend, onStop, controls, above, pin, idlePlaceholder, slashCommands, sendTo }: ComposerProps) {
+export function Composer({ draftKey, running, waiting, interrupted, inject, autoFocus, onSend, onStop, controls, above, idlePlaceholder, slashCommands, sendTo }: ComposerProps) {
   const sendToButton = useRef<HTMLButtonElement>(null);
   const [text, setText] = useState(() => drafts.get(draftKey));
   useEffect(() => drafts.subscribe(draftKey, setText), [draftKey]);
@@ -347,7 +345,6 @@ export function Composer({ draftKey, running, waiting, interrupted, inject, auto
           }}
         />
         <div className="composer-actions">
-          {pin}
           {files.button}
           {sendTo && sendTo.options.length > 0 && !running && (
             <button

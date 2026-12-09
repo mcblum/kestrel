@@ -72,3 +72,37 @@ test('the single workspace can recover both parked messages after joining', asyn
   tabActions.openNew({}, {}, false);
   assert.equal(drafts.get('tab:' + tabsView().state.activeId), 'first');
 });
+
+test('fresh New Session tabs follow the last successful pin choice across reloads', async () => {
+  const { tabActions, tabsView, startingControls } = await import('../src/tabsStore.ts');
+  const { storedRemembered } = await import('@kestrel/server/sticky-controls');
+  const open = (pinned?: boolean) => {
+    tabActions.openNew(pinned === undefined ? {} : { pinned }, {}, true);
+    const state = tabsView().state;
+    const tab = state.tabs.find(t => t.id === state.activeId);
+    assert.ok(tab?.kind === 'new');
+    return tab;
+  };
+  const reload = () => startingControls({ ...tabsView(), remembered: storedRemembered(JSON.parse(JSON.stringify({ remembered: tabsView().remembered }))) });
+  assert.equal(Boolean(open().controls.pinned), false);
+  const pinned = open(true);
+  assert.equal(Boolean(open().controls.pinned), false, 'an unsent choice does not change the next form');
+  tabActions.becomeSession(pinned.id, 'pinned-session', pinned.controls);
+  assert.equal(Boolean(open().controls.pinned), false, 'the PINNED shortcut is one-off');
+  const edited = open();
+  tabActions.becomeSession(edited.id, 'explicit-pin', { ...edited.controls, pinned: true, pinEdited: true });
+  assert.equal(open().controls.pinned, true);
+  assert.equal(reload().pinned, true);
+
+  const unpinned = open(false);
+  tabActions.becomeSession(unpinned.id, 'unpinned-session', { ...unpinned.controls, pinEdited: true });
+  assert.equal(open().controls.pinned, false);
+  assert.equal(reload().pinned, false);
+
+  const remote = open(true);
+  tabActions.becomeSession(remote.id, 'remote-session', null);
+  assert.equal(reload().pinned, false, 'a provisional remote start has not succeeded yet');
+  tabActions.rememberStartedPin(true);
+  assert.equal(open().controls.pinned, true);
+  assert.equal(reload().pinned, true);
+});

@@ -42,7 +42,7 @@ export function NewSessionTab({ tab }: { tab: Extract<Tab, { kind: 'new' }> }) {
       {controls.purpose && controls.projectId === null && <p className="new-session-note muted">From Set up this computer: it may offer to run a step, and you answer each on a card.</p>}
     </div>
   } onCreated={(id) => {
-    const { pinned: _pinned, modelChosen: _chosen, purpose: _purpose, ...sent } = controls;
+    const { modelChosen: _chosen, purpose: _purpose, ...sent } = controls;
     tabActions.becomeSession(tab.id, id, sent);
   }} />;
 }
@@ -121,7 +121,7 @@ export function NewSessionComposer({
       setSentThere(sentKey, null);
       update('');
       files.sent();
-      if (controls.pinned) void actions.setPinned('session', created.id, true);
+      if (tabId && controls.pinned) void actions.setPinned('session', created.id, true);
       await onCreated(created.id);
     } catch (error) {
       (onError ?? reportRefusal)(messageFor(error));
@@ -158,7 +158,7 @@ export function NewSessionComposer({
             }}
           />
           <div className="composer-actions">
-            <PinButton pinned={Boolean(controls.pinned)} starting onToggle={() => onChange({ ...controls, pinned: !controls.pinned })} />
+            {tabId && <PinButton pinned={Boolean(controls.pinned)} starting onToggle={() => onChange({ ...controls, pinned: !controls.pinned, pinEdited: true })} />}
             {files.button}
             <button className="send-icon" aria-label={busy ? 'Starting…' : submitLabel} title={files.blocked ?? undefined} disabled={(!text.trim() && !files.hasFiles) || busy || files.blocked !== null} onClick={() => void start()}>
               <CornerDownLeft aria-hidden />

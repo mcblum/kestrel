@@ -18,6 +18,7 @@ import { TwoLineMenu } from './controls/TwoLineMenu.tsx';
 import { FindingFooter, FindingPager } from './FindingPager.tsx';
 import { act, call, useApp, putAwayCard, bringBackCard } from '../store.ts';
 import { DialogShell } from './DialogShell.tsx';
+import { InteractionCard } from './InteractionCard.tsx';
 import { Markdown } from './Markdown.tsx';
 import { FindingActionRow, FindingCard } from './FindingCard.tsx';
 
@@ -81,14 +82,56 @@ export function ReviewReplyLine({ review, sessionId, cardId }: Props) {
 }
 
 export function ReviewReplyDock({ messages, sessionId }: { messages?: readonly ChatMessage[]; sessionId: string }) {
+  const offer = useApp(s => s.sessionsById.get(sessionId)?.review?.offer);
   const latest = messages?.findLast(m => m.review);
   const cardId = latest?.id;
   const key = JSON.stringify(['review-reply', sessionId, cardId]);
   const minimized = useApp(s => s.putAway.has(key));
   const exited = useApp(s => s.putAway.has(key + '.exited'));
   const viewer = useReviewLightbox();
+  if (offer && latest?.id === offer.cardId && latest.review?.posted?.verdict === 'request_changes') {
+    return <ReviewAutopilotOffer key={offer.cardId} sessionId={sessionId} cardId={offer.cardId} />;
+  }
   if (exited || !cardId || !latest?.review || latest.review.posted || viewer?.active === cardId) return null;
   return <ReviewReplyCard key={cardId} review={latest.review} cardId={cardId} sessionId={sessionId} minimized={minimized} restore={() => bringBackCard(key)} minimize={() => putAwayCard(key)} exit={() => putAwayCard(key + '.exited')} resize={viewer ? () => viewer.open(cardId) : undefined} />;
+}
+
+function ReviewAutopilotOffer({ sessionId, cardId }: { sessionId: string; cardId: string }) {
+  const accountDefault = useApp(s => s.workspace?.reviewAutoApprove === true);
+  const [approve, setApprove] = useState(accountDefault);
+  const [saving, setSaving] = useState(false);
+  const chooseApproval = async (selected: boolean) => {
+    setSaving(true);
+    try {
+      const saved = await act(() => call<{ selected: boolean }>('/api/review-auto-approve', { method: 'PUT', body: JSON.stringify({ selected }) }));
+      if (saved) setApprove(saved.selected);
+    } finally { setSaving(false); }
+  };
+  const [busy, setBusy] = useState(false);
+  const answer = async (on: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    await act(() => call(`/api/sessions/${sessionId}/review-autopilot`, {
+      method: 'POST', body: JSON.stringify({ cardId, on, autoApprove: on && approve }),
+    }));
+    setBusy(false);
+  };
+  return <InteractionCard title="Turn on Autopilot for this review?" label="Review submitted"
+    className="review-autopilot-offer" busy={busy} exitLabel="Skip" onExit={() => void answer(false)}
+    footer={<div className="interaction-card-actions">
+      <button type="button" className="secondary-button" disabled={busy} onClick={() => void answer(false)}>Skip</button>
+      <button type="button" className="primary-button" disabled={busy || saving} onClick={() => void answer(true)}>
+        {approve ? 'Watch and auto-approve' : 'Watch for changes'}
+      </button>
+    </div>}>
+    <p>Watch this pull request and review each new commit in this session.</p>
+    <label className="review-autopilot-choice">
+      <input type="checkbox" checked={approve} disabled={busy || saving} onChange={e => chooseApproval(e.target.checked)} />
+      <span>Allow Autopilot to approve this pull request
+        <small>Approve the latest commit only when all requested fixes are in and the review finds no remaining blockers.</small>
+      </span>
+    </label>
+  </InteractionCard>;
 }
 
 interface ReplyDraft {

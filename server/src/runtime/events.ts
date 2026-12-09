@@ -23,7 +23,7 @@ import { changedFiles, noteFromText, trackSubagent, type Live } from './record.t
 /** The events `onAgentEvent` deals with before the turn's own (`applyTurnEvent`). */
 type TurnEvent = Exclude<AgentEvent, { type: 'context' | 'limits' | 'picked-up' | 'unread' | 'outside-allowed' | 'slash-commands' | 'tool-output' | 'background-ended' | 'background-tasks' | 'image' | 'mode' | 'subagent-output' }>;
 
-export type EventHost = Pick<RuntimeHost, 'onEvent' | 'endRunning' | 'notice' | 'workspace' | 'agents' | 'upkeep' | 'background' | 'commands' | 'delegation' | 'display' | 'midTurn' | 'emitLive' | 'apply' | 'queue' | 'setQueue' | 'flushQueue' | 'turnComplete' | 'turnOver' | 'agentTurns' | 'planUsage'>;
+export type EventHost = Pick<RuntimeHost, 'onEvent' | 'endRunning' | 'notice' | 'workspace' | 'agents' | 'upkeep' | 'background' | 'commands' | 'delegation' | 'display' | 'midTurn' | 'emitLive' | 'apply' | 'queue' | 'setQueue' | 'flushQueue' | 'approveReview' | 'turnComplete' | 'turnOver' | 'agentTurns' | 'planUsage'>;
 
 /** How full the context window is, as last measured: kept on the record and sent to watchers. */
 export function noteContext(host: Pick<RuntimeHost, 'emitLive'>, id: string, rec: Live, usage: ContextUsage): void {
@@ -186,13 +186,25 @@ async function turnEnded(host: EventHost, id: string, rec: Live, reason: 'comple
   await host.upkeep.refreshFiles(id, rec);
   const target = rec.reviewTarget;
   rec.reviewTarget = undefined;
+  let approved = false;
   if (target) {
     rec.rebuild = true;
-    if (end === 'complete') await host.workspace.updateReviewWatch(id, target.watchId, mark => ({
-      ...mark, watch: { ...mark.watch!, cursor: target.cursor },
-    }));
+    if (end === 'complete' && !timeout && !rec.stopped && (!target.approval || target.verdict)) {
+      // Save the checked snapshot before posting. An interrupted or ambiguous host response
+      // must not cause the same automatic approval to be sent twice after a restart.
+      const saved = await host.workspace.updateReviewWatch(id, target.watchId, mark => ({
+        ...mark, watch: { ...mark.watch!, cursor: target.cursor },
+      }));
+      if (saved && target.approvalCard && !rec.stopped) {
+        approved = await host.approveReview?.(id, target) ?? false;
+        if (approved) await host.workspace.updateReviewWatch(id, target.watchId, mark => {
+          const { approval: _approval, ...watch } = mark.watch!;
+          return { ...mark, watch };
+        });
+      }
+    }
   }
-  const note = timeout ? TIMEOUT_NOTE + timeout : target && end === 'complete'
+  const note = timeout ? TIMEOUT_NOTE + timeout : approved ? 'Review Autopilot approved the verified commit.' : target && end === 'complete'
     ? target.verdict ? UPDATED_REVIEW + VERDICT_LABEL[target.verdict] : 'Review Autopilot finished without a recommendation.'
     : await host.delegation.doneNote(id, end === 'stopped');
   await host.workspace.setState(id, 'done', note, { ...ACTIVITY, completed: end === 'complete', stopped: end === 'stopped' });

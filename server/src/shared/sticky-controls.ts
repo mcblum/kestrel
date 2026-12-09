@@ -16,6 +16,8 @@ export interface Remembered {
   /** The agent a new session starts on. */
   agent: Agent;
   projectId: string | null;
+  /** The last explicitly toggled pin choice on a successfully submitted New Session form. */
+  pinned?: boolean;
   /** Each agent's last picks; an agent with none starts at its defaults. */
   byAgent: Partial<Record<Agent, AgentChoices>>;
   /** Whether a new session starts with what was used last, or always with `fixed` (Matt, 2026-11-20). Absent on older stores (read as `last`). */
@@ -66,7 +68,7 @@ export function startControls(r: Remembered): Controls {
   const fixed = startFromOf(r) === 'fixed' ? r.fixed! : null;
   const agent = fixed?.agent ?? r.agent;
   // A fixed start names the model and the project; the mode is still the one last picked on that agent.
-  const controls: Controls = { ...DEFAULT_CONTROLS, agent, projectId: fixed ? fixed.projectId : r.projectId, groupId: null, ...choicesFor(r, agent), ...(fixed ? { model: fixed.model, effort: fixed.effort, fast: fixed.fast } : {}) };
+  const controls: Controls = { ...DEFAULT_CONTROLS, ...(r.pinned !== undefined ? { pinned: r.pinned } : {}), agent, projectId: fixed ? fixed.projectId : r.projectId, groupId: null, ...choicesFor(r, agent), ...(fixed ? { model: fixed.model, effort: fixed.effort, fast: fixed.fast } : {}) };
   derived.set(r, controls);
   return controls;
 }
@@ -92,6 +94,9 @@ export function rememberPick(r: Remembered, pick: StickyPick): Remembered {
 export function rememberSent(sent: Pick<Controls, 'agent' | 'projectId'>, r: Remembered): Remembered {
   return sent.agent === r.agent && sent.projectId === r.projectId ? r : { ...r, agent: sent.agent, projectId: sent.projectId };
 }
+
+/** Update the New Session pin default after a successful start. */
+export const rememberStartedPin = (r: Remembered, pinned: boolean): Remembered => (r.pinned === pinned ? r : { ...r, pinned });
 
 /** After a preset was picked by hand: it is the one shown as chosen among presets that are otherwise the same. */
 export const rememberPreset = (r: Remembered, presetId: string): Remembered => (r.preset === presetId ? r : { ...r, preset: presetId });
@@ -146,7 +151,7 @@ export function storedRemembered(stored: { remembered?: unknown; lastControls?: 
       ? // A fixed start stored before it held a project keeps the project remembered then, from now on.
         { agent: r.fixed.agent, model: str(r.fixed.model), effort: str(r.fixed.effort), fast: r.fixed.fast === true, projectId: ('projectId' in r.fixed ? str(r.fixed.projectId) : str(r.projectId)) || null }
       : null;
-    return { agent: r.agent, projectId: str(r.projectId) || null, byAgent, ...(str(r.preset) ? { preset: str(r.preset) } : {}), ...(fixed ? { fixed, startFrom: r.startFrom === 'fixed' ? ('fixed' as const) : ('last' as const) } : {}) };
+    return { agent: r.agent, projectId: str(r.projectId) || null, byAgent, ...(typeof r.pinned === 'boolean' ? { pinned: r.pinned } : {}), ...(str(r.preset) ? { preset: str(r.preset) } : {}), ...(fixed ? { fixed, startFrom: r.startFrom === 'fixed' ? ('fixed' as const) : ('last' as const) } : {}) };
   }
   const old = stored.lastControls;
   if (!isObj(old) || !isSelectableAgent(old.agent)) return DEFAULT_REMEMBERED;

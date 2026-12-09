@@ -112,6 +112,7 @@ export interface RuntimeHost {
   /** Each agent account's plan usage, merged from the `limits` events its sessions report (plan-usage.ts). */
   readonly planUsage: PlanUsageStore;
   /** A turn ended complete (not stopped): what follows on it that is not the turn's own (a ticket's summary proposal). Not waited for. */
+  approveReview?(id: string, target: import('../review-requests/autopilot.ts').ReviewTarget): Promise<boolean>;
   turnComplete(id: string): void;
   /** A turn ended, complete or stopped: a worker node pushes the session's branch (runtime/node-push.ts). Not waited for. */
   turnOver(id: string): void;

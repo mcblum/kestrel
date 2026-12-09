@@ -110,7 +110,7 @@ import type { ReviewRequest } from './shared/review-requests.ts';
 import { moveKind } from './suggestions/move-kind.ts';
 import { moveFailed } from './shared/session-move.ts';
 import { ARCHIVE_KIND, archiveKind } from './suggestions/archive-kind.ts';
-import { completeSessionsKind } from './suggestions/complete-sessions-kind.ts';
+import { completeSessionsKind, completeWorkstreamKind } from './suggestions/complete-sessions-kind.ts';
 import { archiveSessionKind } from './suggestions/archive-session-kind.ts';
 import { archiveElsewhere, archivesOnAccount } from './arrange-elsewhere.ts';
 import { importedFileKind, importedProjectKind, type ImportedKindDeps } from './suggestions/imported-kinds.ts';
@@ -374,7 +374,8 @@ export class SessionRuntime implements McpSessions {
       showCard: (id, card) => this.showCard(id, card),
       notice: (id, text, level) => this.notice(id, text, level),
       settings: () => this.reviewPrefs.current(),
-      byNumber: (host) => (host === 'github' ? githubByNumber() : gitlabByNumber()),
+      byNumber: (host) => (host === 'github' ? githubByNumber(opts.reviewRunner) : gitlabByNumber(opts.reviewRunner)),
+      posted: (id, offer) => this.reviewAutopilot.posted(id, offer),
       run: opts.reviewRunner ?? execRunner,
       now: () => this.now(),
       roundReview: (id, args) => this.delegation.handOverRound(id, args),
@@ -530,6 +531,7 @@ export class SessionRuntime implements McpSessions {
         }),
         importedFileKind(this.importedKindDeps(workspace)),
         importedProjectKind(this.importedKindDeps(workspace)),
+        completeWorkstreamKind(workspace),
         completeSessionsKind(workspace, async () => (await this.completionPrefs.prefs()).unpinOnComplete),
         archiveSessionKind({
           // A session another computer runs whose archive is the account's (issue 123): its field set, that computer
@@ -677,6 +679,15 @@ export class SessionRuntime implements McpSessions {
       flushQueue: (id) => flushQueue(this.host, id),
       agentTurns: { failed: (agent, event) => this.info.turnFailed(agent, event), succeeded: (agent) => this.info.turnSucceeded(agent) },
       planUsage: this.planUsage,
+      approveReview: async (id, target) => {
+        try {
+          await this.reviewReplies.post(id, target.approvalCard!, { withoutComment: true }, true, target);
+          return true;
+        } catch (error) {
+          this.notice(id, `Review Autopilot could not post the approval. ${error instanceof Error ? error.message : error}`, 'info');
+          return false;
+        }
+      },
       turnComplete: (id) => {
         void this.proposeTicketFinished(id).catch((error: unknown) => console.error('[kestrel] could not propose the ticket’s summary', error));
         void this.startWaitingReview(id);

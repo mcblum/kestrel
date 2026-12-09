@@ -19,8 +19,10 @@ export interface Controls {
   groupId: string | null;
   /** The project directory to start in, when the project has several; unset means the last one used. */
   folderId?: string | null;
-  /** Pin the session as soon as it exists (a draft opened from PINNED's "New pinned session"). Never remembered. */
+  /** Pin the session as soon as it exists. */
   pinned?: boolean;
+  /** This draft’s pin was explicitly toggled on the form. */
+  pinEdited?: boolean;
   /** The user picked the model, effort or fast mode for this draft themselves: the session keeps it when it leads (shared/who-does-what.ts). Never remembered. */
   modelChosen?: boolean;
   /** Opened by Set up this computer's Ask the agent (Session.purpose): sent with no project only. Never remembered. */

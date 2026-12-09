@@ -19,7 +19,6 @@ import type { ConnectView } from '@kestrel/server/connect';
 import type { Agent, ChatMessage, Group, LivePatch, PinKind, Project, SessionDetail, SessionQueue, SessionSettings, SessionView, WorkspaceState } from '@kestrel/server/model';
 import type { PermissionLevel } from '@kestrel/server/permissions';
 import type { BaseChoice } from '@kestrel/server/start-base';
-import { leadOf } from '@kestrel/server/workstreams';
 import { isPinned, pinKey, placePin, type PinRef } from '@kestrel/server/pins';
 import { normalizeProject } from '@kestrel/server/project-folders';
 import { isPullRequestLookup, type PullRequestLookup } from '@kestrel/server/details';
@@ -472,6 +471,7 @@ function applyWorkspace(next: WorkspaceState) {
   const archived = next.archived ?? { sessions: [], projects: [], groups: [] };
   const trees = Object.fromEntries(Object.entries(next.trees).map(([key, tree]) => [key, shareJson(prev?.trees[key], tree)]));
   const workspace: WorkspaceState = {
+    reviewAutoApprove: next.reviewAutoApprove,
     projects: shareList(prev?.projects, next.projects.map(normalizeProject), sameProject),
     groups: shareList(prev?.groups, next.groups, sameShallow),
     sessions,
@@ -1309,13 +1309,10 @@ export const actions = {
     const workspace = current().workspace;
     const workstream = workspace?.workstreams.find(w => w.id === id);
     return act(async () => {
-      const result = await call<{ changed?: boolean }>(`/api/workstreams/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status, receipt: true }) });
-      if (quiet || status !== 'complete' || result?.changed === false || current().tabs.sidebar.showCompleted || !workstream || !workspace) return;
+      const result = await call<{ changed?: boolean; unpinned?: boolean }>(`/api/workstreams/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status, receipt: true }) });
+      if (quiet || status !== 'complete' || result?.changed === false || !workstream || (!result?.unpinned && current().tabs.sidebar.showCompleted)) return;
       const name = quoted(workstream.name, 'The workstream');
-      const lead = leadOf(workstream);
-      const pinned = lead && isPinned(current().workspace?.pins ?? workspace.pins, 'session', lead);
-      const message = pinned ? `${name} is complete and stays in Pinned until you unpin its lead.` : `Marked ${name} complete`;
-      toasts.show(message, () => actions.setWorkstreamStatus(id, 'active', true));
+      toasts.show(`Marked ${name} complete${result?.unpinned ? ' and removed it from Pinned' : ''}`, () => actions.setWorkstreamStatus(id, 'active', true));
     });
   },
   /** Archive a workstream (out of the sidebar, still searchable) or restore it. Its sessions are not touched. */

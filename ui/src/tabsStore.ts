@@ -4,7 +4,7 @@ import { askDialog } from './components/askDialog.ts';
 import { WorkspaceViews } from './workspaceViews.ts';
 import { guardLeave as guardDrafts } from './unsaved.ts';
 import { joinWorkspace, showDraftInPane, paneTabs, sideOf, splitWorkspace, type WorkspaceSide, DEFAULT_CONTROLS, withScope, activate, backToNew, openBeside, placement, activateNth, becomeSession, closeTab, isLastOverview, moveTab, openTarget, prune, replaceSession, retargetActive, sanitize, setControls, type Controls, type OpenTarget, type Preselect, type Tab, type TabsState } from '@kestrel/server/tabs';
-import { rememberPick, rememberPreset, rememberSent, startControls, startFromOf, storedRemembered, withFixed, withStartFrom, type Remembered, type StartFrom, type StickyPick } from '@kestrel/server/sticky-controls';
+import { rememberPick, rememberPreset, rememberSent, rememberStartedPin, startControls, startFromOf, storedRemembered, withFixed, withStartFrom, type Remembered, type StartFrom, type StickyPick } from '@kestrel/server/sticky-controls';
 import { clampChangesListHeight } from '@kestrel/server/changes-split';
 import { tagKey } from '@kestrel/server/tags';
 import { clampContextWidth, clampFollowupWidth, clampWorkflowHeight, clampPaneWidth, clampSimWidth, clampWidth, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, type SidebarPrefs } from '@kestrel/server/sidebar';
@@ -236,9 +236,9 @@ function show(target: OpenTarget, newTab: boolean, id = newId()): void {
 function openNewNow(prefill: Partial<Controls>, choice: Preselect, newTab: boolean): void {
   const restore = newTab ? null : parked();
   const scoped = restore?.controls ?? withScope(startingControls(tabsView()), prefill);
-  // Whether it will be pinned is this request's, never a remembered or parked choice.
-  const { pinned: _was, purpose: _purpose, ...plain } = scoped;
-  const controls: Controls = prefill.pinned ? { ...plain, pinned: true } : plain;
+  const { purpose: _purpose, ...plain } = scoped;
+  const pinned = prefill.pinned ?? scoped.pinned ?? startingControls(tabsView()).pinned;
+  const controls: Controls = { ...plain, ...(prefill.pinned !== undefined ? { pinEdited: false } : {}), ...(pinned !== undefined ? { pinned } : {}) };
   const id = newId();
   // The parked text moves to the screen made for it before it renders (it reads its draft once).
   // An unsent screen that is focused instead leaves the parked draft where it is.
@@ -251,7 +251,7 @@ function openNewNow(prefill: Partial<Controls>, choice: Preselect, newTab: boole
 
 /** Ask the agent (onboarding.md 18.12): a New session screen of its own, with no project, its message filled in and not sent. */
 function openSetupAskNow(text: string): void {
-  const { pinned: _was, purpose: _purpose, ...plain } = withScope(startingControls(tabsView()), { projectId: null, groupId: null });
+  const { purpose: _purpose, ...plain } = withScope(startingControls(tabsView()), { projectId: null, groupId: null });
   const id = newId();
   // The screen reads its draft once, as it renders: the text is put there first.
   drafts.set(`tab:${id}`, text);
@@ -341,7 +341,11 @@ export const tabActions = {
     drafts.set(`tab:${id}`, '');
     awaited.add(sessionId);
     const state = becomeSession(tabsView().state, id, sessionId);
-    update(controls ? { state, remembered: remembered(controls) } : { state });
+    update(controls ? { state, remembered: controls.pinEdited ? rememberStartedPin(remembered(controls), Boolean(controls.pinned)) : remembered(controls) } : { state });
+  },
+  /** A remote start succeeded. Only the window's pin choice carries over. */
+  rememberStartedPin(pinned: boolean) {
+    update({ remembered: rememberStartedPin(tabsView().remembered, pinned) });
   },
   /** A start on another computer was sent under this id: its tab is kept until `startAnswered`, `backToNew` or `followStart`. */
   startSent(sessionId: string) {

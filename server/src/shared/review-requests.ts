@@ -5,6 +5,7 @@ import { hostTerms, isHostKind, type HostKind } from './host-terms.ts';
 import { asOthersReviews, othersSaid, type OthersReviews } from './others-said.ts';
 import { stickyPermission, type PermissionLevel } from './permissions.ts';
 import { sessionDot, type Seen } from './unread.ts';
+import { checkFindings, type Finding } from './findings.ts';
 import { agoText } from './when.ts';
 
 /** A request as a host reports it, before Kestrel knows which project it belongs to. */
@@ -212,6 +213,23 @@ export function asReviewRequestsView(raw: unknown): ReviewRequestsView {
   return { ...(alreadyWaiting.length ? { alreadyWaiting } : {}), requests: v.requests.filter(isReviewRequest).map(checkedOthers), unread, dismissed, problems: v.problems.filter(isProblem), order };
 }
 
+/** The posted review that an Autopilot decision applies to. */
+export interface ReviewFollowUp {
+  cardId: string;
+  sha: string;
+  summary: string;
+  findings: Finding[];
+}
+
+function asFollowUp(raw: ReviewFollowUp | undefined): ReviewFollowUp | undefined {
+  if (!raw || typeof raw.cardId !== 'string' || typeof raw.sha !== 'string' || typeof raw.summary !== 'string') return;
+  if (!Array.isArray(raw.findings)) return;
+  const ids = raw.findings.map(f => f?.id);
+  if (!ids.every(id => typeof id === 'string' && /^f[1-9]\d*$/.test(id)) || new Set(ids).size !== ids.length) return;
+  const checked = checkFindings(raw.findings, ids);
+  if ('findings' in checked) return { cardId: raw.cardId, sha: raw.sha, summary: raw.summary, findings: checked.findings };
+}
+
 /**
  * What makes a session a review of somebody else's request: which request, and the commit of it
  * the session's worktree was made at. A watch follows later revisions of that same request.
@@ -219,7 +237,8 @@ export function asReviewRequestsView(raw: unknown): ReviewRequestsView {
 export interface ReviewMark {
   author?: string;
   /** One activation and the last head and discussion fingerprint dispatched for it. */
-  watch?: { id: string; cursor: string; attempts?: number[] };
+  watch?: { id: string; cursor: string; attempts?: number[]; approval?: ReviewFollowUp };
+  offer?: ReviewFollowUp;
   base?: string;
   /** The request's key (`reviewRequestKey`). */
   key: string;
@@ -236,11 +255,14 @@ export function asReviewMark(raw: unknown): ReviewMark | null {
   const m = raw as Record<string, unknown>;
   if (!isHostKind(m.host) || ![m.key, m.sha, m.url].every(isString) || typeof m.number !== 'number') return null;
   const watch = m.watch as ReviewMark['watch'];
+  const offer = asFollowUp(m.offer as ReviewFollowUp | undefined);
+  const approval = asFollowUp(watch?.approval);
   return {
+    ...(offer ? { offer } : {}),
     ...(typeof m.author === 'string' && m.author ? { author: m.author } : {}),
     ...(typeof m.base === 'string' ? { base: m.base } : {}),
     key: m.key as string, host: m.host, number: m.number, sha: m.sha as string, url: m.url as string,
-    ...(typeof watch?.id === 'string' && typeof watch.cursor === 'string' ? { watch: { id: watch.id, cursor: watch.cursor, ...(Array.isArray(watch.attempts) ? { attempts: watch.attempts.filter(Number.isFinite) } : {}) } } : {}),
+    ...(typeof watch?.id === 'string' && typeof watch.cursor === 'string' ? { watch: { id: watch.id, cursor: watch.cursor, ...(approval ? { approval } : {}), ...(Array.isArray(watch.attempts) ? { attempts: watch.attempts.filter(Number.isFinite) } : {}) } } : {}),
   };
 }
 

@@ -349,6 +349,7 @@ export interface TagRow {
 }
 
 export interface WorkspaceState {
+  reviewAutoApprove?: boolean;
   projects: Project[];
   groups: Group[];
   sessions: SessionView[];

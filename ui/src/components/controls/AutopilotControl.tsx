@@ -47,6 +47,7 @@ export function AutopilotControl({ sessionId }: { sessionId: string }) {
   if (!session || session.hostId) return null;
   if (session.review && !session.worktreeDiscarded && (session.worktreePath || session.runsOn)) {
     const watching = Boolean(session.review.watch);
+    const autoApprove = Boolean(session.review.watch?.approval);
     const toggleWatch = async () => {
       setChangingWatch(true);
       try {
@@ -60,8 +61,10 @@ export function AutopilotControl({ sessionId }: { sessionId: string }) {
     return (
       <span className="ctl ctl-autopilot">
         <button type="button" className={`ctl-button${watching ? ' ctl-autopilot-on' : ''}`} disabled={changingWatch}
-          aria-pressed={watching} title="Review Autopilot checks for new comments and commits and updates its recommendation" onClick={toggleWatch}>
-          {watching ? 'Watching this review' : 'Watch this review'}
+          aria-pressed={watching} title={autoApprove
+            ? 'Review Autopilot may approve after verifying the requested fixes'
+            : 'Review Autopilot checks for new comments and commits and updates its recommendation'} onClick={toggleWatch}>
+          {autoApprove ? 'Watching · Auto-approval allowed' : watching ? 'Watching this review' : 'Watch this review'}
         </button>
       </span>
     );

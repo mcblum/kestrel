@@ -1209,8 +1209,8 @@ export class Delegation {
     const refusal = completeRefusal(workstream, callerId, (await this.ws.state()).sessions);
     if (refusal !== null || !workstream) throw new Refused(refusal ?? 'This session is not in a workstream.');
     if (isComplete(workstream)) return { text: ALREADY_COMPLETE(workstream.name) };
-    await this.ws.setWorkstreamStatus(workstream.id, 'complete');
-    return { text: `Marked “${workstream.name}” complete. It stays in the user's sidebar until they archive it; nothing was moved or stopped. Tell the user the outcome in a sentence or two.` };
+    const result = await this.rt.suggestions.act(callerId, { kind: 'complete-workstream', id: workstream.id, name: workstream.name });
+    return { text: result.line ?? ALREADY_COMPLETE(workstream.name) };
   }
 
   /**
