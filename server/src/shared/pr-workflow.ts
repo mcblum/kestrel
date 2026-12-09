@@ -51,6 +51,8 @@ export interface PRWorkflowProgress {
    * and new when another workflow replaces it in the same session. Absent only on one stored before instances had ids.
    */
   id?: string;
+  /** The reviewer session owned by this workflow. */
+  reviewerId?: string;
   choices: PRWorkflowChoices;
   index: number;
   awaitingStart?: boolean;

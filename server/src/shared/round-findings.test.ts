@@ -155,3 +155,12 @@ describe('a review-end card with nothing left to decide on its round card (Matt,
     expect(reviewEndsOf(messages([finding('f1')]), 'round-1')).toEqual([]);
   });
 });
+
+it('selects the workflow review independently of a newer standalone review', () => {
+  const owned: ReviewEnd = { reviewer: 'Critic', reviewerId: 'workflow-reviewer', rounds: 1, state: 'open' };
+  const other: ReviewEnd = { ...owned, reviewerId: 'standalone-reviewer', state: 'closed' };
+  const messages = [{ id: 'owned', reviewEnd: owned }, { id: 'other', reviewEnd: other }];
+  expect(shownReviewEnd(messages)).toBeNull();
+  expect(shownReviewEnd(messages, undefined, id => id === owned.reviewerId)).toEqual({ id: 'owned', end: owned });
+  expect(shownReviewEnd(messages, new Set([reviewEndMark('owned', owned)]), id => id === owned.reviewerId)).toBeNull();
+});

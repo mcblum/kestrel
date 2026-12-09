@@ -19,11 +19,11 @@ interface Props {
   cardId: string;
 }
 
-export function OpenReviewButton({ reviewerId, at, cardId }: { reviewerId: string; at?: string; cardId?: string }) {
+export function OpenReviewButton({ reviewerId, at, cardId, standard }: { reviewerId: string; at?: string; cardId?: string; standard?: boolean }) {
   const viewer = useReviewLightbox();
   return (
-    <button type="button" className="link-button review-open" {...opener(newTab => viewer && cardId && !newTab ? viewer.open(cardId) : openReview(reviewerId, at, newTab), () => openReview(reviewerId, at))}>
-      <ExternalLink aria-hidden /> {OPEN_REVIEW}
+    <button type="button" className={standard ? "secondary-button" : "link-button review-open"} {...opener(newTab => viewer && cardId && !newTab ? viewer.open(cardId) : openReview(reviewerId, at, newTab), () => openReview(reviewerId, at))}>
+      {!standard && <ExternalLink aria-hidden />} {OPEN_REVIEW} {standard && <ExternalLink aria-hidden />}
     </button>
   );
 }
@@ -117,7 +117,7 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
   const comments = Object.fromEntries(shown.filter((f) => draft.comments[f.id]?.trim()).map((f) => [f.id, draft.comments[f.id]!.trim()]));
   const commentCount = Object.keys(comments).length;
   const answerCount = Object.keys(answers).length;
-  const dock = shownReviewEnd(useApp((state) => state.details.get(sessionId)?.messages));
+  const dock = shownReviewEnd(useApp((state) => state.details.get(sessionId)?.messages), undefined, id => id === round.reviewerId);
   const noResponses = !picked.length && !answerCount && !commentCount;
   const send = async () => {
     setBusy(true);
@@ -172,14 +172,14 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
       </div>
     </>}
     <FindingFooter index={index} count={shown.length} disabled={busy} onStep={direction => update({ index: index + direction })}
-      secondary={!current && !expanded ? <OpenReviewButton {...review} /> : undefined}
+      secondary={!current && !expanded ? <OpenReviewButton {...review} standard /> : undefined}
       progress={<>
         {current && editingComment === current.id && <span>{storageAvailable ? 'Responses autosave on this device.' : 'Responses are kept in this window.'}</span>}
         {current ? <span>{picked.length} {picked.length === 1 ? 'fix' : 'fixes'} selected · {commentCount} {commentCount === 1 ? 'comment' : 'comments'}{answerCount > 0 && ` · ${answerCount} ${answerCount === 1 ? 'answer' : 'answers'}`}</span> : <span>{shown.length} {shown.length === 1 ? 'finding' : 'findings'}</span>}
       </>}
       finish={
         <button type="button" className="primary-button" disabled={busy} onClick={() => void send()}>
-          {busy ? 'Submitting…' : noResponses ? 'Continue without fixes' : 'Submit review'}
+          {busy ? 'Submitting…' : noResponses ? (!shown.length && dock?.end.card !== cardId ? 'Done' : 'Continue without fixes') : 'Submit review'}
         </button>
       } />
   </>;
@@ -188,6 +188,8 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
       onStep={!busy && !readOnly ? (step) => update({ index: Math.max(SUMMARY_PAGE, Math.min(shown.length - 1, index + step)) }) : undefined}
       controls={!readOnly ? controls : null}
       shell={{
+        className: !readOnly && !current ? 'review-summary-card' : undefined,
+        context: !readOnly && !current ? `${reviewerCaption(round.reviewer)} · Round ${round.round} of ${round.rounds}` : undefined,
         title: readOnly ? `Review by ${round.reviewer}` : current?.brief ?? 'Review summary',
         heading: !readOnly && current ? <Markdown text={current.brief} sessionId={sessionId} /> : undefined,
         label: !readOnly && current && <div className="finding-page-meta">
@@ -203,7 +205,7 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
         acknowledge: readOnly, minimized, minimizedContent, onMinimize: onMinimize ?? (putAway && (() => putAway())),
         expanded, resize: review.onExpand && { label: 'Expand findings', onClick: review.onExpand },
       }}>
-        {!readOnly && <div className="finding-round-caption interaction-context">{reviewerCaption(round.reviewer)} and Round {round.round} of {round.rounds}</div>}
+        {!readOnly && current && <div className="finding-round-caption interaction-context">{reviewerCaption(round.reviewer)} and Round {round.round} of {round.rounds}</div>}
         {problem && <p role="status">{problem}</p>}
         {(readOnly || current) && (
           <>

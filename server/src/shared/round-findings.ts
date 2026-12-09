@@ -290,10 +290,10 @@ export const reviewEndMark = (id: string, end: Pick<ReviewEnd, 'card' | 'at'>): 
  * The open review-end card of a conversation, the newest: what sits above the message box. The one rule for whether
  * it shows, for the window and a phone; `putAway` is a window's marks (`reviewEndMark`) for cards it put away at a click.
  */
-export function shownReviewEnd(messages: Messages | undefined, putAway?: ReadonlySet<string>): { id: string; end: ReviewEnd } | null {
+export function shownReviewEnd(messages: Messages | undefined, putAway?: ReadonlySet<string>, includesReviewer?: (id: string) => boolean): { id: string; end: ReviewEnd } | null {
   for (let i = (messages?.length ?? 0) - 1; i >= 0; i -= 1) {
     const m = messages![i]!;
-    if (!m.reviewEnd || !m.id) continue;
+    if (!m.reviewEnd || !m.id || (includesReviewer && !includesReviewer(m.reviewEnd.reviewerId))) continue;
     return m.reviewEnd.state === 'open' && !putAway?.has(reviewEndMark(m.id, m.reviewEnd)) ? { id: m.id, end: m.reviewEnd } : null;
   }
   return null;

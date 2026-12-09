@@ -23,6 +23,7 @@ interface Props {
   label?: ReactNode;
   headingId?: string;
   headerAction?: ReactNode;
+  context?: ReactNode;
   className?: string;
   cardId?: string;
   cardRef?: Ref<HTMLDivElement>;
@@ -44,7 +45,7 @@ interface Props {
 
 /** Keep the live card mounted while minimized so its drafts, selections, and request state survive. */
 export function InteractionCard({
-  title, heading = title, headingId, label, headerAction, className, cardRef, cardId, exitLabel = 'Dismiss',
+  title, heading = title, headingId, label, headerAction, context, className, cardRef, cardId, exitLabel = 'Dismiss',
   onExit, busy, minimized: held, onMinimize, minimizeLabel = `Minimize ${title}`,
   restoreLabel = `Restore ${title}`, minimizedContent = title, minimizedStatus, resize, expanded, footer, acknowledge, children,
 }: Props) {
@@ -75,7 +76,7 @@ export function InteractionCard({
       </button>
     </div>}
     <div className="interaction-card-content" id={content} hidden={minimized}>
-      {!minimized && <header className="interaction-card-header" ref={node => { controls.current = node; }}>
+      {!minimized && <header className={context ? "interaction-card-header with-context" : "interaction-card-header"} ref={node => { controls.current = node; }}>
         <div className="interaction-card-controls">
           <CardStoplights label={`${title} controls`} close={close} expanded={expanded} resize={resize}
             minimize={{ label: minimizeLabel, onClick: () => toggle(true) }} />
@@ -83,6 +84,7 @@ export function InteractionCard({
           {headerAction && <div className="interaction-card-header-action">{headerAction}</div>}
         </div>
         <div className="interaction-card-title" id={headingId} role="heading" aria-level={2}>{heading}</div>
+        {context && <div className="interaction-card-header-context interaction-context">{context}</div>}
       </header>}
       <div className="interaction-card-body">{children}</div>
       {(acknowledge || (footer != null && footer !== false)) && <footer className="interaction-card-footer">

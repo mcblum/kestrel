@@ -14,7 +14,6 @@ export interface PRWorkflowRecord extends PRWorkflowProgress {
   branch?: string;
   number?: number;
   host?: HostKind;
-  reviewerId?: string;
   autopilotRun?: string;
   terminal?: true;
   retry?: true;

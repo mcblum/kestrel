@@ -201,10 +201,10 @@ export class Workspace {
       const withWorkflows = derived.sessions.map(session => {
         const record = workflows[session.id];
         if (!record || record.skipped || record.cancelled) return session;
-        const { choices, index, status, line, awaitingStart, existing, canReview, number, completion, mergedAt } = record;
+        const { choices, index, status, line, awaitingStart, existing, canReview, number, completion, mergedAt, reviewerId } = record;
         const instance = record.id;
         const base = record.base ?? record.form?.base;
-        return { ...session, prWorkflow: { ...(instance ? { id: instance } : {}), choices, index, status, line, awaitingStart, existing, canReview, number, base, completion, ...(mergedAt === undefined ? {} : { mergedAt }) } };
+        return { ...session, prWorkflow: { ...(instance ? { id: instance } : {}), choices, index, status, line, awaitingStart, existing, canReview, number, base, completion, ...(reviewerId ? { reviewerId } : {}), ...(mergedAt === undefined ? {} : { mergedAt }) } };
       });
       const state: WorkspaceState = { ...derived, sessions: withWorkflows, workstreams: split.active, archivedWorkstreams: split.archived, waits: visibleWaits(allWaits, visibleWorkstreams(all, inWorkstreams)), pins: visiblePins(pins, shown) };
       if (version === this.version) this.cache = state;

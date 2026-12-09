@@ -3,7 +3,7 @@ import { InteractionCard } from './InteractionCard.tsx';
 import type { ComponentProps } from 'react';
 import { useCallback, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { ArrowUpRight, ChevronDown, CornerDownRight, GitMerge, Pin } from 'lucide-react';
-import type { SessionView } from '@kestrel/server/model';
+import type { ChatMessage, SessionView } from '@kestrel/server/model';
 import type { PullRequestLookup } from '@kestrel/server/details';
 import type { Sourced } from '@kestrel/server/sourced';
 import { requestCardHome } from '@kestrel/server/request-cards';
@@ -19,6 +19,8 @@ import { SettingSection } from './SettingHelp.tsx';
 import { ProjectChoicePicker } from './ProjectPicker.tsx';
 import { toasts } from '../toasts.ts';
 import { TwoLineMenu } from './controls/TwoLineMenu.tsx';
+import { ReviewEndDock, WorkflowReviewActivity, WorkflowReviewResult } from './ReviewEndCard.tsx';
+import { ReviewLightboxContext } from '../reviewLightbox.ts';
 import './pr-workflow.css';
 
 const labels = {
@@ -51,16 +53,17 @@ export function showWorkflowCard(sessionId: string): void {
 
 type WorkflowShell = Omit<ComponentProps<typeof InteractionCard>, 'title'> & {
   minimizeKey: string; initiallyMinimized?: boolean;
+  afterCard?: ReactNode;
   branch?: string | null; base?: string; sessionTitle?: string; open?: (event: MouseEvent) => void;
 };
 
-export function WorkflowCard({ minimizeKey, initiallyMinimized, branch, base, sessionTitle, open, children, ...shell }: WorkflowShell) {
+export function WorkflowCard({ afterCard, minimizeKey, initiallyMinimized, branch, base, sessionTitle, open, children, ...shell }: WorkflowShell) {
   const [minimized, resize] = useCardMinimized(minimizeKey, initiallyMinimized);
   const line = branch ? (base ? `${branch} → ${base}` : branch) : null;
-  return <InteractionCard {...shell} minimized={minimized} onMinimize={resize} title="Pull request workflow" className="pr-wf">
-    {(line || sessionTitle) && <small className="pr-wf-branch interaction-context">{line}{sessionTitle && <>{line ? ' · ' : ''}{open ? <button type="button" onClick={open}>{sessionTitle}</button> : sessionTitle}</>}</small>}
+  const context = (line || sessionTitle) && <span className="pr-wf-branch">{line}{sessionTitle && <>{line ? ' · ' : ''}{open ? <button type="button" onClick={open}>{sessionTitle}</button> : sessionTitle}</>}</span>;
+  return <><InteractionCard {...shell} minimized={minimized} onMinimize={resize} title="Pull request workflow" className="pr-wf" context={context}>
     {children}
-  </InteractionCard>;
+  </InteractionCard>{afterCard}</>;
 }
 
 export function WorkflowChoices({ value, change, canReview, existing }: {
@@ -121,7 +124,8 @@ export function WorkflowSteps({ sessionId, progress, compact, open }: { sessionI
       // A step waiting on the user goes to the session, where it is answered (Matt, 2026-12-06).
       const goes = open && (state === 'needs your input' || state === 'incomplete');
       const content = goes ? <button type="button" className="pr-wfs-go" title="Open the session to answer it" onClick={open}>{row}</button> : row;
-      return <li key={id} className={[compact && index === progress.index ? 'pr-wfs-active' : '', child ? 'pr-wf-step-child' : ''].filter(Boolean).join(' ') || undefined}>
+      const reviewer = id === 'review' && state === 'working' ? progress.reviewerId : undefined;
+      return <li key={id} className={[reviewer ? 'pr-wf-with-review' : '', compact && index === progress.index ? 'pr-wfs-active' : '', child ? 'pr-wf-step-child' : ''].filter(Boolean).join(' ') || undefined}>
         {resumeAt === id ? <div className="pr-wf-resume-row">
           <Mark state={state} />
           <span className="pr-wf-step-issue">
@@ -129,7 +133,10 @@ export function WorkflowSteps({ sessionId, progress, compact, open }: { sessionI
             {issue && <small>{issue}</small>}
           </span>
           <ResumeWorkflow key={sessionId} sessionId={sessionId} progress={progress} />
-        </div> : content}
+        </div> : reviewer ? <>
+          <div className="pr-wf-step-row">{content}</div>
+          <WorkflowReviewActivity sessionId={sessionId} reviewerId={reviewer} compact={compact} />
+        </> : content}
       </li>;
     })}
   </ol>;
@@ -196,7 +203,7 @@ function cancelWorkflow(sessionId: string, workflowId: string | undefined) {
 }
 
 /** Above the composer, a workflow can be minimized without answering or stopping it. Exiting cancels it at its owner. */
-export function PRWorkflowCards({ sessionId }: { sessionId: string }) {
+export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; messages?: readonly ChatMessage[] }) {
   const workspace = useApp(s => s.workspace);
   const pullRequests = useApp(s => s.pullRequests);
   const putAway = useApp(s => s.putAway);
@@ -211,13 +218,14 @@ export function PRWorkflowCards({ sessionId }: { sessionId: string }) {
   }, []);
   // A setup prompt's choices before Start, by workflow: an unsent draft, this window's, kept while its card is turned away from.
   const [drafts, setDrafts] = useState<Readonly<Record<string, PlanDraft>>>({});
-  if (!workspace) return null;
+  const dock = (selectedReviewer?: string) => <ReviewEndDock sessionId={sessionId} messages={messages} selectedReviewer={selectedReviewer} />;
+  if (!workspace) return dock();
   const present = new Set(workspace.sessions.map(session => session.id));
   const here = workspace.sessions.filter(session => session.prWorkflow && workflowCardShown(session.prWorkflow, putAway.has(workflowCardKey(session.id, session.prWorkflow))) && requestCardHome(session.id, workspace.links, workspace.workstreams, id => present.has(id)) === sessionId);
   // One card at a time (Matt, 2026-12-07): the session's own first, then those of the sessions under it, turned through below the card.
   const cards = [...here.filter(session => session.id === sessionId), ...here.filter(session => session.id !== sessionId)];
   const session = cards.find(card => card.id === turnedTo) ?? cards[0];
-  if (!session) return null;
+  if (!session) return dock();
   const progress = session.prWorkflow!;
   const showInSidebar = () => setWorkflowSidebar(true, { id: session.id, front: sessionId });
   const preferences = (event: MouseEvent<HTMLButtonElement>) => openView({ kind: 'settings', section: 'workflow' }, wantsNewTab(event));
@@ -253,11 +261,14 @@ export function PRWorkflowCards({ sessionId }: { sessionId: string }) {
       preview: `${elsewhere || cards.length > 1 ? `${session.title} · ` : ''}${standing(progress)}`,
     },
   };
-  if (progress.awaitingStart) return <ExistingPlan key={key} shell={shell} switcher={switcher} session={session} progress={progress}
-    draft={drafts[key]} change={draft => setDrafts(all => ({ ...all, [key]: draft }))} />;
-  return <WorkflowCard key={key} {...shell} footer={switcher}>
+  if (progress.awaitingStart) return <><ExistingPlan key={key} shell={shell} switcher={switcher} session={session} progress={progress}
+    draft={drafts[key]} change={draft => setDrafts(all => ({ ...all, [key]: draft }))} />{dock()}</>;
+  const result = progress.reviewerId &&
+    <WorkflowReviewResult key={progress.reviewerId} sessionId={session.id} reviewerId={progress.reviewerId} />;
+  return <><WorkflowCard key={key} {...shell} footer={switcher}
+    afterCard={elsewhere ? <ReviewLightboxContext.Provider value={null}>{result}</ReviewLightboxContext.Provider> : result}>
     <section><WorkflowSteps sessionId={session.id} progress={progress} /></section>
-  </WorkflowCard>;
+  </WorkflowCard>{dock(elsewhere ? undefined : progress.reviewerId)}</>;
 }
 
 /** The state of the step a workflow is on, for its dot: done once every step is. */

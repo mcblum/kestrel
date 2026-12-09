@@ -43,7 +43,7 @@
 .kestrel .pr-wf-step-link:hover { text-decoration: underline; }
 .kestrel .pr-wf-mark { width: 16px; flex: none; display: grid; place-items: center; color: var(--s-green); font-weight: 700; }
 .kestrel .pr-wf-mark i { display: block; width: 8px; height: 8px; border-radius: 50%; }
-.kestrel .pr-wf-mark.not-yet i { border: 1px solid var(--s-line); }
+.kestrel .pr-wf-mark.not-yet i { border: 1px solid light-dark(var(--s-line), var(--s-muted)); }
 .kestrel .pr-wf-mark.waiting i { background: var(--s-amber); }
 .kestrel .pr-wf-mark.failed i { background: light-dark(#b3403a, #e07b74); }
 
@@ -53,7 +53,7 @@
 .kestrel .pr-wfs-steps { border-top: 1px solid var(--s-line); margin-top: 16px; padding-top: 8px; }
 .kestrel .pr-wfs-steps .pr-wf-steps li { min-height: 35px; padding: 0 8px; gap: 9px; font-size: 12px; border-radius: 5px; }
 .kestrel .pr-wfs-steps .pr-wf-steps li.pr-wf-step-child { padding-left: 28px; }
-.kestrel .pr-wfs-steps .pr-wf-steps li.pr-wfs-active { background: var(--s-soft); font-weight: 600; }
+.kestrel .pr-wfs-steps .pr-wf-steps li.pr-wfs-active:not(.pr-wf-with-review) { background: var(--s-soft); font-weight: 600; }
 
 /* Settings → Workflow reuses the choices without the card around them. */
 .kestrel .pr-wf-plain .pr-wf-route:first-of-type { padding-top: 8px; }
@@ -63,7 +63,7 @@
 .kestrel .composer-wrap > .pr-wf { margin: 0 0 10px; max-height: min(62vh, 560px); overflow: auto; box-shadow: 0 6px 24px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.4)); }
 /* The footer controls from design/pr-workflow-switcher. */
 .kestrel .pr-wf-switcher { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
-.kestrel .pr-wf-switcher > .roles-pick-host { margin-inline-start: auto; }
+.kestrel .pr-wf-switcher > :not(:first-child).roles-pick-host { margin-inline-start: auto; }
 .kestrel .pr-wf-switcher .pr-wf-picker { height: 30px; font-size: 12px; flex: 0 1 auto; width: auto; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 .kestrel .pr-wf-switcher + .pr-wf-footer-row { margin-top: 8px; }
 .kestrel .pr-wfs-merged { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 12px; color: var(--s-muted); }
@@ -80,7 +80,7 @@
 
 /* The workflow's session: Open session beside the branch, and a step waiting on the user opens it too. */
 /* One line height whether or not Open session is there, so the line never moves. */
-.kestrel .pr-wfs-sub { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 20px; line-height: 20px; }
+.kestrel .pr-wfs-sub { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; line-height: 20px; padding-bottom: 12px; border-bottom: 1px solid var(--s-line); }
 .kestrel .pr-wfs-sub .rc-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kestrel .pr-wfs-open { flex: none; gap: 4px; height: 20px; padding: 0; font-size: 12px; line-height: 20px; }
 .kestrel .pr-wf-steps li:has(> .pr-wfs-go) { padding: 0; }
@@ -116,3 +116,14 @@
 .kestrel .pr-wf .interaction-card-body section { padding-inline: 0; }
 .kestrel .pr-wf.interaction-card-minimized { margin: 0; overflow: visible; box-shadow: none; border: 0; background: transparent; }
 .kestrel .pr-wfs.interaction-card-minimized { flex-direction: row; }
+
+.kestrel .pr-wf > .interaction-card-content > .interaction-card-header.with-context + .interaction-card-body > section,
+.kestrel .pr-wf > .interaction-card-content > .interaction-card-header.with-context + .interaction-card-body > fieldset > section:first-child { border-top: 0; }
+.kestrel .pr-wf-steps li.pr-wf-with-review { display: block; }
+.kestrel .pr-wf-step-row { display: flex; align-items: center; gap: inherit; }
+.kestrel .pr-wf-review-activity { margin: 7px 0 4px 28px; font-weight: normal; }
+.kestrel .pr-wfs .pr-wf-review-activity { margin-inline-start: 25px; }
+.kestrel .pr-wf-review-activity .review-running-output {
+  background: light-dark(#f1f4fa, #202834);
+  color: light-dark(#344f75, #c1d2ed);
+}

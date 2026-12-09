@@ -95,3 +95,6 @@
 .kestrel .minimized-status-marker { flex: 0 0 16px; display: grid; place-items: center; }
 .kestrel .minimized-status-title { flex: none; font-weight: 600; }
 .kestrel .minimized-status-preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--s-muted); }
+
+.kestrel .interaction-card-header.with-context { padding-bottom: 12px; border-bottom: 1px solid var(--s-line); }
+.kestrel .interaction-card-header.with-context .interaction-card-title { margin-bottom: 2px; }

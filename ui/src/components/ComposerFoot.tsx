@@ -14,7 +14,6 @@ import { BackgroundTasks } from './BackgroundTasks.tsx';
 import { QueuedMessages } from './QueuedMessages.tsx';
 import { SuggestionDock } from './SuggestionCard.tsx';
 import { ReviewReplyDock } from './ReviewReplyCard.tsx';
-import { ReviewEndDock } from './ReviewEndCard.tsx';
 
 interface Props {
   sessionId: string;
@@ -32,7 +31,6 @@ export function ComposerFoot({ sessionId, messages, queue, running, waiting, onE
     <>
       <BackgroundTasks sessionId={sessionId} onOpenCommand={onOpenCommand} />
       <ReviewReplyDock messages={messages} sessionId={sessionId} />
-      <ReviewEndDock sessionId={sessionId} messages={messages} />
       <SuggestionDock sessionId={sessionId} messages={messages} />
       <QueuedMessages sessionId={sessionId} queue={queue} running={running} waiting={waiting} onEdit={onEdit} />
       <ChildAttentionDock sessionId={sessionId} />

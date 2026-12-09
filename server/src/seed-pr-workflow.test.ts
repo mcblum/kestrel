@@ -143,3 +143,12 @@ it('offers or automatically starts the agent-prepared request according to the s
     await runtime.shutdown();
   }
 });
+
+it('publishes a workflow’s reviewer identity in the workspace view', async () => {
+  const ws = new Workspace(memoryPersistence());
+  await seedPRWorkflow(ws);
+  const flow = (await ws.prWorkflowRecords()).asking!;
+  await ws.setPRWorkflow('asking', { ...flow, reviewerId: 'owned-reviewer' });
+  expect((await ws.state()).sessions.find(s => s.id === 'asking')?.prWorkflow?.reviewerId).toBe('owned-reviewer');
+  expect((await ws.state()).sessions.find(s => s.id === 'working')?.prWorkflow?.reviewerId).toBeUndefined();
+});
