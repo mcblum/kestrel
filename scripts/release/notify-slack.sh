@@ -1,15 +1,12 @@
 #!/bin/sh
-# Posts "a release is ready to start" to Slack, from CI, once a new version is merged: the version,
-# the commit, and a link straight to the waiting `release` job, whose play button builds the Mac app
-# and publishes it (RELEASING.md). A beta needs no click: `release-beta` publishes it by itself, and
-# the message says it is releasing, linking that job.
+# Announces automatic macOS publication from CI and links to its job.
 #
 #   scripts/release/notify-slack.sh            post it
 #   scripts/release/notify-slack.sh --print    print the message instead (no webhook needed)
 #
 # Environment:
 #   KESTREL_SLACK_WEBHOOK_URL  a Slack incoming webhook (a CI variable, masked). Without it nothing
-#                              is posted and the job says so: the release can still be started
+#                              is posted and the job says so: the release can still be watched
 #                              from the pipeline page.
 #   KESTREL_SLACK_MENTION      optional: who to tag, as Slack writes a mention (<@MEMBERID>)
 #   and GitLab's own CI_* variables.
@@ -23,21 +20,20 @@ version="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$ROOT/app/package.json"
 [ -n "$version" ] || { echo "!! notify-slack: app/package.json has no version" >&2; exit 1; }
 # A beta (1.2.3-beta.4) says so: it goes to the beta channel only (app/release-channel.mjs).
 what="Kestrel $version"
-headline="is ready to release"
-body="Starting the release builds and notarizes the Mac app and publishes it."
-link="Start the release"
+headline="is releasing"
+body="macOS publishes automatically after signing and notarization. Windows and Linux follow after native smoke."
+link="Watch the release"
 RELEASE_JOB="${KESTREL_RELEASE_JOB:-release}"
 if [ "$(node "$ROOT/scripts/release/version.mjs" channel "$version" 2>/dev/null)" = beta ]; then
   what="Kestrel $version (beta channel only)"
   headline="is releasing"
   body="No click needed: the Mac app is being built, notarized and published to the beta channel."
   link="Watch the release"
-  RELEASE_JOB="${KESTREL_RELEASE_JOB:-release-beta}"
 fi
 mention="${KESTREL_SLACK_MENTION:-}"
 commit_url="${CI_PROJECT_URL:-}/-/commit/${CI_COMMIT_SHA:-}"
 
-# The waiting job's own page; the pipeline page, which shows the same play button, when it cannot be found.
+# Link to the job, falling back to the pipeline page.
 jobs='[]'
 if [ -n "${CI_JOB_TOKEN:-}" ]; then
   jobs="$(curl -sf -H "JOB-TOKEN: $CI_JOB_TOKEN" "$CI_API_V4_URL/projects/$CI_PROJECT_ID/pipelines/$CI_PIPELINE_ID/jobs?per_page=100&include_retried=false" || echo '[]')"
@@ -66,7 +62,7 @@ if [ "$print" = 1 ]; then
   exit 0
 fi
 if [ -z "${KESTREL_SLACK_WEBHOOK_URL:-}" ]; then
-  echo "No KESTREL_SLACK_WEBHOOK_URL (Settings → CI/CD → Variables): nothing posted. Start the release here: $release_url"
+  echo "No KESTREL_SLACK_WEBHOOK_URL (Settings → CI/CD → Variables): nothing posted. Watch the release here: $release_url"
   exit 0
 fi
 printf '%s' "$payload" | curl -sSf -X POST -H 'Content-Type: application/json' --data-binary @- "$KESTREL_SLACK_WEBHOOK_URL" >/dev/null

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Is a release of this version due? Asked once, here, by every CI job that takes part in a
-# release and by make-release.sh's preflight, so they all agree. The Mac feeds are the record: a
-# release always has a Mac build, and publish.sh writes its feeds last.
+# Is macOS publication due? The Mac feeds are the record.
+# --include-current also accepts the version already live so companions can finish later.
+# --mac-ready accepts only that exact live version (3 means still waiting, 1 superseded).
 #
 #   scripts/release/release-needed.sh [--feeds <base URL ending in / or a folder>] [--version <v>]
 #
@@ -21,8 +21,11 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 FEEDS="${KESTREL_RELEASE_FEEDS:-https://starfish.nationalmachine.io/kestrel/releases/-/raw/main/}"
 VERSION=""
+MODE=due
 while [ $# -gt 0 ]; do
   case "$1" in
+    --include-current) MODE=include ;;
+    --mac-ready) MODE=ready ;;
     --feeds) FEEDS="${2:?--feeds needs a base URL or a folder}"; shift ;;
     --version) VERSION="${2:?--version needs a version}"; shift ;;
     -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
@@ -32,7 +35,7 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$VERSION" ] || VERSION="$(node -p "require('$ROOT/app/package.json').version" 2>/dev/null)"
-node "$ROOT/scripts/release/version.mjs" channel "$VERSION" >/dev/null || exit 2
+channel="$(node "$ROOT/scripts/release/version.mjs" channel "$VERSION")" || exit 2
 
 body="$(mktemp)"; trap 'rm -f "$body"' EXIT
 # The version a feed file serves, '' when it is not there (nothing published on that feed yet).
@@ -41,7 +44,7 @@ served() {
   case "$FEEDS" in
     http://*|https://*)
       local url="${FEEDS%/}/$name"
-      code="$(curl -sS -L -o "$body" -w '%{http_code}' --max-time 20 "$url" 2>/dev/null)" || code=000
+      code="$(curl -sS -L -o "$body" -w '%{http_code}' --max-time 20 "$url?nocache=$(date +%s)-$RANDOM" 2>/dev/null)" || code=000
       case "$code" in
         # A page that is not a feed (a sign-in page, when the releases project is not public) is not "nothing published".
         200) grep -q '^version: ' "$body" || { echo "!! $url answered, but not with a feed (is the releases project public?)" >&2; return 2; } ;;
@@ -56,4 +59,26 @@ served() {
 
 stable="$(served latest-mac.yml)" || exit 2
 beta="$(served beta-mac.yml)" || exit 2
-node "$ROOT/scripts/release/version.mjs" due "$VERSION" "$stable" "$beta"
+due=0
+node "$ROOT/scripts/release/version.mjs" due "$VERSION" "$stable" "$beta" || due=$?
+[ "$due" -le 1 ] || exit "$due"
+if [ "$MODE" != due ]; then
+  live="$stable"
+  if [ "$channel" = beta ] && node "$ROOT/scripts/release/version.mjs" newer "$VERSION" "$stable"; then
+    live="$beta"
+  fi
+  if [ "$live" = "$VERSION" ]; then
+    # On main, retries use the original push range. Avoid rebuilding shipped
+    # artifacts for an unrelated edit to app/package.json at the same version.
+    if [ "$MODE" = include ] && [ "${CI_PIPELINE_SOURCE:-}" = push ] && [ -n "${CI_COMMIT_BEFORE_SHA:-}" ]; then
+      if before="$(git -C "$ROOT" show "$CI_COMMIT_BEFORE_SHA:app/package.json" 2>/dev/null)"; then
+        previous="$(node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).version' <<< "$before")" || exit 2
+        [ "$previous" != "$VERSION" ] || exit 1
+      fi
+    fi
+    exit 0
+  fi
+  # A readiness probe uses 3 for a Mac publication still pending and 1 for superseded.
+  if [ "$MODE" = ready ] && [ "$due" = 0 ]; then exit 3; fi
+fi
+exit "$due"

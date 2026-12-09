@@ -1,0 +1,59 @@
+include:
+  - local: scripts/release/ci-publish.yml
+
+stages: [smoke, release]
+
+desktop-smoke:
+  stage: smoke
+  tags: [kestrel-desktop-smoke]
+  timeout: 75m
+  variables:
+    RUNNER_SCRIPT_TIMEOUT: 70m
+  needs:
+    - pipeline: "$KESTREL_PARENT_PIPELINE_ID"
+      job: package-linux
+    - pipeline: "$KESTREL_PARENT_PIPELINE_ID"
+      job: package-windows
+  script:
+    - bash scripts/release/desktop-smoke.sh run
+  artifacts:
+    when: always
+    paths:
+      - dist/smoke/
+    expire_in: 2 weeks
+
+# Wait for Mac on an ordinary runner without holding a publication resource group.
+wait-for-mac:
+  stage: smoke
+  image: node:24-bookworm
+  needs: []
+  timeout: 3h
+  script:
+    - |
+      for attempt in $(seq 1 240); do
+        status=0
+        scripts/release/release-needed.sh --mac-ready || status=$?
+        case "$status" in
+          0|1) exit 0 ;;
+          3) sleep 30 ;;
+          *) exit "$status" ;;
+        esac
+      done
+      echo "macOS did not publish within two hours. Retry this job after macOS publishes."
+      exit 1
+
+release-stable-desktop:
+  extends: .release-companion
+  variables:
+    RELEASE_CHANNEL: stable
+  needs:
+    - job: wait-for-mac
+      artifacts: false
+    - job: desktop-smoke
+      artifacts: true
+    - pipeline: "$KESTREL_PARENT_PIPELINE_ID"
+      job: package-linux
+    - pipeline: "$KESTREL_PARENT_PIPELINE_ID"
+      job: package-windows
+  script:
+    - bash scripts/release/ci-companion.sh desktop

@@ -12,12 +12,12 @@ const root = mkdtempSync(join(tmpdir(), 'kestrel-feeds-'));
 let n = 0;
 
 /** Asks the script about `version` against a folder of feeds serving `stable` and `beta` (null: no such feed). */
-function ask(version, { stable = null, beta = null } = {}) {
+function ask(version, { stable = null, beta = null, mode } = {}) {
   const dir = join(root, String(n++));
   mkdirSync(dir);
   if (stable !== null) writeFileSync(join(dir, 'latest-mac.yml'), `version: ${stable}\nfiles:\n  - url: x\n`);
   if (beta !== null) writeFileSync(join(dir, 'beta-mac.yml'), `version: ${beta}\nfiles:\n  - url: x\n`);
-  const run = spawnSync('bash', [script, '--feeds', dir, '--version', version], { encoding: 'utf8' });
+  const run = spawnSync('bash', [script, '--feeds', dir, '--version', version, ...(mode ? [mode] : [])], { encoding: 'utf8' });
   return { code: run.status, said: run.stdout + run.stderr };
 }
 
@@ -71,4 +71,17 @@ test('a version that is neither 1.2.3 nor 1.2.3-beta.4 is "cannot tell", never "
 
 test('an option it does not know is "cannot tell", never "not due"', () => {
   assert.equal(spawnSync('bash', [script, '--nope'], { encoding: 'utf8' }).status, 2);
+});
+
+test('companion retries accept the exact live Mac version', () => {
+  assert.equal(ask('0.0.37', { stable: '0.0.37', mode: '--include-current' }).code, 0);
+  assert.equal(ask('0.0.37', { stable: '0.0.38', mode: '--include-current' }).code, 1);
+  assert.equal(ask('0.0.37-beta.2', { beta: '0.0.37-beta.2', mode: '--include-current' }).code, 0);
+  assert.equal(ask('0.0.37-beta.2', { stable: '0.0.37', beta: '0.0.37-beta.2', mode: '--include-current' }).code, 1);
+});
+
+test('desktop waits for the final stable Mac feed even when its beta twin is live', () => {
+  assert.equal(ask('0.0.37', { stable: '0.0.36', beta: '0.0.37', mode: '--mac-ready' }).code, 3);
+  assert.equal(ask('0.0.37', { stable: '0.0.37', mode: '--mac-ready' }).code, 0);
+  assert.equal(ask('0.0.37', { stable: '0.0.38', mode: '--mac-ready' }).code, 1);
 });

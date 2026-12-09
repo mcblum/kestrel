@@ -1,0 +1,43 @@
+.release-due:
+  script:
+    - 'if [ "${CI_PIPELINE_SOURCE:-}" != merge_request_event ]; then due=0; scripts/release/release-needed.sh || due=$?; if [ "$due" = 1 ]; then echo "Nothing to release."; exit 0; fi; [ "$due" = 0 ] || exit "$due"; fi'
+
+.release:
+  stage: release
+  tags: [macos]
+  # One cut at a time; two would fight over the keychain and the DMG.
+  resource_group: release
+  # A half-published release is worse than a slow one: never cancelled.
+  interruptible: false
+  timeout: 2h
+  script:
+    - !reference [.release-due, script]
+    - '[ -n "${KESTREL_GITLAB_TOKEN:-}" ] || { echo "!! the CI variable KESTREL_GITLAB_TOKEN is not set (Settings → CI/CD → Variables)"; exit 1; }'
+    - corepack enable
+    # Notarization waits on Apple and can outlast the display sleep timer.
+    - caffeinate -dimsu -w $$ &
+    - scripts/release/ci-release.sh
+  # The Mac runner's disk is shared by every app's releases and is not large. Whatever happens
+  # above, take away what the build left that nothing needs again: the installed dependencies,
+  # the staged app, electron-builder's output and the fetched binaries (some gigabytes). Only
+  # dist/release stays, for the artifact upload that follows; the next job's checkout removes it.
+  after_script:
+    - scripts/release/ci-cleanup.sh
+  artifacts:
+    # Kept only when the job fails: a notarized build that failed to publish is worth having, not
+    # rebuilding (scripts/release/publish.sh publishes what is in dist/release). A release that was
+    # published has its build in the package registry already, and the build is larger than this
+    # server takes as an artifact, so uploading it then only turned a published release red.
+    when: on_failure
+    paths:
+      - dist/release/
+    expire_in: 2 weeks
+
+.release-companion:
+  stage: release
+  image: node:24-bookworm
+  resource_group: release-companions
+  interruptible: false
+  timeout: 2h
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends python3

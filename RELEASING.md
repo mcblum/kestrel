@@ -1,6 +1,6 @@
 # Releasing Kestrel
 
-CI publishes macOS arm64, Windows x64 and Linux x64 desktop packages together.
+CI publishes macOS arm64 first. Windows x64 and Linux x64 follow when their packages are ready.
 
 | Platform | What is built | Feed | Signed | Built by |
 |---|---|---|---|---|
@@ -33,43 +33,33 @@ merge request.
 
 ## A release: raise the version and merge
 
-A merge to `main` that changed `app/package.json` and left its version newer than the one the live
-feed serves is a release. `scripts/release/release-needed.sh` is the one check, asked by every job
-below; a merge that touched the file without raising the version builds and publishes nothing (each
-job says "Nothing to release" and passes).
+Bump `version` in `app/package.json` and merge to `main`. Stable releases also need
+`whats-new/<version>.md`. Both channels publish automatically.
 
-| Job | Runner | Starts | What it does |
-|---|---|---|---|
-| `release-notify` | k3s (Linux) | by itself, after the checks | posts to Slack that a release is waiting (for a beta: that it is under way), tagging Matt, with a link straight to the job that publishes it |
-| `package-node-x64`, `package-node-arm64` | k3s (Linux, x64) | by themselves | build the worker node's bundles into `dist/node` (below, "The worker node's bundles"); "Nothing to release" and pass when no release is due |
-| `release` | the Mac runner (`macos`) | **by hand** | a release (`0.0.34`): builds, signs and notarizes the Mac app and publishes it, with the node's bundles when the two jobs above made them (`scripts/release/ci-release.sh`) |
-| `release-beta` | the Mac runner (`macos`) | by itself, after the checks | a beta (`0.0.34-beta.6`): the same, with no click (Matt, 2026-11-29) |
+| Job | What it does |
+|---|---|
+| `release` | Runs on macOS after typecheck, tests and the UI build. Signs, notarizes and publishes macOS. |
+| `release-notify` | Posts the automatic release job to Slack after the checks. |
+| `desktop-smoke` | Runs the parent pipeline's Windows installer, Debian package and AppImage on native guests for stable releases. |
+| `release-stable-desktop` | Publishes Windows and Linux after smoke and the matching macOS publication. |
+| `release-beta-desktop` | Publishes Windows and Linux to beta after packaging and macOS. Betas skip native smoke. |
+| `release-worker` | Publishes the available Linux worker bundles after macOS and worker packaging, independently of desktop smoke. |
 
-Both are in every pipeline that changed `app/package.json`, because `rules:` cannot read the version. Each
-starts by asking the version's channel (`version.mjs channel`) and passes, saying "the job for that channel
-publishes it", when it is the other one's: on a beta's pipeline `release` still shows a play button, which
-does nothing.
+Stable desktop packaging and smoke run independently of macOS publication. The child pipeline’s
+`wait-for-mac` job checks the matching macOS feed on an ordinary runner. A newer
+same-channel macOS version supersedes pending desktop work. The Windows and Linux feeds
+continue serving their previous releases while smoke or publication is pending. A new stable
+GitLab Release initially links to macOS. Stable desktop download links appear on that release
+after smoke. During the interval, use the previous version's release page for its desktop links.
 
-So: write or finish `whats-new/<version>.md` (below, "Release notes"), bump `version` in `app/package.json` in a merge request, merge it, wait for the Slack message
-(`scripts/release/notify-slack.sh`; the same shape as configuration-management's Cloudflare review
-message), follow its "Start the release" link and press play. A beta needs none of that: it publishes as
-soon as the checks pass, and the Slack message says it is releasing. A Slack outage, or no webhook set,
-never holds a release up: the job says where the button is and passes. One release runs at a time
-(`resource_group: release`) and is never cancelled part-way. Its `dist/release` is kept as an
-artifact only when it fails, so a notarized build that failed to publish can be published by
-hand with `publish.sh` instead of rebuilt. A published release keeps none: its build is in the
-package registry, and is larger than the server accepts as an artifact (the upload was refused
-with 413 and turned published releases red, 0.0.23 to 0.0.27). The same limit means the upload
-after a failure is refused too until the instance's maximum artifact size is raised.
-
-On a release version change, `package-linux` and `package-windows` run automatically.
-Both publishing jobs require their artifacts. Stable releases link the Windows installer,
-AppImage, and Debian package. Beta builds are available from the versioned package registry;
-the Windows and AppImage updaters use their beta feeds. Install newer Debian packages manually.
-
-`release` is started by hand on purpose, so a person looks before every copy gets an update. A beta
-reaches only copies with Get beta versions on, so `release-beta` does not wait. To have a release
-publish with no click too, remove `when: manual` and `allow_failure` from `release`.
+If smoke fails, inspect `dist/smoke/` and retry the smoke job. If either package job is retried
+and its outputs change, run smoke again before retrying desktop publication. Publication
+verifies the hashes of all three packages, the update feeds and the Windows blockmap.
+A desktop or worker publication failure can be retried independently. Keep the same package
+artifacts for a retry after any uploads succeeded. GitLab keeps package artifacts and smoke
+evidence for two weeks. For a partially uploaded macOS release, use the original signed
+`dist/release` from the failed job with `publish.sh --mac-only`. GitLab's artifact size limit
+can also affect that failed-job archive.
 
 What it needs, once:
 
@@ -236,7 +226,7 @@ is on.
 1. In the merge request, set `version` in `app/package.json` to the next version with a beta
    number: `0.0.32-beta.1` (then `0.0.32-beta.2`, …; the release itself is `0.0.32`).
 2. Merge. `release-notify` posts "Kestrel 0.0.32-beta.1 (beta channel only) is releasing".
-3. `release-beta` starts by itself once the checks pass; there is nothing to press. It builds, signs, notarizes, uploads, commits `beta-mac.yml`, checks the
+3. `release` starts by itself once the checks pass; there is nothing to press. It builds, signs, notarizes, uploads, commits `beta-mac.yml`, checks the
    public beta feed, and ends with:
 
    ```
@@ -312,8 +302,8 @@ scripts/release/make-release-desktop.sh --platform linux
 scripts/release/make-release-desktop.sh --platform windows
 ```
 
-The two CI jobs run these when started by hand. To publish one with a Mac release, copy its files
-into `dist/release` beside the Mac build of the same version and run `publish.sh` by hand. What the script does: install, build the
+The two CI jobs run these when started by hand. Stable publication uses the CI packages after
+native smoke. What the script does: install, build the
 UI, stage for the target (`stage.mjs --platform … --arch …`), package with electron-builder, write
 the platform's feed.
 
@@ -383,9 +373,9 @@ to be a Linux ELF of the right architecture before it is packed.
   first run.
 - A Mac cannot build one (node-pty has to be compiled for Linux); `DEVELOPMENT.md` says how to build one in Docker.
 
-On a version bump on `main` both jobs start by themselves, and `release` takes their `dist/node` (`needs` with
-`artifacts: true`, `optional`). Either may fail without holding up the Mac release (`allow_failure`); `publish.sh`
-publishes whatever bundles are there and says which are not.
+On a version bump on `main` both jobs start automatically. `release-worker` takes the
+available `dist/node` artifacts after the Mac job. Worker builds and publication may fail
+independently of the Mac and desktop releases.
 
 Published, by `publish.sh` (below), with a release or a beta: each bundle and its checksum to the same package
 version as the Mac files (a release also links them from its Release as `/kestrel-node-linux-<arch>.tar.gz` and
@@ -419,20 +409,13 @@ scripts/release/publish.sh --dry-run       # checks, lookups, and every request 
 scripts/release/publish.sh
 ```
 
-With a Windows installer or a Linux AppImage of the same version in `dist/release`, it publishes
-those too: uploaded with the Mac files, linked from the Release (`/Kestrel-Setup.exe`,
-`/Kestrel.AppImage`), and their feeds committed beside `latest-mac.yml`. Each must have its feed
-beside it and say the same version. A matching .deb is uploaded and linked as `Kestrel-amd64.deb` or `Kestrel-arm64.deb`. The Mac build is always required. The worker node's bundles in
-`dist/node` (or `KESTREL_NODE_DIR`) are published too: each must match its `.sha256`, hold this version in
-`VERSION`, and carry nothing private (above, "The worker node's bundles").
-
-For the Mac build it refuses artifacts that are not notarized and stapled, anything that carries a local home
-path, the git email or a token, and a version not newer than the live feed's (`--force` to
-replace). Then: uploads the zip, its blockmap and the DMG to the generic package registry of
-`kestrel/releases` (package `kestrel`, version `<v>`, replacing that version's files), creates
-Release `v<v>` with asset links (the DMG's filepath is `/Kestrel.dmg`), commits
-`latest-mac.yml` with absolute registry URLs to `main`, and checks the public feed and every
-URL in it without a token.
+For manual recovery use `--mac-only` for signed Mac artifacts,
+`--companion desktop` for desktop artifacts, or `--companion node` for worker bundles.
+For a CI stable desktop retry, use the publish job so it checks the smoke evidence first.
+The publisher resumes file by file and requires identical bytes for any existing package
+file. It adds missing asset links to the existing release and advances only eligible feeds
+and install scripts. The Mac publisher verifies Developer ID signing, notarization and
+stapling, and checks the app and feeds for private strings.
 
 - Download: `https://starfish.nationalmachine.io/kestrel/releases/-/releases/permalink/latest/downloads/Kestrel.dmg`
 - Windows and Linux: the same address ending in `Kestrel-Setup.exe` and `Kestrel.AppImage`
