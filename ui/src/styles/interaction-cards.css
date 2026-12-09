@@ -40,6 +40,7 @@
   background: transparent;
 }
 .kestrel .interaction-card:has(.fu-card) { break-inside: avoid; }
+.kestrel .fu-wall > .interaction-card { margin-block: 0 16px; }
 .kestrel .interaction-card :is(.primary-button, .secondary-button) { line-height: 1.5; }
 .kestrel .interaction-card-actions, .kestrel .interaction-card-reply { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .kestrel .interaction-card-actions { justify-content: flex-end; }
@@ -77,7 +78,7 @@
 .kestrel .interaction-card .fu-foot > .fu-actions { margin-inline-start: auto; }
 .kestrel .interaction-card .choice-text { min-width: 0; overflow-wrap: anywhere; }
 .kestrel .interaction-card-footer .dr-footer > .interaction-card-actions { justify-self: stretch; }
-.kestrel .interaction-card .fu-foot { flex-wrap: wrap; }
+.kestrel .interaction-card .fu-foot { flex-wrap: nowrap; }
 
 .kestrel .minimized-card-controls {
   padding-inline: 8px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-side);

@@ -17,6 +17,12 @@ export async function followupsRoute(parts: readonly string[], method: string, r
   if (parts.length === 2 && method === 'GET') return { status: 200, body: await service.view() };
   if (parts.length === 2 && method === 'POST') return { status: 201, body: await service.saveManual(null, await readBody()) };
   if (parts.length === 3 && method === 'PATCH') return { status: 200, body: await service.saveManual(parts[2]!, await readBody()) };
+  if (parts[2] === 'archive' && method === 'PUT') {
+    const { id, archived } = await readBody();
+    if (typeof id !== 'string' || !id || typeof archived !== 'boolean') return { status: 400, body: { error: 'Choose a followup and its archive state.' } };
+    await service.patch({ id }, { followupArchived: archived }, false);
+    return { status: 200, body: await service.view() };
+  }
   if (parts[2] === 'pinned' && method === 'PUT') {
     const { id } = await readBody();
     if (id !== null && (typeof id !== 'string' || !id || id.length > 1024)) return { status: 400, body: { error: 'id must be a followup id or null.' } };

@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode, type Ref } from 'react';
 import { ChevronUp } from 'lucide-react';
 import { CardStoplights } from './CardStoplights.tsx';
 import '../styles/interaction-cards.css';
@@ -26,9 +26,10 @@ interface Props {
   context?: ReactNode;
   className?: string;
   cardId?: string;
+  onClick?: MouseEventHandler<HTMLDivElement>;
   cardRef?: Ref<HTMLDivElement>;
   exitLabel?: string;
-  onExit?: () => void;
+  onExit?: (() => void) | null;
   busy?: boolean;
   minimized?: boolean;
   onMinimize?: (minimized: boolean) => void;
@@ -45,7 +46,7 @@ interface Props {
 
 /** Keep the live card mounted while minimized so its drafts, selections, and request state survive. */
 export function InteractionCard({
-  title, heading = title, headingId, label, headerAction, context, className, cardRef, cardId, exitLabel = 'Dismiss',
+  title, heading = title, headingId, label, headerAction, context, className, cardRef, cardId, onClick, exitLabel = 'Dismiss',
   onExit, busy, minimized: held, onMinimize, minimizeLabel = `Minimize ${title}`,
   restoreLabel = `Restore ${title}`, minimizedContent = title, minimizedStatus, resize, expanded, footer, acknowledge, children,
 }: Props) {
@@ -66,8 +67,8 @@ export function InteractionCard({
     controls.current?.querySelector<HTMLButtonElement>(minimized ? '.review-minimized' : 'button:has([data-color="yellow"])')?.focus();
   }, [minimized]);
   if (dismissed) return null;
-  const close = { label: exitLabel, onClick: busy ? undefined : onExit ?? (() => setDismissed(true)) };
-  return <div ref={cardRef} data-card={cardId} className={`interaction-card${minimized ? ' interaction-card-minimized' : ''}${className ? ` ${className}` : ''}`} aria-busy={busy}>
+  const close = onExit === null ? undefined : { label: exitLabel, onClick: busy ? undefined : onExit ?? (() => setDismissed(true)) };
+  return <div ref={cardRef} onClick={onClick} data-card={cardId} className={`interaction-card${minimized ? ' interaction-card-minimized' : ''}${className ? ` ${className}` : ''}`} aria-busy={busy}>
     {minimized && <div className="minimized-card-controls" ref={node => { controls.current = node; }}>
       <CardStoplights label={`${title} controls`} close={close} />
       <button type="button" className="review-minimized" aria-expanded={false} aria-controls={content}

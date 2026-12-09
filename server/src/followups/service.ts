@@ -47,6 +47,7 @@ export function viewOfBook(book: Parameters<typeof followupsOf>[0], state: Pick<
 export class FollowupsService {
   runs?: FollowupRuns;
   private json: Promise<string> | null = null;
+  private viewGeneration = 0;
   private lastPushed: string | null = null;
   private pushQueued = false;
   private readonly listeners = new Set<(json: string) => void>();
@@ -72,9 +73,12 @@ export class FollowupsService {
   }
 
   viewJson(): Promise<string> {
+    const generation = this.viewGeneration;
     this.json ??= (async () => {
       await this.taken();
       const [book, state] = await Promise.all([this.deps.book.book(), this.deps.workspace.view()]);
+      // A slower refresh must not publish the pre-archive snapshot after the new one.
+      if (generation !== this.viewGeneration) return this.viewJson();
       return JSON.stringify(viewOfBook(book, state));
     })();
     const built = this.json;
@@ -141,6 +145,7 @@ export class FollowupsService {
   }
 
   private changed(): void {
+    this.viewGeneration++;
     this.json = null;
     if (this.pushQueued) return;
     this.pushQueued = true;

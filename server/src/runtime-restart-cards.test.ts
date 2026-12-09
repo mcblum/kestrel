@@ -199,7 +199,7 @@ it('extracts the selected reply, saves checked items and reopens the followup af
   expect(await route(parts, 'POST', url, async () => ({}))).toEqual({ status: 200, body: { followup: null } });
   answer = '{"title":"Release merge order","items":["Invented action"]}';
   expect(await route(parts, 'POST', url, async () => ({}))).toMatchObject({ status: 502 });
-  answer = '{"title":"Release merge order","items":["Merge the schema migration","Merge the server changes"]}';
+  answer = '{"title":"Release merge order","description":"Merge the schema before the server changes.","items":["Merge the schema migration","Merge the server changes"]}';
   expect(await route(parts, 'POST', url, async () => ({}))).toMatchObject({ status: 200 });
   expect(writer).toHaveBeenLastCalledWith(expect.objectContaining({ input: transcript }));
   // The checks are the account's followups (followups/service.ts), kept in the book across a restart.
@@ -208,7 +208,7 @@ it('extracts the selected reply, saves checked items and reopens the followup af
   const reply = (await workspace.storedDetail(session.id))!.messages.find((message) => message.text === transcript)!.id;
   expect((await runtime.followups.view()).rows[0]).toMatchObject({ sessionId: session.id, turn, replyId: reply });
   const expected = {
-    title: 'Release merge order',
+    title: 'Release merge order', description: 'Merge the schema before the server changes.',
     items: [{ text: 'Merge the schema migration', checked: true }, { text: 'Merge the server changes', checked: false }],
   };
   const archived = { ...expected, followupArchived: true };

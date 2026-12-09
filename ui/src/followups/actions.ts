@@ -34,9 +34,17 @@ export async function checkItem(where: { sessionId: string | null; turn: string;
   }
 }
 
-export async function archiveFollowup(row: Pick<FollowupRow, 'sessionId' | 'turn' | 'title'>, archived: boolean, announce = true): Promise<void> {
+export async function archiveFollowup(row: Pick<FollowupRow, 'id' | 'title'>, archived: boolean, announce = true): Promise<void> {
   try {
-    await call(endpoint(row.sessionId, row.turn), { method: 'PATCH', body: JSON.stringify({ followupArchived: archived }) });
+    const before = held();
+    const saved = await call<FollowupsView>('/api/followups/archive', { method: 'PUT', body: JSON.stringify({ id: row.id, archived }) });
+    // The push may already have arrived. Keep any newer changes to other lists.
+    const current = held();
+    if (current === before) applyFollowups(saved);
+    else if (Boolean(current?.rows.find(entry => entry.id === row.id)?.followupArchived) !== archived) {
+      const latest = await call<FollowupsView>('/api/followups');
+      if (held() === current) applyFollowups(latest);
+    }
     if (announce) toasts.show(`“${row.title}” ${archived ? 'archived' : 'restored'}`, () => archiveFollowup(row, !archived, false));
   } catch (error) {
     reportRefusal(messageFor(error));

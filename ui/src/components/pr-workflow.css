@@ -75,6 +75,7 @@
 /* Each choice is one target: the whole row shows it on hover (Matt, 2026-12-06). The row reaches 8px past the text so
    the highlight has room, and the text stays where it was drawn. */
 .kestrel .pr-wf .pr-wf-choice { margin: 0 -8px; padding: 6px 8px; border-radius: 6px; }
+.kestrel .pr-wf .pr-wf-ask { margin-top: 12px; }
 .kestrel .pr-wf .pr-wf-choice:hover:not(:has(input:disabled)) { background: var(--s-soft); }
 .kestrel .pr-wf section.pr-wf-choices { padding-block: 10px; }
 

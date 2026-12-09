@@ -37,6 +37,21 @@ describe('the account’s followups', () => {
     expect(Object.keys(made)).toEqual([headField(id), `f|${id}|list`]);
   });
 
+  it('syncs a description independently of item edits and preserves it for older editors', () => {
+    const description = 'The client rollout depends on the schema migration.';
+    const described = bookWithChange(made, id, keyed, { ...keyed, description }, 10);
+    const synced = mergeFields([travelling(described, names()), check(made, 0, true, 11)]);
+    const current = followupOf(synced, id)!.followup;
+    expect(current.description).toBe(description);
+    expect(current.items[0]!.checked).toBe(true);
+    const original = { title: current.title, items: current.items };
+    expect(changeChecklist(current, { original, edit: original, itemOrigins: [0, 1, 2] }).description).toBe(description);
+    const edit = { ...original, description: '' };
+    expect(() => changeChecklist(current, { original, edit })).toThrow('changed');
+    const cleared = changeChecklist(current, { original: { ...original, description }, edit, itemOrigins: [0, 1, 2] });
+    expect(followupOf(bookWithChange(synced, id, current, cleared, 12), id)!.followup.description).toBeUndefined();
+  });
+
   it('merges two devices checking different items at once without losing either', () => {
     const laptop = check(made, 0, true, 10);
     const phone = check(made, 1, true, 10);

@@ -333,3 +333,19 @@ test('Yesterday rolls a busy day up by initiative while follow-ups keep their ow
   const story = dailyBrief(view([old]), now).stories[0]!;
   assert.equal(story.title, long);
 });
+
+test('a day without outcomes uses unfinished work, excluding hidden bearings and administrative noise', async () => {
+  const { dailyBrief } = await import('../src/bearings/briefOutcomes.ts');
+  const now = new Date(2026, 11, 2, 12);
+  const at = +new Date(2026, 11, 1, 16);
+  const brief = { topic: 'Rollout', headline: 'Investigating rollout delays', role: 'detail' } as const;
+  const rows = [
+    moment('investigation', { at, brief }),
+    moment('pending', { at, brief: { ...brief, role: 'open' } }),
+    moment('noise', { at, brief: { ...brief, role: 'omit' } }),
+    moment('hidden', { at, brief, bearingId: 'hidden' }),
+  ];
+  const recap = dailyBrief({ ...view(rows), hiddenBearings: ['hidden'] }, now);
+  assert.ok(recap.progressOnly);
+  assert.deepEqual(recap.stories.flatMap(story => story.outcomes.map(row => row.id)), ['investigation', 'pending']);
+});

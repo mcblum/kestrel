@@ -70,6 +70,14 @@ export interface BearingsStatus {
   settings: { customModel?: BearingsModel; reading: string | null; placing: string | null; limits: BearingsLimits };
 }
 
+/** One session the user contributed to during the daily brief period. */
+export interface DailySession {
+  id: string;
+  title: string;
+  at: number;
+  excerpt: string;
+}
+
 export interface BearingsView {
   status: BearingsStatus;
   /** All retained moments, newest first. The page filters before paginating. */

@@ -70,6 +70,13 @@ export async function bearingsRoute(parts: readonly string[], method: string, re
     return act(service, () => service.setSettings({ ...('customModel' in body ? { customModel: body.customModel } : {}), ...('reading' in body ? { reading: body.reading } : {}), ...('placing' in body ? { placing: body.placing } : {}), ...('limits' in body ? { limits: body.limits } : {}), ...('lead' in body ? { lead: body.lead } : {}) }));
   }
   if (what === 'regenerate' && method === 'GET') return { status: 200, body: await service.regenerateCount() };
+  if (what === 'daily-sessions' && method === 'GET') {
+    const start = Number(query.get('start') || NaN);
+    const end = Number(query.get('end') || NaN);
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start >= end || end - start > 73 * 3_600_000)
+      return bad('A daily brief period of up to three local calendar days is required.');
+    return { status: 200, body: await service.dailySessions(start, end) };
+  }
   if (what === 'regenerate-day' && method === 'POST') {
     const { start, end } = await readBody();
     if (typeof start !== 'number' || typeof end !== 'number' || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||

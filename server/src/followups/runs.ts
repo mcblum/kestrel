@@ -71,7 +71,7 @@ export class FollowupRuns {
       'Call delegate with one task at a time. Set its brief to the item key shown below, and supply a short title. Kestrel supplies the actual brief, project and computer.',
       'Only assign independent, actionable work whose prerequisites are done. Delegate only leaf tasks. Items with substeps are summaries: their checkboxes follow their children automatically. Use session_status and the worker reports to follow progress. Surface requests for input. Do not reassign existing workers. If asked to retry a task, use ask_session to continue the assigned worker.',
       'End your turn when awaiting reports or user input. A worker explicitly completes its own item.',
-      JSON.stringify({ title: run.snapshot.title, sourceSession: run.snapshot.sessionId, sourceTurn: run.snapshot.turn, sourceReply: run.snapshot.replyId,
+      JSON.stringify({ title: run.snapshot.title, description: run.snapshot.description, sourceSession: run.snapshot.sessionId, sourceTurn: run.snapshot.turn, sourceReply: run.snapshot.replyId,
         items: run.snapshot.items.map(({ text, depth, checked, context, launchKey, launchedSessionId }) => ({ text, depth, checked, context, key: launchKey, worker: launchedSessionId })) }),
     ].join('\n\n');
     await this.runtime.start({

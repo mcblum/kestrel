@@ -61,10 +61,18 @@ describe('Bearings, on two desks of one account', () => {
     // A session on the Mac mini, after Bearings was switched on.
     mini.fake.script = (turn) => turn.emit({ type: 'message', id: `a${turn.n}`, text: 'We ship on Friday, after the schema change.', delta: '', done: true });
     const project = await createProject(mini.workspace, { name: 'Shop' });
-    const session = await mini.runtime.start({ agent: 'claude', projectId: project.id, prompt: 'When do we ship?' });
+    const session = await mini.runtime.start({ agent: 'claude', projectId: project.id, byUser: true, prompt: 'When do we ship?' });
     await mini.settle();
     await mini.desk.held!.run();
     await laptop.desk.replica!.run();
+
+    // Before any outcomes exist, both desks recap the same contribution from the held conversation.
+    await laptop.desk.replica!.settled();
+    expect(await laptop.workspace.storedDetail(session.id)).toBeNull();
+    const end = Date.now() + MINUTE;
+    const recap = await there.service.dailySessions(end - 2 * MINUTE, end);
+    expect(recap).toEqual([expect.objectContaining({ id: session.id, excerpt: 'When do we ship?' })]);
+    expect(await here.service.dailySessions(end - 2 * MINUTE, end)).toEqual(recap);
 
     // Its quiet minutes over: the Mac mini asks nothing; the laptop reads it from its replica.
     clock.offset = 10 * MINUTE;

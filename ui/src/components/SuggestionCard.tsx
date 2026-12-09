@@ -64,7 +64,7 @@ function SplitCaret({ button, items, disabled, onPick }: { button: SuggestionBut
 function SuggestedFollowup({ suggestion }: { suggestion: Suggestion }) {
   const [expanded, setExpanded] = useState(false);
   const listId = useId();
-  const followup = { title: suggestion.title, items: parseFollowupItems(suggestion.payload.items) };
+  const followup = { title: suggestion.title, description: typeof suggestion.payload.description === 'string' ? suggestion.payload.description : undefined, items: parseFollowupItems(suggestion.payload.items) };
   const previewLimit = 10;
   const visible = expanded ? followup : { ...followup, items: followup.items.slice(0, previewLimit) };
   return <div className="suggested-followup" role="group" aria-label="Suggested checklist">

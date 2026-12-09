@@ -8,6 +8,8 @@
 .kestrel .followup-card { margin: 0 0 16px; }
 .kestrel .fu-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; font-size: 12px; color: var(--s-muted); }
 .kestrel .fu-card h3 { margin: 0; font-size: 16px; letter-spacing: -0.02em; }
+.kestrel .fu-description { margin: 8px 0 12px; color: var(--s-muted); white-space: pre-line; overflow-wrap: anywhere; }
+.kestrel .fu-description-editor { display: block; margin: 8px 0 14px; font-size: 12px; color: var(--s-muted); }
 .kestrel .fu-count { display: block; margin-top: 3px; font-size: 12px; color: var(--s-muted); }
 .kestrel .fu-progress { height: 4px; border-radius: 4px; background: var(--s-side); margin: 9px 0 10px; overflow: hidden; }
 .kestrel .fu-progress i { display: block; height: 100%; background: var(--fu-accent); transition: width 0.2s ease; }
@@ -20,13 +22,41 @@
 .kestrel .fu-foot { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--s-line); font-size: 12px; color: var(--s-muted); }
 .kestrel .fu-source { display: inline-flex; align-items: center; gap: 3px; padding: 2px 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--s-muted); cursor: pointer; }
 .kestrel .fu-source:hover { color: var(--s-ink); text-decoration: underline; }
-.kestrel .fu-foot > .fu-source { min-width: 0; }
+.kestrel :is(.fu-foot, .fu-origin) > .fu-source { min-width: 0; }
 .kestrel .fu-source-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kestrel .fu-foot > .fu-source svg { flex: none; }
+.kestrel :is(.fu-foot, .fu-origin) > .fu-source svg { flex: none; }
 .kestrel .fu-pin { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border: 0; border-radius: 5px; background: none; font: inherit; font-size: 12px; color: var(--s-muted); cursor: pointer; }
 .kestrel .fu-pin:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
 .kestrel .fu-pin.on { color: var(--fu-accent); background: var(--fu-soft); }
 
+.kestrel .fu-wall-card.fu-selectable {
+  cursor: pointer;
+  transition: border-color 140ms ease-out, box-shadow 140ms ease-out;
+}
+.kestrel .fu-wall-card.fu-selectable:is(:hover, :focus-within) {
+  border-color: color-mix(in srgb, var(--s-muted) 32%, var(--s-line));
+}
+.kestrel .fu-wall-card.fu-selectable.fu-selected {
+  --fu-selected-stroke: color-mix(in srgb, var(--s-muted) 70%, var(--s-line));
+  border-color: var(--fu-selected-stroke);
+  box-shadow: inset 0 0 0 1px var(--fu-selected-stroke);
+}
+@media (prefers-reduced-motion: reduce) {
+  .kestrel .fu-wall-card.fu-selectable { transition: none; }
+}
+.kestrel .fu-select-title { padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.kestrel .fu-wall-card .interaction-card-header-action { min-width: 0; }
+.kestrel .fu-card-project { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--s-muted); font-size: 12px; }
+.kestrel .fu-card-description { margin: 0 0 12px; }
+.kestrel .fu-card-description p { margin: 0; line-height: 1.45; }
+.kestrel .fu-card-description p[data-expanded=false] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.kestrel .fu-card-description button { text-decoration: underline; }
+.kestrel :is(.fu-wall-card, .fu-pinned) { --fu-divider: color-mix(in srgb, var(--s-ink) 25%, var(--s-line)); }
+.kestrel .fu-wall-card .interaction-card-footer { margin-inline: 18px; padding-inline: 0; border-color: var(--fu-divider); }
+.kestrel :is(.fu-wall-card, .fu-pinned) .fu-progress { height: 2px; margin: 0 0 12px; background: var(--fu-divider); }
+.kestrel .fu-wall-card .fu-progress-heading { margin-bottom: 12px; }
+.kestrel .fu-run-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-inline-start: auto; }
+.kestrel :is(.fu-run-actions, .fu-actions) .secondary-button { color: var(--s-ink); line-height: 1.5; }
 .kestrel .fu-wall { columns: 3 260px; column-gap: 12px; }
 
 .kestrel .br-open-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; }
@@ -55,6 +85,7 @@
 .kestrel .fu-more { margin-top: 6px; text-decoration: underline; }
 .kestrel .fu-editor { display: block; border: 0; margin: 0; padding: 0; min-width: 0; }
 .kestrel .fu-editor textarea { display: block; box-sizing: border-box; width: 100%; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; field-sizing: content; resize: none; overflow: hidden; }
+.kestrel .fu-description-editor textarea { margin-top: 4px; color: var(--s-ink); font-size: 14px; }
 .kestrel .fu-item-label input:checked + textarea { color: var(--s-muted); text-decoration: line-through; }
 
 .kestrel .fu-foot, .kestrel .fu-origin { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

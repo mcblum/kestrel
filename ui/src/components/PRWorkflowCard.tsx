@@ -74,13 +74,17 @@ export function WorkflowChoices({ value, change, canReview, existing }: {
       <h2>{existing ? 'How should this pull request continue?' : 'When should the pull request open?'}</h2>
       {PR_ORDERS.filter(order => !existing || order !== (existing === 'draft' ? 'review' : 'draft')).map(order => (
         <label key={order} className="pr-wf-route">
-          <input type="radio" checked={value.order === order} disabled={!canReview && order !== 'skip'} onChange={() => change({ ...value, order })} />
+          <input type="radio" checked={value.order === order} disabled={!canReview && order !== 'skip'} onChange={() => change({ ...value, order, ...(order === 'skip' ? { askBeforeFixing: false } : {}) })} />
           {existing ? order === 'draft' ? 'Adversarial review → mark as ready' : order === 'review' ? 'Adversarial review' : existing === 'draft' ? 'Skip adversarial review → mark as ready' : 'Skip adversarial review' : labels[order]}
         </label>
       ))}
+      <label className="pr-wf-choice pr-wf-ask">
+        <span>Ask me before fixing findings</span>
+        <input type="checkbox" checked={canReview && value.order !== 'skip' && !!value.askBeforeFixing} disabled={!canReview || value.order === 'skip'}
+          onChange={e => change({ ...value, askBeforeFixing: e.target.checked })} />
+      </label>
     </section>
     <section className="pr-wf-choices">
-      {canReview && value.order !== 'skip' && <label><span>Ask me before fixing findings</span><input type="checkbox" checked={!!value.askBeforeFixing} onChange={e => change({ ...value, askBeforeFixing: e.target.checked })} /></label>}
       {options.map(([key, label]) => (
         <label key={key} className={key === 'merge' ? 'pr-wf-choice pr-wf-child' : 'pr-wf-choice'}>
           <span>{key === 'merge' && <CornerDownRight size={14} aria-hidden className="pr-wf-elbow" />}{label}</span>

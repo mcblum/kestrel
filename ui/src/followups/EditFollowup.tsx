@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { FollowupItems, FollowupProgress, ProjectName } from './FollowupCard.tsx';
-import type { FollowupRow } from '@kestrel/server/followups';
+import { FOLLOWUP_DESCRIPTION_MAX, type FollowupRow } from '@kestrel/server/followups';
 import { messageFor, NEW_FOLLOWUP, setEditingFollowup } from '../store.ts';
 import { ProjectPicker } from '../components/ProjectPicker.tsx';
 import { DialogShell } from '../components/DialogShell.tsx';
@@ -16,6 +16,7 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
   const close = () => setEditingFollowup(null);
   const [projectId, setProjectId] = useState(row.projectId);
   const [title, setTitle] = useState(row.title);
+  const [description, setDescription] = useState(row.description ?? '');
   const [items, setItems] = useState<DraftItem[]>(() => row.items.map((item, slot) => ({ text: item.text, checked: item.checked, slot, depth: item.depth ?? 0 })));
   const nextSlot = useRef(items.length);
   const list = useRef<HTMLDivElement>(null);
@@ -25,7 +26,7 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
   const [discard, setDiscard] = useState(false);
   function cancel() {
     if (busy) return;
-    const changed = projectId !== row.projectId || title !== row.title || items.length !== row.items.length || items.some((item, index) => {
+    const changed = projectId !== row.projectId || title !== row.title || description !== (row.description ?? '') || items.length !== row.items.length || items.some((item, index) => {
       const initial = row.items[index]!;
       return item.text !== initial.text || item.checked !== initial.checked || item.depth !== (initial.depth ?? 0);
     });
@@ -55,9 +56,9 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
     }
     setBusy(true);
     try {
-      const checklist = { title, items: saved.map(({ text, depth, checked }) => ({ text, depth, checked })) };
+      const checklist = { title, description, items: saved.map(({ text, depth, checked }) => ({ text, depth, checked })) };
       if (creating) await saveNewFollowup(checklist, projectId);
-      else await editFollowup(row.sessionId, row.turn, { title: row.title, items: row.items }, checklist, saved.map(({ slot }) => slot < row.items.length ? slot : null));
+      else await editFollowup(row.sessionId, row.turn, { title: row.title, description: row.description, items: row.items }, checklist, saved.map(({ slot }) => slot < row.items.length ? slot : null));
       close();
     } catch (failure) {
       setError(messageFor(failure));
@@ -124,6 +125,10 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
     }}>
     <h2><textarea className="fu-edit-title" rows={1} aria-label="Followup title" placeholder="Followup title" autoFocus={creating} value={title} maxLength={100}
       onChange={e => setTitle(e.target.value)} /></h2>
+    <label className="fu-description-editor">Description
+      <textarea rows={2} value={description} maxLength={FOLLOWUP_DESCRIPTION_MAX}
+        placeholder="What is this checklist for?" onChange={e => setDescription(e.target.value)} />
+    </label>
     <FollowupProgress followup={{ title, items }} />
     <div ref={list}><FollowupItems followup={{ title, items }} where={null} className="fu-items fu-pin-items"
       trailing={() => <span className="fu-menu-space" aria-hidden />}

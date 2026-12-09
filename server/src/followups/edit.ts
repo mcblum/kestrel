@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { parseFollowupItems, type sessionAvailability } from '../shared/followups.ts';
+import { followupDescription, parseFollowupItems, type sessionAvailability } from '../shared/followups.ts';
 import type { Followup } from '../model.ts';
 import { BadRequest } from '../request-fields.ts';
 import { Refused } from '../refused.ts';
@@ -12,8 +12,9 @@ export function readChecklist(edit: unknown): Followup {
   }
   const entries = edit.items;
   try {
+    const description = followupDescription('description' in edit ? edit.description : undefined);
     const items = parseFollowupItems(entries.map(entry => ({ text: entry?.text, depth: entry?.depth ?? 0 })));
-    return { title: edit.title.trim(), items: items.map((entry, i) => {
+    return { title: edit.title.trim(), ...(description ? { description } : {}), items: items.map((entry, i) => {
       const value = entries[i]?.checked;
       if (typeof value !== 'boolean') throw new Error('Expected an item checked state.');
       return { ...entry, checked: value };
@@ -94,17 +95,21 @@ function updateChecklist(current: Followup, { item, checked, edit, original, out
   }
   if (current.followupArchived) throw new Refused('Restore this followup before editing it.');
   if (edit !== undefined) {
-    if (!isDeepStrictEqual(withoutKeys(original), withoutKeys({ title: current.title, items: current.items }))) {
+    const editsDescription = edit !== null && typeof edit === 'object' && 'description' in edit;
+    const expected = { title: current.title, items: current.items, ...(editsDescription && current.description ? { description: current.description } : {}) };
+    if (!isDeepStrictEqual(withoutKeys(original), withoutKeys(expected))) {
       throw new Refused('This followup changed. Reopen the editor to load the latest version.');
     }
     const updated = readChecklist(edit);
+    if (!editsDescription && current.description) updated.description = current.description;
     if (!Array.isArray(itemOrigins)) {
       if (current.items.some(entry => entry.launchKey || entry.context)) throw new Refused('Reopen the editor to preserve item details.');
       return updated;
     }
     if (itemOrigins.length !== updated.items.length) throw new BadRequest('Expected an origin for each edited item.');
     const used = new Set<number>();
-    return { ...current, ...updated, items: updated.items.map((entry, i) => {
+    const { description: _previousDescription, ...previous } = current;
+    return { ...previous, ...updated, items: updated.items.map((entry, i) => {
       const origin = itemOrigins[i];
       if (origin === null) return current.runSessionId ? { ...entry, launchKey: randomUUID() } : entry;
       if (!Number.isInteger(origin) || !current.items[origin] || used.has(origin)) throw new BadRequest('Invalid item origin.');

@@ -1,9 +1,11 @@
-import { opener } from '../route.ts';
+import { openSession, opener } from '../route.ts';
 import { useState } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Compass, ListChecks } from 'lucide-react';
 import { doneCount, followupForMoment } from '@kestrel/server/followups';
-import type { BearingsMomentRow, BearingsView } from '@kestrel/server/bearings-status';
+import type { BearingsMomentRow, BearingsView, DailySession } from '@kestrel/server/bearings-status';
 import { DialogShell } from '../components/DialogShell.tsx';
+import { ready } from '@kestrel/server/sourced';
+import { useResource } from '../data/resources.ts';
 import { useApp } from '../store.ts';
 import { briefHeadline, type dailyBrief, type DailyStory } from './briefOutcomes.ts';
 import { toasts } from '../toasts.ts';
@@ -42,8 +44,28 @@ function FollowupLink({ row, show }: { row: BearingsMomentRow; show: (id: string
   </button>;
 }
 
-export function DailyBrief({ view, brief: { date, end, heading, stories, open }, showFollowup }: { view: BearingsView; brief: ReturnType<typeof dailyBrief>; showFollowup: (id: string) => void }) {
+const asDailySessions = (raw: unknown) => ready(raw as DailySession[]);
+
+function SessionRecap({ start, end, seed, refreshKey }: { start: number; end: number; seed: number; refreshKey: string }) {
+  const { value, refresh } = useResource(`/api/bearings/daily-sessions?start=${start}&end=${end}`, asDailySessions, refreshKey);
+  return <>
+    <div className="br-ribbon-layer br-quiet-ribbon"><ThreadDrawing seed={seed} count={1} index={0} /></div>
+    <div className="br-session-recap" aria-live="polite">
+      {value.state === 'loading' ? <p>Reading session activity…</p>
+        : value.state === 'unavailable' ? <><p>{value.reason}</p><button onClick={() => void refresh()}>Try again</button></>
+        : value.value.length ? <>
+          <h3>What you worked on</h3>
+          <ul>{value.value.map(session => <li key={session.id}><button {...opener(newTab => openSession(session.id, newTab))}>
+            {session.title} <ArrowUpRight size={14} aria-hidden />
+          </button>{session.excerpt && <blockquote>{session.excerpt}</blockquote>}</li>)}</ul>
+        </> : <><h3>A quiet stretch</h3><p>No session activity recorded for this period.</p></>}
+    </div>
+  </>;
+}
+
+export function DailyBrief({ view, brief: { date, end, heading, stories, open, progressOnly }, showFollowup }: { view: BearingsView; brief: ReturnType<typeof dailyBrief>; showFollowup: (id: string) => void }) {
   const [expandedId, setExpanded] = useState('');
+  const storyLabel = (story: DailyStory) => progressOnly ? 'Work in progress' : `${story.outcomes.length} ${story.outcomes.length === 1 ? 'outcome' : 'outcomes'}`;
   const expanded = stories.find(group => group.id === expandedId);
   const [dismissing, setDismissing] = useState(false);
   async function dismiss(id: string) {
@@ -77,10 +99,10 @@ export function DailyBrief({ view, brief: { date, end, heading, stories, open },
         <div className="br-ribbon-layer"><ThreadDrawing seed={seed} count={stories.length} index={index}/></div>
         <div className="br-feature" aria-live="polite">
           {outgoing && outgoing.id !== story.id && <div key={'old-' + outgoing.id} className="br-feature-copy br-outgoing" aria-hidden="true">
-            <small>{outgoing.outcomes.length} {outgoing.outcomes.length === 1 ? 'outcome' : 'outcomes'}</small><h3>{outgoing.title}</h3>
+            <small>{storyLabel(outgoing)}</small><h3>{outgoing.title}</h3>
             <div className="br-feature-summary"><p>{storySummary(outgoing)}</p></div>
           </div>}
-          <div key={story.id} className={outgoing ? "br-feature-copy br-incoming" : "br-feature-copy"} onAnimationEnd={() => setOutgoing(null)}><small>{story.outcomes.length} {story.outcomes.length === 1 ? 'outcome' : 'outcomes'}</small>
+          <div key={story.id} className={outgoing ? "br-feature-copy br-incoming" : "br-feature-copy"} onAnimationEnd={() => setOutgoing(null)}><small>{storyLabel(story)}</small>
             <h3><button type="button" {...(story.outcomes.length === 1
               ? opener(newTab => openExchange(story.outcomes[0]!, newTab))
               : { onClick: () => setExpanded(story.id) })}>{story.title}</button></h3>
@@ -92,11 +114,11 @@ export function DailyBrief({ view, brief: { date, end, heading, stories, open },
         </div>
         <footer><span className="br-position">{stories.map((m, i) => <i key={m.id} data-active={i === index} />)} {index + 1} / {stories.length}</span>
           <div>
-            <button disabled={!index} aria-label="Previous outcome" onClick={() => move(index - 1)}><ArrowLeft size={18}/></button>
-            <button disabled={index + 1 >= stories.length} aria-label="Next outcome" onClick={() => move(index + 1)}><ArrowRight size={18}/></button>
+            <button disabled={!index} aria-label="Previous story" onClick={() => move(index - 1)}><ArrowLeft size={18}/></button>
+            <button disabled={index + 1 >= stories.length} aria-label="Next story" onClick={() => move(index + 1)}><ArrowRight size={18}/></button>
           </div>
         </footer>
-      </> : <p className="br-no-story">No outcomes recorded {heading === 'Yesterday' ? 'yesterday' : heading}.</p>}
+      </> : <SessionRecap start={+date} end={end} seed={seed} refreshKey={JSON.stringify([view.status.since, view.status.includeImported, view.status.keptOffNote, view.hiddenBearings, view.status.lastRead?.at])} />}
     </section>
     {expanded && <DialogShell icon={<Compass size={20} />} eyebrow={heading} title={expanded.title}
       busy={false} dismissOnBackdrop closeLabel="Close" onClose={() => setExpanded('')} actions={null}>

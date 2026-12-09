@@ -191,24 +191,12 @@
   font-size: 11px; font-weight: 600; line-height: 1.5;
   font-variant-numeric: tabular-nums;
 }
-.kestrel .studio-sidebar .top-menu .side-link :is(.link-count, .pr-nums > span:not(:first-of-type)) {
-  display: inline-block; min-inline-size: 2ch; text-align: end;
-}
-/* Reserve the count column outside the painted badge. Its last track fits the actual digits. */
-.kestrel .studio-sidebar .side-link .pr-count {
-  flex: none; display: grid; grid-template-columns: 1fr auto; min-width: calc(2ch + 12px);
-}
-.kestrel .studio-sidebar .side-link .pr-count::before,
-.kestrel .studio-sidebar .side-link .pr-count > span { grid-area: 1 / 2; }
-.kestrel .studio-sidebar .side-link .pr-count::before { content: ''; border-radius: 999px; background: currentColor; }
-.kestrel .studio-sidebar .side-link .pr-count > span {
-  position: relative; padding-inline: 6px; line-height: calc(1ch + 12px); text-align: center; color: var(--s-bg);
-}
-.kestrel .studio-sidebar .side-link .pr-count + .pr-count { margin-left: -8px; }
+.kestrel .studio-sidebar .side-link .pr-count { flex: none; padding-inline: 6px; border-radius: 999px; background: currentColor; }
+.kestrel .studio-sidebar .side-link .pr-count > span { color: var(--s-bg); }
+.kestrel .studio-sidebar .side-link .pr-count + .pr-count { margin-left: -4px; }
 .kestrel .studio-sidebar .side-link .pr-count + :is(.link-count, .pr-nums) { margin-left: -2px; }
-/* The trailing 7px of padding and 1px border hang past the other rows’ count edge. */
-.kestrel .studio-sidebar .side-link .pr-nums { flex: none; display: inline-flex; align-items: center; gap: 12px; box-sizing: border-box; padding: 0 7px 0 5px; margin-inline-end: -8px; border: 1px solid var(--s-line); border-radius: 999px; }
-.kestrel .studio-sidebar .side-link .pr-nums > svg { margin-inline-end: -7px; flex: none; width: 10px; height: 10px; color: var(--s-muted); }
+.kestrel .studio-sidebar .side-link .pr-nums { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 0 7px 0 5px; border: 1px solid var(--s-line); border-radius: 999px; }
+.kestrel .studio-sidebar .side-link .pr-nums > svg { flex: none; width: 10px; height: 10px; color: var(--s-muted); }
 
 /* A top-menu row never spills: its label gives way to its counts (FitLabel.tsx: the short words when the
    full ones do not fit, then an ellipsis), and what still does not fit is cut at the row's edge. */

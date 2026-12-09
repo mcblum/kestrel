@@ -514,6 +514,7 @@ export interface DelegationReport {
 }
 
 export interface Followup {
+  description?: string;
   followupArchived?: boolean;
   title: string;
   runSessionId?: string;

@@ -25,6 +25,7 @@ export function followupsText(rows: readonly FollowupRow[], sessionId: string): 
   if (!rows.length) return 'This session has no followups: it offered none, and it was not started from a followup item.';
   return rows.map((row) => [
     `Followup ${JSON.stringify(row.title)} (id: ${row.id})${offered(row, sessionId) ? ', offered by this session' : ''}`,
+    ...(row.description ? [row.description] : []),
     ...row.items.map((item, index) => `${'  '.repeat((item.depth ?? 0) + 1)}${index}. [${item.checked ? 'x' : ' '}] ${item.text}${item.launchedSessionId === sessionId ? '  ← this session was started from this item' : ''}`),
   ].join('\n')).join('\n\n');
 }

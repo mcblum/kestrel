@@ -6,6 +6,7 @@
 //
 //   fh|<id>                       the head: where it came from ({ session, turn, project, replyId, anchors, at }); null deleted
 //   f|<id>|list                   { title, items: [{ key, text, depth?, context? }] }: the outline, edited as one value
+//   f|<id>|description            what the checklist relates to; absent on older lists
 //   f|<id>|archived               true while it is archived
 //   f|<id>|run                    the session running it, null for none
 //   f|<id>|i|<key>|checked        true while the item is checked
@@ -41,7 +42,7 @@ const WITHDRAWN = 'fw|';
 export const withdrawnField = (id: string): string => `${WITHDRAWN}${id}`;
 const LET_GO = 'fx|';
 export const letGoField = (id: string): string => `${LET_GO}${id}`;
-const part = (id: string, name: 'list' | 'archived' | 'run'): string => `f|${id}|${name}`;
+const part = (id: string, name: 'list' | 'description' | 'archived' | 'run'): string => `f|${id}|${name}`;
 const itemPart = (id: string, key: string, name: 'checked' | 'lk' | 'ls' | 'done'): string => `f|${id}|i|${key}|${name}`;
 /** Every field of one followup but its head starts with this. */
 const partsOf = (id: string): string => `f|${id}|`;
@@ -96,8 +97,9 @@ export function followupOf(book: Fields, id: string): BookFollowup | null {
     const agentCompletion = done && typeof done.token === 'string' && typeof done.title === 'string' ? { token: done.token, title: done.title, ...(done.undone === true ? { undone: true } : {}) } : null;
     return [{ text: item.text, checked: value(itemPart(id, key, 'checked')) === true, key, ...(depth ? { depth } : {}), ...(context ? { context } : {}), ...(launchKey ? { launchKey } : {}), ...(launchedSessionId ? { launchedSessionId } : {}), ...(agentCompletion ? { agentCompletion } : {}) }];
   });
+  const description = text(value(part(id, 'description')));
   const run = text(value(part(id, 'run')));
-  return { id, head, followup: { title: list.title, items, ...(value(part(id, 'archived')) === true ? { followupArchived: true } : {}), ...(run ? { runSessionId: run } : {}) } };
+  return { id, head, followup: { title: list.title, ...(description ? { description } : {}), items, ...(value(part(id, 'archived')) === true ? { followupArchived: true } : {}), ...(run ? { runSessionId: run } : {}) } };
 }
 
 /** Every followup in the book. */
@@ -128,6 +130,7 @@ export function fieldsOfFollowup(id: string, followup: Followup): Record<string,
   const out: Record<string, FieldValue> = {
     [part(id, 'list')]: { title: followup.title, items: followup.items.map((item) => ({ key: item.key!, text: item.text, ...(item.depth ? { depth: item.depth } : {}), ...(item.context ? { context: item.context } : {}) })) },
   };
+  if (followup.description) out[part(id, 'description')] = followup.description;
   if (followup.followupArchived) out[part(id, 'archived')] = true;
   if (followup.runSessionId) out[part(id, 'run')] = followup.runSessionId;
   for (const item of followup.items) {
@@ -270,7 +273,7 @@ export function followupOfField(key: string): string | null {
 export const pinnedOf = (book: Fields): string | null => text(book[PIN_FIELD]?.[1]);
 
 /** The text a followup carries: what is looked through for a key shape before it is sent. */
-const textsOf = (followup: Followup): string[] => [followup.title, ...followup.items.flatMap((item) => [item.text, item.context ?? ''])];
+const textsOf = (followup: Followup): string[] => [followup.title, followup.description ?? '', ...followup.items.flatMap((item) => [item.text, item.context ?? ''])];
 
 /** Whether a followup's text holds something with a key shape: such a followup stays on this computer. */
 export const holdsAKey = (followup: Followup): boolean => textsOf(followup).some((t) => t && holdsKey(t));

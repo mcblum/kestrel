@@ -47,6 +47,59 @@ function setup() {
 const merge = { title: 'Release merge order', items: [{ text: 'Merge the schema migration', checked: false }, { text: 'Merge the server changes', checked: false }] };
 
 describe('FollowupsService', () => {
+  it('archives the pinned followup by id and keeps it archived across reloads until restored', async () => {
+    const { service, deps, save } = setup();
+    await save({ sessionId: 's1', turn: 'turn', replyId: 'r1', followup: merge });
+    const source = followupId('s1', 'turn');
+    const manual = (await service.saveManual(null, merge)).pinned!;
+    for (const id of [source, manual]) {
+      await service.setPinned(id);
+      const route = (lists: FollowupsService, archived: boolean) =>
+        followupsRoute(['api', 'followups', 'archive'], 'PUT', async () => ({ id, archived }), lists);
+      const archived = await route(service, true);
+      const reloaded = new FollowupsService(deps);
+      const view = await reloaded.view();
+      expect(archived).toEqual({ status: 200, body: view });
+      expect(view.pinned).toBeNull();
+      expect(view.rows.filter(row => row.followupArchived).map(row => row.id)).toEqual([id]);
+      await route(reloaded, false);
+      expect((await reloaded.view()).rows.every(row => !row.followupArchived)).toBe(true);
+      reloaded.close();
+    }
+  });
+
+  it('keeps an archived list out of active results when an older refresh finishes late', async () => {
+    const { service, deps, save, rename } = setup();
+    for (const sessionId of ['s1', 's2']) {
+      await save({ sessionId, turn: 't1', replyId: 'r1', followup: merge });
+    }
+    const id = followupId('s1', 't1');
+    const sibling = followupId('s2', 't1');
+    await service.view();
+    const workspace = await deps.workspace.view();
+    let release!: () => void;
+    const delayed = new Promise<void>(resolve => { release = resolve; });
+    let started!: () => void;
+    const reading = new Promise<void>(resolve => { started = resolve; });
+    vi.spyOn(deps.workspace, 'view').mockImplementationOnce(async () => {
+      started();
+      await delayed;
+      return workspace;
+    });
+    const active = (json: string) => (JSON.parse(json) as Awaited<ReturnType<typeof service.view>>)
+      .rows.filter(row => !row.followupArchived).map(row => row.id);
+    const pushes: string[][] = [];
+    service.onChange(json => pushes.push(active(json)));
+    rename('s1', 'Source');
+    const pending = service.viewJson();
+    await reading;
+    await service.patch({ id }, { followupArchived: true }, false);
+    release();
+    expect(active(await pending)).toEqual([sibling]);
+    expect(pushes).toEqual([[sibling]]);
+    expect(active(await new FollowupsService(deps).viewJson())).toEqual([sibling]);
+  });
+
   it('creates and pins a standalone checklist, then keeps edits and checks across a restart', async () => {
     const { service, deps } = setup();
     const created = await followupsRoute(['api', 'followups'], 'POST', async () => merge, service);

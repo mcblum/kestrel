@@ -224,7 +224,7 @@ export async function seedDemoExtras(ws: Workspace, savedActions: SavedActionsPr
   yesterday.setHours(10, 1, 0, 0);
   const at = yesterday.getTime();
   for (const [id, project, title, outcome, next, outline] of [
-    ['checkout-rollout', 'bellbird', 'Roll out the checkout update', 'Loaded the sample carts for checkout testing.', 'Compare staging totals with the previous release before opening the pilot.', [
+    ['checkout-rollout', 'bellbird', 'Roll out the checkout update', 'Loaded the sample carts for checkout testing.', 'Compare staging totals with the previous release before opening the pilot. The sample carts cover expired discounts and mixed tax rates. Check payment retries too, so a declined payment can be retried without creating a second order.', [
       'Prepare the staging checkout', { text: 'Load the sample carts', depth: 1 },
       { text: 'Include a cart with an expired discount', depth: 2 }, { text: 'Include a cart with mixed tax rates', depth: 2 },
       { text: 'Verify totals against the previous release', depth: 1 }, 'Exercise the payment flow',
@@ -239,9 +239,9 @@ export async function seedDemoExtras(ws: Workspace, savedActions: SavedActionsPr
   ] as const) {
     const items = parseFollowupItems(outline);
     items[1]!.checked = true;
-    await ws.addSession({ id, title, agent: 'claude', startedIn: project, landedIn: project, state: 'done', note: 'Finished' });
+    await ws.addSession({ id, title: id === 'checkout-rollout' ? 'Verify the checkout migration before enabling the pilot rollout' : title, agent: 'claude', startedIn: project, landedIn: project, state: 'done', note: 'Finished' });
     await ws.setDetail(id, { agentSessionId: 'scripted-' + id, messages: [
-      { id: id + '-plan', author: 'you', time: '10:00', text: 'What steps are left?', followup: { title, items }, followupCreatedAt: Date.now() },
+      { id: id + '-plan', author: 'you', time: '10:00', text: 'What steps are left?', followup: { title, description: next, items }, followupCreatedAt: Date.now() },
       { id: id + '-reply', author: 'agent', time: '10:01', text: [outcome, next, ...items.map(item => '  '.repeat(item.depth ?? 0) + '- ' + item.text)].join('\n') },
     ], files: [], agentOutput: '' });
     const ref = { from: id + '-plan', at: id + '-reply', place: 1 };

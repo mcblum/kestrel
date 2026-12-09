@@ -20,7 +20,7 @@ export interface DailyStory {
   outcomes: BearingsMomentRow[];
 }
 
-function groupStories(rows: BearingsMomentRow[], limit: number): DailyStory[] {
+function groupStories(rows: BearingsMomentRow[], limit: number, progress: boolean): DailyStory[] {
   const initiatives = new Map<string, DailyStory>();
   for (const row of rows.sort((a, b) => b.at - a.at)) {
     const objective = row.objective?.normalize('NFKC').trim().replace(/\s+/g, ' ');
@@ -38,7 +38,7 @@ function groupStories(rows: BearingsMomentRow[], limit: number): DailyStory[] {
   const broader = new Map<string, DailyStory>();
   while (groups.length && groups.length + broader.size > limit) {
     const group = groups.pop()!;
-    const title = family(group.outcomes[0]!);
+    const title = progress ? 'Work in progress' : family(group.outcomes[0]!);
     const key = title.toLowerCase();
     const category = broader.get(key) ?? groups.find(candidate => candidate.id === key) ?? { id: key, title, outcomes: [] };
     if (category !== group) {
@@ -68,6 +68,7 @@ export function dailyBrief(view: BearingsView, now: Date, limit = MAX_DAILY_STOR
   legacyCutoff.setDate(legacyCutoff.getDate() - 7);
   const hidden = new Set(view.hiddenBearings);
   const outcomes: BearingsMomentRow[] = [];
+  const progress: BearingsMomentRow[] = [];
   const threads = new Map<string, BearingsMomentRow>();
   for (const row of view.moments) {
     if (row.bearingId && hidden.has(row.bearingId)) continue;
@@ -75,12 +76,12 @@ export function dailyBrief(view: BearingsView, now: Date, limit = MAX_DAILY_STOR
       ? JSON.stringify([row.projectId, row.brief.topic.toLowerCase()])
       : JSON.stringify(['legacy', row.sessionId, row.objective]);
     const role = row.brief?.role;
-    if (row.at >= start && row.at < end &&
-      (role ? role === 'outcome' || role === 'resolved' : (row.completed ?? row.kind === 'change'))) {
-      outcomes.push(row);
+    if (row.at >= start && row.at < end && role !== 'omit') {
+      if (role ? role === 'outcome' || role === 'resolved' : (row.completed ?? row.kind === 'change')) outcomes.push(row);
+      else progress.push(row);
     }
     // Explicit resolution is evidence about a follow-up. A later unrelated change is not.
     if (!threads.has(key) && (role === 'resolved' || role === 'open' || (!role && row.kind === 'deferred' && !row.completed && row.at >= legacyCutoff.getTime()))) threads.set(key, row);
   }
-  return { date, end, heading: monday ? 'Friday through Sunday' : 'Yesterday', stories: groupStories(outcomes, Math.max(1, Math.min(limit, MAX_DAILY_STORIES))), open: [...threads.values()].filter(row => !row.dismissed && row.brief?.role !== 'resolved') };
+  return { date, end, heading: monday ? 'Friday through Sunday' : 'Yesterday', progressOnly: !outcomes.length, stories: groupStories(outcomes.length ? outcomes : progress, Math.max(1, Math.min(limit, MAX_DAILY_STORIES)), !outcomes.length), open: [...threads.values()].filter(row => !row.dismissed && row.brief?.role !== 'resolved') };
 }

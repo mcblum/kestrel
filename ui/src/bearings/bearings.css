@@ -464,7 +464,16 @@
 .br-feature-copy .br-show-all:disabled { visibility: hidden; }
 .br-yesterday footer button:hover:enabled { background: var(--mint); }
 .br-yesterday footer button:disabled { color: #71988c; border-color: #9dbfb4; cursor: default; }
-.br-no-story { grid-area: 2 / 1; padding: 32px 3.2%; }
+.br-yesterday:has(.br-session-recap) { min-height: 260px; }
+.br-quiet-ribbon { opacity: .45; }
+.br-session-recap { grid-area: 2 / 1; position: relative; align-self: center; padding: 32px 3.2%; max-width: 65%; }
+.kestrel .br-session-recap h3 { margin: 0; font: 500 clamp(32px, 5cqi, 48px)/1.12 Georgia, serif; letter-spacing: -.045em; }
+.br-session-recap p { margin: 10px 0 0; line-height: 1.5; }
+.br-session-recap ul { list-style: none; padding: 0; margin: 16px 0 0; }
+.br-session-recap li + li { margin-top: 8px; }
+.br-session-recap button { background: transparent; color: inherit; border: 0; padding: 0; font: inherit; text-align: start; overflow-wrap: anywhere; }
+.br-session-recap blockquote { margin: 4px 0 14px; padding-inline-start: 10px; border-inline-start: 2px solid #90b5a9; color: #385d55; overflow-wrap: anywhere; }
+.br-session-recap button:hover { text-decoration: underline; }
 .br-ongoing { margin-top: var(--space-section); }
 .br-ongoing > div { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
 .kestrel .br-daily .br-ongoing > h2 { font-size: clamp(20px, 2.4cqi, 25px); line-height: 1.15; margin: 0 0 20px; }

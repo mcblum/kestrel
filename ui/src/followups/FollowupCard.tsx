@@ -6,7 +6,7 @@ import { memo, useId, useLayoutEffect, useRef, useState, type ReactNode } from '
 import { ArrowUpRight, Ellipsis, Pin } from 'lucide-react';
 import { hasSubsteps, doneCount, type FollowupRow } from '@kestrel/server/followups';
 import type { Followup } from '@kestrel/server/model';
-import { setEditingFollowup, useApp } from '../store.ts';
+import { appStore, reportRefusal, setEditingFollowup, useApp } from '../store.ts';
 import { archiveFollowup, checkItem, openSource, pinFollowup } from './actions.ts';
 import { RunFollowup } from './RunFollowup.tsx';
 import { FollowupList } from './FollowupList.tsx';
@@ -15,13 +15,15 @@ import { STATUS_DOT, STATUS_LABEL, statusOf } from '@kestrel/server/status';
 import { actionClick, openSession, wantsNewTab } from '../route.ts';
 
 /** "1 of 3 complete" and its bar. */
-export function FollowupProgress({ followup, row }: { followup: Followup; row?: FollowupRow | null }) {
+export function FollowupProgress({ followup, row, masonry = false }: { followup: Followup; row?: FollowupRow | null; masonry?: boolean }) {
   const done = doneCount(followup);
   const total = followup.items.length;
   return <>
+    {followup.description && (masonry ? <CardDescription text={followup.description} />
+      : <p className="fu-description">{followup.description}</p>)}
     <div className="fu-progress-heading">
       <small className="fu-count" aria-live="polite">{done} of {total} complete</small>
-      {row && <RunFollowup row={row} />}
+      {row && <div className="fu-run-actions"><RunFollowup row={row} /></div>}
     </div>
     <div className="fu-progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="Followup progress">
       <i style={{ width: `${total ? (100 * done) / total : 0}%` }} />
@@ -68,10 +70,10 @@ export function FollowupItems({ followup, where, trailing, editing, className = 
     </>} />;
 }
 
-export function FollowupActions({ row }: { row: Pick<FollowupRow, 'id' | 'title' | 'sessionId' | 'turn' | 'followupArchived'> }) {
+export function FollowupActions({ row }: { row: Pick<FollowupRow, 'id' | 'title' | 'followupArchived'> }) {
   const wasOpen = useRef(false);
   return <div className="fu-actions interaction-card-actions">
-    {!row.followupArchived && <button type="button" className="secondary-button" aria-label={`Edit ${row.title}`}
+    {!row.followupArchived && <button type="button" className="secondary-button small" aria-label={`Edit ${row.title}`}
       onClick={() => setEditingFollowup(row.id)}>Edit</button>}
     <button type="button" className="fu-pin" aria-label={`More actions for ${row.title}`} title="More actions" aria-haspopup="menu"
       onPointerDown={event => { wasOpen.current = menuOpenFrom(event.currentTarget); }}
@@ -98,6 +100,26 @@ export const ProjectName = memo(function ProjectName({ projectId }: { projectId:
   const name = useApp((s) => projectId ? s.workspace?.projects.find((p) => p.id === projectId)?.name ?? s.workspace?.archived.projects.find((p) => p.id === projectId)?.name : undefined);
   return <>{name ?? 'No project'}</>;
 });
+
+function CardDescription({ text }: { text: string }) {
+  const paragraph = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const id = useId();
+  useLayoutEffect(() => {
+    const element = paragraph.current!;
+    const measure = () => setOverflows(element.scrollHeight > 2 * parseFloat(getComputedStyle(element).lineHeight) + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [text]);
+  return <div className="fu-card-description">
+    <p id={id} ref={paragraph} className="fu-description" data-expanded={expanded && overflows}>{text}</p>
+    {overflows && <button type="button" className="fu-source" aria-expanded={expanded} aria-controls={id}
+      onClick={() => setExpanded(!expanded)}>{expanded ? 'Show less' : 'Show more'}</button>}
+  </div>;
+}
 
 /** Measure the list itself so wrapping, font changes, and edits update the disclosure. */
 function CardPreview({ row }: { row: FollowupRow }) {
@@ -126,15 +148,28 @@ function CardPreview({ row }: { row: FollowupRow }) {
 /** The card on the Followups tab. */
 export const FollowupCard = memo(function FollowupCard({ row }: { row: FollowupRow }) {
   const titleId = useId();
+  const selected = useApp(s => (s.editingFollowup ?? s.followups?.pinned) === row.id);
+  function showInSidebar() {
+    if (selected) return;
+    if (appStore.get().editingFollowup) return reportRefusal('Save or close the current followup editor first.');
+    void pinFollowup(row.id);
+  }
   return <InteractionCard title={row.title} headingId={titleId}
+      className={`fu-wall-card${row.followupArchived ? '' : ' fu-selectable'}${selected ? ' fu-selected' : ''}`}
+      headerAction={<span className="fu-card-project"><ProjectName projectId={row.projectId} /></span>}
+      heading={row.followupArchived ? row.title : <button type="button" className="fu-select-title" aria-pressed={selected}
+        onClick={showInSidebar}>{row.title}</button>}
+      onClick={row.followupArchived ? undefined : e => {
+        if (e.target instanceof Element && !e.target.closest('button, input, label, a, dialog') && !window.getSelection()?.toString()) showInSidebar();
+      }}
+      exitLabel={`Archive ${row.title}`} onExit={row.followupArchived ? null : () => void archiveFollowup(row, true)}
       footer={<div className="fu-foot">
-        {row.sessionId && <button type="button" className="fu-source" onClick={(e) => openSource(row, wantsNewTab(e))}>
+        {row.sessionId && <button type="button" className="fu-source" title={row.sessionTitle} onClick={(e) => openSource(row, wantsNewTab(e))}>
         <span className="fu-source-title">{row.sessionTitle}</span><ArrowUpRight size={13} aria-hidden />
       </button>}
       <FollowupActions row={row} />
       </div>}><article className="fu-card" data-followup-id={row.id} aria-labelledby={titleId} tabIndex={-1}>
-    <div className="fu-meta"><span><ProjectName projectId={row.projectId} /></span>{!row.followupArchived && <PinButton row={row} />}</div>
-    <FollowupProgress followup={row} row={row} />
+    <FollowupProgress followup={row} row={row} masonry />
     <CardPreview row={row} />
 
   </article></InteractionCard>;

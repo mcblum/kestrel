@@ -18,8 +18,11 @@ import { activityAt } from '../shared/session-order.ts';
 import { checkBearingsLimits } from '../shared/bearings-limits.ts';
 import { bearingsModel, sinceOf, type BackfillChoice, type BearingsSettings } from '../shared/bearings-settings.ts';
 import { addAsk, asksOn, lastDays, localDay, SPEND_DAYS_KEPT, spendRowOf, spendSummary, type AskSpent, type SpendRow, type SpendSummary } from '../shared/bearings-spend.ts';
+import { messageKey } from '../shared/transcript-page.ts';
+import { blankKeyShapes } from '../shared/setup-record.ts';
+import { typedByUser } from '../shared/user-said.ts';
 import { firstInScope, firstPastMark, readingPlan, type MomentMark, type SessionMoments } from '../shared/bearings.ts';
-import { KEPT_OFF_NOTE, type BackfillCount, type BearingsMomentRow, type BearingsPause, type BearingsStatus, type BearingsView } from '../shared/bearings-status.ts';
+import { KEPT_OFF_NOTE, type DailySession, type BackfillCount, type BearingsMomentRow, type BearingsPause, type BearingsStatus, type BearingsView } from '../shared/bearings-status.ts';
 import { bearingsActivityAt, readableSessions, hasNew, owedSessions } from './owed.ts';
 import { bearingsPass, historySessionIds, type ReadingPeriod } from './pass.ts';
 import { bearingAlias, bearingId } from './objectives.ts';
@@ -269,6 +272,41 @@ export class BearingsService implements Settles {
     // A dismissal whose moment is gone (its session deleted) is cleared with this change.
     const gone = [...(await this.deps.book.dismissed())].filter((old) => old !== id && !retained.has(old));
     await this.deps.book.set({ ...Object.fromEntries(gone.map((old) => [dismissField(old), null])), [dismissField(id)]: dismissed ? true : null });
+  }
+
+  /** Sessions with a personal contribution when the brief has no recorded work for its period. */
+  async dailySessions(start: number, end: number): Promise<DailySession[]> {
+    const settings = await this.deps.settings.read();
+    if (!settings.on || settings.since === null) return [];
+    const from = Math.max(start, settings.since);
+    const state = await this.deps.source.state();
+    const sessions = [...state.sessions, ...state.archived.sessions];
+    // A delegated session can still have messages the user typed directly into it.
+    const eligible = new Set(readableSessions({ sessions, links: [], keptOff: this.deps.source.keptOff(), includeImported: settings.includeImported }).map(s => s.id));
+    const byId = new Map(sessions.map(session => [session.id, session]));
+    const hidden = new Set(await this.deps.book.hidden());
+    const excluded = new Map((await this.storedMoments(byId)).map(({ sessionId, record }) => [
+      sessionId, new Set(record.moments.filter(m => hidden.has(bearingId(m)) || m.brief?.role === 'omit').map(m => m.ref.from)),
+    ]));
+    const result: DailySession[] = [];
+    for (const session of sessions) {
+      if (!eligible.has(session.id) || activityAt(session) < from || session.createdAt >= end) continue;
+      const messages = await this.deps.source.messages(session.id);
+      let latest: number | undefined;
+      let excerpt = '';
+      for (const [index, message] of (messages ?? []).entries()) {
+        const at = message.sentAt ?? message.at;
+        if (at === undefined || at < from || at < session.createdAt || at >= end || !typedByUser(message) ||
+          excluded.get(session.id)?.has(messageKey(message, index))) continue;
+        latest = Math.max(latest ?? at, at);
+        if (!excerpt) {
+          const line = blankKeyShapes(message.text).trim().split(/\r?\n/, 1)[0] ?? '';
+          excerpt = line.length > 160 ? line.slice(0, 157).trimEnd() + '…' : line;
+        }
+      }
+      if (latest !== undefined) result.push({ id: session.id, title: session.title, at: latest, excerpt });
+    }
+    return result.sort((a, b) => b.at - a.at);
   }
 
   private async buildView(): Promise<BearingsView> {

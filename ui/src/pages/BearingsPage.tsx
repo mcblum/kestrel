@@ -71,15 +71,17 @@ function LivePage() {
     return () => clearTimeout(timer);
   }, [now]);
   const [limit, setLimit] = useState(5);
-  const brief = state === 'moments' && view && tab === 'brief' ? dailyBrief(view, now, limit) : null;
+  const brief = view?.status.on && tab === 'brief' ? dailyBrief(view, now, limit) : null;
   const line = view ? statusLineOf(view.status) : null;
   const moments = (
     state === 'loading' ? (
       <p className="br-muted">Loading…</p>
     ) : state === 'off' ? (
       <SwitchedOff keptOffNote={view!.status.keptOffNote} />
+    ) : brief && view ? (
+      <DailyBrief view={view} brief={brief} showFollowup={showFollowup} />
     ) : state === 'moments' ? (
-      tab === 'activity' ? <BearingsFeed view={view!} grouped={grouped} setGrouped={setGrouped} /> : <DailyBrief view={view!} brief={brief!} showFollowup={showFollowup} />
+      <BearingsFeed view={view!} grouped={grouped} setGrouped={setGrouped} />
     ) : (
       <div className="empty">
         <h2>Nothing to show yet.</h2>

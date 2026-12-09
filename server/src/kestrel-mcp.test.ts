@@ -60,11 +60,11 @@ describe('session MCP endpoint', () => {
     const suggest = vi.spyOn(host, 'suggest').mockResolvedValue({ text: 'Offered' });
     try {
       const offer = (items: unknown[]) => call(port, 'one', rpc(1, 'tools/call', {
-        name: 'suggest_followup', arguments: { title: 'Release', items },
+        name: 'suggest_followup', arguments: { title: 'Release', description: 'Merge the schema before the client.', items },
       })).then(response => response.json());
       const items = ['Prepare release', { text: 'Merge schema', depth: 1, context: 'After CI passes.' }, 'Merge client'];
       expect((await offer(items)).result.content[0].text).toBe('Offered');
-      expect(suggest).toHaveBeenCalledWith({ kind: 'followup', title: 'Release', items });
+      expect(suggest).toHaveBeenCalledWith({ kind: 'followup', title: 'Release', description: 'Merge the schema before the client.', items });
       await offer([]);
       expect(suggest).toHaveBeenCalledTimes(1);
     } finally {

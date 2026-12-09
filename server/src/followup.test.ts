@@ -6,7 +6,7 @@ describe('the scripted followup writer', () => {
     const reply = 'Release merge order:\n\n1. Merge the schema migration.\n2. Merge the server changes.\n- Merge the desktop update';
     const { text } = await scriptedFollowupAsk().ask({ instruction: '', input: reply, model: '', timeoutMs: 1 });
     expect(readFollowup(text, reply)).toEqual({
-      title: 'Release merge order',
+      title: 'Release merge order', description: 'Release merge order:',
       items: ['Merge the schema migration.', 'Merge the server changes.', 'Merge the desktop update'].map((t) => ({ text: t, checked: false })),
     });
   });
@@ -28,7 +28,7 @@ describe('the scripted followup writer', () => {
 
   it('keeps only verbatim supporting context from the reply', () => {
     const reply = 'After CI passes, consult release.yml. Merge the schema. Publish the client.';
-    const followup = readFollowup(JSON.stringify({ title: 'Release', items: [
+    const followup = readFollowup(JSON.stringify({ title: 'Release', description: 'Prepare the release after CI passes.', items: [
       { text: 'Merge the schema.', context: 'After CI passes, consult release.yml.' },
       { text: 'Publish the client.', context: 'Invented condition.' },
     ] }), reply);
@@ -36,6 +36,14 @@ describe('the scripted followup writer', () => {
       { text: 'Merge the schema.', checked: false, context: 'After CI passes, consult release.yml.' },
       { text: 'Publish the client.', checked: false },
     ]);
+  });
+
+  it('keeps the extracted checklist when its description is missing or invalid', () => {
+    const generate = (description?: unknown) => readFollowup(JSON.stringify({ title: 'Release', description, items: ['Ship'] }), 'Ship');
+    for (const invalid of [undefined, '  ', null, 42, 'a'.repeat(501)]) {
+      expect(generate(invalid)).toEqual({ title: 'Release', items: [{ text: 'Ship', checked: false }] });
+    }
+    expect(generate('a'.repeat(500))?.description).toHaveLength(500);
   });
 
   it('finds no checklist in a reply with no list', async () => {

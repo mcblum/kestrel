@@ -51,8 +51,8 @@ export function PinnedFollowup({ row, width, children }: { row: FollowupRow; wid
         }} />
     </section>
     <footer className="fu-origin">
-      {row.sessionId && <button type="button" className="fu-source" onClick={(e) => openSource(row, wantsNewTab(e))}>
-        {row.sessionTitle} <ArrowUpRight size={13} aria-hidden />
+      {row.sessionId && <button type="button" className="fu-source" title={row.sessionTitle} onClick={(e) => openSource(row, wantsNewTab(e))}>
+        <span className="fu-source-title">{row.sessionTitle}</span><ArrowUpRight size={13} aria-hidden />
       </button>}
       <FollowupActions row={row} />
     </footer>

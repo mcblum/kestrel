@@ -197,6 +197,23 @@ describe('Bearings: when a session is read', () => {
     expect((await h.view()).status.on).toBe(false);
   });
 
+  test('the daily recap finds personal contributions in unfinished sessions across midnight', async () => {
+    const h = harness();
+    await h.service.setOn(true);
+    await h.service.settled();
+    const end = T0 + DAY;
+    await h.add(sessionOf('ongoing', end, { createdAt: T0, state: 'running' }), [
+      ...turn('ongoing', 1, T0), ...turn('ongoing', 2, end),
+    ]);
+    await h.add(sessionOf('automatic', T0), turn('automatic', 1, T0).map(m => ({ ...m, composed: true })));
+    await h.add(sessionOf('sidebar', T0, { aside: { sessionId: 'ongoing', at: 'opening', key: 'aside', summary: 'Side question' } }), turn('sidebar', 1, T0));
+    expect(await h.service.dailySessions(T0, end)).toEqual([
+      { id: 'ongoing', title: 'Session ongoing', at: T0, excerpt: 'Question 1 for ongoing?' },
+    ]);
+    expect(await h.service.dailySessions(T0 + MINUTE, end)).toEqual([]);
+    expect(h.claude.requests).toEqual([]);
+  });
+
   test('switched on, the scope starts now: a session from before is not read; one whose turn ends is read once quiet', async () => {
     const h = harness();
     await h.add(sessionOf('old', T0 - DAY), turn('old', 1, T0 - DAY - MINUTE));

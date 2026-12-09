@@ -5,6 +5,19 @@
 import type { Followup } from '../model.ts';
 import { projectOfSession } from './project-groups.ts';
 
+export const FOLLOWUP_DESCRIPTION_MAX = 500;
+
+/** Empty descriptions are valid on manual and older lists. New agent-authored lists require context. */
+export function followupDescription(value: unknown, required: true): string;
+export function followupDescription(value: unknown): string | undefined;
+export function followupDescription(value: unknown, required = false): string | undefined {
+  if (value === undefined && !required) return undefined;
+  if (typeof value !== 'string' || value.trim().length > FOLLOWUP_DESCRIPTION_MAX || (required && !value.trim())) {
+    throw new Error(`Provide a followup description of ${required ? '1–' : 'up to '}${FOLLOWUP_DESCRIPTION_MAX} characters.`);
+  }
+  return value.trim() || undefined;
+}
+
 /** Items stay in outline order so saved checkbox and menu indices are stable at every level. */
 export function parseFollowupItems(raw: unknown): Followup['items'] {
   if (!Array.isArray(raw) || !raw.length) throw new Error('Provide at least one item.');
@@ -109,7 +122,7 @@ export function followupForMoment(rows: readonly FollowupRow[], moment: { sessio
   return rows.find(row => !row.followupArchived && row.sessionId === moment.sessionId && (row.turn === moment.ref.from || row.anchors?.includes(moment.ref.from))) ?? null;
 }
 
-type ItemSource = Pick<FollowupRow, 'title' | 'sessionTitle' | 'sessionId' | 'turn' | 'replyId'>;
+type ItemSource = Pick<FollowupRow, 'title' | 'description' | 'sessionTitle' | 'sessionId' | 'turn' | 'replyId'>;
 
 function sourceSession(row: ItemSource): string {
   if (!row.sessionId) return '';
@@ -121,12 +134,12 @@ export function itemDraft(row: ItemSource & Pick<FollowupRow, 'items'>, index: n
   const item = row.items[index];
   if (!item) return '';
   const quote = item.text.split(/\r\n?|\n/).map(line => `> ${line}`).join('\n');
-  const provenance = [`Followup: ${JSON.stringify(row.title)}`, sourceSession(row)].filter(Boolean).join('\n');
+  const provenance = [`Followup: ${JSON.stringify(row.title)}`, row.description, sourceSession(row)].filter(Boolean).join('\n');
   return [quote, item.context, provenance].filter(Boolean).join('\n\n') + '\n\n';
 }
 
 /** The text of a new session started from one item (Start session), and of a question about it (Ask a question). */
-export function itemPrompt(kind: 'start' | 'ask', row: Pick<FollowupRow, 'title' | 'sessionTitle' | 'sessionId' | 'turn' | 'replyId' | 'items'>, index: number, typed: string): string {
+export function itemPrompt(kind: 'start' | 'ask', row: ItemSource & Pick<FollowupRow, 'items'>, index: number, typed: string): string {
   const item = row.items[index]!;
   const parents = [];
   let depth = item.depth ?? 0;
@@ -139,6 +152,7 @@ export function itemPrompt(kind: 'start' | 'ask', row: Pick<FollowupRow, 'title'
   }
   const context = [
     `Followup: ${JSON.stringify(row.title)}`,
+    row.description,
     `Checklist item: ${JSON.stringify(item.text)}`,
     ...parents.map(text => `Parent task: ${JSON.stringify(text)}`),
     item.context ? `Saved item context: ${JSON.stringify(item.context)}` : '',
