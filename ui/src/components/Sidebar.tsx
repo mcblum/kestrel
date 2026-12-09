@@ -990,7 +990,7 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
         {/* Groups that span projects and sessions with no project. Not drawn while there are none: a new group is made from the sidebar's right-click menu. */}
         {(hasSessionsSection(workspace, homes) || completed.length > 0) && (
           <>
-            <Heading title="SESSIONS" id="sessions" add={item.newFolder()} end={<CompletedSwitch count={completed.length} shown={!!sidebarPrefs.showCompletedSessions} noun="session" toggle={tabActions.toggleCompletedSessions} />} />
+            <Heading title="SESSIONS" id="sessions" view={{ kind: 'unscoped' }} add={item.newFolder()} end={<CompletedSwitch count={completed.length} shown={!!sidebarPrefs.showCompletedSessions} noun="session" toggle={tabActions.toggleCompletedSessions} />} />
             {collapsed.includes('sessions') ? <KeptInSection section="sessions" workspace={workspace} homes={homes} route={route} activeId={activeId} /> : <SessionList workspace={workspace} homes={homes} route={route} activeId={activeId} />}
             {!collapsed.includes('sessions') && sidebarPrefs.showCompletedSessions && <ul className="tree flat">{completed.map(s =>
               <TreeRow key={s.id} node={flatNode(s.id)} depth={0} activeId={activeId} rootId={s.id} groupId={undefined} />)}</ul>}

@@ -1,3 +1,6 @@
+import { ListingActionButton } from '../components/ListingActionButton.tsx';
+import { runMenuAction } from '../commands.ts';
+import { ListingCheckbox, ListingControls, rowClick, useListingSelection, type RowSelection } from '../components/ListingSelection.tsx';
 import { localOpener, openSession, openView, opener } from '../route.ts';
 import { destinationOf } from '../splitNavigation.ts';
 // Tickets: the open tickets assigned to the user in the trackers Kestrel can ask, as the server pushes
@@ -7,13 +10,13 @@ import { destinationOf } from '../splitNavigation.ts';
 // active work get their own section above the sprint groups. Filters and sort apply to both sections.
 // Bulk dismiss and mark read apply to the filtered queue. Dismissing posts nothing to the tracker.
 import { memo, useMemo, useState } from 'react';
-import { CheckCheck, CircleCheck, RefreshCw, RotateCcw, X } from 'lucide-react';
+import { CircleCheck, RefreshCw } from 'lucide-react';
 import { CATEGORY_LABEL, choicesOf, filterTickets, isFilteringTickets, NO_TICKET_FILTERS, DEFAULT_TICKET_SORT, closedElsewhere, doneHere, orderTickets, sortTickets, ticketOrder, TICKET_SORT_BY, TICKET_SORT_LABEL, ticketSortDirectionLabel, TICKET_CATEGORIES, ticketsUnderWay, type ClosedTicket, type Ticket, type TicketFilters, type TicketSort, ticketsOn } from '@kestrel/server/tickets';
 import { splitStarted } from '@kestrel/server/review-filter';
 import { agoText } from '@kestrel/server/when';
 import { statusText } from '../labels.ts';
 import { useRowDot } from '../components/useRowDot.ts';
-import { actions, useApp } from '../store.ts';
+import { actions, appStore, useApp } from '../store.ts';
 import { useMinuteNow } from '../useNow.ts';
 import { ticketLeadIn, workTicket } from '../tickets.ts';
 import { InboxProjectFilter, InboxReference, InboxSearch, InboxStartButton } from '../components/InboxList.tsx';
@@ -40,7 +43,7 @@ function TicketMetadata({ ticket, time }: { ticket: Ticket; time: string }) {
   );
 }
 
-const TicketRow = memo(function TicketRow({ ticket, dismissed, underWay = false }: { ticket: Ticket; dismissed: boolean; underWay?: boolean }) {
+const TicketRow = memo(function TicketRow({ checked, toggle, ticket, dismissed, underWay = false }: RowSelection & { ticket: Ticket; dismissed: boolean; underWay?: boolean }) {
   const now = useMinuteNow();
   const unread = useApp((s) => !dismissed && s.tickets.unread.includes(ticket.key));
   const lead = useLead(ticket.key);
@@ -49,7 +52,8 @@ const TicketRow = memo(function TicketRow({ ticket, dismissed, underWay = false 
   const leadStatus = lead ? `Lead: ${statusText(lead).toLowerCase()}` : '';
   return (
     <li
-      className={`inbox-row${unread || news ? ' unread' : ''}`}
+      className={`inbox-row review-select-row${checked ? ' checked' : ''}${unread || news ? ' unread' : ''}`}
+      onClick={e => rowClick(e, ticket.key, { checked, toggle })}
       // Right-click: the ticket's own menu, the one its … and its sidebar row open (menu.ts).
       onContextMenu={(event) => {
         if (isTypedText(event.target)) return;
@@ -57,6 +61,7 @@ const TicketRow = memo(function TicketRow({ ticket, dismissed, underWay = false 
         openRowMenu('ticket', ticket.key, { x: event.clientX, y: event.clientY, open: destinationOf(event) });
       }}
     >
+      <ListingCheckbox id={ticket.key} label={`${ticket.ref} ${ticket.title}`} checked={checked} toggle={toggle} />
       <span className="inbox-indicator">
         {dot.className !== 'none' ? (
           <span className={`status-dot ${dot.className}`} role="img" aria-label={dot.label} title={dot.label} />
@@ -64,9 +69,10 @@ const TicketRow = memo(function TicketRow({ ticket, dismissed, underWay = false 
           <span className="status-dot green" role="img" aria-label="New ticket" title="New ticket" />
         ) : null}
       </span>
-      <button
+      <div className="inbox-open">
+        <button
         type="button"
-        className="inbox-open"
+        className="inbox-title review-title-link"
         title={lead ? `Open lead session for ${ticket.title}` : ticket.title}
         {...opener((newTab) => {
           if (unread) void actions.markTicketsSeen([ticket.key], true);
@@ -74,9 +80,10 @@ const TicketRow = memo(function TicketRow({ ticket, dismissed, underWay = false 
           else openView({ kind: 'ticket', id: ticket.key }, newTab);
         })}
       >
-        <span className="inbox-title">{ticket.title}</span>
+        {ticket.title}
+        </button>
         <TicketMetadata ticket={ticket} time={ticket.updatedAt ? `Updated ${agoText(ticket.updatedAt, now)}` : ''} />
-      </button>
+      </div>
       <span className="inbox-status">
         {!dismissed && !underWay && !lead && <InboxStartButton label="Start work" reference={ticket.ref} onStart={(newTab) => workTicket(ticket.key, newTab)} />}
         {lead && <span className="inbox-status-note" title={leadStatus}>{leadStatus}</span>}
@@ -88,22 +95,26 @@ const TicketRow = memo(function TicketRow({ ticket, dismissed, underWay = false 
 });
 
 /** A closed ticket: when it closed, its last status as the control that can reopen it, and its page. */
-const ClosedRow = memo(function ClosedRow({ ticket }: { ticket: ClosedTicket }) {
+const ClosedRow = memo(function ClosedRow({ checked, toggle, ticket }: RowSelection & { ticket: ClosedTicket }) {
   const now = useMinuteNow();
   return (
     <li
-      className="inbox-row"
+      className={`inbox-row review-select-row${checked ? ' checked' : ''}`}
+      onClick={e => rowClick(e, ticket.key, { checked, toggle })}
       onContextMenu={(event) => {
         if (isTypedText(event.target)) return;
         event.preventDefault();
         openRowMenu('ticket', ticket.key, { x: event.clientX, y: event.clientY, open: destinationOf(event) });
       }}
     >
+      <ListingCheckbox id={ticket.key} label={`${ticket.ref} ${ticket.title}`} checked={checked} toggle={toggle} />
       <span className="inbox-indicator"><CircleCheck aria-hidden /></span>
-      <button type="button" className="inbox-open" title={ticket.title} {...opener((newTab) => openView({ kind: 'ticket', id: ticket.key }, newTab))}>
-        <span className="inbox-title">{ticket.title}</span>
+      <div className="inbox-open">
+        <button type="button" className="inbox-title review-title-link" title={ticket.title} {...opener((newTab) => openView({ kind: 'ticket', id: ticket.key }, newTab))}>
+        {ticket.title}
+        </button>
         <TicketMetadata ticket={ticket} time={`${ticket.doneHere ? 'Marked done' : 'Closed'} ${agoText(ticket.closedAt, now)}`} />
-      </button>
+      </div>
       <span className="inbox-status"><TicketStatus ticket={ticket} /></span>
       <TicketActionsMenu ticket={ticket} />
     </li>
@@ -217,24 +228,36 @@ function TicketsList({ which }: { which: TicketList }) {
   const everything: readonly Ticket[] = closed ? heldClosed : dismissed ? view.dismissed : view.tickets;
   const split = useMemo(() => splitStarted(orderTickets(everything), which === 'waiting' ? underWayKeys : new Set<string>()), [everything, which, underWayKeys]);
   const started = useMemo(() => sortTickets(filterTickets(split.started, filters), sort), [split.started, filters, sort]);
-  const underWay = allUnderWay ? started : started.slice(0, UNDER_WAY_SHOWN);
+  const underWay = useMemo(() => allUnderWay ? started : started.slice(0, UNDER_WAY_SHOWN), [allUnderWay, started]);
   const list = useMemo(() => filterTickets(split.rest, filters), [split.rest, filters]);
   // The sprint groups keep their places; the arrow orders the tickets inside each.
   // Closed tickets have no sprint to group by: one list in the chosen order.
   const groups = useMemo(() => (closed ? [{ sprint: null, tickets: sortTickets(list, sort) }] : ticketOrder(list).filter((g) => g.tickets.length > 0).map((g) => ({ ...g, tickets: sortTickets(g.tickets, sort) }))), [list, sort, closed]);
   const filtering = isFilteringTickets(filters);
   const matchCount = started.length + list.length;
-  const shownUnread = useMemo(() => {
-    const shown = new Set(list.map((t) => t.key));
-    return which !== 'waiting' ? [] : view.unread.filter((key) => shown.has(key));
-  }, [list, view.unread, which]);
+  const shown = useMemo(() => [...underWay, ...groups.flatMap(group => group.tickets)], [underWay, groups]);
+  const visible = useMemo(() => shown.map(ticket => ticket.key), [shown]);
+  const selection = useListingSelection(visible);
+  const links = shown.filter(ticket => selection.picked.has(ticket.key)).map(ticket => ticket.url).filter(Boolean);
+  const startable = selection.selected.filter(key => !underWayKeys.has(key));
+  const [starting, setStarting] = useState(false);
+  async function startSelected() {
+    setStarting(true);
+    try {
+      for (const key of startable) {
+        if (!ticketLeadIn(appStore.get(), key)) await workTicket(key, startable.length > 1);
+      }
+    } finally {
+      setStarting(false);
+    }
+  }
+  const selectedUnread = selection.selected.filter(key => view.unread.includes(key));
   const [refreshing, setRefreshing] = useState(false);
   const chip = (label: string, count: number, on: boolean, filter?: 'dismissed' | 'done' | 'closed') => (
     <PageHeaderTab label={label} selected={on} aria-pressed={on} {...localOpener(filter ? { kind: 'tickets', filter } : { kind: 'tickets' })}>
       <span className="chip-count">{count}</span>
     </PageHeaderTab>
   );
-  const allLabel = dismissed ? (filtering ? `Restore ${list.length} shown` : 'Restore all') : filtering ? `Dismiss ${list.length} shown` : split.started.length > 0 ? 'Dismiss all not started' : 'Dismiss all';
   return (
     <div className="page column inbox-page tickets-page">
       <PageHeader
@@ -288,18 +311,21 @@ function TicketsList({ which }: { which: TicketList }) {
                 })}
               </select>
             )}
-            {shownUnread.length > 0 && (
-              <button type="button" className="secondary-button small" onClick={() => void actions.markTicketsSeen(shownUnread, true, true)}>
-                <CheckCheck aria-hidden /> {filtering || shownUnread.length !== view.unread.length ? `Mark ${shownUnread.length} read` : 'Mark all read'}
-              </button>
-            )}
-            {list.length > 0 && !closed && (
-              <button type="button" className="secondary-button small" onClick={() => void actions.dismissTickets(list.map((t) => t.key), !dismissed)}>
-                {dismissed ? <RotateCcw aria-hidden /> : <X aria-hidden />} {allLabel}
-              </button>
-            )}
           </div>
         )}
+        {visible.length > 0 && <ListingControls selection={selection}>
+          {closed ? <ListingActionButton label="Copy links" disabled={!links.length} onClick={() => void runMenuAction({ type: 'copy', text: links.join('\n'), what: 'links' })} /> :
+            dismissed ? <ListingActionButton label="Restore" disabled={!selection.selected.length} onClick={() => void actions.dismissTickets(selection.selected, false)} /> :
+            <ListingActionButton label={starting ? 'Starting work…' : 'Start work'} disabled={!startable.length || starting} onClick={startSelected} menu={{
+              label: 'More actions for selected tickets',
+              disabled: !selection.selected.length,
+              items: [{ id: 'read', label: 'Mark as read', disabled: !selectedUnread.length }, { id: 'dismiss', label: 'Dismiss', disabled: !startable.length }],
+              onPick: item => {
+                if (item.id === 'read') void actions.markTicketsSeen(selectedUnread, true, true);
+                else void actions.dismissTickets(startable, true);
+              },
+            }} />}
+        </ListingControls>}
         {filtering && everything.length > 0 && (
           <div className="inbox-filter-summary">
             <span role="status">{matchCount} of {everything.length} tickets</span>
@@ -323,7 +349,7 @@ function TicketsList({ which }: { which: TicketList }) {
           </h2>
           <ul className="inbox-list">
             {underWay.map((ticket) => (
-              <TicketRow key={ticket.key} ticket={ticket} dismissed={false} underWay />
+              <TicketRow checked={selection.picked.has(ticket.key)} toggle={selection.toggle} key={ticket.key} ticket={ticket} dismissed={false} underWay />
             ))}
           </ul>
           {started.length > UNDER_WAY_SHOWN && (
@@ -352,7 +378,7 @@ function TicketsList({ which }: { which: TicketList }) {
                 </h2>
               )}
               <ul className="inbox-list">
-                {group.tickets.map((ticket) => (closed ? <ClosedRow key={ticket.key} ticket={ticket as ClosedTicket} /> : <TicketRow key={ticket.key} ticket={ticket} dismissed={dismissed} />))}
+                {group.tickets.map((ticket) => (closed ? <ClosedRow checked={selection.picked.has(ticket.key)} toggle={selection.toggle} key={ticket.key} ticket={ticket as ClosedTicket} /> : <TicketRow checked={selection.picked.has(ticket.key)} toggle={selection.toggle} key={ticket.key} ticket={ticket} dismissed={dismissed} />))}
               </ul>
             </div>
           ))}

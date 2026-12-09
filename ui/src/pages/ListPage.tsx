@@ -1,4 +1,5 @@
-// Project, group, tag, Unscoped and All sessions: one compact header, one filter row, one table, in
+import { localOpener } from '../route.ts';
+// Project, group, tag, Sessions and All sessions: one compact header, one filter row, one table, in
 // one column. Project, group and tag pages share the header (title, one quiet line, New session and the
 // … menu at the right) and a narrower column. A project page adds two local tabs under its header,
 // Sessions and Settings; the Sessions panel stays mounted while Settings shows, so its filters and
@@ -82,7 +83,7 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'bea
       ) : empty === 'filtered' ? (
         <EmptyState kind="filtered" onNewSession={newSession} onAddProject={() => undefined} onClearFilters={() => setFilters(NO_FILTERS)} />
       ) : (
-        <SessionTable openConversation={filters.status === 'completed'} sessions={rows} workspace={workspace} showProject={view.kind !== 'project'} showGroup={view.kind !== 'group' && inScope.some((s) => s.groupId !== null)} sort={view.kind === 'all' ? sort : undefined} onSort={view.kind === 'all' ? onSort : undefined} />
+        <SessionTable selectable openConversation={filters.status === 'completed'} sessions={rows} workspace={workspace} showProject={view.kind !== 'project'} showGroup={view.kind !== 'group' && inScope.some((s) => s.groupId !== null)} sort={view.kind === 'all' ? sort : undefined} onSort={view.kind === 'all' ? onSort : undefined} />
       )}
       {hasFilters(filters) && rows.length > 0 && <p className="filter-note">{rows.length} of {inScope.length} shown</p>}
     </>
@@ -90,6 +91,10 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'bea
   const page = (
     <div className={`page column${menu ? ' collection' : ''}`}>
       <PageHeader
+        views={(view.kind === 'all' || view.kind === 'unscoped') && <>
+          <button className={`local-tab${view.kind === 'all' ? ' selected' : ''}`} {...localOpener({ kind: 'all' })}>All sessions</button>
+          <button className={`local-tab${view.kind === 'unscoped' ? ' selected' : ''}`} {...localOpener({ kind: 'unscoped' })}>Sessions</button>
+        </>}
         title={title}
         onNewSession={view.kind === 'unscoped' || tagged ? undefined : newSession}
         line={line}

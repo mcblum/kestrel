@@ -4,10 +4,12 @@ import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { MenuItem } from '@kestrel/server/menu';
 import { runMenuAction } from '../commands.ts';
-import { actionClick } from '../route.ts';
+import { viewTitle } from '../pages/viewTitle.ts';
+import { RowOpen } from './SidebarRowParts.tsx';
+import { actionClick, type View } from '../route.ts';
 import { tabActions, useTabs } from '../tabsStore.ts';
 
-export function Heading({ title, id, add, menuKind, end }: { title: string; id: string; add?: MenuItem; /** Something of the section's own at the heading's far right (WORKSTREAMS' completed switch). */ end?: ReactNode; /** The right-click menu this heading has of its own (sidebarMenu), when it has one. */ menuKind?: string }) {
+export function Heading({ title, id, add, menuKind, end, view }: { view?: View; title: string; id: string; add?: MenuItem; /** Something of the section's own at the heading's far right (WORKSTREAMS' completed switch). */ end?: ReactNode; /** The right-click menu this heading has of its own (sidebarMenu), when it has one. */ menuKind?: string }) {
   const open = useTabs((v) => !v.sidebar.collapsed.includes(id));
   return (
     <div className="side-heading" data-menu-kind={menuKind} data-no-menu={add || menuKind ? undefined : true}>
@@ -15,6 +17,7 @@ export function Heading({ title, id, add, menuKind, end }: { title: string; id: 
         {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
         {title}
       </button>
+      {view && <RowOpen view={view} name={viewTitle(view, null)} />}
       {/* The + comes before the section's own switch, so the switch ends at the same right edge in every heading. */}
       {add && (
         <button className="icon-button" aria-label={add.label} title={add.label} {...actionClick((newTab) => add.action && void runMenuAction(add.action, newTab))}>

@@ -21,7 +21,7 @@ export function viewTitle(page: View, ws: (Pick<WorkspaceState, 'projects' | 'gr
     case 'all':
       return 'All sessions';
     case 'unscoped':
-      return 'Unscoped';
+      return 'Sessions';
     case 'settings':
       return 'Settings';
     case 'move':

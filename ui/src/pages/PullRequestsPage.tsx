@@ -1,3 +1,5 @@
+import { ListingCheckbox, ListingControls, useListingSelection, type RowSelection } from '../components/ListingSelection.tsx';
+import { runMenuAction } from '../commands.ts';
 import { localOpener, opener, openSession, openView } from '../route.ts';
 // Pull and merge requests linked to a session, grouped in sidebar project order. The title opens
 // the request in its first live session, and the status retains its merge or checks action.
@@ -32,8 +34,10 @@ function useSidebarProjectOrder(workspace: WorkspaceState): string[] {
 
 const projectLabel = (workspace: WorkspaceState, id: string | null) => (id === null ? NO_PROJECT : (workspace.projects.find((p) => p.id === id)?.name ?? 'Project'));
 
+const requestKey = (entry: ListedRequest) => JSON.stringify([entry.projectId, entry.host, entry.pullRequest.number]);
+
 /** One request: number, title, host link, status, and the sessions it is linked to. */
-function RequestRow({ entry, onRefresh }: { entry: ListedRequest; onRefresh: () => void }) {
+function RequestRow({ entry, onRefresh, checked, toggle }: RowSelection & { entry: ListedRequest; onRefresh: () => void }) {
   // The first session still in sight is the one it opens in and merges through. A request whose
   // sessions are all archived (it stays listed for a week) opens on its host instead.
   const first = entry.sessions.find((s) => !s.archived);
@@ -51,13 +55,31 @@ function RequestRow({ entry, onRefresh }: { entry: ListedRequest; onRefresh: () 
   const status = pullRequestStatus(entry.pullRequest);
   return (
     <li className="inbox-row prs-row">
-      <button type="button" className="inbox-open" title={title} onClick={() => onOpen(entry.pullRequest)}>
-        <span className={`inbox-title${entry.minimal ? ' prs-title-missing' : ''}`}>{title}</span>
-        <span className="inbox-meta">
-          <InboxReference service={terms.service}>{number}</InboxReference>
-          {entry.pullRequest.author && <span>{entry.pullRequest.author}</span>}
-        </span>
-      </button>
+      <ListingCheckbox id={requestKey(entry)} label={`${number} ${title}`} checked={checked} toggle={toggle} />
+      <div className="prs-details">
+        <button type="button" className="inbox-open" title={title} onClick={() => onOpen(entry.pullRequest)}>
+          <span className={`inbox-title${entry.minimal ? ' prs-title-missing' : ''}`}>{title}</span>
+        </button>
+        <div className="prs-meta">
+          <button type="button" className="inbox-open inbox-meta prs-reference" onClick={() => onOpen(entry.pullRequest)}>
+            <InboxReference service={terms.service}>{number}</InboxReference>
+            {entry.pullRequest.author && <span>{entry.pullRequest.author}</span>}
+          </button>
+          {entry.sessions.length > 0 && <span className="prs-sessions" aria-label={entry.sessions.length === 1 ? 'Session' : 'Sessions'}>
+            {entry.sessions.map((s) =>
+              s.archived ? (
+                <button key={s.id} type="button" className="prs-session prs-session-archived" title={`“${s.title}” is archived. Restore it from Settings → Archived`} {...opener((newTab) => openView({ kind: 'settings', section: 'archived' }, newTab))}>
+                  {s.title} <span className="prs-session-note">archived</span>
+                </button>
+              ) : (
+                <button key={s.id} type="button" className="prs-session" title={`Open the session “${s.title}”`} {...opener((newTab) => openSession(s.id, newTab))}>
+                  {s.title}
+                </button>
+              ),
+            )}
+          </span>}
+        </div>
+      </div>
       <span className={`prs-status pr-tone-${status.tone}`} title={entry.minimal ? 'The state it was last seen in' : undefined}>
         {parts.status}
       </span>
@@ -69,19 +91,6 @@ function RequestRow({ entry, onRefresh }: { entry: ListedRequest; onRefresh: () 
           ], { returnFocus: event.currentTarget });
         }} />
       )}
-      <span className="prs-sessions" aria-label={entry.sessions.length === 1 ? 'Session' : 'Sessions'}>
-        {entry.sessions.map((s) =>
-          s.archived ? (
-            <button key={s.id} type="button" className="prs-session prs-session-archived" title={`“${s.title}” is archived. Restore it from Settings → Archived`} {...opener((newTab) => openView({ kind: 'settings', section: 'archived' }, newTab))}>
-              {s.title} <span className="prs-session-note">archived</span>
-            </button>
-          ) : (
-            <button key={s.id} type="button" className="prs-session" title={`Open the session “${s.title}”`} {...opener((newTab) => openSession(s.id, newTab))}>
-              {s.title}
-            </button>
-          ),
-        )}
-      </span>
       {merge.confirmation}
     </li>
   );
@@ -115,8 +124,15 @@ function Unasked({ list, workspace }: { list: PullRequestList; workspace: Worksp
 }
 
 function Groups({ groups, workspace, onRefresh }: { groups: ReturnType<typeof groupByProject>; workspace: WorkspaceState; onRefresh: () => void }) {
+  const entries = useMemo(() => groups.flatMap(group => group.requests), [groups]);
+  const visible = useMemo(() => entries.map(requestKey), [entries]);
+  const selection = useListingSelection(visible);
+  const urls = entries.filter(entry => selection.picked.has(requestKey(entry))).map(entry => entry.pullRequest.url).filter(Boolean);
   return (
     <>
+      <ListingControls selection={selection}>
+        <button className="secondary-button small" disabled={!urls.length} onClick={() => void runMenuAction({ type: 'copy', text: urls.join('\n'), what: 'links' })}>Copy links</button>
+      </ListingControls>
       {groups.map((group) => (
         <section key={group.projectId ?? ''} className="page-section">
           <h2>
@@ -124,7 +140,7 @@ function Groups({ groups, workspace, onRefresh }: { groups: ReturnType<typeof gr
           </h2>
           <ul className="inbox-list">
             {group.requests.map((entry) => (
-              <RequestRow key={`${entry.host}:${entry.pullRequest.number}`} entry={entry} onRefresh={onRefresh} />
+              <RequestRow key={requestKey(entry)} checked={selection.picked.has(requestKey(entry))} toggle={selection.toggle} entry={entry} onRefresh={onRefresh} />
             ))}
           </ul>
         </section>

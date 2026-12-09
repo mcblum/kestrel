@@ -12,6 +12,6 @@ export function SelectAll({ selection, disabled, label, onChange }: {
     if (input.current) input.current.indeterminate = state === 'some';
   }, [state]);
   return (
-    <input ref={input} type="checkbox" aria-label={label} disabled={disabled || keys.length === 0} checked={state === 'all'} onChange={(e) => onChange(keys, e.target.checked)} />
+    <input className="listing-check" ref={input} type="checkbox" aria-label={label} disabled={disabled || keys.length === 0} checked={state === 'all'} onChange={(e) => onChange(keys, e.target.checked)} />
   );
 }

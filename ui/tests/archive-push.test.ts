@@ -324,3 +324,26 @@ test('only the automatic retry reuses the completion request ID', async () => {
     g.fetch = previous;
   }
 });
+
+test('archiving a session selection offers one Undo for all successful writes', async () => {
+  push(ws([session('a'), session('b'), session('blocked')]));
+  reset();
+  const previous = g.fetch;
+  try {
+    g.fetch = async (url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      sent.push({ path: new URL(url).pathname, body });
+      if (body.id === 'blocked') return { ok: false, status: 409, json: async () => ({ error: 'Still working' }) };
+      return { ok: true, status: 200, json: async () => ({ changed: [body.id] }) };
+    };
+    await actions.archiveSelectedSessions(['a', 'blocked', 'b']);
+    const undoable = shown.filter(toast => toast.undo);
+    assert.equal(undoable.length, 1);
+    assert.equal(undoable[0]!.message, 'Archived 2 sessions');
+    sent.length = 0;
+    await undoable[0]!.undo!();
+    assert.deepEqual(sent.map(request => request.body), ['a', 'b'].map(id => ({ kind: 'session', id, archived: false, exactRestore: true })));
+  } finally {
+    g.fetch = previous;
+  }
+});

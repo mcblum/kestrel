@@ -1,11 +1,11 @@
-import { SelectAll } from '../components/SelectAll.tsx';
-import { selectionRange, updateSelection } from '../selection.ts';
+import { ListingActionButton } from '../components/ListingActionButton.tsx';
+import { ListingCheckbox, ListingControls, rangeClick, rowClick, useListingSelection } from '../components/ListingSelection.tsx';
 import { accountStorageKey } from '../account-storage.ts';
 import { localOpener, openSession, openView, opener } from '../route.ts';
 import { destinationOf } from '../splitNavigation.ts';
 // Reviews assigned to the user. Active review sessions are grouped above the queue. The toolbar
 // (search, who asked, project, opened, approved) filters both groups, and bulk actions apply to checked, visible requests.
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import { asReviewSort, REVIEW_APPROVAL, REVIEW_APPROVAL_LABEL, type ReviewApproval, filterReviews, isFiltering, REVIEW_SORT_BY, REVIEW_SORT_LABEL, sortDirectionLabel, sortReviews, type ReviewSort, NO_REVIEW_FILTERS, placeChoices, REVIEW_WITHIN, REVIEW_WITHIN_LABEL, splitStarted, whoChoices, type ReviewFilters, type ReviewWithin } from '@kestrel/server/review-filter';
 import { hostTerms } from '@kestrel/server/host-terms';
@@ -41,11 +41,7 @@ const ReviewRow = memo(function ReviewRow({ request, dismissed, onStart, checked
   return (
     <li
       className={`inbox-row review-select-row${checked ? ' checked' : ''}${unread || news ? ' unread' : ''}`}
-      onClick={event => {
-        if (event.target instanceof Element && !event.target.closest('button, input, a, label, [role="button"]')) {
-          toggle(request.key, !checked, event.shiftKey);
-        }
-      }}
+      onClick={event => rowClick(event, request.key, { checked, toggle })}
       // Right-click: the request's own menu, the one its sidebar row has (menu.ts).
       onContextMenu={(event) => {
         if (isTypedText(event.target)) return;
@@ -53,7 +49,7 @@ const ReviewRow = memo(function ReviewRow({ request, dismissed, onStart, checked
         openRowMenu('review', request.key, { x: event.clientX, y: event.clientY, open: destinationOf(event) });
       }}
     >
-      <input type="checkbox" aria-label={`Select ${requestNumberLabel(request)} ${request.title}`} checked={checked} onChange={(event) => toggle(request.key, event.target.checked, event.nativeEvent instanceof MouseEvent && event.nativeEvent.shiftKey)} />
+      <ListingCheckbox id={request.key} label={`${requestNumberLabel(request)} ${request.title}`} checked={checked} toggle={toggle} />
       <span className="inbox-indicator">
         {dot.className !== 'none' ? (
           <span className={`status-dot ${dot.className}`} role="img" aria-label={dot.label} title={dot.label} />
@@ -62,13 +58,7 @@ const ReviewRow = memo(function ReviewRow({ request, dismissed, onStart, checked
         ) : null}
       </span>
       <div className="inbox-open">
-        <button type="button" className="inbox-title review-title-link" onClickCapture={event => {
-        if (event.shiftKey) {
-          event.preventDefault();
-          event.stopPropagation();
-          toggle(request.key, true, true);
-        }
-      }} title={session ? `Open review session for ${request.title}` : request.title} {...opener((newTab) => {
+        <button type="button" className="inbox-title review-title-link" onClickCapture={e => rangeClick(e, request.key, toggle)} title={session ? `Open review session for ${request.title}` : request.title} {...opener((newTab) => {
           // Opening it is reading it, whichever it opens: its review session, or its own page.
           if (unread) void actions.markReviewsSeen([request.key], true);
           if (session) openSession(session.id, newTab);
@@ -172,25 +162,15 @@ export function CodeReviewsPage({ dismissed }: { dismissed: boolean }) {
   const matchCount = started.length + list.length;
   const reviewing = useMemo(() => reviewingOpen ? (allReviewing ? started : started.slice(0, REVIEWING_SHOWN)) : [], [reviewingOpen, allReviewing, started]);
   const visible = useMemo(() => [...reviewing, ...list].map(request => request.key), [reviewing, list]);
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-  const selected = visible.filter(key => picked.has(key));
-  useEffect(() => {
-    const shown = new Set(visible);
-    setPicked(previous => [...previous].every(key => shown.has(key)) ? previous : new Set([...previous].filter(key => shown.has(key))));
-  }, [visible]);
-  const changePicked = useCallback((keys: readonly string[], checked: boolean) => setPicked(previous => updateSelection(previous, keys, checked)), []);
-  const anchor = useRef<string | null>(null);
-  const toggle = useCallback((key: string, checked: boolean, range: boolean) => {
-    changePicked(range ? selectionRange(visible, anchor.current, key) : [key], range || checked);
-    anchor.current = key;
-  }, [visible, changePicked]);
+  const selection = useListingSelection(visible);
+  const { picked, selected, toggle } = selection;
   const startable = dismissed ? [] : list.filter(request => picked.has(request.key) && projects?.some(project => project.id === request.projectId));
   async function startBatch(requests: ReviewRequest[]) {
     if (requests.length === 1) return startRequestedReview({ key: requests[0]!.key }, false);
     setBatchStarting(true);
     try {
       const started = await startSelectedReviews(requests);
-      changePicked(started, false);
+      selection.selectShown(started, false);
     } finally {
       setBatchStarting(false);
     }
@@ -253,28 +233,18 @@ export function CodeReviewsPage({ dismissed }: { dismissed: boolean }) {
         )}
       </div>
       {visible.length > 0 && (
-        <div className="inbox-selection review-queue-selection">
-          <SelectAll label="Select all shown" selection={{ keys: visible, state: !selected.length ? 'none' : selected.length === visible.length ? 'all' : 'some' }} onChange={(keys, checked) => { anchor.current = null; changePicked(keys, checked); }} />
-          <span role="status">{selected.length} selected</span>
-          {dismissed ? (
-            <button type="button" className="primary-button" disabled={!selected.length}
-              onClick={() => void actions.dismissReviews(selected, false)}>Restore</button>
-          ) : (
-            <div className="review-queue-split" role="group" aria-label="Selected review actions">
-              <button type="button" className="primary-button" disabled={!startable.length || batchStarting}
-                onClick={() => void startBatch(startable)}>{startLabel}</button>
-              <button type="button" className="primary-button" aria-label="More actions for selected reviews"
-                aria-haspopup="menu" disabled={!selected.length}
-                onClick={event => openFrom(event.currentTarget, [
-                  { id: 'read', label: 'Mark as read', disabled: !selectedUnread.length },
-                  { id: 'dismiss', label: 'Dismiss' },
-                ], item => {
-                  if (item.id === 'read') void actions.markReviewsSeen(selectedUnread, true, true);
-                  else void actions.dismissReviews(selected, true);
-                })}><ChevronDown aria-hidden /></button>
-            </div>
-          )}
-        </div>
+        <ListingControls selection={selection}>
+          {dismissed ? <ListingActionButton label="Restore" disabled={!selected.length} onClick={() => void actions.dismissReviews(selected, false)} /> :
+            <ListingActionButton label={startLabel} disabled={!startable.length || batchStarting} onClick={() => void startBatch(startable)} menu={{
+              label: 'More actions for selected reviews',
+              disabled: !selected.length,
+              items: [{ id: 'read', label: 'Mark as read', disabled: !selectedUnread.length }, { id: 'dismiss', label: 'Dismiss' }],
+              onPick: item => {
+                if (item.id === 'read') void actions.markReviewsSeen(selectedUnread, true, true);
+                else void actions.dismissReviews(selected, true);
+              },
+            }} />}
+        </ListingControls>
       )}
       {view.problems.length > 0 && (
         <ul className="prs-unasked" aria-label="Hosts that could not be asked">

@@ -1336,9 +1336,16 @@ export const actions = {
     if (!workstream) return;
     const archived = await actions.archiveWorkstream(id, true, false, false);
     if (!archived) return;
+    const batch = await actions.archiveSessionBatch(workstream.sessionIds);
+    toasts.show(`Archived the workstream “${workstream.name}” and ${counted(batch.count, 'session')}`, async () => {
+      await actions.archiveWorkstream(id, false, false, false);
+      await batch.undo();
+    });
+  },
+  archiveSessionBatch: async (ids: readonly string[]) => {
     const changed = new Set<string>();
     const restores = new Map<string, boolean>();
-    for (const id of workstream.sessionIds) {
+    for (const id of ids) {
       if (changed.has(id) || !current().workspace?.sessions.some(s => s.id === id)) continue;
       await actions.sendArchive('session', id, true, receipt => {
         for (const sid of receipt.changed) changed.add(sid);
@@ -1346,10 +1353,13 @@ export const actions = {
         else for (const sid of receipt.changed) restores.set(sid, true);
       });
     }
-    toasts.show(`Archived the workstream “${workstream.name}” and ${counted(changed.size, 'session')}`, async () => {
-      await actions.archiveWorkstream(id, false, false, false);
+    return { count: changed.size, undo: async () => {
       for (const [sid, exact] of restores) await actions.sendArchive('session', sid, false, undefined, exact);
-    });
+    } };
+  },
+  archiveSelectedSessions: async (ids: readonly string[]) => {
+    const batch = await actions.archiveSessionBatch(ids);
+    if (batch.count) toasts.show(`Archived ${counted(batch.count, 'session')}`, batch.undo);
   },
   /** Delete a workstream and its sessions for good, after asking: nothing of it can be brought back. */
   async deleteWorkstreamAndSessions(workstream: { id: string; name: string; sessionIds: readonly string[] }): Promise<void> {

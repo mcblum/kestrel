@@ -8,7 +8,14 @@
 .kestrel .prs-note { color: var(--s-muted); font-size: 12px; margin: 6px 0; }
 .kestrel .prs-unasked { list-style: none; margin: 0 0 10px; padding: 6px 8px; border: 1px solid var(--s-line); border-radius: 6px; color: var(--s-muted); font-size: 11px; line-height: 1.6; }
 
-.kestrel .inbox-row.prs-row { grid-template-columns: minmax(0, 1fr) auto 28px; column-gap: 8px; row-gap: 2px; }
+.kestrel .inbox-row.prs-row { grid-template-columns: 16px minmax(0, 1fr) auto 28px; column-gap: 8px; padding-block: 10px; }
+.kestrel .prs-details { display: grid; gap: 4px; min-width: 0; }
+.kestrel .prs-details > .inbox-open { padding-block: 0; }
+.kestrel .prs-details .inbox-title { font-size: 14px; font-weight: 600; }
+.kestrel .prs-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; padding-inline: var(--inbox-open-padding); }
+.kestrel .prs-meta .prs-reference { flex-direction: row; gap: 0; padding: 0; font-size: 12px; color: var(--s-muted); }
+.kestrel .prs-reference:hover { color: var(--s-ink); }
+.kestrel .prs-sessions::before { content: '·' / ''; align-self: center; color: var(--s-muted); }
 .kestrel .prs-title-missing { color: var(--s-muted); }
 .kestrel .prs-status { display: inline-flex; flex: none; font-size: 11px; }
 .kestrel .prs-status .pr-status-button { padding: 3px 8px; border: 1px solid color-mix(in srgb, currentColor 24%, transparent); border-radius: 5px; text-decoration: none; white-space: nowrap; }
@@ -16,8 +23,8 @@
 .kestrel .prs-row .pr-status-button:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
 .kestrel .prs-row :is(.pr-status-button, .prs-session):focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
 
-.kestrel .prs-sessions { grid-column: 1 / -1; grid-row: 2; display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; padding: 0 4px 2px; }
-.kestrel .prs-session { max-width: 100%; padding: 2px 6px; font: inherit; font-size: 11px; color: var(--s-muted); background: none; border: 1px solid var(--s-line); border-radius: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.kestrel .prs-sessions { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; min-width: 0; max-width: 100%; }
+.kestrel .prs-session { max-width: 100%; padding: 1px 5px; font: inherit; font-size: 11px; color: var(--s-muted); background: none; border: 1px solid var(--s-line); border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .kestrel .prs-session:hover { color: var(--s-ink); background: color-mix(in srgb, var(--s-ink) 6%, transparent); }
 
 /* A session that is archived: named, quieter, and it opens Settings → Archived. */
