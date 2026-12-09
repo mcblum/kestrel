@@ -1,3 +1,4 @@
+import { saveCardMinimized } from '../cardMinimized.ts';
 import { useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { RoundFindings } from '@kestrel/server/round-findings';
@@ -28,11 +29,11 @@ export function ReviewLightbox({ round, reply, sessionId, cardId, close, canDock
       <AsideContext.Provider value={aside && { ...aside, show: (id) => { close(); aside.show(id); } }}>
         {reply && <ReviewReplyCard sessionId={sessionId} cardId={cardId} review={reply} expanded
           exit={() => { putAwayCard(dockKey + '.exited'); close(); }}
-          minimize={() => { bringBackCard(dockKey + '.exited'); putAwayCard(dockKey); close(); }}
-          resize={!canDock ? undefined : () => { bringBackCard(dockKey + '.exited'); bringBackCard(dockKey); close(); }} />}
+          minimize={() => { bringBackCard(dockKey + '.exited'); saveCardMinimized(dockKey, true); close(); }}
+          resize={!canDock ? undefined : () => { bringBackCard(dockKey + '.exited'); saveCardMinimized(dockKey, false); close(); }} />}
         {round && <FinalRound round={round} sessionId={sessionId} cardId={cardId} readOnly={!round.final} expanded onSubmitted={close}
           exit={() => { void cancelRoundFindings(sessionId, cardId).then(done => { if (done) close(); }); }}
-          putAway={() => { putAwayCard(roundMinimizedKey(sessionId, cardId)); close(); }} />}
+          putAway={() => { saveCardMinimized(roundMinimizedKey(sessionId, cardId), true); close(); }} />}
       </AsideContext.Provider>
     </dialog>, document.body,
   );

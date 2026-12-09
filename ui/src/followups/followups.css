@@ -28,7 +28,6 @@
 .kestrel .fu-pin.on { color: var(--fu-accent); background: var(--fu-soft); }
 
 .kestrel .fu-wall { columns: 3 260px; column-gap: 12px; }
-.kestrel .br-tabs { margin: 4px 0 22px; }
 
 .kestrel .br-open-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; }
 .kestrel .br-followup-link { display: grid; place-items: center; width: 32px; height: 26px; border: 0; border-radius: 6px; background: var(--s-side); color: var(--s-ink); cursor: pointer; }
@@ -64,7 +63,6 @@
 .kestrel .fu-edit-footer { display: block; }
 .kestrel .fu-edit-footer > div { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 
-.kestrel .br-tabs .fu-nav-count { margin-inline-start: 5px; color: var(--s-muted); font-variant-numeric: tabular-nums; }
 .kestrel .rail-button .fu-nav-count { position: absolute; inset: auto 0 0 auto; padding: 0 3px; border-radius: 5px; background: var(--s-side); color: var(--s-label); font-size: 10px; line-height: 12px; font-variant-numeric: tabular-nums; }
 
 .kestrel .fu-archive > summary { cursor: pointer; padding-block: 8px; font-size: 13px; color: var(--s-muted); }

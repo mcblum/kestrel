@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { Ellipsis, Plus } from 'lucide-react';
 import { opener } from '../route.ts';
 import { openRowMenu, type RowKind } from '../components/sidebarMenuTarget.ts';
@@ -25,6 +25,19 @@ function HeaderMore({ kind, id, name }: { kind: RowKind; id: string; name: strin
   );
 }
 
+/** Size the label at both weights so selecting a view never moves its neighbours. */
+export function PageHeaderTab({ label, selected, children, ...button }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; selected: boolean }) {
+  return (
+    <button type="button" className={selected ? 'local-tab selected' : 'local-tab'} {...button}>
+      <span className="page-tab-label">
+        <span>{label}</span>
+        <span aria-hidden="true">{label}</span>
+      </span>
+      {children}
+    </button>
+  );
+}
+
 /**
  * Compact header: the title, and at its right the one primary action (New session) and the …
  * menu; then one quiet line. No eyebrow, no hero.
@@ -37,6 +50,7 @@ export function PageHeader({
   menu,
   actions,
   mark,
+  views,
 }: {
   title?: string;
   /** `newTab` is a shift, Cmd or middle click. */
@@ -49,6 +63,8 @@ export function PageHeader({
   actions?: ReactNode;
   /** What sits just before the title: the colour of the project, tag or workstream the page is of. */
   mark?: ReactNode;
+  /** Page-level view choices along the lower edge of the header. */
+  views?: ReactNode;
 }) {
   return (
     <header className="page-head">
@@ -76,6 +92,7 @@ export function PageHeader({
           <span className="page-head-text">{line}</span>
         </div>
       )}
+      {views}
     </header>
   );
 }

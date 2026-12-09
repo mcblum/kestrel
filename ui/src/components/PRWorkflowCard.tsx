@@ -1,3 +1,4 @@
+import { useCardMinimized } from '../cardMinimized.ts';
 import { InteractionCard } from './InteractionCard.tsx';
 import type { ComponentProps } from 'react';
 import { useCallback, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
@@ -6,7 +7,7 @@ import type { SessionView } from '@kestrel/server/model';
 import type { PullRequestLookup } from '@kestrel/server/details';
 import type { Sourced } from '@kestrel/server/sourced';
 import { requestCardHome } from '@kestrel/server/request-cards';
-import { PR_ORDERS, childWorkflows, resumableStep, workflowCardKey, workflowCardShown, workflowFinished, workflowIssue, workflowShown, workflowsListed, workflowStepStates, type PRStepState, type PRWorkflowChoices, type PRWorkflowProgress } from '@kestrel/server/pr-workflow';
+import { PR_ORDERS, childWorkflows, resumableStep, workflowCardKey, workflowCardShown, workflowFinished, workflowIssue, workflowShown, workflowSteps, workflowsListed, workflowStepStates, type PRStepState, type PRWorkflowChoices, type PRWorkflowProgress } from '@kestrel/server/pr-workflow';
 import { activityAt } from '@kestrel/server/session-order';
 import { finishedText } from '@kestrel/server/when';
 import { useMinuteNow } from '../useNow.ts';
@@ -41,25 +42,22 @@ export function setWorkflowSidebar(open = !appStore.get().workflowSidebar, show?
   setApp(appStore.get().workflowPinned ? { workflowSidebar: open, workflowPinned: show.id } : { workflowSidebar: open, workflowChosen: show });
 }
 
-/** The key a session's workflow card is minimized under: the session's, so it holds from review through the request opening. */
-const minimizedKey = (sessionId: string): string => JSON.stringify(['pr-workflow', sessionId]);
-
 /** A new workflow starts for the session: its card is shown whole again, whatever was done to the last one's. */
 export function showWorkflowCard(sessionId: string): void {
-  bringBackCard(minimizedKey(sessionId));
-  bringBackCard(minimizedKey(sessionId) + '.open');
   // Whichever of the session's cards was closed (`workflowCardKey`: one per request).
   const closed = JSON.stringify(['pr-workflow', sessionId, 'closed']).slice(0, -1);
   for (const key of appStore.get().putAway) if (key.startsWith(closed)) bringBackCard(key);
 }
 
 type WorkflowShell = Omit<ComponentProps<typeof InteractionCard>, 'title'> & {
+  minimizeKey: string; initiallyMinimized?: boolean;
   branch?: string | null; base?: string; sessionTitle?: string; open?: (event: MouseEvent) => void;
 };
 
-export function WorkflowCard({ branch, base, sessionTitle, open, children, ...shell }: WorkflowShell) {
+export function WorkflowCard({ minimizeKey, initiallyMinimized, branch, base, sessionTitle, open, children, ...shell }: WorkflowShell) {
+  const [minimized, resize] = useCardMinimized(minimizeKey, initiallyMinimized);
   const line = branch ? (base ? `${branch} → ${base}` : branch) : null;
-  return <InteractionCard {...shell} title="Pull request workflow" className="pr-wf">
+  return <InteractionCard {...shell} minimized={minimized} onMinimize={resize} title="Pull request workflow" className="pr-wf">
     {(line || sessionTitle) && <small className="pr-wf-branch interaction-context">{line}{sessionTitle && <>{line ? ' · ' : ''}{open ? <button type="button" onClick={open}>{sessionTitle}</button> : sessionTitle}</>}</small>}
     {children}
   </InteractionCard>;
@@ -224,7 +222,9 @@ export function PRWorkflowCards({ sessionId }: { sessionId: string }) {
   const showInSidebar = () => setWorkflowSidebar(true, { id: session.id, front: sessionId });
   const preferences = (event: MouseEvent<HTMLButtonElement>) => openView({ kind: 'settings', section: 'workflow' }, wantsNewTab(event));
   const summary = workflowFinished(progress) && <span className="pr-wf-summary interaction-outcome" role="status">Workflow complete</span>;
-  const switcher = <div className="pr-wf-switcher">
+  const reviewStep = workflowSteps(progress.choices, progress.existing).indexOf('review');
+  const showOptions = !progress.awaitingStart && progress.index >= reviewStep;
+  const switcher = (cards.length > 1 || summary || showOptions) && <div className="pr-wf-switcher">
     {cards.length > 1 && <select ref={pickerRef} className="form-control pr-wf-picker" aria-label="Choose a pull request workflow" value={session.id}
       onChange={event => {
         focusPicker.current = true;
@@ -233,23 +233,20 @@ export function PRWorkflowCards({ sessionId }: { sessionId: string }) {
       {cards.map((card, index) => <option key={card.id} value={card.id}>Workflow {index + 1} of {cards.length} · {card.title} · {standing(card.prWorkflow!)}</option>)}
     </select>}
     {summary}
-    <TwoLineMenu label="Options" side="above" triggerClassName="secondary-button" triggerIcon={<>Options <ChevronDown aria-hidden /></>} choices={[
+    {showOptions && <TwoLineMenu label="Options" side="above" triggerClassName="secondary-button" triggerIcon={<>Options <ChevronDown aria-hidden /></>} choices={[
       { key: 'sidebar', name: 'Show in sidebar', run: showInSidebar },
       { key: 'preferences', name: 'Workflow preferences', run: preferences },
-    ]} />
+    ]} />}
   </div>;
   const elsewhere = session.id !== sessionId;
-  const key = minimizedKey(session.id);
+  const key = workflowCardKey(session.id, progress);
   const finished = workflowFinished(progress);
-  const minimized = finished ? !putAway.has(key + '.open') : putAway.has(key);
-  const resize = (small: boolean) => (finished ? (small ? bringBackCard : putAwayCard)(key + '.open') : (small ? putAwayCard : bringBackCard)(key));
   const close = () => finished ? putAwayCard(workflowCardKey(session.id, progress)) : void cancelWorkflow(session.id, progress.id);
-  const draftKey = workflowCardKey(session.id, progress);
   const shell: WorkflowShell = {
     branch: session.branch, base: progress.base ?? baseOf(pullRequests.get(session.id), progress.number),
     sessionTitle: session.title,
     open: elsewhere ? e => openSession(session.id, wantsNewTab(e)) : undefined,
-    minimized, onMinimize: resize, exitLabel: finished ? 'Dismiss finished workflow' : 'Cancel pull request workflow', onExit: close,
+    minimizeKey: key + '.minimized', initiallyMinimized: finished, exitLabel: finished ? 'Dismiss finished workflow' : 'Cancel pull request workflow', onExit: close,
     minimizedStatus: {
       marker: <Mark state={currentState(progress)} />,
       title: cards.length > 1 ? 'Pull request workflows' : 'Pull request workflow',
@@ -257,7 +254,7 @@ export function PRWorkflowCards({ sessionId }: { sessionId: string }) {
     },
   };
   if (progress.awaitingStart) return <ExistingPlan key={key} shell={shell} switcher={switcher} session={session} progress={progress}
-    draft={drafts[draftKey]} change={draft => setDrafts(all => ({ ...all, [draftKey]: draft }))} />;
+    draft={drafts[key]} change={draft => setDrafts(all => ({ ...all, [key]: draft }))} />;
   return <WorkflowCard key={key} {...shell} footer={switcher}>
     <section><WorkflowSteps sessionId={session.id} progress={progress} /></section>
   </WorkflowCard>;
@@ -290,7 +287,7 @@ function standing(workflow: PRWorkflowProgress, now?: number, child = false): st
  */
 export function WorkflowSidebar({ activeId }: { activeId: string | null }) {
   const workspace = useApp(s => s.workspace);
-  const [minimized, setMinimized] = useState(false);
+  const [minimized, setMinimized] = useCardMinimized('kestrel.workflow-sidebar.minimized');
   const pinned = useApp(s => s.workflowPinned);
   const chosen = useApp(s => s.workflowChosen);
   const { byId, having, listed } = useMemo(() => {

@@ -113,7 +113,7 @@ export function WorkstreamBlock({ workstream, present, pinned = false, kept = fa
   // here (or the workstream's page is open), and only marks it as open when it was opened elsewhere.
   const leadOpen = lead !== undefined && activeId === lead.id;
   const state = onPage || (leadOpen && viaReference) ? ' active' : leadOpen ? ' open-elsewhere' : '';
-  // The workstream's own colour, if it has one: its icon and the line down the side of its sessions (colours.ts).
+  // The workstream's own colour, if it has one: its icon and the connectors to its immediate children (colours.ts).
   const tint = useWorkstreamTint(id);
   const openLead = (newTab: boolean) => {
     if (!lead) return openView({ kind: 'workstream', id }, newTab);

@@ -14,7 +14,7 @@ import { requestParts, useMergeConfirmation } from '../components/PullRequestPar
 import { contextMenu } from '../menuState.ts';
 import { openPullRequest } from '../sessionView.ts';
 import { useTabs } from '../tabsStore.ts';
-import { PageHeader } from './PageHeader.tsx';
+import { PageHeader, PageHeaderTab } from './PageHeader.tsx';
 import { requestsRefreshKey, useWorkspaceRequests } from './useWorkspaceRequests.ts';
 
 const NO_ORDER: readonly string[] = [];
@@ -90,11 +90,11 @@ function RequestRow({ entry, onRefresh }: { entry: ListedRequest; onRefresh: () 
 function Chips({ list, filter }: { list: PullRequestList; filter: RequestFilter }) {
   const chips = requestFilterChips(countRequests(list.requests));
   return (
-    <div className="chips inbox-tabs" role="group" aria-label="Pull request view">
+    <div className="local-tabs" role="group" aria-label="Pull request view">
       {chips.map((chip) => (
-        <button key={chip.key} type="button" className={`chip${filter === chip.key ? ' selected' : ''}`} aria-pressed={filter === chip.key} {...localOpener(pullRequestsView(chip.key))}>
-          {chip.label} <span className="chip-count">{chip.count}</span>
-        </button>
+        <PageHeaderTab key={chip.key} label={chip.label} selected={filter === chip.key} aria-pressed={filter === chip.key} {...localOpener(pullRequestsView(chip.key))}>
+          <span className="chip-count">{chip.count}</span>
+        </PageHeaderTab>
       ))}
     </div>
   );
@@ -154,7 +154,6 @@ function RequestsList({ list, filter, workspace, order, onRefresh }: { list: Pul
   return (
     <>
       <div className="inbox-controls">
-        <Chips list={list} filter={filter} />
         {(view.length > 0 || filtering) && (
           <div className="inbox-toolbar" role="group" aria-label="Filter and sort pull requests">
             <InboxSearch label="Search pull requests" value={text} onChange={setText} />
@@ -208,7 +207,8 @@ export function PullRequestsPage({ workspace, filter }: { workspace: WorkspaceSt
   );
   return (
     <div className="page column inbox-page">
-      <PageHeader title="Pull requests" line="Pull and merge requests linked to your sessions" actions={refreshButton} />
+      <PageHeader title="Pull requests" line="Pull and merge requests linked to your sessions" actions={refreshButton}
+        views={value.state === 'ready' && <Chips list={value.value} filter={filter} />} />
       {value.state === 'loading' && <p className="prs-note">Asking the hosts…</p>}
       {value.state === 'unavailable' && <p className="prs-note">Kestrel could not list the requests: {value.reason}</p>}
       {value.state === 'ready' && (

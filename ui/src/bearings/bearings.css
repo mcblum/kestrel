@@ -190,10 +190,6 @@
   container-type: inline-size;
 }
 .br-page .br-content { min-width: 0; padding-bottom: var(--pad); }
-.br-page .page-head-top { flex-wrap: wrap; }
-.br-page .page-head-actions { margin-inline-start: auto; }
-.br-page .page-head-text { font-size: 13px; line-height: 1.5; }
-.kestrel .br-page .page-head h1,
 .br-brief header h2,
 .kestrel .br-page .empty h2 {
   margin: 0;

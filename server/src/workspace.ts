@@ -293,7 +293,7 @@ export class Workspace {
   // ---- writes ---------------------------------------------------------------------
 
   private autopilotWrites: Promise<unknown> = Promise.resolve();
-  private readonly mergedListeners = new Set<(sessionId: string) => void>();
+  private readonly mergedListeners = new Set<(sessionId: string, merged: readonly RequestLink[]) => void>();
   private readonly requestListeners = new Set<(sessionId: string, link: RequestLink) => void>();
 
   /** Told each time a request is first linked to a session (one its agent opened, or one the form did). Returns the undo. */
@@ -303,7 +303,7 @@ export class Workspace {
   }
 
   /** Told each time a session's pull request is first seen merged. Returns the undo. */
-  onMerged(listener: (sessionId: string) => void): () => void {
+  onMerged(listener: (sessionId: string, merged: readonly RequestLink[]) => void): () => void {
     this.mergedListeners.add(listener);
     return () => void this.mergedListeners.delete(listener);
   }
@@ -317,7 +317,7 @@ export class Workspace {
   async recordRequests(sessionId: string, requests: readonly Omit<RequestLink, 'linkedAt'>[]): Promise<RequestLink[]> {
     if (requests.length === 0) return [];
     const linkedAt = this.clock();
-    let merged = false;
+    const merged: RequestLink[] = [];
     const { added, updated } = await this.db.transaction(async (tx) => {
       if (!(await tx.getSession(sessionId))) return { added: [], updated: 0 };
       const added: RequestLink[] = [];
@@ -326,10 +326,10 @@ export class Workspace {
         const link = { ...request, linkedAt };
         if (await tx.insertRequestLink(sessionId, link)) {
           added.push(link);
-          if (request.state === 'merged') merged = true;
+          if (request.state === 'merged') merged.push(link);
         } else if (request.state && (await tx.setRequestState(sessionId, request.host, request.number, request.state))) {
           updated++;
-          if (request.state === 'merged') merged = true;
+          if (request.state === 'merged') merged.push(link);
         }
       }
       return { added, updated };
@@ -337,7 +337,7 @@ export class Workspace {
     if (added.length + updated > 0) this.changed();
     for (const link of added) for (const listener of this.requestListeners) listener(sessionId, link);
     // A request seen merged for the first time: whoever cleans up after a merge is told (cleanup/on-merge.ts).
-    if (merged) for (const listener of this.mergedListeners) listener(sessionId);
+    if (merged.length) for (const listener of this.mergedListeners) listener(sessionId, merged);
     return added;
   }
 

@@ -1334,6 +1334,27 @@ describe('a pull request the agent opened itself', () => {
       expect(end()).toBeNull();
     });
 
+    it('retires verification when its request merges without publishing an open findings card', async () => {
+      const { codex, runtime, workspace, session, card } = await withAutopilot();
+      let release!: () => void;
+      const reading = new Promise<void>(resolve => { release = resolve; });
+      codex.script = () => reading;
+      try {
+        await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'merge']);
+        await until(() => codex.turns.length > 0, 'the reviewer to start');
+        const active = runtime.recordOf(session.id)!.review!;
+        active.verification = { request: 12, head: 'updated-commit', ids: [] };
+        const show = vi.spyOn(runtime, 'showCard');
+        await workspace.recordRequests(session.id, [{ ...link, number: 13, state: 'merged' }]);
+        expect((await runtime.snapshot(session.id))?.activeReview?.verifyingHead).toBe('updated-commit');
+        await workspace.recordRequests(session.id, [{ ...link, number: 12, state: 'merged' }]);
+        await until(() => runtime.overlay(session.id)!.messages.some(m => m.reviewEnd?.problem === 'The pull request was merged.'), 'the merge receipt');
+        expect((await runtime.snapshot(session.id))?.activeReview).toBeNull();
+        expect(show.mock.calls.flatMap(([, card]) => card.reviewEnd ? [card.reviewEnd.state] : [])).toEqual(['closed']);
+        expect((await workspace.autopilot(session.id))?.stopped?.why).not.toBe('The user stopped the review.');
+      } finally { release(); }
+    });
+
     it('stops a running review from its author’s card and leaves automatic merge off', async () => {
       const { codex, runtime, workspace, session, card, store } = await withAutopilot();
       let release!: () => void;

@@ -1,3 +1,4 @@
+import { useCardMinimized } from '../cardMinimized.ts';
 import { accountStorageKey } from '../account-storage.ts';
 // A finished review of somebody else's pull request, handed over by the agent with `post_review`
 // (server: shared/review-reply.ts, review-requests/reply.ts). Until it is posted the verdict and
@@ -16,7 +17,7 @@ import type { ChatMessage } from '@kestrel/server/model';
 import { useReviewLightbox } from '../reviewLightbox.ts';
 import { TwoLineMenu } from './controls/TwoLineMenu.tsx';
 import { FindingFooter, FindingPager } from './FindingPager.tsx';
-import { act, call, useApp, putAwayCard, bringBackCard } from '../store.ts';
+import { act, call, useApp, putAwayCard } from '../store.ts';
 import { DialogShell } from './DialogShell.tsx';
 import { InteractionCard } from './InteractionCard.tsx';
 import { Markdown } from './Markdown.tsx';
@@ -86,14 +87,14 @@ export function ReviewReplyDock({ messages, sessionId }: { messages?: readonly C
   const latest = messages?.findLast(m => m.review);
   const cardId = latest?.id;
   const key = JSON.stringify(['review-reply', sessionId, cardId]);
-  const minimized = useApp(s => s.putAway.has(key));
+  const [minimized, setMinimized] = useCardMinimized(key);
   const exited = useApp(s => s.putAway.has(key + '.exited'));
   const viewer = useReviewLightbox();
   if (offer && latest?.id === offer.cardId && latest.review?.posted?.verdict === 'request_changes') {
     return <ReviewAutopilotOffer key={offer.cardId} sessionId={sessionId} cardId={offer.cardId} />;
   }
   if (exited || !cardId || !latest?.review || latest.review.posted || viewer?.active === cardId) return null;
-  return <ReviewReplyCard key={cardId} review={latest.review} cardId={cardId} sessionId={sessionId} minimized={minimized} restore={() => bringBackCard(key)} minimize={() => putAwayCard(key)} exit={() => putAwayCard(key + '.exited')} resize={viewer ? () => viewer.open(cardId) : undefined} />;
+  return <ReviewReplyCard key={cardId} review={latest.review} cardId={cardId} sessionId={sessionId} minimized={minimized} restore={() => setMinimized(false)} minimize={() => setMinimized(true)} exit={() => putAwayCard(key + '.exited')} resize={viewer ? () => viewer.open(cardId) : undefined} />;
 }
 
 function ReviewAutopilotOffer({ sessionId, cardId }: { sessionId: string; cardId: string }) {

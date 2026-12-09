@@ -33,5 +33,5 @@ test('real data and examples use the same page frame without repeating the tab t
   for (const file of ['pages/BearingsPage.tsx', 'bearings/SamplePage.tsx']) {
     assert.match(source(file), /<BearingsFrame/);
   }
-  assert.match(source('bearings/BearingsFrame.tsx'), /<PageHeader title=\{title\} actions=\{actions\} line=\{line\} \/>/);
+  assert.match(source('bearings/BearingsFrame.tsx'), /<PageHeader title=\{title\} actions=\{actions\} line=\{line\} views=\{views\} \/>/);
 });

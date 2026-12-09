@@ -1,36 +1,23 @@
 import { InteractionCard } from './InteractionCard.tsx';
-import { accountStorageKey } from '../account-storage.ts';
+import { useCardMinimized } from '../cardMinimized.ts';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { Eye } from 'lucide-react';
 import type { ChatMessage, LivePatch } from '@kestrel/server/model';
 import { openFindings, reviewEndLine, reviewEndMark, shownReviewEnd, type ReviewEnd, type RoundFindings } from '@kestrel/server/round-findings';
 import { optionalReviewMark, reviewEndActions, roundMinimizedKey } from '../reviewLinks.ts';
 import { useReviewLightbox } from '../reviewLightbox.ts';
-import { act, actions, bringBackCard, call, putAwayCard, useApp } from '../store.ts';
+import { act, actions, call, putAwayCard, useApp } from '../store.ts';
 import { FinalRound, OpenReviewButton } from './RoundFindingsCard.tsx';
 
 function Dock({ sessionId, cardId, round, problem, storageKey, optional, exit }: {
   sessionId: string; cardId?: string; round?: RoundFindings; problem?: string; storageKey: string; optional: boolean; exit: () => void;
 }) {
   const viewer = useReviewLightbox();
-  const externalKey = cardId && roundMinimizedKey(sessionId, cardId);
-  const externalMinimized = useApp(state => !!externalKey && state.putAway.has(externalKey));
-  const [minimized, setMinimized] = useState(() => {
-    if (optional) return true;
-    try { return localStorage.getItem(storageKey) === '1'; } catch { return false; }
-  });
-  const resize = (small: boolean) => {
-    setMinimized(small);
-    if (!small && externalKey) bringBackCard(externalKey);
-    if (optional) return;
-    try {
-      if (small) localStorage.setItem(storageKey, '1');
-      else localStorage.removeItem(storageKey);
-    } catch { /* The control still works in this window. */ }
-  };
+  // Older versions saved the dock's choice under its review-end message.
+  const [previous] = useCardMinimized(storageKey, optional);
+  const [small, resize] = useCardMinimized(cardId ? roundMinimizedKey(sessionId, cardId) : storageKey, previous);
   const count = round?.findings.filter((f) => !f.dismissed).length ?? 0;
   const title = count ? `${count} review ${count === 1 ? 'finding' : 'findings'}` : 'Review findings';
-  const small = minimized || externalMinimized;
   if (!round || !cardId) {
     return <InteractionCard title={title} exitLabel="Exit findings" onExit={exit} acknowledge minimizeLabel="Minimize findings"
       restoreLabel="Restore findings" minimized={small} onMinimize={resize}>
@@ -42,6 +29,7 @@ function Dock({ sessionId, cardId, round, problem, storageKey, optional, exit }:
 }
 
 function RunningReview({ sessionId, review }: { sessionId: string; review: NonNullable<LivePatch['activeReview']> }) {
+  const [minimized, setMinimized] = useCardMinimized(JSON.stringify(['running-review', sessionId, review.reviewerId]));
   const answering = review.phase === 'answering';
   const speaker = answering ? sessionId : review.reviewerId;
   useEffect(() => actions.watch(speaker), [speaker]);
@@ -57,8 +45,9 @@ function RunningReview({ sessionId, review }: { sessionId: string; review: NonNu
     } finally { setStopping(false); }
   };
   const context = `Round ${review.round} of ${review.rounds}`;
-  const phase = answering ? 'Author responding' : 'Reviewing';
+  const phase = answering ? 'Author responding' : review.verifyingHead ? `Verifying commit ${review.verifyingHead.slice(0, 8)}` : 'Reviewing';
   return <InteractionCard title={stopping ? 'Stopping review…' : 'Review in progress'} exitLabel="Stop review"
+    minimized={minimized} onMinimize={setMinimized}
     busy={stopping} onExit={stop} minimizeLabel="Minimize review" restoreLabel="Restore review"
     minimizedStatus={{
       marker: <span className="working-pulse" />,
@@ -89,7 +78,7 @@ export const ReviewEndDock = memo(function ReviewEndDock({ sessionId, messages }
   if (!shown && (!cardId || putAway.has(optionalReviewMark(sessionId, cardId)) || !round?.final ||
     !round.findings.some((f) => !f.dismissed && !f.fixAsked))) return null;
   const mark = shown ? reviewEndMark(shown.id, shown.end) : cardId;
-  const storageKey = accountStorageKey('kestrel.minimized-review.' + JSON.stringify([sessionId, mark]));
+  const storageKey = 'kestrel.minimized-review.' + JSON.stringify([sessionId, mark]);
   const exit = () => {
     if (shown) void reviewEndActions.cancel(sessionId, shown.id, shown.end);
     else if (cardId) putAwayCard(optionalReviewMark(sessionId, cardId));

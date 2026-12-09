@@ -14,13 +14,6 @@
   --palette-pink: light-dark(#9c4f78, #dba5c2);
 }
 
-/* Colour has one job (Matt, 2026-11-22): it says which project or tag a block of rows is, at a glance,
-   and never sits on a title. A project's colour (`--tint` on its block) is its icon and the guide line
-   down the side of its block; a tag's is its icon, its guide line under TAGS and its chip. Nothing is
-   drawn at the far left of a row in colour: a row listed away from its project names the project on its
-   second line instead. A workstream has a colour of its own, drawn the same way: its icon and a line
-   down the side of its sessions. Code reviews have none (Matt, 2026-11-22). */
-
 /* Icons and chips. */
 .kestrel .studio-sidebar .tag-link.tinted > svg,
 .kestrel .studio-sidebar .workstream-block.tinted .workstream-link > svg,
@@ -29,14 +22,12 @@
 .kestrel .session-head .bar-project.tinted { color: var(--tint); }
 .kestrel .tag-chip.tinted { color: var(--tint); background: color-mix(in srgb, var(--tint) 14%, transparent); }
 
-/* A workstream's line (sidebar-rhythm.css) in its colour, as a project's. */
-.kestrel .studio-sidebar .workstream-block.tinted > .tree-children::before {
-  border-left: 2px solid color-mix(in srgb, var(--tint) 55%, transparent); margin-left: -.5px;
-}
+/* Only the branches from the workstream itself take its tint. Deeper session branches stay neutral. */
+.kestrel .studio-sidebar .workstream-block.tinted > .tree-children > li::before,
+.kestrel .studio-sidebar .workstream-block.tinted > .tree-children > li::after { --elbow-line: var(--tint); }
 
-/* A project's or tag's guide line (sidebar-rhythm.css) in its colour, a little wider so it carries. */
-.kestrel .studio-sidebar :is(.project-block, .tag-block).tinted { --guide: var(--tint); }
-.kestrel .studio-sidebar :is(.project-block, .tag-block:not(.workstream-block)).tinted > :is(.tree, .folder-block)::before {
+.kestrel .studio-sidebar .tag-block:not(.workstream-block).tinted { --guide: var(--tint); }
+.kestrel .studio-sidebar .tag-block:not(.workstream-block).tinted > .tree::before {
   border-left: 2px solid color-mix(in srgb, var(--guide) 55%, transparent);
   margin-left: -.5px;
 }

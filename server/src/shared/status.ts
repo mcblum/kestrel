@@ -199,10 +199,10 @@ const word = (n: number) => WORDS[n] ?? String(n);
  * The line under the Overview heading: what to do next, in the vocabulary above. `unread` counts
  * finished sessions the user has not looked at since (overview.ts); they come right after input.
  */
-export function overviewLine(counts: Pick<FilterCounts, 'needs-you' | 'working' | 'review'> & { unread?: number }): string {
-  const n = counts['needs-you'];
+export function overviewLine(counts: Pick<FilterCounts, 'needs-you' | 'working' | 'review'> & { unread?: number }): string | null {
+  // The attention section already identifies the sessions waiting for input.
+  if (counts['needs-you'] > 0) return null;
   const unread = counts.unread ?? 0;
-  if (n > 0) return `${word(n)} ${n === 1 ? 'session needs' : 'sessions need'} your input.`;
   if (unread > 0) return `Nothing needs your input. ${word(unread)} ${unread === 1 ? 'session has' : 'sessions have'} results you have not read.`;
   if (counts.working > 0) return `${word(counts.working)} ${counts.working === 1 ? 'session is' : 'sessions are'} working. Nothing needs your input.`;
   if (counts.review > 0) return `${word(counts.review)} ${counts.review === 1 ? 'session is' : 'sessions are'} ready to review.`;

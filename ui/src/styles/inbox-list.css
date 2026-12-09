@@ -21,6 +21,7 @@
   background: color-mix(in srgb, var(--palette-purple) 12%, var(--s-bg));
   box-shadow: inset 0 -2px var(--palette-purple);
 }
+.kestrel .inbox-controls:empty { display: none; }
 .kestrel .inbox-view-note { margin: 0; color: var(--s-muted); font-size: 12px; }
 .kestrel .inbox-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .kestrel .inbox-toolbar .inbox-search {
@@ -102,27 +103,7 @@
 .kestrel .inbox-reference { position: relative; }
 
 .kestrel .review-inbox-page { --inbox-row-start: 12px; --inbox-indicator-width: 16px; gap: 18px; }
-.kestrel .review-inbox-page .page-head h1 { font-size: 26px; line-height: 1.2; font-weight: 700; }
 .kestrel .review-inbox-page .inbox-controls { gap: 16px; }
-.kestrel .review-inbox-page .inbox-tabs { gap: 32px; padding: 0; }
-.kestrel .review-inbox-page .inbox-tabs .chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: -1px;
-  padding: 8px 0 10px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-}
-.kestrel .review-inbox-page .inbox-tabs .chip.selected {
-  border-color: var(--s-ink);
-  color: var(--s-ink);
-  font-weight: 600;
-}
-.kestrel .review-inbox-page .chip-count { color: inherit; }
 .kestrel .review-inbox-page .inbox-search > svg { display: none; }
 .kestrel .review-queue-sort { min-width: min(150px, 100%); justify-content: space-between; }
 .kestrel .review-queue-selection {

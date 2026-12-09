@@ -701,7 +701,7 @@ export const isSelectableAgent = (value: unknown): value is Agent => SELECTABLE_
 
 /** What the live channel sends for a session. Messages replace those with the same id. */
 export interface LivePatch {
-  activeReview?: { phase?: 'reviewing' | 'answering'; reviewerId: string; round: number; rounds: number } | null;
+  activeReview?: { phase?: 'reviewing' | 'answering'; verifyingHead?: string; reviewerId: string; round: number; rounds: number } | null;
   messages?: ChatMessage[];
   /** A handoff or review session takes over. Tabs showing this session switch to the replacement. */
   replacedBy?: string;

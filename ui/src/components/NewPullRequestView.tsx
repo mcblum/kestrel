@@ -121,7 +121,7 @@ export function NewPullRequestView({ sessionId, doc, terms, branch, uncommitted,
             </div>
           </div>
         </fieldset>
-        {!saved && <WorkflowCard branch={branch} base={form.base} exitLabel="Cancel pull request creation" busy={locked}
+        {!saved && <WorkflowCard minimizeKey={JSON.stringify(['new-pr', sessionId, doc.id])} branch={branch} base={form.base} exitLabel="Cancel pull request creation" busy={locked}
           onExit={() => closeSessionDocument(sessionId, doc.id)}
           footer={<fieldset disabled={locked} className="pr-wf-footer-row">
             <label><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> Use these choices next time and skip asking</label>

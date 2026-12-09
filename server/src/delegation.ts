@@ -1766,9 +1766,13 @@ export class Delegation {
       await this.rt.autopilot?.turnOff(sessionId, 'the request changed after review and the review round limit was reached');
       return false;
     }
+    // A host refresh can report a manual merge while we check the new head.
+    const links = await this.ws.requestLinks(sessionId);
+    if (rec.review !== review || links.some(link => link.number === number && link.state === 'merged')) return false;
     const next = { ...review, status: 'reviewing' as const, round: review.round + 1, verification: { ...verification, head } };
     rec.review = next;
     await this.rt.saveRecordNow(sessionId);
+    if (rec.review !== next) return false;
     await this.pass(sessionId, () => this.rt.reply(review.reviewerId, nextRoundText(next, `The request now points to ${head}. Verify the fix on this commit before it merges.`), {}, { fromAgent: true }))
       .catch(() => this.endReview(sessionId, 'findings', 'The reviewer could not verify the updated request.', false));
     return false;
@@ -1949,7 +1953,7 @@ export class Delegation {
   }
 
   /** The red stoplight ends this review and keeps an automatic merge from proceeding on a cancelled review. */
-  async stopReview(authorId: string, reviewerId: unknown, stopAutopilot = true): Promise<void> {
+  async stopReview(authorId: string, reviewerId: unknown, stopAutopilot = true, reason = 'The user stopped the review.'): Promise<void> {
     const rec = this.rt.recordOf(authorId);
     const review = rec?.review;
     if (!review || review.reviewerId !== reviewerId || review.status === 'done') throw new Refused('This review has ended.');
@@ -1958,10 +1962,8 @@ export class Delegation {
     const current = rec.review;
     if (!current || current.reviewerId !== reviewerId) throw new Refused('This review has ended.');
     if (current.status === 'done') return;
-    const reason = 'The user stopped the review.';
     const participant = current.status === 'reviewing' ? current.reviewerId : authorId;
     const queued = current.status === 'answering' && (this.answerQueued.has(authorId) || rec.queue.items.some(item => item.reviewRun === reviewerId));
-    const endId = endIdOf(current);
     // End the rounds before interrupting their participant, so its stopped event cannot start another round.
     const queuedId = this.queuedRoundMessage.get(authorId);
     const pendingMessages = rec.queue.items.filter(item => item.reviewRun === reviewerId || item.id === queuedId || this.queuedFixes.get(authorId)?.has(item.id));
@@ -1976,9 +1978,6 @@ export class Delegation {
         if (!(error instanceof Refused) || this.rt.isRunning(participant)) throw error;
       }),
     ]);
-    if (rec.review?.reviewerId === reviewerId && rec.messages.some(m => m.id === endId && m.reviewEnd?.state === 'open')) {
-      await this.rt.reviewEnds.act(authorId, endId, 'close');
-    }
   }
 
   /** Where the review of a session's work stands; null when there has been none. */
@@ -2183,13 +2182,23 @@ export class Delegation {
     // anything slow (the comment on the request): a restart from here on still holds Autopilot and still owes the card.
     const askAboutAdvisories = rec.review.askBeforeFixing || rec.review.mergeAfterReview || rec.review.verification;
     const needsDecision = verdict === 'findings' || (askAboutAdvisories && this.lastRound(authorId)?.findings.some((f) => !f.dismissed && !f.fixAsked));
-    rec.review = { ...rec.review, status: 'done', verdict, ...(needsDecision ? { pending: true as const } : {}) };
+    rec.review = { ...rec.review, status: 'done', verdict, pending: needsDecision && !cancelled ? true : undefined };
     this.answerQueued.delete(authorId);
     this.queuedRoundMessage.delete(authorId);
+    if (cancelled) {
+      // Publish the closed receipt before clearing activeReview on the wire. No findings decision
+      // or user-attention state is created for an interrupted round.
+      const { reviewer, reviewerId, round, lastCard } = rec.review;
+      this.rt.showCard(authorId, { type: 'card', id: endIdOf(rec.review), reviewEnd: {
+        reviewer, reviewerId, rounds: round, card: lastCard, at: this.lastAgentMessage(reviewerId),
+        state: 'closed', problem,
+      } });
+      await this.rt.saveRecordNow(authorId);
+      if (cancelled.stopAutopilot) await this.rt.autopilot?.turnOff(authorId, problem);
+      return this.reviewOver(authorId);
+    }
     await this.rt.saveRecordNow(authorId);
-    if (cancelled?.stopAutopilot) {
-      await this.rt.autopilot?.turnOff(authorId, problem);
-    } else if (!cancelled && problem && rec.review.verification) {
+    if (problem && rec.review.verification) {
       const pilot = await this.ws.autopilot(authorId);
       if (isWanted(pilot) && rec.review.verification.runId === pilot.runId) await this.rt.autopilot?.turnOff(authorId, problem);
     }

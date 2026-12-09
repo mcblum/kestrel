@@ -1,3 +1,4 @@
+import { PageHeaderTab } from './PageHeader.tsx';
 import { askDialog } from '../components/askDialog.ts';
 import { bindingFor, formatBinding } from '@kestrel/server/shortcuts';
 import { isMac, useShortcuts } from '../shortcuts.ts';
@@ -45,8 +46,8 @@ function BearingsTabs({ panelId, tab, go }: { panelId: string; tab: BearingsTab;
     list.current?.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
   };
   return <div className="local-tabs br-tabs" role="tablist" aria-label="Bearings" ref={list} onKeyDown={onKeyDown}>
-    {TABS.map((t) => <button key={t} type="button" role="tab" data-tab={t} id={`${panelId}-${t}`} aria-selected={t === tab} aria-controls={panelId}
-      tabIndex={t === tab ? 0 : -1} className={`local-tab${t === tab ? ' selected' : ''}`} onClick={() => go(t)}>{TAB_LABEL[t]}{t === 'followups' && <FollowupCount />}</button>)}
+    {TABS.map((t) => <PageHeaderTab key={t} label={TAB_LABEL[t]} selected={t === tab} role="tab" data-tab={t} id={`${panelId}-${t}`} aria-selected={t === tab} aria-controls={panelId}
+      tabIndex={t === tab ? 0 : -1} onClick={() => go(t)}>{t === 'followups' && <FollowupCount />}</PageHeaderTab>)}
   </div>;
 }
 
@@ -100,8 +101,8 @@ function LivePage() {
         {view?.status.on && <BearingsMenu hasMoments={state === 'moments'} reading={view.status.reading}
         recap={brief ? { count: brief.stories.length, limit, setLimit, start: brief.date.getTime(), end: brief.end } : undefined} />}</>}
       line={line}
+      views={<BearingsTabs panelId={panelId} tab={tab} go={setTab} />}
     >
-      <BearingsTabs panelId={panelId} tab={tab} go={setTab} />
       <div role="tabpanel" id={panelId} aria-labelledby={`${panelId}-${tab}`}>
         {tab === 'followups' ? <FollowupsWall focus={focus} onFocused={focused} /> : moments}
       </div>

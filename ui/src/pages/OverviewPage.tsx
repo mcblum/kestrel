@@ -19,7 +19,7 @@ import { runMenuAction } from '../commands.ts';
 import { item } from '@kestrel/server/menu';
 import { AttentionRow } from './AttentionRow.tsx';
 import { ActivityGarden } from './ActivityGarden.tsx';
-import { PageHeader } from './PageHeader.tsx';
+import { PageHeader, PageHeaderTab } from './PageHeader.tsx';
 import { ProjectTiles } from './ProjectTiles.tsx';
 import { ProjectsOnboarding } from './ProjectsOnboarding.tsx';
 import { ImportOnboarding } from './ImportOnboarding.tsx';
@@ -75,11 +75,11 @@ function WorktreeCleanupNotice() {
 
 export function OverviewPage({ workspace }: { workspace: WorkspaceState }) {
   const [visual, setVisual] = useState(() => new URLSearchParams(location.search).get('view') === 'visualizer' || sessionStorage.getItem('overview-mode') === 'visualizer');
-  const switcher = <div className="overview-switch" role="group" aria-label="Overview layout">
-    {['Dashboard', 'Visualizer'].map((label, i) => <button type="button" key={label} aria-pressed={visual === Boolean(i)} onClick={() => {
+  const switcher = <div className="local-tabs" role="group" aria-label="Overview layout">
+    {['Dashboard', 'Visualizer'].map((label, i) => <PageHeaderTab key={label} label={label} selected={visual === Boolean(i)} aria-pressed={visual === Boolean(i)} onClick={() => {
       setVisual(Boolean(i));
       sessionStorage.setItem('overview-mode', label.toLowerCase());
-    }}>{label}</button>)}
+    }} />)}
   </div>;
   const seen = useApp((s) => s.seen);
   const pullRequests = useApp((s) => s.pullRequests);
@@ -119,7 +119,6 @@ export function OverviewPage({ workspace }: { workspace: WorkspaceState }) {
       <>
         <div className="overview-scroll">
           <div className="page column inbox-page overview-content">
-            <PageHeader line={overviewLine(counts)} onNewSession={newSession} />
             {rows['needs-you'].length > 0 && (
               <Section title={FILTER_LABEL['needs-you']} count={counts['needs-you']}>
                 <div className="queue">
@@ -153,7 +152,10 @@ export function OverviewPage({ workspace }: { workspace: WorkspaceState }) {
   return (
     <div className="overview-page">
       <div className="overview-header">
-        <div className="column"><PageHeader title="Overview" actions={switcher} /></div>
+        <div className="column">
+          <PageHeader title="Overview" onNewSession={newSession}
+            line={empty !== 'first-session' && overviewLine(counts)} views={switcher} />
+        </div>
       </div>
       <div className="overview-body">{content}</div>
     </div>

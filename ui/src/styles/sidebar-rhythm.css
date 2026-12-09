@@ -87,20 +87,15 @@
 .kestrel .studio-sidebar .project-block .folder-block .tree-children > li { --elbow-x: calc(var(--folder-label-x) + (var(--depth, 1) - 1) * var(--side-indent) + 4px); }
 .kestrel .studio-sidebar .tree-children > li { --elbow-width: calc(var(--side-indent) - 9px); --elbow-mid: calc(var(--side-row) / 2); }
 
-/* A project and a tag are drawn alike (Matt, 2026-11-22): the name in semibold, a quiet guide line
-   down from the row's icon beside everything listed under it, and the titles under it starting
-   where the name starts. A workstream is a tag-block too, but keeps its own look (organize.css). */
-.kestrel .studio-sidebar :is(.project-block, .tag-block:not(.workstream-block)) > :is(.tree, .folder-block) { position: relative; }
-.kestrel .studio-sidebar :is(.project-block, .tag-block:not(.workstream-block)) > :is(.tree, .folder-block)::before {
+/* A tag keeps its guide under the icon and marks the active session on that guide. */
+.kestrel .studio-sidebar .tag-block:not(.workstream-block) > .tree { position: relative; }
+.kestrel .studio-sidebar .tag-block:not(.workstream-block) > .tree::before {
   content: ''; position: absolute; top: 0; bottom: 0;
   left: calc(var(--edge) + var(--slot) / 2);
   border-left: 1px solid color-mix(in srgb, var(--s-muted) 22%, transparent);
   pointer-events: none;
 }
-/* A session listed here that is open from its other row (its workstream, a pin, a tag or its
-   project) marks it on this guide, not with a bar at the far left: the guide's stretch beside the
-   row turns active (Matt, 2026-11-22), so the far-left edge stays free. Overrides the bar in organize.css. */
-.kestrel .studio-sidebar :is(.project-block, .tag-block:not(.workstream-block)) .tree-row:is(.open-elsewhere, .selected):not(.drop-before)::before {
+.kestrel .studio-sidebar .tag-block:not(.workstream-block) .tree-row:is(.open-elsewhere, .selected):not(.drop-before)::before {
   content: ''; position: absolute;
   left: calc(var(--edge) + var(--slot) / 2 - 1px - var(--line-gap)); top: 1px; bottom: 1px; height: auto; transform: none;
   width: 3px; border-radius: 1.5px; background: var(--guide, var(--s-muted)); opacity: 1;
@@ -141,39 +136,17 @@
 }
 .kestrel .studio-sidebar .tree .fold-more > button:hover { background: var(--s-soft); color: var(--s-label); }
 
-/* The guide line runs unbroken past a selected or hovered row (Matt, 2026-11-22): inside a project or
-   tag, a row's background starts just right of the line, and the selected row thickens the line's
-   stretch beside it, as one open from its other row does. The title stays where it was. */
-.kestrel .studio-sidebar :is(.project-block, .tag-block:not(.workstream-block)) { --line-gap: calc(var(--edge) + var(--slot) / 2 + 6px); }
-.kestrel .studio-sidebar :is(.project-block, .tag-block:not(.workstream-block)) :is(.tree, .folder-block) :is(.tree-row, .folder-row) {
-  margin-left: var(--line-gap); width: calc(100% - var(--line-gap));
-}
-.kestrel .studio-sidebar :is(.project-block, .tag-block:not(.workstream-block)) .tree-row { padding-left: calc(var(--side-label-x) - var(--line-gap) + var(--depth, 0) * var(--side-indent)); }
-.kestrel .studio-sidebar .project-block .folder-block > .folder-row { padding-left: calc(var(--side-label-x) - var(--line-gap)); }
-.kestrel .studio-sidebar .project-block .folder-block .tree-row { padding-left: calc(var(--folder-label-x) - var(--line-gap) + var(--depth, 0) * var(--side-indent)); }
-.kestrel .studio-sidebar :is(.project-block, .tag-block:not(.workstream-block)) .tree .fold-more > button { margin-left: var(--line-gap); width: calc(100% - var(--line-gap)); padding-left: calc(var(--side-label-x) - var(--line-gap)); }
-
-/* A workstream's sessions sit on a guide line too, under its icon (Matt, 2026-11-22), drawn and
-   selected the same way as a project's; their elbows still say who started whom. */
-.kestrel .studio-sidebar .workstream-block { --line-gap: calc(var(--edge) + var(--slot) / 2 + 6px); }
-.kestrel .studio-sidebar .workstream-block > .tree-children { position: relative; }
-.kestrel .studio-sidebar .workstream-block > .tree-children::before {
-  content: ''; position: absolute; top: 0; bottom: 0; left: calc(var(--edge) + var(--slot) / 2);
-  border-left: 1px solid color-mix(in srgb, var(--s-muted) 22%, transparent); pointer-events: none;
-}
-.kestrel .studio-sidebar .workstream-block > .tree-children .tree-row {
+/* Tag row backgrounds start just inside their guide. */
+.kestrel .studio-sidebar .tag-block:not(.workstream-block) { --line-gap: calc(var(--edge) + var(--slot) / 2 + 6px); }
+.kestrel .studio-sidebar .tag-block:not(.workstream-block) .tree-row {
   margin-left: var(--line-gap); width: calc(100% - var(--line-gap));
   padding-left: calc(var(--side-label-x) - var(--line-gap) + var(--depth, 0) * var(--side-indent));
 }
-.kestrel .studio-sidebar .workstream-block > .tree-children .tree-row:is(.open-elsewhere, .selected):not(.drop-before)::before {
-  content: ''; position: absolute; left: calc(var(--edge) + var(--slot) / 2 - 1px - var(--line-gap)); top: 1px; bottom: 1px; height: auto; transform: none;
-  width: 3px; border-radius: 1.5px; background: var(--guide, var(--s-muted)); opacity: 1;
-}
 
-/* Selecting a row changes its colour and background, never its weight (Matt, 2026-11-22): a heavier
-   title is wider, so the row's text moved. Each row keeps the weight it has at rest. */
+/* Only the selected workstream session emphasizes its title; its context line stays quiet. */
 .kestrel .studio-sidebar .tree-row.selected .tree-title,
 .kestrel .studio-sidebar .side-link.active { font-weight: inherit; }
+.kestrel .studio-sidebar .workstream-block .tree-row.selected .tree-main { font-weight: 600; }
 .kestrel .studio-sidebar :is(.project-block, .tag-block:not(.workstream-block)) > .fold-row > .side-link.active .fold-label { font-weight: 600; color: var(--s-ink); }
 /* Followups and PR workflows (SideColumnLinks.tsx): pressed while their column is open. */
 .kestrel .side-column-button { position: relative; }

@@ -20,7 +20,7 @@ import { InboxProjectFilter, InboxReference, InboxSearch, InboxStartButton } fro
 import { TicketStatus } from '../components/TicketStatus.tsx';
 import { TicketActionsMenu } from '../components/TicketActionsMenu.tsx';
 import { openRowMenu } from '../components/sidebarMenuTarget.ts';
-import { PageHeader } from './PageHeader.tsx';
+import { PageHeader, PageHeaderTab } from './PageHeader.tsx';
 import { isTypedText } from '../typed-text.ts';
 
 /** The lead session working on a ticket, if one is. */
@@ -230,9 +230,9 @@ function TicketsList({ which }: { which: TicketList }) {
   }, [list, view.unread, which]);
   const [refreshing, setRefreshing] = useState(false);
   const chip = (label: string, count: number, on: boolean, filter?: 'dismissed' | 'done' | 'closed') => (
-    <button type="button" className={`chip${on ? ' selected' : ''}`} aria-pressed={on} {...localOpener(filter ? { kind: 'tickets', filter } : { kind: 'tickets' })}>
-      {label} <span className="chip-count">{count}</span>
-    </button>
+    <PageHeaderTab label={label} selected={on} aria-pressed={on} {...localOpener(filter ? { kind: 'tickets', filter } : { kind: 'tickets' })}>
+      <span className="chip-count">{count}</span>
+    </PageHeaderTab>
   );
   const allLabel = dismissed ? (filtering ? `Restore ${list.length} shown` : 'Restore all') : filtering ? `Dismiss ${list.length} shown` : split.started.length > 0 ? 'Dismiss all not started' : 'Dismiss all';
   return (
@@ -241,39 +241,29 @@ function TicketsList({ which }: { which: TicketList }) {
         title="Tickets"
         line="Tickets assigned to you"
         actions={
-          <>
-            <button
-              type="button"
-              className="secondary-button small"
-              disabled={refreshing}
-              onClick={async () => {
-                setRefreshing(true);
-                await actions.refreshTickets();
-                setRefreshing(false);
-              }}
-            >
-              <RefreshCw aria-hidden /> {refreshing ? 'Asking…' : 'Refresh'}
-            </button>
-            {shownUnread.length > 0 && (
-              <button type="button" className="secondary-button small" onClick={() => void actions.markTicketsSeen(shownUnread, true, true)}>
-                <CheckCheck aria-hidden /> {filtering || shownUnread.length !== view.unread.length ? `Mark ${shownUnread.length} read` : 'Mark all read'}
-              </button>
-            )}
-            {list.length > 0 && !closed && (
-              <button type="button" className="secondary-button small" onClick={() => void actions.dismissTickets(list.map((t) => t.key), !dismissed)}>
-                {dismissed ? <RotateCcw aria-hidden /> : <X aria-hidden />} {allLabel}
-              </button>
-            )}
-          </>
+          <button
+            type="button"
+            className="secondary-button small"
+            disabled={refreshing}
+            onClick={async () => {
+              setRefreshing(true);
+              await actions.refreshTickets();
+              setRefreshing(false);
+            }}
+          >
+            <RefreshCw aria-hidden /> {refreshing ? 'Asking…' : 'Refresh'}
+          </button>
+        }
+        views={
+          <div className="local-tabs" role="group" aria-label="Ticket view">
+            {chip('Waiting', view.tickets.length, which === 'waiting')}
+            {chip('Dismissed', view.dismissed.length, dismissed, 'dismissed')}
+            {chip('Done', doneList.length, which === 'done', 'done')}
+            {chip('Closed', closedList.length, which === 'closed', 'closed')}
+          </div>
         }
       />
       <div className="inbox-controls">
-        <div className="chips inbox-tabs" role="group" aria-label="Ticket view">
-          {chip('Waiting', view.tickets.length, which === 'waiting')}
-          {chip('Dismissed', view.dismissed.length, dismissed, 'dismissed')}
-          {chip('Done', doneList.length, which === 'done', 'done')}
-          {chip('Closed', closedList.length, which === 'closed', 'closed')}
-        </div>
         {dismissed && <p className="inbox-view-note">Dismissed tickets are hidden from Waiting. Restore a ticket to bring it back.</p>}
         {everything.length > 0 && (
           <div className="inbox-toolbar" role="group" aria-label="Filter and sort tickets">
@@ -297,6 +287,16 @@ function TicketsList({ which }: { which: TicketList }) {
                   return <option key={key} value={key}>{TICKET_SORT_LABEL[option.by]} · {direction.toLowerCase()}</option>;
                 })}
               </select>
+            )}
+            {shownUnread.length > 0 && (
+              <button type="button" className="secondary-button small" onClick={() => void actions.markTicketsSeen(shownUnread, true, true)}>
+                <CheckCheck aria-hidden /> {filtering || shownUnread.length !== view.unread.length ? `Mark ${shownUnread.length} read` : 'Mark all read'}
+              </button>
+            )}
+            {list.length > 0 && !closed && (
+              <button type="button" className="secondary-button small" onClick={() => void actions.dismissTickets(list.map((t) => t.key), !dismissed)}>
+                {dismissed ? <RotateCcw aria-hidden /> : <X aria-hidden />} {allLabel}
+              </button>
             )}
           </div>
         )}

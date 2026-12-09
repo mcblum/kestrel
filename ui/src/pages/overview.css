@@ -9,15 +9,11 @@
 }
 .kestrel .overview-header {
   flex: none;
-  border-bottom: 1px solid var(--s-line);
   /* Match the gutter reserved by the other pages' scrolling tab body. */
   overflow: hidden;
   scrollbar-gutter: stable;
 }
-.kestrel .overview-header > .column { padding-block-end: var(--space-block); }
-.kestrel .overview-header .page-head-top { flex-wrap: wrap; }
-.kestrel .overview-header .page-head-title { flex: none; }
-.kestrel .overview-header .page-head-actions { margin-inline-start: auto; }
+.kestrel .overview-header > .column { padding-block-end: 0; }
 .kestrel .overview-body {
   display: flex;
   flex-direction: column;
@@ -45,23 +41,11 @@
   .kestrel .overview-activity > .column { padding-bottom: var(--space-block); }
 }
 
-.kestrel .overview-content .page-head {
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 12px;
-}
-.kestrel .overview-content .page-head-top { display: contents; }
-.kestrel .overview-content .page-head-line { grid-area: 1 / 1; }
-/* Keep the first baseline aligned even when the Dashboard summary wraps. */
-.kestrel .overview-page :is(.overview-content .page-head-line, .canvas-filter-label) {
+.kestrel .overview-page .canvas-filter-label {
   box-sizing: border-box;
   min-height: var(--overview-first-row-height);
   align-items: start;
   padding-block-start: calc((var(--overview-first-row-height) - 1lh) / 2);
-}
-.kestrel .overview-content .page-head-actions {
-  grid-area: 1 / 2;
-  align-self: center;
-  justify-self: end;
 }
 
 .kestrel .overview-notice {

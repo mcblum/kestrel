@@ -610,7 +610,7 @@ export class SessionRuntime implements McpSessions {
       archive: (id) => workspace.setArchived('session', id, true, { only: [id] }),
       notice: (id, text) => this.notice(id, text, 'info'),
     });
-    this.stopMergeCleanup = workspace.onMerged((id) => void this.cleanUpAfterMerge(id));
+    this.stopMergeCleanup = workspace.onMerged((id, merged) => void this.cleanUpAfterMerge(id, merged).catch(error => console.error('[kestrel] merge cleanup failed', error)));
     this.whoDoesWhat = new WhoDoesWhatPrefs(opts.whoDoesWhat);
     this.keepAwake = new KeepAwake({ ...opts.keepAwake, working: async () => (await workspace.state()).sessions.some((s) => s.state === 'running') });
     // Asked again whenever anything changes: a session starting or ending is such a change.
@@ -2103,8 +2103,20 @@ export class SessionRuntime implements McpSessions {
   private readonly cleanupsHeld = new Set<string>();
 
   /** A session's request was merged: cleaned up as its policy says, unless Autopilot is to watch the pipeline the merge started. */
-  private async cleanUpAfterMerge(sessionId: string): Promise<void> {
+  private async cleanUpAfterMerge(sessionId: string, merged: readonly RequestLink[]): Promise<void> {
     const session = (await this.workspace.state()).sessions.find((s) => s.id === sessionId);
+    const review = this.delegation.reviewOf(sessionId);
+    if (review && review.status !== 'done') {
+      const flow = (await this.workspace.prWorkflowRecords())[sessionId];
+      const request = review.verification?.request;
+      const ownsReview = merged.some(link =>
+        (request !== undefined && link.number === request) ||
+        (flow?.reviewerId === review.reviewerId && flow.number === link.number && flow.host === link.host));
+      const current = this.delegation.reviewOf(sessionId);
+      if (ownsReview && current?.reviewerId === review.reviewerId && current.status !== 'done') {
+        await this.delegation.stopReview(sessionId, review.reviewerId, false, 'The pull request was merged.');
+      }
+    }
     if (session && !session.hostId && (
       (isWanted(session.autopilot) && session.autopilot.watch) ||
       (session.prWorkflow && !session.prWorkflow.awaitingStart && session.prWorkflow.status !== 'failed' &&
@@ -2259,7 +2271,7 @@ export class SessionRuntime implements McpSessions {
 
   private activeReview(sessionId: string): LivePatch['activeReview'] {
     const review = this.records.get(sessionId)?.review;
-    return review && review.status !== 'done' ? { phase: review.status, reviewerId: review.reviewerId, round: review.round, rounds: review.rounds } : null;
+    return review && review.status !== 'done' ? { phase: review.status, ...(review.verification?.head ? { verifyingHead: review.verification.head } : {}), reviewerId: review.reviewerId, round: review.round, rounds: review.rounds } : null;
   }
 
   /** Store a session's record soon: something kept with it changed (its review, say). */

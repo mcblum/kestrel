@@ -139,17 +139,17 @@ describe('empty states', () => {
 
 describe('the Overview line', () => {
   it('says what to do next, in the vocabulary', () => {
-    expect(overviewLine({ 'needs-you': 2, working: 4, review: 1 })).toBe('Two sessions need your input.');
-    expect(overviewLine({ 'needs-you': 1, working: 0, review: 0 })).toBe('One session needs your input.');
+    expect(overviewLine({ 'needs-you': 2, working: 4, review: 1 })).toBeNull();
+    expect(overviewLine({ 'needs-you': 1, working: 0, review: 0 })).toBeNull();
     expect(overviewLine({ 'needs-you': 0, working: 4, review: 1 })).toBe('Four sessions are working. Nothing needs your input.');
     expect(overviewLine({ 'needs-you': 0, working: 0, review: 3 })).toBe('Three sessions are ready to review.');
     expect(overviewLine({ 'needs-you': 0, working: 0, review: 0 })).toBe('Nothing needs your input.');
-    expect(overviewLine({ 'needs-you': 12, working: 0, review: 0 })).toBe('12 sessions need your input.');
+    expect(overviewLine({ 'needs-you': 12, working: 0, review: 0 })).toBeNull();
   });
   it('mentions unread results when nothing needs input', () => {
     expect(overviewLine({ 'needs-you': 0, working: 3, review: 1, unread: 2 })).toBe('Nothing needs your input. Two sessions have results you have not read.');
     expect(overviewLine({ 'needs-you': 0, working: 0, review: 0, unread: 1 })).toBe('Nothing needs your input. One session has results you have not read.');
-    expect(overviewLine({ 'needs-you': 1, working: 0, review: 0, unread: 4 })).toBe('One session needs your input.');
+    expect(overviewLine({ 'needs-you': 1, working: 0, review: 0, unread: 4 })).toBeNull();
     expect(overviewLine({ 'needs-you': 0, working: 0, review: 0, unread: 0 })).toBe('Nothing needs your input.');
   });
 });

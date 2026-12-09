@@ -2,6 +2,9 @@
    right of the title; one quiet line under it; the quiet empty state. */
 /* A grid item: without this a long path would widen the whole page past the window. */
 .kestrel .page-head, .kestrel .page-head > * { min-width: 0; }
+.kestrel .page-head .local-tabs { margin: 10px 0 0; flex-wrap: wrap; row-gap: 2px; }
+.kestrel .page-head:has(.local-tabs) .page-head-top { flex-wrap: wrap; }
+.kestrel .page-head:has(.local-tabs) .page-head-actions { margin-inline-start: auto; }
 .kestrel .page-head-actions { display: flex; align-items: center; gap: 6px; flex: none; }
 .kestrel .page-head-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .kestrel .page-head-top h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -17,3 +20,31 @@
 .kestrel .empty-quiet p { margin: 0; }
 .kestrel .local-panel .empty-quiet { padding-top: 6px; }
 .kestrel .empty-quiet .empty-quiet-title { color: var(--s-ink); font-weight: 500; }
+
+.kestrel .page-tab-label { display: inline-grid; }
+.kestrel .page-tab-label > span { grid-area: 1 / 1; }
+.kestrel .page-tab-label > [aria-hidden] { visibility: hidden; }
+.kestrel .page-head .local-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.kestrel .page-head .local-tab > :is(.chip-count, .fu-nav-count) {
+  box-sizing: border-box;
+  min-width: 16px;
+  padding-inline: 4px;
+  margin: 0;
+  border-radius: 8px;
+  background: var(--s-soft);
+  color: var(--s-label);
+  opacity: 1;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.kestrel .page-head .local-tab.selected { font-weight: 400; }
+.kestrel .page-tab-label > [aria-hidden],
+.kestrel .local-tab.selected .page-tab-label { font-weight: 600; }

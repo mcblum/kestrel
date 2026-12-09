@@ -21,7 +21,7 @@ import { useReviewSettings } from '../reviewSettings.ts';
 import { StartReviewDialog } from '../components/StartReviewDialog.tsx';
 import { actions, useApp } from '../store.ts';
 import { useMinuteNow } from '../useNow.ts';
-import { PageHeader } from './PageHeader.tsx';
+import { PageHeader, PageHeaderTab } from './PageHeader.tsx';
 import { isTypedText } from '../typed-text.ts';
 
 const ReviewRow = memo(function ReviewRow({ request, dismissed, onStart, checked, toggle }: { checked: boolean; toggle: (key: string, checked: boolean, range: boolean) => void; request: ReviewRequest; dismissed: boolean; onStart: (request: ReviewRequest, newTab: boolean) => void }) {
@@ -204,21 +204,22 @@ export function CodeReviewsPage({ dismissed }: { dismissed: boolean }) {
     ? sortDirectionLabel(option)
     : `${REVIEW_SORT_LABEL[option.by]} · ${sortDirectionLabel(option).toLowerCase()}`;
   const chip = (label: string, count: number, on: boolean, filter?: 'dismissed') => (
-    <button type="button" className={`chip${on ? ' selected' : ''}`} aria-pressed={on} {...localOpener(filter ? { kind: 'code-reviews', filter } : { kind: 'code-reviews' })}>
-      {label} <span className="chip-count">{count}</span>
-    </button>
+    <PageHeaderTab label={label} selected={on} aria-pressed={on} {...localOpener(filter ? { kind: 'code-reviews', filter } : { kind: 'code-reviews' })}>
+      <span className="chip-count">{count}</span>
+    </PageHeaderTab>
   );
   return (
     <div className="page column inbox-page review-inbox-page">
       <PageHeader title="Code reviews" actions={
-        <button type="button" className="secondary-button" onClick={() => setDialog({})}><Plus aria-hidden />New review</button>
-      } />
-      {dialog && <StartReviewDialog {...dialog} close={() => setDialog(undefined)} />}
-      <div className="inbox-controls">
-        <div className="chips inbox-tabs" role="group" aria-label="Review view">
+        <button type="button" className="primary-button small" onClick={() => setDialog({})}><Plus aria-hidden />New review</button>
+      } views={
+        <div className="local-tabs" role="group" aria-label="Review view">
           {chip('Waiting', view.requests.length, !dismissed)}
           {chip('Dismissed', view.dismissed.length, dismissed, 'dismissed')}
         </div>
+      } />
+      {dialog && <StartReviewDialog {...dialog} close={() => setDialog(undefined)} />}
+      <div className="inbox-controls">
         {dismissed && <p className="inbox-view-note">Dismissed reviews are hidden from Waiting. Restore a review to bring it back.</p>}
         {everything.length > 0 && (
           <div className="inbox-toolbar" role="group" aria-label="Filter and sort reviews">
