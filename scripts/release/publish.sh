@@ -119,7 +119,7 @@ fi
 
 # ---- 1. checks ------------------------------------------------------------------------------
 if [ -n "$DMG" ]; then
-  step "Check Kestrel $VERSION ($CHANNEL): notarized, stapled, nothing private inside"
+  step "Check Kestrel $VERSION ($CHANNEL): signing, notarization and private-string scan"
   xcrun stapler validate "$DIR/$DMG" >/dev/null || fail "the DMG has no stapled notarization ticket"
   spctl -a -t open --context context:primary-signature "$DIR/$DMG" 2>/dev/null || fail "Gatekeeper rejects the DMG"
   ditto -x -k "$DIR/$ZIP" "$WORK/zip"
@@ -143,21 +143,26 @@ PRIVATE="$WORK/private-strings"
 EMAIL="$(git -C "$ROOT" config user.email || true)"
 ( umask 077
   printf 'PRIVATE-TOKEN: %s\n' "$TOKEN" > "$HEADER"
-  { printf '%s\n' "$HOME/" "$TOKEN"; [ -z "$EMAIL" ] || printf '%s\n' "$EMAIL"; } > "$PRIVATE" )
+  {
+    # Vendor binaries can embed /root/ from their build environment. Scan only named user homes.
+    case "$HOME" in /Users/?*|/home/?*) printf '%s\n' "$HOME/" ;; esac
+    printf '%s\n' "$TOKEN"
+    [ -z "$EMAIL" ] || printf '%s\n' "$EMAIL"
+  } > "$PRIVATE" )
 unset TOKEN
 # A GitLab token's shape. (The bare prefix is not enough: the Claude binary and the Agent SDK carry
 # secret-scanner rules that name it.)
 TOKEN_SHAPE='glpat-[A-Za-z0-9_-]{20,}'
 private_in() { grep -qaF -f "$PRIVATE" "$@" 2>/dev/null || grep -qaE "$TOKEN_SHAPE" "$@" 2>/dev/null; }
 
-# The release is public: no local home path, the owner's email or a token in anything that ships.
+# Scan for the named user home when applicable, the owner's email and tokens.
 if [ -n "$ZIP" ]; then
   unzip -Z1 "$DIR/$ZIP" > "$WORK/zip-list"
   ! private_in "$WORK/zip-list" || fail "a file name in the zip contains a private string"
   for f in "$DIR/latest-mac.yml" "$DIR/beta-mac.yml"; do [ ! -f "$f" ] || ! private_in "$f" || fail "${f##*/} contains a private string"; done
   hits="$( { grep -rlaF -f "$PRIVATE" "$APP"; grep -rlaE "$TOKEN_SHAPE" "$APP"; } 2>/dev/null | sed "s|$WORK/zip/||" | sort -u | head -5 || true)"
   [ -z "$hits" ] || { echo "$hits" >&2; fail "files in the app contain a private string (listed above)"; }
-  echo "    no home path, email or token in the zip's names, the app's files or the feed"
+  echo "    private-string scan passed for the zip's names, the app's files and the feeds"
 fi
 while read -r platform arch feed artifact _; do
   [ -n "${artifact:-}" ] || continue
@@ -177,7 +182,7 @@ for arch in x64 arm64; do
   hits="$( { grep -rlaF -f "$PRIVATE" "$WORK/node-$arch"; grep -rlaE "$TOKEN_SHAPE" "$WORK/node-$arch"; } 2>/dev/null | sed "s|$WORK/||" | sort -u | head -5 || true)"
   [ -z "$hits" ] || { echo "$hits" >&2; fail "files in $f contain a private string (listed above)"; }
   rm -rf "$WORK/node-$arch"
-  echo "    also publishing $f (worker node, linux $arch; checksum and version checked, nothing private inside)"
+  echo "    also publishing $f (worker node, linux $arch; checksum, version and private-string scan passed)"
 done
 
 # ---- API -------------------------------------------------------------------------------------
