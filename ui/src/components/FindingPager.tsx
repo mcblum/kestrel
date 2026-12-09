@@ -9,7 +9,7 @@ export function FindingFooter({ index, count, progress, disabled, onStep, finish
 }) {
   return <div className="finding-navigation" aria-label="Finding navigation">
     <div className="finding-progress">{progress}</div>
-    <div className="finding-navigation-buttons">
+    <div className="finding-navigation-buttons interaction-card-actions">
       {secondary}
       {index >= 0 && <button type="button" className="secondary-button" disabled={disabled} onClick={() => onStep(-1)}>
         <ChevronLeft aria-hidden /> {index === 0 ? 'Review summary' : 'Previous'}

@@ -183,8 +183,6 @@
 /* New followup sits before the close button, at the bar's far right. */
 .kestrel .fu-railhead .fu-new { margin-left: auto; }
 /* Run list as text, its tooltip saying what it does. */
-.kestrel .fu-run { gap: 5px; padding: 2px 0; font-size: 12px; }
-.kestrel .fu-run svg { width: 12px; height: 12px; }
 
 /* No band between the sections (Matt, 2026-12-06): the lower section's bar is the edge, and the line above it is
    still dragged, with a few pixels to grab on either side. */

@@ -41,11 +41,11 @@ export function DelegationRequest({ card, disabled, onAnswer }: {
           <TwoLineMenu label="Routing preset" name={choices.find((choice) => choice.checked)?.name ?? 'Choose a preset'} choices={choices} disabled={disabled} />
         )}
         {stay && (
-          <button type="button" className="delegation-stay" disabled={disabled} onClick={() => onAnswer({ optionId: stay.id })}>
+          <button type="button" className="secondary-button" disabled={disabled} onClick={() => onAnswer({ optionId: stay.id })}>
             Keep in this session
           </button>
         )}
-        <button type="button" className="delegation-start" disabled={disabled || !selected} onClick={() => selected && onAnswer({ optionId: selected.id })}>
+        <button type="button" className="primary-button" disabled={disabled || !selected} onClick={() => selected && onAnswer({ optionId: selected.id })}>
           {card.title === 'Start 1 session' ? 'Start new session' : 'Start new sessions'}
         </button>
       </div>}><article aria-label={card.title} data-pending-card>

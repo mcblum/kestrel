@@ -1,7 +1,7 @@
 import { InteractionCard } from './InteractionCard.tsx';
 import type { ComponentProps } from 'react';
-import { useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { ArrowUpRight, ChevronLeft, ChevronRight, CornerDownRight, Ellipsis, GitMerge, Pin } from 'lucide-react';
+import { useCallback, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { ArrowUpRight, ChevronDown, CornerDownRight, GitMerge, Pin } from 'lucide-react';
 import type { SessionView } from '@kestrel/server/model';
 import type { PullRequestLookup } from '@kestrel/server/details';
 import type { Sourced } from '@kestrel/server/sourced';
@@ -60,7 +60,7 @@ type WorkflowShell = Omit<ComponentProps<typeof InteractionCard>, 'title'> & {
 export function WorkflowCard({ branch, base, sessionTitle, open, children, ...shell }: WorkflowShell) {
   const line = branch ? (base ? `${branch} → ${base}` : branch) : null;
   return <InteractionCard {...shell} title="Pull request workflow" className="pr-wf">
-    {(line || sessionTitle) && <small className="pr-wf-branch interaction-context">{line}{sessionTitle && open && <>{line ? ' · ' : ''}<button type="button" onClick={open}>{sessionTitle}</button></>}</small>}
+    {(line || sessionTitle) && <small className="pr-wf-branch interaction-context">{line}{sessionTitle && <>{line ? ' · ' : ''}{open ? <button type="button" onClick={open}>{sessionTitle}</button> : sessionTitle}</>}</small>}
     {children}
   </InteractionCard>;
 }
@@ -144,8 +144,8 @@ function Mark({ state }: { state: PRStepState }) {
 /** The choices being made on a card that asks how its workflow should run, before Start. */
 interface PlanDraft { choices: PRWorkflowChoices; remember: boolean }
 
-/** `draft` is kept by the cards' pager, above this card, so turning to another workflow and back loses nothing typed. */
-function ExistingPlan({ session, progress, draft, change, shell, pager }: { shell: WorkflowShell; pager: ReactNode; session: SessionView; progress: PRWorkflowProgress; draft: PlanDraft | undefined; change: (draft: PlanDraft) => void }) {
+/** `draft` is kept by the workflow picker, above this card, so turning to another workflow and back loses nothing typed. */
+function ExistingPlan({ session, progress, draft, change, shell, switcher }: { shell: WorkflowShell; switcher: ReactNode; session: SessionView; progress: PRWorkflowProgress; draft: PlanDraft | undefined; change: (draft: PlanDraft) => void }) {
   const { choices, remember } = draft ?? { choices: progress.choices, remember: false };
   const setChoices = (next: PRWorkflowChoices) => change({ choices: next, remember });
   const setRemember = (next: boolean) => change({ choices, remember: next });
@@ -170,7 +170,7 @@ function ExistingPlan({ session, progress, draft, change, shell, pager }: { shel
     }
   };
   return <WorkflowCard {...shell} footer={<>
-    {pager}
+    {switcher}
     <fieldset disabled={busy} className="pr-wf-footer-row">
       <label><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> Use these choices next time and skip asking</label>
       <span className="pr-wf-actions interaction-card-actions">
@@ -204,6 +204,13 @@ export function PRWorkflowCards({ sessionId }: { sessionId: string }) {
   const putAway = useApp(s => s.putAway);
   // Which of several is in front: this window's view state. The session's own until another is turned to.
   const [turnedTo, setTurnedTo] = useState<string | null>(null);
+  const focusPicker = useRef(false);
+  const pickerRef = useCallback((picker: HTMLSelectElement | null) => {
+    if (!picker || !focusPicker.current) return;
+    focusPicker.current = false;
+    if (picker.getClientRects().length) picker.focus();
+    else picker.closest('.interaction-card')?.querySelector<HTMLButtonElement>('.review-minimized')?.focus();
+  }, []);
   // A setup prompt's choices before Start, by workflow: an unsent draft, this window's, kept while its card is turned away from.
   const [drafts, setDrafts] = useState<Readonly<Record<string, PlanDraft>>>({});
   if (!workspace) return null;
@@ -217,24 +224,20 @@ export function PRWorkflowCards({ sessionId }: { sessionId: string }) {
   const showInSidebar = () => setWorkflowSidebar(true, { id: session.id, front: sessionId });
   const preferences = (event: MouseEvent<HTMLButtonElement>) => openView({ kind: 'settings', section: 'workflow' }, wantsNewTab(event));
   const summary = workflowFinished(progress) && <span className="pr-wf-summary interaction-outcome" role="status">Workflow complete</span>;
-  const at = cards.indexOf(session);
-  const pager = cards.length > 1 ? <nav className="pr-wf-pager" aria-label="Pull request workflows here">
-    <span className="pr-wf-pager-dots">
-      {cards.map(card => {
-        const label = `${card.title} · ${standing(card.prWorkflow!)}`;
-        return <button key={card.id} type="button" className="pr-wf-pager-dot" aria-current={card.id === session.id ? 'true' : undefined} aria-label={label} title={label} onClick={() => setTurnedTo(card.id)}><Mark state={currentState(card.prWorkflow!)} /></button>;
-      })}
-    </span>
+  const switcher = <div className="pr-wf-switcher">
+    {cards.length > 1 && <select ref={pickerRef} className="form-control pr-wf-picker" aria-label="Choose a pull request workflow" value={session.id}
+      onChange={event => {
+        focusPicker.current = true;
+        setTurnedTo(event.target.value);
+      }}>
+      {cards.map((card, index) => <option key={card.id} value={card.id}>Workflow {index + 1} of {cards.length} · {card.title} · {standing(card.prWorkflow!)}</option>)}
+    </select>}
     {summary}
-    <div className="pr-wf-pager-controls interaction-card-actions">
-      <button type="button" className="secondary-button small" disabled={at === 0} onClick={() => setTurnedTo(cards[at - 1]!.id)}><ChevronLeft aria-hidden />Previous</button>
-      <TwoLineMenu label="Workflow options" side="above" triggerClassName="secondary-button small" triggerIcon={<Ellipsis size={16} aria-hidden />} choices={[
-        { key: 'sidebar', name: 'Show in sidebar', run: showInSidebar },
-        { key: 'preferences', name: 'Workflow preferences', run: preferences },
-      ]} />
-      <button type="button" className="secondary-button small" disabled={at === cards.length - 1} onClick={() => setTurnedTo(cards[at + 1]!.id)}>Next<ChevronRight aria-hidden /></button>
-    </div>
-  </nav> : null;
+    <TwoLineMenu label="Options" side="above" triggerClassName="secondary-button" triggerIcon={<>Options <ChevronDown aria-hidden /></>} choices={[
+      { key: 'sidebar', name: 'Show in sidebar', run: showInSidebar },
+      { key: 'preferences', name: 'Workflow preferences', run: preferences },
+    ]} />
+  </div>;
   const elsewhere = session.id !== sessionId;
   const key = minimizedKey(session.id);
   const finished = workflowFinished(progress);
@@ -244,24 +247,18 @@ export function PRWorkflowCards({ sessionId }: { sessionId: string }) {
   const draftKey = workflowCardKey(session.id, progress);
   const shell: WorkflowShell = {
     branch: session.branch, base: progress.base ?? baseOf(pullRequests.get(session.id), progress.number),
-    sessionTitle: elsewhere ? session.title : undefined,
+    sessionTitle: session.title,
     open: elsewhere ? e => openSession(session.id, wantsNewTab(e)) : undefined,
     minimized, onMinimize: resize, exitLabel: finished ? 'Dismiss finished workflow' : 'Cancel pull request workflow', onExit: close,
-    minimizedContent: <>
-      <span className="pr-wf-minimized-dots">{cards.map(card => <Mark key={card.id} state={currentState(card.prWorkflow!)} />)}</span>
-      <b>{cards.length > 1 ? 'Pull request workflows' : 'Pull request workflow'}</b>
-      <span className="pr-wf-standing">{elsewhere || cards.length > 1 ? `${session.title} · ` : ''}{standing(progress)}</span>
-    </>,
+    minimizedStatus: {
+      marker: <Mark state={currentState(progress)} />,
+      title: cards.length > 1 ? 'Pull request workflows' : 'Pull request workflow',
+      preview: `${elsewhere || cards.length > 1 ? `${session.title} · ` : ''}${standing(progress)}`,
+    },
   };
-  if (progress.awaitingStart) return <ExistingPlan key={key} shell={shell} pager={pager} session={session} progress={progress}
+  if (progress.awaitingStart) return <ExistingPlan key={key} shell={shell} switcher={switcher} session={session} progress={progress}
     draft={drafts[draftKey]} change={draft => setDrafts(all => ({ ...all, [draftKey]: draft }))} />;
-  return <WorkflowCard key={key} {...shell} footer={pager ?? <div className="pr-wf-footer-row">
-    {summary}
-    <span className="pr-wf-actions interaction-card-actions">
-      <button type="button" className="secondary-button" onClick={showInSidebar}>Show in sidebar</button>
-      <button type="button" className="secondary-button" onClick={preferences}>Workflow preferences</button>
-    </span>
-  </div>}>
+  return <WorkflowCard key={key} {...shell} footer={switcher}>
     <section><WorkflowSteps sessionId={session.id} progress={progress} /></section>
   </WorkflowCard>;
 }

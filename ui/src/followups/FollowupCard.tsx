@@ -71,7 +71,7 @@ export function FollowupItems({ followup, where, trailing, editing, className = 
 export function FollowupActions({ row }: { row: Pick<FollowupRow, 'id' | 'title' | 'sessionId' | 'turn' | 'followupArchived'> }) {
   const wasOpen = useRef(false);
   return <div className="fu-actions interaction-card-actions">
-    {!row.followupArchived && <button type="button" className="fu-pin" aria-label={`Edit ${row.title}`}
+    {!row.followupArchived && <button type="button" className="secondary-button" aria-label={`Edit ${row.title}`}
       onClick={() => setEditingFollowup(row.id)}>Edit</button>}
     <button type="button" className="fu-pin" aria-label={`More actions for ${row.title}`} title="More actions" aria-haspopup="menu"
       onPointerDown={event => { wasOpen.current = menuOpenFrom(event.currentTarget); }}

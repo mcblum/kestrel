@@ -15,18 +15,12 @@
 .kestrel .suggestion-detail { margin: 4px 0 2px 21px; padding: 6px 10px; max-height: 220px; overflow-y: auto; border: 1px solid var(--s-line); border-left: 2px solid var(--s-muted); border-radius: 6px; background: var(--s-bg); color: var(--s-ink); font-size: 12px; line-height: 1.5; }
 .kestrel .suggestion-detail > :first-child { margin-top: 0; }
 .kestrel .suggestion-detail > :last-child { margin-bottom: 0; }
-.kestrel .suggestion-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 0 21px; }
-.kestrel .suggestion-buttons button { padding: 4px 10px; border-radius: 6px; font: inherit; font-size: 11px; line-height: 1.4; cursor: pointer; }
-.kestrel .suggestion-primary { background: var(--s-ink); color: var(--s-bg); border: 1px solid var(--s-ink); }
-.kestrel .suggestion-quiet { background: transparent; color: var(--s-muted); border: 1px solid var(--s-line); }
-.kestrel .suggestion-quiet:hover { color: var(--s-ink); background: var(--s-soft); }
-.kestrel .suggestion-buttons button:disabled { opacity: .5; cursor: default; }
 .kestrel .suggestion-button-group { display: inline-flex; align-items: center; gap: 8px; }
 /* A button with a menu (the review card's Start review): the button and its caret as one, split by a hairline. */
 .kestrel .suggestion-split { display: inline-flex; flex: none; }
 .kestrel .suggestion-split > button:last-child { border-start-start-radius: 0; border-end-start-radius: 0; }
 .kestrel .suggestion-buttons .suggestion-caret { display: inline-grid; place-items: center; padding: 4px 5px; border-start-end-radius: 0; border-end-end-radius: 0; border-inline-end-color: color-mix(in srgb, var(--s-bg) 35%, transparent); }
-.kestrel .suggestion-buttons .suggestion-caret.suggestion-quiet { border-inline-end-color: var(--s-line); }
+.kestrel .suggestion-buttons .suggestion-caret.secondary-button { border-inline-end-color: var(--s-line); }
 .kestrel .suggestion-caret svg { width: 12px; height: 12px; }
 .kestrel .suggestion-card:has(.has-choices) .suggestion-title { font-weight: 600; }
 .kestrel .suggestion-buttons:has(> .has-choices) {
@@ -36,9 +30,6 @@
   align-items: flex-end;
   --choices-pad-block: 4px;
   --choices-border: 1px;
-}
-.kestrel .suggestion-buttons:has(> .has-choices) > :not(.has-choices) .suggestion-quiet {
-  border-color: transparent;
 }
 .kestrel .suggestion-buttons > .has-choices + :not(.has-choices) { margin-inline-start: auto; }
 

@@ -290,12 +290,7 @@
 }
 .kestrel .finding-progress { display: grid; gap: 2px; font-size: 12px; color: var(--s-muted); }
 .kestrel .finding-progress strong { color: var(--s-ink); font-weight: 600; }
-.kestrel .finding-navigation-buttons { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; min-width: 0; max-width: 100%; }
-.kestrel .finding-navigation-buttons button { min-height: 36px; font-size: 12px; cursor: pointer; }
-.kestrel .finding-navigation-buttons .primary-button { background: var(--s-ink); color: var(--s-bg); font-weight: 600; }
-.kestrel .finding-navigation-buttons button:hover:enabled { filter: brightness(.9); }
-.kestrel .finding-navigation-buttons button:focus-visible { outline: 2px solid var(--s-ink); outline-offset: 2px; }
-.kestrel .finding-navigation-buttons button:disabled { opacity: .45; cursor: default; }
+.kestrel .finding-navigation-buttons { min-width: 0; max-width: 100%; }
 
 .kestrel .finding-foot { flex-wrap: wrap; }
 .kestrel .finding-foot .finding-actions { margin-inline-start: auto; }
@@ -393,8 +388,6 @@
   background: var(--s-paper);
 }
 .kestrel .finding-editorial .finding-navigation-buttons { margin-inline-start: auto; }
-.kestrel .finding-editorial .finding-navigation-buttons button { font-size: 14px; }
-.kestrel .finding-editorial .finding-navigation-buttons .secondary-button { background: transparent; border-color: transparent; }
 @container (max-width: 640px) {
   .kestrel .finding-editorial .finding-page-content { padding-block: 14px; }
   .kestrel .finding-editorial .finding-fix-choice { margin-bottom: 12px; padding-block: 8px; }
@@ -450,17 +443,6 @@
   scrollbar-gutter: stable;
 }
 .kestrel .composer-dock .composer-wrap:has(.finding-pager)::before { display: none; }
-.kestrel .minimized-card-controls {
-  padding-inline: 8px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-side);
-}
-.kestrel .review-minimized {
-  display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 4px;
-  border: 0; background: transparent; color: var(--s-ink);
-  font: inherit; font-size: 12px; cursor: pointer;
-}
-.kestrel .review-minimized svg { width: 14px; height: 14px; }
-.kestrel .review-minimized svg:last-child { margin-inline-start: auto; }
-
 .kestrel.pr-merge-dialog:has(.review-permission-choice) { width: min(var(--form-width), calc(100vw - 40px)); }
 .kestrel .review-link-field { text-align: left; }
 .kestrel .review-link-field .form-control {
@@ -519,11 +501,17 @@
 
 .kestrel .review-running-status { display: flex; align-items: center; gap: 6px; }
 .kestrel .review-running-output {
-  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
-  overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap;
+  box-sizing: content-box;
+  font: 13px/18px var(--mono);
+  block-size: 3lh;
+  margin: 8px 0;
+  padding: 9px 12px;
+  border: 1px solid var(--s-line);
+  border-radius: 6px;
+  background: var(--s-side);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
-.kestrel .review-minimized > .working-pulse { flex: none; }
-.kestrel .review-minimized > b { flex: none; }
-.kestrel .review-running-preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--s-muted); }
 .kestrel .composer-dock .interaction-card + .interaction-card { margin-block-start: 0; }

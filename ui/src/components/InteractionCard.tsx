@@ -3,6 +3,20 @@ import { ChevronUp } from 'lucide-react';
 import { CardStoplights } from './CardStoplights.tsx';
 import '../styles/interaction-cards.css';
 
+interface MinimizedStatus {
+  marker: ReactNode;
+  title: string;
+  preview: ReactNode;
+}
+
+function MinimizedStatusRow({ marker, title, preview }: MinimizedStatus) {
+  return <>
+    <span className="minimized-status-marker" aria-hidden>{marker}</span>
+    <b className="minimized-status-title">{title}</b>
+    <span className="minimized-status-preview">{preview}</span>
+  </>;
+}
+
 interface Props {
   title: string;
   heading?: ReactNode;
@@ -20,6 +34,7 @@ interface Props {
   minimizeLabel?: string;
   restoreLabel?: string;
   minimizedContent?: ReactNode;
+  minimizedStatus?: MinimizedStatus;
   resize?: { label: string; onClick: () => void };
   expanded?: boolean;
   footer?: ReactNode;
@@ -31,7 +46,7 @@ interface Props {
 export function InteractionCard({
   title, heading = title, headingId, label, headerAction, className, cardRef, cardId, exitLabel = 'Dismiss',
   onExit, busy, minimized: held, onMinimize, minimizeLabel = `Minimize ${title}`,
-  restoreLabel = `Restore ${title}`, minimizedContent = title, resize, expanded, footer, acknowledge, children,
+  restoreLabel = `Restore ${title}`, minimizedContent = title, minimizedStatus, resize, expanded, footer, acknowledge, children,
 }: Props) {
   const [local, setLocal] = useState(false);
   const minimized = held ?? local;
@@ -56,7 +71,7 @@ export function InteractionCard({
       <CardStoplights label={`${title} controls`} close={close} />
       <button type="button" className="review-minimized" aria-expanded={false} aria-controls={content}
         aria-label={restoreLabel} onClick={() => toggle(false)}>
-        {minimizedContent} <ChevronUp aria-hidden />
+        {minimizedStatus ? <MinimizedStatusRow {...minimizedStatus} /> : minimizedContent} <ChevronUp aria-hidden />
       </button>
     </div>}
     <div className="interaction-card-content" id={content} hidden={minimized}>

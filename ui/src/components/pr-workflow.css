@@ -1,11 +1,6 @@
-/* The pull request workflow card, copied from the approved design (design/pr-workflow-card/index.html and its
-   screenshots). Change it only by redrawing the design first. */
+/* Approved workflow card and footer designs live in design/pr-workflow-card/ and design/pr-workflow-switcher/. */
 .kestrel .pr-wf {
-  margin: 14px 0 20px;
   overflow: hidden;
-  border: 1px solid var(--s-line);
-  border-radius: 12px;
-  background: var(--s-paper);
   font-size: 13px;
   line-height: 1.5;
 }
@@ -66,19 +61,12 @@
 
 /* Above the message box, never in the conversation: waiting for the user's choices, or under way. */
 .kestrel .composer-wrap > .pr-wf { margin: 0 0 10px; max-height: min(62vh, 560px); overflow: auto; box-shadow: 0 6px 24px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.4)); }
-/* Several workflows here, one card at a time: Previous, a dot for each saying where it stands, Next. */
-.kestrel .pr-wf-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--s-line); background: var(--s-bg); }
-.kestrel .pr-wf-minimized-dots { display: inline-flex; flex: none; align-items: center; gap: 2px; }
-/* Many workflows, or a narrow message box: the dots wrap onto more lines, so none is cut off or out of reach. */
-.kestrel .pr-wf-pager-dots { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px; min-width: 0; }
-.kestrel .pr-wf-pager-controls { margin-inline-start: auto; max-width: 100%; gap: 6px; }
-.kestrel .pr-wf-pager-dot:focus-visible { outline: 2px solid var(--s-ink); outline-offset: 1px; }
-.kestrel .pr-wf-pager-dot { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 1px solid transparent; border-radius: 50%; background: none; cursor: pointer; }
-.kestrel .pr-wf-pager-dot:hover { background: var(--s-soft); }
-.kestrel .pr-wf-pager-dot[aria-current] { border-color: var(--s-muted); }
+/* The footer controls from design/pr-workflow-switcher. */
+.kestrel .pr-wf-switcher { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.kestrel .pr-wf-switcher > .roles-pick-host { margin-inline-start: auto; }
+.kestrel .pr-wf-switcher .pr-wf-picker { height: 30px; font-size: 12px; flex: 0 1 auto; width: auto; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+.kestrel .pr-wf-switcher + .pr-wf-footer-row { margin-top: 8px; }
 .kestrel .pr-wfs-merged { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 12px; color: var(--s-muted); }
-.kestrel .pr-wf-minimized b { font-weight: 600; flex: none; }
-.kestrel .pr-wf-standing { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--s-muted); }
 
 /* Merge when checks pass hangs under Watch CI: indented, with an elbow from its parent. */
 .kestrel .pr-wf-child > span { display: inline-flex; align-items: center; gap: 6px; padding-left: 4px; }
@@ -126,5 +114,5 @@
 .kestrel .pr-wfs .interaction-card-body { display: flex; flex: 1; min-height: 0; }
 .kestrel .pr-wfs-body { padding: 0; }
 .kestrel .pr-wf .interaction-card-body section { padding-inline: 0; }
-.kestrel .pr-wf.interaction-card-minimized { margin: 0 0 10px; box-shadow: none; border: 0; background: transparent; }
+.kestrel .pr-wf.interaction-card-minimized { margin: 0; overflow: visible; box-shadow: none; border: 0; background: transparent; }
 .kestrel .pr-wfs.interaction-card-minimized { flex-direction: row; }

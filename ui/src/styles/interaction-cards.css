@@ -40,6 +40,7 @@
   background: transparent;
 }
 .kestrel .interaction-card:has(.fu-card) { break-inside: avoid; }
+.kestrel .interaction-card :is(.primary-button, .secondary-button) { line-height: 1.5; }
 .kestrel .interaction-card-actions, .kestrel .interaction-card-reply { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .kestrel .interaction-card-actions { justify-content: flex-end; }
 .kestrel .interaction-card-actions > button { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
@@ -77,3 +78,20 @@
 .kestrel .interaction-card .choice-text { min-width: 0; overflow-wrap: anywhere; }
 .kestrel .interaction-card-footer .dr-footer > .interaction-card-actions { justify-self: stretch; }
 .kestrel .interaction-card .fu-foot { flex-wrap: wrap; }
+
+.kestrel .minimized-card-controls {
+  padding-inline: 8px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-side);
+}
+.kestrel .review-minimized {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 4px;
+  border: 0; background: transparent; color: var(--s-ink);
+  font: inherit; font-size: 12px; cursor: pointer;
+}
+.kestrel .review-minimized svg { width: 14px; height: 14px; }
+.kestrel .review-minimized svg:last-child { margin-inline-start: auto; flex: none; }
+
+/* Status rows share the same leading slot and text line box. */
+.kestrel .review-minimized:has(.minimized-status-marker) { line-height: 16px; text-align: start; }
+.kestrel .minimized-status-marker { flex: 0 0 16px; display: grid; place-items: center; }
+.kestrel .minimized-status-title { flex: none; font-weight: 600; }
+.kestrel .minimized-status-preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--s-muted); }

@@ -11,6 +11,22 @@ vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 
 describe('git in tests', () => {
+  it('isolates repositories from Git settings injected into the worker session', async () => {
+    vi.stubEnv('GIT_CONFIG_COUNT', '1');
+    vi.stubEnv('GIT_CONFIG_KEY_0', 'commit.gpgsign');
+    vi.stubEnv('GIT_CONFIG_VALUE_0', 'true');
+    vi.stubEnv('GIT_CONFIG_PARAMETERS', "'tag.gpgsign'='true'");
+    try {
+      vi.resetModules();
+      await import('./test-git-env.ts');
+      const repo = makeRepo();
+      expect(git(repo, 'log', '-1', '--format=%G?')).toBe('N');
+      expect(() => git(repo, 'config', 'tag.gpgsign')).toThrow();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('reads no global or system config, so commits are never signed', () => {
     const repo = makeRepo();
     expect(git(repo, 'config', '--global', '--list')).toBe('');

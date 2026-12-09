@@ -7,6 +7,13 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+// Worker sessions inject command-scope settings, which take precedence over the config files.
+for (const key of Object.keys(process.env)) {
+  if (key === 'GIT_CONFIG_COUNT' || key === 'GIT_CONFIG_PARAMETERS' || /^GIT_CONFIG_(KEY|VALUE)_\d+$/.test(key)) {
+    delete process.env[key];
+  }
+}
+
 const emptyConfig = join(mkdtempSync(join(tmpdir(), 'kestrel-gitconfig-')), 'gitconfig');
 writeFileSync(emptyConfig, '');
 

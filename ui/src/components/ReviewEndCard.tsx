@@ -45,10 +45,9 @@ function RunningReview({ sessionId, review }: { sessionId: string; review: NonNu
   const answering = review.phase === 'answering';
   const speaker = answering ? sessionId : review.reviewerId;
   useEffect(() => actions.watch(speaker), [speaker]);
-  const status = useApp(s => s.live.get(speaker)?.status);
   const output = useApp(s => {
     const message = s.live.get(speaker)?.messages?.findLast(m => m.author === 'agent' && !m.notice && (m.activity?.length || m.text.trim()));
-    return message?.activity?.at(-1)?.text || message?.text;
+    return message?.activity?.findLast(step => step.icon === 'terminal' && step.text.trim())?.text;
   });
   const [stopping, setStopping] = useState(false);
   const stop = async () => {
@@ -58,15 +57,19 @@ function RunningReview({ sessionId, review }: { sessionId: string; review: NonNu
     } finally { setStopping(false); }
   };
   const context = `Round ${review.round} of ${review.rounds}`;
+  const phase = answering ? 'Author responding' : 'Reviewing';
   return <InteractionCard title={stopping ? 'Stopping review…' : 'Review in progress'} exitLabel="Stop review"
     busy={stopping} onExit={stop} minimizeLabel="Minimize review" restoreLabel="Restore review"
-    minimizedContent={<><span className="working-pulse" aria-hidden /><b>Review in progress</b>
-      <span className="review-running-preview">{context} · {output?.trim() || status || (answering ? 'Author responding' : 'Reviewing')}</span></>}
+    minimizedStatus={{
+      marker: <span className="working-pulse" />,
+      title: 'Review in progress',
+      preview: <>{context} · {phase}{output && ` · ${output.trim()}`}</>,
+    }}
     footer={<div className="interaction-card-actions"><button type="button" className="secondary-button" disabled={stopping} onClick={stop}>Stop review</button></div>}>
     <div className="review-running-status interaction-context" role="status">
-      <span className="working-pulse" aria-hidden />{context} · {status || (answering ? 'Author responding' : 'Reviewing')}
+      <span className="working-pulse" aria-hidden /><span>{context} · {phase}</span>
     </div>
-    {output && <p className="review-running-output">{output.slice(0, 600)}</p>}
+    <div className="review-running-output" role="region" aria-label="Review command" tabIndex={output ? 0 : undefined}>{output}</div>
     <OpenReviewButton reviewerId={review.reviewerId} />
   </InteractionCard>;
 }

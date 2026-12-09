@@ -48,7 +48,7 @@ export function RunFollowup({ row }: { row: FollowupRow }) {
   return <>
     {existing ? <button type="button" className="secondary-button small" {...actionClick(newTab => openSession(existing, newTab))}>
       Open orchestrator <ArrowUpRight aria-hidden />
-    </button> : <button type="button" className="quiet-button fu-run" disabled={pending || !hasUnassignedWork(row)}
+    </button> : <button type="button" className="secondary-button small" disabled={pending || !hasUnassignedWork(row)}
       title="Start working on this list with an agent" onClick={() => void run()}><Play aria-hidden />{pending ? 'Finding computers…' : 'Run list'}</button>}
     {existing && row.projectId && hasUnassignedWork(row) &&
       <button type="button" className="secondary-button small" disabled={pending} onClick={() => void run()}>

@@ -43,7 +43,7 @@ function SplitCaret({ button, items, disabled, onPick }: { button: SuggestionBut
     <button
       ref={ref}
       type="button"
-      className={`suggestion-caret ${button.primary ? 'suggestion-primary' : 'suggestion-quiet'}`}
+      className={`suggestion-caret ${button.primary ? 'primary-button' : 'secondary-button'}`}
       aria-label={`More ways to ${button.label.toLowerCase()}`}
       title={items.map((i) => i.label).join(', ')}
       aria-haspopup="menu"
@@ -103,26 +103,8 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
   const press = (id: string, choices: Choice[] | undefined) => void suggestionActions.answer(sessionId, suggestion.id, id, picked(id), choices && tickedChoices(choices, (c) => c.on));
   const footerButtons = suggestion.buttons.filter((b) => !b.folded && !inMenu(b)).sort((a, b) => Number(!!a.primary) - Number(!!b.primary));
   return (
-    <InteractionCard acknowledge={footerButtons.length === 0} title={suggestion.title} exitLabel="Not now" busy={busy} onExit={() => void suggestionActions.dismiss(sessionId, suggestion.id)}>
-    <div className="suggestion-card" role="group" aria-label={`Suggestion: ${suggestion.title}`}>
-        {waiting > 0 && (
-          <span className="suggestion-more" title={`${waiting} more ${waiting === 1 ? 'suggestion waits' : 'suggestions wait'} behind this one`}>
-            +{waiting}
-          </span>
-        )}
-      {submission && <p className="suggestion-reason" role="status">{submission.sent ? 'Sent' : 'Sending…'}</p>}
-      {suggestion.kind === 'followup' && Array.isArray(suggestion.payload.items) && (
-        <SuggestedFollowup suggestion={suggestion} />
-      )}
-      {suggestion.reason && <p className="suggestion-reason">{suggestion.reason}</p>}
-      {/* What would be sent, whole (a ticket comment): read before it is allowed. */}
-      {suggestion.detail && (
-        <div className="suggestion-detail prose" role="group" aria-label="What would be sent" tabIndex={0}>
-          <Markdown text={suggestion.detail} sessionId={sessionId} />
-        </div>
-      )}
-      {picks && <SuggestionPicks picks={picks} known={known} chosen={chosen} untouched={choice.untouched} typing={typing} disabled={busy} onChosen={setChosen} onTyping={setTyping} />}
-      <div className="suggestion-buttons interaction-card-actions">
+    <InteractionCard acknowledge={footerButtons.length === 0} title={suggestion.title} exitLabel="Not now" busy={busy} onExit={() => void suggestionActions.dismiss(sessionId, suggestion.id)}
+      footer={footerButtons.length > 0 && <div className="suggestion-buttons interaction-card-actions">
         {footerButtons
           .map((b) => {
             const on = b.toggle ? (ticked[b.id] ?? b.toggle.checked) : false;
@@ -133,7 +115,7 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
             const picksSent = picked(sends);
             const menu = suggestion.buttons.filter((m) => m.menuOf === b.id && !m.folded);
             const main = (
-              <button type="button" className={b.primary ? 'suggestion-primary' : 'suggestion-quiet'} disabled={busy || picksSent?.length === 0} title={picksSent?.length === 0 ? 'Choose a tag first' : undefined} onClick={() => press(sends, choices)}>
+              <button type="button" className={b.primary ? 'primary-button' : 'secondary-button'} disabled={busy || picksSent?.length === 0} title={picksSent?.length === 0 ? 'Choose a tag first' : undefined} onClick={() => press(sends, choices)}>
                 {suggestion.kind === 'followup' && b.id === 'save' && b.label === 'Save to Bearings' ? 'Create followup' : b.label}
               </button>
             );
@@ -165,7 +147,25 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
               </span>
             );
           })}
-      </div>
+      </div>}>
+    <div className="suggestion-card" role="group" aria-label={`Suggestion: ${suggestion.title}`}>
+        {waiting > 0 && (
+          <span className="suggestion-more" title={`${waiting} more ${waiting === 1 ? 'suggestion waits' : 'suggestions wait'} behind this one`}>
+            +{waiting}
+          </span>
+        )}
+      {submission && <p className="suggestion-reason" role="status">{submission.sent ? 'Sent' : 'Sending…'}</p>}
+      {suggestion.kind === 'followup' && Array.isArray(suggestion.payload.items) && (
+        <SuggestedFollowup suggestion={suggestion} />
+      )}
+      {suggestion.reason && <p className="suggestion-reason">{suggestion.reason}</p>}
+      {/* What would be sent, whole (a ticket comment): read before it is allowed. */}
+      {suggestion.detail && (
+        <div className="suggestion-detail prose" role="group" aria-label="What would be sent" tabIndex={0}>
+          <Markdown text={suggestion.detail} sessionId={sessionId} />
+        </div>
+      )}
+      {picks && <SuggestionPicks picks={picks} known={known} chosen={chosen} untouched={choice.untouched} typing={typing} disabled={busy} onChosen={setChosen} onTyping={setTyping} />}
     </div>
     </InteractionCard>
   );

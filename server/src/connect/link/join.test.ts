@@ -1134,17 +1134,18 @@ it('keeps two accounts apart while a new store joins and later reads its own acc
   await quiet(() => home.held.records.has(setupTag!), 'configuration is published again');
   const socket = home.sockets.at(-1)!;
   const call = home.held.call.bind(home.held);
-  let refused = 0;
+  const publishedAtWithdrawal: boolean[] = [];
   home.held.call = async (deviceId, method, path, body) => {
-    if (method === 'DELETE' && refused === 0) {
-      refused += 1;
-      throw new ServiceRefusal(503, 'unavailable', 'The service is busy.');
+    if (deviceId === pending.id() && method === 'DELETE' && path === `/held/records/${encodeURIComponent(setupTag!)}`) {
+      publishedAtWithdrawal.push(home.held.records.has(setupTag!));
+      if (publishedAtWithdrawal.length === 1) throw new ServiceRefusal(503, 'unavailable', 'The service is busy.');
     }
     return call(deviceId, method, path, body);
   };
   expect(await permissionRoute('setup-permissions', 'PATCH', off)).toMatchObject({ status: 200 });
-  await quiet(() => refused === 1 && home.held.records.has(setupTag!), 'the first withdrawal failed and left the record published');
   await until(() => !home.held.records.has(setupTag!), 'the withdrawal is made again by itself');
+  // Observe the record at each request, even when the retry completes before the test resumes.
+  expect(publishedAtWithdrawal).toEqual([true, true]);
   expect(socket.closedWith).toBeNull();
   expect(home.sockets.at(-1)).toBe(socket);
 });
