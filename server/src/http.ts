@@ -611,7 +611,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     const projectEnv = runtime ? await projectEnvRoute(parts, method, () => readJson(req), workspace, runtime.projectEnv) : null;
     if (projectEnv) return send(req, res, projectEnv.status, projectEnv.body);
     // Kestrel's own list of MCP servers: add, change, remove, Test (mcp-servers/api.ts). No answer carries a secret value.
-    const mcp = runtime ? await mcpServersRoute(parts, method, () => readJson(req), runtime.mcpServers ? { store: runtime.mcpServers, ...(options.mcpProbe ? { probe: options.mcpProbe } : {}) } : undefined) : null;
+    const mcp = runtime ? await mcpServersRoute(parts, method, () => readJson(req), runtime.mcpServers ? { store: runtime.mcpServers, projectPaths: async () => (await workspace.state()).projects.filter(p => !p.away).flatMap(p => p.folders.map(f => f.path)), ...(options.mcpProbe ? { probe: options.mcpProbe } : {}) } : undefined) : null;
     if (mcp) return send(req, res, mcp.status, mcp.status === 204 ? undefined : mcp.body);
     // Settings → Workflow: how many commands each session keeps (commands-kept/api.ts).
     const commandsKept = runtime ? await commandsKeptRoute(parts, method, () => readJson(req), runtime.commandsKept) : null;
@@ -940,12 +940,13 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         const body = await readJson(req);
         await workspace.setProjectSetup(project.id, body.inherits === true ? null : body);
       }
-      if (method === 'GET' || method === 'PUT') return send(req, res, 200, { ...(await workspace.projectSetup(project.id)), servers: switchableServers(userMcpServers(projectPath(project)).map(publicInfo), (await runtime?.mcpServers?.defs()) ?? []) });
+      if (method === 'GET' || method === 'PUT') return send(req, res, 200, { ...(await workspace.projectSetup(project.id)), servers: switchableServers(userMcpServers(projectPath(project)).map(publicInfo), (await runtime?.mcpServers?.defs()) ?? [], projectPath(project)) });
     }
     // The defaults every project starts from.
     if (parts[1] === 'setup' && parts.length === 2) {
       if (method === 'PUT') await workspace.setDefaultSetup(await readJson(req));
-      if (method === 'GET' || method === 'PUT') return send(req, res, 200, { setup: await workspace.defaultSetup(), inherits: false, servers: switchableServers(userMcpServers(null).map(publicInfo), (await runtime?.mcpServers?.defs()) ?? []) });
+      if (method === 'PATCH') await workspace.patchDefaultSetup(await readJson(req));
+      if (method === 'GET' || method === 'PUT' || method === 'PATCH') return send(req, res, 200, { setup: await workspace.defaultSetup(), inherits: false, servers: switchableServers(userMcpServers(null).map(publicInfo), (await runtime?.mcpServers?.defs()) ?? []) });
     }
     if (parts[1] === 'projects' && method === 'PATCH' && parts.length === 3) {
       await workspace.renameProject(parts[2]!, str((await readJson(req)).name, 'name', 80));

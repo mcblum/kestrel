@@ -84,6 +84,36 @@ async function allSetups(db: Persistence): Promise<Record<string, unknown>> {
   }
 }
 
+/** Imported source switches can differ by project while the rest of its setup follows defaults. */
+function importSwitches(raw: unknown): Record<string, boolean> | null {
+  if (!raw || typeof raw !== 'object' || !('importSwitches' in raw)) return null;
+  const values = raw.importSwitches;
+  if (!values || typeof values !== 'object') return null;
+  return Object.fromEntries(Object.entries(values).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean'));
+}
+
+function effectiveSetup(raw: unknown, defaults: ProjectSetup): SetupChoice {
+  const switches = importSwitches(raw);
+  if (!switches) return raw === undefined ? { setup: defaults, inherits: true } : { setup: sanitizeSetup(raw), inherits: false };
+  const names = new Set(defaults.mcpServers);
+  for (const [name, enabled] of Object.entries(switches)) {
+    if (enabled) names.add(name);
+    else names.delete(name);
+  }
+  return { setup: { ...defaults, mcpServers: [...names] }, inherits: true };
+}
+
+/** Explicit changes to these servers supersede the one-time decisions migrated on import. */
+function clearImportSwitches(all: Record<string, unknown>, names: readonly string[]) {
+  for (const [id, raw] of Object.entries(all)) {
+    const switches = importSwitches(raw);
+    if (!switches) continue;
+    for (const name of names) delete switches[name];
+    if (Object.keys(switches).length) all[id] = { importSwitches: switches };
+    else delete all[id];
+  }
+}
+
 export async function defaultSetup(db: Persistence): Promise<ProjectSetup> {
   return sanitizeSetup((await allSetups(db))[DEFAULTS]);
 }
@@ -95,14 +125,37 @@ export async function defaultSetup(db: Persistence): Promise<ProjectSetup> {
 
 export async function setDefaultSetup(db: Persistence, setup: unknown): Promise<ProjectSetup> {
   const next = sanitizeSetup(setup);
-  await db.transaction(async (tx) => tx.putSetting('project-setup', JSON.stringify({ ...(await allSetups(tx)), [DEFAULTS]: next })));
+  await db.transaction(async tx => {
+    const all = await allSetups(tx);
+    const before = sanitizeSetup(all[DEFAULTS]).mcpServers;
+    clearImportSwitches(all, [...before, ...next.mcpServers].filter(n => before.includes(n) !== next.mcpServers.includes(n)));
+    await tx.putSetting('project-setup', JSON.stringify({ ...all, [DEFAULTS]: next }));
+  });
   return next;
+}
+
+/** Merge a settings control's change with the defaults stored at the time of the write. */
+export function patchDefaultSetup(db: Persistence, change: Record<string, unknown>): Promise<ProjectSetup> {
+  return db.transaction(async tx => {
+    const all = await allSetups(tx);
+    const setup = sanitizeSetup(all[DEFAULTS]);
+    if (typeof change.loadSettings === 'boolean') setup.loadSettings = change.loadSettings;
+    if (Array.isArray(change.names) && typeof change.enabled === 'boolean') {
+      const names = new Set(change.names.filter((name): name is string => typeof name === 'string'));
+      clearImportSwitches(all, [...names]);
+      setup.mcpServers = setup.mcpServers.filter(name => !names.has(name));
+      if (change.enabled) setup.mcpServers.push(...names);
+    }
+    const next = sanitizeSetup(setup);
+    await tx.putSetting('project-setup', JSON.stringify({ ...all, [DEFAULTS]: next }));
+    return next;
+  });
 }
 
 export async function projectSetup(db: Persistence, projectId: string | null): Promise<SetupChoice> {
   const all = await allSetups(db);
   const own = projectId ? all[projectId] : undefined;
-  return own === undefined ? { setup: sanitizeSetup(all[DEFAULTS]), inherits: true } : { setup: sanitizeSetup(own), inherits: false };
+  return effectiveSetup(own, sanitizeSetup(all[DEFAULTS]));
 }
 
 export function setProjectSetup(db: Persistence, projectId: string, setup: unknown | null): Promise<SetupChoice> {
@@ -122,12 +175,47 @@ export function setProjectSetup(db: Persistence, projectId: string, setup: unkno
  */
 export async function switchServerEverywhere(tx: Persistence, name: string, on: boolean): Promise<void> {
   const all = await allSetups(tx);
+  clearImportSwitches(all, [name]);
   const next = Object.fromEntries(
     [DEFAULTS, ...Object.keys(all)].map((key) => {
+      if (importSwitches(all[key])) return [key, all[key]];
       const setup = sanitizeSetup(all[key]);
       const names = setup.mcpServers.filter((n) => n !== name);
       return [key, { ...setup, mcpServers: on ? [...names, name] : names }];
     }),
   );
   await tx.putSetting('project-setup', JSON.stringify(next));
+}
+
+
+/** Translate the effective switch for each project before hiding the imported source. */
+export async function migrateImportedSwitches(tx: Persistence, source: {
+  name: string; appliesTo: (folder: string | null) => boolean; keepOriginal: boolean;
+}, name: string, shadowedByKestrel: boolean): Promise<void> {
+  const setups = await allSetups(tx);
+  const previous = sanitizeSetup(setups[DEFAULTS]);
+  function migrated(setup: ProjectSetup, applies: boolean): ProjectSetup {
+    const enabled = applies && !shadowedByKestrel && setup.mcpServers.includes(source.name);
+    const removeOriginal = applies && !shadowedByKestrel && !source.keepOriginal;
+    const names = setup.mcpServers.filter(n => n !== name && !(removeOriginal && n === source.name));
+    if (enabled) names.push(name);
+    return { ...setup, mcpServers: names };
+  }
+  const defaults = migrated(previous, source.appliesTo(null));
+  for (const project of await tx.listProjects()) {
+    const own = setups[project.id];
+    const applies = project.folders.some(folder => source.appliesTo(folder.path));
+    const current = effectiveSetup(own, previous);
+    const next = migrated(current.setup, applies);
+    if (!current.inherits) {
+      setups[project.id] = next;
+      continue;
+    }
+    const names = new Set([...next.mcpServers, ...defaults.mcpServers]);
+    const differences = [...names].filter(n => next.mcpServers.includes(n) !== defaults.mcpServers.includes(n));
+    if (differences.length) setups[project.id] = { importSwitches: Object.fromEntries(differences.map(n => [n, next.mcpServers.includes(n)])) };
+    else delete setups[project.id];
+  }
+  setups[DEFAULTS] = defaults;
+  await tx.putSetting('project-setup', JSON.stringify(setups));
 }

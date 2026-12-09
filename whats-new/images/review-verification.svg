@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="430" height="230" viewBox="0 0 430 230">
+  <title>Selected review findings lead to a verified commit</title>
+  <g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="31" y="31" width="221" height="163" rx="10" fill="currentColor" fill-opacity=".06"/>
+    <path d="M32 63h219" opacity=".5"/>
+    <path d="M48 47h53" stroke-width="4"/>
+    <rect x="48" y="82" width="17" height="17" rx="4"/>
+    <rect x="48" y="116" width="17" height="17" rx="4" opacity=".5"/>
+    <rect x="48" y="150" width="17" height="17" rx="4"/>
+    <path d="m52 90 3 3 6-7m-9 72 3 3 6-7"/>
+    <path d="M78 87h106m-106 34h82m-82 34h117" stroke-width="3" opacity=".7"/>
+    <path d="M78 96h67m-67 34h50m-50 34h75" opacity=".4"/>
+    <path d="M252 112h29q12 0 12 12v13q0 12 12 12h16" stroke-width="3"/>
+    <circle cx="291" cy="119" r="5" class="surface"/>
+    <circle cx="355" cy="149" r="33" fill="currentColor" fill-opacity=".12"/>
+    <path d="m340 149 10 10 20-22" stroke-width="4"/>
+  </g>
+</svg>

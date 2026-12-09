@@ -8,6 +8,10 @@
 //   PUT    /api/mcp-servers/<name>        200 McpServerView   (change; the name stays)
 //   DELETE /api/mcp-servers/<name>        204                 (its values are deleted too)
 //   POST   /api/mcp-servers/<name>/test   200 ProbeResult     (starts or reaches it once, lists its tools)
+import { importableConfigs } from '../claude-config.ts';
+import { mcpSourceKey } from '../shared/mcp-servers.ts';
+import { Refused } from '../refused.ts';
+import { importChoice, importInput } from './import.ts';
 import type { McpServerStore } from './store.ts';
 import { probeServer, type ProbeResult } from './probe.ts';
 
@@ -16,6 +20,8 @@ type ReadBody = () => Promise<Record<string, unknown>>;
 
 export interface McpServersApi {
   store: McpServerStore;
+  discover?: typeof importableConfigs;
+  projectPaths?: () => Promise<string[]>;
   /** Settings' Test; replaced in tests. */
   probe?: (config: Record<string, unknown>) => Promise<ProbeResult>;
 }
@@ -28,6 +34,34 @@ export async function mcpServersRoute(parts: readonly string[], method: string, 
     if (method === 'GET') return { status: 200, body: await store.list() };
     if (method === 'POST') return { status: 201, body: await store.save(null, await readBody()) };
     return null;
+  }
+  if (parts.length === 4 && parts[2] === 'sources' && parts[3] === 'import' && (method === 'GET' || method === 'POST')) {
+    const entries = (api.discover ?? importableConfigs)((await api.projectPaths?.()) ?? []);
+    if (method === 'GET') {
+      const imported = new Set((await store.defs()).map(d => d.importedFrom));
+      return { status: 200, body: entries.filter(e => !imported.has(mcpSourceKey(e.server, e.folder))).map(importChoice) };
+    }
+    const body = await readBody();
+    const entry = entries.find(({ server, folder }) => server.name === body.name && server.scope === body.scope && folder === body.folder);
+    if (!entry) throw new Refused('This MCP configuration is no longer available. Refresh the list and choose it again.');
+    const peers = entries.filter(e => e.server.name === entry.server.name);
+    // Discovery visits the winning definition last, with folder entries after global entries.
+    const winner = (folder: string | null) => peers.findLast(e => e.folder === null || e.folder === folder);
+    let destination = body.nameInKestrel;
+    if (typeof destination === 'string' && destination === entry.server.name && peers.length > 1) {
+      const occupied = new Set([...entries.map(e => e.server.name), ...(await store.defs()).map(d => d.name)]);
+      for (let n = 2; occupied.has(String(destination)); n++) {
+        const suffix = '-' + n;
+        destination = entry.server.name.slice(0, 64 - suffix.length) + suffix;
+      }
+    }
+    const view = await store.save(null, importInput(entry, destination), {
+      key: mcpSourceKey(entry.server, entry.folder),
+      name: entry.server.name,
+      appliesTo: folder => winner(folder) === entry,
+      keepOriginal: peers.length > 1,
+    });
+    return { status: 201, body: { name: view.name } };
   }
   const name = decodeURIComponent(parts[2]!);
   if (parts.length === 3) {

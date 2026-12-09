@@ -53,9 +53,7 @@ See the **[Kestrel docs](https://kestrelapp.ai/docs/)** for setup and workflow g
 
 ## What's new
 
-**[Stable 0.0.36](whats-new/0.0.36.md)** adds split workspaces, follow-up checklists, grouped pins, and PR workflows with a choice of when to review.
-
-**[0.0.37 beta](whats-new/0.0.37.md)** adds shared card controls, live review activity, a choice about approving fixes, and configurable session inactivity timeouts. Opt in under Settings → General → **Get beta versions**.
+**[Stable 0.0.38](whats-new/0.0.38.md)** brings Kestrel to macOS, Windows, and Linux. Review Autopilot can follow requested fixes through approval, and Bearings helps you pick up unfinished work.
 
 ## Build, contribute, or get help
 

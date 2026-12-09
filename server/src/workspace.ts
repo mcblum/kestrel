@@ -1049,6 +1049,10 @@ export class Workspace {
     return settings.defaultSetup(this.db);
   }
 
+  patchDefaultSetup(change: Record<string, unknown>): Promise<ProjectSetup> {
+    return settings.patchDefaultSetup(this.db, change);
+  }
+
   setDefaultSetup(setup: unknown): Promise<ProjectSetup> {
     return settings.setDefaultSetup(this.db, setup);
   }

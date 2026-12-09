@@ -2,17 +2,24 @@
 // default set, "Default: every session", and those kept to one project) and on a project's Settings tab
 // ("This project"). Each row opens the server's page; Add a server opens a page too, never a panel.
 // The list is held once in the store through useResource; a secret shows only as set or not.
-import { Plus, Server } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { McpImportChoice, McpServerInfo, ProjectSetup } from '@kestrel/server/setup';
+import { ChevronDown, Plus, Server } from 'lucide-react';
 import type { McpServerView } from '@kestrel/server/mcp-servers';
-import { KIND_LABEL } from '@kestrel/server/mcp-servers';
+import { KIND_LABEL, mcpSourceKey } from '@kestrel/server/mcp-servers';
 import { NO_KEYSTORE_NOTE } from '@kestrel/server/protected-files';
 import { ready, type Sourced } from '@kestrel/server/sourced';
-import { useResource } from '../data/resources.ts';
+import { fetchResource, useResource } from '../data/resources.ts';
 import { opener, openView } from '../route.ts';
-import { OLDER_SERVER, RESTART_REASON } from '../store.ts';
+import { call, messageFor, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 import { SettingHeading } from './SettingHelp.tsx';
 import '../styles/mcp-servers.css';
 import { useHereProjects } from '../awayProjects.ts';
+import { useConnect } from '../connectStore.ts';
+import { ListingCheckbox, rowClick, useListingSelection } from './ListingSelection.tsx';
+import { SelectAll } from './SelectAll.tsx';
+import { askDialog } from './askDialog.ts';
+import { availableName, MCP_ACTIONS, runMcpRows, type McpAction } from '../mcpBulk.ts';
 
 export const MCP_SERVERS_PATH = '/api/mcp-servers';
 
@@ -72,28 +79,220 @@ const HELP = (
   </>
 );
 
-/** Settings → Agent setup: Kestrel's own servers, above the switches. */
+const importPath = MCP_SERVERS_PATH + '/sources/import';
+const setupPath = '/api/setup';
+const asChoices = (raw: unknown) => ready(raw as McpImportChoice[]);
+const sourceNames = { user: 'Claude Code', local: 'Claude Code', project: '.mcp.json', desktop: 'Claude Desktop', opencode: 'OpenCode', codex: 'Codex', kestrel: 'Kestrel' };
+
+type Defaults = { setup: ProjectSetup; servers: McpServerInfo[] };
+const asDefaults = (raw: unknown) => ready(raw as Defaults);
+
+type Row = {
+  id: string;
+  name: string;
+  source: McpServerInfo['scope'];
+  kind: McpServerInfo['kind'];
+  where: string;
+  enabled: boolean | null;
+  server?: McpServerView;
+  choice?: McpImportChoice;
+};
+
+/** Settings → Agent setup. The project's own setup still has its own switches and server list. */
 export function McpServersSetting() {
   const list = useMcpServers();
-  const projects = useHereProjects();
+  const connect = useConnect();
+  const account = connect?.account.state === 'signed-in' ? connect.account : null;
+  const key = account ? connect?.accounts?.find(({ active }) => active)?.id ?? account.email : 'local';
   if (list.state !== 'ready') return <p className="settings-help">{list.state === 'loading' ? 'Loading…' : list.reason === RESTART_REASON ? OLDER_SERVER : list.reason}</p>;
-  const every = list.value.servers.filter((s) => s.projectId === null);
-  const ownByProject = projects.map((p) => ({ project: p, servers: list.value.servers.filter((s) => s.projectId === p.id) })).filter((g) => g.servers.length > 0);
+  return <McpDefaults key={key} selectionKey={`kestrel.mcp-selection.${key}`} list={list.value} />;
+}
+
+function McpDefaults({ list, selectionKey }: { list: McpServerList; selectionKey: string }) {
+  const projects = useHereProjects();
+  const { value: sources, refresh } = useResource(importPath, asChoices);
+  const { value: defaults } = useResource(setupPath, asDefaults);
+  const setup = defaults.state === 'ready' ? defaults.value.setup : null;
+  const rows = useMemo((): Row[] => {
+    const imported = new Set(list.servers.map(server => server.importedFrom));
+    return [
+      ...list.servers.filter(server => server.projectId === null).map(server => ({
+        ...server, id: server.importedFrom ?? `kestrel:${server.name}`, server, source: 'kestrel' as const,
+        enabled: setup?.mcpServers.includes(server.name) ?? false,
+      })),
+      ...(sources.state === 'ready' ? sources.value.filter(choice => !imported.has(mcpSourceKey(choice, choice.folder))).map(choice => ({
+        ...choice, id: mcpSourceKey(choice, choice.folder), source: choice.scope, choice, enabled: null,
+      })) : []),
+    ];
+  }, [list.servers, sources, setup]);
+  const ids = useMemo(() => rows.map(row => row.id), [rows]);
+  const selection = useListingSelection(ids, selectionKey);
+  const selected = rows.filter(row => selection.picked.has(row.id));
+  const actionKey = selectionKey.replace('mcp-selection', 'mcp-action');
+  const [action, setAction] = useState<McpAction>(() => {
+    try {
+      const saved = localStorage.getItem(actionKey);
+      if (saved && Object.hasOwn(MCP_ACTIONS, saved)) return saved as McpAction;
+    } catch { /* Storage may be unavailable. */ }
+    return 'Remove';
+  });
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ summary: string; errors: string[] } | null>(null);
+  const controls = useRef<HTMLDivElement>(null);
+  const primary = useRef<HTMLButtonElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+  const targets = selected.filter(row => MCP_ACTIONS[action].accepts(row.enabled));
+  const skipped = selected.length - targets.length;
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (event: PointerEvent) => {
+      if (event.target instanceof Node && !controls.current?.contains(event.target)) setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [menuOpen]);
+
+  async function patchDefaults(body: object) {
+    const data = await call<Defaults>(setupPath, { method: 'PATCH', body: JSON.stringify(body) });
+    putResource(setupPath, ready(data));
+  }
+
+  async function changeDefaults(body: object) {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await patchDefaults(body);
+    } catch (error) {
+      setFeedback({ summary: 'Could not save session defaults.', errors: [messageFor(error)] });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function apply() {
+    if (busy || !targets.length) return;
+    setMenuOpen(false);
+    setBusy(true);
+    try {
+      if (action === 'Remove') {
+        const names = targets.map(row => row.name).join(', ');
+        if (!(await askDialog(`Remove ${names} from Kestrel?`, 'Remove servers'))) return;
+      }
+      setFeedback(null);
+      const occupied = new Set(list.servers.map(server => server.name));
+      const failures = await runMcpRows(targets, async row => {
+        if (action === 'Import' && row.choice) {
+          const { name, scope, folder, nameInKestrel } = row.choice;
+          const saved = await call<{ name: string }>(importPath, {
+            method: 'POST', body: JSON.stringify({ name, scope, folder, nameInKestrel: availableName(nameInKestrel, occupied) }),
+          });
+          occupied.add(saved.name);
+        } else if (action === 'Remove') {
+          await call(`${MCP_SERVERS_PATH}/${encodeURIComponent(row.name)}`, { method: 'DELETE' });
+          selection.selectShown([row.id], false);
+        } else {
+          await patchDefaults({ names: [row.name], enabled: action === 'Enable' });
+        }
+      });
+      await Promise.all([fetchResource(MCP_SERVERS_PATH, asServerList, true), fetchResource(setupPath, asDefaults, true), refresh()]);
+      const completed = targets.length - failures.length;
+      const verb = { Import: 'Imported', Enable: 'Enabled', Disable: 'Disabled', Remove: 'Removed' }[action];
+      setFeedback({
+        summary: `${verb} ${completed} of ${targets.length} eligible servers.${skipped ? ` ${skipped} skipped.` : ''}`,
+        errors: failures.map(({ row, error }) => `${row.name} (${sourceNames[row.source]}): ${messageFor(error)}`),
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const externalDefaults = defaults.state === 'ready' ? defaults.value.servers.filter(server => server.scope !== 'kestrel') : [];
   return (
     <section className="settings-section wide mcp-servers">
+      {setup ? <fieldset className="mcp-session-defaults" disabled={busy}>
+        <legend>Session defaults</legend>
+        <label><input type="checkbox" checked={setup.loadSettings} onChange={e => void changeDefaults({ loadSettings: e.target.checked })} /> <strong>Claude Code settings</strong> <small>User settings, plus project and local settings in a project.</small></label>
+        <label><input type="checkbox" checked={setup.loadSettings} onChange={e => void changeDefaults({ loadSettings: e.target.checked })} /> <strong>Codex project instructions</strong> <small>Instruction files such as AGENTS.md.</small></label>
+        <p className="settings-help">These choices turn on and off together.</p>
+      </fieldset> : <p className="settings-help">{defaults.state === 'unavailable' ? defaults.reason : 'Loading session defaults…'}</p>}
+
       <SettingHeading title="MCP servers" help={HELP} />
-      <h3 className="setup-heading">Default: every session</h3>
-      {every.length === 0 ? <p className="setup-none">None yet.</p> : every.map((s) => <ServerRow key={s.name} server={s} />)}
-      {ownByProject.map(({ project, servers }) => (
-        <div key={project.id}>
-          <h3 className="setup-heading">{project.name} only</h3>
-          {servers.map((s) => <ServerRow key={s.name} server={s} />)}
+      <p className="settings-help">Manage shared servers and import configurations found on this computer.</p>
+      <div className="mcp-bulk-bar">
+        <div role="status"><strong>{selected.length} selected</strong>
+          <small>{MCP_ACTIONS[action].scope}{skipped > 0 && ` ${skipped} skipped.`}</small>
         </div>
-      ))}
-      <div className="mcp-servers-actions">
+        <div ref={controls} className="mcp-split" onKeyDown={event => {
+          if (event.key === 'Escape' && menuOpen) {
+            event.stopPropagation();
+            setMenuOpen(false);
+            more.current?.focus();
+          }
+        }}>
+          <button ref={primary} type="button" className="primary-button small" disabled={busy || !setup || !targets.length} onClick={() => void apply()}>{action} {targets.length}</button>
+          <button ref={more} type="button" className="primary-button small" aria-label="Choose bulk action" aria-controls={menuId} aria-expanded={menuOpen} disabled={busy || !setup || !selected.length} onClick={() => setMenuOpen(!menuOpen)}><ChevronDown aria-hidden /></button>
+          {menuOpen && <div id={menuId} className="mcp-action-options" aria-label="Bulk actions">
+            {(Object.keys(MCP_ACTIONS) as McpAction[]).map(name => {
+              const eligible = selected.filter(row => MCP_ACTIONS[name].accepts(row.enabled)).length;
+              return <button key={name} type="button" className="secondary-button small" disabled={!eligible} onClick={() => {
+                setAction(name);
+                try { localStorage.setItem(actionKey, name); } catch { /* The choice still applies in memory. */ }
+                setMenuOpen(false);
+                requestAnimationFrame(() => primary.current?.focus());
+              }}><strong>{name}</strong><small>{eligible} of {selected.length} eligible</small></button>;
+            })}
+          </div>}
+        </div>
+      </div>
+      <table className="mcp-import-table">
+        <thead><tr>
+          <th scope="col"><SelectAll label="Select all servers" selection={{ keys: ids, state: !selected.length ? 'none' : selected.length === ids.length ? 'all' : 'some' }} onChange={selection.selectShown} /></th>
+          <th scope="col">Server</th><th scope="col">Source</th><th scope="col">By default</th>
+        </tr></thead>
+        <tbody>{rows.map(row => {
+          const checked = selection.picked.has(row.id);
+          const detail = <><strong>{row.name}</strong><small>{row.kind === 'stdio' ? 'stdio' : KIND_LABEL[row.kind]} · {row.where}</small>
+            {row.server && needsText(row.server) && <small className="mcp-server-needs">{needsText(row.server)}</small>}
+            {row.server?.cannot?.codex && <small>SSE is available in Claude and OpenCode.</small>}</>;
+          return <tr key={row.id} className={checked ? 'selected' : undefined} onClick={event => rowClick(event, row.id, { checked, toggle: selection.toggle })}>
+            <td><ListingCheckbox id={row.id} label={`${row.name} from ${sourceNames[row.source]}${row.choice?.folder ? ` in ${row.choice.folder}` : ''}`} checked={checked} toggle={selection.toggle} /></td>
+            <td>{row.server ? <button type="button" className="link-button mcp-edit-server" {...opener(newTab => openView({ kind: 'settings', section: serverSection(row.name) }, newTab))}>{detail}</button> : detail}</td>
+            <td>{sourceNames[row.source]}{row.choice?.folder && <small>{row.choice.folder}</small>}</td>
+            <td>{row.enabled === null || !setup ? '—' : row.enabled ? '● Enabled' : '○ Disabled'}</td>
+          </tr>;
+        })}</tbody>
+      </table>
+      <div className="mcp-table-footer">
+        <small>Shift-click to select a range.</small>
+        <button type="button" className="link-button" disabled={busy} onClick={() => void refresh()}>Rescan</button>
         <AddButton label="Add a server" />
       </div>
-      {list.value.storage === 'file' && <p className="settings-help">{NO_KEYSTORE_NOTE}</p>}
+      {sources.state !== 'ready' && <p className="settings-help">{sources.state === 'loading' ? 'Looking for servers…' : sources.reason === RESTART_REASON ? OLDER_SERVER : sources.reason}</p>}
+      {sources.state === 'ready' && !rows.length && <p className="settings-help">No MCP servers found.</p>}
+      {feedback && <div className="settings-help" role="status">
+        <p>{feedback.summary}</p>
+        {feedback.errors.length > 0 && <ul>{feedback.errors.map((error, index) => <li key={index}>{error}</li>)}</ul>}
+      </div>}
+      {externalDefaults.length > 0 && <details>
+        <summary>Use servers from provider settings</summary>
+        <fieldset className="setup-fields" disabled={busy}>
+          {externalDefaults.map(server => <label key={server.name} className="setup-row">
+            <input type="checkbox" checked={setup?.mcpServers.includes(server.name) ?? false} onChange={event => void changeDefaults({ names: [server.name], enabled: event.target.checked })} />
+            <span>{server.name}<small>{sourceNames[server.scope]}</small></span>
+          </label>)}
+        </fieldset>
+      </details>}
+      {projects.map(project => {
+        const own = list.servers.filter(server => server.projectId === project.id);
+        return own.length > 0 && <div key={project.id}>
+          <h3 className="setup-heading">{project.name} only</h3>
+          {own.map(server => <ServerRow key={server.name} server={server} />)}
+        </div>;
+      })}
+      {list.storage === 'file' && <p className="settings-help">{NO_KEYSTORE_NOTE}</p>}
     </section>
   );
 }

@@ -1,14 +1,25 @@
-import { useCallback, useLayoutEffect, useReducer, useRef, type ReactNode, type MouseEvent as ReactMouseEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, type ReactNode, type MouseEvent as ReactMouseEvent } from 'react';
 import { SelectAll } from './SelectAll.tsx';
 import { changeListingSelection, isSelectionSurface } from '../selection.ts';
 
-export function useListingSelection(visible: readonly string[]) {
-  const [{ picked }, dispatch] = useReducer(changeListingSelection, { picked: new Set<string>(), anchor: null });
+export function useListingSelection(visible: readonly string[], storageKey?: string) {
+  const [{ picked }, dispatch] = useReducer(changeListingSelection, storageKey, key => {
+    let saved: unknown;
+    try {
+      if (key) saved = JSON.parse(localStorage.getItem(key) ?? 'null');
+    } catch { /* Storage may be unavailable. */ }
+    return { picked: new Set(Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : []), anchor: null };
+  });
+  useEffect(() => {
+    try {
+      if (storageKey) localStorage.setItem(storageKey, JSON.stringify([...picked]));
+    } catch { /* Selection still works in memory. */ }
+  }, [storageKey, picked]);
   const keys = useRef(visible);
   useLayoutEffect(() => {
     keys.current = visible;
-    dispatch({ type: 'visible', keys: visible });
-  }, [visible]);
+    if (!storageKey) dispatch({ type: 'visible', keys: visible });
+  }, [visible, storageKey]);
   const selected = visible.filter(key => picked.has(key));
   const toggle = useCallback((key: string, checked: boolean, range: boolean) => {
     dispatch({ type: 'row', keys: keys.current, key, checked, range });

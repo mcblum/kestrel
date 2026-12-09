@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="430" height="230" viewBox="0 0 430 230">
+  <title>Kestrel’s session workspace on a desktop monitor and a laptop</title>
+  <g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="23" y="24" width="246" height="153" rx="9" fill="currentColor" fill-opacity=".06"/>
+    <path d="M24 47h244M87 48v110M24 159h181M133 178l-5 19m31-19 5 19m-52 4h70" opacity=".7"/>
+    <g fill="currentColor" stroke="none">
+      <circle cx="37" cy="36" r="2.5"/><circle cx="46" cy="36" r="2.5" opacity=".6"/><circle cx="55" cy="36" r="2.5" opacity=".35"/>
+      <rect x="31" y="68" width="49" height="15" rx="4" opacity=".18"/>
+      <rect x="102" y="61" width="94" height="18" rx="6" opacity=".13"/>
+    </g>
+    <path d="M38 61h26m-26 15h33m-33 16h26m-26 15h30m35-37h57m-57 26h111m-111 10h78m-78 10h91" opacity=".7"/>
+    <rect x="102" y="133" width="96" height="15" rx="4" opacity=".6"/>
+    <rect class="surface" x="208" y="91" width="176" height="103" rx="7"/>
+    <path d="M209 110h174m-133 1v73m-41 0h174" opacity=".6"/>
+    <path d="M221 101h16m-17 22h19m-19 12h14m-14 12h17m23-24h50m-50 17h86m-86 9h68" opacity=".75"/>
+    <rect x="260" y="162" width="111" height="13" rx="4" opacity=".6"/>
+    <path class="surface" d="M208 194h176l20 8q0 6-11 6H199q-11 0-11-6z"/>
+    <path d="M275 198h42" opacity=".6"/>
+  </g>
+</svg>

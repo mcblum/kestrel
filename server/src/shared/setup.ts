@@ -34,6 +34,11 @@ export interface McpServerInfo {
   where: string;
 }
 
+export interface McpImportChoice extends McpServerInfo {
+  folder: string | null;
+  nameInKestrel: string;
+}
+
 /** A server's configuration in the shape the Claude Agent SDK takes. Passed to the agent; never sent to the UI. */
 export type McpConfig = Record<string, unknown>;
 
@@ -92,18 +97,14 @@ export interface McpSources {
   opencode?: unknown;
 }
 
-/**
- * Every MCP server the user has set up that a project could use, whichever agent or app it was
- * set up for. A name defined more than once resolves to Claude Code's narrowest scope first,
- * then Claude Code's user scope, then the other tools.
- */
-export function discoverMcpServers(projectPath: string | null, sources: McpSources): DiscoveredServer[] {
+/** All definitions in source order, retaining duplicates so an import can choose its source. */
+export function configurationsIn(projectPath: string | null, sources: McpSources) {
   const claude = record(sources.claude);
-  const found = new Map<string, DiscoveredServer>();
+  const found: { server: DiscoveredServer; raw: Json }[] = [];
   const add = (scope: McpScope, servers: unknown, convert: (raw: unknown) => unknown = (raw) => raw) => {
     for (const [name, raw] of Object.entries(record(servers))) {
       const server = describe(name, scope, convert(raw));
-      if (server) found.set(name, server);
+      if (server) found.push({ server, raw: record(raw) });
     }
   };
   // Widest first: a later, narrower definition of the same name replaces an earlier one.
@@ -115,6 +116,16 @@ export function discoverMcpServers(projectPath: string | null, sources: McpSourc
     add('project', record(sources.projectFile).mcpServers);
     add('local', record(record(claude.projects)[projectPath]).mcpServers);
   }
+  return found;
+}
+
+/**
+ * Every MCP server the user has set up that a project could use, whichever agent or app it was
+ * set up for. A name defined more than once resolves to Claude Code's narrowest scope first,
+ * then Claude Code's user scope, then the other tools.
+ */
+export function discoverMcpServers(projectPath: string | null, sources: McpSources): DiscoveredServer[] {
+  const found = new Map(configurationsIn(projectPath, sources).map(({ server }) => [server.name, server]));
   return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 

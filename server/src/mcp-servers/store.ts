@@ -8,9 +8,9 @@
 // same transaction as the list.
 import type { Persistence } from '../persistence/types.ts';
 import { Refused } from '../refused.ts';
-import type { McpConfig } from '../shared/setup.ts';
-import { asServerDefs, kestrelServersFor, mergeServers, nextSecrets, parseServerInput, secretSlots, serverConfig, serverView, slotOf, type HandedServer, type McpServerDef, type McpServerView } from '../shared/mcp-servers.ts';
-import { switchServerEverywhere } from '../workspace-settings.ts';
+import { enabledServers, type DiscoveredServer, type ProjectSetup, type McpConfig } from '../shared/setup.ts';
+import { unimportedServers, asServerDefs, kestrelServersFor, mergeServers, nextSecrets, parseServerInput, secretSlots, serverConfig, serverView, slotOf, type HandedServer, type McpServerDef, type McpServerView } from '../shared/mcp-servers.ts';
+import { migrateImportedSwitches, switchServerEverywhere } from '../workspace-settings.ts';
 import type { McpSecretStore } from './secrets.ts';
 
 export const MCP_SERVERS_KEY = 'mcp-servers';
@@ -61,7 +61,7 @@ export class McpServerStore {
    * name is what the setup lists and its values are kept by. Values typed are sealed; a secret left
    * empty keeps what it had.
    */
-  async save(name: string | null, raw: unknown): Promise<McpServerView> {
+  async save(name: string | null, raw: unknown, source?: { key: string; name: string; appliesTo: (folder: string | null) => boolean; keepOriginal: boolean }): Promise<McpServerView> {
     const projectIds = (await this.db.listProjects()).map((p) => p.id);
     const input = parseServerInput(raw, projectIds);
     if (name !== null && input.def.name !== name) throw new Refused("A server's name cannot be changed. Remove it and add it again under the new name.");
@@ -70,12 +70,17 @@ export class McpServerStore {
       const before = defs.find((d) => d.name === input.def.name);
       if (name === null && before) throw new Refused(`There is already an MCP server named ${input.def.name}.`);
       if (name !== null && !before) throw new Refused(`No MCP server named ${name}.`);
+      const importedFrom = source?.key;
+      if (importedFrom && defs.some(d => d.importedFrom === importedFrom)) throw new Refused('This MCP configuration has already been imported.');
+      const origin = importedFrom ?? before?.importedFrom;
+      if (origin) input.def.importedFrom = origin;
       const next = before ? defs.map((d) => (d.name === input.def.name ? input.def : d)) : [...defs, input.def];
       await tx.putSetting(MCP_SERVERS_KEY, JSON.stringify(next));
       // Added for every project, or moved there: on everywhere. Moved to one project: off in the lists.
       const wasEvery = before !== undefined && before.projectId === null;
       const isEvery = input.def.projectId === null;
-      if (isEvery && !wasEvery) await switchServerEverywhere(tx, input.def.name, true);
+      if (source) await migrateImportedSwitches(tx, source, input.def.name, defs.some(d => d.name === source.name));
+      else if (isEvery && !wasEvery) await switchServerEverywhere(tx, input.def.name, true);
       if (!isEvery && wasEvery) await switchServerEverywhere(tx, input.def.name, false);
     });
     await this.writeSecrets((all) => ({ ...all, [input.def.name]: nextSecrets(input.def, all[input.def.name] ?? {}, input.typed, input.cleared) }));
@@ -98,8 +103,10 @@ export class McpServerStore {
    * rule in shared/mcp-servers.ts, with their values. Built once per start; the answer goes only into
    * the configuration the agent is handed.
    */
-  async forSession(switchedOn: readonly string[], projectId: string | null, found: Record<string, McpConfig>): Promise<{ mcpServers: Record<string, McpConfig>; handed: HandedServer[] }> {
-    const defs = kestrelServersFor(await this.defs(), switchedOn, projectId);
+  async forSession(setup: ProjectSetup, projectId: string | null, discovered: DiscoveredServer[], folder: string | null): Promise<{ mcpServers: Record<string, McpConfig>; handed: HandedServer[] }> {
+    const all = await this.defs();
+    const found = enabledServers(setup, unimportedServers(discovered, all, folder));
+    const defs = kestrelServersFor(all, setup.mcpServers, projectId);
     return mergeServers(found, defs, defs.length ? await this.secrets.read() : {});
   }
 

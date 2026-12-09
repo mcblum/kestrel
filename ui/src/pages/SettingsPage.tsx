@@ -14,7 +14,6 @@ import { ArchivedSettings } from './ArchivedSettings.tsx';
 import { SetupSetting } from '../onboarding/SetupSetting.tsx';
 import { CreateProjectPage } from './CreateProjectPage.tsx';
 import { ComposerControls } from '../components/ComposerControls.tsx';
-import { ProjectSetup } from '../components/ProjectSetup.tsx';
 import { McpServersSetting } from '../components/McpServers.tsx';
 import { McpServerPage } from './McpServerPage.tsx';
 import { TagSuggestionSettings } from '../components/TagSuggestionSettings.tsx';
@@ -89,10 +88,6 @@ function General() {
   );
 }
 
-const MCP_HELP = (
-  <p className="settings-help">Kestrel's own servers for every project come first; the rest are found in Claude Code, the Claude desktop app, Codex and OpenCode. Where a name is in both, Kestrel's is used. A server set up for one project only appears on that project's Settings tab. Their tools still ask before they run, at the session's permission level.</p>
-);
-
 /** The defaults every project follows: set once here, overridden per project only when needed. */
 function AgentSetup() {
   return (
@@ -103,9 +98,6 @@ function AgentSetup() {
         help={<p className="settings-help">What every session gets from your own agent setup, in every project and with no project. Set it once here. A project can be given its own setup on its Settings tab. Changes apply to sessions started from now on.</p>}
       />
       <McpServersSetting />
-      <section className="settings-section wide">
-        <ProjectSetup mcpHelp={MCP_HELP} />
-      </section>
     </>
   );
 }
@@ -183,7 +175,7 @@ const SECTION_NAV: Record<SettingsSection, { label: string; icon: React.ReactNod
   'presets': { label: 'Models & roles', icon: <Layers aria-hidden /> },
   bearings: { label: 'Bearings', icon: <Compass aria-hidden /> },
   'workflow': { label: 'Workflow', icon: <Workflow2 aria-hidden /> },
-  'agent-setup': { label: 'Agent setup', icon: <Bot aria-hidden /> },
+  'agent-setup': { label: 'Agent Setup (MCP)', icon: <Bot aria-hidden /> },
   'usage': { label: 'Usage', icon: <Gauge aria-hidden /> },
   'environment': { label: 'Environment', icon: <TerminalSquare aria-hidden /> },
   'permissions': { label: 'Permissions', icon: <Shield aria-hidden /> },

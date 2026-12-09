@@ -27,6 +27,7 @@ export interface McpValueDef {
 
 /** A server as the database keeps it: every value that is not secret, and the names of the secret ones. */
 export interface McpServerDef {
+  importedFrom?: string;
   name: string;
   kind: McpKind;
   /** A local command: what runs, and its arguments. */
@@ -59,6 +60,7 @@ export interface McpValueView {
 
 /** What the UI, the onboarding record and logs may see of a server: no secret value. */
 export interface McpServerView {
+  importedFrom?: string;
   name: string;
   kind: McpKind;
   command?: string;
@@ -215,12 +217,13 @@ export function asServerDef(raw: unknown): McpServerDef | null {
   const kind = raw.kind as McpKind;
   if (!NAME.test(name) || !MCP_KINDS.includes(kind)) return null;
   const projectId = typeof raw.projectId === 'string' && raw.projectId ? raw.projectId : null;
+  const origin = typeof raw.importedFrom === 'string' ? { importedFrom: raw.importedFrom } : {};
   if (kind === 'stdio') {
     if (!str(raw.command)) return null;
-    return { name, kind, command: str(raw.command), args: Array.isArray(raw.args) ? raw.args.filter((a): a is string => typeof a === 'string') : [], env: valueList(raw.env), headers: [], projectId };
+    return { ...origin, name, kind, command: str(raw.command), args: Array.isArray(raw.args) ? raw.args.filter((a): a is string => typeof a === 'string') : [], env: valueList(raw.env), headers: [], projectId };
   }
   if (!str(raw.url)) return null;
-  return { name, kind, url: str(raw.url), env: [], headers: valueList(raw.headers), projectId };
+  return { ...origin, name, kind, url: str(raw.url), env: [], headers: valueList(raw.headers), projectId };
 }
 
 export const asServerDefs = (raw: unknown): McpServerDef[] => (Array.isArray(raw) ? raw.map(asServerDef).filter((d): d is McpServerDef => d !== null) : []);
@@ -230,6 +233,7 @@ export function serverView(def: McpServerDef, stored: McpSecretValues = {}): Mcp
   const view = (place: McpValuePlace) => (v: McpValueDef): McpValueView => (v.secret ? { key: v.key, secret: true, set: Boolean(stored[slotOf(place, v.key)]) } : { key: v.key, secret: false, value: v.value ?? '', set: (v.value ?? '') !== '' });
   const codex = codexCannot(def);
   return {
+    ...(def.importedFrom ? { importedFrom: def.importedFrom } : {}),
     name: def.name,
     kind: def.kind,
     ...(def.kind === 'stdio' ? { command: def.command, args: def.args ?? [] } : { url: def.url }),
@@ -343,13 +347,23 @@ export function serverStateText(s: McpServerState): string {
   }
 }
 
+/** A source is identified by the entry in its provider file, independently of the name chosen in Kestrel. */
+export function mcpSourceKey(server: Pick<McpServerInfo, 'scope' | 'name'>, folder: string | null): string {
+  return JSON.stringify([server.scope, server.scope === 'local' || server.scope === 'project' ? folder : null, server.name]);
+}
+
+export function unimportedServers<T extends McpServerInfo>(servers: readonly T[], defs: readonly McpServerDef[], folder: string | null): T[] {
+  const imported = new Set(defs.map(d => d.importedFrom));
+  return servers.filter(server => !imported.has(mcpSourceKey(server, folder)));
+}
+
 /**
  * The servers a setup's switches offer: Kestrel's own for every project first, then those found in the
  * agents' files whose name Kestrel's list does not take (Kestrel's wins). A project's own servers are
  * not switched: they are on in that project. Pure.
  */
-export function switchableServers(found: readonly McpServerInfo[], defs: readonly McpServerDef[]): McpServerInfo[] {
+export function switchableServers(found: readonly McpServerInfo[], defs: readonly McpServerDef[], folder: string | null = null): McpServerInfo[] {
   const taken = new Set(defs.map((d) => d.name));
   const own = defs.filter((d) => d.projectId === null).map((d): McpServerInfo => ({ name: d.name, scope: 'kestrel', kind: d.kind, where: whereOf(d) }));
-  return [...own, ...found.filter((s) => !taken.has(s.name))];
+  return [...own, ...unimportedServers(found, defs, folder).filter((s) => !taken.has(s.name))];
 }

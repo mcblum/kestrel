@@ -63,6 +63,6 @@ export async function sessionServers(workspace: Pick<Workspace, 'state' | 'proje
   const state = await workspace.state();
   const source = serverSource(sessionId, own, state.sessions, state.projects, state.links);
   const setup: ProjectSetup = source.projectId ? (await workspace.projectSetup(source.projectId)).setup : await workspace.defaultSetup();
-  const found = enabledServers(setup, discover(source.folderPath));
-  return store ? store.forSession(setup.mcpServers, source.projectId, found) : { mcpServers: found, handed: [] };
+  const found = discover(source.folderPath);
+  return store ? store.forSession(setup, source.projectId, found, source.folderPath) : { mcpServers: enabledServers(setup, found), handed: [] };
 }
