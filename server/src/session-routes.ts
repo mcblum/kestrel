@@ -115,7 +115,7 @@ async function runtimeRoute(runtime: SessionRuntime, workspace: Workspace, parts
   }
   // A review of the session's work by the Review role's agent (delegation.ts `startReview`): where it stands, and
   // starting one; with who would review it, or why nobody can: whoever wrote the code does not review it.
-  if (what === 'review' && parts.length === 4 && method === 'GET') return { status: 200, body: { review: runtime.delegation.reviewOf(id), ...(await runtime.delegation.reviewerFor(id)) } };
+  if (what === 'review' && parts.length === 4 && method === 'GET') return { status: 200, body: { review: runtime.delegation.reviewOf(id), ...(await runtime.workflowReviewer(id)) } };
   if (what === 'review' && parts.length === 4 && method === 'POST') return { status: 200, body: { review: await runtime.startOwnReview(id, { comment: (await read()).comment === true }) } };
   if (what === 'review' && sub === 'stop' && parts.length === 5 && method === 'POST') {
     await runtime.stopOwnReview(decodedSegment(id), (await read()).reviewerId);

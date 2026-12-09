@@ -1883,19 +1883,20 @@ export class SessionRuntime implements McpSessions {
       const session = (await this.workspace.state()).sessions.find(s => s.id === id);
       if (!session || session.hostId || session.review || isWanted(session.autopilot)) return;
       const who = await this.whoDoesWhat.current();
-      const canReview = await this.canReviewWorkflow(id, who);
+      const canReview = !!(await this.workflowReviewer(id)).reviewer;
+      const offerReview = canReview && !this.delegation.reviewOf(id) && (offersReview(who) || startsReviewAlone(who));
       const autopilot = await this.gitPrefs.autopilot();
       const prefs = await this.completionPrefs.prefs();
       const saved = prefs.prWorkflow;
-      if (!canReview && !autopilot.offer && !autopilot.always && !saved) return;
+      if (!offerReview && !autopilot.offer && !autopilot.always && !saved) return;
       if (workflow && !workflow.terminal && !workflow.awaitingStart && workflowSteps(workflow.choices, workflow.existing)[workflow.index]) return;
       const ci = autopilot.offer || autopilot.always;
       const choices = workflowChoicesFrom(prefs);
       const plan: PRWorkflowChoices = {
         ...choices,
-        order: !canReview || choices.order === 'skip' ? 'skip' : link.state === 'draft' ? 'draft' : 'review',
+        order: !canReview || (!saved && !offerReview) || choices.order === 'skip' ? 'skip' : link.state === 'draft' ? 'draft' : 'review',
       };
-      const auto = !!saved || ((!canReview || startsReviewAlone(who)) && (!ci || autopilot.always));
+      const auto = !!saved || ((!offerReview || startsReviewAlone(who)) && (!ci || autopilot.always));
       const next = workflowSteps(plan, link.state)[1];
       await this.workspace.setPRWorkflow(id, {
         choices: plan, existing: link.state, number: link.number, host: link.host, canReview,
@@ -1910,8 +1911,10 @@ export class SessionRuntime implements McpSessions {
     if (!onReviewCard) await this.offerAutopilot(id, link, fromForm, formChoice);
   }
 
-  private async canReviewWorkflow(id: string, who: Awaited<ReturnType<WhoDoesWhatPrefs['current']>>) {
-    return (offersReview(who) || startsReviewAlone(who)) && !this.delegation.reviewOf(id) && !!(await this.delegation.reviewerFor(id)).reviewer;
+  async workflowReviewer(id: string) {
+    const candidate = await this.delegation.reviewerFor(id);
+    if (this.reviewUnderWay(id)) return { reviewer: null, reason: 'Finish the current review before starting another.' };
+    return candidate;
   }
 
   private async offerPRWorkflow(id: string, args: { title: string; body: string; base: string }) {
@@ -1926,9 +1929,11 @@ export class SessionRuntime implements McpSessions {
     }
     const prefs = await this.completionPrefs.prefs();
     const preferred = workflowChoicesFrom(prefs);
-    const canReview = await this.canReviewWorkflow(id, await this.whoDoesWhat.current());
+    const canReview = !!(await this.workflowReviewer(id)).reviewer;
+    const who = await this.whoDoesWhat.current();
     const auto = !!prefs.prWorkflow && (preferred.order === 'skip' || canReview);
-    const choices = canReview ? preferred : { ...preferred, order: 'skip' as const };
+    const defaultReview = prefs.prWorkflow || (!this.delegation.reviewOf(id) && (offersReview(who) || startsReviewAlone(who)));
+    const choices = canReview && defaultReview ? preferred : { ...preferred, order: 'skip' as const };
     const saved = await this.workspace.setPRWorkflow(id, {
       form, branch: session.branch, base: form.base, choices,
       canReview, awaitingStart: !auto, index: 0, status: 'working', line: auto ? PR_STEPS[workflowSteps(choices)[0]!] : 'Choose how to open the pull request.',
@@ -1940,7 +1945,10 @@ export class SessionRuntime implements McpSessions {
 
   async startPRWorkflow(session: SessionView, form: PRForm, branch: string, choices: PRWorkflowChoices, remember: boolean): Promise<void> {
     if (!this.prWorkflow || session.hostId || session.review) throw new Refused('A pull request workflow is unavailable for this session.');
-    if (choices.order !== 'skip' && !(await this.delegation.reviewerFor(session.id)).reviewer) throw new Refused('Choose a reviewer in Settings before starting a review.');
+    if (choices.order !== 'skip') {
+      const { reviewer, reason } = await this.workflowReviewer(session.id);
+      if (!reviewer) throw new Refused(reason);
+    }
     const progress = (await this.workspace.prWorkflowRecords())[session.id];
     if (progress?.cancelled && (progress.cancellationPending || progress.reviewerId || progress.autopilotRun)) throw new Refused('The previous workflow is still being cancelled.');
     if (progress && !progress.terminal && workflowSteps(progress.choices, progress.existing)[progress.index]) throw new Refused('A pull request workflow is already running.');
@@ -1969,7 +1977,11 @@ export class SessionRuntime implements McpSessions {
   async startLinkedPRWorkflow(id: string, number: unknown, raw: unknown, remember: boolean, workflowId?: unknown): Promise<void> {
     const flow = (await this.workspace.prWorkflowRecords())[id];
     const choices = readPRWorkflow(raw);
-    if (!flow?.awaitingStart || flow.number !== number || (flow.number === undefined && workflowId !== flow.id) || !choices || (!flow.canReview && choices.order !== 'skip')) throw new Refused('This pull request workflow is no longer available.');
+    if (!flow?.awaitingStart || flow.number !== number || (flow.number === undefined && workflowId !== flow.id) || !choices) throw new Refused('This pull request workflow is no longer available.');
+    if (choices.order !== 'skip') {
+      const { reviewer, reason } = await this.workflowReviewer(id);
+      if (!reviewer) throw new Refused(reason);
+    }
     const next = workflowSteps(choices, flow.existing)[flow.index];
     const started = await this.workspace.setPRWorkflow(id, { ...flow, choices, awaitingStart: false, line: next ? PR_STEPS[next] : 'Workflow complete' }, flow);
     if (!started) throw new Refused('The pull request workflow changed. Try again.');

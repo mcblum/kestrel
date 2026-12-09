@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { useAskAgain } from './components/details/sources.ts';
 import { accountStorageKey } from './account-storage.ts';
 // A review of a session's work by the Review role's agent (server: shared/worktree-guests.ts,
 // delegation.ts `startReview`): where it stands, held once in the app store per session, and
@@ -8,7 +10,7 @@ import { ready, type Sourced } from '@kestrel/server/sourced';
 import { useResource } from './data/resources.ts';
 import type { ModelPreset } from '@kestrel/server/who-does-what';
 import { currentRoute, openSession, pathFor } from './route.ts';
-import { appStore, call, messageFor, putResource, reportRefusal } from './store.ts';
+import { call, messageFor, putResource, reportRefusal } from './store.ts';
 import { tabActions } from './tabsStore.ts';
 
 const pathOf = (sessionId: string) => `/api/sessions/${encodeURIComponent(sessionId)}/review`;
@@ -22,17 +24,18 @@ const NOTHING: ReviewState = { review: null, reviewer: null, reason: '' };
 const asState = (raw: unknown): Sourced<ReviewState> => ready({ ...NOTHING, ...(raw as Partial<ReviewState>) });
 
 /** Where the session's review stands and who would review it; nothing until the server has answered. */
-export function useReview(sessionId: string): ReviewState {
-  const loaded = useResource(pathOf(sessionId), asState).value;
-  return loaded.state === 'ready' ? loaded.value : NOTHING;
+export function useReview(sessionId: string): ReviewState & { loading: boolean } {
+  const [tick, setTick] = useState(0);
+  useAskAgain(5000, setTick);
+  const loaded = useResource(pathOf(sessionId), asState, String(tick), undefined, true).value;
+  return loaded.state === 'ready' ? { ...loaded.value, loading: false } : { ...NOTHING, loading: loaded.state === 'loading', reason: loaded.state === 'loading' ? 'Checking reviewer availability…' : loaded.reason };
 }
 
 /** Start a review; throws with the server's reason when it cannot. */
 export async function startReview(sessionId: string, comment = false): Promise<Review> {
   // `comment`: post how it ends to the session's pull request ("Open PR and start review").
   const { review } = await call<{ review: Review }>(pathOf(sessionId), { method: 'POST', body: JSON.stringify({ comment }) });
-  const held = appStore.get().resources.get(pathOf(sessionId)) as Sourced<ReviewState> | undefined;
-  putResource(pathOf(sessionId), ready({ ...(held?.state === 'ready' ? held.value : NOTHING), review }));
+  putResource(pathOf(sessionId), ready({ review, reviewer: null, reason: 'Finish the current review before starting another.' }));
   return review;
 }
 

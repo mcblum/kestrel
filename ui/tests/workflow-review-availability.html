@@ -1,0 +1,43 @@
+<!doctype html>
+<title>Workflow review availability regression</title>
+<div id="root"></div>
+<output>Waiting</output>
+<script type="module">
+  import React from 'react';
+  import { createRoot } from 'react-dom/client';
+
+  window.__KESTREL__ = { port: 1, token: 'test' };
+  let reviewer = null;
+  window.fetch = async () => Response.json({ reviewer, reason: reviewer ? '' : 'Finish the current review.' });
+  const { useReview } = await import('../src/review.ts');
+  const { WorkflowChoices } = await import('../src/components/PRWorkflowCard.tsx');
+  function Card() {
+    const availability = useReview('author');
+    const [value, change] = React.useState({ order: 'skip', ci: false, merge: false, complete: false, pipeline: false });
+    return React.createElement(WorkflowChoices, { value, change, canReview: !!availability.reviewer, reviewReason: availability.reason });
+  }
+
+  const root = createRoot(document.querySelector('#root'));
+  root.render(React.createElement(Card));
+  async function waitFor(check) {
+    for (let i = 0; i < 150; i++) {
+      if (check()) return;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    throw Error('Timed out waiting for the workflow card');
+  }
+  try {
+    await waitFor(() => document.querySelector('#root').textContent.includes('Finish the current review.'));
+    const [review, draft, skip] = document.querySelectorAll('input[type=radio]');
+    if (!skip.checked || !review.disabled || !draft.disabled) throw Error('Expected only Skip to be available');
+    reviewer = { name: 'Critic' };
+    await waitFor(() => !review.disabled && !draft.disabled);
+    review.click();
+    await waitFor(() => review.checked && !skip.checked);
+    document.querySelector('output').textContent = 'Passed';
+  } catch (error) {
+    document.querySelector('output').textContent = String(error);
+  } finally {
+    root.unmount();
+  }
+</script>

@@ -37,14 +37,14 @@ interface Props {
 
 export function NewPullRequestView({ sessionId, doc, terms, branch, uncommitted, onCreated }: Props) {
   const who = useWhoDoesWhat();
-  const { reviewer } = useReview(sessionId);
+  const { reviewer, reason, loading } = useReview(sessionId);
   const prefs = useCompletionPrefs();
   const saved = prefs.state === 'ready' ? prefs.value.prWorkflow : null;
-  const canReview = !!reviewer && (offersReview(who) || startsReviewAlone(who)) && !reviewSkippedFor(sessionId);
+  const defaultReview = saved || ((offersReview(who) || startsReviewAlone(who)) && !reviewSkippedFor(sessionId));
   const [picked, setPicked] = useState<PRWorkflowChoices | null>(null);
   const [remember, setRemember] = useState(false);
   const selected = picked ?? workflowChoicesFrom(prefs.state === 'ready' ? prefs.value : null);
-  const choices: PRWorkflowChoices = canReview ? selected : { ...selected, order: 'skip' };
+  const choices: PRWorkflowChoices = (reviewer && (picked || defaultReview)) ? selected : { ...selected, order: 'skip' };
   const titleField = useRef<HTMLInputElement>(null);
   const createButton = useRef<HTMLButtonElement>(null);
   const commit = useCommitRequest(sessionId);
@@ -63,6 +63,7 @@ export function NewPullRequestView({ sessionId, doc, terms, branch, uncommitted,
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     const press = pressCreate(doc, uncommitted);
+    if (loading) return;
     if (press === 'create') create();
     else if (press === 'confirm') confirmCreateIn(sessionId);
   };
@@ -81,7 +82,7 @@ export function NewPullRequestView({ sessionId, doc, terms, branch, uncommitted,
   const cancelButton = <button type="button" className="quiet-button" disabled={phase === 'creating'} onClick={() => closeSessionDocument(sessionId, doc.id)}>
     Cancel
   </button>;
-  const startButton = <button ref={createButton} type="submit" className="primary-button" disabled={!canCreate(doc) || prefs.state === 'loading'} aria-busy={phase === 'creating'}>
+  const startButton = <button ref={createButton} type="submit" className="primary-button" disabled={!canCreate(doc) || loading || prefs.state === 'loading'} aria-busy={phase === 'creating'}>
     {phase === 'creating' ? 'Starting…' : 'Start workflow'}
   </button>;
   return (
@@ -127,7 +128,7 @@ export function NewPullRequestView({ sessionId, doc, terms, branch, uncommitted,
             <label><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> Use these choices next time and skip asking</label>
             {!confirming && <span className="pr-wf-actions interaction-card-actions">{cancelButton}{startButton}</span>}
           </fieldset>}>
-          <fieldset disabled={locked}><WorkflowChoices value={choices} change={setPicked} canReview={canReview} /></fieldset>
+          <fieldset disabled={locked}><WorkflowChoices value={choices} change={setPicked} canReview={!!reviewer} reviewReason={reason} /></fieldset>
         </WorkflowCard>}
         <div className="pr-form-notes">
           <p className="form-note">

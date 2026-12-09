@@ -13,6 +13,8 @@ import { childWorkflows, workflowStepStates } from './shared/pr-workflow.ts';
 import { sanitize } from './shared/tabs.ts';
 import { Workspace } from './workspace.ts';
 
+const critic = { id: 'critic', name: 'Critic', agent: 'codex' as const, model: 'm', effort: '', fast: false };
+
 it('has one workflow asking, three under way at different steps, and one session with no request yet; the window opens on the one asking', async () => {
   const ws = new Workspace(memoryPersistence());
   await seedPRWorkflow(ws);
@@ -52,6 +54,7 @@ it('remembers a skipped offer after reopening and can still start an offered wor
   await seedPRWorkflow(ws);
   const runtime = new SessionRuntime(ws, {}, mkdtempSync(join(tmpdir(), 'kestrel-workflow-')));
   try {
+    vi.spyOn(runtime.delegation, 'reviewerFor').mockResolvedValue({ reviewer: critic, reason: '' });
     const offered = (await ws.prWorkflowRecords()).asking!;
     await expect(runtime.skipLinkedPRWorkflow('asking', -1)).rejects.toThrow('no longer available');
 
@@ -75,19 +78,23 @@ it('remembers a skipped offer after reopening and can still start an offered wor
   }
 });
 
-it('starts a pre-publication offer at review before opening a request', async () => {
+it('switches a pending Skip offer to review after the previous review finished', async () => {
   const ws = new Workspace(memoryPersistence());
   const runtime = new SessionRuntime(ws, {}, mkdtempSync(join(tmpdir(), 'kestrel-workflow-')));
   try {
     await seedPRWorkflow(ws);
+    vi.spyOn(runtime.delegation, 'reviewerFor').mockResolvedValue({ reviewer: critic, reason: '' });
+    vi.spyOn(runtime.delegation, 'reviewOf').mockReturnValue({ reviewerId: 'previous', reviewer: 'Critic', round: 4, rounds: 4, status: 'done' });
     const original = (await ws.prWorkflowRecords()).asking!;
     const choices = { ...original.choices, order: 'review' as const };
     await ws.setPRWorkflow('ready', {
-      choices, index: 0, status: 'working', line: 'Choose how to open the pull request.', awaitingStart: true,
-      canReview: true, form: { title: 'Pricing', body: '', base: 'main', draft: false }, branch: 'pricing',
+      choices: { ...choices, order: 'skip' }, index: 0, status: 'working', line: 'Choose how to open the pull request.', awaitingStart: true,
+      canReview: false, form: { title: 'Pricing', body: '', base: 'main', draft: false }, branch: 'pricing',
     });
     const offer = (await ws.prWorkflowRecords()).ready!;
     await expect(runtime.startLinkedPRWorkflow('ready', undefined, choices, false, 'stale')).rejects.toThrow('no longer available');
+    vi.spyOn(runtime, 'reviewUnderWay').mockReturnValueOnce(true);
+    await expect(runtime.startLinkedPRWorkflow('ready', undefined, choices, false, offer.id)).rejects.toThrow('Finish the current review');
     await runtime.startLinkedPRWorkflow('ready', undefined, choices, false, offer.id);
     const started = (await ws.prWorkflowRecords()).ready!;
     expect(started).toMatchObject({ awaitingStart: false, index: 0, line: 'Adversarial review', form: offer.form });
@@ -128,14 +135,13 @@ it('offers or automatically starts the agent-prepared request according to the s
     expect((await ws.prWorkflowRecords()).author).toMatchObject({ awaitingStart: false, line: 'Open PR', index: 0 });
     await expect(offer('author')).rejects.toThrow('already running');
     await ws.setPRWorkflow('author', { ...pending, index: 10, awaitingStart: false });
-    const critic = { id: 'critic', name: 'Critic', agent: 'codex' as const, model: 'm', effort: '', fast: false };
     await runtime.whoDoesWhat.set({ presets: [critic], roles: { review: 'critic', design: null, build: null }, instruction: '' });
     vi.spyOn(runtime.delegation, 'reviewerFor').mockResolvedValue({ reviewer: critic, reason: '' });
     await runtime.completionPrefs.change({ prWorkflow: review });
     await expect(offer('author')).resolves.toMatchObject({ text: expect.stringContaining('Workflow started') });
     expect((await ws.prWorkflowRecords()).author).toMatchObject({ choices: review, awaitingStart: false, line: 'Adversarial review' });
     await ws.setPRWorkflow('author', { ...pending, terminal: true });
-    vi.spyOn(runtime.delegation, 'reviewOf').mockReturnValue({ reviewerId: 'review', reviewer: 'Critic', round: 1, rounds: 2, status: 'reviewing' });
+    vi.spyOn(runtime, 'reviewUnderWay').mockReturnValue(true);
     await offer('author');
     expect((await ws.prWorkflowRecords()).author).toMatchObject({ canReview: false, awaitingStart: true, choices: { order: 'skip' } });
   } finally {

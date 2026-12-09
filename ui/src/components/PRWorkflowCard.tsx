@@ -1,7 +1,7 @@
 import { useCardMinimized } from '../cardMinimized.ts';
 import { InteractionCard } from './InteractionCard.tsx';
 import type { ComponentProps } from 'react';
-import { useCallback, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { ArrowUpRight, ChevronDown, CornerDownRight, GitMerge, Pin, X } from 'lucide-react';
 import type { ChatMessage, SessionView } from '@kestrel/server/model';
 import type { PullRequestLookup } from '@kestrel/server/details';
@@ -21,6 +21,7 @@ import { toasts } from '../toasts.ts';
 import { TwoLineMenu } from './controls/TwoLineMenu.tsx';
 import { ReviewEndDock, WorkflowReviewActivity, WorkflowReviewResult } from './ReviewEndCard.tsx';
 import { ReviewLightboxContext } from '../reviewLightbox.ts';
+import { useReview } from '../review.ts';
 import './pr-workflow.css';
 
 const labels = {
@@ -66,18 +67,20 @@ export function WorkflowCard({ afterCard, minimizeKey, initiallyMinimized, branc
   </InteractionCard>{afterCard}</>;
 }
 
-export function WorkflowChoices({ value, change, canReview, existing }: {
-  value: PRWorkflowChoices; change: (choices: PRWorkflowChoices) => void; canReview: boolean; existing?: PRWorkflowProgress['existing'];
+export function WorkflowChoices({ value, change, canReview, reviewReason, existing }: {
+  value: PRWorkflowChoices; change: (choices: PRWorkflowChoices) => void; canReview: boolean; reviewReason?: string; existing?: PRWorkflowProgress['existing'];
 }) {
+  const group = useId();
   return <>
     <section>
       <h2>{existing ? 'How should this pull request continue?' : 'When should the pull request open?'}</h2>
       {PR_ORDERS.filter(order => !existing || order !== (existing === 'draft' ? 'review' : 'draft')).map(order => (
         <label key={order} className="pr-wf-route">
-          <input type="radio" checked={value.order === order} disabled={!canReview && order !== 'skip'} onChange={() => change({ ...value, order, ...(order === 'skip' ? { askBeforeFixing: false } : {}) })} />
+          <input type="radio" name={group} checked={value.order === order} disabled={!canReview && order !== 'skip'} onChange={() => change({ ...value, order, ...(order === 'skip' ? { askBeforeFixing: false } : {}) })} />
           {existing ? order === 'draft' ? 'Adversarial review → mark as ready' : order === 'review' ? 'Adversarial review' : existing === 'draft' ? 'Skip adversarial review → mark as ready' : 'Skip adversarial review' : labels[order]}
         </label>
       ))}
+      {!canReview && reviewReason && <p className="form-note">{reviewReason}</p>}
       <label className="pr-wf-choice pr-wf-ask">
         <span>Ask me before fixing findings</span>
         <input type="checkbox" checked={canReview && value.order !== 'skip' && !!value.askBeforeFixing} disabled={!canReview || value.order === 'skip'}
@@ -155,9 +158,11 @@ interface PlanDraft { choices: PRWorkflowChoices; remember: boolean }
 
 /** `draft` is kept by the workflow picker, above this card, so turning to another workflow and back loses nothing typed. */
 function ExistingPlan({ session, progress, draft, change, shell, switcher }: { shell: WorkflowShell; switcher: ReactNode; session: SessionView; progress: PRWorkflowProgress; draft: PlanDraft | undefined; change: (draft: PlanDraft) => void }) {
-  const { choices, remember } = draft ?? { choices: progress.choices, remember: false };
+  const { reviewer, reason, loading } = useReview(session.id);
+  const { choices: selected, remember } = draft ?? { choices: progress.choices, remember: false };
+  const choices = reviewer ? selected : { ...selected, order: 'skip' as const };
   const setChoices = (next: PRWorkflowChoices) => change({ choices: next, remember });
-  const setRemember = (next: boolean) => change({ choices, remember: next });
+  const setRemember = (next: boolean) => change({ choices: selected, remember: next });
   const [busy, setBusy] = useState(false);
   const submit = async (skip: boolean) => {
     setBusy(true);
@@ -184,12 +189,12 @@ function ExistingPlan({ session, progress, draft, change, shell, switcher }: { s
       <label><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> Use these choices next time and skip asking</label>
       <span className="pr-wf-actions interaction-card-actions">
         <button type="button" className="link-button" onClick={() => void submit(true)}>{progress.existing ? 'Skip PR workflow' : 'Cancel request'}</button>
-        <button type="button" className="primary-button" onClick={() => void submit(false)}>Start workflow</button>
+        <button type="button" className="primary-button" disabled={loading} onClick={() => void submit(false)}>Start workflow</button>
       </span>
     </fieldset>
   </>}>
     <fieldset disabled={busy}>
-      <WorkflowChoices value={choices} change={setChoices} canReview={progress.canReview === true} existing={progress.existing} />
+      <WorkflowChoices value={choices} change={setChoices} canReview={!!reviewer} reviewReason={reason} existing={progress.existing} />
     </fieldset>
   </WorkflowCard>;
 }
