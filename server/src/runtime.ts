@@ -1005,6 +1005,7 @@ export class SessionRuntime implements McpSessions {
         byNumber: (host) => (host === 'github' ? githubByNumber() : gitlabByNumber()),
         who: () => this.whoDoesWhat.current(),
         connectedAgents: () => this.availableAgents(),
+        planUsage: () => this.planUsage.view(),
         start: ({ effort, fast, ...req }) => this.start({ ...req, ...(effort ? { effort } : {}), ...(fast ? { fast: true } : {}) }),
         ...(this.reviewing ? { reviewing: this.reviewing } : {}),
         announces: async () => (await this.reviewPrefs.current()).announce,

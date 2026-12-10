@@ -4,6 +4,8 @@
 // 2026-11-20). Orchestrate is above Design and Build; Review stands apart.
 import { useId, useState, type ReactNode } from 'react';
 import { CircleHelp } from 'lucide-react';
+import { routesByUsage, USAGE_ROUTING_HELP, USAGE_ROUTING_LABEL, withUsageRouting } from '@kestrel/server/smart-routing';
+import { USAGE_BALANCE_DETAIL, USAGE_BALANCE_LABEL, USAGE_BALANCES, usageBalanceOf, type UsageBalance } from '@kestrel/server/who-does-what';
 import { MAX_ROLE_INSTRUCTION, MAX_ROW, modeOfRole, ROLE_MODE_DETAIL, ROLE_MODE_LABEL, ROLE_MODES, ROLE_ROWS, ROUTING_LINE, ROW_EMPTY, ROW_HELP, ROW_LABEL, rowList, checksDesigns, UNAVAILABLE, UNAVAILABLE_LABEL, whenUnavailable, withRowList, type RoleMode, type RoleRow, type Unavailable, type WhoDoesWhat } from '@kestrel/server/who-does-what';
 import { PresetPicker } from './controls/PresetPicker.tsx';
 import { TwoLineMenu } from './controls/TwoLineMenu.tsx';
@@ -96,6 +98,13 @@ export function WhoDoesWhatSetting({ value: stored, onChange, onCreate, canCreat
                     onCreate={canCreate ? () => onCreate(row, i) : undefined}
                   />
                 ))}
+                {/* Routing by remaining usage needs a second preset to go to; Orchestrate has none (a session keeps its agent). */}
+                {row !== 'orchestrate' && (
+                  <label className="tag-rule-switch" title={list.length < 2 ? `Add a second ${label} preset on another agent first. ${USAGE_ROUTING_HELP}` : USAGE_ROUTING_HELP}>
+                    <input type="checkbox" checked={routesByUsage(stored, row)} disabled={list.length < 2} onChange={(e) => onChange(withUsageRouting(stored, row, e.target.checked))} />
+                    {USAGE_ROUTING_LABEL}
+                  </label>
+                )}
               </div>
               {(row === 'design' || row === 'build') && (
                 <div className="roles-side">
@@ -117,6 +126,14 @@ export function WhoDoesWhatSetting({ value: stored, onChange, onCreate, canCreat
           <select id="roles-unavailable" className="form-control" value={whenUnavailable(stored)} onChange={(e) => onChange({ ...stored, whenUnavailable: e.target.value as Unavailable })}>
             {UNAVAILABLE.map((choice) => <option key={choice} value={choice}>{UNAVAILABLE_LABEL[choice]}</option>)}
           </select>
+        </div>
+        <div className="roles-label plain"><label htmlFor="roles-usage-balance">When routing by usage</label></div>
+        <div className="roles-wide usage-balance">
+          {/* One choice for the roles switched to it above and for a new session's Smart routing (shared/smart-routing.ts). */}
+          <select id="roles-usage-balance" className="form-control" value={usageBalanceOf(stored)} onChange={(e) => onChange({ ...stored, usageBalance: e.target.value as UsageBalance })}>
+            {USAGE_BALANCES.map((b) => <option key={b} value={b}>{USAGE_BALANCE_LABEL[b]}</option>)}
+          </select>
+          <p className="settings-help">{USAGE_BALANCE_DETAIL[usageBalanceOf(stored)]} Applies to the roles switched to it above and to Smart routing in a new session.</p>
         </div>
         <div className="roles-wide">
           <label className="tag-rule-switch">

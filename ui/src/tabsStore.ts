@@ -4,7 +4,7 @@ import { askDialog } from './components/askDialog.ts';
 import { WorkspaceViews } from './workspaceViews.ts';
 import { guardLeave as guardDrafts } from './unsaved.ts';
 import { joinWorkspace, showDraftInPane, paneTabs, sideOf, splitWorkspace, type WorkspaceSide, DEFAULT_CONTROLS, withScope, activate, backToNew, openBeside, placement, activateNth, becomeSession, closeTab, isLastOverview, moveTab, openTarget, prune, replaceSession, retargetActive, sanitize, setControls, type Controls, type OpenTarget, type Preselect, type Tab, type TabsState } from '@kestrel/server/tabs';
-import { rememberPick, rememberPreset, rememberSent, rememberStartedPin, startControls, startFromOf, storedRemembered, withFixed, withStartFrom, type Remembered, type StartFrom, type StickyPick } from '@kestrel/server/sticky-controls';
+import { rememberPick, rememberPreset, rememberSmart, rememberSent, rememberStartedPin, startControls, startFromOf, storedRemembered, withFixed, withStartFrom, type Remembered, type StartFrom, type StickyPick } from '@kestrel/server/sticky-controls';
 import { clampChangesListHeight } from '@kestrel/server/changes-split';
 import { tagKey } from '@kestrel/server/tags';
 import { clampContextWidth, clampFollowupWidth, clampWorkflowHeight, clampPaneWidth, clampSimWidth, clampWidth, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, type SidebarPrefs } from '@kestrel/server/sidebar';
@@ -389,6 +389,8 @@ export const tabActions = {
    * Modes a session inherits or a plan approval switches to never come through here.
    */
   chooseControls: (pick: StickyPick) => Object.keys(pick).length > 0 && update({ remembered: rememberPick(tabsView().remembered, pick) }),
+  /** Smart routing was picked in the agent menu (on), or an agent by hand in its place (off): where the next new session starts. */
+  chooseSmart: (on: boolean) => Boolean(tabsView().remembered.smart) !== on && update({ remembered: rememberSmart(tabsView().remembered, on) }),
   /** A preset was picked from the preset menu: remembered, so it shows as chosen even when another preset is the same. */
   choosePreset: (presetId: string) => tabsView().remembered.preset !== presetId && update({ remembered: rememberPreset(tabsView().remembered, presetId) }),
   /** The choices a new session starts with (Settings). */

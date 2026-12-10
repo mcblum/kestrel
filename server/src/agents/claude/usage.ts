@@ -20,11 +20,11 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 /** What Claude Code's own /usage screen calls each window, in its order. */
-const WINDOWS: Record<string, { label: string; order: number }> = {
+const WINDOWS: Record<string, { label: string; order: number; /** The one model line it counts (LimitWindow.model). */ model?: string }> = {
   five_hour: { label: '5-hour', order: 0 },
   seven_day: { label: 'Weekly', order: 1 },
-  seven_day_opus: { label: 'Weekly (Opus)', order: 2 },
-  seven_day_sonnet: { label: 'Weekly (Sonnet)', order: 3 },
+  seven_day_opus: { label: 'Weekly (Opus)', order: 2, model: 'opus' },
+  seven_day_sonnet: { label: 'Weekly (Sonnet)', order: 3, model: 'sonnet' },
   seven_day_oauth_apps: { label: 'Weekly (apps)', order: 4 },
   overage: { label: 'Extra usage', order: 9 },
 };
@@ -33,7 +33,7 @@ const SKIPPED = new Set(['seven_day_overage_included']);
 
 const windowOf = (id: string, usedPercent: number | null, resetsAt: number | null, reached: boolean): LimitWindow => {
   const known = WINDOWS[id] ?? { label: id.replace(/_/g, ' '), order: 8 };
-  return { id, label: known.label, usedPercent, resetsAt, order: known.order, ...(reached ? { reached: true } : {}) };
+  return { id, label: known.label, usedPercent, resetsAt, order: known.order, ...(known.model ? { model: known.model } : {}), ...(reached ? { reached: true } : {}) };
 };
 
 /** Seconds since 1970 as ms; null when not a time. */
@@ -83,7 +83,9 @@ export function limitsFromUsageReport(answer: unknown, at = Date.now()): PlanUsa
     if (!isObj(w) || typeof w.display_name !== 'string' || !w.display_name) continue;
     const id = `seven_day_${w.display_name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
     if (windows.some((x) => x.id === id)) continue;
-    windows.push({ id, label: `Weekly (${w.display_name})`, usedPercent: num(w.utilization), resetsAt: iso(w.resets_at), order: 5 });
+    // Scoped to one model, by the report's own word: its line is the name's first word ("Fable", "Opus 5"), as a model id carries it.
+    const line = /[a-z]+/.exec(w.display_name.toLowerCase())?.[0];
+    windows.push({ id, label: `Weekly (${w.display_name})`, usedPercent: num(w.utilization), resetsAt: iso(w.resets_at), order: 5, ...(line ? { model: line } : {}) });
   }
   if (windows.length === 0) return null;
   return { windows, at, ...plan };

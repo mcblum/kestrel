@@ -6,6 +6,8 @@
 import { AGENT_LABEL, isSelectableAgent, type Agent } from '../model.ts';
 import { effortLabel } from './model-choice.ts';
 import type { Controls } from './tabs.ts';
+import { NEARLY_USED } from './plan-usage.ts';
+import type { Sourced } from './sourced.ts';
 
 export interface ModelPreset {
   id: string;
@@ -76,7 +78,31 @@ export interface WhoDoesWhat {
    * older records (read as `orchestrate` alone).
    */
   orchestrators?: string[];
+  /**
+   * The roles whose work is routed by remaining usage (Matt, 2026-12-09; shared/smart-routing.ts): among the role's
+   * presets, the agent with the most of its plan left is tried first. Only roles switched on are stored (as true).
+   */
+  usageRouting?: Partial<Record<Role, boolean>>;
+  /**
+   * How readily routing by remaining usage moves work off the agent it would otherwise go to (Matt, 2026-12-09): one
+   * choice for the roles above and for a new session's Smart routing. Absent: `DEFAULT_USAGE_BALANCE`.
+   */
+  usageBalance?: UsageBalance;
 }
+
+/** From keeping every agent's usage level, to using one agent's plan up before touching another's. In the select's order. */
+export const USAGE_BALANCES = ['even', 'near', 'spent'] as const;
+export type UsageBalance = (typeof USAGE_BALANCES)[number];
+export const DEFAULT_USAGE_BALANCE: UsageBalance = 'near';
+/** From here an agent's plan counts as nearly used: `near` moves work then (plan-usage.ts's `NEARLY_USED`, the readout's warning). */
+export const NEARLY_USED_PERCENT = NEARLY_USED;
+export const USAGE_BALANCE_LABEL: Record<UsageBalance, string> = { even: 'Keep usage even', near: `Switch at ${NEARLY_USED_PERCENT}% used`, spent: 'Use one up first' };
+export const USAGE_BALANCE_DETAIL: Record<UsageBalance, string> = {
+  even: 'Work always goes to the agent with the most of its plan left.',
+  near: `Work stays on the first choice until ${NEARLY_USED_PERCENT}% of its plan is used, then goes to the agent with the most left.`,
+  spent: 'Work stays on the first choice until its plan is used up, then goes to the agent with the most left.',
+};
+export const usageBalanceOf = (who: Pick<WhoDoesWhat, 'usageBalance'>): UsageBalance => who.usageBalance ?? DEFAULT_USAGE_BALANCE;
 
 export const UNAVAILABLE = ['ask', 'auto'] as const;
 export type Unavailable = (typeof UNAVAILABLE)[number];
@@ -153,7 +179,9 @@ export function cleanWhoDoesWhat(value: unknown, newId: () => string): WhoDoesWh
   const leads = Array.isArray(v.orchestrators) ? v.orchestrators : [v.orchestrate];
   const orchestrators = [...new Set(leads.filter((id): id is string => typeof id === 'string' && ids.has(id)))].slice(0, MAX_REVIEWERS);
   const orchestrate = orchestrators[0] ?? null;
-  return { presets, roles: { design: role('design'), build: role('build'), review: reviewers[0] ?? null }, reviewers, modes: { design: mode('design'), build: mode('build'), review: mode('review') }, fallbacks: { design: after('design'), build: after('build') }, whenUnavailable: v.whenUnavailable === 'auto' ? 'auto' : 'ask', orchestrate, orchestrators, reviewOffer: v.reviewOffer !== false, ...(v.reviewAuto === true ? { reviewAuto: true } : {}), ...(v.checkDesigns === false ? { checkDesigns: false as const } : {}), instruction: typeof v.instruction === 'string' ? v.instruction.trim().slice(0, MAX_ROLE_INSTRUCTION) : '' };
+  const routed = obj(v.usageRouting);
+  const usageRouting = Object.fromEntries(ROLES.filter((r) => routed[r] === true).map((r) => [r, true])) as Partial<Record<Role, boolean>>;
+  return { presets, roles: { design: role('design'), build: role('build'), review: reviewers[0] ?? null }, reviewers, modes: { design: mode('design'), build: mode('build'), review: mode('review') }, fallbacks: { design: after('design'), build: after('build') }, whenUnavailable: v.whenUnavailable === 'auto' ? 'auto' : 'ask', orchestrate, orchestrators, reviewOffer: v.reviewOffer !== false, ...(v.reviewAuto === true ? { reviewAuto: true } : {}), ...(v.checkDesigns === false ? { checkDesigns: false as const } : {}), ...(Object.keys(usageRouting).length > 0 ? { usageRouting } : {}), ...((USAGE_BALANCES as readonly unknown[]).includes(v.usageBalance) ? { usageBalance: v.usageBalance as UsageBalance } : {}), instruction: typeof v.instruction === 'string' ? v.instruction.trim().slice(0, MAX_ROLE_INSTRUCTION) : '' };
 }
 
 /** The stored record as read back: presets that cannot be read are dropped. */
@@ -239,6 +267,18 @@ export function pickReviewer(reviewers: readonly ModelPreset[], authors: readonl
 }
 
 /**
+ * The reviewers of the most independent kind there is for this work, in their order: those on another agent than
+ * every author; else those on another model than every author; else all of them. `pickReviewer` over this list picks
+ * who it picks over the whole one, so an order of preference among equals (remaining usage) is applied to it.
+ */
+export function independentReviewers(reviewers: readonly ModelPreset[], authors: readonly Author[]): ModelPreset[] {
+  const otherAgent = reviewers.filter((r) => authors.every((a) => a.agent !== r.agent));
+  if (otherAgent.length > 0) return otherAgent;
+  const otherModel = reviewers.filter((r) => authors.every((a) => !sameAs(r, a)));
+  return otherModel.length > 0 ? otherModel : [...reviewers];
+}
+
+/**
  * Every reviewer wrote some of it: the first that differs from the most recent writer, going back.
  * Most recent rather than most (the lead's choice on issue 139, Matt's to confirm): the latest code is
  * what most needs other eyes, and when each wrote is plain evidence where how much each wrote is not.
@@ -275,6 +315,62 @@ export function presetDetail(preset: Pick<ModelPreset, 'agent' | 'effort' | 'fas
  */
 export const STARTER_PRESETS: readonly string[] = ['Everyday coding', 'Complex multi-step coding', 'Orchestration and deep logic', 'Design and visual work', 'Adversarial review'];
 
+
+/**
+ * The model each common preset starts on, by agent (Matt, 2026-12-10: the agent's own default "shouldn't be the
+ * default for everything"): the first model the agent lists that matches, so a suggestion never names a model the
+ * sign-in does not have, and a newer model of the same line is taken as it appears. Claude's are its aliases;
+ * Codex's are its lines, newest listed first. An agent with no list here (OpenCode, whose models are the user's own
+ * providers') starts on its default.
+ */
+const STARTER_MODELS: Record<string, Partial<Record<Agent, readonly RegExp[]>>> = {
+  'everyday coding': { claude: [/^sonnet$/], codex: [/-sol$/] },
+  'complex multi-step coding': { claude: [/^opus$/], codex: [/-astra$/] },
+  'orchestration and deep logic': { claude: [/^fable$/, /^opus$/], codex: [/-astra$/] },
+  'design and visual work': { claude: [/^opus$/], codex: [/-astra$/] },
+  'adversarial review': { claude: [/^opus$/], codex: [/-sol$/] },
+};
+
+/** Whether a preset of this name has a model suggested for it on an agent at all. */
+export const hasStarterModel = (name: string, agent: Agent): boolean => (STARTER_MODELS[name.trim().toLowerCase()]?.[agent]?.length ?? 0) > 0;
+
+/**
+ * Whether what is held for an agent is its own list of models: an answer that came, and that the agent itself gave
+ * (`fromSdk`). A question that failed, and an answer made up because the agent could not be asked (a stand-in list,
+ * Default alone, sent as an ordinary answer), are not a list to take a suggested model from.
+ */
+export const isOwnModelList = (held: Sourced<{ fromSdk: boolean }> | undefined): boolean => held?.state === 'ready' && held.value.fromSdk === true;
+
+/**
+ * Whether a preset row's model is still to come from its agent's own list: it follows a suggestion there is for its
+ * name and agent, and that list is not read. Nothing is saved meanwhile. A name or agent with no suggestion waits for
+ * nothing: its model is the default.
+ */
+export const waitsForModels = (row: { name: string; agent: Agent; suggested?: boolean }, read: boolean): boolean => row.suggested === true && !read && hasStarterModel(row.name, row.agent);
+
+/**
+ * Whether a preset row in the editor still takes its model from the suggestion for its name and agent after an edit.
+ * Only the user's own model pick ends it for good. Another agent says for itself (`suggested` in the edit: whether
+ * that agent has a suggestion for the name). A new name keeps it while there is a suggestion for that name, or while
+ * the agent's models have not been read (`read` false: on their way, or the question failed), so a row is never
+ * settled on the default from a list that has not arrived; with the list read and no suggestion for the new name it
+ * ends, and the row keeps the model it shows.
+ */
+export function staysSuggested(row: { name: string; agent: Agent; suggested?: boolean }, edit: { name?: string; model?: string; suggested?: boolean }, read: boolean): boolean {
+  if (edit.suggested !== undefined) return edit.suggested;
+  if (edit.model !== undefined || !row.suggested) return false;
+  if (edit.name === undefined) return true;
+  return hasStarterModel(edit.name, row.agent) || !read;
+}
+
+/** The model a common preset starts on, of those its agent lists; '' (the agent's default) when none is suggested or listed. */
+export function starterModel(name: string, agent: Agent, models: readonly { id: string }[]): string {
+  for (const wanted of STARTER_MODELS[name.trim().toLowerCase()]?.[agent] ?? []) {
+    const found = models.find((m) => m.id !== '' && wanted.test(m.id));
+    if (found) return found.id;
+  }
+  return '';
+}
 /** The starters not already there by name, in order. */
 export const missingStarters = (names: readonly string[]): string[] => STARTER_PRESETS.filter((starter) => !names.some((name) => name.trim().toLowerCase() === starter.toLowerCase()));
 

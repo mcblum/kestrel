@@ -216,3 +216,40 @@ describe('the session that leads', () => {
     expect(notices(lead.id).filter((n) => n.includes('Orchestrate preset'))).toEqual(['Your Orchestrate preset is "Astra" (Codex · gpt-6.2-astra · High), and a session keeps its agent, so this one stays the lead on Claude. To have Codex lead, start the task in a session on that preset, or add a Claude preset to Orchestrate.']);
   });
 });
+
+describe('a role routed by remaining usage (shared/smart-routing.ts)', () => {
+  const window = (usedPercent: number) => ({ windows: [{ id: 'primary', label: 'Weekly', usedPercent, resetsAt: Date.now() + 3_600_000, order: 0 }], at: Date.now() });
+
+  it('goes to the preset whose agent has the most of its plan left, and says so', async () => {
+    const { claude, codex, runtime, results, delegate, notices } = await world(set({ roles: { build: 'astra' }, fallbacks: { build: ['sonnet'] }, usageRouting: { build: true } }));
+    runtime.planUsage.note('codex', window(97));
+    runtime.planUsage.note('claude', window(12));
+    const lead = await delegate({ brief: 'Wire the inputs in', role: 'build' });
+    await quiet(() => claude.starts.some((s) => s.options.model === 'sonnet'), 'the build session on Claude');
+    expect(results[0]!.isError).toBeFalsy();
+    expect(codex.starts).toHaveLength(0);
+    expect(notices(lead.id).join('\n')).toContain('Build work went to "Everyday" (Claude · sonnet) rather than "Astra", by remaining usage. Claude has the most of its plan left.');
+  });
+
+  it('still asks first when the top choice is not connected, however usage orders its two fallbacks', async () => {
+    const { claude, codex, runtime, delegate, sessions } = await world(set({ roles: { build: 'far' }, fallbacks: { build: ['astra', 'sonnet'] }, usageRouting: { build: true }, whenUnavailable: 'ask' }));
+    runtime.planUsage.note('codex', window(97));
+    runtime.planUsage.note('claude', window(12));
+    const lead = await delegate({ brief: 'Wire the inputs in', role: 'build' });
+    await until(async () => (await sessions()).find((s) => s.id === lead.id)?.state === 'attention', 'the card');
+    expect(codex.starts).toHaveLength(0);
+    expect(claude.starts.some((s) => s.options.model === 'sonnet')).toBe(false);
+    const card = runtime.overlay(lead.id)!.messages.find((m) => m.input)!.input!;
+    expect(card.detail).toContain('Build: Everyday (Claude · sonnet), because "Far" is not connected');
+    await runtime.answer(lead.id, card.id, { optionId: 'allow' });
+    await quiet(() => claude.starts.some((s) => s.options.model === 'sonnet'), 'the build session, once approved');
+  });
+
+  it('keeps the top choice while the switch is off', async () => {
+    const { codex, runtime, delegate } = await world(set({ roles: { build: 'astra' }, fallbacks: { build: ['sonnet'] } }));
+    runtime.planUsage.note('codex', window(97));
+    runtime.planUsage.note('claude', window(12));
+    await delegate({ brief: 'Wire the inputs in', role: 'build' });
+    await quiet(() => codex.starts.length === 1, 'the build session on the top choice');
+  });
+});

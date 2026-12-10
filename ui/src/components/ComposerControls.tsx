@@ -85,12 +85,22 @@ export function ComposerControls({ value, mode, onChange, sessionId, computers =
   const level = PERMISSION_LEVELS.find((l) => l.id === value.permission);
   const hint = level && permissionHint(level, value.agent);
 
+  // Smart routing (shared/smart-routing.ts) is a new draft's, on this computer: the agent follows remaining usage until one is picked by hand.
+  const offersSmart = !fixed && !choosesAgent;
+  const byHand = (next: Controls): Controls => {
+    if (!next.smart) return next;
+    tabActions.chooseSmart(false);
+    const { smart: _smart, ...rest } = next;
+    return rest;
+  };
   // A pick by hand: remembered for the next new session, then applied here.
   const pick = (next: Controls) => {
     const picked = pickBetween(value, next);
     tabActions.chooseControls(picked);
+    // A preset of another agent is an agent picked by hand: Smart routing ends there.
+    const kept = next.agent !== value.agent ? byHand(next) : next;
     // A model picked for a new session is that session's own: it is told so, and keeps it when it leads.
-    onChange(mode === 'new' && picksModel(picked) ? { ...next, modelChosen: true } : next);
+    onChange(mode === 'new' && picksModel(picked) ? { ...kept, modelChosen: true } : kept);
   };
 
   const item = (label: string, children: React.ReactNode, help?: string, kind = '') => (
@@ -132,7 +142,21 @@ export function ComposerControls({ value, mode, onChange, sessionId, computers =
     <div className="ctl-set">
       {/* The computer first: it decides which agents and projects there are (Matt, 2026-11-26). */}
       {!fixed && computers && others && others.length > 0 && <ComputerControl value={machine} others={others} onChange={switchComputer} />}
-      {machine ? remote('agent') : <ProviderControl value={value.agent} fixed={fixed && !choosesAgent} onChange={(agent) => onChange(choosesAgent ? { ...value, agent } : switchAgent(value, agent, tabsView().remembered))} />}
+      {machine ? remote('agent') : <ProviderControl
+          value={value.agent}
+          fixed={fixed && !choosesAgent}
+          onChange={(agent) => onChange(choosesAgent ? { ...value, agent } : byHand(switchAgent(value, agent, tabsView().remembered)))}
+          {...(offersSmart ? {
+            smart: Boolean(value.smart),
+            model: value.model,
+            onSmart: () => {
+              tabActions.chooseSmart(true);
+              onChange({ ...value, smart: true });
+            },
+            // Routed, not picked: the draft lands where switching to that agent by hand lands, and stays smart.
+            onRoute: (agent: Agent) => onChange(switchAgent(value, agent, tabsView().remembered)),
+          } : {})}
+        />}
       <span className="ctl-where">
         {item('Project', project, hasProject ? projectName : `Unscoped. No repository: it works in a scratch folder${machineName ? ` on ${machineName}` : ''} and hands changes to a project`, 'ctl-project')}
         {!fixed && !machine && <FolderPicker controls={value} onSelect={(folderId) => onChange({ ...value, folderId })} />}

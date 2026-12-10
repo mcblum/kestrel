@@ -97,8 +97,6 @@
 .kestrel .preset-list .ctl-button:focus-visible { outline: 2px solid var(--s-accent); outline-offset: 2px; }
 .kestrel .preset-list .ctl-model-name { min-width: 0; white-space: nowrap; }
 .kestrel .preset-list .saved-action-remove { height: 34px; }
-.kestrel .preset-use-default { justify-self: start; padding: 0; font-size: 11px; color: var(--s-muted); }
-.kestrel .preset-use-default:hover { color: var(--s-ink); }
 /* A preset whose model its agent does not list now: an error, so the error colour. */
 .kestrel .preset-model-problem { margin: 0; font-size: 11px; line-height: 1.5; color: var(--command-error, var(--s-red)); }
 .kestrel .preset-model-problem code { font-size: .95em; }

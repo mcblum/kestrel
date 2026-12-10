@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_REMEMBERED, pickBetween, picksModel, rememberPick, rememberPreset, rememberSent, startControls, startFromOf, storedRemembered, withFixed, withStartFrom, type Remembered } from './sticky-controls.ts';
+import { DEFAULT_REMEMBERED, pickBetween, picksModel, rememberPick, rememberPreset, rememberSent, rememberSmart, startControls, startFromOf, storedRemembered, withFixed, withStartFrom, type Remembered } from './sticky-controls.ts';
 import { DEFAULT_CONTROLS, type Controls } from './tabs.ts';
 
 const claude = { model: 'opus', effort: 'high', fast: true, permission: 'auto' as const };
@@ -153,3 +153,15 @@ describe('a fixed start for new sessions', () => {
   });
 });
 
+
+describe('Smart routing, remembered', () => {
+  it('starts new sessions with it on once picked, until an agent is picked by hand, and is stored only while on', () => {
+    const on = rememberSmart(DEFAULT_REMEMBERED, true);
+    expect(startControls(on).smart).toBe(true);
+    expect(storedRemembered({ remembered: JSON.parse(JSON.stringify(on)) }).smart).toBe(true);
+    const off = rememberSmart(on, false);
+    expect('smart' in off).toBe(false);
+    expect(startControls(off).smart).toBeUndefined();
+    expect(rememberSmart(off, false)).toBe(off);
+  });
+});

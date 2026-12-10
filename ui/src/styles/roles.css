@@ -35,3 +35,6 @@
   .kestrel .roles-label { justify-content: flex-start; min-height: 0; margin-top: 10px; }
   .kestrel .roles-help { margin: 0; }
 }
+
+/* How readily routing by usage moves work: a select, then what the choice does. */
+.kestrel .usage-balance .settings-help { margin: 8px 0 12px; }

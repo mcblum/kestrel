@@ -1,7 +1,7 @@
 // Model presets and the "Who does what" table (shared/who-does-what.ts, who-does-what/*).
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONTROLS } from './shared/tabs.ts';
-import { applyPreset, cannotRunNow, cleanWhoDoesWhat, nextRunner, noReviewerReason, pickReviewer, reviewAuthors, reviewersOf, startsReviewAlone, type WhoDoesWhat, orchestrateMove, orchestratorsOf, ROLE_ROWS, rowList, withoutPreset, withRowList, runnersOf, whenUnavailable, matchingPreset, missingStarters, modeOfRole, NOBODY, offersReview, presetDetail, presetForRole, STARTER_PRESETS, presetFrom, presetSummary, sanitizeWhoDoesWhat, whoDoesWhatProblem, type ModelPreset } from './shared/who-does-what.ts';
+import { isOwnModelList, waitsForModels, staysSuggested, hasStarterModel, starterModel, applyPreset, cannotRunNow, cleanWhoDoesWhat, nextRunner, noReviewerReason, pickReviewer, reviewAuthors, reviewersOf, startsReviewAlone, type WhoDoesWhat, orchestrateMove, orchestratorsOf, ROLE_ROWS, rowList, withoutPreset, withRowList, runnersOf, whenUnavailable, matchingPreset, missingStarters, modeOfRole, NOBODY, offersReview, presetDetail, presetForRole, STARTER_PRESETS, presetFrom, presetSummary, sanitizeWhoDoesWhat, whoDoesWhatProblem, type ModelPreset } from './shared/who-does-what.ts';
 import { whoDoesWhatRoute } from './who-does-what/api.ts';
 import { WhoDoesWhatPrefs } from './who-does-what/prefs.ts';
 
@@ -225,5 +225,75 @@ describe('who reviews the work these authors wrote (issue 139)', () => {
     expect(startsReviewAlone({ ...listed, reviewAuto: true })).toBe(true);
     const emptied: WhoDoesWhat = { ...listed, reviewers: [], roles: { design: null, build: null, review: codexX.id } };
     expect(offersReview(emptied)).toBe(reviewersOf(emptied).length > 0);
+  });
+});
+
+describe('the model a common preset starts on', () => {
+  const claude = [{ id: '' }, { id: 'opus' }, { id: 'fable' }, { id: 'sonnet' }, { id: 'haiku' }];
+  const codex = [{ id: '' }, { id: 'gpt-6.2-sol' }, { id: 'gpt-6.2-astra' }, { id: 'gpt-6.1-sol' }, { id: 'gpt-6-astra' }];
+
+  it('is the one suggested for its name, of those the agent lists, newest of a line first', () => {
+    expect(starterModel('Everyday coding', 'claude', claude)).toBe('sonnet');
+    expect(starterModel(' orchestration and deep logic', 'claude', claude)).toBe('fable');
+    expect(starterModel('Everyday coding', 'codex', codex)).toBe('gpt-6.2-sol');
+    expect(starterModel('Design and visual work', 'codex', codex)).toBe('gpt-6.2-astra');
+    for (const name of STARTER_PRESETS) expect(starterModel(name, 'claude', claude), name).not.toBe('');
+  });
+
+  it("is the agent's default when the suggestion is not listed, the name is not a common one, or the agent has no suggestions", () => {
+    expect(starterModel('Orchestration and deep logic', 'claude', [{ id: '' }, { id: 'opus' }])).toBe('opus');
+    expect(starterModel('Everyday coding', 'claude', [{ id: '' }])).toBe('');
+    expect(starterModel('Mine', 'claude', claude)).toBe('');
+    expect(starterModel('Everyday coding', 'opencode', [{ id: '' }, { id: 'anthropic/sonnet' }])).toBe('');
+    // Whether there is a suggestion to wait for at all, before the agent's list is known.
+    expect(hasStarterModel('everyday coding', 'codex')).toBe(true);
+    expect(hasStarterModel('Everyday coding', 'opencode')).toBe(false);
+    expect(hasStarterModel('Mine', 'claude')).toBe(false);
+  });
+});
+
+describe('whether a preset row still follows its suggestion after an edit', () => {
+  const row = { name: 'Everyday coding', agent: 'claude' as const, suggested: true };
+
+  it('keeps following through a new name while the models are not read, or the new name has a suggestion', () => {
+    // Pending or failed: never settled on the default from a list that has not arrived, whatever is typed on the way.
+    expect(staysSuggested(row, { name: 'Adversarial review' }, false)).toBe(true);
+    expect(staysSuggested(row, { name: 'Adversarial revie' }, false)).toBe(true);
+    expect(staysSuggested(row, { name: 'Mine' }, false)).toBe(true);
+    // Read: another common name follows that name's suggestion; a name of one's own keeps the model shown.
+    expect(staysSuggested(row, { name: 'Adversarial review' }, true)).toBe(true);
+    expect(staysSuggested(row, { name: 'Mine' }, true)).toBe(false);
+  });
+
+  it("ends on the user's own model pick, whatever else", () => {
+    expect(staysSuggested(row, { model: '' }, false)).toBe(false);
+    expect(staysSuggested(row, { model: 'opus' }, true)).toBe(false);
+    expect(staysSuggested({ ...row, suggested: false }, { name: 'Adversarial review' }, false)).toBe(false);
+  });
+
+  it('takes what an agent switch says, and is unchanged by an edit of neither', () => {
+    expect(staysSuggested({ ...row, suggested: false }, { model: '', suggested: true }, false)).toBe(true);
+    expect(staysSuggested(row, { model: '', suggested: false }, false)).toBe(false);
+    expect(staysSuggested(row, {}, true)).toBe(true);
+  });
+});
+
+describe("an agent's own list of models, and a row that waits for it", () => {
+  it('is only an answer the agent itself gave: not a failure, and not a stand-in list sent as an ordinary answer', () => {
+    expect(isOwnModelList({ state: 'ready', value: { fromSdk: true } })).toBe(true);
+    // The Codex adapter catches a failed probe and answers Default alone with `fromSdk: false`.
+    expect(isOwnModelList({ state: 'ready', value: { fromSdk: false } })).toBe(false);
+    expect(isOwnModelList(undefined)).toBe(false);
+    expect(isOwnModelList({ state: 'loading' })).toBe(false);
+    expect(isOwnModelList({ state: 'unavailable', reason: 'The server did not answer.' })).toBe(false);
+  });
+
+  it('a suggested row waits, and holds the save, until that list is read; a pick, or no suggestion to wait for, does not', () => {
+    const row = { name: 'Everyday coding', agent: 'codex' as const, suggested: true };
+    expect(waitsForModels(row, false)).toBe(true);
+    expect(waitsForModels(row, true)).toBe(false);
+    expect(waitsForModels({ ...row, suggested: false }, false)).toBe(false);
+    expect(waitsForModels({ ...row, agent: 'opencode' }, false)).toBe(false);
+    expect(waitsForModels({ ...row, name: 'Mine' }, false)).toBe(false);
   });
 });

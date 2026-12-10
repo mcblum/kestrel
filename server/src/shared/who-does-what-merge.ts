@@ -66,7 +66,7 @@ export function mergeWhoDoesWhat(here: WhoDoesWhat, other: WhoDoesWhat, newId: (
     who = withRowList(who, row, mapped);
     rows.push(row);
     // How a role's work is sent comes with the role: the other's choice for the row it brings.
-    if (row !== 'orchestrate') who = { ...who, modes: { ...(who.modes ?? NOBODY.modes!), [row]: modeOfRole(other, row) } };
+    if (row !== 'orchestrate') who = { ...who, modes: { ...(who.modes ?? NOBODY.modes!), [row]: modeOfRole(other, row) }, ...(other.usageRouting?.[row] ? { usageRouting: { ...who.usageRouting, [row]: true } } : {}) };
   }
   // Whether to ask before a role's work goes to its next choice, and whether reviews are offered or start on
   // their own, belong to the rows they shape: taken only when those rows came from the other computer.

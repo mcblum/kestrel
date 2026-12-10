@@ -39,7 +39,8 @@ import { notANode } from '../shared/node-settings.ts';
 import type { NodeSettingsOps } from '../node-settings/service.ts';
 import { doesNotHave } from '../shared/start-computer.ts';
 import { noRunnerThere, startLine, withoutParent, withParent } from '../shared/delegate-elsewhere.ts';
-import { nextRunner, ROLE_LABEL, runnersOf, type WhoDoesWhat } from '../shared/who-does-what.ts';
+import { nextRunner, ROLE_LABEL, type WhoDoesWhat } from '../shared/who-does-what.ts';
+import { routedRunners } from '../shared/smart-routing.ts';
 import { withRoleOpening } from '../shared/design-work.ts';
 import { fromWire } from '../shared/user-said.ts';
 import { startAt } from '../delegate-elsewhere/carry.ts';
@@ -837,7 +838,7 @@ export class ConnectDispatcher {
     const mode = a.mode ? { mode: a.mode } : {};
     if (a.presetId !== undefined) return { presetId: a.presetId, ...mode };
     if (a.role) {
-      const runners = runnersOf(who, a.role);
+      const { runners } = routedRunners(who, a.role, this.deps.runtime.planUsage.view(), this.deps.runtime.availableAgents(), Date.now());
       const preset = nextRunner(runners, [], this.deps.runtime.availableAgents());
       if (preset) return { presetId: preset.id, ...mode };
       if (runners.length > 0) throw new Refused(noRunnerThere(ROLE_LABEL[a.role], runners[0]!.name, this.deps.here, runners.length > 1));

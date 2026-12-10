@@ -27,6 +27,11 @@ export interface LimitWindow {
   reached?: boolean;
   /** Where the agent's app lists it: lower first. */
   order: number;
+  /**
+   * The model line this window counts and no other ("opus", "fable"), lower case, as the agent's own report scopes
+   * it; absent for a window every model shares. Set by the adapter that read the report (agents/claude/usage.ts).
+   */
+  model?: string;
 }
 
 export interface PlanUsage {
@@ -69,9 +74,9 @@ export function mergePlanUsage(before: PlanUsage | null, update: PlanUsage): Pla
 
 const sortWindows = (windows: LimitWindow[]) => [...windows].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
 
-/** What a window shows: whole percent and reset to the minute. Two reports that show the same are not pushed again. */
+/** What a window shows, and the model line it counts for: whole percent and reset to the minute. Two reports that say the same are not pushed again. */
 const shownKey = (u: PlanUsage) =>
-  JSON.stringify([u.noLimits ?? false, u.plan ?? '', u.windows.map((w) => [w.id, w.label, w.usedPercent === null ? null : Math.round(within(w.usedPercent)), w.resetsAt === null ? null : Math.round(w.resetsAt / 60_000), w.reached ?? false])]);
+  JSON.stringify([u.noLimits ?? false, u.plan ?? '', u.windows.map((w) => [w.id, w.label, w.usedPercent === null ? null : Math.round(within(w.usedPercent)), w.resetsAt === null ? null : Math.round(w.resetsAt / 60_000), w.reached ?? false, w.model ?? ''])]);
 
 /** Whether two reports draw the same (the as-of time aside). */
 export function sameShown(a: PlanUsage | null | undefined, b: PlanUsage | null | undefined): boolean {
@@ -83,6 +88,38 @@ export function sameShown(a: PlanUsage | null | undefined, b: PlanUsage | null |
 export const isPast = (w: LimitWindow, now: number): boolean => w.resetsAt !== null && w.resetsAt <= now;
 
 const windowScore = (w: LimitWindow): number => w.reached ? 1000 : within(w.usedPercent ?? 0);
+
+/** Claude's weekly windows that every model shares, though their ids go on after `seven_day`. */
+const SHARED_WEEKLY = new Set(['seven_day_oauth_apps', 'seven_day_overage_included']);
+
+/**
+ * A window with its model line, for one kept from before the line was recorded: every such window of one model was
+ * stored as `seven_day_<line>` ("seven_day_opus", "seven_day_fable"; agents/claude/usage.ts). One that already says,
+ * or is shared, is returned as it is.
+ */
+export function scopedWindow(window: LimitWindow): LimitWindow {
+  if (window.model) return window;
+  const line = SHARED_WEEKLY.has(window.id) ? undefined : /^seven_day_([a-z]+)/.exec(window.id)?.[1];
+  return line ? { ...window, model: line } : window;
+}
+
+/** A report with every window's model line said (`scopedWindow`); the same object when nothing was missing. */
+export function scopedUsage(usage: PlanUsage): PlanUsage {
+  const windows = usage.windows.map(scopedWindow);
+  return windows.some((w, i) => w !== usage.windows[i]) ? { ...usage, windows } : usage;
+}
+
+/**
+ * Whether a window counts toward work on `model`. A window scoped to one model line ("Weekly (Opus)", "Weekly
+ * (Fable)") counts only for a model of that line; every other window is shared. With no model named (an agent's
+ * default, which may be any line) every window counts, so a line that is used up is never routed to by not knowing.
+ */
+export function windowCountsFor(model: string | undefined): (window: LimitWindow) => boolean {
+  return (window) => {
+    const line = scopedWindow(window).model;
+    return !line || !model || model.toLowerCase().includes(line);
+  };
+}
 
 /** The window closest to its limit now (used up first, then the highest share), or null when none has a figure. */
 export function tightestWindow(usage: PlanUsage | null | undefined, now: number, applies: (window: LimitWindow) => boolean = () => true): LimitWindow | null {

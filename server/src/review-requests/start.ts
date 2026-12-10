@@ -16,7 +16,9 @@ import { repositoryKey, requestNumberLabel, reviewStartPermission, REVIEW_PERMIS
 import { REVIEW_IS_LAST } from '../shared/review-reply.ts';
 import { DEFAULT_REVIEW_INSTRUCTIONS } from '../shared/review-settings.ts';
 import { alreadyReviewing, type ReviewingComments } from './reviewing.ts';
-import { reviewersOf, type ModelPreset, type WhoDoesWhat } from '../shared/who-does-what.ts';
+import type { ModelPreset, WhoDoesWhat } from '../shared/who-does-what.ts';
+import { routedRunners } from '../shared/smart-routing.ts';
+import type { PlanUsageView } from '../shared/plan-usage.ts';
 import { Refused } from '../workspace.ts';
 
 /** Runs git in a repository and resolves with what it printed; `allowFail` resolves with '' instead of rejecting. */
@@ -126,9 +128,12 @@ export function reviewPrompt(request: Pick<ReviewRequest, 'host' | 'repository' 
     .join('\n\n');
 }
 
-/** Who reviews: the first of the user's reviewers whose agent is connected; else the first connected agent, on its default model. Pure. */
-export function reviewerPreset(who: WhoDoesWhat, connected: readonly Agent[]): Pick<ModelPreset, 'agent' | 'model' | 'effort' | 'fast'> | null {
-  const preset = reviewersOf(who).find((r) => connected.includes(r.agent));
+/**
+ * Who reviews: the first of the user's reviewers whose agent is connected (by remaining usage first, where Review is
+ * switched to that; shared/smart-routing.ts); else the first connected agent, on its default model. Pure.
+ */
+export function reviewerPreset(who: WhoDoesWhat, connected: readonly Agent[], usage: PlanUsageView = {}, now = 0): Pick<ModelPreset, 'agent' | 'model' | 'effort' | 'fast'> | null {
+  const preset = routedRunners(who, 'review', usage, connected, now).runners.find((r) => connected.includes(r.agent));
   if (preset) return preset;
   const agent = connected[0];
   return agent ? { agent, model: '', effort: '', fast: false } : null;
@@ -156,6 +161,8 @@ export interface StartReviewDeps {
   byNumber(host: HostKind): ByNumberProvider;
   who(): Promise<WhoDoesWhat>;
   connectedAgents(): readonly Agent[];
+  /** Each agent's plan usage as last reported, for a Review role routed by remaining usage; none when left out. */
+  planUsage?(): PlanUsageView;
   /** Start the session (the runtime's `start`, with a given title, start point and mark). */
   start(req: { id?: string; agent: Agent; model: string; effort: string; fast: boolean; permission: PermissionLevel; projectId: string; folderId: string; prompt: string; title: string; start: WorktreeStart; review: ReviewMark }): Promise<Session>;
   /** The "Reviewing" comments (reviewing.ts); absent where nothing is asked of a host (sample data, tests). */
@@ -193,7 +200,7 @@ export async function startReview(deps: StartReviewDeps, request: ReviewRequest,
   if (!project) throw new Refused(`${request.repository} is not a project in Kestrel. Add it as a project, then start the review.`);
   const folder = await folderOfRequest(project, request, deps.originOf);
   if (!folder) throw new Refused(`No folder of ${project.name} has ${request.repository} as its origin remote any more.`);
-  const reviewer = reviewerPreset(await deps.who(), deps.connectedAgents());
+  const reviewer = reviewerPreset(await deps.who(), deps.connectedAgents(), deps.planUsage?.() ?? {}, Date.now());
   if (!reviewer) throw new Refused('No agent is connected, so nothing can review this. Connect one in Settings → Connections.');
   if (!deps.connectedAgents().includes(reviewer.agent)) throw new Refused(`${AGENT_LABEL[reviewer.agent]} is not connected.`);
   opts.progress?.(`Reading ${terms.long} details…`);

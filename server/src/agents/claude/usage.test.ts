@@ -71,6 +71,8 @@ describe('the experimental /usage answer', () => {
       ['seven_day', 'Weekly', 12.5, Date.parse('2026-12-01T09:00:00Z')],
       ['seven_day_fable', 'Weekly (Fable)', 70, Date.parse('2026-12-01T09:00:00Z')],
     ]);
+    // A window of one model says which, so routing does not count it against another (shared/plan-usage.ts `windowCountsFor`).
+    expect(usage.windows.map((w) => w.model)).toEqual([undefined, undefined, 'fable']);
   });
 
   it('says no limits apply for an API key or a cloud provider', () => {

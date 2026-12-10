@@ -95,6 +95,7 @@
     "./notifications": "./src/shared/notifications.ts",
     "./keep-awake": "./src/shared/keep-awake.ts",
     "./who-does-what": "./src/shared/who-does-what.ts",
+    "./smart-routing": "./src/shared/smart-routing.ts",
     "./cleanup-policy": "./src/shared/cleanup-policy.ts",
     "./appearance": "./src/shared/appearance.ts",
     "./platform": "./src/shared/platform.ts",

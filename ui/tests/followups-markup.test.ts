@@ -61,7 +61,7 @@ test('both item actions launch through the new session composer with Followup co
   assert.match(dialog, /if \(!asking\) \{[\s\S]*?await registerItemLaunch/);
   assert.match(dialog, /initialText=\{itemDraft\(row, action.item\)\}/);
   assert.match(dialog, /if \(!asking && launchKey.current\) await linkItemLaunch/);
-  assert.match(source('components/NewSessionTab.tsx'), /actions.createSession\(\{ prompt, agent: controls.agent/);
+  assert.match(source('components/NewSessionTab.tsx'), /actions.createSession\(\{ prompt, agent: sent.agent/);
 });
 
 test('the editable draft quotes every todo line and includes instructions and provenance once', () => {

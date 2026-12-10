@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { AS_OF_REFRESH_MS, PLAN_USAGE_KEY, PlanUsageStore } from './plan-usage.ts';
-import type { PlanUsage } from './shared/plan-usage.ts';
+import { scopedWindow, windowCountsFor, type PlanUsage } from './shared/plan-usage.ts';
+import { standingOf } from './shared/smart-routing.ts';
+import { memorySettings } from './suggestions/prefs.ts';
 
 const AT = Date.UTC(2026, 10, 27, 12, 0);
 const at = (percent: number, when = AT): PlanUsage => ({ windows: [{ id: 'five_hour', label: '5-hour', usedPercent: percent, resetsAt: AT + 3_600_000, order: 0 }], at: when });
@@ -90,5 +92,36 @@ describe('the copy kept across restarts', () => {
     const store = new PlanUsageStore({ settings: kept });
     await store.loaded;
     expect(store.view()).toEqual({});
+  });
+});
+
+describe('a window of one model line, kept from before its line was recorded', () => {
+  const window = (id: string, usedPercent: number, extra: object = {}) => ({ id, label: id, usedPercent, resetsAt: AT + 3_600_000, order: 0, ...extra });
+  const old: PlanUsage = { windows: [window('five_hour', 20), window('seven_day_fable', 100), window('seven_day_oauth_apps', 30)], at: AT };
+
+  it('has its line worked out when the kept copy is read, so it does not count against another line', async () => {
+    const settings = memorySettings();
+    await settings.putSetting(PLAN_USAGE_KEY, JSON.stringify({ claude: old }));
+    const store = new PlanUsageStore({ settings });
+    await store.loaded;
+    const claude = store.view().claude!;
+    expect(claude.windows.map((w) => w.model)).toEqual([undefined, 'fable', undefined]);
+    expect(standingOf('claude', claude, AT, 'sonnet')).toMatchObject({ kind: 'room', left: 70 });
+    expect(standingOf('claude', claude, AT, 'claude-fable-5-2').kind).toBe('spent');
+  });
+
+  it('is replaced by a report that draws the same but says the line', () => {
+    const store = new PlanUsageStore();
+    store.note('codex', { windows: [window('seven_day_fable', 100)], at: AT });
+    expect(store.view().codex!.windows[0]!.model).toBeUndefined();
+    expect(store.note('codex', { windows: [window('seven_day_fable', 100, { model: 'fable' })], at: AT + 1000 })).toBe(true);
+    expect(store.view().codex!.windows[0]!.model).toBe('fable');
+  });
+
+  it('is told from a shared window by its id alone, and counts with no line recorded either way', () => {
+    expect(scopedWindow(window('seven_day_opus', 1)).model).toBe('opus');
+    for (const id of ['seven_day', 'five_hour', 'seven_day_oauth_apps', 'primary', 'overage']) expect(scopedWindow(window(id, 1)).model, id).toBeUndefined();
+    expect(windowCountsFor('sonnet')(window('seven_day_fable', 100))).toBe(false);
+    expect(windowCountsFor('sonnet')(window('seven_day_oauth_apps', 100))).toBe(true);
   });
 });

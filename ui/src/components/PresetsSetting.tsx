@@ -5,25 +5,30 @@ import { useDraft } from '../unsaved.ts';
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { AGENT_LABEL, type Agent } from '@kestrel/server/model';
-import { MAX_PRESETS, missingStarters, ROW_LABEL, rowList, STARTER_PRESETS, whoDoesWhatProblem, withoutPreset, withRowList, type ModelPreset, type RoleRow, type WhoDoesWhat } from '@kestrel/server/who-does-what';
+import { MAX_PRESETS, missingStarters, ROW_LABEL, rowList, STARTER_PRESETS, hasStarterModel, starterModel, staysSuggested, waitsForModels, whoDoesWhatProblem, withoutPreset, withRowList, type ModelPreset, type RoleRow, type WhoDoesWhat } from '@kestrel/server/who-does-what';
 import { modelNotListed } from '@kestrel/server/model-choice';
 import { OLDER_SERVER, RESTART_REASON } from '../store.ts';
 import { startingControls, useTabs } from '../tabsStore.ts';
 import { saveWhoDoesWhat, useWhoDoesWhatResource } from '../whoDoesWhat.ts';
 import { ModelControl } from './controls/ModelControl.tsx';
 import { ProviderControl } from './controls/ProviderControl.tsx';
-import { refreshCapabilities, useCapabilities } from './controls/useCapabilities.ts';
+import { readCapabilities, useCapabilities } from './controls/useCapabilities.ts';
 import { WhoDoesWhatSetting } from './WhoDoesWhatSetting.tsx';
 import { SettingHeading } from './SettingHelp.tsx';
 
 /** Draft presets get stable IDs so roles can reference them before saving. */
-type Row = ModelPreset & { key: string; /** A common preset offered by name: nothing is saved for it until its model is chosen. */ unchosen?: boolean };
+type Row = ModelPreset & { key: string; /** A common preset offered by name and not touched yet: its model is the one suggested for its name and agent (`starterModel`). */ suggested?: boolean };
 
 const rowOf = (preset: ModelPreset): Row => ({ ...preset, key: preset.id });
-/** What is saved: every row but the starters still waiting for a model. */
-const sent = (rows: readonly Row[]) => rows.filter((row) => !row.unchosen).map(({ key: _key, unchosen: _unchosen, ...preset }) => preset);
+/** What is saved: every row as a preset. */
+const sent = (rows: readonly Row[]) => rows.map(({ key: _key, suggested: _suggested, ...preset }) => preset);
 
-function PresetRow({ row, index, onChange, onRemove }: { row: Row; index: number; onChange: (patch: Partial<Row>) => void; onRemove: () => void }) {
+/** Whether this screen's question to an agent for its models is answered: a suggestion is taken only from an answer. */
+type Catalogue = 'read' | 'reading' | 'failed';
+
+function PresetRow({ row, index, catalogue, onChange, onRemove }: { row: Row; index: number; /** Its agent's models, as this screen asked for them. */ catalogue: Catalogue; onChange: (patch: Partial<Row>) => void; onRemove: () => void }) {
+  // A suggestion with no list to come from yet shows no model as chosen; any pick then is the user's own.
+  const waiting = waitsForModels(row, catalogue === 'read') ? (catalogue === 'failed' ? 'Choose a model' : 'Reading models…') : undefined;
   const caps = useCapabilities(row.agent);
   const id = `preset-name-${row.key}`;
   return (
@@ -34,20 +39,17 @@ function PresetRow({ row, index, onChange, onRemove }: { row: Row; index: number
       </label>
       <div className="preset-agent-field" role="group" aria-label={`Agent for ${row.name || `preset ${index + 1}`}`}>
         <span className="preset-mobile-label" aria-hidden="true">Agent</span>
-        {/* Another agent's model means nothing here: the new agent starts at its default. */}
-        <ProviderControl value={row.agent} fixed={false} onChange={(agent) => onChange({ agent, model: '', effort: '', fast: false })} />
+        {/* Another agent's model means nothing here: the new agent starts at what is suggested for the preset's name (followed until its list is read, so never frozen on a list still on its way), else its default. */}
+        <ProviderControl value={row.agent} fixed={false} onChange={(agent) => onChange({ agent, model: '', effort: '', fast: false, suggested: hasStarterModel(row.name, agent) })} />
       </div>
       <div className="preset-model-field" role="group" aria-label={`Model and effort for ${row.name || `preset ${index + 1}`}`}>
         <span className="preset-mobile-label" aria-hidden="true">Model / effort</span>
-        <ModelControl models={caps.models} value={{ model: row.model, effort: row.effort, fast: row.fast }} running={false} placeholder={row.unchosen ? 'Choose a model' : undefined} onChange={(s) => onChange({ model: s.model, effort: s.effort ?? '', fast: s.fast ?? false, unchosen: false })} />
+        <ModelControl models={caps.models} value={{ model: row.model, effort: row.effort, fast: row.fast }} running={false} placeholder={waiting} onChange={(s) => onChange({ model: s.model, effort: s.effort ?? '', fast: s.fast ?? false })} />
         {/* A name saved under another sign-in (a cloud provider's `openai.…`): said here, before a session fails on it. */}
-        {!row.unchosen && modelNotListed(caps.models, caps.fromSdk, row.model) && (
+        {modelNotListed(caps.models, caps.fromSdk, row.model) && (
           <p className="preset-model-problem" role="status">
             {AGENT_LABEL[row.agent]} does not list <code>{row.model}</code> with the way it is signed in now, so a session on this preset is likely to fail to start. Choose one of the models it lists.
           </p>
-        )}
-        {row.unchosen && (
-          <button type="button" className="link-button preset-use-default" aria-label={`Use ${AGENT_LABEL[row.agent]}'s default for ${row.name || `preset ${index + 1}`}`} onClick={() => onChange({ unchosen: false })}>Use default</button>
         )}
       </div>
       <button type="button" className="icon-button saved-action-remove" aria-label={`Remove ${row.name || `preset ${index + 1}`}`} title="Remove" onClick={onRemove}>
@@ -59,8 +61,8 @@ function PresetRow({ row, index, onChange, onRemove }: { row: Row; index: number
 
 function Editor({ stored }: { stored: WhoDoesWhat }) {
   const defaults = useTabs(startingControls);
-  const starter = (name: string): Row => ({ id: crypto.randomUUID(), key: crypto.randomUUID(), name, agent: defaults.agent, model: '', effort: '', fast: false, unchosen: true });
-  // With nothing saved yet the common presets are there to start from, each waiting for its model.
+  const starter = (name: string): Row => ({ id: crypto.randomUUID(), key: crypto.randomUUID(), name, agent: defaults.agent, model: '', effort: '', fast: false, suggested: true });
+  // With nothing saved yet the common presets are there to start from, each on the model suggested for it.
   const initial = (): Row[] => (stored.presets.length === 0 ? STARTER_PRESETS.map(starter) : stored.presets.map(rowOf));
   const [rows, setRows] = useState<Row[]>(initial);
   useEffect(() => setRows(initial()), [stored.presets]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -69,19 +71,48 @@ function Editor({ stored }: { stored: WhoDoesWhat }) {
   // Opening this screen asks each preset's agent for its models again: a sign-in or provider changed
   // since the list was read must not leave only the old choices here.
   const agents = [...new Set(rows.map((r) => r.agent))].sort().join(',');
-  useEffect(() => refreshCapabilities(agents.split(',').filter(Boolean) as Agent[]), [agents]);
+  // What became of the question this screen asked each agent for its models. The list held before it (an agent's
+  // stand-in list, Default alone, while the real one is fetched) is not one to save a suggestion from, and neither is a
+  // question that failed.
+  const [asked, setAsked] = useState<Partial<Record<Agent, Catalogue>>>({});
+  useEffect(() => {
+    let live = true;
+    for (const agent of agents.split(',').filter(Boolean) as Agent[]) {
+      void readCapabilities(agent).then((ok) => live && setAsked((before) => ({ ...before, [agent]: ok ? 'read' : 'failed' })));
+    }
+    return () => void (live = false);
+  }, [agents]);
+  const catalogue = (agent: Agent): Catalogue => asked[agent] ?? 'reading';
+  // Whether anything was changed here since the presets were last read or discarded.
+  const [touched, setTouched] = useState(false);
+  useEffect(() => setTouched(false), [stored]);
+  const change = (next: Row[]) => {
+    setTouched(true);
+    setRows(next);
+  };
   const missing = missingStarters(rows.map((r) => r.name));
-  const waiting = rows.filter((r) => r.unchosen).length;
-  const next = { ...draft, presets: sent(rows) };
-  const problem = whoDoesWhatProblem(next);
-  const changed = JSON.stringify(next) !== JSON.stringify(stored);
-  const anchor = useDraft({ what: 'Models & roles', changed, problem, save: () => saveWhoDoesWhat(next), discard: () => { setRows(initial()); setDraft(stored); } });
+  // A suggestion's model is read from what its agent lists now, so it is right once the list arrives; a row touched keeps what it shows.
+  const models: Record<Agent, readonly { id: string }[]> = { claude: useCapabilities('claude').models, codex: useCapabilities('codex').models, opencode: useCapabilities('opencode').models };
+  const suggest = (name: string, agent: Agent) => starterModel(name, agent, models[agent]);
+  const shown = rows.map((r) => (r.suggested ? { ...r, model: suggest(r.name, r.agent) } : r));
+  const next = { ...draft, presets: sent(shown) };
+  // A suggestion is saved only from its agent's answer: while that is on its way, or when it failed, the row would be
+  // saved on the default and stay there. The user's own pick, another agent or removing the row ends the wait.
+  const waiting = rows.find((r) => waitsForModels(r, catalogue(r.agent) === 'read'));
+  const waitingWhy = !waiting ? null : catalogue(waiting.agent) === 'failed'
+    ? `Kestrel could not read ${AGENT_LABEL[waiting.agent]}'s models. Choose a model for "${waiting.name}", give it another agent, or remove it.`
+    : `Still reading ${AGENT_LABEL[waiting.agent]}'s models, which the suggested presets start on. Save in a moment.`;
+  const problem = whoDoesWhatProblem(next) ?? waitingWhy;
+  // The common presets as first offered are not a change to save or to ask about on leaving: they are saved with the first real one.
+  const offered = stored.presets.length === 0 && draft === stored && !touched;
+  const changed = !offered && JSON.stringify(next) !== JSON.stringify(stored);
+  const anchor = useDraft({ what: 'Models & roles', changed, problem, save: () => saveWhoDoesWhat(next), discard: () => { setRows(initial()); setDraft(stored); setTouched(false); } });
   const add = (row?: RoleRow, index?: number) => {
     const id = crypto.randomUUID();
     const base = row ? `${ROW_LABEL[row]} preset` : '';
     let name = base;
     for (let n = 2; name && rows.some((r) => r.name.trim().toLowerCase() === name.toLowerCase()); n++) name = `${base} ${n}`;
-    setRows([...rows, { id, key: id, name, agent: defaults.agent, model: defaults.model, effort: defaults.effort ?? '', fast: defaults.fast ?? false }]);
+    change([...rows, { id, key: id, name, agent: defaults.agent, model: defaults.model, effort: defaults.effort ?? '', fast: defaults.fast ?? false }]);
     // Made from a row's box: it goes into that box.
     if (row) {
       const list = [...rowList(draft, row)];
@@ -95,7 +126,7 @@ function Editor({ stored }: { stored: WhoDoesWhat }) {
     });
   };
   const remove = (row: Row) => {
-    setRows(rows.filter((r) => r.id !== row.id));
+    change(rows.filter((r) => r.id !== row.id));
     if (row.id) setDraft(withoutPreset(draft, row.id));
   };
   return (
@@ -103,13 +134,13 @@ function Editor({ stored }: { stored: WhoDoesWhat }) {
       <h2>Model presets</h2>
       <p className="settings-help">Save an agent, model and effort under a name. Use it in a session or assign it to a role below.</p>
       {rows.length === 0 && <p className="settings-help">No presets yet.</p>}
-      {waiting > 0 && <p className="settings-help">Choose a model or use the agent’s default for each preset you want. Unconfigured suggestions won’t be saved.</p>}
+      {offered && rows.length > 0 && <p className="settings-help">These common presets are suggestions. Change, remove or assign one below and they are saved together.</p>}
       <div className="preset-column-headings" aria-hidden="true">
         <span>Preset name</span><span>Agent</span><span>Model / effort</span><span />
       </div>
       <ul className="preset-list">
-        {rows.map((row, i) => (
-          <PresetRow key={row.key} row={row} index={i} onChange={(patch) => setRows(rows.map((r) => (r.key === row.key ? { ...r, ...patch } : r)))} onRemove={() => remove(row)} />
+        {shown.map((row, i) => (
+          <PresetRow key={row.key} row={row} index={i} catalogue={catalogue(row.agent)} onChange={(patch) => change(shown.map((r) => (r.key === row.key ? { ...r, ...patch, suggested: staysSuggested(r, patch, catalogue(patch.agent ?? r.agent) === 'read') } : r)))} onRemove={() => remove(row)} />
         ))}
       </ul>
       <div className="delegation-limits-actions preset-actions">
@@ -117,9 +148,9 @@ function Editor({ stored }: { stored: WhoDoesWhat }) {
           <Plus aria-hidden /> Add preset
         </button>
         {missing.length > 0 && rows.length + missing.length <= MAX_PRESETS && (
-          <button type="button" onClick={() => setRows([...rows, ...missing.map(starter)])}>Add common presets</button>
+          <button type="button" onClick={() => change([...rows, ...missing.map(starter)])}>Add common presets</button>
         )}
-        <span className="preset-save-status">{waiting > 0 ? `${rows.length - waiting} of ${rows.length} configured` : `${rows.length} ${rows.length === 1 ? 'preset' : 'presets'}`}</span>
+        <span className="preset-save-status">{`${rows.length} ${rows.length === 1 ? 'preset' : 'presets'}`}</span>
 
       </div>
       <WhoDoesWhatSetting value={next} onChange={setDraft} onCreate={add} canCreate={rows.length < MAX_PRESETS} />

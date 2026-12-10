@@ -12,7 +12,8 @@ import type { PRWorkflowRecord } from './pull-requests/workflow.ts';
 import { headCommit, originUrl } from './git.ts';
 import { hostTerms } from './shared/host-terms.ts';
 import { ALREADY_A_REVIEW, CONVERT_DECLINED, convertAsk, converted, noProjectFor, NOT_A_REQUEST, NOT_FIRST_MESSAGE, parseRequestRef, requestHome } from './review-requests/convert.ts';
-import { cannotRunNow, checksDesigns, fallbackAsk, fallbackNotice, fallbackTold, modeOfRole, nextRunner, noFallbackLeft, noReviewerReason, NOT_CONNECTED, orchestrateMove, orchestrateNotice, orchestratorsOf, pickReviewer, presetForRole, presetSummary, reviewAuthors, reviewersOf, ROLE_LABEL, ROLES, runnable, runnersOf, takeoverIntro, whenUnavailable, type Author, type Writer, type ModelPreset, type Role, type RoleRun, type WhoDoesWhat } from './shared/who-does-what.ts';
+import { routedNotice, routedRunners, type RoutedRunners } from './shared/smart-routing.ts';
+import { independentReviewers, cannotRunNow, checksDesigns, fallbackAsk, fallbackNotice, fallbackTold, modeOfRole, nextRunner, noFallbackLeft, noReviewerReason, NOT_CONNECTED, orchestrateMove, orchestrateNotice, orchestratorsOf, pickReviewer, presetForRole, presetSummary, reviewAuthors, reviewersOf, ROLE_LABEL, ROLES, runnable, runnersOf, takeoverIntro, whenUnavailable, type Author, type Writer, type ModelPreset, type Role, type RoleRun, type WhoDoesWhat } from './shared/who-does-what.ts';
 import { HANDOFF_ARCHIVE_DECLINED, handedOffReason, handoffArchiveAsk, MOVE_DECLINED, moveApproved, moveAsk, movedNotice, movedQuietly, movedTold, moveFailed, projectWorkedIn } from './shared/session-move.ts';
 import { ALREADY_ARCHIVED, ARCHIVE_DECLINED, ARCHIVE_REASON_MAX, ARCHIVE_SESSION_KIND, archivedTold, archiveScope, archiveSessionAsk, NOT_STOPPED, notArchivedSelf, selfArchiveLater } from './shared/session-archive.ts';
 import { MOVE_KIND } from './suggestions/move-kind.ts';
@@ -105,7 +106,7 @@ const DELEGATION_DECLINED = 'The user declined the delegation. No sessions were 
 
 type Brief = { completion?: CompletionMode; project: string; folder?: string; brief: string; agent?: string; /** What the part is, as the user reads it in the sidebar (shared/agent-title.ts); the brief titles it when absent. */ title?: string; /** design, build or review: the agent and model the user chose for that kind of work (shared/who-does-what.ts). */ role?: string; /** Another computer of the account to run it on, by name (shared/delegate-elsewhere.ts); this one when absent. */ machine?: string };
 /** What a task runs on: the agent, and the model, effort and fast mode when a role's preset names them. */
-type Runner = { agent: Agent; preset: ModelPreset | null; role: Role | null; /** The user set this role to start only after they approve. */ ask: boolean; /** The role's first choice, when it cannot run and the work goes to a later one. */ passed?: ModelPreset | null; /** The role's presets tried so far, the one used last. */ tried?: string[] };
+type Runner = { agent: Agent; preset: ModelPreset | null; role: Role | null; /** The user set this role to start only after they approve. */ ask: boolean; /** The role's first choice, when it cannot run and the work goes to a later one. */ passed?: ModelPreset | null; /** The role's presets tried so far, the one used last. */ tried?: string[]; /** Routing by remaining usage put this preset before the user's top choice. */ moved?: RoutedRunners['moved'] };
 /** A task that runs in its caller's worktree, as its guest (shared/worktree-guests.ts). */
 type Hosted = { guest: Guest; host: Session } | null;
 type Target = { project: Project; folder: ProjectFolder | null };
@@ -336,16 +337,25 @@ export class Delegation {
     if (!task.role) return { agent: this.agentFor(caller, task.agent), preset: null, role: null, ask: false };
     if (!(ROLES as readonly string[]).includes(task.role)) throw new Refused(`Unknown role "${task.role}". Use one of: ${ROLES.join(', ')}; or leave it out.`);
     const role = task.role as Role;
-    const runners = who ? runnersOf(who, role) : [];
-    const first = runners[0];
+    // The role's presets in the order to try them: the user's, or by remaining usage where they switched that on.
+    const routed = who ? this.routed(who, role) : { runners: [] };
+    const runners = routed.runners;
+    // The user's own top choice: what a refusal names, and what was passed over when it cannot run, however usage ordered the rest.
+    const first = routed.top;
     const ask = who !== null && modeOfRole(who, role) === 'ask';
     if (!who || !first) return { agent: this.agentFor(caller, task.agent), preset: null, role, ask };
     // The first choice whose agent can run now; a later one is said on the card, and asked for unless the user chose otherwise.
     const preset = nextRunner(runners, [], this.rt.availableAgents());
     if (!preset && ask && canChooseModel) return { agent: caller.agent, preset: null, role, ask, passed: first };
     if (!preset) throw new Refused(`${ROLE_LABEL[role]} work is set to run on "${first.name}" (${presetSummary(first)}), but ${AGENT_LABEL[first.agent]} is not connected${runners.length > 1 ? ', and neither is any of its fallbacks' : ''}. Tell the user; they can connect it or change the role in Settings → Models & roles → Who does what.`);
-    const passed = preset.id === first.id ? null : first;
-    return { agent: preset.agent, preset, role, ask: ask || (passed !== null && whenUnavailable(who) === 'ask'), passed, tried: runners.slice(0, runners.indexOf(preset) + 1).map((p) => p.id) };
+    // Passed over only when it cannot run: a top choice that can, and that usage put second, was routed, not passed.
+    const passed = this.rt.availableAgents().includes(first.agent) ? null : first;
+    return { agent: preset.agent, preset, role, ask: ask || (passed !== null && whenUnavailable(who) === 'ask'), passed, tried: runners.slice(0, runners.indexOf(preset) + 1).map((p) => p.id), ...(routed.moved && !passed && preset.id === runners[0]!.id ? { moved: routed.moved } : {}) };
+  }
+
+  /** A role's presets in the order to try them now (shared/smart-routing.ts), from the one copy of each agent's plan usage. */
+  private routed(who: WhoDoesWhat, role: Role): RoutedRunners {
+    return routedRunners(who, role, this.rt.planUsage.view(), this.rt.availableAgents(), Date.now());
   }
 
   /** The guest now writing in a host's worktree, if any. */
@@ -804,6 +814,7 @@ export class Delegation {
     const permission = await this.rt.permissionOf(callerId);
     const results = await Promise.all(children.map((child, i) => this.rt.launchChild(child, resolved[i]!.project, resolved[i]!.folder, firstMessage(resolved[i]!, said), 'delegate', this.modelOf(callerId, caller, resolved[i]!), permission, speedOf(resolved[i]!), resolved[i]!.hosted ?? undefined, roleRunOf(resolved[i]!, resolved[i]!.brief), null, carriedOf(said, callerId, resolved[i]!.role), resolved[i]!.completion)));
     for (const t of resolved) if (t.passed && t.preset && t.role) this.rt.notice(callerId, fallbackNotice(t.role, t.passed, NOT_CONNECTED, t.preset, false), 'warning');
+    for (const t of resolved) if (t.moved && t.preset && t.role) this.rt.notice(callerId, routedNotice(t.role, t.preset, t.moved), 'info');
     const report = children.map((c, i) => ({ id: c.id, title: c.title, project: targetName(resolved[i]!), agent: c.agent, ...(results[i]!.ok ? { started: true } : { started: false, error: (results[i] as { reason: string }).reason }) }));
     return { report, workstream: workstream ? { name: workstream.name, created } : null, guestWrites: resolved.some((t) => t.hosted?.guest.writes) };
   }
@@ -1925,8 +1936,11 @@ export class Delegation {
   async reviewerFor(authorId: string): Promise<{ reviewer: ModelPreset | null; reason: string }> {
     const wrote = await this.authorsOf(authorId);
     if (!wrote) return { reviewer: null, reason: 'No such session.' };
-    const all = reviewersOf(await this.rt.whoDoesWhat.current());
-    const reviewer = pickReviewer(runnable(all, this.rt.availableAgents()), wrote);
+    const who = await this.rt.whoDoesWhat.current();
+    const all = reviewersOf(who);
+    // Who wrote the work decides who may review first; remaining usage orders only the reviewers that independent.
+    const independent = independentReviewers(runnable(all, this.rt.availableAgents()), wrote);
+    const reviewer = pickReviewer(routedRunners(who, 'review', this.rt.planUsage.view(), this.rt.availableAgents(), Date.now(), independent).runners, wrote);
     if (reviewer) return { reviewer, reason: '' };
     // Somebody could have reviewed, were its agent connected: say that, not that everyone wrote it.
     const waiting = pickReviewer(all, wrote);
@@ -2240,13 +2254,15 @@ export class Delegation {
     if (!host) throw new Refused('No such session.');
     if (!host.worktreePath || host.worktreeDiscarded) throw new Refused(`${ROLE_LABEL[role]} work is done in a session's worktree, and this session has none.`);
     if (host.state === 'running' || host.state === 'attention') throw new Refused(`"${host.title}" is still working, and one session writes in a worktree at a time. Send it when this session has finished.`);
-    const runners = runnersOf(await this.rt.whoDoesWhat.current(), role);
-    const first = runners[0];
+    const routed = this.routed(await this.rt.whoDoesWhat.current(), role);
+    const runners = routed.runners;
+    const first = routed.top;
     if (!first) throw new Refused(`No agent is set for ${ROLE_LABEL[role]}. Choose one in Settings → Models & roles → Who does what.`);
     // The user asked for it here, so the next choice is used without another card, and said.
     const preset = nextRunner(runners, [], this.rt.availableAgents());
     if (!preset) throw new Refused(`${ROLE_LABEL[role]} is set to "${first.name}" (${presetSummary(first)}), but ${AGENT_LABEL[first.agent]} is not connected${runners.length > 1 ? ', and neither is any of its fallbacks' : ''}.`);
-    if (preset.id !== first.id) this.rt.notice(hostId, fallbackNotice(role, first, NOT_CONNECTED, preset, false), 'warning');
+    if (!this.rt.availableAgents().includes(first.agent)) this.rt.notice(hostId, fallbackNotice(role, first, NOT_CONNECTED, preset, false), 'warning');
+    else if (routed.moved && preset.id === runners[0]!.id) this.rt.notice(hostId, routedNotice(role, preset, routed.moved), 'info');
     const busy = writerRefusal(this.writerIn(hostId, state.sessions), 1);
     if (busy) throw new Refused(busy);
     const project = state.projects.find((p) => p.id === host.startedIn);

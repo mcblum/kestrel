@@ -5,6 +5,7 @@ import type { AgentCapabilities } from '@kestrel/server/agent-types';
 import type { Agent } from '@kestrel/server/model';
 import { PERMISSION_LEVELS } from '@kestrel/server/permissions';
 import { ready, type Sourced } from '@kestrel/server/sourced';
+import { isOwnModelList } from '@kestrel/server/who-does-what';
 import { fetchResource, useResource } from '../../data/resources.ts';
 import { appStore } from '../../store.ts';
 
@@ -20,12 +21,15 @@ export function useCapabilities(agent: Agent): AgentCapabilities {
 }
 
 /**
- * Ask these agents again what they offer, whatever is held: for a screen where a stale list does
- * harm (Settings → Model presets, where a model is chosen to be saved). The server asks the agent
- * again once its own copy is old (`MODELS_TTL_MS`); what is held shows until the answer differs.
+ * Ask one agent again what it offers, whatever is held: for a screen where a stale list does harm (Settings → Model
+ * presets, where a model is chosen to be saved). The server asks the agent again once its own copy is old
+ * (`MODELS_TTL_MS`); what is held shows until the answer differs. Resolves once that question is over: true only when
+ * the agent's own list is now the one held (`isOwnModelList`: an answer the agent itself gave, not a failure and not
+ * the server's stand-in list).
  */
-export function refreshCapabilities(agents: readonly Agent[]): void {
-  for (const agent of new Set(agents)) void fetchResource(pathOf(agent), asCapabilities);
+export async function readCapabilities(agent: Agent): Promise<boolean> {
+  await fetchResource(pathOf(agent), asCapabilities);
+  return isOwnModelList(appStore.get().resources.get(pathOf(agent)) as Sourced<AgentCapabilities> | undefined);
 }
 
 /**

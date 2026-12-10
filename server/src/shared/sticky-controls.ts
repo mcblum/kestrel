@@ -34,6 +34,8 @@ export interface Remembered {
    * (`matchingPreset`). Absent until one is picked, and on older stores.
    */
   preset?: string;
+  /** Smart routing was picked in the agent menu last (shared/smart-routing.ts): new sessions start with it on. Stored only while on. */
+  smart?: boolean;
 }
 
 export const START_FROM = ['last', 'fixed'] as const;
@@ -68,7 +70,7 @@ export function startControls(r: Remembered): Controls {
   const fixed = startFromOf(r) === 'fixed' ? r.fixed! : null;
   const agent = fixed?.agent ?? r.agent;
   // A fixed start names the model and the project; the mode is still the one last picked on that agent.
-  const controls: Controls = { ...DEFAULT_CONTROLS, ...(r.pinned !== undefined ? { pinned: r.pinned } : {}), agent, projectId: fixed ? fixed.projectId : r.projectId, groupId: null, ...choicesFor(r, agent), ...(fixed ? { model: fixed.model, effort: fixed.effort, fast: fixed.fast } : {}) };
+  const controls: Controls = { ...DEFAULT_CONTROLS, ...(r.pinned !== undefined ? { pinned: r.pinned } : {}), agent, projectId: fixed ? fixed.projectId : r.projectId, groupId: null, ...choicesFor(r, agent), ...(fixed ? { model: fixed.model, effort: fixed.effort, fast: fixed.fast } : {}), ...(r.smart ? { smart: true } : {}) };
   derived.set(r, controls);
   return controls;
 }
@@ -100,6 +102,13 @@ export const rememberStartedPin = (r: Remembered, pinned: boolean): Remembered =
 
 /** After a preset was picked by hand: it is the one shown as chosen among presets that are otherwise the same. */
 export const rememberPreset = (r: Remembered, presetId: string): Remembered => (r.preset === presetId ? r : { ...r, preset: presetId });
+
+/** After Smart routing was picked in the agent menu, or an agent was picked by hand in its place. */
+export function rememberSmart(r: Remembered, on: boolean): Remembered {
+  if (Boolean(r.smart) === on) return r;
+  const { smart: _was, ...rest } = r;
+  return on ? { ...rest, smart: true } : rest;
+}
 
 /** Choose whether new sessions follow the last used or a fixed start; turning `fixed` on starts from what they start with now. */
 export function withStartFrom(r: Remembered, startFrom: StartFrom): Remembered {
@@ -151,7 +160,7 @@ export function storedRemembered(stored: { remembered?: unknown; lastControls?: 
       ? // A fixed start stored before it held a project keeps the project remembered then, from now on.
         { agent: r.fixed.agent, model: str(r.fixed.model), effort: str(r.fixed.effort), fast: r.fixed.fast === true, projectId: ('projectId' in r.fixed ? str(r.fixed.projectId) : str(r.projectId)) || null }
       : null;
-    return { agent: r.agent, projectId: str(r.projectId) || null, byAgent, ...(typeof r.pinned === 'boolean' ? { pinned: r.pinned } : {}), ...(str(r.preset) ? { preset: str(r.preset) } : {}), ...(fixed ? { fixed, startFrom: r.startFrom === 'fixed' ? ('fixed' as const) : ('last' as const) } : {}) };
+    return { agent: r.agent, projectId: str(r.projectId) || null, byAgent, ...(typeof r.pinned === 'boolean' ? { pinned: r.pinned } : {}), ...(str(r.preset) ? { preset: str(r.preset) } : {}), ...(r.smart === true ? { smart: true as const } : {}), ...(fixed ? { fixed, startFrom: r.startFrom === 'fixed' ? ('fixed' as const) : ('last' as const) } : {}) };
   }
   const old = stored.lastControls;
   if (!isObj(old) || !isSelectableAgent(old.agent)) return DEFAULT_REMEMBERED;

@@ -9,6 +9,7 @@ import type { Controls, Tab } from '@kestrel/server/tabs';
 import { actions, drafts, messageFor, reportRefusal, setSentThere, useApp } from '../store.ts';
 import { SentThereMessage } from './SentThere.tsx';
 import { startThere } from '../startThere.ts';
+import { routedNow } from '../smartRouting.ts';
 import { tabActions, tabsView } from '../tabsStore.ts';
 import { ComposerControls } from './ComposerControls.tsx';
 import { PinButton } from './PinButton.tsx';
@@ -114,9 +115,11 @@ export function NewSessionComposer({
     try {
       const where = await startBase.ask(controls.projectId, chosen.folder?.id ?? null);
       if (!where) return input.current?.focus();
-      const permission = controls.permission;
       await beforeCreate?.();
-      const created = await actions.createSession({ prompt, agent: controls.agent, projectId: controls.projectId, groupId, ...(chosen.folder ? { folderId: chosen.folder.id } : {}), model: controls.model || undefined, ...(controls.modelChosen ? { modelChosen: true } : {}), ...(controls.effort ? { effort: controls.effort } : {}), ...(controls.fast !== undefined ? { fast: controls.fast } : {}), ...(controls.purpose && controls.projectId === null ? { purpose: controls.purpose } : {}), permission, ...where, ...refs }, onError);
+      // Smart routing is asked again now: a plan may have reset, or its figures changed, since the draft was last drawn or while the dialog was up.
+      const sent = routedNow(controls);
+      const permission = sent.permission;
+      const created = await actions.createSession({ prompt, agent: sent.agent, projectId: controls.projectId, groupId, ...(chosen.folder ? { folderId: chosen.folder.id } : {}), model: sent.model || undefined, ...(controls.modelChosen ? { modelChosen: true } : {}), ...(sent.effort ? { effort: sent.effort } : {}), ...(sent.fast !== undefined ? { fast: sent.fast } : {}), ...(controls.purpose && controls.projectId === null ? { purpose: controls.purpose } : {}), permission, ...where, ...refs }, onError);
       if (!created) return;
       setSentThere(sentKey, null);
       update('');
