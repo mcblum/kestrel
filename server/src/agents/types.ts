@@ -203,6 +203,13 @@ export function failureKind(error: unknown): 'auth' | 'other' {
 /** Kestrel's tools, by their plain names. Each adapter exposes them in its own way (in-process
  *  MCP, a stdio MCP server, an MCP entry in the server config) and spells the names its own way. */
 export const KESTREL_TOOLS = [
+  'job_report',
+  'job_list',
+  'job_read',
+  'job_propose',
+  'job_preflight',
+  'job_run',
+  'job_pause',
   'list_projects',
   'add_project',
   'handoff',
@@ -301,6 +308,8 @@ export interface ElsewhereProjectInfo {
 
 /** What an agent may ask Kestrel for, on behalf of one session. Built per session by the runtime. */
 export interface KestrelToolHost {
+  jobTool?(action: 'list' | 'read' | 'propose' | 'preflight' | 'run' | 'pause', args: Record<string, unknown>): Promise<ToolResult>;
+  jobReport?(report: { outcome: 'ok' | 'failed'; summary: string }): Promise<ToolResult>;
   /** The registered projects; on a worker node, then the account's projects it has not cloned (`cloned: false`, worker-nodes.md 9.3). */
   listProjects(): Promise<(ProjectInfo | NotClonedRow | ElsewhereProjectInfo)[]>;
   /** Register a folder the agent found on disk as a project, after the user approves. */

@@ -9,6 +9,12 @@
 // conversation, it is stored and restored with it, by every persistence backend.
 import type { ChatMessage } from '../model.ts';
 
+export const JOB_CARD = 'job-action';
+
+export function localJobCard(suggestion: Suggestion | undefined): boolean {
+  return suggestion?.kind === JOB_CARD && suggestion.payload.privateJob === true;
+}
+
 export type SuggestionState = 'open' | 'answered' | 'dismissed' | 'expired';
 
 export interface SuggestionButton {

@@ -1,3 +1,4 @@
+import { localJobCard } from '../shared/suggestions.ts';
 import { ASSIGNMENT_GUIDANCE } from '../shared/turn-reports.ts';
 // Kestrel Connect's dispatcher: carries out a phone's request, already decrypted, in this process, by
 // calling the same functions the HTTP routes call (docs/designs/kestrel-connect.md, sections 3, 4, 6).
@@ -118,7 +119,7 @@ export interface DeskOps {
  */
 function remotePatch(patch: LivePatch, desk: boolean): LivePatch | null {
   const out: LivePatch = {
-    ...(patch.messages ? { messages: patch.messages } : {}),
+    ...(patch.messages ? { messages: patch.messages.filter((message) => !localJobCard(message.suggestion)) } : {}),
     ...(patch.removedMessages ? { removedMessages: patch.removedMessages } : {}),
     ...(patch.status !== undefined ? { status: patch.status } : {}),
     ...(patch.queue ? { queue: patch.queue } : {}),
@@ -177,6 +178,7 @@ export class ConnectDispatcher {
     const offOwn = deps.workspace.arrangement.onOwnChange(() => this.listChanged('state'));
     const offOrders = deps.workspace.arrangement.onOrders(() => this.listChanged('state'));
     const offColours = deps.runtime.colours.onChange(() => this.listChanged('state'));
+    const offJobs = deps.workspace.jobs.onChange(() => this.listChanged('state'));
     this.unsubscribe = () => {
       offLive();
       offLists();
@@ -185,6 +187,7 @@ export class ConnectDispatcher {
       offOwn();
       offOrders();
       offColours();
+      offJobs();
     };
   }
 
@@ -280,6 +283,25 @@ export class ConnectDispatcher {
       return deskSessionOp(request, this.deps.sessionRoute ?? null, this.deps.runtime, this.deps.here);
     }
     switch (request.op) {
+      case 'job.pause': {
+        const jobs = this.deps.runtime.jobActions;
+        if (!jobs) throw new Refused('Scheduled jobs are unavailable on this computer.');
+        const job = await jobs.read(request.args.jobId);
+        if (await jobs.privateJob?.(job)) throw new Refused('This job stays on this computer.');
+        await jobs.edit(job.id, { paused: request.args.paused });
+        return { paused: request.args.paused };
+      }
+      case 'job.preflight': {
+        const preflight = this.deps.runtime.jobActions?.preflightHere;
+        if (!preflight) throw new Refused('Job pre-flight is unavailable on this computer.');
+        return preflight(request.args.jobId, true);
+      }
+      case 'job.run': {
+        const run = this.deps.runtime.jobActions?.runHere;
+        if (!run) throw new Refused('Job test runs are unavailable on this computer.');
+        await this.mayStart();
+        return run(request.args.jobId, request.args.runId, true);
+      }
       case 'workstream.setStatus':
         return this.deps.workspace.setWorkstreamStatus(request.args.workstreamId, request.args.status);
       case 'state.read':
@@ -348,11 +370,11 @@ export class ConnectDispatcher {
       case 'review.post':
         return this.postReview(request.args);
       case 'suggestion.answer':
-        return this.suggestion(request.args.sessionId, (s) => s.answer(request.args.sessionId, request.args.suggestionId, request.args.button, request.args.picks, request.args.toggles, request.args.text));
+        return this.suggestion(request.args.sessionId, request.args.suggestionId, (s) => s.answer(request.args.sessionId, request.args.suggestionId, request.args.button, request.args.picks, request.args.toggles, request.args.text));
       case 'suggestion.dismiss':
-        return this.suggestion(request.args.sessionId, (s) => s.dismiss(request.args.sessionId, request.args.suggestionId));
+        return this.suggestion(request.args.sessionId, request.args.suggestionId, (s) => s.dismiss(request.args.sessionId, request.args.suggestionId));
       case 'suggestion.undo':
-        return this.suggestion(request.args.sessionId, (s) => s.undo(request.args.sessionId, request.args.suggestionId));
+        return this.suggestion(request.args.sessionId, request.args.suggestionId, (s) => s.undo(request.args.sessionId, request.args.suggestionId));
       case 'review.watch':
         await this.session(request.args.sessionId);
         await this.deps.runtime.reviewAutopilot.set(request.args.sessionId, request.args.on, request.args.cardId, request.args.autoApprove);
@@ -444,7 +466,7 @@ export class ConnectDispatcher {
     const state = await this.deps.workspace.state();
     const session = state.sessions.find((s) => s.id === sessionId) ?? state.archived.sessions.find((s) => s.id === sessionId);
     if (session?.aside) throw new Refused(ASIDE_REFUSAL);
-    if (session && this.deps.projectKeptOff?.(projectOfSession(session))) throw new Refused('That session is kept off Kestrel Connect.');
+    if (session && (session.jobRun?.private || this.deps.projectKeptOff?.(projectOfSession(session)))) throw new Refused('That session is kept off Kestrel Connect.');
   }
 
   /**
@@ -477,7 +499,7 @@ export class ConnectDispatcher {
     const state = await this.deps.workspace.state();
     const session = state.sessions.find((s) => s.id === sessionId) ?? state.archived.sessions.find((s) => s.id === sessionId);
     if (!session) throw new Refused('That session is no longer in Kestrel.');
-    if (this.deps.projectKeptOff?.(projectOfSession(session))) throw new Refused('That session is kept off Kestrel Connect.');
+    if (session.jobRun?.private || this.deps.projectKeptOff?.(projectOfSession(session))) throw new Refused('That session is kept off Kestrel Connect.');
     return session;
   }
 
@@ -487,7 +509,7 @@ export class ConnectDispatcher {
     if (!detail) throw new Refused('That session is no longer in Kestrel.');
     this.deps.runtime.imports?.opened(detail.session);
     const overlay = this.deps.runtime.overlay(sessionId);
-    return { messages: overlay?.messages ?? detail.messages, queue: overlay?.queue ?? detail.queue };
+    return { messages: (overlay?.messages ?? detail.messages).filter((message) => !localJobCard(message.suggestion)), queue: overlay?.queue ?? detail.queue };
   }
 
   private async read({ sessionId, page }: ConnectOpArgs['session.read']) {
@@ -635,9 +657,13 @@ export class ConnectDispatcher {
   }
 
   /** A suggestion card's button, x or Undo, as the suggestion route does them (suggestions/api.ts): the settled card comes back. */
-  private async suggestion(sessionId: string, act: (suggestions: SessionRuntime['suggestions']) => Promise<unknown>) {
+  private async suggestion(sessionId: string, suggestionId: string, act: (suggestions: SessionRuntime['suggestions']) => Promise<unknown>) {
     await this.session(sessionId);
-    return { suggestion: await act(this.deps.runtime.suggestions) };
+    const suggestions = this.deps.runtime.suggestions;
+    if ((await suggestions.cardsIn(sessionId)).some((card) => card.id === suggestionId && localJobCard(card))) {
+      throw new Refused('This job card stays on this computer.');
+    }
+    return { suggestion: await act(suggestions) };
   }
 
   /** As the review card's Post at the desk: the same edits, the same refusals (review-requests/reply.ts). */
@@ -680,22 +706,23 @@ export class ConnectDispatcher {
   /** The state as GET /api/state gives it, with the seen record as GET /api/seen gives it. */
   private async stateAnswer(): Promise<StateAnswer> {
     const ws = this.deps.workspace;
-    const [state, seen, view, orders, colours, heads, book] = await Promise.all([ws.state(), ws.seen.view(), ws.view(), ws.arrangement.orders(), this.deps.runtime.colours.current(), ws.account.heads(), ws.arrangement.book()]);
+    const [state, seen, view, orders, colours, heads, book, jobs] = await Promise.all([ws.state(), ws.seen.view(), ws.view(), ws.arrangement.orders(), this.deps.runtime.colours.current(), ws.account.heads(), ws.arrangement.book(), this.deps.runtime.jobActions?.accountView()]);
     // The pins in sight in the window's view, in the account's order: a pinned session of another computer is listed too.
     // The sidebar's orders and colours are the account's arrangement, so a phone draws the same sidebar, and so are the
     // archives: those of other computers' sessions it would not learn from their sleeping computer, and why one was set back.
     const own = new Set([...state.sessions, ...state.archived.sessions].map((s) => s.id));
     const archive = accountArchiveView(view, heads, own, book);
-    const allowed = this.deps.projectKeptOff;
-    if (!allowed || !this.hasPrivateProjects(state)) return { ...state, pins: view.pins, seen, orders, colours, accountArchive: archive };
-    const keep = (session: Session) => !allowed(projectOfSession(session));
+    const keptOff = this.deps.projectKeptOff ?? (() => false);
+    const hasPrivateRuns = [...state.sessions, ...state.archived.sessions].some((session) => session.jobRun?.private);
+    if (!hasPrivateRuns && !this.hasPrivateProjects(state)) return { ...state, pins: view.pins, seen, orders, colours, accountArchive: archive, ...(jobs ? { jobs } : {}) };
+    const keep = (session: Session) => !session.jobRun?.private && !keptOff(projectOfSession(session));
     const sessions = state.sessions.filter(keep);
     const archivedSessions = state.archived.sessions.filter(keep);
     const hidden = new Set([...state.sessions, ...state.archived.sessions].filter((s) => !keep(s)).map((s) => s.id));
     const show = (id: string) => !hidden.has(id);
-    const projects = state.projects.filter((p) => !allowed(p.id));
-    const groups = state.groups.filter((g) => !allowed(g.projectId ?? null));
-    const archivedGroups = state.archived.groups.filter((g) => !allowed(g.projectId ?? null));
+    const projects = state.projects.filter((p) => !keptOff(p.id));
+    const groups = state.groups.filter((g) => !keptOff(g.projectId ?? null));
+    const archivedGroups = state.archived.groups.filter((g) => !keptOff(g.projectId ?? null));
     const visibleGroups = new Set([...groups, ...archivedGroups].map((g) => g.id));
     const links = state.links.filter((l) => show(l.parentId) && show(l.childId));
     const tree = (rows: TreeNode[]): TreeNode[] => rows.flatMap((row) => {
@@ -705,11 +732,11 @@ export class ConnectDispatcher {
     const workstreams = state.workstreams.filter((w) => w.sessionIds.every(show));
     const archivedWorkstreams = state.archivedWorkstreams.filter((w) => w.sessionIds.every(show));
     return {
-      ...state, projects, groups, sessions, links, workstreams, archivedWorkstreams,
+      ...state, projects, groups, sessions, links, workstreams, archivedWorkstreams, ...(jobs ? { jobs } : {}),
       trees: Object.fromEntries(Object.entries(state.trees).filter(([id]) => id === 'ungrouped' || visibleGroups.has(id)).map(([id, rows]) => [id, tree(rows)])),
       waits: state.waits?.filter((w) => show(w.waiterId) && show(w.targetId) && workstreams.some((s) => s.id === w.workstreamId)),
-      archived: { sessions: archivedSessions, projects: state.archived.projects.filter((p) => !allowed(p.id)), groups: archivedGroups },
-      pins: view.pins.filter((p) => p.kind === 'session' ? show(p.id) : p.kind === 'project' ? !allowed(p.id) : p.kind === 'group' && visibleGroups.has(p.id)),
+      archived: { sessions: archivedSessions, projects: state.archived.projects.filter((p) => !keptOff(p.id)), groups: archivedGroups },
+      pins: view.pins.filter((p) => p.kind === 'session' ? show(p.id) : p.kind === 'project' ? !keptOff(p.id) : p.kind === 'group' && visibleGroups.has(p.id)),
       seen: Object.fromEntries(Object.entries(seen).filter(([id]) => show(id))),
       accountArchive: { archived: archive.archived.filter(show), restored: archive.restored.filter(show), refused: archive.refused.filter((r) => show(r.sessionId)) },
     };
@@ -956,9 +983,11 @@ export class ConnectDispatcher {
     this.flushLists();
     const pending = [...this.pending];
     this.pending.clear();
-    if (!this.deps.projectKeptOff) this.sendLive(pending);
-    else void this.deps.workspace.state().then((state) => {
-      const allowed = new Set(state.sessions.filter((s) => !this.deps.projectKeptOff!(projectOfSession(s))).map((s) => s.id));
+    if (!pending.length) return;
+    // With no kept-off check there is no Kestrel Connect sharing to keep anything from (a dispatcher on its own): sent at once.
+    if (!this.deps.projectKeptOff) return this.sendLive(pending);
+    void this.deps.workspace.state().then((state) => {
+      const allowed = new Set(state.sessions.filter((s) => !s.jobRun?.private && !this.deps.projectKeptOff?.(projectOfSession(s))).map((s) => s.id));
       this.sendLive(pending.filter(([id]) => allowed.has(id)));
     }).catch((error) => console.error('[kestrel] connect live push failed', error));
   }

@@ -1,3 +1,4 @@
+import { attachJobs, jobsRoute } from './jobs/routes.ts';
 import { ANSWER_TEXT_MAX, ANSWERS_BODY_BYTES, QUESTION_MAX, QUESTIONS_MAX } from './shared/answers.ts';
 import { canonicalHost } from './shared/host-terms.ts';
 import { parseRequestRef, requestHome } from './review-requests/convert.ts';
@@ -218,6 +219,7 @@ export interface KestrelServerOptions {
   mcpProbe?: (config: Record<string, unknown>) => Promise<ProbeResult>;
   /** Bearings on this computer: its routes and its own channel (bearings/routes.ts). Default: none. */
   bearings?: import('./bearings/service.ts').BearingsService;
+  jobs?: import('./jobs/service.ts').JobsService;
   /** The followups of every session: their routes and their own channel (followups/routes.ts). Default: none. */
   followups?: import('./followups/service.ts').FollowupsService;
   fileOpen?: Partial<Pick<FileOpenDeps, 'run' | 'editors' | 'canOpen' | 'folderApps' | 'folderAppIcons' | 'platform' | 'launch'>>;
@@ -605,6 +607,8 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         return send(req, res, 200, result);
       }
     }
+    const jobs = options.jobs ? await jobsRoute(parts, method, () => readJson(req), options.jobs, options.writers) : null;
+    if (jobs) return send(req, res, jobs.status, jobs.body);
     const followups = options.followups ? await followupsRoute(parts, method, () => readJson(req), options.followups) : null;
     if (followups) return send(req, res, followups.status, followups.body);
     // Variables, .env files and files copied into new worktrees (project-env/api.ts).
@@ -1217,6 +1221,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
 
   // Bearings' view, whole, on its own channel (bearings/routes.ts).
   const unsubscribeBearings = options.bearings ? attachBearings(sockets, options.bearings) : null;
+  const unsubscribeJobs = options.jobs ? attachJobs(sockets, options.jobs) : null;
   const unsubscribeFollowups = options.followups ? attachFollowups(sockets, options.followups) : null;
 
   // Each agent account's plan usage, whole, whenever what a window draws changed (plan-usage.ts): never per token.
@@ -1399,6 +1404,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
         unsubscribeWhatsNew?.();
         unsubscribeBearings?.();
         unsubscribeFollowups?.();
+        unsubscribeJobs?.();
         unsubscribePlanUsage?.();
         unsubscribeReviewRequests?.();
         unsubscribeTickets?.();

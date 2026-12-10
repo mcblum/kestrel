@@ -44,6 +44,7 @@ export async function closeDesks(): Promise<void> {
 export interface DeskOptions {
   /** Writes and reads the account's projects (project-sync.ts), so another computer's clone of a repository is this one's project too. */
   projects?: boolean;
+  jobs?: boolean;
 }
 
 /** A desk of the account: the real Connect module with a dispatcher over a real runtime, every agent a fake. */
@@ -76,6 +77,7 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
     seen: seenSource(workspace),
     arrangement: arrangementSource(workspace),
     followups: followupsSource(workspace),
+    ...(opts.jobs ? { jobs: workspace } : {}),
     bearings: bearingsAcrossSource(workspace),
     // Each computer's projects, written and read as the app does: only for the tests that need them (delegate-elsewhere/).
     ...(opts.projects ? { projects: workspace.accountProjects } : {}),

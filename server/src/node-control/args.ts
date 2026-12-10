@@ -7,7 +7,7 @@
 // that runs `kestrel-node run` and an install script that runs `kestrel setup`. Anything else is refused with the reason.
 // Only `logs`, `agents`, `git` (--yes, --manual), `status` (--json) and `upgrade` (a version) take more words.
 import type { Agent } from '../model.ts';
-import { NODE_CLI, NODE_GROUP, NODE_GROUP_COMMAND_NAMES, OLD_NODE_WORDS, TOP_COMMAND_NAMES, type NodeCommand, type TerminalCommand } from '../shared/node-commands.ts';
+import { NODE_JOBS_USAGE, parseNodeJobs, type NodeJobsArgs, NODE_CLI, NODE_GROUP, NODE_GROUP_COMMAND_NAMES, OLD_NODE_WORDS, TOP_COMMAND_NAMES, type NodeCommand, type TerminalCommand } from '../shared/node-commands.ts';
 
 export interface LogOptions {
   /** Keep printing what is written (`-f`). */
@@ -38,7 +38,7 @@ export type CliAction =
   | { action: 'run' }
   | { action: 'overview' }
   | { action: 'version' }
-  | { action: 'command'; command: CliCommand; logs?: LogOptions; agents?: AgentsArgs; git?: GitArgs; json?: boolean; version?: string }
+  | { action: 'command'; command: CliCommand; logs?: LogOptions; agents?: AgentsArgs; git?: GitArgs; jobs?: NodeJobsArgs; json?: boolean; version?: string }
   | { action: 'help'; command?: HelpTopic }
   | { action: 'error'; reason: string; scope: UsageScope };
 
@@ -150,6 +150,10 @@ function commandOf(command: CliCommand, rest: readonly string[]): CliAction {
   }
   if (command === 'status' && rest.length > 0) {
     return rest.length === 1 && rest[0] === '--json' ? { action: 'command', command: 'status', json: true } : fail('"status" takes only --json.', 'node');
+  }
+  if (command === 'jobs') {
+    const jobs = rest.length === 0 ? parseNodeJobs(undefined) : rest.length === 2 ? parseNodeJobs({ action: rest[0], name: rest[1] }) : null;
+    return jobs ? { action: 'command', command, jobs } : fail(`Usage: ${NODE_JOBS_USAGE}`, 'node');
   }
   if (command === 'git') {
     const known = new Set(['--yes', '-y', '--manual']);

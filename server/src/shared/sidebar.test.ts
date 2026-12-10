@@ -132,12 +132,12 @@ describe('the top menu order', () => {
 
   it('puts a dragged row before or after the row it is dropped on', () => {
     const moved = placeMenuItem(EMPTY_SIDEBAR, 'pull-requests', 'overview');
-    expect(menuOrder(moved)).toEqual(['pull-requests', 'overview', 'bearings', 'new-session', 'code-reviews', 'tickets']);
-    expect(menuOrder(placeMenuItem(moved, 'overview', 'tickets', true))).toEqual(['pull-requests', 'bearings', 'new-session', 'code-reviews', 'tickets', 'overview']);
+    expect(menuOrder(moved)).toEqual(['pull-requests', 'overview', 'bearings', 'new-session', 'jobs', 'code-reviews', 'tickets']);
+    expect(menuOrder(placeMenuItem(moved, 'overview', 'tickets', true))).toEqual(['pull-requests', 'bearings', 'new-session', 'jobs', 'code-reviews', 'tickets', 'overview']);
   });
 
   it('keeps a row the saved order does not know after the ones it does', () => {
-    expect(menuOrder({ ...EMPTY_SIDEBAR, menuOrder: ['new-session', 'overview'] })).toEqual(['new-session', 'overview', 'bearings', 'pull-requests', 'code-reviews', 'tickets']);
+    expect(menuOrder({ ...EMPTY_SIDEBAR, menuOrder: ['new-session', 'overview'] })).toEqual(['new-session', 'overview', 'bearings', 'pull-requests', 'jobs', 'code-reviews', 'tickets']);
   });
 
   it('ignores anything that is not a menu row', () => {

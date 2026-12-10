@@ -10,6 +10,7 @@ import { contextMenu } from '../../menuState.ts';
 import { menuOpenFrom, openFrom } from './anchor.ts';
 
 interface Props {
+  modelOnly?: boolean;
   models: readonly ModelOption[];
   value: ModelSettings;
   /** A running session: a change applies from the next message. */
@@ -32,22 +33,23 @@ function tooltip(models: readonly ModelOption[], value: ModelSettings, running: 
   return parts.join('. ');
 }
 
-export function ModelControl({ models, value, running, onChange, placeholder }: Props) {
+export function ModelControl({ models, value, running, onChange, placeholder, modelOnly }: Props) {
+  const options = modelOnly ? models.map(model => ({ ...model, efforts: [], fast: false })) : models;
   const button = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
-  const effort = shownEffort(models, value);
-  const fast = optionFor(models, value.model)?.fast && value.fast;
+  const effort = shownEffort(options, value);
+  const fast = optionFor(options, value.model)?.fast && value.fast;
 
   const open = () => {
     let latest = value;
-    openFrom(button.current!, placeholder ? unticked(shownModelMenu(models, latest)) : shownModelMenu(models, latest), (item) => {
-      const next = pickFromMenu(models, latest, item.id);
+    openFrom(button.current!, placeholder ? unticked(shownModelMenu(options, latest)) : shownModelMenu(options, latest), (item) => {
+      const next = pickFromMenu(options, latest, item.id);
       // With nothing chosen yet, picking the row the default resolves to is still a choice.
       if (next === latest && !placeholder) return;
       latest = next;
       onChange(next);
       // The switch leaves the menu open: show it flipped.
-      if (item.toggle) contextMenu.replace(shownModelMenu(models, next));
+      if (item.toggle) contextMenu.replace(shownModelMenu(options, next));
     });
   };
 
@@ -58,7 +60,7 @@ export function ModelControl({ models, value, running, onChange, placeholder }: 
         type="button"
         className="ctl-button"
         aria-haspopup="menu"
-        title={placeholder ? 'Choose the model this preset uses' : tooltip(models, value, running)}
+        title={placeholder ? 'Choose the model this preset uses' : tooltip(options, value, running)}
         onPointerDown={() => void (wasOpen.current = menuOpenFrom(button.current))}
         onClick={() => (wasOpen.current ? void (wasOpen.current = false) : open())}
       >
@@ -66,7 +68,7 @@ export function ModelControl({ models, value, running, onChange, placeholder }: 
           <span className="ctl-effort">{placeholder}</span>
         ) : (
           <>
-            <span className="ctl-model-name">{modelLabel(models, value.model)}</span>
+            <span className="ctl-model-name">{modelLabel(options, value.model)}</span>
             {effort && <span className="ctl-effort">{effort}</span>}
             {fast && <span className="ctl-effort">Fast</span>}
           </>

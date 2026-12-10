@@ -58,7 +58,7 @@ export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutp
 /** What of a workstream can change in place. Its sessions are set with `setWorkstreamSessions`. */
 export type WorkstreamPatch = Partial<Pick<Workstream, 'name' | 'objective' | 'status' | 'archivedAt'>>;
 
-export type SessionPatch = Partial<Pick<Session, 'title' | 'state' | 'note' | 'startedIn' | 'startedFolderId' | 'landedIn' | 'worktreePath' | 'branch' | 'worktreeDiscarded' | 'groupId' | 'updatedAt' | 'lastActivityAt' | 'completedAt' | 'markedComplete' | 'stopped' | 'turnByUser' | 'review'>> & {
+export type SessionPatch = Partial<Pick<Session, 'title' | 'state' | 'note' | 'startedIn' | 'startedFolderId' | 'landedIn' | 'worktreePath' | 'branch' | 'worktreeDiscarded' | 'groupId' | 'updatedAt' | 'lastActivityAt' | 'completedAt' | 'markedComplete' | 'stopped' | 'turnByUser' | 'review' | 'jobRun'>> & {
   /** An imported session was continued (`ImportedFrom.continuedAt`); ignored on a session that was not imported. */
   importContinuedAt?: number;
   /** An imported session was filed (`ImportedFrom.filedAt`), or null: the filing was undone. Ignored on a session that was not imported. */

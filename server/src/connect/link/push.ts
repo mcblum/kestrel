@@ -226,7 +226,8 @@ export class PushNotices {
     // A desk-only kind is never handed here (the source passes no set-up requests, and no requests to join, which the
     // service pushes to every phone itself); were one, it would not leave.
     const kind = event.kind;
-    if (kind === 'setup-values' || kind === 'join-request') return;
+    // Connect sends the job verdict push as part of committing the expectation.
+    if (kind === 'setup-values' || kind === 'join-request' || kind === 'job') return;
     const to = (this.phones ?? []).filter((p) => p.events[kind]).map((p) => p.deviceId).slice(0, TO_MAX);
     if (to.length === 0) return;
     const id = pushId();

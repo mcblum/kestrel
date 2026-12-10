@@ -1,3 +1,5 @@
+import { hostPlatform } from './host.ts';
+import { startJobs } from './jobs/start.ts';
 // Starts Kestrel's server: the one start function both entries call, index.ts for the app (Electron, `pnpm dev:server`,
 // `pnpm demo`) and node.ts for a worker node (docs/designs/worker-nodes.md, section 3). Everything that was wired at
 // the top of index.ts is wired here, in the same order; the entry says what kind of server this is, where its data is
@@ -413,10 +415,11 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   // Bearings on this computer (bearings/): read after a turn ends, never on a timer that looks for work.
   const bearings = startBearings({ db, workspace, runtime, connect, dataDir, noAsks: fake || scripted });
   // The followups of every session (followups/): listed for Bearings and the pinned followup.
+  const jobs = startJobs(workspace, runtime, connect, !fake, { hostKind: kind, hostPlatform: hostPlatform(), clones });
   const followups = runtime.followups = new FollowupsService({ book: workspace.followups, workspace, runtime });
   followups.runs = runtime.followupRuns = new FollowupRuns(db, workspace, runtime, followups);
   if (seeded && prWorkflowDemo) await seedPRWorkflowFollowups(followups);
-  const app = createKestrelServer(workspace, { token, allowedOrigins: uiOrigins, port }, runtime, { details: { sources: details, sample: fake }, writers: titles, sessionRoutes: sessionPage, reviewRequests, tickets: ticketsApi, crashReporting, connect, bearings, followups, ...(whatsNew ? { whatsNew } : {}), ...(startComputers ? { startComputers } : {}) });
+  const app = createKestrelServer(workspace, { token, allowedOrigins: uiOrigins, port }, runtime, { details: { sources: details, sample: fake }, writers: titles, sessionRoutes: sessionPage, reviewRequests, tickets: ticketsApi, crashReporting, connect, bearings, followups, jobs: jobs.service, ...(whatsNew ? { whatsNew } : {}), ...(startComputers ? { startComputers } : {}) });
   watchedNow = () => app.watched();
   checkTickets = () => void ticketSync.check();
   await app.listen();
@@ -496,6 +499,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   const close = (): Promise<string> =>
     (closing ??= (async () => {
       const took = await timedSteps([
+        ['jobs', jobs.close],
         ['agents', () => runtime.shutdown()],
         ['pull requests', async () => pullRequestSync.stop()],
         [

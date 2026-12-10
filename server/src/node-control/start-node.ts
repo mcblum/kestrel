@@ -1,3 +1,4 @@
+import { nodeJobs } from '../jobs/node-command.ts';
 // A worker node: Kestrel's server with no window, started through the same function as the app's (start-server.ts),
 // and the control socket the terminal talks to. Nothing here ends the process: `run.ts` does, so tests start and
 // stop a node in process.
@@ -64,7 +65,7 @@ export async function startNode(options: NodeOptions): Promise<NodeHandle> {
     void server.runtime.nodeProjects?.reconcile();
     return nodeGitFacts(server, server.connect.view().computerName || computerName());
   };
-  const control = await listenControl(nodeSocketPath(options.dataDir), { status, join, uninstall, agents, git, stop: () => (options.onStop ?? (() => void close()))() });
+  const control = await listenControl(nodeSocketPath(options.dataDir), { status, join, uninstall, agents, git, jobs: (args) => nodeJobs(server?.runtime.jobActions, args), stop: () => (options.onStop ?? (() => void close()))() });
   try {
     // No UI origins, no launch file: nothing is a window. The protected store is the file only the user can read.
     server = await startKestrel({ kind: 'node', dataDir: options.dataDir, port: options.port, uiOrigins: [], vaultKey: null, ...(options.env ? { env: options.env } : {}), ...(options.persistence ? { persistence: options.persistence } : {}), ...(options.adapters ? { adapters: options.adapters } : {}) });

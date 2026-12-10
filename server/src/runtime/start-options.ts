@@ -137,6 +137,7 @@ export async function agentStartOptions(workspace: Workspace, req: StartRequestP
       ...(req.notCloned ? { notCloned: req.notCloned } : {}),
       ...(req.nodePushes ? { nodePushes: true } : {}),
       workspace: workspaceKind,
+      jobRun: state.sessions.some(session => session.id === sessionId && session.jobRun),
       reviewingPullRequest: state.sessions.some(session => session.id === sessionId && session.review),
       origin: origin ?? link?.kind,
       ...(req.who ? { who: req.who } : {}),

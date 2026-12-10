@@ -1,3 +1,6 @@
+import { JOB_CARD } from './shared/suggestions.ts';
+import { jobCard } from './jobs/tool-cards.ts';
+import type { JobsScheduler } from './jobs/scheduler.ts';
 // Runs real agent sessions: creates the worktree, starts the adapter, keeps the live transcript,
 // stores it, and files the session from git evidence. Streaming output leaves here on its own
 // channel (`onLive`) and never goes through the workspace state.
@@ -467,6 +470,9 @@ export class SessionRuntime implements McpSessions {
       },
       gone: (suggestion) => requestCardGone(suggestion, this.requestStore?.peek(cardSession(suggestion))),
       kinds: [
+        jobCard(() => this.jobsForTools(), (id, line) => {
+          void this.reply(id, line, {}, { fromAgent: true }).catch(() => this.notice(id, line, 'info'));
+        }),
         followupKind(async (session, turn, proposed) => {
           await this.updateFollowup(session, turn, current => {
             if (!current) return proposed;
@@ -1793,8 +1799,30 @@ export class SessionRuntime implements McpSessions {
   }
 
   /** The Kestrel tools one session gets (delegation, display, suggestions, tickets, knowledge, browser, simulator). */
+  jobs?: JobsScheduler;
+  jobActions?: import('./jobs/service.ts').JobsService;
+
+  private jobsForTools() {
+    if (!this.jobActions) throw new Refused('Scheduled jobs are unavailable here.');
+    return this.jobActions;
+  }
+
+  private async jobTool(session: string, action: Parameters<NonNullable<KestrelToolHost['jobTool']>>[0], args: Record<string, unknown>): Promise<ToolResult> {
+    const jobs = this.jobsForTools();
+    if (action === 'list') return { text: JSON.stringify({ jobs: (await jobs.view()).map((job) => jobs.describe(job)), availableComputers: jobs.computers().map(({ name }) => name) }) };
+    if (action === 'read') return { text: JSON.stringify(jobs.describe(await jobs.read(String(args.id)), true)) };
+    if (action === 'preflight') {
+      const lines = await jobs.action(String(args.id), 'job.preflight', {}) as { machine: string; lines: unknown }[];
+      return { text: JSON.stringify(lines.map(({ machine, lines }) => ({ computer: jobs.nameOf(machine), lines }))) };
+    }
+    return this.suggestions.suggest(session, { ...args, action, kind: JOB_CARD });
+  }
+
   private toolHost(sessionId: string): KestrelToolHost {
-    const host: KestrelToolHost = { offerPRWorkflow: args => this.offerPRWorkflow(sessionId, args), ...this.delegation.hostFor(sessionId), ...this.display.hostFor(sessionId), ...this.reviewReplies.hostFor(sessionId), ...this.suggestions.hostFor(sessionId), ...this.ticketTools(sessionId), ...this.followupTools(sessionId), ...this.knowledgeTools(sessionId), ...this.setupTools(sessionId), ...this.importedTools(sessionId), ...this.browser.hostFor(sessionId), ...this.sim.hostFor(sessionId) };
+    const host: KestrelToolHost = { jobReport: async (report) => {
+      if (!await this.jobs?.report(sessionId, report)) throw new Refused('Only an active scheduled job run can report its outcome.');
+      return { text: 'The job report was recorded.' };
+    }, jobTool: (action, args) => this.jobTool(sessionId, action, args), offerPRWorkflow: args => this.offerPRWorkflow(sessionId, args), ...this.delegation.hostFor(sessionId), ...this.display.hostFor(sessionId), ...this.reviewReplies.hostFor(sessionId), ...this.suggestions.hostFor(sessionId), ...this.ticketTools(sessionId), ...this.followupTools(sessionId), ...this.knowledgeTools(sessionId), ...this.setupTools(sessionId), ...this.importedTools(sessionId), ...this.browser.hostFor(sessionId), ...this.sim.hostFor(sessionId) };
     return this.asideGuard(sessionId, host);
   }
 

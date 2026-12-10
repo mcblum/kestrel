@@ -193,6 +193,14 @@ export async function reply(host: TurnHost, sessionId: string, text: string, ask
     return 'sent';
   }
   await discardCancelledRepairs(host, sessionId, rec);
+  // A time limit that comes with the message (a scheduled job going on in its last session, whose limit was changed)
+  // is the limit of the turn it starts. Kept here, before the turn reads its limit: the queue carries only what the
+  // user can choose, and a time limit is no reason to restart the agent.
+  if (change.dispatchedTimeoutMinutes !== undefined && change.dispatchedTimeoutMinutes !== rec.settings.dispatchedTimeoutMinutes) {
+    rec.settings = { ...rec.settings, dispatchedTimeoutMinutes: change.dispatchedTimeoutMinutes };
+    host.emitLive(sessionId, { settings: rec.settings });
+    host.upkeep.schedulePersist(sessionId, rec);
+  }
   const all = takeAll(rec.queue, { text: message, change, attachments: host.attachments.claim(sessionId, opts.draft), fromAgent: opts.fromAgent, from: opts.from, byKestrel: opts.autopilot || opts.composed });
   const owner = rec.queue.items.every(item => item.autopilotRun === opts.autopilotRun) ? opts.autopilotRun : undefined;
   await sendTurn(host, session, rec, all.parts, all.change, false, all.byUser && !opts.relay, undefined, owner);

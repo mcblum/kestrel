@@ -16,7 +16,7 @@ import { Popup } from '../Popup.tsx';
 import { usePresetText } from './usePresetText.ts';
 import '../../styles/preset-menu.css';
 
-export function PresetControl({ value, running, onChange }: { value: Controls; running: boolean; onChange: (next: Controls) => void }) {
+export function PresetControl({ value, running, presetId, onChange }: { value: Controls; running: boolean; presetId?: string | null; onChange: (next: Controls, presetId: string) => void }) {
   const { presets } = useWhoDoesWhat();
   const describe = usePresetText();
   const [open, setOpen] = useState(false);
@@ -25,7 +25,8 @@ export function PresetControl({ value, running, onChange }: { value: Controls; r
   const button = useRef<HTMLButtonElement>(null);
   const rows = useRef<(HTMLButtonElement | null)[]>([]);
   // Two presets may be the same but for their names: the one picked last is the one shown.
-  const current = matchingPreset(presets, value, useTabs(pickedPreset));
+  const preferred = useTabs(pickedPreset);
+  const current = presetId === undefined ? matchingPreset(presets, value, preferred) : presets.find(preset => preset.id === presetId);
   const count = presets.length + 1; // every preset, then Edit presets
   /** A running session keeps its agent, so another agent's preset cannot be applied to it. */
   const locked = (preset: ModelPreset): boolean => running && preset.agent !== value.agent;
@@ -47,8 +48,8 @@ export function PresetControl({ value, running, onChange }: { value: Controls; r
     if (locked(preset)) return;
     close(true);
     if (preset.id === current?.id) return;
-    tabActions.choosePreset(preset.id);
-    onChange(applyPreset(value, preset));
+    if (presetId === undefined) tabActions.choosePreset(preset.id);
+    onChange(applyPreset(value, preset), preset.id);
   };
   const edit = () => {
     close(false);
@@ -74,7 +75,7 @@ export function PresetControl({ value, running, onChange }: { value: Controls; r
         title={current ? `Preset: ${current.name} (${describe(current)})` : 'Preset: pick a saved agent, model and effort'}
         onClick={() => (open ? close(true) : (setFocus(Math.max(0, presets.findIndex((p) => p.id === current?.id))), setOpen(true)))}
       >
-        <span className="ctl-label">{current ? current.name : 'Preset'}</span>
+        <span className="ctl-label">{current?.name ?? presetId ?? 'Preset'}</span>
       </button>
       {open && (
         <Popup anchor={button} align="end" className="context-menu preset-menu" role="menu" aria-label="Model presets" onKeyDown={onKeys}>

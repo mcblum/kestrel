@@ -17,7 +17,7 @@ import { opener, openSession } from '../route.ts';
 import { memo, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Lightbulb } from 'lucide-react';
 import type { ChatMessage } from '@kestrel/server/model';
-import { shownSuggestion, tickedChoices, type Suggestion, type SuggestionButton } from '@kestrel/server/suggestions';
+import { JOB_CARD, shownSuggestion, tickedChoices, type Suggestion, type SuggestionButton } from '@kestrel/server/suggestions';
 import { cardSession, requestCardGone } from '@kestrel/server/request-cards';
 import { DESIGN_KIND } from '@kestrel/server/design-review';
 import { useApp, useCardSubmission } from '../store.ts';
@@ -162,7 +162,9 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
       {/* What would be sent, whole (a ticket comment): read before it is allowed. */}
       {suggestion.detail && (
         <div className="suggestion-detail prose" role="group" aria-label="What would be sent" tabIndex={0}>
-          <Markdown text={suggestion.detail} sessionId={sessionId} />
+          {suggestion.kind === JOB_CARD
+            ? <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{suggestion.detail}</div>
+            : <Markdown text={suggestion.detail} sessionId={sessionId} />}
         </div>
       )}
       {picks && <SuggestionPicks picks={picks} known={known} chosen={chosen} untouched={choice.untouched} typing={typing} disabled={busy} onChosen={setChosen} onTyping={setTyping} />}

@@ -1,0 +1,142 @@
+import { Background } from '../../background/registry.ts';
+import { JobsBook } from '../../jobs/book.ts';
+import { JobsScheduler } from '../../jobs/scheduler.ts';
+import { memoryPersistence } from '../../persistence/memory.ts';
+import { bookWithChange, bookWithNew } from '../../shared/account-jobs.ts';
+import { createHash } from 'node:crypto';
+import { ServiceRefusal } from './service.ts';
+import { nextOccurrence } from '../../shared/job-schedule.ts';
+import { expect, it } from 'vitest';
+import { manualTimers } from '../../background/runner.ts';
+import type { Job } from '../../shared/account-jobs.ts';
+import { openRecord } from '../account-key.ts';
+import { FakeService } from './connect-fakes.ts';
+import { expectationId, JobExpectations, JobVerdicts, noticeId } from './job-expectations.ts';
+
+const start = Date.parse('2026-01-01T00:00Z');
+const occ = { at: start, id: String(start / 60_000) };
+const job: Job = {
+  id: 'build', head: { at: start - 1, by: 'one' }, on: ['one', 'two'], runs: [], paused: false,
+  def: { name: 'Build', project: 'example.org/team/repo', prompt: 'Summarize the build.', agent: 'codex', model: '', timeoutMinutes: 1, needs: [], check: null },
+  schedule: { from: '2026-01-01T00:00', zone: 'UTC', rule: 'FREQ=HOURLY' },
+};
+
+it('announces, claims, reports and reads expectations through the shared feed', async () => {
+  const clock = manualTimers(start - 1000);
+  const service = new FakeService();
+  service.held.generation = 1;
+  service.held.expectationNow = clock.now;
+  const key = { idKey: Buffer.alloc(32, 1), adk: Buffer.alloc(32, 2), generation: 1 };
+  const device = await service.registerDevice('token', 'Worker');
+  const other = await service.registerDevice('token', 'Desktop');
+  let sealed: string | undefined;
+  const client = (holder: typeof device) => new JobExpectations(() => ({
+    key, device: holder.id, name: holder.name,
+    call: (method, path, body) => {
+      if (method === 'POST') sealed = (body as { notice?: string }).notice;
+      return service.call('token', holder.id, method, path, body);
+    },
+  }), clock.now);
+  const first = client(device);
+  const second = client(other);
+  const feed = new JobVerdicts(first, clock.now);
+  expect(await first.announceNext(occ, job)).toBe(true);
+  await feed.read();
+  expect(feed.get(job.id, occ.id)?.state).toBe('open');
+  expect(await first.claim(occ, job)).toBe('held');
+  clock.advance(1000);
+  expect(await first.claim(occ, job)).toBe('yours');
+  expect(await second.claim(occ, job)).toBe('held');
+  key.generation = service.held.generation = 2;
+  expect(await first.claim(occ, job)).toBe('yours');
+  await first.report(occ, 'preflight', 'A command is missing.', job);
+  await feed.read();
+  expect(feed.get(job.id, occ.id)).toMatchObject({ state: 'failed', holder: device.id, generation: 2 });
+  const push = noticeId(expectationId(key.idKey, job.id, occ.id), 'failed', device.id);
+  expect(push).toBe(createHash('sha256').update(`job|${expectationId(key.idKey, job.id, occ.id)}|failed|${device.id}`).digest().subarray(0, 16).toString('base64url'));
+  expect(openRecord(key.adk, sealed!, 'push', push, 2)).toMatchObject({
+    id: push, kind: 'job', desk: device, body: 'Build failed on Worker.\nA command is missing.',
+  });
+  const firstPush = sealed;
+  await first.report(occ, 'preflight', 'A command is missing.', job);
+  expect(service.held.expectationPushes).toEqual([firstPush]);
+  expect(await first.claim(occ, job)).toBe('done');
+  expect(await second.claim(occ, job)).toBe('yours');
+  await feed.read();
+  expect(feed.get(job.id, occ.id)).toMatchObject({ state: 'held', holder: other.id, previousHolder: device.id, previousState: 'failed' });
+  service.held.down = true;
+  expect(await first.claim(occ, job)).toBe('unreachable');
+});
+
+it.each([
+  ['held', 'held'], ['not-open', 'held'], ['expectations-limit', 'held'],
+  ['key-changed', 'held'], ['done', 'done'], ['already-held', 'done'],
+  ['claim-window-ended', 'done'], ['unknown-conflict', 'held'],
+])('treats claim conflict %s as %s', async (code, answer) => {
+  const claims = new JobExpectations(() => ({
+    device: 'one', name: 'Worker', key: { idKey: Buffer.alloc(32), adk: Buffer.alloc(32), generation: 1 },
+    call: async () => { throw new ServiceRefusal(409, code, code); },
+  }), () => start);
+  expect(await claims.claim(occ, job)).toBe(answer);
+});
+
+it('replaces an open occurrence, refiles it after rotation and withdraws it on pause', async () => {
+  const clock = manualTimers(start - 1000);
+  const service = new FakeService();
+  service.held.expectationNow = clock.now;
+  const device = await service.registerDevice('token', 'Worker');
+  const key = { idKey: Buffer.alloc(32, 1), adk: Buffer.alloc(32, 2), generation: service.held.generation = 1 };
+  const claims = new JobExpectations(() => ({
+    key, device: device.id, name: device.name,
+    call: (method, path, body) => service.call('token', device.id, method, path, body),
+  }), clock.now);
+  const feed = new JobVerdicts(claims, clock.now);
+  const book = new JobsBook(memoryPersistence(), clock.now);
+  const registry = new Background();
+  const scheduler = new JobsScheduler({
+    book, registry, timers: clock, claims,
+    generation: () => key.generation,
+    machine: () => ({ id: device.id, account: true }),
+    keptOff: async () => [],
+    sessions: async () => [],
+    onSessionsChange: () => () => {},
+    prepare: async () => { throw new Error('No occurrence is due in this test.'); },
+    stop: async () => {},
+  });
+  const revised = { ...job, schedule: { ...job.schedule, from: '2026-01-01T01:00' } };
+  const next = nextOccurrence(revised.schedule, clock.now());
+  try {
+    await book.change((fields, at) => ({
+      book: bookWithNew(fields, job.id, { at, by: device.id }, { ...job, on: [device.id] }, at), answer: undefined,
+    }));
+    await registry.quiesce();
+    await feed.read();
+    expect(feed.get(job.id, occ.id)?.state).toBe('open');
+
+    await book.change((fields, at) => ({ book: bookWithChange(fields, job.id, { schedule: revised.schedule }, at), answer: undefined }));
+    await registry.quiesce();
+    await feed.read();
+    expect(feed.get(job.id, occ.id)).toBeUndefined();
+    expect(feed.get(job.id, next.id)).toMatchObject({ state: 'open', generation: 1 });
+
+    key.generation = service.held.generation = 2;
+    scheduler.kick();
+    await registry.quiesce();
+    await feed.read();
+    expect(feed.get(job.id, next.id)).toMatchObject({ state: 'open', generation: 2 });
+
+    await book.change((fields, at) => ({ book: bookWithChange(fields, job.id, { paused: true }, at), answer: undefined }));
+    await registry.quiesce();
+    await feed.read();
+    expect(feed.get(job.id, next.id)).toBeUndefined();
+  } finally {
+    await scheduler.close();
+  }
+
+  clock.advance(1000);
+  expect(await claims.claim(occ, job)).toBe('yours');
+  await claims.report(occ, 'ok', 'Done.', job);
+  await claims.report(occ, 'failed', 'Too late.', job);
+  await feed.read();
+  expect(feed.get(job.id, occ.id)).toMatchObject({ state: 'ok', holder: device.id });
+});

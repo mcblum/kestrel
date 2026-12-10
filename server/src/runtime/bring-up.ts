@@ -35,6 +35,7 @@ import { newRecord, type Live } from './record.ts';
 import { Abandoned, prepareWorkdir, type CloneStart, type Launch } from './workdir.ts';
 
 export interface StartRequest {
+  jobRun?: Session['jobRun'];
   dispatchedTimeoutMinutes?: number;
   /**
    * The session's id, made by the device that asked for the start (a start from another computer of the account; Matt,
@@ -133,8 +134,8 @@ async function startAdmitted(host: BringUpHost, req: StartRequest): Promise<Sess
   const title = req.title ?? titleFrom(prompt || attachmentsLabel(given)); // files alone: titled by their names
   if (req.purpose && project) throw new Refused('A session from Set up this computer starts with no project.');
   if (req.clone && (project || req.purpose)) throw new Refused('A session whose project is cloned first starts with no project named.');
-  const session = await host.workspace.addSession({ id, title, agent: req.agent, startedIn: project?.id ?? null, startedFolderId: source?.id ?? null, groupId: req.groupId ?? null, state: 'running', note: req.clone?.note ?? 'Starting…', ...(req.review ? { review: req.review } : {}), ...(req.purpose ? { purpose: req.purpose } : {}) });
-  const settings: SessionSettings = { ...(req.dispatchedTimeoutMinutes ? { dispatchedTimeoutMinutes: req.dispatchedTimeoutMinutes } : {}), model: req.model ?? '', permission: req.permission ?? DEFAULT_PERMISSION, ...(req.effort ? { effort: req.effort } : {}), ...(req.fast !== undefined ? { fast: req.fast } : {}) };
+  const session = await host.workspace.addSession({ id, title, agent: req.agent, startedIn: project?.id ?? null, startedFolderId: source?.id ?? null, groupId: req.groupId ?? null, state: 'running', note: req.clone?.note ?? 'Starting…', ...(req.review ? { review: req.review } : {}), ...(req.purpose ? { purpose: req.purpose } : {}), ...(req.jobRun ? { jobRun: req.jobRun } : {}) });
+  const settings: SessionSettings = { ...(req.dispatchedTimeoutMinutes ? { dispatchedTimeoutMinutes: req.dispatchedTimeoutMinutes } : {}), model: req.model ?? '', permission: req.jobRun ? (req.permission === 'readonly' ? 'readonly' : 'auto') : req.permission ?? DEFAULT_PERMISSION, ...(req.effort ? { effort: req.effort } : {}), ...(req.fast !== undefined ? { fast: req.fast } : {}) };
   const rec = newRecord({ settings, modelChosen: req.modelChosen === true, userSaid, ...(req.roleRun ? { roleRun: req.roleRun } : {}) }, null);
   host.records.set(id, rec);
   rec.timeoutMinutes = req.dispatchedTimeoutMinutes ?? await host.workspace.sessionTimeoutMinutes();

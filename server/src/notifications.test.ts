@@ -73,7 +73,7 @@ describe('what the user is told about', () => {
   });
 
   it('only the events switched on', () => {
-    const prefs = { ...DEFAULT_NOTIFY, events: { 'needs-you': true, failed: false, done: false, 'review-request': false, ticket: false, 'pull-request': false } };
+    const prefs = { ...DEFAULT_NOTIFY, events: { 'needs-you': true, failed: false, done: false, 'review-request': false, ticket: false, 'pull-request': false, job: false } };
     const before = [session('a', 'running'), session('b', 'running')];
     expect(told(before, [session('a', 'done'), session('b', 'attention', 'Needs you · ?')], { prefs }).map(([kind]) => kind)).toEqual(['needs-you']);
   });
@@ -86,11 +86,11 @@ describe('what the user is told about', () => {
 
 describe('the settings', () => {
   it('are on for all three with no sound until changed, and say when nothing is on', () => {
-    expect(DEFAULT_NOTIFY).toEqual({ enabled: true, banner: true, sound: 'none', events: { 'needs-you': true, failed: true, done: true, 'review-request': true, ticket: true, 'pull-request': true } });
+    expect(DEFAULT_NOTIFY).toEqual({ enabled: true, banner: true, sound: 'none', events: { 'needs-you': true, failed: true, done: true, 'review-request': true, ticket: true, 'pull-request': true, job: true } });
     expect(notifies(DEFAULT_NOTIFY)).toBe(true);
     expect(notifies({ ...DEFAULT_NOTIFY, banner: false })).toBe(false);
     expect(notifies({ ...DEFAULT_NOTIFY, banner: false, sound: 'ping' })).toBe(true);
-    expect(notifies({ ...DEFAULT_NOTIFY, events: { 'needs-you': false, failed: false, done: false, 'review-request': false, ticket: false, 'pull-request': false } })).toBe(false);
+    expect(notifies({ ...DEFAULT_NOTIFY, events: { 'needs-you': false, failed: false, done: false, 'review-request': false, ticket: false, 'pull-request': false, job: false } })).toBe(false);
   });
 
   it('refuse what they cannot use, with the reason, and read back anything unreadable as the default', () => {
@@ -98,7 +98,7 @@ describe('the settings', () => {
     expect(notifyProblem({ ...DEFAULT_NOTIFY, sound: 'gong' })).toBe('sound must be one of: none, chime, ping, pop.');
     expect(notifyProblem({ banner: 'yes', sound: 'none', events: {} })).toBe('banner must be true or false.');
     expect(notifyProblem({ banner: true, sound: 'none', events: { done: true } })).toMatch(/events must say true or false/);
-    expect(sanitizeNotify({ banner: false, sound: 'gong', events: { done: false } })).toEqual({ enabled: true, banner: false, sound: 'none', events: { 'needs-you': true, failed: true, done: false, 'review-request': true, ticket: true, 'pull-request': true } });
+    expect(sanitizeNotify({ banner: false, sound: 'gong', events: { done: false } })).toEqual({ enabled: true, banner: false, sound: 'none', events: { 'needs-you': true, failed: true, done: false, 'review-request': true, ticket: true, 'pull-request': true, job: true } });
   });
 
   it('stores the cleanup threshold and opt-out independently, including concurrent changes', async () => {
@@ -116,7 +116,7 @@ describe('the settings', () => {
     const route = (method: string, body: Record<string, unknown> = {}) => notificationsRoute(['api', 'notifications'], method, async () => body, store);
     expect(await route('GET')).toEqual({ status: 200, body: { prefs: DEFAULT_NOTIFY } });
     expect(await route('PUT', { banner: true })).toMatchObject({ status: 400 });
-    const quiet = { banner: false, sound: 'chime', events: { 'needs-you': true, failed: true, done: false, 'review-request': true, ticket: true, 'pull-request': true } };
+    const quiet = { banner: false, sound: 'chime', events: { 'needs-you': true, failed: true, done: false, 'review-request': true, ticket: true, 'pull-request': true, job: true } };
     expect(await route('PUT', quiet)).toEqual({ status: 200, body: { prefs: { enabled: true, ...quiet } } });
     expect(await store.prefs()).toEqual({ enabled: true, ...quiet });
     expect(await notificationsRoute(['api', 'other'], 'GET', async () => ({}), store)).toBeNull();
@@ -195,7 +195,7 @@ describe('told, or never told (0.0.23)', () => {
     expect(tellsSomehow({ banner: false, sound: 'ping' })).toBe(true);
     expect(tellsSomehow({ banner: false, sound: 'none' })).toBe(false);
     expect(silentReason({ ...DEFAULT_NOTIFY, banner: false })).toMatch(/Turn on desktop notifications/);
-    expect(silentReason({ ...DEFAULT_NOTIFY, events: { 'needs-you': false, failed: false, done: false, 'review-request': false, ticket: false, 'pull-request': false } })).toMatch(/Choose an event/);
+    expect(silentReason({ ...DEFAULT_NOTIFY, events: { 'needs-you': false, failed: false, done: false, 'review-request': false, ticket: false, 'pull-request': false, job: false } })).toMatch(/Choose an event/);
     expect(silentReason(DEFAULT_NOTIFY)).toBeNull();
     // Turned off on purpose is not a mistake to point out.
     expect(silentReason({ ...off, banner: false })).toBeNull();
@@ -230,7 +230,7 @@ describe('a ticket newly assigned', () => {
     expect(ticketNotifyEvents(before, view([t('A-1'), t('A-2')], { on: false }), DEFAULT_NOTIFY)).toEqual([]);
     expect(ticketNotifyEvents(before, view([t('A-1'), t('A-2')], { unread: [] }), DEFAULT_NOTIFY)).toEqual([]);
     expect(ticketNotifyEvents(before, view([t('A-1')]), DEFAULT_NOTIFY)).toEqual([]); // a dismissed ticket is not listed
-    expect(ticketNotifyEvents(before, view([t('A-1'), t('A-2')]), { ...DEFAULT_NOTIFY, events: { ...DEFAULT_NOTIFY.events, ticket: false, 'pull-request': false } })).toEqual([]);
+    expect(ticketNotifyEvents(before, view([t('A-1'), t('A-2')]), { ...DEFAULT_NOTIFY, events: { ...DEFAULT_NOTIFY.events, ticket: false, 'pull-request': false, job: false } })).toEqual([]);
   });
 
   it('is on by default, and settings from before it keep it on', () => {
@@ -263,6 +263,30 @@ describe('one rule for the window and for push (Kestrel Connect phase 6)', () =>
       ['ticket', 'fake:T-2'],
     ]);
     expect(notificationsOf(second.seen, now([session('a', 'done')], ['r1', 'r2'], ['T-1', 'T-2']), DEFAULT_NOTIFY, AWAY).events).toEqual([]);
+  });
+
+  it('tells of a local missed job once and keeps scheduled session finishes quiet', () => {
+    const jobRun = { job: 'job', occurrence: '11' };
+    const first = notificationsOf(NOTHING_SEEN, { ...now([session('run', 'running', '', { jobRun })], [], []), jobs: [] }, DEFAULT_NOTIFY, AWAY);
+    const jobs = [{
+      id: 'job', head: { at: 0, by: 'one' },
+      def: { name: 'Daily check', project: 'example.org/team/project', prompt: 'Check the build.', agent: 'codex' as const, model: '', timeoutMinutes: 1, needs: [], check: null },
+      schedule: { every: { n: 1, unit: 'days' as const }, at: '03:00', zone: 'UTC', from: '2026-01-01' },
+      on: ['one'], paused: false, nextRun: null, localFailures: ['11'],
+      runs: [{ occurrence: '11', end: { outcome: 'missed' as const, summary: 'Missed.', at: 1 } }],
+    }];
+    const after = { ...now([session('run', 'done', '', { jobRun })], [], []), jobs };
+    const second = notificationsOf(first.seen, after, DEFAULT_NOTIFY, AWAY);
+    expect(second.events).toMatchObject([{ kind: 'job', title: 'Daily check', body: 'Missed.' }]);
+    expect(notificationsOf(second.seen, after, DEFAULT_NOTIFY, AWAY).events).toEqual([]);
+
+    const account = { ...after, jobs: [{ ...jobs[0]!, localFailures: [], jobEvents: [{
+      key: 'job|11|expired', sessionId: '', body: 'Daily check did not run.',
+    }] }] };
+    const verdict = notificationsOf(second.seen, account, DEFAULT_NOTIFY, AWAY);
+    expect(verdict.events).toMatchObject([{ kind: 'job', body: 'Daily check did not run.' }]);
+    expect(notificationsOf(verdict.seen, account, DEFAULT_NOTIFY, AWAY).events).toEqual([]);
+
   });
 
   it('keeps what is seen while everything is off, so turning it on brings no backlog', () => {

@@ -11,6 +11,7 @@ export function viewTitle(page: View, ws: (Pick<WorkspaceState, 'projects' | 'gr
   const view = containerOf(page);
   switch (view.kind) {
     case 'bearings': return 'Bearings';
+    case 'jobs': return view.id === 'new' ? 'New job' : view.edit ? 'Edit job' : 'Scheduled jobs';
     case 'overview':
       return 'Overview';
     case 'attention':

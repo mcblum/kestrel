@@ -1,3 +1,4 @@
+import type { JobsView } from '../jobs/service.ts';
 // What a phone reads of the Code reviews and Tickets pages (kestrel-connect.md, "The Code reviews and
 // Tickets pages on a phone"): the views the window's pushes carry, or off in the desk's words. One
 // definition for the dispatcher's reads, its pushes and the held records. Pure.
@@ -24,6 +25,7 @@ export type TicketsAnswer = { on: false; reason: string } | { on: true; view: Ti
  */
 export type StateAnswer = WorkspaceState & {
   seen?: Seen;
+  jobs?: JobsView;
   /**
    * The sidebar's orders, the account's (arrangement-store.ts): groups and top-level sessions (`order`), projects,
    * tags, workstreams, the top menu, and whether sessions go by most recent or the dragged order. Absent from a desk

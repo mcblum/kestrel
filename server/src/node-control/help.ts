@@ -35,6 +35,10 @@ const HELP: Record<Exclude<HelpTopic, 'node'>, CommandHelp> = {
     usage: 'node git [--yes] [--manual]',
     more: 'Makes this node’s own SSH key (in ~/.kestrel/git, never ~/.ssh), asks which of your account’s git sites to use (a numbered choice, all or skip), installs gh or glab for them and signs them in, adds the key there on one yes per site, sets signing and the commit name and email, and ends with what is still to do. --manual does every host by hand; --yes asks nothing.',
   },
+  jobs: {
+    usage: 'node jobs [pause|resume|preflight <name>]',
+    more: 'Lists the next run, computers and last outcome for each job. Pause or resume a named job, or check how it would run on this node. Quote a name containing spaces.',
+  },
   start: { usage: 'node start', more: 'Starts the node’s systemd user service. Where there is no systemd user manager, run "kestrel node run" instead, in tmux or screen to keep it running after you log out.' },
   stop: { usage: 'node stop', more: 'Ends the sessions’ turns cleanly and stops the node: the service, or a node started by hand.' },
   logs: { usage: 'node logs [-f] [-n <lines>]', more: 'Prints the node’s last 200 log lines, from the journal (or, for a node started by hand, Kestrel’s own log file). -f keeps printing what is written; -n says how many lines.' },

@@ -1,4 +1,5 @@
 // The content of the workspace tab. The sidebar chooses the destination; this renders it.
+import { JobsPage } from './JobsPage.tsx';
 import type { View } from '../route.ts';
 import { useApp } from '../store.ts';
 import { ListPage } from './ListPage.tsx';
@@ -24,6 +25,7 @@ import { viewTitle } from './viewTitle.ts';
 export function WorkspacePage({ view }: { view: View }) {
   const workspace = useApp((s) => s.workspace);
   if (!workspace) return null;
+  if (view.kind === 'jobs') return <JobsPage key={`${view.id ?? ''}:${!!view.edit}`} view={view} />;
   if (view.kind === 'bearings') return <BearingsPage threadId={view.threadId} />;
   if (view.kind === 'overview') return <OnboardingGate><OverviewPage workspace={workspace} /></OnboardingGate>;
   if (view.kind === 'attention') return <NeedsYouPage workspace={workspace} />;

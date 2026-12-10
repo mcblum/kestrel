@@ -96,7 +96,7 @@ function show(event: NotifyEvent, prefs: NotifyPrefs): void {
 }
 
 /** What the last look saw (shared/notifications.ts); nothing until the server's first push, so what was already there is never news. */
-let seen: { rule: NotifySeen; sessions: unknown; reviewRequests: unknown; tickets: unknown; pullRequests: unknown; setupRequests: unknown; joinRequests: unknown } = { rule: NOTHING_SEEN, sessions: null, reviewRequests: null, tickets: null, pullRequests: null, setupRequests: null, joinRequests: null };
+let seen: { rule: NotifySeen; jobs: unknown; sessions: unknown; reviewRequests: unknown; tickets: unknown; pullRequests: unknown; setupRequests: unknown; joinRequests: unknown } = { rule: NOTHING_SEEN, jobs: null, sessions: null, reviewRequests: null, tickets: null, pullRequests: null, setupRequests: null, joinRequests: null };
 let asked = false;
 
 function check(): void {
@@ -110,12 +110,12 @@ function check(): void {
     asked = true;
     void call<NotifyAnswer>(NOTIFICATIONS_PATH).then((answer) => putResource(NOTIFICATIONS_PATH, asNotifyPrefs(answer)), () => void (asked = false));
   }
-  if (seen.sessions === ws.sessions && seen.reviewRequests === state.reviewRequests && seen.tickets === state.tickets && seen.pullRequests === state.pullRequests && seen.setupRequests === state.setupValueRequests && seen.joinRequests === joinRequests) return;
+  if (seen.jobs === state.jobs && seen.sessions === ws.sessions && seen.reviewRequests === state.reviewRequests && seen.tickets === state.tickets && seen.pullRequests === state.pullRequests && seen.setupRequests === state.setupValueRequests && seen.joinRequests === joinRequests) return;
   const prefs = heldPrefs();
   const tab = tabsView().loaded ? activeTab(tabsView()) : undefined;
   // The one rule, which the desk's push sender also runs (server/src/connect/link/push.ts).
-  const next = notificationsOf(seen.rule, { sessions: ws.sessions, links: ws.links, pullRequests: state.pullRequests, attention: heldAttentionPrefs(), reviewRequests: state.reviewRequests, tickets: state.tickets, setupRequests: state.setupValueRequests, joinRequests: joinRequests ?? [] }, prefs, { focused: document.hasFocus(), openSessionId: tab?.kind === 'session' ? tab.sessionId : null });
-  seen = { rule: next.seen, sessions: ws.sessions, reviewRequests: state.reviewRequests, tickets: state.tickets, pullRequests: state.pullRequests, setupRequests: state.setupValueRequests, joinRequests };
+  const next = notificationsOf(seen.rule, { jobs: state.jobs, sessions: ws.sessions, links: ws.links, pullRequests: state.pullRequests, attention: heldAttentionPrefs(), reviewRequests: state.reviewRequests, tickets: state.tickets, setupRequests: state.setupValueRequests, joinRequests: joinRequests ?? [] }, prefs, { focused: document.hasFocus(), openSessionId: tab?.kind === 'session' ? tab.sessionId : null });
+  seen = { rule: next.seen, jobs: state.jobs, sessions: ws.sessions, reviewRequests: state.reviewRequests, tickets: state.tickets, pullRequests: state.pullRequests, setupRequests: state.setupValueRequests, joinRequests };
   const told = notifies(prefs) ? next.events : next.events.filter(deskOnlyEvent);
   if (told.length === 0) return;
   told.forEach((event) => show(event, prefs));

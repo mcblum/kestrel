@@ -54,10 +54,37 @@ async function guarded(work: () => Promise<ToolResult>) {
 const completionMode = z.enum(['wake', 'record']).optional().describe('Wake (default) when you owe a next action. Record when the result can wait for your next turn. Failures and user input still wake.');
 
 export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] = []) {
+  const job = (action: Parameters<NonNullable<KestrelToolHost['jobTool']>>[0], args: Record<string, unknown>) =>
+    guarded(() => host.jobTool?.(action, args) ?? Promise.resolve({ isError: true, text: 'Scheduled jobs are unavailable here.' }));
+  const jobId = z.string().describe('The job id from job_list.');
   return createSdkMcpServer({
     name: KESTREL_SERVER,
     version: '0.2.0',
     tools: [
+      tool('job_report', 'Report the outcome of the scheduled job. Call this last.', {
+        outcome: z.enum(['ok', 'failed']), summary: z.string().trim().min(1).max(2000),
+      }, (args) => guarded(() => host.jobReport?.(args) ?? Promise.resolve({ isError: true, text: 'Only an active scheduled job run can report its outcome.' }))),
+      tool('job_list', 'List scheduled jobs, their computers in order, next run and latest outcome. Read only.', {}, (args) => job('list', args)),
+      tool('job_read', 'Read a scheduled job’s definition, schedule, computers and recent runs. Read only.', { id: jobId }, (args) => job('read', args)),
+      tool('job_propose', 'Propose a scheduled job or a complete change to an existing job. The card shows the exact definition and never waits; Kestrel saves it on the user’s yes.', {
+        name: z.string(), prompt: z.string(), project,
+        schedule: z.object({
+          rule: z.string().describe('One RRULE without a prefix. Use FREQ, INTERVAL, BYDAY, BYMONTHDAY, BYHOUR, and BYMINUTE. Runs must be at least 15 minutes apart.'),
+          zone: z.string().describe('Named time zone, such as America/Chicago.'),
+          from: z.string().describe('Local start date and time as YYYY-MM-DDTHH:MM.'),
+        }),
+        on: z.array(z.string()).describe('Computer names as shown by list_projects, in preference order.'),
+        timeoutMinutes: z.number().int(), needs: z.array(z.string()).optional(), check: z.string().nullable().optional(),
+        preset: z.string().optional(), agent: z.enum(SELECTABLE_AGENTS as [Agent, ...Agent[]]).optional(), model: z.string().optional(),
+        retryElsewhere: z.boolean().optional(), tellWhenDone: z.boolean().optional(), readOnly: z.boolean().optional().describe('The run may read and may not edit files or run commands. Omit for Auto.'),
+        skipUnless: z.string().nullable().optional().describe('A shell line run in the project folder before each scheduled run; any exit but 0 skips that run quietly.'),
+        reuseSession: z.boolean().optional().describe('Each scheduled run goes on in the previous run’s session on that computer, keeping its context.'), updates: jobId.optional(),
+      }, ({ updates, ...args }) => job('propose', { ...args, id: updates })),
+      tool('job_preflight', 'Ask every computer on a scheduled job for its pre-flight lines. This does not start a run.', { id: jobId }, (args) => job('preflight', args)),
+      tool('job_run', 'Ask the user to approve a test run. Omit machine to use the first computer on the job.', {
+        id: jobId, machine: z.string().optional().describe('Computer name from job_read.'),
+      }, (args) => job('run', args)),
+      tool('job_pause', 'Ask the user to pause or resume a scheduled job.', { id: jobId, paused: z.boolean() }, (args) => job('pause', args)),
       tool('list_projects', 'List the projects registered in Kestrel: name, its directories (path, and whether each is a git repository), and the default directory\'s path. Use it to see where work may happen. On a worker node it then lists the account\'s projects not cloned there yet (cloned: false, with a note saying when or why not); naming one to handoff, delegate, spawn or move_to_project clones it first. With other computers in the account, each project says which of them have it (or would clone it) and which take work now (`computers`), and the projects only other computers have are listed after (`here: false`): name one of those computers as `machine` in delegate or spawn to run work there.', {}, () =>
         guarded(async () => ({ text: JSON.stringify(await host.listProjects()) })),
       ),

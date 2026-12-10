@@ -54,9 +54,11 @@ interface Props {
   onSmart?: () => void;
   /** Smart routing moved the draft to this agent. */
   onRoute?: (agent: Agent) => void;
+  /** False where the agent shown is a saved choice and must not move by itself when it cannot start (a scheduled job's editor). */
+  autoFallback?: boolean;
 }
 
-export function ProviderControl({ value, fixed, onChange, model = '', smart, onSmart, onRoute }: Props) {
+export function ProviderControl({ value, fixed, onChange, model = '', smart, onSmart, onRoute, autoFallback = true }: Props) {
   const known = useAgentStatus(!fixed);
   const status = known ?? ASSUMED;
   const button = useRef<HTMLButtonElement>(null);
@@ -67,7 +69,7 @@ export function ProviderControl({ value, fixed, onChange, model = '', smart, onS
   const route = smart && known && !fixed ? draftRoute({ agent: value, model }, known.available, usage, Date.now(), who, tabsView().remembered) : null;
   const routed = route && route.agent !== value ? route.agent : null;
   useEffect(() => void (routed && onRoute?.(routed)), [routed]); // eslint-disable-line react-hooks/exhaustive-deps
-  const fallback = fixed || route ? null : fallbackAgent(value, known);
+  const fallback = fixed || route || !autoFallback ? null : fallbackAgent(value, known);
   useEffect(() => void (fallback && onChange(fallback)), [fallback]); // eslint-disable-line react-hooks/exhaustive-deps
   const className = `ctl-provider provider-${value}`;
   if (fixed) {

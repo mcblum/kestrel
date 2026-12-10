@@ -61,3 +61,7 @@ export function claudeTitle(prompt: string, runQuery: typeof query = query, wait
 export function claudePullRequestText(request: string, model?: string, runQuery: typeof query = query, wait: Wait = sleep): Promise<string | null> {
   return ask(PR_TEXT_INSTRUCTION, request, PR_TEXT_TIMEOUT_MS, runQuery, wait, model || null);
 }
+
+export function claudeSchedule(instruction: string, data: string): Promise<string | null> {
+  return ask(instruction, data, TITLE_TIMEOUT_MS, query, sleep, TITLE_MODEL);
+}

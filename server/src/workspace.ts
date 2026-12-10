@@ -1,3 +1,4 @@
+import { JobsBook } from './jobs/book.ts';
 import type { PRWorkflowRecord } from './pull-requests/workflow.ts';
 // Workspace logic: the operations that keep sessions, groups and links consistent.
 // Depends only on the Persistence facade. Holds the one cached copy of the derived state.
@@ -113,6 +114,7 @@ export class Workspace {
   readonly arrangement: ArrangementStore;
   /** The account's followups as this computer holds them (followups/book.ts); the view is built by followups/service.ts. */
   readonly followups: FollowupBook;
+  readonly jobs: JobsBook;
   /** Bearings' settings, the user's corrections and what each computer spent, as this computer holds them (bearings/book.ts). */
   readonly bearings: BearingsBook;
   /** Every session's moments, this computer's and the account's other computers' (bearings/moments-store.ts). */
@@ -145,6 +147,7 @@ export class Workspace {
     });
     this.projectMaterial = new ProjectMaterial(db, clock);
     this.followups = new FollowupBook(db, clock);
+    this.jobs = new JobsBook(db, clock);
     this.bearings = new BearingsBook(db, clock);
     this.bearingsMoments = new MomentsStore(db, async () => new Set((await this.account.heads()).map((h) => h.id)));
     this.seen = new SeenStore({
@@ -438,6 +441,12 @@ export class Workspace {
       return this.takePinsOff(tx, [...groups.map((g) => ({ kind: 'group' as const, id: g.id })), { kind: 'project', id }]);
     });
     this.wrote(unpinned);
+  }
+
+  /** A session a job reuses (shared/account-jobs.ts, `reuseSession`) becomes the run of a later occurrence. */
+  async setJobRun(id: string, mark: NonNullable<Session['jobRun']>): Promise<void> {
+    if (!(await this.db.updateSession(id, { jobRun: mark }))) throw new Refused('No such session.');
+    this.changed();
   }
 
   // ---- rename, archive, delete --------------------------------------------------------

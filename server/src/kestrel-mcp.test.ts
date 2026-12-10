@@ -55,6 +55,24 @@ describe('session MCP endpoint', () => {
     expect(ran.result.content[0].text).toBe('[{"name":"alpha"}]');
   });
 
+  it('refuses a job report outside a scheduled run', async () => {
+    const port = await serve();
+    const { result } = await (await call(port, 'one', rpc(1, 'tools/call', {
+      name: 'job_report', arguments: { outcome: 'ok', summary: 'Complete' },
+    }))).json();
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain('active scheduled job run');
+  });
+
+  it('rejects a missed outcome from an agent report', async () => {
+    const port = await serve();
+    const { result } = await (await call(port, 'one', rpc(1, 'tools/call', {
+      name: 'job_report', arguments: { outcome: 'missed', summary: 'Missed' },
+    }))).json();
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).not.toContain('active scheduled job run');
+  });
+
   it('passes the suggested checklist through MCP in order and rejects empty items', async () => {
     const port = await serve();
     const suggest = vi.spyOn(host, 'suggest').mockResolvedValue({ text: 'Offered' });

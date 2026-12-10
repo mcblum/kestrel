@@ -1,3 +1,4 @@
+import { CalendarClock } from 'lucide-react';
 import { FollowupCount } from '../followups/FollowupCount.tsx';
 import { destinationOf, openDestinationMenu } from '../splitNavigation.ts';
 import { inCompletedSessions } from '@kestrel/server/archiving';
@@ -955,6 +956,7 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
         <span className="link-label">New session</span>
       </button>
     ),
+    jobs: <button type="button" className={`side-link${isView(route, { kind: 'jobs' }) ? ' active' : ''}`} title="Scheduled jobs" aria-label="Scheduled jobs" {...opener((newTab) => openView({ kind: 'jobs' }, newTab))}><CalendarClock aria-hidden />Scheduled jobs</button>,
     'pull-requests': <PullRequestsLink active={isView(route, { kind: 'pull-requests' })} />,
     'code-reviews': hasReviewLink(reviewSettings) ? <ReviewsLink active={isView(route, { kind: 'code-reviews' })} /> : null,
     tickets: <TicketsLink active={route?.view.kind === 'tickets' || route?.view.kind === 'ticket'} />,

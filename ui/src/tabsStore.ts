@@ -1,3 +1,4 @@
+import { parseViewPath, viewPath } from '@kestrel/server/routes';
 import { askDialog } from './components/askDialog.ts';
 // Open tabs and the composer's last choices. The server keeps them (not localStorage), so the
 // Electron window and a browser tab agree. Everything pure lives in @kestrel/server/tabs.
@@ -94,6 +95,15 @@ async function load() {
     const stored = await call<{ tabs?: unknown; remembered?: unknown; lastControls?: unknown; sidebar?: unknown }>('/api/ui-state');
     // A store from before 0.0.17 holds one `lastControls`; it is read once into `remembered`.
     setView({ loaded: true, state: sanitize(stored.tabs), remembered: storedRemembered(stored), sidebar: sanitizeSidebar(stored.sidebar) });
+    const path = window.location.hash;
+    if (/^#\/jobs(?:\/[^/]+(?:\/edit)?)?$/.test(path)) {
+      const route = parseViewPath(path);
+      // Once loaded, workspace tabs own the current page and remember it on reload.
+      if (viewPath(route) === path) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        show({ kind: 'page', path }, false);
+      }
+    }
     pruneMissing();
   } catch {
     loading = false;

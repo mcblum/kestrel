@@ -2,12 +2,12 @@
 // print its answer. When no node is running, a plain sentence and a non-zero exit, never a stack trace.
 import { connect } from 'node:net';
 import type { Agent } from '../model.ts';
-import type { NodeCommand, NodeReply } from '../shared/node-commands.ts';
+import type { NodeCommand, NodeJobsArgs, NodeReply } from '../shared/node-commands.ts';
 import { statusLines, type NodeStatus } from '../shared/node-status.ts';
 
 const ANSWER_TIMEOUT_MS = 10_000;
 /** Uninstalling asks git about every worktree and the service to remove the node, `agents` starts each agent to ask it, and `git` reads the other computers' records: they are given longer. */
-const SLOW_ANSWER_MS: Partial<Record<NodeCommand, number>> = { uninstall: 120_000, agents: 60_000, git: 30_000 };
+const SLOW_ANSWER_MS: Partial<Record<NodeCommand, number>> = { uninstall: 120_000, agents: 60_000, git: 30_000, jobs: 30_000 };
 
 export const noNodeRunning = (path: string): string => `No worker node is running here: nothing answers at ${path}. Start it with "kestrel node run".`;
 
@@ -15,13 +15,13 @@ export const noNodeRunning = (path: string): string => `No worker node is runnin
  * Sends one command and resolves with the node's answer, or rejects with a sentence saying why there is none.
  * `recheck` goes with `agents` only: the agents the terminal just changed (shared/node-commands.ts).
  */
-export function askNode(path: string, command: NodeCommand, recheck?: readonly Agent[]): Promise<NodeReply<NodeStatus>> {
+export function askNode(path: string, command: NodeCommand, recheck?: readonly Agent[], jobs?: NodeJobsArgs): Promise<NodeReply<NodeStatus>> {
   return new Promise((resolve, reject) => {
     const socket = connect(path);
     let received = '';
     socket.setEncoding('utf8');
     socket.setTimeout(SLOW_ANSWER_MS[command] ?? ANSWER_TIMEOUT_MS, () => (socket.destroy(), reject(new Error('The node did not answer in time.'))));
-    socket.once('connect', () => socket.write(`${JSON.stringify(command === 'agents' && recheck ? { command, recheck } : { command })}\n`));
+    socket.once('connect', () => socket.write(`${JSON.stringify(command === 'agents' && recheck ? { command, recheck } : { command, ...(jobs && command === 'jobs' ? { jobs } : {}) })}\n`));
     socket.on('data', (chunk: string) => (received += chunk));
     socket.once('error', (error: NodeJS.ErrnoException) => reject(new Error(error.code === 'ENOENT' || error.code === 'ECONNREFUSED' ? noNodeRunning(path) : `Could not reach the node at ${path}: ${error.message}`)));
     socket.once('close', () => {
@@ -42,9 +42,9 @@ export function outcomeOf(reply: NodeReply<NodeStatus>): { lines: string[]; code
 }
 
 /** Runs one terminal command against the node at `path`; resolves with the exit code. `out` and `err` are where it prints. */
-export async function runClient(path: string, command: NodeCommand, out: (line: string) => void, err: (line: string) => void): Promise<number> {
+export async function runClient(path: string, command: NodeCommand, out: (line: string) => void, err: (line: string) => void, jobs?: NodeJobsArgs): Promise<number> {
   try {
-    const outcome = outcomeOf(await askNode(path, command));
+    const outcome = outcomeOf(await askNode(path, command, undefined, jobs));
     for (const line of outcome.lines) (outcome.stderr ? err : out)(line);
     return outcome.code;
   } catch (error) {

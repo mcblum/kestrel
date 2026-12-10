@@ -1,3 +1,4 @@
+import type { JobVerdict } from './job-expectations.ts';
 // Stand-ins for the identity provider and the Connect service, so tests never reach the network.
 import type { CallbackResult, LoopbackCallback } from './loopback.ts';
 import { DEVICE_CODE_EXPIRED, DEVICE_SIGN_IN_DENIED, DeviceGrantEnded, SignInEnded, type AuthorizationRequest, type DeviceAuthorization, type DevicePoll, type IdentityProvider } from './identity.ts';
@@ -325,6 +326,70 @@ export class FakeHeldService {
     this.push.set(deviceId, { token, generation: prefs?.generation ?? null, prefs: prefs?.body ?? null });
   }
 
+  private readonly expectations = new Map<string, JobVerdict & { retry: boolean; until: number | null }>();
+  private readonly expectationChanges: { seq: number; id: string; expectation: JobVerdict | null }[] = [];
+  private readonly priorHolders = new Map<string, Set<string>>();
+  expectationNow = () => 0;
+  readonly expectationPushes: string[] = [];
+
+  private writeExpectation(id: string, row: (JobVerdict & { retry: boolean; until: number | null }) | null) {
+    if (row) this.expectations.set(id, row);
+    else this.expectations.delete(id);
+    this.expectationChanges.push({ seq: ++this.seq, id, expectation: row });
+    this.notices.push({ to: [...this.devices.keys()], message: { service: 'changed', seq: this.seq } });
+    return { expectation: row };
+  }
+
+  private expectationCall(device: string, method: string, parts: string[], params: URLSearchParams, body: Row) {
+    const now = this.expectationNow();
+    for (const [id, row] of this.expectations) {
+      const deadline = row.state === 'open' ? Date.parse(row.claimBy!) : row.state === 'held' ? row.until! : Infinity;
+      if (now >= deadline) this.writeExpectation(id, { ...row, state: 'expired' });
+    }
+    if (method === 'GET') return parts[1] === 'changes'
+      ? { changes: this.expectationChanges.filter(({ seq }) => seq > Number(params.get('since'))), next: this.seq, more: false }
+      : { expectations: [...this.expectations.values()], next: this.seq };
+    if (this.devices.get(device)?.kind === 'phone') this.refuse(403, 'not-a-desktop', 'A computer must write expectations.');
+    const id = parts[1]!;
+    const old = this.expectations.get(id);
+    if (method === 'DELETE') {
+      if (!old) this.refuse(404, 'unknown-expectation', 'This expectation is missing.');
+      if (old.state !== 'open') this.refuse(409, 'not-open', 'This expectation is not open.');
+      this.writeExpectation(id, null);
+      return;
+    }
+    if (method === 'POST') {
+      if (!old) this.refuse(404, 'unknown-expectation', 'This expectation is missing.');
+      if (old.holder !== device) this.refuse(403, 'not-holder', 'Only the holder may report.');
+      if (old.state !== 'held') this.refuse(409, 'done', 'This expectation has ended.');
+      if (body.outcome === 'failed' && typeof body.notice === 'string') this.expectationPushes.push(body.notice);
+      return this.writeExpectation(id, { ...old, state: body.outcome === 'ok' ? 'ok' : 'failed', retry: (body.retry as boolean | undefined) ?? old.retry });
+    }
+    if (body.generation !== this.generation) this.refuse(409, 'key-changed', 'The key changed.');
+    const generation = body.generation as number;
+    const hasRoom = () => [...this.expectations.values()].filter(({ state }) => state === 'open' || state === 'held').length < 100;
+    if (typeof body.opens === 'string') {
+      const claimBy = body.claimBy as string;
+      if (now >= Date.parse(claimBy)) this.refuse(409, 'claim-window-ended', 'The claim window ended.');
+      if (old && old.state !== 'open') this.refuse(409, 'done', 'This expectation was already picked up.');
+      if (!old && !hasRoom()) this.refuse(409, 'expectations-limit', 'The account has too many active expectations.');
+      return this.writeExpectation(id, { id, state: 'open', opens: body.opens, claimBy, holder: null, previousHolder: null, generation, retry: false, until: null });
+    }
+    if (old?.state === 'held') {
+      if (old.holder === device && old.generation !== generation) return this.writeExpectation(id, { ...old, generation });
+      this.refuse(409, 'held', 'A computer holds this expectation.');
+    }
+    if (old?.state === 'ok' || old?.state === 'failed' && !old.retry) this.refuse(409, 'done', 'This expectation has ended.');
+    if (old?.state === 'open' && now < Date.parse(old.opens!)) this.refuse(409, 'not-open', 'The claim window has not opened.');
+    const holders = this.priorHolders.get(id) ?? new Set<string>();
+    if (holders.has(device)) this.refuse(409, 'already-held', 'This computer already held the expectation.');
+    if (old?.state !== 'open' && !hasRoom()) this.refuse(409, 'expectations-limit', 'The account has too many active expectations.');
+    holders.add(device);
+    this.priorHolders.set(id, holders);
+    return this.writeExpectation(id, { id, state: 'held', opens: old?.opens ?? null, claimBy: old?.claimBy ?? null,
+      holder: device, previousHolder: old?.holder ?? null, generation, retry: body.retry === true, until: now + Number(body.limit) * 1000 });
+  }
+
   async call(deviceId: string, method: string, path: string, body?: unknown): Promise<unknown> {
     this.calls.push(`${method} ${path}`);
     if (this.down) throw new Error('fetch failed');
@@ -333,6 +398,7 @@ export class FakeHeldService {
     const [route, query = ''] = path.split('?');
     const params = new URLSearchParams(query);
     const parts = (route ?? '').split('/').filter(Boolean).map(decodeURIComponent);
+    if (parts[0] === 'expectations') return this.expectationCall(deviceId, method, parts, params, b);
     const id = parts[2];
     const key = parts[0] === 'held' && id && id !== 'inbox' && id !== 'read' ? `${method} /held/${parts[1]}/:id` : parts[0] === 'join' && parts[1] ? `${method} /join/:id` : `${method} /${parts.join('/')}`;
     if (method === 'PATCH' && parts[0] === 'devices' && parts.length === 2) return this.rename(deviceId, parts[1] as string, b.name);

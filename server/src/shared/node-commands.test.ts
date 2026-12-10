@@ -3,12 +3,12 @@ import { isNodeCommand, NODE_GROUP_COMMAND_NAMES, nodeCommandLine, OLD_NODE_WORD
 
 describe('the closed list of node commands', () => {
   test('names every command the socket answers, and only those', () => {
-    expect([...NODE_COMMAND_NAMES].sort()).toEqual(['agents', 'git', 'join', 'status', 'stop', 'uninstall']);
+    expect([...NODE_COMMAND_NAMES].sort()).toEqual(['agents', 'git', 'jobs', 'join', 'status', 'stop', 'uninstall']);
   });
 
-  test('status, stop, join, agents, git and uninstall are built in this version', () => {
+  test('status, stop, join, agents, git, jobs and uninstall are built in this version', () => {
     const built = NODE_COMMAND_NAMES.filter((name) => NODE_COMMANDS[name].built);
-    expect(built.sort()).toEqual(['agents', 'git', 'join', 'status', 'stop', 'uninstall']);
+    expect(built.sort()).toEqual(['agents', 'git', 'jobs', 'join', 'status', 'stop', 'uninstall']);
   });
 
   test('configure, start, logs and upgrade are the terminal’s alone: they work with no node running, so the socket never takes them', () => {

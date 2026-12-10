@@ -32,7 +32,7 @@ if (cli.action === 'help') {
   console.error(`${cli.reason}\n\n${cli.scope === 'node' ? nodeUsageText() : usageText()}`);
   process.exitCode = 2;
 } else if (cli.action === 'command') {
-  process.exitCode = await runCommand({ home: homedir(), dataDir }, cli.command, cli.logs ?? { follow: false, lines: DEFAULT_LOG_LINES }, cli.agents, { ...(cli.git ? { git: cli.git } : {}), ...(cli.json ? { json: true } : {}), ...(cli.version ? { version: cli.version } : {}) });
+  process.exitCode = await runCommand({ home: homedir(), dataDir }, cli.command, cli.logs ?? { follow: false, lines: DEFAULT_LOG_LINES }, cli.agents, { ...(cli.git ? { git: cli.git } : {}), ...(cli.jobs ? { jobs: cli.jobs } : {}), ...(cli.json ? { json: true } : {}), ...(cli.version ? { version: cli.version } : {}) });
 } else {
   await runNode({ dataDir, port: Number(process.env.KESTREL_NODE_PORT ?? 4318), env: process.env });
 }

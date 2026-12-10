@@ -129,7 +129,14 @@ export interface SessionWait {
   createdAt: number;
 }
 
+export interface JobRunMark {
+  job: string;
+  occurrence: string;
+  private?: true;
+}
+
 export interface Session {
+  jobRun?: JobRunMark;
   id: string;
   title: string;
   agent: Agent;

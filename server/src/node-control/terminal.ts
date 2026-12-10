@@ -1,3 +1,4 @@
+import type { NodeJobsArgs } from '../shared/node-commands.ts';
 // What `kestrel node <command>` and `kestrel upgrade` do in the terminal (shared/node-commands.ts). `start`, `logs`,
 // `configure` and `upgrade` are the terminal's alone and work with no node running (`configure` asks a running node only
 // `status`); `status`, `stop`,
@@ -135,11 +136,13 @@ export async function overview(t: Terminal): Promise<number> {
 }
 
 /** Runs one command; resolves with the exit code. */
-export function runCommand(t: Terminal, command: CliCommand, logOptions?: LogOptions, agents?: AgentsArgs, extra: { git?: GitArgs; json?: boolean; version?: string } = {}): Promise<number> {
+export function runCommand(t: Terminal, command: CliCommand, logOptions?: LogOptions, agents?: AgentsArgs, extra: { git?: GitArgs; jobs?: NodeJobsArgs; json?: boolean; version?: string } = {}): Promise<number> {
   const path = nodeSocketPath(t.dataDir);
   switch (command) {
     case 'status':
       return status(t, extra.json === true);
+    case 'jobs':
+      return runClient(path, command, out, err, extra.jobs);
     case 'git':
       return gitFromTerminal(t.home, t.dataDir, extra.git ?? { yes: false, manual: false });
     case 'start':

@@ -1,3 +1,4 @@
+import type { JobsView } from '../jobs/service.ts';
 // Desktop notifications and sounds (0.0.20, matt/kestrel#17): when a session finishes, fails or
 // needs an answer, (0.0.23) the user is asked to review a pull request, or (tickets) a ticket is
 // newly assigned to them, or (2026-11-24) an idle session's pull request needs them
@@ -20,12 +21,12 @@ import type { ValueRequestView } from './setup-values.ts';
 import { joinRequestTitle, type ConnectJoinRequest } from './connect.ts';
 import { archiveRefusedBody, archiveRefusedTitle, refusalKey } from './archive-refusal.ts';
 
-export type NotifyKind = 'done' | 'failed' | 'needs-you' | 'review-request' | 'ticket' | 'pull-request';
-export const NOTIFY_KINDS: readonly NotifyKind[] = ['needs-you', 'failed', 'done', 'pull-request', 'review-request', 'ticket'];
+export type NotifyKind = 'done' | 'failed' | 'needs-you' | 'review-request' | 'ticket' | 'pull-request' | 'job';
+export const NOTIFY_KINDS: readonly NotifyKind[] = ['needs-you', 'failed', 'done', 'pull-request', 'review-request', 'ticket', 'job'];
 /** Kinds added after the first release of the setting: a client that does not know one leaves it as it was (absent reads as on). */
-const LATER_KINDS: readonly NotifyKind[] = ['ticket', 'pull-request'];
+const LATER_KINDS: readonly NotifyKind[] = ['ticket', 'pull-request', 'job'];
 /** Each reads on from the list's heading, "Tell me when", so they say "my", never "your" (Matt, 2026-11-21). */
-export const NOTIFY_KIND_LABEL: Record<NotifyKind, string> = { 'needs-you': 'A session needs my input', failed: 'A session fails', done: 'A session finishes', 'pull-request': 'A session’s pull request needs me', 'review-request': 'I’m asked to review a pull request', ticket: 'A ticket is assigned to me' };
+export const NOTIFY_KIND_LABEL: Record<NotifyKind, string> = { 'needs-you': 'A session needs my input', failed: 'A session fails', done: 'A session finishes', 'pull-request': 'A session’s pull request needs me', 'review-request': 'I’m asked to review a pull request', ticket: 'A ticket is assigned to me', job: 'A scheduled job fails or is missed' };
 
 export const SOUNDS = ['none', 'chime', 'ping', 'pop'] as const;
 export type SoundId = (typeof SOUNDS)[number];
@@ -43,7 +44,7 @@ export interface NotifyPrefs {
 }
 
 /** On for all of them, with no sound: silence is the least surprising default, a missed approval the most costly. */
-export const DEFAULT_NOTIFY: NotifyPrefs = { enabled: true, banner: true, sound: 'none', events: { 'needs-you': true, failed: true, done: true, 'review-request': true, ticket: true, 'pull-request': true } };
+export const DEFAULT_NOTIFY: NotifyPrefs = { enabled: true, banner: true, sound: 'none', events: { 'needs-you': true, failed: true, done: true, 'review-request': true, ticket: true, 'pull-request': true, job: true } };
 
 const isSound = (value: unknown): value is SoundId => (SOUNDS as readonly unknown[]).includes(value);
 
@@ -105,7 +106,7 @@ export interface Looking {
   openSessionId: string | null;
 }
 
-type Notified = Pick<SessionView, 'id' | 'title' | 'state' | 'note'> & Partial<Pick<SessionView, 'request' | 'stopped' | 'aside' | 'review' | 'lastActivityAt'>>;
+type Notified = Pick<SessionView, 'id' | 'title' | 'state' | 'note'> & Partial<Pick<SessionView, 'request' | 'stopped' | 'aside' | 'review' | 'lastActivityAt' | 'jobRun' | 'turnByUser'>>;
 
 /** The event a change of status is, if it is one worth telling: only a session that was working can finish or fail. */
 type SessionKind = Extract<NotifyKind, 'done' | 'failed' | 'needs-you'>;
@@ -142,7 +143,7 @@ export function notifyEvents(before: readonly Notified[] | null, after: readonly
     const old = was.get(session.id);
     if (!old || old === session) continue;
     // A sidebar is drawn only in its pane, beside the conversation it is about: it is never news (shared/asides.ts).
-    if (session.aside) continue;
+    if (session.aside || (session.jobRun && !session.turnByUser)) continue;
     if (session.review && session.state === 'done' && session.note?.startsWith(UPDATED_REVIEW) &&
       (old.state !== 'done' || old.note !== session.note || old.lastActivityAt !== session.lastActivityAt)) {
       if (prefs.events['review-request'] && !(looking.focused && looking.openSessionId === session.id)) {
@@ -272,6 +273,7 @@ export function requestNotifyEvents(before: RequestsSeenBefore | null, sessions:
 
 /** What one look saw, to compare the next with: each part null until it was first seen. */
 export interface NotifySeen {
+  jobs?: readonly string[] | null;
   sessions: readonly Notified[] | null;
   /** The keys of the review requests waiting. */
   requests: readonly string[] | null;
@@ -368,6 +370,7 @@ function archiveRefusalEvents(before: readonly string[] | null | undefined, sess
 
 /** What is there now: the workspace's sessions and links, their pull requests (the PR store's, by session), the review requests and the tickets. */
 export interface NotifyNow {
+  jobs?: Pick<JobsView[number], 'id' | 'def' | 'runs' | 'localFailures' | 'jobEvents'>[] | null;
   sessions: readonly RequestSession[];
   pullRequests: ReadonlyMap<string, Sourced<PullRequestLookup>>;
   /** Settings → Git → Pull requests that need you; the defaults when absent. */
@@ -402,9 +405,18 @@ export function notificationsOf(seen: NotifySeen, now: NotifyNow, prefs: NotifyP
   const joins = joinRequestEvents(seen.joinRequests, now.joinRequests, looking);
   const pushes = pushFailureEvents(seen.pushFailures, now.pushFailures, prefs);
   const refusals = archiveRefusalEvents(seen.archiveRefusals, now.sessions, prefs, looking);
+  const jobs = now.jobs?.flatMap((job) => [
+    ...(job.jobEvents ?? []).map((event) => ({ ...event, title: job.def.name, kind: 'job' as const })),
+    ...job.runs.flatMap((run) => run.end && job.localFailures.includes(run.occurrence)
+      ? [{ key: `${job.id}|${run.occurrence}|${run.end.at}`, sessionId: run.claim?.session ?? '',
+          title: job.def.name, body: run.end.summary, kind: 'job' as const }]
+      : []),
+  ]);
+  const hadJobs = new Set(seen.jobs);
+  const jobEvents = seen.jobs && prefs.enabled && prefs.events.job ? jobs?.filter((job) => !hadJobs.has(job.key)) ?? [] : [];
   return {
-    events: [...joins.events, ...setup.events, ...events, ...pushes.events, ...refusals.events],
-    seen: { sessions: now.sessions, requests: now.reviewRequests.requests.map((r) => r.key), tickets: ticketsBefore(now.tickets), checks: checks.seen, setupRequests: setup.seen, joinRequests: joins.seen, pushFailures: pushes.seen, archiveRefusals: refusals.seen },
+    events: [...jobEvents, ...joins.events, ...setup.events, ...events, ...pushes.events, ...refusals.events],
+    seen: { ...(jobs ? { jobs: jobs.map((job) => job.key) } : {}), sessions: now.sessions, requests: now.reviewRequests.requests.map((r) => r.key), tickets: ticketsBefore(now.tickets), checks: checks.seen, setupRequests: setup.seen, joinRequests: joins.seen, pushFailures: pushes.seen, archiveRefusals: refusals.seen },
   };
 }
 

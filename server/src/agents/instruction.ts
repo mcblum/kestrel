@@ -12,6 +12,7 @@ import { filesText, filesThereText, materialMissingText } from '../shared/projec
 
 export interface InstructionContext {
   /** How this agent spells a Kestrel tool, e.g. `mcp__kestrel__handoff` for Claude. */
+  jobRun?: boolean;
   toolName: (name: KestrelToolName) => string;
   /** Each registered project with its directories, the default first. */
   projects: { name: string; folders: { id: string; path: string; isGit: boolean }[]; defaultFolderId?: string | null }[];
@@ -172,6 +173,7 @@ export function standingInstruction(ctx: InstructionContext): string {
           ? `This session has no project, so it is read-only: you can read the registered projects but cannot edit files or run commands. The ONLY way to change anything is \`${t('handoff')}\`, \`${t('delegate')}\` or \`${t('spawn')}\`, which start a new session in a project's own worktree. When you know where a change belongs, use one of them; do not just describe the change. ${MOVE_SELF(t)}`
           : 'This session is read-only: you can read the registered projects but cannot edit files or run commands. To change anything, use a Kestrel tool below.';
   return [
+    ...(ctx.jobRun ? [`This is a scheduled job. Call \`${t('job_report')}\` with its outcome and summary as your last action.`] : []),
     'You are running inside Kestrel, a workspace that organizes agent sessions by task and project.',
     where,
     ...(ctx.siblings ? [siblingsText(ctx.siblings, t)] : []),
@@ -181,6 +183,9 @@ export function standingInstruction(ctx: InstructionContext): string {
     ...(rolesText(ctx.who, t) ? [rolesText(ctx.who, t)] : []),
     '',
     'Kestrel gives you these tools (names exactly as shown). The browser and simulator tools may not have their schema loaded yet: for one of those, load it with ToolSearch first, then call it. The rest are ready to call:',
+    `- \`${t('job_list')}\`, \`${t('job_read')}\`(id): read the account’s scheduled jobs and one job’s definition and recent runs.`,
+    `- \`${t('job_propose')}\`(name, prompt, project, schedule, on, timeoutMinutes, needs?, check?, preset or agent and model, retryElsewhere?, tellWhenDone?, readOnly?, skipUnless?, reuseSession?, updates?): offer a complete job definition on a card that never waits. Supply the schedule as { rule, zone, from } with an RRULE, a named time zone and a local start date-time. Use computer names from list_projects and the job id for updates.`,
+    `- \`${t('job_preflight')}\`(id): check each computer on the job and return its lines. \`${t('job_run')}\`(id, machine?): ask for a test run. \`${t('job_pause')}\`(id, paused): ask to pause or resume. An agent changes or test runs a job only on the user’s yes.`,
     `- \`${t('list_projects')}\`: the registered projects. Call it when you need to know where work may happen.`,
     `- \`${t('add_project')}\`(path, name?): register a folder on this computer as a project, so the tools below can use it. The user approves first.`,
     `- When asked to create, open or submit a PR or MR for your work, finish the requested preparation and call \`${t('offer_pr_workflow')}\` with the request title, body and base before publishing it. The workflow card lets the user review before opening, open a draft first or skip review. Leave creation to the workflow and end your turn.`,

@@ -128,7 +128,7 @@ describe('the control socket', () => {
     const { path } = await start();
     const reply = JSON.parse(await raw(path, '{"command":"shell"}\n'));
     expect(reply).toMatchObject({ ok: false });
-    expect(reply.reason).toBe('"shell" is not a command the node answers. The commands are status, stop, join, agents, git, uninstall.');
+    expect(reply.reason).toBe('"shell" is not a command the node answers. The commands are status, stop, join, agents, git, jobs, uninstall.');
   });
 
   test('a request that is not JSON, or too long, is refused and never reaches a command', async () => {

@@ -107,6 +107,9 @@ export const PHOTO_MAX_BASE64 = Math.ceil((20 * 1024 * 1024 * 4) / 3) + 4;
 
 
 export interface ConnectOpArgs {
+  'job.pause': { jobId: string; paused: boolean };
+  'job.preflight': { jobId: string };
+  'job.run': { jobId: string; runId: string };
   'state.read': Record<string, never>;
   'session.read': { sessionId: string; page: PageAsk };
   'session.watch': { sessionId: string };
@@ -475,6 +478,12 @@ interface OpSpec {
 
 /** The list (spec section 4). Closed: a request for anything not here is refused. */
 export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
+  'job.pause': { mapsTo: 'PATCH /api/jobs/:id', fields: ['jobId', 'paused'],
+    check: (a) => all({ jobId: id(a, 'jobId'), paused: flag(a, 'paused') }) },
+  'job.preflight': { mapsTo: 'POST /api/jobs/:id/preflight', who: 'desk', never: 'job.preflight',
+    fields: ['jobId'], check: (a) => all({ jobId: id(a, 'jobId') }) },
+  'job.run': { mapsTo: 'POST /api/jobs/:id/run', who: 'desk', never: 'job.run',
+    fields: ['jobId', 'runId'], check: (a) => all({ jobId: id(a, 'jobId'), runId: id(a, 'runId') }) },
   'state.read': { mapsTo: 'GET /api/state, with GET /api/seen\'s map as seen; pushed again when seen changes', fields: [], check: () => ({ ok: true, value: {} }) },
   'session.read': {
     mapsTo: 'GET /api/sessions/:id, a page at a time',
@@ -832,6 +841,8 @@ export const isConnectOp = (value: unknown): value is ConnectOp => typeof value 
  * terminal, the browser pane and the simulator pane stay on the computer the session runs on for a desktop too.
  */
 export const NEVER_REMOTE: Readonly<Record<string, string>> = {
+  'job.preflight': 'Ask for a job pre-flight from a computer.',
+  'job.run': 'Ask for a job test run from a computer.',
   terminal: 'The terminal is only at the desk.',
   browser: 'The browser pane is only at the desk.',
   simulator: 'The simulator pane is only at the desk.',

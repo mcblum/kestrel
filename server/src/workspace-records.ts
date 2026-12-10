@@ -9,6 +9,7 @@ import type { Persistence, StoredDetail } from './persistence/types.ts';
 import type { AsideOf } from './shared/asides.ts';
 
 export interface NewSession {
+  jobRun?: Session['jobRun'];
   id?: string;
   title: string;
   agent: Agent;
@@ -66,6 +67,7 @@ export async function insertSession(tx: Persistence, s: NewSession, now: number)
     ...(s.review ? { review: s.review } : {}),
     ...(s.aside ? { aside: s.aside } : {}),
     ...(s.hostId ? { hostId: s.hostId } : {}),
+    ...(s.jobRun ? { jobRun: s.jobRun } : {}),
     ...(s.purpose ? { purpose: s.purpose } : {}),
   };
   await tx.insertSession(session);

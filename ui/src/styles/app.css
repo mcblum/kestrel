@@ -45,6 +45,9 @@ body { background: light-dark(#fafbf9, #171a19); }
 /* Section titles should read distinctly from the 12px control labels below them. */
 .kestrel .settings-section h2 { margin: 0; font-size: 14px; line-height: 1.4; font-weight: 700; color: var(--s-ink); }
 .kestrel .settings-choices { display: grid; gap: 6px; }
+.kestrel .settings-choices.inline { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 20px; }
+.kestrel .settings-choices.inline .settings-choice { margin: 0; font-weight: 400; }
+.kestrel .settings-choices.inline input { margin: 0; accent-color: var(--s-ink); }
 .kestrel .settings-choice { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--s-ink); cursor: pointer; }
 .kestrel .settings-help { margin: 0; font-size: 11px; line-height: 1.5; color: var(--s-muted); }
 /* Long explanations stay available without competing with the controls. */

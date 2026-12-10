@@ -1,3 +1,4 @@
+import { CalendarClock } from 'lucide-react';
 import { FollowupsButton, WorkflowsButton } from './SideColumnLinks.tsx';
 import { FollowupCount } from '../followups/FollowupCount.tsx';
 import { destinationOf, openDestinationMenu } from '../splitNavigation.ts';
@@ -108,6 +109,7 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
         <Plus aria-hidden />
       </button>
     ),
+    jobs: <button type="button" className={`rail-button${selectsRow(route?.view ?? null, { kind: 'jobs' }) ? ' active' : ''}`} title="Scheduled jobs" aria-label="Scheduled jobs" {...opener((newTab) => openView({ kind: 'jobs' }, newTab))}><CalendarClock aria-hidden /></button>,
     'pull-requests': <PullRequestsRailButton active={requests} />,
     'code-reviews': reviewsLink ? (
       <button className={`rail-button${reviews ? ' active' : ''}`} aria-label={newReviews ? `Code reviews, ${newReviews} to look at` : 'Code reviews'} title={newReviews ? `Code reviews · ${newReviews} to look at` : 'Code reviews'} aria-current={reviews ? 'page' : undefined} {...opener((newTab) => openView({ kind: 'code-reviews' }, newTab))}>

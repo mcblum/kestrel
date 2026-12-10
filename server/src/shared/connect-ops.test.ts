@@ -55,6 +55,9 @@ describe('the envelope', () => {
 
 /** Good arguments for every operation: the list and this table must name the same ones. */
 const GOOD: Record<string, Record<string, unknown>> = {
+  'job.pause': { jobId: 'build', paused: true },
+  'job.preflight': { jobId: 'build' },
+  'job.run': { jobId: 'build', runId: 'test-1' },
   'state.read': {},
   'session.read': { sessionId: 's1', last: 20 },
   'session.watch': { sessionId: 's1' },
@@ -141,7 +144,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
 };
 
 /** Every operation only a desktop of the keyring may ask (Matt, 2026-11-27, and onboarding.md 19.6). */
-const DESK_ONLY = ['setup.values', 'setup.values.withdraw', 'session.checkTurn', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.cancelWorkflow', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus'];
+const DESK_ONLY = ['job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'session.checkTurn', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.cancelWorkflow', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus'];
 
 describe('the operations', () => {
   it('are the ones in the spec, each saying what it maps to', () => {
@@ -410,7 +413,7 @@ describe('session.start: a new session from a blank page (A8, Matt 2026-11-24)',
     if (!checked.ok) expect(checked.reason).toMatch(/not something Kestrel Connect does/);
   });
 
-  it('marks only the copying of set-up values desk-only (onboarding.md 19.6)', () => {
+  it('marks the approved operations desk-only', () => {
     expect(CONNECT_OP_NAMES.filter(deskOnly).sort()).toEqual([...DESK_ONLY].sort());
   });
 
@@ -462,4 +465,10 @@ describe('session.start: a new session from a blank page (A8, Matt 2026-11-24)',
     expect(checkRequest(null).ok).toBe(false);
     expect(checkRequest({ op: 'state.read', args: [] })).toEqual({ ok: false, reason: 'args must be an object.' });
   });
+});
+
+it('validates the arguments to the desk-only job operations', () => {
+  expect(checkRequest({ op: 'job.preflight', args: { jobId: 'build' } })).toMatchObject({ ok: true });
+  expect(checkRequest({ op: 'job.run', args: { jobId: 'build' } })).toMatchObject({ ok: false });
+  expect(checkRequest({ op: 'job.run', args: { jobId: 'build', runId: 'test-1' } })).toMatchObject({ ok: true });
 });

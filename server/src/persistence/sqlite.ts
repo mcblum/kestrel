@@ -201,9 +201,10 @@ function addHostColumn(db: DatabaseSync): void {
   db.exec("UPDATE sessions SET host_id = (SELECT json_extract(d.json, '$.guest.hostId') FROM session_detail d WHERE d.session_id = sessions.id) WHERE EXISTS (SELECT 1 FROM session_detail d WHERE d.session_id = sessions.id AND json_type(d.json, '$.guest.hostId') = 'text')");
 }
 
-/** Stores written before Ask the agent's sessions (Session.purpose): add the column, empty. */
-function addPurposeColumn(db: DatabaseSync): void {
+/** Add optional metadata columns to stores written before they were used. */
+function addRunMetadataColumns(db: DatabaseSync): void {
   const columns = db.prepare('PRAGMA table_info(sessions)').all() as { name: string }[];
+  if (!columns.some((c) => c.name === 'job_run')) db.exec('ALTER TABLE sessions ADD COLUMN job_run TEXT');
   if (!columns.some((c) => c.name === 'purpose')) db.exec('ALTER TABLE sessions ADD COLUMN purpose TEXT');
 }
 
@@ -280,6 +281,7 @@ const PATCH_COLUMNS: Record<keyof SessionPatch, string> = {
   stopped: 'stopped',
   turnByUser: 'turn_by_user',
   review: 'review',
+  jobRun: 'job_run',
   importContinuedAt: 'import_continued_at',
   importFiledAt: 'import_filed_at',
   importCompactionChecked: 'import_compaction_checked',
@@ -307,7 +309,7 @@ class SqliteDriver implements LocalDriver {
     addReviewColumn(this.db);
     addAsideColumn(this.db);
     addHostColumn(this.db);
-    addPurposeColumn(this.db);
+    addRunMetadataColumns(this.db);
     addImportColumns(this.db);
     addGroupProjectColumn(this.db);
     addWorkstreamStateColumns(this.db);
@@ -444,13 +446,13 @@ class SqliteDriver implements LocalDriver {
   }
   insertSession(s: Session) {
     this.sql(
-      'INSERT INTO sessions (id, title, agent, state, note, started_in, started_folder_id, landed_in, worktree_path, branch, worktree_discarded, group_id, created_at, updated_at, last_activity_at, completed_at, marked_complete, stopped, turn_by_user, review, aside, host_id, purpose, imported_origin, imported_id, imported_at, import_id, import_continued_at, import_filed_at, imported_folder, imported_branch, imported_starred, import_compaction_checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    ).run(s.id, s.title, s.agent, s.state, s.note, s.startedIn, s.startedFolderId ?? null, s.landedIn, s.worktreePath, s.branch, s.worktreeDiscarded ? 1 : 0, s.groupId, s.createdAt, s.updatedAt, s.lastActivityAt ?? null, s.completedAt ?? null, s.markedComplete ? 1 : 0, s.stopped ? 1 : 0, s.turnByUser ? 1 : 0, s.review ? JSON.stringify(s.review) : null, s.aside ? JSON.stringify(s.aside) : null, s.hostId ?? null, s.purpose ?? null, s.importedFrom?.origin ?? null, s.importedFrom?.id ?? null, s.importedFrom?.at ?? null, s.importedFrom?.importId ?? null, s.importedFrom?.continuedAt ?? null, s.importedFrom?.filedAt ?? null, s.importedFrom?.folder ?? null, s.importedFrom?.branch ?? null, s.importedFrom?.starred ? 1 : null, s.importedFrom?.compactionChecked ?? null);
+      'INSERT INTO sessions (id, title, agent, state, note, started_in, started_folder_id, landed_in, worktree_path, branch, worktree_discarded, group_id, created_at, updated_at, last_activity_at, completed_at, marked_complete, stopped, turn_by_user, review, aside, host_id, purpose, imported_origin, imported_id, imported_at, import_id, import_continued_at, import_filed_at, imported_folder, imported_branch, imported_starred, import_compaction_checked, job_run) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(s.id, s.title, s.agent, s.state, s.note, s.startedIn, s.startedFolderId ?? null, s.landedIn, s.worktreePath, s.branch, s.worktreeDiscarded ? 1 : 0, s.groupId, s.createdAt, s.updatedAt, s.lastActivityAt ?? null, s.completedAt ?? null, s.markedComplete ? 1 : 0, s.stopped ? 1 : 0, s.turnByUser ? 1 : 0, s.review ? JSON.stringify(s.review) : null, s.aside ? JSON.stringify(s.aside) : null, s.hostId ?? null, s.purpose ?? null, s.importedFrom?.origin ?? null, s.importedFrom?.id ?? null, s.importedFrom?.at ?? null, s.importedFrom?.importId ?? null, s.importedFrom?.continuedAt ?? null, s.importedFrom?.filedAt ?? null, s.importedFrom?.folder ?? null, s.importedFrom?.branch ?? null, s.importedFrom?.starred ? 1 : null, s.importedFrom?.compactionChecked ?? null, s.jobRun ? JSON.stringify(s.jobRun) : null);
   }
   updateSession(id: string, patch: SessionPatch) {
     const keys = (Object.keys(patch) as (keyof SessionPatch)[]).filter((k) => patch[k] !== undefined);
     if (keys.length === 0) return this.getSession(id) !== null;
-    const values = keys.map((k) => k === 'review' ? JSON.stringify(patch.review) : (typeof patch[k] === 'boolean' ? (patch[k] ? 1 : 0) : (patch[k] as string | number | null)));
+    const values = keys.map((k) => k === 'review' || k === 'jobRun' ? JSON.stringify(patch[k]) : (typeof patch[k] === 'boolean' ? (patch[k] ? 1 : 0) : (patch[k] as string | number | null)));
     // Column names come from the fixed map above, never from input.
     const text = `UPDATE sessions SET ${keys.map((k) => `${PATCH_COLUMNS[k]} = ?`).join(', ')} WHERE id = ?`;
     return this.sql(text).run(...values, id).changes > 0;
@@ -696,6 +698,7 @@ function rowToSession(r: any): Session {
     ...(review ? { review } : {}),
     ...(aside ? { aside } : {}),
     ...(typeof r.host_id === 'string' && r.host_id ? { hostId: r.host_id } : {}),
+    ...(r.job_run ? { jobRun: JSON.parse(r.job_run) as Session['jobRun'] } : {}),
     ...(r.purpose === 'setup' ? { purpose: 'setup' as const } : {}),
     ...importedFromOf(r),
   };

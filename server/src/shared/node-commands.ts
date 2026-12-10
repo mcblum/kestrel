@@ -35,6 +35,7 @@ export const NODE_COMMANDS = {
   git: { built: true, about: 'Make this node’s git key, check it at your git hosts, and set the commit name and email ([--yes]).' },
   // The node's part of `kestrel node uninstall`: refuse while a session has work that is not pushed, then leave the
   // account. Deleting the service and the folder is the terminal's part, once the node has stopped.
+  jobs: { built: true, about: 'List scheduled jobs, pause or resume one, or run this node’s pre-flight.' },
   uninstall: { built: true, about: 'Remove this node from the account and delete it from this computer.' },
 } as const satisfies Record<string, NodeCommandInfo>;
 
@@ -72,7 +73,7 @@ export const NODE_GROUP = 'node';
 export const nodeCommandLine = (command: string): string => `${NODE_CLI} ${NODE_GROUP} ${command}`;
 
 /** Every command of the `node` group, in the order its list shows them: setting up first, then running, then the rest. */
-export const NODE_GROUP_COMMAND_NAMES: readonly (NodeCommand | TerminalCommand)[] = ['configure', 'status', 'join', 'agents', 'git', 'start', 'stop', 'logs', 'uninstall'];
+export const NODE_GROUP_COMMAND_NAMES: readonly (NodeCommand | TerminalCommand)[] = ['configure', 'status', 'join', 'agents', 'git', 'jobs', 'start', 'stop', 'logs', 'uninstall'];
 
 /** `kestrel`'s own commands, beside the `node` group, each with its line. */
 export const TOP_COMMANDS = {
@@ -102,11 +103,26 @@ export const notBuiltReason = (command: NodeCommand): string => `"${command}" is
 /** The refusal for anything not on the list. */
 export const unknownCommandReason = (given: string): string => `"${given.slice(0, 40)}" is not a command the node answers. The commands are ${NODE_COMMAND_NAMES.join(', ')}.`;
 
+export type NodeJobsArgs = { action: 'list' } | { action: 'pause' | 'resume' | 'preflight'; name: string };
+
+export function parseNodeJobs(value: unknown): NodeJobsArgs | null {
+  if (value === undefined) return { action: 'list' };
+  if (!value || typeof value !== 'object') return null;
+  const { action, name } = value as { action?: unknown; name?: unknown };
+  if (action === 'list' && name === undefined) return { action };
+  if ((action === 'pause' || action === 'resume' || action === 'preflight') && typeof name === 'string' && name.trim()) {
+    return { action, name: name.trim() };
+  }
+  return null;
+}
+
+export const NODE_JOBS_USAGE = 'kestrel node jobs [pause|resume|preflight <name>]';
+
 /**
  * One request on the socket: a line of JSON, `{"command":"status"}`. `agents` alone may name the agents the terminal
  * just installed, signed in or checked: `{"command":"agents","recheck":["codex"]}`.
  */
-export type NodeRequest = { command: string; recheck?: Agent[] };
+export type NodeRequest = { command: string; recheck?: Agent[]; jobs?: NodeJobsArgs };
 
 /** What the node says about one agent: whether it can run, why not as it tells other devices, and why not as a value. */
 export interface NodeAgentState {

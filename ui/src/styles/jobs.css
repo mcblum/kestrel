@@ -1,0 +1,85 @@
+.jobs-page :is(.job-facts, .job-alert, table, .job-computer) svg { vertical-align: middle; }
+.kestrel .jobs-page h2 { font-size: 15px; margin: 0; }
+.jobs-page small { display: block; color: var(--s-muted); font-size: 12px; }
+.jobs-page table { width: 100%; border-collapse: collapse; text-align: left; }
+.jobs-page th { font-size: 11px; color: var(--s-muted); font-weight: 550; background: var(--s-side); }
+.jobs-page th, .jobs-page td { padding: 10px 12px; border-bottom: 1px solid var(--s-line); }
+.jobs-page td { height: 50px; }
+.job-facts { padding-block: 17px; gap: 56px; flex-wrap: wrap; }
+.job-facts strong { display: block; margin: 4px 0; font-size: 17px; letter-spacing: -.4px; }
+.job-alert { border-left: 3px solid currentColor; background: color-mix(in srgb, currentColor 5%, var(--s-bg)); padding: 12px 15px; margin-top: 18px; }
+.job-alert p { color: var(--s-ink); white-space: pre-line; margin: 0; }
+.job-alert, .job-error { color: var(--s-red, light-dark(#994941, #df9991)); }
+.job-ok { color: var(--s-green); }
+.job-running { color: var(--s-muted); }
+.job-settings-body { min-width: 0; }
+.job-settings-body label { display: block; font-weight: 550; margin: 14px 0 4px; }
+.job-settings-body .form-control { display: block; margin-top: 6px; width: 100%; font-weight: 400; }
+.job-settings-body textarea.form-control { height: auto; padding: 10px 12px; line-height: 1.5; resize: vertical; }
+.job-settings-body .job-zone { margin: 14px 0 4px; display: grid; gap: 6px; }
+.job-settings-body .job-zone > span { font-weight: 550; }
+.job-settings-body input[type=number] { max-width: 135px; }
+.job-settings-body .pairs { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.job-settings-body .tick { display: flex; align-items: center; gap: 7px; font-weight: normal; }
+.kestrel .job-settings-body h2 { margin: 25px 0 4px; }
+.kestrel .job-settings-body > h2:first-child { margin-top: 0; }
+.job-settings-body input[type=checkbox] { accent-color: var(--s-muted); }
+
+.kestrel .jobs-page .link-button { font-size: inherit; text-decoration: none; }
+.kestrel .jobs-page .link-button:hover { text-decoration: underline; }
+
+.job-schedule-layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 24px 36px;
+  max-width: 830px;
+  padding-block: 8px 24px;
+}
+.job-schedule-inputs { flex: 2 1 360px; max-width: 504px; min-width: 0; display: grid; gap: 20px; }
+.schedule-description > label, .job-schedule-inputs .job-zone, .job-schedule-manual label { margin: 0; }
+.job-schedule-inputs .job-zone { width: min(100%, 240px); min-width: 0; }
+.schedule-description { display: grid; gap: 8px; }
+.schedule-description > button { justify-self: start; }
+.job-schedule-manual { display: grid; gap: 18px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.job-schedule-manual .pairs { display: flex; flex-wrap: wrap; gap: 12px; }
+.job-schedule-manual .pairs input[type=number] { width: 80px; }
+.job-schedule-manual .pairs select { width: 130px; }
+.job-schedule-manual > label { max-width: 240px; }
+
+.job-schedule-summary {
+  flex: 1 1 220px;
+  max-width: 320px;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 18px 20px;
+  border: 1px solid var(--s-line);
+  border-radius: 8px;
+  background: var(--s-side);
+  overflow-wrap: anywhere;
+}
+.kestrel .schedule-readback h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 13px; }
+.schedule-readback h2 svg { color: var(--s-muted); }
+.schedule-readback strong { font-size: 16px; line-height: 1.35; }
+.schedule-readback ul { list-style: none; padding: 0; margin: 12px 0 8px; }
+.schedule-readback li { display: flex; justify-content: space-between; gap: 12px; padding-block: 8px; border-top: 1px solid var(--s-line); }
+.schedule-readback time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.job-schedule-summary .secondary-button { margin-top: 14px; }
+
+.job-weekdays { border: 0; display: flex; flex-wrap: wrap; gap: 12px; margin: 0; padding: 0; }
+.job-weekdays legend { font-weight: 550; padding: 0; }
+.job-settings-body .job-weekdays label { margin: 3px 0 0; }
+
+.job-facts, .job-alert { display: flex; align-items: center; gap: 16px; }
+/* An empty list is the outline of one row: what is missing at its left, what to do about it at its right. */
+.kestrel .jobs-page .job-empty { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 50px; box-sizing: border-box; margin: 0; padding: 8px 12px; border: 1px solid var(--s-line); border-radius: 8px; text-align: left; color: var(--s-muted); font-size: 13px; }
+.jobs-page .job-computer > svg, .jobs-page .job-computer button svg, .jobs-page .link-button svg { width: 14px; height: 14px; }
+.job-settings-body .ctl-set { margin-top: 8px; }
+.kestrel .jobs-page:has(> .save-bar) { flex: 1 0 auto; align-content: stretch; grid-template-rows: auto 1fr auto auto; padding-bottom: 0; }
+.kestrel .jobs-page > .save-bar { grid-row: -2; }
+
+.job-recent-runs { display: grid; gap: 10px; }
+
+/* A job's row says three short things under its name; the last gives way first. */
+.kestrel .jobs-page .inbox-meta > span:not(:last-child) { flex: none; }
+.kestrel .jobs-page .inbox-status-note { white-space: nowrap; }

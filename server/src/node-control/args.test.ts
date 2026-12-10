@@ -67,7 +67,7 @@ describe('parseCliArgs: the node group', () => {
     expect(parseCliArgs(['node', 'restart'])).toEqual({
       action: 'error',
       scope: 'node',
-      reason: '"restart" is not a kestrel node command. The commands are configure, status, join, agents, git, start, stop, logs, uninstall, run.',
+      reason: '"restart" is not a kestrel node command. The commands are configure, status, join, agents, git, jobs, start, stop, logs, uninstall, run.',
     });
   });
 });
@@ -127,4 +127,12 @@ describe('parseAgentsArgs', () => {
     expect(parseAgentsArgs(['gemini'])).toEqual({ ok: false, reason: '"agents" does not take "gemini". It takes an agent (claude, codex or opencode), --yes and --check.' });
     expect(parseCliArgs(['node', 'agents', '--force'])).toMatchObject({ action: 'error', scope: 'node', reason: expect.stringContaining('"agents" does not take "--force"') });
   });
+});
+
+test('parses the worker jobs commands and preserves a quoted job name', () => {
+  expect(parseCliArgs(['node', 'jobs'])).toMatchObject({ action: 'command', command: 'jobs', jobs: { action: 'list' } });
+  for (const action of ['pause', 'resume', 'preflight']) {
+    expect(parseCliArgs(['node', 'jobs', action, 'Check build'])).toMatchObject({ action: 'command', command: 'jobs', jobs: { action, name: 'Check build' } });
+  }
+  expect(parseCliArgs(['node', 'jobs', 'pause'])).toMatchObject({ action: 'error', reason: expect.stringContaining('kestrel node jobs') });
 });

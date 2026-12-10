@@ -1,3 +1,4 @@
+import { localJobCard } from '../../shared/suggestions.ts';
 // Held conversations, the desk's side (design doc kestrel-connect.md, section 7; the contract is
 // "Phase 3 as built, part C, and phase 5 as built"). The desk stays the source of truth and keeps an
 // encrypted copy on the service so a phone can read while this computer is asleep, and takes the
@@ -194,7 +195,7 @@ const marksOf = (held: HeldSession | undefined): { marks?: string[] } => (held &
 class KeptOffNow extends Error {}
 
 /** A sidebar is listed nowhere and drawn only in its pane at the desk: never held (kestrel-connect.md, "Sidebars"); nor is a session of a project kept off. */
-const heldWanted = (state: WorkspaceState, keptOff: ReadonlySet<string>): SessionView[] => state.sessions.filter((s) => !s.aside && !keptOff.has(projectOfSession(s) ?? NO_PROJECT));
+const heldWanted = (state: WorkspaceState, keptOff: ReadonlySet<string>): SessionView[] => state.sessions.filter((s) => !s.aside && !s.jobRun?.private && !keptOff.has(projectOfSession(s) ?? NO_PROJECT));
 
 /** The files a conversation names: attachments by id, pictures by file name. */
 function filesOf(messages: readonly ChatMessage[]): { attachments: Attachment[]; images: string[] } {
@@ -405,7 +406,7 @@ export class HeldConversations {
     const wanted = new Set(want.map((s) => s.id));
     // An archived session keeps only its head, marked archived, so every device lists it under Archived and can
     // restore it from there (account-sessions.md, "A session on another computer drawn as one here, as built").
-    const archived = state.archived.sessions.filter((s) => !s.aside && !keptOff.has(projectOfSession(s) ?? NO_PROJECT));
+    const archived = state.archived.sessions.filter((s) => !s.aside && !s.jobRun?.private && !keptOff.has(projectOfSession(s) ?? NO_PROJECT));
     const archivedIds = new Set(archived.map((s) => s.id));
     for (const id of Object.keys(this.q.held)) {
       if (wanted.has(id)) continue;
@@ -554,7 +555,7 @@ export class HeldConversations {
   }
 
   private async uploadSession(api: HeldApi, key: ReadyKey, deskId: string, session: SessionView, before: HeldSession | undefined, tag: (label: string) => string): Promise<HeldSession> {
-    const messages = (await this.deps.source.messages(session.id)) ?? [];
+    const messages = ((await this.deps.source.messages(session.id)) ?? []).filter((message) => !localJobCard(message.suggestion));
     const sessionTag = tag(`session|${deskId}|${session.id}`);
     const project = tag(`project|${deskId}|${projectOfSession(session) ?? NO_PROJECT}`);
     const moved = before !== undefined && before.project !== project;
@@ -648,7 +649,7 @@ export class HeldConversations {
       const projectId = projectOfSession(s);
       const held = this.q.held[s.id];
       const count = held?.count ?? 0;
-      return { id: s.id, title: s.title, agent: s.agent, state: s.state, note: s.note, project: projectId ? { id: projectId, name: projects.get(projectId) ?? '' } : null, ...(s.hostId ? { hostId: s.hostId } : {}), ...(s.review && s.worktreePath && !s.worktreeDiscarded ? { review: s.review } : {}), repos: projectId ? (repos.get(projectId) ?? []) : [], filing: s.filing.status, branch: s.branch, request: s.request, ...(s.stopped ? { stopped: true } : {}), ...(s.completedAt !== undefined ? { completedAt: s.completedAt } : {}), createdAt: s.createdAt, updatedAt: s.updatedAt, lastActivityAt: s.lastActivityAt ?? s.updatedAt, messages: count, chunks: Math.ceil(count / CHUNK_MESSAGES), ...marksOf(held), ...(held?.settings ? { settings: held.settings } : {}), ...this.treeOf(s.id, state, workstreams, published), ...this.contextOf(s, contexts) };
+      return { id: s.id, title: s.title, agent: s.agent, state: s.state, note: s.note, project: projectId ? { id: projectId, name: projects.get(projectId) ?? '' } : null, ...(s.hostId ? { hostId: s.hostId } : {}), ...(s.jobRun ? { jobRun: s.jobRun } : {}), ...(s.review && s.worktreePath && !s.worktreeDiscarded ? { review: s.review } : {}), repos: projectId ? (repos.get(projectId) ?? []) : [], filing: s.filing.status, branch: s.branch, request: s.request, ...(s.stopped ? { stopped: true } : {}), ...(s.completedAt !== undefined ? { completedAt: s.completedAt } : {}), createdAt: s.createdAt, updatedAt: s.updatedAt, lastActivityAt: s.lastActivityAt ?? s.updatedAt, messages: count, chunks: Math.ceil(count / CHUNK_MESSAGES), ...marksOf(held), ...(held?.settings ? { settings: held.settings } : {}), ...this.treeOf(s.id, state, workstreams, published), ...this.contextOf(s, contexts) };
     });
     return { sessions, contexts };
   }

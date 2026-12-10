@@ -17,6 +17,7 @@ export const SETTINGS_PAGES = ['connections/recovery', 'connections/setup', 'age
 
 export type View =
   | { kind: 'bearings'; threadId?: string }
+  | { kind: 'jobs'; id?: string; edit?: true }
   | { kind: 'overview' }
   | { kind: 'attention' }
   /** The workspace's Pull requests page; `filter` is the chip chosen, kept in the path (none for the default, Open). */
@@ -85,6 +86,7 @@ export function parseViewPath(path: string): View {
   const id = b ? decodeURIComponent(b) : '';
   if (a === 'project' && id) return parseProject(id, c, d);
   if (a === 'bearings') return id ? { kind: 'bearings', threadId: id } : { kind: 'bearings' };
+  if (a === 'jobs') return id ? { kind: 'jobs', id, ...(c === 'edit' ? { edit: true } : {}) } : { kind: 'jobs' };
   if (a === 'group' && id) return { kind: 'group', id };
   if (a === 'tag' && id) return { kind: 'tag', id };
   if (a === 'workstream' && id) return { kind: 'workstream', id };
@@ -115,6 +117,7 @@ export const IMPORT_NO_PROJECT = 'none';
 
 /** The path of a view, the inverse of `parseViewPath`. */
 export function viewPath(view: View): string {
+  if (view.kind === 'jobs' && view.id) return `#/jobs/${encodeURIComponent(view.id)}${view.edit ? '/edit' : ''}`;
   if (view.kind === 'bearings' && view.threadId) return `#/bearings/${encodeURIComponent(view.threadId)}`;
   if (view.kind === 'project' && view.tab === 'settings') return `#/project/${encodeURIComponent(view.id)}/settings${view.section ? `/${view.section}` : ''}`;
   if (view.kind === 'project' && view.tab) return `#/project/${encodeURIComponent(view.id)}/${view.tab}`;
@@ -154,6 +157,7 @@ export const projectTabOf = (view: View): ProjectTab => (view.kind === 'project'
 /** Whether the open page `open` makes the sidebar row for `row` look selected. */
 export function selectsRow(open: View | null, row: View): boolean {
   if (!open) return false;
+  if (row.kind === 'jobs' && !row.id) return open.kind === 'jobs';
   const page = containerOf(open);
   if (page.kind !== row.kind) return false;
   return !('id' in row) || ('id' in page && page.id === row.id);

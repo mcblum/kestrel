@@ -65,6 +65,44 @@ describe('effort and fast mode', () => {
     expect((await workspace.detail(session.id))!.settings).toMatchObject({ model: 'opus', effort: 'low', fast: false });
   });
 
+  it('gives the agent a model changed on a later message, whether the change comes with the user’s message or Kestrel’s own', async () => {
+    const a = agent();
+    const { workspace, runtime } = setup(a.adapter);
+    const session = await runtime.start({ agent: 'claude', projectId: null, prompt: 'x', model: 'opus' });
+    await runtime.idle(session.id);
+
+    await runtime.reply(session.id, 'again', { model: 'sonnet' });
+    await runtime.idle(session.id);
+    expect(a.resumes.at(-1)).toMatchObject({ model: 'sonnet' });
+
+    // Kestrel's words in the user's place (a scheduled job going on in its last session): the model still moves.
+    await runtime.reply(session.id, 'and again', { model: 'haiku', effort: '', fast: false }, { autopilot: true, relay: true });
+    await runtime.idle(session.id);
+    expect(a.resumes.at(-1)).toMatchObject({ model: 'haiku' });
+    expect((await workspace.detail(session.id))!.settings).toMatchObject({ model: 'haiku' });
+
+    // Back to the agent's default: nothing is named, so the old model is not kept.
+    await runtime.reply(session.id, 'default now', { model: '' });
+    await runtime.idle(session.id);
+    expect(a.resumes.at(-1)!.model).toBeUndefined();
+  });
+
+  it('uses a time limit that comes with a message for that message’s turn, without restarting the agent', async () => {
+    const a = agent();
+    const { workspace, runtime } = setup(a.adapter);
+    const session = await runtime.start({ agent: 'claude', projectId: null, prompt: 'x', model: 'opus', dispatchedTimeoutMinutes: 30 });
+    await runtime.idle(session.id);
+    // The limit the turn's watchdog is set with (runtime/turn-watch.ts), which nothing outside the record shows.
+    const limit = () => (runtime as unknown as { records: Map<string, { timeoutMinutes?: number }> }).records.get(session.id)?.timeoutMinutes;
+    expect(limit()).toBe(30);
+
+    await runtime.reply(session.id, 'again', { dispatchedTimeoutMinutes: 60 }, { autopilot: true, relay: true });
+    await runtime.idle(session.id);
+    expect(limit()).toBe(60);
+    expect((await workspace.detail(session.id))!.settings).toMatchObject({ dispatchedTimeoutMinutes: 60, model: 'opus' });
+    expect(a.resumes).toHaveLength(0);
+  });
+
   it('leaves them out when none was chosen', async () => {
     const a = agent();
     const { runtime } = setup(a.adapter);

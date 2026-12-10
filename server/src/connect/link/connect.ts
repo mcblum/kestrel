@@ -1,3 +1,5 @@
+import { JobExpectations } from './job-expectations.ts';
+import { JobsSync } from './jobs-sync.ts';
 // Kestrel Connect on the desktop: the sign-in, this computer's device identity, the one switch, and
 // the relay link. It owns `ConnectView` (shared/connect.ts), pushes it whole on every change, and
 // dials nothing while the switch is off or nobody is signed in (design doc kestrel-connect.md, 8-9).
@@ -127,6 +129,7 @@ export interface ConnectDeps {
   arrangement?: ArrangementSource;
   /** The followups (followups/book.ts); with them, this computer's followups are one record of the account's (followups-sync.ts). */
   followups?: FollowupsSource;
+  jobs?: import('../../workspace.ts').Workspace;
   /** Bearings' book and moments (bearings/book.ts, moments-store.ts); with them, Bearings is the account's (bearings-sync.ts). */
   bearings?: BearingsAcrossSource;
   /** What this computer offers for a new session, where the other computers' records are kept, and what tells of a change (offers-sync.ts). */
@@ -286,6 +289,7 @@ export class KestrelConnect {
   readonly arrangement: ArrangementSync | null;
   /** Shares the followups with the account's other computers (followups-sync.ts). */
   readonly followups: FollowupsSync | null;
+  readonly jobs: JobsSync | null;
   /** Shares Bearings with the account's other computers (bearings-sync.ts). */
   readonly bearings: BearingsAcross | null;
   /** Shares what this computer offers for a new session, and reads the other computers' (offers-sync.ts). */
@@ -448,6 +452,20 @@ export class KestrelConnect {
           now: deps.now,
         })
       : null;
+    this.jobs = deps.jobs
+      ? new JobsSync({
+          registry: this.background,
+          source: deps.jobs,
+          api: () => (this.link.link.state === 'connected' ? this.api() : null),
+          key: () => this.isSetupFinished() ? this.keys.ready() : null,
+          keyFor: (generation) => this.keys.keyFor(generation),
+          desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
+          machines,
+          keptOff: () => this.currentKeptOff(),
+          headsRead: () => this.replica?.headsRead() ?? true,
+          now: deps.now,
+        })
+      : null;
     this.bearings = deps.bearings
       ? new BearingsAcross({
           registry: this.background,
@@ -465,6 +483,7 @@ export class KestrelConnect {
     // A project kept off, or put back on: what travels changes, and a group of it is cleared on the account or comes back.
     if (this.arrangement) this.onKeptOff(() => this.arrangement?.kick());
     if (this.followups) this.onKeptOff(() => this.followups?.kick());
+    if (this.jobs) this.onKeptOff(() => this.jobs?.kick());
     if (this.bearings) this.onKeptOff(() => this.bearings?.kick());
     const offers = deps.offers;
     this.offers = offers
@@ -549,10 +568,12 @@ export class KestrelConnect {
         if (kind === 'devices-changed') this.inflight.track(this.refreshDevices(), "could not read the account's devices");
         // A session head was written or deleted somewhere in the account: read the change feed.
         if (kind === 'changed') {
+          this.jobNoticed();
           this.syncModels();
           this.seen?.kick();
           this.arrangement?.kick();
           this.followups?.kick();
+          this.jobs?.kick();
           this.bearings?.kick();
           this.offers?.kick();
           this.replica?.kick();
@@ -618,6 +639,33 @@ export class KestrelConnect {
       letIn: () => this.inflight.track(this.refreshDevices(), "could not read the account's devices"),
       now: deps.now,
     });
+  }
+
+  private readonly jobListeners = new Set<() => void>();
+
+  private jobNoticed(): void { for (const listener of this.jobListeners) listener(); }
+
+  onJobNotice(listener: () => void): () => void {
+    this.jobListeners.add(listener);
+    return () => { this.jobListeners.delete(listener); };
+  }
+
+  jobExpectations(now: () => number): JobExpectations {
+    return new JobExpectations(() => {
+      const key = this.keys.ready();
+      const device = this.deviceIdHere();
+      return this.link.link.state === 'connected' && this.isSetupFinished() && key && device
+        ? { call: this.call(), key, device, name: this.name() } : null;
+    }, now);
+  }
+
+  jobComputerName(id: string): string {
+    return id === (this.deviceIdHere() ?? 'local') ? this.name() : this.accountDevices.find((device) => device.id === id)?.name ?? 'another computer';
+  }
+
+  askJob(machine: string, op: 'job.preflight' | 'job.run', args: Record<string, unknown>) {
+    const timeoutMs = op === 'job.preflight' ? 30_000 : 60_000;
+    return this.remote.ask(machine, op, args, { timeoutMs });
   }
 
   /** The service's API as this computer's device, the token renewed once when it is refused as expired. */
@@ -697,12 +745,14 @@ export class KestrelConnect {
       return;
     }
     if (!this.isSetupFinished()) return;
+    this.jobNoticed();
     await this.join.refresh().catch((error: unknown) => console.error(`[kestrel] could not read requests to join the account: ${message(error)}`));
     this.kickAttention();
     this.held?.kick();
     this.seen?.kick();
     this.arrangement?.kick();
     this.followups?.kick();
+    this.jobs?.kick();
     this.bearings?.kick();
     this.offers?.connected();
     this.replica?.kick();
@@ -741,6 +791,7 @@ export class KestrelConnect {
         this.seen?.kick();
         this.arrangement?.kick();
         this.followups?.kick();
+        this.jobs?.kick();
         this.bearings?.kick();
         this.offers?.kick();
         this.replica?.kick();
@@ -1470,6 +1521,7 @@ export class KestrelConnect {
     await this.seen?.forget();
     await this.arrangement?.forget();
     await this.followups?.forget();
+    await this.jobs?.forget();
     await this.bearings?.forget();
     await this.offers?.forget();
     await this.replica?.forget();
@@ -1560,6 +1612,7 @@ export class KestrelConnect {
           await this.seen?.forget();
           await this.arrangement?.forget();
           await this.followups?.forget();
+          await this.jobs?.forget();
           await this.bearings?.forget();
           await this.offers?.forget();
           await this.replica?.forget();
@@ -1737,6 +1790,7 @@ export class KestrelConnect {
       this.seen?.kick();
       this.arrangement?.kick();
       this.followups?.kick();
+      this.jobs?.kick();
       this.bearings?.kick();
       this.offers?.kick();
       this.replica?.kick();
@@ -1765,6 +1819,7 @@ export class KestrelConnect {
     await this.seen?.close();
     await this.arrangement?.close();
     await this.followups?.close();
+    await this.jobs?.close();
     await this.bearings?.close();
     await this.offers?.close();
     await this.replica?.close();
