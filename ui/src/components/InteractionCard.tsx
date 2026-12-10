@@ -1,23 +1,40 @@
-import { useId, useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode, type Ref } from 'react';
+import { useContext, useId, useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode, type Ref } from 'react';
 import { ChevronUp } from 'lucide-react';
 import { CardStoplights } from './CardStoplights.tsx';
+import { CardHost, InlineInteractionCard } from './InlineCard.tsx';
+import '../styles/dock-row.css';
 import '../styles/interaction-cards.css';
+import '../styles/working-trace.css';
 
-interface MinimizedStatus {
-  marker: ReactNode;
-  title: string;
-  preview: ReactNode;
+export interface MinimizedStatus {
+  /** Left out, its column stays empty so the title lines up with the rows beside it. */
+  marker?: ReactNode;
+  title: ReactNode;
+  preview?: ReactNode;
 }
 
-function MinimizedStatusRow({ marker, title, preview }: MinimizedStatus) {
+/**
+ * A compact dock row's three columns (styles/dock-row.css): the marker, the title with its preview on the same
+ * line, and what sits at the trailing edge. The minimized card's row and the dock's own rows share it.
+ */
+export function MinimizedStatusRow({ marker, title, preview, end }: MinimizedStatus & { end?: ReactNode }) {
   return <>
-    <span className="minimized-status-marker" aria-hidden>{marker}</span>
-    <b className="minimized-status-title">{title}</b>
-    <span className="minimized-status-preview">{preview}</span>
+    <span className="dock-row-marker minimized-status-marker" aria-hidden>{marker}</span>
+    <span className="dock-row-main dock-row-summary">
+      <b className="dock-row-title minimized-status-title">{title}</b>
+      {preview != null && preview !== false && <span className="dock-row-meta dock-row-clip minimized-status-preview">{preview}</span>}
+    </span>
+    {end != null && end !== false && <span className="dock-row-end">{end}</span>}
   </>;
 }
 
-interface Props {
+/** Where a card stands, shown beside its type in the transcript's inline shell: `waiting` adds the amber dot. */
+export interface CardStatus {
+  text: string;
+  waiting?: boolean;
+}
+
+export interface InteractionCardProps {
   title: string;
   heading?: ReactNode;
   label?: ReactNode;
@@ -34,22 +51,45 @@ interface Props {
   minimized?: boolean;
   onMinimize?: (minimized: boolean) => void;
   minimizeLabel?: string;
+  minimizable?: boolean;
   restoreLabel?: string;
   minimizedContent?: ReactNode;
   minimizedStatus?: MinimizedStatus;
-  resize?: { label: string; onClick: () => void };
+  resize?: { label: string; onClick: () => void; icon?: import('lucide-react').LucideIcon };
   expanded?: boolean;
+  attention?: boolean;
+  /** One header line (stoplights, title, header action) and reading-size type: a card docked over the composer or floating beside a row. */
+  compact?: boolean;
   footer?: ReactNode;
+  /**
+   * What goes in the footer before the owner's cancel (a question's typed answer): the inline shell draws it, then
+   * its labelled cancel, then `footer`, so the affirmative stays last in reading, tab and wrapping order.
+   */
+  footerLead?: ReactNode;
   acknowledge?: boolean | (() => void);
+  /** The inline shell's status, beside the type (`label`). The window shell does not show it. */
+  status?: CardStatus;
+  /** Inline: the card opens folded to its one summary row until the user unfolds it. */
+  defaultFolded?: boolean;
+  /** Inline: what keeps this card's fold apart from other cards of the same message (defaults to `title`). */
+  foldKey?: string;
   children?: ReactNode;
 }
 
+/**
+ * A card in the conversation draws the inline shell (InlineCard.tsx); docked, floating and page cards draw
+ * the window shell with its stoplights. The render site chooses, through `TranscriptCards`.
+ */
+export function InteractionCard(props: InteractionCardProps) {
+  return useContext(CardHost).inline ? <InlineInteractionCard {...props} /> : <WindowCard {...props} />;
+}
+
 /** Keep the live card mounted while minimized so its drafts, selections, and request state survive. */
-export function InteractionCard({
+function WindowCard({
   title, heading = title, headingId, label, headerAction, context, className, cardRef, cardId, onClick, exitLabel = 'Dismiss',
-  onExit, busy, minimized: held, onMinimize, minimizeLabel = `Minimize ${title}`,
-  restoreLabel = `Restore ${title}`, minimizedContent = title, minimizedStatus, resize, expanded, footer, acknowledge, children,
-}: Props) {
+  onExit, busy, minimized: held, onMinimize, minimizeLabel = `Minimize ${title}`, minimizable = true,
+  restoreLabel = `Restore ${title}`, minimizedContent = title, minimizedStatus, resize, expanded, attention, compact, footerLead, footer, acknowledge, children,
+}: InteractionCardProps) {
   const [local, setLocal] = useState(false);
   const minimized = held ?? local;
   const setMinimized = onMinimize ?? setLocal;
@@ -68,26 +108,28 @@ export function InteractionCard({
   }, [minimized]);
   if (dismissed) return null;
   const close = onExit === null ? undefined : { label: exitLabel, onClick: busy ? undefined : onExit ?? (() => setDismissed(true)) };
-  return <div ref={cardRef} onClick={onClick} data-card={cardId} className={`interaction-card${minimized ? ' interaction-card-minimized' : ''}${className ? ` ${className}` : ''}`} aria-busy={busy}>
-    {minimized && <div className="minimized-card-controls" ref={node => { controls.current = node; }}>
-      <button type="button" className="review-minimized" aria-expanded={false} aria-controls={content}
+  return <div ref={cardRef} onClick={onClick} data-card={cardId} className={`interaction-card${minimized ? ' interaction-card-minimized' : ''}${compact ? ' interaction-card-compact' : ''}${className ? ` ${className}` : ''}`} aria-busy={busy}>
+    {attention && !minimized && <span className="working-trace attention-trace" aria-hidden />}
+    {minimized && <div className="minimized-card-controls dock-surface" ref={node => { controls.current = node; }}>
+      <button type="button" className="review-minimized dock-row" aria-expanded={false} aria-controls={content}
         aria-label={restoreLabel} onClick={() => toggle(false)}>
-        {minimizedStatus ? <MinimizedStatusRow {...minimizedStatus} /> : minimizedContent} <ChevronUp aria-hidden />
+        <MinimizedStatusRow {...(minimizedStatus ?? { title: minimizedContent })} end={<ChevronUp aria-hidden />} />
       </button>
     </div>}
     <div className="interaction-card-content" id={content} hidden={minimized}>
       {!minimized && <header className={context ? "interaction-card-header with-context" : "interaction-card-header"} ref={node => { controls.current = node; }}>
         <div className="interaction-card-controls">
           <CardStoplights label={`${title} controls`} close={close} expanded={expanded} resize={resize}
-            minimize={{ label: minimizeLabel, onClick: () => toggle(true) }} />
+            minimize={minimizable ? { label: minimizeLabel, onClick: () => toggle(true) } : undefined} />
           {label && <div className="interaction-card-label">{label}</div>}
           {headerAction && <div className="interaction-card-header-action">{headerAction}</div>}
         </div>
-        <div className="interaction-card-title" id={headingId} role="heading" aria-level={2}>{heading}</div>
+        <div className="interaction-card-title" id={headingId} role="heading" aria-level={2} title={compact ? title : undefined}>{heading}</div>
         {context && <div className="interaction-card-header-context interaction-context">{context}</div>}
       </header>}
       <div className="interaction-card-body">{children}</div>
-      {(acknowledge || (footer != null && footer !== false)) && <footer className="interaction-card-footer">
+      {(acknowledge || (footer != null && footer !== false) || (footerLead != null && footerLead !== false)) && <footer className="interaction-card-footer">
+        {footerLead}
         {footer}
         {acknowledge && <div className="interaction-card-actions">
           <button type="button" className="secondary-button" onClick={typeof acknowledge === 'function' ? acknowledge : () => setDismissed(true)}>Done</button>

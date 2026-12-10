@@ -177,11 +177,14 @@ describe('api', () => {
 
   test('the delegation limits are read and set by the user only, with a reason for a value out of range', async () => {
     const view = await fetch(`${base}/api/delegation-limits`, { headers: auth });
-    expect(await view.json()).toEqual({ limits: { maxChildrenPerDelegate: 5, maxDepth: 2, maxLiveSessionsPerTree: 10, maxDesignPasses: 2 }, defaults: { maxChildrenPerDelegate: 5, maxDepth: 2, maxLiveSessionsPerTree: 10, maxDesignPasses: 2 } });
+    const defaults = { maxChildrenPerDelegate: 5, maxDepth: 2, maxLiveSessionsPerTree: 10, maxDesignPasses: 2, maxMessagesPerSessionPair: 10 };
+    expect(await view.json()).toEqual({ limits: defaults, defaults });
     const bad = await post('/api/delegation-limits', { maxChildrenPerDelegate: 5, maxDepth: 2, maxLiveSessionsPerTree: 31 }, 'PUT');
     expect(bad.status).toBe(400);
     expect((await bad.json()).error).toMatch(/from 1 to 30; 31 is outside/);
-    expect((await post('/api/delegation-limits', { maxChildrenPerDelegate: 3, maxDepth: 2, maxLiveSessionsPerTree: 10 }, 'PUT')).status).toBe(200);
+    const updated = await post('/api/delegation-limits', { ...defaults, maxChildrenPerDelegate: 3, maxMessagesPerSessionPair: 20 }, 'PUT');
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toMatchObject({ limits: { maxMessagesPerSessionPair: 20 }, defaults: { maxMessagesPerSessionPair: 10 } });
     expect((await ws.limits.current()).maxChildrenPerDelegate).toBe(3);
     // A session's own token (what its agent's tool server holds) does not reach it.
     const asAgent = await fetch(`${base}/api/delegation-limits`, { method: 'PUT', headers: { Authorization: `Bearer ${sessionToken(TOKEN, 's1')}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ maxChildrenPerDelegate: 10, maxDepth: 4, maxLiveSessionsPerTree: 30 }) });

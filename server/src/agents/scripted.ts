@@ -7,6 +7,8 @@
 //   Claude Code offers (Allow, Always allow, Deny), and finishes the turn once answered;
 // - one containing "/sandbox" asks about a command outside the sandbox, with the "Always allow"
 //   choices a Claude child's card offers (scripted-sandbox.ts), and finishes once answered;
+// - one containing "/questions" asks two questions on one card ("/question" one), and finishes once answered
+//   (scripted-questions.ts);
 // - one containing "/fail" fails the turn;
 // - one containing "/shots 12" takes 12 screenshots with a tap between each (scripted-shots.ts);
 // - one containing "/approvals 12" asks for 12 approvals in a row, a tool line with each, and
@@ -46,6 +48,7 @@ import { shotsScript } from './scripted-shots.ts';
 import { runApprovals } from './scripted-approvals.ts';
 import { scriptedRefusals } from './scripted-refusals.ts';
 import { scriptedSandboxCard } from './scripted-sandbox.ts';
+import { scriptedQuestionsCard } from './scripted-questions.ts';
 import { CODE_SAMPLE, STREAMED_CODE_CHARS_PER_TICK, STREAMED_CODE_REPLY } from './scripted-code.ts';
 
 const DEFAULT_HOLD_S = 25;
@@ -109,6 +112,16 @@ function handle(emit: (e: AgentEvent) => void, id: string, tools: KestrelToolHos
           say(optionId === 'deny' ? 'Denied: I did not commit.' : 'Committed (pretend).');
           finish({ type: 'done', reason: 'complete' });
         } };
+        emit({ type: 'needs-input', request });
+        return;
+      }
+      if (/\/questions?\b/.test(text)) {
+        const request = scriptedQuestionsCard(`req-${randomUUID()}`, !text.includes('/questions'));
+        pending = { requestId: request.id, then: () => {
+          say('Thanks: I will write the draft with that.');
+          finish({ type: 'done', reason: 'complete' });
+        } };
+        say('I have a question or two before I write the draft.');
         emit({ type: 'needs-input', request });
         return;
       }

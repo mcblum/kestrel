@@ -5,12 +5,41 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createProject } from '../../project-store.ts';
 import { sessionDot } from '../../shared/unread.ts';
+import { workflowSeenKey } from '../../shared/account-seen.ts';
+import { workflowRef, workflowViewRevision } from '../../shared/pr-workflow.ts';
 import { until } from '../../test-agent.ts';
 import { account, closeDesks, laptopWindow } from './two-desks.ts';
 
 afterEach(closeDesks);
 
 describe('what was seen, on two desks of one account', () => {
+  it('shares the acknowledged revision of a workflow without marking its sibling or session read', async () => {
+    const { mini, laptop } = await account();
+    mini.fake.script = turn => turn.emit({ type: 'message', id: 'done', text: 'done', delta: 'done', done: true });
+    const project = await createProject(mini.workspace, { name: 'Shop' });
+    const session = await mini.runtime.start({ agent: 'claude', projectId: project.id, prompt: 'go' });
+    await mini.settle();
+    const choices = { order: 'skip' as const, ci: true, merge: false, pipeline: false, complete: false };
+    for (const number of [17, 18]) await mini.workspace.setPRWorkflow(session.id, { choices, number, index: 1, status: 'working', line: 'Watching CI' }, null);
+    const [first, sibling] = (await mini.workspace.prWorkflowLists())[session.id]!;
+    const ref = workflowRef(session.id, first!);
+    const key = workflowSeenKey(ref);
+    const revision = workflowViewRevision(first!);
+    const window = await laptopWindow(mini);
+    expect((await window.post('/api/seen', { workflow: { sessionId: session.id, ref, revision } })).status).toBe(200);
+    await mini.desk.held!.run();
+    await mini.desk.seen!.run();
+    await laptop.desk.replica!.run();
+    expect(await laptop.workspace.seen.view()).toMatchObject({ [key]: revision });
+    expect((await laptop.workspace.seen.view())[workflowSeenKey(workflowRef(session.id, sibling!))]).toBeUndefined();
+    expect(sessionDot((await mini.workspace.state()).sessions.find(s => s.id === session.id)!, await mini.workspace.seen.view())).toBe('unread');
+    await mini.workspace.setPRWorkflow(session.id, { ...first!, line: 'Checks passed' }, first);
+    expect(workflowViewRevision((await mini.workspace.prWorkflowLists())[session.id]![0]!)).toBe(revision + 1);
+    await window.post('/api/seen', { workflow: { sessionId: session.id, ref, revision: revision + 1 } });
+    await window.post('/api/seen', { workflow: { sessionId: session.id, ref, revision } });
+    expect((await mini.workspace.seen.view())[key]).toBe(revision + 1);
+  });
+
   it('a session read on the Mac mini arrives on the laptop already read, its mark applied before its head', async () => {
     const a = await account();
     const { laptop, mini } = a;

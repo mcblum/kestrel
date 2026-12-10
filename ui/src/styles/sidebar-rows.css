@@ -45,13 +45,14 @@
 
 /* ---- the project hover card ---------------------------------------------------------------- */
 .kestrel .hover-card { position: fixed; z-index: 55; box-sizing: border-box; width: 264px; min-width: 0; }
+.kestrel .hover-card > .interaction-card:not(.interaction-card-minimized) { margin: 0; box-shadow: 0 10px 30px rgb(0 0 0 / 28%); }
+/* Its lines are menu items with their own inset and hover: the body's inset less theirs, so each icon lines up with the title. */
+.kestrel .hover-card .interaction-card-body { padding: 4px 7px 8px; }
 /* The card's hover area reaches past its edges and across the gap to the sidebar, so a pointer that
    comes in a little high, low or slow is still on the card. Nothing is drawn. */
 .kestrel .hover-card::before { content: ''; position: absolute; inset: -12px -12px -12px -6px; z-index: -1; }
 .kestrel .hover-card .card-line { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 4px 9px; font-size: 12px; color: var(--s-ink); }
 .kestrel .hover-card .card-line > svg { width: 13px; height: 13px; flex: none; color: var(--s-muted); }
-.kestrel .hover-card .card-head { padding-right: 4px; }
-.kestrel .hover-card .card-head strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .kestrel .hover-card .card-pin { width: 22px; height: 22px; flex: none; padding: 0; border-radius: 5px; }
 .kestrel .hover-card .card-pin svg { width: 13px; height: 13px; }
 .kestrel .hover-card .card-pin:hover { background: var(--s-soft); color: var(--s-ink); }
@@ -64,11 +65,10 @@
 .kestrel .hover-card .path-detail .path-head { flex: 0 1 auto; }
 .kestrel .hover-card .path-detail .path-tail, .kestrel .hover-card .path-detail .path-note { flex: none; }
 .kestrel .hover-card .path-detail .path-note { white-space: pre; }
-/* A session's card (SessionCard.tsx): long lines end in an ellipsis; the dot sits after the title;
+/* A session's card (SessionCard.tsx): long lines end in an ellipsis;
    a changes or request line takes its tone on the icon alone. */
 .kestrel .hover-card .card-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kestrel .hover-card code.card-text { font-size: 11px; }
-.kestrel .hover-card .card-head .status-dot { flex: none; margin-right: 5px; }
 .kestrel .hover-card .card-line.card-tone > svg { color: inherit; }
 .kestrel .hover-card .card-line.card-tone > span { color: var(--s-ink); }
 /* A request in a card (CardRequests.tsx): its icon in the request's status colour, with the row mark's

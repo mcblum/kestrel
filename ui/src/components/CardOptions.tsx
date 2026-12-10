@@ -29,21 +29,30 @@ interface Props {
   /** The option being sent: its button says so and every button waits. */
   pendingId?: string | null;
   disabled?: boolean;
+  /** A card's commands (its footer): the shared button styles, the affirmative last. */
+  buttons?: boolean;
 }
 
-export function CardOptions({ card, onPick, variant = 'explicit', pendingId = null, disabled = false }: Props) {
+export function CardOptions({ card, onPick, variant = 'explicit', pendingId = null, disabled = false, buttons = false }: Props) {
   const review = card.tool === 'start_review' && card.options.some(o => o.id === 'auto');
   const choice = useReviewPermissionChoice(review ? card.id : undefined);
   const primary = variant === 'explicit' ? card.options.find((o) => o.role === 'allow')?.id : undefined;
   const waiting = disabled || pendingId !== null;
+  const shown = card.options.filter(o => !review || (o.id !== 'manual' && o.id !== 'auto'));
+  // As a card's commands: the leading option (the plan's allow, else the first) is the affirmative, drawn last.
+  const lead = buttons ? (primary ?? shown[0]?.id) : primary;
+  const ordered = buttons && lead ? [...shown.filter(o => o.id !== lead), ...shown.filter(o => o.id === lead)] : shown;
+  const style = (id: string, role: string | undefined) => buttons
+    ? (id === lead ? 'primary-button' : 'secondary-button')
+    : id === primary ? 'primary' : role === 'deny' ? 'deny' : '';
   return (
-    <div className={`decision-options${variant === 'explicit' ? ' explicit' : ''}`}>
+    <div className={buttons ? 'interaction-card-actions card-options' : `decision-options${variant === 'explicit' ? ' explicit' : ''}`}>
       {review && <ReviewPermissionChoice choice={choice} disabled={waiting} />}
-      {card.options.filter(o => !review || (o.id !== 'manual' && o.id !== 'auto')).map((o) => (
+      {ordered.map((o) => (
         <button
           key={o.id}
           type="button"
-          className={o.id === primary ? 'primary' : o.role === 'deny' ? 'deny' : ''}
+          className={style(o.id, o.role)}
           disabled={waiting}
           aria-busy={o.id === pendingId || undefined}
           onClick={async () => {

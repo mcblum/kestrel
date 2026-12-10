@@ -15,13 +15,21 @@ export interface DelegationLimits {
    * shared/design-gate.ts). Counted per session that started the Design part, since its last "Looks right".
    */
   maxDesignPasses: number;
+  /** Work requests and notes one session may send to each recipient between user messages. */
+  maxMessagesPerSessionPair: number;
 }
 
 export type LimitKey = keyof DelegationLimits;
 
-export const LIMIT_KEYS: readonly LimitKey[] = ['maxChildrenPerDelegate', 'maxDepth', 'maxLiveSessionsPerTree', 'maxDesignPasses'];
+export const LIMIT_KEYS: readonly LimitKey[] = ['maxChildrenPerDelegate', 'maxDepth', 'maxLiveSessionsPerTree', 'maxDesignPasses', 'maxMessagesPerSessionPair'];
 
-export const DEFAULT_LIMITS: DelegationLimits = { maxChildrenPerDelegate: 5, maxDepth: 2, maxLiveSessionsPerTree: 10, maxDesignPasses: 2 };
+export const DEFAULT_LIMITS: DelegationLimits = {
+  maxChildrenPerDelegate: 5,
+  maxDepth: 2,
+  maxLiveSessionsPerTree: 10,
+  maxDesignPasses: 2,
+  maxMessagesPerSessionPair: 10,
+};
 
 /**
  * What each limit may be set to. Every check, tree walk, sidebar row and permission rule works at
@@ -38,6 +46,7 @@ export const LIMIT_RANGES: Readonly<Record<LimitKey, { min: number; max: number 
   maxDepth: { min: 1, max: 4 },
   maxLiveSessionsPerTree: { min: 1, max: 30 },
   maxDesignPasses: { min: 1, max: 5 },
+  maxMessagesPerSessionPair: { min: 1, max: 100 },
 };
 
 /** What each limit is called on the settings page and in refusals. */
@@ -46,6 +55,7 @@ export const LIMIT_LABELS: Readonly<Record<LimitKey, string>> = {
   maxDepth: 'Levels a session tree may go down',
   maxLiveSessionsPerTree: 'Sessions at work at once in one tree',
   maxDesignPasses: 'Feedback-driven redraws allowed after the initial design',
+  maxMessagesPerSessionPair: 'Messages a session may send to each recipient',
 };
 
 /** Why `value` cannot be the limit `key`, or null when it can. */
@@ -56,15 +66,15 @@ export function limitProblem(key: LimitKey, value: unknown): string | null {
   return null;
 }
 
-/** The limits a sender from before may leave out: the stored value stands for them (`maxDesignPasses`, 0.0.35). */
-const LATER_KEYS: readonly LimitKey[] = ['maxDesignPasses'];
+/** Newer limits may be omitted by an older client. Keep their stored values. */
+const LATER_KEYS: readonly LimitKey[] = ['maxDesignPasses', 'maxMessagesPerSessionPair'];
 
 /**
  * A sent value checked strictly: every limit present and in range, or the first problem. A limit added later may be
  * left out by an older sender; it keeps `current`'s value.
  */
 export function checkLimits(raw: unknown, current: DelegationLimits = DEFAULT_LIMITS): { ok: true; limits: DelegationLimits } | { ok: false; reason: string } {
-  if (typeof raw !== 'object' || raw === null) return { ok: false, reason: 'limits must be { maxChildrenPerDelegate, maxDepth, maxLiveSessionsPerTree, maxDesignPasses }.' };
+  if (typeof raw !== 'object' || raw === null) return { ok: false, reason: `limits must be { ${LIMIT_KEYS.join(', ')} }.` };
   const values = { ...Object.fromEntries(LATER_KEYS.map((key) => [key, current[key]])), ...(raw as Record<string, unknown>) };
   for (const key of LIMIT_KEYS) {
     const problem = limitProblem(key, values[key]);
@@ -77,7 +87,13 @@ export function checkLimits(raw: unknown, current: DelegationLimits = DEFAULT_LI
 export function sanitizeLimits(raw: unknown): DelegationLimits {
   const values = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
   const pick = (key: LimitKey): number => (limitProblem(key, values[key]) === null ? (values[key] as number) : DEFAULT_LIMITS[key]);
-  return { maxChildrenPerDelegate: pick('maxChildrenPerDelegate'), maxDepth: pick('maxDepth'), maxLiveSessionsPerTree: pick('maxLiveSessionsPerTree'), maxDesignPasses: pick('maxDesignPasses') };
+  return {
+    maxChildrenPerDelegate: pick('maxChildrenPerDelegate'),
+    maxDepth: pick('maxDepth'),
+    maxLiveSessionsPerTree: pick('maxLiveSessionsPerTree'),
+    maxDesignPasses: pick('maxDesignPasses'),
+    maxMessagesPerSessionPair: pick('maxMessagesPerSessionPair'),
+  };
 }
 
 /** What GET and PATCH answer: the limits in force, and the defaults beside them. */

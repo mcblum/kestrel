@@ -1,4 +1,5 @@
 import { InteractionCard } from './InteractionCard.tsx';
+import { ResultRow } from './InlineCard.tsx';
 import { opener, openSession } from '../route.ts';
 // Optional actions the agent dropped in (shared/suggestions.ts). The open one is a small card at the
 // foot of the conversation, just above the message box, in the same stack as queued messages: its
@@ -103,7 +104,9 @@ function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestio
   const press = (id: string, choices: Choice[] | undefined) => void suggestionActions.answer(sessionId, suggestion.id, id, picked(id), choices && tickedChoices(choices, (c) => c.on));
   const footerButtons = suggestion.buttons.filter((b) => !b.folded && !inMenu(b)).sort((a, b) => Number(!!a.primary) - Number(!!b.primary));
   return (
-    <InteractionCard acknowledge={footerButtons.length === 0} title={suggestion.title} exitLabel="Not now" busy={busy} onExit={() => void suggestionActions.dismiss(sessionId, suggestion.id)}
+    <InteractionCard acknowledge={footerButtons.length === 0} title={suggestion.title} foldKey={suggestion.id} exitLabel="Not now"
+      label={<span className="interaction-card-label-icon"><Lightbulb aria-hidden /> Suggestion</span>}
+      status={footerButtons.length > 0 ? { text: busy ? (submission?.sent ? 'Sent' : 'Sending…') : 'Awaiting answer', waiting: !busy } : undefined} busy={busy} onExit={() => void suggestionActions.dismiss(sessionId, suggestion.id)}
       footer={footerButtons.length > 0 && <div className="suggestion-buttons interaction-card-actions">
         {footerButtons
           .map((b) => {
@@ -193,9 +196,10 @@ export const SuggestionLine = memo(function SuggestionLine({ sessionId, suggesti
     setBusy(false);
   };
   return (
-    <div className={`suggestion-line${suggestion.working ? ' working' : ''}`} role="note" aria-busy={suggestion.working ? true : undefined}>
+    <ResultRow className={`suggestion-result${suggestion.working ? ' working' : ''}`} busy={suggestion.working}>
       {suggestion.working ? <span className="working-pulse" aria-hidden /> : <Lightbulb aria-hidden />}
-      <span>{suggestion.line}</span>
+      <span className="card-row-summary">{suggestion.line}</span>
+      <span className="card-row-actions">
       {suggestion.opens && (
         <button type="button" className="suggestion-undo" {...opener(newTab => openSession(suggestion.opens!, newTab))}>
           Open it
@@ -211,6 +215,7 @@ export const SuggestionLine = memo(function SuggestionLine({ sessionId, suggesti
           Undo
         </button>
       )}
-    </div>
+      </span>
+    </ResultRow>
   );
 });

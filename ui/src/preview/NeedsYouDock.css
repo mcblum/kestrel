@@ -1,0 +1,20 @@
+/* The same header and controls share a baseline. The question gets the reading width. */
+.kestrel .attention-proposal .interaction-card-header {
+  display: flex; align-items: center; gap: 8px; padding: 6px 16px 0;
+}
+.kestrel .attention-proposal .interaction-card-title { margin: 0; font-size: 14px; line-height: 20px; }
+.kestrel .attention-proposal .interaction-card-body { padding: 2px 16px 12px; }
+.kestrel .attention-destination {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
+  background: transparent; border: 0; padding: 0; color: var(--s-muted);
+  font: 500 12px/18px system-ui; cursor: pointer; text-align: start;
+}
+.kestrel .attention-destination:is(:hover,:focus-visible) { color: var(--s-ink); text-decoration: underline; }
+.kestrel .attention-proposal p { margin: 2px 0 0; color: var(--s-ink); font-size: 14px; line-height: 20px; }
+.kestrel .attention-proposal .interaction-card-header { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, auto); }
+.kestrel .attention-proposal .interaction-card-controls { display: contents; }
+.kestrel .attention-proposal .card-stoplights { grid-column: 1; grid-row: 1; }
+.kestrel .attention-proposal .interaction-card-title { grid-column: 2; grid-row: 1; }
+.kestrel .attention-proposal .interaction-card-header-action { grid-column: 3; grid-row: 1; min-width: 0; }
+.kestrel .attention-destination span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kestrel .attention-destination svg { flex: none; }

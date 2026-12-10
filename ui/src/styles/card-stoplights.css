@@ -19,5 +19,5 @@
 .card-stoplights button:disabled { cursor: default; }
 .card-stoplights button:disabled .card-stoplight-bubble { background: var(--s-line); }
 
-.minimized-card-controls { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.minimized-card-controls { display: flex; align-items: center; margin-bottom: 8px; }
 .minimized-card-controls > .review-minimized { flex: 1; min-width: 0; }

@@ -1,10 +1,11 @@
 import { InteractionCard } from './InteractionCard.tsx';
+import { TranscriptCards } from './InlineCard.tsx';
 import { ImportedCard } from './ImportedCard.tsx';
 import { CompactedCard } from './CompactedCard.tsx';
 import { openFrom } from './controls/anchor.ts';
 import { stepNote, stepsNote, stepsSummary } from '@kestrel/server/steps-summary';
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, Check, CornerDownLeft, FileDiff, Info, MessageSquareText, Plane, Split, Square, Terminal, TriangleAlert, X } from 'lucide-react';
+import { Archive, ArrowRight, Check, Import, Shapes, CornerDownLeft, FileDiff, Info, MessageSquareText, Plane, Split, Square, Terminal, TriangleAlert, X } from 'lucide-react';
 import { isDisengagedLine } from '@kestrel/server/autopilot';
 import { noteLine } from '@kestrel/server/notes';
 import { messagePreview } from '@kestrel/server/message-preview';
@@ -16,7 +17,7 @@ import { Markdown } from './Markdown.tsx';
 import { SentFoot } from './SentFoot.tsx';
 import { UserText } from './UserText.tsx';
 import { InputCardView } from './Decisions.tsx';
-import { FileCardView, NextStepBox, TodoCard } from './Cards.tsx';
+import { FileCardShell, NextStepBox, TaskListCard } from './Cards.tsx';
 import { ReviewReplyLine } from './ReviewReplyCard.tsx';
 import { RoundFindingsCard } from './RoundFindingsCard.tsx';
 import { ReviewEndLine } from './ReviewEndCard.tsx';
@@ -148,8 +149,17 @@ function useFolded(message: ChatMessage, sessionId: string): { text: string; tog
   return { text: expanded ? message.text : `${preview} …`, toggle: <ShowAllToggle sessionId={sessionId} messageId={message.id} expanded={expanded} /> };
 }
 
+/** One message, its cards in the transcript's inline shell, their folds remembered by this session and message. */
+export const Message = memo(function Message(props: MessageProps) {
+  return (
+    <TranscriptCards scope={`${props.sessionId}:${props.message.id ?? props.message.sentAt ?? 'message'}`}>
+      <MessageBody {...props} />
+    </TranscriptCards>
+  );
+});
+
 /** One message. Yours sit on the right in a bubble; the agent's run down the left, unlabelled. */
-export const Message = memo(function Message({ message, sessionId, onChoice, onReply, onReuse, withoutSteps }: MessageProps) {
+function MessageBody({ message, sessionId, onChoice, onReply, onReuse, withoutSteps }: MessageProps) {
   const mine = message.author === 'you';
   const source = useMemo(() => (message.id ? { sessionId, messageId: message.id } : undefined), [sessionId, message.id]);
   const folded = useFolded(message, sessionId);
@@ -208,15 +218,16 @@ export const Message = memo(function Message({ message, sessionId, onChoice, onR
           </div>
         ))}
       {!withoutSteps && message.activity && message.activity.length > 0 && <Steps activity={message.activity} sessionId={sessionId} />}
-      {message.todos && message.todos.length > 0 && <InteractionCard title="Task list" acknowledge><TodoCard todos={message.todos} /></InteractionCard>}
+      {message.todos && message.todos.length > 0 && <TaskListCard todos={message.todos} />}
       {message.images && message.images.length > 0 && <Pictures sessionId={sessionId} images={message.images} />}
-      {message.widget && <InteractionCard title={message.widget.title} acknowledge><WidgetView widget={message.widget} onPrompt={onReply} /></InteractionCard>}
-      {message.file && <InteractionCard title={message.file.name}><FileCardView file={message.file} sessionId={sessionId} /></InteractionCard>}
+      {message.widget && <InteractionCard title={message.widget.title} label={<><Shapes aria-hidden />Widget</>} foldKey="widget" acknowledge><WidgetView widget={message.widget} onPrompt={onReply} /></InteractionCard>}
+      {message.file && <FileCardShell file={message.file} sessionId={sessionId} />}
       {message.review && message.id && <ReviewReplyLine review={message.review} sessionId={sessionId} cardId={message.id} />}
       {message.roundFindings && message.id && <RoundFindingsCard round={message.roundFindings} sessionId={sessionId} cardId={message.id} />}
       {message.input && <InputCardView card={message.input} sessionId={sessionId} />}
       {message.question && (
-        <InteractionCard title={message.question.text} label="Your call" acknowledge={message.question.choices.length === 0} exitLabel="Cancel suggested choices"><div className="decision-box">
+        <InteractionCard title={message.question.text} label="Your call" foldKey="question" acknowledge={message.question.choices.length === 0} exitLabel="Cancel suggested choices"
+          status={message.question.choices.length > 0 ? { text: 'Awaiting choice', waiting: true } : undefined}><div className="decision-box">
           <div className="decision-options">
             {message.question.choices.map((choice) => (
               <button key={choice} onClick={() => onChoice(choice)}>
@@ -227,12 +238,12 @@ export const Message = memo(function Message({ message, sessionId, onChoice, onR
         </div></InteractionCard>
       )}
       {message.started && <StartedHere started={message.started} />}
-      {message.compacted && <InteractionCard title="Compaction summary" acknowledge><CompactedCard card={message.compacted} sessionId={sessionId} /></InteractionCard>}
-      {message.imported && <InteractionCard title="Import summary" acknowledge><ImportedCard {...message.imported} /></InteractionCard>}
+      {message.compacted && <InteractionCard title="Compaction summary" label={<><Archive aria-hidden />Compacted</>} foldKey="compacted" acknowledge><CompactedCard card={message.compacted} sessionId={sessionId} /></InteractionCard>}
+      {message.imported && <InteractionCard title="Import summary" label={<><Import aria-hidden />Imported</>} foldKey="imported" acknowledge><ImportedCard {...message.imported} /></InteractionCard>}
       {message.next && <NextStepBox next={message.next} sessionId={sessionId} onReply={onReply} />}
     </div>
   );
-});
+}
 
 /** A suggested reply chosen in the conversation, to be placed in the composer for editing. */
 export interface Inject {

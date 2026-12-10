@@ -1,0 +1,109 @@
+/* The inline shell of a card in the conversation (InlineCard.tsx; design/transcript-cards/README.md):
+   the reading column's paper surface, type and status on one 18px line above a 17px subject, natural-height
+   content, a wrapping footer of labelled commands, and a single row when folded or when the result is short. */
+.kestrel .interaction-card.interaction-card-inline {
+  --card-radius: 10px;
+  max-width: 720px;
+  margin-block: 8px 12px;
+  border: 1px solid var(--s-line);
+  border-radius: var(--card-radius);
+  background: var(--s-paper);
+  overflow: hidden;
+}
+.kestrel .interaction-card.interaction-card-inline:focus { outline: none; }
+.kestrel .interaction-card.interaction-card-inline:focus-visible { outline: 2px solid var(--s-muted); outline-offset: 2px; }
+.kestrel .interaction-card-inline .interaction-card-header { padding: 14px 18px 0; border: 0; }
+.kestrel .interaction-card-inline .interaction-card-header[data-foldable] { cursor: pointer; }
+.kestrel .interaction-card-inline .interaction-card-header[data-folded],
+.kestrel .interaction-card-inline .interaction-card-header:has(+ .interaction-card-content:empty) { padding-bottom: 14px; }
+.kestrel .interaction-card-inline .card-head-line { display: flex; align-items: flex-start; gap: 12px; min-height: 18px; }
+.kestrel .interaction-card-inline .card-head-line > .card-caption { flex: 1; min-width: 0; }
+.kestrel .interaction-card-inline .interaction-card-title {
+  margin: 6px 0 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+}
+.kestrel .interaction-card-inline .card-head-line:not(:has(.card-caption)) + .interaction-card-title { margin-top: -18px; padding-inline-end: 34px; }
+.kestrel .interaction-card-inline .interaction-card-title :is(.interaction-heading, .decision-question) { font: inherit; letter-spacing: inherit; margin: 0; }
+.kestrel .interaction-card-inline .interaction-card-header-context { margin-top: 4px; }
+.kestrel .interaction-card-inline .interaction-card-body { padding: 12px 18px 14px; }
+.kestrel .interaction-card-inline .interaction-card-body:empty { display: none; }
+.kestrel .interaction-card-inline .interaction-card-footer {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px;
+  padding: 10px 18px; border-top: 1px solid var(--s-line); background: var(--s-bg);
+}
+.kestrel .interaction-card-inline .interaction-card-footer > .interaction-card-actions { margin: 0; }
+
+/* Type | status: 12px on an 18px line, the icon and the waiting dot centred in it, a thin rule between. */
+.kestrel .card-caption {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px;
+  font-size: 12px; line-height: 18px; font-weight: 500; color: var(--s-muted);
+}
+.kestrel .card-caption-type { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.kestrel .card-caption-type svg { width: 15px; height: 15px; flex: none; }
+.kestrel .card-caption-type :is(.interaction-card-label-icon, .dr-kicker) { display: inline-flex; align-items: center; gap: 7px; font: inherit; color: inherit; margin: 0; }
+.kestrel .card-caption-status { display: inline-flex; align-items: center; gap: 7px; }
+.kestrel .card-caption-type + .card-caption-status { padding-inline-start: 12px; border-inline-start: 1px solid var(--s-line); }
+.kestrel .card-caption-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--s-amber); }
+.kestrel .card-caption-action { margin-inline-start: auto; color: var(--s-ink); }
+
+/* The fold: a quiet chevron at the header's trailing edge; folded, one row with the chevron at its end. */
+.kestrel .interaction-card-inline .card-fold {
+  flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin: -2px -5px 0 auto;
+  border: 0; border-radius: 6px; background: transparent; color: var(--s-muted); cursor: pointer;
+}
+.kestrel .interaction-card-inline .card-fold:hover { background: var(--s-side); color: var(--s-ink); }
+.kestrel .interaction-card-inline .card-fold:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.kestrel .interaction-card-inline .card-fold svg { width: 14px; height: 14px; }
+.kestrel .interaction-card-inline .card-fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.kestrel .interaction-card-inline .card-row {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 10px 18px;
+  border: 0; background: transparent; color: var(--s-ink); font: inherit; font-size: 13px; line-height: 18px; text-align: start;
+}
+.kestrel .interaction-card-inline button.card-row { cursor: pointer; }
+.kestrel .interaction-card-inline button.card-row:hover { background: var(--s-side); }
+.kestrel .interaction-card-inline button.card-row:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+.kestrel .interaction-card-inline .card-row > svg { width: 15px; height: 15px; flex: none; }
+.kestrel .interaction-card-inline .card-row-type { flex: none; display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--s-muted); }
+.kestrel .interaction-card-inline .card-row-type svg { width: 15px; height: 15px; }
+.kestrel .interaction-card-inline .card-row-summary { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kestrel .interaction-card-inline .card-row > .card-row-chevron { margin-inline-start: auto; width: 13px; height: 13px; color: var(--s-muted); transform: rotate(-90deg); }
+.kestrel .interaction-card-inline .card-row[aria-expanded="true"] > .card-row-chevron { transform: none; }
+.kestrel .interaction-card-inline .card-row-detail { border-top: 1px solid var(--s-line); background: var(--s-bg); padding: 10px 18px; }
+.kestrel .interaction-card-inline .card-row-detail > :first-child { margin-top: 0; }
+.kestrel .interaction-card-inline .card-row-detail > :last-child { margin-bottom: 0; }
+
+@media (max-width: 560px) {
+  .kestrel .interaction-card-inline .interaction-card-header,
+  .kestrel .interaction-card-inline .interaction-card-body,
+  .kestrel .interaction-card-inline .interaction-card-footer,
+  .kestrel .interaction-card-inline .card-row { padding-inline: 14px; }
+  .kestrel .interaction-card-inline .interaction-card-footer > :is(button, .interaction-card-actions) { flex: 1 1 auto; }
+}
+
+/* Content inside the inline shell: the shell is the frame, so inner boxes lose their own. */
+.kestrel .interaction-card-inline .interaction-card-body > :last-child { margin-bottom: 0; }
+.kestrel .interaction-card-inline .interaction-card-body > .file-card { margin: 0; padding: 0; border: 0; background: transparent; }
+.kestrel .interaction-card-inline .file-card-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/18px var(--s-mono, ui-monospace, monospace); color: var(--s-muted); }
+/* The card's subject names the widget: its own caption is not drawn twice. */
+.kestrel .interaction-card-inline .widget-card > figcaption { display: none; }
+.kestrel .interaction-card-inline .interaction-card-footer > :is(.interaction-card-reply, .fu-foot, .dr-footer) { flex: 1 1 280px; min-width: 0; }
+/* A question inside a card reads below the card's subject. */
+.kestrel .interaction-card-inline .question-block .interaction-heading.interaction-heading { font-size: 15px; line-height: 21px; letter-spacing: -.01em; }
+.kestrel .interaction-card-inline .question-form { display: grid; gap: 18px; }
+.kestrel .interaction-card-inline .decision-question > p:first-child { font-weight: 600; }
+.kestrel .interaction-card-inline .decision-question > p:first-child ~ :is(p, ul, ol, blockquote) {
+  margin-block-start: 8px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: normal;
+  color: var(--s-muted);
+}
+.kestrel .interaction-card-inline .card-row-actions { margin-inline-start: auto; display: flex; align-items: center; gap: 12px; flex: none; }
+.kestrel .interaction-card-inline .card-row .working-pulse { flex: none; margin: 0 4px; }
+.kestrel .interaction-card-inline .card-row :is(.link-button, .suggestion-undo) { font-size: 12px; }
+.kestrel .interaction-card-inline .interaction-card-body :is(h3, h4).interaction-heading.interaction-heading { font-size: 15px; line-height: 21px; letter-spacing: -.01em; }

@@ -5,7 +5,7 @@
 // Watch the target branch's pipeline (named by the session's request's target branch).
 import { useEffect, useRef, type MouseEvent } from 'react';
 import { autopilotLabel, autopilotMenu, autopilotText, isWanted, offeredRequest } from '@kestrel/server/autopilot';
-import { resumableStep } from '@kestrel/server/pr-workflow';
+import { resumableStep, sessionWorkflows } from '@kestrel/server/pr-workflow';
 import { primaryPullRequest } from '@kestrel/server/details';
 import { contextMenu, useContextMenu } from '../../menuState.ts';
 import type { MenuItem } from '@kestrel/server/menu';
@@ -30,7 +30,8 @@ export function AutopilotControl({ sessionId }: { sessionId: string }) {
   const watching = Boolean(review?.watch);
   const button = useRef<HTMLButtonElement>(null);
   const open = useContextMenu();
-  const flow = session?.prWorkflow;
+  // The workflow of the session's that can be resumed, of its several (newest first).
+  const flow = session ? [...sessionWorkflows(session)].reverse().find(candidate => resumableStep(candidate)) : undefined;
   const menu = (): MenuItem[] => {
     if (review) {
       const autoApprove = Boolean(review.watch?.approval || review.watch?.approveNextReview);
@@ -45,7 +46,7 @@ export function AutopilotControl({ sessionId }: { sessionId: string }) {
     const items = autopilotMenu(sessionId, record, base);
     if (flow && resumableStep(flow)) {
       items.splice(0, on ? 0 : 1, { id: 'resume-pr-workflow', label: 'Resume workflow', heading: flow.line,
-        action: { type: 'resume-pr-workflow', sessionId, index: flow.index, number: flow.number } });
+        action: { type: 'resume-pr-workflow', sessionId, index: flow.index, number: flow.number, workflowId: flow.id } });
     }
     return [...items, { id: 'show-pr-workflow', label: 'Show workflow sidebar', action: { type: 'show-pr-workflow' } }];
   };

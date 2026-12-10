@@ -20,6 +20,7 @@ import { FindingFooter, FindingPager } from './FindingPager.tsx';
 import { act, call, useApp, putAwayCard } from '../store.ts';
 import { DialogShell } from './DialogShell.tsx';
 import { InteractionCard } from './InteractionCard.tsx';
+import { ResultRow } from './InlineCard.tsx';
 import { Markdown } from './Markdown.tsx';
 import { FindingActionRow, FindingCard } from './FindingCard.tsx';
 
@@ -76,10 +77,10 @@ function ApproveOverBlocking({ blocking, withoutComment, onClose, onApprove }: {
 export function ReviewReplyLine({ review, sessionId, cardId }: Props) {
   const viewer = useReviewLightbox();
   if (!viewer) return <ReviewReplyCard review={review} sessionId={sessionId} cardId={cardId} />;
-  return <div className="suggestion-line review-end-line"><Eye aria-hidden />
-    <span>Review of {review.sha.slice(0, 7)} · {review.posted ? 'Posted as ' + VERDICT_POSTED[review.posted.verdict] : VERDICT_LABEL[review.verdict]}</span>
-    <button type="button" className="link-button" onClick={() => viewer.open(cardId)}>Open review</button>
-  </div>;
+  return <ResultRow className="review-end-line"><Eye aria-hidden />
+    <span className="card-row-summary">Review of {review.sha.slice(0, 7)} · {review.posted ? 'Posted as ' + VERDICT_POSTED[review.posted.verdict] : VERDICT_LABEL[review.verdict]}</span>
+    <span className="card-row-actions"><button type="button" className="link-button" onClick={() => viewer.open(cardId)}>Open review</button></span>
+  </ResultRow>;
 }
 
 export function ReviewReplyDock({ messages, sessionId }: { messages?: readonly ChatMessage[]; sessionId: string }) {
@@ -316,7 +317,7 @@ export const ReviewReplyCard = memo(function ReviewReplyCard({ review, sessionId
           {current?.blocking && <span className="finding-page-status">Blocking</span>}
         </div>,
         acknowledge: !!posted && ordered.length === 0, exitLabel: 'Exit findings', onExit: requestExit, busy: posting,
-        minimized: closed || !!minimized, minimizedContent: <><Eye aria-hidden /> Review findings</>,
+        minimized: closed || !!minimized, minimizedStatus: { marker: <Eye />, title: 'Review findings' },
         minimizeLabel: 'Minimize findings', restoreLabel: 'Restore review findings',
         onMinimize: small => small ? collapse() : (restore ?? (() => setClosed(false)))(),
         expanded, resize: resize && { label: expanded ? 'Return to dock' : 'Expand findings', onClick: resize },

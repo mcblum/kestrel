@@ -1,4 +1,5 @@
 import { InteractionCard } from './InteractionCard.tsx';
+import { CardRow, useInlineCards } from './InlineCard.tsx';
 // Approvals you have already answered, as one quiet line ("12 commands allowed", "9 commands
 // allowed · 1 denied") that opens to list each: what was asked, and the outcome as plain text. A
 // denial or an approval nobody answered keeps its meaning colour in the closed line. The rule for
@@ -37,6 +38,22 @@ export const ApprovalRun = memo(
     const summary = summarizeApprovals(cards);
     const Icon = summary.denied ? X : summary.other ? Ban : Check;
     const mark = summary.denied ? 'outcome-denied' : summary.other ? 'outcome-other' : '';
+    const inline = useInlineCards();
+    const parts = summary.parts.map((p, i) => (
+      <span key={p.outcome} className={p.outcome === 'allowed' ? '' : `outcome-${p.outcome}`}>
+        {i > 0 && ' · '}
+        {p.text}
+      </span>
+    ));
+    // In the transcript: one row, opening to each approval (design/transcript-cards).
+    if (inline)
+      return (
+        <CardRow foldKey={`approvals:${cards[0]?.id ?? ''}`} className="approval-run" label={`${summary.text}. Show each`} icon={<Icon aria-hidden className={mark} />} summary={parts}>
+          <ul className="approval-list">
+            {cards.map((card) => <ApprovalItem key={card.id} card={card} />)}
+          </ul>
+        </CardRow>
+      );
     return (
       <InteractionCard title={summary.text}><details className="tool-activity approval-run">
         <summary aria-label={`${summary.text}. Show each`}>

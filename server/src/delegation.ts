@@ -78,8 +78,6 @@ export type DelegationTools = Pick<KestrelToolHost, 'listProjects' | 'addProject
  * every real report short: the asker then asked for a shorter one, again and again (2026-11-18).
  */
 export { REPORT_MAX };
-/** How many times a session may ask the same session for work before the user has written to it again. */
-export const ASKS_PER_USER_MESSAGE = 3;
 
 /** A session's last message as told to another session: whole when it fits, and saying so when it does not. */
 export function reportOf(text: string): string {
@@ -974,7 +972,7 @@ export class Delegation {
     // A session on another computer of the account is asked there, by the same rules (delegate-elsewhere/).
     const away = await this.away.whereRuns(a.session);
     if (away) {
-      const { pair, asks } = this.asksOf(callerId, away);
+      const { pair, asks } = await this.asksOf(callerId, away);
       if (!(await this.approve(caller, 'ask_session', `Ask “${away.title}” on ${away.machine.name} to do this`, [message], 'Send'))) return { text: 'The user declined. Nothing was sent. Ask what they would like instead.' };
       const { queued } = await this.away.ask(caller, away, message, a.completion);
       this.askCount.set(pair, asks + 1);
@@ -982,7 +980,7 @@ export class Delegation {
     }
     const target = (await this.ws.state()).sessions.find((s) => s.id === a.session);
     if (!target) throw new Refused(`No such session: ${a.session}. Use the id from the refusal that named it, or from session_status.`);
-    const { pair, asks } = this.asksOf(callerId, target);
+    const { pair, asks } = await this.asksOf(callerId, target);
     if (!(await this.approve(caller, 'ask_session', `Ask “${target.title}” to do this`, [message], 'Send'))) return { text: 'The user declined. Nothing was sent. Ask what they would like instead.' };
     const outcome = await this.workFor(target, { sessionId: callerId, title: caller.title }, message, a.completion);
     this.askCount.set(pair, asks + 1);
@@ -1039,10 +1037,11 @@ export class Delegation {
    * Two agents must not keep each other busy: after a few asks (work and notes alike) the user decides
    * what happens next. The pair's key and how many it has used; refused at the limit.
    */
-  private asksOf(callerId: string, target: Pick<Session, 'id' | 'title'>): { pair: string; asks: number } {
+  private async asksOf(callerId: string, target: Pick<Session, 'id' | 'title'>): Promise<{ pair: string; asks: number }> {
+    const { maxMessagesPerSessionPair } = await this.ws.limits.current();
     const pair = `${callerId}>${target.id}`;
     const asks = this.askCount.get(pair) ?? 0;
-    if (asks >= ASKS_PER_USER_MESSAGE) throw new Refused(`You have sent "${target.title}" ${asks} messages since the user last wrote to you, which is the limit. Do not send it more. Tell the user what you have and what you still need from that session; they can open it or reply to you.`);
+    if (asks >= maxMessagesPerSessionPair) throw new Refused(`You have sent "${target.title}" ${asks} messages since the user last wrote to you. The limit is ${maxMessagesPerSessionPair}. Do not send it more. Tell the user what you have and what you still need from that session; they can open it or reply to you.`);
     return { pair, asks };
   }
 
@@ -1063,7 +1062,7 @@ export class Delegation {
         await this.away.note(caller, away, body);
         return { text: 'The completion reached the orchestrator.' };
       }
-      const { pair, asks } = this.asksOf(callerId, away);
+      const { pair, asks } = await this.asksOf(callerId, away);
       const outcome = await this.away.note(caller, away, body);
       this.askCount.set(pair, asks + 1);
       return { text: noteSent(outcome, away.title, away.id) };
@@ -1077,7 +1076,7 @@ export class Delegation {
     if (body === COMPLETE_ITEM && await this.rt.followupRuns?.shouldConstrain(target.id)) {
       await this.rt.followupRuns!.complete(target.id, caller.id, caller.title, null);
     }
-    const { pair, asks } = this.asksOf(callerId, target);
+    const { pair, asks } = await this.asksOf(callerId, target);
     const outcome = await this.rt.note(target.id, noteText(caller.title, callerId, body), { sessionId: callerId, title: caller.title, body, kind: 'note' });
     this.askCount.set(pair, asks + 1);
     return { text: noteSent(outcome, target.title, target.id) };
@@ -1344,7 +1343,7 @@ export class Delegation {
 
   // ---- hearing back ----------------------------------------------------------------------
 
-  /** The user wrote to a session: it may ask other sessions for work again (`ASKS_PER_USER_MESSAGE`). */
+  /** The user wrote to a session: reset its allowance for work requests and notes. */
   onUserMessage(id: string): void {
     for (const key of [...this.askCount.keys()]) if (key.startsWith(`${id}>`)) this.askCount.delete(key);
   }
@@ -1554,8 +1553,8 @@ export class Delegation {
 
   /** The PR workflow of `authorId` when it is on its review step and `reviewerId` is that step's reviewer. */
   private async workflowReview(authorId: string, reviewerId: string): Promise<PRWorkflowRecord | undefined> {
-    const flow = (await this.ws.prWorkflowRecords())[authorId];
-    if (!flow || flow.terminal || flow.awaitingStart || flow.reviewerId !== reviewerId) return undefined;
+    const flow = (await this.ws.prWorkflowLists())[authorId]?.find(candidate => candidate.reviewerId === reviewerId);
+    if (!flow || flow.terminal || flow.awaitingStart) return undefined;
     return workflowSteps(flow.choices, flow.existing)[flow.index] === 'review' ? flow : undefined;
   }
 

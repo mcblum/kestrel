@@ -1032,6 +1032,19 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       if (method === 'GET') return send(req, res, 200, { seen: await workspace.seen.view() });
       if (method === 'POST') {
         const body = await readJson(req);
+        if (body.workflow !== undefined) {
+          const workflow = body.workflow;
+          if (!workflow || typeof workflow !== 'object' || Array.isArray(workflow)) {
+            return send(req, res, 400, { error: 'Give the workflow reference and its visible revision.' });
+          }
+          const { sessionId, ref, revision } = workflow as Record<string, unknown>;
+          if (typeof sessionId !== 'string' || typeof ref !== 'string' || ref.length > 180 ||
+            typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1) {
+            return send(req, res, 400, { error: 'Give the workflow reference and its visible revision.' });
+          }
+          await workspace.markWorkflowSeen(sessionId, ref, revision);
+          return send(req, res, 200, { seen: await workspace.seen.view() });
+        }
         const ids = Array.isArray(body.sessionIds) && body.sessionIds.length <= 500 && body.sessionIds.every((x: unknown) => typeof x === 'string' && x.length < 200) ? (body.sessionIds as string[]) : null;
         if (!ids || (body.unread !== undefined && typeof body.unread !== 'boolean')) return send(req, res, 400, { error: 'Give sessionIds, a list of at most 500 session ids, and unread: true to mark them unread.' });
         const seen = body.unread === true ? await workspace.seen.markUnread(ids) : await workspace.seen.mark(ids);

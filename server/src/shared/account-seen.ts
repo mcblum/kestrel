@@ -5,7 +5,8 @@
 // the account through it). A mark is a pair, what the session's activity was when it was marked (`at`, as
 // shared/unread.ts keeps it; 0 for marked unread by hand) and when the mark was made (`by`, the clock of the
 // computer that made it). Every computer merges every record it has, its own included, per session: the later
-// mark wins. So two computers marking different sessions at the same moment both win, marking unread travels
+// mark wins. Workflow marks use the viewed revision as `at`, and the highest revision wins. So two computers
+// marking different sessions at the same moment both win, marking unread travels
 // as a mark like any other, and no write can lose another's, as nobody writes over a record but its own.
 import type { Machine } from './machines.ts';
 import type { Seen } from './unread.ts';
@@ -19,6 +20,18 @@ export type SeenMarks = Readonly<Record<string, SeenMark>>;
 export const SEEN_LIST = 'seen';
 /** What a computer's record is filed under, before tagging. */
 export const seenLabel = (machineId: string): string => `seen|${machineId}`;
+const WORKFLOW_MARK = 'pr-workflow:';
+export const workflowSeenKey = (ref: string): string => WORKFLOW_MARK + ref;
+
+/** Workflow marks share the owning session's account visibility and lifetime. */
+export function seenOwner(id: string): string {
+  if (!id.startsWith(WORKFLOW_MARK)) return id;
+  try {
+    const pair: unknown = JSON.parse(id.slice(WORKFLOW_MARK.length));
+    if (Array.isArray(pair) && pair.length === 2 && typeof pair[0] === 'string') return pair[0];
+  } catch { /* An invalid workflow key has no session owner. */ }
+  return id;
+}
 
 /** As many sessions as a record carries; past it, the oldest marks go. About 70 bytes each. */
 export const MAX_MARKS = 5000;
@@ -35,7 +48,13 @@ export function laterMark(a: SeenMark | undefined, b: SeenMark | undefined): See
 /** Every record as one: per session, the later mark. */
 export function mergeMarks(records: readonly SeenMarks[]): SeenMarks {
   const out: Record<string, SeenMark> = {};
-  for (const record of records) for (const [id, mark] of Object.entries(record)) out[id] = laterMark(out[id], mark)!;
+  for (const record of records) for (const [id, mark] of Object.entries(record)) {
+    const prior = Object.hasOwn(out, id) ? out[id] : undefined;
+    // A stale window can acknowledge an older revision after another device has seen the newer one.
+    out[id] = prior && id.startsWith(WORKFLOW_MARK) && prior[0] !== mark[0]
+      ? prior[0] > mark[0] ? prior : mark
+      : laterMark(prior, mark)!;
+  }
   return out;
 }
 
@@ -46,7 +65,7 @@ export function seenOfMarks(marks: SeenMarks): Seen {
 
 /** Only the sessions in `ids`, and at most `MAX_MARKS`, the newest kept. Returns the same object when nothing goes. */
 export function pruneMarks(marks: SeenMarks, ids: ReadonlySet<string>): SeenMarks {
-  const kept = Object.entries(marks).filter(([id]) => ids.has(id));
+  const kept = Object.entries(marks).filter(([id]) => ids.has(seenOwner(id)));
   if (kept.length === Object.keys(marks).length && kept.length <= MAX_MARKS) return marks;
   return Object.fromEntries(kept.sort((a, b) => b[1][1] - a[1][1]).slice(0, MAX_MARKS));
 }

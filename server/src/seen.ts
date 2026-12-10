@@ -7,7 +7,7 @@
 // It is two parts: the marks made on this computer (`own`), which it holds on Kestrel Connect as its record
 // (connect/link/seen-sync.ts), and the other computers' records as last read (`others`). What a window is sent
 // is all of them merged, per session the later mark.
-import { asMarks, mergeMarks, pruneMarks, seenOfMarks, type SeenMark, type SeenMarks } from './shared/account-seen.ts';
+import { asMarks, mergeMarks, pruneMarks, seenOfMarks, workflowSeenKey, type SeenMark, type SeenMarks } from './shared/account-seen.ts';
 import { activityAt } from './shared/session-order.ts';
 import { sanitizeSeen, seenAll, type Seen } from './shared/unread.ts';
 
@@ -100,6 +100,12 @@ export class SeenStore {
       }
       return Object.keys(marks).length === 0 ? own : { ...own, ...marks };
     });
+  }
+
+  /** Mark a validated workflow revision, without changing the owning session's unread dot. */
+  markWorkflow(ref: string, revision: number): Promise<Seen> {
+    const key = workflowSeenKey(ref);
+    return this.changeOwn(async (own, seen) => (seen[key] ?? 0) >= revision ? own : { ...own, [key]: [revision, this.now()] });
   }
 
   /**

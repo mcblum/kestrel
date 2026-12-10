@@ -1,15 +1,16 @@
 // The small card beside a sidebar row when the pointer rests on it (hoverCardState.ts says when): a
 // project's (ProjectCard.tsx) or a session's (SessionCard.tsx). One at a time, beside the sidebar,
-// level with the row and kept inside the window. It uses the context menu's surface, so it reads as
-// the same family. Not shown on keyboard focus.
+// level with the row and kept inside the window. Not shown on keyboard focus.
 import { useEffect, useRef, type RefObject } from 'react';
 import { isPinned } from '@kestrel/server/pins';
 import { useContextMenu } from '../menuState.ts';
 import { CARD_GAP, hoverCard, useHoverCard } from '../hoverCardState.ts';
 import { useApp } from '../store.ts';
-import { ProjectCardBody } from './ProjectCard.tsx';
+import { ProjectCardBody, ProjectCardPin } from './ProjectCard.tsx';
 import { SessionCardBody } from './SessionCard.tsx';
+import { InteractionCard } from './InteractionCard.tsx';
 import { usePopupPlacement } from './usePopupPlacement.ts';
+import { useRowDot } from './useRowDot.ts';
 
 /** Close on Escape, a press outside the card, a scroll, the window losing focus, or any menu opening. */
 function useClosers(box: RefObject<HTMLDivElement | null>) {
@@ -35,6 +36,7 @@ export function HoverCardHost() {
   const project = useApp((s) => (at?.kind === 'project' ? s.workspace?.projects.find((p) => p.id === at.id) : undefined));
   const pinned = useApp((s) => (at?.kind === 'project' ? isPinned(s.workspace?.pins ?? [], 'project', at.id) : false));
   const session = useApp((s) => (at?.kind === 'session' ? s.sessionsById.get(at.id) : undefined));
+  const dot = useRowDot(session);
   const box = useRef<HTMLDivElement>(null);
   useClosers(box);
   usePopupPlacement(box, () => at && { anchor: at.anchor, side: 'right', align: 'start', gap: CARD_GAP }, [at, project, session]);
@@ -42,14 +44,19 @@ export function HoverCardHost() {
   return (
     <div
       ref={box}
-      className={`context-menu hover-card ${project ? 'project-card' : 'session-card'}`}
+      className="hover-card"
       role="group"
       aria-label={project ? `${project.name}: project` : `${session!.title}: session`}
       onPointerEnter={hoverCard.enterCard}
       onPointerLeave={hoverCard.leave}
       onContextMenu={(event) => (event.preventDefault(), event.stopPropagation())}
     >
-      {project ? <ProjectCardBody project={project} pinned={pinned} /> : <SessionCardBody session={session!} lineage={at.lineage ?? null} />}
+      <InteractionCard title={project?.name ?? session!.title} compact onExit={hoverCard.close} minimizable={false}
+        headerAction={project
+          ? <ProjectCardPin project={project} pinned={pinned} />
+          : dot.className !== 'none' && <span className={`status-dot ${dot.className}`} aria-hidden />}>
+        {project ? <ProjectCardBody project={project} /> : <SessionCardBody session={session!} lineage={at.lineage ?? null} dotLabel={dot.label} />}
+      </InteractionCard>
     </div>
   );
 }

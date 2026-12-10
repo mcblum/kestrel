@@ -4,11 +4,14 @@
 // has run, and a Stop button. It stays while the session reads as finished: the agent can be done
 // talking with this work still running. The list comes from the server (shared/background-tasks.ts) and replaces itself; a
 // stopped task leaves it when the agent lists it no more. Helpers are not here: they have their own card.
-import { memo, useEffect, useState } from 'react';
-import { CircleAlert } from 'lucide-react';
+import { memo, useEffect, useId, useState } from 'react';
+import { ChevronDown, ChevronUp, CircleAlert, SquareTerminal } from 'lucide-react';
 import { elapsedText, KIND_LABEL, taskCommand, type LiveBackgroundTask } from '@kestrel/server/background-tasks';
 import { taskRowName } from '@kestrel/server/task-row-name';
 import { actions, useApp } from '../store.ts';
+import { useCardMinimized } from '../cardMinimized.ts';
+import { MinimizedStatusRow } from './InteractionCard.tsx';
+import '../styles/dock-row.css';
 
 /** How often the running times move on. They are in minutes, so twice a minute is plenty. */
 const TICK_MS = 30_000;
@@ -33,6 +36,9 @@ export const BackgroundTasks = memo(function BackgroundTasks({ sessionId, onOpen
   // The Commands pane lists each piece of background work under the tool call that started it.
   const commandFor = (taskId: string) => commands?.find((c) => c.taskId === taskId)?.id ?? null;
   const [rows, setRows] = useState<ReadonlyMap<string, RowState>>(new Map());
+  // Folding hides the list only: nothing is stopped, and the choice is kept for this session.
+  const [minimized, setMinimized] = useCardMinimized(JSON.stringify(['background-tasks', sessionId]));
+  const listId = useId();
   // A new list from the agent is the answer to any Stop pressed: "Stopping…" ends with it.
   useEffect(() => setRows((prev) => new Map([...prev].filter(([, row]) => 'error' in row))), [tasks]);
   if (tasks.length === 0) return null;
@@ -42,11 +48,18 @@ export const BackgroundTasks = memo(function BackgroundTasks({ sessionId, onOpen
     if (refused) setRows((prev) => new Map(prev).set(taskId, { error: refused }));
   };
   return (
-    <div className="bg-tasks" role="group" aria-label="Running in the background">
-      <div className="bg-tasks-head">Running in the background</div>
-      {tasks.map((task) => (
-        <TaskRow key={task.id} task={task} row={rows.get(task.id)} onStop={() => void stop(task.id)} onOpen={commandFor(task.id) === null ? undefined : () => onOpenCommand(commandFor(task.id)!)} />
-      ))}
+    <div className="bg-tasks dock-surface" role="group" aria-label="Running in the background">
+      <button type="button" className={`bg-tasks-head dock-row${minimized ? '' : ' dock-row-head'}`} aria-expanded={!minimized} aria-controls={listId}
+        aria-label={`${minimized ? 'Show' : 'Fold'} Running in the background`} onClick={() => setMinimized(!minimized)}>
+        <MinimizedStatusRow marker={<SquareTerminal />} title="Running in the background"
+          preview={minimized ? (tasks.length === 1 ? taskRowName(tasks[0]!) : `${tasks.length} tasks`) : undefined}
+          end={minimized ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />} />
+      </button>
+      <div id={listId} className="bg-tasks-list" hidden={minimized}>
+        {tasks.map((task) => (
+          <TaskRow key={task.id} task={task} row={rows.get(task.id)} onStop={() => void stop(task.id)} onOpen={commandFor(task.id) === null ? undefined : () => onOpenCommand(commandFor(task.id)!)} />
+        ))}
+      </div>
     </div>
   );
 });
@@ -60,23 +73,25 @@ function TaskRow({ task, row, onStop, onOpen }: { task: LiveBackgroundTask; row:
   const error = row && 'error' in row ? row.error : null;
   return (
     <div className={`bg-task${stopping ? ' stopping' : ''}`}>
-      <div className="bg-task-line">
-        <span className="working-pulse" aria-hidden />
+      <div className="bg-task-line dock-row">
+        <span className="dock-row-marker"><span className="working-pulse" aria-hidden /></span>
         {onOpen ? (
-          <button type="button" className="bg-task-text bg-task-open" title={`${kind}: ${command ?? name}\nShow its output in Commands`} onClick={onOpen}>
+          <button type="button" className="dock-row-main bg-task-text bg-task-open" title={`${kind}: ${command ?? name}\nShow its output in Commands`} onClick={onOpen}>
             <span className="bg-task-name">{name}</span>
             {command && <span className="bg-task-command">{command}</span>}
           </button>
         ) : (
-          <span className="bg-task-text" title={`${kind}: ${command ?? name}`}>
+          <span className="dock-row-main bg-task-text" title={`${kind}: ${command ?? name}`}>
             <span className="bg-task-name">{name}</span>
             {command && <span className="bg-task-command">{command}</span>}
           </span>
         )}
-        <span className="bg-task-time" title={`Running since ${new Date(task.since).toLocaleTimeString()}`}>{elapsedText(task.since, now)}</span>
-        <button type="button" className="bg-task-stop" disabled={stopping} aria-label={`Stop ${kind.toLowerCase()}: ${name}`} title="Stop this background work" onClick={onStop}>
-          {stopping ? 'Stopping…' : 'Stop'}
-        </button>
+        <span className="dock-row-end">
+          <span className="bg-task-time" title={`Running since ${new Date(task.since).toLocaleTimeString()}`}>{elapsedText(task.since, now)}</span>
+          <button type="button" className="secondary-button small bg-task-stop" disabled={stopping} aria-label={`Stop ${kind.toLowerCase()}: ${name}`} title="Stop this background work" onClick={onStop}>
+            {stopping ? 'Stopping…' : 'Stop'}
+          </button>
+        </span>
       </div>
       {error && (
         <p className="bg-task-error" role="alert">

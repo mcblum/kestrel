@@ -256,7 +256,7 @@ export function sessionRoutes(deps: SessionRouteDeps): SessionRoutes {
     if (parts.length === 4 && parts[3] === 'pr-workflow' && method === 'POST' && runtime) {
       const body = await read();
       if (body.action === 'cancel') await runtime.cancelPRWorkflow(decodedSegment(id), body.workflowId);
-      else if (body.action === 'resume') await runtime.resumePRWorkflow(decodedSegment(id), body.index, body.number);
+      else if (body.action === 'resume') await runtime.resumePRWorkflow(decodedSegment(id), body.index, body.number, body.workflowId);
       else if (body.skip === true) return { status: 200, body: { workflowId: await runtime.skipLinkedPRWorkflow(decodedSegment(id), body.number, body.workflowId) } };
       else if (body.skip === false) await runtime.restoreLinkedPROffer(decodedSegment(id), body.number, body.workflowId);
       else await runtime.startLinkedPRWorkflow(decodedSegment(id), body.number, body.workflow, body.rememberWorkflow === true, body.workflowId);

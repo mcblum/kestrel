@@ -1,11 +1,9 @@
 // Delegation limits (design doc, "Delegate up"): a setting the user changes in Settings → Workflow
-// (Matt, 2026-11-19), with the defaults and ranges in shared/delegation-limits.ts. Every check
-// against them lives in workspace-records.ts and refuses with the messages below, which are written
-// for an agent to read and always state the number in force.
+// (Matt, 2026-11-19), with the defaults and ranges in shared/delegation-limits.ts. The messages
+// below are for tree limits checked in workspace-records.ts and delegation.ts.
 //
 // Kept as one small named setting in the store, so every persistence provider keeps it (shaped like
-// project-edits/prefs.ts). Writes run one after another. The values are held in memory once read:
-// they are asked for at every delegate, handoff and spawn, and only this class writes them.
+// project-edits/prefs.ts). Writes run one after another, and the values are held in memory once read.
 import { checkLimits, DEFAULT_LIMITS, sanitizeLimits, type DelegationLimits, type DelegationLimitsView } from './shared/delegation-limits.ts';
 import { Refused } from './refused.ts';
 import { memorySettings, type SettingStore } from './suggestions/prefs.ts';

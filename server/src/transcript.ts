@@ -15,7 +15,7 @@ export type TranscriptAction =
   /** Messages taken back out: sent into a turn that ended before the agent read them, and held again. */
   | { type: 'withdrawn'; ids: readonly string[] }
   /** The user answered (or the request was abandoned); `label` says how. */
-  | { type: 'resolved'; requestId: string; label: string }
+  | { type: 'resolved'; requestId: string; label: string; answers?: Record<string, string> }
   /** A restart or stop ended the turn: nothing is streaming any more. */
   | { type: 'settled' }
   /** Something to show as its own card: a widget, a file, a next step, pictures, an optional action. */
@@ -198,7 +198,7 @@ function applyAction(messages: readonly ChatMessage[], action: TranscriptAction,
     case 'resolved': {
       const index = messages.findIndex((m) => m.input?.id === action.requestId);
       if (index < 0) return { messages: [...messages], changed: [] };
-      const message = { ...messages[index]!, input: { ...messages[index]!.input!, resolved: action.label } };
+      const message = { ...messages[index]!, input: { ...messages[index]!.input!, resolved: action.label, ...(action.answers ? { answers: action.answers } : {}) } };
       return { messages: replaceAt(messages, index, message), changed: [message] };
     }
     // The agent read messages sent into its turn: they say so.

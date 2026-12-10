@@ -10,7 +10,7 @@ import { mergeMessages } from '@kestrel/server/merge-messages';
 import { asPlanUsageView, type PlanUsageView } from '@kestrel/server/plan-usage';
 import type { SetupRuns } from '@kestrel/server/setup-sections';
 import type { ImportRun } from '@kestrel/server/import-runs';
-import type { CheckedFollowup } from '@kestrel/server/pr-workflow';
+import { sessionWorkflows, workflowRef, type CheckedFollowup } from '@kestrel/server/pr-workflow';
 import type { ValueRequestView } from '@kestrel/server/setup-values';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
@@ -142,6 +142,8 @@ export interface AppState {
   workflowPinned: string | null;
   /** The workflow chosen in the column (its finder, or a card's Show in sidebar), while `front` is the session in front. */
   workflowChosen: { id: string; front: string | null } | null;
+  /** Which of a session's pull request workflows the column shows, by session; its newest until one is chosen. */
+  workflowFlows: ReadonlyMap<string, string>;
   sessionsById: ReadonlyMap<string, SessionView>;
   details: ReadonlyMap<string, SessionDetail>;
   /** Every session's pull requests, as the server's PR store pushes them (server/src/pull-requests/store.ts). */
@@ -259,7 +261,26 @@ async function refreshLaunch(): Promise<boolean> {
   }
 }
 
-const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, workflowSidebar: false, workflowPinned: null, workflowChosen: null, sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, computerSettingsRevision: 0, bearings: null, jobs: null, jobComputers: [], jobComputerHere: 'local', followups: null, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
+const workflowSidebarKey = accountStorageKey('kestrel.workflow-sidebar');
+function readWorkflowSidebar(): Pick<AppState, 'workflowSidebar' | 'workflowPinned' | 'workflowChosen' | 'workflowFlows'> {
+  const defaults = { workflowSidebar: false, workflowPinned: null, workflowChosen: null, workflowFlows: new Map<string, string>() };
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(workflowSidebarKey) ?? 'null');
+    if (!saved) return defaults;
+    const chosen = saved.chosen;
+    return {
+      workflowSidebar: saved.open === true,
+      workflowPinned: typeof saved.pinned === 'string' ? saved.pinned : null,
+      workflowChosen: typeof chosen?.id === 'string' && (chosen.front === null || typeof chosen.front === 'string')
+        ? { id: chosen.id, front: chosen.front } : null,
+      workflowFlows: new Map(Array.isArray(saved.flows)
+        ? saved.flows.filter((entry: unknown) => Array.isArray(entry) && entry.length === 2 && entry.every(value => typeof value === 'string'))
+        : []),
+    };
+  } catch { return defaults; }
+}
+
+const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, ...readWorkflowSidebar(), sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, computerSettingsRevision: 0, bearings: null, jobs: null, jobComputers: [], jobComputerHere: 'local', followups: null, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
 
 /** The one store (Zustand). Everything the app knows about the server lives here, once. */
 const appStoreApi = createStore<AppState>()(() => initialState);
@@ -271,8 +292,16 @@ function set(patch: Partial<AppState>) {
 }
 
 /** For the modules that own a slice's writes: the tabs (tabsStore.ts), the simulator (simulatorStore.ts) and agent sign-ins (signIn.ts). */
-export function setApp(patch: Pick<Partial<AppState>, 'tabs' | 'simulator' | 'signIn' | 'connect' | 'desktopAccounts' | 'setupRuns' | 'importRuns' | 'importStarting' | 'setupValueRequests' | 'updateChannel' | 'workflowSidebar' | 'workflowPinned' | 'workflowChosen'>) {
+export function setApp(patch: Pick<Partial<AppState>, 'tabs' | 'simulator' | 'signIn' | 'connect' | 'desktopAccounts' | 'setupRuns' | 'importRuns' | 'importStarting' | 'setupValueRequests' | 'updateChannel' | 'workflowSidebar' | 'workflowPinned' | 'workflowChosen' | 'workflowFlows'>) {
   set(patch);
+  if ('workflowSidebar' in patch || 'workflowPinned' in patch || 'workflowChosen' in patch || 'workflowFlows' in patch) {
+    const { workflowSidebar, workflowPinned, workflowChosen, workflowFlows } = current();
+    try {
+      window.localStorage.setItem(workflowSidebarKey, JSON.stringify({
+        open: workflowSidebar, pinned: workflowPinned, chosen: workflowChosen, flows: [...workflowFlows],
+      }));
+    } catch { /* The selection remains available for this window. */ }
+  }
 }
 
 /** A card put away at the foot of a conversation: it goes at once in this window, before the server answers. */
@@ -503,10 +532,13 @@ function applyWorkspace(next: WorkspaceState) {
   }
   set({ workspace, sessionsById, details, connection: 'live', error: null });
   if (prev) {
-    const previous = new Map(prev.sessions.filter(session => session.prWorkflow).map(session => [session.id, session.prWorkflow]));
+    // Each workflow reports its own completion once, whichever of a session's several it is (by its ref).
+    const previous = new Set(prev.sessions.flatMap(session => sessionWorkflows(session).filter(flow => flow.completion).map(flow => workflowRef(session.id, flow))));
     for (const session of sessions) {
-      const completion = session.prWorkflow?.completion;
-      if (completion?.changed.length && !previous.get(session.id)?.completion) reportCompletion(session.id, completion, completion.askFollowup, completion.checkedFollowups);
+      for (const flow of sessionWorkflows(session)) {
+        const completion = flow.completion;
+        if (completion?.changed.length && !previous.has(workflowRef(session.id, flow))) reportCompletion(session.id, completion, completion.askFollowup, completion.checkedFollowups);
+      }
     }
   }
   announceArchives(prev, workspace);
@@ -954,9 +986,9 @@ function reportCompletion(id: string, result: { changed: string[]; unpinned?: st
 }
 
 export const actions = {
-  async resumePRWorkflow(sessionId: string, index: number, number?: number): Promise<void> {
+  async resumePRWorkflow(sessionId: string, index: number, number?: number, workflowId?: string): Promise<void> {
     await act(() => call(`/api/sessions/${encodeURIComponent(sessionId)}/pr-workflow`, {
-      method: 'POST', body: JSON.stringify({ action: 'resume', index, number }),
+      method: 'POST', body: JSON.stringify({ action: 'resume', index, number, workflowId }),
     }));
   },
   setSessionComplete: async (id: string, complete: boolean, only?: string[]): Promise<void> => {

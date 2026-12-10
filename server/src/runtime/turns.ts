@@ -114,13 +114,13 @@ function carriedChange(asked: Partial<SessionSettings>, session: Pick<Session, '
 /** Queued repair messages are scoped to their activation, including after a restart. */
 async function discardCancelledRepairs(host: TurnHost, sessionId: string, rec: Live): Promise<void> {
   if (!rec.queue.items.some(item => item.autopilotRun || item.reviewRun)) return;
-  const [pilot, flows] = await Promise.all([host.workspace.autopilot(sessionId), host.workspace.prWorkflowRecords()]);
-  const flow = flows[sessionId];
+  const [pilot, lists] = await Promise.all([host.workspace.autopilot(sessionId), host.workspace.prWorkflowLists()]);
+  const cancelled = (lists[sessionId] ?? []).filter(flow => flow.cancelled);
   const items = rec.queue.items.filter(item => {
     if (item.autopilotRun) return isWanted(pilot) && pilot.runId === item.autopilotRun &&
-      !(flow?.cancelled && ((flow.id && flow.id === pilot.workflowId) || (flow.autopilotRun && (flow.autopilotRun === item.autopilotRun || flow.autopilotRun === pilot.repairOf))));
+      !cancelled.some(flow => (flow.id && flow.id === pilot.workflowId) || (flow.autopilotRun && (flow.autopilotRun === item.autopilotRun || flow.autopilotRun === pilot.repairOf)));
     if (item.reviewRun) return rec.review?.reviewerId === item.reviewRun && rec.review.status === 'answering' &&
-      !(flow?.cancelled && flow.reviewerId === item.reviewRun);
+      !cancelled.some(flow => flow.reviewerId === item.reviewRun);
     return true;
   });
   if (items.length !== rec.queue.items.length) host.setQueue(sessionId, rec, { ...rec.queue, items });
@@ -155,9 +155,8 @@ export async function reply(host: TurnHost, sessionId: string, text: string, ask
     return 'sent';
   }
   if (opts.autopilotRun) {
-    const [pilot, flows] = await Promise.all([host.workspace.autopilot(sessionId), host.workspace.prWorkflowRecords()]);
-    const flow = flows[sessionId];
-    if (flow?.cancelled && ((flow.id && flow.id === pilot?.workflowId) || (flow.autopilotRun && (flow.autopilotRun === opts.autopilotRun || flow.autopilotRun === pilot?.repairOf)))) return 'sent';
+    const [pilot, lists] = await Promise.all([host.workspace.autopilot(sessionId), host.workspace.prWorkflowLists()]);
+    if ((lists[sessionId] ?? []).some(flow => flow.cancelled && ((flow.id && flow.id === pilot?.workflowId) || (flow.autopilotRun && (flow.autopilotRun === opts.autopilotRun || flow.autopilotRun === pilot?.repairOf))))) return 'sent';
     if (!isWanted(pilot) || pilot.runId !== opts.autopilotRun) return 'sent';
   }
   if (opts.reviewRun && (rec.review?.reviewerId !== opts.reviewRun || rec.review.status !== 'answering')) {
@@ -501,7 +500,9 @@ export async function answerCard(host: TurnHost, sessionId: string, requestId: s
     own(choice);
   } else rec.handle!.answer(requestId, forwarded); // not one of Kestrel's own, so there is a handle (checked above)
   rec.pendingInput.delete(requestId);
-  host.apply(sessionId, rec, { type: 'resolved', requestId, label });
+  // A question card keeps what was answered to each question, so its receipt pairs them after a reload.
+  const answers = card?.questions?.length && answer.answers ? { answers: { ...answer.answers } } : {};
+  host.apply(sessionId, rec, { type: 'resolved', requestId, label, ...answers });
   if (rec.pendingInput.size > 0) return;
   await host.workspace.setState(sessionId, 'running', 'Working…', ACTIVITY);
   if (rec.handle?.busy()) watchTurn(host, sessionId, rec);

@@ -255,7 +255,7 @@ export async function runMenuAction(action: MenuAction, newTab = false): Promise
       await actions.markSessionsSeen(action.sessionIds, true, true);
       return;
     case 'resume-pr-workflow':
-      await actions.resumePRWorkflow(action.sessionId, action.index, action.number);
+      await actions.resumePRWorkflow(action.sessionId, action.index, action.number, action.workflowId);
       return;
     case 'show-pr-workflow':
       setWorkflowSidebar(true);

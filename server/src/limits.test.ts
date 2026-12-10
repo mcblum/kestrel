@@ -31,8 +31,9 @@ describe('the delegation limits setting', () => {
   });
   it('keeps what the user sets, across a new instance on the same store', async () => {
     const { store } = counted();
-    await new DelegationLimitsPrefs({ settings: store }).set({ maxChildrenPerDelegate: 8, maxDepth: 3, maxLiveSessionsPerTree: 20 });
-    expect(await new DelegationLimitsPrefs({ settings: store }).current()).toEqual({ maxChildrenPerDelegate: 8, maxDepth: 3, maxLiveSessionsPerTree: 20, maxDesignPasses: 2 });
+    const limits = { ...DEFAULT_LIMITS, maxChildrenPerDelegate: 8, maxDepth: 3, maxLiveSessionsPerTree: 20, maxMessagesPerSessionPair: 25 };
+    await new DelegationLimitsPrefs({ settings: store }).set(limits);
+    expect(await new DelegationLimitsPrefs({ settings: store }).current()).toEqual(limits);
   });
   it('refuses a value outside its range with the reason, and keeps what it had', async () => {
     const prefs = new DelegationLimitsPrefs();
@@ -42,7 +43,7 @@ describe('the delegation limits setting', () => {
   it('goes back to the defaults on reset, keeping nothing', async () => {
     const { store } = counted();
     const prefs = new DelegationLimitsPrefs({ settings: store });
-    await prefs.set({ maxChildrenPerDelegate: 1, maxDepth: 1, maxLiveSessionsPerTree: 1 });
+    await prefs.set({ ...DEFAULT_LIMITS, maxChildrenPerDelegate: 1, maxDepth: 1, maxLiveSessionsPerTree: 1, maxMessagesPerSessionPair: 1 });
     expect((await prefs.reset()).limits).toEqual(DEFAULT_LIMITS);
     expect(await store.getSetting(DELEGATION_LIMITS_KEY)).toBe('{}');
   });

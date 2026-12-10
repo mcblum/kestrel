@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { accountStorageKey } from './account-storage.ts';
 
 const listeners = new Set<() => void>();
-const fallback = new Map<string, boolean>();
+const fallback = new Map<string, string>();
 function subscribe(listener: () => void) {
   listeners.add(listener);
   window.addEventListener('storage', listener);
@@ -12,25 +12,40 @@ function subscribe(listener: () => void) {
   };
 }
 
-export function saveCardMinimized(id: string, minimized: boolean) {
+export function saveCardSetting(id: string, value: string) {
   const key = accountStorageKey(id);
   try {
-    localStorage.setItem(key, minimized ? '1' : '0');
+    localStorage.setItem(key, value);
     fallback.delete(key);
   } catch {
-    fallback.set(key, minimized);
+    fallback.set(key, value);
   }
   for (const listener of listeners) listener();
 }
 
-export function useCardMinimized(id: string, initial = false) {
+export function useCardSetting(id: string, initial: string) {
   const key = accountStorageKey(id);
-  const minimized = useSyncExternalStore(subscribe, () => {
-    if (fallback.has(key)) return fallback.get(key)!;
+  const read = () => {
+    const value = fallback.get(key);
+    if (value !== undefined) return value;
     try {
-      const value = localStorage.getItem(key);
-      return value === null ? initial : value === '1';
+      return localStorage.getItem(key) ?? initial;
     } catch { return initial; }
-  });
-  return [minimized, (small: boolean) => saveCardMinimized(id, small)] as const;
+  };
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+export function saveCardMinimized(id: string, minimized: boolean) {
+  saveCardSetting(id, minimized ? '1' : '0');
+}
+
+export function useCardMinimized(id: string, initial = false) {
+  return [useCardSetting(id, initial ? '1' : '0') === '1', (small: boolean) => saveCardMinimized(id, small)] as const;
+}
+
+/** Keep a summary dismissed while it only contains items the user has already put away. */
+export function useCardDismissal(id: string, items: readonly string[]) {
+  const key = id + '.dismissed';
+  const dismissed = new Set(useCardSetting(key, '').split('\n'));
+  return [items.every(item => dismissed.has(item)), () => saveCardSetting(key, items.join('\n'))] as const;
 }

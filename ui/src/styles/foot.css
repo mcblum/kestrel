@@ -7,20 +7,24 @@
 .kestrel .composer-dock .composer-wrap { padding-bottom: 0; }
 .kestrel .composer-dock .composer-under { box-sizing: border-box; min-height: var(--foot); padding: 4px 4px 10px; align-content: flex-end; }
 
-.kestrel .child-attention-dock {
-  margin: 0 var(--column-inset, 0px) 8px;
-  padding: 9px 12px;
-  border: 1px solid color-mix(in srgb, var(--s-amber) 25%, var(--s-line));
-  border-radius: 8px;
-  background: var(--s-warm);
-  font-size: 12px;
+/* The Needs you card (ComposerFoot.tsx), a compact InteractionCard: the waiting session's link in the header,
+   then what it asks at reading size. With several waiting, one row each. */
+.kestrel .needs-you-link {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0;
+  padding: 0; border: 0; background: transparent; color: var(--s-muted);
+  font: 500 12px/18px system-ui; text-align: start; cursor: pointer;
 }
-.kestrel .child-attention-dock > strong { color: var(--s-amber); }
-.kestrel .child-attention-dock ul { list-style: none; margin: 4px 0 0; padding: 0; max-height: 128px; overflow-y: auto; }
-.kestrel .child-attention-dock li { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; overflow-wrap: anywhere; }
-.kestrel .child-attention-dock li + li { margin-top: 5px; }
-.kestrel .child-attention-dock li > span { color: var(--s-muted); }
-.kestrel .child-attention-dock svg { width: 12px; height: 12px; vertical-align: text-bottom; }
+.kestrel .needs-you-link:is(:hover, :focus-visible) { color: var(--s-ink); text-decoration: underline; }
+.kestrel .needs-you-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kestrel .needs-you-link svg { flex: none; width: 14px; height: 14px; }
+.kestrel .needs-you-count { font-size: 12px; line-height: 18px; color: var(--s-muted); }
+.kestrel .needs-you-ask { margin: 2px 0 0; color: var(--s-ink); font-size: 14px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kestrel .needs-you-missing { color: var(--s-muted); }
+.kestrel .needs-you-list { list-style: none; margin: 0; padding: 0; max-height: 156px; overflow: auto; }
+.kestrel .needs-you-list li { display: flex; flex-direction: column; min-width: 0; padding-block: 6px; }
+.kestrel .needs-you-list li + li { border-top: 1px solid var(--s-line); }
+.kestrel .needs-you-list .needs-you-link { color: var(--s-ink); font-weight: 600; }
+.kestrel .needs-you-list .needs-you-ask { margin: 0; font-size: 13px; color: var(--s-muted); }
 
 /* Settings is centred in the band; its rule overlaps the message box's bottom outline (1px). */
 .kestrel .studio-sidebar { padding-bottom: 0; }

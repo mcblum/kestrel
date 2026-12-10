@@ -60,7 +60,7 @@ export async function seedPRWorkflow(ws: Workspace, paths: Readonly<Record<strin
     ask: 'Document the new pricing cache header in the API reference.',
     answer: 'The header is documented under Responses, with an example. I opened a draft merge request so you can see it.',
     file: ['reference/responses.md', [[' ', '## Response headers'], ['+', '### `X-Price-Cache`'], ['+', '`hit` when the price list came from the request cache, `miss` otherwise.']], 4],
-    workflow: { choices: DEFAULT_PR_WORKFLOW, existing: 'draft', number: 412, host: 'gitlab', base: 'main', canReview: true, awaitingStart: true, index: 1, status: 'working', line: 'Adversarial review' },
+    workflow: { title: 'Document the X-Price-Cache header', choices: DEFAULT_PR_WORKFLOW, existing: 'draft', number: 412, host: 'gitlab', base: 'main', canReview: true, awaitingStart: true, index: 1, status: 'working', line: 'Adversarial review' },
   });
 
   // Under way: review done, marked ready, Autopilot watching CI.
@@ -69,7 +69,7 @@ export async function seedPRWorkflow(ws: Workspace, paths: Readonly<Record<strin
     ask: 'Cache the pricing lookup so it runs once per cart, not once per line.',
     answer: 'The lookup is cached per request and keyed by price list. Tests pass locally.',
     file: ['src/pricing/lookup.ts', [[' ', 'export async function priceFor(sku: string, list: string) {'], ['-', '  return db.prices.find({ sku, list });'], ['+', '  return requestCache.remember(`${list}:${sku}`, () => db.prices.find({ sku, list }));'], [' ', '}']], 11],
-    workflow: { choices: EVERYTHING, number: 408, host: 'gitlab', base: 'main', index: 3, status: 'working', line: 'Watch CI with Autopilot' },
+    workflow: { title: 'Cache the pricing lookup per cart', choices: EVERYTHING, number: 408, host: 'gitlab', base: 'main', index: 3, status: 'working', line: 'Watch CI with Autopilot' },
   });
 
   // Needs you: Autopilot stopped after the same check failed twice.
@@ -78,8 +78,14 @@ export async function seedPRWorkflow(ws: Workspace, paths: Readonly<Record<strin
     ask: 'The checkout end-to-end test fails about one run in five. Make it reliable.',
     answer: 'The test raced the totals request. It now waits for the total to settle before asserting.',
     file: ['e2e/checkout.spec.ts', [[' ', "await page.fill('#qty', '3');"], ['-', "expect(await total()).toBe('$29.97');"], ['+', "await expect(page.locator('#total')).toHaveText('$29.97');"]], 22],
-    workflow: { choices: { ...EVERYTHING, order: 'review' }, number: 405, host: 'gitlab', base: 'main', index: 2, status: 'needs your input', line: 'The same check failed twice: e2e / checkout. Look at the job, then send a message to carry on.' },
+    workflow: { title: 'Wait for checkout totals to settle', choices: { ...EVERYTHING, order: 'review' }, number: 405, host: 'gitlab', base: 'main', index: 2, status: 'needs your input', line: 'The same check failed twice: e2e / checkout. Look at the job, then send a message to carry on.' },
   });
+
+  // Several requests of one session, each with its own workflow (design/workflow-dock/): the pricing session also
+  // opened the cache's invalidation and its metrics as requests of their own; the flaky test's session a second fix.
+  await ws.setPRWorkflow('working', { title: 'Invalidate cached prices on list edits', choices: { ...EVERYTHING, order: 'review' }, number: 409, host: 'gitlab', base: 'main', index: 0, status: 'working', line: 'Adversarial review' }, null);
+  await ws.setPRWorkflow('working', { title: 'Report pricing cache hit rate', choices: { ...EVERYTHING, order: 'skip' }, number: 411, host: 'gitlab', base: 'main', index: 1, status: 'working', line: 'Watch CI with Autopilot' }, null);
+  await ws.setPRWorkflow('needs-you', { title: 'Retry the totals request once', choices: { ...EVERYTHING, order: 'skip' }, number: 406, host: 'gitlab', base: 'main', index: 1, status: 'working', line: 'Watch CI with Autopilot' }, null);
 
   // Merged, watching the pipeline on main.
   await session(ws, {
@@ -118,7 +124,7 @@ export async function seedPRWorkflow(ws: Workspace, paths: Readonly<Record<strin
     ask: 'Add the tax number column to the invoice CSV export.',
     answer: 'The export has a Tax number column after Customer. Opening a draft.',
     file: ['src/invoices/export.ts', [[' ', "const columns = ['Number', 'Customer',"], ['+', "  'Tax number',"]], 18],
-    workflow: { choices: EVERYTHING, number: 415, host: 'gitlab', base: 'main', index: 0, status: 'working', line: 'Open a draft PR' },
+    workflow: { title: 'Add the tax number to invoice exports', choices: EVERYTHING, number: 415, host: 'gitlab', base: 'main', index: 0, status: 'working', line: 'Open a draft PR' },
   });
 
   const tabs: Tab[] = ['asking', 'working', 'needs-you', 'pipeline', 'ready'].map((id) => ({ id: `t-${id}`, kind: 'session', sessionId: id }));

@@ -1,6 +1,7 @@
 import { accountStorageKey } from '../account-storage.ts';
 import { useReviewLightbox } from '../reviewLightbox.ts';
 import { FindingFooter, FindingPager } from './FindingPager.tsx';
+import type { MinimizedStatus } from './InteractionCard.tsx';
 import { memo, useState } from 'react';
 import { ChevronDown, ChevronRight, ExternalLink, MessageSquare } from 'lucide-react';
 import { ANSWER_MAX, priorityMark } from '@kestrel/server/findings';
@@ -80,7 +81,7 @@ function reviewerCaption(reviewer: string): string {
   return `${agent} ${name}`;
 }
 
-export function FinalRound({ round, sessionId, cardId, readOnly = false, expanded = false, onSubmitted, putAway, exit, problem, minimized, onMinimize, minimizedContent }: Props & { minimized?: boolean; onMinimize?: (small: boolean) => void; minimizedContent?: React.ReactNode; exit?: () => void; putAway?: () => void; problem?: string; readOnly?: boolean; expanded?: boolean; onSubmitted?: () => void }) {
+export function FinalRound({ round, sessionId, cardId, readOnly = false, expanded = false, onSubmitted, putAway, exit, problem, minimized, onMinimize, minimizedStatus }: Props & { minimized?: boolean; onMinimize?: (small: boolean) => void; minimizedStatus?: MinimizedStatus; exit?: () => void; putAway?: () => void; problem?: string; readOnly?: boolean; expanded?: boolean; onSubmitted?: () => void }) {
   const { shown, numberOf } = roundNumbered(round.findings);
   const key = accountStorageKey('kestrel.review-draft.' + JSON.stringify([sessionId, cardId, round.reviewerId, round.round, round.at ?? '']));
   const [storageAvailable, setStorageAvailable] = useState(true);
@@ -202,7 +203,7 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
         </div>,
         exitLabel: exit ? 'Exit findings' : undefined, onExit: exit, busy,
         minimizeLabel: 'Minimize findings', restoreLabel: 'Restore findings',
-        acknowledge: readOnly, minimized, minimizedContent, onMinimize: onMinimize ?? (putAway && (() => putAway())),
+        acknowledge: readOnly, minimized, minimizedStatus, onMinimize: onMinimize ?? (putAway && (() => putAway())),
         expanded, resize: review.onExpand && { label: 'Expand findings', onClick: review.onExpand },
       }}>
         {!readOnly && current && <div className="finding-round-caption interaction-context">{reviewerCaption(round.reviewer)} and Round {round.round} of {round.rounds}</div>}

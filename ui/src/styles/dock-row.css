@@ -1,0 +1,28 @@
+/* One line of the compact composer dock (design/compact-dock/): a 12px inset, a 16px marker column, 8px
+   before the title, then whatever sits at the trailing edge. Every compact surface above the message box
+   (a minimized card's row, the background work's heading and tasks, held messages) is laid out by this rule,
+   so their markers and titles line up. A row with no marker keeps the column empty. */
+.kestrel .dock-surface { background: var(--s-bg); border: 1px solid var(--s-line); border-radius: 9px; font-size: 12px; }
+.kestrel .dock-row {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; column-gap: 8px;
+  box-sizing: border-box; min-height: 36px; padding: 6px 12px;
+}
+.kestrel .dock-row-marker { grid-column: 1; display: grid; place-items: center; min-width: 0; color: var(--s-muted); }
+.kestrel .dock-row-marker > svg { width: 15px; height: 15px; }
+.kestrel .dock-row-main { grid-column: 2; min-width: 0; }
+.kestrel .dock-row-end { grid-column: 3; display: flex; align-items: center; gap: 12px; min-width: 0; }
+.kestrel .dock-row-title { font-size: 12px; font-weight: 600; line-height: 16px; color: var(--s-ink); }
+.kestrel .dock-row-meta { font-size: 12px; line-height: 16px; color: var(--s-muted); }
+.kestrel .dock-row-clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A title with its preview on the same line: the title keeps its width, the preview gives way. */
+.kestrel .dock-row-summary { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+.kestrel .dock-row-summary > .dock-row-title { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A heading row over more rows. */
+.kestrel .dock-row-head, .kestrel button.dock-row.dock-row-head { border-bottom: 1px solid var(--s-line); }
+/* A whole row that is one disclosure button. */
+.kestrel button.dock-row {
+  width: 100%; margin: 0; border: 0; border-radius: 8px; background: transparent; color: inherit;
+  font: inherit; text-align: start; cursor: pointer;
+}
+.kestrel button.dock-row:hover { background: var(--s-soft); }
+.kestrel button.dock-row > .dock-row-end > svg { width: 15px; height: 15px; }

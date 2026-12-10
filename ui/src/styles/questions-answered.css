@@ -1,0 +1,39 @@
+/* Questions & answers (QuestionsAnswered.tsx; design/transcript-cards/answered): a header that folds the whole
+   receipt, then each question as an outlined prompt with its reply as plain text, divided from the next. */
+.kestrel .qa-receipt .qa-head {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 11px 18px;
+  border: 0; background: transparent; color: var(--s-ink); cursor: pointer; text-align: start;
+  font: inherit; font-size: 13px; line-height: 18px; font-weight: 600;
+}
+.kestrel .qa-receipt .qa-head:hover { background: var(--s-side); }
+.kestrel .qa-receipt .qa-head:focus-visible,
+.kestrel .qa-receipt .qa-read:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.kestrel .qa-receipt svg { flex: none; width: 15px; height: 15px; color: var(--s-muted); }
+.kestrel .qa-receipt .qa-count { padding-inline-start: 10px; border-inline-start: 1px solid var(--s-line); color: var(--s-muted); font-size: 12px; font-weight: 400; }
+.kestrel .qa-receipt .qa-chevron { margin-inline-start: auto; transform: rotate(-90deg); }
+.kestrel .qa-receipt .qa-head[aria-expanded="true"] .qa-chevron { transform: none; }
+
+.kestrel .qa-pairs { margin: 0; border-top: 1px solid var(--s-line); }
+.kestrel .qa-pair { padding: 16px 18px 17px; }
+.kestrel .qa-pair + .qa-pair { border-top: 1px solid var(--s-line); }
+.kestrel .qa-prompt {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 9px; padding: 10px 12px;
+  background: var(--s-bg); border: 1px solid var(--s-line); border-radius: 6px;
+  color: var(--s-ink); font-size: 14px; line-height: 1.5; font-weight: 400;
+}
+.kestrel .qa-prompt > svg { margin-top: 3px; }
+.kestrel .qa-question { min-width: 0; overflow-wrap: anywhere; }
+.kestrel .qa-question .prose { font: inherit; }
+.kestrel .qa-question .prose > :first-child { margin-top: 0; }
+.kestrel .qa-question .prose > :last-child { margin-bottom: 0; }
+.kestrel .qa-question .qa-more { margin-top: 9px; }
+.kestrel .qa-read {
+  display: block; margin-top: 6px; padding: 0; border: 0; background: transparent; cursor: pointer;
+  font: inherit; font-size: 12px; color: var(--s-muted); text-decoration: underline; text-underline-offset: 3px;
+}
+.kestrel .qa-reply { margin: 10px 0 0; font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
+.kestrel .qa-reply.qa-missing { color: var(--s-muted); font-size: 13px; }
+
+@media (max-width: 560px) {
+  .kestrel .qa-receipt .qa-head, .kestrel .qa-pair { padding-inline: 14px; }
+}

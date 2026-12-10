@@ -7,9 +7,9 @@
   position: absolute;
   inset: -1px;
   pointer-events: none;
-  border: 1px solid var(--s-accent);
+  border: 1px solid var(--working-trace-color, var(--s-accent));
   border-radius: inherit;
-  opacity: .42;
+  opacity: var(--working-trace-opacity, .42);
 }
 @media (prefers-reduced-motion: no-preference) {
   @supports (mask-composite: exclude) and (offset-path: inset(1px round 12px)) {
@@ -27,8 +27,8 @@
       inset: 0 auto auto 0;
       width: var(--glow-size, 36px);
       height: var(--glow-size, 36px);
-      background: radial-gradient(closest-side, var(--s-accent),
-        color-mix(in srgb, var(--s-accent) var(--glow-fade, 32%), transparent) 60%, transparent);
+      background: radial-gradient(closest-side, var(--working-trace-color, var(--s-accent)),
+        color-mix(in srgb, var(--working-trace-color, var(--s-accent)) var(--glow-fade, 32%), transparent) 60%, transparent);
       /* Travel along the center of the masked stroke. */
       offset-path: inset(calc(var(--working-stroke) / 2) round calc(var(--card-radius) - var(--working-stroke) / 2));
       offset-anchor: center;

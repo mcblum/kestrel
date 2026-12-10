@@ -9,7 +9,7 @@ import { activeTab, useTabs } from '../tabsStore.ts';
 import { escapeBelongsElsewhere } from './PaneArea.tsx';
 
 /** Presses on these are not "outside": the toggle toggles it, and menus and cards opened from it belong to it. */
-const PART_OF_IT = '.sidebar-toggle, .context-menu-host, .context-menu, .project-card, .picker-pop';
+const PART_OF_IT = '.sidebar-toggle, .context-menu-host, .context-menu, .hover-card, .picker-pop';
 const FOCUSABLE = 'button:not([disabled]), [href], input, [tabindex]:not([tabindex="-1"])';
 
 /** What the tab in front shows; when it changes while the sidebar floats, the user went somewhere. */

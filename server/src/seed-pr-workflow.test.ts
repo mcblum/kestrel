@@ -9,7 +9,7 @@ import { expect, it, vi } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { PR_WORKFLOW_FOLLOWUPS, seedPRWorkflow, seedPRWorkflowFollowups } from './seed-pr-workflow.ts';
 import { FollowupsService } from './followups/service.ts';
-import { childWorkflows, workflowStepStates } from './shared/pr-workflow.ts';
+import { childWorkflows, workflowStepStates, workflowViewRevision } from './shared/pr-workflow.ts';
 import { sanitize } from './shared/tabs.ts';
 import { Workspace } from './workspace.ts';
 
@@ -19,7 +19,9 @@ it('has one workflow asking, three under way at different steps, and one session
   const ws = new Workspace(memoryPersistence());
   await seedPRWorkflow(ws);
   const state = await ws.state();
-  const of = (id: string) => state.sessions.find((s) => s.id === id)!.prWorkflow;
+  // The workflow each scene was made with: its session's first (two sessions run more than one, one per request).
+  const of = (id: string) => state.sessions.find((s) => s.id === id)!.prWorkflows?.[0];
+  expect(state.sessions.find((s) => s.id === 'working')!.prWorkflows!.map(flow => flow.number)).toEqual([408, 409, 411]);
   expect(of('asking')?.awaitingStart).toBe(true);
   const current = (id: string) => workflowStepStates(of(id)!).find((step) => step.state !== 'done')!;
   expect(current('working')).toMatchObject({ id: 'ci', state: 'working' });
@@ -71,7 +73,9 @@ it('remembers a skipped offer after reopening and can still start an offered wor
     await expect(runtime.startLinkedPRWorkflow('asking', offered.number, offered.choices, false)).rejects.toThrow('no longer available');
     await expect(runtime.restoreLinkedPROffer('asking', -1, offered.id)).rejects.toThrow('no longer available');
     await runtime.restoreLinkedPROffer('asking', offered.number, offered.id);
-    expect((await ws.prWorkflowRecords()).asking).toEqual(offered);
+    const restored = (await ws.prWorkflowRecords()).asking!;
+    expect(restored).toEqual({ ...offered, viewRevision: restored.viewRevision });
+    expect(workflowViewRevision(restored)).toBeGreaterThan(workflowViewRevision(offered));
     await runtime.startLinkedPRWorkflow('asking', offered.number, offered.choices, false);
   } finally {
     await runtime.shutdown();
@@ -134,13 +138,16 @@ it('offers or automatically starts the agent-prepared request according to the s
     await expect(offer('author')).resolves.toMatchObject({ text: expect.stringContaining('Workflow started') });
     expect((await ws.prWorkflowRecords()).author).toMatchObject({ awaitingStart: false, line: 'Open PR', index: 0 });
     await expect(offer('author')).rejects.toThrow('already running');
-    await ws.setPRWorkflow('author', { ...pending, index: 10, awaitingStart: false });
+    // A session runs a workflow per request: the one running for this branch is the one to finish.
+    const running = (await ws.prWorkflowRecords()).author!;
+    await ws.setPRWorkflow('author', { ...running, index: 10, awaitingStart: false });
     await runtime.whoDoesWhat.set({ presets: [critic], roles: { review: 'critic', design: null, build: null }, instruction: '' });
     vi.spyOn(runtime.delegation, 'reviewerFor').mockResolvedValue({ reviewer: critic, reason: '' });
     await runtime.completionPrefs.change({ prWorkflow: review });
     await expect(offer('author')).resolves.toMatchObject({ text: expect.stringContaining('Workflow started') });
-    expect((await ws.prWorkflowRecords()).author).toMatchObject({ choices: review, awaitingStart: false, line: 'Adversarial review' });
-    await ws.setPRWorkflow('author', { ...pending, terminal: true });
+    const reviewing = (await ws.prWorkflowRecords()).author!;
+    expect(reviewing).toMatchObject({ choices: review, awaitingStart: false, line: 'Adversarial review' });
+    await ws.setPRWorkflow('author', { ...reviewing, terminal: true });
     vi.spyOn(runtime, 'reviewUnderWay').mockReturnValue(true);
     await offer('author');
     expect((await ws.prWorkflowRecords()).author).toMatchObject({ canReview: false, awaitingStart: true, choices: { order: 'skip' } });

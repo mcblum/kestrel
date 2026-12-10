@@ -12,7 +12,7 @@
 // - Marks of a project kept off Kestrel Connect are never sent; nor are marks of sessions that are nowhere now.
 import type { SessionView } from '../../model.ts';
 import type { SeenStore } from '../../seen.ts';
-import { asSeenRecord, SEEN_LIST, seenLabel, seenRecordOf, type SeenMarks } from '../../shared/account-seen.ts';
+import { asSeenRecord, SEEN_LIST, seenLabel, seenOwner, seenRecordOf, type SeenMarks } from '../../shared/account-seen.ts';
 import type { Machine } from '../../shared/machines.ts';
 import { projectOfSession } from '../../shared/project-groups.ts';
 import type { Workspace } from '../../workspace.ts';
@@ -163,7 +163,7 @@ export class SeenSync {
     const { shared, known } = seenScope(await this.deps.source.sessions(), await this.deps.keptOff());
     // Before the heads are read, a session of another computer is not known yet: nothing is dropped.
     const own = this.deps.headsRead() ? await this.deps.source.store.prune(known) : await this.deps.source.store.ownMarks();
-    const marks = Object.fromEntries(Object.entries(own).filter(([id]) => shared.has(id)));
+    const marks = Object.fromEntries(Object.entries(own).filter(([id]) => shared.has(seenOwner(id))));
     const json = JSON.stringify(marks);
     if (this.sent?.scope === scope && this.sent.json === json) return;
     const id = tag(seenLabel(desk.id));

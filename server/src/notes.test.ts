@@ -6,6 +6,7 @@ import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_LIMITS } from './limits.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
 import { NOTE_MAX } from './shared/notes.ts';
@@ -162,15 +163,18 @@ describe('what a note may be', () => {
     expect((await w.note(w.childA.id, 'nope', 'x')).text).toMatch(/No such session: nope/);
   });
 
-  it('counts against the per-pair limit together with ask_session, until the user writes to the sender', async () => {
+  it('shares the configured limit with ask_session, per recipient, until the user writes to the sender', async () => {
     const w = await world();
-    for (let i = 0; i < 3; i++) expect((await w.note(w.childA.id, w.childB.id, `n${i}`)).isError).toBeFalsy();
-    expect((await w.note(w.childA.id, w.childB.id, 'n3')).text).toMatch(/You have sent "Child B" 3 messages since the user last wrote to you, which is the limit/);
-    const ask = await w.runtime.delegation.hostFor(w.childA.id).askSession({ session: w.childB.id, message: 'do this' });
-    expect(ask.text).toMatch(/which is the limit/);
+    await w.workspace.limits.set({ ...DEFAULT_LIMITS, maxMessagesPerSessionPair: 2 });
+    const ask = () => w.runtime.delegation.hostFor(w.childA.id).askSession({ session: w.childB.id, message: 'do this' });
+    expect((await ask()).isError).toBeFalsy();
+    expect((await w.note(w.childA.id, w.childB.id, 'one note')).isError).toBeFalsy();
+    expect((await w.note(w.childA.id, w.childB.id, 'one more note')).text).toContain('You have sent "Child B" 2 messages since the user last wrote to you. The limit is 2.');
+    expect((await ask()).isError).toBe(true);
+    expect((await w.note(w.childA.id, w.lead.id, 'another recipient')).isError).toBeFalsy();
     await w.runtime.reply(w.childA.id, 'go on');
     await w.settle();
-    expect((await w.note(w.childA.id, w.childB.id, 'n4')).isError).toBeFalsy();
+    expect((await w.note(w.childA.id, w.childB.id, 'after the reset')).isError).toBeFalsy();
   });
 });
 

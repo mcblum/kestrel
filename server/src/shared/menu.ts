@@ -110,7 +110,7 @@ export type MenuAction =
   | { type: 'detach-fold'; sessionId: string; linkId: string }
   | { type: 'remove-from-workstream'; workstreamId: string; sessionId: string }
   /** Autopilot for the session's pull request: on or off, Merge when green, or Watch the target branch's pipeline (docs/designs/pr-autopilot.md). */
-  | { type: 'resume-pr-workflow'; sessionId: string; index: number; number?: number }
+  | { type: 'resume-pr-workflow'; sessionId: string; index: number; number?: number; workflowId?: string }
   | { type: 'show-pr-workflow' }
   | { type: 'set-review-autopilot'; sessionId: string; on: boolean; autoApprove?: boolean }
   | { type: 'set-autopilot'; sessionId: string; on: boolean; merge?: boolean; watch?: boolean }

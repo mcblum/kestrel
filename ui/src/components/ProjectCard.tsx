@@ -19,20 +19,21 @@ import { PathDetail } from './PathDetail.tsx';
 
 const run = (action: MenuAction, newTab = false) => (hoverCard.close(), void runMenuAction(action, newTab));
 
-export function ProjectCardBody({ project, pinned }: { project: Project; pinned: boolean }) {
+export function ProjectCardPin({ project, pinned }: { project: Project; pinned: boolean }) {
+  if (project.away) return null;
+  const label = pinned ? `Unpin ${project.name}` : `Pin ${project.name}`;
+  return <button type="button" className={`icon-button card-pin${pinned ? ' pinned' : ''}`} aria-pressed={pinned} aria-label={label} title={label}
+    onClick={() => void runMenuAction({ type: 'pin', kind: 'project', id: project.id, pinned: !pinned })}>
+    <Pin aria-hidden />
+  </button>;
+}
+
+export function ProjectCardBody({ project }: { project: Project }) {
   const sessions = useApp((s) => s.workspace?.sessions);
   const lines = useMemo(() => projectCardLines(project, sessions ?? []), [project, sessions]);
   const where = window.kestrelShell ? showInManager() : 'Copy path';
-  const pinLabel = pinned ? `Unpin ${project.name}` : `Pin ${project.name}`;
   return (
     <>
-      <div className="card-line card-head">
-        <Folder aria-hidden />
-        <strong>{project.name}</strong>
-        {!project.away && <button type="button" className={`icon-button card-pin${pinned ? ' pinned' : ''}`} aria-pressed={pinned} aria-label={pinLabel} title={pinLabel} onClick={() => void runMenuAction({ type: 'pin', kind: 'project', id: project.id, pinned: !pinned })}>
-          <Pin aria-hidden />
-        </button>}
-      </div>
       <div className="card-line">
         <MessageSquare aria-hidden />
         <span>{lines.sessions}</span>

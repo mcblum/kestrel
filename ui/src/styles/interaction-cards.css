@@ -12,10 +12,19 @@
   font: 600 14px/20px -apple-system, BlinkMacSystemFont, sans-serif;
 }
 .kestrel .interaction-card:not(.interaction-card-minimized) {
+  --card-radius: 12px;
   margin-block: 8px 16px;
   border: 1px solid var(--s-line);
-  border-radius: 12px;
+  border-radius: var(--card-radius);
   background: var(--s-paper);
+}
+.kestrel .interaction-card:has(> .attention-trace) {
+  position: relative;
+  border-color: color-mix(in srgb, var(--s-amber) 35%, var(--s-line));
+}
+.kestrel .interaction-card > .attention-trace {
+  --working-trace-color: var(--s-amber);
+  --working-trace-opacity: .9;
 }
 .kestrel .interaction-card-header { padding: 8px 18px 0; }
 .kestrel .interaction-card-controls { display: flex; align-items: center; gap: 10px; }
@@ -32,6 +41,20 @@
 .kestrel .interaction-card-title .decision-question { margin: 0; font: inherit; letter-spacing: inherit; }
 .kestrel .interaction-card-title p { margin: 0; }
 .kestrel .interaction-card-body { padding: 0 18px 16px; }
+/* The compact header (`compact`): stoplights, title and header action share one line; the title and
+   body read at 14px. For a card docked over the composer or floating beside a sidebar row. */
+.kestrel .interaction-card-compact .interaction-card-header {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, auto); align-items: center; gap: 8px; padding: 6px 12px 0;
+}
+.kestrel .interaction-card-compact .interaction-card-controls { display: contents; }
+.kestrel .interaction-card-compact .card-stoplights { grid-column: 1; grid-row: 1; }
+.kestrel .interaction-card-compact .interaction-card-title {
+  grid-column: 2; grid-row: 1; min-width: 0; margin: 0; font-size: 14px; line-height: 20px; letter-spacing: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.kestrel .interaction-card-compact .interaction-card-label { grid-column: 3; grid-row: 1; }
+.kestrel .interaction-card-compact .interaction-card-header-action { grid-column: 3; grid-row: 1; min-width: 0; margin: 0; }
+.kestrel .interaction-card-compact .interaction-card-body { padding: 2px 12px 12px; }
 .kestrel .interaction-card-footer { padding: 10px 18px; border-top: 1px solid var(--s-line); }
 .kestrel .interaction-card-body > :is(.decision-box, .suggestion-card, .delegation-request, .design-review, .connect-join-request, .pr-wf, .fu-card, .setup-group, .setup-value-request) {
   margin: 0;
@@ -73,6 +96,10 @@
 .kestrel .interaction-card-label-icon svg { width: 14px; height: 14px; }
 
 .kestrel .interaction-card-reply { justify-content: flex-end; }
+/* A typed answer before the card's commands (footerLead): one wrapping row, the field first and the commands last. */
+.kestrel .interaction-card-footer:has(> .interaction-card-reply) { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.kestrel .interaction-card-footer > .interaction-card-reply { flex: 1 1 280px; min-width: 0; }
+.kestrel .interaction-card-footer:has(> .interaction-card-reply) > .interaction-card-actions { margin: 0; }
 .kestrel .interaction-card :is(.sign-in-code, .connect-join-form) > .interaction-card-actions,
 .kestrel .interaction-card .connect-join-footer > .interaction-card-actions,
 .kestrel .interaction-card .fu-foot > .fu-actions { margin-inline-start: auto; }
@@ -80,22 +107,9 @@
 .kestrel .interaction-card-footer .dr-footer > .interaction-card-actions { justify-self: stretch; }
 .kestrel .interaction-card .fu-foot { flex-wrap: nowrap; }
 
-.kestrel .minimized-card-controls {
-  padding-inline: 8px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-side);
-}
-.kestrel .review-minimized {
-  display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 4px;
-  border: 0; background: transparent; color: var(--s-ink);
-  font: inherit; font-size: 12px; cursor: pointer;
-}
-.kestrel .review-minimized svg { width: 14px; height: 14px; }
-.kestrel .review-minimized svg:last-child { margin-inline-start: auto; flex: none; }
-
-/* Status rows share the same leading slot and text line box. */
-.kestrel .review-minimized:has(.minimized-status-marker) { line-height: 16px; text-align: start; }
-.kestrel .minimized-status-marker { flex: 0 0 16px; display: grid; place-items: center; }
-.kestrel .minimized-status-title { flex: none; font-weight: 600; }
-.kestrel .minimized-status-preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--s-muted); }
+/* A minimized card is one disclosure row of the compact dock (dock-row.css): marker, title and preview, then the chevron. */
+.kestrel .minimized-card-controls { padding: 0; }
+.kestrel .review-minimized { color: var(--s-ink); }
 
 .kestrel .interaction-card-header.with-context { padding-bottom: 12px; border-bottom: 1px solid var(--s-line); }
 .kestrel .interaction-card-header.with-context .interaction-card-title { margin-bottom: 2px; }

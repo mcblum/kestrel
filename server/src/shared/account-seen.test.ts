@@ -1,7 +1,7 @@
 // The account's record of what was seen (account-seen.ts): per session, the later mark wins, whichever computer
 // made it, and marking unread is a mark like any other.
 import { describe, expect, it } from 'vitest';
-import { asMarks, asSeenRecord, laterMark, MAX_MARKS, mergeMarks, pruneMarks, seenOfMarks, seenRecordOf, type SeenMark } from './account-seen.ts';
+import { asMarks, asSeenRecord, laterMark, MAX_MARKS, mergeMarks, pruneMarks, seenOfMarks, seenRecordOf, workflowSeenKey, type SeenMark } from './account-seen.ts';
 
 describe('merging what was seen', () => {
   it('takes the later mark, whichever record it is in', () => {
@@ -31,6 +31,16 @@ describe('merging what was seen', () => {
     const mini = { s1: [0, 200] as SeenMark };
     expect(seenOfMarks(mergeMarks([laptop, mini]))).toEqual({ s1: 0 });
     expect(seenOfMarks(mergeMarks([{ s1: [10, 300] }, mini]))).toEqual({ s1: 10 });
+  });
+
+  it('keeps the newer workflow revision even if an earlier revision was viewed later', () => {
+    const workflow = workflowSeenKey(JSON.stringify(['s1', 'pr1']));
+    const stale = { [workflow]: [1, 200] as SeenMark };
+    const current = { [workflow]: [2, 100] as SeenMark };
+    expect(mergeMarks([current, stale])).toEqual(current);
+    expect(mergeMarks([stale, current])).toEqual(current);
+    expect(pruneMarks(current, new Set(['s1']))).toBe(current);
+    expect(pruneMarks(current, new Set(['s2']))).toEqual({});
   });
 
   it('drops sessions that are nowhere, and keeps the newest marks past the limit', () => {

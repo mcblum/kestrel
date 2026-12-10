@@ -11,6 +11,7 @@ import { Pictures } from './Pictures.tsx';
 import { ApprovalRun } from './ApprovalRun.tsx';
 import { pictureCaption } from './pictureCaptions.ts';
 import { TurnFoot, type ForkContext } from './TurnFoot.tsx';
+import { TranscriptCards } from './InlineCard.tsx';
 
 /** A folded stretch: one strip of its pictures, one line for its approvals, one for its steps. */
 const FoldAt = memo(function FoldAt({ row, sessionId }: { row: FoldRow; sessionId: string }) {
@@ -46,11 +47,11 @@ interface RowProps {
 export const RowView = memo(function RowView({ row, sessionId, onChoice, onReply, onReuse, anchored, fork }: RowProps) {
   const footer = row.footer;
   return (
-    <>
+    <TranscriptCards scope={`${sessionId}:${row.key}`}>
       {row.kind === 'fold' && <FoldAt row={row} sessionId={sessionId} />}
       {row.kind === 'message' && <Message message={row.message} sessionId={sessionId} onChoice={onChoice} onReply={onReply} onReuse={onReuse} withoutSteps={row.textOnly} />}
       {footer && <TurnFoot copyKey={`turn:${sessionId}:${row.key}`} markdown={footer.markdown} followup={footer.followup} startedAt={footer.timing?.startedAt} endedAt={footer.timing?.endedAt} fork={fork} turn={footer.fork} {...(row.key.startsWith('at-') ? {} : { pointId: row.key })} />}
       {row.anchored && anchored}
-    </>
+    </TranscriptCards>
   );
 });

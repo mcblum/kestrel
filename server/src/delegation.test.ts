@@ -662,27 +662,28 @@ describe('asking a session that already exists', () => {
     expect(news[0]!.options.directory).toBe((await w.session(asker.id)).worktreePath);
   });
 
-  it('tells the asker the whole report, and refuses a fourth ask until the user writes to the asker again', async () => {
+  it('tells the asker the whole report, and refuses asks beyond the limit until the user writes to the asker again', async () => {
     const w = await world();
+    const limit = DEFAULT_LIMITS.maxMessagesPerSessionPair;
     const long = `Report: ${'x'.repeat(1500)} END`;
     const target = await w.runtime.start({ agent: 'claude', projectId: w.b.id, prompt: 'target work' });
     await w.settle();
     const answers: string[] = [];
     w.agents.script = async (turn) => {
       if (turn.text.includes('asks you to do this')) turn.emit({ type: 'text', text: long } as never);
-      if (turn.text === 'ask four times' || turn.text === 'ask once more') {
-        const times = turn.text === 'ask four times' ? 4 : 1;
+      if (turn.text === 'ask past the limit' || turn.text === 'ask once more') {
+        const times = turn.text === 'ask past the limit' ? limit + 1 : 1;
         for (let i = 0; i < times; i++) answers.push((await turn.options.tools.askSession({ session: target.id, message: `step ${i}` })).text);
       }
     };
-    const asker = await w.runtime.start({ agent: 'claude', projectId: w.a.id, prompt: 'ask four times', permission: 'auto' });
+    const asker = await w.runtime.start({ agent: 'claude', projectId: w.a.id, prompt: 'ask past the limit', permission: 'auto' });
     await w.settle();
-    expect(answers.slice(0, 3).every((a) => a.startsWith('Sent to'))).toBe(true);
-    expect(answers[3]).toMatch(/You have sent ".+" 3 messages since the user last wrote to you, which is the limit\. Do not send it more/);
+    expect(answers.slice(0, limit).every((a) => a.startsWith('Sent to'))).toBe(true);
+    expect(answers[limit]).toContain(`${limit} messages since the user last wrote to you. The limit is ${limit}. Do not send it more.`);
     // The user writes to the asker: it may ask again.
     await w.runtime.reply(asker.id, 'ask once more');
     await w.settle();
-    expect(answers[4]).toMatch(/^Sent to/);
+    expect(answers[limit + 1]).toMatch(/^Sent to/);
   });
 
   it('reports a long last message whole, and says so when it is cut', () => {

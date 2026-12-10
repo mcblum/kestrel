@@ -1,9 +1,12 @@
-import { InteractionCard } from './InteractionCard.tsx';
+import { InteractionCard, type InteractionCardProps } from './InteractionCard.tsx';
 // An agent waiting on you: an approval, a plan to accept, or questions to answer.
 import { useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check, CircleHelp, ClipboardList, ShieldCheck } from 'lucide-react';
+import { CardRow, useInlineCards } from './InlineCard.tsx';
 import type { CardQuestion, InputCard } from '@kestrel/server/model';
 import { isAnsweredApproval } from '@kestrel/server/conversation-folds';
+import { questionReplies } from '@kestrel/server/question-replies';
+import { QuestionPairs, QuestionsAnswered } from './QuestionsAnswered.tsx';
 import { CardOptions } from './CardOptions.tsx';
 import { DelegationRequest, isDelegationRequest } from './DelegationRequest.tsx';
 import { ApprovalRun } from './ApprovalRun.tsx';
@@ -42,6 +45,16 @@ function Resolved({ card, sessionId }: { card: InputCard; sessionId: string }) {
 
 const PLAN_KICKER = 'Plan ready';
 
+/** In the transcript an answered question or plan is a receipt: one row with what was asked and the saved answer, the plan behind it. */
+function ResolvedRow({ card, sessionId }: { card: InputCard; sessionId: string }) {
+  return (
+    <CardRow foldKey={card.id} icon={<Check aria-hidden />} label={`${card.title || PLAN_KICKER}: ${card.resolved}. Show the plan`}
+      summary={<>{card.markdown && (card.title || PLAN_KICKER) === PLAN_KICKER ? null : <span className="card-row-type">{card.markdown ? 'Plan' : card.kind === 'approval' ? 'Approval' : 'Answered'} </span>}{card.title || PLAN_KICKER} · <span className="interaction-outcome">{card.resolved}</span></>}>
+      {card.markdown && card.detail ? <div className="plan-body prose"><Markdown text={card.detail} sessionId={sessionId} /></div> : null}
+    </CardRow>
+  );
+}
+
 /** A plan to read and accept, rendered as markdown. */
 function PlanCard({ card, sessionId, send, submission }: { card: InputCard; sessionId: string } & Decision) {
   return (
@@ -49,7 +62,6 @@ function PlanCard({ card, sessionId, send, submission }: { card: InputCard; sess
       <div className="plan-body prose">
         <Markdown text={card.detail} sessionId={sessionId} />
       </div>
-      <CardOptions card={card} disabled={!!submission} pendingId={submission?.optionId ?? null} onPick={(optionId, confirm) => send({ optionId, ...confirm })} />
       <SubmissionStatus submission={submission} />
     </div>
   );
@@ -81,11 +93,14 @@ function SingleQuestion({ card, question, send, submission }: { card: InputCard;
   const [text, setText] = useState('');
   const typed = () => text.trim() && send({ text: text.trim(), answers: { [question.question]: text.trim() } });
   return (
-    <InteractionCard title={question.question} heading={<QuestionText text={question.question} />} label="Needs input"
-      exitLabel="Cancel request" busy={!!submission} onExit={() => send({ cancelled: true })}
-      footer={<div className="interaction-card-reply">
+    <InteractionCard title={question.question} heading={<QuestionText text={question.question} />} label={<><CircleHelp aria-hidden />Needs input</>} foldKey={card.id}
+      status={{ text: 'Awaiting answer', waiting: true }} exitLabel="Cancel request" busy={!!submission} onExit={() => send({ cancelled: true })}
+      // The typed answer, then the shell's Cancel, then Submit: Submit stays last when the footer wraps.
+      footerLead={<div className="interaction-card-reply">
         <input aria-label="Type another answer" placeholder="Write another answer…" value={text} disabled={!!submission} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && typed()} />
-        <button type="button" className="secondary-button" disabled={!!submission || !text.trim()} onClick={typed}>Send</button>
+      </div>}
+      footer={<div className="interaction-card-actions">
+        <button type="button" className="primary-button" disabled={!!submission || !text.trim()} onClick={typed}>Submit</button>
       </div>}>
       <div className="decision-box" role="group" aria-label={card.title} data-pending-card>
         {question.header && <div className="question-header">{question.header}</div>}
@@ -137,25 +152,25 @@ function QuestionBlock({ q, draft, disabled, onChange, onEnter }: { q: CardQuest
 }
 
 /** Several questions, or any with several answers: pick, then submit once. */
-function QuestionForm({ card, questions, send, submission }: { card: InputCard; questions: readonly CardQuestion[] } & Decision) {
+function QuestionForm({ card, questions, send, submission, shell }: { card: InputCard; questions: readonly CardQuestion[]; shell: InteractionCardProps } & Decision) {
   const [drafts, setDrafts] = useState<readonly Draft[]>(() => questions.map(() => EMPTY));
   const answers = questions.map((q, i) => answerOf(q, drafts[i] ?? EMPTY));
   const complete = answers.every((a) => a !== '');
   const submit = () => complete && send({ answers: Object.fromEntries(questions.map((q, i) => [q.question, answers[i]!])) });
   const change = (i: number, d: Draft) => setDrafts(drafts.map((old, j) => (j === i ? d : old)));
+  // The questions are the body; the submit is the card's affirmative command, after its cancel.
   return (
-    <div className="decision-box question-form" role="group" aria-label={card.title} data-pending-card>
-      <strong>{questions.length === 1 ? 'Your call' : `${questions.length} questions`}</strong>
-      {questions.map((q, i) => (
-        <QuestionBlock key={q.question} q={q} draft={drafts[i] ?? EMPTY} disabled={!!submission} onChange={(d) => change(i, d)} onEnter={submit} />
-      ))}
-      <div className="decision-options explicit">
-        <button className="primary" disabled={!!submission || !complete} onClick={submit}>
-          Submit
-        </button>
+    <InteractionCard {...shell}
+      footer={<div className="interaction-card-actions">
+        <button type="button" className="primary-button" disabled={!!submission || !complete} onClick={submit}>Submit</button>
+      </div>}>
+      <div className="decision-box question-form" role="group" aria-label={card.title} data-pending-card>
+        {questions.map((q, i) => (
+          <QuestionBlock key={q.question} q={q} draft={drafts[i] ?? EMPTY} disabled={!!submission} onChange={(d) => change(i, d)} onEnter={submit} />
+        ))}
+        <SubmissionStatus submission={submission} />
       </div>
-      <SubmissionStatus submission={submission} />
-    </div>
+    </InteractionCard>
   );
 }
 
@@ -165,7 +180,6 @@ function PlainCard({ card, send, submission }: { card: InputCard } & Decision) {
   return (
     <div className="decision-box" role="group" aria-label={card.title} data-pending-card>
       {card.detail && <pre className="decision-detail">{card.detail}</pre>}
-      <CardOptions card={card} variant="plain" disabled={!!submission} pendingId={submission?.optionId ?? null} onPick={(optionId, confirm) => send({ optionId, ...confirm })} />
       {card.sandboxOffer && <SandboxOfferNote />}
       {card.kind === 'question' && (
         <div className="decision-free">
@@ -181,8 +195,13 @@ function PlainCard({ card, send, submission }: { card: InputCard } & Decision) {
 export function InputCardView({ card, sessionId }: { card: InputCard; sessionId: string }) {
   const submission = useCardSubmission(sessionId, 'input', card.id);
   const send: Decision['send'] = (answer) => void actions.answer(sessionId, card.id, answer);
+  const inline = useInlineCards();
   if (isAnsweredApproval(card)) return <ApprovalRun cards={[card]} />;
-  if (card.resolved) return <InteractionCard title={card.title} acknowledge><Resolved card={card} sessionId={sessionId} /></InteractionCard>;
+  // An answered question card pairs each question with its saved reply; a cancelled or unanswered one keeps its row.
+  const replies = card.resolved ? questionReplies(card) : null;
+  if (replies) return inline ? <QuestionsAnswered cardId={card.id} replies={replies} sessionId={sessionId} />
+    : <InteractionCard title={replies.length === 1 ? 'Question & answer' : 'Questions & answers'} acknowledge><QuestionPairs cardId={card.id} replies={replies} sessionId={sessionId} /></InteractionCard>;
+  if (card.resolved) return inline ? <ResolvedRow card={card} sessionId={sessionId} /> : <InteractionCard title={card.title} acknowledge><Resolved card={card} sessionId={sessionId} /></InteractionCard>;
   if (isDelegationRequest(card)) return <>
     <DelegationRequest key={card.id} card={card} disabled={!!submission} onAnswer={send} />
     <SubmissionStatus submission={submission} />
@@ -190,10 +209,18 @@ export function InputCardView({ card, sessionId }: { card: InputCard; sessionId:
   const questions = card.questions ?? [];
   const props = { card, send, submission };
   if (!card.markdown && questions.length === 1 && !questions[0]!.multi) return <SingleQuestion key={card.id} {...props} question={questions[0]!} />;
-  const content = card.markdown ? <PlanCard {...props} sessionId={sessionId} />
-    : questions.length > 0 ? <QuestionForm {...props} questions={questions} />
-    : <PlainCard {...props} />;
-  return <InteractionCard key={card.id} title={card.title || PLAN_KICKER} label={card.markdown ? (card.title === PLAN_KICKER ? undefined : PLAN_KICKER) : card.kind === 'approval' ? 'Approval needed' : 'Needs input'} exitLabel="Cancel request" busy={!!submission}
-    acknowledge={card.options.length === 0 && (!!card.markdown || (questions.length === 0 && card.kind !== 'question'))}
-    onExit={() => send({ cancelled: true })}>{content}</InteractionCard>;
+  const content = card.markdown ? <PlanCard {...props} sessionId={sessionId} /> : <PlainCard {...props} />;
+  const Icon = card.markdown ? ClipboardList : card.kind === 'approval' ? ShieldCheck : CircleHelp;
+  const kind = card.markdown ? (card.title === PLAN_KICKER && !inline ? undefined : inline ? 'Plan' : PLAN_KICKER) : card.kind === 'approval' ? 'Approval needed' : 'Needs input';
+  const open = card.options.length > 0 || questions.length > 0 || card.kind === 'question';
+  const shell: InteractionCardProps = {
+    title: card.title || PLAN_KICKER, foldKey: card.id, label: kind && (inline ? <><Icon aria-hidden />{kind}</> : kind),
+    exitLabel: 'Cancel request', busy: !!submission, onExit: () => send({ cancelled: true }),
+    acknowledge: card.options.length === 0 && (!!card.markdown || (questions.length === 0 && card.kind !== 'question')),
+    status: open ? { text: submission ? (submission.sent ? 'Sent' : 'Sending…') : card.markdown ? 'Awaiting review' : 'Awaiting answer', waiting: !submission } : undefined,
+  };
+  if (!card.markdown && questions.length > 0) return <QuestionForm key={card.id} {...props} questions={questions} shell={shell} />;
+  // The card's own options are its commands: in the footer, after its cancel, the affirmative last.
+  const options = card.options.length > 0 && <CardOptions card={card} variant={card.markdown ? 'explicit' : 'plain'} buttons disabled={!!submission} pendingId={submission?.optionId ?? null} onPick={(optionId, confirm) => send({ optionId, ...confirm })} />;
+  return <InteractionCard key={card.id} {...shell} footer={options}>{content}</InteractionCard>;
 }

@@ -3,7 +3,8 @@ import { InteractionCard } from './InteractionCard.tsx';
 // you, and the next-step box at the end of a turn.
 import { memo } from 'react';
 import { showInManager } from '../platform.ts';
-import { ArrowUpRight, Check, FileText, FolderOpen } from 'lucide-react';
+import { ArrowUpRight, Check, FileText, FolderOpen, ListChecks } from 'lucide-react';
+import { CardRow, useInlineCards } from './InlineCard.tsx';
 import type { FileCard, NextStep, TodoItem } from '@kestrel/server/model';
 import { Markdown } from './Markdown.tsx';
 import { Thumb } from './Pictures.tsx';
@@ -66,6 +67,24 @@ export const TodoCard = memo(function TodoCard({ todos }: { todos: readonly Todo
   );
 });
 
+/** The agent's checklist as a card: in the transcript, one row once every item is done, else its count as the card's status. */
+export function TaskListCard({ todos }: { todos: readonly TodoItem[] }) {
+  const inline = useInlineCards();
+  const done = todos.filter((t) => t.status === 'completed').length;
+  if (!inline) return <InteractionCard title="Task list" acknowledge><TodoCard todos={todos} /></InteractionCard>;
+  if (done === todos.length)
+    return (
+      <CardRow foldKey="tasks" icon={<Check aria-hidden />} summary={`${todos.length} ${todos.length === 1 ? 'task' : 'tasks'} done`}>
+        <TodoList todos={todos} />
+      </CardRow>
+    );
+  return (
+    <InteractionCard title="Task list" foldKey="tasks" label={<><ListChecks aria-hidden />Tasks</>} status={{ text: `${done} of ${todos.length} done` }}>
+      <TodoList todos={todos} />
+    </InteractionCard>
+  );
+}
+
 // ---- a file the agent made --------------------------------------------------------------
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i;
@@ -82,13 +101,33 @@ export function formatBytes(bytes: number): string {
   return `${shown} ${UNITS[unit]}`;
 }
 
+/** A file the agent made, as a card: in the transcript its name is the subject and the row keeps its commands. */
+export function FileCardShell({ file, sessionId }: { file: FileCard; sessionId: string }) {
+  const inline = useInlineCards();
+  const ext = /\.([a-z0-9]+)$/i.exec(file.name)?.[1];
+  return (
+    <InteractionCard title={file.name} foldKey={`file:${file.path}`} label={inline ? <><FileText aria-hidden />File</> : undefined}
+      status={inline && ext ? { text: ext.toUpperCase() } : undefined}>
+      <FileCardView file={file} sessionId={sessionId} />
+    </InteractionCard>
+  );
+}
+
 export const FileCardView = memo(function FileCardView({ file, sessionId }: { file: FileCard; sessionId: string }) {
   const note = file.caption ?? (file.bytes !== undefined ? formatBytes(file.bytes) : null);
+  // In the transcript the card's subject already names the file: its row offers Open instead of repeating it.
+  const inline = useInlineCards();
   return (
-    <div className="file-card">
+    <div className={`file-card${inline ? ' file-card-inline' : ''}`}>
       <div className="file-card-row">
-        <FileText className="file-card-icon" aria-hidden />
-        {viewableKind(file.name) ? (
+        {!inline && <FileText className="file-card-icon" aria-hidden />}
+        {inline ? (viewableKind(file.name) ? (
+          <button type="button" className="secondary-button small" title={`Open ${file.path} in a tab`} {...fileOpener(sessionId, file.path)}>
+            Open
+          </button>
+        ) : (
+          <span className="file-card-path" title={file.path}>{file.path}</span>
+        )) : viewableKind(file.name) ? (
           <button type="button" className="file-card-name file-card-open" title={`Open ${file.path} in a tab`} {...fileOpener(sessionId, file.path)}>
             {file.name}
           </button>
@@ -131,8 +170,10 @@ function AboutLink({ id }: { id: string }) {
 /** Where the turn left things, and the replies the agent suggests. Spent once you have replied. */
 export function NextStepBox({ next, sessionId, onReply }: { next: NextStep; sessionId: string; onReply: (text: string) => void }) {
   const live = !next.done && next.replies.length > 0;
+  const inline = useInlineCards();
   return (
-    <InteractionCard title={(!next.done && next.ask) || 'Next step'} label={(!next.done && next.ask) ? 'Next step' : undefined}
+    <InteractionCard title={(!next.done && next.ask) || 'Next step'} label={(!next.done && next.ask) ? 'Next step' : undefined} foldKey="next"
+      status={inline ? (live ? { text: 'Waiting on you', waiting: true } : { text: next.done ? 'Replied' : 'Done' }) : undefined}
       exitLabel={live ? 'Cancel suggested replies' : 'Dismiss next step'}
       acknowledge={!live}
       footer={live && <div className="interaction-card-actions">

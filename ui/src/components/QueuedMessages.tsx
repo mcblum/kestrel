@@ -13,6 +13,7 @@ import { heldHint } from '@kestrel/server/mid-turn';
 import { heldFromLabel, heldNotesHint } from '@kestrel/server/notes';
 import { actions } from '../store.ts';
 import { SentAttachments } from './attachments/SentAttachments.tsx';
+import '../styles/dock-row.css';
 
 interface Props {
   sessionId: string;
@@ -40,23 +41,28 @@ export const QueuedMessages = memo(function QueuedMessages({ sessionId, queue, r
   return (
     <div className="queued" role="group" aria-label="Held messages">
       {queue.items.map((m) => (
-        <div key={m.id} className="queued-item">
-          <span className="queued-tag">Held</span>
-          <div className="queued-body">
-            {m.from && <span className="queued-from">{heldFromLabel(m.from)}</span>}
+        <div key={m.id} className="queued-item dock-surface dock-row">
+          <span className="dock-row-marker" aria-hidden />
+          <div className="dock-row-main queued-body">
+            <span className="queued-head">
+              <span className="dock-row-meta queued-tag">Held</span>
+              {m.from && <span className="dock-row-meta queued-from">{heldFromLabel(m.from)}</span>}
+            </span>
             {(m.from?.body ?? m.text) && <p className="queued-text">{m.from?.body ?? m.text}</p>}
             {m.attachments && m.attachments.length > 0 && <SentAttachments sessionId={sessionId} attachments={m.attachments} small />}
           </div>
-          {/* A message with files cannot go back to the box: its files are the session's now. Remove it instead. */}
-          {/* Another session's message is not the user's to rewrite: it can only be taken back. */}
-          {!m.attachments?.length && !m.fromAgent && (
-            <button type="button" className="queued-icon" aria-label="Edit this held message" title="Edit (puts it back in the message box)" onClick={() => void edit(m.id, m.text)}>
-              <Pencil aria-hidden />
+          <span className="dock-row-end queued-actions">
+            {/* A message with files cannot go back to the box: its files are the session's now. Remove it instead. */}
+            {/* Another session's message is not the user's to rewrite: it can only be taken back. */}
+            {!m.attachments?.length && !m.fromAgent && (
+              <button type="button" className="queued-icon" aria-label="Edit this held message" title="Edit (puts it back in the message box)" onClick={() => void edit(m.id, m.text)}>
+                <Pencil aria-hidden />
+              </button>
+            )}
+            <button type="button" className="queued-icon" aria-label="Take back this held message" title="Take it back" onClick={() => void actions.removeQueued(sessionId, m.id)}>
+              <X aria-hidden />
             </button>
-          )}
-          <button type="button" className="queued-icon" aria-label="Take back this held message" title="Take it back" onClick={() => void actions.removeQueued(sessionId, m.id)}>
-            <X aria-hidden />
-          </button>
+          </span>
         </div>
       ))}
       <div className="queued-foot">

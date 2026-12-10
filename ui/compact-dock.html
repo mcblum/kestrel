@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Compact dock · production preview</title>
+<script>
+// The production dock components, fed by a fake socket: the store connects to it and gets one live patch.
+window.__KESTREL__ = { port: 1, token: 'preview' };
+const now = Date.now();
+const patch = { backgroundTasks: [
+  { id: 't1', kind: 'command', description: 'sleep 60', label: 'Wait for CI on the review-fix commit', command: 'cd /Users/me/.kestrel/worktrees/cdo-jvm-modules-d6f4cce9; sleep 60; for i in $(seq 1 80); do check_ci; sleep 30; done; echo finished waiting for the pipeline', since: now - 3 * 60_000 },
+  { id: 't2', kind: 'watcher', description: 'vite', label: 'Start the UI dev server', command: 'pnpm --filter @kestrel/ui exec vite --port 5243 --strictPort', since: now - 42 * 60_000 },
+], queue: { held: false, items: [{ id: 'q1', text: 'When CI is green, also update the changelog entry for this fix.' }] } };
+window.WebSocket = class { constructor() { setTimeout(() => { this.onopen?.(); for (const id of ['s1', 's2']) this.onmessage?.({ data: JSON.stringify({ type: 'live', sessionId: id, patch }) }); }, 0); } send() {} close() {} };
+</script></head>
+<body><div id="root"></div><script type="module" src="/src/preview/CompactDock.tsx"></script></body></html>

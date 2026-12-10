@@ -52,9 +52,8 @@ export async function mergeWhenGreen(workspace: Workspace, store: PullRequestSto
     const method = offer.methods[0];
     if (!method || !offer.pr.headSha || !offer.pr.baseBranch) throw new Error('No merge method is available for this repository.');
     const stillWanted = runId ? async () => {
-      const [pilot, workflows] = await Promise.all([workspace.autopilot(sessionId), workspace.prWorkflowRecords()]);
-      const flow = workflows[sessionId];
-      if (flow?.cancelled && ((flow.id && flow.id === pilot?.workflowId) || (flow.autopilotRun && (flow.autopilotRun === runId || flow.autopilotRun === pilot?.repairOf)))) return false;
+      const [pilot, workflows] = await Promise.all([workspace.autopilot(sessionId), workspace.prWorkflowLists()]);
+      if ((workflows[sessionId] ?? []).some(flow => flow.cancelled && ((flow.id && flow.id === pilot?.workflowId) || (flow.autopilotRun && (flow.autopilotRun === runId || flow.autopilotRun === pilot?.repairOf))))) return false;
       return isWanted(pilot) && pilot.runId === runId && pilot.merge;
     } : undefined;
     if (await performMerge(ctx, number, { sha: offer.pr.headSha, base: offer.pr.baseBranch, method: method.id }, undefined, stillWanted) === false) return false;

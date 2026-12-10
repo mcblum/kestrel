@@ -4,6 +4,8 @@ import '../styles/card-stoplights.css';
 interface StoplightAction {
   label: string;
   onClick?: () => void;
+  /** The green light's glyph when it does something other than resize (a card that opens in the sidebar). */
+  icon?: LucideIcon;
 }
 
 interface Props {
@@ -26,6 +28,6 @@ export function CardStoplights({ label, close, minimize, resize, expanded }: Pro
   return <div className="card-stoplights" role="group" aria-label={label}>
     {close && <Stoplight color="red" icon={X} action={close} />}
     {minimize && <Stoplight color="yellow" icon={Minus} action={minimize} />}
-    {resize && <Stoplight color="green" icon={expanded ? Shrink : Expand} action={resize} />}
+    {resize && <Stoplight color="green" icon={resize.icon ?? (expanded ? Shrink : Expand)} action={resize} />}
   </div>;
 }

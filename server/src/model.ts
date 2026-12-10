@@ -323,7 +323,13 @@ export interface SessionView extends Session {
   request: PullRequestState | null;
   /** Its Autopilot (shared/autopilot.ts), on or stopped; absent when it was never turned on. */
   autopilot?: AutopilotRecord;
+  /** Its latest pull request workflow, as one session held one before it could hold several (`prWorkflows`' last). */
   prWorkflow?: import('./shared/pr-workflow.ts').PRWorkflowProgress;
+  /**
+   * Every pull request workflow of the session that is drawn, oldest first: those still running and its newest
+   * finished one (shared/pr-workflow.ts, `sessionWorkflows`). Absent on data from before a session held several.
+   */
+  prWorkflows?: readonly import('./shared/pr-workflow.ts').PRWorkflowProgress[];
   /**
    * The account's archive of it set back by the computer it runs on (issue 123; shared/archive-refusal.ts): why, which
    * computer, and the set-back's stamp. Present while its archive field is a set-back; on the view only.
@@ -424,6 +430,11 @@ export interface InputCard {
   kestrel?: true;
   /** Set once answered (or abandoned): what was chosen. */
   resolved?: string;
+  /**
+   * The answers given to `questions`, keyed by each question's text, exactly as they were sent to the agent.
+   * Saved with `resolved` from 2026-12-10; a card answered earlier has only `resolved` (shared/question-replies.ts).
+   */
+  answers?: Record<string, string>;
 }
 
 /** One question the agent asked, with the choices it offered. */

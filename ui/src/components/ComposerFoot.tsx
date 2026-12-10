@@ -3,17 +3,21 @@
 // card left when a review of this work ended with findings open (ReviewEndCard.tsx), then the
 // open optional action the agent suggested (SuggestionCard.tsx), then the messages held for the
 // agent's next turn (QueuedMessages.tsx); a message written while it works goes into its turn instead.
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { ArrowUpRight } from 'lucide-react';
-import type { ChatMessage, SessionQueue } from '@kestrel/server/model';
+import type { ChatMessage, SessionQueue, SessionView } from '@kestrel/server/model';
 import { STATUS_LABEL } from '@kestrel/server/status';
+import { activityAt } from '@kestrel/server/session-order';
 import { subtreeIds } from '@kestrel/server/tree';
+import { useCardDismissal, useCardMinimized } from '../cardMinimized.ts';
 import { opener, openSession } from '../route.ts';
-import { focusRequests, useApp } from '../store.ts';
+import { actions, focusRequests, useApp } from '../store.ts';
+import { askText, excerpt, openCard } from '../waitingAsk.ts';
 import { BackgroundTasks } from './BackgroundTasks.tsx';
 import { QueuedMessages } from './QueuedMessages.tsx';
 import { SuggestionDock } from './SuggestionCard.tsx';
 import { ReviewReplyDock } from './ReviewReplyCard.tsx';
+import { InteractionCard } from './InteractionCard.tsx';
 
 interface Props {
   sessionId: string;
@@ -38,7 +42,7 @@ export function ComposerFoot({ sessionId, messages, queue, running, waiting, onE
   );
 }
 
-/** Keep a link to each waiting descendant above the composer while its live session needs attention. */
+/** Keep each waiting descendant above the composer, quoting what it asks, while its live session needs attention. */
 function ChildAttentionDock({ sessionId }: { sessionId: string }) {
   const links = useApp((state) => state.workspace?.links);
   const sessions = useApp((state) => state.sessionsById);
@@ -46,27 +50,55 @@ function ChildAttentionDock({ sessionId }: { sessionId: string }) {
     const session = sessions.get(id);
     return id !== sessionId && session?.state === 'attention' ? [session] : [];
   }), [sessionId, links, sessions]);
+  const key = JSON.stringify(['child-attention', sessionId]);
+  const [minimized, setMinimized] = useCardMinimized(key);
+  const [dismissed, dismiss] = useCardDismissal(key, waiting.map(child => JSON.stringify([child.id, activityAt(child), child.note])));
+  const only = waiting.length === 1 ? waiting[0] : null;
+  const title = STATUS_LABEL['needs-you'];
 
   return (
     <div aria-live="polite">
-      {waiting.length > 0 && (
-        <section className="child-attention-dock" aria-label="Delegated sessions needing attention">
-          <strong>{STATUS_LABEL['needs-you']}</strong>
-          <ul>
-            {waiting.map((child) => (
-              <li key={child.id}>
-                <button type="button" className="link-button" {...opener((newTab) => {
-                  focusRequests.add(child.id);
-                  openSession(child.id, newTab);
-                })}>
-                  {child.title} <ArrowUpRight aria-hidden />
-                </button>
-                <span>{child.note.replace(/^Needs you\s*·\s*/, '')}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
+      {waiting.length > 0 && !dismissed && (
+        <InteractionCard className="needs-you-card" title={title} compact attention exitLabel={`Dismiss ${title}`}
+          onExit={dismiss} minimized={minimized} onMinimize={setMinimized}
+          minimizedStatus={{ marker: <span className="account-attention-dot" />, title, preview: only ? only.title : `${waiting.length} sessions` }}
+          headerAction={only ? <ChildLink child={only} /> : <span className="needs-you-count">{waiting.length} sessions</span>}>
+          {only ? <ChildAsk child={only} /> : (
+            <ul className="needs-you-list" aria-label="Delegated sessions needing attention">
+              {waiting.map((child) => (
+                <li key={child.id}>
+                  <ChildLink child={child} />
+                  <ChildAsk child={child} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </InteractionCard>
       )}
     </div>
   );
+}
+
+/** The waiting session's title, which opens it at the card it raised. */
+function ChildLink({ child }: { child: SessionView }) {
+  return (
+    <button type="button" className="needs-you-link" title={`Open ${child.title}`} {...opener((newTab) => {
+      focusRequests.add(child.id);
+      openSession(child.id, newTab);
+    })}>
+      <span>{child.title}</span><ArrowUpRight aria-hidden />
+    </button>
+  );
+}
+
+/** A short excerpt of what the waiting session asks: its open card, its plain question, else its row's note. */
+function ChildAsk({ child }: { child: SessionView }) {
+  const detail = useApp((s) => s.details.get(child.id));
+  const live = useApp((s) => s.live.get(child.id)?.messages);
+  // The cached detail is dropped whenever the session changes; fetch it again then.
+  useEffect(() => actions.loadDetail(child.id), [child]);
+  const text = excerpt(askText(openCard(detail?.messages, live), detail?.messages, child.note));
+  return text
+    ? <p className="needs-you-ask" title={text}>{text}</p>
+    : <p className="needs-you-ask needs-you-missing">Open it to see what it is waiting for.</p>;
 }

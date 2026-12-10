@@ -6,6 +6,7 @@ import type { FollowupRow } from '@kestrel/server/followups';
 import { pinFollowup } from '../followups/actions.ts';
 import { useApp, appStore, openNewFollowup, setEditingFollowup } from '../store.ts';
 import { setWorkflowSidebar } from './PRWorkflowCard.tsx';
+import { sessionWorkflows } from '@kestrel/server/pr-workflow';
 
 /** The followup a closed column opens on: the first still open, else the first saved. */
 export function followupToShow(rows: readonly FollowupRow[]): FollowupRow | null {
@@ -26,7 +27,7 @@ export function toggleFollowupColumn(): void {
 const useFollowupsOpen = () => useApp(s => !!s.followups?.pinned || !!s.editingFollowup);
 const useWorkflowsOpen = () => useApp(s => s.workflowSidebar);
 /** Workflows that wait on the user: an amber dot, as on the Code reviews rail button. */
-const useWorkflowsWaiting = () => useApp(s => s.workspace?.sessions.some(session => session.prWorkflow?.awaitingStart || (session.prWorkflow && session.prWorkflow.status !== 'working')) ?? false);
+const useWorkflowsWaiting = () => useApp(s => s.workspace?.sessions.some(session => sessionWorkflows(session).some(flow => flow.awaitingStart || flow.status !== 'working')) ?? false);
 
 export function FollowupsButton({ className }: { className: string }) {
   const open = useFollowupsOpen();

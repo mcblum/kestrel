@@ -1,10 +1,11 @@
 import { InteractionCard } from './InteractionCard.tsx';
+import { ResultRow } from './InlineCard.tsx';
 import { useCardMinimized } from '../cardMinimized.ts';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { Eye } from 'lucide-react';
 import type { ChatMessage, LivePatch } from '@kestrel/server/model';
 import { openFindings, reviewEndLine, reviewEndMark, shownReviewEnd, type ReviewEnd, type RoundFindings } from '@kestrel/server/round-findings';
-import { workflowCardKey, workflowCardShown } from '@kestrel/server/pr-workflow';
+import { sessionWorkflows } from '@kestrel/server/pr-workflow';
 import { optionalReviewMark, reviewEndActions, roundMinimizedKey } from '../reviewLinks.ts';
 import { useReviewLightbox } from '../reviewLightbox.ts';
 import { act, actions, call, putAwayCard, useApp } from '../store.ts';
@@ -26,7 +27,7 @@ function Dock({ sessionId, cardId, round, problem, storageKey, optional, exit }:
     </InteractionCard>;
   }
   return <FinalRound key={viewer?.active === cardId ? 'expanded' : 'docked'} sessionId={sessionId} cardId={cardId}
-    round={round} minimized={small} onMinimize={resize} minimizedContent={<><Eye aria-hidden /> {title}</>} exit={exit} problem={problem} />;
+    round={round} minimized={small} onMinimize={resize} minimizedStatus={{ marker: <Eye />, title }} exit={exit} problem={problem} />;
 }
 
 export function WorkflowReviewActivity({ sessionId, reviewerId, compact }: { sessionId: string; reviewerId: string; compact?: boolean }) {
@@ -79,12 +80,10 @@ function RunningReview({ sessionId, review, inline, compact }: { sessionId: stri
 }
 
 /** The open review-end card of a session, above the message box; nothing when there is none. */
-export const ReviewEndDock = memo(function ReviewEndDock({ sessionId, messages, selectedReviewer }: { sessionId: string; selectedReviewer?: string; messages: readonly ChatMessage[] | undefined }) {
-  const reviewerId = useApp(s => {
-    const flow = s.sessionsById.get(sessionId)?.prWorkflow;
-    return flow && !workflowCardShown(flow, s.putAway.has(workflowCardKey(sessionId, flow))) ? flow.reviewerId : selectedReviewer;
-  });
-  return <ReviewResultDock sessionId={sessionId} messages={messages} excludeReviewer={reviewerId} />;
+export const ReviewEndDock = memo(function ReviewEndDock({ sessionId, messages }: { sessionId: string; messages: readonly ChatMessage[] | undefined }) {
+  const session = useApp(s => s.sessionsById.get(sessionId));
+  const owned = useMemo(() => new Set(session ? sessionWorkflows(session).map(flow => flow.reviewerId) : []), [session]);
+  return <ReviewResultDock sessionId={sessionId} messages={messages} excludeReviewers={owned} />;
 });
 
 export function WorkflowReviewResult({ sessionId, reviewerId }: { sessionId: string; reviewerId: string }) {
@@ -93,21 +92,19 @@ export function WorkflowReviewResult({ sessionId, reviewerId }: { sessionId: str
   return <ReviewResultDock sessionId={sessionId} messages={messages} reviewerId={reviewerId} />;
 }
 
-function ReviewResultDock({ sessionId, messages, reviewerId, excludeReviewer }: {
-  sessionId: string; messages: readonly ChatMessage[] | undefined; reviewerId?: string; excludeReviewer?: string;
+function ReviewResultDock({ sessionId, messages, reviewerId, excludeReviewers }: {
+  sessionId: string; messages: readonly ChatMessage[] | undefined; reviewerId?: string; excludeReviewers?: ReadonlySet<string | undefined>;
 }) {
   const putAway = useApp(s => s.putAway);
-  const includes = useMemo(() => (id: string) => reviewerId ? id === reviewerId : id !== excludeReviewer, [reviewerId, excludeReviewer]);
-  const shown = useMemo(() => shownReviewEnd(messages, putAway, reviewerId ? includes : undefined), [messages, putAway, reviewerId, includes]);
+  const includes = useMemo(() => (id: string) => reviewerId ? id === reviewerId : !excludeReviewers?.has(id), [reviewerId, excludeReviewers]);
+  const shown = useMemo(() => shownReviewEnd(messages, putAway, includes), [messages, putAway, includes]);
   const latest = useMemo(() => messages?.findLast(m => {
     const id = m.roundFindings?.reviewerId ?? m.reviewEnd?.reviewerId;
-    return id !== undefined && (!reviewerId || includes(id));
-  }), [messages, reviewerId, includes]);
+    return id !== undefined && includes(id);
+  }), [messages, includes]);
   const active = useApp(s => s.live.get(sessionId)?.activeReview);
   if (active && !reviewerId) return !includes(active.reviewerId) ? null : <RunningReview key={active.reviewerId} sessionId={sessionId} review={active} />;
   if (active && active.reviewerId === reviewerId) return null;
-  if (shown && !includes(shown.end.reviewerId)) return null;
-  if (!shown && latest?.roundFindings && !includes(latest.roundFindings.reviewerId)) return null;
   const cardId = shown ? shown.end.card : latest?.id;
   const round = shown ? messages?.find((m) => m.id === cardId)?.roundFindings : latest?.roundFindings;
   if (!shown && (!cardId || putAway.has(optionalReviewMark(sessionId, cardId)) || !round?.final ||
@@ -125,10 +122,10 @@ function ReviewResultDock({ sessionId, messages, reviewerId, excludeReviewer }: 
 export const ReviewEndLine = memo(function ReviewEndLine({ sessionId, cardId, end }: { sessionId: string; cardId: string; end: ReviewEnd }) {
   const open = useApp((s) => openFindings(s.details.get(sessionId)?.messages ?? [], end).findings.length);
   return (
-    <div className="suggestion-line review-end-line" role="note">
+    <ResultRow className="review-end-line">
       <Eye aria-hidden />
-      <span>{reviewEndLine(end, open)}</span>
-      <div className="review-end-actions">
+      <span className="card-row-summary">{reviewEndLine(end, open)}</span>
+      <div className="review-end-actions card-row-actions">
         <OpenReviewButton cardId={open ? end.card : undefined} reviewerId={end.reviewerId} {...(end.at ? { at: end.at } : {})} />
         {end.state === 'closed' && (
           <button type="button" className="suggestion-undo" onClick={() => void reviewEndActions.reopen(sessionId, cardId, end)}>
@@ -136,6 +133,6 @@ export const ReviewEndLine = memo(function ReviewEndLine({ sessionId, cardId, en
           </button>
         )}
       </div>
-    </div>
+    </ResultRow>
   );
 });

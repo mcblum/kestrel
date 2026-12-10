@@ -43,24 +43,24 @@ function LimitInput({ name, text, fallback, onChange }: { name: LimitKey; text: 
 
 function LimitsForm({ view }: { view: DelegationLimitsView }) {
   const [draft, setDraft] = useState<Draft>({});
+  const keys = LIMIT_KEYS.filter((key) => Object.hasOwn(view.limits, key));
   const textOf = (key: LimitKey): string => draft[key] ?? String(view.limits[key]);
-  const changed = LIMIT_KEYS.some((key) => draft[key] !== undefined && typed(draft[key]!) !== view.limits[key]);
-  const valid = LIMIT_KEYS.every((key) => limitProblem(key, typed(textOf(key))) === null);
-  const atDefaults = LIMIT_KEYS.every((key) => view.limits[key] === view.defaults[key]);
+  const changed = keys.some((key) => draft[key] !== undefined && typed(draft[key]!) !== view.limits[key]);
+  const atDefaults = keys.every((key) => view.limits[key] === view.defaults[key]);
   const save = async () => {
-    const limits = Object.fromEntries(LIMIT_KEYS.map((key) => [key, typed(textOf(key))])) as unknown as DelegationLimits;
+    const limits = Object.fromEntries(keys.map((key) => [key, typed(textOf(key))])) as Partial<DelegationLimits>;
     const saved = await send({ method: 'PUT', body: JSON.stringify(limits) });
     if (saved) setDraft({});
     return saved;
   };
-  const firstProblem = LIMIT_KEYS.map((key) => limitProblem(key, typed(textOf(key)))).find((p) => p !== null) ?? null;
-  const anchor = useDraft({ what: 'Delegation limits', changed, problem: valid ? null : firstProblem, save, discard: () => setDraft({}) });
+  const firstProblem = keys.map((key) => limitProblem(key, typed(textOf(key)))).find((p) => p !== null) ?? null;
+  const anchor = useDraft({ what: 'Delegation limits', changed, problem: firstProblem, save, discard: () => setDraft({}) });
   const reset = async () => {
     if (await send({ method: 'DELETE' })) setDraft({});
   };
   return (
     <>
-      {LIMIT_KEYS.map((key) => (
+      {keys.map((key) => (
         <LimitInput key={key} name={key} text={textOf(key)} fallback={view.defaults[key]} onChange={(text) => setDraft((d) => ({ ...d, [key]: text }))} />
       ))}
       <div className="delegation-limits-actions">
@@ -86,8 +86,8 @@ function DelegationLimitsSettingControls() {
 const HELP = (
   <>
     <p className="settings-help">
-      How far a session may split its work. A call past a limit is refused, and the agent is told the number in force so it can do the work itself or wait. A session started with handoff or spawn counts toward the sessions at work in its tree. An agent cannot
-      change these.
+      A session started with handoff or spawn counts toward the sessions at work in its tree. Work requests and notes share the message limit for each recipient. Replying to the sending session resets its message counts.
+      When Kestrel refuses a call that exceeds a limit, it tells the agent the limit in force. Only you can change these limits.
     </p>
   </>
 );

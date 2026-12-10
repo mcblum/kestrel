@@ -5,7 +5,7 @@
 // Every answer is the whole view: the limits in force and the defaults.
 //
 //   GET    /api/delegation-limits                                                    200 view
-//   PUT    /api/delegation-limits  { maxChildrenPerDelegate, maxDepth, maxLiveSessionsPerTree }  200 view | 400 { error }
+//   PUT    /api/delegation-limits  DelegationLimits                                 200 view | 400 { error }
 //   DELETE /api/delegation-limits                       (back to the defaults)        200 view
 import type { DelegationLimitsPrefs } from './limits.ts';
 import { Refused } from './refused.ts';

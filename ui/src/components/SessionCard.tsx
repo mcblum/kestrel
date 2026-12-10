@@ -28,7 +28,6 @@ import { CopyButton } from './CopyButton.tsx';
 import { useAttentionPrefs } from '../attentionPrefs.ts';
 import { useChangeCounts, usePullRequests } from './details/sources.ts';
 import { CHANGES_ICON } from './PaneToolbar.tsx';
-import { useRowDot } from './useRowDot.ts';
 import { useBroughtIn } from '../broughtIn.ts';
 import { BroughtInCardLines, CardRequestIcon } from './CardRequests.tsx';
 
@@ -99,10 +98,9 @@ function LineageLine({ lineage }: { lineage: NonNullable<CardTarget['lineage']> 
   );
 }
 
-export function SessionCardBody({ session, lineage }: { session: SessionView; lineage: CardTarget['lineage'] }) {
+export function SessionCardBody({ session, lineage, dotLabel }: { session: SessionView; lineage: CardTarget['lineage']; dotLabel: string }) {
   const projects = useApp((s) => s.workspace?.projects);
   const group = useApp((s) => (session.groupId ? s.workspace?.groups.find((g) => g.id === session.groupId)?.name : undefined));
-  const dot = useRowDot(session);
   // A guest's card shows the worktree it works in: its host's branch, changes and pull request.
   const tree = useWorkingTree(session).tree;
   const lines = useMemo(() => {
@@ -114,7 +112,7 @@ export function SessionCardBody({ session, lineage }: { session: SessionView; li
         group: group ?? null,
         agent: AGENT_LABEL[session.agent],
         status: statusText(session),
-        dot: dot.label,
+        dot: dotLabel,
         note: session.note,
         mark: filingMark(session.filing.status, session.filing.discarded)?.label ?? null,
         imported: importedMark(session),
@@ -123,17 +121,13 @@ export function SessionCardBody({ session, lineage }: { session: SessionView; li
       },
       Date.now(),
     );
-  }, [session, projects, group, dot.label, tree]);
+  }, [session, projects, group, dotLabel, tree]);
   const machine = useMachineName(session.runsOn);
   // A branch's changes and pull request are read from its worktree, which only its own computer has.
   const hasBranch = !!lines.branch && !machine;
   const broughtIn = useBroughtIn(session.id) && !machine;
   return (
     <>
-      <div className="card-line card-head">
-        <strong title={lines.title}>{lines.title}</strong>
-        {dot.className !== 'none' && <span className={`status-dot ${dot.className}`} aria-hidden />}
-      </div>
       <div className="card-line">
         <Folder aria-hidden />
         <span className="card-text">{lines.place}</span>

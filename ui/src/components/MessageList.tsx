@@ -13,6 +13,7 @@ import { conversationRows, estimateRowHeight, shareRows, type ConversationRow } 
 import { isOpenDesignReview, nextStepAtEnd } from '@kestrel/server/conversation-ends';
 import { Message } from './Conversation.tsx';
 import { RowView } from './ConversationRowView.tsx';
+import { TranscriptCards } from './InlineCard.tsx';
 import { WorkingFoot, type ForkContext } from './TurnFoot.tsx';
 
 /** Rows drawn beyond each edge of the screen, so a short scroll never shows an empty gap. */
@@ -200,7 +201,7 @@ export const MessageList = forwardRef<MessageListHandle, Props>(function Message
       {atEnd !== null && <Message key={`next-${messages[atEnd]!.id ?? atEnd}`} message={messages[atEnd]!} sessionId={sessionId} onChoice={onChoice} onReply={onReply} onReuse={onReuse} />}
       {/* A stable sibling: new message IDs must not remount the continuous thinking motion. */}
       {working && <WorkingFoot text={workingText} />}
-      {anchorAt === messages.length - 1 && messages.length > 0 && anchored}
+      {anchorAt === messages.length - 1 && messages.length > 0 && <TranscriptCards scope={`${sessionId}:anchored`}>{anchored}</TranscriptCards>}
       {designs.map((message) => <Message key={message.id} message={message} sessionId={sessionId} onChoice={onChoice} onReply={onReply} onReuse={onReuse} />)}
     </>
   );

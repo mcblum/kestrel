@@ -2,6 +2,7 @@ import type { Link, SessionView, Workstream } from '../model.ts';
 import { childLinkOf, subtreeIds } from '../tree.ts';
 import { activityAt } from './session-order.ts';
 import { leadOf } from './workstreams.ts';
+import { workflowSeenKey } from './account-seen.ts';
 
 export const PR_ORDERS = ['review', 'draft', 'skip'] as const;
 export type PROrder = typeof PR_ORDERS[number];
@@ -46,6 +47,8 @@ export const PR_STEPS = {
 export type PRStep = keyof typeof PR_STEPS;
 
 export interface PRWorkflowProgress {
+  /** Monotonic revision of the visible workflow state. Older records start at revision one. */
+  viewRevision?: number;
   /**
    * This workflow, as one instance: given when it is made, kept through every step (publishing its request included),
    * and new when another workflow replaces it in the same session. Absent only on one stored before instances had ids.
@@ -61,6 +64,8 @@ export interface PRWorkflowProgress {
   number?: number;
   /** The branch the request merges into, for the card's branch line. */
   base?: string;
+  /** The request's title as the workflow opened it, for the card while the PR store has not read the request. */
+  title?: string;
   /** When the workflow first saw its request merged (ms since the epoch): the card above the message box goes then, and the column says so. */
   mergedAt?: number;
   completion?: { changed: string[]; unpinned: string[]; askFollowup: boolean; checkedFollowups?: CheckedFollowup[] };
@@ -186,3 +191,54 @@ export function childWorkflows<S extends Pick<SessionView, 'id' | 'prWorkflow' |
   return workflowsListed(children.map(session => ({ id: session.id, progress: session.prWorkflow, at: activityAt(session) })), Infinity)
     .flatMap(id => byId.get(id) ?? []);
 }
+
+/** Whether a workflow still has something to do: a step left, or the user's choice of how to run it. */
+export const workflowActive = (flow: Pick<PRWorkflowProgress, 'choices' | 'existing' | 'index' | 'awaitingStart'> & { terminal?: true }): boolean =>
+  !flow.terminal && (!!flow.awaitingStart || flow.index < workflowSteps(flow.choices, flow.existing).length);
+
+/**
+ * A session's workflows, oldest first. Several run at once when a session has several requests (Matt, 2026-12-10,
+ * design/workflow-dock/). A session's view from before that, or from a computer that sends only one, has `prWorkflow`.
+ */
+export function sessionWorkflows(session: Pick<SessionView, 'prWorkflow' | 'prWorkflows'>): readonly PRWorkflowProgress[] {
+  return session.prWorkflows ?? (session.prWorkflow ? [session.prWorkflow] : []);
+}
+
+/** One workflow among every session's, by its session and its instance (its request's number for one stored before ids). */
+export const workflowRef = (sessionId: string, flow: Pick<PRWorkflowProgress, 'id' | 'number'>): string =>
+  JSON.stringify([sessionId, flow.id ?? flow.number ?? null]);
+
+/**
+ * What the user has seen of a workflow: where it stands. A workflow is unviewed while what it shows differs from what
+ * was there when the user last had it in front of them in the card (a new one has never been seen).
+ */
+export const workflowSignature = (flow: PRWorkflowProgress): string =>
+  JSON.stringify([flow.index, flow.status, !!flow.awaitingStart, flow.line, flow.mergedAt, flow.number, flow.title, flow.choices]);
+
+/** One workflow as the dock above the message box lists it: by its session, which the list groups by. */
+export interface DockWorkflow {
+  ref: string;
+  sessionId: string;
+  sessionTitle: string;
+  progress: PRWorkflowProgress;
+}
+
+/** The dock's list, grouped by the session each workflow belongs to, in the order the sessions first appear. */
+export function dockGroups(entries: readonly DockWorkflow[]): { sessionId: string; title: string; workflows: DockWorkflow[] }[] {
+  const groups = new Map<string, { sessionId: string; title: string; workflows: DockWorkflow[] }>();
+  for (const entry of entries) {
+    const group = groups.get(entry.sessionId) ?? { sessionId: entry.sessionId, title: entry.sessionTitle, workflows: [] };
+    groups.set(entry.sessionId, { ...group, workflows: [...group.workflows, entry] });
+  }
+  return [...groups.values()];
+}
+
+export const workflowViewRevision = (flow: PRWorkflowProgress): number => flow.viewRevision ?? 1;
+
+/** Whether the account has looked at the workflow as it stands now. */
+export const dockUnviewed = (entry: DockWorkflow, viewed: Readonly<Record<string, number>>): boolean =>
+  (viewed[workflowSeenKey(entry.ref)] ?? 0) < workflowViewRevision(entry.progress);
+
+/** The workflow in front: the one chosen while it is still listed, else the first. */
+export const dockSelected = (entries: readonly DockWorkflow[], chosen: string | null): DockWorkflow | undefined =>
+  entries.find(entry => entry.ref === chosen) ?? entries[0];

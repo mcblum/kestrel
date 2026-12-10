@@ -1,5 +1,7 @@
 import { JobsBook } from './jobs/book.ts';
 import type { PRWorkflowRecord } from './pull-requests/workflow.ts';
+import { sessionWorkflows, workflowRef, workflowSignature, workflowViewRevision, type PRWorkflowProgress } from './shared/pr-workflow.ts';
+import { primaryWorkflow, putWorkflow, readWorkflowLists, visibleWorkflows, type WorkflowLists } from './pull-requests/workflow-records.ts';
 // Workspace logic: the operations that keep sessions, groups and links consistent.
 // Depends only on the Persistence facade. Holds the one cached copy of the derived state.
 // Pure derivation is in workspace-derive.ts, the session record and limit checks in
@@ -87,18 +89,26 @@ const pinTimesOf = (json: string | null, pins: readonly Pin[]): PinTimes => {
 };
 const wasContinued = (s: Session): boolean => s.importedFrom?.continuedAt !== undefined;
 
-async function readPRWorkflows(db: Pick<Persistence, 'getSetting'>): Promise<Record<string, PRWorkflowRecord>> {
+async function readPRWorkflows(db: Pick<Persistence, 'getSetting'>): Promise<WorkflowLists> {
   const raw = await db.getSetting('pr-workflows');
   try {
-    return Object.assign(Object.create(null), JSON.parse(raw ?? '{}'));
+    return readWorkflowLists(JSON.parse(raw ?? '{}'));
   } catch {
     return Object.create(null);
   }
 }
 
+/** What a window is told of a stored workflow: its progress, without the form, branch and runs the server keeps. */
+function progressOf(record: PRWorkflowRecord): PRWorkflowProgress {
+  const { choices, index, status, line, awaitingStart, existing, canReview, number, completion, mergedAt, reviewerId, viewRevision } = record;
+  const base = record.base ?? record.form?.base;
+  const title = record.title ?? record.form?.title;
+  return { ...(record.id ? { id: record.id } : {}), ...(title ? { title } : {}), choices, index, status, line, awaitingStart, existing, canReview, number, base, completion, ...(reviewerId ? { reviewerId } : {}), ...(mergedAt === undefined ? {} : { mergedAt }), ...(viewRevision === undefined ? {} : { viewRevision }) };
+}
+
 export class Workspace {
   readonly onboarding: Onboarding;
-  /** Settings → Workflow → Delegation limits: what delegate, handoff and spawn are checked against. */
+  /** Settings → Workflow → Delegation limits. */
   readonly limits: DelegationLimitsPrefs;
   /** Settings → Workflow → Review rounds (review-rounds.ts). */
   readonly reviewRounds: ReviewRoundsPrefs;
@@ -186,7 +196,7 @@ export class Workspace {
     if (this.cache) return Promise.resolve(this.cache);
     if (this.loading) return this.loading;
     const version = this.version;
-    const load = Promise.all([this.db.listProjects(), this.db.listGroups(), this.db.listSessions(), this.db.listLinks(), settings.readArchived(this.db), this.db.listTags(), this.db.listPins(), this.db.listAllRequestLinks(), this.db.listWorkstreams(), this.db.listWaits(), settings.readAutopilot(this.db), settings.readElsewhere(this.db), this.prWorkflowRecords()]).then(([projects, groups, sessions, stored, archived, tags, pins, requests, workstreams, waits, autopilot, elsewhere, workflows]) => {
+    const load = Promise.all([this.db.listProjects(), this.db.listGroups(), this.db.listSessions(), this.db.listLinks(), settings.readArchived(this.db), this.db.listTags(), this.db.listPins(), this.db.listAllRequestLinks(), this.db.listWorkstreams(), this.db.listWaits(), settings.readAutopilot(this.db), settings.readElsewhere(this.db), this.prWorkflowLists()]).then(([projects, groups, sessions, stored, archived, tags, pins, requests, workstreams, waits, autopilot, elsewhere, workflows]) => {
       // A session started by a session on another computer is that session's delegate child here too (shared/delegate-elsewhere.ts).
       const links = elsewhere.parents.length > 0 ? [...stored, ...parentLinks(elsewhere, new Set(sessions.map((x) => x.id)))] : stored;
       const derived = withoutArchived(deriveState(projects, groups, sessions, links, tags, worktreeRepo, requests, autopilot), archived);
@@ -202,12 +212,9 @@ export class Workspace {
       // another computer is this computer's record's.
       const allWaits = elsewhere.expects.length > 0 ? [...waits, ...waitsElsewhere(elsewhere)] : waits;
       const withWorkflows = derived.sessions.map(session => {
-        const record = workflows[session.id];
-        if (!record || record.skipped || record.cancelled) return session;
-        const { choices, index, status, line, awaitingStart, existing, canReview, number, completion, mergedAt, reviewerId } = record;
-        const instance = record.id;
-        const base = record.base ?? record.form?.base;
-        return { ...session, prWorkflow: { ...(instance ? { id: instance } : {}), choices, index, status, line, awaitingStart, existing, canReview, number, base, completion, ...(reviewerId ? { reviewerId } : {}), ...(mergedAt === undefined ? {} : { mergedAt }) } };
+        const shown = visibleWorkflows(workflows[session.id] ?? []).map(progressOf);
+        if (!shown.length) return session;
+        return { ...session, prWorkflow: shown.at(-1), prWorkflows: shown };
       });
       const state: WorkspaceState = { ...derived, sessions: withWorkflows, workstreams: split.active, archivedWorkstreams: split.archived, waits: visibleWaits(allWaits, visibleWorkstreams(all, inWorkstreams)), pins: visiblePins(pins, shown) };
       if (version === this.version) this.cache = state;
@@ -387,19 +394,50 @@ export class Workspace {
     return work;
   }
 
+  /**
+   * Each session's one workflow as read before a session could hold several: its newest running one, else its newest
+   * (pull-requests/workflow-records.ts). What acts on one workflow of several reads `prWorkflowLists`.
+   */
   async prWorkflowRecords(): Promise<Record<string, PRWorkflowRecord>> {
+    const lists = await readPRWorkflows(this.db);
+    const records: Record<string, PRWorkflowRecord> = Object.create(null);
+    for (const [sessionId, list] of Object.entries(lists)) {
+      const primary = primaryWorkflow(list);
+      if (primary) records[sessionId] = primary;
+    }
+    return records;
+  }
+
+  /** Every session's workflows, oldest first. */
+  async prWorkflowLists(): Promise<WorkflowLists> {
     return readPRWorkflows(this.db);
   }
 
+  /** Acknowledge only the revision that was actually visible to the window. */
+  async markWorkflowSeen(sessionId: string, ref: string, revision: number): Promise<void> {
+    const session = (await this.view()).sessions.find(row => row.id === sessionId);
+    const flow = session && sessionWorkflows(session).find(item => workflowRef(sessionId, item) === ref);
+    if (flow && workflowViewRevision(flow) === revision) await this.seen.markWorkflow(ref, revision);
+  }
+
+  /**
+   * One write to one of a session's workflows, refused (false) when `expected` is not what is stored. `expected` null
+   * adds a new workflow beside the others; see `putWorkflow` for the rest.
+   */
   async setPRWorkflow(id: string, given: PRWorkflowRecord, expected?: PRWorkflowRecord | null): Promise<boolean> {
     // A record made new has no instance id yet and is given one here; a step's update carries its workflow's own.
     const record: PRWorkflowRecord = given.id ? given : { ...given, id: randomUUID() };
     const saved = await this.db.transaction(async tx => {
       const all = await readPRWorkflows(tx);
-      const before = all[id] ?? null;
-      if (expected !== undefined && JSON.stringify(before) !== JSON.stringify(expected)) return false;
-      if (JSON.stringify(before) === JSON.stringify(record)) return true;
-      all[id] = record;
+      const before = all[id] ?? [];
+      const prior = before.find(flow => flow.id === record.id);
+      const viewRevision = prior && workflowSignature(prior) !== workflowSignature(record)
+        ? workflowViewRevision(prior) + 1 : prior?.viewRevision;
+      const versioned = viewRevision === undefined ? record : { ...record, viewRevision };
+      const after = putWorkflow(before, versioned, expected, given.id);
+      if (!after) return false;
+      if (JSON.stringify(before) === JSON.stringify(after)) return true;
+      all[id] = after;
       await tx.putSetting('pr-workflows', JSON.stringify(all));
       return true;
     });

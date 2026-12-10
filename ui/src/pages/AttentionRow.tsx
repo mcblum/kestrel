@@ -15,6 +15,7 @@ import { FilingTag } from '../components/FilingTag.tsx';
 import { opener, openSession } from '../route.ts';
 import { actions, focusRequests, useApp } from '../store.ts';
 import { ApprovalDecision } from './ApprovalDecision.tsx';
+import { askText, openCard } from '../waitingAsk.ts';
 
 const firstLine = (text: string, max = 160) => {
   const line = (text.split('\n').find((l) => l.trim()) ?? '').trim();
@@ -41,14 +42,13 @@ export const AttentionRow = memo(function AttentionRow({ session, workspace, att
   if (fetched) last.current = fetched;
   const detail = fetched ?? last.current;
   // The conversation may already have the resolution while this row still shows cached detail.
-  const card = detail?.messages.findLast(({ input }) => input && !input.resolved
-    && !liveMessages?.some((m) => m.input?.id === input.id && m.input.resolved))?.input;
+  const card = openCard(detail?.messages, liveMessages);
   const asked = detail?.messages.findLast((m) => m.question)?.question;
   const failed = status === 'failed';
   // A plain approval (a command, an edit) is decided on the row; a plan with long markdown is reviewed in the chat.
   const approval = !failed && card?.kind === 'approval' && !card.markdown ? card : null;
 
-  const reason = failed ? session.note.replace(/^Failed\s*·\s*/, '') : card ? (card.kind === 'question' ? card.detail : card.title) : (asked?.text ?? session.note.replace(/^Needs you\s*·\s*/, ''));
+  const reason = failed ? session.note.replace(/^Failed\s*·\s*/, '') : askText(card, detail?.messages, session.note);
   // A plan's first line hints at it; the whole plan is read in the chat.
   const planLine = !failed && card?.kind === 'approval' && card.markdown ? firstLine(card.detail) : '';
   const action = approval ? 'View in chat' : failed ? 'See why' : card?.kind === 'question' || asked ? 'Answer' : card ? 'Review' : 'Open';

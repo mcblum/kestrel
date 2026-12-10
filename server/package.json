@@ -53,6 +53,7 @@
     "./tab-menu": "./src/shared/tab-menu.ts",
     "./nav-history": "./src/shared/nav-history.ts",
     "./conversation-folds": "./src/shared/conversation-folds.ts",
+    "./question-replies": "./src/shared/question-replies.ts",
     "./conversation-ends": "./src/shared/conversation-ends.ts",
     "./conversation-rows": "./src/shared/conversation-rows.ts",
     "./list-lines": "./src/shared/list-lines.ts",

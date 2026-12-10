@@ -35,7 +35,8 @@ export function DelegationRequest({ card, disabled, onAnswer }: {
   });
 
   return (
-    <InteractionCard title={card.title} className="delegation-request" label={<span className="interaction-card-label-icon"><ArrowUpRight aria-hidden /> New session request</span>} exitLabel="Cancel delegation" busy={disabled} acknowledge={!selected && !stay && routes.length === 0} onExit={() => onAnswer({ cancelled: true })}
+    <InteractionCard title={card.title} className="delegation-request" label={<span className="interaction-card-label-icon"><ArrowUpRight aria-hidden /> New session request</span>} exitLabel="Cancel delegation" busy={disabled} foldKey={card.id}
+      status={routes.length > 0 || stay || selected ? { text: disabled ? 'Starting…' : 'Awaiting choice', waiting: !disabled } : undefined} acknowledge={!selected && !stay && routes.length === 0} onExit={() => onAnswer({ cancelled: true })}
       footer={<div className="delegation-request-actions interaction-card-actions">
         {routes.length > 0 && (
           <TwoLineMenu label="Routing preset" name={choices.find((choice) => choice.checked)?.name ?? 'Choose a preset'} choices={choices} disabled={disabled} />
