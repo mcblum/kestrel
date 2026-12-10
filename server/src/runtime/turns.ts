@@ -287,6 +287,7 @@ async function sendAdmitted(host: TurnHost, session: Session, rec: Live, parts: 
   // Register only work that starts in this turn. Queued work is reported when its own turn ends.
   for (const { from } of parts) {
     if (from?.kind !== 'work') continue;
+    host.delegation.onWorkStarted(sessionId, from);
     if (!rec.askers.includes(from.sessionId)) {
       rec.askers.push(from.sessionId);
       if (from.completion === 'record') rec.recordAskers.push(from.sessionId);

@@ -1,5 +1,6 @@
 import { ResultRow } from './InlineCard.tsx';
-import { CardSourceContext, InteractionCard } from './InteractionCard.tsx';
+import { CardAttentionContext, CardSourceContext, InteractionCard } from './InteractionCard.tsx';
+import { useBlockingCard } from '../blockingCards.tsx';
 import { saveCardSetting, useCardMinimized, useCardSetting } from '../cardMinimized.ts';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { Eye } from 'lucide-react';
@@ -24,7 +25,7 @@ function Dock({ sessionId, cardId, round, problem, storageKey, optional, exit }:
   const count = round?.findings.filter((f) => !f.dismissed).length ?? 0;
   const title = count ? `${count} review ${count === 1 ? 'finding' : 'findings'}` : 'Review findings';
   if (!round || !cardId) {
-    return <InteractionCard title={title} exitLabel="Exit findings" onExit={exit} acknowledge minimizeLabel="Minimize findings"
+    return <InteractionCard title={title} compact exitLabel="Exit findings" onExit={exit} acknowledge minimizeLabel="Minimize findings"
       restoreLabel="Restore findings" minimized={small} onMinimize={resize}>
       {problem ?? 'The findings for this review are unavailable.'}
     </InteractionCard>;
@@ -68,7 +69,7 @@ function RunningReview({ sessionId, review, inline, compact }: { sessionId: stri
     {status}{command}
     {!compact && <div className="interaction-card-actions"><OpenReviewButton reviewerId={review.reviewerId} />{stopButton}</div>}
   </div>;
-  return <InteractionCard title={stopping ? 'Stopping review…' : 'Review in progress'} exitLabel="Stop review"
+  return <InteractionCard title={stopping ? 'Stopping review…' : 'Review in progress'} exitLabel="Stop review" compact
     minimized={minimized} onMinimize={setMinimized}
     busy={stopping} onExit={stop} minimizeLabel="Minimize review" restoreLabel="Restore review"
     minimizedStatus={{
@@ -83,8 +84,10 @@ function RunningReview({ sessionId, review, inline, compact }: { sessionId: stri
 }
 
 /** The open review-end card of a session, above the message box; nothing when there is none. */
-export const ReviewEndDock = memo(function ReviewEndDock({ sessionId, messages, workflowSessionId, workflowReviewerId }: {
+export const ReviewEndDock = memo(function ReviewEndDock({ sessionId, messages, workflowSessionId, workflowReviewerId, inWorkflow }: {
   sessionId: string; messages: readonly ChatMessage[] | undefined; workflowSessionId?: string; workflowReviewerId?: string;
+  /** The reviewers of this session's workflows drawn in the workflow card: a review of theirs under way is shown there, on its step, and not as a card of its own (Matt, 2026-12-10). */
+  inWorkflow?: ReadonlySet<string>;
 }) {
   const links = useApp(s => s.workspace?.links);
   const byId = useApp(s => s.sessionsById);
@@ -110,7 +113,7 @@ export const ReviewEndDock = memo(function ReviewEndDock({ sessionId, messages, 
           <ReviewResultDock sessionId={source.id} messages={remoteMessages} reviewerId={target.reviewerId} />
         </CardSourceContext.Provider>
       </ReviewLightboxContext.Provider>
-    : <ReviewResultDock sessionId={sessionId} messages={messages} reviewerId={target?.reviewerId} />;
+    : <ReviewResultDock sessionId={sessionId} messages={messages} reviewerId={target?.reviewerId} inWorkflow={inWorkflow} />;
   return <>
     {target && candidates.length > 1 && <select className="form-control mirrored-cards-picker" aria-label="Choose review findings"
       value={target.key} onChange={event => saveCardSetting(choiceKey, event.target.value)}>
@@ -120,8 +123,8 @@ export const ReviewEndDock = memo(function ReviewEndDock({ sessionId, messages, 
   </>;
 });
 
-function ReviewResultDock({ sessionId, messages, reviewerId }: {
-  sessionId: string; messages: readonly ChatMessage[] | undefined; reviewerId?: string;
+function ReviewResultDock({ sessionId, messages, reviewerId, inWorkflow }: {
+  sessionId: string; messages: readonly ChatMessage[] | undefined; reviewerId?: string; inWorkflow?: ReadonlySet<string>;
 }) {
   const putAway = useApp(s => s.putAway);
   const includes = useMemo(() => (id: string) => !reviewerId || id === reviewerId, [reviewerId]);
@@ -131,7 +134,11 @@ function ReviewResultDock({ sessionId, messages, reviewerId }: {
     return id !== undefined && includes(id);
   }), [messages, includes]);
   const active = useApp(s => s.live.get(sessionId)?.activeReview);
-  if (active && !reviewerId) return !includes(active.reviewerId) ? null : <RunningReview key={active.reviewerId} sessionId={sessionId} review={active} />;
+  const owner = useApp(s => s.sessionsById.get(sessionId));
+  const hidden = !!active && (!reviewerId || active.reviewerId === reviewerId);
+  // An open review-end card is the user's to decide: it is what its session waits on.
+  const attention = useBlockingCard('review', owner, !!shown && !hidden);
+  if (active && !reviewerId) return !includes(active.reviewerId) || inWorkflow?.has(active.reviewerId) ? null : <RunningReview key={active.reviewerId} sessionId={sessionId} review={active} />;
   if (active && active.reviewerId === reviewerId) return null;
   const cardId = shown ? shown.end.card : latest?.id;
   const round = shown ? messages?.find((m) => m.id === cardId)?.roundFindings : latest?.roundFindings;
@@ -143,7 +150,9 @@ function ReviewResultDock({ sessionId, messages, reviewerId }: {
     if (shown) void reviewEndActions.cancel(sessionId, shown.id, shown.end);
     else if (cardId) putAwayCard(optionalReviewMark(sessionId, cardId));
   };
-  return <Dock exit={exit} key={storageKey} optional={!shown && !reviewerId} storageKey={storageKey} sessionId={sessionId} cardId={cardId} round={round} problem={shown?.end.problem} />;
+  return <CardAttentionContext.Provider value={attention}>
+    <Dock exit={exit} key={storageKey} optional={!shown && !reviewerId} storageKey={storageKey} sessionId={sessionId} cardId={cardId} round={round} problem={shown?.end.problem} />
+  </CardAttentionContext.Provider>;
 }
 
 /** What stays in the conversation where the review ended: one quiet line, the link to the review, and Show again once put away. */

@@ -93,7 +93,7 @@ function SingleQuestion({ card, question, send, submission }: { card: InputCard;
   const [text, setText] = useState('');
   const typed = () => text.trim() && send({ text: text.trim(), answers: { [question.question]: text.trim() } });
   return (
-    <InteractionCard title={question.question} heading={<QuestionText text={question.question} />} label={<><CircleHelp aria-hidden />Needs input</>} foldKey={card.id}
+    <InteractionCard compact="wrap" title={question.question} heading={<QuestionText text={question.question} />} label={<><CircleHelp aria-hidden />Needs input</>} foldKey={card.id}
       status={{ text: 'Awaiting answer', waiting: true }} exitLabel="Cancel request" busy={!!submission} onExit={() => send({ cancelled: true })}
       // The typed answer, then the shell's Cancel, then Submit: Submit stays last when the footer wraps.
       footerLead={<div className="interaction-card-reply">
@@ -200,8 +200,8 @@ export function InputCardView({ card, sessionId }: { card: InputCard; sessionId:
   // An answered question card pairs each question with its saved reply; a cancelled or unanswered one keeps its row.
   const replies = card.resolved ? questionReplies(card) : null;
   if (replies) return inline ? <QuestionsAnswered cardId={card.id} replies={replies} sessionId={sessionId} />
-    : <InteractionCard title={replies.length === 1 ? 'Question & answer' : 'Questions & answers'} acknowledge><QuestionPairs cardId={card.id} replies={replies} sessionId={sessionId} /></InteractionCard>;
-  if (card.resolved) return inline ? <ResolvedRow card={card} sessionId={sessionId} /> : <InteractionCard title={card.title} acknowledge><Resolved card={card} sessionId={sessionId} /></InteractionCard>;
+    : <InteractionCard compact title={replies.length === 1 ? 'Question & answer' : 'Questions & answers'} acknowledge><QuestionPairs cardId={card.id} replies={replies} sessionId={sessionId} /></InteractionCard>;
+  if (card.resolved) return inline ? <ResolvedRow card={card} sessionId={sessionId} /> : <InteractionCard compact="wrap" title={card.title} acknowledge><Resolved card={card} sessionId={sessionId} /></InteractionCard>;
   if (isDelegationRequest(card)) return <>
     <DelegationRequest key={card.id} card={card} disabled={!!submission} onAnswer={send} />
     <SubmissionStatus submission={submission} />
@@ -214,7 +214,7 @@ export function InputCardView({ card, sessionId }: { card: InputCard; sessionId:
   const kind = card.markdown ? (card.title === PLAN_KICKER && !inline ? undefined : inline ? 'Plan' : PLAN_KICKER) : card.kind === 'approval' ? 'Approval needed' : 'Needs input';
   const open = card.options.length > 0 || questions.length > 0 || card.kind === 'question';
   const shell: InteractionCardProps = {
-    title: card.title || PLAN_KICKER, foldKey: card.id, label: kind && (inline ? <><Icon aria-hidden />{kind}</> : kind),
+    compact: 'wrap', title: card.title || PLAN_KICKER, foldKey: card.id, label: kind && (inline ? <><Icon aria-hidden />{kind}</> : kind),
     exitLabel: 'Cancel request', busy: !!submission, onExit: () => send({ cancelled: true }),
     acknowledge: card.options.length === 0 && (!!card.markdown || (questions.length === 0 && card.kind !== 'question')),
     status: open ? { text: submission ? (submission.sent ? 'Sent' : 'Sending…') : card.markdown ? 'Awaiting review' : 'Awaiting answer', waiting: !submission } : undefined,

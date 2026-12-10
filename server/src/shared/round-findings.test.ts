@@ -1,7 +1,7 @@
 // A rounds review's findings from round to round, and the card that stays when it ends (round-findings.ts).
 import { describe, expect, it } from 'vitest';
 import type { Finding } from './findings.ts';
-import { carryForward, checkEarlier, earlierText, earlierUnknown, fixAllMessage, openFindings, fixLeftText, reviewEndDecided, reviewEndLine, reviewEndMark, reviewEndsOf, undecidedFindings, roundFindingsText, sanitizeReviewEnd, shownReviewEnd, unstructuredFinding, type ReviewEnd, type RoundFindings } from './round-findings.ts';
+import { carryForward, checkEarlier, highestNumber, owedFindings, passedOverText, earlierText, earlierUnknown, fixAllMessage, openFindings, fixLeftText, reviewEndDecided, reviewEndLine, reviewEndMark, reviewEndsOf, undecidedFindings, roundFindingsText, sanitizeReviewEnd, shownReviewEnd, unstructuredFinding, type ReviewEnd, type RoundFindings } from './round-findings.ts';
 
 const finding = (over: Partial<Finding> = {}): Finding => ({ id: 'f1', brief: 'It drops the draft.', priority: 'medium', blocking: false, refs: [], ...over });
 const round1: RoundFindings = {
@@ -163,4 +163,40 @@ it('selects the workflow review independently of a newer standalone review', () 
   expect(shownReviewEnd(messages)).toBeNull();
   expect(shownReviewEnd(messages, undefined, id => id === owned.reviewerId)).toEqual({ id: 'owned', end: owned });
   expect(shownReviewEnd(messages, new Set([reviewEndMark('owned', owned)]), id => id === owned.reviewerId)).toBeNull();
+});
+
+describe('what the reviewer answers for after the user decided (Matt, 2026-12-10)', () => {
+  const f = (id: string, more: Partial<Finding> = {}): Finding => ({ id, brief: `${id} is wrong.`, priority: 'medium', blocking: false, refs: [], ...more });
+  const card = { findings: [f('f1'), f('f2'), f('f3', { dismissed: true })] };
+
+  it('owes every finding of a round passed between reviewer and author, and of any round when nothing was asked for', () => {
+    expect(owedFindings(null, ['f1'])).toEqual([]);
+    expect(owedFindings(card, ['f1']).map((x) => x.id)).toEqual(['f1', 'f2', 'f3']);
+    expect(owedFindings({ ...card, final: true }).map((x) => x.id)).toEqual(['f1', 'f2', 'f3']);
+    expect(passedOverText(card, ['f1'])).toBe('');
+  });
+
+  it('owes only what the user asked for from a card they decided on, and tells the reviewer the rest is closed', () => {
+    expect(owedFindings({ ...card, final: true }, ['f1']).map((x) => x.id)).toEqual(['f1']);
+    // A dismissed one was never owed, so it is not named.
+    expect(passedOverText({ ...card, final: true }, ['f1'])).toBe('The user saw f2 and did not ask for it to be fixed: it is closed. Leave it out of earlier and do not raise it again in findings.');
+    expect(passedOverText({ ...card, final: true }, ['f1', 'f2'])).toBe('');
+    expect(passedOverText({ findings: [f('f1'), f('f2'), f('f4')], final: true }, ['f4'])).toContain('The user saw f1, f2 and did not ask for them to be fixed: they are closed.');
+  });
+});
+
+describe('a finding number is never given twice in one review', () => {
+  const f = (id: string): Finding => ({ id, brief: `${id} is wrong.`, priority: 'medium', blocking: false, refs: [] });
+  const card = (round: number, findings: Finding[], final?: true): RoundFindings => ({ reviewer: 'Critic', reviewerId: 'r', round, rounds: 4, verdict: 'findings', summary: '', findings, ...(final ? { final } : {}) });
+
+  it('numbers a third round on from the whole review, when the highest number was passed over in the first', () => {
+    // Round 1 raised f1 and f2; the user asked for f1 only, so f2 stays on round 1's card and round 2 carries f1 alone.
+    const first = card(1, [f('f1'), f('f2')], true);
+    const second = card(2, carryForward(first, [{ id: 'f1', brief: '', priority: 'medium', status: 'open' }], [], highestNumber([first])));
+    expect(second.findings.map((x) => x.id)).toEqual(['f1']);
+    const third = carryForward(second, [{ id: 'f1', brief: '', priority: 'medium', status: 'fixed' }], [f('f1')], highestNumber([first, second]));
+    expect(third.map((x) => x.id)).toEqual(['f3']);
+    // From the round before alone, the new finding would have taken the passed-over one's id.
+    expect(carryForward(second, [], [f('f1')]).map((x) => x.id)).toEqual(['f2']);
+  });
 });

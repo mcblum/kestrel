@@ -25,13 +25,15 @@ import { limitMessage } from './limits.ts';
 import { effortLabel } from './shared/model-choice.ts';
 import { AGENT_LABEL, type DelegationRoute, isSelectableAgent, type Agent, type Project, type ProjectFolder, type Session, type SessionState } from './model.ts';
 import type { SessionRuntime } from './runtime.ts';
+import type { Live } from './runtime/record.ts';
+import type { MessageFrom } from './shared/notes.ts';
 import { expandHome, inspectFolder, projectWithFolder, realDirectory, registerProject, uniqueProjectName } from './runtime/projects.ts';
 import { defaultFolder, folderName, projectPath } from './shared/project-folders.ts';
 import { isWorking, lastAgentTextOf } from './runtime/record.ts';
 import { freshFindings, idNumber } from './shared/findings.ts';
 import { summaryProblem, verdictProblem, type ReviewVerdict } from './shared/review-reply.ts';
 import { shouldFlush, type SessionQueue } from './shared/queue.ts';
-import { fixAllMessage, carryForward, checkEarlier, earlierUnknown, REVIEW_END_NOTE, reviewEndId, roundFindingsText, roundNews, roundNotice, roundVerdict, unstructuredFinding, type ReviewEnd, type RoundFindings } from './shared/round-findings.ts';
+import { fixAllMessage, highestNumber, carryForward, checkEarlier, earlierUnknown, owedFindings, passedOverText, REVIEW_END_NOTE, reviewEndId, roundFindingsText, roundNews, roundNotice, roundVerdict, unstructuredFinding, type ReviewEnd, type RoundFindings } from './shared/round-findings.ts';
 import type { PermissionLevel } from './shared/permissions.ts';
 import { matchProject, type Match } from './shared/projects.ts';
 import { ALREADY_COMPLETE, completeRefusal, isComplete, isOpenWork, workstreamNotice, workstreamOf } from './shared/workstreams.ts';
@@ -87,6 +89,8 @@ export function reportOf(text: string): string {
 
 /** How a failed turn's detail starts (runtime/events.ts). */
 const FAILED = 'failed: ';
+/** What `heldFor` holds while an author's answer waits for a design's sign-off. */
+const DESIGN_HOLD = 'design';
 const endIdOf = (review: Review): string => reviewEndId(review.reviewerId, review.verification ? review.round : undefined);
 const PUSH_REVIEW_FIX = 'Commit and push the fix to this request’s branch. Report the commit and tests for the reviewer. If the fix cannot be made, explain why and put FIX UNAVAILABLE on its own line.';
 /** The same, for a PR workflow whose review comes before its request is opened: there is no branch to push to yet. */
@@ -360,6 +364,48 @@ export class Delegation {
   private writerIn(hostId: string, sessions: readonly Session[]): { title: string; id: string; role: Role } | null {
     const writer = sessions.find((s) => s.state === 'running' && this.rt.recordOf(s.id)?.guest?.hostId === hostId && this.rt.recordOf(s.id)!.guest!.writes);
     return writer ? { title: writer.title, id: writer.id, role: this.rt.recordOf(writer.id)!.guest!.role } : null;
+  }
+
+  /**
+   * Why an author's turn ending is not yet its answer to a round of findings, or null: a Design or Build part is at
+   * work in its worktree, or waits there on the user (a permission or question of its own), or a design it had drawn
+   * waits for the user's "Looks right" before Build may start (the design gate's own rule). Each ends with a turn of
+   * the author's (the hand-back, the answer), and a part that failed or was stopped holds nothing.
+   */
+  private async fixUnderWay(hostId: string): Promise<{ key: string; until: string } | null> {
+    const sessions = (await this.ws.state()).sessions;
+    const writer = this.writerIn(hostId, sessions);
+    if (writer) return { key: `at-work:${writer.id}`, until: `"${writer.title}" has finished in this worktree` };
+    const asking = sessions.find((s) => {
+      const rec = this.rt.recordOf(s.id);
+      return s.state === 'attention' && rec?.guest?.hostId === hostId && rec.guest.writes && rec.pendingInput.size > 0;
+    });
+    if (asking) return { key: `asking:${asking.id}`, until: `"${asking.title}", which waits for your answer, has finished in this worktree` };
+    // Only a design drawn by a part the author started for this answer: any other is no part of the fix.
+    if (await this.rt.designs.holdAmong(hostId, this.fixParts.get(hostId) ?? new Map())) return { key: DESIGN_HOLD, until: 'the design that waits for your answer has been signed off and built on' };
+    return null;
+  }
+
+  /**
+   * Design cards were withdrawn (their designers archived or deleted). An author whose answer waited for one has no
+   * sign-off left to wake it, so it is woken here: it carries on with the findings itself, and that turn's end is
+   * looked at as any other. Nothing is done while something else still holds the answer, or the author is at work.
+   */
+  async designsWithdrawn(): Promise<void> {
+    for (const [authorId, key] of [...this.heldFor]) {
+      if (key !== DESIGN_HOLD) continue;
+      const rec = this.rt.recordOf(authorId);
+      const review = rec?.review;
+      if (!rec || review?.status !== 'answering') {
+        this.heldFor.delete(authorId);
+        continue;
+      }
+      if (rec.handle?.busy() || (await this.fixUnderWay(authorId))) continue;
+      this.heldFor.delete(authorId);
+      const text = `[Kestrel] The design this session was waiting on was withdrawn: its designer's session is no longer here. Carry on with ${review.reviewer}'s findings yourself now, then say what you did with each, by its number.`;
+      await this.pass(authorId, () => this.rt.reply(authorId, text, {}, { fromAgent: true, reviewRun: review.reviewerId }))
+        .catch((error: unknown) => this.endReview(authorId, 'findings', `The design it waited on was withdrawn, and the session could not be told: ${error instanceof Error ? error.message : String(error)}`, false));
+    }
   }
 
   /** The model a task's child starts on: its role's preset's, else the caller's when it runs the same agent. */
@@ -982,7 +1028,11 @@ export class Delegation {
     if (!target) throw new Refused(`No such session: ${a.session}. Use the id from the refusal that named it, or from session_status.`);
     const { pair, asks } = await this.asksOf(callerId, target);
     if (!(await this.approve(caller, 'ask_session', `Ask “${target.title}” to do this`, [message], 'Send'))) return { text: 'The user declined. Nothing was sent. Ask what they would like instead.' };
-    const outcome = await this.workFor(target, { sessionId: callerId, title: caller.title }, message, a.completion);
+    // Asked while answering a round of findings: this session's work is part of that answer from the turn that takes
+    // the message (`onWorkStarted`), not from now. Taken back while it waited in the queue, it never is.
+    // The message itself carries that it is for the fix: another message of this session's to the same one does not.
+    const forReview = this.answersFindings(callerId) ? this.rt.recordOf(callerId)?.review?.reviewerId : undefined;
+    const outcome = await this.workFor(target, { sessionId: callerId, title: caller.title }, message, a.completion, forReview);
     this.askCount.set(pair, asks + 1);
     return { text: askSent(target.title, target.id, outcome === 'queued', null, a.completion) };
   }
@@ -991,9 +1041,9 @@ export class Delegation {
    * Work from another session as a turn of `target`'s, after the one it is on when it is busy; the asker is kept with
    * the turn when it starts, so it still hears after a restart. The asker may be on another computer.
    */
-  private async workFor(target: Session, from: { sessionId: string; title: string }, message: string, completion?: CompletionMode): Promise<'sent' | 'queued'> {
+  private async workFor(target: Session, from: { sessionId: string; title: string }, message: string, completion?: CompletionMode, forReview?: string): Promise<'sent' | 'queued'> {
     if (target.worktreeDiscarded) throw new Refused(`The worktree of "${target.title}" was removed, so it can do no more work. Delegate to its project instead.`);
-    const outcome = await this.rt.reply(target.id, askText(from.title, from.sessionId, message), {}, { fromAgent: true, from: { ...from, body: message, kind: 'work', ...(completion ? { completion } : {}) } });
+    const outcome = await this.rt.reply(target.id, askText(from.title, from.sessionId, message), {}, { fromAgent: true, from: { ...from, body: message, kind: 'work', ...(completion ? { completion } : {}), ...(forReview ? { forReview } : {}) } });
     return outcome === 'queued' ? 'queued' : 'sent';
   }
 
@@ -1446,6 +1496,11 @@ export class Delegation {
     }
     await this.away.askersTold(childId, askers);
     if (over) this.reviewReported(childId);
+    // Its host's answer to review findings waited on this part, and the host was not told of this turn: look again now.
+    const hostId = rec?.guest?.writes ? rec.guest.hostId : null;
+    if (turn && hostId && parent !== hostId && !askers.includes(hostId) && this.heldFor.get(hostId)?.endsWith(`:${childId}`)) {
+      await this.heldReleased(hostId).catch((error: unknown) => console.error('[kestrel] could not look again at a held review', hostId, error));
+    }
   }
 
   /**
@@ -1495,6 +1550,8 @@ export class Delegation {
       await this.rt.autopilot?.turnOff(authorId, 'the review round limit was reached');
     } else if (verify) {
       const { pending, verdict, ...review } = previous;
+      // Parts are counted for this fix only once it has been sent (below): what a turn it waits behind starts is not for it.
+      this.fixParts.delete(authorId);
       rec.review = {
         ...review,
         status: 'answering',
@@ -1520,7 +1577,8 @@ export class Delegation {
         // Interpreting the decision is separate from the configured rounds for checking a fix.
         rec.review = { ...rec.review, status: 'reviewing', round: review.round + 1, rounds: rec.review.rounds + 1, verification };
         await this.rt.saveRecordNow(authorId);
-        const prompt = `The user responded to your findings:\n\n${text}\n\nRead the committed tree at ${head}; changes that are not committed do not count.\n\nApply their answers and comments to your review. Hand over with post_review. Withdraw findings resolved by clarification. Mark findings needing edits open and specify the change for the author to make. If their response means a finding cannot be resolved, explain why and put FIX UNAVAILABLE on its own line in the summary.`;
+        const passedOver = passedOverText(this.lastRound(authorId), ids);
+        const prompt = `The user responded to your findings:\n\n${text}\n\nRead the committed tree at ${head}; changes that are not committed do not count.\n\nApply their answers and comments to your review. Hand over with post_review. Withdraw findings resolved by clarification. Mark findings needing edits open and specify the change for the author to make. If their response means a finding cannot be resolved, explain why and put FIX UNAVAILABLE on its own line in the summary.${passedOver && `\n\n${passedOver}`}`;
         try {
           await this.pass(authorId, () => this.rt.reply(review.reviewerId, prompt, {}, { fromAgent: true }));
         } catch (error) {
@@ -1540,6 +1598,9 @@ export class Delegation {
       const outcome = await this.rt.reply(authorId, text, {}, { autopilot: true, reviewRun });
       // Queued behind the author's running turn: that turn's end is not the answer, so the reviewer waits for this one.
       if ((verify || joined) && rec?.review?.status === 'answering' && outcome === 'queued') this.answerQueued.add(authorId);
+      if (verify && !joined && rec?.review?.status === 'answering') {
+        this.fixParts.set(authorId, new Map());
+      }
       this.fixSent(authorId, text, outcome);
       return outcome;
     } catch (error) {
@@ -1715,6 +1776,41 @@ export class Delegation {
 
   /** Authors whose answer to a round of findings is still queued behind a turn they were already on: that turn's end is not the answer. */
   private readonly answerQueued = new Set<string>();
+  /** Authors whose answer waits for work still under way in their worktree (`fixUnderWay`), by what it waits for: said once each. */
+  private readonly heldFor = new Map<string, string>();
+  /**
+   * The sessions each author gave work to while on the turn that answers the round of findings it is on, with when:
+   * one it started (`noteStarted`, from 0) or an existing one it asked (`askSession`, from the ask). A design one of
+   * them draws from then on is part of that answer. One given work on a turn the findings still wait behind is not.
+   * In memory: a review in its rounds does not outlive a restart (`recoverReviews`).
+   */
+  private readonly fixParts = new Map<string, Map<string, number>>();
+
+  /** Whether `authorId` is on the turn that answers a round of findings: not while the findings still wait behind another turn. */
+  private answersFindings(authorId: string): boolean {
+    return this.rt.recordOf(authorId)?.review?.status === 'answering' && !this.answerQueued.has(authorId);
+  }
+
+  /** `partId` was given work by `authorId` at `since` (0: started for it): part of its answer when it is on that turn. */
+  private fixPart(authorId: string, partId: string, since: number): void {
+    if (!this.answersFindings(authorId)) return;
+    const parts = this.fixParts.get(authorId);
+    // Kept from the first time: a part started for the fix and asked again later still counts from its start.
+    if (parts && !parts.has(partId)) parts.set(partId, since);
+  }
+
+  /**
+   * A work message enters a turn of `sessionId`'s own now (runtime/turns.ts). When that message was asked for as part
+   * of an answer to review findings (`forReview`, carried on the message), the session counts as part of that answer
+   * from this moment: what it handed back from a turn it was already on, a request taken back before it got here, and
+   * any other message of the same sender hold nothing. Only for the review still being answered.
+   */
+  onWorkStarted(sessionId: string, from: Pick<MessageFrom, 'sessionId' | 'forReview'>): void {
+    if (!from.forReview) return;
+    const review = this.rt.recordOf(from.sessionId)?.review;
+    const parts = this.fixParts.get(from.sessionId);
+    if (review?.status === 'answering' && review.reviewerId === from.forReview && parts && !parts.has(sessionId)) parts.set(sessionId, Date.now());
+  }
   private readonly queuedRoundMessage = new Map<string, string>();
   /** Authors whose review is being closed now (`endReview`): its last card, its comment and its end card are on their way. */
   private readonly ending = new Set<string>();
@@ -2015,9 +2111,14 @@ export class Delegation {
     if ('problem' in checked) throw new Refused(checked.problem);
     // From the second round, every finding of the round before is accounted for: the open ones are carried forward, the same findings.
     const previous = this.lastRound(guest.hostId);
-    const early = checkEarlier(args.earlier, previous?.findings ?? []);
+    // After the user decided on the round before, only what they asked for is owed: what they passed over is not raised again.
+    // A reviewer that names a passed-over one all the same is not refused: its word on it is left out.
+    const owed = owedFindings(previous, author.review.verification?.ids);
+    const passedOver = new Set((previous?.findings ?? []).filter((f) => !owed.includes(f)).map((f) => f.id));
+    const said = Array.isArray(args.earlier) ? args.earlier.filter((e: unknown) => !passedOver.has((e as { id?: unknown } | null)?.id as string)) : args.earlier;
+    const early = checkEarlier(said, owed);
     if ('problem' in early) throw new Refused(early.problem);
-    const findings = carryForward(previous, early.earlier, checked.findings);
+    const findings = carryForward(previous, early.earlier, checked.findings, this.lastFindingNumber(guest.hostId, reviewerId));
     const handed = { verdict: roundVerdict(args.verdict as ReviewVerdict, findings), summary: (args.summary as string).trim(), findings, ...(early.earlier.length > 0 ? { earlier: early.earlier } : {}) };
     author.review = { ...author.review, handed };
     this.rt.saveRecord(guest.hostId);
@@ -2031,6 +2132,16 @@ export class Delegation {
     const rec = this.rt.recordOf(authorId);
     const id = rec?.review?.lastCard;
     return (id && rec?.reviewCards[id]?.roundFindings) || null;
+  }
+
+  /**
+   * The highest finding number `reviewerId`'s review of `authorId`'s work has used on any of its round cards: a new
+   * finding is numbered on from there, so one never takes the id of a finding left on an earlier card (passed over,
+   * fixed or withdrawn), which a fix asked for or a verification would then mistake for it.
+   */
+  private lastFindingNumber(authorId: string, reviewerId: string): number {
+    const cards = this.rt.recordOf(authorId)?.messages.flatMap((m) => (m.roundFindings?.reviewerId === reviewerId ? [m.roundFindings] : [])) ?? [];
+    return highestNumber(cards);
   }
 
   /** The id of a session's latest message from its agent: where "Open the review" lands. */
@@ -2048,6 +2159,32 @@ export class Delegation {
     // The author finished answering a round of findings: the reviewer looks again.
     if (own?.review?.status === 'answering' && state === 'done') {
       if (this.answerQueued.delete(session.id)) return false; // it was busy when the findings came: this end is not the answer
+      return this.answerEnded(session, own);
+    }
+    const guest = own?.guest;
+    if (guest?.role !== 'review' || state !== 'done') return false;
+    return this.roundEnded(session, guest);
+  }
+
+  /**
+   * The author's turn answering a round of findings has ended, or what held its answer back has (`heldReleased`):
+   * the reviewer looks again, unless work for the fix is still under way. True when it needs no other report.
+   */
+  private async answerEnded(session: Session, own: Live): Promise<boolean> {
+    if (own.review?.status !== 'answering') return false;
+    {
+      // A Design or Build part is still writing in this worktree (the fixes may be its work, or it kept the author from
+      // writing): this end is not the answer either. The author is told when it finishes, and that turn's end is.
+      // The same while that part waits on the user (a permission, a question), and while a design it drew waits for
+      // "Looks right" before it is built on: the turn the author gets when each is settled is looked at again here.
+      const hold = await this.fixUnderWay(session.id);
+      if (hold) {
+        if (this.heldFor.get(session.id) !== hold.key) this.rt.notice(session.id, `${own.review.reviewer} looks again once ${hold.until}.`, 'info');
+        this.heldFor.set(session.id, hold.key);
+        return false;
+      }
+      this.heldFor.delete(session.id);
+      if (own.review?.status !== 'answering') return false;
       if (own.review.verification) {
         const report = this.rt.lastAgentText(session.id);
         if (/^FIX UNAVAILABLE\b/im.test(report) || !session.worktreePath) {
@@ -2084,11 +2221,26 @@ export class Delegation {
       let prompt = nextRoundText(review, reportOf(this.rt.lastAgentText(session.id)));
       if (review.verification?.feedback) prompt += `\n\nUser feedback to verify against:\n${review.verification.feedback}`;
       if (review.verification) prompt += `\n\nVerify the committed tree at ${review.verification.head}. Mark each requested fix as open if it exists only in uncommitted changes.`;
+      const passedOver = passedOverText(this.lastRound(session.id), review.verification?.ids);
+      if (passedOver) prompt += `\n\n${passedOver}`;
       await this.pass(session.id, () => this.rt.reply(review.reviewerId, prompt, {}, { fromAgent: true })).catch((error: unknown) => this.endReview(session.id, 'findings', `It could not look again: ${error instanceof Error ? error.message : String(error)}`));
       return false; // who asked for its turn still hears of it; its parent and waiters hear when the review is over (`tell`)
     }
-    const guest = own?.guest;
-    if (guest?.role !== 'review' || state !== 'done') return false;
+  }
+
+  /**
+   * A part that held an author's answer back finished a turn its host is not told of (one the user started in it):
+   * no turn of the author's follows, so what is held is looked at again here. The author's answer stands as it gave it.
+   */
+  private async heldReleased(hostId: string): Promise<void> {
+    const own = this.rt.recordOf(hostId);
+    const host = (await this.ws.state()).sessions.find((s) => s.id === hostId);
+    if (!own || !host || own.review?.status !== 'answering' || own.handle?.busy() || host.state === 'running') return;
+    await this.answerEnded(host, own);
+  }
+
+  /** The reviewer finished a round: its findings go to the author, or the review ends. True when the turn needs no other report. */
+  private async roundEnded(session: Session, guest: Guest): Promise<boolean> {
     const author = this.rt.recordOf(guest.hostId);
     if (!author?.review || author.review.reviewerId !== session.id || author.review.status !== 'reviewing') return false;
     const said = reportOf(this.rt.lastAgentText(session.id));
@@ -2130,6 +2282,7 @@ export class Delegation {
       return true;
     }
     author.review = { ...author.review, status: 'answering' };
+    this.fixParts.set(guest.hostId, new Map());
     // The findings go to the agent as news with the turn the notice starts: the user reads them on the card.
     if (card) author.inbox = [...author.inbox, roundNews(card)];
     this.rt.saveRecord(guest.hostId);
@@ -2163,9 +2316,10 @@ export class Delegation {
     if (handed) return { ...head, verdict: handed.verdict, summary: handed.summary, findings: handed.findings, ...(handed.earlier?.length ? { earlier: handed.earlier } : {}) };
     if (textOnly === null) return null;
     const previous = this.lastRound(this.rt.recordOf(reviewerId)!.guest!.hostId);
-    const unknown = previous ? earlierUnknown(previous.findings) : [];
+    const unknown = earlierUnknown(owedFindings(previous, review.verification?.ids));
+    const hostId = this.rt.recordOf(reviewerId)!.guest!.hostId;
     const carried = carryForward(previous, unknown.map((e) => ({ ...e, status: 'open' as const })), []);
-    return { ...head, verdict: 'findings', summary: '', findings: [...carried, unstructuredFinding(textOnly, review.reviewer, previous)], ...(unknown.length > 0 ? { earlier: unknown } : {}) };
+    return { ...head, verdict: 'findings', summary: '', findings: [...carried, unstructuredFinding(textOnly, review.reviewer, previous, this.lastFindingNumber(hostId, reviewerId))], ...(unknown.length > 0 ? { earlier: unknown } : {}) };
   }
 
   /**
@@ -2197,6 +2351,8 @@ export class Delegation {
     const needsDecision = verdict === 'findings' || (askAboutAdvisories && this.lastRound(authorId)?.findings.some((f) => !f.dismissed && !f.fixAsked));
     rec.review = { ...rec.review, status: 'done', verdict, pending: needsDecision && !cancelled ? true : undefined };
     this.answerQueued.delete(authorId);
+    this.heldFor.delete(authorId);
+    this.fixParts.delete(authorId);
     this.queuedRoundMessage.delete(authorId);
     if (cancelled) {
       // Publish the closed receipt before clearing activeReview on the wire. No findings decision
@@ -2313,6 +2469,8 @@ export class Delegation {
    * rest; nothing is kept at the end of the conversation once the work is done.
    */
   private noteStarted(callerId: string, childId: string, kind: ChildOrigin): void {
+    // Started on the turn that answers a round of findings: its work is part of that answer (`fixUnderWay`).
+    this.fixPart(callerId, childId, 0);
     this.rt.showCard(callerId, { type: 'card', id: `started-${childId}`, started: { sessionId: childId, kind } });
   }
 

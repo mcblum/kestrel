@@ -164,6 +164,27 @@ export function checkEarlier(given: unknown, previous: readonly Finding[]): { ea
   return { earlier: orderEarlier(earlier) };
 }
 
+/**
+ * The findings of the round before that the reviewer answers for when it looks again. Every one of them, except after
+ * the user decided on that round's card (`final`) and asked for some to be fixed (`requested`: the ids they asked
+ * for, commented on or answered): then only those. A finding the user was shown and passed over is not raised with
+ * them again (Matt, 2026-12-10: "the original ones are still on there, so I end up going through the whole list
+ * again"); it stays on the card it was on.
+ */
+export function owedFindings(previous: Pick<RoundFindings, 'findings' | 'final'> | null, requested?: readonly string[]): Finding[] {
+  if (!previous) return [];
+  if (!previous.final || !requested) return previous.findings;
+  return previous.findings.filter((f) => requested.includes(f.id));
+}
+
+/** What a reviewer verifying requested fixes is told about the findings the user passed over; '' when there is none. */
+export function passedOverText(previous: Pick<RoundFindings, 'findings' | 'final'> | null, requested?: readonly string[]): string {
+  const owed = new Set(owedFindings(previous, requested).map((f) => f.id));
+  const passed = keptFindings(previous?.findings ?? []).filter((f) => !owed.has(f.id));
+  if (passed.length === 0) return '';
+  return `The user saw ${passed.map((f) => f.id).join(', ')} and did not ask for ${passed.length === 1 ? 'it' : 'them'} to be fixed: ${passed.length === 1 ? 'it is' : 'they are'} closed. Leave ${passed.length === 1 ? 'it' : 'them'} out of earlier and do not raise ${passed.length === 1 ? 'it' : 'them'} again in findings.`;
+}
+
 /** Earlier findings, the ones still open first, then by priority. */
 const orderEarlier = (earlier: readonly EarlierFinding[]): EarlierFinding[] => {
   const rank = (e: EarlierFinding) => (e.status === 'open' ? 0 : 1) * 10 + FINDING_PRIORITIES.indexOf(e.priority);
@@ -176,24 +197,29 @@ export const earlierUnknown = (previous: readonly Finding[]): EarlierFinding[] =
 /** The highest finding number a card has used, its earlier findings included. */
 export const lastNumber = (card: Pick<RoundFindings, 'findings' | 'earlier'> | null): number => Math.max(0, ...(card?.findings ?? []).map((f) => idNumber(f.id)), ...(card?.earlier ?? []).map((e) => idNumber(e.id)));
 
+/** The highest finding number used on any of a review's round cards. */
+export const highestNumber = (cards: readonly Pick<RoundFindings, 'findings' | 'earlier'>[]): number => Math.max(0, ...cards.map(lastNumber));
+
 /**
  * A round's findings: the round before's findings the reviewer still holds, the same findings (same
  * id, same number, marked with the round they were first raised in), then the new ones, numbered on
  * from the last number used, highest priority first.
  */
-export function carryForward(previous: RoundFindings | null, earlier: readonly EarlierFinding[], fresh: readonly Finding[]): Finding[] {
+export function carryForward(previous: RoundFindings | null, earlier: readonly EarlierFinding[], fresh: readonly Finding[], used = lastNumber(previous)): Finding[] {
   const open = new Set(earlier.filter((e) => e.status === 'open').map((e) => e.id));
   const carried = (previous?.findings ?? []).filter((f) => open.has(f.id) && !f.dismissed).map(({ fixAsked: _f, pendingRelay: _relay, ...f }) => ({ ...f, since: f.since ?? previous!.round }));
-  let next = lastNumber(previous);
+  // `used`: the highest number the whole review has used, when the caller knows it. The round before may no longer
+  // hold the highest (a finding the user passed over stays on its own card), and a number is never given twice.
+  let next = Math.max(used, lastNumber(previous));
   const added = orderFindings(fresh).map((f) => ({ ...f, id: `f${(next += 1)}` }));
   return [...carried, ...added];
 }
 
 /** The reviewer's text as the one finding, when it never handed over findings: nothing it said is lost, and the card says why it looks this way. */
-export function unstructuredFinding(said: string, reviewer: string, previous: RoundFindings | null): Finding {
+export function unstructuredFinding(said: string, reviewer: string, previous: RoundFindings | null, used = lastNumber(previous)): Finding {
   const text = said.trim() || '(It wrote nothing.)';
   return {
-    id: `f${lastNumber(previous) + 1}`,
+    id: `f${Math.max(used, lastNumber(previous)) + 1}`,
     brief: `${reviewer} says something must change, but gave its findings only as text. Its words are under the explanation.`.slice(0, BRIEF_MAX),
     detail: text.length > DETAIL_MAX ? `${text.slice(0, DETAIL_MAX - 1)}…` : text,
     priority: 'high',

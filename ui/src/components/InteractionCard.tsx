@@ -46,6 +46,9 @@ export interface CardSource {
  */
 export const CardSourceContext = createContext<CardSource | null>(null);
 
+/** A dock whose card is what a session waits on wraps it in this: the card inside draws the amber trace (blockingCards.tsx). */
+export const CardAttentionContext = createContext(false);
+
 /** "From <session> ↗": opens the session that owns the card. The same link on the expanded and the minimized card. */
 export function CardSourceLink({ source }: { source: CardSource }) {
   return <button type="button" className="interaction-card-source" aria-label={`Open session: ${source.title}`} onClick={source.open}>
@@ -79,8 +82,11 @@ export interface InteractionCardProps {
   resize?: { label: string; onClick: () => void; icon?: import('lucide-react').LucideIcon };
   expanded?: boolean;
   attention?: boolean;
-  /** One header line (stoplights, title, header action) and reading-size type: a card docked over the composer or floating beside a row. */
-  compact?: boolean;
+  /**
+   * One header line (stoplights, title, header action) and reading-size type: a card docked over the composer or
+   * floating beside a row. `true` clips a long title to that line; `'wrap'` lets it run on (a question, a finding).
+   */
+  compact?: boolean | 'wrap';
   footer?: ReactNode;
   /**
    * What goes in the footer before the owner's cancel (a question's typed answer): the inline shell draws it, then
@@ -103,8 +109,9 @@ export interface InteractionCardProps {
  */
 export function InteractionCard(props: InteractionCardProps) {
   const inherited = useContext(CardSourceContext);
+  const waitedOn = useContext(CardAttentionContext);
   const source = props.source ?? inherited ?? undefined;
-  return useContext(CardHost).inline ? <InlineInteractionCard {...props} source={source} /> : <WindowCard {...props} source={source} />;
+  return useContext(CardHost).inline ? <InlineInteractionCard {...props} source={source} /> : <WindowCard {...props} attention={props.attention ?? waitedOn} source={source} />;
 }
 
 /** Keep the live card mounted while minimized so its drafts, selections, and request state survive. */
@@ -131,7 +138,7 @@ function WindowCard({
   }, [minimized]);
   if (dismissed) return null;
   const close = onExit === null ? undefined : { label: exitLabel, onClick: busy ? undefined : onExit ?? (() => setDismissed(true)) };
-  return <div ref={cardRef} onClick={onClick} data-card={cardId} className={`interaction-card${minimized ? ' interaction-card-minimized' : ''}${compact ? ' interaction-card-compact' : ''}${className ? ` ${className}` : ''}`} aria-busy={busy}>
+  return <div ref={cardRef} onClick={onClick} data-card={cardId} className={`interaction-card${minimized ? ' interaction-card-minimized' : ''}${compact ? ' interaction-card-compact' : ''}${compact === 'wrap' ? ' interaction-card-compact-wrap' : ''}${className ? ` ${className}` : ''}`} aria-busy={busy}>
     {attention && !minimized && <span className="working-trace attention-trace" aria-hidden />}
     {minimized && <div className="minimized-card-controls dock-surface" ref={node => { controls.current = node; }}>
       <button type="button" className="review-minimized dock-row" aria-expanded={false} aria-controls={content}
@@ -149,7 +156,7 @@ function WindowCard({
           {headerAction && <div className="interaction-card-header-action">{headerAction}</div>}
           {from && <CardSourceLink source={from} />}
         </div>
-        <div className="interaction-card-title" id={headingId} role="heading" aria-level={2} title={compact ? title : undefined}>{heading}</div>
+        <div className="interaction-card-title" id={headingId} role="heading" aria-level={2} title={compact === true ? title : undefined}>{heading}</div>
         {context && <div className="interaction-card-header-context interaction-context">{context}</div>}
       </header>}
       <div className="interaction-card-body">{children}</div>

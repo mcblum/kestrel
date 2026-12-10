@@ -11,7 +11,7 @@ import { AGENT_LABEL } from './model.ts';
 import type { Suggestions } from './suggestions/service.ts';
 import type { Suggestion } from './shared/suggestions.ts';
 import { DESIGN_KIND, DESIGN_SHOTS_MAX, isImageName, sanitizeDesignResult, spendOf, tokensOf, type DesignLive, type DesignResult, type DesignShot } from './shared/design-review.ts';
-import { designFacts, designHold, passesStopped, sendBacks, unsignedDesigns, type DesignCardFact } from './shared/design-gate.ts';
+import { designFacts, designHold, designHoldAmong, passesStopped, sendBacks, unsignedDesigns, type DesignCardFact } from './shared/design-gate.ts';
 import { buildWaitsRefusal, designAnsweredText, passesStoppedRefusal, unsignedLine } from './shared/design-work.ts';
 import { requestCardHome } from './shared/request-cards.ts';
 import { typedByUser } from './shared/user-said.ts';
@@ -228,6 +228,16 @@ export class DesignReviews {
     }
     const hold = designHold(facts, starterId, { typedAt, checkDesigns: checksDesigns(await this.host.who()) });
     return hold ? buildWaitsRefusal(hold, state.sessions.find((s) => s.id === hold.home)?.title ?? 'the session the work started in') : null;
+  }
+
+  /** The design card of one of `designers`, the Design parts `starterId` started for one piece of work, that holds that work back (`designHoldAmong`), or null. */
+  async holdAmong(starterId: string, designers: ReadonlyMap<string, number>): Promise<DesignCardFact | null> {
+    if (designers.size === 0) return null;
+    const state = await this.host.state();
+    const facts = await this.factsFor(starterId, state);
+    if (facts.length === 0) return null;
+    const typedAt = this.typedAt(starterId, await this.messagesOf(starterId, state));
+    return designHoldAmong(facts, starterId, { typedAt, checkDesigns: checksDesigns(await this.host.who()) }, designers);
   }
 
   /**

@@ -118,7 +118,7 @@ function ReviewAutopilotOffer({ sessionId, cardId }: { sessionId: string; cardId
     }));
     setBusy(false);
   };
-  return <InteractionCard title="Turn on Autopilot for this review?" label="Review submitted"
+  return <InteractionCard compact="wrap" title="Turn on Autopilot for this review?" label="Review submitted"
     className="review-autopilot-offer" busy={busy} exitLabel="Skip" onExit={() => void answer(false)}
     footer={<div className="interaction-card-actions">
       <button type="button" className="secondary-button" disabled={busy} onClick={() => void answer(false)}>Skip</button>
@@ -311,7 +311,7 @@ export const ReviewReplyCard = memo(function ReviewReplyCard({ review, sessionId
   return (
     <><FindingPager cardId={cardId} page={current?.id} summary={!current} controls={controls} onStep={posting ? undefined : step}
       shell={{
-        className: "pr-review-reply", title, heading: <Markdown text={title} sessionId={sessionId} />, label: <div className="finding-page-meta">
+        className: "pr-review-reply", compact: 'wrap', title, heading: <Markdown text={title} sessionId={sessionId} />, label: <div className="finding-page-meta">
           <strong aria-live="polite">{current ? `Finding ${index + 1} of ${ordered.length}` : 'Review summary'}</strong>
           {current && <span className={`finding-priority ${priorityMark(current.priority).kind}`}>{priorityMark(current.priority).label}</span>}
           {current?.blocking && <span className="finding-page-status">Blocking</span>}

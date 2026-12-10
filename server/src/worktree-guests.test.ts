@@ -1,5 +1,6 @@
 // Sessions that share a worktree (shared/worktree-guests.ts, delegation.ts): a role's part done in
 // the asking session's worktree with one writer at a time, the hand-back, and a review in rounds.
+import { DESIGN_KIND } from './shared/design-review.ts';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -480,6 +481,356 @@ describe('a review of a session’s work', () => {
     expect(runtime.delegation.reviewOf(session.id)!.verification).toMatchObject({ runId: pilot.runId, request: 12, head: verified });
     expect(await runtime.delegation.mayMerge(session.id, 12, verified)).toBe(true);
     expect(await runtime.delegation.mayMerge(session.id, 12, 'moved-since')).toBe(false);
+  });
+
+  // Matt, 2026-12-10: "the original ones are still on there, so I end up going through the whole list again."
+  it('does not raise a finding again that the user passed over when they asked for another to be fixed', async () => {
+    const { claude, codex, runtime, project, workspace } = await world();
+    runtime.watchRequestAttention(new PullRequestStore(() => 0), false, undefined, false);
+    await workspace.reviewRounds.set(1);
+    const reviewer: string[] = [];
+    codex.script = async (turn) => {
+      reviewer.push(turn.text);
+      if (reviewer.length === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Two problems.', findings: [{ brief: 'Divides by zero.', priority: 'high', blocking: true }, { brief: 'No test.', priority: 'low', blocking: false }] });
+      // It names the passed-over one all the same: its word on it is left out, not refused.
+      else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'One new.', earlier: [{ id: 'f1', status: 'fixed' }, { id: 'f2', status: 'open', note: 'There is still no test for the empty case.' }], findings: [{ brief: 'Rounds the wrong way.', priority: 'medium', blocking: true }] });
+      turn.emit({ type: 'message', id: `r${turn.n}`, text: 'Handed over.', delta: '', done: true });
+    };
+    claude.script = async (turn) => {
+      if (turn.n > 1) turn.emit({ type: 'message', id: `a${turn.n}`, text: 'Fixed it.', delta: '', done: true });
+    };
+    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the average', permission: 'auto' });
+    await runtime.idle(session.id);
+    const review = await runtime.delegation.startReview(session.id, { mergeAfterReview: true });
+    await workspace.setPRWorkflow(session.id, { choices: { order: 'review', ci: true, merge: true, pipeline: false, complete: false }, index: 0, status: 'working', line: '', reviewerId: review.reviewerId });
+    const messages = () => runtime.overlay(session.id)!.messages;
+    await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done' && shownReviewEnd(messages()) !== null, 'the review to end with its card shown');
+    const first = shownReviewEnd(messages())!;
+    await runtime.reviewEnds.act(session.id, first.id, 'fix', ['f1']);
+    await until(() => reviewer.length === 2 && runtime.delegation.reviewOf(session.id)?.status === 'done' && shownReviewEnd(messages()) !== null, 'the verification to end with its card shown');
+
+    expect(reviewer[1]).toContain('The user saw f2 and did not ask for it to be fixed: it is closed.');
+    const second = shownReviewEnd(messages())!;
+    expect(second.id).not.toBe(first.id);
+    const card = messages().find((m) => m.id === second.end.card)!.roundFindings!;
+    // Only what is new: the fixed one is listed as fixed, and the one passed over stays on the card it was on.
+    expect(card.findings.map((f) => f.id)).toEqual(['f3']);
+    expect(card.earlier?.map((e) => [e.id, e.status])).toEqual([['f1', 'fixed']]);
+    expect(messages().find((m) => m.id === first.end.card)!.roundFindings!.findings.map((f) => f.id)).toEqual(['f1', 'f2']);
+  });
+
+  // Matt, 2026-12-10: "the agent always says 'These were the same {x} findings from the first round'". The author's turn
+  // had ended with its fixes handed to a part still at work, and the reviewer looked at an unchanged worktree.
+  it('waits for a part still writing in the worktree before the reviewer looks again', async () => {
+    const { claude, codex, runtime, project, notices, cards } = await world();
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const looks: string[] = [];
+    codex.script = async (turn) => {
+      if (turn.text.startsWith('You are doing the Design part')) {
+        await held;
+        turn.emit({ type: 'message', id: 'd1', text: 'Restyled the form.', delta: '', done: true });
+        return;
+      }
+      looks.push(turn.text);
+      if (looks.length === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'One problem.', findings: [{ brief: 'The form overflows.', priority: 'high', blocking: true }] });
+      else await turn.options.tools.postReview({ verdict: 'approve', summary: 'Fixed.', earlier: [{ id: 'f1', status: 'fixed' }] });
+      turn.emit({ type: 'message', id: `r${looks.length}`, text: 'Handed over.', delta: '', done: true });
+    };
+    const author: string[] = [];
+    claude.script = async (turn) => {
+      author.push(turn.text);
+      if (turn.text.includes('reviewed your work')) {
+        await turn.options.tools.delegate({ tasks: [{ project: 'app', brief: 'Fix the form layout', role: 'design' }] });
+        turn.emit({ type: 'message', id: 'a-wait', text: 'The fix is with Design.', delta: '', done: true });
+      } else if (turn.text.includes('finished the Design part')) turn.emit({ type: 'message', id: 'a-look', text: 'The design is drawn; building waits for your sign-off.', delta: '', done: true });
+      else if (turn.text.includes('Go ahead')) turn.emit({ type: 'message', id: 'a-done', text: 'Finding 1: fixed.', delta: '', done: true });
+    };
+    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the form', permission: 'auto' });
+    await runtime.idle(session.id);
+    await runtime.delegation.startReview(session.id);
+    await until(() => author.some((t) => t.includes('reviewed your work')), 'the author to be given the findings');
+    await runtime.idle(session.id);
+    await until(() => notices(session.id).some((n) => n.includes('looks again once "Fix the form layout" has finished in this worktree.')), 'the hold to be said');
+
+    // The author's turn ended, but its fix is still being made here: that end is not the answer.
+    expect(looks).toHaveLength(1);
+    expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ status: 'answering', round: 1 });
+    release();
+    // The part handed back a design that waits for "Looks right": the hand-back turn's end is not the answer either.
+    await until(() => notices(session.id).some((n) => n.includes('looks again once the design that waits for your answer has been signed off and built on.')), 'the hold for the sign-off to be said');
+    await runtime.idle(session.id);
+    expect(looks).toHaveLength(1);
+    expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ status: 'answering', round: 1 });
+    expect(cards(session.id).some((c) => c.kind === DESIGN_KIND && c.state === 'open')).toBe(true);
+    // The user's own message releases the design gate, as it does for Build: the turn it starts is the answer.
+    await runtime.reply(session.id, 'Go ahead and build it as it is.');
+    await until(() => looks.length === 2, 'the reviewer to look again');
+    expect(looks[1]).toContain('Finding 1: fixed.');
+    await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
+    expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ round: 2, verdict: 'clean' });
+  });
+
+  it('is not held by a design that was already waiting before the author began answering', async () => {
+    const { claude, codex, runtime, project, cards } = await world();
+    const looks: string[] = [];
+    codex.script = async (turn) => {
+      if (turn.text.startsWith('You are doing the Design part')) return void turn.emit({ type: 'message', id: 'd1', text: 'Drew the form.', delta: '', done: true });
+      looks.push(turn.text);
+      if (looks.length === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'One problem.', findings: [{ brief: 'Divides by zero.', priority: 'high', blocking: true }] });
+      else await turn.options.tools.postReview({ verdict: 'approve', summary: 'Fixed.', earlier: [{ id: 'f1', status: 'fixed' }] });
+      turn.emit({ type: 'message', id: `r${looks.length}`, text: 'Handed over.', delta: '', done: true });
+    };
+    claude.script = async (turn) => {
+      if (turn.text === 'Design the form') await turn.options.tools.delegate({ tasks: [{ project: 'app', brief: 'Draw the form', role: 'design' }] });
+      else if (turn.text.includes('reviewed your work')) turn.emit({ type: 'message', id: 'a-done', text: 'Finding 1: fixed.', delta: '', done: true });
+    };
+    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Design the form', permission: 'auto' });
+    const waiting = () => cards(session.id).some((c) => c.kind === DESIGN_KIND && c.state === 'open');
+    await quiet(waiting, 'the design card');
+    await runtime.idle(session.id);
+    // The author fixes the finding itself, delegating nothing: the old design, still unanswered, is no part of that.
+    await runtime.delegation.startReview(session.id);
+    await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
+    expect(looks).toHaveLength(2);
+    expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ round: 2, verdict: 'clean' });
+    expect(waiting()).toBe(true);
+  });
+
+  it('is not held by a design that hands back while the findings still wait behind the author’s turn', async () => {
+    const { claude, codex, runtime, project, notices, cards } = await world();
+    const gate = () => { let open: () => void = () => undefined; const closed = new Promise<void>((resolve) => (open = resolve)); return { open, closed }; };
+    const reviewing = gate();
+    const drawing = gate();
+    const busy = gate();
+    const looks: string[] = [];
+    codex.script = async (turn) => {
+      if (turn.text.startsWith('You are doing the Design part')) {
+        await drawing.closed;
+        return void turn.emit({ type: 'message', id: 'd1', text: 'Drew the banner.', delta: '', done: true });
+      }
+      looks.push(turn.text);
+      if (looks.length === 1) {
+        await reviewing.closed;
+        await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'One problem.', findings: [{ brief: 'Divides by zero.', priority: 'high', blocking: true }] });
+      } else await turn.options.tools.postReview({ verdict: 'approve', summary: 'Fixed.', earlier: [{ id: 'f1', status: 'fixed' }] });
+      turn.emit({ type: 'message', id: `r${looks.length}`, text: 'Handed over.', delta: '', done: true });
+    };
+    const author: string[] = [];
+    claude.script = async (turn) => {
+      author.push(turn.text);
+      if (turn.text.includes('Draw a banner')) {
+        // Unrelated work, on a turn the findings arrive behind.
+        await turn.options.tools.delegate({ tasks: [{ project: 'app', brief: 'Draw the banner', role: 'design' }] });
+        await busy.closed;
+      }
+      if (turn.text.includes('reviewed your work')) turn.emit({ type: 'message', id: `a${turn.n}`, text: 'Finding 1: fixed.', delta: '', done: true });
+    };
+    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the average', permission: 'auto' });
+    await runtime.idle(session.id);
+    await runtime.delegation.startReview(session.id);
+    await until(() => looks.length === 1, 'the reviewer to start');
+    await runtime.reply(session.id, 'Draw a banner for the page.');
+    await until(() => codex.turns.length === 2, 'the design part to start');
+    // The findings arrive while the author is still on that turn, and wait behind it.
+    reviewing.open();
+    await until(() => runtime.delegation.reviewOf(session.id)?.status === 'answering', 'the findings to be queued for the author');
+    // The unrelated design hands back in the meantime: its card is raised after the findings came, before the author has them.
+    drawing.open();
+    await until(() => cards(session.id).some((c) => c.kind === DESIGN_KIND && c.state === 'open'), 'the design card');
+    busy.open();
+    await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
+    expect(author.some((t) => t.includes('reviewed your work'))).toBe(true);
+    expect(looks).toHaveLength(2);
+    expect(notices(session.id).some((n) => n.includes('the design that waits for your answer'))).toBe(false);
+    expect(cards(session.id).some((c) => c.kind === DESIGN_KIND && c.state === 'open')).toBe(true);
+  });
+
+  it('waits for sign-off when the author gives the fix to a Design session that already exists', async () => {
+    const { claude, codex, runtime, project, notices, cards, sessions } = await world();
+    const looks: string[] = [];
+    const drawn: string[] = [];
+    codex.script = async (turn) => {
+      if (turn.text.startsWith('You are doing the Design part') || turn.text.includes('Redraw the form')) {
+        drawn.push(turn.text);
+        return void turn.emit({ type: 'message', id: `d${drawn.length}`, text: `Drew the form (${drawn.length}).`, delta: '', done: true });
+      }
+      looks.push(turn.text);
+      if (looks.length === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'One problem.', findings: [{ brief: 'The form overflows.', priority: 'high', blocking: true }] });
+      else await turn.options.tools.postReview({ verdict: 'approve', summary: 'Fixed.', earlier: [{ id: 'f1', status: 'fixed' }] });
+      turn.emit({ type: 'message', id: `r${looks.length}`, text: 'Handed over.', delta: '', done: true });
+    };
+    let designerId = '';
+    const asked: unknown[] = [];
+    claude.script = async (turn) => {
+      if (turn.text === 'Design the form') await turn.options.tools.delegate({ tasks: [{ project: 'app', brief: 'Draw the form', role: 'design' }] });
+      else if (turn.text.includes('reviewed your work')) asked.push(await turn.options.tools.askSession({ session: designerId, message: 'Redraw the form so it no longer overflows.' }));
+      else if (turn.text.includes('Go ahead')) turn.emit({ type: 'message', id: 'a-done', text: 'Finding 1: fixed.', delta: '', done: true });
+    };
+    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Design the form', permission: 'auto' });
+    const open = () => cards(session.id).filter((c) => c.kind === DESIGN_KIND && c.state === 'open');
+    await quiet(() => open().length > 0, 'the first design card');
+    await runtime.idle(session.id);
+    designerId = (await sessions()).find((s) => s.title === 'Draw the form')!.id;
+    const before = open()[0]!.createdAt;
+
+    await runtime.delegation.startReview(session.id);
+    // The existing designer redraws and hands back a design that waits for sign-off: the author's turn after it is not the answer.
+    await until(() => notices(session.id).some((n) => n.includes('looks again once the design that waits for your answer')), 'the hold for the sign-off to be said');
+    expect(asked[0]).not.toMatchObject({ isError: true });
+    expect(drawn).toHaveLength(2);
+    expect(open().some((c) => c.createdAt > before)).toBe(true);
+    await runtime.idle(session.id);
+    expect(looks).toHaveLength(1);
+    expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ status: 'answering', round: 1 });
+
+    await runtime.reply(session.id, 'Go ahead and build it as it is.');
+    await until(() => looks.length === 2, 'the reviewer to look again');
+    expect(looks[1]).toContain('Finding 1: fixed.');
+  });
+
+  it('is not held by a designer whose queued fix request was taken back before it took it', async () => {
+    const { claude, codex, runtime, project, cards, sessions } = await world();
+    const gate = () => { let open: () => void = () => undefined; const closed = new Promise<void>((resolve) => (open = resolve)); return { open, closed }; };
+    const reviewing = gate();
+    const redrawing = gate();
+    const looks: string[] = [];
+    const drawn: string[] = [];
+    codex.script = async (turn) => {
+      if (turn.text.startsWith('You are doing the Design part') || turn.text.includes('darker header') || turn.text.includes('Redraw the form')) {
+        drawn.push(turn.text);
+        if (turn.text.includes('darker header')) await redrawing.closed;
+        return void turn.emit({ type: 'message', id: `d${drawn.length}`, text: `Drew it (${drawn.length}).`, delta: '', done: true });
+      }
+      looks.push(turn.text);
+      if (looks.length === 1) {
+        await reviewing.closed;
+        await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'One problem.', findings: [{ brief: 'Divides by zero.', priority: 'high', blocking: true }] });
+      } else await turn.options.tools.postReview({ verdict: 'approve', summary: 'Fixed.', earlier: [{ id: 'f1', status: 'fixed' }] });
+      turn.emit({ type: 'message', id: `r${looks.length}`, text: 'Handed over.', delta: '', done: true });
+    };
+    let designerId = '';
+    const calls: { text: string }[] = [];
+    claude.script = async (turn) => {
+      if (turn.text === 'Design the form') await turn.options.tools.delegate({ tasks: [{ project: 'app', brief: 'Draw the form', role: 'design' }] });
+      else if (turn.text.includes('reviewed your work')) {
+        // Asked while the designer is on a turn of its own, so it waits in the queue; then taken back, and fixed here.
+        calls.push(await turn.options.tools.askSession({ session: designerId, message: 'Redraw the form so it no longer overflows.' }));
+        calls.push(await turn.options.tools.takeBackMessages({ session: designerId }));
+        turn.emit({ type: 'message', id: 'a-done', text: 'Finding 1: fixed.', delta: '', done: true });
+      }
+    };
+    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Design the form', permission: 'auto' });
+    const open = () => cards(session.id).filter((c) => c.kind === DESIGN_KIND && c.state === 'open');
+    await quiet(() => open().length > 0, 'the first design card');
+    await runtime.idle(session.id);
+    designerId = (await sessions()).find((s) => s.title === 'Draw the form')!.id;
+    await runtime.delegation.startReview(session.id);
+    await until(() => looks.length === 1, 'the reviewer to start');
+    // The user gives the designer unrelated work of their own; it is still on that turn when the findings arrive.
+    await runtime.reply(designerId, 'Try a darker header.');
+    await until(() => drawn.length === 2, 'the designer to be on its own turn');
+    reviewing.open();
+    await until(() => calls.length === 2, 'the request to be taken back');
+    expect(calls[0]!.text).toContain('it is busy and gets the message when its turn ends');
+    expect(calls[1]).not.toMatchObject({ isError: true });
+    await runtime.idle(session.id);
+    // Its unrelated hand-back is newer than the request was, and is no part of the fix: nothing holds the answer.
+    redrawing.open();
+    await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
+    expect(drawn).toHaveLength(2);
+    expect(looks).toHaveLength(2);
+    expect(looks[1]).toContain('Finding 1: fixed.');
+    expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ round: 2, verdict: 'clean' });
+  });
+
+  it('is not held when the fix request is removed from a queue that also holds other work of the author’s', async () => {
+    const { claude, codex, runtime, project, notices, sessions } = await world();
+    const gate = () => { let open: () => void = () => undefined; const closed = new Promise<void>((resolve) => (open = resolve)); return { open, closed }; };
+    const reviewing = gate();
+    const redrawing = gate();
+    const looks: string[] = [];
+    const drawn: string[] = [];
+    codex.script = async (turn) => {
+      if (turn.text.startsWith('You are doing the Design part') || /darker header|Draw icons|Redraw the form/.test(turn.text)) {
+        drawn.push(turn.text);
+        if (turn.text.includes('darker header')) await redrawing.closed;
+        return void turn.emit({ type: 'message', id: `d${drawn.length}`, text: `Drew it (${drawn.length}).`, delta: '', done: true });
+      }
+      looks.push(turn.text);
+      if (looks.length === 1) {
+        await reviewing.closed;
+        await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'One problem.', findings: [{ brief: 'Divides by zero.', priority: 'high', blocking: true }] });
+      } else await turn.options.tools.postReview({ verdict: 'approve', summary: 'Fixed.', earlier: [{ id: 'f1', status: 'fixed' }] });
+      turn.emit({ type: 'message', id: `r${looks.length}`, text: 'Handed over.', delta: '', done: true });
+    };
+    let designerId = '';
+    const asked: { text: string }[] = [];
+    claude.script = async (turn) => {
+      if (turn.text === 'Design the form') await turn.options.tools.delegate({ tasks: [{ project: 'app', brief: 'Draw the form', role: 'design' }] });
+      // Unrelated work for the designer, asked before the findings came.
+      else if (turn.text.includes('Ask for icons')) asked.push(await turn.options.tools.askSession({ session: designerId, message: 'Draw icons too.' }));
+      else if (turn.text.includes('reviewed your work')) {
+        asked.push(await turn.options.tools.askSession({ session: designerId, message: 'Redraw the form so it no longer overflows.' }));
+        turn.emit({ type: 'message', id: 'a-done', text: 'Finding 1: fixed.', delta: '', done: true });
+      }
+    };
+    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Design the form', permission: 'auto' });
+    await quiet(async () => (await sessions()).some((s) => s.title === 'Draw the form') && drawn.length === 1, 'the first design');
+    await runtime.idle(session.id);
+    designerId = (await sessions()).find((s) => s.title === 'Draw the form')!.id;
+    await runtime.delegation.startReview(session.id);
+    await until(() => looks.length === 1, 'the reviewer to start');
+    await runtime.reply(designerId, 'Try a darker header.');
+    await until(() => drawn.length === 2, 'the designer to be on its own turn');
+    await runtime.reply(session.id, 'Ask for icons from the designer.');
+    await until(() => asked.length === 1, 'the unrelated work to be queued');
+    await runtime.idle(session.id);
+    reviewing.open();
+    await until(() => asked.length === 2, 'the fix request to be queued');
+    const queued = () => runtime.recordOf(designerId)!.queue.items;
+    expect(queued().map((m) => m.from?.body)).toEqual(['Draw icons too.', 'Redraw the form so it no longer overflows.']);
+    // Only the fix request is removed: the other message of the same author's stays, and must not stand in for it.
+    await runtime.removeQueued(designerId, queued().find((m) => m.from?.body?.startsWith('Redraw'))!.id);
+    await runtime.idle(session.id);
+    redrawing.open();
+    await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
+    expect(drawn.some((t) => t.includes('Draw icons'))).toBe(true);
+    expect(drawn.some((t) => t.includes('Redraw the form'))).toBe(false);
+    expect(notices(session.id).some((n) => n.includes('the design that waits for your answer'))).toBe(false);
+    expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ round: 2, verdict: 'clean' });
+  });
+
+  it('wakes the author when the design its answer waited on is withdrawn, so the review does not wait for ever', async () => {
+    const { claude, codex, runtime, project, notices, sessions } = await world();
+    const looks: string[] = [];
+    codex.script = async (turn) => {
+      if (turn.text.startsWith('You are doing the Design part')) return void turn.emit({ type: 'message', id: 'd1', text: 'Restyled the form.', delta: '', done: true });
+      looks.push(turn.text);
+      if (looks.length === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'One problem.', findings: [{ brief: 'The form overflows.', priority: 'high', blocking: true }] });
+      else await turn.options.tools.postReview({ verdict: 'approve', summary: 'Fixed.', earlier: [{ id: 'f1', status: 'fixed' }] });
+      turn.emit({ type: 'message', id: `r${looks.length}`, text: 'Handed over.', delta: '', done: true });
+    };
+    const author: string[] = [];
+    claude.script = async (turn) => {
+      author.push(turn.text);
+      if (turn.text.includes('reviewed your work')) await turn.options.tools.delegate({ tasks: [{ project: 'app', brief: 'Fix the form layout', role: 'design' }] });
+      else if (turn.text.includes('was withdrawn')) turn.emit({ type: 'message', id: 'a-done', text: 'Finding 1: fixed.', delta: '', done: true });
+    };
+    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the form', permission: 'auto' });
+    await runtime.idle(session.id);
+    await runtime.delegation.startReview(session.id);
+    await until(() => notices(session.id).some((n) => n.includes('looks again once the design that waits for your answer')), 'the hold for the sign-off to be said');
+    await runtime.idle(session.id);
+    expect(looks).toHaveLength(1);
+
+    // The designer is archived while the author is idle: no sign-off is left to start the author's next turn.
+    const designer = (await sessions()).find((s) => s.title === 'Fix the form layout')!;
+    expect(await runtime.archiveSession(designer.id)).toBeNull();
+    await until(() => looks.length === 2, 'the reviewer to look again');
+    expect(author.at(-1)).toContain('The design this session was waiting on was withdrawn');
+    expect(looks[1]).toContain('Finding 1: fixed.');
+    await until(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
   });
 
   it('leaves when a fix is asked for while the author is working, for the first finding and again for the second (issue 138)', async () => {

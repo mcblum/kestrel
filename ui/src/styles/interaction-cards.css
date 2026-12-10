@@ -55,6 +55,20 @@
 .kestrel .interaction-card-compact .interaction-card-label { grid-column: 3; grid-row: 1; }
 .kestrel .interaction-card-compact .interaction-card-header-action { grid-column: 3; grid-row: 1; min-width: 0; margin: 0; }
 .kestrel .interaction-card-compact .interaction-card-body { padding: 2px 12px 12px; }
+/* What has no place on the one line takes a line of its own, the card's whole width: left in the first column it
+   widened that column and pushed the title to the right ("From <session>" on a card drawn for another session). */
+.kestrel .interaction-card-compact :is(.interaction-card-source, .interaction-card-header-context) { grid-column: 1 / -1; justify-self: start; margin: 0; }
+/* `compact="wrap"`: a title that is the card's whole question (a finding, a question, a suggestion) runs on to as
+   many lines as it needs, and what shares the line keeps to the first one. */
+.kestrel .interaction-card-compact-wrap .interaction-card-title { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
+.kestrel .interaction-card-compact-wrap .interaction-card-header { align-items: start; }
+/* The stoplights are 28px tall and the title's line 20px: 4px above keeps the first line level with them. */
+.kestrel .interaction-card-compact-wrap .interaction-card-title { padding-block: 4px; }
+.kestrel .interaction-card-compact-wrap :is(.interaction-card-label, .interaction-card-header-action) { min-height: 28px; display: flex; align-items: center; }
+/* A card with both a label and a header action gives each its own place at the end of the line. */
+.kestrel .interaction-card-compact .interaction-card-header:has(.interaction-card-label):has(.interaction-card-header-action) { grid-template-columns: auto minmax(0, 1fr) minmax(0, auto) minmax(0, auto); }
+.kestrel .interaction-card-compact .interaction-card-label + .interaction-card-header-action { grid-column: 4; }
+.kestrel .interaction-card-compact .interaction-card-header.with-context { padding-bottom: 8px; }
 .kestrel .interaction-card-footer { padding: 10px 18px; border-top: 1px solid var(--s-line); }
 .kestrel .interaction-card-body > :is(.decision-box, .suggestion-card, .delegation-request, .design-review, .connect-join-request, .pr-wf, .fu-card, .setup-group, .setup-value-request) {
   margin: 0;
@@ -97,7 +111,7 @@
 
 .kestrel .interaction-card-reply { justify-content: flex-end; }
 /* A typed answer before the card's commands (footerLead): one wrapping row, the field first and the commands last. */
-.kestrel .interaction-card-footer:has(> .interaction-card-reply) { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.kestrel .interaction-card-footer:has(> .interaction-card-reply) { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: flex-end; gap: 8px; }
 .kestrel .interaction-card-footer > .interaction-card-reply { flex: 1 1 280px; min-width: 0; }
 .kestrel .interaction-card-footer:has(> .interaction-card-reply) > .interaction-card-actions { margin: 0; }
 .kestrel .interaction-card :is(.sign-in-code, .connect-join-form) > .interaction-card-actions,

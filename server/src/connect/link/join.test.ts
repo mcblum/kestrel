@@ -717,6 +717,9 @@ describe('the desk’s link drops under a live phone channel', () => {
   });
 });
 
+/** Well under any timer the link keeps, and well over one turn of the event loop on a busy machine. */
+const NO_TIMER_MS = 1000;
+
 describe('a phone comes back on a new socket (2026-11-24: the Mac shows offline for up to a minute)', () => {
   /** Frames the desk sent to the phone after `from` (an index into `carried`). */
   const toPhone = (carried: string[], from: number) => carried.slice(from).map((t) => JSON.parse(t) as { from: string; to: string; kind: string; body: unknown }).filter((f) => f.to === PHONE);
@@ -733,9 +736,11 @@ describe('a phone comes back on a new socket (2026-11-24: the Mac shows offline 
     const asked = performance.now();
     expect(await phone.request('state.read', {})).toMatchObject({ ok: true });
     const stateMs = performance.now() - asked;
-    // Nothing waits on a timer: both are one turn of the desk's event loop.
-    expect(helloMs).toBeLessThan(100);
-    expect(stateMs).toBeLessThan(100);
+    // Nothing waits on a timer: both are one turn of the desk's event loop. The timers this guards against are
+    // seconds long (the Mac showed offline for up to a minute), so the bound leaves room for a loaded CI runner,
+    // where the whole suite runs at once and 100 ms was missed by 10.
+    expect(helloMs).toBeLessThan(NO_TIMER_MS);
+    expect(stateMs).toBeLessThan(NO_TIMER_MS);
   });
 
   it('a request on the old channel from the new socket needs no hello: the channel does not belong to a socket', async () => {

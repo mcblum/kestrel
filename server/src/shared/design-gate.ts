@@ -72,6 +72,16 @@ export function designHold(facts: readonly DesignCardFact[], starterId: string, 
   return [...newest.values()].reverse().find((f) => HOLDS.has(f.state)) ?? null;
 }
 
+/**
+ * The card that holds back one piece of S's work (the answer to a round of review findings): as `designHold`, over
+ * the cards of the Design parts S gave that work to only. `designers`: each such part, with when it was given the
+ * work (0 for a part started for it; the moment an existing part was asked). A card that part raised before then, and
+ * any other design of S's, is not part of the work, however it stands, so it never keeps that work waiting.
+ */
+export function designHoldAmong(facts: readonly DesignCardFact[], starterId: string, g: Pick<GateFacts, 'typedAt' | 'checkDesigns'>, designers: ReadonlyMap<string, number>): DesignCardFact | null {
+  return designHold(facts.filter((f) => f.at >= (designers.get(f.designerId) ?? Infinity)), starterId, g);
+}
+
 /** How many times S's design work was sent back since its last "Looks right", renewed card, or message the user typed in S. */
 export function sendBacks(facts: readonly DesignCardFact[], starterId: string, typedAt: number | null): number {
   let n = 0;

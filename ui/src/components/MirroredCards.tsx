@@ -15,7 +15,8 @@ import { openSession, wantsNewTab } from '../route.ts';
 import { actions, useApp } from '../store.ts';
 import { NextStepBox, TodoCard } from './Cards.tsx';
 import { DesignReview } from './DesignReview.tsx';
-import { CardSourceContext, InteractionCard } from './InteractionCard.tsx';
+import { CardAttentionContext, CardSourceContext, InteractionCard } from './InteractionCard.tsx';
+import { useBlockingCard, waitsOnCard } from '../blockingCards.tsx';
 import { SuggestionCard } from './SuggestionCard.tsx';
 
 const KIND_NAME: Record<MirroredCard['kind'], string> = { suggestion: 'Suggestion', next: 'Next step', todos: 'Task list' };
@@ -91,9 +92,13 @@ function MirroredCardView({ card, viewing, ownerTitle }: { card: MirroredCard; v
     }
     // A reply picked here is the owner's next message, as it would be in the owner's own conversation.
     if (card.kind === 'next' && message.next) return <NextStepBox next={message.next} sessionId={card.holder} onReply={(text) => void actions.reply(card.holder, text)} />;
-    if (card.kind === 'todos' && message.todos?.length) return <InteractionCard title="Task list" acknowledge><TodoCard todos={message.todos} /></InteractionCard>;
+    if (card.kind === 'todos' && message.todos?.length) return <InteractionCard compact title="Task list" acknowledge><TodoCard todos={message.todos} /></InteractionCard>;
     return null;
   })();
+  // A next step or a design sign-off is what its owner waits on; a suggestion or a task list never holds a session.
+  const owner = useApp((state) => state.sessionsById.get(card.owner));
+  const asks = !!drawn && (card.kind === 'next' ? !message?.next?.done : card.kind === 'suggestion' && message?.suggestion?.kind === DESIGN_KIND);
+  const attention = useBlockingCard('mirrored', owner, asks && waitsOnCard(owner));
   if (!drawn) return null;
-  return <CardSourceContext.Provider value={source}>{drawn}</CardSourceContext.Provider>;
+  return <CardAttentionContext.Provider value={attention}><CardSourceContext.Provider value={source}>{drawn}</CardSourceContext.Provider></CardAttentionContext.Provider>;
 }

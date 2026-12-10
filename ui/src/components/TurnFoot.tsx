@@ -118,7 +118,7 @@ export const TurnFoot = memo(function TurnFoot({ copyKey, markdown, startedAt, e
       {status && <p className="followup-status" role="status">{status}</p>}
       {expanded && shown && (
         <div id={cardId}>
-          <InteractionCard title={shown.title} label={shown.followupArchived ? 'Archived followup' : 'Followup'}
+          <InteractionCard compact="wrap" title={shown.title} label={shown.followupArchived ? 'Archived followup' : 'Followup'}
             exitLabel="Hide followup" onExit={() => setOpen(false)}
             headerAction={row && !row.followupArchived && <PinButton row={row} />}
             acknowledge={!where && (() => setOpen(false))}

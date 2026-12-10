@@ -71,7 +71,7 @@ export const TodoCard = memo(function TodoCard({ todos }: { todos: readonly Todo
 export function TaskListCard({ todos }: { todos: readonly TodoItem[] }) {
   const inline = useInlineCards();
   const done = todos.filter((t) => t.status === 'completed').length;
-  if (!inline) return <InteractionCard title="Task list" acknowledge><TodoCard todos={todos} /></InteractionCard>;
+  if (!inline) return <InteractionCard compact title="Task list" acknowledge><TodoCard todos={todos} /></InteractionCard>;
   if (done === todos.length)
     return (
       <CardRow foldKey="tasks" icon={<Check aria-hidden />} summary={`${todos.length} ${todos.length === 1 ? 'task' : 'tasks'} done`}>
@@ -172,7 +172,7 @@ export function NextStepBox({ next, sessionId, onReply }: { next: NextStep; sess
   const live = !next.done && next.replies.length > 0;
   const inline = useInlineCards();
   return (
-    <InteractionCard title={(!next.done && next.ask) || 'Next step'} label={(!next.done && next.ask) ? 'Next step' : undefined} foldKey="next"
+    <InteractionCard compact="wrap" title={(!next.done && next.ask) || 'Next step'} label={(!next.done && next.ask) ? 'Next step' : undefined} foldKey="next"
       status={inline ? (live ? { text: 'Waiting on you', waiting: true } : { text: next.done ? 'Replied' : 'Done' }) : undefined}
       exitLabel={live ? 'Cancel suggested replies' : 'Dismiss next step'}
       acknowledge={!live}

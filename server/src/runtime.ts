@@ -1331,6 +1331,7 @@ export class SessionRuntime implements McpSessions {
   async deleteSession(sessionId: string): Promise<void> {
     // A design card about it goes first, while its conversation is still here to say so.
     await this.designs.withdraw([sessionId]).catch((error: unknown) => console.error('[kestrel] could not withdraw design cards', error));
+    await this.delegation.designsWithdrawn().catch((error: unknown) => console.error('[kestrel] could not carry on a review held for a design', error));
     return this.checkouts.deleteSession(sessionId);
   }
 
@@ -1384,6 +1385,7 @@ export class SessionRuntime implements McpSessions {
     await this.workspace.setArchived('session', sessionId, true, { only: ids, changedIds, replacement, onArchived: replacement ? () => this.followReplacement(sessionId, replacement) : undefined });
     // A design card about one of them goes: it can no longer be answered there, so it holds nothing back.
     await this.designs.withdraw(ids).catch((error: unknown) => console.error('[kestrel] could not withdraw design cards', error));
+    await this.delegation.designsWithdrawn().catch((error: unknown) => console.error('[kestrel] could not carry on a review held for a design', error));
     return null;
   }
 

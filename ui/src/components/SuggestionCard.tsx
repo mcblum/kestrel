@@ -105,7 +105,7 @@ export function SuggestionCard({ sessionId, suggestion, waiting }: { sessionId: 
   const press = (id: string, choices: Choice[] | undefined) => void suggestionActions.answer(sessionId, suggestion.id, id, picked(id), choices && tickedChoices(choices, (c) => c.on));
   const footerButtons = suggestion.buttons.filter((b) => !b.folded && !inMenu(b)).sort((a, b) => Number(!!a.primary) - Number(!!b.primary));
   return (
-    <InteractionCard acknowledge={footerButtons.length === 0} title={suggestion.title} foldKey={suggestion.id} exitLabel="Not now"
+    <InteractionCard compact="wrap" acknowledge={footerButtons.length === 0} title={suggestion.title} foldKey={suggestion.id} exitLabel="Not now"
       label={<span className="interaction-card-label-icon"><Lightbulb aria-hidden /> Suggestion</span>}
       status={footerButtons.length > 0 ? { text: busy ? (submission?.sent ? 'Sent' : 'Sending…') : 'Awaiting answer', waiting: !busy } : undefined} busy={busy} onExit={() => void suggestionActions.dismiss(sessionId, suggestion.id)}
       footer={footerButtons.length > 0 && <div className="suggestion-buttons interaction-card-actions">

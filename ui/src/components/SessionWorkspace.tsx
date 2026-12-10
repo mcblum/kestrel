@@ -41,6 +41,7 @@ import type { Controls } from '@kestrel/server/tabs';
 import { ComposerControls } from './ComposerControls.tsx';
 import { Composer, waitsOnCard, type Inject } from './Conversation.tsx';
 import { PRWorkflowCards } from './PRWorkflowCard.tsx';
+import { BlockingCards } from '../blockingCards.tsx';
 import { MessageList, type MessageListHandle } from './MessageList.tsx';
 import { useFollowEnd } from '../conversationFollow.ts';
 import { ToBottom } from './ToBottom.tsx';
@@ -396,7 +397,7 @@ export function SessionWorkspace({ id }: { id: string }) {
             inject={inject}
             onStop={() => void actions.stop(id)}
             onSend={send}
-            above={<><PRWorkflowCards sessionId={id} messages={detail?.messages} /><ComposerFoot sessionId={id} messages={detail?.messages} queue={queue} running={session.state === 'running'} waiting={waiting} onEdit={editQueued} onOpenCommand={panes.showCommand} /></>}
+            above={<BlockingCards><PRWorkflowCards sessionId={id} messages={detail?.messages} /><ComposerFoot sessionId={id} messages={detail?.messages} queue={queue} running={session.state === 'running'} waiting={waiting} onEdit={editQueued} onOpenCommand={panes.showCommand} /></BlockingCards>}
             controls={
               <>
                 {machine && !settings ? (

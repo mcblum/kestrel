@@ -18,6 +18,12 @@ export interface MessageFrom {
   /** Work (`ask_session`): a turn of its own. A note (`send_note`): information for the turn it is on. */
   completion?: import('./turn-reports.ts').CompletionMode;
   kind: 'work' | 'note';
+  /**
+   * Work asked for while the sender answered a round of review findings: that review's reviewer. Kept on the message
+   * itself, so one taken back from the queue takes it along, and another message of the same sender never stands in
+   * for it (delegation.ts `onWorkStarted`).
+   */
+  forReview?: string;
 }
 
 /** How far a note got. */

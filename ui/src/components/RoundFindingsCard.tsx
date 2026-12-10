@@ -190,6 +190,7 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
       controls={!readOnly ? controls : null}
       shell={{
         className: !readOnly && !current ? 'review-summary-card' : undefined,
+        compact: readOnly ? undefined : 'wrap',
         context: !readOnly && !current ? `${reviewerCaption(round.reviewer)} · Round ${round.round} of ${round.rounds}` : undefined,
         title: readOnly ? `Review by ${round.reviewer}` : current?.brief ?? 'Review summary',
         heading: !readOnly && current ? <Markdown text={current.brief} sessionId={sessionId} /> : undefined,

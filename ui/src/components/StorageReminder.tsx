@@ -90,7 +90,7 @@ function EnabledReminder({ onStorage, thresholdGB }: { onStorage: boolean; thres
   if (bytes <= thresholdGB * 1024 ** 3) return null;
   return (
     <div className="join-request-float">
-      <InteractionCard title="Worktree storage reminder" heading={`Worktrees are using ${sizeText(bytes)}`} onExit={() => setDismissed(true)}><section className="connect-join-request" aria-label="Worktree storage reminder">
+      <InteractionCard compact="wrap" title="Worktree storage reminder" heading={`Worktrees are using ${sizeText(bytes)}`} onExit={() => setDismissed(true)}><section className="connect-join-request" aria-label="Worktree storage reminder">
         <div className="connect-join-body"><p>Review your worktrees in Storage and remove any you no longer need.</p></div>
         <div className="connect-join-footer interaction-card-actions">
           <button className="link-button" onClick={() => void turnOffReminder()}>Don’t notify again</button>

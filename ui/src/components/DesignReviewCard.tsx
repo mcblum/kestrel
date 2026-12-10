@@ -40,7 +40,7 @@ export function DesignReviewCard(p: Props) {
   const approvalLabel = p.finalPass ? 'Looks good' : 'Looks right';
   const talk = () => { if (!p.answer && !p.finalPass) p.onAnswer({kind:'discuss'}); p.openDesigner(); };
   const talkButton = <button className={image ? 'secondary-button small' : 'primary-button small'} onClick={talk}><MessageSquare/>{p.finalPass ? 'Chat with designer' : 'Talk to the designer'}</button>;
-  return <InteractionCard title={p.title} className="design-review" label={<span className="dr-kicker"><ImageIcon/>Design review</span>} exitLabel="Close design review" busy={!!p.submissionStatus} foldKey="design-review"
+  return <InteractionCard compact="wrap" title={p.title} className="design-review" label={<span className="dr-kicker"><ImageIcon/>Design review</span>} exitLabel="Close design review" busy={!!p.submissionStatus} foldKey="design-review"
     status={p.answer ? { text: p.answer.kind === 'approved' ? approvalLabel : p.answer.kind === 'returned' ? 'Sent back' : 'Talking it through' } : { text: p.submissionStatus ?? 'Awaiting review', waiting: !p.submissionStatus }}
     acknowledge={!!p.answer} onExit={p.answer ? undefined : p.onClose}
       footer={<div className="dr-footer">

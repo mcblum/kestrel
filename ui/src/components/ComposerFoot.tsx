@@ -13,6 +13,7 @@ import { useCardDismissal, useCardMinimized } from '../cardMinimized.ts';
 import { opener, openSession, wantsNewTab } from '../route.ts';
 import { actions, focusRequests, useApp } from '../store.ts';
 import { askText, excerpt, openCard } from '../waitingAsk.ts';
+import { useCoveredSessions } from '../blockingCards.tsx';
 import { BackgroundTasks } from './BackgroundTasks.tsx';
 import { InputCardView } from './Decisions.tsx';
 import { QueuedMessages } from './QueuedMessages.tsx';
@@ -50,10 +51,12 @@ export function ComposerFoot({ sessionId, messages, queue, running, waiting, onE
 function ChildAttentionDock({ sessionId }: { sessionId: string }) {
   const links = useApp((state) => state.workspace?.links);
   const sessions = useApp((state) => state.sessionsById);
+  // A session whose blocking card is drawn above this message box already is not named again: that card has the trace.
+  const covered = useCoveredSessions();
   const waiting = useMemo(() => subtreeIds(sessionId, links ?? []).flatMap((id) => {
     const session = sessions.get(id);
-    return id !== sessionId && session?.state === 'attention' ? [session] : [];
-  }), [sessionId, links, sessions]);
+    return id !== sessionId && session?.state === 'attention' && !covered.has(id) ? [session] : [];
+  }), [sessionId, links, sessions, covered]);
   const key = JSON.stringify(['child-attention', sessionId]);
   const [minimized, setMinimized] = useCardMinimized(key);
   const [dismissed, dismiss] = useCardDismissal(key, waiting.map(child => JSON.stringify([child.id, activityAt(child), child.note])));

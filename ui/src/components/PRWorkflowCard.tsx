@@ -291,7 +291,9 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
       }) }));
     }
   }, [open, unread, visibleSession, visibleRef, visibleRevision]);
-  const dock = () => <ReviewEndDock sessionId={sessionId} messages={messages} workflowSessionId={selected?.sessionId} workflowReviewerId={selected?.progress.reviewerId} />;
+  // A review under way for one of this session's workflows is drawn on its step in this card, not as a second card.
+  const inWorkflow = useMemo(() => new Set(entries.flatMap(entry => entry.sessionId === sessionId && entry.progress.reviewerId ? [entry.progress.reviewerId] : [])), [entries, sessionId]);
+  const dock = () => <ReviewEndDock sessionId={sessionId} messages={messages} workflowSessionId={selected?.sessionId} workflowReviewerId={selected?.progress.reviewerId} inWorkflow={inWorkflow} />;
   if (!workspace || !selected) return dock();
   const session = workspace.sessions.find(s => s.id === selected.sessionId)!;
   const progress = selected.progress;

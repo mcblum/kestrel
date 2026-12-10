@@ -1,7 +1,7 @@
 // The one place a card gates work (issue 145, parts 4 and 5): Build waits for "Looks right", the passes stop after the
 // send-backs allowed, and what releases each, read from the design cards alone.
 import { describe, expect, it } from 'vitest';
-import { designFacts, designHold, passesStopped, sendBacks, unsignedDesigns } from './design-gate.ts';
+import { designFacts, designHold, designHoldAmong, passesStopped, sendBacks, unsignedDesigns } from './design-gate.ts';
 import type { Suggestion } from './suggestions.ts';
 
 let at = 0;
@@ -58,5 +58,29 @@ describe('what a report carries while a design below is not signed off', () => {
   it('names each Design part under the reporting sessions whose newest card is not Looks right', () => {
     const facts = designFacts([answered('approve'), card({ designer: 'd2', starter: 's2', payload: { title: 'Cart' } }), card({ designer: 'd3', starter: 'elsewhere' })]);
     expect(unsignedDesigns(facts, new Set(['s1', 's2'])).map((f) => f.title)).toEqual(['Cart']);
+  });
+});
+
+describe('one piece of work is held only by the designs drawn for it', () => {
+  const g = { typedAt: null, checkDesigns: true };
+
+  it('leaves any other design out, whenever its card was raised, and holds for one of its own parts', () => {
+    const other = card({ designer: 'd-other' });
+    expect(designHold(designFacts([other]), 's1', g)?.id).toBe(other.id);
+    expect(designHoldAmong(designFacts([other]), 's1', g, new Map())).toBeNull();
+    expect(designHoldAmong(designFacts([other]), 's1', g, new Map([['d-fix', 0]]))).toBeNull();
+    const own = card({ designer: 'd-fix' });
+    // A card of another part raised after the work's own still holds nothing.
+    const late = card({ designer: 'd-other' });
+    expect(designHoldAmong(designFacts([other, own, late]), 's1', g, new Map([['d-fix', 0]]))?.id).toBe(own.id);
+    expect(designHoldAmong(designFacts([own]), 's1', { ...g, checkDesigns: false }, new Map([['d-fix', 0]]))).toBeNull();
+  });
+
+  it('counts an existing part only from when it was asked: its older card stays out, its next one holds', () => {
+    const older = card({ designer: 'd1' });
+    const asked = older.createdAt + 5;
+    expect(designHoldAmong(designFacts([older]), 's1', g, new Map([['d1', asked]]))).toBeNull();
+    const result = card({ designer: 'd1' });
+    expect(designHoldAmong(designFacts([older, result]), 's1', g, new Map([['d1', asked]]))?.id).toBe(result.id);
   });
 });

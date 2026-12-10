@@ -32,7 +32,9 @@
 .kestrel .interaction-card-inline .interaction-card-body { padding: 12px 18px 14px; }
 .kestrel .interaction-card-inline .interaction-card-body:empty { display: none; }
 .kestrel .interaction-card-inline .interaction-card-footer {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px;
+  /* Commands keep to the footer's last line: beside a note box that opens (a design sent back), the owner's
+     cancel stays level with Send and does not ride up to the middle of the box. */
+  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: flex-end; gap: 8px;
   padding: 10px 18px; border-top: 1px solid var(--s-line); background: var(--s-bg);
 }
 .kestrel .interaction-card-inline .interaction-card-footer > .interaction-card-actions { margin: 0; }
