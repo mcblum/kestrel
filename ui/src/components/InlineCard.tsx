@@ -6,7 +6,7 @@
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useCardMinimized } from '../cardMinimized.ts';
-import type { InteractionCardProps } from './InteractionCard.tsx';
+import { CardSourceLink, type InteractionCardProps } from './InteractionCard.tsx';
 import '../styles/interaction-cards.css';
 import '../styles/transcript-cards.css';
 
@@ -116,7 +116,7 @@ export function ResultRow({ className, busy, children }: { className?: string; b
 
 /** A card in the conversation's inline shell. Kept mounted while folded so drafts and choices survive. */
 export function InlineInteractionCard({
-  title, heading = title, headingId, label, headerAction, context, className, cardRef, cardId, onClick, exitLabel = 'Dismiss',
+  title, heading = title, headingId, label, headerAction, source, context, className, cardRef, cardId, onClick, exitLabel = 'Dismiss',
   onExit, busy, minimized: held, onMinimize, minimizable = true,
   footerLead, footer, status, defaultFolded = false, foldKey, children,
 }: InteractionCardProps) {
@@ -150,7 +150,7 @@ export function InlineInteractionCard({
           setFolded(!folded);
         } : undefined}>
         <div className="card-head-line">
-          <CardCaption type={label} status={status} action={headerAction} />
+          <CardCaption type={label} status={status} action={<>{headerAction}{source && <CardSourceLink source={source} />}</>} />
           {minimizable && (
             <button type="button" className="card-fold" aria-expanded={!folded} aria-controls={content}
               aria-label={`${folded ? 'Show' : 'Fold'} ${title}`} title={folded ? 'Show' : 'Fold'} onClick={() => setFolded(!folded)}>

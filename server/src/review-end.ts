@@ -20,6 +20,7 @@ export const isReviewEndAction = (v: unknown): v is ReviewEndAction => REVIEW_EN
 export interface ReviewEndHost {
   messages(sessionId: string): readonly ChatMessage[];
   showCard(sessionId: string, card: Card): void;
+  persist?(sessionId: string): Promise<void>;
   /** Send a message to the session as the user's own. Throws `Refused` with the reason. */
   send(sessionId: string, text: string, findingIds: string[]): Promise<unknown>;
   /** The session's state and status line now. */
@@ -33,7 +34,7 @@ export interface ReviewEndHost {
    * `work` once for these findings, by the guard the round card's own fix uses (finding-actions.ts `once`): a fix asked
    * for from this card and from the round's card at the same moment is sent once, and the other is refused.
    */
-  once?(sessionId: string, findingIds: readonly string[], work: () => Promise<unknown>): Promise<void>;
+  once?(sessionId: string, cardId: string, findingIds: readonly string[], work: () => Promise<unknown>): Promise<void>;
 }
 
 export class ReviewEndActions {
@@ -114,17 +115,36 @@ export class ReviewEndActions {
     if (this.sending.has(cardId)) throw new Refused('That is being sent.');
     this.sending.add(cardId);
     // Sent and marked under one guard, shared with the round card's own fix (`once`): the same finding is never asked for twice.
-    const sendAndMark = async (): Promise<void> => {
-      await this.host.send(sessionId, fixAllMessage(asking, end.reviewer, earlier), asking.map((a) => a.finding.id));
-      // Read again after sending: the round's card may have changed while the message went.
+    // Marked first, then sent (2026-12-10): a restart or a second window reads the fix as asked for. Put back if it cannot go.
+    const marked = new Set(asking.map((a) => a.finding.id));
+    const markRound = (asked: 'pending' | 'sent' | 'rollback'): void => {
       const round = end.card ? this.host.messages(sessionId).find((m) => m.id === end.card) : undefined;
       if (!round?.roundFindings || !end.card) return;
-      const marked = new Set(asking.map((a) => a.finding.id));
-      const roundFindings = { ...round.roundFindings, findings: round.roundFindings.findings.map((f) => (marked.has(f.id) ? { ...f, fixAsked: true } : f)) };
+      const roundFindings = { ...round.roundFindings, findings: round.roundFindings.findings.map((f) => {
+        if (!marked.has(f.id)) return f;
+        if (asked === 'pending') return { ...f, fixAsked: true as const, pendingRelay: { fixAsked: true as const } };
+        const { fixAsked, pendingRelay: _pending, ...rest } = f;
+        return asked === 'sent' ? { ...rest, fixAsked } : rest;
+      }) };
       this.host.showCard(sessionId, { type: 'card', id: end.card, roundFindings, ...(round.at !== undefined ? { at: round.at } : {}) });
     };
+    const sendAndMark = async (): Promise<void> => {
+      const round = end.card ? this.host.messages(sessionId).find((m) => m.id === end.card)?.roundFindings : undefined;
+      if (round?.findings.some((f) => marked.has(f.id) && f.fixAsked)) throw new Refused('A fix was asked for already.');
+      markRound('pending');
+      try {
+        if (this.host.persist) await this.host.persist(sessionId);
+        await this.host.send(sessionId, fixAllMessage(asking, end.reviewer, earlier), asking.map((a) => a.finding.id));
+      } catch (error) {
+        markRound('rollback');
+        if (this.host.persist) await this.host.persist(sessionId);
+        throw error;
+      }
+      markRound('sent');
+      if (this.host.persist) await this.host.persist(sessionId);
+    };
     try {
-      if (this.host.once) await this.host.once(sessionId, asking.map((a) => a.finding.id), sendAndMark);
+      if (this.host.once) await this.host.once(sessionId, end.card ?? cardId, asking.map((a) => a.finding.id), sendAndMark);
       else await sendAndMark();
     } finally {
       this.sending.delete(cardId);

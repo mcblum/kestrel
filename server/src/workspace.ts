@@ -1,3 +1,4 @@
+import { sameOpenCards, type OpenCards } from './shared/open-cards.ts';
 import { JobsBook } from './jobs/book.ts';
 import type { PRWorkflowRecord } from './pull-requests/workflow.ts';
 import { sessionWorkflows, workflowRef, workflowSignature, workflowViewRevision, type PRWorkflowProgress } from './shared/pr-workflow.ts';
@@ -141,6 +142,8 @@ export class Workspace {
   private loading: Promise<WorkspaceState> | null = null;
   private version = 0;
   private listeners = new Set<() => void>();
+  private readonly pendingInputs = new Map<string, readonly string[]>();
+  private readonly openCards = new Map<string, OpenCards>();
 
   constructor(
     private readonly db: Persistence,
@@ -186,6 +189,23 @@ export class Workspace {
     for (const listener of this.listeners) listener();
   }
 
+  /** Publish request identities only when the owning session's set of open cards changes. */
+  setPendingInputs(sessionId: string, ids: readonly string[]): void {
+    const previous = this.pendingInputs.get(sessionId) ?? [];
+    if (previous.length === ids.length && previous.every((id, i) => id === ids[i])) return;
+    if (ids.length) this.pendingInputs.set(sessionId, ids);
+    else this.pendingInputs.delete(sessionId);
+    this.changed();
+  }
+
+  /** What a session's conversation holds open (shared/open-cards.ts); published only when it changed. */
+  setOpenCards(sessionId: string, cards: OpenCards | undefined): void {
+    if (sameOpenCards(this.openCards.get(sessionId), cards)) return;
+    if (cards) this.openCards.set(sessionId, cards);
+    else this.openCards.delete(sessionId);
+    this.changed();
+  }
+
   // ---- reads --------------------------------------------------------------------
 
   /**
@@ -212,9 +232,12 @@ export class Workspace {
       // another computer is this computer's record's.
       const allWaits = elsewhere.expects.length > 0 ? [...waits, ...waitsElsewhere(elsewhere)] : waits;
       const withWorkflows = derived.sessions.map(session => {
+        const pendingInputIds = this.pendingInputs.get(session.id);
+        const openCards = this.openCards.get(session.id);
+        const withCards = { ...session, ...(pendingInputIds ? { pendingInputIds } : {}), ...(openCards ? { openCards } : {}) };
         const shown = visibleWorkflows(workflows[session.id] ?? []).map(progressOf);
-        if (!shown.length) return session;
-        return { ...session, prWorkflow: shown.at(-1), prWorkflows: shown };
+        if (!shown.length) return pendingInputIds || openCards ? withCards : session;
+        return { ...withCards, prWorkflow: shown.at(-1), prWorkflows: shown };
       });
       const state: WorkspaceState = { ...derived, sessions: withWorkflows, workstreams: split.active, archivedWorkstreams: split.archived, waits: visibleWaits(allWaits, visibleWorkstreams(all, inWorkstreams)), pins: visiblePins(pins, shown) };
       if (version === this.version) this.cache = state;

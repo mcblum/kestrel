@@ -41,6 +41,7 @@ export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutp
   guest?: Guest;
   /** A review of this session's work by another agent (shared/worktree-guests.ts): where it stands. */
   review?: Review;
+  reviewCards?: import('../shared/open-cards.ts').ReviewCards;
   /** The role's part it was started for, and who has been tried (shared/who-does-what.ts). */
   roleRun?: RoleRun;
   /** The user's own words it was given at its start (shared/user-said.ts). Never sent to a window: `Workspace.detail` leaves it out. */

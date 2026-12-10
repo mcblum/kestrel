@@ -1,3 +1,4 @@
+import { Runner } from './background/runner.ts';
 import { JOB_CARD } from './shared/suggestions.ts';
 import { jobCard } from './jobs/tool-cards.ts';
 import type { JobsScheduler } from './jobs/scheduler.ts';
@@ -159,7 +160,8 @@ import type { ReportCard } from './shared/delegation-report.ts';
 import { clock, isWorking, lastAgentTextOf, noteFromText, type Live } from './runtime/record.ts';
 import { inReplay, WaitingSteps } from './runtime/steps.ts';
 import { SessionWorktrees } from './runtime/session-worktrees.ts';
-import { assertPlainFolderFree, inSomeoneElsesReview, interruptAfterRestart } from './runtime/start-options.ts';
+import { assertPlainFolderFree, inSomeoneElsesReview, interruptAfterRestart, seedOpenCards } from './runtime/start-options.ts';
+import { openCardsOf, reviewCardsOf } from './shared/open-cards.ts';
 import { WorkStopper } from './runtime/stop-work.ts';
 import { Titler } from './runtime/titling.ts';
 import { answerCard, compactTurn, dropQueued, flushQueue, isUserReply, moveSettings, note, reply, sendQueued, stopTurn, type ReplyOptions } from './runtime/turns.ts';
@@ -366,6 +368,12 @@ export class SessionRuntime implements McpSessions {
     );
     this.commitSigning = new CommitSigning(opts.commitSigning);
     this.crashReports = new CrashReports(opts.crashReports);
+    this.openCardsSeed = new Runner({
+      name: 'open session cards',
+      failure: 'could not restore open session cards',
+      registry: workspace.background,
+      pass: async () => seedOpenCards(workspace, id => this.records.has(id)),
+    });
     this.reviewPrefs = new ReviewPrefs(opts.reviewPrefs);
     this.colours = new ColourPrefs(opts.colours);
     this.reviewing = opts.reviewing ?? null;
@@ -388,8 +396,10 @@ export class SessionRuntime implements McpSessions {
       approved: (id, request) => void this.approvalPosted(id, request).catch((error: unknown) => console.error('[kestrel] could not offer to archive the review session', error)),
     });
     this.findingActions = new FindingActions({
+      roundCard: (id, cardId) => this.records.get(id)?.reviewCards[cardId],
       messages: (id) => this.records.get(id)?.messages ?? [],
       showCard: (id, card) => this.showCard(id, card),
+      persist: (id) => this.saveRecordNow(id),
       // Asking for fixes is a step of the review, on this card as on the review-end card: Autopilot stays on.
       send: (id, text, fix, ids, feedback) => (fix || feedback ? this.delegation.sendReviewFix(id, text, ids ?? [], feedback) : this.reply(id, text, {}, { autopilot: true })),
       findingsChanged: (id, cardId) => this.reviewEnds.findingsChanged(id, cardId),
@@ -397,6 +407,7 @@ export class SessionRuntime implements McpSessions {
     this.reviewEnds = new ReviewEndActions({
       messages: (id) => this.records.get(id)?.messages ?? [],
       showCard: (id, card) => this.showCard(id, card),
+      persist: (id) => this.saveRecordNow(id),
       // A step of the review the user started, not the user taking the session back: Autopilot stays on (and holds until its turn ends).
       send: (id, text, ids) => this.delegation.sendReviewFix(id, text, ids),
       stateOf: async (id) => (await workspace.state()).sessions.find((s) => s.id === id) ?? null,
@@ -409,7 +420,7 @@ export class SessionRuntime implements McpSessions {
           await this.autopilot?.turnOff(id, 'The review was cancelled.', pilot.runId);
         }
       },
-      once: (id, findingIds, work) => this.findingActions.once(id, findingIds, work),
+      once: (id, cardId, findingIds, work) => this.findingActions.once(id, cardId, findingIds, work),
     });
     this.stopper = new WorkStopper(this.background, this.commands, opts.processes ?? systemProcesses);
     this.steps = new WaitingSteps(workspace, () => this.now());
@@ -1212,9 +1223,18 @@ export class SessionRuntime implements McpSessions {
     if (rec) moveSettings(this.host, sessionId, rec, change);
   }
 
-  /** The user answered a card (runtime/turns.ts). */
-  answer(sessionId: string, requestId: string, answer: InputAnswer): Promise<void> {
-    return answerCard(this.host, sessionId, requestId, answer);
+  private readonly answering = new Set<string>();
+
+  /** A card may be answered from more than one window, but only one answer may run at a time. */
+  async answer(sessionId: string, requestId: string, answer: InputAnswer): Promise<void> {
+    const key = JSON.stringify([sessionId, requestId]);
+    if (this.answering.has(key)) throw new Refused('This request is already being answered.');
+    this.answering.add(key);
+    try {
+      await answerCard(this.host, sessionId, requestId, answer);
+    } finally {
+      this.answering.delete(key);
+    }
   }
 
   /** Whether a session is running a turn now (or starting one): what its Stop would stop. */
@@ -1395,8 +1415,12 @@ export class SessionRuntime implements McpSessions {
   }
 
   /** After a restart no agent process exists: running sessions are interrupted, open prompts abandoned. */
-  recoverAfterRestart(): Promise<number> {
-    return interruptAfterRestart(this.workspace);
+  private readonly openCardsSeed: Runner;
+
+  async recoverAfterRestart(): Promise<number> {
+    const interrupted = await interruptAfterRestart(this.workspace);
+    void this.openCardsSeed.run(undefined);
+    return interrupted;
   }
 
   /**
@@ -1573,6 +1597,7 @@ export class SessionRuntime implements McpSessions {
   }
 
   async shutdown(): Promise<void> {
+    await this.openCardsSeed.close();
     await this.reviewAutopilot.stop();
     this.attentionWatch?.stop();
     this.autopilot?.stop();
@@ -1854,6 +1879,13 @@ export class SessionRuntime implements McpSessions {
   private apply(id: string, rec: Live, action: TranscriptAction): void {
     const { messages, changed, removed } = applyToTranscript(rec.messages, action, clock(), this.now(), new Set([...rec.kestrelRequests.keys(), ...rec.keptSteps]));
     rec.messages = messages;
+    if (changed.some(({ input }) => input !== undefined)) {
+      this.workspace.setPendingInputs(id, messages.flatMap(({ input }) => input && !input.resolved ? [input.id] : []));
+    }
+    if (changed.some((m) => m.reviewEnd || m.roundFindings)) rec.reviewCards = reviewCardsOf(messages);
+    if (changed.some((m) => m.suggestion || m.next || m.todos || m.reviewEnd || m.roundFindings)) {
+      this.workspace.setOpenCards(id, openCardsOf(messages, rec.reviewCards));
+    }
     const patch: LivePatch = {};
     if (changed.length) patch.messages = changed;
     // Taken out first, then merged: a message in both lists lands at the end (a review card kept last in its turn).

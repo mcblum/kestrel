@@ -1,6 +1,6 @@
-import { InteractionCard } from './InteractionCard.tsx';
 import { ResultRow } from './InlineCard.tsx';
-import { opener, openSession } from '../route.ts';
+import { CardSourceContext, InteractionCard } from './InteractionCard.tsx';
+import { opener, openSession, wantsNewTab } from '../route.ts';
 // Optional actions the agent dropped in (shared/suggestions.ts). The open one is a small card at the
 // foot of the conversation, just above the message box, in the same stack as queued messages: its
 // title, the reason in quiet text, and its buttons (the primary last). The small x is the kind's
@@ -78,7 +78,8 @@ function SuggestedFollowup({ suggestion }: { suggestion: Suggestion }) {
   </div>;
 }
 
-function Card({ sessionId, suggestion, waiting }: { sessionId: string; suggestion: Suggestion; waiting: number }) {
+/** One open suggestion, answered at `sessionId`: the conversation that holds it, whichever view draws it. */
+export function SuggestionCard({ sessionId, suggestion, waiting }: { sessionId: string; suggestion: Suggestion; waiting: number }) {
   const submission = useCardSubmission(sessionId, 'suggestion', suggestion.id);
   const busy = !!submission;
   // Each button's checkbox, by button id (and a choice of its group, by "button:choice"): as the server set it until the user changes it.
@@ -182,8 +183,14 @@ export const SuggestionDock = memo(function SuggestionDock({ sessionId, messages
   const putAway = useApp((s) => s.putAway);
   // A design card is drawn in the conversation itself (DesignReview.tsx), not here.
   const shown = useMemo(() => shownSuggestion(messages, (s) => s.kind !== DESIGN_KIND && !putAway.has(s.id) && requestCardGone(s, pullRequests.get(cardSession(s))) === null), [messages, pullRequests, putAway]);
+  const about = shown?.suggestion.about;
+  const aboutTitle = useApp((s) => (about && about !== sessionId ? s.sessionsById.get(about)?.title : undefined));
   if (!shown) return null;
-  return <Card key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} waiting={shown.waiting} />;
+  const card = <SuggestionCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} waiting={shown.waiting} />;
+  // A card placed here about a session under this one names that session, as a mirrored card does.
+  return about && aboutTitle
+    ? <CardSourceContext.Provider value={{ title: aboutTitle, open: (e) => openSession(about, wantsNewTab(e)) }}>{card}</CardSourceContext.Provider>
+    : card;
 });
 
 /** What an answered suggestion leaves in the conversation: one quiet line, with Undo when offered. */

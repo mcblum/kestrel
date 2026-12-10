@@ -11,6 +11,12 @@ const base: InstructionContext = {
 };
 
 describe('where a change is made', () => {
+  it('routes delegated PR publication through the branch owner’s workflow', () => {
+    const text = standingInstruction(base);
+    expect(text).toContain('ask that session to prepare and offer its PR workflow');
+    expect(text).toContain('Leave the push and publication to the workflow');
+  });
+
   it('tells an editing session to edit a file outside every project itself, and to delegate one inside another project', () => {
     const text = standingInstruction(base);
     expect(text).toMatch(/a file that is in NO registered project .* you edit yourself, from here; do not register a project or start a session just for that/);

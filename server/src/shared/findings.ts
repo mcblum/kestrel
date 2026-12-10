@@ -47,6 +47,8 @@ export interface Finding {
   answer?: string;
   /** The user asked the session the card is in to fix this one (a rounds review). Set by Kestrel only. */
   fixAsked?: boolean;
+  /** The marks written before an agent accepted the relay. An interrupted relay can be retried. */
+  pendingRelay?: { answer?: true; fixAsked?: true };
   /** A rounds review: the round it was first raised in, when that was an earlier round than the card's (it was carried forward, the same finding). Set by Kestrel only. Added 2026-11-24. */
   since?: number;
   /** The reviewer never handed its findings over as findings: this one is its words, whole, and this says why. Set by Kestrel only. Added 2026-11-24. */

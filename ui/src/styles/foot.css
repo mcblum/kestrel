@@ -21,8 +21,8 @@
 .kestrel .needs-you-ask { margin: 2px 0 0; color: var(--s-ink); font-size: 14px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kestrel .needs-you-missing { color: var(--s-muted); }
 .kestrel .needs-you-list { list-style: none; margin: 0; padding: 0; max-height: 156px; overflow: auto; }
-.kestrel .needs-you-list li { display: flex; flex-direction: column; min-width: 0; padding-block: 6px; }
-.kestrel .needs-you-list li + li { border-top: 1px solid var(--s-line); }
+.kestrel .needs-you-list > li { display: flex; flex-direction: column; min-width: 0; padding-block: 6px; }
+.kestrel .needs-you-list > li + li { border-top: 1px solid var(--s-line); }
 .kestrel .needs-you-list .needs-you-link { color: var(--s-ink); font-weight: 600; }
 .kestrel .needs-you-list .needs-you-ask { margin: 0; font-size: 13px; color: var(--s-muted); }
 
@@ -130,3 +130,6 @@
   top: 4px;
   right: 4px;
 }
+
+/* Another session's open cards (MirroredCards.tsx): one at a time, a picker above when there are several. */
+.kestrel .mirrored-cards-picker { height: 30px; font-size: 12px; width: auto; max-width: 100%; margin: 0 0 6px; text-overflow: ellipsis; }

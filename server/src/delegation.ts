@@ -2030,7 +2030,7 @@ export class Delegation {
   private lastRound(authorId: string): RoundFindings | null {
     const rec = this.rt.recordOf(authorId);
     const id = rec?.review?.lastCard;
-    return (id && rec?.messages.find((m) => m.id === id)?.roundFindings) || null;
+    return (id && rec?.reviewCards[id]?.roundFindings) || null;
   }
 
   /** The id of a session's latest message from its agent: where "Open the review" lands. */

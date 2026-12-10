@@ -183,7 +183,7 @@ export const lastNumber = (card: Pick<RoundFindings, 'findings' | 'earlier'> | n
  */
 export function carryForward(previous: RoundFindings | null, earlier: readonly EarlierFinding[], fresh: readonly Finding[]): Finding[] {
   const open = new Set(earlier.filter((e) => e.status === 'open').map((e) => e.id));
-  const carried = (previous?.findings ?? []).filter((f) => open.has(f.id) && !f.dismissed).map(({ fixAsked: _f, ...f }) => ({ ...f, since: f.since ?? previous!.round }));
+  const carried = (previous?.findings ?? []).filter((f) => open.has(f.id) && !f.dismissed).map(({ fixAsked: _f, pendingRelay: _relay, ...f }) => ({ ...f, since: f.since ?? previous!.round }));
   let next = lastNumber(previous);
   const added = orderFindings(fresh).map((f) => ({ ...f, id: `f${(next += 1)}` }));
   return [...carried, ...added];

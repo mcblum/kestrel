@@ -10,12 +10,15 @@ import { STATUS_LABEL } from '@kestrel/server/status';
 import { activityAt } from '@kestrel/server/session-order';
 import { subtreeIds } from '@kestrel/server/tree';
 import { useCardDismissal, useCardMinimized } from '../cardMinimized.ts';
-import { opener, openSession } from '../route.ts';
+import { opener, openSession, wantsNewTab } from '../route.ts';
 import { actions, focusRequests, useApp } from '../store.ts';
 import { askText, excerpt, openCard } from '../waitingAsk.ts';
 import { BackgroundTasks } from './BackgroundTasks.tsx';
+import { InputCardView } from './Decisions.tsx';
 import { QueuedMessages } from './QueuedMessages.tsx';
 import { SuggestionDock } from './SuggestionCard.tsx';
+import { MirroredCardsDock, useSessionMessages } from './MirroredCards.tsx';
+import { CardSourceContext } from './InteractionCard.tsx';
 import { ReviewReplyDock } from './ReviewReplyCard.tsx';
 import { InteractionCard } from './InteractionCard.tsx';
 
@@ -36,6 +39,7 @@ export function ComposerFoot({ sessionId, messages, queue, running, waiting, onE
       <BackgroundTasks sessionId={sessionId} onOpenCommand={onOpenCommand} />
       <ReviewReplyDock messages={messages} sessionId={sessionId} />
       <SuggestionDock sessionId={sessionId} messages={messages} />
+      <MirroredCardsDock sessionId={sessionId} />
       <QueuedMessages sessionId={sessionId} queue={queue} running={running} waiting={waiting} onEdit={onEdit} />
       <ChildAttentionDock sessionId={sessionId} />
     </>
@@ -97,6 +101,15 @@ function ChildAsk({ child }: { child: SessionView }) {
   const live = useApp((s) => s.live.get(child.id)?.messages);
   // The cached detail is dropped whenever the session changes; fetch it again then.
   useEffect(() => actions.loadDetail(child.id), [child]);
+  const messages = useSessionMessages(child, !!child.pendingInputIds?.length || !!child.runsOn);
+  const cards = messages?.flatMap(({ input }) => input && !input.resolved &&
+    (child.runsOn || child.pendingInputIds?.includes(input.id)) ? [input] : []) ?? [];
+  if (cards.length) {
+    const source = { title: child.title, open: (e: React.MouseEvent<HTMLButtonElement>) => openSession(child.id, wantsNewTab(e)) };
+    return <CardSourceContext.Provider value={source}>
+      {cards.map(card => <InputCardView key={card.id} card={card} sessionId={child.id} />)}
+    </CardSourceContext.Provider>;
+  }
   const text = excerpt(askText(openCard(detail?.messages, live), detail?.messages, child.note));
   return text
     ? <p className="needs-you-ask" title={text}>{text}</p>

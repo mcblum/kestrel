@@ -1,0 +1,99 @@
+// The cards another session holds open, drawn in this one (2026-12-10; design/card-source/). An orchestrator sees the
+// suggestions, design sign-offs, next steps and task lists of the sessions under it; the owning session sees a card
+// about it that was placed on the top of its tree. Each is the owner's own record, answered at the session whose
+// conversation holds it (`holder`), so it settles once wherever it is answered. One card at a time: a picker above it
+// turns between them when there are several, and the choice is kept per session. Only the chosen card's conversation
+// is read. Which cards there are comes from each session's row (shared/open-cards.ts).
+import { memo, useEffect, useMemo, useSyncExternalStore, type MouseEvent } from 'react';
+import type { ChatMessage, SessionView } from '@kestrel/server/model';
+import { mergeMessages } from '@kestrel/server/merge-messages';
+import { mirroredCards, mirroredCardKey, shownMirroredCards, type MirroredCard } from '@kestrel/server/open-cards';
+import { subtreeIds } from '@kestrel/server/tree';
+import { DESIGN_KIND } from '@kestrel/server/design-review';
+import { accountStorageKey } from '../account-storage.ts';
+import { openSession, wantsNewTab } from '../route.ts';
+import { actions, useApp } from '../store.ts';
+import { NextStepBox, TodoCard } from './Cards.tsx';
+import { DesignReview } from './DesignReview.tsx';
+import { CardSourceContext, InteractionCard } from './InteractionCard.tsx';
+import { SuggestionCard } from './SuggestionCard.tsx';
+
+const KIND_NAME: Record<MirroredCard['kind'], string> = { suggestion: 'Suggestion', next: 'Next step', todos: 'Task list' };
+
+/** A session's conversation as this window holds it: the stored copy, with live output laid over it while it runs. */
+export function useSessionMessages(session: Pick<SessionView, 'id' | 'runsOn'>, enabled = true): readonly ChatMessage[] | undefined {
+  const detail = useApp((state) => (enabled ? state.details.get(session.id) : undefined));
+  const live = useApp((state) => (enabled ? state.live.get(session.id) : undefined));
+  useEffect(() => (enabled ? actions.watch(session.id) : undefined), [session.id, enabled]);
+  useEffect(() => {
+    if (enabled) actions.loadDetail(session.id);
+  }, [session.id, enabled, detail]);
+  const stored = detail?.messages;
+  return useMemo(() => (stored && session.runsOn && live ? mergeMessages(stored, live.messages) : live?.messages ?? stored), [stored, live, session.runsOn]);
+}
+
+// The card chosen in each session's view: this window's choice, kept across reloads (by account, as the other card state is).
+const chosenListeners = new Set<() => void>();
+const chosenKey = (sessionId: string) => accountStorageKey(`mirrored-card.${sessionId}`);
+function readChosen(sessionId: string): string | null {
+  try { return localStorage.getItem(chosenKey(sessionId)); } catch { return null; }
+}
+function saveChosen(sessionId: string, key: string): void {
+  try { localStorage.setItem(chosenKey(sessionId), key); } catch { /* storage refused: the choice lasts this page only */ }
+  for (const listener of chosenListeners) listener();
+}
+function subscribeChosen(listener: () => void) {
+  chosenListeners.add(listener);
+  return () => void chosenListeners.delete(listener);
+}
+
+
+
+/** The open cards of other sessions that this one draws above its message box; nothing when there are none. */
+export const MirroredCardsDock = memo(function MirroredCardsDock({ sessionId }: { sessionId: string }) {
+  const sessions = useApp((state) => state.workspace?.sessions);
+  const links = useApp((state) => state.workspace?.links);
+  const putAway = useApp((state) => state.putAway);
+  const chosen = useSyncExternalStore(subscribeChosen, () => readChosen(sessionId));
+  const cards = useMemo(() => {
+    if (!sessions || !links) return [];
+    const under = new Set(subtreeIds(sessionId, links).filter((id) => id !== sessionId));
+    // A suggestion put away by its x in any view is gone from every view of this window, as in the owner's.
+    return mirroredCards(sessionId, sessions, under);
+  }, [sessionId, sessions, links]);
+  const byId = useApp((state) => state.sessionsById);
+  const titleOf = (id: string) => byId.get(id)?.title ?? 'Session';
+  const { visible, selected: card } = shownMirroredCards(cards, putAway, chosen);
+  if (!card) return null;
+  return <div className="mirrored-cards">
+    {visible.length > 1 && <select className="form-control mirrored-cards-picker" aria-label="Choose a card from another session" value={mirroredCardKey(card)}
+      onChange={(event) => saveChosen(sessionId, event.target.value)}>
+      {visible.map((c, i) => <option key={mirroredCardKey(c)} value={mirroredCardKey(c)}>Card {i + 1} of {visible.length} · {titleOf(c.owner)} · {KIND_NAME[c.kind]}</option>)}
+    </select>}
+    <MirroredCardView key={mirroredCardKey(card)} card={card} viewing={sessionId} ownerTitle={titleOf(card.owner)} />
+  </div>;
+});
+
+function MirroredCardView({ card, viewing, ownerTitle }: { card: MirroredCard; viewing: string; ownerTitle: string }) {
+  const holder = useApp((state) => state.sessionsById.get(card.holder));
+  const messages = useSessionMessages(holder ?? { id: card.holder }, !!holder);
+  const message = messages?.find((m) => (card.kind === 'suggestion' ? m.suggestion?.id === card.id : m.id === card.id));
+  // In the owner's own view the card names nobody; elsewhere it names the owner and opens it.
+  const source = card.owner === viewing ? null : { title: ownerTitle, open: (e: MouseEvent<HTMLButtonElement>) => openSession(card.owner, wantsNewTab(e)) };
+  const drawn = (() => {
+    if (!message) return null;
+    if (card.kind === 'suggestion') {
+      const suggestion = message.suggestion;
+      if (!suggestion || suggestion.state !== 'open') return null;
+      return suggestion.kind === DESIGN_KIND
+        ? <DesignReview sessionId={card.holder} suggestion={suggestion} />
+        : <SuggestionCard sessionId={card.holder} suggestion={suggestion} waiting={0} />;
+    }
+    // A reply picked here is the owner's next message, as it would be in the owner's own conversation.
+    if (card.kind === 'next' && message.next) return <NextStepBox next={message.next} sessionId={card.holder} onReply={(text) => void actions.reply(card.holder, text)} />;
+    if (card.kind === 'todos' && message.todos?.length) return <InteractionCard title="Task list" acknowledge><TodoCard todos={message.todos} /></InteractionCard>;
+    return null;
+  })();
+  if (!drawn) return null;
+  return <CardSourceContext.Provider value={source}>{drawn}</CardSourceContext.Provider>;
+}

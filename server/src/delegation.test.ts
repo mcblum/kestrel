@@ -743,7 +743,7 @@ describe('the standing instruction and the connected check', () => {
     expect(text).toMatch(/when the user asks you to delegate/);
     expect(text).toMatch(/follow-ups on a delegated branch, call `mcp__kestrel__ask_session` with the session that did the work, even after it finishes/i);
     expect(text).toContain('If that session is archived, restore it first with `mcp__kestrel__restore_session`');
-    expect(text).toContain('when the user asks to open a PR for delegated changes, ask that session');
+    expect(text).toMatch(/when the user asks to open a PR for delegated changes, ask that session to prepare and offer its PR workflow/i);
     expect(text).toContain('Handle straightforward changes and quick verification in the current session.');
     expect(text).toMatch(/mcp__kestrel__handoff`\(project, summary\): the whole task MOVES to another project/);
     expect(text).toMatch(/you will not hear back/);

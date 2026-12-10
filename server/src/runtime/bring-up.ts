@@ -1,3 +1,4 @@
+import { openCardsOf, recoverFindingRelays, reviewCardsOf } from '../shared/open-cards.ts';
 // Bringing a session's agent up: a new session (`startSession`), a child one (`launchChild`), one
 // stopped before its agent started (`restartUnstarted`), and one that predates this server run
 // (`loadRecord`, then `reattach`). The order of what happens is what the tests and the UI rely on:
@@ -346,7 +347,10 @@ export async function loadRecord(host: Pick<RuntimeHost, 'workspace' | 'records'
   // Another request may have opened this conversation while its storage or git base was read.
   const held = host.records.get(session.id);
   if (held) return held;
-  const rec = newRecord({ messages: stored.messages, files: stored.files, agentOutput: stored.agentOutput, kestrelTools: stored.kestrelTools, kestrelMissing: stored.kestrelMissing ?? [], projectMissing: stored.projectMissing ?? [], mcpServers: stored.mcpServers ?? [], agentSessionId: stored.agentSessionId, settings: stored.settings ?? { model: '', permission: session.startedIn ? DEFAULT_PERMISSION : 'readonly' }, usage: readUsage(stored.usage),
+  const messages = recoverFindingRelays(stored.messages);
+  const reviewCards = messages === stored.messages ? stored.reviewCards ?? reviewCardsOf(messages) : reviewCardsOf(messages);
+  host.workspace.setOpenCards(session.id, openCardsOf(messages, reviewCards));
+  const rec = newRecord({ messages, reviewCards, files: stored.files, agentOutput: stored.agentOutput, kestrelTools: stored.kestrelTools, kestrelMissing: stored.kestrelMissing ?? [], projectMissing: stored.projectMissing ?? [], mcpServers: stored.mcpServers ?? [], agentSessionId: stored.agentSessionId, settings: stored.settings ?? { model: '', permission: session.startedIn ? DEFAULT_PERMISSION : 'readonly' }, usage: readUsage(stored.usage),
     // Queued before the server last stopped: the turn they waited for is gone, so they wait for the user.
     queue: afterTurn(stored.queue ?? EMPTY_QUEUE, 'stopped') }, base);
   // News that was waiting for its next turn when the server last stopped still is.

@@ -1,6 +1,7 @@
 import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, existsSync } from 'node:fs';
 import { until } from './test-agent.ts';
-import type { LivePatch } from './model.ts';
+import type { ChatMessage, LivePatch } from './model.ts';
+import { seedOpenCards } from './runtime/start-options.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -406,6 +407,64 @@ describe('commands across a restart', () => {
     // (The notice that the restart cut its turn off travels with it, ahead of the message.)
     expect(sent.at(-1)).toMatch(/Run this command again:\n\n```\nterraform plan\n```\n\nIt failed last time\. The end of what it printed:\n\n```\nError: no credentials\n```/);
     await expect(runtime2.retryCommand(session.id, 'nope')).rejects.toThrow(/not listed/);
+  });
+});
+
+describe('answering input cards', () => {
+  it('forwards only the first of two simultaneous answers to the same live request', async () => {
+    const { workspace, runtime, script } = await setup();
+    script.turn = (_o, emit) => emit({ type: 'needs-input', request: { id: 'approval', kind: 'approval', title: 'Run command', detail: 'git status', tool: 'Bash', options: [{ id: 'allow', label: 'Allow', role: 'allow' }] } });
+    const { id } = await runtime.start({ agent: 'claude', projectId: null, prompt: 'ask' });
+    await runtime.idle(id);
+    const pending = async () => (await workspace.state()).sessions.find((session) => session.id === id)?.pendingInputIds;
+    expect(await pending()).toEqual(['approval']);
+    const forward = vi.spyOn(runtime.recordOf(id)!.handle!, 'answer');
+
+    const first = runtime.answer(id, 'approval', { optionId: 'allow' });
+    await expect(runtime.answer(id, 'approval', { optionId: 'deny' })).rejects.toThrow(/already being answered/);
+    await first;
+
+    expect(forward).toHaveBeenCalledExactlyOnceWith('approval', { optionId: 'allow' });
+    expect(await pending()).toBeUndefined();
+    expect(runtime.overlay(id)?.messages.find((m) => m.input?.id === 'approval')?.input?.resolved).toBe('Allow');
+    await runtime.shutdown();
+  });
+});
+
+describe('open cards on a session\'s row', () => {
+  it('publishes the next step and task list a conversation holds open, and clears them once settled', async () => {
+    const { workspace, runtime, script } = await setup();
+    let status: 'pending' | 'completed' = 'pending';
+    script.turn = (_o, emit) => {
+      emit({ type: 'todos', items: [{ text: 'Write tests', status }] });
+      emit({ type: 'done', reason: 'complete' });
+    };
+    const { id } = await runtime.start({ agent: 'claude', projectId: null, prompt: 'work' });
+    await runtime.idle(id);
+    const cards = async () => (await workspace.state()).sessions.find((s) => s.id === id)?.openCards;
+    runtime.showCard(id, { type: 'card', id: 'next-1', next: { recap: 'Ready.', replies: ['Ship it'] } });
+    expect(await cards()).toMatchObject({ next: 'next-1', todos: expect.any(String) });
+    status = 'completed';
+    await runtime.reply(id, 'Ship it');
+    await runtime.idle(id);
+    expect(await cards()).toBeUndefined();
+    await runtime.shutdown();
+  });
+
+  it('reads the cards already open after a restart, for the sessions in a tree only', async () => {
+    const stored: Record<string, ChatMessage[]> = {
+      lead: [],
+      child: [{ id: 'n', author: 'agent', time: '', text: '', next: { recap: 'Ready.', replies: ['Go'] } }],
+      alone: [{ id: 'n', author: 'agent', time: '', text: '', next: { recap: 'Ready.', replies: ['Go'] } }],
+    };
+    const set = vi.fn();
+    const workspace = {
+      state: async () => ({ sessions: Object.keys(stored).map((id) => ({ id })), links: [{ parentId: 'lead', childId: 'child' }] }),
+      storedDetail: async (id: string) => ({ messages: stored[id] }),
+      setOpenCards: set,
+    } as unknown as Workspace;
+    await seedOpenCards(workspace);
+    expect(set.mock.calls).toEqual([['lead', undefined], ['child', { next: 'n' }]]);
   });
 });
 

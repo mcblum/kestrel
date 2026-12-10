@@ -1,4 +1,5 @@
 // The data model from docs/designs/kestrel.md ("Data model"). Types only; shared with the UI.
+import type { OpenCards } from './shared/open-cards.ts';
 import type { NotCarried } from './shared/imported-conversation.ts';
 export type { NotCarried };
 import type { McpServerState } from './shared/mcp-servers.ts';
@@ -325,6 +326,10 @@ export interface SessionView extends Session {
   autopilot?: AutopilotRecord;
   /** Its latest pull request workflow, as one session held one before it could hold several (`prWorkflows`' last). */
   prWorkflow?: import('./shared/pr-workflow.ts').PRWorkflowProgress;
+  /** Actionable input requests owned by this session. The card contents are in its conversation. */
+  pendingInputIds?: readonly string[];
+  /** What its conversation holds open for the user (shared/open-cards.ts): drawn here and in the views above it. */
+  openCards?: OpenCards;
   /**
    * Every pull request workflow of the session that is drawn, oldest first: those still running and its newest
    * finished one (shared/pr-workflow.ts, `sessionWorkflows`). Absent on data from before a session held several.

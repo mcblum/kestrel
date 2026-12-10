@@ -6,6 +6,7 @@ import { ArrowUpRight, CornerDownRight, GitMerge, PanelRight, Pin, X } from 'luc
 import type { ChatMessage, SessionView } from '@kestrel/server/model';
 import type { PullRequestLookup } from '@kestrel/server/details';
 import type { Sourced } from '@kestrel/server/sourced';
+import { subtreeIds } from '@kestrel/server/tree';
 import { requestCardHome } from '@kestrel/server/request-cards';
 import { PR_ORDERS, childWorkflows, dockGroups, dockSelected, dockUnviewed, resumableStep, sessionWorkflows, workflowCardKey, workflowCardShown, workflowFinished, workflowIssue, workflowRef, workflowShown, workflowsListed, workflowStepStates, workflowViewRevision, type DockWorkflow, type PRStepState, type PRWorkflowChoices, type PRWorkflowProgress } from '@kestrel/server/pr-workflow';
 import { activityAt } from '@kestrel/server/session-order';
@@ -19,16 +20,34 @@ import { workflowChoicesFrom } from '@kestrel/server/completion-prefs';
 import { SettingSection } from './SettingHelp.tsx';
 import { ProjectChoicePicker } from './ProjectPicker.tsx';
 import { toasts } from '../toasts.ts';
-import { ReviewEndDock, WorkflowReviewActivity, WorkflowReviewResult } from './ReviewEndCard.tsx';
-import { ReviewLightboxContext } from '../reviewLightbox.ts';
+import { TwoLineMenu } from './controls/TwoLineMenu.tsx';
+import { ReviewEndDock, WorkflowReviewActivity } from './ReviewEndCard.tsx';
 import { useReview } from '../review.ts';
 import './pr-workflow.css';
 
-const labels = {
-  draft: 'Open a draft PR → adversarial review → mark as ready',
-  review: 'Adversarial review → open PR',
-  skip: 'Skip adversarial review + open PR',
-};
+/** How each order reads on the card (design/card-source/): a name, and what it does under it. */
+const routes = {
+  review: ['Review first', 'Review the changes before opening the pull request.'],
+  draft: ['Open a draft first', 'Open the draft now and review it before marking it ready.'],
+  skip: ['Skip review', 'Open the pull request immediately.'],
+} as const;
+/** The same for a request that is already open: as a draft, or ready. */
+const continuing = {
+  draft: {
+    draft: ['Review, then mark ready', 'Review the changes, then mark the draft ready.'],
+    review: ['Review first', 'Review the changes; the draft stays a draft.'],
+    skip: ['Skip review', 'Mark the draft ready now.'],
+  },
+  open: {
+    draft: ['Review first', 'Review the open pull request.'],
+    review: ['Review first', 'Review the open pull request.'],
+    skip: ['Skip review', 'Continue without a review.'],
+  },
+} as const;
+
+/** The question a card asks before its workflow starts. */
+export const workflowQuestion = (existing: PRWorkflowProgress['existing']): string =>
+  existing ? 'How should this pull request continue?' : 'How would you like to open the pull request?';
 const options = [
   ['ci', 'Watch CI with Autopilot'],
   ['merge', 'Let Autopilot merge when checks pass'],
@@ -78,19 +97,23 @@ export function WorkflowCard({ afterCard, minimizeKey, initiallyMinimized, branc
   </InteractionCard>{afterCard}</>;
 }
 
-export function WorkflowChoices({ value, change, canReview, reviewReason, existing }: {
-  value: PRWorkflowChoices; change: (choices: PRWorkflowChoices) => void; canReview: boolean; reviewReason?: string; existing?: PRWorkflowProgress['existing'];
+/** `headed`: the card's own heading asks the question, so the choices do not ask it again. */
+export function WorkflowChoices({ value, change, canReview, reviewReason, existing, headed }: {
+  value: PRWorkflowChoices; change: (choices: PRWorkflowChoices) => void; canReview: boolean; reviewReason?: string; existing?: PRWorkflowProgress['existing']; headed?: boolean;
 }) {
   const group = useId();
+  const named = existing ? continuing[existing] : routes;
   return <>
-    <section>
-      <h2>{existing ? 'How should this pull request continue?' : 'When should the pull request open?'}</h2>
-      {PR_ORDERS.filter(order => !existing || order !== (existing === 'draft' ? 'review' : 'draft')).map(order => (
-        <label key={order} className="pr-wf-route">
-          <input type="radio" name={group} checked={value.order === order} disabled={!canReview && order !== 'skip'} onChange={() => change({ ...value, order, ...(order === 'skip' ? { askBeforeFixing: false } : {}) })} />
-          {existing ? order === 'draft' ? 'Adversarial review → mark as ready' : order === 'review' ? 'Adversarial review' : existing === 'draft' ? 'Skip adversarial review → mark as ready' : 'Skip adversarial review' : labels[order]}
-        </label>
-      ))}
+    <section className="pr-wf-route-section">
+      {!headed && <h2 id={`${group}-q`}>{workflowQuestion(existing)}</h2>}
+      <div className="choice-list pr-wf-routes" role="radiogroup" aria-labelledby={headed ? undefined : `${group}-q`} aria-label={headed ? workflowQuestion(existing) : undefined}>
+        {PR_ORDERS.filter(order => !existing || order !== (existing === 'draft' ? 'review' : 'draft')).map(order => (
+          <label key={order} className="choice-row pr-wf-route">
+            <input type="radio" name={group} checked={value.order === order} disabled={!canReview && order !== 'skip'} onChange={() => change({ ...value, order, ...(order === 'skip' ? { askBeforeFixing: false } : {}) })} />
+            <span className="choice-text"><b className="choice-label">{named[order][0]}</b><small className="choice-desc">{named[order][1]}</small></span>
+          </label>
+        ))}
+      </div>
       {!canReview && reviewReason && <p className="form-note">{reviewReason}</p>}
       <label className="pr-wf-choice pr-wf-ask">
         <span>Ask me before fixing findings</span>
@@ -194,9 +217,9 @@ function ExistingPlan({ session, progress, draft, change, shell, layout }: { she
       setBusy(false);
     }
   };
-  return <WorkflowCard {...shell} footer={<>
+  return <WorkflowCard {...shell} label="Pull request workflow" heading={workflowQuestion(progress.existing)} footer={<>
     <fieldset disabled={busy} className="pr-wf-footer-row">
-      <label><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> Use these choices next time and skip asking</label>
+      <label><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> Use this choice for future pull requests</label>
       <span className="pr-wf-actions interaction-card-actions">
         <button type="button" className="link-button" onClick={() => void submit(true)}>{progress.existing ? 'Skip PR workflow' : 'Cancel request'}</button>
         <button type="button" className="primary-button" disabled={loading} onClick={() => void submit(false)}>Start workflow</button>
@@ -204,7 +227,7 @@ function ExistingPlan({ session, progress, draft, change, shell, layout }: { she
     </fieldset>
   </>}>
     {layout(<fieldset disabled={busy} className="pr-wfd-plan">
-      <WorkflowChoices value={choices} change={setChoices} canReview={!!reviewer} reviewReason={reason} existing={progress.existing} />
+      <WorkflowChoices value={choices} change={setChoices} canReview={!!reviewer} reviewReason={reason} existing={progress.existing} headed />
     </fieldset>)}
   </WorkflowCard>;
 }
@@ -248,7 +271,8 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
     const listed = (session: SessionView): DockWorkflow[] => sessionWorkflows(session)
       .filter(flow => workflowCardShown(flow, putAway.has(workflowCardKey(session.id, flow))))
       .map(flow => ({ ref: workflowRef(session.id, flow), sessionId: session.id, sessionTitle: session.title, progress: flow }));
-    const here = workspace.sessions.filter(session => home(session.id));
+    const family = new Set(subtreeIds(sessionId, workspace.links));
+    const here = workspace.sessions.filter(session => family.has(session.id) || home(session.id));
     // The session's own first, then those of the sessions under it (Matt, 2026-12-07).
     return [...here.filter(session => session.id === sessionId), ...here.filter(session => session.id !== sessionId)].flatMap(listed);
   }, [workspace, putAway, sessionId]);
@@ -267,7 +291,7 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
       }) }));
     }
   }, [open, unread, visibleSession, visibleRef, visibleRevision]);
-  const dock = () => <ReviewEndDock sessionId={sessionId} messages={messages} />;
+  const dock = () => <ReviewEndDock sessionId={sessionId} messages={messages} workflowSessionId={selected?.sessionId} workflowReviewerId={selected?.progress.reviewerId} />;
   if (!workspace || !selected) return dock();
   const session = workspace.sessions.find(s => s.id === selected.sessionId)!;
   const progress = selected.progress;
@@ -319,6 +343,7 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
     {branch && <div className="pr-wf-branch pr-wfd-branch">{base ? `${branch} → ${base}` : branch}</div>}
   </header>;
   const shell: WorkflowShell = {
+    source: elsewhere ? { title: session.title, open: e => openSession(session.id, wantsNewTab(e)) } : undefined,
     title: several ? 'Pull request workflows' : 'Pull request workflow',
     minimizeKey: `pr-workflows.${sessionId}.minimized`, minimized, onMinimize: setMinimized,
     exitLabel: finished ? 'Dismiss finished workflow' : `Cancel the workflow of ${request?.title ?? progress.title ?? session.title}`, onExit: close,
@@ -337,10 +362,7 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
   const summary = finished && <span className="pr-wf-summary interaction-outcome" role="status">Workflow complete</span>;
   if (progress.awaitingStart) return <><ExistingPlan key={key} shell={shell} layout={layout} session={session} progress={progress}
     draft={drafts[key]} change={draft => setDrafts(all => ({ ...all, [key]: draft }))} />{dock()}</>;
-  const result = progress.reviewerId &&
-    <WorkflowReviewResult key={progress.reviewerId} sessionId={session.id} reviewerId={progress.reviewerId} />;
-  return <><WorkflowCard key={sessionId} {...shell} footer={summary}
-    afterCard={elsewhere ? <ReviewLightboxContext.Provider value={null}>{result}</ReviewLightboxContext.Provider> : result}>
+  return <><WorkflowCard key={sessionId} {...shell} footer={summary}>
     {layout(<WorkflowSteps sessionId={session.id} progress={progress} compact />)}
   </WorkflowCard>{dock()}</>;
 }

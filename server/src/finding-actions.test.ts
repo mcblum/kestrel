@@ -1,0 +1,134 @@
+// The order of a finding's answer and fix: saved on the card first, then relayed, once per finding of one card.
+import { describe, expect, it } from 'vitest';
+import { FindingActions, type FindingActionsHost } from './finding-actions.ts';
+import type { ChatMessage } from './model.ts';
+import { recoverFindingRelays } from './shared/open-cards.ts';
+import type { Finding } from './shared/findings.ts';
+import type { RoundFindings } from './shared/round-findings.ts';
+
+const finding = (id: string, extra: Partial<Finding> = {}): Finding => ({ id, brief: `Finding ${id}.`, priority: 'high', blocking: true, refs: [], ...extra });
+
+const round = (reviewerId: string, findings: Finding[]): RoundFindings => ({
+  reviewer: reviewerId, reviewerId, round: 1, rounds: 2, verdict: 'findings', summary: 'Things.', findings, final: true,
+});
+
+/** A conversation held as the runtime holds it: a card shown again replaces the one with its id. */
+function conversation(cards: Record<string, RoundFindings>, send?: (text: string) => Promise<unknown>) {
+  let messages: ChatMessage[] = Object.entries(cards).map(([id, roundFindings]) => ({ id, author: 'agent', time: '', text: '', roundFindings }));
+  const sent: { text: string; answered: (string | undefined)[] }[] = [];
+  const cardOf = (id: string) => messages.find((m) => m.id === id)?.roundFindings;
+  const host: FindingActionsHost = {
+    messages: () => messages,
+    showCard: (_session, card) => {
+      messages = messages.map((m) => (m.id === card.id ? { ...m, ...(card.roundFindings ? { roundFindings: card.roundFindings } : {}) } : m));
+    },
+    send: async (_session, text) => {
+      // What the card says at the moment the message goes: the answer must be there already.
+      sent.push({ text, answered: Object.keys(cards).flatMap((id) => cardOf(id)!.findings.map((f) => f.answer)) });
+      await (send?.(text) ?? Promise.resolve());
+    },
+  };
+  return { host, sent, cardOf, messages: () => messages };
+}
+
+describe('answering a finding', () => {
+  it('saves the answer on the card before the message goes', async () => {
+    const c = conversation({ card: round('astra', [finding('f1', { question: 'Archive them?' })]) });
+    const actions = new FindingActions(c.host);
+    await actions.act('s', 'card', 'f1', 'answer', ' Yes. ');
+    expect(c.sent).toHaveLength(1);
+    expect(c.sent[0]!.answered).toEqual(['Yes.']);
+    expect(c.cardOf('card')!.findings[0]!.answer).toBe('Yes.');
+  });
+
+  it('reopens only the interrupted answer and preserves completed answers', async () => {
+    const c = conversation({ card: round('reviewer', [
+      finding('f1', { question: 'Keep it?' }),
+      finding('f2', { question: 'Archive it?', answer: 'Already relayed.' }),
+    ]) }, () => new Promise(() => {}));
+    void new FindingActions(c.host).act('s', 'card', 'f1', 'answer', 'Yes.');
+    const recovered = recoverFindingRelays(c.messages())[0]!.roundFindings!;
+    expect(recovered.findings[0]?.answer).toBeUndefined();
+    expect(recovered.findings[0]?.pendingRelay).toBeUndefined();
+    expect(recovered.findings[1]?.answer).toBe('Already relayed.');
+    const restarted = conversation({ card: recovered });
+    await new FindingActions(restarted.host).act('s', 'card', 'f1', 'answer', 'Yes.');
+    expect(restarted.sent).toHaveLength(1);
+    expect(restarted.cardOf('card')!.findings[0]?.pendingRelay).toBeUndefined();
+  });
+
+  it('relays two answers given at the same moment once, and refuses the second', async () => {
+    let release!: () => void;
+    const c = conversation({ card: round('astra', [finding('f1', { question: 'Archive them?' })]) }, () => new Promise<void>((resolve) => { release = resolve; }));
+    const actions = new FindingActions(c.host);
+    const first = actions.act('s', 'card', 'f1', 'answer', 'Yes.');
+    await expect(actions.act('s', 'card', 'f1', 'answer', 'No.')).rejects.toThrow('That is being sent.');
+    release();
+    await first;
+    await expect(actions.act('s', 'card', 'f1', 'answer', 'No.')).rejects.toThrow('answered already');
+    expect(c.sent).toHaveLength(1);
+    expect(c.cardOf('card')!.findings[0]!.answer).toBe('Yes.');
+  });
+
+  it('keeps an answer over a restart: a new instance on the stored card refuses to send it again', async () => {
+    const c = conversation({ card: round('astra', [finding('f1', { question: 'Archive them?' })]) });
+    await new FindingActions(c.host).act('s', 'card', 'f1', 'answer', 'Yes.');
+    const after = new FindingActions(c.host);
+    await expect(after.act('s', 'card', 'f1', 'answer', 'Yes.')).rejects.toThrow('answered already');
+    await expect(after.fix('s', 'card', [], { f1: 'Again.' })).rejects.toThrow('no longer open');
+    expect(c.sent).toHaveLength(1);
+  });
+
+  it('puts the card back when the message cannot go, so it can be answered again', async () => {
+    let refuse = true;
+    const c = conversation({ card: round('astra', [finding('f1', { question: 'Archive them?' })]) }, async () => {
+      if (refuse) throw new Error('The session is gone.');
+    });
+    const actions = new FindingActions(c.host);
+    await expect(actions.act('s', 'card', 'f1', 'answer', 'Yes.')).rejects.toThrow('The session is gone.');
+    expect(c.cardOf('card')!.findings[0]!.answer).toBeUndefined();
+    refuse = false;
+    await actions.act('s', 'card', 'f1', 'answer', 'Yes.');
+    expect(c.cardOf('card')!.findings[0]!.answer).toBe('Yes.');
+  });
+});
+
+describe('two reviewers', () => {
+  it('knows a finding by its card: f1 of one reviewer never blocks or stands in for f1 of another', async () => {
+    let release!: () => void;
+    const c = conversation({
+      astra: round('astra', [finding('f1', { question: 'Archive them?' })]),
+      sol: round('sol', [finding('f1', { question: 'Rename it?' })]),
+    }, () => new Promise<void>((resolve) => { release = resolve; }));
+    const actions = new FindingActions(c.host);
+    const first = actions.act('s', 'astra', 'f1', 'answer', 'Archive.');
+    const releaseFirst = release;
+    const second = actions.act('s', 'sol', 'f1', 'answer', 'Rename.');
+    releaseFirst();
+    release();
+    await Promise.all([first, second]);
+    expect(c.cardOf('astra')!.findings[0]!.answer).toBe('Archive.');
+    expect(c.cardOf('sol')!.findings[0]!.answer).toBe('Rename.');
+    expect(c.sent).toHaveLength(2);
+  });
+});
+
+describe('asking for a fix', () => {
+  it('marks the fix as asked for before it goes, and once only', async () => {
+    const c = conversation({ card: round('astra', [finding('f1'), finding('f2')]) });
+    const actions = new FindingActions(c.host);
+    await actions.fix('s', 'card', ['f1']);
+    expect(c.cardOf('card')!.findings.map((f) => !!f.fixAsked)).toEqual([true, false]);
+    await expect(actions.act('s', 'card', 'f1', 'fix')).rejects.toThrow('asked for already');
+    expect(c.sent).toHaveLength(1);
+  });
+
+  it('keeps what a legacy card already holds: an earlier answer and fix stay as they were', async () => {
+    const c = conversation({ card: round('astra', [finding('f1', { question: 'Q?', answer: 'Old answer.', fixAsked: true }), finding('f2')]) });
+    const actions = new FindingActions(c.host);
+    await actions.act('s', 'card', 'f2', 'dismiss');
+    expect(c.cardOf('card')!.findings[0]).toMatchObject({ answer: 'Old answer.', fixAsked: true });
+    expect(c.cardOf('card')!.findings[1]!.dismissed).toBe(true);
+    expect(c.sent).toHaveLength(0);
+  });
+});

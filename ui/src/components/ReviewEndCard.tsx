@@ -1,13 +1,16 @@
-import { InteractionCard } from './InteractionCard.tsx';
 import { ResultRow } from './InlineCard.tsx';
-import { useCardMinimized } from '../cardMinimized.ts';
+import { CardSourceContext, InteractionCard } from './InteractionCard.tsx';
+import { saveCardSetting, useCardMinimized, useCardSetting } from '../cardMinimized.ts';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { Eye } from 'lucide-react';
 import type { ChatMessage, LivePatch } from '@kestrel/server/model';
 import { openFindings, reviewEndLine, reviewEndMark, shownReviewEnd, type ReviewEnd, type RoundFindings } from '@kestrel/server/round-findings';
-import { sessionWorkflows } from '@kestrel/server/pr-workflow';
+import { openCardsOf } from '@kestrel/server/open-cards';
+import { subtreeIds } from '@kestrel/server/tree';
+import { openSession, wantsNewTab } from '../route.ts';
+import { useSessionMessages } from './MirroredCards.tsx';
 import { optionalReviewMark, reviewEndActions, roundMinimizedKey } from '../reviewLinks.ts';
-import { useReviewLightbox } from '../reviewLightbox.ts';
+import { ReviewLightboxContext, useReviewLightbox } from '../reviewLightbox.ts';
 import { act, actions, call, putAwayCard, useApp } from '../store.ts';
 import { FinalRound, OpenReviewButton } from './RoundFindingsCard.tsx';
 
@@ -80,24 +83,49 @@ function RunningReview({ sessionId, review, inline, compact }: { sessionId: stri
 }
 
 /** The open review-end card of a session, above the message box; nothing when there is none. */
-export const ReviewEndDock = memo(function ReviewEndDock({ sessionId, messages }: { sessionId: string; messages: readonly ChatMessage[] | undefined }) {
-  const session = useApp(s => s.sessionsById.get(sessionId));
-  const owned = useMemo(() => new Set(session ? sessionWorkflows(session).map(flow => flow.reviewerId) : []), [session]);
-  return <ReviewResultDock sessionId={sessionId} messages={messages} excludeReviewers={owned} />;
+export const ReviewEndDock = memo(function ReviewEndDock({ sessionId, messages, workflowSessionId, workflowReviewerId }: {
+  sessionId: string; messages: readonly ChatMessage[] | undefined; workflowSessionId?: string; workflowReviewerId?: string;
+}) {
+  const links = useApp(s => s.workspace?.links);
+  const byId = useApp(s => s.sessionsById);
+  const putAway = useApp(s => s.putAway);
+  const choiceKey = `review-picker.${JSON.stringify([sessionId, workflowSessionId, workflowReviewerId])}`;
+  const choice = useCardSetting(choiceKey, '');
+  const candidates = useMemo(() => subtreeIds(sessionId, links ?? []).flatMap(id => {
+    const owner = byId.get(id);
+    if (!owner) return [];
+    const reviews = id === sessionId && messages ? openCardsOf(messages)?.reviews : owner.openCards?.reviews;
+    return (reviews ?? []).filter(r => r.endMark ? !putAway.has(r.endMark) : !!r.cardId && !putAway.has(optionalReviewMark(id, r.cardId)))
+      .map(r => ({ owner, reviewerId: r.reviewerId, key: JSON.stringify([id, r.reviewerId]) }));
+  }), [sessionId, links, byId, putAway, messages]);
+  const target = candidates.find(c => c.key === choice)
+    ?? candidates.find(c => c.owner.id === workflowSessionId && c.reviewerId === workflowReviewerId)
+    ?? candidates[0];
+  const source = target?.owner;
+  const mirrored = source && source.id !== sessionId;
+  const remoteMessages = useSessionMessages(source ?? { id: sessionId }, !!mirrored);
+  const result = mirrored && source
+    ? <ReviewLightboxContext.Provider value={null}>
+        <CardSourceContext.Provider value={{ title: source.title, open: e => openSession(source.id, wantsNewTab(e)) }}>
+          <ReviewResultDock sessionId={source.id} messages={remoteMessages} reviewerId={target.reviewerId} />
+        </CardSourceContext.Provider>
+      </ReviewLightboxContext.Provider>
+    : <ReviewResultDock sessionId={sessionId} messages={messages} reviewerId={target?.reviewerId} />;
+  return <>
+    {target && candidates.length > 1 && <select className="form-control mirrored-cards-picker" aria-label="Choose review findings"
+      value={target.key} onChange={event => saveCardSetting(choiceKey, event.target.value)}>
+      {candidates.map((c, i) => <option key={c.key} value={c.key}>{i + 1} of {candidates.length} · {c.owner.title}</option>)}
+    </select>}
+    {result}
+  </>;
 });
 
-export function WorkflowReviewResult({ sessionId, reviewerId }: { sessionId: string; reviewerId: string }) {
-  useEffect(() => { actions.loadDetail(sessionId); }, [sessionId]);
-  const messages = useApp(s => s.details.get(sessionId)?.messages);
-  return <ReviewResultDock sessionId={sessionId} messages={messages} reviewerId={reviewerId} />;
-}
-
-function ReviewResultDock({ sessionId, messages, reviewerId, excludeReviewers }: {
-  sessionId: string; messages: readonly ChatMessage[] | undefined; reviewerId?: string; excludeReviewers?: ReadonlySet<string | undefined>;
+function ReviewResultDock({ sessionId, messages, reviewerId }: {
+  sessionId: string; messages: readonly ChatMessage[] | undefined; reviewerId?: string;
 }) {
   const putAway = useApp(s => s.putAway);
-  const includes = useMemo(() => (id: string) => reviewerId ? id === reviewerId : !excludeReviewers?.has(id), [reviewerId, excludeReviewers]);
-  const shown = useMemo(() => shownReviewEnd(messages, putAway, includes), [messages, putAway, includes]);
+  const includes = useMemo(() => (id: string) => !reviewerId || id === reviewerId, [reviewerId]);
+  const shown = useMemo(() => shownReviewEnd(messages, putAway, reviewerId ? includes : undefined), [messages, putAway, reviewerId, includes]);
   const latest = useMemo(() => messages?.findLast(m => {
     const id = m.roundFindings?.reviewerId ?? m.reviewEnd?.reviewerId;
     return id !== undefined && includes(id);

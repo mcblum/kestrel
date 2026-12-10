@@ -19,6 +19,7 @@ export interface Live {
   autopilotTurn?: string;
   reviewTarget?: import('../review-requests/autopilot.ts').ReviewTarget;
   messages: ChatMessage[];
+  reviewCards: import('../shared/open-cards.ts').ReviewCards;
   files: ChangedFile[];
   /** Why `files` could not be read from the worktree the last time it was asked; null when it was. Live only. */
   filesProblem: string | null;
@@ -139,6 +140,7 @@ export interface Live {
 export function newRecord(stored: Partial<Live> | null, base: string | null): Live {
   return {
     messages: [],
+    reviewCards: {},
     files: [],
     filesProblem: null,
     agentOutput: '',

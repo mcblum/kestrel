@@ -33,6 +33,7 @@
     "./working-tree": "./src/shared/working-tree.ts",
     "./request-attention": "./src/shared/request-attention.ts",
     "./request-cards": "./src/shared/request-cards.ts",
+    "./open-cards": "./src/shared/open-cards.ts",
     "./design-review": "./src/shared/design-review.ts",
     "./autopilot": "./src/shared/autopilot.ts",
     "./brought-in-requests": "./src/shared/brought-in-requests.ts",

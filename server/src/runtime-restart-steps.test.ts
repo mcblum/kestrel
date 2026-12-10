@@ -187,7 +187,7 @@ describe.each(AGENTS)('Kestrel’s own cards over a restart, for %s', (agent) =>
     expect(quitCheck(await w.sessions(), (id) => ({ messages: w.runtime.overlay(id)?.messages ?? [], steps: id === session.id ? steps : [] }))).toEqual({ working: [], waiting: [] });
 
     await w.restart();
-    expect(await w.row(session.id)).toMatchObject({ state: 'attention', note: `Needs you · ${card.title}` });
+    expect(await w.row(session.id)).toMatchObject({ state: 'attention', note: `Needs you · ${card.title}`, pendingInputIds: [card.id] });
     const after = await w.cardAfter(session.id);
     expect(after).toMatchObject({ id: card.id, title: card.title });
     expect(after!.resolved).toBeUndefined();

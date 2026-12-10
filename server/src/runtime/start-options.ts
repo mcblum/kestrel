@@ -1,6 +1,7 @@
 // How an agent is started or resumed, kept out of runtime.ts: the options it gets (where it works,
 // what it may do, the tools and instruction Kestrel gives it), the one-editor rule for plain
 // folders, and what a restart does to sessions that were running.
+import { openCardsOf, recoverFindingRelays } from '../shared/open-cards.ts';
 import type { WhoDoesWhat } from '../shared/who-does-what.ts';
 import type { KnowledgeBrief } from '../knowledge/service.ts';
 import { kestrelToolName } from '../agents/claude/map.ts';
@@ -183,6 +184,21 @@ export const askCutOffNews = (title: string, id: string): string =>
   `[Kestrel] The session "${title}" (${id}) that you asked was cut off when Kestrel restarted, before it finished the turn you asked it for. The user has to reply to it to resume it; you cannot answer for it. Check its work before relying on it.`;
 
 /**
+ * The cards already open when Kestrel starts (2026-12-10): read once from the stored conversations of the sessions in a
+ * tree (those with a link), since only those are drawn in another session's view. A session that is not loaded later
+ * keeps what was read here until its conversation changes.
+ */
+export async function seedOpenCards(workspace: Workspace, loaded: (id: string) => boolean = () => false): Promise<void> {
+  const state = await workspace.state();
+  const linked = new Set(state.links.flatMap((l) => [l.parentId, l.childId]));
+  for (const s of state.sessions) {
+    if (!linked.has(s.id)) continue;
+    const stored = await workspace.storedDetail(s.id);
+    if (stored && !loaded(s.id)) workspace.setOpenCards(s.id, openCardsOf(recoverFindingRelays(stored.messages)));
+  }
+}
+
+/**
  * After a restart no agent process exists: running sessions are interrupted and open prompts
  * abandoned. Each agent hears what it lost with its next turn (the stored inbox). One of Kestrel's
  * own cards from a turn that had ended, whose step is stored as waiting, stays open and is taken up
@@ -209,6 +225,7 @@ export async function interruptAfterRestart(workspace: Workspace): Promise<numbe
     const lost = open.flatMap((i) => (kept.has(i.id) ? [] : [cutOff.has(i.id) ? cutOffNews({ tool: i.tool ?? '', title: i.title, detail: i.detail ?? '' }) : lostRequestNews(i)]));
     const news = lost.length ? lost : s.state === 'running' ? [CUT_OFF_NEWS] : [];
     await workspace.setDetail(s.id, { messages, steps: steps.filter((st) => kept.has(st.requestId)), ...(news.length ? { inbox: [...(stored.inbox ?? []), ...news] } : {}), askers: [], recordAskers: [] });
+    workspace.setPendingInputs(s.id, [...kept]);
     // Its cards are still there to answer: it needs the user, as before the restart.
     const first = open.find((i) => kept.has(i.id));
     if (first) {

@@ -150,7 +150,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'ask_session',
-        'Send WORK to a session that ALREADY EXISTS, to be done in ITS worktree: use it when a file you need changed is in another session\'s worktree (Kestrel refuses that edit and names the session). Its agent gets your message as its next turn, or after the turn it is on. You are told when it finishes that turn. Example: "Open a PR for the changes you made and return the link." Something it only needs to KNOW (a decision, a name) is a note: send_note. Do not use it to start new work in a project: that is delegate. Needs the user\'s approval.',
+        'Send WORK to a session that ALREADY EXISTS, to be done in ITS worktree: use it when a file you need changed is in another session\'s worktree (Kestrel refuses that edit and names the session). Its agent gets your message as its next turn, or after the turn it is on. You are told when it finishes that turn. Example: "Prepare and offer the PR workflow for the changes you made." Something it only needs to KNOW (a decision, a name) is a note: send_note. Do not use it to start new work in a project: that is delegate. Needs the user\'s approval.',
         {
           session: z.string().describe('The id of the session to ask, as given in the refusal or by session_status.'),
           completion: completionMode,

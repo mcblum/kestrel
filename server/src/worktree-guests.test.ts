@@ -781,8 +781,11 @@ describe('what the delegate parent of a reviewed session hears', () => {
     const { id: endId, end } = shownReviewEnd(runtime.overlay(child.id)!.messages)!;
     const sent = author.length;
     const both = await Promise.allSettled([runtime.reviewEnds.act(child.id, endId, 'fix', ['f1']), runtime.findingActions.fix(child.id, end.card!, ['f1', 'f2'])]);
-    expect(both.map((r) => r.status)).toEqual(['fulfilled', 'rejected']);
-    expect(String((both[1] as PromiseRejectedResult).reason)).toContain('That is being sent.');
+    // The review-end card marks f1 as asked for before its message goes (saved first, 2026-12-10), so the round card's
+    // request finds f1 taken and asks only for f2; either way f1 goes once.
+    expect(both[0].status).toBe('fulfilled');
+    if (both[1].status === 'rejected') expect(String(both[1].reason)).toContain('That is being sent.');
+    else expect(both[1].value.map((f) => f.id)).toEqual(['f1', 'f2']);
     await runtime.idle(child.id);
     expect(author.slice(sent).filter((t) => t.includes('Divides by zero.'))).toHaveLength(1);
   });
@@ -1114,7 +1117,12 @@ describe('a pull request the agent opened itself', () => {
         const end = () => shownReviewEnd(runtime.overlay(session.id)?.messages);
         await quiet(() => !!end(), 'the decision card');
         const reply = 'Use the upstream wording.';
-        if (outcome === 'clarification') await runtime.findingActions.act(session.id, end()!.end.card!, 'f1', 'answer', reply);
+        if (outcome === 'clarification') {
+          const cardId = end()!.end.card!;
+          await runtime.findingActions.act(session.id, cardId, 'f1', 'answer', reply);
+          const storedReview = (await workspace.storedDetail(session.id))?.reviewCards?.[cardId];
+          expect(storedReview?.roundFindings?.findings[0]?.answer).toBe(reply);
+        }
         else await runtime.findingActions.fix(session.id, end()!.end.card!, [], {}, { f1: reply });
         await quiet(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the reviewer to resolve the response');
         expect(codex.turns[1]?.text).toContain(reply);

@@ -1,5 +1,5 @@
-import { useContext, useId, useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode, type Ref } from 'react';
-import { ChevronUp } from 'lucide-react';
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode, type Ref } from 'react';
+import { ArrowUpRight, ChevronUp } from 'lucide-react';
 import { CardStoplights } from './CardStoplights.tsx';
 import { CardHost, InlineInteractionCard } from './InlineCard.tsx';
 import '../styles/dock-row.css';
@@ -34,12 +34,33 @@ export interface CardStatus {
   waiting?: boolean;
 }
 
+/** The session a card belongs to, when it is shown in another session's view (an orchestrator's). */
+export interface CardSource {
+  title: string;
+  open: MouseEventHandler<HTMLButtonElement>;
+}
+
+/**
+ * Cards drawn for another session (an orchestrator showing its child's card) are wrapped in this, so every card
+ * inside names its owner without each card kind taking a prop of its own.
+ */
+export const CardSourceContext = createContext<CardSource | null>(null);
+
+/** "From <session> ↗": opens the session that owns the card. The same link on the expanded and the minimized card. */
+export function CardSourceLink({ source }: { source: CardSource }) {
+  return <button type="button" className="interaction-card-source" aria-label={`Open session: ${source.title}`} onClick={source.open}>
+    From <b>{source.title}</b> <ArrowUpRight aria-hidden />
+  </button>;
+}
+
 export interface InteractionCardProps {
   title: string;
   heading?: ReactNode;
   label?: ReactNode;
   headingId?: string;
   headerAction?: ReactNode;
+  /** Shown in a view other than its owner's: the owning session, linked, at the right of the header and the minimized row. */
+  source?: CardSource;
   context?: ReactNode;
   className?: string;
   cardId?: string;
@@ -81,12 +102,14 @@ export interface InteractionCardProps {
  * the window shell with its stoplights. The render site chooses, through `TranscriptCards`.
  */
 export function InteractionCard(props: InteractionCardProps) {
-  return useContext(CardHost).inline ? <InlineInteractionCard {...props} /> : <WindowCard {...props} />;
+  const inherited = useContext(CardSourceContext);
+  const source = props.source ?? inherited ?? undefined;
+  return useContext(CardHost).inline ? <InlineInteractionCard {...props} source={source} /> : <WindowCard {...props} source={source} />;
 }
 
 /** Keep the live card mounted while minimized so its drafts, selections, and request state survive. */
 function WindowCard({
-  title, heading = title, headingId, label, headerAction, context, className, cardRef, cardId, onClick, exitLabel = 'Dismiss',
+  title, heading = title, headingId, label, headerAction, source: from, context, className, cardRef, cardId, onClick, exitLabel = 'Dismiss',
   onExit, busy, minimized: held, onMinimize, minimizeLabel = `Minimize ${title}`, minimizable = true,
   restoreLabel = `Restore ${title}`, minimizedContent = title, minimizedStatus, resize, expanded, attention, compact, footerLead, footer, acknowledge, children,
 }: InteractionCardProps) {
@@ -115,6 +138,7 @@ function WindowCard({
         aria-label={restoreLabel} onClick={() => toggle(false)}>
         <MinimizedStatusRow {...(minimizedStatus ?? { title: minimizedContent })} end={<ChevronUp aria-hidden />} />
       </button>
+      {from && <CardSourceLink source={from} />}
     </div>}
     <div className="interaction-card-content" id={content} hidden={minimized}>
       {!minimized && <header className={context ? "interaction-card-header with-context" : "interaction-card-header"} ref={node => { controls.current = node; }}>
@@ -123,6 +147,7 @@ function WindowCard({
             minimize={minimizable ? { label: minimizeLabel, onClick: () => toggle(true) } : undefined} />
           {label && <div className="interaction-card-label">{label}</div>}
           {headerAction && <div className="interaction-card-header-action">{headerAction}</div>}
+          {from && <CardSourceLink source={from} />}
         </div>
         <div className="interaction-card-title" id={headingId} role="heading" aria-level={2} title={compact ? title : undefined}>{heading}</div>
         {context && <div className="interaction-card-header-context interaction-context">{context}</div>}
