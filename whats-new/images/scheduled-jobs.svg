@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="198" height="84" viewBox="0 0 198 84">
+  <title>A scheduled job runs on a worker</title>
+  <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="5" y="14" width="78" height="62" rx="8" fill="currentColor" fill-opacity=".06"/>
+    <path d="M5 32h78M25 9v12m38-12v12"/>
+    <path d="M18 44h6m10 0h6m10 0h6m10 0h5M18 57h6m10 0h6" opacity=".5"/>
+    <circle cx="57" cy="58" r="11" class="surface"/>
+    <path d="M57 51v7l4 2"/>
+    <path d="M84 46h31m-6-6 6 6-6 6"/>
+    <rect x="126" y="22" width="66" height="44" rx="5" fill="currentColor" fill-opacity=".06"/>
+    <path d="m140 35 7 7-7 7m14 0h11m-11 17v8m10-8v8m-20 0h30"/>
+  </g>
+</svg>
