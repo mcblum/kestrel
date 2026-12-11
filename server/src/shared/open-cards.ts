@@ -121,8 +121,29 @@ export function mirroredCards(viewing: string, sessions: readonly Pick<SessionVi
 
 export const mirroredCardKey = (card: MirroredCard): string => JSON.stringify([card.holder, card.kind, card.id]);
 
-/** A dismissed suggestion disappears from every view. Keep the user's choice while it is visible. */
-export function shownMirroredCards(cards: readonly MirroredCard[], putAway: ReadonlySet<string>, chosen: string | null) {
-  const visible = cards.filter(card => card.kind !== 'suggestion' || !putAway.has(card.id));
+/**
+ * The acknowledged keys with `key` added, as they are stored (one per line). One is kept per holder and kind: a newer
+ * card acknowledged from the same session replaces the older, which that session can no longer show, so the list grows
+ * only with the sessions acknowledged from and an entry is never dropped while its card can still be shown.
+ */
+export function withAcknowledged(stored: string, key: string): string {
+  const slot = (k: string): string => {
+    try {
+      const [holder, kind] = JSON.parse(k) as unknown[];
+      return JSON.stringify([holder, kind]);
+    } catch {
+      return k;
+    }
+  };
+  const mine = slot(key);
+  return [...stored.split('\n').filter((k) => k && slot(k) !== mine), key].join('\n');
+}
+
+/**
+ * A dismissed suggestion disappears from every view, and so does a card the user acknowledged here (a task list's Done
+ * or x; `acknowledged` holds card keys), until its owner makes a new one. Keep the user's choice while it is visible.
+ */
+export function shownMirroredCards(cards: readonly MirroredCard[], putAway: ReadonlySet<string>, chosen: string | null, acknowledged: ReadonlySet<string> = new Set()) {
+  const visible = cards.filter(card => !acknowledged.has(mirroredCardKey(card)) && (card.kind !== 'suggestion' || !putAway.has(card.id)));
   return { visible, selected: visible.find(card => mirroredCardKey(card) === chosen) ?? visible[0] };
 }

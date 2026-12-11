@@ -39,6 +39,7 @@ describe('what the designer is told', () => {
     expect(designerText()).toContain(SHOW_WHAT_YOU_DREW);
     expect(SHOW_WHAT_YOU_DREW).toContain('screenshots in light and dark, each handed over with send_file');
     expect(SHOW_WHAT_YOU_DREW).toContain('Where you cannot, say exactly why.');
+    expect(SHOW_WHAT_YOU_DREW).toContain('theme=light or theme=dark');
   });
 
   it('opens a Design part’s first message, and no other role’s', () => {

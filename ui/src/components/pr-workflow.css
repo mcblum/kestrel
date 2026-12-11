@@ -127,48 +127,59 @@
    beside the workflow in front; on a narrow card the list is a step of its own (Choose request). Blue marks only what
    the user has not seen of a workflow as it stands now. */
 .kestrel .pr-wf .interaction-card-body { container-type: inline-size; }
-/* Its header is the shell's band (`band`): the request's title below it, "Pull request workflow" at its right. */
-.kestrel .interaction-card.pr-wfd-card.interaction-card-banded .interaction-card-title { font-weight: 600; padding: 12px 16px 0; }
-.kestrel .pr-wfd-card .interaction-card-title small { color: var(--s-muted); font-size: 13px; font-weight: 450; letter-spacing: 0; }
-.kestrel .pr-wf.pr-wfd-card .interaction-card-body .pr-wfd-detail { padding-top: 4px; }
-.kestrel .pr-wfd-card .interaction-card-body { padding: 0; }
-.kestrel .pr-wfd-card .interaction-card-footer { padding: 8px 16px; }
-.kestrel .pr-wfd-several { display: grid; grid-template-columns: minmax(205px, 31%) minmax(0, 1fr); }
-.kestrel .pr-wf .interaction-card-body .pr-wfd-detail { padding: 14px 16px 10px; min-width: 0; border-top: 0; }
+/* The band and actions stay in view while the form or workflow steps scroll. */
+.kestrel .composer-wrap > .pr-wfd-card:not(.interaction-card-minimized) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.kestrel .pr-wfd-card > .interaction-card-content:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.kestrel .pr-wfd-card .interaction-card-header { flex: none; max-height: min(25vh, 180px); overflow: auto; }
+.kestrel .pr-wfd-card .interaction-card-footer { flex: none; }
+.kestrel .pr-wfd-card .interaction-card-title small { color: var(--s-muted); font-size: 13px; font-weight: 450; }
+.kestrel .pr-wfd-card .interaction-card-body { display: flex; min-height: 0; padding: 0; }
+.kestrel .pr-wfd { flex: 1; min-width: 0; overflow: auto; }
+.kestrel .pr-wfd-several { position: relative; display: grid; grid-template-columns: var(--workflow-list-width) minmax(0, 1fr); overflow: hidden; }
+.kestrel .pr-wf .interaction-card-body .pr-wfd-detail { padding: 8px 14px 12px; min-width: 0; overflow: auto; border-top: 0; }
 .kestrel .pr-wfd-detail > section, .kestrel .pr-wfd-detail .pr-wfd-plan > section { padding: 10px 0 0; border-top: 0; }
 .kestrel .pr-wfd-detail .pr-wf-steps { margin: 10px 0 0; }
 .kestrel .pr-wfd-detail .pr-wf-steps > li { padding: 4px 8px; min-height: 32px; border-radius: 6px; }
 .kestrel .pr-wfd-detail .pr-wf-steps > li.pr-wfs-active:not(.pr-wf-with-review) { background: var(--s-soft); font-weight: 600; }
 .kestrel .pr-wfd-detail .pr-wf-steps .pr-wf-detail { font-size: 12px; font-weight: 400; }
-.kestrel .pr-wfd-index { border-right: 1px solid var(--s-line); min-width: 0; display: flex; flex-direction: column; }
+.kestrel .pr-wfd-index { min-height: 0; background: var(--s-side); border-right: 1px solid var(--s-line); min-width: 0; display: flex; flex-direction: column; }
 .kestrel .pr-wfd-index-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px 4px; font-size: 12px; color: var(--s-muted); }
 .kestrel .pr-wfd-key { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; }
 .kestrel .pr-wfd-list { max-height: 228px; overflow-y: auto; scrollbar-gutter: stable; padding: 0 5px 8px 7px; }
-.kestrel .pr-wfd-group { font-weight: 600; font-size: 12px; padding: 8px 6px 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kestrel .pr-wfd-group { color: var(--s-muted); font-weight: 500; font-size: 12px; padding: 8px 6px 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kestrel .pr-wfd-item { display: flex; align-items: center; gap: 6px; width: 100%; font: inherit; font-size: 12px; text-align: left; color: inherit;
   padding: 5px 7px 5px 13px; background: transparent; border: 0; border-radius: 5px; cursor: pointer; }
 .kestrel .pr-wfd-item:hover, .kestrel .pr-wfd-item[aria-current="true"] { background: var(--s-soft); }
 .kestrel .pr-wfd-item[aria-current="true"] { box-shadow: inset 2px 0 var(--s-ink); }
 .kestrel .pr-wfd-item:focus-visible { outline: 2px solid var(--s-ink); outline-offset: -2px; }
-.kestrel .pr-wfd-id { font-variant-numeric: tabular-nums; color: var(--s-muted); flex: none; }
-.kestrel .pr-wfd-clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kestrel .pr-wfd-several > .pr-wfd-divider { left: calc(var(--workflow-list-width) - 4px); }
+.kestrel .pr-wfd-divider::before { content: ""; position: absolute; top: 50%; left: 2px; width: 3px; height: 20px; transform: translateY(-50%); border-radius: 2px; background: var(--s-muted); opacity: .55; }
+.kestrel .pr-wfd-clip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; min-width: 0; overflow: hidden; overflow-wrap: anywhere; line-height: 1.4; }
 .kestrel .pr-wfd-dot { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--palette-blue); }
 .kestrel .pr-wfd-item .pr-wfd-dot { margin-inline-start: auto; }
+/* The request's number stays in sight at the row's end, so two requests with the same title are told apart while every title keeps one left edge. */
+.kestrel .pr-wfd-num { flex: none; margin-inline-start: auto; color: var(--s-muted); font-variant-numeric: tabular-nums; }
+.kestrel .pr-wfd-num + .pr-wfd-dot { margin-inline-start: 0; }
 .kestrel .pr-wfd-counts { display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; font-size: 12px; color: var(--s-muted); }
 .kestrel .pr-wfd-new { color: var(--palette-blue); background: color-mix(in srgb, var(--palette-blue) 14%, transparent); font-size: 11px; font-weight: 600; border-radius: 4px; padding: 1px 6px; margin-inline-start: 6px; white-space: nowrap; }
 .kestrel .pr-wfd-counts .pr-wfd-new { margin: 0; }
-.kestrel .pr-wfd-source { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; color: var(--s-muted); font-size: 12px; }
-.kestrel .pr-wfd-session { all: unset; cursor: pointer; }
-.kestrel .pr-wfd-session:hover { color: var(--s-ink); text-decoration: underline; }
-.kestrel .pr-wfd-session:focus-visible { outline: 2px solid var(--s-ink); }
-.kestrel .pr-wfd-subject h3 { font-size: 17px; line-height: 23px; letter-spacing: -0.3px; margin: 2px 0; font-weight: 600; overflow-wrap: anywhere; }
-.kestrel .pr-wfd-subject h3 small { color: var(--s-muted); font-size: 13px; font-weight: 450; }
+.kestrel .pr-wfd-source { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; color: var(--s-muted); font-size: 12px; overflow-wrap: anywhere; }
+.kestrel .pr-wfd-source > span:first-child { color: var(--s-ink); }
 .kestrel .pr-wfd-branch { font: 11px/18px ui-monospace, Menlo, monospace; color: var(--s-muted); overflow-wrap: anywhere; }
 .kestrel .pr-wfd .pr-wfd-choose { display: none; margin-inline-start: 6px; }
 @container (max-width: 600px) {
-  .kestrel .pr-wfd-several { display: block; }
+  .kestrel .pr-wfd-divider { display: none; }
+  .kestrel .pr-wfd-several { display: block; overflow: auto; }
   .kestrel .pr-wfd-several .pr-wfd-index { display: none; border: 0; }
-  .kestrel .pr-wfd-several .pr-wfd-choose { display: inline-flex; }
+  .kestrel .pr-wfd-several .pr-wfd-choose { display: block; }
   .kestrel .pr-wfd-choosing .pr-wfd-choose { display: none; }
   .kestrel .pr-wfd-choosing .pr-wfd-index { display: flex; }
   .kestrel .pr-wfd-choosing .pr-wfd-detail { display: none; }
@@ -202,3 +213,9 @@
 .kestrel :is(.pr-wf-part, .pr-wf-setting) .pr-wf-choice { justify-content: flex-start; gap: 9px; }
 .kestrel :is(.pr-wf-part, .pr-wf-setting) .pr-wf-choice input { margin: 0; }
 .kestrel :is(.pr-wf-part, .pr-wf-setting) .pr-wf-choice.pr-wf-child { padding-left: 29px; }
+
+/* One reading order for opening routes at every detail width. */
+.kestrel .pr-wfd-plan .pr-wf-routes { grid-template-columns: 1fr; gap: 0; }
+.kestrel .pr-wfd-plan .pr-wf-route .choice-text { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.kestrel .pr-wfd-plan .pr-wf-part-head { flex-wrap: wrap; gap: 4px 12px; }
+.kestrel .pr-wfd-plan .choice-row.pr-wf-route:has(:checked) { background: var(--s-soft); }

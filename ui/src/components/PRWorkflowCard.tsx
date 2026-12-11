@@ -1,8 +1,8 @@
-import { useCardMinimized } from '../cardMinimized.ts';
+import { saveCardSetting, useCardMinimized, useCardSetting } from '../cardMinimized.ts';
 import { workflowMinimizedKey, workflowResized } from '../workflowFindings.ts';
 import { InteractionCard } from './InteractionCard.tsx';
 import type { ComponentProps } from 'react';
-import { useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { ArrowUpRight, GitMerge, PanelRight, Pin, X } from 'lucide-react';
 import type { ChatMessage, SessionView } from '@kestrel/server/model';
 import type { PullRequestLookup } from '@kestrel/server/details';
@@ -234,7 +234,7 @@ const askedOf = (progress: PRWorkflowProgress): readonly PRWorkflowPart[] =>
   progress.asked ? PR_WORKFLOW_PARTS.filter(part => progress.asked!.includes(part)) : PR_WORKFLOW_PARTS;
 
 /** `draft` is kept by the workflow picker, above this card, so turning to another workflow and back loses nothing typed. */
-function ExistingPlan({ session, progress, draft, change, shell, layout }: { shell: WorkflowShell; layout: (detail: ReactNode, titled?: boolean) => ReactNode; session: SessionView; progress: PRWorkflowProgress; draft: PlanDraft | undefined; change: (draft: PlanDraft) => void }) {
+function ExistingPlan({ session, progress, draft, change, shell, layout }: { shell: WorkflowShell; layout: (detail: ReactNode) => ReactNode; session: SessionView; progress: PRWorkflowProgress; draft: PlanDraft | undefined; change: (draft: PlanDraft) => void }) {
   const { reviewer, reason, loading } = useReview(session.id);
   const { edits, remember } = draft ?? { edits: NO_WORKFLOW_DRAFT, remember: {} };
   const asked = askedOf(progress);
@@ -267,7 +267,7 @@ function ExistingPlan({ session, progress, draft, change, shell, layout }: { she
       setBusy(false);
     }
   };
-  return <WorkflowCard {...shell} label="Pull request workflow" heading={workflowQuestion(progress.existing, shown.includes('route'))} footer={<>
+  return <WorkflowCard {...shell} footer={<>
     <fieldset disabled={busy} className="pr-wf-footer-row">
       <span className="pr-wf-actions interaction-card-actions">
         <button type="button" className="secondary-button" onClick={() => void submit(true)}>{progress.existing ? 'Skip PR workflow' : 'Cancel request'}</button>
@@ -278,7 +278,7 @@ function ExistingPlan({ session, progress, draft, change, shell, layout }: { she
     {layout(<fieldset disabled={busy} className="pr-wfd-plan">
       <WorkflowChoices value={choices} change={setChoices} canReview={!!reviewer} reviewReason={reason} existing={progress.existing} headed
         asked={asked} remember={remember} setRemember={setRemember} />
-    </fieldset>, true)}
+    </fieldset>)}
   </WorkflowCard>;
 }
 
@@ -297,6 +297,49 @@ function requestOf(lookup: Sourced<PullRequestLookup> | undefined, number: numbe
 /** "#185", or "!185" for a GitLab merge request; nothing before the request exists. */
 const numberText = (flow: PRWorkflowProgress) => flow.number === undefined ? '' : `#${flow.number}`;
 
+const WORKFLOW_LIST_WIDTH_KEY = 'pr-workflows.listWidthPercent';
+const DEFAULT_LIST_WIDTH = 29;
+const MIN_LIST_WIDTH = 22;
+const MAX_LIST_WIDTH = 45;
+const listWidth = (percent: number) => Number.isFinite(percent)
+  ? Math.max(MIN_LIST_WIDTH, Math.min(MAX_LIST_WIDTH, Math.round(percent))) : DEFAULT_LIST_WIDTH;
+
+/** Both the split and its saved size are relative to the card, so resizing the conversation keeps both panes usable. */
+function WorkflowColumns({ choosing, children }: { choosing: boolean; children: ReactNode }) {
+  const saved = Number(useCardSetting(WORKFLOW_LIST_WIDTH_KEY, String(DEFAULT_LIST_WIDTH)));
+  const [dragging, setDragging] = useState<number | null>(null);
+  const width = dragging ?? listWidth(saved);
+  const save = (percent: number) => saveCardSetting(WORKFLOW_LIST_WIDTH_KEY, String(listWidth(percent)));
+  const position = (handle: HTMLDivElement, x: number) => {
+    const bounds = handle.parentElement!.getBoundingClientRect();
+    return listWidth(100 * (x - bounds.left) / bounds.width);
+  };
+  return <div className={`pr-wfd pr-wfd-several${choosing ? ' pr-wfd-choosing' : ''}`}
+    style={{ '--workflow-list-width': `${width}%` } as CSSProperties}>
+    {children}
+    <div className="pane-resize pr-wfd-divider" role="separator" aria-label="Resize PR workflows list"
+      aria-orientation="vertical" aria-valuemin={MIN_LIST_WIDTH} aria-valuemax={MAX_LIST_WIDTH}
+      aria-valuenow={width} aria-valuetext={`${width}%`} tabIndex={0} title="Resize workflows list"
+      onPointerDown={e => {
+        if (e.button !== 0 || !e.isPrimary) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={e => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) setDragging(position(e.currentTarget, e.clientX));
+      }}
+      onPointerUp={e => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) save(position(e.currentTarget, e.clientX));
+      }}
+      onLostPointerCapture={() => setDragging(null)}
+      onDoubleClick={() => save(DEFAULT_LIST_WIDTH)}
+      onKeyDown={e => {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        e.preventDefault();
+        save(width + (e.key === 'ArrowRight' ? 2 : -2));
+      }} />
+  </div>;
+}
+
 /**
  * Above the composer: every pull request workflow this session is the home of, its own and those of the sessions
  * under it, several per session where a session has several requests (design/workflow-dock/, approved 2026-12-10).
@@ -311,7 +354,6 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
   const [chosen, choose] = useDockChoice(sessionId);
   const viewed = useApp(s => s.seen);
   const [choosing, setChoosing] = useState(false);
-  const listRef = useRef<HTMLDivElement>(null);
   // A setup prompt's choices before Start, by workflow: an unsent draft, this window's, kept while its card is turned away from.
   const [drafts, setDrafts] = useState<Readonly<Record<string, PlanDraft>>>({});
   const entries = useMemo(() => {
@@ -368,9 +410,9 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
     {several && groups.length > 1 && <span className="pr-wfd-sessions">· {groups.length} sessions</span>}
     {unviewed > 0 && <span className="pr-wfd-new">{unviewed} unviewed</span>}
   </span>;
-  const index = several && <nav className="pr-wfd-index" aria-label="Pull requests grouped by session">
-    <div className="pr-wfd-index-head"><b>Sessions</b><span className="pr-wfd-key"><i className="pr-wfd-dot" aria-hidden /> Unviewed</span></div>
-    <div className="pr-wfd-list" ref={listRef}>
+  const index = several && <nav className="pr-wfd-index" aria-label="PR workflows grouped by session">
+    <div className="pr-wfd-index-head"><b>PR workflows</b>{unviewed > 0 && <span className="pr-wfd-key"><i className="pr-wfd-dot" aria-hidden /> Unviewed</span>}</div>
+    <div className="pr-wfd-list">
       {groups.map(group => <div key={group.sessionId} role="group" aria-label={group.title}>
         <div className="pr-wfd-group">{group.title}</div>
         {group.workflows.map(entry => {
@@ -379,8 +421,8 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
           return <button key={entry.ref} type="button" className="pr-wfd-item" aria-current={entry === selected}
             title={`${title} ${numberText(entry.progress)}`.trim()} aria-label={`${group.title}, ${title} ${numberText(entry.progress)}${fresh ? ', unviewed' : ''}`}
             onClick={() => pick(entry)}>
-            {entry.progress.number !== undefined && <span className="pr-wfd-id">{numberText(entry.progress)}</span>}
             <span className="pr-wfd-clip">{title}</span>
+            {entry.progress.number !== undefined && <span className="pr-wfd-num">{numberText(entry.progress)}</span>}
             {fresh && <i className="pr-wfd-dot" aria-hidden />}
           </button>;
         })}
@@ -388,16 +430,12 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
     </div>
   </nav>;
   const requestTitle = <>{request?.title ?? progress.title ?? session.title} {progress.number !== undefined && <small>{numberText(progress)}</small>}</>;
-  // The request's title is the card's heading, under the band (design/compact-card-source/); a card whose heading asks
-  // something else (choosing how to run it) keeps the title here. The owning session is named in the band when it is
-  // another one, so here it is said only beside several requests, where it tells them apart.
-  const subject = (titled: boolean) => <header className="pr-wfd-subject">
-    {several && <div className="pr-wfd-source">
-      {elsewhere ? <button type="button" className="pr-wfd-session" onClick={e => openSession(session.id, wantsNewTab(e))}>{session.title}</button> : <span>{session.title}</span>}
-      <span> · {entries.indexOf(selected) + 1} of {entries.length}</span>
-      <button type="button" className="secondary-button small pr-wfd-choose" onClick={() => setChoosing(true)}>Choose request</button>
-    </div>}
-    {titled && <h3>{requestTitle}</h3>}
+  const subject = <header className="pr-wfd-subject">
+    <div className="pr-wfd-source">
+      {!elsewhere && <span>{session.title}</span>}
+      {several && <span>Request {entries.indexOf(selected) + 1} of {entries.length}</span>}
+      {several && <span className="pr-wfd-choose"><button type="button" className="secondary-button small" onClick={() => setChoosing(true)}>Choose request</button></span>}
+    </div>
     {branch && <div className="pr-wf-branch pr-wfd-branch">{base ? `${branch} → ${base}` : branch}</div>}
   </header>;
   const shell: WorkflowShell = {
@@ -414,10 +452,10 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
       preview: <>{`${several || elsewhere ? `${request?.title ?? progress.title ?? session.title} ${numberText(progress)} · ` : ''}${standing(progress)}`}{unviewed > 0 && <span className="pr-wfd-new">{unviewed} unviewed</span>}</>,
     },
   };
-  const layout = (detail: ReactNode, titled = false) => <div className={`pr-wfd${several ? ' pr-wfd-several' : ''}${choosing ? ' pr-wfd-choosing' : ''}`}>
-    {index}
-    <section className="pr-wfd-detail" aria-live="polite">{subject(titled)}{detail}</section>
-  </div>;
+  const layout = (detail: ReactNode) => {
+    const content = <section className="pr-wfd-detail" aria-live="polite">{subject}{detail}</section>;
+    return several ? <WorkflowColumns choosing={choosing}>{index}{content}</WorkflowColumns> : <div className="pr-wfd">{content}</div>;
+  };
   const summary = finished && <span className="pr-wf-summary interaction-outcome" role="status">Workflow complete</span>;
   if (progress.awaitingStart) return <><ExistingPlan key={key} shell={shell} layout={layout} session={session} progress={progress}
     draft={drafts[key]} change={draft => setDrafts(all => ({ ...all, [key]: draft }))} />{dock()}</>;

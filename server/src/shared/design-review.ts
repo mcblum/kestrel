@@ -221,6 +221,33 @@ export function screensOf(shots: readonly DesignShot[]): DesignScreen[] {
   return screens;
 }
 
+/**
+ * The variant of a screen to show: the appearance the user picked on the card, else the one Settings → Workflow →
+ * Design review shows first, else the screen's first. By label, so the choice holds from one screen to the next.
+ */
+export function variantShown<V extends { label: string }>(variants: readonly V[], chosen: string | null, first: 'light' | 'dark'): V | undefined {
+  const wanted = (label: string) => variants.find((v) => v.label.toLowerCase() === label.toLowerCase());
+  return (chosen ? wanted(chosen) : undefined) ?? wanted(first) ?? variants[0];
+}
+
+/**
+ * The live preview's address with the appearance on show said as `theme=light|dark`, replacing one already there, so a
+ * preview that reads it opens as the screenshot looked. Left as it is for a screenshot that is neither, or an address
+ * that cannot be read.
+ */
+export function previewWithTheme(url: string, label: string | undefined): string {
+  const theme = label?.toLowerCase();
+  if (theme !== 'light' && theme !== 'dark') return url;
+  const relative = !/^[a-z][a-z0-9+.-]*:/i.test(url);
+  try {
+    const parsed = new URL(url, 'http://relative.invalid');
+    parsed.searchParams.set('theme', theme);
+    return relative ? parsed.pathname + parsed.search + parsed.hash : parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
 // ---- across computers ---------------------------------------------------------------------------------------------
 
 /** As many design results as one report carries up. */

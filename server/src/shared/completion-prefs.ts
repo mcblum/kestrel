@@ -9,6 +9,7 @@ import { ASK_EVERY_TIME, migratedPRWorkflow, readSavedPRWorkflow, readSavedPRWor
 export { workflowChoicesFrom } from './pr-workflow-parts.ts';
 
 export type FollowupItemOnComplete = 'ask' | 'always';
+export type DesignFirst = 'light' | 'dark';
 
 export interface CompletionPrefs {
   /** Take a session's pin off when it is marked complete. */
@@ -21,12 +22,14 @@ export interface CompletionPrefs {
   lastPRWorkflow?: PRWorkflowChoices | null;
   /** A session started from a followup item, marked complete: ask whether to check the item off, or always do. */
   followupItem: FollowupItemOnComplete;
+  /** Which appearance a design review shows first, until the user picks one on the card (Settings → Workflow → Design review). */
+  designFirst: DesignFirst;
 }
 
 /** A change: the saved parts it names, merged into those kept (`CompletionPrefsStore.change`). */
 export type CompletionPrefsChange = Partial<Omit<CompletionPrefs, 'prWorkflowSaved'>> & { prWorkflowSaved?: Partial<SavedPRWorkflow> };
 
-export const DEFAULT_COMPLETION_PREFS: CompletionPrefs = { unpinOnComplete: true, followupItem: 'ask', prWorkflowSaved: ASK_EVERY_TIME };
+export const DEFAULT_COMPLETION_PREFS: CompletionPrefs = { unpinOnComplete: true, followupItem: 'ask', designFirst: 'light', prWorkflowSaved: ASK_EVERY_TIME };
 
 /**
  * Stored or sent prefs made safe: anything unreadable is its default. A workflow saved whole before the parts
@@ -43,6 +46,7 @@ export function sanitizeCompletionPrefs(value: unknown): CompletionPrefs {
     ...(last !== undefined ? { lastPRWorkflow: last } : {}),
     unpinOnComplete: v.unpinOnComplete !== false,
     followupItem: v.followupItem === 'always' ? 'always' : 'ask',
+    designFirst: v.designFirst === 'dark' ? 'dark' : 'light',
   };
 }
 
@@ -61,6 +65,10 @@ export function completionPrefsChange(body: Record<string, unknown>): Completion
   if (body.followupItem !== undefined) {
     if (body.followupItem !== 'ask' && body.followupItem !== 'always') return null;
     change.followupItem = body.followupItem;
+  }
+  if (body.designFirst !== undefined) {
+    if (body.designFirst !== 'light' && body.designFirst !== 'dark') return null;
+    change.designFirst = body.designFirst;
   }
   return Object.keys(change).length ? change : null;
 }

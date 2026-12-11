@@ -12,6 +12,7 @@ import { suggestionActions } from '../suggestionsApi.ts';
 import { DesignReviewCard, type DesignAnswer } from './DesignReviewCard.tsx';
 import { SuggestionLine } from './SuggestionCard.tsx';
 import { useBlobUrls, type PictureRef } from './useBlobUrl.ts';
+import { useCompletionPrefs } from '../completionPrefs.ts';
 
 const NO_PICTURES: PictureRef[] = [];
 
@@ -20,6 +21,7 @@ export const DesignReview = memo(function DesignReview({ sessionId, suggestion }
   const view = useMemo(() => designCardView(suggestion), [suggestion]);
   const urls = useBlobUrls(view?.pictures ?? NO_PICTURES, suggestion.id);
   // The x puts it away at once, before the server answers (the store's `putAway`).
+  const prefs = useCompletionPrefs();
   const closed = useApp((s) => s.putAway.has(suggestion.id));
   if (!view || (closed && suggestion.state === 'open')) return <SuggestionLine sessionId={sessionId} suggestion={suggestion} />;
   const screens = view.screens.map((s) => ({ name: s.name, variants: s.variants.map((v) => ({ label: v.label, url: urls[v.picture] ?? '' })) }));
@@ -30,6 +32,8 @@ export const DesignReview = memo(function DesignReview({ sessionId, suggestion }
   return (
     <DesignReviewCard
       title={view.title}
+      stateKey={`design-review.${suggestion.id}`}
+      first={prefs.state === 'ready' ? prefs.value.designFirst : 'light'}
       designer={view.designer}
       model={view.model}
       tokens={view.tokens}

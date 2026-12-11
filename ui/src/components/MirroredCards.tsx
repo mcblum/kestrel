@@ -8,10 +8,11 @@ import { memo, useEffect, useMemo, useSyncExternalStore, type MouseEvent } from 
 import { ListChecks } from 'lucide-react';
 import type { ChatMessage, SessionView } from '@kestrel/server/model';
 import { mergeMessages } from '@kestrel/server/merge-messages';
-import { mirroredCards, mirroredCardKey, shownMirroredCards, type MirroredCard } from '@kestrel/server/open-cards';
+import { mirroredCards, mirroredCardKey, shownMirroredCards, withAcknowledged, type MirroredCard } from '@kestrel/server/open-cards';
 import { subtreeIds } from '@kestrel/server/tree';
 import { DESIGN_KIND } from '@kestrel/server/design-review';
 import { accountStorageKey } from '../account-storage.ts';
+import { readCardSetting, saveCardSetting, useCardSetting } from '../cardMinimized.ts';
 import { openSession, wantsNewTab } from '../route.ts';
 import { actions, useApp } from '../store.ts';
 import { NextStepBox, TodoCard } from './Cards.tsx';
@@ -49,7 +50,10 @@ function subscribeChosen(listener: () => void) {
   return () => void chosenListeners.delete(listener);
 }
 
-
+// The task lists acknowledged from another session's view (Done or the x): kept for the account, so one put away stays
+// away across navigation and reloads until its owner writes a new list.
+const ACKNOWLEDGED = 'mirrored-cards.acknowledged';
+const acknowledge = (key: string) => saveCardSetting(ACKNOWLEDGED, withAcknowledged(readCardSetting(ACKNOWLEDGED, ''), key));
 
 /** The open cards of other sessions that this one draws above its message box; nothing when there are none. */
 export const MirroredCardsDock = memo(function MirroredCardsDock({ sessionId }: { sessionId: string }) {
@@ -65,7 +69,9 @@ export const MirroredCardsDock = memo(function MirroredCardsDock({ sessionId }: 
   }, [sessionId, sessions, links]);
   const byId = useApp((state) => state.sessionsById);
   const titleOf = (id: string) => byId.get(id)?.title ?? 'Session';
-  const { visible, selected: card } = shownMirroredCards(cards, putAway, chosen);
+  const stored = useCardSetting(ACKNOWLEDGED, '');
+  const acknowledged = useMemo(() => new Set(stored.split('\n')), [stored]);
+  const { visible, selected: card } = shownMirroredCards(cards, putAway, chosen, acknowledged);
   if (!card) return null;
   return <div className="mirrored-cards">
     {visible.length > 1 && <select className="form-control mirrored-cards-picker" aria-label="Choose a card from another session" value={mirroredCardKey(card)}
@@ -93,7 +99,7 @@ function MirroredCardView({ card, viewing, ownerTitle }: { card: MirroredCard; v
     }
     // A reply picked here is the owner's next message, as it would be in the owner's own conversation.
     if (card.kind === 'next' && message.next) return <NextStepBox next={message.next} sessionId={card.holder} onReply={(text) => void actions.reply(card.holder, text)} />;
-    if (card.kind === 'todos' && message.todos?.length) return <InteractionCard compact title="Task list" icon={<ListChecks />} acknowledge><TodoCard todos={message.todos} /></InteractionCard>;
+    if (card.kind === 'todos' && message.todos?.length) return <InteractionCard compact title="Task list" icon={<ListChecks />} acknowledge={() => acknowledge(mirroredCardKey(card))} onExit={() => acknowledge(mirroredCardKey(card))}><TodoCard todos={message.todos} /></InteractionCard>;
     return null;
   })();
   // A next step or a design sign-off is what its owner waits on; a suggestion or a task list never holds a session.

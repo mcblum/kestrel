@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mirroredCardKey, mirroredCards, shownMirroredCards } from '@kestrel/server/open-cards';
+import { mirroredCardKey, mirroredCards, shownMirroredCards, withAcknowledged } from '@kestrel/server/open-cards';
 
 const sessions = [
   { id: 'parent', openCards: { suggestions: [{ id: 'signoff', about: 'child' }] } },
@@ -27,4 +27,22 @@ test('when the chosen suggestion is dismissed, the next visible card takes its p
   const selection = shownMirroredCards(cards, new Set(['tag']), mirroredCardKey(cards[0]!));
   assert.equal(selection.selected?.kind, 'next');
   assert.deepEqual(selection.visible.map(card => card.kind), ['next', 'todos']);
+});
+
+test('a task list acknowledged from another session stays away until its owner writes a new one', () => {
+  const list = { holder: 'child', owner: 'child', kind: 'todos' as const, id: 'm1' };
+  const next = { holder: 'child', owner: 'child', kind: 'next' as const, id: 'm2' };
+  const stored = withAcknowledged('', mirroredCardKey(list));
+  const shown = shownMirroredCards([list, next], new Set(), mirroredCardKey(list), new Set(stored.split('\n')));
+  assert.deepEqual(shown.visible, [next]);
+  assert.deepEqual(shown.selected, next);
+  assert.deepEqual(shownMirroredCards([{ ...list, id: 'm3' }], new Set(), null, new Set(stored.split('\n'))).visible.length, 1);
+  assert.equal(withAcknowledged(stored, mirroredCardKey(list)), stored);
+  // A newer list acknowledged from the same session replaces the older; other sessions' are never dropped.
+  let many = stored;
+  for (let i = 0; i < 500; i++) many = withAcknowledged(many, mirroredCardKey({ ...list, holder: `other${i}`, owner: `other${i}` }));
+  assert.ok(many.split('\n').includes(mirroredCardKey(list)));
+  const newer = withAcknowledged(many, mirroredCardKey({ ...list, id: 'm3' }));
+  assert.equal(newer.split('\n').length, many.split('\n').length);
+  assert.ok(!newer.split('\n').includes(mirroredCardKey(list)));
 });

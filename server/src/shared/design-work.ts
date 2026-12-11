@@ -14,7 +14,7 @@ import { spendText, type DesignResult } from './design-review.ts';
  * How a Design part ends (part 3): what it drew put in front of people. Kestrel shows the user what is handed over on
  * one card, and the work is built on only once they answer.
  */
-export const SHOW_WHAT_YOU_DREW = 'End the part by putting what you drew in front of people: screenshots in light and dark, each handed over with send_file (taken with browser_screenshot or your own means), and where you can, the live thing too (leave it open in the browser pane, or draw it with show_widget). Where you cannot, say exactly why. Kestrel shows the user what you handed over on a card, and the work goes on from their answer.';
+export const SHOW_WHAT_YOU_DREW = 'End the part by putting what you drew in front of people: screenshots in light and dark, each handed over with send_file (taken with browser_screenshot or your own means), and where you can, the live thing too (leave it open in the browser pane, or draw it with show_widget). A live page should open light or dark when its address says theme=light or theme=dark, because the card opens it in the appearance the user is looking at. Where you cannot, say exactly why. Kestrel shows the user what you handed over on a card, and the work goes on from their answer.';
 
 /**
  * Every session's standing instruction, one sentence that never grows (Matt, 2026-11-30: "we should, wherever possible,

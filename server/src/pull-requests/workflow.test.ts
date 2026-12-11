@@ -201,7 +201,7 @@ it('saves and clears each workflow part without replacing the others or completi
   const after = { ci: true, merge: false, pipeline: true, complete: false };
   const patch = (prWorkflowSaved: unknown) => completionPrefsRoute(parts, 'PATCH', async () => ({ prWorkflowSaved }), store);
   expect(await patch({ after })).toEqual({
-    status: 200, body: { unpinOnComplete: false, followupItem: 'always', prWorkflowSaved: { order: null, askBeforeFixing: null, after } },
+    status: 200, body: { unpinOnComplete: false, followupItem: 'always', designFirst: 'light', prWorkflowSaved: { order: null, askBeforeFixing: null, after } },
   });
   expect((await patch({ order: 'review' }))?.body).toMatchObject({ prWorkflowSaved: { order: 'review', askBeforeFixing: null, after } });
   expect((await patch({ after: { ...after, ci: false, merge: true } }))?.status).toBe(400);

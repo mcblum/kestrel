@@ -2,7 +2,7 @@
 // on what they have not seen), the one check on an answer, the screens it pairs, the spend in words, and what leaves
 // this computer with a report.
 import { describe, expect, it } from 'vitest';
-import { DESIGN_ANSWER, designAnswerRefusal, designButtons, designOut, designShows, KEY_LEFT_OUT, sanitizeDesignResult, screensOf, showingText, spendOf, spendText, type DesignResult, type DesignShot } from './design-review.ts';
+import { DESIGN_ANSWER, designAnswerRefusal, designButtons, designOut, designShows, KEY_LEFT_OUT, previewWithTheme, sanitizeDesignResult, screensOf, showingText, spendOf, spendText, variantShown, type DesignResult, type DesignShot } from './design-review.ts';
 
 const shot = (name: string, caption?: string): DesignShot => ({ name, sessionId: 'd1', kind: 'raw', ref: `/w/${name}`, ...(caption ? { caption } : {}) });
 
@@ -101,5 +101,22 @@ describe('a result leaving this computer with a report', () => {
     expect(sanitizeDesignResult(result())).toMatchObject({ designerId: 'd1', shots: [{ name: 'checkout-light.png' }, { name: 'checkout-dark.png' }] });
     expect(sanitizeDesignResult({ ...result(), designerId: 5 })).toBeNull();
     expect(sanitizeDesignResult(null)).toBeNull();
+  });
+
+  it('keeps the appearance picked from one screen to the next, and begins with the one Settings names', () => {
+    const both = [{ label: 'Light' }, { label: 'Dark' }];
+    const one = [{ label: 'As drawn' }];
+    expect(variantShown(both, null, 'light')?.label).toBe('Light');
+    expect(variantShown(both, null, 'dark')?.label).toBe('Dark');
+    expect(variantShown(both, 'Light', 'dark')?.label).toBe('Light');
+    expect(variantShown(one, 'Dark', 'dark')?.label).toBe('As drawn');
+    expect(variantShown([], 'Dark', 'dark')).toBeUndefined();
+  });
+
+  it('says the appearance on show in the live preview address, replacing one already there', () => {
+    expect(previewWithTheme('http://localhost:5173/preview.html?state=note&theme=light#top', 'Dark')).toBe('http://localhost:5173/preview.html?state=note&theme=dark#top');
+    expect(previewWithTheme('/src/preview/tides/index.html', 'Light')).toBe('/src/preview/tides/index.html?theme=light');
+    expect(previewWithTheme('http://localhost:5173/', 'As drawn')).toBe('http://localhost:5173/');
+    expect(previewWithTheme('http://localhost:5173/', undefined)).toBe('http://localhost:5173/');
   });
 });

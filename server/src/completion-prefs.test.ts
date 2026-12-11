@@ -8,8 +8,8 @@ import { completionPrefsRoute } from './completion-prefs/api.ts';
 
 describe('completion prefs', () => {
   it('unpin on complete and ask about the followup item until changed', () => {
-    expect(sanitizeCompletionPrefs(null)).toEqual({ unpinOnComplete: true, followupItem: 'ask', prWorkflowSaved: ASK });
-    expect(sanitizeCompletionPrefs({ unpinOnComplete: 'no', followupItem: 'sometimes' })).toEqual({ unpinOnComplete: true, followupItem: 'ask', prWorkflowSaved: ASK });
+    expect(sanitizeCompletionPrefs(null)).toEqual({ unpinOnComplete: true, followupItem: 'ask', designFirst: 'light', prWorkflowSaved: ASK });
+    expect(sanitizeCompletionPrefs({ unpinOnComplete: 'no', followupItem: 'sometimes' })).toEqual({ unpinOnComplete: true, followupItem: 'ask', designFirst: 'light', prWorkflowSaved: ASK });
   });
 
   it('take a change of only the fields it names, and refuse one Kestrel cannot read', () => {
@@ -18,12 +18,21 @@ describe('completion prefs', () => {
     expect(completionPrefsChange({})).toBeNull();
   });
 
+  it('show a design review light first until dark is chosen, and refuse any other appearance', async () => {
+    expect(completionPrefsChange({ designFirst: 'dark' })).toEqual({ designFirst: 'dark' });
+    expect(completionPrefsChange({ designFirst: 'sepia' })).toBeNull();
+    expect(sanitizeCompletionPrefs({ designFirst: 'sepia' }).designFirst).toBe('light');
+    const store = new CompletionPrefsStore();
+    expect((await store.change({ designFirst: 'dark' })).designFirst).toBe('dark');
+    expect((await store.change({ unpinOnComplete: false })).designFirst).toBe('dark');
+  });
+
   it('are kept, one field changed at a time, and served by the route', async () => {
     const store = new CompletionPrefsStore();
     await store.change({ unpinOnComplete: false });
-    expect(await store.change({ followupItem: 'always' })).toEqual({ unpinOnComplete: false, followupItem: 'always', prWorkflowSaved: ASK });
+    expect(await store.change({ followupItem: 'always' })).toEqual({ unpinOnComplete: false, followupItem: 'always', designFirst: 'light', prWorkflowSaved: ASK });
     const read = await completionPrefsRoute(['api', 'completion-prefs'], 'GET', async () => ({}), store);
-    expect(read).toEqual({ status: 200, body: { unpinOnComplete: false, followupItem: 'always', prWorkflowSaved: ASK } });
+    expect(read).toEqual({ status: 200, body: { unpinOnComplete: false, followupItem: 'always', designFirst: 'light', prWorkflowSaved: ASK } });
     const bad = await completionPrefsRoute(['api', 'completion-prefs'], 'PATCH', async () => ({ followupItem: 7 }), store);
     expect(bad?.status).toBe(400);
   });

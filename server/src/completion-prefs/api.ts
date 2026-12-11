@@ -1,7 +1,7 @@
 // HTTP route for Settings → Workflow → Completing a session. Shaped like project-edits/api.ts.
 //
 //   GET   /api/completion-prefs                                                  200 CompletionPrefs
-//   PATCH /api/completion-prefs  { unpinOnComplete?, followupItem?, prWorkflowSaved?: parts }  200 CompletionPrefs | 400 { error }
+//   PATCH /api/completion-prefs  { unpinOnComplete?, followupItem?, designFirst?, prWorkflowSaved?: parts }  200 CompletionPrefs | 400 { error }
 import { completionPrefsChange } from '../shared/completion-prefs.ts';
 import type { CompletionPrefsStore } from './prefs.ts';
 
@@ -12,6 +12,6 @@ export async function completionPrefsRoute(parts: readonly string[], method: str
   if (method === 'GET') return { status: 200, body: await prefs.prefs() };
   if (method !== 'PATCH') return null;
   const change = completionPrefsChange(await readBody());
-  if (!change) return { status: 400, body: { error: 'Send a valid unpin, followup, or pull request workflow preference.' } };
+  if (!change) return { status: 400, body: { error: 'Send a valid unpin, followup, design review, or pull request workflow preference.' } };
   return { status: 200, body: await prefs.change(change) };
 }

@@ -36,6 +36,7 @@ import { OpenInSetting } from '../components/OpenInSetting.tsx';
 import { SandboxAllowSetting } from '../components/SandboxAllowSetting.tsx';
 import { DelegationLimitsSetting } from '../components/DelegationLimitsSetting.tsx';
 import { ReviewRoundsSetting } from '../components/ReviewRoundsSetting.tsx';
+import { DesignReviewSetting } from '../components/DesignReviewSetting.tsx';
 import { CommitSigningSetting } from '../components/CommitSigningSetting.tsx';
 import { CrashReportsSetting } from '../components/CrashReportsSetting.tsx';
 import { UpdateChannelSetting } from '../components/UpdateChannelSetting.tsx';
@@ -139,6 +140,7 @@ function Workflow() {
       <PRWorkflowSetting />
       <DelegationLimitsSetting />
       <ReviewRoundsSetting />
+      <DesignReviewSetting />
       <CommandsKeptSetting />
       <TagSuggestionSettings />
       <KnowledgeSetting />
