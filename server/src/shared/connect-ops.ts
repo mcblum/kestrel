@@ -6,7 +6,7 @@ import { validTimeoutMinutes, TIMEOUT_PROBLEM } from './session-timeout.ts';
 // design change, not a code change. Pure: no Node, so a client written from this file can share it.
 import { ANSWER_TEXT_MAX, QUESTION_MAX, QUESTIONS_MAX } from './answers.ts';
 import { readReportBody, type ReportBody } from './delegation-report.ts';
-import { DESIGN_NOTE_MAX, DESIGN_RESULTS_MAX } from './design-review.ts';
+import { DESIGN_NOTE_MAX, DESIGN_RESULTS_MAX, DESIGN_SHOTS_MAX } from './design-review.ts';
 import { ANSWER_MAX, FINDING_ACTIONS, FINDING_IDS_MAX, findingTargetsProblem, validFindingAnswers, type FindingAction } from './findings.ts';
 import { REVIEW_END_ACTIONS, type ReviewEndAction } from './round-findings.ts';
 import { isPicks, isToggles } from './suggestions.ts';
@@ -176,6 +176,14 @@ export interface ConnectOpArgs {
   'session.startChoices': Record<string, never>;
   'media.read': { sessionId: string; name: string };
   'attachment.read': { sessionId: string; attachmentId: string };
+  /**
+   * The file a card in the conversation shows (Matt, 2026-12-10): a `send_file` card, or a compaction marker's summary,
+   * by the message that holds it. Never a path: the desk reads the path the card stored, confined again, and only
+   * pictures, Markdown, PDF and plain text up to one attachment's size (`NEVER_REMOTE.files` still refuses a path).
+   */
+  'file.read': { sessionId: string; messageId: string };
+  /** One screenshot of a design card in the conversation, by the card and its place in `shots`; read as `file.read` reads. */
+  'design.shotRead': { sessionId: string; suggestionId: string; index: number };
   /** Checked by ReviewReplies.post, as the desk's are: the same edits and the same refusals. */
   'review.post': { sessionId: string; cardId: string; verdict?: unknown; summary?: unknown; findings?: unknown; withoutComment?: unknown };
   /** A suggestion card in the conversation (a tag, a ticket change, a move, a review offer): one of its buttons, its x, or Undo on the line it left. */
@@ -420,6 +428,7 @@ const prWorkflow = (a: Args, field: string): Checked<PRWorkflowChoices> => {
 };
 /** A workflow step's place, from 0. */
 const stepIndex = (a: Args, field: string): Checked<number> => (Number.isInteger(a[field]) && (a[field] as number) >= 0 && (a[field] as number) <= 100 ? { ok: true, value: a[field] as number } : fail(`${field} must be a step's place, a whole number from 0.`));
+const shotIndex = (a: Args, field: string): Checked<number> => (Number.isInteger(a[field]) && (a[field] as number) >= 0 && (a[field] as number) < DESIGN_SHOTS_MAX ? { ok: true, value: a[field] as number } : fail(`${field} must be a screenshot's place on the card, a whole number from 0 to ${DESIGN_SHOTS_MAX - 1}.`));
 const flag = (a: Args, field: string): Checked<boolean> => (typeof a[field] === 'boolean' ? { ok: true, value: a[field] as boolean } : fail(`${field} must be true or false.`));
 /** A session named by another computer's session: its id and its title, as `stop_session`'s `by`. */
 const sessionRef = (v: unknown): Checked<{ sessionId: string; title: string }> => {
@@ -632,6 +641,9 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   },
   'media.read': { mapsTo: 'GET /api/sessions/:id/media/:name', fields: ['sessionId', 'name'], check: (a) => all({ sessionId: id(a, 'sessionId'), name: id(a, 'name') }) },
   'attachment.read': { mapsTo: 'GET /api/sessions/:id/attachments/:id', fields: ['sessionId', 'attachmentId'], check: (a) => all({ sessionId: id(a, 'sessionId'), attachmentId: id(a, 'attachmentId') }) },
+  // Matt, 2026-12-10: a phone opens what a card put in front of the user, named by the card, never by a path.
+  'file.read': { mapsTo: 'a file card\'s file (connect/card-files.ts), as the window opens it', fields: ['sessionId', 'messageId'], check: (a) => all({ sessionId: id(a, 'sessionId'), messageId: id(a, 'messageId') }) },
+  'design.shotRead': { mapsTo: 'a design card\'s screenshot (connect/card-files.ts), as the card draws it', fields: ['sessionId', 'suggestionId', 'index'], check: (a) => all({ sessionId: id(a, 'sessionId'), suggestionId: id(a, 'suggestionId'), index: shotIndex(a, 'index') }) },
   'review.post': {
     mapsTo: 'POST /api/sessions/:id/review-reply',
     fields: ['sessionId', 'cardId', 'verdict', 'summary', 'findings', 'withoutComment'],

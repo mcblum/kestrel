@@ -13,7 +13,11 @@ import { LIVE_FLUSH_MS, mergePatch } from '../live-channel.ts';
 import { AGENT_LABEL, type Agent, type ChatMessage, type LivePatch, type Session, type TreeNode, type WorkspaceState } from '../model.ts';
 import type { KestrelKind } from '../shared/host-kind.ts';
 import { isSetupRunTool, SETUP_AT_DESK } from '../shared/setup-agent.ts';
+import { isAbsolute } from 'node:path';
 import { Refused } from '../refused.ts';
+import { NOT_THERE, readCardFile, type CardFileAnswer } from './card-files.ts';
+import { DESIGN_KIND, sanitizeDesignResult } from '../shared/design-review.ts';
+import { whereIsMachine } from '../shared/machines.ts';
 import type { SessionRuntime } from '../runtime.ts';
 import { setAutopilot } from '../pull-requests/autopilot-api.ts';
 import { completeSession } from '../completion-prefs/complete-session.ts';
@@ -153,6 +157,9 @@ function deskPart(patch: LivePatch): LivePatch {
     ...(patch.mcpServers ? { mcpServers: patch.mcpServers } : {}),
   };
 }
+
+/** Why a card's file of a session on another computer is not read here: the file is on that computer. */
+const filesThere = (machine: string, here: string): string => `That session runs on ${machine}, and its files are there, not on ${here}. Open it from ${machine}.`;
 
 const SOMETHING_WENT_WRONG = (here: string) => `Something went wrong on ${here}. Try again, or look at Kestrel there.`;
 
@@ -376,6 +383,10 @@ export class ConnectDispatcher {
         return this.media(request.args);
       case 'attachment.read':
         return this.attachment(request.args);
+      case 'file.read':
+        return this.cardFile(request.args);
+      case 'design.shotRead':
+        return this.designShot(request.args);
       case 'review.post':
         return this.postReview(request.args);
       case 'suggestion.answer':
@@ -709,6 +720,56 @@ export class ConnectDispatcher {
     const stored = this.deps.runtime.attachments.file(sessionId, attachmentId);
     if (!stored) throw new Refused('That attachment is no longer there.');
     return { type: servedType(stored.attachment), name: stored.attachment.name, data: (await readFile(stored.path)).toString('base64') };
+  }
+
+  /**
+   * A session whose cards' files a phone may read: this computer's, shown over Kestrel Connect, not a sidebar. One that runs
+   * on another computer has its files there, and is said to be, rather than "no longer in Kestrel".
+   */
+  private async cardSession(sessionId: string): Promise<Session> {
+    const state = await this.deps.workspace.state();
+    if (!state.sessions.some((s) => s.id === sessionId) && !state.archived.sessions.some((s) => s.id === sessionId)) {
+      const view = await this.deps.workspace.view();
+      const elsewhere = [...view.sessions, ...view.archived.sessions].find((s) => s.id === sessionId && s.runsOn);
+      if (elsewhere?.runsOn) throw new Refused(filesThere(whereIsMachine(elsewhere.runsOn, view.machines ?? []).name, this.deps.here));
+    }
+    await this.notAside(sessionId);
+    return this.session(sessionId);
+  }
+
+  /** `file.read`: the file a message's card shows (a `send_file` card, or a compaction's summary), by the path the card stored. */
+  private async cardFile({ sessionId, messageId }: ConnectOpArgs['file.read']): Promise<CardFileAnswer> {
+    await this.cardSession(sessionId);
+    const message = (await this.messages(sessionId)).messages.find((m) => m.id === messageId);
+    if (!message) throw new Refused('That message is no longer in this conversation.');
+    if (message.file) return readCardFile(message.file.path, message.file.name, await this.deps.runtime.display.cardFileRoots(sessionId));
+    const summary = message.compacted?.summary;
+    if (summary) return readCardFile(summary.path, summary.name, [this.deps.runtime.attachments.sessionDir(sessionId)]);
+    throw new Refused('That message shows no file.');
+  }
+
+  /** `design.shotRead`: one screenshot of an open or answered design card, from the designer's folder or the attachment it was carried as. */
+  private async designShot({ sessionId, suggestionId, index }: ConnectOpArgs['design.shotRead']): Promise<CardFileAnswer> {
+    await this.cardSession(sessionId);
+    const card = (await this.deps.runtime.suggestions.cardsIn(sessionId)).find((c) => c.id === suggestionId);
+    if (!card || card.kind !== DESIGN_KIND) throw new Refused('That design card is no longer in this conversation.');
+    if (card.state !== 'open' && card.state !== 'answered') throw new Refused('That design card was put away, so its screenshots are not shown.');
+    const shot = sanitizeDesignResult(card.payload)?.shots[index];
+    if (!shot) throw new Refused('That design card has no screenshot there.');
+    const attachments = this.deps.runtime.attachments;
+    if (shot.kind === 'attachment') {
+      const stored = attachments.file(shot.sessionId, shot.ref);
+      if (!stored) throw new Refused(NOT_THERE);
+      return readCardFile(stored.path, shot.name, [attachments.sessionDir(shot.sessionId)]);
+    }
+    // A raw shot is where the window's raw route serves it from (session-routes.ts, rawImage): the designer's folder, and
+    // for an absolute path also the designer's own attachments folder, which `send_file` may publish from.
+    const state = await this.deps.workspace.state();
+    const designer = state.sessions.find((s) => s.id === shot.sessionId) ?? state.archived.sessions.find((s) => s.id === shot.sessionId);
+    if (designer && !this.shownToPhone(designer)) throw new Refused('That session is kept off Kestrel Connect.');
+    const directory = designer ? await this.deps.runtime.directoryOf(designer.id) : null;
+    const roots = !designer || !directory ? [] : isAbsolute(shot.ref) ? [directory, attachments.sessionDir(designer.id)] : [directory];
+    return readCardFile(shot.ref, shot.name, roots);
   }
 
   /** From now on the device is sent this again when it changes, until it says bye. */

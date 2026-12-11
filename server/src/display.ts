@@ -100,6 +100,15 @@ export class Display {
     return [directory, this.host.attachmentsDir(sessionId), join(this.dataDir, 'scratch'), ...(await this.host.projectPaths())];
   }
 
+  /**
+   * Where a file card of this session may still point when it is read again (a phone opening it, connect/card-files.ts):
+   * the roots `send_file` accepted it from, by the same function. None when the session has no folder on disk any more.
+   */
+  async cardFileRoots(sessionId: string): Promise<string[]> {
+    const directory = await this.host.directoryOf(sessionId);
+    return directory ? this.agentFileRoots(sessionId, directory) : [];
+  }
+
   /** The real path of `target` if it is inside one of `roots`; symlinks out of them do not count. */
   private confine(target: string, roots: string[]): string {
     for (const root of roots) {
