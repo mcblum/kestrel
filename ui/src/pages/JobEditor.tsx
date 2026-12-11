@@ -44,6 +44,7 @@ export function JobEditor({ job }: { job?: Job }) {
   const [added, setAdded] = useState<string | null>(null);
   const [results, setResults] = useState<PreflightResults | null>(null);
   const [checking, setChecking] = useState(false);
+  const [unread, setUnread] = useState<string | null>(null);
   const { def, on } = fields;
   const preset = presets.find(item => item.id === def.preset);
   const controls = { ...DEFAULT_CONTROLS, agent: def.agent ?? 'codex', model: def.model ?? '' };
@@ -52,8 +53,9 @@ export function JobEditor({ job }: { job?: Job }) {
   const edit = (next: Partial<JobFields>) => setFields({ ...fields, ...next });
   const define = (next: Partial<JobFields['def']>) => edit({ def: { ...def, ...next } });
   const draft = { ...fields, def: { ...def, needs: required.split(/[\s,]+/).filter(Boolean) } };
-  const changed = added === null && JSON.stringify(draft) !== JSON.stringify(initial);
-  const problem = changed ? jobProblem(draft) : null;
+  // A schedule description typed and not read yet is a change too: leaving asks first, and Save says what is missing.
+  const changed = added === null && (unread !== null || JSON.stringify(draft) !== JSON.stringify(initial));
+  const problem = !changed ? null : unread ?? jobProblem(draft);
   const save = async (navigate = true): Promise<string | null> => {
     // Patch only the fields this editor changed. Pause and concurrent changes to other fields have their own owners.
     const body = { def: draft.def, schedule: draft.schedule, on: draft.on };
@@ -87,7 +89,13 @@ export function JobEditor({ job }: { job?: Job }) {
   useEffect(() => {
     if (added !== null) openView({ kind: 'jobs', id: added || undefined });
   }, [added]);
-  const choices = [...on, ...computers.map(computer => computer.id).filter(id => !on.includes(id))];
+  // Rows keep their place when one is ticked or unticked; only a drag or the arrow keys move one.
+  const [placed, setPlaced] = useState<string[]>(() => [...initial.on]);
+  const choices = [...new Set([...placed, ...on, ...computers.map(computer => computer.id)])];
+  const arrange = (order: string[], chosen: (id: string) => boolean = id => on.includes(id)) => {
+    setPlaced(order);
+    edit({ on: order.filter(chosen) });
+  };
   const name = (id: string) => computers.find(computer => computer.id === (id === 'local' ? here : id))?.name ?? id;
   const selectedProject = projects?.some(project => project.id === def.project);
   const preflightComputers = job?.effectiveComputers ?? on;
@@ -136,27 +144,32 @@ export function JobEditor({ job }: { job?: Job }) {
             </span>
           </div>
         </>}
-        {tab === 'Schedule' && <JobScheduleFields modeKey={`${tabKey}.schedule-mode`} value={fields.schedule} change={schedule => edit({ schedule })} />}
+        {/* Kept on the page under every tab, so a description typed and not read yet is not lost by looking at another tab. */}
+        <div hidden={tab !== 'Schedule'}>
+          <JobScheduleFields modeKey={`${tabKey}.schedule-mode`} value={fields.schedule} pending={setUnread}
+            change={schedule => setFields(current => ({ ...current, schedule }))} />
+        </div>
         {tab === 'Execution' && <>
           <h2>Eligible computers</h2>
           <p className="settings-help">Kestrel Connect offers the run in this order. Only one computer can hold it.</p>
           {choices.length ? <ul className="dir-list">{choices.map((id, index) =>
-            <JobComputerRow key={id} id={id} name={name(id)} index={index} eligible={on.length}
-              toggle={checked => edit({ on: checked ? [...on, id] : on.filter(other => other !== id) })}
+            <JobComputerRow key={id} id={id} name={name(id)} place={on.indexOf(id)} movable={choices.length > 1}
+              toggle={checked => arrange(choices, other => other === id ? checked : on.includes(other))}
               move={(moving, after) => {
-                if (!on.includes(moving) || moving === id) return;
-                const order = on.filter(other => other !== moving);
+                if (moving === id) return;
+                const order = choices.filter(other => other !== moving);
                 order.splice(order.indexOf(id) + Number(after), 0, moving);
-                edit({ on: order });
+                arrange(order);
               }}
               moveBy={step => {
-                const target = on[index + step];
+                const target = choices[index + step];
                 if (!target) return;
-                const order = [...on];
+                const order = [...choices];
                 order[index] = target;
                 order[index + step] = id;
-                edit({ on: order });
+                arrange(order);
               }} />)}</ul> : <div className="empty job-empty">No computers in this account.</div>}
+          {choices.length > 0 && on.length === 0 && <p className="settings-help" role="status">Tick at least one computer for the job to run on.</p>}
           <label className="tick"><input type="checkbox" checked={def.retryElsewhere ?? false} onChange={e => define({ retryElsewhere: e.target.checked })} />Try the next computer when a run fails</label>
           <h2>Run settings</h2>
           <label className="tick"><input type="checkbox" checked={def.reuseSession ?? false} onChange={e => define({ reuseSession: e.target.checked })} />Continue in the last run’s session</label>
@@ -186,21 +199,27 @@ export function JobEditor({ job }: { job?: Job }) {
 
 const COMPUTER_ORDER = 'application/x-kestrel-job-computer';
 
-function JobComputerRow({ id, name, index, eligible, toggle, move, moveBy }: {
-  id: string; name: string; index: number; eligible: number;
+interface JobComputerRowProps {
+  id: string;
+  name: string;
+  /** Where it stands among the ticked computers, from 0; -1 when it is not ticked. */
+  place: number;
+  movable: boolean;
   toggle: (checked: boolean) => void;
   move: (moving: string, after: boolean) => void;
   moveBy: (step: number) => void;
-}) {
-  const included = index < eligible;
-  const reorder = useReorderTarget(COMPUTER_ORDER, (moving, after) => included && move(moving, after));
-  return <li className={`dir-row${included && reorder.edge ? ` drop-${reorder.edge}` : ''}`} {...(included ? reorder.props : {})}>
-    <div className="dir-line job-computer" draggable={included && eligible > 1} onDragStart={startDrag(COMPUTER_ORDER, id)} title={included && eligible > 1 ? 'Drag to reorder' : undefined}>
+}
+
+function JobComputerRow({ id, name, place, movable, toggle, move, moveBy }: JobComputerRowProps) {
+  const included = place >= 0;
+  const reorder = useReorderTarget(COMPUTER_ORDER, move);
+  return <li className={`dir-row${movable && reorder.edge ? ` drop-${reorder.edge}` : ''}`} {...(movable ? reorder.props : {})}>
+    <div className="dir-line job-computer" draggable={movable} onDragStart={startDrag(COMPUTER_ORDER, id)} title={movable ? 'Drag to reorder' : undefined}>
       <input aria-label={`Allow ${name}`} type="checkbox" checked={included} onChange={e => toggle(e.target.checked)} />
       <Monitor aria-hidden />
       <span className="dir-text"><b>{name}</b>{/macbook|laptop/i.test(name) && <small>Runs only while this computer is awake.</small>}</span>
-      <small>{index === 0 && included ? 'First choice' : included ? 'Fallback' : 'Excluded'}</small>
-      {included && eligible > 1 && <button type="button" className="quiet-button"
+      <small>{place === 0 ? 'First choice' : included ? 'Fallback' : 'Not used'}</small>
+      {movable && <button type="button" className="quiet-button"
         aria-label={`Reorder ${name} with the up and down arrow keys`}
         onKeyDown={event => {
           const step = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;

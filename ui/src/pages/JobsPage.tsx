@@ -32,7 +32,7 @@ export function useJobComputerName() {
 const SORTS = ['created', 'name'] as const;
 type Sort = typeof SORTS[number];
 const SORT_LABEL: Record<Sort, string> = { created: 'Newest first', name: 'By name' };
-const nextRun = (job: Job) => job.paused ? 'Paused' : job.nextRun ? formatJobTime(job.nextRun.at, job.zone) : '—';
+const nextRun = (job: Job) => job.paused ? 'Disabled' : job.nextRun ? formatJobTime(job.nextRun.at, job.zone) : '—';
 
 function JobsList({ jobs }: { jobs: JobsView }) {
   const name = useJobComputerName();
@@ -67,9 +67,9 @@ function JobsList({ jobs }: { jobs: JobsView }) {
             item => { setSort(item.id as Sort); localStorage.setItem(sortKey, item.id); })}>{SORT_LABEL[sort]} <ChevronDown aria-hidden /></button>
       </div></div>
       <ListingControls selection={selection}>
-        <ListingActionButton label="Pause selected" disabled={busy || !selected.some(job => !job.paused)} onClick={() => void batch('pause')} menu={{
+        <ListingActionButton label="Disable selected" disabled={busy || !selected.some(job => !job.paused)} onClick={() => void batch('pause')} menu={{
           label: 'More actions for selected jobs', disabled: busy || !selected.length,
-          items: [{ id: 'resume', label: 'Resume selected', disabled: !selected.some(job => job.paused) }, { id: 'delete', label: 'Delete' }],
+          items: [{ id: 'resume', label: 'Enable selected', disabled: !selected.some(job => job.paused) }, { id: 'delete', label: 'Delete' }],
           onPick: item => void batch(item.id === 'resume' ? 'resume' : 'delete'),
         }} />
       </ListingControls>
@@ -90,7 +90,7 @@ function JobsList({ jobs }: { jobs: JobsView }) {
             <span className="inbox-status-note" title={`Next run · ${job.zone}`}>{nextRun(job)}</span>
           </span>
           <InboxRowMenu label={`Actions for ${job.def.name}`} onClick={event => openFrom(event.currentTarget,
-            [{ id: 'pause', label: job.paused ? 'Resume' : 'Pause' }, { id: 'edit', label: 'Edit job' }, { id: 'delete', label: 'Delete' }], async item => {
+            [{ id: 'pause', label: job.paused ? 'Enable' : 'Disable' }, { id: 'edit', label: 'Edit job' }, { id: 'delete', label: 'Delete' }], async item => {
               if (item.id === 'edit') openView({ kind: 'jobs', id: job.id, edit: true });
               else if (item.id === 'pause') await changeJobs([job.id], job.paused ? 'resume' : 'pause');
               else if (await askDialog(`Delete ${job.def.name}?`, 'Delete')) await changeJobs([job.id], 'delete');
@@ -108,6 +108,7 @@ function JobDetail({ job }: { job: Job }) {
   const [pending, setPending] = useState(false);
   const trial = useJobTrial();
   const runs = trial.rows(job.runRows);
+  const running = [...new Set(runs.flatMap(run => run.outcome === 'running' && run.computer ? [name(run.computer)] : []))];
   const check = <button className="secondary-button small" disabled={pending} onClick={async () => {
     setPending(true);
     const result = await act(() => preflightJob(job.id));
@@ -120,15 +121,28 @@ function JobDetail({ job }: { job: Job }) {
           setPending(true);
           await changeJobs([job.id], job.paused ? 'resume' : 'pause');
           setPending(false);
-        }}>{job.paused ? 'Resume' : 'Pause'}</button>
+        }}>{job.paused ? 'Enable' : 'Disable'}</button>
         <JobTryButton computers={job.effectiveComputers} name={name} disabled={trial.pending} run={async machine => { await trial.run(machine, async () => job.id); }} />
         <button className="secondary-button small" {...opener(newTab => openView({ kind: 'jobs', id: job.id, edit: true }, newTab))}><Settings aria-hidden /> Edit job</button>
     </>} />
-    <div className="job-facts">
-      <div><small><Clock aria-hidden /> Next run</small><strong>{nextRun(job)}</strong><small>{job.scheduleText} · {job.zone}</small></div>
-      <div><small><Monitor aria-hidden /> Run on</small><strong>{job.effectiveComputers.map(name).join(' → ') || 'No computers in this account.'}</strong>{job.effectiveComputers.length > 1 && <small>In order of preference</small>}</div>
-      {runs.some(run => run.outcome === 'running' && run.computer) && <div><small>Running on</small><strong>{[...new Set(runs.flatMap(run => run.outcome === 'running' && run.computer ? [name(run.computer)] : []))].join(', ')}</strong></div>}
-    </div>
+    <dl className="job-facts">
+      <div>
+        <dt><Clock aria-hidden /> Next run</dt>
+        <dd>
+          <strong>{nextRun(job)}</strong>
+          <small>{job.paused ? `${job.scheduleText} once enabled` : job.scheduleText} · {job.zone}</small>
+        </dd>
+      </div>
+      <div>
+        <dt><Monitor aria-hidden /> Runs on</dt>
+        <dd>
+          {job.effectiveComputers.length === 0 ? <strong>No computers in this account.</strong>
+            : <ol className="job-computers">{job.effectiveComputers.map((id, index) =>
+              <li key={id}><strong>{name(id)}</strong>{job.effectiveComputers.length > 1 && <small>{index === 0 ? 'First choice' : 'Fallback'}</small>}</li>)}</ol>}
+          {running.length > 0 && <small>Running now on {running.join(', ')}</small>}
+        </dd>
+      </div>
+    </dl>
     {job.staysHere && computers.length > 1 && <p className="settings-help">This job stays on and runs only on this computer.</p>}
     {job.failure && <div className="job-alert"><CircleAlert aria-hidden /><p>{job.failure}</p></div>}
     <JobRecentRuns zone={job.zone} runs={runs} name={name} />

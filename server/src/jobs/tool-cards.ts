@@ -55,8 +55,8 @@ export function jobCard(service: () => JobsService, tell: (session: string, line
           if (privateJob && machine !== jobs.here()) throw new Refused('This job stays on this computer.');
           draft = { title: `Run a test of “${existing.def.name}” on ${jobs.nameOf(machine)}?`, payload: { action, id, machine, privateJob }, label: 'Run test' };
         } else if (action === 'pause' && typeof args.paused === 'boolean') {
-          const label = args.paused ? 'Pause job' : 'Resume job';
-          draft = { title: `${args.paused ? 'Pause' : 'Resume'} “${existing.def.name}”?`, payload: { action, id, paused: args.paused, privateJob }, label };
+          const label = args.paused ? 'Disable job' : 'Enable job';
+          draft = { title: `${args.paused ? 'Disable' : 'Enable'} “${existing.def.name}”?`, payload: { action, id, paused: args.paused, privateJob }, label };
         } else {
           throw new Refused('Choose a scheduled job action.');
         }
@@ -86,7 +86,7 @@ export function jobCard(service: () => JobsService, tell: (session: string, line
       }
       if (action === 'pause') {
         await jobs.edit(String(id), { paused });
-        return { state: 'answered', line: paused ? 'Paused the scheduled job.' : 'Resumed the scheduled job.' };
+        return { state: 'answered', line: paused ? 'Disabled the scheduled job.' : 'Enabled the scheduled job.' };
       }
       const definition = fields as JobFields;
       jobs.requireKnownComputers(definition.on);

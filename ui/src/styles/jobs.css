@@ -5,8 +5,16 @@
 .jobs-page th { font-size: 11px; color: var(--s-muted); font-weight: 550; background: var(--s-side); }
 .jobs-page th, .jobs-page td { padding: 10px 12px; border-bottom: 1px solid var(--s-line); }
 .jobs-page td { height: 50px; }
-.job-facts { padding-block: 17px; gap: 56px; flex-wrap: wrap; }
-.job-facts strong { display: block; margin: 4px 0; font-size: 17px; letter-spacing: -.4px; }
+/* A job's facts: one outlined panel, a column per fact, the label above what it says. */
+.job-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); margin: 0; border: 1px solid var(--s-line); border-radius: 8px; overflow: hidden; }
+.job-facts > div { padding: 14px 16px; min-width: 0; box-shadow: -1px -1px 0 var(--s-line); }
+.job-facts dt { display: flex; align-items: center; gap: 6px; color: var(--s-muted); font-size: 12px; font-weight: 550; }
+.job-facts dt svg { width: 14px; height: 14px; }
+.job-facts dd { margin: 8px 0 0; display: grid; gap: 4px; }
+.job-facts strong { font-size: 15px; font-weight: 600; }
+.job-computers { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; counter-reset: job-computer; }
+.job-computers li { display: flex; align-items: baseline; gap: 8px; }
+.job-computers li:not(:only-child)::before { counter-increment: job-computer; content: counter(job-computer); flex: none; width: 14px; color: var(--s-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .job-alert { border-left: 3px solid currentColor; background: color-mix(in srgb, currentColor 5%, var(--s-bg)); padding: 12px 15px; margin-top: 18px; }
 .job-alert p { color: var(--s-ink); white-space: pre-line; margin: 0; }
 .job-alert, .job-error { color: var(--s-red, light-dark(#994941, #df9991)); }
@@ -70,7 +78,7 @@
 .job-weekdays legend { font-weight: 550; padding: 0; }
 .job-settings-body .job-weekdays label { margin: 3px 0 0; }
 
-.job-facts, .job-alert { display: flex; align-items: center; gap: 16px; }
+.job-alert { display: flex; align-items: center; gap: 16px; }
 /* An empty list is the outline of one row: what is missing at its left, what to do about it at its right. */
 .kestrel .jobs-page .job-empty { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 50px; box-sizing: border-box; margin: 0; padding: 8px 12px; border: 1px solid var(--s-line); border-radius: 8px; text-align: left; color: var(--s-muted); font-size: 13px; }
 .jobs-page .job-computer > svg, .jobs-page .job-computer button svg, .jobs-page .link-button svg { width: 14px; height: 14px; }

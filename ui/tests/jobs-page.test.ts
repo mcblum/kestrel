@@ -22,3 +22,28 @@ test('jobs reuse listing selection and the editor registers one save bar', () =>
   assert.match(editor, /jobModeWords\(def\)/);
   assert.doesNotMatch(editor, /View job|>Scheduled jobs</);
 });
+
+test('a schedule read from its description is the draft, and unread text counts as a change', () => {
+  const source = (file: string) => readFileSync(new URL(`../src/pages/${file}`, import.meta.url), 'utf8');
+  const schedule = source('JobScheduleFields.tsx');
+  assert.match(schedule, /if \(result\) change\(result\.schedule\)/);
+  assert.doesNotMatch(schedule, /Use this schedule/);
+  assert.match(schedule, /pending\(unread\)/);
+  const editor = source('JobEditor.tsx');
+  assert.match(editor, /added === null && \(unread !== null \|\|/);
+  // Changing mode keeps the typed description and zone, and a times-of-day error counts only while its field shows.
+  assert.doesNotMatch(schedule, /setText\(value\.said \?\? ''\);\s*setZone\(value\.zone\);\s*localStorage/);
+  assert.match(schedule, /mode === 'Set by hand' && !subdaily && \(editingTimes \|\| Boolean\(timeProblem\)\)/);
+  // A pending description can be discarded by itself, and the times field is drawn afresh when the unit changes.
+  assert.match(schedule, /Discard description changes/);
+  assert.match(schedule, /setTimesDrawn\(count => count \+ 1\)/);
+  assert.match(schedule, /key=\{`\$\{timesDrawn\}\|\$\{times\}`\}/);
+  // Ticking a computer never moves its row: the order is kept apart from which are ticked.
+  assert.match(editor, /setPlaced\(order\)/);
+});
+
+test('a job is disabled and enabled in the words the user reads', () => {
+  const source = (file: string) => readFileSync(new URL(`../src/pages/${file}`, import.meta.url), 'utf8');
+  assert.doesNotMatch(source('JobsPage.tsx') + source('jobActions.ts'), /'Pause'|'Resume'|'Paused'|'Resumed'|Pause selected|Resume selected/);
+});
+

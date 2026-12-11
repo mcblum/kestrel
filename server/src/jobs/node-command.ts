@@ -7,7 +7,7 @@ export async function nodeJobs(service: JobsService | undefined, args: NodeJobsA
   const jobs = await service.view();
   if (args.action === 'list') {
     return jobs.map((job) => {
-      const next = job.nextRun ? new Date(job.nextRun.at).toISOString() : 'Paused';
+      const next = job.nextRun ? new Date(job.nextRun.at).toISOString() : 'Disabled';
       const latest = service.describe(job).lastRun?.outcome ?? 'No completed runs';
       return `${job.def.name} · ${job.scheduleText} · ${next} · ${job.on.map((id) => service.nameOf(id)).join(', ')} · ${latest}`;
     }).join('\n') || 'No scheduled jobs.';
@@ -21,5 +21,5 @@ export async function nodeJobs(service: JobsService | undefined, args: NodeJobsA
     return lines.map(({ check, ok, detail }) => `${ok ? 'Pass' : 'Fail'} · ${check} · ${detail}`).join('\n');
   }
   await service.edit(job.id, { paused: args.action === 'pause' });
-  return `${args.action === 'pause' ? 'Paused' : 'Resumed'} “${job.def.name}”.`;
+  return `${args.action === 'pause' ? 'Disabled' : 'Enabled'} “${job.def.name}”.`;
 }

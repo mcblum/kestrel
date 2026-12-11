@@ -1,5 +1,5 @@
 import { CalendarDays } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { localMinute, scheduleProblem, scheduleWords, upcoming, type JobOccurrence, type JobSchedule } from '@kestrel/server/job-schedule';
 import { useMinuteNow } from '../useNow.ts';
 import { act, call } from '../store.ts';
@@ -24,17 +24,31 @@ export function initialJobSchedule(): JobSchedule {
 const units = { MINUTELY: 'Minutes', HOURLY: 'Hours', DAILY: 'Days', WEEKLY: 'Weeks' };
 const weekdays = { MO: 'Mon', TU: 'Tue', WE: 'Wed', TH: 'Thu', FR: 'Fri', SA: 'Sat', SU: 'Sun' };
 const pad = (value: string) => value.padStart(2, '0');
-type Preview = { schedule: JobSchedule; words: string; upcoming: JobOccurrence[] };
 
-export function JobScheduleFields({ value, change, modeKey }: { value: JobSchedule; change: (schedule: JobSchedule) => void; modeKey: string }) {
+interface JobScheduleFieldsProps {
+  value: JobSchedule;
+  change: (schedule: JobSchedule) => void;
+  /** What typed here is not in `value` yet, as the Save bar says it: a description not read, or times of day not taken. Null when nothing. */
+  pending: (unread: string | null) => void;
+  modeKey: string;
+}
+
+export function JobScheduleFields({ value, change, pending, modeKey }: JobScheduleFieldsProps) {
   const now = useMinuteNow();
   const [text, setText] = useState(value.said ?? '');
   const [zone, setZone] = useState(value.zone);
   const [busy, setBusy] = useState(false);
-  const [preview, setPreview] = useState<Preview>();
   const [mode, setMode] = useState(() => localStorage.getItem(modeKey) === 'Set by hand' ? 'Set by hand' : 'Describe it');
-  useEffect(() => { setText(value.said ?? ''); }, [value.said]);
-  useEffect(() => { setZone(value.zone); }, [value.zone]);
+  // The inputs follow the draft only while they agree with it: something typed and not read yet is kept when a field
+  // set by hand changes the draft under it.
+  const drawn = useRef({ said: value.said ?? '', zone: value.zone });
+  useEffect(() => {
+    const before = drawn.current;
+    drawn.current = { said: value.said ?? '', zone: value.zone };
+    if (value.said !== undefined) setText(value.said);
+    else setText(current => current === before.said ? '' : current);
+    setZone(current => value.said !== undefined || current === before.zone ? value.zone : current);
+  }, [value.said, value.zone]);
   const problem = scheduleProblem(value);
   const parts = Object.fromEntries(value.rule.split(';').map(part => part.split('='))) as Record<string, string>;
   const subdaily = parts.FREQ === 'MINUTELY' || parts.FREQ === 'HOURLY';
@@ -48,21 +62,34 @@ export function JobScheduleFields({ value, change, modeKey }: { value: JobSchedu
   const times = hours.flatMap(h => minutes.map(m => `${pad(h)}:${pad(m)}`)).join(', ');
   const [timeProblem, setTimeProblem] = useState('');
   const [editingTimes, setEditingTimes] = useState(false);
+  /** Raised to draw the times-of-day field afresh, with the draft's times in it. */
+  const [timesDrawn, setTimesDrawn] = useState(0);
   const showCurrent = !problem && (mode === 'Describe it'
     ? Boolean(text.trim()) && text === value.said && zone === value.zone
     : subdaily || (!editingTimes && !timeProblem));
+  // The description and its zone are kept under either mode, so they stay pending until read or discarded.
+  const undescribed = busy || text !== (value.said ?? '') || zone !== value.zone;
+  // The times-of-day field counts only while it is on the page.
+  const timesOpen = mode === 'Set by hand' && !subdaily && (editingTimes || Boolean(timeProblem));
+  const unread = timesOpen ? timeProblem || 'Finish the times of day on the Schedule tab before saving.'
+    : undescribed ? 'Set the schedule from what you typed under Describe it on the Schedule tab before saving.' : null;
+  useEffect(() => { pending(unread); }, [unread]);
+  /** Takes back a description and zone typed and not set, and keeps the rest of the draft. */
+  const revert = <button type="button" className="secondary-button" disabled={busy} onClick={() => {
+    setText(value.said ?? '');
+    setZone(value.zone);
+  }}>Discard description changes</button>;
   const manual = (patch: Partial<JobSchedule> = {}, updates: Record<string, string> = {}) => {
-    setPreview(undefined);
     const { said: _said, ...base } = value;
     const rule = Object.entries({ ...parts, ...updates }).filter(([, field]) => field).map(([key, field]) => `${key}=${field}`).join(';');
     change({ ...base, ...patch, rule });
   };
   const convert = async () => {
     setBusy(true);
-    setPreview(undefined);
     try {
-      const result = await act(() => call<Preview>('/api/jobs/schedule-from-words', jsonBody('POST', { text, zone })));
-      if (result) setPreview(result);
+      // What was read is the job's schedule from here on: the Save bar saves it, and leaving asks first.
+      const result = await act(() => call<{ schedule: JobSchedule }>('/api/jobs/schedule-from-words', jsonBody('POST', { text, zone })));
+      if (result) change(result.schedule);
     } finally {
       setBusy(false);
     }
@@ -88,7 +115,6 @@ export function JobScheduleFields({ value, change, modeKey }: { value: JobSchedu
             setMode(choice);
             setEditingTimes(false);
             setTimeProblem('');
-            setPreview(undefined);
             localStorage.setItem(modeKey, choice);
           }} />
           {choice}
@@ -97,21 +123,30 @@ export function JobScheduleFields({ value, change, modeKey }: { value: JobSchedu
       {mode === 'Describe it' ? <>
         <div className="schedule-description">
           <label>When should it run?<textarea className="form-control" rows={3} maxLength={1000} value={text} placeholder="Every other Tuesday at 2am"
-            disabled={busy} onChange={e => { setText(e.target.value); setPreview(undefined); }} /></label>
+            disabled={busy} onChange={e => setText(e.target.value)} /></label>
           <button type="button" className="secondary-button" disabled={busy || !text.trim()} onClick={() => void convert()}>
-            {busy ? 'Reading description…' : 'Preview schedule from text'}
+            {busy ? 'Reading description…' : 'Set schedule from text'}
           </button>
+          {undescribed && !busy && revert}
         </div>
-        <ZonePicker label="Time zone" value={zone} change={next => { if (!busy) { setZone(next); setPreview(undefined); } }} />
+        <ZonePicker label="Time zone" value={zone} change={next => { if (!busy) setZone(next); }} />
       </> : <>
+        {undescribed && !busy && <div className="schedule-description" role="status">
+          <p className="settings-help">A description or time zone changed under Describe it has not been set, so the job cannot be saved yet. Set it there, or discard it to keep the schedule below.</p>
+          {revert}
+        </div>}
         {!hand && <p className="settings-help">This rule needs schedule fields that are unavailable in Set by hand.</p>}
         <fieldset className="job-schedule-manual" disabled={!hand || busy}>
           <div className="pairs">
             <label>Repeat every<input className="form-control" type="number" min="1" max="1000" value={parts.INTERVAL ?? 1}
               onChange={e => manual({}, { INTERVAL: e.target.value || '0' })} /></label>
-            <label>Interval unit<select className="form-control" aria-label="Interval unit" value={parts.FREQ} onChange={e => manual({}, {
-              FREQ: e.target.value, BYHOUR: '', BYMINUTE: '',
-            })}>
+            <label>Interval unit<select className="form-control" aria-label="Interval unit" value={parts.FREQ} onChange={e => {
+              // The times-of-day field is drawn afresh for the new unit, so what was wrong with the old entry goes with it.
+              setEditingTimes(false);
+              setTimeProblem('');
+              setTimesDrawn(count => count + 1);
+              manual({}, { FREQ: e.target.value, BYHOUR: '', BYMINUTE: '' });
+            }}>
               {!hand && <option value={parts.FREQ}>Custom rule</option>}
               {Object.entries(units).map(([key, title]) => <option value={key} key={key}>{title}</option>)}
             </select></label>
@@ -124,7 +159,7 @@ export function JobScheduleFields({ value, change, modeKey }: { value: JobSchedu
               })} />{title}
             </label>)}
           </fieldset>
-          {!subdaily && <label>Times of day<input className="form-control" key={times} defaultValue={times} placeholder="06:00, 18:00" onChange={() => setEditingTimes(true)} onBlur={e => {
+          {!subdaily && <label>Times of day<input className="form-control" key={`${timesDrawn}|${times}`} defaultValue={times} placeholder="06:00, 18:00" onChange={() => setEditingTimes(true)} onBlur={e => {
             setEditingTimes(false);
             const entries = [...new Set(e.target.value.trim().split(/\s*,\s*/))];
             if (entries.some(entry => !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(entry))) {
@@ -151,15 +186,12 @@ export function JobScheduleFields({ value, change, modeKey }: { value: JobSchedu
         {problem && <p role="status">{problem}</p>}
       </>}
     </div>
-    {(preview || showCurrent) && <aside className="job-schedule-summary" aria-label="Schedule preview">
-      {preview ? <>
-        {readBack(preview.words, preview.upcoming, preview.schedule.zone)}
-        <div><button type="button" className="secondary-button" onClick={() => {
-          change(preview.schedule);
-          setPreview(undefined);
-        }}>Use this schedule</button></div>
-      </> : readBack(scheduleWords(value), upcoming(value, now, 3), value.zone)}
-    </aside>}
+    <aside className="job-schedule-summary" aria-label="Schedule" aria-live="polite">
+      {showCurrent ? readBack(scheduleWords(value), upcoming(value, now, 3), value.zone)
+        : <p className="settings-help">{busy ? 'Reading the description…'
+          : mode === 'Describe it' ? (text.trim() ? 'Choose Set schedule from text to see the next runs. The schedule is not changed until then.' : 'Describe when the job should run.')
+          : 'Finish the fields to see the next runs.'}</p>}
+    </aside>
   </div>;
 }
 
