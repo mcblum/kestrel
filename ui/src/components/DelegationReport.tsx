@@ -38,7 +38,7 @@ export function DelegationReportCard({ report, metadata }: ReportCard) {
   const show = useContext(ReportContext);
   const preview = report.markdown.split(/\r\n|\n|\r/, PREVIEW_LINES).join('\n');
   return (
-    <InteractionCard title={report.title} foldKey="report" label={<span className="interaction-card-label-icon"><FileText aria-hidden /> Delegation report</span>} acknowledge={!show && !metadata && !report.truncated}><article className="chat-message delegation-report">
+    <InteractionCard title={report.title} icon={<FileText />} foldKey="report" label={<span className="interaction-card-label-icon"><FileText aria-hidden /> Delegation report</span>} acknowledge={!show && !metadata && !report.truncated}><article className="chat-message delegation-report">
       <ReportMarkdown text={show ? preview : report.markdown} sessionId={report.sessionId} />
       {metadata && <details className="report-details"><summary>Report details</summary><p>{metadata}</p></details>}
       {show && <button type="button" className="link-button" onClick={(event) => show({ report, metadata }, event.currentTarget)}>Open full report</button>}

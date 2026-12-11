@@ -1,5 +1,5 @@
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode, type Ref } from 'react';
-import { ArrowUpRight, ChevronUp } from 'lucide-react';
+import { ArrowUpRight, ChevronUp, PanelTop } from 'lucide-react';
 import { CardStoplights } from './CardStoplights.tsx';
 import { CardHost, InlineInteractionCard } from './InlineCard.tsx';
 import '../styles/dock-row.css';
@@ -7,7 +7,7 @@ import '../styles/interaction-cards.css';
 import '../styles/working-trace.css';
 
 export interface MinimizedStatus {
-  /** Left out, its column stays empty so the title lines up with the rows beside it. */
+  /** Left out, the card's status dot or icon stands there (`minimizedMarker`), so a minimized row never starts bare. */
   marker?: ReactNode;
   title: ReactNode;
   preview?: ReactNode;
@@ -26,6 +26,16 @@ export function MinimizedStatusRow({ marker, title, preview, end }: MinimizedSta
     </span>
     {end != null && end !== false && <span className="dock-row-end">{end}</span>}
   </>;
+}
+
+/**
+ * What stands before a minimized card's title (Matt, 2026-12-11: "it should always have something before the text"):
+ * the card's own marker, else its status dot when it waits on the user, else its icon, else the window icon.
+ */
+export function minimizedMarker(status: MinimizedStatus | undefined, attention: boolean | undefined, icon: ReactNode): ReactNode {
+  if (status?.marker != null && status.marker !== false) return status.marker;
+  if (attention) return <span className="account-attention-dot" />;
+  return icon ?? <PanelTop />;
 }
 
 /** Where a card stands, shown beside its type in the transcript's inline shell: `waiting` adds the amber dot. */
@@ -71,6 +81,11 @@ export interface InteractionCardProps {
   cardRef?: Ref<HTMLDivElement>;
   exitLabel?: string;
   onExit?: (() => void) | null;
+  /**
+   * Inline: whether the owner's cancel is also drawn as a labelled footer command (the default). False when one of the
+   * card's own options already says the same (a start_review card's Decline), so the footer does not offer it twice.
+   */
+  exitButton?: boolean;
   busy?: boolean;
   minimized?: boolean;
   onMinimize?: (minimized: boolean) => void;
@@ -79,6 +94,8 @@ export interface InteractionCardProps {
   restoreLabel?: string;
   minimizedContent?: ReactNode;
   minimizedStatus?: MinimizedStatus;
+  /** The card's kind as an icon: before its title when it is minimized and has no status dot. */
+  icon?: ReactNode;
   resize?: { label: string; onClick: () => void; icon?: import('lucide-react').LucideIcon };
   expanded?: boolean;
   attention?: boolean;
@@ -124,7 +141,7 @@ export function InteractionCard(props: InteractionCardProps) {
 function WindowCard({
   title, heading = title, headingId, label, headerAction, source: from, context, className, cardRef, cardId, onClick, exitLabel = 'Dismiss',
   onExit, busy, minimized: held, onMinimize, minimizeLabel = `Minimize ${title}`, minimizable = true,
-  restoreLabel = `Restore ${title}`, minimizedContent = title, minimizedStatus, resize, expanded, attention, compact, band: asked, footerLead, footer, acknowledge, children,
+  restoreLabel = `Restore ${title}`, minimizedContent = title, minimizedStatus, icon, resize, expanded, attention, compact, band: asked, footerLead, footer, acknowledge, children,
 }: InteractionCardProps) {
   const [local, setLocal] = useState(false);
   const minimized = held ?? local;
@@ -150,7 +167,7 @@ function WindowCard({
     {minimized && <div className="minimized-card-controls dock-surface" ref={node => { controls.current = node; }}>
       <button type="button" className="review-minimized dock-row" aria-expanded={false} aria-controls={content}
         aria-label={restoreLabel} onClick={() => toggle(false)}>
-        <MinimizedStatusRow {...(minimizedStatus ?? { title: minimizedContent })} end={<ChevronUp aria-hidden />} />
+        <MinimizedStatusRow {...(minimizedStatus ?? { title: minimizedContent })} marker={minimizedMarker(minimizedStatus, attention, icon)} end={<ChevronUp aria-hidden />} />
       </button>
       {from && <CardSourceLink source={from} />}
     </div>}

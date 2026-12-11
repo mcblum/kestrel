@@ -47,6 +47,12 @@ test('a card in the transcript draws the inline shell: caption, subject, cancel 
   assert.match(html, /aria-label="Fold Run a command"/);
 });
 
+test('a card whose own options already decline it draws no second cancel in its footer', async () => {
+  const html = await render(true, { ...pending, exitButton: false });
+  assert.doesNotMatch(html, /Cancel request/);
+  assert.match(html, /<footer class="interaction-card-footer">ALLOW<\/footer>/);
+});
+
 test('the same card outside the transcript keeps its window controls and no inline status', async () => {
   const html = await render(false, pending);
   assert.match(html, /card-stoplights/);

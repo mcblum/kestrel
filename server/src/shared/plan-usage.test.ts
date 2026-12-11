@@ -21,6 +21,19 @@ describe('merging reports', () => {
     expect(merged.windows[0]).toMatchObject({ usedPercent: 42, reached: true, resetsAt: NOW + 60 * 60_000 });
   });
 
+  it('drops "used up" when a later report with a figure leaves it out, as after the week resets', () => {
+    const usedUp = report([win('seven_day', 100, 60, { reached: true })]);
+    const merged = mergePlanUsage(usedUp, report([win('seven_day', 15, 10_080)], NOW + 1000));
+    expect(merged.windows[0]!.reached).toBeUndefined();
+    expect(merged.windows[0]!.usedPercent).toBe(15);
+    expect(levelOf(tightestWindow(merged, NOW + 1000))).toBe('ok');
+  });
+
+  it('keeps "used up" when a later report names the window without a figure', () => {
+    const merged = mergePlanUsage(report([win('seven_day', 100, 60, { reached: true })]), report([win('seven_day', null, null)]));
+    expect(merged.windows[0]!.reached).toBe(true);
+  });
+
   it('takes "no limits apply" whole', () => {
     expect(mergePlanUsage(report([win('five_hour', 42, 60)]), { windows: [], at: NOW, noLimits: true })).toEqual({ windows: [], at: NOW, noLimits: true });
   });

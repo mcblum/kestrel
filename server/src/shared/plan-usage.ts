@@ -67,9 +67,21 @@ const within = (n: number) => Math.min(100, Math.max(0, n));
 export function mergePlanUsage(before: PlanUsage | null, update: PlanUsage): PlanUsage {
   if (!before || update.noLimits) return { ...update, windows: sortWindows(update.windows) };
   const byId = new Map(before.windows.map((w) => [w.id, w]));
-  for (const w of update.windows) byId.set(w.id, { ...byId.get(w.id), ...w, usedPercent: w.usedPercent ?? byId.get(w.id)?.usedPercent ?? null, resetsAt: w.resetsAt ?? byId.get(w.id)?.resetsAt ?? null });
+  for (const w of update.windows) byId.set(w.id, mergedWindow(byId.get(w.id), w));
   const plan = update.plan ?? before.plan;
   return { windows: sortWindows([...byId.values()]), at: Math.max(before.at, update.at), ...(plan ? { plan } : {}) };
+}
+
+/**
+ * A window reported again, laid over the one kept. "Used up" is the newest report's to say whenever it has a figure:
+ * agents leave the mark out rather than saying false, so keeping the old mark made a window that had reset (15% of
+ * a new week) stay used up and red. Only a report with no figure leaves the old mark standing.
+ */
+function mergedWindow(before: LimitWindow | undefined, w: LimitWindow): LimitWindow {
+  const { reached: oldReached, ...kept } = before ?? ({} as Partial<LimitWindow>);
+  const usedPercent = w.usedPercent ?? before?.usedPercent ?? null;
+  const reached = w.reached === true || (w.usedPercent === null && oldReached === true);
+  return { ...kept, ...w, usedPercent, resetsAt: w.resetsAt ?? before?.resetsAt ?? null, ...(reached ? { reached: true } : {}) };
 }
 
 const sortWindows = (windows: LimitWindow[]) => [...windows].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));

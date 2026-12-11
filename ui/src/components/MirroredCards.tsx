@@ -5,6 +5,7 @@
 // turns between them when there are several, and the choice is kept per session. Only the chosen card's conversation
 // is read. Which cards there are comes from each session's row (shared/open-cards.ts).
 import { memo, useEffect, useMemo, useSyncExternalStore, type MouseEvent } from 'react';
+import { ListChecks } from 'lucide-react';
 import type { ChatMessage, SessionView } from '@kestrel/server/model';
 import { mergeMessages } from '@kestrel/server/merge-messages';
 import { mirroredCards, mirroredCardKey, shownMirroredCards, type MirroredCard } from '@kestrel/server/open-cards';
@@ -92,7 +93,7 @@ function MirroredCardView({ card, viewing, ownerTitle }: { card: MirroredCard; v
     }
     // A reply picked here is the owner's next message, as it would be in the owner's own conversation.
     if (card.kind === 'next' && message.next) return <NextStepBox next={message.next} sessionId={card.holder} onReply={(text) => void actions.reply(card.holder, text)} />;
-    if (card.kind === 'todos' && message.todos?.length) return <InteractionCard compact title="Task list" acknowledge><TodoCard todos={message.todos} /></InteractionCard>;
+    if (card.kind === 'todos' && message.todos?.length) return <InteractionCard compact title="Task list" icon={<ListChecks />} acknowledge><TodoCard todos={message.todos} /></InteractionCard>;
     return null;
   })();
   // A next step or a design sign-off is what its owner waits on; a suggestion or a task list never holds a session.

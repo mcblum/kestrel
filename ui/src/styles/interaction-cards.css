@@ -165,5 +165,5 @@
 .kestrel .interaction-card-banded .interaction-card-controls > .interaction-card-source b { color: inherit; font-weight: inherit; }
 .kestrel .interaction-card-banded .interaction-card-controls > .interaction-card-source:is(:hover, :focus-visible) { color: var(--s-ink); }
 .kestrel .interaction-card-source:is(:hover, :focus-visible) b { text-decoration: underline; text-underline-offset: 3px; }
-.kestrel .minimized-card-controls > .interaction-card-source { flex: 0 1 auto; padding-inline-end: 4px; }
-.kestrel .minimized-card-controls > .review-minimized:has(+ .interaction-card-source) svg:last-child { margin-inline-start: 4px; }
+/* "From <session> ↗" after the row ends as far from the right edge as the row's marker starts from the left (12px). */
+.kestrel .minimized-card-controls > .interaction-card-source { flex: 0 1 auto; padding-inline-end: 12px; }

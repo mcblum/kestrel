@@ -883,7 +883,8 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         const body = await readJson(req);
         const subject = checkSubject(body.subject);
         if ('problem' in subject) throw new BadRequest(subject.problem);
-        return send(req, res, 200, { session: await runtime.asides.open(parts[2]!, { at: str(body.at, 'at', 200), ...(body.key !== undefined ? { key: str(body.key, 'key', ASIDE_KEY_MAX) } : {}), subject: subject.subject }) });
+        if (body.agent !== undefined && !isSelectableAgent(body.agent)) throw new BadRequest(`agent must be ${SELECTABLE_AGENTS.join(', ')}`);
+        return send(req, res, 200, { session: await runtime.asides.open(parts[2]!, { at: str(body.at, 'at', 200), ...(body.key !== undefined ? { key: str(body.key, 'key', ASIDE_KEY_MAX) } : {}), subject: subject.subject, ...(body.agent !== undefined ? { agent: body.agent as Agent } : {}) }) });
       }
       // Compact the conversation (the context popup's button; a phone's `session.compact` calls the same).
       if (runtime && method === 'POST' && parts.length === 4 && parts[3] === 'compact') {

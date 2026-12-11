@@ -34,9 +34,7 @@ import { serveChangesFocus } from '../changesFocus.ts';
 import { CameFrom, Lineage } from './Lineage.tsx';
 import { queuedChanges, type Agent, type SessionQueue, type SessionSettings } from '@kestrel/server/model';
 import { awaitsContinuing, CHAT_CARRY_PLACEHOLDER, isClaudeChat } from '@kestrel/server/imported-sessions';
-import { switchAgent } from '@kestrel/server/model-picker';
 import { openSession, opener } from '../route.ts';
-import { tabsView } from '../tabsStore.ts';
 import type { Controls } from '@kestrel/server/tabs';
 import { ComposerControls } from './ComposerControls.tsx';
 import { Composer, waitsOnCard, type Inject } from './Conversation.tsx';
@@ -406,8 +404,8 @@ export function SessionWorkspace({ id }: { id: string }) {
                   <span className="ctl-note">{unreached ?? `${machine} has not said this session’s model and mode yet`}</span>
                 ) : (
                   <ComposerControls value={current} mode="running" sessionId={id} {...(choosesAgent ? { choosesAgent: true } : {})} {...(session.runsOn ? { runsOn: session.runsOn } : {})} onChange={(c) => setPending(c.agent !== current.agent
-                    // Another agent: its own remembered model and mode, as a new session's box would.
-                    ? (({ agent, model, effort, fast, permission }) => ({ agent, model, effort: effort ?? '', fast: fast ?? false, permission }))(switchAgent(current, c.agent, tabsView().remembered))
+                    // Another agent: what the controls chose with it (its remembered model, or a preset's), taken whole.
+                    ? { agent: c.agent, model: c.model, effort: c.effort ?? '', fast: c.fast ?? false, permission: c.permission }
                     : { ...changedSettings({ model: c.model, effort: c.effort ?? '', fast: c.fast ?? false, permission: c.permission }, nextSettings), ...(choosesAgent ? { agent: c.agent } : {}) })} />
                 )}
                 {machine && settings && unreached ? <span className="ctl-note">{unreached}</span> : !choosesAgent && (changed || queuedSettings) && <span className="ctl-note">{changed ? 'Applies from your next message here' : 'Applies when queued messages are sent'}</span>}

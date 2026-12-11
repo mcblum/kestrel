@@ -1,19 +1,26 @@
 // A sidebar, in the tools column beside the conversation it started from (server: shared/asides.ts).
 // That conversation stays in sight and carries on unchanged: nothing here answers or changes it.
 // Until something is asked, the pane says what to ask, in Matt's words, with what it is about in a
-// line. When the session has more than one sidebar, the head lists them to switch between. "Use in the conversation" puts the sidebar's last answer into the main message
+// line. Until then its box offers what a New session box does (provider, preset, model): another provider makes the
+// sidebar again with that agent when the first message goes (server: asides.ts). When the session has more than one sidebar, the head lists them to switch between. "Use in the conversation" puts the sidebar's last answer into the main message
 // box, after what is there, and never sends it. Closing the pane keeps the sidebar: the finding's
 // control opens it again.
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CornerDownLeft, MessagesSquare, X } from 'lucide-react';
 import { ASIDE_NAME, ASIDE_WORD, asideConclusion, asidePlaceholder, asideTitle } from '@kestrel/server/asides';
-import type { Session } from '@kestrel/server/model';
-import type { ChatMessage } from '@kestrel/server/model';
-import { actions, useApp, type AttachmentRefs } from '../store.ts';
+import type { Agent, ChatMessage, Session, SessionSettings } from '@kestrel/server/model';
+import type { Controls } from '@kestrel/server/tabs';
+import { openAside } from '../asides.ts';
+import { asideSlot, draftKeys, switchRefusal } from '../aside-draft.ts';
+import { toasts } from '../toasts.ts';
+import { draftFiles } from './attachments/draftStore.ts';
+import { actions, drafts, useApp, type AttachmentRefs } from '../store.ts';
+import { ComposerControls } from './ComposerControls.tsx';
 import { Composer, Message } from './Conversation.tsx';
 import { ThinkingMark } from './ThinkingMark.tsx';
 
 const NO_MESSAGES: readonly ChatMessage[] = [];
+const draftKeyOf = draftKeys(drafts);
 const ignore = () => {};
 
 /** What the agent said last, when it is done saying it: what can go back to the conversation. */
@@ -23,6 +30,9 @@ function lastAnswer(messages: readonly ChatMessage[]): string {
 }
 
 const NO_SESSIONS: readonly Session[] = [];
+
+/** What the box has picked and not sent yet: another agent (only before anything is asked), a model, effort or fast mode. */
+type Picked = Partial<Pick<SessionSettings, 'model' | 'effort' | 'fast'>> & { agent?: Agent };
 
 export function AsidePane({ asideId, onUse, onShow, onClose }: { asideId: string | null; onUse: (text: string) => void; /** Shows another sidebar of the same session. */ onShow: (id: string) => void; /** Closes the pane; the sidebar is kept. */ onClose: () => void }) {
   const aside = useApp((s) => (asideId ? s.sessionsById.get(asideId) : undefined));
@@ -44,7 +54,52 @@ export function AsidePane({ asideId, onUse, onShow, onClose }: { asideId: string
   const of = aside?.aside;
   const running = aside?.state === 'running';
   const answer = useMemo(() => lastAnswer(messages), [messages]);
-  const send = (text: string, files: AttachmentRefs | null) => (asideId ? actions.reply(asideId, text, {}, files) : Promise.resolve(false));
+  // Which sidebar this is, by its parent and key: the same when it is made again with another agent, so the box's
+  // draft, attachments and picks stay put if the first message then does not go.
+  const slot = of ? asideSlot(of) : asideId ?? '';
+  // Before the box reads it: a draft kept under the session id by an earlier Kestrel moves to the slot (or, when
+  // storage cannot take the copy, the box keeps reading it where it is).
+  const draftKey = useMemo(() => (asideId ? draftKeyOf.keyOf(slot, asideId) : slot), [slot, asideId]);
+  const [picked, setPicked] = useState<Picked>({});
+  useEffect(() => setPicked({}), [slot]);
+  // Nothing asked yet: the agent can still be chosen, as in a New session box.
+  const fresh = messages.length === 0 && !running;
+  const settings = live?.settings ?? stored?.settings;
+  const controls: Controls | null = aside ? {
+    agent: (fresh ? picked.agent : undefined) ?? aside.agent,
+    model: picked.model ?? settings?.model ?? '', effort: picked.effort ?? settings?.effort ?? '', fast: picked.fast ?? settings?.fast ?? false,
+    permission: 'readonly', projectId: aside.startedIn, groupId: null,
+  } : null;
+  // Another agent comes with what the controls chose for it (its remembered model, or a preset's), taken whole.
+  const pick = (c: Controls) => setPicked(controls && c.agent !== controls.agent
+    ? { agent: c.agent, model: c.model, effort: c.effort ?? '', fast: c.fast ?? false }
+    // A model picked once the sidebar was asked is for its own agent: an agent picked before then is let go.
+    : { ...(fresh ? picked : {}), model: c.model, effort: c.effort ?? '', fast: c.fast ?? false });
+  const send = async (text: string, files: AttachmentRefs | null) => {
+    if (!asideId || !of) return false;
+    const { agent, ...change } = picked;
+    // Another agent: the sidebar is made again with it (the same point and subject), and the message goes there.
+    const switching = agent && aside && agent !== aside.agent ? agent : null;
+    // Only an untouched sidebar can be made again with another agent; one asked meanwhile keeps its own.
+    const made = switching && fresh ? await openAside(of.sessionId, { at: of.at, key: of.key, agent: switching }) : null;
+    if (switching && fresh && !made) return false;
+    // Still with its own agent (a message reached it first): the picks were for another, so nothing goes.
+    const refused = switching && aside ? switchRefusal(made?.agent ?? aside.agent, switching) : null;
+    if (refused) {
+      toasts.show(refused);
+      setPicked({});
+      return false;
+    }
+    const target = made?.id ?? asideId;
+    // A draft held under the old sidebar's id (storage full) moves to the new one's, files and all, so a message that
+    // does not go comes back where the box and a reload read it.
+    const moved = target !== asideId ? draftKeyOf.follow(slot, asideId, target) : null;
+    if (moved && moved !== asideId) draftFiles.rekey(asideId, moved);
+    if (target !== asideId) onShow(target);
+    const sent = await actions.reply(target, text, change, files);
+    if (sent) setPicked({});
+    return sent;
+  };
 
   return (
     <div className="aside-pane">
@@ -99,15 +154,15 @@ export function AsidePane({ asideId, onUse, onShow, onClose }: { asideId: string
           )}
           <div className="aside-pane-composer">
             <Composer
-              key={asideId}
-              draftKey={`${asideId}`}
+              key={slot}
+              draftKey={draftKey}
               running={running}
               waiting={false}
               interrupted={aside.state === 'interrupted'}
               idlePlaceholder={asidePlaceholder(of)}
               onStop={() => void actions.stop(asideId!)}
               onSend={send}
-              controls={<span className="ctl-note">Read only · a copy of the conversation at that point</span>}
+              controls={controls && <ComposerControls value={controls} mode="running" readOnly computers={false} {...(fresh ? { choosesAgent: true } : { sessionId: asideId! })} onChange={pick} />}
             />
           </div>
         </>

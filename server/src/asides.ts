@@ -13,7 +13,7 @@ import { AGENT_LABEL, type Agent, type ChatMessage, type Session } from './model
 import type { StoredDetail } from './persistence/types.ts';
 import { ASIDE_KEY_MAX, ASIDE_NAME, ASIDE_WORD, asideBrief, asideRefusal, asideTitle, pointSummary, sameAside, type AsideOf, type AsideSubject } from './shared/asides.ts';
 import { forkPointOf, startersOf, turnSpans, turnUnderWay } from './shared/turns.ts';
-import { Refused, type Workspace } from './workspace.ts';
+import { Refused, type NewSession, type Workspace } from './workspace.ts';
 
 /** What a caller asks for: the point, which sidebar it is, and what it is about. */
 export interface AsideRequest {
@@ -22,6 +22,12 @@ export interface AsideRequest {
   /** Which sidebar: the same key opens the same one. Default: one per point. */
   key?: string;
   subject?: AsideSubject | null;
+  /**
+   * The agent to ask, chosen in the sidebar's box before anything was asked. Default: the session's own. Another agent
+   * cannot take a copy of this agent's conversation, so it gets the conversation through the point as text. An
+   * untouched sidebar with another agent is made again with this one; one already asked keeps its agent.
+   */
+  agent?: Agent;
 }
 
 export interface AsideDeps {
@@ -29,6 +35,18 @@ export interface AsideDeps {
   adapterFor(agent: Agent): AgentAdapter | undefined;
   /** The session's conversation as it stands: the live one when it is loaded, else what is stored. */
   conversation(sessionId: string): Promise<StoredDetail | null>;
+  /** Delete a sidebar nothing was asked in, once the one made again with another agent is stored. */
+  remove(sessionId: string): Promise<void>;
+}
+
+/** A sidebar nothing was asked in yet: idle, with no conversation of its own. */
+export const untouchedAside = (session: Session, detail: StoredDetail | null): boolean =>
+  session.state !== 'running' && session.state !== 'attention' && (detail?.messages.length ?? 0) === 0;
+
+/** The conversation through the point, as text: what a sidebar gets when it cannot take a copy of the agent's own. */
+function excerptThrough(messages: readonly ChatMessage[], point: ChatMessage): string {
+  return messages.slice(0, messages.indexOf(point) + 1)
+    .filter((m) => m.text.trim()).map((m) => `${m.author === 'you' ? 'User' : 'Assistant'}: ${m.text}`).join('\n\n').slice(-32_000);
 }
 
 /**
@@ -48,9 +66,19 @@ export function asideCut(messages: readonly ChatMessage[], pointId: string): { a
   return latest ? {} : { whole: true };
 }
 
+/** A sidebar ready to be stored: everything checked and copied, nothing written yet. */
+interface Prepared {
+  session: NewSession & { aside: AsideOf };
+  detail: StoredDetail;
+}
+
 export class Asides {
   /** Sidebars being made now, by finding, so a second click waits for the first instead of forking twice. */
   private readonly making = new Map<string, Promise<Session>>();
+  /** Messages on their way into a session now, by session: a sidebar being asked is never swapped for another agent's. */
+  private readonly replying = new Map<string, number>();
+  /** Sidebars being swapped for another agent's now: a message to one waits for nothing and is refused. */
+  private readonly swapping = new Set<string>();
 
   constructor(private readonly deps: AsideDeps) {}
 
@@ -66,6 +94,22 @@ export class Asides {
     return made;
   }
 
+  /**
+   * A message the user sends into a session, admitted against a swap (Runtime.reply): refused while that sidebar is
+   * being made again with another agent, and while it is on its way no swap of it starts.
+   */
+  async admit<T>(sessionId: string, send: () => Promise<T>): Promise<T> {
+    if (this.swapping.has(sessionId)) throw new Refused(`This ${ASIDE_WORD} is being started with another agent. Send it again in a moment.`);
+    this.replying.set(sessionId, (this.replying.get(sessionId) ?? 0) + 1);
+    try {
+      return await send();
+    } finally {
+      const left = (this.replying.get(sessionId) ?? 1) - 1;
+      if (left > 0) this.replying.set(sessionId, left);
+      else this.replying.delete(sessionId);
+    }
+  }
+
   /** The sidebar a session is, or null. */
   async asideOf(sessionId: string): Promise<AsideOf | null> {
     return (await this.deps.workspace.state()).sessions.find((s) => s.id === sessionId)?.aside ?? null;
@@ -76,12 +120,53 @@ export class Asides {
     const main = state.sessions.find((s) => s.id === sessionId);
     if (!main) throw new Refused('No such session.');
     if (main.aside) throw new Refused(`A ${ASIDE_WORD} has no ${ASIDE_WORD}s of its own: ask about it here.`);
+    const agent = request.agent ?? main.agent;
     const existing = state.sessions.find((s) => s.aside && sameAside(s.aside, { sessionId, key: request.key }));
-    if (existing) return existing;
-    const refusal = asideRefusal(main.agent);
+    if (!existing) {
+      const made = await this.prepare(main, { ...request, agent });
+      return this.deps.workspace.addAside(sessionId, made.session, made.detail);
+    }
+    if (!request.agent || existing.agent === agent || !(await this.untouched(existing.id))) return existing;
+    // Made again from the same point, about the same thing: what it was told then (its first news) is kept. The new
+    // one is checked and built first, so a refusal leaves the old one as it was.
+    const before = await this.deps.conversation(existing.id);
+    const { name, summary } = existing.aside!;
+    const made = await this.prepare(main, { ...request, agent, at: existing.aside!.at, subject: request.subject ?? (name ? { name, summary } : null) }, typeof before?.inbox?.[0] === 'string' ? before.inbox[0] : undefined);
+    // The swap itself: only while nothing is being asked in the old one, and only if it is still untouched.
+    if (this.replying.has(existing.id) || this.swapping.has(existing.id)) return existing;
+    this.swapping.add(existing.id);
+    try {
+      if (!(await this.untouched(existing.id))) return existing;
+      const replacement = await this.deps.workspace.addAside(sessionId, made.session, made.detail);
+      try {
+        await this.deps.remove(existing.id);
+      } catch (error) {
+        await this.deps.remove(replacement.id).catch(() => {});
+        throw error;
+      }
+      return replacement;
+    } finally {
+      this.swapping.delete(existing.id);
+    }
+  }
+
+  /** Whether a sidebar is still there and nothing was asked in it. */
+  private async untouched(id: string): Promise<boolean> {
+    const session = (await this.deps.workspace.state()).sessions.find((s) => s.id === id);
+    return !!session && untouchedAside(session, await this.deps.conversation(id));
+  }
+
+  /** Check and copy everything a new sidebar needs, writing nothing. Throws `Refused` with the reason. */
+  private async prepare(main: Session, request: AsideRequest & { key: string; agent: Agent }, brief?: string): Promise<Prepared> {
+    const sessionId = main.id;
+    const agent = request.agent;
+    // Another agent cannot take a copy of this one's conversation: it starts its own, with the conversation as text.
+    const sameAgent = agent === main.agent;
+    const refusal = sameAgent ? asideRefusal(agent) : null;
     if (refusal) throw new Refused(refusal);
-    const fork = this.deps.adapterFor(main.agent)?.fork;
-    if (!fork) throw new Refused(`${AGENT_LABEL[main.agent]} in Kestrel cannot fork a conversation, so a ${ASIDE_WORD} cannot start from this session.`);
+    if (!this.deps.adapterFor(agent)) throw new Refused(`${AGENT_LABEL[agent]} is unavailable.`);
+    const fork = sameAgent ? this.deps.adapterFor(main.agent)?.fork : undefined;
+    if (sameAgent && !fork) throw new Refused(`${AGENT_LABEL[main.agent]} in Kestrel cannot fork a conversation, so a ${ASIDE_WORD} cannot start from this session.`);
     const conversation = await this.deps.conversation(sessionId);
     if (!conversation) throw new Refused(`"${main.title}" never got far enough to have a conversation to copy.`);
     const point = conversation.messages.find((m) => m.id === request.at);
@@ -91,9 +176,9 @@ export class Asides {
     const cut = asideCut(conversation.messages, request.at);
     // A live native transcript can end between a tool call and its result. Carry the visible
     // conversation as text into an independent thread instead of copying that protocol state.
-    const snapshot = main.state === 'running' || turnUnderWay(conversation.messages);
+    const snapshot = !sameAgent || main.state === 'running' || turnUnderWay(conversation.messages);
     let agentSessionId: string | null = null;
-    if (!snapshot) {
+    if (!snapshot && fork) {
       if (!conversation.agentSessionId) throw new Refused(`"${main.title}" has no agent conversation to copy.`);
       try {
         agentSessionId = await fork(conversation.agentSessionId, { from: directory, to: directory, ...(cut.at ? { at: cut.at } : {}) });
@@ -104,8 +189,7 @@ export class Asides {
     const subject = request.subject ?? null;
     const of: AsideOf = { sessionId, at: request.at, key: request.key, ...(subject ? { name: subject.name } : {}), summary: subject?.summary || pointSummary(point.text), ...(!snapshot && cut.whole ? { whole: true as const } : {}) };
     const about = subject?.context ?? `The point the user started from is this ${point.author === 'you' ? 'message of theirs' : 'part of the conversation'}:\n\n${point.text.trim().slice(0, 4_000) || '(a card with no text)'}`;
-    const excerpt = snapshot ? conversation.messages.slice(0, conversation.messages.indexOf(point) + 1)
-      .filter((m) => m.text.trim()).map((m) => `${m.author === 'you' ? 'User' : 'Assistant'}: ${m.text}`).join('\n\n').slice(-32_000) : '';
+    const excerpt = snapshot ? excerptThrough(conversation.messages, point) : '';
     const detail: StoredDetail = {
       messages: [],
       files: [],
@@ -114,10 +198,11 @@ export class Asides {
       kestrelMissing: conversation.kestrelMissing ?? [],
       agentSessionId,
       // Read only, whatever the parent's own mode: it talks, and reads the worktree to check what it says.
-      settings: { ...(conversation.settings ?? { model: '' }), permission: 'readonly' },
-      inbox: [asideBrief(of, about), ...(excerpt ? [`Recent conversation through the selected point:\n\n${excerpt}`] : [])],
+      // Another agent starts on its own default model: the parent's is that agent's name for one.
+      settings: { ...(sameAgent ? (conversation.settings ?? { model: '' }) : { model: '' }), permission: 'readonly' },
+      inbox: [brief ?? asideBrief(of, about), ...(excerpt ? [`Recent conversation through the selected point:\n\n${excerpt}`] : [])],
       guest: { hostId: sessionId, role: 'review', writes: false },
     };
-    return this.deps.workspace.addAside(sessionId, { title: asideTitle(of), agent: main.agent, startedIn: main.startedIn, startedFolderId: main.startedFolderId, groupId: null, state: 'done', note: ASIDE_NAME, aside: of, hostId: sessionId }, detail);
+    return { session: { title: asideTitle(of), agent, startedIn: main.startedIn, startedFolderId: main.startedFolderId, groupId: null, state: 'done', note: ASIDE_NAME, aside: of, hostId: sessionId }, detail };
   }
 }

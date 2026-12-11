@@ -3,7 +3,7 @@ import { InteractionCard } from '../components/InteractionCard.tsx';
 // and the session it came from; and under the reply it came from, labelled Followup. Every copy reads the one row in
 // the store, so a check made in one shows in all of them.
 import { memo, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowUpRight, Ellipsis, Pin } from 'lucide-react';
+import { ArrowUpRight, Ellipsis, ListTodo, Pin } from 'lucide-react';
 import { hasSubsteps, doneCount, type FollowupRow } from '@kestrel/server/followups';
 import type { Followup } from '@kestrel/server/model';
 import { appStore, reportRefusal, setEditingFollowup, useApp } from '../store.ts';
@@ -11,6 +11,8 @@ import { archiveFollowup, checkItem, openSource, pinFollowup } from './actions.t
 import { RunFollowup } from './RunFollowup.tsx';
 import { FollowupList } from './FollowupList.tsx';
 import { menuOpenFrom, openFrom } from '../components/controls/anchor.ts';
+import type { MenuItem } from '@kestrel/server/menu';
+import { contextMenu } from '../menuState.ts';
 import { STATUS_DOT, STATUS_LABEL, statusOf } from '@kestrel/server/status';
 import { actionClick, openSession, wantsNewTab } from '../route.ts';
 
@@ -36,7 +38,7 @@ const ItemSession = memo(function ItemSession({ id }: { id: string }) {
   const session = useApp(s => s.sessionsById.get(id));
   if (!session) return null;
   const status = statusOf(session);
-  return <button type="button" className="fu-item-session" data-tone={STATUS_DOT[status]}
+  return <button type="button" className="fu-item-session" data-tone={STATUS_DOT[status]} title={`${STATUS_LABEL[status]} · ${session.title}`}
     {...actionClick(newTab => openSession(id, newTab))}>
     <span className="fu-item-session-state"><i aria-hidden />{STATUS_LABEL[status]}</span>
     <span aria-hidden className="fu-item-session-divider">·</span>
@@ -44,9 +46,26 @@ const ItemSession = memo(function ItemSession({ id }: { id: string }) {
   </button>;
 });
 
+/** An item's own menu: what the caller offers for it (the pinned followup's Open or Start session, Ask a question), then Copy text. */
+export interface ItemMenuOf {
+  items: MenuItem[];
+  onPick: (picked: MenuItem) => void;
+}
+const COPY_TEXT: MenuItem = { id: 'copy-text', label: 'Copy text' };
+
+/** The one menu an item has, from its ··· and a right-click alike: the caller's items, then Copy text. */
+export function itemMenu(text: string, own?: ItemMenuOf): ItemMenuOf {
+  return {
+    items: [...(own?.items ?? []), COPY_TEXT],
+    onPick: (picked) => picked.id === COPY_TEXT.id ? void navigator.clipboard.writeText(text).catch(() => undefined) : own?.onPick(picked),
+  };
+}
+
 /** The items as checkboxes; with `where`, a check is saved (else, a copy with no row yet, they are read only). */
-export function FollowupItems({ followup, where, trailing, editing, className = 'fu-items' }: {
+export function FollowupItems({ followup, where, trailing, menu, editing, className = 'fu-items' }: {
   followup: Followup;
+  /** What an item's menu offers besides Copy text (right-click, and the ··· that `trailing` draws). */
+  menu?: (item: number, text: string) => ItemMenuOf;
   where: Pick<FollowupRow, 'id' | 'sessionId' | 'turn'> | null;
   /** Drawn after an item's label (the pinned followup's ··· menu). */
   trailing?: (item: number, text: string) => ReactNode;
@@ -58,10 +77,14 @@ export function FollowupItems({ followup, where, trailing, editing, className = 
 }) {
   const Label = editing ? 'div' : 'label';
   return <FollowupList items={followup.items} className={className} renderItem={(entry, item) => <>
-      <div className="fu-item-row">
+      <div className="fu-item-row" onContextMenu={editing ? undefined : (event) => {
+        event.preventDefault();
+        const { items, onPick } = itemMenu(entry.text, menu?.(item, entry.text));
+        contextMenu.open(event.clientX, event.clientY, items, { onPick });
+      }}>
         <Label className="fu-item-label">
-          <input type="checkbox" checked={entry.checked} aria-label={entry.text || "New todo"} disabled={(!where && !editing) || Boolean(followup.runSessionId && hasSubsteps(followup, item))}
-            onChange={(event) => { if (editing) editing.check(item, event.currentTarget.checked); else if (where) void checkItem(where, item, event.currentTarget.checked, followup.items); }} />
+          <span className="fu-check"><input type="checkbox" checked={entry.checked} aria-label={entry.text || "New todo"} disabled={(!where && !editing) || Boolean(followup.runSessionId && hasSubsteps(followup, item))}
+            onChange={(event) => { if (editing) editing.check(item, event.currentTarget.checked); else if (where) void checkItem(where, item, event.currentTarget.checked, followup.items); }} /></span>
           {editing ? editing.text(item) : <span>{entry.text}</span>}
         </Label>
         {trailing?.(item, entry.text)}
@@ -154,7 +177,7 @@ export const FollowupCard = memo(function FollowupCard({ row }: { row: FollowupR
     if (appStore.get().editingFollowup) return reportRefusal('Save or close the current followup editor first.');
     void pinFollowup(row.id);
   }
-  return <InteractionCard title={row.title} headingId={titleId}
+  return <InteractionCard title={row.title} headingId={titleId} icon={<ListTodo />}
       className={`fu-wall-card${row.followupArchived ? '' : ' fu-selectable'}${selected ? ' fu-selected' : ''}`}
       headerAction={<span className="fu-card-project"><ProjectName projectId={row.projectId} /></span>}
       heading={row.followupArchived ? row.title : <button type="button" className="fu-select-title" aria-pressed={selected}

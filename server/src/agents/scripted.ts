@@ -5,6 +5,8 @@
 // What a message does:
 // - one containing "/approve" asks for approval of a long, made-up command, with the options
 //   Claude Code offers (Allow, Always allow, Deny), and finishes the turn once answered;
+// - one containing "/startreview" raises the card `start_review` raises ("Make this a review session?", with its
+//   auto-permissions switch), and finishes once answered;
 // - one containing "/sandbox" asks about a command outside the sandbox, with the "Always allow"
 //   choices a Claude child's card offers (scripted-sandbox.ts), and finishes once answered;
 // - one containing "/questions" asks two questions on one card ("/question" one), and finishes once answered
@@ -38,6 +40,7 @@
 //   before one is read lists it unread, as Claude does.
 // A new session's generated title is "Scripted: " and the prompt's first three words.
 import { SAMPLE_SLASH_COMMANDS } from '../seed.ts';
+import { convertAsk, START_REVIEW_OPTIONS } from '../review-requests/convert.ts';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -123,6 +126,16 @@ function handle(emit: (e: AgentEvent) => void, id: string, tools: KestrelToolHos
         } };
         say('I have a question or two before I write the draft.');
         emit({ type: 'needs-input', request });
+        return;
+      }
+      if (text.includes('/startreview')) {
+        const requestId = `start_review-${randomUUID()}`;
+        const ask = convertAsk('pull request #197 in example/app ("Require the latest version to run")', 'app');
+        pending = { requestId, then: (optionId) => {
+          say(optionId === 'deny' ? 'Declined: I will review it here as text.' : 'A review session would start now (pretend).');
+          finish({ type: 'done', reason: 'complete' });
+        } };
+        emit({ type: 'needs-input', request: { id: requestId, kind: 'approval', tool: 'start_review', title: ask.title, detail: ask.detail, options: START_REVIEW_OPTIONS } });
         return;
       }
       if (text.includes('/approve')) {

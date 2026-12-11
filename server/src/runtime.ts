@@ -655,6 +655,7 @@ export class SessionRuntime implements McpSessions {
       workspace: this.workspace,
       adapterFor: (agent) => this.adapters[agent],
       conversation: async (id) => this.overlay(id) ?? this.workspace.storedDetail(id),
+      remove: (id) => this.deleteSession(id),
     });
     this.host = this.makeHost();
     this.checkouts = new SessionWorktrees(this.host);
@@ -1057,6 +1058,11 @@ export class SessionRuntime implements McpSessions {
    * or a new turn ('sent'). A notice is refused while the agent works (runtime/turns.ts).
    */
   async reply(sessionId: string, text: string, change: Partial<SessionSettings> = {}, opts: ReplyOptions = {}): Promise<'sent' | 'delivered' | 'queued'> {
+    // A sidebar being made again with another agent takes no message meanwhile, nor is one swapped while asked (asides.ts).
+    return this.asides.admit(sessionId, () => this.replyNow(sessionId, text, change, opts));
+  }
+
+  private async replyNow(sessionId: string, text: string, change: Partial<SessionSettings>, opts: ReplyOptions): Promise<'sent' | 'delivered' | 'queued'> {
     if (opts.notice || opts.fromAgent) return reply(this.host, sessionId, text, change, opts);
     // The user's own message makes the session theirs again (docs/designs/pr-autopilot.md).
     if (!opts.autopilot) await this.autopilot?.userSpoke(sessionId);

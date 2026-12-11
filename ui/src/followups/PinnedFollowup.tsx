@@ -15,7 +15,7 @@ import { tabActions } from '../tabsStore.ts';
 import { menuOpenFrom, openFrom } from '../components/controls/anchor.ts';
 import { openSession, wantsNewTab } from '../route.ts';
 import { openSource, pinFollowup } from './actions.ts';
-import { FollowupActions, FollowupItems, FollowupProgress, ProjectName } from './FollowupCard.tsx';
+import { FollowupActions, FollowupItems, FollowupProgress, itemMenu, ProjectName, type ItemMenuOf } from './FollowupCard.tsx';
 import { ItemDialog, type ItemAction } from './ItemDialog.tsx';
 
 const blank: FollowupRow = { id: NEW_FOLLOWUP, sessionId: null, turn: '', replyId: null, at: 0,
@@ -28,6 +28,18 @@ export const usePinnedFollowup = (): FollowupRow | null =>
 export function PinnedFollowup({ row, width, children }: { row: FollowupRow; width: number; children?: React.ReactNode }) {
   const editing = useApp(s => s.editingFollowup === row.id);
   const [action, setAction] = useState<ItemAction | null>(null);
+  // One menu per item, from its ··· and a right-click alike (FollowupItems adds Copy text).
+  const actionsOf = (item: number): ItemMenuOf => {
+    const id = row.items[item]?.launchedSessionId;
+    return itemActions(id, (kind) => {
+      if (kind === 'start' && id) {
+        const status = linkedSessionStatus(id);
+        if (status === 'live') return openSession(id);
+        if (status === 'missing') return;
+      }
+      setAction({ kind, item });
+    });
+  };
   return <aside className="fu-pinned" aria-label={row === blank ? "New Followup" : editing ? "Edit followup" : "Followup in the sidebar"}>
     {/* Like every side column: drag its left edge, double-click for the usual width, arrow keys when focused. */}
     <ResizeEdge width={width} limits={FOLLOWUP_WIDTH} onResize={tabActions.setFollowupWidth} label="Resize followup sidebar" />
@@ -38,17 +50,8 @@ export function PinnedFollowup({ row, width, children }: { row: FollowupRow; wid
       <small className="rc-sub"><ProjectName projectId={row.projectId} /></small>
       <FollowupProgress followup={row} row={row} />
       <FollowupItems followup={row} where={row} className="fu-items fu-pin-items"
-        trailing={(item, text) => {
-          const id = row.items[item]?.launchedSessionId;
-          return <ItemMenu text={text} sessionId={id} onPick={(kind) => {
-            if (kind === 'start' && id) {
-              const status = linkedSessionStatus(id);
-              if (status === 'live') return openSession(id);
-              if (status === 'missing') return;
-            }
-            setAction({ kind, item });
-          }} />;
-        }} />
+        menu={actionsOf}
+        trailing={(item, text) => <ItemMenu text={text} menu={itemMenu(text, actionsOf(item))} />} />
     </section>
     <footer className="fu-origin">
       {row.sessionId && <button type="button" className="fu-source" title={row.sessionTitle} onClick={(e) => openSource(row, wantsNewTab(e))}>
@@ -90,17 +93,25 @@ function linkedSessionStatus(id: string) {
   return workspace?.archived.sessions.some(session => session.id === id) ? 'archived' : 'missing';
 }
 
-function ItemMenu({ text, sessionId, onPick }: { text: string; sessionId?: string; onPick: (kind: ItemAction['kind']) => void }) {
+/** What an item of the pinned followup offers: its session (open it, or start one), or a question about it. */
+function itemActions(sessionId: string | undefined, onPick: (kind: ItemAction['kind']) => void): ItemMenuOf {
+  const status = sessionId && linkedSessionStatus(sessionId);
+  return {
+    items: [
+      status === 'missing' ? { id: 'start', label: 'Session unavailable here', disabled: true }
+        : { id: 'start', label: status === 'live' ? 'Open session' : 'Start session' },
+      { id: 'ask', label: 'Ask a question' },
+    ],
+    onPick: (picked) => onPick(picked.id === 'ask' ? 'ask' : 'start'),
+  };
+}
+
+function ItemMenu({ text, menu }: { text: string; menu: ItemMenuOf }) {
   const wasOpen = useRef(false);
   return <button type="button" className="fu-item-menu" aria-label={`Actions for ${text}`} title="Actions" aria-haspopup="menu"
     onPointerDown={(e) => { wasOpen.current = menuOpenFrom(e.currentTarget); }}
     onClick={(e) => {
-      const status = sessionId && linkedSessionStatus(sessionId);
-      if (!wasOpen.current || e.detail === 0) openFrom(e.currentTarget, [
-        status === 'missing' ? { id: 'start', label: 'Session unavailable here', disabled: true }
-          : { id: 'start', label: status === 'live' ? 'Open session' : 'Start session' },
-        { id: 'ask', label: 'Ask a question' },
-      ], (picked) => onPick(picked.id === 'ask' ? 'ask' : 'start'));
+      if (!wasOpen.current || e.detail === 0) openFrom(e.currentTarget, menu.items, menu.onPick);
       wasOpen.current = false;
     }}>
     <Ellipsis size={16} aria-hidden />

@@ -6,7 +6,7 @@ import { InteractionCard } from './InteractionCard.tsx';
 // here; dismissed lines under Dismissed. Everything a line or card says comes from the server's list
 // and the pure functions over it (setup-list.ts, setup-sections.ts): this page only draws it.
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Ban, Check, ChevronRight, Circle, CircleAlert, Clock, KeyRound, LoaderCircle, MessageSquare, Play, RefreshCw, RotateCcw, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Ban, Check, ChevronRight, Circle, CircleAlert, Clock, KeyRound, ListChecks, LoaderCircle, MessageSquare, Play, RefreshCw, RotateCcw, X } from 'lucide-react';
 import { missingText, SETUP_GROUPS, setupActLabel, setupLeft, setupToDo, type SetupItems, type SetupLine, type SetupList } from '@kestrel/server/setup-list';
 import { itemId, itemsDismissable, sectionActLabel, setupSectionOf, type SetupRunState, type SetupRuns, type SetupSection } from '@kestrel/server/setup-sections';
 import { useResource } from '../data/resources.ts';
@@ -372,7 +372,7 @@ function SectionCard({ section, list, runs }: { section: SetupSection; list: Set
   const steps = toDo.length === 1 ? '1 step' : `${toDo.length} steps`;
   if (dismissed) return null;
   return (
-    <InteractionCard title={section.title} headingId={`${id}-title`} exitLabel={`Cancel ${section.title}`} onExit={() => {
+    <InteractionCard title={section.title} icon={<ListChecks />} headingId={`${id}-title`} exitLabel={`Cancel ${section.title}`} onExit={() => {
       void setupSteps.cancelSection(section.group).then(cancelled => { if (cancelled) setDismissed(true); });
     }}><section className="setup-group" aria-labelledby={`${id}-title`}>
       <div className="setup-group-header">

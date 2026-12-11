@@ -11,7 +11,7 @@ import { workflowSteps } from './shared/pr-workflow.ts';
 import type { PRWorkflowRecord } from './pull-requests/workflow.ts';
 import { headCommit, originUrl } from './git.ts';
 import { hostTerms } from './shared/host-terms.ts';
-import { ALREADY_A_REVIEW, CONVERT_DECLINED, convertAsk, converted, noProjectFor, NOT_A_REQUEST, NOT_FIRST_MESSAGE, parseRequestRef, requestHome } from './review-requests/convert.ts';
+import { ALREADY_A_REVIEW, CONVERT_DECLINED, convertAsk, START_REVIEW_OPTIONS, converted, noProjectFor, NOT_A_REQUEST, NOT_FIRST_MESSAGE, parseRequestRef, requestHome } from './review-requests/convert.ts';
 import { routedNotice, routedRunners, type RoutedRunners } from './shared/smart-routing.ts';
 import { independentReviewers, cannotRunNow, checksDesigns, fallbackAsk, fallbackNotice, fallbackTold, modeOfRole, nextRunner, noFallbackLeft, noReviewerReason, NOT_CONNECTED, orchestrateMove, orchestrateNotice, orchestratorsOf, pickReviewer, presetForRole, presetSummary, reviewAuthors, reviewersOf, ROLE_LABEL, ROLES, runnable, runnersOf, takeoverIntro, whenUnavailable, type Author, type Writer, type ModelPreset, type Role, type RoleRun, type WhoDoesWhat } from './shared/who-does-what.ts';
 import { HANDOFF_ARCHIVE_DECLINED, handedOffReason, handoffArchiveAsk, MOVE_DECLINED, moveApproved, moveAsk, movedNotice, movedQuietly, movedTold, moveFailed, projectWorkedIn } from './shared/session-move.ts';
@@ -574,7 +574,7 @@ export class Delegation {
     const ask = convertAsk(`${terms.long} ${terms.sigil}${request.number} in ${request.repository} ("${request.title}")`, home.project.name);
     const choice = await this.rt.requestChoice(callerId, {
       id: `start_review-${randomUUID()}`, kind: 'approval', tool: 'start_review', title: ask.title, detail: ask.detail,
-      options: [{ id: 'allow', label: 'Make it a review', role: 'allow' }, { id: 'auto', label: 'Start in Auto', role: 'allow' }, { id: 'manual', label: 'Start without auto permissions', role: 'allow' }, { id: 'deny', label: 'Decline', role: 'deny' }],
+      options: START_REVIEW_OPTIONS,
     });
     if (choice !== 'allow' && choice !== 'manual' && choice !== 'auto') return { text: CONVERT_DECLINED };
     const review = await this.rt.startReview(request, choice === 'allow' ? undefined : { autoPermissions: choice === 'auto' });

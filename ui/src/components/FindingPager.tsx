@@ -1,7 +1,7 @@
 import { InteractionCard } from './InteractionCard.tsx';
 import { useLayoutEffect, useRef, type ReactNode, type ComponentProps } from 'react';
 
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye } from 'lucide-react';
 
 export function FindingFooter({ index, count, progress, disabled, onStep, finish, secondary }: {
   index: number; count: number; progress: ReactNode; disabled: boolean;
@@ -48,7 +48,7 @@ export function FindingPager({ cardId, page, summary, editorial = true, onStep, 
     return () => observer.disconnect();
   }, []);
   return (
-    <InteractionCard {...shell} cardRef={card} cardId={cardId} className={`review-reply finding-pager${editorial ? ' finding-editorial' : ''}${shell.className ? ` ${shell.className}` : ''}`}
+    <InteractionCard icon={<Eye />} {...shell} cardRef={card} cardId={cardId} className={`review-reply finding-pager${editorial ? ' finding-editorial' : ''}${shell.className ? ` ${shell.className}` : ''}`}
       footer={controls && <div className="finding-page-controls">{controls}</div>}>
       <div key={page} className="finding-page-content" tabIndex={0} role="region" aria-label={summary ? 'Review summary' : 'Finding content'}
         onTouchStart={(event) => {

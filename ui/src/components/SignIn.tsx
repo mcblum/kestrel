@@ -65,7 +65,7 @@ export function SignInOffer({ sessionId }: { sessionId: string }) {
   if (!agent || dismissed) return null;
   const offered = status.state === 'ready' && status.value.signIn.includes(agent);
   if (!offered && underWay === 'idle') return null;
-  return <InteractionCard compact title={`Sign in to ${AGENT_LABEL[agent]}`} exitLabel="Cancel sign-in" acknowledge={underWay === 'done'}
+  return <InteractionCard compact icon={<LogIn />} title={`Sign in to ${AGENT_LABEL[agent]}`} exitLabel="Cancel sign-in" acknowledge={underWay === 'done'}
     onExit={() => {
       if (underWay !== 'idle' && underWay !== 'failed') void signInActions.cancel(agent);
       setDismissed(true);

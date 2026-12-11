@@ -5,7 +5,7 @@ import { CardRow, useInlineCards } from './InlineCard.tsx';
 // denial or an approval nobody answered keeps its meaning colour in the closed line. The rule for
 // which cards join one line is in @kestrel/server/conversation-folds.
 import { memo } from 'react';
-import { Ban, Check, X } from 'lucide-react';
+import { Ban, Check, ShieldCheck, X } from 'lucide-react';
 import type { InputCard } from '@kestrel/server/model';
 import { askedLine, outcomeOf, outcomeText, summarizeApprovals } from '@kestrel/server/conversation-folds';
 
@@ -55,7 +55,7 @@ export const ApprovalRun = memo(
         </CardRow>
       );
     return (
-      <InteractionCard title={summary.text}><details className="tool-activity approval-run">
+      <InteractionCard title={summary.text} icon={<ShieldCheck />}><details className="tool-activity approval-run">
         <summary aria-label={`${summary.text}. Show each`}>
           <Icon aria-hidden className={mark} />
           <span className="step-summary">

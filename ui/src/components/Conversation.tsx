@@ -220,13 +220,13 @@ function MessageBody({ message, sessionId, onChoice, onReply, onReuse, withoutSt
       {!withoutSteps && message.activity && message.activity.length > 0 && <Steps activity={message.activity} sessionId={sessionId} />}
       {message.todos && message.todos.length > 0 && <TaskListCard todos={message.todos} />}
       {message.images && message.images.length > 0 && <Pictures sessionId={sessionId} images={message.images} />}
-      {message.widget && <InteractionCard title={message.widget.title} label={<><Shapes aria-hidden />Widget</>} foldKey="widget" acknowledge><WidgetView widget={message.widget} onPrompt={onReply} /></InteractionCard>}
+      {message.widget && <InteractionCard title={message.widget.title} icon={<Shapes />} label={<><Shapes aria-hidden />Widget</>} foldKey="widget" acknowledge><WidgetView widget={message.widget} onPrompt={onReply} /></InteractionCard>}
       {message.file && <FileCardShell file={message.file} sessionId={sessionId} />}
       {message.review && message.id && <ReviewReplyLine review={message.review} sessionId={sessionId} cardId={message.id} />}
       {message.roundFindings && message.id && <RoundFindingsCard round={message.roundFindings} sessionId={sessionId} cardId={message.id} />}
       {message.input && <InputCardView card={message.input} sessionId={sessionId} />}
       {message.question && (
-        <InteractionCard title={message.question.text} label="Your call" foldKey="question" acknowledge={message.question.choices.length === 0} exitLabel="Cancel suggested choices"
+        <InteractionCard title={message.question.text} icon={<MessageSquareText />} label="Your call" foldKey="question" acknowledge={message.question.choices.length === 0} exitLabel="Cancel suggested choices"
           status={message.question.choices.length > 0 ? { text: 'Awaiting choice', waiting: true } : undefined}><div className="decision-box">
           <div className="decision-options">
             {message.question.choices.map((choice) => (
@@ -238,8 +238,8 @@ function MessageBody({ message, sessionId, onChoice, onReply, onReuse, withoutSt
         </div></InteractionCard>
       )}
       {message.started && <StartedHere started={message.started} />}
-      {message.compacted && <InteractionCard title="Compaction summary" label={<><Archive aria-hidden />Compacted</>} foldKey="compacted" acknowledge><CompactedCard card={message.compacted} sessionId={sessionId} /></InteractionCard>}
-      {message.imported && <InteractionCard title="Import summary" label={<><Import aria-hidden />Imported</>} foldKey="imported" acknowledge><ImportedCard {...message.imported} /></InteractionCard>}
+      {message.compacted && <InteractionCard title="Compaction summary" icon={<Archive />} label={<><Archive aria-hidden />Compacted</>} foldKey="compacted" acknowledge><CompactedCard card={message.compacted} sessionId={sessionId} /></InteractionCard>}
+      {message.imported && <InteractionCard title="Import summary" icon={<Import />} label={<><Import aria-hidden />Imported</>} foldKey="imported" acknowledge><ImportedCard {...message.imported} /></InteractionCard>}
       {message.next && <NextStepBox next={message.next} sessionId={sessionId} onReply={onReply} />}
     </div>
   );
@@ -287,10 +287,17 @@ interface ComposerProps {
 export function Composer({ draftKey, running, waiting, interrupted, inject, autoFocus, onSend, onStop, controls, above, idlePlaceholder, slashCommands, sendTo }: ComposerProps) {
   const sendToButton = useRef<HTMLButtonElement>(null);
   const [text, setText] = useState(() => drafts.get(draftKey));
-  useEffect(() => drafts.subscribe(draftKey, setText), [draftKey]);
+  // The key can change under a mounted box (a sidebar made again with another agent): what is written after an await
+  // (a message that did not go, put back) goes where the box reads now.
+  const key = useRef(draftKey);
+  key.current = draftKey;
+  useEffect(() => {
+    setText(drafts.get(draftKey));
+    return drafts.subscribe(draftKey, setText);
+  }, [draftKey]);
   const inputRef = useRef<MessageInputHandle>(null);
   const update = (value: string) => {
-    drafts.set(draftKey, value);
+    drafts.set(key.current, value);
   };
   useEffect(() => {
     if (!inject || inject.id !== draftKey) return;
@@ -306,6 +313,8 @@ export function Composer({ draftKey, running, waiting, interrupted, inject, auto
   const blocked = waiting;
   // Files attached to the message: tiles in the box, the paperclip, paste and the page's drop zone.
   const files = useAttachments(draftKey, blocked);
+  const attached = useRef(files);
+  attached.current = files;
   const empty = !text.trim() && !files.hasFiles;
   const send = async () => {
     const message = text.trim() ? text : '';
@@ -315,8 +324,8 @@ export function Composer({ draftKey, running, waiting, interrupted, inject, auto
     // second message to queue must not carry the first). Put back if it did not go and the box is still empty.
     update('');
     const went = await onSend(message, refs);
-    if (went) files.sent();
-    else if (!drafts.get(draftKey).trim()) update(message);
+    if (went) attached.current.sent();
+    else if (!drafts.get(key.current).trim()) update(message);
   };
   // The typed text goes to a role's agent instead (Send to Design): put back if it did not go.
   const sendElsewhere = async (id: string) => {

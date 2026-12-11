@@ -117,7 +117,7 @@ export function ResultRow({ className, busy, children }: { className?: string; b
 /** A card in the conversation's inline shell. Kept mounted while folded so drafts and choices survive. */
 export function InlineInteractionCard({
   title, heading = title, headingId, label, headerAction, source, context, className, cardRef, cardId, onClick, exitLabel = 'Dismiss',
-  onExit, busy, minimized: held, onMinimize, minimizable = true,
+  onExit, exitButton = true, busy, minimized: held, onMinimize, minimizable = true,
   footerLead, footer, status, defaultFolded = false, foldKey, children,
 }: InteractionCardProps) {
   const { scope } = useContext(CardHost);
@@ -129,7 +129,7 @@ export function InlineInteractionCard({
   const root = useRef<HTMLElement | null>(null);
   useFocusHandoff(scope, root);
   // The owner's cancel (the window shell's red ×) is a labelled command here; a card only to read has none.
-  const cancel = typeof onExit === 'function' ? <button type="button" className="secondary-button" disabled={busy} onClick={onExit}>{exitLabel}</button> : null;
+  const cancel = exitButton && typeof onExit === 'function' ? <button type="button" className="secondary-button" disabled={busy} onClick={onExit}>{exitLabel}</button> : null;
   const hasLead = footerLead != null && footerLead !== false;
   const hasFooter = hasLead || cancel !== null || (footer != null && footer !== false);
   const hasBody = children != null && children !== false;

@@ -56,6 +56,7 @@ import '../styles/setup-list.css';
 import '../styles/colours.css';
 import "../components/pr-workflow.css";
 import { createRoot } from 'react-dom/client';
+import { CircleHelp, ListChecks } from 'lucide-react';
 import { InteractionCard } from '../components/InteractionCard.tsx';
 import { BackgroundTasks } from '../components/BackgroundTasks.tsx';
 import { QueuedMessages } from '../components/QueuedMessages.tsx';
@@ -75,6 +76,9 @@ function Dock({ id, width }: { id: string; width: number }) {
     <InteractionCard title="Needs you" minimized onMinimize={noop} onExit={noop}
       minimizedStatus={{ marker: <span className="account-attention-dot" />, title: 'Needs you', preview: 'Debounce cart recalculation' }}>body</InteractionCard>
     <InteractionCard title="Open a pull request for this branch?" minimized onMinimize={noop} onExit={noop}>body</InteractionCard>
+    <InteractionCard title="Task list" icon={<ListChecks />} minimized onMinimize={noop} onExit={noop}>body</InteractionCard>
+    <InteractionCard title="Task list" icon={<ListChecks />} minimized onMinimize={noop} onExit={noop} source={{ title: 'Checkout redesign', open: noop }}>body</InteractionCard>
+    <InteractionCard title="Which database should the cache use?" icon={<CircleHelp />} attention minimized onMinimize={noop} onExit={noop}>body</InteractionCard>
     <BackgroundTasks sessionId={id} onOpenCommand={noop} />
     {queue && <QueuedMessages sessionId={id} queue={queue} running waiting={false} onEdit={noop} />}
   </div>;

@@ -90,7 +90,7 @@ export function JoinRequestCard({ request, as: Tag, titleId, minimized, onMinimi
     </button>
   );
   return (
-    <Tag className="connect-join-request"><InteractionCard compact="wrap" title={open ? joinRequestTitle(request) : request.name} headingId={titleId} label={<span className="connect-join-device" aria-hidden><Icon /></span>} minimized={minimized} onMinimize={onMinimize}
+    <Tag className="connect-join-request"><InteractionCard compact="wrap" title={open ? joinRequestTitle(request) : request.name} headingId={titleId} icon={<Icon />} label={<span className="connect-join-device" aria-hidden><Icon /></span>} minimized={minimized} onMinimize={onMinimize}
       exitLabel={open ? "Refuse device request" : "Dismiss device request"}
       busy={request.state === 'letting-in'}
       footer={request.state !== 'typing' && request.state !== 'letting-in' && (

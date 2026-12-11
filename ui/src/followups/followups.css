@@ -16,9 +16,12 @@
 .kestrel .fu-items { --fu-check-size: 13px; --fu-check-gap: 8px; list-style: none; margin: 0; padding: 0; }
 .kestrel .fu-items ul { list-style: none; margin: 0; padding-inline-start: calc(var(--fu-check-size) + var(--fu-check-gap)); }
 .kestrel .fu-item-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding-block: 2px; }
-.kestrel .fu-items .fu-item-label { min-width: 0; flex: 1; display: flex; align-items: baseline; gap: var(--fu-check-gap); padding: 2px 0; cursor: pointer; overflow-wrap: anywhere; }
+.kestrel .fu-items .fu-item-label { min-width: 0; flex: 1; display: flex; align-items: flex-start; gap: var(--fu-check-gap); padding: 2px 0; cursor: pointer; overflow-wrap: anywhere; }
 .kestrel .fu-items input[type="checkbox"] { flex: none; inline-size: var(--fu-check-size); margin-inline: 0; accent-color: var(--fu-accent); }
-.kestrel .fu-items input:checked + span { text-decoration: line-through; color: var(--s-muted); }
+/* The checkbox sits in a slot one line tall, so it is centred on the item's first line however many lines it wraps to. */
+.kestrel .fu-items .fu-check { display: inline-flex; align-items: center; flex: none; height: 1lh; }
+.kestrel .fu-items .fu-check input { margin-block: 0; }
+.kestrel .fu-items .fu-check:has(input:checked) + span { text-decoration: line-through; color: var(--s-muted); }
 .kestrel .fu-foot { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--s-line); font-size: 12px; color: var(--s-muted); }
 .kestrel .fu-source { display: inline-flex; align-items: center; gap: 3px; padding: 2px 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--s-muted); cursor: pointer; }
 .kestrel .fu-source:hover { color: var(--s-ink); text-decoration: underline; }
@@ -86,7 +89,7 @@
 .kestrel .fu-editor { display: block; border: 0; margin: 0; padding: 0; min-width: 0; }
 .kestrel .fu-editor textarea { display: block; box-sizing: border-box; width: 100%; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; field-sizing: content; resize: none; overflow: hidden; }
 .kestrel .fu-description-editor textarea { margin-top: 4px; color: var(--s-ink); font-size: 14px; }
-.kestrel .fu-item-label input:checked + textarea { color: var(--s-muted); text-decoration: line-through; }
+.kestrel .fu-item-label .fu-check:has(input:checked) + textarea { color: var(--s-muted); text-decoration: line-through; }
 
 .kestrel .fu-foot, .kestrel .fu-origin { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .kestrel .fu-actions { flex: none; display: flex; align-items: center; margin-inline-start: auto; }
@@ -100,10 +103,11 @@
 
 .kestrel .fu-item-session {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 7px;
-  margin: 0 0 8px calc(var(--fu-check-size) + var(--fu-check-gap));
-  max-inline-size: calc(100% - var(--fu-check-size) - var(--fu-check-gap));
+  /* Its dot under the item's text: the row's own padding sits to the left of it. */
+  margin: 0 0 8px calc(var(--fu-check-size) + var(--fu-check-gap) - 8px);
+  max-inline-size: calc(100% - var(--fu-check-size) - var(--fu-check-gap) + 8px);
   padding: 4px 8px;
   border: 0;
   border-radius: 6px;
@@ -120,7 +124,7 @@
 .kestrel .fu-item-session[data-tone="amber"] { background: color-mix(in srgb, var(--s-amber) 10%, var(--s-paper)); }
 .kestrel .fu-item-session[data-tone="amber"] .fu-item-session-state { color: var(--s-amber); font-weight: 600; }
 .kestrel .fu-item-session[data-tone="amber"] .fu-item-session-divider { display: none; }
-.kestrel .fu-item-session-title { min-width: 0; overflow-wrap: anywhere; }
+.kestrel .fu-item-session-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .kestrel .fu-item-session svg { flex: none; align-self: center; }
 .kestrel .fu-item-session:hover .fu-item-session-title { text-decoration: underline; }
 

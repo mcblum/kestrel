@@ -8,7 +8,7 @@ import { ThinkingMark } from './ThinkingMark.tsx';
 // and the reason a turn cannot be forked from is the server's own (shared/fork.ts `forkRefusal`).
 // Beside it, a sidebar from this point (AsideStart), on the session page.
 import { memo, useId, useMemo, useState } from 'react';
-import { Check, Copy, GitFork, ListChecks } from 'lucide-react';
+import { Check, Copy, GitFork, ListChecks, ListTodo } from 'lucide-react';
 import { durationText } from '@kestrel/server/turns';
 import { finishedText } from '@kestrel/server/when';
 import { markdownToText } from '@kestrel/server/markdown-text';
@@ -118,7 +118,7 @@ export const TurnFoot = memo(function TurnFoot({ copyKey, markdown, startedAt, e
       {status && <p className="followup-status" role="status">{status}</p>}
       {expanded && shown && (
         <div id={cardId}>
-          <InteractionCard compact="wrap" title={shown.title} label={shown.followupArchived ? 'Archived followup' : 'Followup'}
+          <InteractionCard compact="wrap" title={shown.title} icon={<ListTodo />} label={shown.followupArchived ? 'Archived followup' : 'Followup'}
             exitLabel="Hide followup" onExit={() => setOpen(false)}
             headerAction={row && !row.followupArchived && <PinButton row={row} />}
             acknowledge={!where && (() => setOpen(false))}

@@ -87,5 +87,13 @@ export const convertAsk = (what: string, project: string): { title: string; deta
   detail: `A review session of ${what} would start in ${project}: checked out at the request's commit, with its findings as cards you can edit and post, and listed with your code reviews. This session would be removed and that one would take its place.\n\nDecline to have the review here as ordinary text.`,
 });
 
+/** The card's answers: Make it a review (in the configured mode, or Auto or not as its switch says), or Decline. */
+export const START_REVIEW_OPTIONS = [
+  { id: 'allow', label: 'Make it a review', role: 'allow' as const },
+  { id: 'auto', label: 'Start in Auto', role: 'allow' as const },
+  { id: 'manual', label: 'Start without auto permissions', role: 'allow' as const },
+  { id: 'deny', label: 'Decline', role: 'deny' as const },
+];
+
 export const CONVERT_DECLINED = 'The user chose to keep this as an ordinary session. Review the change here and write what you find in your reply, as plain text.';
 export const converted = (title: string, id: string): string => `A review session has started: "${title}" (${id}). It does the review; this session is removed when this turn ends. Do nothing more here: end your turn now, with at most one sentence.`;

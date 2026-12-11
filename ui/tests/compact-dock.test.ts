@@ -44,9 +44,17 @@ test('a minimized card is one disclosure button laid out as a dock row: marker, 
   assert.match(html, /hidden="">.*body/s);
 });
 
-test('a minimized card without a marker keeps the marker column so its title lines up', async () => {
-  const html = await card({ title: 'Suggestion', children: 'x' });
-  assert.match(html, /<span class="dock-row-marker minimized-status-marker" aria-hidden="true"><\/span><span class="dock-row-main dock-row-summary"><b class="dock-row-title[^"]*">Suggestion<\/b><\/span>/);
+test('a minimized card never starts bare: its marker, else its status dot, else its icon, else the window icon', async () => {
+  const { createElement } = await import('react');
+  const marker = (html: string) => /dock-row-marker minimized-status-marker" aria-hidden="true">(.*?)<\/span><span class="dock-row-main/.exec(html)?.[1] ?? '';
+  const own = await card({ title: 'Workflow', attention: true, icon: createElement('i', { className: 'icon' }), minimizedStatus: { marker: createElement('i', { className: 'own' }), title: 'Workflow' }, children: 'x' });
+  assert.equal(marker(own), '<i class="own"></i>');
+  const waiting = await card({ title: 'Question', attention: true, icon: createElement('i', { className: 'icon' }), children: 'x' });
+  assert.equal(marker(waiting), '<span class="account-attention-dot"></span>');
+  const icon = await card({ title: 'Task list', icon: createElement('i', { className: 'icon' }), children: 'x' });
+  assert.equal(marker(icon), '<i class="icon"></i>');
+  const bare = await card({ title: 'Suggestion', children: 'x' });
+  assert.match(marker(bare), /lucide-panel-top/);
 });
 
 const source = { title: 'Review: Sandbox permission checks', open: () => {} };

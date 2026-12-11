@@ -47,7 +47,7 @@ export function CardOptions({ card, onPick, variant = 'explicit', pendingId = nu
     : id === primary ? 'primary' : role === 'deny' ? 'deny' : '';
   return (
     <div className={buttons ? 'interaction-card-actions card-options' : `decision-options${variant === 'explicit' ? ' explicit' : ''}`}>
-      {review && <ReviewPermissionChoice choice={choice} disabled={waiting} />}
+      {review && <ReviewPermissionChoice choice={choice} disabled={waiting} settingsLink={false} />}
       {ordered.map((o) => (
         <button
           key={o.id}

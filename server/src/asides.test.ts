@@ -1,6 +1,6 @@
 // A sidebar about a finding (asides.ts) and what the user does to a finding (finding-actions.ts),
 // through a real runtime with a scripted agent and a real repository and worktree.
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -133,6 +133,51 @@ describe('a sidebar about a finding', () => {
     await expect(w.runtime.asides.open(aside.id, aboutFinding(1))).rejects.toThrow('has no sidebars of its own');
     const open = await w.withCard('opencode');
     await expect(w.runtime.asides.open(open.id, aboutFinding(1))).rejects.toThrow('OpenCode cannot fork a conversation');
+  });
+
+  it('asks another agent when one is chosen first: no copy of the conversation, which it gets as text, on that agent\'s own default model', async () => {
+    const w = await world();
+    const main = await w.withCard();
+    const aside = await w.runtime.asides.open(main.id, { ...aboutFinding(1), agent: 'opencode' });
+    expect(aside.agent).toBe('opencode');
+    expect(w.agents.forks).toHaveLength(0);
+    const detail = await w.workspace.storedDetail(aside.id);
+    expect(detail?.agentSessionId).toBeNull();
+    expect(detail?.settings).toMatchObject({ model: '', permission: 'readonly' });
+    expect(detail?.inbox?.[1]).toContain('Recent conversation through the selected point');
+    expect(detail?.inbox?.[1]).toContain('Build it');
+  });
+
+  it('is made again with another agent while nothing was asked in it, keeping what it is about; once asked, it keeps its agent', async () => {
+    const w = await world();
+    const main = await w.withCard();
+    const first = await w.runtime.asides.open(main.id, aboutFinding(1));
+    const brief = (await w.workspace.storedDetail(first.id))?.inbox?.[0];
+    const again = await w.runtime.asides.open(main.id, { at: CARD, key: findingAsideKey(CARD, 'f1'), agent: 'opencode' });
+    expect(again.id).not.toBe(first.id);
+    expect(again.agent).toBe('opencode');
+    expect(again.aside).toMatchObject({ name: 'Finding #1', summary: 'Drafts are deleted after a week.' });
+    expect((await w.workspace.state()).sessions.some((s) => s.id === first.id)).toBe(false);
+    expect((await w.workspace.storedDetail(again.id))?.inbox?.[0]).toBe(brief);
+    await w.runtime.reply(again.id, 'Why?');
+    await w.settle();
+    w.turns.at(-1)?.done();
+    await w.settle();
+    expect((await w.runtime.asides.open(main.id, { at: CARD, key: findingAsideKey(CARD, 'f1'), agent: 'claude' })).id).toBe(again.id);
+  });
+
+  it('keeps the sidebar it has when the one with another agent cannot be made, and swaps none while a message is on its way into it', async () => {
+    const w = await world();
+    const main = await w.withCard();
+    const first = await w.runtime.asides.open(main.id, aboutFinding(1));
+    const again = { at: CARD, key: findingAsideKey(CARD, 'f1'), agent: 'opencode' as const };
+    // A message on its way: the swap waits for nothing and gives back the sidebar being asked.
+    expect((await w.runtime.asides.admit(first.id, () => w.runtime.asides.open(main.id, again))).id).toBe(first.id);
+    // The worktree gone: the new one is refused before the old one is touched.
+    const row = (await w.workspace.state()).sessions.find((s) => s.id === main.id)!;
+    rmSync(row.worktreePath!, { recursive: true, force: true });
+    await expect(w.runtime.asides.open(main.id, again)).rejects.toThrow(/has none now/);
+    expect((await w.workspace.state()).sessions.filter((s) => s.aside).map((s) => s.id)).toEqual([first.id]);
   });
 
   it('says why when the agent could not copy the conversation', async () => {

@@ -5,7 +5,7 @@
 // workspace, its conversation in the store's details and live slices. What this file holds is only
 // which pane shows it, given by the session page.
 import { createContext, useContext } from 'react';
-import type { Session } from '@kestrel/server/model';
+import type { Agent, Session } from '@kestrel/server/model';
 import type { AsideSubject } from '@kestrel/server/asides';
 import { reviewEndDecided, reviewEndMark, reviewEndsOf, type PendingChoices } from '@kestrel/server/round-findings';
 import { act, appStore, bringBackCard, call, putAwayCard } from './store.ts';
@@ -33,6 +33,8 @@ export interface AsideRequest {
   at: string;
   key?: string;
   subject?: AsideSubject;
+  /** The agent picked in the sidebar's box before anything was asked: an untouched sidebar is made again with it. */
+  agent?: Agent;
 }
 
 /** The key the server gives a sidebar asked for with none: one per point. */

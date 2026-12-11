@@ -377,28 +377,52 @@
   white-space: normal;
 }
 .kestrel .finding-editorial .finding-reference { font: inherit; overflow-wrap: anywhere; }
-.kestrel .finding-editorial .finding-fix-choice {
-  box-sizing: border-box;
-  margin: 0 var(--finding-inset) 18px;
-  background: var(--s-soft);
-  border-inline-start: 3px solid var(--s-muted);
-  font-weight: 650;
-}
-.kestrel .finding-editorial .finding-fix-choice:has(:checked) { border-inline-start-color: var(--s-ink); }
-.kestrel .finding-editorial .finding-fix-choice input { accent-color: var(--s-ink); flex: none; }
-.kestrel .finding-editorial .finding-toolbar { margin: 0; padding: 9px var(--finding-inset); border-top: 1px solid var(--s-line); }
-.kestrel .finding-page-controls > .finding-done-note { display: block; margin: 0 var(--finding-inset) 12px; }
-.kestrel .finding-editorial .finding-navigation {
-  padding: 12px var(--finding-inset);
-  border-top: 1px solid var(--s-line);
-  background: var(--s-paper);
-}
 .kestrel .finding-editorial .finding-navigation-buttons { margin-inline-start: auto; }
+/* The paged finding as drawn (design/review-finding/paged.html, approved 2026-12-11): the title is the card's largest
+   text under the header's line, "Review of <sha>" muted under it, then the fix in a tinted panel, the folds, and one
+   action row on a grey band between two full-width rules above the pager. */
+.kestrel .finding-editorial :is(.interaction-card-header, .interaction-card-body) { padding-inline: var(--finding-inset); }
+.kestrel .finding-pager.finding-editorial .interaction-card-header:has(.finding-page-meta) .interaction-card-title {
+  padding-block: 2px 5px; font-size: 20px; font-weight: 650; line-height: 1.26; letter-spacing: -.45px; text-wrap: pretty;
+}
+.kestrel .finding-editorial .finding-round-caption { font-size: 12px; }
+.kestrel .finding-editorial .finding-round-caption + :is(.review-reply-findings, p) { margin-top: 16px; }
+.kestrel .finding-editorial .finding { gap: 4px; }
+.kestrel .finding-editorial .finding-fix {
+  margin: 0 0 6px; padding: 10px 13px; background: var(--s-side); border: 1px solid var(--s-line); border-radius: 7px;
+}
+.kestrel .finding-editorial .finding-fix .finding-fix-label { margin: 0 0 3px; font-size: 12px; font-weight: 600; color: var(--s-muted); }
+.kestrel .finding-editorial .finding-fix .prose :not(pre) > code { padding: 1px 4px; border-radius: 3px; background: var(--s-soft); }
+.kestrel .finding-editorial .finding .finding-fold-head { padding-block: 4px; font-weight: 400; }
+.kestrel .finding-editorial .finding-reference { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.kestrel .finding-fold-triangle {
+  flex: none; width: 0; height: 0; margin: 5px 2px 0 1px;
+  border-block: 5px solid transparent; border-inline-start: 8px solid currentColor; transition: transform .12s;
+}
+.kestrel .finding-fold-head[aria-expanded="true"] .finding-fold-triangle { transform: rotate(90deg); }
+.kestrel .finding-editorial .finding-place { padding: 5px 0 2px; }
+.kestrel .finding-editorial .interaction-card-footer { padding: 0; }
+.kestrel .finding-editorial .finding-toolbar {
+  justify-content: flex-end; gap: 8px; margin: 0; padding: 10px var(--finding-inset); background: var(--s-side);
+}
+.kestrel .finding-editorial .finding-toolbar > :is(.finding-fix-choice, .finding-done-note) { margin-inline-end: auto; }
+.kestrel .finding-editorial .finding-fix-choice {
+  display: inline-flex; gap: 8px; padding: 0; border: 0; background: none; font-weight: 600; color: var(--s-ink);
+}
+.kestrel .finding-editorial .finding-fix-choice input { width: 16px; height: 16px; margin: 0; accent-color: var(--s-ink); flex: none; }
+/* The open comment box: one field under the row, the band's own 10px above and below it, growing with its text. */
+.kestrel .finding-editorial .finding-toolbar { row-gap: 10px; }
+.kestrel .finding-editorial .finding-toolbar > .finding-answer-box { display: grid; gap: 0; max-height: none; overflow: visible; }
+.kestrel .finding-editorial .finding-answer-box textarea {
+  margin: 0; min-height: calc(2lh + 16px); max-height: 30dvh; field-sizing: content; padding: 8px 12px;
+  border-radius: 8px; font-size: 13px; line-height: 1.5; resize: none;
+}
+.kestrel .finding-editorial .finding-toolbar .finding-open-review { margin-inline-start: 0; }
+.kestrel .finding-pager.finding-editorial .finding-navigation { padding: 10px var(--finding-inset); border-top: 1px solid var(--s-line); }
 @container (max-width: 640px) {
   .kestrel .finding-editorial .finding-page-content { padding-block: 14px; }
-  .kestrel .finding-editorial .finding-fix-choice { margin-bottom: 12px; padding-block: 8px; }
-  .kestrel .finding-editorial .finding-toolbar { padding-block: 4px; }
-  .kestrel .finding-editorial .finding-navigation { padding-block: 7px; gap: 4px 10px; }
+  .kestrel .finding-editorial .finding-toolbar { padding-block: 8px; }
+  .kestrel .finding-pager.finding-editorial .finding-navigation { padding-block: 8px; gap: 4px 10px; }
 }
 .kestrel .finding-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin-block: 5px; }
 .kestrel .finding-toolbar > .finding-comment {
@@ -410,7 +434,7 @@
   display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding-inline: 4px;
   border-radius: 4px; font-size: 13px; color: var(--s-muted); text-decoration: none; white-space: nowrap;
 }
-.kestrel .finding-toolbar .finding-comment-action { padding-inline-start: 0; }
+.kestrel .finding-toolbar .link-button.finding-comment-action { padding-inline-start: 0; }
 .kestrel .finding-toolbar .link-button:hover {
   background: var(--s-soft); text-decoration: none;
 }
@@ -461,6 +485,9 @@
 .kestrel.review-lightbox .pr-review-reply .finding-page-content { flex: 1; }
 
 .kestrel .review-permission-choice { display: grid; gap: 3px; }
+/* On a card the switch leads the footer at its left, level with the buttons at its right. */
+.kestrel .interaction-card-footer > .card-options:has(> .review-permission-choice) { flex: 1 1 auto; }
+.kestrel .card-options > .review-permission-choice { margin-right: auto; }
 .kestrel .review-permission-choice small { color: var(--s-muted); }
 
 .kestrel .review-request-summary {

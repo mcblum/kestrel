@@ -9,7 +9,7 @@ import { accountStorageKey } from '../account-storage.ts';
 // only says what went up. The card itself is server data and comes from the conversation; what is
 // typed here before posting is a draft of this card's own.
 import { memo, useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Ellipsis, Eye, LogOut, TriangleAlert } from 'lucide-react';
+import { Check, ChevronDown, Ellipsis, Eye, LogOut, Plane, TriangleAlert } from 'lucide-react';
 import { blockingFindings, isCleanApproval, keptFindings, postable, postedSummary, VERDICT_LABEL, VERDICT_POSTED, verdictFor, type ReviewFinding, type ReviewReply, type ReviewVerdict } from '@kestrel/server/review-reply';
 import { ANSWER_MAX, priorityMark, numberedFindings, type Finding } from '@kestrel/server/findings';
 import { placeFinding, placementText } from '@kestrel/server/diff-anchors';
@@ -118,7 +118,7 @@ function ReviewAutopilotOffer({ sessionId, cardId }: { sessionId: string; cardId
     }));
     setBusy(false);
   };
-  return <InteractionCard compact="wrap" title="Turn on Autopilot for this review?" label="Review submitted"
+  return <InteractionCard compact="wrap" icon={<Plane />} title="Turn on Autopilot for this review?" label="Review submitted"
     className="review-autopilot-offer" busy={busy} exitLabel="Skip" onExit={() => void answer(false)}
     footer={<div className="interaction-card-actions">
       <button type="button" className="secondary-button" disabled={busy} onClick={() => void answer(false)}>Skip</button>
@@ -279,15 +279,21 @@ export const ReviewReplyCard = memo(function ReviewReplyCard({ review, sessionId
         {exitPrompt === 'storage-error' && <p role="alert">Kestrel couldn’t save this draft in the tab. Keep reviewing or try exiting again.</p>}
       </DialogShell>;
   if (dismissed) return null;
+  // One action row (design/review-finding/paged.html): the fix request at its left, the finding's commands at its right.
   const controls = <>
-    {current && !posted && !current.dismissed && <label className="finding-fix-choice">
-      <input type="checkbox" checked={current.blocking} disabled={posting} onChange={e => changeFinding({ ...current, blocking: e.target.checked })} />
-      Request {author ? '@' + author.replace(/^@/, '') : 'the author'} fix this issue
-    </label>}
     {findingProps && <div className="finding-toolbar">
+      {current && !posted && !current.dismissed && <label className="finding-fix-choice">
+        <input type="checkbox" checked={current.blocking} disabled={posting} onChange={e => changeFinding({ ...current, blocking: e.target.checked })} />
+        Request {author ? '@' + author.replace(/^@/, '') : 'the author'} fix this issue
+      </label>}
+      <FindingActionRow {...findingProps} actionsInFooter onChange={posted ? undefined : changeFinding} onEdit={() => setFindingEditor('edit')}
+        commentAction={!posted && <button type="button" className="secondary-button finding-comment-action" aria-expanded={findingEditor === 'comment'} onClick={() => setFindingEditor(findingEditor === 'comment' ? null : 'comment')}>
+          {findingEditor === 'comment' ? 'Close comment' : current?.userComment?.trim() ? 'Edit your comment' : 'Leave a comment'}
+        </button>} />
+      {/* After the row in reading and tab order, as it is drawn: the comment box opens under the buttons. */}
       {current && !current.dismissed && (!posted && findingEditor === 'comment' ? (
-        <label className="finding-comment finding-answer-box">Comment for the PR author
-          <textarea autoFocus className="form-control" rows={2} maxLength={ANSWER_MAX} value={current.userComment ?? ''} disabled={posting}
+        <label className="finding-comment finding-answer-box">
+          <textarea autoFocus className="form-control" rows={2} aria-label="Comment for the PR author" placeholder="Comment for the PR author…" maxLength={ANSWER_MAX} value={current.userComment ?? ''} disabled={posting}
             onChange={event => changeFinding({ ...current, userComment: event.target.value })} />
         </label>
       ) : current.userComment?.trim() && (
@@ -296,10 +302,6 @@ export const ReviewReplyCard = memo(function ReviewReplyCard({ review, sessionId
           <Markdown text={current.userComment} sessionId={sessionId} />
         </div>
       ))}
-      <FindingActionRow {...findingProps} actionsInFooter onChange={posted ? undefined : changeFinding} onEdit={() => setFindingEditor('edit')}
-        commentAction={!posted && <button type="button" className="link-button finding-comment-action" aria-expanded={findingEditor === 'comment'} onClick={() => setFindingEditor(findingEditor === 'comment' ? null : 'comment')}>
-          {findingEditor === 'comment' ? 'Close comment' : current?.userComment?.trim() ? 'Edit your comment' : 'Leave a comment'}
-        </button>} />
     </div>}
     <FindingFooter index={index} count={ordered.length} disabled={posting} onStep={step}
       progress={<>

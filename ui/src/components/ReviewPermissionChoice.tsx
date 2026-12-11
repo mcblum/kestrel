@@ -19,17 +19,21 @@ export function useReviewPermissionChoice(request?: string) {
   };
 }
 
-export function ReviewPermissionChoice({ choice, disabled }: {
-  choice: ReturnType<typeof useReviewPermissionChoice>; disabled?: boolean;
+/**
+ * The one switch for the mode a review starts in. The label says the mode, so nothing repeats it. `settingsLink`
+ * adds the way to the default, which a dialog has room for; a card's footer keeps to the switch beside its buttons.
+ */
+export function ReviewPermissionChoice({ choice, disabled, settingsLink = true }: {
+  choice: ReturnType<typeof useReviewPermissionChoice>; disabled?: boolean; settingsLink?: boolean;
 }) {
   const mode = PERMISSION_LEVELS.find(level => level.id === choice.mode);
   return <div className="review-permission-choice">
     <label><input type="checkbox" checked={choice.checked} disabled={disabled || !mode} onChange={e => choice.change(e.target.checked)} /> Run with auto permissions</label>
-    <small>{mode ? `Starts in ${mode.label}. ` : 'Using the configured review mode. '}
+    {settingsLink && <small>
       <a href="#/settings/code-reviews" onClick={e => {
         e.preventDefault();
         openView({ kind: 'settings', section: 'code-reviews' }, true);
       }}>Code reviews settings</a>
-    </small>
+    </small>}
   </div>;
 }

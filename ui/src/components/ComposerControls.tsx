@@ -66,8 +66,10 @@ interface Props {
   showContext?: boolean;
   /** A running session on another computer of the account: that computer's id. */
   runsOn?: string;
-  /** An imported claude.ai chat not carried on yet: its first message starts a new session, so its agent can be chosen. */
+  /** An imported claude.ai chat not carried on yet, or a sidebar nothing was asked in: its agent can still be chosen. */
   choosesAgent?: boolean;
+  /** Always read only (a sidebar): the mode is said, not picked, and there is no Autopilot. */
+  readOnly?: boolean;
 }
 
 /** The models a running session there offers: that computer's published menu for its agent, or its current model alone until it has one. */
@@ -76,7 +78,7 @@ function modelsThere(status: ComputerStatus, agent: Agent, model: string): reado
   return provider ? modelOptionsOf(provider.models) : [{ id: model, label: model || 'Default' }];
 }
 
-export function ComposerControls({ value, mode, onChange, sessionId, computers = true, showContext = computers, runsOn, choosesAgent = false }: Props) {
+export function ComposerControls({ value, mode, onChange, sessionId, computers = true, showContext = computers, runsOn, choosesAgent = false, readOnly = false }: Props) {
   const projects = useApp((s) => s.workspace?.projects) ?? [];
   const caps = useCapabilities(value.agent);
   const fixed = mode === 'running';
@@ -145,7 +147,8 @@ export function ComposerControls({ value, mode, onChange, sessionId, computers =
       {machine ? remote('agent') : <ProviderControl
           value={value.agent}
           fixed={fixed && !choosesAgent}
-          onChange={(agent) => onChange(choosesAgent ? { ...value, agent } : byHand(switchAgent(value, agent, tabsView().remembered)))}
+          // Another agent picked by hand lands on its own remembered model, as in a New session box; a preset brings its own.
+          onChange={(agent) => onChange(byHand(switchAgent(value, agent, tabsView().remembered)))}
           {...(offersSmart ? {
             smart: Boolean(value.smart),
             model: value.model,
@@ -176,13 +179,16 @@ export function ComposerControls({ value, mode, onChange, sessionId, computers =
           <ModelControl models={modelsThere(status, value.agent, value.model)} value={value} running onChange={(s) => onChange({ ...value, ...s })} />
         ) : (
           <>
-            <PresetControl value={value} running={fixed} onChange={pick} />
+            {/* Whose agent can still be chosen takes another agent's preset whole (its model, effort and fast mode). */}
+            <PresetControl value={value} running={fixed && !choosesAgent} onChange={pick} />
             <ModelControl models={caps.models} value={value} running={fixed} onChange={(s) => pick({ ...value, ...s })} />
           </>
         )}
         {/* Its tooltip is on the picker's own label: on this wrapper it would also show over the open menu's rows (Bypass's Enable showed the current mode's hint). */}
         <span className="ctl ctl-mode" key="Mode">
-          {machine ? (
+          {readOnly ? (
+            <span className="ctl-fixed" title="Mode: Read only. It reads and talks, and changes nothing">{PERMISSION_LEVELS.find((l) => l.id === 'readonly')?.label ?? 'Read only'}</span>
+          ) : machine ? (
             <ModePicker value={remoteMode(value.permission, machineName ?? '').mode} levels={REMOTE_PICKER_MODES} agent={value.agent} help={remoteMode(value.permission, machineName ?? '').note ?? `Mode: Manual or Auto on ${machineName}. Bypass is chosen on the computer the session runs on`} onChange={(permission) => pick({ ...value, permission })} />
           ) : elsewhere ? (
             <ModePicker value={value.permission} levels={remoteRunningModes(caps.permissions, value.permission)} agent={value.agent} help={remoteRunningNote(value.permission, elsewhereName)} bypassRefusal={remoteBypass(elsewhereName)} onChange={(permission) => onChange({ ...value, permission })} />
@@ -190,7 +196,7 @@ export function ComposerControls({ value, mode, onChange, sessionId, computers =
             <ModePicker value={value.permission} levels={caps.permissions} agent={value.agent} help={`Mode: ${fixed ? `${hint}. Changes apply from your next message` : hint}`} onChange={(permission) => pick({ ...value, permission })} />
           )}
         </span>
-        {fixed && sessionId && <AutopilotControl sessionId={sessionId} />}
+        {fixed && sessionId && !readOnly && <AutopilotControl sessionId={sessionId} />}
         {(fixed || showContext) && (
           <ContextRing
             key={sessionId ?? value.agent}

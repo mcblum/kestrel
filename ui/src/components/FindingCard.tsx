@@ -50,13 +50,16 @@ interface Props {
   disabled?: boolean;
 }
 
-/** A part that starts folded: its name is the button that opens it. */
-function Fold({ label, children, startOpen = false }: { label: React.ReactNode; children: React.ReactNode; startOpen?: boolean }) {
+/**
+ * A part that starts folded: its name is the button that opens it. The paged card (design/review-finding/paged.html)
+ * marks it with a solid triangle that turns when open; the list of findings keeps its chevrons.
+ */
+function Fold({ label, children, startOpen = false, triangle = false }: { label: React.ReactNode; children: React.ReactNode; startOpen?: boolean; triangle?: boolean }) {
   const [open, setOpen] = useState(startOpen);
   return (
     <div className="finding-fold">
       <button type="button" className="finding-fold-head" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
-        {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
+        {triangle ? <span className="finding-fold-triangle" aria-hidden /> : open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
         {label}
       </button>
       {open && <div className="finding-fold-body">{children}</div>}
@@ -184,7 +187,7 @@ export function FindingActionRow(props: Props & { onEdit?: () => void; commentAc
   return (
     <div className="finding-foot">
       {props.commentAction}
-      {asideHere && !props.readOnly && <AsideStart sessionId={sessionId} at={cardId} asideKey={findingAsideKey(cardId, finding.id)} subject={findingSubject(finding, number)} label={props.titleInHeader || props.actionsInFooter ? 'Start sidebar' : START_FINDING_ASIDE} />}
+      {asideHere && !props.readOnly && <AsideStart sessionId={sessionId} at={cardId} asideKey={findingAsideKey(cardId, finding.id)} subject={findingSubject(finding, number)} {...(props.titleInHeader || props.actionsInFooter ? { label: 'Start sidebar', button: true } : { label: START_FINDING_ASIDE })} />}
       {props.review && (
         <button type="button" className="link-button finding-open-review" {...opener(newTab => props.review!.onExpand && !newTab ? props.review!.onExpand() : openReview(props.review!.reviewerId, props.review!.at, newTab), () => openReview(props.review!.reviewerId, props.review!.at))}>
           {props.actionsInFooter ? <>Open review <ExternalLink aria-hidden /></> : (
@@ -254,14 +257,14 @@ export const FindingCard = memo(function FindingCard(props: Props) {
       )}
       {!props.titleInHeader && question}
       {(kind === 'review' || props.titleInHeader) && finding.detail && (
-        <Fold label={props.titleInHeader ? "Technical explanation" : "Why this happens"} startOpen={!props.titleInHeader && finding.blocking}>
+        <Fold triangle={props.titleInHeader} label={props.titleInHeader ? "Technical explanation" : "Why this happens"} startOpen={!props.titleInHeader && finding.blocking}>
           <div className="prose">
             <Markdown text={finding.detail} sessionId={sessionId} />
           </div>
         </Fold>
       )}
       {finding.refs.map((ref) => (
-        <Fold key={refText(ref)} label={
+        <Fold key={refText(ref)} triangle={props.titleInHeader} label={
           props.titleInHeader ? <span className="finding-reference">{refText(ref)}</span> : <span className="finding-reference" title={refText(ref)}>
             <span className="finding-reference-file">{refText({ ...ref, path: ref.path.split('/').at(-1)! })}</span>
             {ref.path.includes('/') && <span className="finding-reference-directory">{ref.path.slice(0, ref.path.lastIndexOf('/'))}</span>}

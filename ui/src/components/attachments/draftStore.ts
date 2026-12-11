@@ -63,17 +63,33 @@ export function useDraftFiles(key: string): readonly DraftFile[] {
   return useSyncExternalStore(subscribe, () => drafts.get(key)?.files ?? EMPTY);
 }
 
-async function upload(key: string, draftId: string, f: DraftFile): Promise<void> {
+/** Where a draft is now: its key can move while one of its files uploads (`rekey`), its server draft id does not. */
+function keyOfDraft(draftId: string): string | undefined {
+  for (const [key, draft] of drafts) if (draft.draftId === draftId) return key;
+  return undefined;
+}
+
+/** How a file's bytes reach the server; a test puts its own in (`uploadWith`). */
+let uploadBytes: typeof sendBytes = sendBytes;
+/** For tests: upload through `send` instead of the server. */
+export function uploadWith(send: typeof sendBytes): void {
+  uploadBytes = send;
+}
+
+async function upload(draftId: string, f: DraftFile): Promise<void> {
   const query = new URLSearchParams({ name: f.name, ...(f.path ? { path: f.path } : {}) });
   try {
-    const saved = await sendBytes<Attachment>(`/api/attachments/drafts/${draftId}?${query}`, f.file, { 'Content-Type': f.file.type || 'application/octet-stream' });
-    if (!drafts.get(key)?.files.some(file => file.key === f.key)) {
+    const saved = await uploadBytes<Attachment>(`/api/attachments/drafts/${draftId}?${query}`, f.file, { 'Content-Type': f.file.type || 'application/octet-stream' });
+    // Found by the draft's id, wherever its key is now.
+    const key = keyOfDraft(draftId);
+    if (!key || !drafts.get(key)?.files.some(file => file.key === f.key)) {
       void call(`/api/attachments/drafts/${draftId}/${saved.id}`, { method: 'DELETE' }).catch(() => undefined);
       return;
     }
     update(key, f.key, { status: 'ready', id: saved.id, kind: saved.kind, error: undefined });
   } catch (error) {
-    update(key, f.key, { status: 'error', retryable: true, error: error instanceof Error ? error.message : String(error) });
+    const key = keyOfDraft(draftId);
+    if (key) update(key, f.key, { status: 'error', retryable: true, error: error instanceof Error ? error.message : String(error) });
   }
 }
 
@@ -95,7 +111,7 @@ export const draftFiles = {
     const draft = draftOf(key);
     const added = files.map(newFile);
     put(key, { ...draft, files: [...draft.files, ...added] });
-    for (const f of added) if (f.status === 'uploading') void upload(key, draft.draftId, f);
+    for (const f of added) if (f.status === 'uploading') void upload(draft.draftId, f);
   },
   /** Try a failed upload again. */
   retry(key: string, fileKey: string): void {
@@ -103,7 +119,7 @@ export const draftFiles = {
     const f = draft?.files.find((x) => x.key === fileKey);
     if (!draft || !f || f.status !== 'error' || !f.retryable) return;
     update(key, fileKey, { status: 'uploading', error: undefined, retryable: undefined });
-    void upload(key, draft.draftId, { ...f, status: 'uploading' });
+    void upload(draft.draftId, { ...f, status: 'uploading' });
   },
   /** Take one file off; the server drops its upload. */
   remove(key: string, fileKey: string): void {
@@ -137,6 +153,15 @@ export const draftFiles = {
     const next = new Map(drafts);
     next.delete(key);
     drafts = next;
+    listeners.forEach((l) => l());
+  },
+  /** The composer's key changed (a sidebar made again with another agent): its files go with it, unless the new key has its own. */
+  rekey(from: string, to: string): void {
+    const draft = drafts.get(from);
+    if (!draft || from === to || drafts.has(to)) return;
+    const next = new Map(drafts);
+    next.delete(from);
+    drafts = next.set(to, draft);
     listeners.forEach((l) => l());
   },
   /** What to send with the message, or null for no files. */

@@ -3,7 +3,7 @@ import { useReviewLightbox } from '../reviewLightbox.ts';
 import { FindingFooter, FindingPager } from './FindingPager.tsx';
 import type { MinimizedStatus } from './InteractionCard.tsx';
 import { memo, useState } from 'react';
-import { ChevronDown, ChevronRight, ExternalLink, MessageSquare } from 'lucide-react';
+import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
 import { ANSWER_MAX, priorityMark } from '@kestrel/server/findings';
 import { earlierText, roundNumbered, shownReviewEnd, type RoundFindings } from '@kestrel/server/round-findings';
 import { askToFixFindings } from '../asides.ts';
@@ -150,22 +150,22 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
   const viewer = useReviewLightbox();
   const review = { onExpand: viewer && !expanded ? () => viewer.open(cardId) : undefined, reviewerId: round.reviewerId, ...(round.at ? { at: round.at } : {}) };
   const controls = <>
+    {/* One action row (design/review-finding/paged.html): the fix request at its left, the finding's commands at its right. */}
     {current && <>
-      {!current.dismissed && !current.fixAsked && (
-        <label className="finding-fix-choice">
-          <input type="checkbox" checked={draft.selected.has(current.id)} disabled={busy} onChange={(event) => {
-            const selected = new Set(draft.selected);
-            if (event.target.checked) selected.add(current.id);
-            else selected.delete(current.id);
-            update({ selected });
-          }} />
-          Request fix for this finding
-        </label>
-      )}
-      {current.fixAsked && <span className="finding-done-note">Fix requested</span>}
       <div className="finding-toolbar">
-        <button type="button" className="link-button" aria-expanded={editingComment === current.id} onClick={() => setEditingComment(editingComment === current.id ? null : current.id)}>
-          <MessageSquare aria-hidden />
+        {!current.dismissed && !current.fixAsked && (
+          <label className="finding-fix-choice">
+            <input type="checkbox" checked={draft.selected.has(current.id)} disabled={busy} onChange={(event) => {
+              const selected = new Set(draft.selected);
+              if (event.target.checked) selected.add(current.id);
+              else selected.delete(current.id);
+              update({ selected });
+            }} />
+            Request fix for this finding
+          </label>
+        )}
+        {current.fixAsked && <span className="finding-done-note">Fix requested</span>}
+        <button type="button" className="secondary-button finding-comment-action" aria-expanded={editingComment === current.id} onClick={() => setEditingComment(editingComment === current.id ? null : current.id)}>
           {editingComment === current.id ? 'Close comment' : draft.comments[current.id]?.trim() ? 'Edit your comment' : 'Leave a comment'}
         </button>
         {!expanded && current.dismissed && <OpenReviewButton cardId={cardId} {...review} />}
@@ -219,8 +219,7 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
             </ul>
             {!readOnly && current && editingComment === current.id && (
               <label className="finding-comment finding-answer-box">
-                Comment (optional)
-                <textarea autoFocus className="form-control" rows={2} maxLength={ANSWER_MAX} value={draft.comments[current.id] ?? ''} disabled={busy}
+                <textarea autoFocus className="form-control" rows={2} aria-label="Comment (optional)" placeholder="Comment (optional)…" maxLength={ANSWER_MAX} value={draft.comments[current.id] ?? ''} disabled={busy}
                   onChange={(event) => update({ comments: { ...draft.comments, [current.id]: event.target.value } })} />
               </label>
             )}

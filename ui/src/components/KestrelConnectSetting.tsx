@@ -101,7 +101,7 @@ function SetupOffer({ view }: { view: ConnectView }) {
   const others = view.devices.filter((d) => !d.here && isComputerKind(d.kind) && d.inAccount).map((d) => d.name);
   if (later || others.length === 0) return null;
   return (
-    <InteractionCard title="Set up this computer" onExit={() => setLater(true)}><div className="connect-setup-offer">
+    <InteractionCard title="Set up this computer" icon={<ListChecks />} onExit={() => setLater(true)}><div className="connect-setup-offer">
       <p className="connect-join-title">Set up {thisComputer()} from your other machines?</p>
       <p className="settings-help">Kestrel lists what {others.join(' and ')} {others.length === 1 ? 'has' : 'have'} that {thisComputer()} does not: agents, git, tools, projects, MCP servers and agent settings. No password, token or key is copied; each one is signed in to or entered here.</p>
       <div className="connect-join-actions interaction-card-actions">
@@ -120,7 +120,7 @@ function SetupOffer({ view }: { view: ConnectView }) {
 function SecondCode({ by, problem, name }: { by: string; problem: string | null; name: string }) {
   const [code, setCode] = useState('');
   return (
-    <InteractionCard title="Finish joining" exitLabel="Cancel joining" onExit={() => void connectActions.cancelJoin()}><div className="connect-join" role="alert">
+    <InteractionCard title="Finish joining" icon={<Monitor />} exitLabel="Cancel joining" onExit={() => void connectActions.cancelJoin()}><div className="connect-join" role="alert">
       <p className="connect-join-title">{by} let {name} in</p>
       <form
         className="connect-join-form"
@@ -168,7 +168,7 @@ export function ThisComputerJoining({ view }: { view: ConnectView }) {
   if (joining?.state === 'confirm') return <SecondCode by={joining.by} problem={joining.problem} name={name} />;
   if (joining?.state === 'code')
     return (
-      <InteractionCard title="Device join code" exitLabel="Cancel joining" onExit={() => void connectActions.cancelJoin()}><div className="connect-join" role="status">
+      <InteractionCard title="Device join code" icon={<Monitor />} exitLabel="Cancel joining" onExit={() => void connectActions.cancelJoin()}><div className="connect-join" role="status">
         {/* Waiting on the other device: the Visualizer's moving line, around this box (styles/working-trace.css). */}
         <span className="working-trace" aria-hidden />
         <p className="connect-join-title">Type this code on {joining.by}</p>
@@ -178,7 +178,7 @@ export function ThisComputerJoining({ view }: { view: ConnectView }) {
     );
   if (joining?.state === 'asking')
     return (
-      <InteractionCard title="Device join request" exitLabel="Cancel joining" onExit={() => void connectActions.cancelJoin()}><div className="connect-join" role="status">
+      <InteractionCard title="Device join request" icon={<Monitor />} exitLabel="Cancel joining" onExit={() => void connectActions.cancelJoin()}><div className="connect-join" role="status">
         <span className="working-trace" aria-hidden />
         <p className="connect-join-title">{name} is asking to join your account</p>
         <p className="settings-help">On your phone or another computer signed in to Kestrel Connect, open the request and choose Let in. It shows a code to type there. The request is open until {untilText(joining.expiresAt)}.</p>
@@ -186,7 +186,7 @@ export function ThisComputerJoining({ view }: { view: ConnectView }) {
     );
   if (joining?.state === 'ended')
     return (
-      <InteractionCard title="Device join result"><div className="connect-join">
+      <InteractionCard title="Device join result" icon={<Monitor />}><div className="connect-join">
         <p className="settings-help" role="alert">{joining.reason}</p>
         {askAgain}
       </div></InteractionCard>

@@ -17,9 +17,11 @@ interface Props {
   subject?: AsideSubject;
   /** The words of a control drawn as a link; absent: an icon button beside Copy and Fork. */
   label?: string;
+  /** With a label: drawn as a secondary button among a card's actions (the paged finding card) instead of a link. */
+  button?: boolean;
 }
 
-export function AsideStart({ sessionId, at, asideKey, subject, label }: Props) {
+export function AsideStart({ sessionId, at, asideKey, subject, label, button = false }: Props) {
   const host = useAsideHost();
   const which = asideKey ?? pointKey(at);
   const existing = useApp((s) => s.workspace?.sessions.find((x) => x.aside && sameAside(x.aside, { sessionId, key: which }))?.id ?? null);
@@ -38,6 +40,12 @@ export function AsideStart({ sessionId, at, asideKey, subject, label }: Props) {
     return (
       <button type="button" className="copy-button" aria-label={words} title={words} disabled={opening || shown} aria-pressed={shown} onClick={() => void start()}>
         <MessagesSquare aria-hidden />
+      </button>
+    );
+  if (button)
+    return (
+      <button type="button" className="secondary-button finding-aside-button" disabled={opening || shown} aria-pressed={shown} onClick={() => void start()}>
+        {words}
       </button>
     );
   return (
