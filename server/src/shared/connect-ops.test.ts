@@ -124,6 +124,10 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'session.group': { sessionId: 's1', groupId: 'g1' },
   'session.role': { sessionId: 's1', role: 'build', brief: 'Wire it in.' },
   'pr.cancelWorkflow': { sessionId: 's1', workflowId: 'w1' },
+  'pr.startWorkflow': { sessionId: 's1', number: 12, workflow: { order: 'draft', ci: true, merge: true, pipeline: false, complete: true }, rememberWorkflow: true, workflowId: 'w1' },
+  'pr.resumeWorkflow': { sessionId: 's1', index: 2, number: 12, workflowId: 'w1' },
+  'pr.skipWorkflow': { sessionId: 's1', skip: true, number: 12, workflowId: 'w1' },
+  'session.complete': { sessionId: 's1', complete: true },
   'session.stopReview': { sessionId: 's1', reviewerId: 'r1' },
   'session.reviewOf': { sessionId: 's1' },
   'session.review': { sessionId: 's1', comment: true },
@@ -144,7 +148,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
 };
 
 /** Every operation only a desktop of the keyring may ask (Matt, 2026-11-27, and onboarding.md 19.6). */
-const DESK_ONLY = ['job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'session.checkTurn', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.cancelWorkflow', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus'];
+const DESK_ONLY = ['job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'session.checkTurn', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus'];
 
 describe('the operations', () => {
   it('are the ones in the spec, each saying what it maps to', () => {
@@ -248,6 +252,38 @@ describe('session.archive: from anywhere (Matt, 2026-11-27: "Archive should be a
     expect(checkRequest({ op: 'session.archive', args: { sessionId: 's1' } })).toEqual({ ok: false, reason: 'archived must be true or false.' });
     expect(checkRequest({ op: 'session.archive', args: { sessionId: 's1', archived: 'yes' } })).toEqual({ ok: false, reason: 'archived must be true or false.' });
     expect(checkRequest({ op: 'session.archive', args: { sessionId: 's1', archived: true, skipScript: 1 } })).toEqual({ ok: false, reason: 'skipScript must be true or false.' });
+  });
+});
+
+describe('a pull request workflow and Mark complete from a phone (2026-12-10)', () => {
+  const PHONE_OPS = ['pr.cancelWorkflow', 'pr.startWorkflow', 'pr.resumeWorkflow', 'pr.skipWorkflow', 'session.complete'] as const;
+
+  it.each(PHONE_OPS)('%s is open to a phone as to a desktop', (op) => {
+    for (const desktop of [false, true]) expect(checkRequestFrom({ op, args: GOOD[op] }, desktop)).toMatchObject({ ok: true, value: { op } });
+  });
+
+  it.each(['pr.merge', 'pr.mergePreview', 'pr.prepare', 'pr.create'])('%s stays at a computer', (op) => {
+    expect(checkRequestFrom({ op, args: GOOD[op] }, false)).toMatchObject({ ok: false });
+  });
+
+  it('reads the workflow with the route\'s own reader, and says what is wrong with a field', () => {
+    const start = (workflow: unknown) => checkRequest({ op: 'pr.startWorkflow', args: { sessionId: 's1', workflow } });
+    expect(start({ order: 'skip', ci: false, merge: false, pipeline: false, complete: false })).toMatchObject({ ok: true });
+    // askBeforeFixing is kept only when true, as readPRWorkflow keeps it.
+    expect(start({ order: 'review', askBeforeFixing: true, ci: true, merge: false, pipeline: false, complete: false })).toMatchObject({ ok: true, value: { args: { workflow: { askBeforeFixing: true, order: 'review' } } } });
+    for (const bad of [undefined, null, { order: 'later', ci: true, merge: false, pipeline: false, complete: false }, { order: 'draft', ci: false, merge: true, pipeline: false, complete: false }, { order: 'draft', ci: true }]) {
+      expect(start(bad)).toMatchObject({ ok: false, reason: expect.stringMatching(/^workflow must be/) });
+    }
+    expect(checkRequest({ op: 'pr.startWorkflow', args: { sessionId: 's1', number: 0, workflow: GOOD['pr.startWorkflow']!.workflow } })).toEqual({ ok: false, reason: 'number must be a request\'s number.' });
+    expect(checkRequest({ op: 'pr.resumeWorkflow', args: { sessionId: 's1', index: -1 } })).toMatchObject({ ok: false, reason: expect.stringMatching(/^index must be/) });
+    expect(checkRequest({ op: 'pr.resumeWorkflow', args: { sessionId: 's1', index: 0 } })).toMatchObject({ ok: true });
+    expect(checkRequest({ op: 'pr.skipWorkflow', args: { sessionId: 's1' } })).toEqual({ ok: false, reason: 'skip must be true or false.' });
+    expect(checkRequest({ op: 'pr.skipWorkflow', args: { sessionId: 's1', skip: false, workflowId: 'w1' } })).toMatchObject({ ok: true });
+    expect(checkRequest({ op: 'session.complete', args: { sessionId: 's1', complete: 'yes' } })).toEqual({ ok: false, reason: 'complete must be true or false.' });
+    // Undo sends the completion's changed back as only, with a request id as the window does.
+    expect(checkRequest({ op: 'session.complete', args: { sessionId: 's1', complete: false, only: ['s1', 's2'], requestId: 'r-1' } })).toMatchObject({ ok: true });
+    expect(checkRequest({ op: 'session.complete', args: { sessionId: 's1', complete: false, only: 's2' } })).toMatchObject({ ok: false, reason: expect.stringMatching(/^only must be/) });
+    expect(checkRequest({ op: 'session.complete', args: { sessionId: 's1', complete: true, requestId: 'a b' } })).toMatchObject({ ok: false, reason: expect.stringMatching(/^requestId must be/) });
   });
 });
 

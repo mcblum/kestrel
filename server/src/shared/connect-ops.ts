@@ -20,6 +20,7 @@ import { MAX_PIN_ID_LENGTH, PIN_KINDS } from './pins.ts';
 import { COMMAND_ACTIONS, CONTROL_REASON_MAX, commandRefusal, type CommandAction } from './session-controls.ts';
 import { BETWEEN_SESSIONS_FROM_PHONE, DELEGATE_FROM_PHONE, REPORT_AS, REPORT_TEXT_MAX, SHA, STOP_REASON_MAX, type ElsewhereFrom, type ElsewhereLink, type ReportAs } from './delegate-elsewhere.ts';
 import { NOTE_MAX } from './notes.ts';
+import { readPRWorkflow, type PRWorkflowChoices } from './pr-workflow.ts';
 import { WAIT_REASON_MAX } from './waits.ts';
 import { ROLES, type Role } from './who-does-what.ts';
 import { checkWireSaid, type WireUserSaid } from './user-said.ts';
@@ -238,7 +239,22 @@ export interface ConnectOpArgs {
   /** Into a group, or out of every group (null): the sidebar menu's Move to group (Matt, 2026-11-29: "one account, one view"). */
   'session.group': { sessionId: string; groupId: string | null };
   'session.role': { sessionId: string; role: 'design' | 'build'; brief?: string };
+  /**
+   * A session's pull request workflow, from any device of the account (2026-12-10): the composer card's Start, Resume,
+   * Skip and its undo, and cancel, each what `POST /api/sessions/:id/pr-workflow` does with the same refusals. Merging,
+   * preparing and creating a request stay at a computer (`pr.merge`, `pr.mergePreview`, `pr.prepare`, `pr.create`).
+   */
   'pr.cancelWorkflow': { sessionId: string; workflowId: string };
+  'pr.startWorkflow': { sessionId: string; number?: number; workflow: PRWorkflowChoices; rememberWorkflow?: boolean; workflowId?: string };
+  'pr.resumeWorkflow': { sessionId: string; index: number; number?: number; workflowId?: string };
+  /** `skip` true skips the offer and answers its `workflowId`; false brings the skipped offer back. */
+  'pr.skipWorkflow': { sessionId: string; skip: boolean; number?: number; workflowId?: string };
+  /**
+   * Mark a session and the sessions under it complete, or open again, as the window's Mark complete does (2026-12-10).
+   * `only`: exactly these sessions, as the window's Undo sends a completion's `changed` back (its `unpinned` are pinned
+   * again with `pins.set`); `requestId` makes a retry answer the same `changed`.
+   */
+  'session.complete': { sessionId: string; complete: boolean; only?: string[]; requestId?: string };
   'session.stopReview': { sessionId: string; reviewerId: string };
   'session.reviewOf': { sessionId: string };
   'session.review': { sessionId: string; comment?: boolean };
@@ -393,6 +409,17 @@ const path = (a: Args, field: string): Checked<string> => (typeof a[field] === '
 /** A file of the message box, in base64: any kind, at most what one attached file may be. */
 const fileData = (a: Args, field: string): Checked<string> => (typeof a[field] === 'string' && (a[field] as string).length > 0 && (a[field] as string).length <= PHOTO_MAX_BASE64 && /^[A-Za-z0-9+/]*={0,2}$/.test(a[field] as string) ? { ok: true, value: a[field] as string } : fail(`${field} must be the file in base64, at most 20 MB.`));
 const asIs = (a: Args, field: string): Checked<unknown> => ({ ok: true, value: a[field] });
+/** As the completion route takes a request id. */
+const COMPLETION_REQUEST = /^[\w-]{1,80}$/;
+/** A phone's `session.complete` would change a session kept off Kestrel Connect (one under the one it named). */
+export const COMPLETE_KEPT_OFF = 'Part of this work is kept off Kestrel Connect. Mark it complete at a computer.';
+/** A pull request workflow's choices, read by the route's own reader (`readPRWorkflow`). */
+const prWorkflow = (a: Args, field: string): Checked<PRWorkflowChoices> => {
+  const choices = readPRWorkflow(a[field]);
+  return choices ? { ok: true, value: choices } : fail(`${field} must be a workflow's choices: order (draft, review or skip), ci, merge, pipeline and complete, true or false, merge only with ci.`);
+};
+/** A workflow step's place, from 0. */
+const stepIndex = (a: Args, field: string): Checked<number> => (Number.isInteger(a[field]) && (a[field] as number) >= 0 && (a[field] as number) <= 100 ? { ok: true, value: a[field] as number } : fail(`${field} must be a step's place, a whole number from 0.`));
 const flag = (a: Args, field: string): Checked<boolean> => (typeof a[field] === 'boolean' ? { ok: true, value: a[field] as boolean } : fail(`${field} must be true or false.`));
 /** A session named by another computer's session: its id and its title, as `stop_session`'s `by`. */
 const sessionRef = (v: unknown): Checked<{ sessionId: string; title: string }> => {
@@ -691,7 +718,29 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   'session.tag': { mapsTo: 'POST /api/sessions/:id/tags, DELETE /api/sessions/:id/tags/:tag', fields: ['sessionId', 'tag', 'on'], check: (a) => all({ sessionId: id(a, 'sessionId'), tag: text(200)(a, 'tag'), on: flag(a, 'on') }) },
   'session.group': { mapsTo: 'POST /api/sessions/:id/move (Workspace.moveSession: with the sessions under it in the same group)', fields: ['sessionId', 'groupId'], check: (a) => all({ sessionId: id(a, 'sessionId'), groupId: a.groupId === null ? { ok: true, value: null } : id(a, 'groupId') }) },
   'session.role': { mapsTo: 'POST /api/sessions/:id/role', who: 'desk', fields: ['sessionId', 'role', 'brief'], check: (a) => all({ sessionId: id(a, 'sessionId'), role: oneOf(['design', 'build'] as const)(a, 'role'), brief: optional(a, 'brief', text(MESSAGE_MAX, true)) }) },
-  'pr.cancelWorkflow': { mapsTo: 'POST /api/sessions/:id/pr-workflow (cancel)', who: 'desk', fields: ['sessionId', 'workflowId'], check: (a) => all({ sessionId: id(a, 'sessionId'), workflowId: id(a, 'workflowId') }) },
+  // 2026-12-10: the pull request workflow card is in the chat window, so a phone answers it as the desk does, through
+  // the route's own function (connect/desk-session.ts). Merging stays at a computer.
+  'pr.cancelWorkflow': { mapsTo: 'POST /api/sessions/:id/pr-workflow (cancel)', fields: ['sessionId', 'workflowId'], check: (a) => all({ sessionId: id(a, 'sessionId'), workflowId: id(a, 'workflowId') }) },
+  'pr.startWorkflow': {
+    mapsTo: 'POST /api/sessions/:id/pr-workflow (start)',
+    fields: ['sessionId', 'number', 'workflow', 'rememberWorkflow', 'workflowId'],
+    check: (a) => all({ sessionId: id(a, 'sessionId'), number: optional(a, 'number', requestNumber), workflow: prWorkflow(a, 'workflow'), rememberWorkflow: optional(a, 'rememberWorkflow', flag), workflowId: optional(a, 'workflowId', id) }),
+  },
+  'pr.resumeWorkflow': {
+    mapsTo: 'POST /api/sessions/:id/pr-workflow (resume)',
+    fields: ['sessionId', 'index', 'number', 'workflowId'],
+    check: (a) => all({ sessionId: id(a, 'sessionId'), index: stepIndex(a, 'index'), number: optional(a, 'number', requestNumber), workflowId: optional(a, 'workflowId', id) }),
+  },
+  'pr.skipWorkflow': {
+    mapsTo: 'POST /api/sessions/:id/pr-workflow (skip true, or false to restore the offer)',
+    fields: ['sessionId', 'skip', 'number', 'workflowId'],
+    check: (a) => all({ sessionId: id(a, 'sessionId'), skip: flag(a, 'skip'), number: optional(a, 'number', requestNumber), workflowId: optional(a, 'workflowId', id) }),
+  },
+  'session.complete': {
+    mapsTo: 'POST /api/sessions/:id/completion (completeSession: with the sessions under it, unpinning by Settings → Workflow; with only, the Undo)',
+    fields: ['sessionId', 'complete', 'only', 'requestId'],
+    check: (a) => all({ sessionId: id(a, 'sessionId'), complete: flag(a, 'complete'), only: optional(a, 'only', ids(KEYS_MAX)), requestId: optional(a, 'requestId', (b, f) => (typeof b[f] === 'string' && COMPLETION_REQUEST.test(b[f] as string) ? { ok: true, value: b[f] as string } : fail(`${f} must be letters, digits, - and _, at most 80.`))) }),
+  },
   'session.stopReview': { mapsTo: 'POST /api/sessions/:id/review/stop', who: 'desk', fields: ['sessionId', 'reviewerId'], check: (a) => all({ sessionId: id(a, 'sessionId'), reviewerId: id(a, 'reviewerId') }) },
   'session.reviewOf': { mapsTo: 'GET /api/sessions/:id/review', who: 'desk', fields: ['sessionId'], check: (a) => all({ sessionId: id(a, 'sessionId') }) },
   'session.review': { mapsTo: 'POST /api/sessions/:id/review', who: 'desk', fields: ['sessionId', 'comment'], check: (a) => all({ sessionId: id(a, 'sessionId'), comment: optional(a, 'comment', flag) }) },

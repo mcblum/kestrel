@@ -820,20 +820,43 @@ export class Workspace {
   async setSessionComplete(selection: string | readonly string[], complete: boolean, options?: readonly string[] | { callerId: string }, requestId?: string): Promise<string[]> {
     const callerId = options && 'callerId' in options ? options.callerId : undefined;
     const only = options && !('callerId' in options) ? options : undefined;
+    return (await this.completeSessions(selection, complete, { only, callerId, requestId })).changed;
+  }
+
+  /**
+   * `setSessionComplete`, with what the window's Mark complete and a phone's also need, all in one transaction:
+   * `unpin` takes the pins off the sessions it completed (Settings → Workflow), and a request id's receipt keeps both
+   * `changed` and `unpinned`, so a retry answers what the first did, Undo included. `refusal`: what the asker may not
+   * change (a phone: a sidebar, a session kept off Kestrel Connect), checked for every session it would touch, a
+   * receipt's too, before anything else is checked, written or answered; its words are the refusal.
+   */
+  async completeSessions(selection: string | readonly string[], complete: boolean, opts: { only?: readonly string[]; callerId?: string; requestId?: string; unpin?: boolean; refusal?: (session: Session) => string | null } = {}): Promise<{ changed: string[]; unpinned: string[] }> {
+    const { only, callerId, requestId, refusal } = opts;
     const roots = typeof selection === 'string' ? [selection] : [...new Set(selection)];
     if (!roots.length) throw new Refused('Choose at least one session.');
     const view = await this.view();
     const sessions = new Map([...view.archived.sessions, ...view.sessions].map((s) => [s.id, s]));
     // Undo uses the original changed IDs, even if the parent has since been removed or detached.
-    const changed = await this.arrangement.fieldTransaction(async (tx, book, fields) => {
+    // A session the view does not list (a sidebar is listed nowhere) is checked by its stored row.
+    const refuse = async (tx: Persistence, ids: Iterable<string>): Promise<void> => {
+      if (!refusal) return;
+      for (const sid of ids) {
+        const session = sessions.get(sid) ?? (await tx.getSession(sid)) ?? undefined;
+        const reason = session ? refusal(session) : null;
+        if (reason) throw new Refused(reason);
+      }
+    };
+    const answer = await this.arrangement.fieldTransaction(async (tx, book, fields) => {
       const key = 'completion-receipts';
-      type Receipt = { requestId: string; input: string; ids: string[]; at: number };
+      type Receipt = { requestId: string; input: string; ids: string[]; unpinned?: string[]; at: number };
       const receipts: Receipt[] = requestId ? JSON.parse((await tx.getSetting(key)) ?? '[]') : [];
       const input = JSON.stringify([roots, complete, only, callerId]);
       const previous = receipts.find((r) => r.requestId === requestId);
       if (previous) {
         if (previous.input !== input) throw new Refused('This completion request was already used.');
-        return previous.ids;
+        // Answered again only as far as the asker may still see it now.
+        await refuse(tx, [...previous.ids, ...(previous.unpinned ?? [])]);
+        return { changed: previous.ids, unpinned: previous.unpinned ?? [], replayed: true };
       }
       if (!only && roots.some((id) => !sessions.has(id))) throw new Refused('No such session.');
       const storedLinks = !only && (complete || callerId !== undefined) ? await tx.listLinks() : [];
@@ -852,6 +875,7 @@ export class Workspace {
         }
       }
       const ids = new Set(only ?? trees.flat());
+      await refuse(tx, ids);
       const heads = [...ids].some(sid => sessions.get(sid)?.runsOn) ? await tx.listAccountSessions() : [];
       const remoteHeads = new Map(heads.map(head => [head.id, head]));
       const changed: string[] = [];
@@ -874,15 +898,22 @@ export class Workspace {
           }
         }
       }
+      let unpinned: string[] = [];
+      if (opts.unpin && complete && !only && changed.length) {
+        const pinned = new Set((await tx.listPins()).filter((p) => p.kind === 'session').map((p) => p.id));
+        unpinned = changed.filter((id) => pinned.has(id));
+        await this.takePinsOff(tx, unpinned.map((id) => ({ kind: 'session' as const, id })));
+      }
       if (requestId) {
         const at = this.clock();
         const recent = receipts.filter((r) => r.at >= at - 7 * 86400000);
-        await tx.putSetting(key, JSON.stringify([...recent, { requestId, input, ids: changed, at }]));
+        await tx.putSetting(key, JSON.stringify([...recent, { requestId, input, ids: changed, unpinned, at }]));
       }
-      return changed;
+      return { changed, unpinned, replayed: false };
     });
-    if (changed.length) this.changed();
-    return changed;
+    if (!answer.replayed && answer.changed.length) this.changed();
+    if (!answer.replayed && answer.unpinned.length) this.pinsChanged(true);
+    return { changed: answer.changed, unpinned: answer.unpinned };
   }
 
   // ---- tags ---------------------------------------------------------------------------

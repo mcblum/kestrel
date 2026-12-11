@@ -16,7 +16,7 @@ import { ReviewReplies } from '../review-requests/reply.ts';
 import { SessionRuntime } from '../runtime.ts';
 import { ALWAYS_COMMAND, ALWAYS_FOLDER } from '../shared/sandbox-allow.ts';
 import { MOVE_DECLINED } from '../shared/session-move.ts';
-import { ASIDE_REFUSAL, BYPASS_FROM_ELSEWHERE, CONNECT_OP_NAMES, CONNECT_PROTOCOL_VERSION, deskOnly, NEVER_REMOTE, phoneRefusal, type ConnectResponse, type Envelope } from '../shared/connect-ops.ts';
+import { ASIDE_REFUSAL, BYPASS_FROM_ELSEWHERE, COMPLETE_KEPT_OFF, CONNECT_OP_NAMES, CONNECT_PROTOCOL_VERSION, deskOnly, NEVER_REMOTE, phoneRefusal, type ConnectResponse, type Envelope } from '../shared/connect-ops.ts';
 import type { PullRequest } from '../shared/details.ts';
 import { sessionRoutes } from '../session-routes.ts';
 import { detailsSources } from '../details-api.ts';
@@ -40,6 +40,7 @@ import { remoteStartsOff } from '../remote-starts/prefs.ts';
 import { MODEL_WITHOUT_AGENT, noSuchPreset, notAModel } from '../remote-starts/session-start.ts';
 import { connectLists, PULL_REQUESTS_LOOK_MS } from './lists.ts';
 import { PullRequestStore } from '../pull-requests/store.ts';
+import { workflowSteps } from '../shared/pr-workflow.ts';
 import { DEFAULT_ATTENTION_PREFS } from '../shared/request-attention.ts';
 import { REQUEST_KIND } from '../suggestions/request-kind.ts';
 import { ARCHIVE_KIND } from '../shared/archive-approved.ts';
@@ -292,6 +293,279 @@ it('routes a desktop’s workflow cancellation to its owner and rejects a stale 
   } finally {
     await d.runtime.shutdown();
   }
+});
+
+describe('a pull request workflow and Mark complete from a phone (2026-12-10)', () => {
+  /** A desk whose dispatcher has the session page's routes, as start-server.ts gives it. */
+  const withPage = () => desk((workspace, runtime) => ({ sessionRoute: sessionRoutes({ workspace, runtime, details: { sources: detailsSources(true), sample: true } }).route }));
+  const SKIP_ONLY = { order: 'skip', ci: false, merge: false, pipeline: false, complete: false } as const;
+
+  it('starts, skips, restores and cancels a session\'s workflow as the composer card does, refusing one not that session\'s in the desk\'s words', async () => {
+    const d = await withPage();
+    const session = await d.start('claude');
+    const other = await d.start('claude');
+    await d.settle();
+    d.runtime.watchRequestAttention(new PullRequestStore(() => 0));
+    try {
+      const offer = { id: 'offer', index: 0, status: 'working', line: 'Choose how to run this workflow.', awaitingStart: true, choices: SKIP_ONLY } as const;
+      await d.workspace.setPRWorkflow(session.id, offer);
+      // Skip, and the offer back: the route's own answer, its workflowId.
+      expect(await d.ok('pr.skipWorkflow', { sessionId: session.id, skip: true, workflowId: 'offer' })).toEqual({ workflowId: 'offer' });
+      expect((await d.workspace.prWorkflowRecords())[session.id]).toMatchObject({ id: 'offer', skipped: true, awaitingStart: false });
+      // What a phone offers Start from rides on the session's row in its state, as the window's card reads it.
+      await d.workspace.setPRWorkflow(other.id, { id: 'row', index: 0, status: 'working', line: 'Choose how to run this workflow.', awaitingStart: true, existing: 'open', canReview: false, number: 7, choices: SKIP_ONLY });
+      expect((await d.ok('state.read')).sessions.find((s: Session) => s.id === other.id).prWorkflows.at(-1)).toMatchObject({ id: 'row', awaitingStart: true, existing: 'open', canReview: false, number: 7, choices: SKIP_ONLY });
+      expect(await d.ok('pr.skipWorkflow', { sessionId: other.id, skip: true, number: 7, workflowId: 'row' })).toEqual({ workflowId: 'row' });
+      expect(await d.ok('pr.skipWorkflow', { sessionId: session.id, skip: false, workflowId: 'offer' })).toEqual({});
+      expect((await d.workspace.prWorkflowRecords())[session.id]).toMatchObject({ id: 'offer', awaitingStart: true });
+      expect((await d.workspace.prWorkflowRecords())[session.id]?.skipped).toBeUndefined();
+
+      // A workflow that is not that session's is refused as the window's Start is.
+      expect(await d.ask('pr.startWorkflow', { sessionId: other.id, workflow: SKIP_ONLY, workflowId: 'offer' })).toEqual({ ok: false, reason: 'This pull request workflow is no longer available.' });
+      expect(await d.ask('pr.skipWorkflow', { sessionId: other.id, skip: true, workflowId: 'offer' })).toEqual({ ok: false, reason: 'This pull request workflow is no longer available.' });
+      // Choices the route's reader would not take never reach it.
+      expect(await d.ask('pr.startWorkflow', { sessionId: session.id, workflow: { ...SKIP_ONLY, merge: true }, workflowId: 'offer' })).toMatchObject({ ok: false, reason: expect.stringContaining('workflow must be') });
+
+      expect(await d.ok('pr.startWorkflow', { sessionId: session.id, workflow: { ...SKIP_ONLY, complete: true }, workflowId: 'offer' })).toEqual({});
+      expect((await d.workspace.prWorkflowRecords())[session.id]).toMatchObject({ id: 'offer', awaitingStart: false, choices: { order: 'skip', complete: true } });
+      expect((await d.runtime.completionPrefs.prefs()).lastPRWorkflow).toMatchObject({ order: 'skip', complete: true });
+      // Started once: a second Start finds no offer.
+      expect(await d.ask('pr.startWorkflow', { sessionId: session.id, workflow: SKIP_ONLY, workflowId: 'offer' })).toEqual({ ok: false, reason: 'This pull request workflow is no longer available.' });
+
+      await d.workspace.setPRWorkflow(other.id, { id: 'other-flow', index: 0, status: 'working', line: 'Choose how to run this workflow.', awaitingStart: true, choices: SKIP_ONLY });
+      expect(await d.ask('pr.cancelWorkflow', { sessionId: other.id, workflowId: 'older' })).toEqual({ ok: false, reason: 'This workflow has changed.' });
+      expect(await d.ok('pr.cancelWorkflow', { sessionId: other.id, workflowId: 'other-flow' })).toEqual({});
+      expect((await d.workspace.prWorkflowRecords())[other.id]).toMatchObject({ cancelled: true });
+
+      expect(await d.ask('pr.startWorkflow', { sessionId: 'nope', workflow: SKIP_ONLY })).toEqual({ ok: false, reason: 'That session is no longer in Kestrel.' });
+      // Merging stays at a computer.
+      expect(await d.ask('pr.merge', { sessionId: session.id, number: 12, sha: 'a'.repeat(40), base: 'main', method: 'squash' })).toEqual({ ok: false, reason: phoneRefusal('pr.merge') });
+      expect(await d.ask('pr.mergePreview', { sessionId: session.id, number: 12 })).toEqual({ ok: false, reason: phoneRefusal('pr.mergePreview') });
+    } finally {
+      await d.runtime.shutdown();
+    }
+  });
+
+  it('resumes a stopped step, and refuses a step that has moved on', async () => {
+    const d = await withPage();
+    const session = await d.start('claude');
+    await d.settle();
+    d.runtime.watchRequestAttention(new PullRequestStore(() => 0));
+    try {
+      const choices = { order: 'skip', ci: true, merge: false, pipeline: false, complete: false } as const;
+      const index = workflowSteps(choices, 'open').indexOf('ci');
+      await d.workspace.setPRWorkflow(session.id, { id: 'flow', existing: 'open', number: 12, host: 'github', index, status: 'failed', line: 'Checks failed', choices });
+      expect(await d.ask('pr.resumeWorkflow', { sessionId: session.id, index: index + 1, number: 12, workflowId: 'flow' })).toEqual({ ok: false, reason: 'This workflow step has changed.' });
+      expect(await d.ok('pr.resumeWorkflow', { sessionId: session.id, index, number: 12, workflowId: 'flow' })).toEqual({});
+      // Resumed from a phone, its Mark session complete keeps to what a phone may change, as one it started does.
+      expect((await d.workspace.prWorkflowRecords())[session.id]).toMatchObject({ id: 'flow', retry: true, connectGuard: true });
+    } finally {
+      await d.runtime.shutdown();
+    }
+  });
+
+  it('marks a session and the sessions under it complete as the window does, unpinning them, and opens it again', async () => {
+    const d = await desk();
+    const parent = await d.start('claude');
+    await d.settle();
+    const child = (await d.workspace.delegate(parent.id, [{ projectId: d.project.id, brief: 'Part' }])).children[0]!;
+    await d.workspace.setState(child.id, 'done', 'Finished');
+    await d.workspace.setPinned('session', parent.id, true);
+    await d.runtime.completionPrefs.change({ unpinOnComplete: true });
+
+    const done = await d.ok('session.complete', { sessionId: parent.id, complete: true });
+    expect([...done.changed].sort()).toEqual([parent.id, child.id].sort());
+    expect(done.unpinned).toEqual([parent.id]);
+    const state = await d.ok('state.read');
+    for (const id of [parent.id, child.id]) expect(state.sessions.find((s: Session) => s.id === id)).toMatchObject({ markedComplete: true });
+    // The phone's state carries what the window draws a completed row with: markedComplete, and completedAt once a turn finished.
+    expect(state.sessions.find((s: Session) => s.id === parent.id)).toMatchObject({ completedAt: expect.any(Number) });
+
+    expect(await d.ok('session.complete', { sessionId: parent.id, complete: false })).toEqual({ changed: [parent.id], unpinned: [] });
+    expect(await d.ok('session.complete', { sessionId: child.id, complete: false })).toEqual({ changed: [child.id], unpinned: [] });
+    // Refused in the workspace's words, as the window is.
+    expect(await d.ask('session.complete', { sessionId: 'nope', complete: true })).toEqual({ ok: false, reason: 'No such session.' });
+    expect(await d.ask('session.complete', { sessionId: parent.id })).toEqual({ ok: false, reason: 'complete must be true or false.' });
+  });
+});
+
+describe('Mark complete from a phone: what it touches and its Undo (2026-12-10)', () => {
+  it('refuses a tree with a session kept off Kestrel Connect, changing and naming nothing', async () => {
+    let hidden = '';
+    const d = await desk(() => ({ projectKeptOff: (id) => id === hidden }));
+    const away = await createProject(d.workspace, { name: 'Private' });
+    hidden = away.id;
+    const parent = await d.start('claude');
+    await d.settle();
+    const child = (await d.workspace.delegate(parent.id, [{ projectId: away.id, brief: 'Secret part' }])).children[0]!;
+    await d.workspace.setPinned('session', child.id, true);
+
+    expect(await d.ask('session.complete', { sessionId: parent.id, complete: true })).toEqual({ ok: false, reason: COMPLETE_KEPT_OFF });
+    // Still working or not, the refusal is the same and names no title.
+    await d.workspace.setState(child.id, 'running', 'Busy');
+    expect(await d.ask('session.complete', { sessionId: parent.id, complete: true })).toEqual({ ok: false, reason: COMPLETE_KEPT_OFF });
+    expect(await d.ask('session.complete', { sessionId: parent.id, complete: false, only: [child.id] })).toEqual({ ok: false, reason: COMPLETE_KEPT_OFF });
+    const view = await d.workspace.view();
+    for (const id of [parent.id, child.id]) expect(view.sessions.find((s) => s.id === id)?.markedComplete).toBeFalsy();
+    expect(view.pins.map((p) => p.id)).toEqual([child.id]);
+  });
+
+  it('answers a retry only as far as the phone may still see it: a child kept off since is refused, not named or unpinned', async () => {
+    let hidden = '';
+    const d = await desk(() => ({ projectKeptOff: (id) => id === hidden }));
+    const away = await createProject(d.workspace, { name: 'Private' });
+    const parent = await d.start('claude');
+    await d.settle();
+    const child = (await d.workspace.delegate(parent.id, [{ projectId: away.id, brief: 'Part' }])).children[0]!;
+    await d.workspace.setState(child.id, 'done', 'Finished');
+    const first = await d.ok('session.complete', { sessionId: parent.id, complete: true, requestId: 'phone-2' });
+    expect([...first.changed].sort()).toEqual([parent.id, child.id].sort());
+    // Its project is kept off afterwards, and the child pinned again.
+    hidden = away.id;
+    await d.workspace.setPinned('session', child.id, true);
+    expect(await d.ask('session.complete', { sessionId: parent.id, complete: true, requestId: 'phone-2' })).toEqual({ ok: false, reason: COMPLETE_KEPT_OFF });
+    expect((await d.workspace.view()).pins.map((p) => p.id)).toEqual([child.id]);
+  });
+
+  it('refuses a sidebar named in only, as it refuses one named directly', async () => {
+    const d = await desk();
+    const repo = await d.runtime.registerProject(makeRepo(), 'repo');
+    const main = await d.start('claude', 'Build it', repo.id);
+    await d.settle();
+    d.runtime.showCard(main.id, { type: 'card', id: 'round-1', roundFindings: ROUND });
+    const aside = await d.runtime.asides.open(main.id, { at: 'round-1', key: 'round-1/f1', subject: { name: 'Finding #1', summary: 'Drafts are deleted after a week.' } });
+    await d.workspace.setSessionComplete(aside.id, true, [aside.id]);
+    expect(await d.ask('session.complete', { sessionId: aside.id, complete: false })).toEqual({ ok: false, reason: ASIDE_REFUSAL });
+    expect(await d.ask('session.complete', { sessionId: main.id, complete: false, only: [main.id, aside.id] })).toEqual({ ok: false, reason: ASIDE_REFUSAL });
+    expect(await d.ask('session.complete', { sessionId: main.id, complete: true, only: [aside.id] })).toEqual({ ok: false, reason: ASIDE_REFUSAL });
+    expect((await d.db.getSession(aside.id))?.markedComplete).toBe(true);
+  });
+
+  describe('a workflow\'s Mark session complete, started over Kestrel Connect', () => {
+    const COMPLETE_ONLY = { order: 'skip', ci: false, merge: false, pipeline: false, complete: true } as const;
+    /** A visible parent with a finished, pinned child in a second project, and a workflow offer on the parent. */
+    const setUp = async (keptOff: boolean) => {
+      let hidden = '';
+      const d = await desk((workspace, runtime) => ({ projectKeptOff: (id) => id === hidden, sessionRoute: sessionRoutes({ workspace, runtime, details: { sources: detailsSources(true), sample: true } }).route }));
+      const away = await createProject(d.workspace, { name: 'Private' });
+      if (keptOff) hidden = away.id;
+      d.runtime.connectKeptOff = (id) => id === hidden;
+      const parent = await d.start('claude');
+      await d.settle();
+      const child = (await d.workspace.delegate(parent.id, [{ projectId: away.id, brief: 'Part' }])).children[0]!;
+      await d.workspace.setState(child.id, 'done', 'Finished');
+      await d.workspace.setPinned('session', child.id, true);
+      d.runtime.watchRequestAttention(new PullRequestStore(() => 0));
+      // As a linked request's offer is made (runtime.ts): its request already open, so the next step is Mark complete.
+      await d.workspace.setPRWorkflow(parent.id, { id: 'flow', existing: 'open', number: 12, host: 'github', index: 1, status: 'working', line: 'Choose how to run this workflow.', awaitingStart: true, choices: COMPLETE_ONLY });
+      const flow = async () => (await d.workspace.prWorkflowRecords())[parent.id]!;
+      const marked = async (id: string) => !!(await d.workspace.view()).sessions.find((s) => s.id === id)?.markedComplete;
+      return { d, parent, child, flow, marked };
+    };
+
+    it('touches nothing kept off when its step runs, and names none', async () => {
+      const { d, parent, child, flow, marked } = await setUp(true);
+      try {
+        expect(await d.ok('pr.startWorkflow', { sessionId: parent.id, number: 12, workflow: COMPLETE_ONLY, workflowId: 'flow' })).toEqual({});
+        await quiet(async () => (await flow()).line === COMPLETE_KEPT_OFF, 'the completion step refused');
+        expect(await flow()).toMatchObject({ status: 'failed', connectGuard: true });
+        expect([await marked(parent.id), await marked(child.id)]).toEqual([false, false]);
+        expect((await d.workspace.view()).pins.map((p) => p.id)).toEqual([child.id]);
+      } finally {
+        await d.runtime.shutdown();
+      }
+    });
+
+    it('after the step was refused, Resume at this computer completes the tree; Resume from a phone is refused again', async () => {
+      const { d, parent, child, flow, marked } = await setUp(true);
+      try {
+        expect(await d.ok('pr.startWorkflow', { sessionId: parent.id, number: 12, workflow: COMPLETE_ONLY, workflowId: 'flow' })).toEqual({});
+        await quiet(async () => (await flow()).line === COMPLETE_KEPT_OFF, 'the completion step refused');
+        const index = (await flow()).index;
+        // From a phone: the same refusal.
+        expect(await d.ok('pr.resumeWorkflow', { sessionId: parent.id, index, number: 12, workflowId: 'flow' })).toEqual({});
+        await quiet(async () => (await flow()).status === 'failed', 'the step refused again');
+        expect(await flow()).toMatchObject({ line: COMPLETE_KEPT_OFF, connectGuard: true });
+        // The workflow card's Resume at this computer: the window's own route, with no viaConnect.
+        const { route } = sessionRoutes({ workspace: d.workspace, runtime: d.runtime, details: { sources: detailsSources(true), sample: true } });
+        const url = new URL(`http://kestrel/api/sessions/${parent.id}/pr-workflow`);
+        expect(await route(['api', 'sessions', parent.id, 'pr-workflow'], 'POST', url, async () => ({ action: 'resume', index, number: 12, workflowId: 'flow' }))).toEqual({ status: 204 });
+        await quiet(async () => !!(await flow()).completion, 'the completion step');
+        expect(await flow()).toMatchObject({ line: 'Workflow complete' });
+        expect((await flow()).connectGuard).toBeUndefined();
+        expect([await marked(parent.id), await marked(child.id)]).toEqual([true, true]);
+      } finally {
+        await d.runtime.shutdown();
+      }
+    });
+
+    it('completes the tree as the desk does when nothing in it is kept off', async () => {
+      const { d, parent, child, flow, marked } = await setUp(false);
+      try {
+        expect(await d.ok('pr.startWorkflow', { sessionId: parent.id, number: 12, workflow: COMPLETE_ONLY, workflowId: 'flow' })).toEqual({});
+        await quiet(async () => !!(await flow()).completion, 'the completion step');
+        expect([...(await flow()).completion!.changed].sort()).toEqual([parent.id, child.id].sort());
+        expect([await marked(parent.id), await marked(child.id)]).toEqual([true, true]);
+      } finally {
+        await d.runtime.shutdown();
+      }
+    });
+
+    it('completes nothing when this computer has no Connect to say what is kept off', async () => {
+      const { d, parent, flow, marked } = await setUp(false);
+      d.runtime.connectKeptOff = null;
+      try {
+        expect(await d.ok('pr.startWorkflow', { sessionId: parent.id, number: 12, workflow: COMPLETE_ONLY, workflowId: 'flow' })).toEqual({});
+        await quiet(async () => (await flow()).line === COMPLETE_KEPT_OFF, 'the completion step refused');
+        expect(await marked(parent.id)).toBe(false);
+      } finally {
+        await d.runtime.shutdown();
+      }
+    });
+
+    it('a workflow started at the desk completes it all, and the phone\'s state names only what it is shown', async () => {
+      const { d, parent, child, flow, marked } = await setUp(true);
+      try {
+        await d.runtime.startLinkedPRWorkflow(parent.id, 12, COMPLETE_ONLY, false, 'flow');
+        await quiet(async () => !!(await flow()).completion, 'the completion step');
+        expect([await marked(parent.id), await marked(child.id)]).toEqual([true, true]);
+        expect([...(await flow()).completion!.changed].sort()).toEqual([parent.id, child.id].sort());
+        const row = (await d.ok('state.read')).sessions.find((s: Session) => s.id === parent.id);
+        for (const shown of [row.prWorkflow, row.prWorkflows.at(-1)]) {
+          expect(shown.completion.changed).toEqual([parent.id]);
+          expect(shown.completion.unpinned).not.toContain(child.id);
+        }
+      } finally {
+        await d.runtime.shutdown();
+      }
+    });
+  });
+
+  it('undoes a tree completion as the window does: exactly what it changed, and the pins it took off', async () => {
+    const d = await desk();
+    const parent = await d.start('claude');
+    await d.settle();
+    const [fresh, earlier] = (await d.workspace.delegate(parent.id, [{ projectId: d.project.id, brief: 'One' }, { projectId: d.project.id, brief: 'Two' }])).children;
+    for (const c of [fresh!, earlier!]) await d.workspace.setState(c.id, 'done', 'Finished');
+    await d.workspace.setSessionComplete(earlier!.id, true);
+    await d.workspace.setPinned('session', parent.id, true);
+    await d.workspace.setPinned('session', fresh!.id, true);
+
+    const first = await d.ok('session.complete', { sessionId: parent.id, complete: true, requestId: 'phone-1' });
+    expect([...first.changed].sort()).toEqual([parent.id, fresh!.id].sort());
+    expect([...first.unpinned].sort()).toEqual([parent.id, fresh!.id].sort());
+    // The first answer was lost: a retry of the same request answers the same, the pins it took off included.
+    const done = await d.ok('session.complete', { sessionId: parent.id, complete: true, requestId: 'phone-1' });
+    expect(done).toEqual(first);
+
+    // Undo from the retry's answer alone: the window's own two steps.
+    expect(await d.ok('session.complete', { sessionId: parent.id, complete: false, only: done.changed })).toMatchObject({ unpinned: [] });
+    for (const id of done.unpinned) await d.ok('pins.set', { kind: 'session', id, pinned: true });
+    const view = await d.workspace.view();
+    const marked = (id: string) => !!view.sessions.find((s) => s.id === id)?.markedComplete;
+    expect([marked(parent.id), marked(fresh!.id), marked(earlier!.id)]).toEqual([false, false, true]);
+    expect(view.pins.map((p) => p.id).sort()).toEqual([parent.id, fresh!.id].sort());
+  });
 });
 
 describe.each(SELECTABLE_AGENTS)('archiving from a phone, for a %s session (Matt, 2026-11-27: "Archive should be allowed from anywhere")', (agent) => {

@@ -107,6 +107,8 @@ import { sharedGlabSignIn } from './pull-requests/glab.ts';
 import { pullRequestNumberOf } from './shared/session-documents.ts';
 import type { SessionView } from './model.ts';
 import { PRWorkflow, type PRWorkflowRecord } from './pull-requests/workflow.ts';
+import { connectCompletionRefusal } from './shared/connect-visibility.ts';
+import { COMPLETE_KEPT_OFF } from './shared/connect-ops.ts';
 import { findWorkflow, workflowLive } from './pull-requests/workflow-records.ts';
 import { reviewEndId } from './shared/round-findings.ts';
 import { PR_STEPS, readPRWorkflow, sessionWorkflows, workflowSteps, type CheckedFollowup, type PRWorkflowChoices } from './shared/pr-workflow.ts';
@@ -263,6 +265,11 @@ export class SessionRuntime implements McpSessions {
   /** Settings → Workflow: whether an edit to another project's file is refused (project-edits/prefs.ts). */
   readonly projectEdits: ProjectEdits;
   readonly completionPrefs: CompletionPrefsStore;
+  /**
+   * Which projects are kept off Kestrel Connect, set by the link when it is made (connect/link/start.ts); null where
+   * there is none. A workflow started over Connect completes nothing without it.
+   */
+  connectKeptOff: ((project: string | null) => boolean) | null = null;
   /** The knowledge base in use (knowledge/service.ts). */
   readonly knowledge: Knowledge;
   /** Whether other devices of the account may start sessions here (A8; Settings → Workflow). */
@@ -1518,10 +1525,14 @@ export class SessionRuntime implements McpSessions {
           await this.delegation.adoptVerification(id, number);
           return pilot.runId;
         },
-        complete: async (id) => {
+        complete: async (id, connectGuard) => {
           const prefs = await this.completionPrefs.prefs();
-          const changed = await this.workspace.setSessionComplete(id, true);
-          const unpinned = prefs.unpinOnComplete ? await this.workspace.unpinSessions(changed) : [];
+          // Started or resumed over Kestrel Connect: only what that device may complete (shared/connect-visibility.ts),
+          // checked now, when the step runs; with no Connect here to say what is kept off, it is left to a computer.
+          const keptOff = this.connectKeptOff;
+          if (connectGuard && !keptOff) throw new Refused(COMPLETE_KEPT_OFF);
+          const refusal = connectGuard && keptOff ? (session: Session) => connectCompletionRefusal(session, keptOff) : undefined;
+          const { changed, unpinned } = await this.workspace.completeSessions(id, true, { unpin: prefs.unpinOnComplete, refusal });
           const checkedFollowups: CheckedFollowup[] = [];
           if (changed.length && prefs.followupItem === 'always' && this.followups) {
             const completed = new Set(changed);
@@ -2034,9 +2045,9 @@ export class SessionRuntime implements McpSessions {
     await this.prWorkflow.cancel(id, workflowId);
   }
 
-  async resumePRWorkflow(id: string, index: unknown, number: unknown, workflowId?: unknown): Promise<void> {
+  async resumePRWorkflow(id: string, index: unknown, number: unknown, workflowId?: unknown, viaConnect = false): Promise<void> {
     if (!this.prWorkflow) throw new Refused('The pull request workflow is unavailable.');
-    await this.prWorkflow.resume(id, index, number, workflowId);
+    await this.prWorkflow.resume(id, index, number, workflowId, viaConnect);
   }
 
   /**
@@ -2053,7 +2064,8 @@ export class SessionRuntime implements McpSessions {
     return lookup?.state === 'ready' ? lookup.value.pullRequests.find(pr => pr.number === number)?.headBranch : undefined;
   }
 
-  async startLinkedPRWorkflow(id: string, number: unknown, raw: unknown, remember: boolean, workflowId?: unknown): Promise<void> {
+  /** `viaConnect`: asked over Kestrel Connect, so its Mark session complete keeps to what that device may change. */
+  async startLinkedPRWorkflow(id: string, number: unknown, raw: unknown, remember: boolean, workflowId?: unknown, viaConnect = false): Promise<void> {
     const flow = findWorkflow((await this.workspace.prWorkflowLists())[id], workflowId, number);
     const choices = readPRWorkflow(raw);
     if (!flow?.awaitingStart || flow.number !== number || (flow.number === undefined && workflowId !== flow.id) || !choices) throw new Refused('This pull request workflow is no longer available.');
@@ -2062,7 +2074,7 @@ export class SessionRuntime implements McpSessions {
       if (!reviewer) throw new Refused(reason);
     }
     const next = workflowSteps(choices, flow.existing)[flow.index];
-    const started = await this.workspace.setPRWorkflow(id, { ...flow, choices, awaitingStart: false, line: next ? PR_STEPS[next] : 'Workflow complete' }, flow);
+    const started = await this.workspace.setPRWorkflow(id, { ...flow, choices, awaitingStart: false, line: next ? PR_STEPS[next] : 'Workflow complete', ...(viaConnect ? { connectGuard: true as const } : {}) }, flow);
     if (!started) throw new Refused('The pull request workflow changed. Try again.');
     await this.completionPrefs.change({ lastPRWorkflow: choices, ...(choices.order !== 'skip' ? { askBeforeFixing: !!choices.askBeforeFixing } : {}), ...(remember ? { prWorkflow: choices } : {}) });
   }

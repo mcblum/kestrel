@@ -16,6 +16,7 @@ import { isSetupRunTool, SETUP_AT_DESK } from '../shared/setup-agent.ts';
 import { Refused } from '../refused.ts';
 import type { SessionRuntime } from '../runtime.ts';
 import { setAutopilot } from '../pull-requests/autopilot-api.ts';
+import { completeSession } from '../completion-prefs/complete-session.ts';
 import { checkEnvelope, checkRequestFrom, CONNECT_PROTOCOL_VERSION, isConnectId, versionRefusal, type ConnectOpArgs, type ConnectRequest, type ConnectResponse, type Envelope } from '../shared/connect-ops.ts';
 import { carriedFiles } from '../shared/remote-carry.ts';
 import type { SessionRoute } from '../session-routes.ts';
@@ -24,6 +25,7 @@ import { pageRefusal, transcriptPage } from '../shared/transcript-page.ts';
 import { heldLists, heldPullRequests, type PullRequestsAnswer, type ReviewsAnswer, type StateAnswer, type TicketsAnswer } from '../shared/connect-lists.ts';
 import { projectOfSession } from '../shared/project-groups.ts';
 import { ASIDE_REFUSAL } from '../shared/connect-ops.ts';
+import { connectCompletionRefusal, shownOverConnect, workflowsShown } from '../shared/connect-visibility.ts';
 import { isComputerKind, type DeviceKind } from '../shared/connect.ts';
 import type { Workspace } from '../workspace.ts';
 import type { ValueRequests } from '../setup-values/requests.ts';
@@ -361,6 +363,13 @@ export class ConnectDispatcher {
         return this.seen(request.args.sessionId);
       case 'pins.set':
         return this.pin(request.args);
+      case 'session.complete':
+        // The window's Mark complete, by the route's own function: its sessions under it, its refusals, its unpinning.
+        // Every session it would touch, a retry's receipt too, is checked as the top one is: a sidebar is never acted on,
+        // and one state.read leaves out is never changed or named.
+        return completeSession(this.deps.workspace, this.deps.runtime.completionPrefs, request.args.sessionId, request.args.complete, {
+          only: request.args.only, requestId: request.args.requestId, refusal: (s) => connectCompletionRefusal(s, this.deps.projectKeptOff),
+        });
       case 'session.group':
         return this.group(request.args);
       case 'media.read':
@@ -466,7 +475,7 @@ export class ConnectDispatcher {
     const state = await this.deps.workspace.state();
     const session = state.sessions.find((s) => s.id === sessionId) ?? state.archived.sessions.find((s) => s.id === sessionId);
     if (session?.aside) throw new Refused(ASIDE_REFUSAL);
-    if (session && (session.jobRun?.private || this.deps.projectKeptOff?.(projectOfSession(session)))) throw new Refused('That session is kept off Kestrel Connect.');
+    if (session && !this.shownToPhone(session)) throw new Refused('That session is kept off Kestrel Connect.');
   }
 
   /**
@@ -495,11 +504,16 @@ export class ConnectDispatcher {
   }
 
   /** A session anywhere in the workspace, archived ones too, or refused. */
+  /** Whether another device is shown a session: not a private job's run, not in a project kept off Kestrel Connect. */
+  private shownToPhone(session: Session): boolean {
+    return shownOverConnect(session, this.deps.projectKeptOff);
+  }
+
   private async session(sessionId: string): Promise<Session> {
     const state = await this.deps.workspace.state();
     const session = state.sessions.find((s) => s.id === sessionId) ?? state.archived.sessions.find((s) => s.id === sessionId);
     if (!session) throw new Refused('That session is no longer in Kestrel.');
-    if (session.jobRun?.private || this.deps.projectKeptOff?.(projectOfSession(session))) throw new Refused('That session is kept off Kestrel Connect.');
+    if (!this.shownToPhone(session)) throw new Refused('That session is kept off Kestrel Connect.');
     return session;
   }
 
@@ -715,11 +729,12 @@ export class ConnectDispatcher {
     const keptOff = this.deps.projectKeptOff ?? (() => false);
     const hasPrivateRuns = [...state.sessions, ...state.archived.sessions].some((session) => session.jobRun?.private);
     if (!hasPrivateRuns && !this.hasPrivateProjects(state)) return { ...state, pins: view.pins, seen, orders, colours, accountArchive: archive, ...(jobs ? { jobs } : {}) };
-    const keep = (session: Session) => !session.jobRun?.private && !keptOff(projectOfSession(session));
-    const sessions = state.sessions.filter(keep);
-    const archivedSessions = state.archived.sessions.filter(keep);
+    const keep = (session: Session) => this.shownToPhone(session);
     const hidden = new Set([...state.sessions, ...state.archived.sessions].filter((s) => !keep(s)).map((s) => s.id));
     const show = (id: string) => !hidden.has(id);
+    // A workflow's completion names only sessions shown here, whoever started it (shared/connect-visibility.ts).
+    const sessions = state.sessions.filter(keep).map((s) => workflowsShown(s, show));
+    const archivedSessions = state.archived.sessions.filter(keep).map((s) => workflowsShown(s, show));
     const projects = state.projects.filter((p) => !keptOff(p.id));
     const groups = state.groups.filter((g) => !keptOff(g.projectId ?? null));
     const archivedGroups = state.archived.groups.filter((g) => !keptOff(g.projectId ?? null));

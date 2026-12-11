@@ -1,8 +1,9 @@
 // What another device of the account asks of a session this computer runs, so its window draws the session as one of
-// its own (account-sessions.md, "A session on another computer drawn as one here, as built"). All but archiving and
-// tagging are desk only: the dispatcher refuses those to a phone before it gets here; archiving (`session.archive`) any
-// device may ask (Matt, 2026-11-27: "Archive should be allowed from anywhere"), and tagging (`session.tag`) too, since
-// tags are the account's arrangement (Matt, 2026-11-29: "one account, one view"). Each operation is one route of the session's page, and is
+// its own (account-sessions.md, "A session on another computer drawn as one here, as built"). All but archiving,
+// tagging and the pull request workflow are desk only: the dispatcher refuses those to a phone before it gets here;
+// archiving (`session.archive`) any device may ask (Matt, 2026-11-27: "Archive should be allowed from anywhere"),
+// tagging (`session.tag`) too, since tags are the account's arrangement (Matt, 2026-11-29: "one account, one view"), and
+// the workflow card's Start, Resume, Skip and cancel (`pr.*Workflow`, 2026-12-10), never a merge. Each operation is one route of the session's page, and is
 // carried out by calling the route's own function (session-routes.ts) in process, never through the HTTP listener, so
 // the checks are this computer's: the session must be here, a path stays inside its folder, a merge checks the commit.
 import type { LivePatch } from '../model.ts';
@@ -13,7 +14,7 @@ import type { Body, RouteAnswer, SessionRoute } from '../session-routes.ts';
 import type { ConnectOpArgs, ConnectRequest } from '../shared/connect-ops.ts';
 import { carriedFiles, FILE_CARRY_MAX } from '../shared/remote-carry.ts';
 
-/** The operations answered here: every desk-only one that names a session, and archiving one. */
+/** The operations answered here: every desk-only one that names a session, archiving and tagging one, and its pull request workflow. */
 export const DESK_SESSION_OPS = [
   'session.snapshot',
   'session.details',
@@ -30,6 +31,9 @@ export const DESK_SESSION_OPS = [
   'session.role',
   'session.stopReview',
   'pr.cancelWorkflow',
+  'pr.startWorkflow',
+  'pr.resumeWorkflow',
+  'pr.skipWorkflow',
   'session.reviewOf',
   'session.review',
   'session.fork',
@@ -88,6 +92,12 @@ function callOf(request: Exclude<DeskSessionRequest, { op: 'session.snapshot' }>
       return { method: 'POST', path: ['role'], body: given({ role: request.args.role, brief: request.args.brief }) };
     case 'pr.cancelWorkflow':
       return { method: 'POST', path: ['pr-workflow'], body: { action: 'cancel', workflowId: request.args.workflowId } };
+    case 'pr.startWorkflow':
+      return { method: 'POST', path: ['pr-workflow'], body: given({ number: request.args.number, workflow: request.args.workflow, rememberWorkflow: request.args.rememberWorkflow, workflowId: request.args.workflowId, viaConnect: true }) };
+    case 'pr.resumeWorkflow':
+      return { method: 'POST', path: ['pr-workflow'], body: given({ action: 'resume', index: request.args.index, number: request.args.number, workflowId: request.args.workflowId, viaConnect: true }) };
+    case 'pr.skipWorkflow':
+      return { method: 'POST', path: ['pr-workflow'], body: given({ skip: request.args.skip, number: request.args.number, workflowId: request.args.workflowId }) };
     case 'session.stopReview':
       return { method: 'POST', path: ['review', 'stop'], body: { reviewerId: request.args.reviewerId } };
     case 'session.reviewOf':

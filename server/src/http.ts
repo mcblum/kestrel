@@ -35,6 +35,7 @@ import { suggestionRoute } from './suggestions/api.ts';
 import { gitSettingsRoute } from './git-settings/api.ts';
 import { projectEditsRoute } from './project-edits/api.ts';
 import { completionPrefsRoute } from './completion-prefs/api.ts';
+import { completeSession } from './completion-prefs/complete-session.ts';
 import { knowledgeRoute } from './knowledge/api.ts';
 import { remoteStartsRoute } from './remote-starts/api.ts';
 import type { StartReviewOptions } from './review-requests/start.ts';
@@ -455,10 +456,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       if (requestId !== undefined && (typeof requestId !== 'string' || !/^[\w-]{1,80}$/.test(requestId))) throw new BadRequest('Invalid completion request ID.');
       if (typeof complete !== 'boolean') throw new BadRequest('complete must be a boolean.');
       if (only !== undefined && !(Array.isArray(only) && only.every((id) => typeof id === 'string' && id.length))) throw new BadRequest('only must contain session IDs.');
-      const changed = await workspace.setSessionComplete(decodedSegment(parts[2]!), complete, only, requestId);
-      // Completing unpins, unless Settings → Workflow says not (shared/completion-prefs.ts); Undo pins them again.
-      const unpinned = complete && !only && runtime && (await runtime.completionPrefs.prefs()).unpinOnComplete ? await workspace.unpinSessions(changed) : [];
-      return send(req, res, 200, { changed, unpinned });
+      return send(req, res, 200, await completeSession(workspace, runtime?.completionPrefs ?? null, decodedSegment(parts[2]!), complete, { only, requestId }));
     }
     // A change to a followup goes to the account's followups here, whichever computer's session offered it
     // (followups/service.ts): never forwarded, since that computer has no operation for it and reads the same book.

@@ -22,6 +22,8 @@ export interface PRWorkflowRecord extends PRWorkflowProgress {
   skipped?: true;
   cancelled?: true;
   cancellationPending?: true;
+  /** Started or resumed over Kestrel Connect: its Mark session complete touches only what that device may (runtime.ts). */
+  connectGuard?: true;
 }
 
 interface Deps {
@@ -35,7 +37,8 @@ interface Deps {
   pullRequest(id: string, number: number): PullRequest | undefined;
   autopilot(id: string, merge: boolean, watch: boolean, number: number, workflowId?: string): Promise<string | void>;
   cancelOwned?(id: string, flow: PRWorkflowRecord): Promise<void>;
-  complete(id: string): Promise<NonNullable<PRWorkflowProgress['completion']>>;
+  /** `connectGuard`: the workflow was started or resumed over Kestrel Connect, so the device's rule applies. */
+  complete(id: string, connectGuard: boolean): Promise<NonNullable<PRWorkflowProgress['completion']>>;
 }
 
 /** One workflow among a session's, for the runner's own bookkeeping. */
@@ -72,12 +75,14 @@ export class PRWorkflow {
   }
 
   /** `workflowId` names the workflow; a caller from before several gives only the step and request number. */
-  async resume(id: string, index: unknown, number: unknown, workflowId?: unknown): Promise<void> {
+  async resume(id: string, index: unknown, number: unknown, workflowId?: unknown, viaConnect = false): Promise<void> {
     const flow = await this.flowOf(id, workflowId, number);
     const step = resumableStep(flow);
     if (!flow || flow.cancelled || !step || flow.index !== index || flow.number !== number) throw new Refused('This workflow step has changed.');
+    // Who resumes decides the guard from here on: over Kestrel Connect it is set, and at this computer it is cleared, so
+    // the step a device was refused ("Mark it complete at a computer") goes through when resumed here.
     const saved = await this.deps.workspace.setPRWorkflow(id, {
-      ...flow, terminal: undefined, retry: true, status: 'working', line: PR_STEPS[step],
+      ...flow, terminal: undefined, retry: true, status: 'working', line: PR_STEPS[step], connectGuard: viaConnect ? true : undefined,
     }, flow);
     if (!saved) throw new Refused('This workflow step has changed.');
   }
@@ -272,7 +277,7 @@ export class PRWorkflow {
         else if (ap.stopped) await blocked(ap.stopped);
         else await save({ status: 'working', line: PR_STEPS.pipeline });
       } else if (step === 'complete' && session.state !== 'running' && session.state !== 'attention') {
-        await next({ completion: await this.deps.complete(session.id) });
+        await next({ completion: await this.deps.complete(session.id, flow.connectGuard === true) });
       }
     } catch (error) {
       await save({ status: 'failed', terminal: true, line: error instanceof Error ? error.message : String(error) });
