@@ -47,7 +47,20 @@ export interface SuggestionButton {
   menuOf?: string;
   /** Not drawn as a button of its own in the window: it is reached through another's `toggle`. */
   folded?: boolean;
+  /**
+   * A window draws it as an item of the card's Options menu, at the footer's left (the tag card's Always tag… and
+   * Don't ask again; design/compact-card-source/). It answers as its button would; a client that does not know it draws
+   * it as a button of its own.
+   */
+  options?: boolean;
 }
+
+/** A tag card's Always tag… and Don't ask again, by id: cards saved before `options` existed carry no flag. */
+const TAG_OPTION_IDS: readonly string[] = ['always', 'never'];
+
+/** Whether a window draws this button under the card's Options menu: its flag, or a tag card saved before the flag. */
+export const inOptions = (suggestion: Pick<Suggestion, 'kind'>, button: Pick<SuggestionButton, 'id' | 'options'>): boolean =>
+  button.options ?? (suggestion.kind === 'tag' && TAG_OPTION_IDS.includes(button.id));
 
 /** The group of choices a button answers with: its own, or the one of the button its `choicesOf` names. */
 export function choicesOfButton(buttons: readonly SuggestionButton[], button: SuggestionButton): SuggestionToggle[] | undefined {

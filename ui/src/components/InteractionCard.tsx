@@ -87,6 +87,12 @@ export interface InteractionCardProps {
    * floating beside a row. `true` clips a long title to that line; `'wrap'` lets it run on (a question, a finding).
    */
   compact?: boolean | 'wrap';
+  /**
+   * The compact header as a band (design/compact-card-source/): the stoplights, "From <session> ↗" beside them, the
+   * card's type (`label`) and header action at the right; the title below it at the card's whole width, wrapping.
+   * A compact card shown with a source always takes it; `true` asks for it without one (the workflow dock).
+   */
+  band?: boolean;
   footer?: ReactNode;
   /**
    * What goes in the footer before the owner's cancel (a question's typed answer): the inline shell draws it, then
@@ -118,7 +124,7 @@ export function InteractionCard(props: InteractionCardProps) {
 function WindowCard({
   title, heading = title, headingId, label, headerAction, source: from, context, className, cardRef, cardId, onClick, exitLabel = 'Dismiss',
   onExit, busy, minimized: held, onMinimize, minimizeLabel = `Minimize ${title}`, minimizable = true,
-  restoreLabel = `Restore ${title}`, minimizedContent = title, minimizedStatus, resize, expanded, attention, compact, footerLead, footer, acknowledge, children,
+  restoreLabel = `Restore ${title}`, minimizedContent = title, minimizedStatus, resize, expanded, attention, compact, band: asked, footerLead, footer, acknowledge, children,
 }: InteractionCardProps) {
   const [local, setLocal] = useState(false);
   const minimized = held ?? local;
@@ -137,8 +143,9 @@ function WindowCard({
     controls.current?.querySelector<HTMLButtonElement>(minimized ? '.review-minimized' : 'button:has([data-color="yellow"])')?.focus();
   }, [minimized]);
   if (dismissed) return null;
+  const band = !!compact && (asked || !!from);
   const close = onExit === null ? undefined : { label: exitLabel, onClick: busy ? undefined : onExit ?? (() => setDismissed(true)) };
-  return <div ref={cardRef} onClick={onClick} data-card={cardId} className={`interaction-card${minimized ? ' interaction-card-minimized' : ''}${compact ? ' interaction-card-compact' : ''}${compact === 'wrap' ? ' interaction-card-compact-wrap' : ''}${className ? ` ${className}` : ''}`} aria-busy={busy}>
+  return <div ref={cardRef} onClick={onClick} data-card={cardId} className={`interaction-card${minimized ? ' interaction-card-minimized' : ''}${compact ? ' interaction-card-compact' : ''}${compact === 'wrap' ? ' interaction-card-compact-wrap' : ''}${band ? ' interaction-card-banded' : ''}${className ? ` ${className}` : ''}`} aria-busy={busy}>
     {attention && !minimized && <span className="working-trace attention-trace" aria-hidden />}
     {minimized && <div className="minimized-card-controls dock-surface" ref={node => { controls.current = node; }}>
       <button type="button" className="review-minimized dock-row" aria-expanded={false} aria-controls={content}
@@ -152,11 +159,13 @@ function WindowCard({
         <div className="interaction-card-controls">
           <CardStoplights label={`${title} controls`} close={close} expanded={expanded} resize={resize}
             minimize={minimizable ? { label: minimizeLabel, onClick: () => toggle(true) } : undefined} />
+          {/* In the band the source sits beside the stoplights, so reading and tab order follow what is drawn. */}
+          {band && from && <CardSourceLink source={from} />}
           {label && <div className="interaction-card-label">{label}</div>}
           {headerAction && <div className="interaction-card-header-action">{headerAction}</div>}
-          {from && <CardSourceLink source={from} />}
+          {!band && from && <CardSourceLink source={from} />}
         </div>
-        <div className="interaction-card-title" id={headingId} role="heading" aria-level={2} title={compact === true ? title : undefined}>{heading}</div>
+        <div className="interaction-card-title" id={headingId} role="heading" aria-level={2} title={compact === true && !band ? title : undefined}>{heading}</div>
         {context && <div className="interaction-card-header-context interaction-context">{context}</div>}
       </header>}
       <div className="interaction-card-body">{children}</div>

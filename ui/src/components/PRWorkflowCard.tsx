@@ -191,7 +191,7 @@ function Mark({ state }: { state: PRStepState }) {
 interface PlanDraft { choices: PRWorkflowChoices; remember: boolean }
 
 /** `draft` is kept by the workflow picker, above this card, so turning to another workflow and back loses nothing typed. */
-function ExistingPlan({ session, progress, draft, change, shell, layout }: { shell: WorkflowShell; layout: (detail: ReactNode) => ReactNode; session: SessionView; progress: PRWorkflowProgress; draft: PlanDraft | undefined; change: (draft: PlanDraft) => void }) {
+function ExistingPlan({ session, progress, draft, change, shell, layout }: { shell: WorkflowShell; layout: (detail: ReactNode, titled?: boolean) => ReactNode; session: SessionView; progress: PRWorkflowProgress; draft: PlanDraft | undefined; change: (draft: PlanDraft) => void }) {
   const { reviewer, reason, loading } = useReview(session.id);
   const { choices: selected, remember } = draft ?? { choices: progress.choices, remember: false };
   const choices = reviewer ? selected : { ...selected, order: 'skip' as const };
@@ -228,7 +228,7 @@ function ExistingPlan({ session, progress, draft, change, shell, layout }: { she
   </>}>
     {layout(<fieldset disabled={busy} className="pr-wfd-plan">
       <WorkflowChoices value={choices} change={setChoices} canReview={!!reviewer} reviewReason={reason} existing={progress.existing} headed />
-    </fieldset>)}
+    </fieldset>, true)}
   </WorkflowCard>;
 }
 
@@ -335,13 +335,17 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
       </div>)}
     </div>
   </nav>;
-  const subject = <header className="pr-wfd-subject">
-    <div className="pr-wfd-source">
+  const requestTitle = <>{request?.title ?? progress.title ?? session.title} {progress.number !== undefined && <small>{numberText(progress)}</small>}</>;
+  // The request's title is the card's heading, under the band (design/compact-card-source/); a card whose heading asks
+  // something else (choosing how to run it) keeps the title here. The owning session is named in the band when it is
+  // another one, so here it is said only beside several requests, where it tells them apart.
+  const subject = (titled: boolean) => <header className="pr-wfd-subject">
+    {several && <div className="pr-wfd-source">
       {elsewhere ? <button type="button" className="pr-wfd-session" onClick={e => openSession(session.id, wantsNewTab(e))}>{session.title}</button> : <span>{session.title}</span>}
-      {several && <span> · {entries.indexOf(selected) + 1} of {entries.length}</span>}
-      {several && <button type="button" className="secondary-button small pr-wfd-choose" onClick={() => setChoosing(true)}>Choose request</button>}
-    </div>
-    <h3>{request?.title ?? progress.title ?? session.title} {progress.number !== undefined && <small>{numberText(progress)}</small>}</h3>
+      <span> · {entries.indexOf(selected) + 1} of {entries.length}</span>
+      <button type="button" className="secondary-button small pr-wfd-choose" onClick={() => setChoosing(true)}>Choose request</button>
+    </div>}
+    {titled && <h3>{requestTitle}</h3>}
     {branch && <div className="pr-wf-branch pr-wfd-branch">{base ? `${branch} → ${base}` : branch}</div>}
   </header>;
   const shell: WorkflowShell = {
@@ -350,16 +354,17 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
     minimizeKey: `pr-workflows.${sessionId}.minimized`, minimized, onMinimize: setMinimized,
     exitLabel: finished ? 'Dismiss finished workflow' : `Cancel the workflow of ${request?.title ?? progress.title ?? session.title}`, onExit: close,
     resize: { label: 'Open selected workflow in sidebar', icon: PanelRight, onClick: () => setWorkflowSidebar(true, { id: session.id, front: sessionId, workflowId: progress.id }) },
-    compact: true, className: 'pr-wfd-card', headerAction: counts,
+    compact: true, band: true, className: 'pr-wfd-card', headerAction: counts,
+    label: several ? 'Pull request workflows' : 'Pull request workflow', heading: requestTitle,
     minimizedStatus: {
       marker: <Mark state={currentState(progress)} />,
       title: several ? 'Pull request workflows' : 'Pull request workflow',
       preview: <>{`${several || elsewhere ? `${request?.title ?? progress.title ?? session.title} ${numberText(progress)} · ` : ''}${standing(progress)}`}{unviewed > 0 && <span className="pr-wfd-new">{unviewed} unviewed</span>}</>,
     },
   };
-  const layout = (detail: ReactNode) => <div className={`pr-wfd${several ? ' pr-wfd-several' : ''}${choosing ? ' pr-wfd-choosing' : ''}`}>
+  const layout = (detail: ReactNode, titled = false) => <div className={`pr-wfd${several ? ' pr-wfd-several' : ''}${choosing ? ' pr-wfd-choosing' : ''}`}>
     {index}
-    <section className="pr-wfd-detail" aria-live="polite">{subject}{detail}</section>
+    <section className="pr-wfd-detail" aria-live="polite">{subject(titled)}{detail}</section>
   </div>;
   const summary = finished && <span className="pr-wf-summary interaction-outcome" role="status">Workflow complete</span>;
   if (progress.awaitingStart) return <><ExistingPlan key={key} shell={shell} layout={layout} session={session} progress={progress}

@@ -1,12 +1,13 @@
 // The names to choose on a suggestion card that offers some (`Suggestion.picks`; a tag card's tags):
-// a few of the user's existing tags as chips to click, the suggested one first and marked, and a field
-// that holds what is chosen as chips and takes typed names. Enter or a comma makes a chip of what was
+// a field that holds what is chosen as chips (the suggested tag to begin with) and takes typed names, and
+// under it the other existing tags as "+ TAG" to click, each tag shown once (design/compact-card-source/). Enter or a comma makes a chip of what was
 // typed (an existing tag in its own writing, whatever the case typed); Backspace in the empty field
-// takes the last chip off. The first existing tag clicked takes the suggested one's place; after any
-// change of the user's own, a click adds or removes. The choice is the card's draft: nothing is tagged until a button is pressed.
+// takes the last chip off. A "+ TAG" always adds, from the first click; a chip's × takes one off. Focus then goes
+// to the next "+ TAG", or to the field when none is left, so a keyboard stays in the picker.
+// The choice is the card's draft: nothing is tagged until a button is pressed.
 // A chip's colour is its tag's (Settings → Colours); everything else is grey.
-import type { ClipboardEvent, KeyboardEvent } from 'react';
-import { Check, Lightbulb, X } from 'lucide-react';
+import { useLayoutEffect, useRef, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { X } from 'lucide-react';
 import { tagColour } from '@kestrel/server/colours';
 import type { SuggestionPicks as Picks } from '@kestrel/server/suggestions';
 import { MAX_PICKED_TAGS, withClicked, withTyped } from '@kestrel/server/tag-match';
@@ -18,15 +19,19 @@ interface SuggestionPicksProps {
   /** Every tag in use, so a typed name follows the existing tag's writing. */
   known: readonly string[];
   chosen: readonly string[];
-  /** The choice is still as the card came: the first other chip clicked then replaces the suggestion. */
-  untouched: boolean;
   typing: string;
   disabled: boolean;
   onChosen: (chosen: readonly string[]) => void;
   onTyping: (text: string) => void;
 }
 
-export function SuggestionPicks({ picks, known, chosen, untouched, typing, disabled, onChosen, onTyping }: SuggestionPicksProps) {
+/** What is chosen once a "+ TAG" is pressed: that tag as well, never instead. */
+export const withOffered = (chosen: readonly string[], tag: string): readonly string[] => withClicked(chosen, tag, false);
+
+/** Where focus goes when the "+ TAG" at `index` leaves the list of `remaining`: the one that took its place, the last one, or the field. */
+export const focusAfterOffer = (index: number, remaining: number): number | 'field' => (remaining > 0 ? Math.min(index, remaining - 1) : 'field');
+
+export function SuggestionPicks({ picks, known, chosen, typing, disabled, onChosen, onTyping }: SuggestionPicksProps) {
   const colours = useColours();
   const full = chosen.length >= MAX_PICKED_TAGS;
   const tint = (tag: string) => tintFor(tagColour(colours, tag));
@@ -34,7 +39,24 @@ export function SuggestionPicks({ picks, known, chosen, untouched, typing, disab
     onChosen(withTyped(chosen, text, known));
     onTyping('');
   };
-  const toggle = (tag: string) => onChosen(withClicked(chosen, tag, untouched));
+  const offered = [...picks.chosen, ...picks.offered].filter((tag) => !hasTag(chosen, tag));
+  const box = useRef<HTMLDivElement>(null);
+  // The index of the "+ TAG" just pressed: its button is gone after the render, and focus must not go with it.
+  const pressed = useRef<number | null>(null);
+  const add = (tag: string, index: number) => {
+    pressed.current = index;
+    onChosen(withOffered(chosen, tag));
+  };
+  useLayoutEffect(() => {
+    const index = pressed.current;
+    pressed.current = null;
+    if (index === null || !box.current) return;
+    const buttons = box.current.querySelectorAll<HTMLButtonElement>('.suggestion-pick:enabled');
+    const to = focusAfterOffer(index, buttons.length);
+    // At the most tags the field and the offers are off: the last chip's × is what can still be used.
+    const field = box.current.querySelector<HTMLElement>('.suggestion-field-input:enabled') ?? [...box.current.querySelectorAll<HTMLElement>('.tag-chip-remove')].at(-1);
+    (to === 'field' ? field : buttons[to])?.focus();
+  }, [chosen]);
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     // The window's own shortcuts are not for a field being typed into.
     event.stopPropagation();
@@ -55,20 +77,7 @@ export function SuggestionPicks({ picks, known, chosen, untouched, typing, disab
     commit(typing + text);
   };
   return (
-    <div className="suggestion-picks">
-      <div className="suggestion-offered" role="group" aria-label="Tags to choose">
-        {[...picks.chosen, ...picks.offered].map((tag) => {
-          const on = hasTag(chosen, tag);
-          const suggested = hasTag(picks.chosen, tag);
-          const t = tint(tag);
-          return (
-            <button key={tag} type="button" className={`tag-chip suggestion-pick${t.className}`} style={t.style} aria-pressed={on} disabled={disabled || (!on && full)} title={suggested ? `Suggested: ${tag}` : on ? `Chosen: ${tag}` : untouched ? `Tag with ${tag} instead` : `Tag with ${tag} too`} onClick={() => toggle(tag)}>
-              {suggested ? <Lightbulb aria-label="Suggested" /> : on ? <Check aria-hidden /> : null}
-              <span>{tag}</span>
-            </button>
-          );
-        })}
-      </div>
+    <div className="suggestion-picks" ref={box}>
       <label className="suggestion-field">
         {chosen.map((tag) => {
           const t = tint(tag);
@@ -93,6 +102,14 @@ export function SuggestionPicks({ picks, known, chosen, untouched, typing, disab
           onPaste={onPaste}
         />
       </label>
+      {/* Each tag once: a chosen one is in the field above, the others here to add. */}
+      {offered.length > 0 && <div className="suggestion-offered" role="group" aria-label="Tags to choose">
+        {offered.map((tag, index) => (
+          <button key={tag} type="button" className="suggestion-pick" disabled={disabled || full} title={hasTag(picks.chosen, tag) ? `Suggested: ${tag}` : `Tag with ${tag} too`} onClick={() => add(tag, index)}>
+            + <span>{tag}</span>
+          </button>
+        ))}
+      </div>}
     </div>
   );
 }

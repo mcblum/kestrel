@@ -43,9 +43,9 @@ function draftFor(p: TagProposal, tag: string, offered: string[]): Extract<Propo
     payload: { tag, category: p.category, source: p.source },
     buttons: [
       { id: TAG_BUTTONS.tag, label: 'Tag', primary: true },
-      { id: TAG_BUTTONS.always, label: alwaysLabel(p.category, p.source) },
+      { id: TAG_BUTTONS.always, label: alwaysLabel(p.category, p.source), options: true },
       { id: TAG_BUTTONS.notNow, label: 'Not right now' },
-      { id: TAG_BUTTONS.never, label: "Don't ask again" },
+      { id: TAG_BUTTONS.never, label: "Don't ask again", options: true },
     ],
   };
 }

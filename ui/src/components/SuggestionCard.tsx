@@ -18,7 +18,7 @@ import { opener, openSession, wantsNewTab } from '../route.ts';
 import { memo, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Lightbulb } from 'lucide-react';
 import type { ChatMessage } from '@kestrel/server/model';
-import { JOB_CARD, shownSuggestion, tickedChoices, type Suggestion, type SuggestionButton } from '@kestrel/server/suggestions';
+import { inOptions, JOB_CARD, shownSuggestion, tickedChoices, type Suggestion, type SuggestionButton } from '@kestrel/server/suggestions';
 import { cardSession, requestCardGone } from '@kestrel/server/request-cards';
 import { DESIGN_KIND } from '@kestrel/server/design-review';
 import { useApp, useCardSubmission } from '../store.ts';
@@ -62,6 +62,31 @@ function SplitCaret({ button, items, disabled, onPick }: { button: SuggestionBut
   );
 }
 
+/** The buttons a window draws under the card's Options menu (`SuggestionButton.options`), each answering as its button would. */
+export function optionButtons(suggestion: Pick<Suggestion, 'buttons' | 'kind'>): SuggestionButton[] {
+  return suggestion.buttons.filter((b) => inOptions(suggestion, b) && !b.folded);
+}
+
+/**
+ * Options, at the footer's left (design/compact-card-source/): the answers a card keeps out of its row of buttons (the
+ * tag card's Always tag… and Don't ask again), as items of the app's one menu.
+ */
+function OptionsMenu({ items, disabled, onPick }: { items: readonly (SuggestionButton & { disabledWhy?: string })[]; disabled: boolean; onPick: (id: string) => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  return (
+    <button ref={ref} type="button" className="secondary-button suggestion-options" aria-haspopup="menu" disabled={disabled}
+      onPointerDown={() => void (wasOpen.current = menuOpenFrom(ref.current))}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (wasOpen.current) wasOpen.current = false;
+        else if (ref.current) contextMenu.openFrom(ref.current, items.map((i) => ({ id: i.id, label: i.label, disabled: !!i.disabledWhy, hint: i.disabledWhy })), { onPick: (item) => onPick(item.id), above: opensUpward(ref.current), returnFocus: ref.current });
+      }}>
+      Options <ChevronDown aria-hidden />
+    </button>
+  );
+}
+
 function SuggestedFollowup({ suggestion }: { suggestion: Suggestion }) {
   const [expanded, setExpanded] = useState(false);
   const listId = useId();
@@ -87,10 +112,7 @@ export function SuggestionCard({ sessionId, suggestion, waiting }: { sessionId: 
   // What is chosen on a card with names to choose, and the text not yet made a chip: a draft, sent with the answer.
   const picks = suggestion.picks;
   const known = useKnownTags();
-  // `untouched` until the user changes the choice in any way (a chip, a typed name, a removal).
-  const [choice, setChoice] = useState<{ chosen: readonly string[]; untouched: boolean }>({ chosen: picks?.chosen ?? [], untouched: true });
-  const chosen = choice.chosen;
-  const setChosen = (next: readonly string[]) => setChoice((was) => (next === was.chosen ? was : { chosen: next, untouched: false }));
+  const [chosen, setChosen] = useState<readonly string[]>(picks?.chosen ?? []);
   const [typing, setTyping] = useState('');
   /** What a button that takes the choice sends: the chips, and what was typed without Enter. */
   const picked = (button: string): readonly string[] | undefined => (picks?.buttons.includes(button) ? withTyped(chosen, typing, known) : undefined);
@@ -103,12 +125,17 @@ export function SuggestionCard({ sessionId, suggestion, waiting }: { sessionId: 
   };
   /** Answers with `id`, and the ticked choices of its group (a choice under another, such as Merge it when it is green, only with it). */
   const press = (id: string, choices: Choice[] | undefined) => void suggestionActions.answer(sessionId, suggestion.id, id, picked(id), choices && tickedChoices(choices, (c) => c.on));
-  const footerButtons = suggestion.buttons.filter((b) => !b.folded && !inMenu(b)).sort((a, b) => Number(!!a.primary) - Number(!!b.primary));
+  const options = optionButtons(suggestion);
+  const footerButtons = suggestion.buttons.filter((b) => !b.folded && !inOptions(suggestion, b) && !inMenu(b)).sort((a, b) => Number(!!a.primary) - Number(!!b.primary));
+  const answers = footerButtons.length + options.length;
   return (
-    <InteractionCard compact="wrap" acknowledge={footerButtons.length === 0} title={suggestion.title} foldKey={suggestion.id} exitLabel="Not now"
+    <InteractionCard compact="wrap" acknowledge={answers === 0} title={suggestion.title} foldKey={suggestion.id} exitLabel="Not now"
       label={<span className="interaction-card-label-icon"><Lightbulb aria-hidden /> Suggestion</span>}
-      status={footerButtons.length > 0 ? { text: busy ? (submission?.sent ? 'Sent' : 'Sending…') : 'Awaiting answer', waiting: !busy } : undefined} busy={busy} onExit={() => void suggestionActions.dismiss(sessionId, suggestion.id)}
-      footer={footerButtons.length > 0 && <div className="suggestion-buttons interaction-card-actions">
+      status={answers > 0 ? { text: busy ? (submission?.sent ? 'Sent' : 'Sending…') : 'Awaiting answer', waiting: !busy } : undefined} busy={busy} onExit={() => void suggestionActions.dismiss(sessionId, suggestion.id)}
+      footer={answers > 0 && <div className="suggestion-footer">
+        {options.length > 0 && <OptionsMenu disabled={busy} onPick={(id) => press(id, choicesOf(options.find((o) => o.id === id)!))}
+          items={options.map((o) => (picked(o.id)?.length === 0 ? { ...o, disabledWhy: 'Choose a tag first' } : o))} />}
+        <div className="suggestion-buttons interaction-card-actions">
         {footerButtons
           .map((b) => {
             const on = b.toggle ? (ticked[b.id] ?? b.toggle.checked) : false;
@@ -151,6 +178,7 @@ export function SuggestionCard({ sessionId, suggestion, waiting }: { sessionId: 
               </span>
             );
           })}
+        </div>
       </div>}>
     <div className="suggestion-card" role="group" aria-label={`Suggestion: ${suggestion.title}`}>
         {waiting > 0 && (
@@ -171,7 +199,7 @@ export function SuggestionCard({ sessionId, suggestion, waiting }: { sessionId: 
             : <Markdown text={suggestion.detail} sessionId={sessionId} />}
         </div>
       )}
-      {picks && <SuggestionPicks picks={picks} known={known} chosen={chosen} untouched={choice.untouched} typing={typing} disabled={busy} onChosen={setChosen} onTyping={setTyping} />}
+      {picks && <SuggestionPicks picks={picks} known={known} chosen={chosen} typing={typing} disabled={busy} onChosen={setChosen} onTyping={setTyping} />}
     </div>
     </InteractionCard>
   );

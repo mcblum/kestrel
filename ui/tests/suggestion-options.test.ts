@@ -1,0 +1,90 @@
+// The tag suggestion as drawn in design/compact-card-source/: each tag once (the suggested one in the field, the
+// others as "+ TAG" under it), Not right now and Tag in the footer (the affirmative last), and Always tag… and
+// Don't ask again under an Options menu at the footer's left, answering as their buttons did.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+async function withModules<T>(work: (mod: (path: string) => Promise<Record<string, unknown>>) => Promise<T>): Promise<T> {
+  const { createServer } = await import('vite');
+  const { fileURLToPath } = await import('node:url');
+  const store = new Map<string, string>();
+  Object.assign(globalThis, {
+    window: { localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) }, addEventListener() {}, removeEventListener() {}, location: { hash: '' } },
+  });
+  const vite = await createServer({
+    configFile: false,
+    esbuild: { jsx: 'automatic' },
+    root: fileURLToPath(new URL('..', import.meta.url)),
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+  });
+  try {
+    return await work((path) => vite.ssrLoadModule(path));
+  } finally {
+    await vite.close();
+  }
+}
+
+const tagCard = {
+  id: 's1', sessionId: 'a', kind: 'tag', title: 'Tag this session PROJ-482?', reason: 'The reviewed commit is for PROJ-482.',
+  picks: { of: 'tag', chosen: ['PROJ-482'], offered: ['PROJ-501', 'PROJ-317'], buttons: ['tag', 'always'] },
+  payload: {}, state: 'open',
+  buttons: [
+    { id: 'tag', label: 'Tag', primary: true },
+    { id: 'always', label: 'Always tag sessions with tickets', options: true },
+    { id: 'not-now', label: 'Not right now' },
+    { id: 'never', label: "Don't ask again", options: true },
+  ],
+};
+
+test('Always tag… and Don’t ask again are the Options menu’s items, and Not right now and Tag stay buttons, Tag last', async () => {
+  await withModules(async (mod) => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { SuggestionCard, optionButtons } = await mod('/src/components/SuggestionCard.tsx') as { SuggestionCard: never; optionButtons: (s: typeof tagCard) => { id: string }[] };
+    assert.deepEqual(optionButtons(tagCard).map((b) => b.id), ['always', 'never']);
+    const html = renderToStaticMarkup(createElement(SuggestionCard, { sessionId: 'a', suggestion: tagCard, waiting: 0 } as never));
+    const footer = html.slice(html.indexOf('class="interaction-card-footer"'));
+    assert.match(footer, /<div class="suggestion-footer"><button type="button" class="secondary-button suggestion-options" aria-haspopup="menu">Options <svg/);
+    assert.match(footer, />Not right now<\/button><\/span><span class="suggestion-button-group"><button type="button" class="primary-button">Tag<\/button><\/span><\/div><\/div><\/footer>/);
+    assert.doesNotMatch(html, /Always tag sessions with tickets|Don't ask again/);
+  });
+});
+
+test('a tag card saved before the Options flag still keeps Always tag… and Don’t ask again under Options', async () => {
+  await withModules(async (mod) => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { SuggestionCard, optionButtons } = await mod('/src/components/SuggestionCard.tsx') as { SuggestionCard: never; optionButtons: (s: unknown) => { id: string }[] };
+    const saved = { ...tagCard, buttons: tagCard.buttons.map(({ options: _flag, ...b }) => b) };
+    assert.deepEqual(optionButtons(saved).map((b) => b.id), ['always', 'never']);
+    // Another kind's buttons with those ids stay buttons.
+    assert.deepEqual(optionButtons({ ...saved, kind: 'ticket' }), []);
+    const html = renderToStaticMarkup(createElement(SuggestionCard, { sessionId: 'a', suggestion: saved, waiting: 0 } as never));
+    assert.match(html, /class="secondary-button suggestion-options"/);
+    assert.doesNotMatch(html, /Always tag sessions with tickets|Don't ask again/);
+  });
+});
+
+test('a “+ TAG” adds from the first click, keeping the suggested tag, and focus stays in the picker', async () => {
+  await withModules(async (mod) => {
+    const { withOffered, focusAfterOffer } = await mod('/src/components/SuggestionPicks.tsx') as { withOffered: (c: string[], t: string) => string[]; focusAfterOffer: (i: number, n: number) => number | 'field' };
+    assert.deepEqual(withOffered(['PROJ-482'], 'PROJ-501'), ['PROJ-482', 'PROJ-501']);
+    assert.deepEqual(withOffered([], 'PROJ-501'), ['PROJ-501']);
+    // The offer that took the pressed one's place, the last one when the last was pressed, the field when none is left.
+    assert.equal(focusAfterOffer(0, 2), 0);
+    assert.equal(focusAfterOffer(2, 2), 1);
+    assert.equal(focusAfterOffer(0, 0), 'field');
+  });
+});
+
+test('each tag is shown once: the suggested one in the field, the others as “+ TAG” under it', async () => {
+  await withModules(async (mod) => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { SuggestionCard } = await mod('/src/components/SuggestionCard.tsx') as { SuggestionCard: never };
+    const html = renderToStaticMarkup(createElement(SuggestionCard, { sessionId: 'a', suggestion: tagCard, waiting: 0 } as never));
+    assert.equal(html.match(/PROJ-482<\/span>/g)?.length, 1);
+    assert.match(html, /<label class="suggestion-field">.*PROJ-482.*<\/label><div class="suggestion-offered" role="group" aria-label="Tags to choose"><button[^>]*class="suggestion-pick"[^>]*>\+ <span>PROJ-501<\/span><\/button><button[^>]*>\+ <span>PROJ-317<\/span>/s);
+  });
+});

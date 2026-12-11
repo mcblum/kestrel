@@ -135,8 +135,10 @@
    beside the workflow in front; on a narrow card the list is a step of its own (Choose request). Blue marks only what
    the user has not seen of a workflow as it stands now. */
 .kestrel .pr-wf .interaction-card-body { container-type: inline-size; }
-.kestrel .pr-wfd-card .interaction-card-header { padding: 5px 13px; background: var(--s-soft); border-bottom: 1px solid var(--s-line); border-radius: 11px 11px 0 0; }
-.kestrel .pr-wfd-card .interaction-card-title { font-weight: 600; }
+/* Its header is the shell's band (`band`): the request's title below it, "Pull request workflow" at its right. */
+.kestrel .interaction-card.pr-wfd-card.interaction-card-banded .interaction-card-title { font-weight: 600; padding: 12px 16px 0; }
+.kestrel .pr-wfd-card .interaction-card-title small { color: var(--s-muted); font-size: 13px; font-weight: 450; letter-spacing: 0; }
+.kestrel .pr-wf.pr-wfd-card .interaction-card-body .pr-wfd-detail { padding-top: 4px; }
 .kestrel .pr-wfd-card .interaction-card-body { padding: 0; }
 .kestrel .pr-wfd-card .interaction-card-footer { padding: 8px 16px; }
 .kestrel .pr-wfd-several { display: grid; grid-template-columns: minmax(205px, 31%) minmax(0, 1fr); }
