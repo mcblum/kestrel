@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -82,6 +82,33 @@ describe('send_file', () => {
     expect(results[0]).toMatchObject({ isError: true, text: expect.stringMatching(/outside this session's folder/) });
     expect(results[1]).toMatchObject({ isError: true });
     expect(results[2]).toMatchObject({ isError: true, text: expect.stringMatching(/No such file/) });
+    expect(messages().some((m) => m.file)).toBe(false);
+  });
+
+  it('shows a file in the session’s own attachments folder, the one it is handed to work in', async () => {
+    const { messages, data, session } = await setup(async (o, emit) => {
+      const own = o.readableDirectories!.find((d) => d.includes(join('attachments', 'sessions')))!;
+      writeFileSync(join(own, 'shot.png'), 'png');
+      await o.tools.sendFile({ path: join(own, 'shot.png') });
+      emit({ type: 'done', reason: 'complete' });
+    });
+    expect(messages().at(-1)!.file).toEqual({ path: join(data, 'attachments', 'sessions', session.id, 'shot.png'), name: 'shot.png', bytes: 3 });
+  });
+
+  it('refuses a file in another session’s attachments folder, and a link out of its own', async () => {
+    const elsewhere = join(realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-outside-'))), 'secret.png');
+    writeFileSync(elsewhere, 'no');
+    const results: unknown[] = [];
+    const { messages } = await setup(async (o) => {
+      const own = o.readableDirectories!.find((d) => d.includes(join('attachments', 'sessions')))!;
+      const theirs = join(own, '..', 'another-session');
+      mkdirSync(theirs, { recursive: true });
+      writeFileSync(join(theirs, 'shot.png'), 'theirs');
+      symlinkSync(elsewhere, join(own, 'link.png'));
+      results.push(await o.tools.sendFile({ path: join(theirs, 'shot.png') }));
+      results.push(await o.tools.sendFile({ path: join(own, 'link.png') }));
+    });
+    for (const r of results) expect(r).toMatchObject({ isError: true, text: expect.stringMatching(/outside this session's folder, its attachments folder and the registered projects/) });
     expect(messages().some((m) => m.file)).toBe(false);
   });
 

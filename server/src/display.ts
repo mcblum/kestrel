@@ -29,6 +29,8 @@ type Card = Extract<TranscriptAction, { type: 'card' }>;
 export interface DisplayHost {
   directoryOf(sessionId: string): Promise<string | null>;
   projectPaths(): Promise<string[]>;
+  /** The session's own attachments folder, the one it is handed to work in (AttachmentStore.sessionDir). */
+  attachmentsDir(sessionId: string): string;
   showCard(sessionId: string, card: Card): void;
   notice(sessionId: string, text: string, level: 'error'): void;
   /** The sessions whose news the session's turn was given (a child's report, a review's findings). */
@@ -80,7 +82,7 @@ export class Display {
     if (!directory) throw new Refused('This session has no folder on disk.');
     const target = isAbsolute(given) ? given : resolve(directory, given);
     if (!existsSync(target)) throw new Refused(`No such file: ${target}`);
-    const path = this.confine(target, await this.agentFileRoots(directory));
+    const path = this.confine(target, await this.agentFileRoots(sessionId, directory));
     const stat = statSync(path);
     if (!stat.isFile()) throw new Refused(`${path} is not a file. Send one file at a time.`);
     const caption = typeof args.caption === 'string' && args.caption.trim() ? args.caption.trim().slice(0, 500) : undefined;
@@ -90,11 +92,12 @@ export class Display {
 
   /**
    * Where a file an agent puts in front of the user (`send_file`) may be: the session's own folder,
-   * Kestrel's scratch folder, and the registered projects. Only for what an agent calls; what the user
-   * opens to read by clicking is file-to-read.ts, which no tool reaches.
+   * its own attachments folder (never another session's; Matt, 2026-12-10), Kestrel's scratch folder,
+   * and the registered projects. Only for what an agent calls; what the user opens to read by clicking
+   * is file-to-read.ts, which no tool reaches.
    */
-  private async agentFileRoots(directory: string): Promise<string[]> {
-    return [directory, join(this.dataDir, 'scratch'), ...(await this.host.projectPaths())];
+  private async agentFileRoots(sessionId: string, directory: string): Promise<string[]> {
+    return [directory, this.host.attachmentsDir(sessionId), join(this.dataDir, 'scratch'), ...(await this.host.projectPaths())];
   }
 
   /** The real path of `target` if it is inside one of `roots`; symlinks out of them do not count. */
@@ -107,7 +110,7 @@ export class Display {
         // Not under this root; try the next.
       }
     }
-    throw new Refused(`${target} is outside this session's folder and the registered projects. Save it in your working folder first.`);
+    throw new Refused(`${target} is outside this session's folder, its attachments folder and the registered projects. Save it in your working folder first.`);
   }
 
   private nextStep(sessionId: string, args: { recap?: string; ask?: string; replies?: string[] }): ToolResult {

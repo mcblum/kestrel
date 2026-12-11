@@ -8,7 +8,7 @@
 // one of these. A file's bytes come back as `{ type, bytes }`; everything else as a JSON body.
 import { followupId } from './shared/followups.ts';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { extname } from 'node:path';
+import { extname, isAbsolute } from 'node:path';
 import { detailsRoute, type DetailsSources } from './details-api.ts';
 import { controlsRoute } from './controls-api.ts';
 import { IMAGE_TYPES } from './display.ts';
@@ -66,24 +66,41 @@ export async function scopeFiles(runtime: SessionRuntime, key: string, what: 'fi
   }
 }
 
-/** An image file in the session's folder, for a markdown image that points at a local file. */
+/**
+ * An image file in the session's folder, for a markdown image that points at a local file, or a file card's picture,
+ * which may also be in the session's own attachments folder (display.ts). A relative path is the session folder's
+ * only; the attachments folder is reached by an absolute path, whether or not the session folder is on disk.
+ */
 async function rawImage(runtime: SessionRuntime, sessionId: string, url: URL): Promise<RouteAnswer> {
   const directory = await runtime.directoryOf(sessionId);
-  if (!directory || !existsSync(directory)) return { status: 404, body: { error: 'This session has no folder on disk.' } };
+  if (!directory) return { status: 404, body: { error: NO_FOLDER } };
   const path = url.searchParams.get('path') ?? '';
   const type = IMAGE_TYPES[extname(path).slice(1).toLowerCase()];
   if (!type) return { status: 400, body: { error: 'Only png, jpg, gif, webp and svg images are served.' } };
-  let file: string;
-  try {
-    file = resolveInside(directory, path);
-  } catch (error) {
-    if (error instanceof OutsideFolder) return { status: 404, body: { error: error.message } };
-    throw error;
-  }
-  const stat = statSync(file);
+  const roots = isAbsolute(path) ? [directory, runtime.attachments.sessionDir(sessionId)] : [directory];
+  const file = insideOne(roots, path);
+  if (!file.ok) return { status: 404, body: { error: file.error } };
+  const stat = statSync(file.path);
   if (!stat.isFile()) return { status: 404, body: { error: 'That is not a file.' } };
   if (stat.size > RAW_IMAGE_MAX_BYTES) return { status: 413, body: { error: 'That image is larger than 10 MB.' } };
-  return { status: 200, type, bytes: readFileSync(file) };
+  return { status: 200, type, bytes: readFileSync(file.path) };
+}
+
+const NO_FOLDER = 'This session has no folder on disk.';
+
+/** The real path of `path` under the first of `roots` that is on disk and holds it, or the first refusal. */
+function insideOne(roots: string[], path: string): { ok: true; path: string } | { ok: false; error: string } {
+  let first: string | null = null;
+  for (const root of roots) {
+    if (!existsSync(root)) continue;
+    try {
+      return { ok: true, path: resolveInside(root, path) };
+    } catch (error) {
+      if (!(error instanceof OutsideFolder)) throw error;
+      first ??= error.message;
+    }
+  }
+  return { ok: false, error: first ?? NO_FOLDER };
 }
 
 /**

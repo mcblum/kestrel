@@ -460,6 +460,7 @@ export class SessionRuntime implements McpSessions {
       {
         directoryOf: (id) => this.directoryOf(id),
         projectPaths: async () => (await workspace.state()).projects.flatMap((p) => p.folders.map((f) => f.path)),
+        attachmentsDir: (id) => this.attachments.sessionDir(id),
         showCard: (id, card) => this.showCard(id, card),
         notice: (id, text, level) => this.notice(id, text, level),
         newsFrom: (id) => this.records.get(id)?.turnNewsFrom ?? [],

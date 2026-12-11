@@ -4,7 +4,7 @@ import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocket } from 'ws';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ReviewRequestStore } from './review-requests/store.ts';
@@ -313,11 +313,13 @@ describe('pictures', () => {
   let picApp: KestrelServer;
   let picBase: string;
   let outsidePng: string;
+  let dataDir: string;
+  let folder: string;
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 9]);
 
   beforeEach(async () => {
     const data = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-http-data-')));
-    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-http-folder-')));
+    folder = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-http-folder-')));
     const outside = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-http-outside-')));
     writeFileSync(join(folder, 'chart.png'), png);
     writeFileSync(join(folder, 'logo.svg'), '<svg/>');
@@ -325,6 +327,7 @@ describe('pictures', () => {
     writeFileSync(join(outside, 'x.png'), png);
     mkdirSync(join(data, 'media', 's2'), { recursive: true });
     writeFileSync(join(data, 'media', 's2', 'tool_1-0.png'), png);
+    dataDir = data;
     const w = new Workspace(memoryPersistence());
     await w.addProject({ id: 'plain', name: 'Plain', path: folder, isGit: false });
     await w.addSession({ id: 's2', title: 'Two', agent: 'claude', startedIn: 'plain' });
@@ -357,6 +360,42 @@ describe('pictures', () => {
     expect((await raw('notes.txt')).status).toBe(400);
     expect((await raw(outsidePng)).status).toBe(404);
     expect((await raw('../x.png')).status).toBe(404);
+  });
+
+  test('serves image files in the session’s own attachments folder, never another session’s or a link out of it', async () => {
+    const raw = (path: string) => fetch(`${picBase}/raw?path=${encodeURIComponent(path)}`, { headers: auth });
+    const own = join(dataDir, 'attachments', 'sessions', 's2');
+    const theirs = join(dataDir, 'attachments', 'sessions', 's3');
+    mkdirSync(own, { recursive: true });
+    mkdirSync(theirs, { recursive: true });
+    writeFileSync(join(own, 'shot.png'), png);
+    writeFileSync(join(theirs, 'shot.png'), png);
+    symlinkSync(outsidePng, join(own, 'link.png'));
+    const ok = await raw(join(own, 'shot.png'));
+    expect(ok.status).toBe(200);
+    expect(Buffer.from(await ok.arrayBuffer())).toEqual(png);
+    expect((await raw(join(theirs, 'shot.png'))).status).toBe(404);
+    expect((await raw(join(own, 'link.png'))).status).toBe(404);
+  });
+
+  test('a relative image path is the session folder’s only, never a file of the same name in its attachments folder', async () => {
+    const raw = (path: string) => fetch(`${picBase}/raw?path=${encodeURIComponent(path)}`, { headers: auth });
+    const own = join(dataDir, 'attachments', 'sessions', 's2');
+    mkdirSync(own, { recursive: true });
+    writeFileSync(join(own, 'only-attached.png'), png);
+    expect((await raw('only-attached.png')).status).toBe(404);
+    expect((await raw(join(own, 'only-attached.png'))).status).toBe(200);
+  });
+
+  test('serves an attachment’s picture while the session folder is not on disk, and still nothing for an unknown session', async () => {
+    const raw = (path: string, session = 's2') => fetch(`${picBase.replace(/s2$/, session)}/raw?path=${encodeURIComponent(path)}`, { headers: auth });
+    const own = join(dataDir, 'attachments', 'sessions', 's2');
+    mkdirSync(own, { recursive: true });
+    writeFileSync(join(own, 'shot.png'), png);
+    rmSync(folder, { recursive: true, force: true });
+    expect((await raw(join(own, 'shot.png'))).status).toBe(200);
+    expect((await raw('chart.png')).status).toBe(404);
+    expect((await raw(join(own, 'shot.png'), 'unknown')).status).toBe(404);
   });
 
   test('serves Markdown and PDF files for the file tab, and says why not for anything else', async () => {
