@@ -8,6 +8,7 @@ import { call } from './store.ts';
 import { openSession } from './route.ts';
 import { setWorkflowSidebar, showWorkflowCard } from './components/PRWorkflowCard.tsx';
 import type { PRWorkflowChoices } from '@kestrel/server/pr-workflow';
+import type { WorkflowRemember } from '@kestrel/server/pr-workflow-parts';
 import {
   documentKey,
   chooseNewPullRequestFor,
@@ -80,14 +81,14 @@ async function prepare(sessionId: string, key: string, mode: NewPullRequestMode,
  * closes. A workflow opens the conversation so the user can follow its steps. Direct creation
  * responses still open the pull request document. On failure the reason stays in the form.
  */
-export async function createNewPullRequest(sessionId: string, refresh: () => void, workflow: PRWorkflowChoices, rememberWorkflow: boolean): Promise<void> {
+export async function createNewPullRequest(sessionId: string, refresh: () => void, workflow: PRWorkflowChoices, remember: WorkflowRemember): Promise<void> {
   const key = documentKey(sessionId);
   const doc = newPullRequestIn(key);
   if (!doc || doc.phase !== 'editing') return;
   creatingNewPullRequestIn(key);
   try {
     const answer = await call<{ url?: unknown; workflow?: boolean; sessionId?: unknown }>(path(sessionId, 'pr-create'), {
-      method: 'POST', body: JSON.stringify({ ...doc.form, draft: workflow.order === 'draft', workflow, rememberWorkflow }),
+      method: 'POST', body: JSON.stringify({ ...doc.form, draft: workflow.order === 'draft', workflow, remember }),
     });
     if (answer?.workflow) {
       closeDocumentIn(key, doc.id);

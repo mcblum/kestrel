@@ -126,7 +126,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'session.group': { sessionId: 's1', groupId: 'g1' },
   'session.role': { sessionId: 's1', role: 'build', brief: 'Wire it in.' },
   'pr.cancelWorkflow': { sessionId: 's1', workflowId: 'w1' },
-  'pr.startWorkflow': { sessionId: 's1', number: 12, workflow: { order: 'draft', ci: true, merge: true, pipeline: false, complete: true }, rememberWorkflow: true, workflowId: 'w1' },
+  'pr.startWorkflow': { sessionId: 's1', number: 12, workflow: { order: 'draft', ci: true, merge: true, pipeline: false, complete: true }, remember: { route: true, after: false }, rememberWorkflow: true, workflowId: 'w1' },
   'pr.resumeWorkflow': { sessionId: 's1', index: 2, number: 12, workflowId: 'w1' },
   'pr.skipWorkflow': { sessionId: 's1', skip: true, number: 12, workflowId: 'w1' },
   'session.complete': { sessionId: 's1', complete: true },

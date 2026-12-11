@@ -51,7 +51,7 @@ export function HoverCardHost() {
       onPointerLeave={hoverCard.leave}
       onContextMenu={(event) => (event.preventDefault(), event.stopPropagation())}
     >
-      <InteractionCard title={project?.name ?? session!.title} compact onExit={hoverCard.close} minimizable={false}
+      <InteractionCard title={project?.name ?? session!.title} compact onExit={null} minimizable={false}
         headerAction={project
           ? <ProjectCardPin project={project} pinned={pinned} />
           : dot.className !== 'none' && <span className={`status-dot ${dot.className}`} aria-hidden />}>

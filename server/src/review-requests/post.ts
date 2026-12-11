@@ -97,6 +97,15 @@ const idOf = (stdout: string): number | null => {
   }
 };
 
+/** A plain comment on the request, not part of a review: the sign-off posted beside an approval. */
+export const ghCommentArgs = (number: number, body: string): string[] => ['api', '-X', 'POST', `repos/{owner}/{repo}/issues/${number}/comments`, '-f', `body=${body}`];
+
+/** Post one comment on the request, in the user's name. Throws with the host's reason when it is not posted. */
+export async function postComment(run: CommandRunner, target: PostReviewTarget, body: string): Promise<void> {
+  if (target.host === 'github') await run('gh', ghCommentArgs(target.number, body), { cwd: target.cwd, timeoutMs: GH_TIMEOUT_MS });
+  else await run('glab', glabNoteArgs(target.number, body), { cwd: target.cwd, timeoutMs: GLAB_TIMEOUT_MS });
+}
+
 export interface PostReviewTarget {
   host: HostKind;
   number: number;

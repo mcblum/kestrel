@@ -164,12 +164,15 @@ it('hands validated workflow choices to the runner before publishing', async () 
       expect(form).toEqual(FORM);
       expect(branch).toBe('feat/auth');
       expect(choices).toEqual(workflow);
-      expect(remember).toBe(true);
+      expect(remember).toEqual({ route: true, after: false });
     },
   });
-  expect(await post(route, workspace, 'git', 'pr-create', { ...FORM, workflow, rememberWorkflow: true }))
+  expect(await post(route, workspace, 'git', 'pr-create', { ...FORM, workflow, remember: { route: true, after: false } }))
     .toEqual({ status: 202, body: { workflow: true, sessionId: 'git' } });
   expect((await post(route, workspace, 'git', 'pr-create', { ...FORM, workflow: { ...workflow, ci: false } }))?.status).toBe(400);
+  // A Next time Kestrel cannot read is refused with the reason, and nothing starts.
+  expect(await post(route, workspace, 'git', 'pr-create', { ...FORM, workflow, remember: { everything: true } }))
+    .toEqual({ status: 400, body: { error: expect.stringContaining('Next time') } });
 });
 
 it('starts a guest\'s workflow on the session that owns the worktree it works in', async () => {

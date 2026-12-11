@@ -1,14 +1,15 @@
 import { useCardMinimized } from '../cardMinimized.ts';
+import { workflowMinimizedKey, workflowResized } from '../workflowFindings.ts';
 import { InteractionCard } from './InteractionCard.tsx';
 import type { ComponentProps } from 'react';
 import { useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { ArrowUpRight, CornerDownRight, GitMerge, PanelRight, Pin, X } from 'lucide-react';
+import { ArrowUpRight, GitMerge, PanelRight, Pin, X } from 'lucide-react';
 import type { ChatMessage, SessionView } from '@kestrel/server/model';
 import type { PullRequestLookup } from '@kestrel/server/details';
 import type { Sourced } from '@kestrel/server/sourced';
 import { subtreeIds } from '@kestrel/server/tree';
 import { requestCardHome } from '@kestrel/server/request-cards';
-import { PR_ORDERS, childWorkflows, dockGroups, dockSelected, dockUnviewed, resumableStep, sessionWorkflows, workflowCardKey, workflowCardShown, workflowFinished, workflowIssue, workflowRef, workflowShown, workflowsListed, workflowStepStates, workflowViewRevision, type DockWorkflow, type PRStepState, type PRWorkflowChoices, type PRWorkflowProgress } from '@kestrel/server/pr-workflow';
+import { PR_ORDERS, childWorkflows, dockGroups, dockSelected, dockUnviewed, resumableStep, sessionWorkflows, workflowCardKey, workflowCardShown, workflowFinished, workflowIssue, workflowRef, workflowShown, workflowsListed, workflowStepStates, workflowViewRevision, type DockWorkflow, type PROrder, type PRStepState, type PRWorkflowChoices, type PRWorkflowProgress } from '@kestrel/server/pr-workflow';
 import { activityAt } from '@kestrel/server/session-order';
 import { finishedText } from '@kestrel/server/when';
 import { useMinuteNow } from '../useNow.ts';
@@ -17,6 +18,7 @@ import { useDockChoice } from '../workflowDock.ts';
 import { actionClick, openSession, wantsNewTab } from '../route.ts';
 import { changeCompletionPrefs, useCompletionPrefs } from '../completionPrefs.ts';
 import { workflowChoicesFrom } from '@kestrel/server/completion-prefs';
+import { draftAfterChange, draftedWorkflow, NO_WORKFLOW_DRAFT, type WorkflowDraft, PR_WORKFLOW_PARTS, PR_WORKFLOW_PART_NAMES, partsShown, type PRAfterSteps, type PRWorkflowPart, type SavedPRWorkflow, type WorkflowRemember } from '@kestrel/server/pr-workflow-parts';
 import { SettingSection } from './SettingHelp.tsx';
 import { ProjectChoicePicker } from './ProjectPicker.tsx';
 import { toasts } from '../toasts.ts';
@@ -45,15 +47,17 @@ const continuing = {
   },
 } as const;
 
-/** The question a card asks before its workflow starts. */
-export const workflowQuestion = (existing: PRWorkflowProgress['existing']): string =>
-  existing ? 'How should this pull request continue?' : 'How would you like to open the pull request?';
+/** The question a card asks before its workflow starts: about the route while it is asked, else how it should run. */
+export const workflowQuestion = (existing: PRWorkflowProgress['existing'], routeAsked = true): string =>
+  existing ? 'How should this pull request continue?' : routeAsked ? 'How would you like to open the pull request?' : 'How should this workflow run?';
 const options = [
   ['ci', 'Watch CI with Autopilot'],
   ['merge', 'Let Autopilot merge when checks pass'],
   ['pipeline', 'Monitor the main pipeline after merge'],
   ['complete', 'Mark session complete after the final step'],
 ] as const;
+/** "No reviewer is available": the route is Skip review, and is not asked. */
+const NO_REVIEWER = 'No reviewer is available. This workflow skips review.';
 
 /**
  * Opens or closes the column. `show`: a card's Show in sidebar, which shows that card's workflow, `front` being the
@@ -97,42 +101,77 @@ export function WorkflowCard({ afterCard, minimizeKey, initiallyMinimized, branc
   </InteractionCard>{afterCard}</>;
 }
 
-/** `headed`: the card's own heading asks the question, so the choices do not ask it again. */
-export function WorkflowChoices({ value, change, canReview, reviewReason, existing, headed }: {
+/** The After opening steps: CI, merge (which needs CI), the pipeline and completing the session. */
+function AfterSteps({ value, change }: { value: PRAfterSteps; change: (steps: PRAfterSteps) => void }) {
+  return <div className="pr-wf-choices">
+    {options.map(([key, label]) => (
+      <label key={key} className={key === 'merge' ? 'pr-wf-choice pr-wf-child' : 'pr-wf-choice'}>
+        <input type="checkbox" checked={value[key]} disabled={key === 'merge' && !value.ci} onChange={e => {
+          const checked = e.target.checked;
+          change({ ...value, [key]: checked, ...(!checked && key === 'ci' ? { merge: false } : {}) });
+        }} />
+        <span>{label}</span>
+      </label>
+    ))}
+  </div>;
+}
+
+const afterOf = ({ ci, merge, pipeline, complete }: PRWorkflowChoices): PRAfterSteps => ({ ci, merge, pipeline, complete });
+
+/** One asked part: its name, and with `setRemember` its Next time (design/pr-workflow-remember/). */
+function WorkflowPart({ part, remember, setRemember, children }: { part: PRWorkflowPart; remember?: boolean; setRemember?: (remember: boolean) => void; children: ReactNode }) {
+  const name = PR_WORKFLOW_PART_NAMES[part];
+  return <section className="pr-wf-part" aria-label={name}>
+    <div className="pr-wf-part-head">
+      <h3>{name}</h3>
+      {setRemember && <label className="pr-wf-next">Next time
+        <select aria-label={`${name} next time`} value={remember ? 'save' : 'ask'} onChange={e => setRemember(e.target.value === 'save')}>
+          <option value="ask">Ask me every time</option>
+          <option value="save">Remember this selection</option>
+        </select>
+      </label>}
+    </div>
+    {children}
+  </section>;
+}
+
+/**
+ * The parts of a workflow still to be asked (`asked`, from `workflowPlan`), each with its Next time when `setRemember`
+ * is given; the saved parts are applied without being shown. `headed`: the card's own heading asks the question.
+ */
+export function WorkflowChoices({ value, change, canReview, reviewReason, existing, headed, asked = PR_WORKFLOW_PARTS, remember, setRemember }: {
   value: PRWorkflowChoices; change: (choices: PRWorkflowChoices) => void; canReview: boolean; reviewReason?: string; existing?: PRWorkflowProgress['existing']; headed?: boolean;
+  asked?: readonly PRWorkflowPart[]; remember?: WorkflowRemember; setRemember?: (remember: WorkflowRemember) => void;
 }) {
   const group = useId();
   const named = existing ? continuing[existing] : routes;
-  return <>
-    <section className="pr-wf-route-section">
-      {!headed && <h2 id={`${group}-q`}>{workflowQuestion(existing)}</h2>}
-      <div className="choice-list pr-wf-routes" role="radiogroup" aria-labelledby={headed ? undefined : `${group}-q`} aria-label={headed ? workflowQuestion(existing) : undefined}>
+  const shown = partsShown(asked, value, canReview);
+  const next = (part: PRWorkflowPart) => setRemember && ((on: boolean) => setRemember({ ...remember, [part]: on }));
+  const question = workflowQuestion(existing, shown.includes('route'));
+  return <div className="pr-wf-parts">
+    {!headed && <h2>{question}</h2>}
+    {!canReview ? <p className="form-note">{reviewReason || NO_REVIEWER}</p>
+      : !shown.includes('route') && <p className="form-note">Saved opening choice · {named[value.order][0]}</p>}
+    {shown.includes('route') && <WorkflowPart part="route" remember={remember?.route} setRemember={next('route')}>
+      <div className="choice-list pr-wf-routes" role="radiogroup" aria-label={question}>
         {PR_ORDERS.filter(order => !existing || order !== (existing === 'draft' ? 'review' : 'draft')).map(order => (
           <label key={order} className="choice-row pr-wf-route">
-            <input type="radio" name={group} checked={value.order === order} disabled={!canReview && order !== 'skip'} onChange={() => change({ ...value, order, ...(order === 'skip' ? { askBeforeFixing: false } : {}) })} />
+            <input type="radio" name={group} checked={value.order === order} onChange={() => change({ ...value, order })} />
             <span className="choice-text"><b className="choice-label">{named[order][0]}</b><small className="choice-desc">{named[order][1]}</small></span>
           </label>
         ))}
       </div>
-      {!canReview && reviewReason && <p className="form-note">{reviewReason}</p>}
+    </WorkflowPart>}
+    {shown.includes('findings') && <WorkflowPart part="findings" remember={remember?.findings} setRemember={next('findings')}>
       <label className="pr-wf-choice pr-wf-ask">
-        <span>Ask me before fixing findings</span>
-        <input type="checkbox" checked={canReview && value.order !== 'skip' && !!value.askBeforeFixing} disabled={!canReview || value.order === 'skip'}
-          onChange={e => change({ ...value, askBeforeFixing: e.target.checked })} />
+        <input type="checkbox" checked={!!value.askBeforeFixing} onChange={e => change({ ...value, askBeforeFixing: e.target.checked })} />
+        <span>Show me the findings before fixing them</span>
       </label>
-    </section>
-    <section className="pr-wf-choices">
-      {options.map(([key, label]) => (
-        <label key={key} className={key === 'merge' ? 'pr-wf-choice pr-wf-child' : 'pr-wf-choice'}>
-          <span>{key === 'merge' && <CornerDownRight size={14} aria-hidden className="pr-wf-elbow" />}{label}</span>
-          <input type="checkbox" checked={value[key]} disabled={key === 'merge' && !value.ci} onChange={e => {
-            const checked = e.target.checked;
-            change({ ...value, [key]: checked, ...(!checked && key === 'ci' ? { merge: false } : {}) });
-          }} />
-        </label>
-      ))}
-    </section>
-  </>;
+    </WorkflowPart>}
+    {shown.includes('after') && <WorkflowPart part="after" remember={remember?.after} setRemember={next('after')}>
+      <AfterSteps value={afterOf(value)} change={steps => change({ ...value, ...steps })} />
+    </WorkflowPart>}
+  </div>;
 }
 
 const details = { done: 'Complete', queued: 'Queued', working: 'Working', incomplete: 'Incomplete', 'needs your input': 'Needs your input', failed: 'Failed' } as const;
@@ -187,16 +226,26 @@ function Mark({ state }: { state: PRStepState }) {
   return <span aria-hidden className={`pr-wf-mark ${marks[state]}`}>{state === 'done' ? '✓' : <i className={state === 'working' ? 'working-pulse' : undefined} />}</span>;
 }
 
-/** The choices being made on a card that asks how its workflow should run, before Start. */
-interface PlanDraft { choices: PRWorkflowChoices; remember: boolean }
+/** The choices being made on a card that asks how its workflow should run, before Start, and each part's Next time. */
+interface PlanDraft { edits: WorkflowDraft; remember: WorkflowRemember }
+
+/** The parts a waiting workflow asks: those `workflowPlan` named when it was offered, or all three for one stored before. */
+const askedOf = (progress: PRWorkflowProgress): readonly PRWorkflowPart[] =>
+  progress.asked ? PR_WORKFLOW_PARTS.filter(part => progress.asked!.includes(part)) : PR_WORKFLOW_PARTS;
 
 /** `draft` is kept by the workflow picker, above this card, so turning to another workflow and back loses nothing typed. */
 function ExistingPlan({ session, progress, draft, change, shell, layout }: { shell: WorkflowShell; layout: (detail: ReactNode, titled?: boolean) => ReactNode; session: SessionView; progress: PRWorkflowProgress; draft: PlanDraft | undefined; change: (draft: PlanDraft) => void }) {
   const { reviewer, reason, loading } = useReview(session.id);
-  const { choices: selected, remember } = draft ?? { choices: progress.choices, remember: false };
-  const choices = reviewer ? selected : { ...selected, order: 'skip' as const };
-  const setChoices = (next: PRWorkflowChoices) => change({ choices: next, remember });
-  const setRemember = (next: boolean) => change({ choices: selected, remember: next });
+  const { edits, remember } = draft ?? { edits: NO_WORKFLOW_DRAFT, remember: {} };
+  const asked = askedOf(progress);
+  // Offered while no reviewer could run, it has its meant route back once one can, unless the user picked a route here.
+  const choices = draftedWorkflow(progress.choices, edits, { canReview: !!reviewer, route: progress.route });
+  // Only what was shown is remembered: a part hidden since (Review findings under Skip review) is not.
+  const shown = partsShown(asked, choices, !!reviewer);
+  // A route picked here is the user's, recorded when the radio changes and kept through edits to the other choices,
+  // also those made while it is shown as Skip review because no reviewer can run.
+  const setChoices = (next: PRWorkflowChoices) => change({ edits: draftAfterChange(edits, choices, next), remember });
+  const setRemember = (next: WorkflowRemember) => change({ edits, remember: next });
   const [busy, setBusy] = useState(false);
   const submit = async (skip: boolean) => {
     setBusy(true);
@@ -210,24 +259,25 @@ function ExistingPlan({ session, progress, draft, change, shell, layout }: { she
             void act(() => call(path, { method: 'POST', body: JSON.stringify({ number: progress.number, workflowId, skip: false }) }));
           });
         } else {
-          await call(path, { method: 'POST', body: JSON.stringify({ number: progress.number, workflowId: progress.id, workflow: choices, rememberWorkflow: remember }) });
+          const sent = Object.fromEntries(shown.map(part => [part, !!remember[part]]));
+          await call(path, { method: 'POST', body: JSON.stringify({ number: progress.number, workflowId: progress.id, workflow: choices, remember: sent }) });
         }
       });
     } finally {
       setBusy(false);
     }
   };
-  return <WorkflowCard {...shell} label="Pull request workflow" heading={workflowQuestion(progress.existing)} footer={<>
+  return <WorkflowCard {...shell} label="Pull request workflow" heading={workflowQuestion(progress.existing, shown.includes('route'))} footer={<>
     <fieldset disabled={busy} className="pr-wf-footer-row">
-      <label><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> Use this choice for future pull requests</label>
       <span className="pr-wf-actions interaction-card-actions">
-        <button type="button" className="link-button" onClick={() => void submit(true)}>{progress.existing ? 'Skip PR workflow' : 'Cancel request'}</button>
+        <button type="button" className="secondary-button" onClick={() => void submit(true)}>{progress.existing ? 'Skip PR workflow' : 'Cancel request'}</button>
         <button type="button" className="primary-button" disabled={loading} onClick={() => void submit(false)}>Start workflow</button>
       </span>
     </fieldset>
   </>}>
     {layout(<fieldset disabled={busy} className="pr-wfd-plan">
-      <WorkflowChoices value={choices} change={setChoices} canReview={!!reviewer} reviewReason={reason} existing={progress.existing} headed />
+      <WorkflowChoices value={choices} change={setChoices} canReview={!!reviewer} reviewReason={reason} existing={progress.existing} headed
+        asked={asked} remember={remember} setRemember={setRemember} />
     </fieldset>, true)}
   </WorkflowCard>;
 }
@@ -277,7 +327,9 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
     return [...here.filter(session => session.id === sessionId), ...here.filter(session => session.id !== sessionId)].flatMap(listed);
   }, [workspace, putAway, sessionId]);
   const selected = dockSelected(entries, chosen);
-  const [minimized, setMinimized] = useCardMinimized(`pr-workflows.${sessionId}.minimized`, false);
+  const [minimized, saveMinimized] = useCardMinimized(workflowMinimizedKey(sessionId), false);
+  // Resized by hand: the choice stands when the findings beside it are submitted (workflowFindings.ts).
+  const setMinimized = (small: boolean) => { workflowResized(sessionId); saveMinimized(small); };
   // What is in front while the card is open is what the user sees: it is viewed as it stands now.
   const open = !minimized && !choosing;
   const visibleSession = selected?.sessionId;
@@ -293,7 +345,7 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
   }, [open, unread, visibleSession, visibleRef, visibleRevision]);
   // A review under way for one of this session's workflows is drawn on its step in this card, not as a second card.
   const inWorkflow = useMemo(() => new Set(entries.flatMap(entry => entry.sessionId === sessionId && entry.progress.reviewerId ? [entry.progress.reviewerId] : [])), [entries, sessionId]);
-  const dock = () => <ReviewEndDock sessionId={sessionId} messages={messages} workflowSessionId={selected?.sessionId} workflowReviewerId={selected?.progress.reviewerId} inWorkflow={inWorkflow} />;
+  const dock = () => <ReviewEndDock sessionId={sessionId} messages={messages} workflowSessionId={selected?.sessionId} workflowReviewerId={selected?.progress.reviewerId} inWorkflow={inWorkflow} besideWorkflow={!!selected} />;
   if (!workspace || !selected) return dock();
   const session = workspace.sessions.find(s => s.id === selected.sessionId)!;
   const progress = selected.progress;
@@ -351,7 +403,7 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
   const shell: WorkflowShell = {
     source: elsewhere ? { title: session.title, open: e => openSession(session.id, wantsNewTab(e)) } : undefined,
     title: several ? 'Pull request workflows' : 'Pull request workflow',
-    minimizeKey: `pr-workflows.${sessionId}.minimized`, minimized, onMinimize: setMinimized,
+    minimizeKey: workflowMinimizedKey(sessionId), minimized, onMinimize: setMinimized,
     exitLabel: finished ? 'Dismiss finished workflow' : `Cancel the workflow of ${request?.title ?? progress.title ?? session.title}`, onExit: close,
     resize: { label: 'Open selected workflow in sidebar', icon: PanelRight, onClick: () => setWorkflowSidebar(true, { id: session.id, front: sessionId, workflowId: progress.id }) },
     compact: true, band: true, className: 'pr-wfd-card', headerAction: counts,
@@ -481,13 +533,44 @@ export function WorkflowSidebar({ activeId }: { activeId: string | null }) {
   </section>;
 }
 
+const ASK = 'ask';
+/** One part's row in Settings: its name and what it is for, and a select of "Ask me every time" and its answers. */
+function SavedPartRow({ part, help, value, choices, change, children }: { part: PRWorkflowPart; help: string; value: string; choices: readonly (readonly [string, string])[]; change: (value: string) => void; children?: ReactNode }) {
+  const name = PR_WORKFLOW_PART_NAMES[part];
+  return <div className="pr-wf-setting">
+    <div className="pr-wf-setting-row">
+      <div><b>{name}</b><small>{help}</small></div>
+      <select aria-label={name} className="form-control" value={value} onChange={e => change(e.target.value)}>
+        <option value={ASK}>Ask me every time</option>
+        {choices.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select>
+    </div>
+    {children}
+  </div>;
+}
+
+/** Settings → Workflow → Pull request workflow: each part saved, or asked every time (design/pr-workflow-remember/). */
 export function PRWorkflowSetting() {
   const loaded = useCompletionPrefs();
   if (loaded.state !== 'ready') return null;
-  const defaults = loaded.value.prWorkflow;
-  const save = (prWorkflow: PRWorkflowChoices | null) => void changeCompletionPrefs({ prWorkflow });
-  return <SettingSection title="Pull request workflow" help={<p className="settings-help">Choose which steps to start automatically when you create a pull request.</p>}>
-    <label className="tag-rule-switch"><input type="checkbox" checked={!!defaults} onChange={e => save(e.target.checked ? workflowChoicesFrom({ lastPRWorkflow: loaded.value.lastPRWorkflow }) : null)} /> Use saved choices and skip asking</label>
-    {defaults && <div className="pr-wf-plain"><WorkflowChoices value={defaults} change={save} canReview /></div>}
+  const saved = loaded.value.prWorkflowSaved;
+  const save = (prWorkflowSaved: Partial<SavedPRWorkflow>) => void changeCompletionPrefs({ prWorkflowSaved });
+  // "Use selected steps" begins from the steps last started with.
+  const begun = afterOf(workflowChoicesFrom({ lastPRWorkflow: loaded.value.lastPRWorkflow }));
+  return <SettingSection title="Pull request workflow" help={<p className="settings-help">Choose what Kestrel asks when you start a pull request workflow.</p>}>
+    <div className="pr-wf-settings">
+      <SavedPartRow part="route" help="When to review the changes." value={saved.order ?? ASK}
+        choices={PR_ORDERS.map(order => [order, routes[order][0]] as const)}
+        change={value => save({ order: value === ASK ? null : value as PROrder })} />
+      <SavedPartRow part="findings" help="How to handle findings when a review runs." value={saved.askBeforeFixing === null ? ASK : saved.askBeforeFixing ? 'show' : 'fix'}
+        choices={[['show', 'Show me before fixing'], ['fix', 'Fix automatically']]}
+        change={value => save({ askBeforeFixing: value === ASK ? null : value === 'show' })} />
+      <SavedPartRow part="after" help="CI, merge, and session completion." value={saved.after ? 'save' : ASK}
+        choices={[['save', 'Use selected steps']]}
+        change={value => save({ after: value === ASK ? null : saved.after ?? begun })}>
+        {saved.after && <AfterSteps value={saved.after} change={after => save({ after })} />}
+      </SavedPartRow>
+      <p className="form-note">Kestrel asks only for choices set to “Ask me every time”. With all applicable choices saved, the workflow starts automatically.</p>
+    </div>
   </SettingSection>;
 }

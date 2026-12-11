@@ -116,6 +116,7 @@
 .kestrel :is(.studio-sidebar, .settings-nav) .side-link .setup-left { flex: none; min-width: 18px; box-sizing: border-box; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--s-ink) 88%, transparent); color: var(--s-bg); font-size: 10px; font-weight: 600; line-height: 1.5; text-align: center; font-variant-numeric: tabular-nums; }
 
 /* Settings → Code reviews → Review instructions: a wide box of prose, and Reset under it. */
+.kestrel .review-setting-comment { display: block; width: 100%; max-width: 720px; box-sizing: border-box; margin-top: 8px; padding: 8px 10px; font: inherit; font-size: 12.5px; line-height: 1.5; resize: vertical; }
 .kestrel .review-setting-instructions { display: block; width: 100%; max-width: 720px; min-height: 240px; box-sizing: border-box; padding: 8px 10px; font: inherit; font-size: 12.5px; line-height: 1.55; resize: vertical; }
 .kestrel .review-setting-reset { display: flex; align-items: center; gap: 10px; }
 
@@ -319,6 +320,11 @@
 .kestrel .finding-round-context summary { padding: 6px 2px; cursor: pointer; }
 .kestrel .finding-page-controls { flex: none; }
 .kestrel .finding-page-header { margin-bottom: 20px; }
+/* A finding's title is a whole sentence: it has the card's width on a line of its own under the stoplights, and the
+   finding's number, priority and status take the stoplights' line. Sharing one line squeezed it into a narrow column. */
+.kestrel .finding-pager .interaction-card-header:has(.finding-page-meta) { row-gap: 0; }
+.kestrel .finding-pager .interaction-card-header:has(.finding-page-meta) .interaction-card-label { grid-column: 2 / -1; justify-self: start; }
+.kestrel .finding-pager .interaction-card-header:has(.finding-page-meta) .interaction-card-title { grid-column: 1 / -1; grid-row: 2; }
 .kestrel .finding-page-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--s-muted); font-size: 13px; }
 .kestrel .finding-page-title {
   margin: 8px 0 6px;
@@ -436,7 +442,6 @@
   pointer-events: auto;
   overflow-y: auto;
   overscroll-behavior: contain;
-  box-shadow: 0 6px 24px rgb(0 0 0 / 22%);
 }
 .kestrel .composer-dock .finding-page-content {
   min-height: 5rem;

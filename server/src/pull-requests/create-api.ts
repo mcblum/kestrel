@@ -11,6 +11,7 @@
 // "create" adds a made-up pull request that the Details lookup then finds. One creation at a time per
 // checkout: a second press while one is on its way is refused (409), so nothing is pushed or opened twice.
 import { readPRWorkflow, type PRWorkflowChoices } from '../shared/pr-workflow.ts';
+import { readWorkflowRemember, type WorkflowRemember } from '../shared/pr-workflow-parts.ts';
 import type { PRForm } from './create.ts';
 import type { GitDefaults } from '../shared/git-defaults.ts';
 import { syncBranch } from '../branch-sync.ts';
@@ -48,7 +49,7 @@ export interface CreateDeps {
    * Told when the form created a request for a session: the user already chose about a review there. `reviewNext`:
    * they chose "Open PR and start review", whose review the window starts next (Autopilot holds for it).
    */
-  startWorkflow?: (session: SessionView, form: PRForm, branch: string, choices: PRWorkflowChoices, remember: boolean) => Promise<void>;
+  startWorkflow?: (session: SessionView, form: PRForm, branch: string, choices: PRWorkflowChoices, remember: WorkflowRemember) => Promise<void>;
   onCreated?: (sessionId: string, autopilot: AutopilotChoice | null, reviewNext: boolean) => void;
   /** The project's Git defaults (git-defaults/prefs.ts): its base branch is the form's base. Automatic when absent. */
   gitDefaults?: (projectId: string | null) => Promise<GitDefaults>;
@@ -125,13 +126,15 @@ export function createPRRoutes(deps: CreateDeps) {
         if (fields.workflow !== undefined) {
           const workflow = readPRWorkflow(fields.workflow);
           if (!workflow || !deps.startWorkflow) return refused(400, 'Choose a valid pull request workflow.');
+          const remember = readWorkflowRemember(fields.remember);
+          if (!remember) return refused(400, 'Send each part’s Next time as true or false: route, findings or after.');
           if (publishing.has(cwd)) return refused(409, 'A pull request is already being created for this checkout.');
           publishing.add(cwd);
           try {
             // A guest works in its host's worktree, so the request and its workflow are the worktree owner's.
             const owner = checkout.ownerId === session.id ? session : (await workspace.state()).sessions.find((s) => s.id === checkout.ownerId);
             if (!owner) return refused(400, 'The session that owns this worktree is gone.');
-            await deps.startWorkflow(owner, validatePRForm(fields), branch, workflow, fields.rememberWorkflow === true);
+            await deps.startWorkflow(owner, validatePRForm(fields), branch, workflow, remember);
             // `sessionId`: whose workflow it is, so a guest's window can show it (the owner's conversation holds its card).
             return { status: 202, body: { workflow: true, sessionId: owner.id } };
           } finally {

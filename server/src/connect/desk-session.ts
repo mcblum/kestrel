@@ -93,7 +93,7 @@ function callOf(request: Exclude<DeskSessionRequest, { op: 'session.snapshot' }>
     case 'pr.cancelWorkflow':
       return { method: 'POST', path: ['pr-workflow'], body: { action: 'cancel', workflowId: request.args.workflowId } };
     case 'pr.startWorkflow':
-      return { method: 'POST', path: ['pr-workflow'], body: given({ number: request.args.number, workflow: request.args.workflow, rememberWorkflow: request.args.rememberWorkflow, workflowId: request.args.workflowId, viaConnect: true }) };
+      return { method: 'POST', path: ['pr-workflow'], body: given({ number: request.args.number, workflow: request.args.workflow, remember: request.args.remember, workflowId: request.args.workflowId, viaConnect: true }) };
     case 'pr.resumeWorkflow':
       return { method: 'POST', path: ['pr-workflow'], body: given({ action: 'resume', index: request.args.index, number: request.args.number, workflowId: request.args.workflowId, viaConnect: true }) };
     case 'pr.skipWorkflow':

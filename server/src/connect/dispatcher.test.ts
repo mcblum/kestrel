@@ -526,7 +526,7 @@ describe('Mark complete from a phone: what it touches and its Undo (2026-12-10)'
     it('a workflow started at the desk completes it all, and the phone\'s state names only what it is shown', async () => {
       const { d, parent, child, flow, marked } = await setUp(true);
       try {
-        await d.runtime.startLinkedPRWorkflow(parent.id, 12, COMPLETE_ONLY, false, 'flow');
+        await d.runtime.startLinkedPRWorkflow(parent.id, 12, COMPLETE_ONLY, undefined, 'flow');
         await quiet(async () => !!(await flow()).completion, 'the completion step');
         expect([await marked(parent.id), await marked(child.id)]).toEqual([true, true]);
         expect([...(await flow()).completion!.changed].sort()).toEqual([parent.id, child.id].sort());

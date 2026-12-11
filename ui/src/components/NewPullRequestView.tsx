@@ -16,7 +16,7 @@ import { closeSessionDocument, confirmCreateIn, editNewPullRequestIn, leaveConfi
 import { createNewPullRequest, takeFocusRequest } from '../newPullRequest.ts';
 import { useCommitRequest } from '../commitRequest.ts';
 import { ConfirmCreateRow, UncommittedNotice } from './UncommittedChanges.tsx';
-import { workflowChoicesFrom } from '@kestrel/server/completion-prefs';
+import { draftAfterChange, draftedWorkflow, NO_WORKFLOW_DRAFT, partsShown, workflowPlan, type WorkflowDraft, type WorkflowRemember } from '@kestrel/server/pr-workflow-parts';
 import type { PRWorkflowChoices } from '@kestrel/server/pr-workflow';
 import { WorkflowCard, WorkflowChoices } from './PRWorkflowCard.tsx';
 import { useCompletionPrefs } from '../completionPrefs.ts';
@@ -39,12 +39,17 @@ export function NewPullRequestView({ sessionId, doc, terms, branch, uncommitted,
   const who = useWhoDoesWhat();
   const { reviewer, reason, loading } = useReview(sessionId);
   const prefs = useCompletionPrefs();
-  const saved = prefs.state === 'ready' ? prefs.value.prWorkflow : null;
-  const defaultReview = saved || ((offersReview(who) || startsReviewAlone(who)) && !reviewSkippedFor(sessionId));
-  const [picked, setPicked] = useState<PRWorkflowChoices | null>(null);
-  const [remember, setRemember] = useState(false);
-  const selected = picked ?? workflowChoicesFrom(prefs.state === 'ready' ? prefs.value : null);
-  const choices: PRWorkflowChoices = (reviewer && (picked || defaultReview)) ? selected : { ...selected, order: 'skip' };
+  // One rule says where the choices begin and which parts are asked (shared/pr-workflow-parts.ts).
+  const plan = workflowPlan(prefs.state === 'ready' ? prefs.value : null, {
+    canReview: !!reviewer, reviewOffered: (offersReview(who) || startsReviewAlone(who)) && !reviewSkippedFor(sessionId),
+  });
+  // The user's own edits over the plan: a route only when they picked one, so the plan's route follows the reviewer.
+  const [edits, setEdits] = useState<WorkflowDraft>(NO_WORKFLOW_DRAFT);
+  const [remember, setRemember] = useState<WorkflowRemember>({});
+  const choices: PRWorkflowChoices = draftedWorkflow(plan.choices, edits, { canReview: !!reviewer, route: plan.route });
+  const asking = !plan.startsAlone;
+  // Only what is shown is remembered: a part hidden since (Review findings under Skip review) is not.
+  const sent = Object.fromEntries(partsShown(plan.asked, choices, !!reviewer).map(part => [part, !!remember[part]]));
   const titleField = useRef<HTMLInputElement>(null);
   const createButton = useRef<HTMLButtonElement>(null);
   const commit = useCommitRequest(sessionId);
@@ -59,7 +64,7 @@ export function NewPullRequestView({ sessionId, doc, terms, branch, uncommitted,
   useEffect(() => {
     if (!locked && takeFocusRequest(sessionId, side)) titleField.current?.focus();
   }, [locked, sessionId, side, doc.request]);
-  const create = () => void createNewPullRequest(sessionId, onCreated, choices, remember);
+  const create = () => void createNewPullRequest(sessionId, onCreated, choices, sent);
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     const press = pressCreate(doc, uncommitted);
@@ -122,13 +127,12 @@ export function NewPullRequestView({ sessionId, doc, terms, branch, uncommitted,
             </div>
           </div>
         </fieldset>
-        {!saved && <WorkflowCard compact minimizeKey={JSON.stringify(['new-pr', sessionId, doc.id])} branch={branch} base={form.base} exitLabel="Cancel pull request creation" busy={locked}
+        {asking && <WorkflowCard compact minimizeKey={JSON.stringify(['new-pr', sessionId, doc.id])} branch={branch} base={form.base} exitLabel="Cancel pull request creation" busy={locked}
           onExit={() => closeSessionDocument(sessionId, doc.id)}
           footer={<fieldset disabled={locked} className="pr-wf-footer-row">
-            <label><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> Use these choices next time and skip asking</label>
             {!confirming && <span className="pr-wf-actions interaction-card-actions">{cancelButton}{startButton}</span>}
           </fieldset>}>
-          <fieldset disabled={locked}><WorkflowChoices value={choices} change={setPicked} canReview={!!reviewer} reviewReason={reason} /></fieldset>
+          <fieldset disabled={locked}><WorkflowChoices value={choices} change={next => setEdits(draftAfterChange(edits, choices, next))} canReview={!!reviewer} reviewReason={reason} asked={plan.asked} remember={remember} setRemember={setRemember} /></fieldset>
         </WorkflowCard>}
         <div className="pr-form-notes">
           <p className="form-note">
@@ -138,7 +142,7 @@ export function NewPullRequestView({ sessionId, doc, terms, branch, uncommitted,
         </div>
         {confirming ? (
           <ConfirmCreateRow terms={terms} commit={commit} onCreate={create} onCancel={leaveConfirm} />
-        ) : saved && (
+        ) : !asking && (
           <div className="form-actions interaction-card-actions">
             {cancelButton}{startButton}
           </div>

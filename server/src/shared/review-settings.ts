@@ -58,6 +58,15 @@ export interface ReviewSettings {
    * (review-requests/reviewing.ts). Off until the user turns it on: it writes where others read.
    */
   announce: boolean;
+  /** What that comment says, in the user's own words (`commentText`); '' for Kestrel's (`DEFAULT_ANNOUNCE_TEXT`). */
+  announceText: string;
+  /**
+   * Post a comment on the request, in the user's name, when their approval of it is posted
+   * (review-requests/reply.ts). Off until the user turns it on: it writes where others read.
+   */
+  signOff: boolean;
+  /** What that comment says; '' for Kestrel's (`DEFAULT_SIGN_OFF_TEXT`). */
+  signOffText: string;
   /** The mode a review session starts in (`REVIEW_PERMISSIONS`); Auto unless the user chose another. */
   permission: PermissionLevel;
   /** How to review and how to write it up, in the user's own words; '' for Kestrel's (`DEFAULT_REVIEW_INSTRUCTIONS`). */
@@ -69,7 +78,7 @@ export interface ReviewSettings {
 /** The part that decides what Kestrel does on its own: all the starting and replying rules read. */
 export type ReviewAutomation = Pick<ReviewSettings, 'mode' | 'projects'>;
 
-export const DEFAULT_REVIEW_SETTINGS: ReviewSettings = { mode: 'list', projects: 'all', show: 'page', sidebarLimit: SIDEBAR_LIMIT.initial, announce: false, permission: REVIEW_PERMISSION, instructions: '', afterApproval: 'ask' };
+export const DEFAULT_REVIEW_SETTINGS: ReviewSettings = { mode: 'list', projects: 'all', show: 'page', sidebarLimit: SIDEBAR_LIMIT.initial, announce: false, announceText: '', signOff: false, signOffText: '', permission: REVIEW_PERMISSION, instructions: '', afterApproval: 'ask' };
 
 /**
  * How a review is done and written up, unless the user wrote their own (Settings → Code reviews →
@@ -89,6 +98,25 @@ export const DEFAULT_REVIEW_INSTRUCTIONS = [
 ].join('\n\n');
 
 export const MAX_REVIEW_INSTRUCTIONS = 4000;
+
+/**
+ * The two comments Kestrel may post in the user's name around a review of somebody else's request
+ * (Matt, 2026-12-11): one when the review begins, one when their approval is posted. Each is Kestrel's
+ * wording unless the user wrote their own, at most `REVIEW_COMMENT_MAX` characters. `{commit}` in
+ * either stands for the commit reviewed, shortened.
+ */
+export const REVIEW_COMMENT_MAX = 500;
+export const COMMIT_PLACEHOLDER = '{commit}';
+export const DEFAULT_ANNOUNCE_TEXT = 'Reviewing this now, at commit {commit}. (Posted by Kestrel when the review started, so that reviews do not double up.)';
+export const DEFAULT_SIGN_OFF_TEXT = 'Reviewed and approved at commit {commit}.';
+
+/** Why this cannot be one of those comments, or null when it can ('' is Kestrel's own). `what` names it: "The Reviewing comment". */
+export const commentProblem = (text: string, what: string): string | null => (text.trim().length > REVIEW_COMMENT_MAX ? `${what} can be at most ${REVIEW_COMMENT_MAX} characters; this is ${text.trim().length}.` : null);
+
+/** The comment as posted: the user's words, or `fallback` when they wrote none, with the commit filled in. */
+export const commentText = (text: string, fallback: string, sha: string): string => (text.trim() || fallback).replaceAll(COMMIT_PLACEHOLDER, sha.slice(0, 12));
+
+const asComment = (raw: unknown): string => (typeof raw === 'string' && raw.trim().length <= REVIEW_COMMENT_MAX ? raw.trim() : '');
 
 /** Why this cannot be the review instructions, or null when it can ('' is Kestrel's own). */
 export const instructionsProblem = (text: string): string | null => (text.length > MAX_REVIEW_INSTRUCTIONS ? `Review instructions can be at most ${MAX_REVIEW_INSTRUCTIONS} characters; this is ${text.length}.` : null);
@@ -129,6 +157,9 @@ export function sanitizeReviewSettings(raw: unknown): ReviewSettings {
     show: isReviewPlace(r.show) ? r.show : DEFAULT_REVIEW_SETTINGS.show,
     sidebarLimit: asSidebarLimit(r.sidebarLimit) ?? DEFAULT_REVIEW_SETTINGS.sidebarLimit,
     announce: r.announce === true,
+    announceText: asComment(r.announceText),
+    signOff: r.signOff === true,
+    signOffText: asComment(r.signOffText),
     permission: isReviewPermission(r.permission) ? r.permission : DEFAULT_REVIEW_SETTINGS.permission,
     instructions: typeof r.instructions === 'string' && instructionsProblem(r.instructions) === null ? r.instructions : '',
     afterApproval: isAfterApproval(r.afterApproval) ? r.afterApproval : DEFAULT_REVIEW_SETTINGS.afterApproval,

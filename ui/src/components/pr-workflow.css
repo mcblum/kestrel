@@ -14,8 +14,7 @@
 .kestrel .pr-wf input { accent-color: var(--s-ink); }
 .kestrel .pr-wf-routes { margin-top: 8px; }
 .kestrel .pr-wf-routes:first-child { margin-top: 0; }
-.kestrel .pr-wf-route-section:first-child { border-top: 0; padding-top: 16px; }
-.kestrel .pr-wf .choice-row.pr-wf-route, .kestrel .pr-wf-plain .choice-row.pr-wf-route { align-items: center; gap: 10px; }
+.kestrel .pr-wf .choice-row.pr-wf-route { align-items: center; gap: 10px; }
 .kestrel .pr-wf-route:has(:checked) { background: var(--s-soft); }
 .kestrel .pr-wf-route input { margin: 0; flex: none; width: 15px; height: 15px; }
 .kestrel .pr-wf-route .choice-text { display: flex; flex-direction: column; }
@@ -62,11 +61,9 @@
 .kestrel .pr-wfs-steps .pr-wf-steps li.pr-wf-step-child { padding-left: 28px; }
 .kestrel .pr-wfs-steps .pr-wf-steps li.pr-wfs-active:not(.pr-wf-with-review) { background: var(--s-soft); font-weight: 600; }
 
-/* Settings → Workflow reuses the choices without the card around them. */
-.kestrel .pr-wf-plain .pr-wf-choices { margin-top: 12px; max-width: 420px; }
 
 /* Above the message box, never in the conversation: waiting for the user's choices, or under way. */
-.kestrel .composer-wrap > .pr-wf { margin: 0 0 10px; max-height: min(62vh, 560px); overflow: auto; box-shadow: 0 6px 24px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.4)); }
+.kestrel .composer-wrap > .pr-wf { margin: 0 0 10px; max-height: min(62vh, 560px); overflow: auto; }
 /* The footer controls from design/pr-workflow-switcher. */
 .kestrel .pr-wf-switcher { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .kestrel .pr-wf-switcher > :not(:first-child).roles-pick-host { margin-inline-start: auto; }
@@ -74,16 +71,11 @@
 .kestrel .pr-wf-switcher + .pr-wf-footer-row { margin-top: 8px; }
 .kestrel .pr-wfs-merged { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 12px; color: var(--s-muted); }
 
-/* Merge when checks pass hangs under Watch CI: indented, with an elbow from its parent. */
-.kestrel .pr-wf-child > span { display: inline-flex; align-items: center; gap: 6px; padding-left: 4px; }
-.kestrel .pr-wf-elbow { color: var(--s-muted); flex: none; position: relative; top: -3px; }
 
 /* Each choice is one target: the whole row shows it on hover (Matt, 2026-12-06). The row reaches 8px past the text so
    the highlight has room, and the text stays where it was drawn. */
 .kestrel .pr-wf .pr-wf-choice { margin: 0 -8px; padding: 6px 8px; border-radius: 6px; }
-.kestrel .pr-wf .pr-wf-ask { margin-top: 12px; }
 .kestrel .pr-wf .pr-wf-choice:hover:not(:has(input:disabled)) { background: var(--s-soft); }
-.kestrel .pr-wf section.pr-wf-choices { padding-block: 10px; }
 
 /* The workflow's session: Open session beside the branch, and a step waiting on the user opens it too. */
 /* One line height whether or not Open session is there, so the line never moves. */
@@ -184,3 +176,29 @@
   .kestrel .pr-wfd-list { max-height: 195px; }
   .kestrel .pr-wf .interaction-card-body .pr-wfd-detail { padding: 10px 12px; }
 }
+
+/* The asked parts (design/pr-workflow-remember/): each a group with its name and its Next time on one line, divided by
+   a rule; the saved parts are not drawn. */
+.kestrel .pr-wf-parts > .form-note { margin: 8px 0 0; }
+.kestrel .pr-wf-parts > h2 { margin-bottom: 4px; }
+.kestrel .pr-wf .pr-wf-part { padding: 12px 0; border-top: 0; border-bottom: 1px solid var(--s-line); }
+.kestrel .pr-wf .pr-wf-part:last-child { border-bottom: 0; padding-bottom: 4px; }
+.kestrel .pr-wf-part-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.kestrel .pr-wf-part-head h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.kestrel .pr-wf-next { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--s-muted); }
+.kestrel .pr-wf-next select { border: 0; background: transparent; color: var(--s-ink); font: inherit; font-weight: 500; cursor: pointer; }
+.kestrel .pr-wf-part .pr-wf-routes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; margin-top: 8px; }
+.kestrel .pr-wf-part .pr-wf-choices, .kestrel .pr-wf-part .pr-wf-ask { margin-top: 8px; }
+
+/* Settings → Workflow → Pull request workflow: a row per part, its select at the right; After opening's steps under it. */
+.kestrel .pr-wf-setting { border-top: 1px solid var(--s-line); padding: 14px 0; }
+.kestrel .pr-wf-setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.kestrel .pr-wf-setting-row small { display: block; color: var(--s-muted); font-size: 12px; }
+.kestrel .pr-wf-setting-row select { width: 205px; flex: none; }
+.kestrel .pr-wf-setting .pr-wf-choices { margin-top: 12px; max-width: 420px; }
+.kestrel .pr-wf-setting .pr-wf-choice { padding: 4px 0; }
+.kestrel .pr-wf-settings > .form-note { border-top: 1px solid var(--s-line); margin: 0; padding-top: 12px; }
+/* In the parts and in Settings a step's box comes first, and Merge is set in under Watch CI. */
+.kestrel :is(.pr-wf-part, .pr-wf-setting) .pr-wf-choice { justify-content: flex-start; gap: 9px; }
+.kestrel :is(.pr-wf-part, .pr-wf-setting) .pr-wf-choice input { margin: 0; }
+.kestrel :is(.pr-wf-part, .pr-wf-setting) .pr-wf-choice.pr-wf-child { padding-left: 29px; }

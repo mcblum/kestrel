@@ -23,15 +23,18 @@ export function saveCardSetting(id: string, value: string) {
   for (const listener of listeners) listener();
 }
 
-export function useCardSetting(id: string, initial: string) {
+/** A card setting as it stands now, for an action taken outside the card that owns it. */
+export function readCardSetting(id: string, initial: string): string {
   const key = accountStorageKey(id);
-  const read = () => {
-    const value = fallback.get(key);
-    if (value !== undefined) return value;
-    try {
-      return localStorage.getItem(key) ?? initial;
-    } catch { return initial; }
-  };
+  const value = fallback.get(key);
+  if (value !== undefined) return value;
+  try {
+    return localStorage.getItem(key) ?? initial;
+  } catch { return initial; }
+}
+
+export function useCardSetting(id: string, initial: string) {
+  const read = () => readCardSetting(id, initial);
   return useSyncExternalStore(subscribe, read, read);
 }
 

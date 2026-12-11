@@ -18,14 +18,19 @@ import { execRunner, GH_TIMEOUT_MS } from '../pull-requests/github.ts';
 import { GLAB_TIMEOUT_MS } from '../pull-requests/glab.ts';
 import type { CommandRunner } from '../pull-requests/types.ts';
 import type { HostKind } from '../shared/host-terms.ts';
+import { commentText, DEFAULT_ANNOUNCE_TEXT } from '../shared/review-settings.ts';
 
 /** In every comment Kestrel posts for this, unseen on the page: how another Kestrel knows it for certain. */
 export const REVIEWING_MARK = '<!-- kestrel:reviewing -->';
 /** How long a "Reviewing" comment holds a request. */
 export const REVIEWING_FRESH_MS = 24 * 60 * 60 * 1000;
 
-/** What Kestrel posts. Says which commit, so a later reader knows what the review is of. Pure. */
-export const reviewingComment = (sha: string): string => `Reviewing this now, at commit ${sha.slice(0, 12)}. (Posted by Kestrel when the review started, so that reviews do not double up.)\n\n${REVIEWING_MARK}`;
+/**
+ * What Kestrel posts: the user's own words when they wrote some (Settings → Code reviews), else Kestrel's, which
+ * say which commit, so a later reader knows what the review is of. The mark goes under either, so another Kestrel
+ * knows the comment whatever it says. Pure.
+ */
+export const reviewingComment = (sha: string, text = ''): string => `${commentText(text, DEFAULT_ANNOUNCE_TEXT, sha)}\n\n${REVIEWING_MARK}`;
 
 /** Whether a comment says its author is reviewing: Kestrel's mark, or a comment that opens with the word. Pure. */
 export function saysReviewing(body: string): boolean {
@@ -106,8 +111,8 @@ export const gitlabMeArgs = (hostName: string): string[] => ['api', 'user', '--h
 export interface ReviewingComments {
   /** Who has said they are reviewing this request and is still held to it. Throws when the host cannot be asked. */
   standing(request: Where, now: number): Promise<{ other: ReviewClaim | null; mine: ReviewClaim | null }>;
-  /** Post Kestrel's "Reviewing" comment, in the user's name. Throws with the host's reason when it is not posted. */
-  announce(request: Where, sha: string): Promise<void>;
+  /** Post the "Reviewing" comment, in the user's name: `text` when the user wrote their own, else Kestrel's. Throws with the host's reason when it is not posted. */
+  announce(request: Where, sha: string, text?: string): Promise<void>;
 }
 
 export function reviewingComments(run: CommandRunner = execRunner, cwd: string = homedir()): ReviewingComments {
@@ -135,8 +140,8 @@ export function reviewingComments(run: CommandRunner = execRunner, cwd: string =
       if (claims.length === 0) return { other: null, mine: null };
       return standingClaims(claims, await me(request), now);
     },
-    async announce(request, sha) {
-      const body = reviewingComment(sha);
+    async announce(request, sha, text) {
+      const body = reviewingComment(sha, text);
       await (request.host === 'github' ? gh(githubPostArgs(request, body)) : glab(gitlabPostArgs(request, body)));
     },
   };

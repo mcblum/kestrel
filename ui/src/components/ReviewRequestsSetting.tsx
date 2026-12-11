@@ -5,7 +5,7 @@ import { opener, openView } from '../route.ts';
 // start on its own. With a `projectId` it is the same list seen from that project's Settings tab:
 // one switch. Held once in the app store through useResource; a change writes back what the
 // server stored.
-import { DEFAULT_REVIEW_SETTINGS, isAutomatic, isChosenProject, REPLY_WARNING, REVIEW_MODE_LABEL, REVIEW_MODES, REVIEW_PLACE_LABEL, REVIEW_PLACES, withProject, type ReviewMode, type ReviewPlace, type ReviewProjects, type ReviewSettings, DEFAULT_REVIEW_INSTRUCTIONS, instructionsProblem } from '@kestrel/server/review-settings';
+import { DEFAULT_REVIEW_SETTINGS, isAutomatic, isChosenProject, REPLY_WARNING, REVIEW_MODE_LABEL, REVIEW_MODES, REVIEW_PLACE_LABEL, REVIEW_PLACES, withProject, type ReviewMode, type ReviewPlace, type ReviewProjects, type ReviewSettings, DEFAULT_REVIEW_INSTRUCTIONS, instructionsProblem, commentProblem, DEFAULT_ANNOUNCE_TEXT, DEFAULT_SIGN_OFF_TEXT, REVIEW_COMMENT_MAX } from '@kestrel/server/review-settings';
 import { useEffect, useState } from 'react';
 import { useDraft } from '../unsaved.ts';
 import { PERMISSION_LEVELS, permissionHint, type PermissionLevel } from '@kestrel/server/permissions';
@@ -202,10 +202,42 @@ const MODE_HELP = (
 
 const ANNOUNCE_HELP = (
   <p className="settings-help">
-    When several people let reviews start on their own, one request sets several agents off at once, none knowing of the others. With this on, Kestrel posts a short comment in your name when a review begins: "Reviewing this now, at commit …". Whether it is on or
+    When several people let reviews start on their own, one request sets several agents off at once, none knowing of the others. With this on, Kestrel posts a short comment in your name when a review begins: "Reviewing this now, at commit …", or your own words. Another Kestrel knows the comment whatever it says. Whether it is on or
     not, Kestrel reads a request's recent comments before starting a review on its own, and does not start one when somebody else has said "Reviewing" within the last day; the request then says who, and you can still start a review yourself.
   </p>
 );
+
+const SIGN_OFF_HELP = (
+  <p className="settings-help">
+    With this on, Kestrel posts a comment in your name each time an approval of yours is posted from a review session: by your click, or on its own where you chose that. It goes up after the approval, as a comment of its own. If it cannot be posted the approval
+    stands, and the session says so. Nothing is posted with a comment or a request for changes.
+  </p>
+);
+
+/**
+ * The words of one of the two comments, as a draft: typed here, saved by the screen's Save bar (ui/src/unsaved.ts).
+ * Reset to default puts Kestrel's own wording back at once, as a switch would.
+ */
+function ReviewComment({ label, what, field, stored, own }: { label: string; what: string; field: 'announceText' | 'signOffText'; stored: string; own: string }) {
+  const shown = stored || own;
+  const [text, setText] = useState(shown);
+  useEffect(() => setText(shown), [shown]);
+  const problem = commentProblem(text, what);
+  const anchor = useDraft({ what, changed: text !== shown, problem, save: async () => (await save({ [field]: text }), true), discard: () => setText(shown) });
+  return (
+    <>
+      <textarea aria-label={label} className="form-control review-setting-comment" rows={3} spellCheck value={text} aria-invalid={problem !== null} onChange={(e) => setText(e.target.value)} />
+      {problem && <p className="field-error" role="alert">{problem}</p>}
+      <p className="settings-help review-setting-reset">
+        <button type="button" className="secondary-button small" disabled={stored === '' && text === own} onClick={() => (setText(own), void save({ [field]: '' }))}>
+          Reset to default
+        </button>
+        <span>{text.trim().length} of {REVIEW_COMMENT_MAX} characters. {'{commit}'} becomes the commit reviewed.</span>
+      </p>
+      <span ref={anchor} className="draft-anchor" />
+    </>
+  );
+}
 
 const AFTER_APPROVAL_HELP = (
   <p className="settings-help">
@@ -279,6 +311,15 @@ function ReviewRunSettings() {
           Post a "Reviewing" comment on the pull request
         </label>
         <p className="settings-help">{settings.announce ? 'Posted in your name on GitHub or GitLab as each review starts, by hand or on its own.' : 'Nothing is posted when a review starts.'}</p>
+        {settings.announce && <ReviewComment label="Reviewing comment" what="The Reviewing comment" field="announceText" stored={settings.announceText} own={DEFAULT_ANNOUNCE_TEXT} />}
+      </SettingSection>
+      <SettingSection title="When you approve" help={SIGN_OFF_HELP}>
+        <label className="tag-rule-switch">
+          <input type="checkbox" checked={settings.signOff} onChange={(e) => void save({ signOff: e.target.checked })} />
+          Post a sign-off comment on the pull request
+        </label>
+        <p className="settings-help">{settings.signOff ? 'Posted in your name on GitHub or GitLab after each approval.' : 'Nothing is posted beside an approval.'}</p>
+        {settings.signOff && <ReviewComment label="Sign-off comment" what="The sign-off comment" field="signOffText" stored={settings.signOffText} own={DEFAULT_SIGN_OFF_TEXT} />}
       </SettingSection>
       <SettingSection title="After an approval" help={AFTER_APPROVAL_HELP}>
         <select aria-label="After an approval" className="form-control review-setting-mode" value={settings.afterApproval} onChange={(e) => void save({ afterApproval: e.target.value as AfterApproval })}>

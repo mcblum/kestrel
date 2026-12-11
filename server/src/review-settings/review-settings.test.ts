@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { reviewStarter } from '../review-requests/auto.ts';
 import { ReviewRequestStore } from '../review-requests/store.ts';
 import type { ReviewRequest } from '../shared/review-requests.ts';
-import { DEFAULT_REVIEW_INSTRUCTIONS, instructionsProblem, MAX_REVIEW_INSTRUCTIONS, reviewInstructions, DEFAULT_REVIEW_SETTINGS, MAX_REVIEWS_AT_ONCE, reviewsToStart, sanitizeReviewSettings, startsOnItsOwn, withProject, type ReviewAutomation, type ReviewSettings } from '../shared/review-settings.ts';
+import { commentProblem, commentText, DEFAULT_ANNOUNCE_TEXT, REVIEW_COMMENT_MAX, DEFAULT_REVIEW_INSTRUCTIONS, instructionsProblem, MAX_REVIEW_INSTRUCTIONS, reviewInstructions, DEFAULT_REVIEW_SETTINGS, MAX_REVIEWS_AT_ONCE, reviewsToStart, sanitizeReviewSettings, startsOnItsOwn, withProject, type ReviewAutomation, type ReviewSettings } from '../shared/review-settings.ts';
 import { ready } from '../shared/sourced.ts';
 import { reviewSettingsRoute } from './api.ts';
 import { ReviewPrefs } from './prefs.ts';
@@ -232,6 +232,15 @@ describe('a reason leaves with its request', () => {
 });
 
 describe('how a review runs (0.0.23)', () => {
+  it('keeps a comment’s own wording within its limit, and reads anything else as Kestrel’s', () => {
+    expect(DEFAULT_REVIEW_SETTINGS).toMatchObject({ announceText: '', signOff: false, signOffText: '' });
+    expect(sanitizeReviewSettings({ announceText: '  Mine.  ', signOff: true, signOffText: 'Done at {commit}.' })).toMatchObject({ announceText: 'Mine.', signOff: true, signOffText: 'Done at {commit}.' });
+    expect(sanitizeReviewSettings({ announceText: 'x'.repeat(REVIEW_COMMENT_MAX + 1), signOffText: 7, signOff: 'yes' })).toMatchObject({ announceText: '', signOff: false, signOffText: '' });
+    expect(commentProblem('x'.repeat(REVIEW_COMMENT_MAX), 'The sign-off comment')).toBeNull();
+    expect(commentProblem('x'.repeat(REVIEW_COMMENT_MAX + 1), 'The sign-off comment')).toBe(`The sign-off comment can be at most ${REVIEW_COMMENT_MAX} characters; this is ${REVIEW_COMMENT_MAX + 1}.`);
+    expect(commentText('', 'At {commit}, twice {commit}.', 'abcdef0123456789')).toBe('At abcdef012345, twice abcdef012345.');
+  });
+
   it('starts in Auto and announces nothing until the user says so; settings saved before are read that way', () => {
     expect(DEFAULT_REVIEW_SETTINGS.permission).toBe('auto');
     expect(DEFAULT_REVIEW_SETTINGS.announce).toBe(false);
@@ -272,6 +281,13 @@ describe('review instructions (0.0.23)', () => {
     expect((await put({ instructions: 'x'.repeat(MAX_REVIEW_INSTRUCTIONS + 1) }))!.status).toBe(400);
     expect((await put({ permission: 'bypass' }))!.status).toBe(400);
     expect(((await put({ permission: 'ask', announce: true }))!.body as { permission: string; announce: boolean })).toMatchObject({ permission: 'ask', announce: true });
+    // The two comments' wording: kept trimmed, refused over the limit, and Kestrel's own saved back is not the user's.
+    expect((await put({ signOff: true, signOffText: ' Done at {commit}. ', announceText: DEFAULT_ANNOUNCE_TEXT }))!.body).toMatchObject({ signOff: true, signOffText: 'Done at {commit}.', announceText: '' });
+    const long = await put({ announceText: 'x'.repeat(REVIEW_COMMENT_MAX + 1) });
+    expect(long!.status).toBe(400);
+    expect((long!.body as { error: string }).error).toContain(`at most ${REVIEW_COMMENT_MAX} characters`);
+    expect((await put({ signOffText: 7 }))!.status).toBe(400);
+    expect((await put({ signOff: 'yes' }))!.status).toBe(400);
   });
 
   it('after an approval: asks by default, keeps Always or Never, and reads anything else as Ask', async () => {

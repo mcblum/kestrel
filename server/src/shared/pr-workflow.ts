@@ -3,6 +3,7 @@ import { childLinkOf, subtreeIds } from '../tree.ts';
 import { activityAt } from './session-order.ts';
 import { leadOf } from './workstreams.ts';
 import { workflowSeenKey } from './account-seen.ts';
+import type { PRWorkflowPart } from './pr-workflow-parts.ts';
 
 export const PR_ORDERS = ['review', 'draft', 'skip'] as const;
 export type PROrder = typeof PR_ORDERS[number];
@@ -59,6 +60,13 @@ export interface PRWorkflowProgress {
   choices: PRWorkflowChoices;
   index: number;
   awaitingStart?: boolean;
+  /**
+   * While it waits to start: the parts its card asks (`workflowPlan`), the others being saved. Absent on one stored
+   * before the parts: its card asks all three.
+   */
+  asked?: readonly PRWorkflowPart[];
+  /** While it waits to start with no reviewer able to run: the route it has once one can (`WorkflowPlan.route`). */
+  route?: PROrder;
   existing?: 'open' | 'draft';
   canReview?: boolean;
   number?: number;

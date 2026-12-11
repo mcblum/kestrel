@@ -18,6 +18,12 @@
   border-radius: var(--card-radius);
   background: var(--s-paper);
 }
+/* The window shell's one drop shadow, the same for every card it draws (Matt, 2026-12-10). A minimized card is a
+   dock row and has none; nor has the conversation's inline shell, or a card set inside another card. :where keeps it the
+   base rule, so a floating card with a heavier shadow of its own (a hover card, a join request) still wins. */
+.kestrel .interaction-card:where(:not(.interaction-card-minimized, .interaction-card-inline, .interaction-card .interaction-card)) {
+  box-shadow: 0 6px 24px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.4));
+}
 .kestrel .interaction-card:has(> .attention-trace) {
   position: relative;
   border-color: color-mix(in srgb, var(--s-amber) 35%, var(--s-line));

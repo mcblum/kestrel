@@ -194,17 +194,20 @@ it('can watch the pipeline after a manual merge without turning on CI Autopilot'
   }
 });
 
-it('saves and clears workflow defaults without replacing completion preferences', async () => {
+it('saves and clears each workflow part without replacing the others or completion preferences', async () => {
   const store = new CompletionPrefsStore({ settings: memoryPersistence() });
   await store.change({ unpinOnComplete: false, followupItem: 'always' });
   const parts = ['api', 'completion-prefs'];
-  const defaults = { ...choices, pipeline: true };
-  const patch = (prWorkflow: unknown) => completionPrefsRoute(parts, 'PATCH', async () => ({ prWorkflow }), store);
-  expect(await patch(defaults)).toEqual({
-    status: 200, body: { unpinOnComplete: false, followupItem: 'always', prWorkflow: defaults },
+  const after = { ci: true, merge: false, pipeline: true, complete: false };
+  const patch = (prWorkflowSaved: unknown) => completionPrefsRoute(parts, 'PATCH', async () => ({ prWorkflowSaved }), store);
+  expect(await patch({ after })).toEqual({
+    status: 200, body: { unpinOnComplete: false, followupItem: 'always', prWorkflowSaved: { order: null, askBeforeFixing: null, after } },
   });
-  expect((await patch({ ...defaults, merge: true }))?.status).toBe(400);
-  expect((await patch(null))?.body).toMatchObject({ unpinOnComplete: false, followupItem: 'always', prWorkflow: null });
+  expect((await patch({ order: 'review' }))?.body).toMatchObject({ prWorkflowSaved: { order: 'review', askBeforeFixing: null, after } });
+  expect((await patch({ after: { ...after, ci: false, merge: true } }))?.status).toBe(400);
+  expect((await patch({ order: 'later' }))?.status).toBe(400);
+  expect((await patch({ steps: after }))?.status).toBe(400);
+  expect((await patch({ after: null }))?.body).toMatchObject({ unpinOnComplete: false, followupItem: 'always', prWorkflowSaved: { order: 'review', askBeforeFixing: null, after: null } });
 });
 
 it('marks an existing draft ready even when its review is skipped, so CI is watched on an open request', () => {

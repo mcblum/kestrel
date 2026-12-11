@@ -1,6 +1,6 @@
 // Where Settings → Workflow → Completing a session is kept (shared/completion-prefs.ts): one small named setting in
 // the store, so both persistence backends keep it. Shaped like project-edits/prefs.ts: writes run one after another.
-import { sanitizeCompletionPrefs, type CompletionPrefs } from '../shared/completion-prefs.ts';
+import { sanitizeCompletionPrefs, withCompletionChange, type CompletionPrefs, type CompletionPrefsChange } from '../shared/completion-prefs.ts';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
 
 export const COMPLETION_PREFS_KEY = 'completion-prefs';
@@ -23,9 +23,9 @@ export class CompletionPrefsStore {
     }
   }
 
-  change(change: Partial<CompletionPrefs>): Promise<CompletionPrefs> {
+  change(change: CompletionPrefsChange): Promise<CompletionPrefs> {
     const work = this.writes.then(async () => {
-      const updated = sanitizeCompletionPrefs({ ...(await this.prefs()), ...change });
+      const updated = withCompletionChange(await this.prefs(), change);
       await this.store.putSetting(COMPLETION_PREFS_KEY, JSON.stringify(updated));
       return updated;
     });

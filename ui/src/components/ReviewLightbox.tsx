@@ -9,6 +9,7 @@ import { FinalRound } from './RoundFindingsCard.tsx';
 import { opener } from '../route.ts';
 import { bringBackCard, putAwayCard } from '../store.ts';
 import { cancelRoundFindings, openReview, roundMinimizedKey } from '../reviewLinks.ts';
+import { findingsSubmitted } from '../workflowFindings.ts';
 
 export function ReviewLightbox({ round, reply, sessionId, cardId, close, canDock }: { canDock?: boolean; round?: RoundFindings; reply?: ReviewReply; sessionId: string; cardId: string; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -31,7 +32,7 @@ export function ReviewLightbox({ round, reply, sessionId, cardId, close, canDock
           exit={() => { putAwayCard(dockKey + '.exited'); close(); }}
           minimize={() => { bringBackCard(dockKey + '.exited'); saveCardMinimized(dockKey, true); close(); }}
           resize={!canDock ? undefined : () => { bringBackCard(dockKey + '.exited'); saveCardMinimized(dockKey, false); close(); }} />}
-        {round && <FinalRound round={round} sessionId={sessionId} cardId={cardId} readOnly={!round.final} expanded onSubmitted={close}
+        {round && <FinalRound round={round} sessionId={sessionId} cardId={cardId} readOnly={!round.final} expanded onSubmitted={() => { findingsSubmitted(sessionId, cardId); close(); }}
           exit={() => { void cancelRoundFindings(sessionId, cardId).then(done => { if (done) close(); }); }}
           putAway={() => { saveCardMinimized(roundMinimizedKey(sessionId, cardId), true); close(); }} />}
       </AsideContext.Provider>

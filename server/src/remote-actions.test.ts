@@ -55,7 +55,7 @@ describe('a session route as an operation of the list', () => {
     ['pr-workflow', { action: 'resume', index: 2, number: 12, workflowId: 'w1' }, 'pr.resumeWorkflow', { sessionId: 's1', index: 2, number: 12, workflowId: 'w1' }],
     ['pr-workflow', { skip: true, number: 12, workflowId: 'w1' }, 'pr.skipWorkflow', { sessionId: 's1', skip: true, number: 12, workflowId: 'w1' }],
     ['pr-workflow', { skip: false, workflowId: 'w1' }, 'pr.skipWorkflow', { sessionId: 's1', skip: false, workflowId: 'w1' }],
-    ['pr-workflow', { number: 12, workflow: { order: 'skip', ci: false, merge: false, pipeline: false, complete: true }, rememberWorkflow: true, workflowId: 'w1' }, 'pr.startWorkflow', { sessionId: 's1', number: 12, workflow: { order: 'skip', ci: false, merge: false, pipeline: false, complete: true }, rememberWorkflow: true, workflowId: 'w1' }],
+    ['pr-workflow', { number: 12, workflow: { order: 'skip', ci: false, merge: false, pipeline: false, complete: true }, remember: { route: true }, workflowId: 'w1' }, 'pr.startWorkflow', { sessionId: 's1', number: 12, workflow: { order: 'skip', ci: false, merge: false, pipeline: false, complete: true }, remember: { route: true }, workflowId: 'w1' }],
     ['pr-prepare', { generated: true }, 'pr.prepare', { sessionId: 's1', generated: true }],
     ['pr-create', { title: 'Fix', body: '', base: 'main', draft: false, autopilot: 'merge' }, 'pr.create', { sessionId: 's1', title: 'Fix', body: '', base: 'main', draft: false, autopilot: 'merge' }],
     ['pr-merge-preview', { number: 12 }, 'pr.mergePreview', { sessionId: 's1', number: 12 }],

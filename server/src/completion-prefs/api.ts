@@ -1,7 +1,7 @@
 // HTTP route for Settings → Workflow → Completing a session. Shaped like project-edits/api.ts.
 //
 //   GET   /api/completion-prefs                                                  200 CompletionPrefs
-//   PATCH /api/completion-prefs  { unpinOnComplete?: boolean, followupItem?: 'ask' | 'always' }  200 CompletionPrefs | 400 { error }
+//   PATCH /api/completion-prefs  { unpinOnComplete?, followupItem?, prWorkflowSaved?: parts }  200 CompletionPrefs | 400 { error }
 import { completionPrefsChange } from '../shared/completion-prefs.ts';
 import type { CompletionPrefsStore } from './prefs.ts';
 

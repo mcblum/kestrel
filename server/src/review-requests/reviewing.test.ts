@@ -100,6 +100,16 @@ describe('asking the host', () => {
     expect(calls[0]).toEqual(['glab', ['api', 'projects/group%2Fsub%2Fapp/merge_requests/9/notes?sort=desc&order_by=created_at&per_page=100', '--hostname', 'gitlab.example.com']]);
   });
 
+  it('posts the user’s own words when they wrote some, with the commit filled in and Kestrel’s mark still under them', async () => {
+    const body = reviewingComment('abcdef0123456789abcdef', 'On it, from {commit}.');
+    expect(body).toBe(`On it, from abcdef012345.\n\n${REVIEWING_MARK}`);
+    // Another Kestrel knows it although it does not open with the word.
+    expect(saysReviewing(body)).toBe(true);
+    calls.length = 0;
+    await reviewingComments(runner({ 'issues/7/comments': '{}' }), '/').announce(github, 'c'.repeat(40), 'Mine.');
+    expect(calls[0]![1][5]).toBe(`body=Mine.\n\n${REVIEWING_MARK}`);
+  });
+
   it('posts the comment as one argument, never through a shell', async () => {
     calls.length = 0;
     await reviewingComments(runner({ 'issues/7/comments': '{}' }), '/').announce(github, 'c'.repeat(40));

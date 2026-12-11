@@ -112,7 +112,7 @@ import { COMPLETE_KEPT_OFF } from './shared/connect-ops.ts';
 import { findWorkflow, workflowLive } from './pull-requests/workflow-records.ts';
 import { reviewEndId } from './shared/round-findings.ts';
 import { PR_STEPS, readPRWorkflow, sessionWorkflows, workflowSteps, type CheckedFollowup, type PRWorkflowChoices } from './shared/pr-workflow.ts';
-import { workflowChoicesFrom } from './shared/completion-prefs.ts';
+import { readWorkflowRemember, savedFromStart, workflowPlan, type WorkflowRemember } from './shared/pr-workflow-parts.ts';
 import type { ReviewRequest } from './shared/review-requests.ts';
 import { moveKind } from './suggestions/move-kind.ts';
 import { moveFailed } from './shared/session-move.ts';
@@ -400,6 +400,10 @@ export class SessionRuntime implements McpSessions {
       roundReview: (id, args) => this.delegation.handOverRound(id, args),
       diffAnchors: reviewAnchors,
       reviewTarget: (id) => this.records.get(id)?.reviewTarget,
+      signOff: async () => {
+        const settings = await this.reviewPrefs.current();
+        return settings.signOff ? settings.signOffText : null;
+      },
       approved: (id, request) => void this.approvalPosted(id, request).catch((error: unknown) => console.error('[kestrel] could not offer to archive the review session', error)),
     });
     this.findingActions = new FindingActions({
@@ -1035,6 +1039,7 @@ export class SessionRuntime implements McpSessions {
         start: ({ effort, fast, ...req }) => this.start({ ...req, ...(effort ? { effort } : {}), ...(fast ? { fast: true } : {}) }),
         ...(this.reviewing ? { reviewing: this.reviewing } : {}),
         announces: async () => (await this.reviewPrefs.current()).announce,
+        announceText: async () => (await this.reviewPrefs.current()).announceText,
         permission: async () => (await this.reviewPrefs.current()).permission,
         instructions: async () => (await this.reviewPrefs.current()).instructions,
         notice: (id, text) => this.notice(id, text, 'warning'),
@@ -1964,18 +1969,17 @@ export class SessionRuntime implements McpSessions {
       const offerReview = canReview && !this.delegation.reviewOf(id) && (offersReview(who) || startsReviewAlone(who));
       const autopilot = await this.gitPrefs.autopilot();
       const prefs = await this.completionPrefs.prefs();
-      const saved = prefs.prWorkflow;
-      if (!offerReview && !autopilot.offer && !autopilot.always && !saved) return;
+      const saved = prefs.prWorkflowSaved;
+      // Nothing to offer and nothing saved to run: the request goes on without a workflow, as before the parts.
+      if (!offerReview && !autopilot.offer && !autopilot.always && saved.order === null && saved.after === null) return;
       const ci = autopilot.offer || autopilot.always;
-      const choices = workflowChoicesFrom(prefs);
-      const plan: PRWorkflowChoices = {
-        ...choices,
-        order: !canReview || (!saved && !offerReview) || choices.order === 'skip' ? 'skip' : link.state === 'draft' ? 'draft' : 'review',
-      };
-      const auto = !!saved || ((!offerReview || startsReviewAlone(who)) && (!ci || autopilot.always));
+      const { choices: plan, asked, startsAlone: auto, route } = workflowPlan(prefs, {
+        canReview, reviewOffered: offerReview, existing: link.state,
+        settled: (!offerReview || startsReviewAlone(who)) && (!ci || autopilot.always),
+      });
       const next = workflowSteps(plan, link.state)[1];
       await this.workspace.setPRWorkflow(id, {
-        choices: plan, existing: link.state, number: link.number, host: link.host, canReview,
+        choices: plan, asked, ...(route && !auto ? { route } : {}), existing: link.state, number: link.number, host: link.host, canReview,
         branch: this.linkedWorkflowBranch(id, link.number),
         awaitingStart: !auto, index: 1, status: 'working', line: next ? PR_STEPS[next] : 'Workflow complete',
       }, null);
@@ -2005,14 +2009,11 @@ export class SessionRuntime implements McpSessions {
       throw new Refused('A pull request workflow is already running.');
     }
     const prefs = await this.completionPrefs.prefs();
-    const preferred = workflowChoicesFrom(prefs);
     const canReview = !!(await this.workflowReviewer(id)).reviewer;
     const who = await this.whoDoesWhat.current();
-    const auto = !!prefs.prWorkflow && (preferred.order === 'skip' || canReview);
-    const defaultReview = prefs.prWorkflow || (!this.delegation.reviewOf(id) && (offersReview(who) || startsReviewAlone(who)));
-    const choices = canReview && defaultReview ? preferred : { ...preferred, order: 'skip' as const };
+    const { choices, asked, startsAlone: auto, route } = workflowPlan(prefs, { canReview, reviewOffered: !this.delegation.reviewOf(id) && (offersReview(who) || startsReviewAlone(who)) });
     const saved = await this.workspace.setPRWorkflow(id, {
-      form, branch: session.branch, base: form.base, choices,
+      form, branch: session.branch, base: form.base, choices, asked, ...(route && !auto ? { route } : {}),
       canReview, awaitingStart: !auto, index: 0, status: 'working', line: auto ? PR_STEPS[workflowSteps(choices)[0]!] : 'Choose how to open the pull request.',
     }, null);
     if (!saved) throw new Refused('The pull request workflow changed. Try again.');
@@ -2020,7 +2021,7 @@ export class SessionRuntime implements McpSessions {
     return { text: 'Workflow card shown. The user chooses when review and publication happen. End your turn.' };
   }
 
-  async startPRWorkflow(session: SessionView, form: PRForm, branch: string, choices: PRWorkflowChoices, remember: boolean): Promise<void> {
+  async startPRWorkflow(session: SessionView, form: PRForm, branch: string, choices: PRWorkflowChoices, remember: WorkflowRemember): Promise<void> {
     if (!this.prWorkflow || session.hostId || session.review) throw new Refused('A pull request workflow is unavailable for this session.');
     if (choices.order !== 'skip') {
       const { reviewer, reason } = await this.workflowReviewer(session.id);
@@ -2029,8 +2030,7 @@ export class SessionRuntime implements McpSessions {
     const progress = this.workflowOfBranch(session.id, (await this.workspace.prWorkflowLists())[session.id], branch);
     if (progress?.cancelled) throw new Refused('The previous workflow is still being cancelled.');
     if (progress) throw new Refused('A pull request workflow is already running.');
-    const usedSavedChoices = !remember && !!(await this.completionPrefs.prefs()).prWorkflow;
-    await this.completionPrefs.change({ lastPRWorkflow: choices, ...(!usedSavedChoices && choices.order !== 'skip' ? { askBeforeFixing: !!choices.askBeforeFixing } : {}), ...(remember ? { prWorkflow: choices } : {}) });
+    await this.rememberStart(choices, remember);
     const started = await this.workspace.setPRWorkflow(session.id, {
       choices, form, branch, base: form.base, index: 0, status: 'working', line: PR_STEPS[workflowSteps(choices)[0]!],
     }, null);
@@ -2066,7 +2066,9 @@ export class SessionRuntime implements McpSessions {
   }
 
   /** `viaConnect`: asked over Kestrel Connect, so its Mark session complete keeps to what that device may change. */
-  async startLinkedPRWorkflow(id: string, number: unknown, raw: unknown, remember: boolean, workflowId?: unknown, viaConnect = false): Promise<void> {
+  async startLinkedPRWorkflow(id: string, number: unknown, raw: unknown, rawRemember: unknown, workflowId?: unknown, viaConnect = false): Promise<void> {
+    const remember = readWorkflowRemember(rawRemember);
+    if (!remember) throw new Refused('Send each part’s Next time as true or false: route, findings or after.');
     const flow = findWorkflow((await this.workspace.prWorkflowLists())[id], workflowId, number);
     const choices = readPRWorkflow(raw);
     if (!flow?.awaitingStart || flow.number !== number || (flow.number === undefined && workflowId !== flow.id) || !choices) throw new Refused('This pull request workflow is no longer available.');
@@ -2077,7 +2079,21 @@ export class SessionRuntime implements McpSessions {
     const next = workflowSteps(choices, flow.existing)[flow.index];
     const started = await this.workspace.setPRWorkflow(id, { ...flow, choices, awaitingStart: false, line: next ? PR_STEPS[next] : 'Workflow complete', ...(viaConnect ? { connectGuard: true as const } : {}) }, flow);
     if (!started) throw new Refused('The pull request workflow changed. Try again.');
-    await this.completionPrefs.change({ lastPRWorkflow: choices, ...(choices.order !== 'skip' ? { askBeforeFixing: !!choices.askBeforeFixing } : {}), ...(remember ? { prWorkflow: choices } : {}) });
+    await this.rememberStart(choices, remember);
+  }
+
+  /**
+   * What a Start keeps: the choices as where asked parts begin next time, the findings answer when it was asked, and
+   * each part its Next time says to remember, alone (design/pr-workflow-remember/).
+   */
+  private async rememberStart(choices: PRWorkflowChoices, remember: WorkflowRemember): Promise<void> {
+    const findingsAsked = choices.order !== 'skip' && ((await this.completionPrefs.prefs()).prWorkflowSaved.askBeforeFixing === null || !!remember.findings);
+    const parts = savedFromStart(choices, remember);
+    await this.completionPrefs.change({
+      lastPRWorkflow: choices,
+      ...(findingsAsked ? { askBeforeFixing: !!choices.askBeforeFixing } : {}),
+      ...(Object.keys(parts).length ? { prWorkflowSaved: parts } : {}),
+    });
   }
 
   async skipLinkedPRWorkflow(id: string, number: unknown, expectedId?: unknown): Promise<string> {

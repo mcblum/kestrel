@@ -101,10 +101,10 @@ async function readPRWorkflows(db: Pick<Persistence, 'getSetting'>): Promise<Wor
 
 /** What a window is told of a stored workflow: its progress, without the form, branch and runs the server keeps. */
 function progressOf(record: PRWorkflowRecord): PRWorkflowProgress {
-  const { choices, index, status, line, awaitingStart, existing, canReview, number, completion, mergedAt, reviewerId, viewRevision } = record;
+  const { choices, index, status, line, awaitingStart, asked, route, existing, canReview, number, completion, mergedAt, reviewerId, viewRevision } = record;
   const base = record.base ?? record.form?.base;
   const title = record.title ?? record.form?.title;
-  return { ...(record.id ? { id: record.id } : {}), ...(title ? { title } : {}), choices, index, status, line, awaitingStart, existing, canReview, number, base, completion, ...(reviewerId ? { reviewerId } : {}), ...(mergedAt === undefined ? {} : { mergedAt }), ...(viewRevision === undefined ? {} : { viewRevision }) };
+  return { ...(record.id ? { id: record.id } : {}), ...(title ? { title } : {}), choices, index, status, line, awaitingStart, ...(awaitingStart && asked ? { asked } : {}), ...(awaitingStart && route ? { route } : {}), existing, canReview, number, base, completion, ...(reviewerId ? { reviewerId } : {}), ...(mergedAt === undefined ? {} : { mergedAt }), ...(viewRevision === undefined ? {} : { viewRevision }) };
 }
 
 export class Workspace {

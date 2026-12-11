@@ -175,7 +175,7 @@ describe('the commands that post a review', () => {
 
 describe('posting a review card', () => {
   const session = (over: Partial<Session> = {}): Session => ({ id: 's1', startedIn: 'p1', worktreePath: '/w', worktreeDiscarded: false, review: { key: 'k', host: 'github', number: 12, sha: SHA, url: 'u' }, ...over }) as Session;
-  const setUp = (opts: { session?: Session; request?: Sourced<PullRequest | null>; settings?: ReviewSettings; anchors?: DiffAnchors; answer?: (args: readonly string[]) => string } = {}) => {
+  const setUp = (opts: { signOff?: string | null; failComment?: boolean; session?: Session; request?: Sourced<PullRequest | null>; settings?: ReviewSettings; anchors?: DiffAnchors; answer?: (args: readonly string[]) => string } = {}) => {
     let messages: ChatMessage[] = [];
     const calls: string[][] = [];
     const notices: string[] = [];
@@ -190,9 +190,14 @@ describe('posting a review card', () => {
       notice: (_id, text) => void notices.push(text),
       settings: async () => opts.settings ?? { mode: 'list', projects: 'all' },
       byNumber: () => ({ pullRequestByNumber: async () => opts.request ?? ready({ number: 12, state: 'open', headSha: SHA } as PullRequest) }),
-      run: async (_bin, args) => (calls.push([...args]), { stdout: opts.answer?.(args) ?? '' }),
+      run: async (_bin, args) => {
+        calls.push([...args]);
+        if (opts.failComment && args[3]?.includes('/issues/')) throw new Error('HTTP 403: Resource not accessible\nmore');
+        return { stdout: opts.answer?.(args) ?? '' };
+      },
       now: () => 1000,
       diffAnchors: async () => opts.anchors,
+      ...(opts.signOff !== undefined ? { signOff: async () => opts.signOff! } : {}),
       approved: (id, request) => void approvals.push(`${id} ${request}`),
     });
     const tool = (args: Record<string, unknown>) => replies.hostFor('s1').postReview(args);
@@ -206,6 +211,38 @@ describe('posting a review card', () => {
     expect(result.text).toContain('Nothing has been posted');
     expect(card()?.review).toMatchObject({ verdict: 'approve', sha: SHA });
     expect(calls).toEqual([]);
+  });
+
+  it('posts the sign-off comment after an approval, in the user’s words with the commit filled in, and Kestrel’s when they wrote none', async () => {
+    const own = setUp({ signOff: 'Signed off at {commit}. Ship it.' });
+    await own.tool({ verdict: 'approve', summary: 'Good.' });
+    await own.replies.post('s1', own.card()!.id!);
+    expect(own.calls.at(-1)).toEqual(['api', '-X', 'POST', 'repos/{owner}/{repo}/issues/12/comments', '-f', `body=Signed off at ${SHA.slice(0, 12)}. Ship it.`]);
+    expect(own.calls.findIndex((c) => c[3]?.includes('/reviews'))).toBeLessThan(own.calls.length - 1);
+    const kestrels = setUp({ signOff: '' });
+    await kestrels.tool({ verdict: 'approve', summary: 'Good.' });
+    await kestrels.replies.post('s1', kestrels.card()!.id!);
+    expect(kestrels.calls.at(-1)![5]).toBe(`body=Reviewed and approved at commit ${SHA.slice(0, 12)}.`);
+  });
+
+  it('posts no sign-off when it is off, or for a comment or a request for changes', async () => {
+    const off = setUp({ signOff: null });
+    await off.tool({ verdict: 'approve', summary: 'Good.' });
+    await off.replies.post('s1', off.card()!.id!);
+    expect(off.calls.some((c) => c[3]?.includes('/issues/'))).toBe(false);
+    const comment = setUp({ signOff: 'Signed off.' });
+    await comment.tool({ verdict: 'comment', summary: 'A thought.' });
+    await comment.replies.post('s1', comment.card()!.id!);
+    expect(comment.calls.some((c) => c[3]?.includes('/issues/'))).toBe(false);
+  });
+
+  it('an approval stands when its sign-off cannot be posted, and the session says why', async () => {
+    const { tool, replies, card, notices, approvals } = setUp({ signOff: 'Signed off.', failComment: true });
+    await tool({ verdict: 'approve', summary: 'Good.' });
+    const posted = await replies.post('s1', card()!.id!);
+    expect(posted.posted?.verdict).toBe('approve');
+    expect(approvals).toEqual(['s1 #12']);
+    expect(notices.at(-1)).toBe('The approval was posted, but Kestrel could not post your sign-off comment on the pull request: HTTP 403: Resource not accessible');
   });
 
   it('refuses in a session that is not a review, with the reason', async () => {

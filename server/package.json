@@ -203,6 +203,7 @@
     "./setup-agent": "./src/shared/setup-agent.ts",
     "./setup-install": "./src/shared/setup-install.ts",
     "./pr-workflow": "./src/shared/pr-workflow.ts",
+    "./pr-workflow-parts": "./src/shared/pr-workflow-parts.ts",
     "./diff-anchors": "./src/shared/diff-anchors.ts"
   },
   "scripts": {

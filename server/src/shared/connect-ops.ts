@@ -21,6 +21,7 @@ import { COMMAND_ACTIONS, CONTROL_REASON_MAX, commandRefusal, type CommandAction
 import { BETWEEN_SESSIONS_FROM_PHONE, DELEGATE_FROM_PHONE, REPORT_AS, REPORT_TEXT_MAX, SHA, STOP_REASON_MAX, type ElsewhereFrom, type ElsewhereLink, type ReportAs } from './delegate-elsewhere.ts';
 import { NOTE_MAX } from './notes.ts';
 import { readPRWorkflow, type PRWorkflowChoices } from './pr-workflow.ts';
+import { readWorkflowRemember, type WorkflowRemember } from './pr-workflow-parts.ts';
 import { WAIT_REASON_MAX } from './waits.ts';
 import { ROLES, type Role } from './who-does-what.ts';
 import { checkWireSaid, type WireUserSaid } from './user-said.ts';
@@ -253,7 +254,7 @@ export interface ConnectOpArgs {
    * preparing and creating a request stay at a computer (`pr.merge`, `pr.mergePreview`, `pr.prepare`, `pr.create`).
    */
   'pr.cancelWorkflow': { sessionId: string; workflowId: string };
-  'pr.startWorkflow': { sessionId: string; number?: number; workflow: PRWorkflowChoices; rememberWorkflow?: boolean; workflowId?: string };
+  'pr.startWorkflow': { sessionId: string; number?: number; workflow: PRWorkflowChoices; /** Each part's Next time (shared/pr-workflow-parts.ts). */ remember?: WorkflowRemember; /** From a device older than the per-part form: accepted and ignored. */ rememberWorkflow?: boolean; workflowId?: string };
   'pr.resumeWorkflow': { sessionId: string; index: number; number?: number; workflowId?: string };
   /** `skip` true skips the offer and answers its `workflowId`; false brings the skipped offer back. */
   'pr.skipWorkflow': { sessionId: string; skip: boolean; number?: number; workflowId?: string };
@@ -429,6 +430,10 @@ const prWorkflow = (a: Args, field: string): Checked<PRWorkflowChoices> => {
 /** A workflow step's place, from 0. */
 const stepIndex = (a: Args, field: string): Checked<number> => (Number.isInteger(a[field]) && (a[field] as number) >= 0 && (a[field] as number) <= 100 ? { ok: true, value: a[field] as number } : fail(`${field} must be a step's place, a whole number from 0.`));
 const shotIndex = (a: Args, field: string): Checked<number> => (Number.isInteger(a[field]) && (a[field] as number) >= 0 && (a[field] as number) < DESIGN_SHOTS_MAX ? { ok: true, value: a[field] as number } : fail(`${field} must be a screenshot's place on the card, a whole number from 0 to ${DESIGN_SHOTS_MAX - 1}.`));
+const workflowRemember = (a: Args, field: string): Checked<WorkflowRemember> => {
+  const read = readWorkflowRemember(a[field]);
+  return read ? { ok: true, value: read } : fail(`${field} must say true or false for route, findings or after.`);
+};
 const flag = (a: Args, field: string): Checked<boolean> => (typeof a[field] === 'boolean' ? { ok: true, value: a[field] as boolean } : fail(`${field} must be true or false.`));
 /** A session named by another computer's session: its id and its title, as `stop_session`'s `by`. */
 const sessionRef = (v: unknown): Checked<{ sessionId: string; title: string }> => {
@@ -735,8 +740,8 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   'pr.cancelWorkflow': { mapsTo: 'POST /api/sessions/:id/pr-workflow (cancel)', fields: ['sessionId', 'workflowId'], check: (a) => all({ sessionId: id(a, 'sessionId'), workflowId: id(a, 'workflowId') }) },
   'pr.startWorkflow': {
     mapsTo: 'POST /api/sessions/:id/pr-workflow (start)',
-    fields: ['sessionId', 'number', 'workflow', 'rememberWorkflow', 'workflowId'],
-    check: (a) => all({ sessionId: id(a, 'sessionId'), number: optional(a, 'number', requestNumber), workflow: prWorkflow(a, 'workflow'), rememberWorkflow: optional(a, 'rememberWorkflow', flag), workflowId: optional(a, 'workflowId', id) }),
+    fields: ['sessionId', 'number', 'workflow', 'remember', 'rememberWorkflow', 'workflowId'],
+    check: (a) => all({ sessionId: id(a, 'sessionId'), number: optional(a, 'number', requestNumber), workflow: prWorkflow(a, 'workflow'), remember: optional(a, 'remember', workflowRemember), rememberWorkflow: optional(a, 'rememberWorkflow', flag), workflowId: optional(a, 'workflowId', id) }),
   },
   'pr.resumeWorkflow': {
     mapsTo: 'POST /api/sessions/:id/pr-workflow (resume)',

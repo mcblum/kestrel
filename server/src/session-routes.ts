@@ -277,7 +277,7 @@ export function sessionRoutes(deps: SessionRouteDeps): SessionRoutes {
       else if (body.skip === true) return { status: 200, body: { workflowId: await runtime.skipLinkedPRWorkflow(decodedSegment(id), body.number, body.workflowId) } };
       else if (body.skip === false) await runtime.restoreLinkedPROffer(decodedSegment(id), body.number, body.workflowId);
       // `viaConnect` (connect/desk-session.ts): asked by another device, so the workflow's Mark complete keeps to what it may change.
-      else await runtime.startLinkedPRWorkflow(decodedSegment(id), body.number, body.workflow, body.rememberWorkflow === true, body.workflowId, body.viaConnect === true);
+      else await runtime.startLinkedPRWorkflow(decodedSegment(id), body.number, body.workflow, body.remember, body.workflowId, body.viaConnect === true);
       return { status: 204 };
     }
     if (parts.length === 3 && method === 'PATCH') {

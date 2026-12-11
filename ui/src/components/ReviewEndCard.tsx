@@ -14,14 +14,22 @@ import { optionalReviewMark, reviewEndActions, roundMinimizedKey } from '../revi
 import { ReviewLightboxContext, useReviewLightbox } from '../reviewLightbox.ts';
 import { act, actions, call, putAwayCard, useApp } from '../store.ts';
 import { FinalRound, OpenReviewButton } from './RoundFindingsCard.tsx';
+import { findingsShown, findingsSubmitted } from '../workflowFindings.ts';
 
-function Dock({ sessionId, cardId, round, problem, storageKey, optional, exit }: {
+function Dock({ sessionId, cardId, round, problem, storageKey, optional, exit, workflowDock }: {
+  /** The session whose message box this is drawn above, when its pull request workflow card is there too. */
+  workflowDock?: string;
   sessionId: string; cardId?: string; round?: RoundFindings; problem?: string; storageKey: string; optional: boolean; exit: () => void;
 }) {
   const viewer = useReviewLightbox();
   // Older versions saved the dock's choice under its review-end message.
   const [previous] = useCardMinimized(storageKey, optional);
   const [small, resize] = useCardMinimized(cardId ? roundMinimizedKey(sessionId, cardId) : storageKey, previous);
+  // The findings are up: the workflow card beside them steps aside, once per findings card (workflowFindings.ts).
+  const up = !!round && !small;
+  useEffect(() => {
+    if (workflowDock && cardId && up) findingsShown(workflowDock, cardId);
+  }, [workflowDock, cardId, up]);
   const count = round?.findings.filter((f) => !f.dismissed).length ?? 0;
   const title = count ? `${count} review ${count === 1 ? 'finding' : 'findings'}` : 'Review findings';
   if (!round || !cardId) {
@@ -31,7 +39,8 @@ function Dock({ sessionId, cardId, round, problem, storageKey, optional, exit }:
     </InteractionCard>;
   }
   return <FinalRound key={viewer?.active === cardId ? 'expanded' : 'docked'} sessionId={sessionId} cardId={cardId}
-    round={round} minimized={small} onMinimize={resize} minimizedStatus={{ marker: <Eye />, title }} exit={exit} problem={problem} />;
+    round={round} minimized={small} onMinimize={resize} minimizedStatus={{ marker: <Eye />, title }} exit={exit} problem={problem}
+    onSubmitted={workflowDock ? () => findingsSubmitted(workflowDock, cardId) : undefined} />;
 }
 
 export function WorkflowReviewActivity({ sessionId, reviewerId, compact }: { sessionId: string; reviewerId: string; compact?: boolean }) {
@@ -84,7 +93,9 @@ function RunningReview({ sessionId, review, inline, compact }: { sessionId: stri
 }
 
 /** The open review-end card of a session, above the message box; nothing when there is none. */
-export const ReviewEndDock = memo(function ReviewEndDock({ sessionId, messages, workflowSessionId, workflowReviewerId, inWorkflow }: {
+export const ReviewEndDock = memo(function ReviewEndDock({ sessionId, messages, workflowSessionId, workflowReviewerId, inWorkflow, besideWorkflow }: {
+  /** The pull request workflow card is drawn above this message box too: it steps aside for the findings. */
+  besideWorkflow?: boolean;
   sessionId: string; messages: readonly ChatMessage[] | undefined; workflowSessionId?: string; workflowReviewerId?: string;
   /** The reviewers of this session's workflows drawn in the workflow card: a review of theirs under way is shown there, on its step, and not as a card of its own (Matt, 2026-12-10). */
   inWorkflow?: ReadonlySet<string>;
@@ -105,15 +116,16 @@ export const ReviewEndDock = memo(function ReviewEndDock({ sessionId, messages, 
     ?? candidates.find(c => c.owner.id === workflowSessionId && c.reviewerId === workflowReviewerId)
     ?? candidates[0];
   const source = target?.owner;
+  const workflowDock = besideWorkflow ? sessionId : undefined;
   const mirrored = source && source.id !== sessionId;
   const remoteMessages = useSessionMessages(source ?? { id: sessionId }, !!mirrored);
   const result = mirrored && source
     ? <ReviewLightboxContext.Provider value={null}>
         <CardSourceContext.Provider value={{ title: source.title, open: e => openSession(source.id, wantsNewTab(e)) }}>
-          <ReviewResultDock sessionId={source.id} messages={remoteMessages} reviewerId={target.reviewerId} />
+          <ReviewResultDock sessionId={source.id} messages={remoteMessages} reviewerId={target.reviewerId} workflowDock={workflowDock} />
         </CardSourceContext.Provider>
       </ReviewLightboxContext.Provider>
-    : <ReviewResultDock sessionId={sessionId} messages={messages} reviewerId={target?.reviewerId} inWorkflow={inWorkflow} />;
+    : <ReviewResultDock sessionId={sessionId} messages={messages} reviewerId={target?.reviewerId} inWorkflow={inWorkflow} workflowDock={workflowDock} />;
   return <>
     {target && candidates.length > 1 && <select className="form-control mirrored-cards-picker" aria-label="Choose review findings"
       value={target.key} onChange={event => saveCardSetting(choiceKey, event.target.value)}>
@@ -123,7 +135,8 @@ export const ReviewEndDock = memo(function ReviewEndDock({ sessionId, messages, 
   </>;
 });
 
-function ReviewResultDock({ sessionId, messages, reviewerId, inWorkflow }: {
+function ReviewResultDock({ sessionId, messages, reviewerId, inWorkflow, workflowDock }: {
+  workflowDock?: string;
   sessionId: string; messages: readonly ChatMessage[] | undefined; reviewerId?: string; inWorkflow?: ReadonlySet<string>;
 }) {
   const putAway = useApp(s => s.putAway);
@@ -151,7 +164,7 @@ function ReviewResultDock({ sessionId, messages, reviewerId, inWorkflow }: {
     else if (cardId) putAwayCard(optionalReviewMark(sessionId, cardId));
   };
   return <CardAttentionContext.Provider value={attention}>
-    <Dock exit={exit} key={storageKey} optional={!shown && !reviewerId} storageKey={storageKey} sessionId={sessionId} cardId={cardId} round={round} problem={shown?.end.problem} />
+    <Dock exit={exit} key={storageKey} workflowDock={workflowDock} optional={!shown && !reviewerId} storageKey={storageKey} sessionId={sessionId} cardId={cardId} round={round} problem={shown?.end.problem} />
   </CardAttentionContext.Provider>;
 }
 

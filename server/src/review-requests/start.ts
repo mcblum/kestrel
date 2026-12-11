@@ -169,6 +169,8 @@ export interface StartReviewDeps {
   reviewing?: ReviewingComments;
   /** Whether the user chose to say so on the request when a review begins (Settings → Code reviews). */
   announces?(): Promise<boolean>;
+  /** The user's own wording of that comment; '' or absent for Kestrel's. */
+  announceText?(): Promise<string>;
   /** The mode the user chose for reviews (Settings → Code reviews); Auto when not said. */
   permission?(): Promise<PermissionLevel>;
   /** The user's own review instructions; '' or absent for Kestrel's. */
@@ -219,7 +221,7 @@ export async function startReview(deps: StartReviewDeps, request: ReviewRequest,
   const session = await deps.start({ ...(opts.startId ? { id: opts.startId } : {}), agent: reviewer.agent, model: reviewer.model, effort: reviewer.effort, fast: reviewer.fast, permission, projectId: project.id, folderId: folder.id, prompt: reviewPrompt(request, sha, start, (await deps.instructions?.()) ?? ''), title: reviewSessionTitle(request.title), start: { ...start, prefix: REVIEW_BRANCH_PREFIX }, review });
   // Said only once the review really started, and not twice: a comment of the user's own that still stands is enough.
   if (deps.reviewing && !standing?.mine && (await deps.announces?.())) {
-    await deps.reviewing.announce(request, sha).catch((error: unknown) => deps.notice?.(session.id, `The review started, but Kestrel could not post the "Reviewing" comment on the ${terms.long}: ${firstLine(error)}`));
+    await deps.reviewing.announce(request, sha, (await deps.announceText?.()) ?? '').catch((error: unknown) => deps.notice?.(session.id, `The review started, but Kestrel could not post the "Reviewing" comment on the ${terms.long}: ${firstLine(error)}`));
   }
   return session;
 }

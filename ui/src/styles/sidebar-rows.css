@@ -46,6 +46,9 @@
 /* ---- the project hover card ---------------------------------------------------------------- */
 .kestrel .hover-card { position: fixed; z-index: 55; box-sizing: border-box; width: 264px; min-width: 0; }
 .kestrel .hover-card > .interaction-card:not(.interaction-card-minimized) { margin: 0; box-shadow: 0 10px 30px rgb(0 0 0 / 28%); }
+/* It has no window controls: it goes when the pointer leaves. With their place closed up, the title starts where the lines' icons do. */
+.kestrel .hover-card .card-stoplights { display: none; }
+.kestrel .hover-card .interaction-card-header { padding-inline-start: 8px; min-height: 28px; }
 /* Its lines are menu items with their own inset and hover: the body's inset less theirs, so each icon lines up with the title. */
 .kestrel .hover-card .interaction-card-body { padding: 4px 7px 8px; }
 /* The card's hover area reaches past its edges and across the gap to the sidebar, so a pointer that

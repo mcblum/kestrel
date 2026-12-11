@@ -11,10 +11,10 @@ import type { ByNumberProvider } from '../pull-requests/by-number.ts';
 import type { CommandRunner } from '../pull-requests/types.ts';
 import { hostTerms, type HostKind } from '../shared/host-terms.ts';
 import { blockingFindings, keptFindings, draftReview, editedFindings, isCleanApproval, postable, REVIEW_ENDS_TURN, summaryProblem, verdictFor, verdictProblem, VERDICT_POSTED, type ReviewReply, type ReviewVerdict } from '../shared/review-reply.ts';
-import { repliesOnItsOwn, type ReviewAutomation } from '../shared/review-settings.ts';
+import { commentText, DEFAULT_SIGN_OFF_TEXT, repliesOnItsOwn, type ReviewAutomation } from '../shared/review-settings.ts';
 import type { TranscriptAction } from '../transcript.ts';
 import { Refused } from '../workspace.ts';
-import { postReview } from './post.ts';
+import { postComment, postReview } from './post.ts';
 import { checkEarlier } from '../shared/round-findings.ts';
 import type { ReviewFollowUp } from '../shared/review-requests.ts';
 import { verificationFindings, type ReviewTarget } from './autopilot.ts';
@@ -44,6 +44,11 @@ export interface ReviewRepliesHost {
    * tell the agent, or null when this session is not one.
    */
   roundReview?(sessionId: string, args: { verdict?: unknown; summary?: unknown; findings?: unknown; earlier?: unknown }): Promise<ToolResult | null>;
+  /**
+   * The comment the user asked to have posted beside each approval (Settings → Code reviews): its wording, '' for
+   * Kestrel's, or null when they did not ask for one.
+   */
+  signOff?(): Promise<string | null>;
   /** An approval was posted to the host from this session; `request` names it ("#12"). Not called for a comment, a request for changes or a failed post. */
   approved?(sessionId: string, request: string): void;
 }
@@ -171,7 +176,15 @@ export class ReviewReplies {
           id, brief, detail, fix, priority, blocking, refs, userComment,
         })) }
         : reply.verdict);
-      if (posted.posted!.verdict === 'approve') this.host.approved?.(sessionId, `${terms.sigil}${number}`);
+      if (posted.posted!.verdict === 'approve') {
+        // The approval stands whatever becomes of the comment beside it: a failure is said, never thrown.
+        const signOff = (await this.host.signOff?.().catch(() => null)) ?? null;
+        if (signOff !== null) {
+          await postComment(this.host.run, { host, number, cwd: session.worktreePath }, commentText(signOff, DEFAULT_SIGN_OFF_TEXT, reply.sha))
+            .catch((error: unknown) => this.host.notice(sessionId, `The approval was posted, but Kestrel could not post your sign-off comment on the ${terms.long}: ${(error instanceof Error ? error.message : String(error)).split('\n')[0]}`, 'error'));
+        }
+        this.host.approved?.(sessionId, `${terms.sigil}${number}`);
+      }
       return posted;
     } finally {
       this.posting.delete(sessionId);
