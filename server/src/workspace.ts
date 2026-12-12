@@ -498,6 +498,16 @@ export class Workspace {
     return project;
   }
 
+  /** A setting's stored text, through the facade; for a record the derived state does not show. */
+  readSetting(key: string): Promise<string | null> {
+    return this.db.getSetting(key);
+  }
+
+  /** Stores a setting's text, or deletes it with null. Nothing the state shows changes, so nothing is broadcast. */
+  writeSetting(key: string, value: string | null): Promise<void> {
+    return value === null ? this.db.deleteSetting(key) : this.db.putSetting(key, value);
+  }
+
   /** Several writes to projects as one; the state changes once, after they are all kept. */
   async changeProjects<T>(work: (tx: Persistence) => Promise<T>): Promise<T> {
     const result = await this.db.transaction(work);

@@ -25,6 +25,9 @@
 .kestrel .dir-line:hover .dir-hover-action, .kestrel .dir-line:focus-within .dir-hover-action { opacity: 1; }
 .kestrel .dir-line .dir-hover-action.slot-only { visibility: hidden; }
 .kestrel .dir-name .dir-kind { width: auto; font-weight: 400; }
+/* A folder not on disk: said in the row in the error colour (Matt, 2026-12-12), with Change location always in sight. */
+.kestrel .dir-missing { font-size: 10px; font-weight: 500; color: light-dark(#b3403a, #e07b74); background: light-dark(#b3403a1a, #e07b7426); border-radius: 4px; padding: 1px 6px; }
+.kestrel .dir-line .dir-hover-action.dir-shown { opacity: 1; }
 .kestrel .dir-path-line { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .kestrel .dir-path-action { flex: none; padding: 2px 0; border: 0; background: none; color: var(--s-muted); font: inherit; font-size: 11px; cursor: pointer; }
 .kestrel .dir-path-action:hover { color: var(--s-ink); text-decoration: underline; text-underline-offset: 2px; }
@@ -44,6 +47,14 @@
 .kestrel .dir-add-row { display: flex; gap: 8px; align-items: center; }
 .kestrel .dir-add-row .secondary-button { white-space: nowrap; }
 .kestrel .dir-path { flex: 1; min-width: 0; }
+/* Change location in a browser: the path field under the folder's row. */
+.kestrel .dir-row > .dir-add { padding: 2px 10px 8px; }
+/* The dialog offering to move the other folders: the sentence, then one line per folder (project, new place). */
+.kestrel .relocate-lead { margin: 0 0 12px; font-size: 13px; color: var(--s-ink); overflow-wrap: anywhere; }
+.kestrel .relocate-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 280px; overflow-y: auto; }
+.kestrel .relocate-list li { display: grid; gap: 1px; min-width: 0; padding: 6px 10px; border-radius: 8px; background: var(--s-soft); }
+.kestrel .relocate-project { font-size: 13px; font-weight: 500; color: var(--s-ink); }
+.kestrel .relocate-list .path-detail { display: flex; min-width: 0; font-size: 11px; color: var(--s-muted); }
 .kestrel .project-dirs .secondary-button, .kestrel .project-dirs .quiet-button:not(.dir-hover-action) { box-sizing: border-box; height: var(--form-control); padding: 0 14px; border-radius: 8px; font-size: 12px; }
 
 .kestrel .project-dirs { display: grid; gap: 8px; width: 100%; max-width: var(--form-width); justify-self: start; text-align: left; margin-bottom: var(--space-block); }

@@ -45,3 +45,19 @@ export function gitFolders(directory: string): string[] {
     return [];
   }
 }
+
+/**
+ * The main checkout a worktree's `.git` file names, as written, whether or not it is still there: how a
+ * worktree is matched to a project folder that was moved since (project-relocate.ts). Null when `.git` is
+ * not such a file.
+ */
+export function worktreeRepoNamed(worktreePath: string): string | null {
+  try {
+    let repo = worktreeGitDir(worktreePath);
+    if (!repo) return null;
+    for (let i = 0; i < LEVELS_BELOW_REPO; i++) repo = dirname(repo);
+    return repo;
+  } catch {
+    return null;
+  }
+}

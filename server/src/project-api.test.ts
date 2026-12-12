@@ -1,6 +1,6 @@
 // The project routes over HTTP: refusals come back as 409 with the field they concern, malformed
 // input as 400, and the older routes keep answering as before.
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, renameSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -100,5 +100,20 @@ describe('project routes', () => {
     expect(first).toMatchObject({ status: 200, body: { created: true, project: { name: 'older', folders: [{ path }] } } });
     expect((await call('/api/projects/ensure', { path })).body).toEqual({ created: false, project: first.body.project });
     expect(await call('/api/projects', { path: dir('named'), name: 'Named' })).toMatchObject({ status: 201, body: { name: 'Named' } });
+  });
+});
+
+describe('a folder moved on disk', () => {
+  test('is listed as missing, moved by its location route, and then no longer missing', async () => {
+    const created = await call('/api/projects/create', { name: 'Notes', folders: [dir('notes')] });
+    const id = created.body.id;
+    const folderId = created.body.folders[0].id;
+    renameSync(join(dirs, 'notes'), join(dir('moved'), 'notes'));
+    expect((await call('/api/projects/missing-folders')).body).toEqual({ folders: [{ projectId: id, projectName: 'Notes', folderId, path: join(dirs, 'notes') }] });
+
+    const moved = await call(`/api/projects/${id}/folders/${folderId}/location`, { path: join(dirs, 'moved', 'notes') });
+    expect(moved).toMatchObject({ status: 200, body: { project: { folders: [{ id: folderId, path: join(dirs, 'moved', 'notes') }] }, offers: [] } });
+    expect((await call('/api/projects/missing-folders')).body).toEqual({ folders: [] });
+    expect((await call('/api/projects/relocate-folders', { from: '' })).status).toBe(400);
   });
 });

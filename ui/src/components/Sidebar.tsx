@@ -41,6 +41,7 @@ import { importedMark } from '@kestrel/server/imported-sessions';
 import { SidebarTags } from './SidebarTags.tsx';
 import { SidebarPins } from './SidebarPins.tsx';
 import { SidebarPlanUsage } from './SidebarPlanUsage.tsx';
+import { MissingFoldersNotice } from './MissingFoldersNotice.tsx';
 import { SidebarTickets } from './SidebarTickets.tsx';
 import { hasTicketSection, ticketsOn } from '@kestrel/server/tickets';
 import { ticketLeadIn } from '../tickets.ts';
@@ -1006,6 +1007,7 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
         <SidebarImported activeId={activeId} sessions={workspace.sessions} ids={homes.imported} />
       </nav>
       <StatusArea />
+      <MissingFoldersNotice />
       <UpdateNotice />
       <div className="sidebar-account-footer">
         <SidebarAccount />

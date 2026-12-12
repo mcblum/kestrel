@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { memoryPersistence } from './memory.ts';
 import { sqlitePersistence } from './sqlite.ts';
 
 /** A store shaped as before: no directories table, no `started_folder_id`, one folder per project. */
@@ -131,5 +132,17 @@ describe('a project’s explicit default folder', () => {
     await db.insertProject({ id: 'bare', name: 'Bare', folders: [{ id: 'z', path: '/c/z', isGit: false }] });
     expect((await db.listProjects()).slice(2).map((p) => p.defaultFolderId)).toEqual(['y', 'z']);
     await db.close();
+  });
+});
+
+describe('a folder moved on disk', () => {
+  it('takes its new path in place, keeping its id, order and default, and the legacy columns follow', async () => {
+    for (const db of [sqlitePersistence(join(mkdtempSync(join(tmpdir(), 'kestrel-sqlite-')), 'kestrel.db')), memoryPersistence()]) {
+      await db.insertProject({ id: 'p', name: 'P', folders: [{ id: 'a', path: '/old/a', isGit: true }, { id: 'b', path: '/old/b', isGit: false }], defaultFolderId: 'a' });
+      expect(await db.setFolderPath('p', 'a', '/new/a', true)).toBe(true);
+      expect(await db.setFolderPath('p', 'nope', '/new/x', true)).toBe(false);
+      expect(await db.listProjects()).toEqual([{ id: 'p', name: 'P', folders: [{ id: 'a', path: '/new/a', isGit: true }, { id: 'b', path: '/old/b', isGit: false }], defaultFolderId: 'a' }]);
+      await db.close();
+    }
   });
 });

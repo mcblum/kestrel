@@ -78,6 +78,11 @@ class MemoryDriver implements LocalDriver {
     this.withFolders(projectId, (folders) => folders.filter((f) => f.id !== folderId));
     return found;
   }
+  setFolderPath(projectId: string, folderId: string, path: string, isGit: boolean) {
+    const found = this.data.projects.some((p) => p.id === projectId && p.folders.some((f) => f.id === folderId));
+    this.withFolders(projectId, (folders) => folders.map((f) => (f.id === folderId ? { ...f, path, isGit } : f)));
+    return found;
+  }
   setFolderOrder(projectId: string, ids: readonly string[]) {
     this.withFolders(projectId, (folders) => [...folders].sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)));
   }

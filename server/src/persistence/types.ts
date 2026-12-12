@@ -83,6 +83,8 @@ export interface Persistence {
   deleteFolder(projectId: string, folderId: string): Promise<boolean>;
   /** Puts the project's directories in this order; `ids` lists each of them once. */
   setFolderOrder(projectId: string, ids: readonly string[]): Promise<void>;
+  /** Points one of the project's directories at another path (it was moved); its id, place and default are kept. Returns false when the project has no such directory. */
+  setFolderPath(projectId: string, folderId: string, path: string, isGit: boolean): Promise<boolean>;
   /** Makes one of the project's folders its default; a folder not in the project changes nothing. */
   setDefaultFolder(projectId: string, folderId: string): Promise<void>;
   /** Returns false when the project does not exist. Callers check it has no sessions first. */
@@ -246,6 +248,7 @@ export interface LocalDriver {
   insertFolder(projectId: string, folder: ProjectFolder): void;
   deleteFolder(projectId: string, folderId: string): boolean;
   setFolderOrder(projectId: string, ids: readonly string[]): void;
+  setFolderPath(projectId: string, folderId: string, path: string, isGit: boolean): boolean;
   setDefaultFolder(projectId: string, folderId: string): void;
   deleteProject(id: string): boolean;
   renameProject(id: string, name: string): boolean;

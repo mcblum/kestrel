@@ -9,6 +9,7 @@ const DATA_METHODS = [
   'insertFolder',
   'deleteFolder',
   'setFolderOrder',
+  'setFolderPath',
   'setDefaultFolder',
   'deleteProject',
   'renameProject',

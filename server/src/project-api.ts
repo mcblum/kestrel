@@ -19,6 +19,8 @@
 import { listFolder } from './folder-listing.ts';
 import { projectChanges } from './git.ts';
 import { createProjects } from './project-batch.ts';
+import { missingFolders, SHOWN_MOVES_MAX } from './shared/folder-moves.ts';
+import { askRetryRollbacks, folderThere, relocateFolder, relocateMoved, type ShownMove } from './project-relocate.ts';
 import { addFolder, checkFolder, createProject, FieldRefused, MAX_FOLDERS_PER_PROJECT, MAX_PROJECT_NAME, removeFolder, reorderFolders, setDefaultFolder } from './project-store.ts';
 import type { SessionRuntime } from './runtime.ts';
 import { defaultFolder, folderOf } from './shared/project-folders.ts';
@@ -76,6 +78,15 @@ async function route(parts: readonly string[], method: string, url: URL, readBod
   }
   if (method === 'POST' && parts.length === 3 && parts[2] === 'list-folder') return listing(await readBody(), workspace);
   if (method === 'POST' && parts.length === 3 && parts[2] === 'create-many') return createMany(await readBody(), workspace);
+  if (method === 'GET' && parts.length === 3 && parts[2] === 'missing-folders') {
+    // A rollback that failed and was recorded is retried in the background (project-relocate.ts).
+    void askRetryRollbacks(workspace);
+    return { status: 200, body: { folders: missingFolders((await workspace.state()).projects, folderThere) } };
+  }
+  if (method === 'POST' && parts.length === 3 && parts[2] === 'relocate-folders') {
+    const shown = shownMoves((await readBody()).folders);
+    return shown ? { status: 200, body: await relocateMoved(workspace, shown) } : bad(`folders must be the list the dialog showed: at most ${SHOWN_MOVES_MAX} of {projectId, folderId, from, to}`);
+  }
   if (parts.length < 4 || parts[2]!.length > MAX_ID) return null;
   const id = parts[2]!;
   if (method === 'GET' && parts.length === 4 && parts[3] === 'changes') return changes(id, url, workspace);
@@ -92,8 +103,28 @@ async function route(parts: readonly string[], method: string, url: URL, readBod
     const folderId = text((await readBody()).folderId, MAX_ID);
     return folderId ? { status: 200, body: await setDefaultFolder(workspace, id, folderId) } : bad('folderId is required');
   }
+  if (method === 'POST' && parts.length === 6 && parts[5] === 'location' && parts[4]!.length <= MAX_ID) {
+    const path = text((await readBody()).path, MAX_PATH);
+    return path ? { status: 200, body: await relocateFolder(workspace, id, parts[4]!, path) } : bad('path is required: where the folder is now');
+  }
   if (method === 'DELETE' && parts.length === 5 && parts[4]!.length <= MAX_ID) return { status: 200, body: await removeFolder(workspace, id, parts[4]!) };
   return null;
+}
+
+
+/** The dialog's list, each entry four short strings; null when it is not that. */
+function shownMoves(value: unknown): ShownMove[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > SHOWN_MOVES_MAX) return null;
+  const out: ShownMove[] = [];
+  for (const item of value as Record<string, unknown>[]) {
+    const projectId = text(item?.projectId, MAX_ID);
+    const folderId = text(item?.folderId, MAX_ID);
+    const from = text(item?.from, MAX_PATH);
+    const to = text(item?.to, MAX_PATH);
+    if (!projectId || !folderId || !from || !to) return null;
+    out.push({ projectId, folderId, from, to });
+  }
+  return out;
 }
 
 async function create(body: Record<string, unknown>, workspace: Workspace): Promise<ProjectAnswer> {

@@ -73,6 +73,7 @@
     "./project-search": "./src/shared/project-search.ts",
     "./project-folders": "./src/shared/project-folders.ts",
     "./folder-batch": "./src/shared/folder-batch.ts",
+    "./folder-moves": "./src/shared/folder-moves.ts",
     "./sidebar": "./src/shared/sidebar.ts",
     "./session-order": "./src/shared/session-order.ts",
     "./sidebar-fold": "./src/shared/sidebar-fold.ts",

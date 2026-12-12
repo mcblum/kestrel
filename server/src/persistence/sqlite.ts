@@ -381,6 +381,11 @@ class SqliteDriver implements LocalDriver {
     ids.forEach((id, i) => update.run(i, projectId, id));
     this.settle(projectId);
   }
+  setFolderPath(projectId: string, folderId: string, path: string, isGit: boolean) {
+    const found = this.sql('UPDATE project_folders SET path = ?, is_git = ? WHERE project_id = ? AND id = ?').run(path, isGit ? 1 : 0, projectId, folderId).changes > 0;
+    this.settle(projectId);
+    return found;
+  }
   setDefaultFolder(projectId: string, folderId: string) {
     this.sql('UPDATE projects SET default_folder_id = ? WHERE id = ? AND EXISTS (SELECT 1 FROM project_folders WHERE project_id = ? AND id = ?)').run(folderId, projectId, projectId, folderId);
     this.settle(projectId);

@@ -2,6 +2,7 @@
 // Each returns the project or an error to show inline, naming the field it concerns when the server
 // says. A server older than this window answers 404 for the new routes: then the error says to restart.
 import type { BatchOutcome, FolderListing } from '@kestrel/server/folder-batch';
+import { moveBatches, type FolderMoveOffer, type Relocated, type RelocatedMany } from '@kestrel/server/folder-moves';
 import type { Project } from '@kestrel/server/model';
 import { call } from './store.ts';
 
@@ -63,6 +64,26 @@ export const createProjects = async (folders: readonly string[]): Promise<Answer
   const answer = await ask<{ results: BatchOutcome[] }>('/api/projects/create-many', { folders });
   return answer.ok ? { ok: true, value: answer.value.results } : answer;
 };
+
+/** Point a folder at the place it was moved to; the answer offers the other folders the same move would fix. */
+export const relocateFolder = (projectId: string, folderId: string, path: string) => ask<Relocated>(`${base(projectId)}/folders/${encodeURIComponent(folderId)}/location`, { path });
+
+/**
+ * Move exactly the folders the dialog showed; the server moves each only while it is still where it was
+ * shown. A long list goes as several requests the server takes (`moveBatches`), and the answers are added up.
+ */
+export async function relocateMoved(shown: readonly FolderMoveOffer[]): Promise<Answer<RelocatedMany>> {
+  const total: RelocatedMany = { moved: 0, repaired: 0, problems: [] };
+  const folders = shown.map(({ projectId, folderId, from, to }) => ({ projectId, folderId, from, to }));
+  for (const batch of moveBatches(folders)) {
+    const answer = await ask<RelocatedMany>('/api/projects/relocate-folders', { folders: batch });
+    if (!answer.ok) return total.moved > 0 ? { ok: true, value: { ...total, problems: [...total.problems, answer.error] } } : answer;
+    total.moved += answer.value.moved;
+    total.repaired += answer.value.repaired;
+    total.problems.push(...answer.value.problems);
+  }
+  return { ok: true, value: total };
+}
 
 export const projectCalls = {
   create: (name: string, folders: readonly string[], defaultFolder?: string) => send('/api/projects/create', 'POST', { name, folders, ...(defaultFolder ? { defaultFolder } : {}) }),
