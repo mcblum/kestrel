@@ -14,7 +14,7 @@ import { VALUE_NAME, VALUE_NAMES_MAX } from './setup-values.ts';
 import type { PageAsk } from './transcript-page.ts';
 import { SELECTABLE_AGENTS, type Agent, type PinKind } from '../model.ts';
 import { isPermissionLevel, type PermissionLevel } from './permissions.ts';
-import { nodeSettingRefusal, type NodeSettingKey } from './node-settings.ts';
+import { computerSettingRefusal, nodeSettingRefusal, PUBLISHED_WORKTREES_MAX, type ComputerSettingKey, type NodeSettingKey } from './computer-settings.ts';
 import { isSessionIdShape, SESSION_ID_SHAPE_REFUSAL } from './session-id.ts';
 import { MAX_PIN_ID_LENGTH, PIN_KINDS } from './pins.ts';
 import { COMMAND_ACTIONS, CONTROL_REASON_MAX, commandRefusal, type CommandAction } from './session-controls.ts';
@@ -292,6 +292,15 @@ export interface ConnectOpArgs {
   'node.settings.set': { key: NodeSettingKey; value: unknown };
   /** Restart a worker node's service; refused while a turn runs there, naming the sessions. Desk only. */
   'node.restart': Record<string, never>;
+  /**
+   * One setting of any computer of the account, from Settings with that computer picked (worker-nodes.md 18.3): one key
+   * of the closed list `COMPUTER_SETTINGS` (shared/computer-settings.ts) and one value, which that computer carries out
+   * by the setting's own function or refuses with the reason (a key its kind does not have, a value out of range).
+   * Desk only. Replaces `node.settings.set`, which stays accepted for desktops from before.
+   */
+  'computer.settings.set': { key: ComputerSettingKey; value: unknown };
+  /** Settings → Storage's removal of chosen worktrees on another computer: only those that lose nothing. Desk only. */
+  'computer.worktrees.remove': { sessionIds: string[] };
   /**
    * Desk only: the computer a delegated child runs on tells the computer of the session that started it that the
    * child's turn ended (finished,
@@ -789,6 +798,24 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     },
   },
   'node.restart': { mapsTo: 'the node page\'s Restart (node-settings/service.ts)', who: 'desk', never: 'node.restart', fields: [], check: () => ({ ok: true, value: {} }) },
+  // Matt, 2026-12-11 (worker-nodes.md 18.3): any computer's settings and its worktrees, from Settings with it picked.
+  'computer.settings.set': {
+    mapsTo: 'Settings with this computer picked (node-settings/service.ts setComputer), one key of COMPUTER_SETTINGS',
+    who: 'desk',
+    never: 'computer.settings',
+    fields: ['key', 'value'],
+    check: (a) => {
+      const refusal = computerSettingRefusal(a.key, a.value);
+      return refusal ? fail(refusal) : { ok: true, value: { key: a.key as ComputerSettingKey, value: a.value } };
+    },
+  },
+  'computer.worktrees.remove': {
+    mapsTo: 'Settings → Storage\'s Remove with this computer picked (node-settings/service.ts removeWorktrees)',
+    who: 'desk',
+    never: 'computer.worktrees',
+    fields: ['sessionIds'],
+    check: (a) => (Array.isArray(a.sessionIds) && a.sessionIds.length > 0 && a.sessionIds.length <= PUBLISHED_WORKTREES_MAX && a.sessionIds.every((x) => typeof x === 'string' && x.length > 0 && x.length < 200) ? { ok: true, value: { sessionIds: a.sessionIds as string[] } } : fail(`sessionIds must be 1 to ${PUBLISHED_WORKTREES_MAX} session ids.`)),
+  },
   // Matt, 2026-11-29 (worker-nodes.md section 11): a delegated child's report crossing back to its parent's computer.
   'session.report': {
     mapsTo: 'what a local child\'s turn end does for its delegate parent (Delegation.deliver), from the computer the child runs on',
@@ -926,6 +953,8 @@ export const NEVER_REMOTE: Readonly<Record<string, string>> = {
   'node.update': 'A worker node is updated from a desktop or its own terminal, not from a phone.',
   'node.settings': 'A worker node\'s settings are changed from a desktop, not from a phone.',
   'node.restart': 'A worker node is restarted from a desktop or its own terminal, not from a phone.',
+  'computer.settings': 'A computer\'s settings are changed from a desktop, not from a phone.',
+  'computer.worktrees': 'A computer\'s worktrees are removed from a desktop or its own Settings, not from a phone.',
   delegate: DELEGATE_FROM_PHONE,
   'between-sessions': BETWEEN_SESSIONS_FROM_PHONE,
 };

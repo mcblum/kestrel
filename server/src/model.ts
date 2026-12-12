@@ -1,4 +1,5 @@
 // The data model from docs/designs/kestrel.md ("Data model"). Types only; shared with the UI.
+import type { DiskNotice } from './shared/disk-space.ts';
 import type { OpenCards } from './shared/open-cards.ts';
 import type { NotCarried } from './shared/imported-conversation.ts';
 export type { NotCarried };
@@ -153,6 +154,12 @@ export interface Session {
   worktreePath: string | null;
   branch: string | null;
   worktreeDiscarded: boolean;
+  /**
+   * Set beside `worktreeDiscarded` when Kestrel removed the worktree because its work was safe elsewhere (an automatic
+   * removal, the merge clean-up, Settings → Storage; worker-nodes.md 17.3): where it was. A reply makes it again there
+   * (`restoreWorktree`). Absent when the user threw it away with Discard, which is not brought back.
+   */
+  worktreeRemoved?: string;
   groupId: string | null;
   createdAt: number;
   /** When anything about the record last changed (state, note, filing, group). The unread dot goes by `lastActivityAt` instead. */
@@ -386,6 +393,8 @@ export interface WorkspaceState {
   pins: Pin[];
   /** The account's other computers whose sessions are in `sessions` (`runsOn`); absent when there are none. */
   machines?: Machine[];
+  /** This computer's low disk (worker-nodes.md 17.4, shared/disk-space.ts); absent while it is fine. */
+  disk?: DiskNotice;
 }
 
 /** One tool use shown under an agent message. `status` is absent on the seeded fake data. */

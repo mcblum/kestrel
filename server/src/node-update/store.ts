@@ -8,7 +8,7 @@ import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
 export const NODE_UPDATE_KEY = 'node-update';
 
 /** "Keep this node on my desktops' version": the setting's words, wherever it is shown (one key of `NODE_SETTINGS`). */
-export { FOLLOW_LABEL } from '../shared/node-settings.ts';
+export { FOLLOW_LABEL } from '../shared/computer-settings.ts';
 
 export interface NodeUpdatePrefs {
   /** "Keep this node on my desktops' version". */

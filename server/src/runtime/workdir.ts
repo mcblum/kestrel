@@ -67,6 +67,7 @@ export interface RuntimeOptions {
   /** Adds a comment to a pull request, run in a worktree (pull-requests/create.ts); tests pass their own. */
   requestComment?: (cwd: string, number: number, body: string, host: HostKind) => Promise<void>;
   /** Where the cleanup policies are kept (cleanup/prefs.ts). */
+  /** Ignored: the clean-up policy is the account's book, on the workspace (worker-nodes.md 17.1). */
   cleanup?: { settings?: SettingStore };
   /** Where Settings → Workflow → Notifications is kept (notifications/prefs.ts). */
   notifications?: { settings?: SettingStore };

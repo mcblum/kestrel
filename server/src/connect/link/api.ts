@@ -45,7 +45,7 @@ import type { NodeSettingsOps } from '../../node-settings/service.ts';
 import { unknownThere } from '../../shared/connect-ops.ts';
 import { isComputerKind, type ConnectDevice } from '../../shared/connect.ts';
 import { asNodePublished } from '../../shared/node-facts.ts';
-import { asDesktopUpdateSettings, computerSettingRefusal, isNodeSettingKey, nodeSettingRefusal } from '../../shared/node-settings.ts';
+import { asComputerPublished, asDesktopUpdateSettings, computerSettingRefusal, isComputerSettingKey, isNodeSettingKey, UPDATE_SETTING } from '../../shared/computer-settings.ts';
 import { SETUP_GROUPS, type SetupGroup } from '../../shared/setup-list.ts';
 import type { SetupSteps } from '../../setup-actions/steps.ts';
 
@@ -200,11 +200,12 @@ async function connectRouteInner(parts: readonly string[], method: string, readB
     if (parts[2] === 'devices' && parts.length === 5 && parts[4] === 'update' && method === 'POST') return await updateNodeRoute(connect, parts[3] as string);
     if (parts[2] === 'devices' && parts.length === 5 && parts[4] === 'settings') {
       const id = parts[3] as string;
-      if (method === 'POST') return await nodeSettingRoute(connect, offers ?? null, id, await readBody(), local);
+      if (method === 'POST') return await computerSettingRoute(connect, offers ?? null, id, await readBody(), local);
       if (method === 'GET' && local && connect.view().devices.some((d) => d.id === id && d.here && d.inAccount && isComputerKind(d.kind))) {
         return { status: 200, body: (await local.desktopUpdate()) ?? await local.published() };
       }
     }
+    if (parts[2] === 'devices' && parts.length === 6 && parts[4] === 'worktrees' && parts[5] === 'remove' && method === 'POST') return await computerWorktreesRoute(connect, parts[3] as string, await readBody(), local);
     if (parts[2] === 'devices' && parts.length === 5 && parts[4] === 'restart' && method === 'POST') return await restartNodeRoute(connect, parts[3] as string);
     if (parts[2] === 'sign-in' && method === 'POST') {
       if (parts.length === 3) return { status: 200, body: await connect.signIn() };
@@ -270,7 +271,7 @@ export async function updateNodeRoute(connect: Pick<KestrelConnect, 'view' | 're
 }
 
 /** Where a node's answer to a change of its settings is held (account-offers.ts). */
-export type NodeAnswers = Pick<AccountOffers, 'takeNodeAnswer'>;
+export type NodeAnswers = Pick<AccountOffers, 'takeNodeAnswer' | 'takeComputerAnswer'>;
 
 /** A worker node of the account by id, or the refusal: never this computer, a phone, a desktop or a device not let in. */
 function nodeOf(connect: Pick<KestrelConnect, 'view'>, id: string, asApp: string): ConnectDevice | ActionAnswer {
@@ -281,32 +282,60 @@ function nodeOf(connect: Pick<KestrelConnect, 'view'>, id: string, asApp: string
 }
 
 /**
- * One setting of a worker node, from its page (worker-nodes.md section 10): `node.settings.set` with one key of the
- * closed list and one value, checked here first so a request the node would refuse is not sent. The node's answer is
- * what it publishes now, held at once in this computer's copy of its record so the page shows it; its refusal is said
- * in its own words, and a node that cannot be reached is named.
+ * One setting of a computer of the account, from Settings with it picked (worker-nodes.md 18.3): `computer.settings.set`
+ * with one key of the closed list and one value, checked here first so a request that computer would refuse for its
+ * shape or its kind is not sent. Its answer is what it publishes now, held at once in this computer's copy of its
+ * record so the page shows it; its refusal is said in its own words, and a computer that cannot be reached is named. A
+ * computer from before section 18 is asked `node.settings.set` for the keys it had.
  */
-export async function nodeSettingRoute(connect: Pick<KestrelConnect, 'view' | 'remote'>, offers: NodeAnswers | null, id: string, body: Record<string, unknown>, local?: Pick<NodeSettingsOps, 'set'>): Promise<ActionAnswer> {
-  const refusal = nodeSettingRefusal(body.key, body.value);
-  if (refusal || !isNodeSettingKey(body.key)) return { status: 400, body: { error: refusal ?? 'Unknown computer setting.' } };
+export async function computerSettingRoute(connect: Pick<KestrelConnect, 'view' | 'remote'>, offers: NodeAnswers | null, id: string, body: Record<string, unknown>, local?: Pick<NodeSettingsOps, 'setComputer'>): Promise<ActionAnswer> {
+  const refusal = computerSettingRefusal(body.key, body.value);
+  if (refusal || !isComputerSettingKey(body.key)) return { status: 400, body: { error: refusal ?? 'Unknown computer setting.' } };
   const device = connect.view().devices.find((d) => d.id === id);
   if (!device?.inAccount || !isComputerKind(device.kind)) return { status: 409, body: { error: 'That device is not a computer of your account.' } };
-  const unsupported = computerSettingRefusal(device.kind === 'node', device.name, body.key);
-  if (unsupported) return { status: 409, body: { error: unsupported } };
+  const kindRefusal = computerSettingRefusal(body.key, body.value, device.kind === 'node' ? 'node' : 'desktop');
+  if (kindRefusal) return { status: 409, body: { error: kindRefusal } };
   if (device.here) {
     if (!local) return { status: 409, body: { error: 'Computer settings are unavailable here.' } };
-    return { status: 200, body: await local.set(body.key, body.value) };
+    return { status: 200, body: await local.setComputer(body.key, body.value) };
   }
-  const answer = await connect.remote.ask(id, 'node.settings.set', { key: body.key, value: body.value });
+  const answer = await connect.remote.ask(id, 'computer.settings.set', { key: body.key, value: body.value });
   if (!answer.ok) {
-    if (answer.reached && unknownThere('node.settings.set', answer.reason)) {
-      return { status: 409, body: { error: `Update ${device.name} to change its settings from here.` } };
-    }
+    if (answer.reached && unknownThere('computer.settings.set', answer.reason)) return olderSetting(connect, offers, id, device, body.key, body.value);
     return failedRemoteAction(answer, device.name);
   }
+  const published = asComputerPublished(answer.result);
+  if (published) await offers?.takeComputerAnswer(id, published);
+  return { status: 200, body: published ?? answer.result };
+}
+
+/** A computer from before section 18: the keys it had, by the operation it knows. */
+async function olderSetting(connect: Pick<KestrelConnect, 'remote'>, offers: NodeAnswers | null, id: string, device: ConnectDevice, key: string, value: unknown): Promise<ActionAnswer> {
+  const update = `Update ${device.name} to change its settings from here.`;
+  if (!isNodeSettingKey(key) || (device.kind !== 'node' && key !== UPDATE_SETTING)) return { status: 409, body: { error: update } };
+  const answer = await connect.remote.ask(id, 'node.settings.set', { key, value });
+  if (!answer.ok) return answer.reached && unknownThere('node.settings.set', answer.reason) ? { status: 409, body: { error: update } } : failedRemoteAction(answer, device.name);
   const published = device.kind === 'node' ? asNodePublished(answer.result) : asDesktopUpdateSettings(answer.result);
   if (published) await offers?.takeNodeAnswer(id, published);
   return { status: 200, body: published ?? answer.result };
+}
+
+/**
+ * Settings → Storage's Remove with a computer picked (worker-nodes.md 18.3): `computer.worktrees.remove` there, which
+ * removes only what loses nothing and says why for the rest; this computer's own through `local`.
+ */
+export async function computerWorktreesRoute(connect: Pick<KestrelConnect, 'view' | 'remote'>, id: string, body: Record<string, unknown>, local?: Pick<NodeSettingsOps, 'removeWorktrees'>): Promise<ActionAnswer> {
+  const ids = body.sessionIds;
+  if (!Array.isArray(ids) || ids.length === 0 || !ids.every((x) => typeof x === 'string')) return { status: 400, body: { error: 'Choose the worktrees to remove.' } };
+  const device = connect.view().devices.find((d) => d.id === id);
+  if (!device?.inAccount || !isComputerKind(device.kind)) return { status: 409, body: { error: 'That device is not a computer of your account.' } };
+  if (device.here) {
+    if (!local) return { status: 409, body: { error: 'Worktrees cannot be removed here.' } };
+    return { status: 200, body: await local.removeWorktrees(ids as string[]) };
+  }
+  const answer = await connect.remote.ask(id, 'computer.worktrees.remove', { sessionIds: ids });
+  if (!answer.ok) return answer.reached && unknownThere('computer.worktrees.remove', answer.reason) ? { status: 409, body: { error: `Update ${device.name} to remove its worktrees from here.` } } : failedRemoteAction(answer, device.name);
+  return { status: 200, body: answer.result };
 }
 
 /** Restart a worker node (`node.restart`): refused there while a turn runs, naming the sessions. */

@@ -188,9 +188,11 @@ class MemoryDriver implements LocalDriver {
   }
   updateSession(id: string, patch: SessionPatch) {
     const { importContinuedAt, importFiledAt, importCompactionChecked, ...rest } = patch;
-    const defined = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
+    const defined = Object.fromEntries(Object.entries(rest).filter(([k, v]) => v !== undefined && !(k === 'worktreeRemoved' && v === null)));
     const found = this.getSession(id) !== null;
-    this.data.sessions = this.data.sessions.map((s) => (s.id === id ? { ...s, ...defined, ...importPatch(s, importContinuedAt, importFiledAt, importCompactionChecked) } : s));
+    // A removed worktree's path, cleared: as SQLite's NULL, the field is absent.
+    const unremoved = (s: Session): Session => (rest.worktreeRemoved === null ? (({ worktreeRemoved: _gone, ...kept }) => kept)(s) : s);
+    this.data.sessions = this.data.sessions.map((s) => (s.id === id ? { ...unremoved(s), ...defined, ...importPatch(s, importContinuedAt, importFiledAt, importCompactionChecked) } : s));
     return found;
   }
   importedSession(agent: Agent, sourceId: string) {

@@ -6,7 +6,7 @@ import type { Agent } from '@kestrel/server/model';
 import { ready, unavailable } from '@kestrel/server/sourced';
 import { useResource } from '../data/resources.ts';
 import { asNodePublished, type NodeFacts } from '@kestrel/server/node-facts';
-import { asDesktopUpdateSettings, computerSettingsPath, FOLLOW_LABEL, UPDATE_SETTING, MIRROR_MODE_LABEL, MIRROR_MODES, PUSH_LABEL, type MirrorMode, type NodeSettingKey, type NodeSettingsValues } from '@kestrel/server/node-settings';
+import { asDesktopUpdateSettings, computerSettingsPath, FOLLOW_LABEL, UPDATE_SETTING, MIRROR_MODE_LABEL, MIRROR_MODES, PUSH_LABEL, type MirrorMode, type NodeSettingKey, type NodeSettingsValues } from '@kestrel/server/computer-settings';
 import { canUpdateNow, nodeUpdateLine } from '@kestrel/server/node-update';
 import type { ComputerStatus } from '@kestrel/server/start-computer';
 import { agoText } from '@kestrel/server/when';
@@ -15,6 +15,7 @@ import { SettingRow } from '../components/SettingRow.tsx';
 import { connectActions, useConnect } from '../connectStore.ts';
 import { opener, openView } from '../route.ts';
 import { useComputerOffers } from '../startComputers.ts';
+import { pickSettingsComputer } from '../settingsComputer.ts';
 import { act, useApp } from '../store.ts';
 import { useDraft } from '../unsaved.ts';
 import { useMinuteNow } from '../useNow.ts';
@@ -49,7 +50,8 @@ export interface WorkerNodeSettingsProps {
   settings: WorkerNodeSettingsValues;
   models: readonly { id: string; label: string }[];
   sessions: readonly WorkerNodeSession[];
-  onBack: (newTab: boolean) => void;
+  /** Absent inside Settings with the node picked (worker-nodes.md 18.3): the switcher is the way back. */
+  onBack?: (newTab: boolean) => void;
   /** Reject with the reason for a refused change so the page can show it in the toast stack. */
   onChangeSetting: ChangeSetting;
   onUpdate: () => Promise<void>;
@@ -170,7 +172,7 @@ function Status({ status }: { status: WorkerNodeStatus }) {
         {rows.map(([label, value]) => (
           <div key={label}>
             <dt>{label}</dt>
-            <dd className="settings-help">{value}</dd>
+            <dd className={label === 'Free disk' && status.diskLevel === 'urgent' ? 'settings-help node-disk-urgent' : 'settings-help'}>{value}</dd>
           </div>
         ))}
       </dl>
@@ -205,13 +207,13 @@ export function WorkerNodeSettings({ connection, lastHeard, version, updateLine,
   const reachability = connection.reachable ? 'Connected now' : `Cannot be reached${connection.reason ? ` (${connection.reason})` : ''}`;
   return (
     <>
-      <div>
+      {onBack && <div>
         <button type="button" className="secondary-button small" {...opener(onBack)}>
           <ArrowLeft aria-hidden /> Back to Connections
         </button>
-      </div>
+      </div>}
       <header className="settings-section">
-        <h1>{settings.name}</h1>
+        {onBack ? <h1>{settings.name}</h1> : <h2>{settings.name}</h2>}
         <p className="settings-help">Worker node{version && ` · Version ${version}`}</p>
         <p className="settings-help">{reachability}{lastHeard ? ` · Last heard from ${lastHeard}` : !connection.reachable && ' · Last contact unknown'}</p>
         {updateLine && <p className="settings-help">{updateLine}</p>}
@@ -220,6 +222,7 @@ export function WorkerNodeSettings({ connection, lastHeard, version, updateLine,
           <button type="button" className="secondary-button small" disabled={disabled || !canUpdate} onClick={() => void act(onUpdate)}>Update now</button>
           <button type="button" className="secondary-button small" disabled={disabled} onClick={() => void act(onRestart)}>Restart</button>
         </div>}
+        {!here && <p className="settings-help">Its terminal stays on {settings.name}: Kestrel never carries a terminal between computers. Use <code>kestrel node</code> there.</p>}
       </header>
       <Status status={status} />
       <NodeSettings settings={settings} models={models} disabled={disabled} onChangeSetting={onChangeSetting} />
@@ -262,7 +265,7 @@ function parseLocalSettings(raw: unknown) {
   return settings ? ready(settings) : unavailable('Update Kestrel to change this computer’s settings.');
 }
 
-export function WorkerNodeSettingsContainer({ nodeId }: { nodeId: string }) {
+export function WorkerNodeSettingsContainer({ nodeId, embedded = false }: { nodeId: string; embedded?: boolean }) {
   const view = useConnect();
   const device = view?.devices.find((d) => d.id === nodeId && d.kind !== 'phone' && d.inAccount) ?? null;
   const status = useComputerOffers(device && !device.here ? [nodeId] : [])(nodeId);
@@ -336,12 +339,14 @@ export function WorkerNodeSettingsContainer({ nodeId }: { nodeId: string }) {
       settings={settings}
       models={models}
       sessions={sessions}
-      onBack={backToConnections}
+      onBack={embedded ? undefined : backToConnections}
       onChangeSetting={save}
       onUpdate={() => connectActions.updateNode(nodeId)}
       onRestart={() => connectActions.restartNode(nodeId)}
       onRemove={async () => {
-        if (await connectActions.removeDevice(nodeId, device.name)) backToConnections(false);
+        if (!(await connectActions.removeDevice(nodeId, device.name))) return;
+        if (embedded) pickSettingsComputer('');
+        else backToConnections(false);
       }}
     />
   );

@@ -9,9 +9,9 @@
 // as one setting of their own through the Persistence facade (project-clone/prefs.ts), so a value stored before the
 // list existed is still the value read.
 import type { KestrelKind } from './host-kind.ts';
-import { MIRROR_MODES, type MirrorMode } from './node-settings.ts';
+import { MIRROR_MODES, type MirrorMode } from './computer-settings.ts';
 
-export { MIRROR_MODE_LABEL, MIRROR_MODES, PUSH_LABEL, type MirrorMode } from './node-settings.ts';
+export { MIRROR_MODE_LABEL, MIRROR_MODES, PUSH_LABEL, type MirrorMode } from './computer-settings.ts';
 
 export interface NodeProjectPrefs {
   projects: MirrorMode;

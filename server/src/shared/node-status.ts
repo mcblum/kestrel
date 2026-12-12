@@ -10,7 +10,7 @@ import { gitStatusLines, type NodeGitStatus } from './node-git-status.ts';
 import { hostLines, type HostFacts } from './node-host.ts';
 import { PLATFORM_NAME, type Platform } from './platform.ts';
 import { NO_KEYSTORE_NOTE } from './protected-files.ts';
-import type { MirrorMode } from './node-settings.ts';
+import type { MirrorMode } from './computer-settings.ts';
 import type { NodeUpdateNote } from './node-update.ts';
 
 /** What the server knows, handed over as plain values. */

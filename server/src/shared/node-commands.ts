@@ -36,6 +36,8 @@ export const NODE_COMMANDS = {
   // The node's part of `kestrel node uninstall`: refuse while a session has work that is not pushed, then leave the
   // account. Deleting the service and the folder is the terminal's part, once the node has stopped.
   jobs: { built: true, about: 'List scheduled jobs, pause or resume one, or run this node’s pre-flight.' },
+  // Worktrees whose work is safe elsewhere (worker-nodes.md 17.5): a dry run unless --yes, whatever the switch says.
+  cleanup: { built: true, about: 'List each worktree and whether Kestrel would remove it ([--yes] [--all-safe]). Never removes work that lives nowhere else.' },
   uninstall: { built: true, about: 'Remove this node from the account and delete it from this computer.' },
 } as const satisfies Record<string, NodeCommandInfo>;
 
@@ -73,7 +75,7 @@ export const NODE_GROUP = 'node';
 export const nodeCommandLine = (command: string): string => `${NODE_CLI} ${NODE_GROUP} ${command}`;
 
 /** Every command of the `node` group, in the order its list shows them: setting up first, then running, then the rest. */
-export const NODE_GROUP_COMMAND_NAMES: readonly (NodeCommand | TerminalCommand)[] = ['configure', 'status', 'join', 'agents', 'git', 'jobs', 'start', 'stop', 'logs', 'uninstall'];
+export const NODE_GROUP_COMMAND_NAMES: readonly (NodeCommand | TerminalCommand)[] = ['configure', 'status', 'join', 'agents', 'git', 'jobs', 'cleanup', 'start', 'stop', 'logs', 'uninstall'];
 
 /** `kestrel`'s own commands, beside the `node` group, each with its line. */
 export const TOP_COMMANDS = {
@@ -118,11 +120,31 @@ export function parseNodeJobs(value: unknown): NodeJobsArgs | null {
 
 export const NODE_JOBS_USAGE = 'kestrel node jobs [pause|resume|preflight <name>]';
 
+/** `kestrel node cleanup`: `yes` removes (else a dry run), `allSafe` ignores how long a worktree has been idle. */
+export interface NodeCleanupArgs {
+  yes: boolean;
+  allSafe: boolean;
+}
+
+export const NODE_CLEANUP_USAGE = 'kestrel node cleanup [--yes] [--all-safe]';
+
+/** The words after `cleanup` on the terminal, or what came on the socket; null when they are not its flags. */
+export function parseNodeCleanup(value: unknown): NodeCleanupArgs | null {
+  if (value === undefined) return { yes: false, allSafe: false };
+  if (Array.isArray(value)) {
+    if (!value.every((w) => w === '--yes' || w === '-y' || w === '--all-safe')) return null;
+    return { yes: value.includes('--yes') || value.includes('-y'), allSafe: value.includes('--all-safe') };
+  }
+  if (!value || typeof value !== 'object') return null;
+  const { yes, allSafe } = value as { yes?: unknown; allSafe?: unknown };
+  return typeof yes === 'boolean' && typeof allSafe === 'boolean' ? { yes, allSafe } : null;
+}
+
 /**
  * One request on the socket: a line of JSON, `{"command":"status"}`. `agents` alone may name the agents the terminal
  * just installed, signed in or checked: `{"command":"agents","recheck":["codex"]}`.
  */
-export type NodeRequest = { command: string; recheck?: Agent[]; jobs?: NodeJobsArgs };
+export type NodeRequest = { command: string; recheck?: Agent[]; jobs?: NodeJobsArgs; cleanup?: NodeCleanupArgs };
 
 /** What the node says about one agent: whether it can run, why not as it tells other devices, and why not as a value. */
 export interface NodeAgentState {

@@ -24,9 +24,15 @@ export async function worktreesRoute(parts: readonly string[], method: string, r
   if (method === 'GET' && parts.length === 2) return { status: 200, body: runtime ? await runtime.worktrees(refresh) : { rows: [], summary: { stale: { count: 0, bytes: 0 }, safe: { count: 0, bytes: 0 } } } };
   if (method === 'POST' && parts.length === 3 && parts[2] === 'remove') {
     if (!runtime) return { status: 400, body: { error: 'Worktrees cannot be removed without the session runtime.' } };
-    const which = (await read()).which;
-    if (!isBulkRemoval(which)) return { status: 400, body: { error: 'which must be "safe" or "stale"' } };
-    return { status: 200, body: await runtime.removeWorktrees(which) };
+    const body = await read();
+    // The worktrees chosen on Settings → Storage (worker-nodes.md 18.3): only those of them that lose nothing go.
+    if (Array.isArray(body.sessionIds)) {
+      const ids = body.sessionIds.filter((x): x is string => typeof x === 'string' && x.length > 0);
+      if (ids.length === 0 || ids.length !== body.sessionIds.length) return { status: 400, body: { error: 'Choose the worktrees to remove.' } };
+      return { status: 200, body: await runtime.removeWorktrees(ids) };
+    }
+    if (!isBulkRemoval(body.which)) return { status: 400, body: { error: 'which must be "safe" or "stale", or sessionIds the worktrees chosen' } };
+    return { status: 200, body: await runtime.removeWorktrees(body.which) };
   }
   return null;
 }

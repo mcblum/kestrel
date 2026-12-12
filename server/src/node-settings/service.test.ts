@@ -9,7 +9,11 @@ import { NodeUpdateStore } from '../node-update/store.ts';
 import { memorySettings } from '../suggestions/prefs.ts';
 import { deskStart } from '../remote-starts/session-start.ts';
 import type { NodeFacts } from '../shared/node-facts.ts';
-import { NodeSettings, RESTART_AFTER_MS, type NodeSettingsDeps } from './service.ts';
+import type { WorktreeRow } from '../shared/stale-worktrees.ts';
+import { NodeSettings, RESTART_AFTER_MS, type ComputerExtras, type NodeSettingsDeps } from './service.ts';
+
+/** Built at run time so the public-tree check does not see a key in the source. */
+const FAKE_KEY = 'sk-' + 'ant-api03-' + 'abcdefghijklmnopqrstuvwxyz0123456789';
 
 const FACTS: NodeFacts = { agents: { claude: 'Can run', codex: 'Can run', opencode: 'Not available.' }, git: 'key made', sandbox: 'Available', lingering: 'On', freeDisk: '9 GB free.', projects: '2 of 2 cloned.' };
 
@@ -133,5 +137,80 @@ describe('Restart', () => {
     const { s, restarts } = node({ service: async () => false });
     await expect(s.restart()).rejects.toThrow('does not run under its systemd service');
     expect(restarts).toEqual([]);
+  });
+});
+
+/** Stand-ins for section 18's stores, each holding what was set. */
+function extras(rows: WorktreeRow[] = []) {
+  let awake = false;
+  let crash = true;
+  let env = `EDITOR=vim\nAPI_TOKEN=${FAKE_KEY}`;
+  const mcp = new Map([['linear', false], ['github', true]]);
+  const removed: string[][] = [];
+  const x: ComputerExtras = {
+    keepAwake: { prefs: async () => ({ enabled: awake }), set: async (on) => (awake = on) },
+    crashReports: { prefs: async () => ({ enabled: crash }), setEnabled: async (on) => (crash = on) },
+    env: { text: async () => env, setText: async (t) => (env = t) },
+    mcp: { switches: async () => [...mcp].map(([name, on]) => ({ name, on })), set: async (name, on) => mcp.set(name, on) },
+    fixed: async () => ({ sandboxAllowed: 3, sandboxInherit: false, commitSigning: true }),
+    worktrees: async () => rows,
+    removeWorktrees: async (ids) => (removed.push([...ids]), { removed: ids.length, failed: [] }),
+    disk: () => ({ level: 'warn', free: 10 * 1024 ** 3, total: 500 * 1024 ** 3 }),
+  };
+  return { x, env: () => env, removed };
+}
+
+describe("a computer's settings (worker-nodes.md section 18)", () => {
+  const row = (over: Partial<WorktreeRow>): WorktreeRow => ({ sessionId: 's1', title: 'Fix login', project: 'Kestrel', path: '/home/someone/.kestrel/worktrees/a', branch: 'fix-login', bytes: 1024, reason: 'merged', uncommitted: 0, unmerged: 0, unpushed: 0, safe: true, lastActivityAt: 1, ...over });
+
+  test('publishes the keys its kind has, a secret as not shown, the fixed rows, worktrees without paths, and the disk', async () => {
+    const e = extras([row({})]);
+    const { s } = node({ kind: 'app', extras: e.x });
+    const published = await s.computer();
+    expect(published.kind).toBe('desktop');
+    expect(published.settings).toMatchObject({ keepAwake: false, crashReports: true, startFrom: expect.any(String), env: [{ name: 'EDITOR', value: 'vim' }, { name: 'API_TOKEN', value: null }], mcp: [{ name: 'linear', on: false }, { name: 'github', on: true }] });
+    expect(published.settings).not.toHaveProperty('push');
+    expect(published.fixed).toEqual({ sandboxAllowed: 3, sandboxInherit: false, commitSigning: true });
+    expect(published.worktrees).toEqual([expect.objectContaining({ sessionId: 's1', title: 'Fix login', safe: true })]);
+    expect(JSON.stringify(published)).not.toContain('/home/someone');
+    expect(JSON.stringify(published)).not.toContain('sk-ant');
+    expect(published.disk).toEqual({ level: 'warn', free: 10 * 1024 ** 3, total: 500 * 1024 ** 3 });
+  });
+
+  test("a node has no Keep awake, and a desktop no node keys", async () => {
+    const node1 = node({ extras: extras().x }).s;
+    expect((await node1.computer()).settings).not.toHaveProperty('keepAwake');
+    await expect(node1.setComputer('keepAwake', true)).rejects.toThrow(Refused);
+    await expect(node({ kind: 'app', extras: extras().x }).s.setComputer('push', true)).rejects.toThrow(Refused);
+  });
+
+  test("each new key is carried out by its own store, an environment secret is never set from elsewhere, and the rest of the text is kept", async () => {
+    const e = extras();
+    const { s } = node({ kind: 'app', extras: e.x });
+    expect((await s.setComputer('keepAwake', true)).settings.keepAwake).toBe(true);
+    expect((await s.setComputer('crashReports', false)).settings.crashReports).toBe(false);
+    expect((await s.setComputer('mcp', { name: 'linear', on: true })).settings.mcp).toContainEqual({ name: 'linear', on: true });
+    await expect(s.setComputer('mcp', { name: 'nope', on: true })).rejects.toThrow('There is no MCP server called “nope”');
+    await s.setComputer('env', { name: 'EDITOR', value: 'nano' });
+    expect(e.env()).toBe(`EDITOR=nano\nAPI_TOKEN=${FAKE_KEY}`);
+    await expect(s.setComputer('env', { name: 'OTHER', value: FAKE_KEY })).rejects.toThrow('looks like a secret');
+    await s.setComputer('env', { name: 'EDITOR', value: null });
+    expect(e.env()).toBe(`API_TOKEN=${FAKE_KEY}`);
+  });
+
+  test('without the stores, the new keys and Remove are refused with the reason', async () => {
+    const { s } = node({ kind: 'app' });
+    await expect(s.setComputer('keepAwake', true)).rejects.toThrow('cannot change that from another computer yet');
+    await expect(s.removeWorktrees(['s1'])).rejects.toThrow('cannot remove worktrees');
+  });
+
+  test('Remove hands the chosen sessions to the removal and tells the offers record', async () => {
+    const e = extras();
+    const { s } = node({ extras: e.x });
+    let told = 0;
+    s.onChange(() => told++);
+    expect(await s.removeWorktrees(['s1', 's2'])).toEqual({ removed: 2, failed: [] });
+    expect(e.removed).toEqual([['s1', 's2']]);
+    expect(told).toBeGreaterThan(0);
   });
 });

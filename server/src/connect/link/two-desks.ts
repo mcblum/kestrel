@@ -25,6 +25,8 @@ import { heldSource } from './held.ts';
 import { seenSource } from './seen-sync.ts';
 import { arrangementSource } from './arrangement-sync.ts';
 import { followupsSource } from './followups-sync.ts';
+import { cleanupSource } from './cleanup-sync.ts';
+import { settingsSource } from './settings-sync.ts';
 import { bearingsAcrossSource } from './bearings-sync.ts';
 import { memoryQueueStore } from './held-queue.ts';
 import { pushSource } from './push.ts';
@@ -45,6 +47,10 @@ export interface DeskOptions {
   /** Writes and reads the account's projects (project-sync.ts), so another computer's clone of a repository is this one's project too. */
   projects?: boolean;
   jobs?: boolean;
+  /** Carries the clean-up book (cleanup-sync.ts). */
+  cleanup?: boolean;
+  /** Carries the settings book (settings-sync.ts). */
+  accountSettings?: boolean;
 }
 
 /** A desk of the account: the real Connect module with a dispatcher over a real runtime, every agent a fake. */
@@ -78,6 +84,8 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
     arrangement: arrangementSource(workspace),
     followups: followupsSource(workspace),
     ...(opts.jobs ? { jobs: workspace } : {}),
+    ...(opts.cleanup ? { cleanup: cleanupSource(workspace, runtime.cleanupPrefs) } : {}),
+    ...(opts.accountSettings ? { accountSettings: settingsSource(workspace) } : {}),
     bearings: bearingsAcrossSource(workspace),
     // Each computer's projects, written and read as the app does: only for the tests that need them (delegate-elsewhere/).
     ...(opts.projects ? { projects: workspace.accountProjects } : {}),

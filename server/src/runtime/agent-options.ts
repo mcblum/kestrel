@@ -1,6 +1,7 @@
 // The options a session's agent runs with (runtime/start-options.ts builds the common part): where
 // it works, its Kestrel tools, its sandbox and signing access, and the check every file edit passes
 // first (`editVerdict`). Moved out of runtime.ts as it was (0.0.18).
+import { noWorktreeTail } from '../shared/working-tree.ts';
 import { guestEditRefusal, hostEditRefusal } from '../shared/worktree-guests.ts';
 import { hostSandboxSupport } from '../agents/claude/sandbox-support.ts';
 import { resolveEnv } from '../project-env/resolve.ts';
@@ -32,6 +33,7 @@ export type OptionsHost = Pick<RuntimeHost, 'workspace' | 'dataDir' | 'sessionGi
 /** Why a session whose worktree cannot be opened cannot go on. */
 function cannotContinue(session: Session, guest: boolean): string {
   if (guest) return `"${session.title}" worked in another session's worktree, which is gone, so it cannot continue.`;
+  if (session.worktreeRemoved) return `The worktree of "${session.title}" was removed, so it cannot continue yet.${noWorktreeTail(session)}`;
   if (session.worktreeDiscarded) return `The worktree of "${session.title}" was discarded, so it cannot continue. Start a new session for more work.`;
   return `The worktree ${session.worktreePath} is gone, so this session cannot resume.`;
 }

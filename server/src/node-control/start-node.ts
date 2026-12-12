@@ -1,4 +1,6 @@
 import { nodeJobs } from '../jobs/node-command.ts';
+import { nodeCleanup } from '../cleanup/node-command.ts';
+import { sizeText } from '../shared/node-host.ts';
 // A worker node: Kestrel's server with no window, started through the same function as the app's (start-server.ts),
 // and the control socket the terminal talks to. Nothing here ends the process: `run.ts` does, so tests start and
 // stop a node in process.
@@ -7,6 +9,7 @@ import { computerName } from '../connect/link/start.ts';
 import { hostPlatform } from '../host.ts';
 import { startKestrel, type KestrelHandle, type StartOptions } from '../start-server.ts';
 import type { Agent } from '../model.ts';
+import type { NodeCleanupArgs } from '../shared/node-commands.ts';
 import { agentStatesOf, nodeStatusOf, type NodeStatus } from '../shared/node-status.ts';
 import { nodeStatusInputs } from './status-inputs.ts';
 import { listenControl, type ControlSocket } from './control-socket.ts';
@@ -65,7 +68,14 @@ export async function startNode(options: NodeOptions): Promise<NodeHandle> {
     void server.runtime.nodeProjects?.reconcile();
     return nodeGitFacts(server, server.connect.view().computerName || computerName());
   };
-  const control = await listenControl(nodeSocketPath(options.dataDir), { status, join, uninstall, agents, git, jobs: (args) => nodeJobs(server?.runtime.jobActions, args), stop: () => (options.onStop ?? (() => void close()))() });
+  const cleanup = async (args: NodeCleanupArgs): Promise<string> => {
+    if (!server) throw new Error('The node is still starting. Try again in a moment.');
+    const state = await server.workspace.state();
+    const titles = new Map([...state.sessions, ...state.archived.sessions].map((s) => [s.id, s.title]));
+    const runtime = server.runtime;
+    return nodeCleanup({ cleanup: runtime.autoCleanup, rows: async () => (await runtime.worktrees(true)).rows, titleOf: (id) => titles.get(id) ?? id, sizeOf: sizeText, now: () => Date.now() }, args);
+  };
+  const control = await listenControl(nodeSocketPath(options.dataDir), { status, join, uninstall, agents, git, jobs: (args) => nodeJobs(server?.runtime.jobActions, args), cleanup, stop: () => (options.onStop ?? (() => void close()))() });
   try {
     // No UI origins, no launch file: nothing is a window. The protected store is the file only the user can read.
     server = await startKestrel({ kind: 'node', dataDir: options.dataDir, port: options.port, uiOrigins: [], vaultKey: null, ...(options.env ? { env: options.env } : {}), ...(options.persistence ? { persistence: options.persistence } : {}), ...(options.adapters ? { adapters: options.adapters } : {}) });

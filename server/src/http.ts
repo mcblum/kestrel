@@ -59,7 +59,7 @@ import { delegationLimitsRoute } from './limits-api.ts';
 import { validTimeoutMinutes, TIMEOUT_PROBLEM } from './shared/session-timeout.ts';
 import { reviewRoundsRoute } from './review-rounds.ts';
 import { ADMITTED_WAIT_MS, restartWhenIdle } from './shared/quit-check.ts';
-import { nodeSettingRefusal, UPDATE_SETTING } from './shared/node-settings.ts';
+import { nodeSettingRefusal, UPDATE_SETTING } from './shared/computer-settings.ts';
 import { quitCheckNow } from './quit-check-now.ts';
 import { commitSigningRoute } from './commit-signing/api.ts';
 import { crashReportsRoute } from './crash-reports/api.ts';
@@ -517,6 +517,8 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       if (!restart) release();
       return send(req, res, 200, { restart });
     }
+    // What this computer publishes for Settings elsewhere (worker-nodes.md 18.3): Storage's disk here reads it, account or not.
+    if (method === 'GET' && parts[1] === 'computer' && parts.length === 2 && runtime?.nodeSettings) return send(req, res, 200, await runtime.nodeSettings.computer());
     // This computer's update switch (Settings → General), account or not; the same function as from another computer.
     if (parts[1] === 'computer' && parts[2] === 'settings' && parts.length === 3 && runtime?.nodeSettings) {
       if (method === 'GET') return send(req, res, 200, (await runtime.nodeSettings.desktopUpdate()) ?? { error: 'This computer has no update switch here.' });
@@ -1271,6 +1273,14 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
     for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(json);
   });
 
+  // How Kestrel behaves is the account's (settings/book.ts): a change here or from another computer has every window
+  // ask again for the settings it shows.
+  const unsubscribeAccountSettings = workspace.settingsBook.onChange(() => {
+    if (sockets.clients.size === 0) return;
+    const json = JSON.stringify({ type: 'account-settings-changed' });
+    for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(json);
+  });
+
   const unsubscribeComputerSettings = runtime?.nodeSettings?.onChange(() => {
     if (sockets.clients.size === 0) return;
     const json = JSON.stringify({ type: 'computer-settings-changed' });
@@ -1411,6 +1421,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
         unsubscribeColours?.();
         unsubscribeOffers();
         unsubscribeComputerSettings?.();
+        unsubscribeAccountSettings();
         unsubscribeMaterial();
         unsubscribeHeldMaterial();
         unsubscribeWhatsNew?.();

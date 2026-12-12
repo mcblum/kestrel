@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { bundleLine, diskLine, hostLines, lingeringLine, LOW_DISK_BYTES, offlineStatusLines, serviceLine, sizeText, type HostFacts } from './node-host.ts';
+import { bundleLine, diskLine, hostLines, lingeringLine, offlineStatusLines, serviceLine, sizeText, type HostFacts } from './node-host.ts';
 
 const facts = (change: Partial<HostFacts> = {}): HostFacts => ({
   user: 'kestrel',
@@ -52,7 +52,8 @@ describe('disk and bundle', () => {
 
   test('free disk in Kestrel’s folder, and low when it is', () => {
     expect(diskLine(facts().disk)).toBe('Free disk in /home/user/.kestrel: 50.0 GB.');
-    expect(diskLine({ path: '/x', freeBytes: LOW_DISK_BYTES - 1 })).toContain('Low:');
+    expect(diskLine({ path: '/x', freeBytes: 14 * 1024 ** 3 })).toBe('Free disk in /x: 14.0 GB. Disk low: 14.0 GB free.');
+    expect(diskLine({ path: '/x', freeBytes: 4.2 * 1024 ** 3 })).toBe('Free disk in /x: 4.2 GB. Disk low: 4.2 GB free. Kestrel removes the worktrees whose work is safe elsewhere to make room.');
     expect(diskLine(null)).toBe('Free disk: could not be measured.');
   });
 

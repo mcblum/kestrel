@@ -2,6 +2,7 @@
 // lingering, the service, free disk in Kestrel's folder, and the installed bundle's version. The facts are gathered
 // by node-control/host-facts.ts; this words them, purely, for `status` when the node answers and for the shorter
 // status the terminal gives when it does not.
+import { diskLevelOf, diskLowText } from './disk-space.ts';
 import { enableLingerCommand, NODE_UNIT_NAME, WITHOUT_LINGERING, type Lingering, type ServiceState } from './node-service.ts';
 
 export interface HostFacts {
@@ -15,8 +16,6 @@ export interface HostFacts {
   bundle: { version: string; path: string } | null;
 }
 
-/** Below this, `status` says the disk is low: worktrees and agents' caches need room. */
-export const LOW_DISK_BYTES = 2 * 1024 ** 3;
 
 const UNITS = ['bytes', 'KB', 'MB', 'GB', 'TB'] as const;
 
@@ -49,10 +48,16 @@ export function serviceLine(service: ServiceState, nodePid: number | null): stri
   return service.mainPid === nodePid ? `Service: running under systemd (${NODE_UNIT_NAME})` : `Service: ${NODE_UNIT_NAME} is running too; this node was started by hand.`;
 }
 
+/** What is added after the free disk when it is low (shared/disk-space.ts), with what Kestrel does about it. */
+export function lowDiskNote(freeBytes: number): string {
+  const level = diskLevelOf(freeBytes);
+  if (level === 'ok') return '';
+  return level === 'urgent' ? ` ${diskLowText(freeBytes)} Kestrel removes the worktrees whose work is safe elsewhere to make room.` : ` ${diskLowText(freeBytes)}`;
+}
+
 export function diskLine(disk: HostFacts['disk']): string {
   if (!disk) return 'Free disk: could not be measured.';
-  const low = disk.freeBytes < LOW_DISK_BYTES ? ' Low: sessions’ worktrees and the agents need room.' : '';
-  return `Free disk in ${disk.path}: ${sizeText(disk.freeBytes)}.${low}`;
+  return `Free disk in ${disk.path}: ${sizeText(disk.freeBytes)}.${lowDiskNote(disk.freeBytes)}`;
 }
 
 /** The installed bundle, and a restart to take it when the running node is older. `running` is the running node's version, or null when none answers. */

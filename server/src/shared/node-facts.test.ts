@@ -10,7 +10,9 @@ describe('nodeFactsOf', () => {
     expect(facts.agents.codex).toBe('Not available.');
     expect(facts.sandbox).toBe('Available');
     expect(facts.lingering).toContain('On:');
-    expect(facts.freeDisk).toBe('9.3 GB free.');
+    // 9.3 GB is under the warn line (shared/disk-space.ts): said once, with the level for the page's colour.
+    expect(facts.freeDisk).toBe('Disk low: 9.3 GB free.');
+    expect(facts.diskLevel).toBe('warn');
     expect(facts.git.startsWith('Git:')).toBe(false);
     expect(facts.projects).toBe('Not read yet.');
   });

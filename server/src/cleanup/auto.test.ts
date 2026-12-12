@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_AUTO_REMOVAL, type AutoRemoval } from '../shared/account-cleanup.ts';
+import { DISK_URGENT_BYTES, DISK_WARN_BYTES, type DiskNotice } from '../shared/disk-space.ts';
+import { sizeText } from '../shared/node-host.ts';
+import type { AutoFacts } from '../shared/stale-worktrees.ts';
+import { AutoCleanup, type CleanupOutcome } from './auto.ts';
+import { cleanupWords, DiskWatch } from './disk-watch.ts';
+
+const DAY = 24 * 60 * 60 * 1000;
+const NOW = 100 * DAY;
+const GB = 1024 ** 3;
+const fact = (sessionId: string, over: Partial<AutoFacts> = {}): AutoFacts => ({ sessionId, state: 'done', merged: false, archived: true, lastActivityAt: NOW - 2 * DAY, uncommitted: 0, unpushed: 0, guestWriting: false, reviewOpen: false, ...over });
+
+function world(opts: { auto?: Partial<AutoRemoval>; kind?: 'app' | 'node'; facts?: AutoFacts[]; free?: number[] } = {}) {
+  const removed: string[] = [];
+  let free = opts.free ?? [];
+  const cleanup = new AutoCleanup({
+    kind: opts.kind ?? 'node',
+    auto: async () => ({ ...DEFAULT_AUTO_REMOVAL, ...opts.auto }),
+    facts: async () => opts.facts ?? [],
+    remove: async (id) => {
+      if (id === 'fails') throw new Error('It is still working.');
+      removed.push(id);
+      free = free.slice(1);
+    },
+    freeBytes: () => free[0] ?? null,
+    now: () => NOW,
+    log: () => undefined,
+    registry: null,
+  });
+  return { cleanup, removed };
+}
+
+describe('the automatic removal', () => {
+  it('on a node by default, removes what is safe and keeps what is not, saying why', async () => {
+    const { cleanup, removed } = world({ facts: [fact('a'), fact('b', { unpushed: 2 }), fact('fails')] });
+    const outcome = await cleanup.now({ ignoreIdle: false, force: false, untilFree: false });
+    expect(removed).toEqual(['a']);
+    expect(outcome.kept).toEqual([{ sessionId: 'b', reason: 'archived', why: 'Kept: 2 commits on its branch were never pushed.' }]);
+    expect(outcome.failed).toEqual([{ sessionId: 'fails', reason: 'It is still working.' }]);
+    await cleanup.close();
+  });
+
+  it('does nothing on a desktop until its switch is on, unless forced', async () => {
+    const off = world({ kind: 'app', facts: [fact('a')] });
+    expect((await off.cleanup.now({ ignoreIdle: false, force: false, untilFree: false })).off).toBe(true);
+    expect(off.removed).toEqual([]);
+    expect((await off.cleanup.now({ ignoreIdle: false, force: true, untilFree: false })).removed).toEqual(['a']);
+    await off.cleanup.close();
+    const on = world({ kind: 'app', auto: { desktop: true }, facts: [fact('a')] });
+    expect((await on.cleanup.now({ ignoreIdle: false, force: false, untilFree: false })).removed).toEqual(['a']);
+    await on.cleanup.close();
+  });
+
+  it('a dry run removes nothing', async () => {
+    const { cleanup, removed } = world({ facts: [fact('a')] });
+    expect((await cleanup.now({ ignoreIdle: false, force: true, untilFree: false, dryRun: true })).removed).toEqual(['a']);
+    expect(removed).toEqual([]);
+    await cleanup.close();
+  });
+
+  it('on low disk stops once the disk is above the warn line, oldest first', async () => {
+    const { cleanup, removed } = world({ facts: [fact('new', { lastActivityAt: NOW - DAY }), fact('old', { lastActivityAt: NOW - 9 * DAY }), fact('mid', { lastActivityAt: NOW - 5 * DAY })], free: [GB, 2 * GB, DISK_WARN_BYTES, DISK_WARN_BYTES] });
+    const outcome = await cleanup.now({ ignoreIdle: true, force: false, untilFree: true });
+    expect(removed).toEqual(['old', 'mid']);
+    expect(outcome.freedBytes).toBe(DISK_WARN_BYTES - GB);
+    await cleanup.close();
+  });
+});
+
+describe('the disk watch', () => {
+  const outcome = (over: Partial<CleanupOutcome> = {}): CleanupOutcome => ({ off: false, removed: [], kept: [], failed: [], freedBytes: null, ...over });
+
+  it('publishes a notice once per rise, runs the clean-up at urgent, and clears it when the disk is fine', async () => {
+    let free = 50 * GB;
+    const published: (DiskNotice | null)[] = [];
+    let urgent = 0;
+    let changes = 0;
+    const watch = new DiskWatch({ freeBytes: () => free, machine: () => 'Worker node 1', running: () => false, urgent: async () => (urgent++, outcome({ removed: ['a'], freedBytes: 3 * GB })), publish: (n) => published.push(n) }, sizeText);
+    watch.onLevelChange(() => changes++);
+    await watch.check();
+    expect(published).toEqual([]);
+    free = 10 * GB;
+    await watch.check();
+    await watch.check();
+    expect(published).toEqual([{ key: '1', machine: 'Worker node 1', level: 'warn', freeBytes: 10 * GB, cleanup: '' }]);
+    free = DISK_URGENT_BYTES - 1;
+    await watch.check();
+    expect(urgent).toBe(1);
+    expect(published.at(-1)).toMatchObject({ key: '2', level: 'urgent', cleanup: 'Kestrel removed 1 worktree whose work is safe elsewhere and freed 3.0 GB.' });
+    free = 50 * GB;
+    await watch.check();
+    expect(published.at(-1)).toBeNull();
+    expect(changes).toBe(3);
+    watch.close();
+  });
+
+  it('says why the clean-up could not help', () => {
+    expect(cleanupWords(outcome({ off: true }), sizeText)).toMatch(/does not remove worktrees by itself/);
+    expect(cleanupWords(outcome({ kept: [{ sessionId: 'a', reason: 'idle', why: '' }] }), sizeText)).toBe('No worktree could be removed: 1 holds work that lives nowhere else.');
+    expect(cleanupWords(outcome(), sizeText)).toBe('No worktree could be removed: none is safe to remove.');
+  });
+});

@@ -17,7 +17,7 @@ import type { PermissionLevel } from './permissions.ts';
 import type { ModelPreset } from './who-does-what.ts';
 import { keyShapeIn } from './setup-record.ts';
 import { asNodeUpdateNote, isVersion, type NodeUpdateNote } from './node-update.ts';
-import { asDesktopUpdateSettings, type DesktopUpdateSettings } from './node-settings.ts';
+import { asComputerPublished, asDesktopUpdateSettings, type ComputerPublished, type DesktopUpdateSettings } from './computer-settings.ts';
 import { asNodePublished, type NodePublished } from './node-facts.ts';
 
 /** The list every computer's record is in, before tagging. */
@@ -72,6 +72,12 @@ export interface RemoteStartChoices {
    */
   node?: NodePublished;
   desktopUpdate?: DesktopUpdateSettings;
+  /**
+   * The settings another computer of the account may see and change here, the rows it may only read, this computer's
+   * worktrees (no paths, at most PUBLISHED_WORKTREES_MAX) and its disk (worker-nodes.md section 18). Absent from a
+   * computer before them: Settings with it picked then says it needs updating.
+   */
+  computer?: ComputerPublished;
 }
 
 /** A project of this computer as a device picks it: send back `id`, and a folder's `id` as `folderId`. */
@@ -239,6 +245,7 @@ function asOffers(raw: unknown): RemoteStartChoices | null {
     ...((update) => (update ? { update } : {}))(asNodeUpdateNote(o.update)),
     ...((desktopUpdate) => (desktopUpdate ? { desktopUpdate } : {}))(asDesktopUpdateSettings(o.desktopUpdate)),
     ...((node) => (node ? { node } : {}))(asNodePublished(o.node)),
+    ...((computer) => (computer ? { computer } : {}))(asComputerPublished(o.computer)),
   };
 }
 

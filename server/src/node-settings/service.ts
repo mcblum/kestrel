@@ -18,10 +18,11 @@ import type { Agent } from '../model.ts';
 import { Refused } from '../refused.ts';
 import type { KestrelKind } from '../shared/host-kind.ts';
 import type { NodeFacts, NodePublished } from '../shared/node-facts.ts';
-import { autoReviewsOf, computerSettingRefusal, type DesktopUpdateSettings, UPDATE_SETTING, nodeSettingRefusal, nodeStartModeOf, notANode, restartBusy, restartingText, restartNoService, reviewModeFor, withNodeStart, type NodeHas, type NodeRestartAnswer, type NodeSettingKey, type NodeSettingsValues, type NodeStartChange } from '../shared/node-settings.ts';
+import { autoReviewsOf, computerSettingRefusal, publishedWorktreesOf, settingKeysOf, withEnvVar, envRowsOf, type ComputerFixedRows, type ComputerKind, type ComputerPublished, type ComputerSettingKey, type ComputerSettingsValues, type EnvChange, type McpSwitch, type PublishedDisk, type DesktopUpdateSettings, UPDATE_SETTING, nodeSettingRefusal, nodeStartModeOf, notANode, restartBusy, restartingText, restartNoService, reviewModeFor, withNodeStart, type NodeHas, type NodeRestartAnswer, type NodeSettingKey, type NodeSettingsValues, type NodeStartChange } from '../shared/computer-settings.ts';
 import type { NodeProjectPrefs } from '../shared/node-push.ts';
 import type { ReviewSettings } from '../shared/review-settings.ts';
-import { storedRemembered } from '../shared/sticky-controls.ts';
+import { startFromOf, storedRemembered, withStartFrom, type StartFrom } from '../shared/sticky-controls.ts';
+import type { WorktreeRow } from '../shared/stale-worktrees.ts';
 import { deskStart } from '../remote-starts/session-start.ts';
 
 /** How long a restart waits after it was asked, so its answer reaches the computer that asked first. */
@@ -57,10 +58,41 @@ export interface NodeSettingsDeps {
   watch?: readonly Listen[];
   /** For tests: the restart's wait. */
   later?(work: () => void, ms: number): void;
+  /** Section 18.6's rows and Storage; absent, those are refused. */
+  extras?: ComputerExtras;
 }
 
-/** What the dispatcher and the offers record read of a node's settings. */
-export type NodeSettingsOps = Pick<NodeSettings, 'published' | 'desktopUpdate' | 'set' | 'restart' | 'onChange'>;
+/** What one removal of chosen worktrees answers: how many went, and why each other did not. */
+export interface WorktreesRemoved {
+  removed: number;
+  failed: { title: string; reason: string }[];
+}
+
+/**
+ * The per-computer rows section 18.6 added, and what Settings → Storage shows of this computer (worker-nodes.md 18):
+ * each the setting's own store. Absent in a test of the node's nine keys alone: those keys are then refused.
+ */
+export interface ComputerExtras {
+  keepAwake: { prefs(): Promise<{ enabled: boolean }>; set(enabled: boolean): Promise<unknown> };
+  crashReports: { prefs(): Promise<{ enabled: boolean }>; setEnabled(enabled: boolean): Promise<unknown> };
+  /** The variables text every session gets (Settings → Environment's `KEY=value` lines). */
+  env: { text(): Promise<string>; setText(text: string): Promise<unknown> };
+  /** The MCP servers the setup every project follows may switch on, and switching one. */
+  mcp: { switches(): Promise<McpSwitch[]>; set(name: string, on: boolean): Promise<unknown> };
+  fixed(): Promise<ComputerFixedRows>;
+  worktrees(): Promise<readonly WorktreeRow[]>;
+  /** Removes exactly these sessions' worktrees, each only when it loses nothing, saying why for the rest. */
+  removeWorktrees(sessionIds: readonly string[]): Promise<WorktreesRemoved>;
+  disk(): PublishedDisk | null;
+  /** Told when a worktree came or went, or the disk changed. Returns the undo. */
+  watch?: readonly Listen[];
+}
+
+/** What the dispatcher and the offers record read of a computer's settings. */
+export type NodeSettingsOps = Pick<NodeSettings, 'published' | 'desktopUpdate' | 'set' | 'setComputer' | 'computer' | 'removeWorktrees' | 'restart' | 'onChange'>;
+
+/** The extras' keys a computer cannot carry out without them. */
+const EXTRA_KEYS: readonly ComputerSettingKey[] = ['keepAwake', 'crashReports', 'startFrom', 'env', 'mcp'];
 
 export class NodeSettings {
   private readonly listeners = new Set<() => void>();
@@ -69,7 +101,7 @@ export class NodeSettings {
 
   constructor(private readonly deps: NodeSettingsDeps) {
     const told = () => this.changed();
-    this.offs = [deps.remoteStarts.onChange(told), deps.reviews.onChange(told), deps.projects.onChange(told), ...(deps.watch ?? []).map((listen) => listen(told))];
+    this.offs = [deps.remoteStarts.onChange(told), deps.reviews.onChange(told), deps.projects.onChange(told), ...[...(deps.watch ?? []), ...(deps.extras?.watch ?? [])].map((listen) => listen(told))];
   }
 
   /** Told when a setting or a fact may have changed. Returns the undo. */
@@ -110,13 +142,76 @@ export class NodeSettings {
    * then carried out by the setting's own function. Answers what is published now; a refusal throws `Refused`.
    */
   async set(key: NodeSettingKey, value: unknown): Promise<NodePublished | DesktopUpdateSettings> {
-    const unsupported = computerSettingRefusal(this.deps.kind === 'node', this.deps.name(), key);
-    if (unsupported) throw new Refused(unsupported);
+    // `node.settings.set`, as before section 18: a desktop answered only its update switch.
+    if (this.deps.kind !== 'node' && key !== UPDATE_SETTING) throw new Refused(notANode(this.deps.name()));
     const refusal = nodeSettingRefusal(key, value, await this.has(key, value));
     if (refusal) throw new Refused(refusal);
     await this.carryOut(key, value);
     this.changed();
     return (await this.desktopUpdate()) ?? this.published();
+  }
+
+  /** This computer's kind, in the closed list's words. */
+  private kindOf(): ComputerKind {
+    return this.deps.kind === 'node' ? 'node' : 'desktop';
+  }
+
+  /** Every key of the closed list this computer's kind has, as their own stores hold them (secrets as set only). */
+  async computerValues(): Promise<Partial<ComputerSettingsValues>> {
+    const extras = this.deps.extras;
+    const [base, keepAwake, crash, env, mcp, raw] = await Promise.all([
+      this.values(),
+      extras?.keepAwake.prefs(),
+      extras?.crashReports.prefs(),
+      extras?.env.text(),
+      extras?.mcp.switches(),
+      this.deps.uiState.get(),
+    ]);
+    const all: Partial<ComputerSettingsValues> = {
+      ...base,
+      ...(keepAwake ? { keepAwake: keepAwake.enabled } : {}),
+      ...(crash ? { crashReports: crash.enabled } : {}),
+      ...(extras ? { startFrom: startFromOf(storedRemembered(parsed(raw))) } : {}),
+      ...(env !== undefined ? { env: envRowsOf(env) } : {}),
+      ...(mcp ? { mcp } : {}),
+    };
+    const keys = new Set<string>(settingKeysOf(this.kindOf()));
+    return Object.fromEntries(Object.entries(all).filter(([key]) => keys.has(key))) as Partial<ComputerSettingsValues>;
+  }
+
+  /** What this computer publishes for Settings (`computer` in its offers record; worker-nodes.md 18.3). */
+  async computer(): Promise<ComputerPublished> {
+    const extras = this.deps.extras;
+    const [settings, fixed, rows] = await Promise.all([this.computerValues(), extras?.fixed(), extras?.worktrees().catch(() => [])]);
+    return {
+      kind: this.kindOf(),
+      settings,
+      fixed: fixed ?? { sandboxAllowed: 0, sandboxInherit: false, commitSigning: true },
+      ...publishedWorktreesOf(rows ?? []),
+      disk: extras?.disk() ?? null,
+    };
+  }
+
+  /**
+   * One setting, from another computer's Settings (`computer.settings.set`): checked against the closed list, the
+   * kinds that have it and what this computer has, then carried out by the setting's own function. Answers what is
+   * published now; a refusal throws `Refused`.
+   */
+  async setComputer(key: ComputerSettingKey, value: unknown): Promise<ComputerPublished> {
+    const refusal = computerSettingRefusal(key, value, this.kindOf(), await this.has(key, value));
+    if (refusal) throw new Refused(refusal);
+    if (EXTRA_KEYS.includes(key) && !this.deps.extras) throw new Refused(`${this.deps.name()} cannot change that from another computer yet.`);
+    await this.carryOut(key, value);
+    this.changed();
+    return this.computer();
+  }
+
+  /** Settings → Storage's removal, from another computer (`computer.worktrees.remove`): only what loses nothing. */
+  async removeWorktrees(sessionIds: readonly string[]): Promise<WorktreesRemoved> {
+    if (!this.deps.extras) throw new Refused(`${this.deps.name()} cannot remove worktrees from another computer yet.`);
+    const answer = await this.deps.extras.removeWorktrees(sessionIds);
+    this.changed();
+    return answer;
   }
 
   /** Restart, from another computer: refused while a turn runs (naming the sessions) or where systemd would not start it again. */
@@ -134,15 +229,32 @@ export class NodeSettings {
   }
 
   /** What only this node can check: its agents, and the models of the agent a model is for. */
-  private async has(key: NodeSettingKey, value: unknown): Promise<NodeHas | undefined> {
+  private async has(key: ComputerSettingKey, value: unknown): Promise<NodeHas | undefined> {
     if (key !== 'agent' && key !== 'model') return undefined;
     const agent = deskStart(await this.deps.uiState.get()).agent;
     const models = key === 'model' && value !== '' ? (await this.deps.models(agent)).map((m) => m.id) : [];
     return { here: this.deps.name(), agents: this.deps.agents(), agent, models: (a) => (a === agent && models.length > 0 ? models : null) };
   }
 
-  private async carryOut(key: NodeSettingKey, value: unknown): Promise<void> {
+  private async carryOut(key: ComputerSettingKey, value: unknown): Promise<void> {
+    const extras = this.deps.extras;
     switch (key) {
+      case 'keepAwake':
+        return void (await extras?.keepAwake.set(value as boolean));
+      case 'crashReports':
+        return void (await extras?.crashReports.setEnabled(value as boolean));
+      case 'startFrom':
+        return this.setStartFrom(value as StartFrom);
+      case 'env': {
+        if (!extras) return;
+        return void (await extras.env.setText(withEnvVar(await extras.env.text(), value as EnvChange)));
+      }
+      case 'mcp': {
+        const change = value as McpSwitch;
+        if (!extras) return;
+        if (!(await extras.mcp.switches()).some((s) => s.name === change.name)) throw new Refused(`There is no MCP server called “${change.name}” on ${this.deps.name()}.`);
+        return void (await extras.mcp.set(change.name, change.on));
+      }
       case 'name':
         return void (await this.deps.rename(value as string));
       case 'remoteStarts':
@@ -163,6 +275,12 @@ export class NodeSettings {
       case UPDATE_SETTING:
         return void (await this.deps.follow.set(value as boolean));
     }
+  }
+
+  /** "New sessions start with": last used or fixed, as Settings → General changes it. */
+  private async setStartFrom(startFrom: StartFrom): Promise<void> {
+    const stored = parsed(await this.deps.uiState.get());
+    await this.deps.uiState.set(JSON.stringify({ ...stored, remembered: withStartFrom(storedRemembered(stored), startFrom) }));
   }
 
   /** The New session box's remembered choices, changed as its own Settings changes them; the rest of the UI state kept. */

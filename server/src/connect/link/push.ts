@@ -100,6 +100,8 @@ export function pushSource(workspace: Workspace, runtime: SessionRuntime, review
         tickets: tickets?.view() ?? { tickets: [], unread: [], sources: [], settings: { on: false, off: [], show: 'page' } },
         // A worker node's refused pushes (runtime/node-push.ts); none in the app.
         ...(runtime.nodePush ? { pushFailures: runtime.nodePush.failures().filter((failure) => shared.has(failure.sessionId)) } : {}),
+        // This computer's low disk (worker-nodes.md 17.4).
+        ...(state.disk ? { disk: [state.disk] } : {}),
       };
     },
     async card(sessionId) {

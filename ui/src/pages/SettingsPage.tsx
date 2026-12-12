@@ -3,13 +3,13 @@ import { SessionTimeoutSetting } from '../components/SessionTimeoutSetting.tsx';
 // only: a project's own settings are on its page's Settings tab. Nothing opens in a panel from the side.
 import { PlanUsageOverview } from '../components/controls/PlanUsage.tsx';
 import type { SettingsSection } from '@kestrel/server/routes';
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { TicketsSettings } from '../components/TicketsSetting.tsx';
 import { BearingsSettings } from '../bearings/BearingsSettings.tsx';
 import { SaveBar } from '../components/SaveBar.tsx';
 import { thisComputer } from '../platform.ts';
 import { SettingHeading, SettingSection } from '../components/SettingHelp.tsx';
-import { Compass, Archive, Bot, GitBranch, ListChecks, Plug, SlidersHorizontal, Workflow as Workflow2, FolderGit2, Keyboard, Layers, Palette, Bell, TerminalSquare, Shield, Eye, SwatchBook, Ticket, Gauge } from 'lucide-react';
+import { Globe, Compass, Archive, Bot, GitBranch, ListChecks, Plug, SlidersHorizontal, Workflow as Workflow2, FolderGit2, Keyboard, Layers, Palette, Bell, TerminalSquare, Shield, Eye, SwatchBook, Ticket, Gauge } from 'lucide-react';
 import { ArchivedSettings } from './ArchivedSettings.tsx';
 import { SetupSetting } from '../onboarding/SetupSetting.tsx';
 import { CreateProjectPage } from './CreateProjectPage.tsx';
@@ -28,6 +28,7 @@ import { ColoursSetting } from '../components/ColoursSetting.tsx';
 import { ShortcutsSetting } from '../components/ShortcutsSetting.tsx';
 import { PresetsSetting } from '../components/PresetsSetting.tsx';
 import { CodeReviewsSettings } from '../components/ReviewRequestsSetting.tsx';
+import { AutoRemovalSetting } from '../components/AutoRemovalSetting.tsx';
 import { CleanupPolicySetting } from '../components/CleanupPolicySetting.tsx';
 import { KeepAwakeSetting } from '../components/KeepAwakeSetting.tsx';
 import { NotificationsSetting } from '../components/NotificationsSetting.tsx';
@@ -44,10 +45,13 @@ import { WhatsNewSetting } from '../components/WhatsNewSetting.tsx';
 import { KestrelConnectSetting } from '../components/KestrelConnectSetting.tsx';
 import { ConnectRecoveryPage } from '../components/ConnectRecoveryPage.tsx';
 import { SetupThisComputerPage } from '../components/SetupThisComputerPage.tsx';
-import { WorkerNodeSettingsContainer } from './WorkerNodeSettings.tsx';
 import { setupLeftText, setupRecordRefresh, useSetupLeft } from '../setupList.ts';
 import { ValuesSentList } from '../components/SetupValueRequests.tsx';
-import { WorktreesSetting } from '../components/WorktreesSetting.tsx';
+import { LocalStorage } from '../components/StoragePage.tsx';
+import { ComputerSwitcher } from '../components/ComputerSwitcher.tsx';
+import { ALL_COMPUTERS } from '../components/ScopeMark.tsx';
+import { AtThatComputer, OtherAgentSetup, OtherEnvironment, OtherGeneral, OtherPermissions, OtherStorage, useOtherComputer } from './OtherComputerSettings.tsx';
+import { pickSettingsComputer, useSettingsComputers, type SettingsComputer } from '../settingsComputer.ts';
 import { SessionOrderSetting } from '../components/SessionOrderSetting.tsx';
 import { BranchPrefixSetting } from '../components/BranchPrefixSetting.tsx';
 import { PullRequestsNeedYouSetting } from '../components/PullRequestsNeedYouSetting.tsx';
@@ -125,6 +129,7 @@ function Git() {
       <PullRequestsNeedYouSetting />
       <AutopilotSetting />
       <CleanupPolicySetting />
+      <AutoRemovalSetting />
     </>
   );
 }
@@ -149,13 +154,14 @@ function Workflow() {
   );
 }
 
-function Connections() {
+function Connections({ other }: { other: SettingsComputer | null }) {
   const { rows } = useConnections();
   // Opening Connections writes this computer's set-up record again if it changed (onboarding.md, section 3).
   useEffect(() => setupRecordRefresh(), []);
   return (
     <>
       <SettingHeading level={1} title="Connections" help={<p className="settings-help">What Kestrel is connected to on {thisComputer()}.</p>} />
+      {other && <p className="settings-help">These are {thisComputer()}’s connections. {other.name}’s update, restart and removal are on General with it picked.</p>}
       <KestrelConnectSetting />
       <section className="settings-section connections-services">
         <h2>Agents & services</h2>
@@ -191,20 +197,60 @@ const SECTION_NAV: Record<SettingsSection, { label: string; icon: React.ReactNod
 
 const RENAMED: Record<string, string> = { 'tag-suggestions': 'workflow' };
 
+/**
+ * Sections that are wholly the account's, the same whichever computer is picked (worker-nodes.md 18.6): marked "All
+ * computers" in the list. A section with any row of a computer's own is not.
+ */
+const ACCOUNT_SECTIONS: ReadonlySet<SettingsSection> = new Set(['colours', 'presets', 'bearings', 'git']);
+/** What a worker node has no window for: left out of the list when one is picked. */
+const WINDOW_SECTIONS: ReadonlySet<string> = new Set(['appearance', 'notifications', 'shortcuts']);
+/** Sections that follow the computer picked, drawn from its record when it is not this one. */
+const COMPUTER_SECTIONS: ReadonlySet<string> = new Set(['general', 'agent-setup', 'environment', 'permissions', 'worktrees', 'usage', ...WINDOW_SECTIONS]);
+
+/** The page of a section for another computer of the account, or null when the section is the same everywhere. */
+function OtherComputerSection({ section, computer }: { section: string; computer: SettingsComputer }) {
+  const other = useOtherComputer(computer);
+  const page: Record<string, ReactNode> = {
+    general: <OtherGeneral other={other} />,
+    'agent-setup': <OtherAgentSetup other={other} />,
+    environment: <OtherEnvironment other={other} />,
+    permissions: <OtherPermissions other={other} />,
+    worktrees: <OtherStorage other={other} />,
+    usage: <AtThatComputer title="Usage" other={other} />,
+    appearance: <AtThatComputer title="Appearance" other={other} />,
+    notifications: <AtThatComputer title="Notifications" other={other} />,
+    shortcuts: <AtThatComputer title="Keyboard shortcuts" other={other} />,
+  };
+  return <>{page[section] ?? page.general}</>;
+}
+
 export function SettingsPage({ section: asked = 'general' }: { section?: string }) {
-  const section = RENAMED[asked] ?? asked;
-  const nodeId = workerNodeId(section);
+  const computers = useSettingsComputers();
+  const nodeId = workerNodeId(RENAMED[asked] ?? asked);
+  // A node's old page (`#/settings/connections/nodes/<id>`) is Settings with that computer picked, on General.
+  useEffect(() => {
+    if (!nodeId) return;
+    pickSettingsComputer(nodeId);
+    openView({ kind: 'settings', section: 'general' }, false);
+  }, [nodeId]);
+  const picked = computers.picked;
+  const other = picked && !picked.here ? picked : null;
+  const askedSection = nodeId ? 'general' : RENAMED[asked] ?? asked;
+  // A worker node has no window: a section only a window has falls back to General.
+  const section = other?.kind === 'node' && WINDOW_SECTIONS.has(askedSection) ? 'general' : askedSection;
   const setupLeftCount = useSetupLeft();
-  const item = (id: SettingsSection) => (
+  const item = (id: SettingsSection) => other?.kind === 'node' && WINDOW_SECTIONS.has(id) ? null : (
     <button key={id} className={`side-link${section.split('/')[0] === id ? ' active' : ''}`} aria-current={section.split('/')[0] === id ? 'page' : undefined} {...opener((newTab) => openView({ kind: 'settings', section: id }, newTab))}>
       {SECTION_NAV[id].icon}
       <span className="link-label">{SECTION_NAV[id].label}</span>
+      {computers.picked && ACCOUNT_SECTIONS.has(id) && <span className="nav-scope" title={ALL_COMPUTERS} aria-label={ALL_COMPUTERS}><Globe aria-hidden /></span>}
     </button>
   );
   return (
     <div className="settings">
       <nav className="settings-nav" aria-label="Settings sections">
         <div className="settings-nav-title">Settings</div>
+        <ComputerSwitcher computers={computers} />
         {setupLeftCount > 0 && (
           <button className={`side-link${section === 'connections/setup' ? ' active' : ''}`} aria-current={section === 'connections/setup' ? 'page' : undefined} {...opener((newTab) => openView({ kind: 'settings', section: 'connections/setup' }, newTab))}>
             <ListChecks aria-hidden />
@@ -236,7 +282,9 @@ export function SettingsPage({ section: asked = 'general' }: { section?: string 
       </nav>
       <div className="settings-main">
       <div className={`settings-body settings-${section.replaceAll('/', '-')}`} key={section}>
-        {section === 'appearance' ? (
+        {other && COMPUTER_SECTIONS.has(section) ? (
+          <OtherComputerSection section={section} computer={other} />
+        ) : section === 'appearance' ? (
           <AppearanceSetting page />
         ) : section === 'colours' ? (
           <ColoursSetting />
@@ -271,17 +319,15 @@ export function SettingsPage({ section: asked = 'general' }: { section?: string 
         ) : section === 'workflow' ? (
           <Workflow />
         ) : section === 'connections' ? (
-          <Connections />
+          <Connections other={other} />
         ) : section === 'connections/recovery' ? (
           <ConnectRecoveryPage />
         ) : section === 'connections/setup' ? (
           <SetupThisComputerPage />
-        ) : nodeId ? (
-          <WorkerNodeSettingsContainer nodeId={nodeId} />
         ) : section === 'archived' ? (
           <ArchivedSettings />
         ) : section === 'worktrees' ? (
-          <WorktreesSetting />
+          <LocalStorage computer={picked ?? { name: thisComputer(), kind: 'desktop', here: true }} />
         ) : section === 'add-project' ? (
           <CreateProjectPage />
         ) : (

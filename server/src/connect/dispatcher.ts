@@ -42,7 +42,7 @@ import { checkClone, type CloneProbe } from '../project-clone/checks.ts';
 import type { ProjectCloner } from '../project-clone/clone.ts';
 import { cloneTargetOf, cloningNote } from '../shared/project-clone.ts';
 import type { UpdateNowAnswer } from '../shared/node-update.ts';
-import { notANode } from '../shared/node-settings.ts';
+import { notANode } from '../shared/computer-settings.ts';
 import type { NodeSettingsOps } from '../node-settings/service.ts';
 import { doesNotHave } from '../shared/start-computer.ts';
 import { noRunnerThere, startLine, withoutParent, withParent } from '../shared/delegate-elsewhere.ts';
@@ -449,6 +449,11 @@ export class ConnectDispatcher {
         return this.nodeSettings().set(request.args.key, request.args.value);
       case 'node.restart':
         return this.nodeSettings().restart();
+      // Desk only: any computer's settings and its worktrees, from Settings with it picked (worker-nodes.md 18.3).
+      case 'computer.settings.set':
+        return this.nodeSettings().setComputer(request.args.key, request.args.value);
+      case 'computer.worktrees.remove':
+        return this.nodeSettings().removeWorktrees(request.args.sessionIds);
     }
   }
 

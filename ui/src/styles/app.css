@@ -1032,6 +1032,7 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel .archive-list .worktree-name small { max-width: 100%; }
 /* What would be lost is the one thing here that is a warning: the error colour, as elsewhere. */
 .kestrel .archive-list .worktree-loss { color: var(--command-error, var(--s-red)); }
+.kestrel .node-status .node-disk-urgent { color: var(--command-error, var(--s-red)); }
 .kestrel .worktree-bulk { display: flex; align-items: center; gap: 10px; margin: 0 0 18px; }
 .kestrel .worktree-bulk small { font-size: 11px; color: var(--s-muted); }
 .kestrel .worktree-bulk .link-button { padding: 0; font-size: 12px; }

@@ -1,5 +1,11 @@
 import { sameOpenCards, type OpenCards } from './shared/open-cards.ts';
 import { JobsBook } from './jobs/book.ts';
+import { CleanupBook } from './cleanup/book.ts';
+import { accountSettingStore, SESSION_TIMEOUT_KEY, SettingsBook } from './settings/book.ts';
+import type { ProjectNames } from './shared/account-settings.ts';
+import { bookScopeOf } from './shared/account-cleanup.ts';
+import type { SettingStore } from './suggestions/prefs.ts';
+import type { DiskNotice } from './shared/disk-space.ts';
 import type { PRWorkflowRecord } from './pull-requests/workflow.ts';
 import { sessionWorkflows, workflowRef, workflowSignature, workflowViewRevision, type PRWorkflowProgress } from './shared/pr-workflow.ts';
 import { primaryWorkflow, putWorkflow, readWorkflowLists, visibleWorkflows, type WorkflowLists } from './pull-requests/workflow-records.ts';
@@ -126,6 +132,12 @@ export class Workspace {
   /** The account's followups as this computer holds them (followups/book.ts); the view is built by followups/service.ts. */
   readonly followups: FollowupBook;
   readonly jobs: JobsBook;
+  /** What Kestrel cleans up by itself, the account's (cleanup/book.ts; worker-nodes.md 17.1). */
+  readonly cleanup: CleanupBook;
+  /** How Kestrel behaves, for the account (settings/book.ts; worker-nodes.md 18.6): the one copy. */
+  readonly settingsBook: SettingsBook;
+  /** The settings table as the settings' own stores read it: the account's settings through the book. */
+  readonly settings: SettingStore;
   /** Bearings' settings, the user's corrections and what each computer spent, as this computer holds them (bearings/book.ts). */
   readonly bearings: BearingsBook;
   /** Every session's moments, this computer's and the account's other computers' (bearings/moments-store.ts). */
@@ -143,6 +155,8 @@ export class Workspace {
   private version = 0;
   private listeners = new Set<() => void>();
   private readonly pendingInputs = new Map<string, readonly string[]>();
+  /** This computer's low disk (cleanup/disk-watch.ts), held in memory and drawn into the state. */
+  private diskNotice: DiskNotice | null = null;
   private readonly openCards = new Map<string, OpenCards>();
 
   constructor(
@@ -150,8 +164,10 @@ export class Workspace {
     private readonly clock: () => number = Date.now,
   ) {
     this.onboarding = new Onboarding(db);
-    this.limits = new DelegationLimitsPrefs({ settings: db });
-    this.reviewRounds = new ReviewRoundsPrefs({ settings: db });
+    this.settingsBook = new SettingsBook(db, clock);
+    this.settings = accountSettingStore(db, this.settingsBook, () => this.projectNames());
+    this.limits = new DelegationLimitsPrefs({ settings: this.settings });
+    this.reviewRounds = new ReviewRoundsPrefs({ settings: this.settings });
     this.account = new AccountReplica(db, () => this.changed());
     this.accountProjects = new AccountProjects(db, () => this.changed());
     this.accountOffers = new AccountOffers(db);
@@ -161,6 +177,7 @@ export class Workspace {
     this.projectMaterial = new ProjectMaterial(db, clock);
     this.followups = new FollowupBook(db, clock);
     this.jobs = new JobsBook(db, clock);
+    this.cleanup = new CleanupBook(db, clock);
     this.bearings = new BearingsBook(db, clock);
     this.bearingsMoments = new MomentsStore(db, async () => new Set((await this.account.heads()).map((h) => h.id)));
     this.seen = new SeenStore({
@@ -239,7 +256,7 @@ export class Workspace {
         if (!shown.length) return pendingInputIds || openCards ? withCards : session;
         return { ...withCards, prWorkflow: shown.at(-1), prWorkflows: shown };
       });
-      const state: WorkspaceState = { ...derived, sessions: withWorkflows, workstreams: split.active, archivedWorkstreams: split.archived, waits: visibleWaits(allWaits, visibleWorkstreams(all, inWorkstreams)), pins: visiblePins(pins, shown) };
+      const state: WorkspaceState = { ...derived, sessions: withWorkflows, workstreams: split.active, archivedWorkstreams: split.archived, waits: visibleWaits(allWaits, visibleWorkstreams(all, inWorkstreams)), pins: visiblePins(pins, shown), ...(this.diskNotice ? { disk: this.diskNotice } : {}) };
       if (version === this.version) this.cache = state;
       if (this.loading === load) this.loading = null;
       return state;
@@ -1135,14 +1152,25 @@ export class Workspace {
   // ---- what of the user's agent setup each project's sessions get -------------------------
 
   async sessionTimeoutMinutes(): Promise<number> {
-    const minutes = Number(await this.db.getSetting('session-timeout-minutes'));
+    const minutes = Number(await this.settings.getSetting(SESSION_TIMEOUT_KEY));
     return validTimeoutMinutes(minutes) ? minutes : DEFAULT_TIMEOUT_MINUTES;
   }
 
   async setSessionTimeoutMinutes(minutes: unknown): Promise<number> {
     if (!validTimeoutMinutes(minutes)) throw new Refused(TIMEOUT_PROBLEM);
-    await this.db.putSetting('session-timeout-minutes', String(minutes));
+    await this.settings.putSetting(SESSION_TIMEOUT_KEY, String(minutes));
     return minutes;
+  }
+
+  /** This computer's projects by the names the account knows them by (`bookScopeOf`), for the account's settings. */
+  async projectNames(): Promise<ProjectNames> {
+    const state = await this.state();
+    const projects = await Promise.all([...state.projects, ...state.archived.projects].filter((p) => !p.away).map(async (p) => ({ id: p.id, scope: bookScopeOf({ id: p.id, repos: await this.repos.ofProject(p) }) })));
+    const byId = new Map(projects.map((p) => [p.id, p.scope]));
+    return {
+      scopeOf: (id) => byId.get(id) ?? null,
+      idsOf: (scope) => projects.filter((p) => p.scope === scope).map((p) => p.id),
+    };
   }
 
   /** What every project's sessions get unless the project says otherwise. Set once, in Settings. */
@@ -1289,9 +1317,16 @@ export class Workspace {
     this.changed();
   }
 
+  /** This computer's low disk, or null when it is fine (worker-nodes.md 17.4): drawn into the state for the window and the push sender. */
+  setDisk(notice: DiskNotice | null): void {
+    if (JSON.stringify(notice) === JSON.stringify(this.diskNotice)) return;
+    this.diskNotice = notice;
+    this.changed();
+  }
+
   /** Record the worktree the worktree manager created for a session. */
   async attachWorktree(id: string, worktree: { path: string; branch: string }): Promise<void> {
-    if (!(await this.db.updateSession(id, { worktreePath: worktree.path, branch: worktree.branch, worktreeDiscarded: false, updatedAt: this.clock() }))) throw new Refused(`No such session: ${id}`);
+    if (!(await this.db.updateSession(id, { worktreePath: worktree.path, branch: worktree.branch, worktreeDiscarded: false, worktreeRemoved: null, updatedAt: this.clock() }))) throw new Refused(`No such session: ${id}`);
     this.changed();
   }
 
@@ -1323,8 +1358,12 @@ export class Workspace {
     this.changed();
   }
 
-  async discardWorktree(id: string): Promise<void> {
-    if (!(await this.db.updateSession(id, { worktreeDiscarded: true, worktreePath: null, updatedAt: this.clock() }))) throw new Refused(`No such session: ${id}`);
+  /**
+   * Its worktree is gone. `removedFrom`: Kestrel removed it because its work was safe elsewhere, and it was there; a
+   * reply makes it again (worker-nodes.md 17.3). Without it, the user threw it away (Discard) and it is not brought back.
+   */
+  async discardWorktree(id: string, removedFrom?: string): Promise<void> {
+    if (!(await this.db.updateSession(id, { worktreeDiscarded: true, worktreePath: null, worktreeRemoved: removedFrom ?? null, updatedAt: this.clock() }))) throw new Refused(`No such session: ${id}`);
     this.changed();
   }
 

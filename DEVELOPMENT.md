@@ -232,6 +232,29 @@ pnpm --filter @kestrel/server typecheck
 pnpm --filter @kestrel/ui build
 ```
 
+### Test temp folders
+
+Tests make their scratch folders with `mkdtemp(join(tmpdir(), …))` or `testTempDir()` (`server/src/test-temp.ts`),
+and they are cleaned up for you:
+
+- **Server tests.** Vitest's global setup (`server/src/test-temp-global.ts`) makes one folder for the run,
+  `kestrel-test-<stamp>`, in `/tmp` where it can be written to (a short path, so a worker node's Unix socket fits),
+  otherwise in the system temp folder. The setup file `server/src/test-temp-setup.ts`, which must stay first in
+  `setupFiles`, gives each test file a folder `f-XXXXXX` inside it and points `TMPDIR`, `TMP` and `TEMP` there, so
+  everything the file makes, helpers, product code and child processes included, lands in it. That folder is removed
+  after the file's own `afterAll` hooks, and the run's folder is removed whole when the run ends. A test may leave a
+  folder for a later test in the same file. A removal that fails is logged and never fails a test.
+- **Guard.** When the run ends, the global teardown names the test files whose folder could not be removed, and lists
+  any `kestrel-*` folder that appeared directly in `/tmp` or the system temp folder during the run (something ignored
+  `TMPDIR`). That is a failure on CI and a warning elsewhere, because the Kestrel app may be making such folders on
+  the same computer.
+- **The app's tests.** `pnpm --filter @kestrel/app test` runs `node --test` through `app/scripts/test-temp.mjs`, which
+  points `TMPDIR` at one `kestrel-apptest-*` folder and removes it afterwards; the server's guard leaves that folder
+  alone, since both run at once under `pnpm test`.
+- **Interrupted runs.** The next run removes run folders of the same user older than a day whose process is gone.
+
+New tests need nothing special: use `tmpdir()` or `testTempDir()`, never a hard-coded `/tmp`.
+
 ## Layout
 
 ```

@@ -7,6 +7,7 @@
 import type { Persistence } from './persistence/types.ts';
 import type { HeldOffers, MachineOffersView } from './shared/machine-offers.ts';
 import type { NodePublished } from './shared/node-facts.ts';
+import type { ComputerPublished } from './shared/computer-settings.ts';
 
 const OFFERS = 'aoffers|';
 const FEED = 'feed|offers';
@@ -96,6 +97,21 @@ export class AccountOffers {
     const held = (await this.view())[machineId];
     if (!held) return false;
     const next: HeldOffers = { ...held, offers: { ...held.offers, ...('settings' in answer ? { node: answer } : { desktopUpdate: answer }) } };
+    if (JSON.stringify(next) === JSON.stringify(held)) return false;
+    await this.db.putAccountRecord(OFFERS + machineId, JSON.stringify(next));
+    const view = await this.view();
+    for (const listener of this.listeners) listener(view);
+    return true;
+  }
+
+  /**
+   * A computer answered a change of its settings (`computer.settings.set`) with what it publishes now: held in its record
+   * at once, as `takeNodeAnswer` does. Nothing when no record is held.
+   */
+  async takeComputerAnswer(machineId: string, answer: ComputerPublished): Promise<boolean> {
+    const held = (await this.view())[machineId];
+    if (!held) return false;
+    const next: HeldOffers = { ...held, offers: { ...held.offers, computer: answer } };
     if (JSON.stringify(next) === JSON.stringify(held)) return false;
     await this.db.putAccountRecord(OFFERS + machineId, JSON.stringify(next));
     const view = await this.view();

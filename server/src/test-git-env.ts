@@ -3,9 +3,9 @@
 // the signing agent is slow or refuses, `git commit` in a test repository fails, and a test fails
 // for a reason that has nothing to do with Kestrel. An empty global config and no system config
 // make git behave the same on every machine; the identity commits need is given here instead.
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { testTempDir } from './test-temp.ts';
 
 // Worker sessions inject command-scope settings, which take precedence over the config files.
 for (const key of Object.keys(process.env)) {
@@ -14,7 +14,7 @@ for (const key of Object.keys(process.env)) {
   }
 }
 
-const emptyConfig = join(mkdtempSync(join(tmpdir(), 'kestrel-gitconfig-')), 'gitconfig');
+const emptyConfig = join(testTempDir('kestrel-gitconfig-'), 'gitconfig');
 writeFileSync(emptyConfig, '');
 
 Object.assign(process.env, {

@@ -147,10 +147,12 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'node.update': {},
   'node.settings.set': { key: 'push', value: false },
   'node.restart': {},
+  'computer.settings.set': { key: 'keepAwake', value: true },
+  'computer.worktrees.remove': { sessionIds: ['s1', 's2'] },
 };
 
 /** Every operation only a desktop of the keyring may ask (Matt, 2026-11-27, and onboarding.md 19.6). */
-const DESK_ONLY = ['job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'session.checkTurn', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus'];
+const DESK_ONLY = ['job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'session.checkTurn', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'computer.settings.set', 'computer.worktrees.remove', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus'];
 
 describe('the operations', () => {
   it('are the ones in the spec, each saying what it maps to', () => {
@@ -471,6 +473,8 @@ describe('session.start: a new session from a blank page (A8, Matt 2026-11-24)',
     expect(phoneRefusal('node.update')).toBe(NEVER_REMOTE['node.update']);
     expect(phoneRefusal('node.settings.set')).toBe(NEVER_REMOTE['node.settings']);
     expect(phoneRefusal('node.restart')).toBe(NEVER_REMOTE['node.restart']);
+    expect(phoneRefusal('computer.settings.set')).toBe(NEVER_REMOTE['computer.settings']);
+    expect(phoneRefusal('computer.worktrees.remove')).toBe(NEVER_REMOTE['computer.worktrees']);
   });
 
   it.each([
@@ -483,6 +487,9 @@ describe('session.start: a new session from a blank page (A8, Matt 2026-11-24)',
     ['node.settings.set', { key: 'sandboxAllow', value: true }, /not a setting another computer may change/],
     ['node.settings.set', { key: 'mode', value: 'bypass' }, /never Bypass/],
     ['node.settings.set', { key: 'push', value: 'yes', extra: 1 }, /takes no extra/],
+    ['computer.settings.set', { key: 'sandboxAllow', value: true }, /not a setting another computer may change/],
+    ['computer.settings.set', { key: 'mode', value: 'bypass' }, /never Bypass/],
+    ['computer.worktrees.remove', { sessionIds: [] }, /sessionIds/],
   ])('%s refuses %j', (op, args, reason) => {
     const checked = checkRequest({ op, args });
     expect(checked.ok).toBe(false);

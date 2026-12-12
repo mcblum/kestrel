@@ -19,7 +19,9 @@ import { NODE_UNIT_NAME } from '../shared/node-service.ts';
 import type { SettingStore } from '../suggestions/prefs.ts';
 import { nodeStatusOf } from '../shared/node-status.ts';
 import type { Workspace } from '../workspace.ts';
-import { NodeSettings } from './service.ts';
+import { GLOBAL_ENV, NO_ENV } from '../shared/project-env.ts';
+import type { McpSwitch } from '../shared/computer-settings.ts';
+import { NodeSettings, type ComputerExtras } from './service.ts';
 
 export interface NodeSettingsWiring {
   kind: KestrelKind;
@@ -76,5 +78,43 @@ export function nodeSettings(w: NodeSettingsWiring): NodeSettings {
     restartUnit: () => void systemctl(['restart', '--no-block', NODE_UNIT_NAME]),
     // A clone ending changes the projects line.
     watch: [(listener) => w.mirror?.onIdle(listener) ?? (() => undefined)],
+    extras: computerExtras(w),
   });
+}
+
+/** Section 18's rows and Settings → Storage, each read from and written to the setting's own store. */
+function computerExtras(w: NodeSettingsWiring): ComputerExtras {
+  const { runtime, workspace } = w;
+  const env = async () => (await runtime.projectEnv.of(GLOBAL_ENV)) ?? NO_ENV;
+  const switches = async (): Promise<McpSwitch[]> => {
+    const [defs, setup] = await Promise.all([runtime.mcpServers?.defs() ?? [], workspace.defaultSetup()]);
+    return defs.filter((d) => d.projectId === null).map((d) => ({ name: d.name, on: setup.mcpServers.includes(d.name) }));
+  };
+  return {
+    keepAwake: runtime.keepAwake,
+    crashReports: runtime.crashReports,
+    env: {
+      text: async () => (await env()).vars,
+      setText: async (vars) => runtime.projectEnv.set(GLOBAL_ENV, { ...(await env()), vars }),
+    },
+    mcp: {
+      switches,
+      set: async (name, on) => {
+        const { mcpServers } = await workspace.defaultSetup();
+        return workspace.patchDefaultSetup({ mcpServers: on ? [...new Set([...mcpServers, name])] : mcpServers.filter((n) => n !== name) });
+      },
+    },
+    fixed: async () => {
+      const [allow, signing] = await Promise.all([runtime.sandboxAllow.view(), runtime.commitSigning.prefs()]);
+      return { sandboxAllowed: allow.entries.length, sandboxInherit: allow.inherit === true, commitSigning: signing.allowed };
+    },
+    worktrees: async () => (await runtime.worktrees()).rows,
+    removeWorktrees: (ids) => runtime.removeWorktrees(ids),
+    disk: () => {
+      const { level } = runtime.diskWatch.current();
+      const space = runtime.diskSpace();
+      return space ? { level, free: space.free, total: space.total } : null;
+    },
+    watch: [(listener) => runtime.diskWatch.onLevelChange(listener), (listener) => runtime.onWorktreesChange(listener)],
+  };
 }

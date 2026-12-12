@@ -35,6 +35,10 @@ export type FindSession = (id: string) => TreeSession | undefined;
 export const MAIN_CHECKOUT = 'This session works in the main checkout, so it has no base to compare with';
 export const DISCARDED = 'The worktree was discarded';
 export const HOST_GONE = 'The session whose worktree this one worked in is gone';
+/** Said after a refusal for a session whose worktree Kestrel removed (worker-nodes.md 17.3): the user's reply makes it again. */
+export const REPLY_BRINGS_IT_BACK = 'Kestrel removed it because its work is safe elsewhere: a reply from you checks it out again.';
+/** What a refusal for a session with no worktree adds: how it gets one back, when it can. */
+export const noWorktreeTail = (session: Pick<Session, 'worktreeRemoved'>): string => (session.worktreeRemoved ? ` ${REPLY_BRINGS_IT_BACK}` : '');
 
 const hostWorks = (title: string) => `"${title}" works in the main checkout, so there is no worktree to compare with`;
 const hostDiscarded = (title: string) => `The worktree of "${title}", where this session worked, was discarded`;

@@ -39,6 +39,10 @@ const HELP: Record<Exclude<HelpTopic, 'node'>, CommandHelp> = {
     usage: 'node jobs [pause|resume|preflight <name>]',
     more: 'Lists the next run, computers and last outcome for each job. Pause or resume a named job, or check how it would run on this node. Quote a name containing spaces.',
   },
+  cleanup: {
+    usage: 'node cleanup [--yes] [--all-safe]',
+    more: 'Lists each worktree on this node and whether Kestrel would remove it: only one whose work is safe elsewhere (its session is merged, complete, archived or idle, nothing in it is uncommitted and every commit is pushed). Nothing is removed without --yes. --all-safe removes every safe worktree, however recently it was used. The branch is always kept, and a reply to the session checks the worktree out again.',
+  },
   start: { usage: 'node start', more: 'Starts the node’s systemd user service. Where there is no systemd user manager, run "kestrel node run" instead, in tmux or screen to keep it running after you log out.' },
   stop: { usage: 'node stop', more: 'Ends the sessions’ turns cleanly and stops the node: the service, or a node started by hand.' },
   logs: { usage: 'node logs [-f] [-n <lines>]', more: 'Prints the node’s last 200 log lines, from the journal (or, for a node started by hand, Kestrel’s own log file). -f keeps printing what is written; -n says how many lines.' },

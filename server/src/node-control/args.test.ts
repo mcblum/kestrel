@@ -67,7 +67,7 @@ describe('parseCliArgs: the node group', () => {
     expect(parseCliArgs(['node', 'restart'])).toEqual({
       action: 'error',
       scope: 'node',
-      reason: '"restart" is not a kestrel node command. The commands are configure, status, join, agents, git, jobs, start, stop, logs, uninstall, run.',
+      reason: '"restart" is not a kestrel node command. The commands are configure, status, join, agents, git, jobs, cleanup, start, stop, logs, uninstall, run.',
     });
   });
 });
@@ -135,4 +135,12 @@ test('parses the worker jobs commands and preserves a quoted job name', () => {
     expect(parseCliArgs(['node', 'jobs', action, 'Check build'])).toMatchObject({ action: 'command', command: 'jobs', jobs: { action, name: 'Check build' } });
   }
   expect(parseCliArgs(['node', 'jobs', 'pause'])).toMatchObject({ action: 'error', reason: expect.stringContaining('kestrel node jobs') });
+});
+
+test('parses kestrel node cleanup: a dry run unless --yes, and --all-safe', () => {
+  expect(parseCliArgs(['node', 'cleanup'])).toMatchObject({ action: 'command', command: 'cleanup', cleanup: { yes: false, allSafe: false } });
+  expect(parseCliArgs(['node', 'cleanup', '--yes', '--all-safe'])).toMatchObject({ action: 'command', command: 'cleanup', cleanup: { yes: true, allSafe: true } });
+  expect(parseCliArgs(['node', 'cleanup', '-y'])).toMatchObject({ cleanup: { yes: true, allSafe: false } });
+  expect(parseCliArgs(['node', 'cleanup', '--force'])).toMatchObject({ action: 'error', reason: expect.stringContaining('kestrel node cleanup [--yes] [--all-safe]') });
+  expect(parseCliArgs(['node', 'help', 'cleanup'])).toMatchObject({ action: 'help', command: 'cleanup' });
 });

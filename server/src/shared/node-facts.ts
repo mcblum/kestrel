@@ -4,9 +4,10 @@
 // (shared/machine-offers.ts, `node`), bounded, and cleaned with the rest of the record before it leaves the node. Pure.
 import { SELECTABLE_AGENTS, type Agent } from '../model.ts';
 import { gitStatusLines } from './node-git-status.ts';
-import { LOW_DISK_BYTES, sizeText } from './node-host.ts';
+import { lowDiskNote, sizeText } from './node-host.ts';
+import { diskLevelOf, isDiskLevel, type DiskLevel } from './disk-space.ts';
 import { WITHOUT_LINGERING } from './node-service.ts';
-import { asNodeSettings, type NodeSettingsValues } from './node-settings.ts';
+import { asNodeSettings, type NodeSettingsValues } from './computer-settings.ts';
 import { projectsLine, type NodeStatus } from './node-status.ts';
 
 /** The status facts as the page shows them: one line each, never a secret, never a path other than what `status` prints. */
@@ -17,6 +18,8 @@ export interface NodeFacts {
   sandbox: string;
   lingering: string;
   freeDisk: string;
+  /** How low the disk is (shared/disk-space.ts), so the page draws urgent in the error colour. Absent from a node from before. */
+  diskLevel?: DiskLevel;
   projects: string;
 }
 
@@ -40,8 +43,8 @@ function lingeringFact(s: NodeStatus): string {
 
 function diskFact(s: NodeStatus): string {
   if (!s.host.disk) return 'Could not be measured.';
-  const low = s.host.disk.freeBytes < LOW_DISK_BYTES ? ' Low: sessions’ worktrees and the agents need room.' : '';
-  return `${sizeText(s.host.disk.freeBytes)} free.${low}`;
+  const low = lowDiskNote(s.host.disk.freeBytes);
+  return low ? low.trim() : `${sizeText(s.host.disk.freeBytes)} free.`;
 }
 
 /** The facts, from the status value. Pure. */
@@ -56,6 +59,7 @@ export function nodeFactsOf(s: NodeStatus): NodeFacts {
     sandbox: bounded(s.sandbox.available ? 'Available' : `Not available. ${s.sandbox.why ?? ''}`.trim()),
     lingering: lingeringFact(s),
     freeDisk: diskFact(s),
+    diskLevel: diskLevelOf(s.host.disk?.freeBytes ?? null),
     projects: bounded(s.projects ? unlabelled(projectsLine(s.projects), 'Projects: ') : 'Not read yet.'),
   };
 }
@@ -75,6 +79,7 @@ export function asNodeFacts(raw: unknown): NodeFacts | null {
     sandbox: o.sandbox as string,
     lingering: o.lingering as string,
     freeDisk: o.freeDisk as string,
+    ...(isDiskLevel(o.diskLevel) ? { diskLevel: o.diskLevel } : {}),
     projects: o.projects as string,
   };
 }

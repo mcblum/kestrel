@@ -30,6 +30,12 @@ export class CommandsKept {
     return this.held;
   }
 
+  /** Changed on another computer of the account (settings/book.ts): read again. */
+  async reread(): Promise<void> {
+    await this.loaded;
+    this.held = await this.read();
+  }
+
   async view(): Promise<CommandsKeptView> {
     await this.loaded;
     return { kept: this.held, defaultKept: DEFAULT_COMMANDS_KEPT };

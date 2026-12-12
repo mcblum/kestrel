@@ -39,9 +39,13 @@ export function useWorktrees(refreshKey = ''): Sourced<WorktreeList> {
 /** Ask again, past the server's minute: after something was removed. */
 export const refreshWorktrees = (): Promise<void> => fetchResource(WORKTREES_PATH, asList, true);
 
-/** Remove several at once: the ones that lose nothing (`safe`), or every suggested one (`stale`). What could not be removed shows in the error line. */
-export async function removeWorktrees(which: BulkRemoval): Promise<void> {
-  const result = await act(() => call<{ removed: number; failed: { title: string; reason: string }[] }>(`${WORKTREES_PATH}/remove`, { method: 'POST', body: JSON.stringify({ which }) }));
+/**
+ * Remove several at once: the ones that lose nothing (`safe`), every suggested one (`stale`), or those chosen on Storage
+ * (session ids; only the ones that lose nothing go). What could not be removed shows in the error line.
+ */
+export async function removeWorktrees(which: BulkRemoval | readonly string[]): Promise<void> {
+  const body = typeof which === 'string' ? { which } : { sessionIds: which };
+  const result = await act(() => call<{ removed: number; failed: { title: string; reason: string }[] }>(`${WORKTREES_PATH}/remove`, { method: 'POST', body: JSON.stringify(body) }));
   await refreshWorktrees();
   const first = result?.failed[0];
   if (first) await act(() => Promise.reject(new Error(`${result.failed.length === 1 ? `“${first.title}” was` : `${result.failed.length} worktrees were`} not removed: ${first.reason}`)));

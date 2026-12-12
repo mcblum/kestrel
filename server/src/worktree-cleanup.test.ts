@@ -26,6 +26,8 @@ function deps(sessions: SessionView[], archived: SessionView[] = [], uncommitted
     checkoutOf: (s) => (s.title === 'No checkout' ? null : '/repo'),
     preview: async (_checkout, worktree, branch) => ({ branch, worktree, uncommitted: uncommitted[worktree] ?? [], target: 'main', unmerged: [], totalUnmerged: worktree.endsWith('ahead') ? 3 : 0 }),
     measure: async (path) => (path.endsWith('big') ? 5 * 1024 ** 3 : 1024 ** 2),
+    unpushed: async (_checkout, branch) => (branch === 'local' ? 2 : 0),
+    idleDays: async () => 14,
   };
 }
 
@@ -51,6 +53,15 @@ describe('the list of session worktrees', () => {
     ]);
     expect(list.rows[0]).toMatchObject({ project: 'Platform', path: merged.worktreePath, branch: 'a', bytes: 1024 ** 2 });
     expect(list.summary).toEqual({ stale: { count: 4, bytes: 3 * 1024 ** 2 + 5 * 1024 ** 3 }, safe: { count: 3, bytes: 2 * 1024 ** 2 + 5 * 1024 ** 3 } });
+  });
+
+  test('a worktree whose branch has commits on no remote is suggested but not safe; a session marked complete is suggested', async () => {
+    const local = session({ title: 'Local', worktreePath: folder('local'), branch: 'local', request: 'merged' });
+    const complete = session({ title: 'Complete', worktreePath: folder('complete'), branch: 'k', markedComplete: true, lastActivityAt: now - 1 });
+    expect((await worktreeList(deps([local, complete]))).rows.map((r) => [r.title, r.reason, r.safe, r.unpushed])).toEqual([
+      ['Local', 'merged', false, 2],
+      ['Complete', 'complete', true, 0],
+    ]);
   });
 
   test('a worktree git could not be asked about is listed but never offered with the others', async () => {

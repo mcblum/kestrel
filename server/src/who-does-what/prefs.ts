@@ -33,6 +33,11 @@ export class WhoDoesWhatPrefs {
     }
   }
 
+  /** Changed on another computer of the account (settings/book.ts): told as a change made here is. */
+  reread(): void {
+    for (const listener of this.listeners) listener();
+  }
+
   mergeMissing(other: WhoDoesWhat): Promise<void> {
     const work = this.writes.then(async () => {
       const merged = mergeWhoDoesWhat(await this.current(), other, () => randomUUID().slice(0, 8));

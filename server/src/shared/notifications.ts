@@ -20,13 +20,14 @@ import { ticketsOn, type TicketsView } from './tickets.ts';
 import type { ValueRequestView } from './setup-values.ts';
 import { joinRequestTitle, type ConnectJoinRequest } from './connect.ts';
 import { archiveRefusedBody, archiveRefusedTitle, refusalKey } from './archive-refusal.ts';
+import { diskNoticeLines, type DiskNotice } from './disk-space.ts';
 
-export type NotifyKind = 'done' | 'failed' | 'needs-you' | 'review-request' | 'ticket' | 'pull-request' | 'job';
-export const NOTIFY_KINDS: readonly NotifyKind[] = ['needs-you', 'failed', 'done', 'pull-request', 'review-request', 'ticket', 'job'];
+export type NotifyKind = 'done' | 'failed' | 'needs-you' | 'review-request' | 'ticket' | 'pull-request' | 'job' | 'disk';
+export const NOTIFY_KINDS: readonly NotifyKind[] = ['needs-you', 'failed', 'done', 'pull-request', 'review-request', 'ticket', 'job', 'disk'];
 /** Kinds added after the first release of the setting: a client that does not know one leaves it as it was (absent reads as on). */
-const LATER_KINDS: readonly NotifyKind[] = ['ticket', 'pull-request', 'job'];
+const LATER_KINDS: readonly NotifyKind[] = ['ticket', 'pull-request', 'job', 'disk'];
 /** Each reads on from the list's heading, "Tell me when", so they say "my", never "your" (Matt, 2026-11-21). */
-export const NOTIFY_KIND_LABEL: Record<NotifyKind, string> = { 'needs-you': 'A session needs my input', failed: 'A session fails', done: 'A session finishes', 'pull-request': 'A session’s pull request needs me', 'review-request': 'I’m asked to review a pull request', ticket: 'A ticket is assigned to me', job: 'A scheduled job fails or is missed' };
+export const NOTIFY_KIND_LABEL: Record<NotifyKind, string> = { 'needs-you': 'A session needs my input', failed: 'A session fails', done: 'A session finishes', 'pull-request': 'A session’s pull request needs me', 'review-request': 'I’m asked to review a pull request', ticket: 'A ticket is assigned to me', job: 'A scheduled job fails or is missed', disk: 'A computer is low on disk' };
 
 export const SOUNDS = ['none', 'chime', 'ping', 'pop'] as const;
 export type SoundId = (typeof SOUNDS)[number];
@@ -44,7 +45,7 @@ export interface NotifyPrefs {
 }
 
 /** On for all of them, with no sound: silence is the least surprising default, a missed approval the most costly. */
-export const DEFAULT_NOTIFY: NotifyPrefs = { enabled: true, banner: true, sound: 'none', events: { 'needs-you': true, failed: true, done: true, 'review-request': true, ticket: true, 'pull-request': true, job: true } };
+export const DEFAULT_NOTIFY: NotifyPrefs = { enabled: true, banner: true, sound: 'none', events: { 'needs-you': true, failed: true, done: true, 'review-request': true, ticket: true, 'pull-request': true, job: true, disk: true } };
 
 const isSound = (value: unknown): value is SoundId => (SOUNDS as readonly unknown[]).includes(value);
 
@@ -287,6 +288,8 @@ export interface NotifySeen {
   pushFailures?: readonly string[] | null;
   /** The set-backs of archives already seen (shared/archive-refusal.ts, `refusalKey`); absent before the first look at them. */
   archiveRefusals?: readonly string[] | null;
+  /** The keys of low-disk notices already told (shared/disk-space.ts); absent before the first. */
+  disk?: readonly string[] | null;
 }
 
 export const NOTHING_SEEN: NotifySeen = { sessions: null, requests: null, tickets: null, checks: null };
@@ -384,6 +387,20 @@ export interface NotifyNow {
   joinRequests?: readonly JoinRequestNotice[];
   /** A worker node's refused pushes, held until the session's next push: its push sender passes them, the window never does. */
   pushFailures?: readonly PushFailureNotice[];
+  /** This computer's low disk (worker-nodes.md 17.4), from the workspace's state: the window and the push sender alike. */
+  disk?: readonly DiskNotice[];
+}
+
+/**
+ * A low disk is news once per rise of its level (each rise has its own key), even on the first look: the computer holds
+ * the notice in memory only, so one it has was raised since it started. It follows the `disk` setting. Pure.
+ */
+function diskEvents(before: readonly string[] | null | undefined, now: readonly DiskNotice[] | undefined, prefs: NotifyPrefs): { events: NotifyEvent[]; seen: readonly string[] | null } {
+  if (!now) return { events: [], seen: before ?? null };
+  const had = new Set(before ?? []);
+  const tells = prefs.enabled && prefs.events.disk;
+  const events = tells ? now.filter((n) => !had.has(n.key)).map((n): NotifyEvent => ({ kind: 'disk', sessionId: '', ...diskNoticeLines(n) })) : [];
+  return { events, seen: [...had, ...now.map((n) => n.key)].slice(-TOLD_KEPT) };
 }
 
 /**
@@ -405,6 +422,7 @@ export function notificationsOf(seen: NotifySeen, now: NotifyNow, prefs: NotifyP
   const joins = joinRequestEvents(seen.joinRequests, now.joinRequests, looking);
   const pushes = pushFailureEvents(seen.pushFailures, now.pushFailures, prefs);
   const refusals = archiveRefusalEvents(seen.archiveRefusals, now.sessions, prefs, looking);
+  const disk = diskEvents(seen.disk, now.disk, prefs);
   const jobs = now.jobs?.flatMap((job) => [
     ...(job.jobEvents ?? []).map((event) => ({ ...event, title: job.def.name, kind: 'job' as const })),
     ...job.runs.flatMap((run) => run.end && job.localFailures.includes(run.occurrence)
@@ -415,8 +433,8 @@ export function notificationsOf(seen: NotifySeen, now: NotifyNow, prefs: NotifyP
   const hadJobs = new Set(seen.jobs);
   const jobEvents = seen.jobs && prefs.enabled && prefs.events.job ? jobs?.filter((job) => !hadJobs.has(job.key)) ?? [] : [];
   return {
-    events: [...jobEvents, ...joins.events, ...setup.events, ...events, ...pushes.events, ...refusals.events],
-    seen: { ...(jobs ? { jobs: jobs.map((job) => job.key) } : {}), sessions: now.sessions, requests: now.reviewRequests.requests.map((r) => r.key), tickets: ticketsBefore(now.tickets), checks: checks.seen, setupRequests: setup.seen, joinRequests: joins.seen, pushFailures: pushes.seen, archiveRefusals: refusals.seen },
+    events: [...jobEvents, ...joins.events, ...setup.events, ...events, ...pushes.events, ...refusals.events, ...disk.events],
+    seen: { ...(jobs ? { jobs: jobs.map((job) => job.key) } : {}), sessions: now.sessions, requests: now.reviewRequests.requests.map((r) => r.key), tickets: ticketsBefore(now.tickets), checks: checks.seen, setupRequests: setup.seen, joinRequests: joins.seen, pushFailures: pushes.seen, archiveRefusals: refusals.seen, disk: disk.seen },
   };
 }
 

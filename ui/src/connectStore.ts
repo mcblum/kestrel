@@ -5,7 +5,7 @@ import { askDialog } from './components/askDialog.ts';
 // server holds the one copy (server/src/connect/link/connect.ts). Registered on import.
 import type { ConnectView, SetupPermissions } from '@kestrel/server/connect';
 import type { UpdateNowAnswer } from '@kestrel/server/node-update';
-import { computerSettingsPath, type NodeRestartAnswer, type NodeSettingKey } from '@kestrel/server/node-settings';
+import { computerSettingsPath, computerWorktreesPath, type ComputerSettingKey, type NodeRestartAnswer } from '@kestrel/server/computer-settings';
 import { act, appStore, call, connectSocket, setApp, useApp } from './store.ts';
 import { toasts } from './toasts.ts';
 
@@ -172,8 +172,18 @@ export const connectActions = {
    * answer reaches the page through the store (the server holds it in the node's offers record); a refusal throws its
    * reason, for the page's `act` to show in the toast stack.
    */
-  setNodeSetting: async (id: string, key: NodeSettingKey, value: unknown): Promise<void> => {
+  setNodeSetting: async (id: string, key: ComputerSettingKey, value: unknown): Promise<void> => {
     await call<unknown>(computerSettingsPath(id), { method: 'POST', body: JSON.stringify({ key, value }) });
+  },
+  /**
+   * Settings → Storage's Remove with a computer picked (worker-nodes.md 18.3): that computer removes those of the chosen
+   * worktrees that lose nothing and says why it kept the rest, which shows in the toast stack.
+   */
+  removeComputerWorktrees: async (id: string, sessionIds: readonly string[]): Promise<void> => {
+    const answer = await act(() => call<{ removed: number; failed: { title: string; reason: string }[] }>(computerWorktreesPath(id), { method: 'POST', body: JSON.stringify({ sessionIds }) }));
+    if (!answer) return;
+    const first = answer.failed[0];
+    if (first) await act(() => Promise.reject(new Error(`${answer.failed.length === 1 ? `“${first.title}” was` : `${answer.failed.length} worktrees were`} not removed: ${first.reason}`)));
   },
   /** Restart a worker node; refused there while a turn runs. What it answered shows as a toast; a refusal throws its reason. */
   restartNode: async (id: string): Promise<void> => {

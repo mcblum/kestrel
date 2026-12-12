@@ -60,6 +60,8 @@ export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutp
 export type WorkstreamPatch = Partial<Pick<Workstream, 'name' | 'objective' | 'status' | 'archivedAt'>>;
 
 export type SessionPatch = Partial<Pick<Session, 'title' | 'state' | 'note' | 'startedIn' | 'startedFolderId' | 'landedIn' | 'worktreePath' | 'branch' | 'worktreeDiscarded' | 'groupId' | 'updatedAt' | 'lastActivityAt' | 'completedAt' | 'markedComplete' | 'stopped' | 'turnByUser' | 'review' | 'jobRun'>> & {
+  /** Where its worktree was before Kestrel removed it (`Session.worktreeRemoved`), or null: it is not removed (any more). */
+  worktreeRemoved?: string | null;
   /** An imported session was continued (`ImportedFrom.continuedAt`); ignored on a session that was not imported. */
   importContinuedAt?: number;
   /** An imported session was filed (`ImportedFrom.filedAt`), or null: the filing was undone. Ignored on a session that was not imported. */

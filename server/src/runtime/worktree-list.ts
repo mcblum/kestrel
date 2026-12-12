@@ -3,9 +3,10 @@
 // folders), and removing several in one go (shared/stale-worktrees.ts). Moved out of runtime.ts as it
 // was (0.0.18); the runtime keeps the methods callers use and hands them here.
 import type { Session, WorkspaceState } from '../model.ts';
-import { rowsToRemove, type BulkRemoval } from '../shared/stale-worktrees.ts';
+import { chosenToRemove, rowsToRemove, type BulkRemoval } from '../shared/stale-worktrees.ts';
 import { folderBytes, worktreeList, type WorktreeList } from '../worktree-cleanup.ts';
 import { deleteBranchIfMerged, previewDiscard } from '../worktree-landing.ts';
+import { unpushedCommits } from '../cleanup/on-merge.ts';
 
 /** For how long the list of worktrees (it measures every folder) is reused. */
 const WORKTREE_LIST_TTL_MS = 60_000;
@@ -17,28 +18,42 @@ export interface WorktreeListHost {
   mainCheckoutOf(session: Pick<Session, 'worktreePath' | 'startedIn' | 'startedFolderId'>, state: WorkspaceState): string | null;
   /** A session's worktree's checkout and branch; refused, saying why, when it has none. */
   checkoutOf(sessionId: string): Promise<{ checkout: string; branch: string }>;
-  /** Remove one session's worktree (its branch stays), ending its agent. */
-  discard(sessionId: string): Promise<void>;
+  /**
+   * Remove one session's worktree (its branch stays), ending its agent; a reply makes it again (worker-nodes.md 17.3).
+   * `safe`: it must lose nothing, so it is looked at again under the runtime's hold and git's remove is not forced (the
+   * safe removal and the worktrees chosen); "Remove suggested" (`stale`) removes what it was asked to, as before.
+   */
+  discard(sessionId: string, safe: boolean): Promise<void>;
+  /** The account's idle days (shared/account-cleanup.ts). */
+  idleDays(): Promise<number>;
 }
 
 export class WorktreeLists {
   private cache: { at: number; list: Promise<WorktreeList> } | null = null;
+  private readonly listeners = new Set<() => void>();
 
   constructor(private readonly host: WorktreeListHost) {}
 
   /** Every session worktree on disk, with its size and whether it is suggested for cleanup. */
   list(refresh = false): Promise<WorktreeList> {
     if (!refresh && this.cache && this.host.now() - this.cache.at < WORKTREE_LIST_TTL_MS) return this.cache.list;
-    const list = worktreeList({ state: () => this.host.state(), now: () => this.host.now(), checkoutOf: (session, state) => this.host.mainCheckoutOf(session, state), preview: previewDiscard, measure: folderBytes });
+    const list = worktreeList({ state: () => this.host.state(), now: () => this.host.now(), checkoutOf: (session, state) => this.host.mainCheckoutOf(session, state), preview: previewDiscard, measure: folderBytes, unpushed: unpushedCommits, idleDays: () => this.host.idleDays() });
     this.cache = { at: this.host.now(), list };
     // A failed gathering is not kept: the next ask tries again.
     list.catch(() => this.cache?.list === list && (this.cache = null));
     return list;
   }
 
-  /** A worktree went: the next list is gathered afresh. */
+  /** A worktree came or went: the next list is gathered afresh, and whoever publishes it is told. */
   forget(): void {
     this.cache = null;
+    for (const listener of this.listeners) listener();
+  }
+
+  /** Told when a worktree came or went (the offers record is written again). Returns the undo. */
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
   }
 
   /**
@@ -47,15 +62,17 @@ export class WorktreeLists {
    * in them (the UI says which first). The list is gathered again now, so each is judged as it
    * stands. A branch is deleted only when git agrees nothing is lost with it; one with unmerged
    * commits is kept. One still in use is never touched. Says how many went, and why any did not.
+   * A list of session ids (Settings → Storage's Remove, worker-nodes.md 18.3) takes only those of them that lose nothing.
    */
-  async remove(which: BulkRemoval): Promise<{ removed: number; failed: { title: string; reason: string }[] }> {
+  async remove(which: BulkRemoval | readonly string[]): Promise<{ removed: number; failed: { title: string; reason: string }[] }> {
     const { rows } = await this.list(true);
     let removed = 0;
-    const failed: { title: string; reason: string }[] = [];
-    for (const row of rowsToRemove(rows, which)) {
+    const chosen = typeof which === 'string' ? { take: rowsToRemove(rows, which), kept: [] } : chosenToRemove(rows, which);
+    const failed: { title: string; reason: string }[] = [...chosen.kept];
+    for (const row of chosen.take) {
       try {
         const { checkout, branch } = await this.host.checkoutOf(row.sessionId);
-        await this.host.discard(row.sessionId);
+        await this.host.discard(row.sessionId, which !== 'stale');
         await deleteBranchIfMerged(checkout, branch);
         removed++;
       } catch (error) {

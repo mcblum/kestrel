@@ -1,0 +1,54 @@
+/* Settings for one computer of the account (worker-nodes.md section 18; design/computer-settings). Grey chrome; colour
+   only for the disk's warning and urgent states. */
+.kestrel .computer-switcher { display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; margin: 4px 0 6px; padding: 9px 10px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-paper); color: var(--s-ink); text-align: start; cursor: pointer; font: inherit; }
+.kestrel .computer-switcher:hover { background: var(--s-soft); }
+.kestrel .computer-switcher-icon { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border: 1px solid var(--s-line); border-radius: 6px; }
+.kestrel .computer-switcher-icon svg, .kestrel .computer-switcher-chevron { width: 15px; height: 15px; }
+.kestrel .computer-switcher-chevron { flex: none; color: var(--s-muted); }
+.kestrel .computer-switcher-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.kestrel .computer-switcher-name { font-weight: 600; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kestrel .computer-switcher-text small { color: var(--s-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* "All computers" beside a section of the list that is the account's, and a heading's scope mark. */
+.kestrel .settings-nav .side-link .nav-scope { margin-inline-start: auto; display: inline-flex; color: var(--s-muted); }
+.kestrel .settings-nav .side-link .nav-scope svg { width: 12px; height: 12px; }
+.kestrel .scope-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--s-line); padding-bottom: 8px; margin-bottom: 10px; }
+.kestrel .scope-heading h2 { margin: 0; }
+.kestrel .scope-mark { display: inline-flex; align-items: center; gap: 6px; color: var(--s-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 50%; }
+.kestrel .scope-mark svg { width: 13px; height: 13px; flex: none; }
+
+/* A notice above a page: the computer offline, or its disk low. */
+.kestrel .computer-notice { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; margin-bottom: 18px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-paper); }
+.kestrel .computer-notice svg { width: 15px; height: 15px; flex: none; margin-top: 2px; color: var(--s-muted); }
+.kestrel .computer-notice strong { display: block; font-size: 12px; }
+.kestrel .computer-notice p { margin: 2px 0 0; font-size: 12px; }
+.kestrel .computer-notice.warn { border-color: color-mix(in srgb, var(--s-amber) 45%, var(--s-line)); background: var(--s-warm); }
+.kestrel .computer-notice.warn :is(svg, strong, p) { color: var(--s-amber); }
+.kestrel .computer-notice.urgent { --s-red: light-dark(#b3403a, #e07b74); border-color: color-mix(in srgb, var(--s-red) 45%, var(--s-line)); background: color-mix(in srgb, var(--s-red) 8%, var(--s-paper)); }
+.kestrel .computer-notice.urgent :is(svg, strong, p) { color: var(--s-red); }
+
+/* Storage: the disk and the worktrees. */
+.kestrel .disk-usage-figures { display: flex; align-items: baseline; justify-content: space-between; margin: 4px 0 8px; }
+.kestrel .disk-usage-figures strong { font-size: 20px; font-weight: 700; }
+.kestrel .disk-usage-figures small { color: var(--s-muted); font-size: 12px; }
+.kestrel .disk-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--s-soft); border: 1px solid var(--s-line); }
+.kestrel .disk-bar span { display: block; height: 100%; }
+.kestrel .disk-bar .worktrees, .kestrel .disk-legend .worktrees::before { background: color-mix(in srgb, var(--s-ink) 65%, transparent); }
+.kestrel .disk-bar .other, .kestrel .disk-legend .other::before { background: color-mix(in srgb, var(--s-ink) 25%, transparent); }
+.kestrel .disk-legend { display: flex; flex-wrap: wrap; gap: 16px; margin: 8px 0 18px; color: var(--s-muted); font-size: 11px; }
+.kestrel .disk-legend span::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-inline-end: 6px; border: 1px solid var(--s-line); }
+.kestrel .storage-table { width: 100%; border-collapse: collapse; }
+.kestrel .storage-table :is(td, th) { text-align: start; padding: 10px 8px; border-bottom: 1px solid var(--s-line); vertical-align: middle; }
+.kestrel .storage-table th { color: var(--s-muted); font-size: 11px; font-weight: 500; }
+.kestrel .storage-table :is(td, th):first-child { width: 20px; }
+.kestrel .storage-table :is(td, th).size { text-align: end; white-space: nowrap; }
+.kestrel .storage-table tr.selected { background: var(--s-soft); }
+.kestrel .storage-table .worktree-title { font-weight: 600; font-size: 12px; }
+.kestrel .storage-table .worktree-branch { display: block; color: var(--s-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; overflow-wrap: anywhere; }
+.kestrel .storage-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 10px 0 22px; color: var(--s-muted); font-size: 12px; }
+.kestrel .storage-footer .storage-count { margin-inline-end: auto; }
+.kestrel .fixed-row { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--s-line); }
+.kestrel .fixed-row:last-child { border-bottom: 0; }
+.kestrel .fixed-row strong { font-size: 12px; }
+.kestrel .fixed-row p { margin: 2px 0 0; }
+.kestrel .fixed-row .fixed-value { color: var(--s-muted); white-space: nowrap; font-size: 12px; }

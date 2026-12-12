@@ -98,6 +98,12 @@ export class Knowledge {
     }
   }
 
+  /** Changed on another computer of the account (settings/book.ts): the index is built again, and a running fetch counts from now. */
+  reread(): void {
+    this.cache = null;
+    if (this.timer !== null) this.start();
+  }
+
   /** Change the setting. A project is accepted only when its default branch holds a valid manifest. */
   setSettings(patch: Partial<KnowledgeSettings>): Promise<KnowledgeSettings> {
     const work = this.writes.then(async () => {

@@ -1,6 +1,6 @@
 // The closed list of a worker node's settings another computer may change (worker-nodes.md section 10).
 import { describe, expect, test } from 'vitest';
-import { asNodeSettings, autoReviewsOf, FOLLOW_LABEL, isNodeSettingKey, MIRROR_MODE_LABEL, NODE_SETTING_KEYS, NODE_SETTINGS, nodeSettingRefusal, nodeStartModeOf, PUSH_LABEL, restartBusy, reviewModeFor, withNodeStart, type NodeHas, type NodeSettingsValues } from './node-settings.ts';
+import { asNodeSettings, autoReviewsOf, FOLLOW_LABEL, isNodeSettingKey, MIRROR_MODE_LABEL, NODE_SETTING_KEYS, NODE_SETTINGS, nodeSettingRefusal, nodeStartModeOf, PUSH_LABEL, restartBusy, reviewModeFor, withNodeStart, type NodeHas, type NodeSettingsValues } from './computer-settings.ts';
 import { startControls, type Remembered } from './sticky-controls.ts';
 import { DEFAULT_NODE_PROJECT_PREFS, sanitizeNodeProjectPrefs } from './node-push.ts';
 

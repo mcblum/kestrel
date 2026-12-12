@@ -4,6 +4,7 @@
 // they chose "Review and reply on their own" for the session's project, when it is posted as soon
 // as it is handed over. An approval is never posted when the request's head is no longer the
 // commit that was reviewed.
+import { noWorktreeTail } from '../shared/working-tree.ts';
 import { randomUUID } from 'node:crypto';
 import type { KestrelToolHost, ToolResult } from '../agents/types.ts';
 import type { ChatMessage, Session } from '../model.ts';
@@ -124,7 +125,7 @@ export class ReviewReplies {
     const draft = this.host.messages(sessionId).find((m) => m.id === cardId)?.review;
     if (!session?.review || !draft) throw new Refused('There is no such review in this session.');
     if (draft.posted) throw new Refused('This review was already posted.');
-    if (!session.worktreePath || session.worktreeDiscarded) throw new Refused("This session's worktree is gone, so the review cannot be posted from it.");
+    if (!session.worktreePath || session.worktreeDiscarded) throw new Refused(`This session's worktree is gone, so the review cannot be posted from it.${noWorktreeTail(session)}`);
     const problem = (edit.verdict !== undefined ? verdictProblem(edit.verdict) : null);
     if (problem) throw new Refused(problem);
     const edited = editedFindings(draft.findings ?? [], edit.findings);

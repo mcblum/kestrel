@@ -1,6 +1,7 @@
 // handoff, delegate, spawn, add_project, session_status, complete_workstream and wait_for: what Kestrel's tools do, and how a session
 // that delegates hears back. The tool handlers (agents/claude/tools.ts) only translate; the
 // rules are here. Everything an agent is told is plain text; a refusal never throws at it.
+import { noWorktreeTail } from './shared/working-tree.ts';
 import { reviewComment, sameAgentNote, clipSummary, findingsText, handOverAgainText, guestIntro, guestWrites, handBackText, nextRoundText, reviewBrief, reviewEndNotice, verdictOf, writerRefusal, reviewOutcome, reviewPhase, sanitizeReview, type Guest, type Review, type ReviewPhase } from './shared/worktree-guests.ts';
 import { lookText, roleOpening, unsignedLine, userSaidPart, withRoleOpening } from './shared/design-work.ts';
 import type { DesignResult } from './shared/design-review.ts';
@@ -1042,6 +1043,7 @@ export class Delegation {
    * the turn when it starts, so it still hears after a restart. The asker may be on another computer.
    */
   private async workFor(target: Session, from: { sessionId: string; title: string }, message: string, completion?: CompletionMode, forReview?: string): Promise<'sent' | 'queued'> {
+    if (target.worktreeRemoved) throw new Refused(`The worktree of "${target.title}" was removed, so it can do no work until it has one again.${noWorktreeTail(target)} Or delegate to its project instead.`);
     if (target.worktreeDiscarded) throw new Refused(`The worktree of "${target.title}" was removed, so it can do no more work. Delegate to its project instead.`);
     const outcome = await this.rt.reply(target.id, askText(from.title, from.sessionId, message), {}, { fromAgent: true, from: { ...from, body: message, kind: 'work', ...(completion ? { completion } : {}), ...(forReview ? { forReview } : {}) } });
     return outcome === 'queued' ? 'queued' : 'sent';
@@ -1992,7 +1994,7 @@ export class Delegation {
     const rec = await this.rt.recordFor(author);
     if (!rec) throw new Refused(`"${author.title}" never got as far as running an agent, so there is no work of its to review.`);
     if (rec.review && rec.review.status !== 'done') throw new Refused(`${rec.review.reviewer} is already reviewing this work.`);
-    if (!author.worktreePath || author.worktreeDiscarded) throw new Refused('A review reads a session\'s worktree, and this session has none.');
+    if (!author.worktreePath || author.worktreeDiscarded) throw new Refused(`A review reads a session's worktree, and this session has none.${noWorktreeTail(author)}`);
     if (author.state === 'running' || author.state === 'attention') throw new Refused(`"${author.title}" is still working. Ask for the review when it has finished.`);
     const writer = this.writerIn(authorId, state.sessions);
     if (writer) throw new Refused(writerAtWork(author.title, writer));
@@ -2407,7 +2409,7 @@ export class Delegation {
     const state = await this.ws.state();
     const host = state.sessions.find((s) => s.id === hostId);
     if (!host) throw new Refused('No such session.');
-    if (!host.worktreePath || host.worktreeDiscarded) throw new Refused(`${ROLE_LABEL[role]} work is done in a session's worktree, and this session has none.`);
+    if (!host.worktreePath || host.worktreeDiscarded) throw new Refused(`${ROLE_LABEL[role]} work is done in a session's worktree, and this session has none.${noWorktreeTail(host)}`);
     if (host.state === 'running' || host.state === 'attention') throw new Refused(`"${host.title}" is still working, and one session writes in a worktree at a time. Send it when this session has finished.`);
     const routed = this.routed(await this.rt.whoDoesWhat.current(), role);
     const runners = routed.runners;

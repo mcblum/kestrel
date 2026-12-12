@@ -44,7 +44,7 @@ import type { RequestLink } from './model.ts';
 import { REVIEW_ASKED, REVIEW_STARTS, type Guest, type Review } from './shared/worktree-guests.ts';
 import { offersReview, presetSummary, startsReviewAlone, type RoleRun } from './shared/who-does-what.ts';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, statfsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentAdapter, AgentCapabilities, InputAnswer, InputRequest, Intercept, KestrelToolHost, ToolAction, ToolResult } from './agents/types.ts';
 import { AttachmentStore } from './attachments/store.ts';
@@ -94,7 +94,7 @@ import { editVerdict, optionsFor, startOptions } from './runtime/agent-options.t
 import { BackgroundWork } from './runtime/background.ts';
 import { launchChild, loadRecord, startSession, type CarriedSaid, type StartRequest } from './runtime/bring-up.ts';
 import { githubByNumber, gitlabByNumber } from './pull-requests/by-number.ts';
-import { commitIsHere, currentBranch, git, originUrl } from './git.ts';
+import { commitIsHere, currentBranch, git, originUrl, uncommittedFiles } from './git.ts';
 import { startReview, type StartReviewOptions } from './review-requests/start.ts';
 import type { ReviewingComments } from './review-requests/reviewing.ts';
 import { ReviewReplies } from './review-requests/reply.ts';
@@ -151,7 +151,12 @@ import { resolveEnv } from './project-env/resolve.ts';
 import { KeepAwake } from './keep-awake/hold.ts';
 import { WhoDoesWhatPrefs } from './who-does-what/prefs.ts';
 import { CleanupPrefs } from './cleanup/prefs.ts';
-import { MergeCleanup } from './cleanup/on-merge.ts';
+import { MergeCleanup, unpushedCommits } from './cleanup/on-merge.ts';
+import { AutoCleanup } from './cleanup/auto.ts';
+import { DiskWatch } from './cleanup/disk-watch.ts';
+import { AUTO_REMOVED_NOTICE, staleReason, type AutoFacts } from './shared/stale-worktrees.ts';
+import { sizeText } from './shared/node-host.ts';
+import { activityAt } from './shared/session-order.ts';
 import { NotifyPrefsStore } from './notifications/prefs.ts';
 import { GitDefaultsPrefs } from './git-defaults/prefs.ts';
 import { SavedActionsPrefs } from './saved-actions/prefs.ts';
@@ -197,6 +202,9 @@ import type { NodePusher } from './runtime/node-push.ts';
 import { DesignReviews, designShotBytes } from './design-reviews.ts';
 import { designKind } from './suggestions/design-kind.ts';
 import { REDRAW_TEXT } from './shared/design-work.ts';
+
+/** A turn into a worktree a safe removal holds (`removeSafely`). */
+const WORKTREE_BEING_REMOVED = 'Kestrel is removing this worktree to free disk. Send it again in a moment: a reply checks it out again.';
 
 export type { ContextShown, ModelList } from './runtime/agent-info.ts';
 export type { ReplyOptions } from './runtime/turns.ts';
@@ -289,6 +297,13 @@ export class SessionRuntime implements McpSessions {
   /** What is done by itself when a session's pull request is merged (cleanup/). */
   readonly cleanupPrefs: CleanupPrefs;
   readonly mergeCleanup: MergeCleanup;
+  /** Worktrees removed by themselves when their work is safe elsewhere (cleanup/auto.ts; worker-nodes.md 17.2). */
+  readonly autoCleanup: AutoCleanup;
+  /** How low the disk is where the worktrees are (cleanup/disk-watch.ts; worker-nodes.md 17.4). */
+  readonly diskWatch: DiskWatch;
+  private stopDiskWatch: () => void = () => undefined;
+  /** Whether a turn runs now, as the last change said: the disk's five-minute look runs only then. */
+  private anyRunning = false;
   private readonly stopMergeCleanup: () => void;
   /** The model presets and the "Who does what" table (who-does-what/prefs.ts). */
   readonly whoDoesWhat: WhoDoesWhatPrefs;
@@ -629,13 +644,21 @@ export class SessionRuntime implements McpSessions {
     this.savedActions = new SavedActionsPrefs(opts.savedActions);
     this.gitDefaults = new GitDefaultsPrefs(opts.gitDefaults);
     this.notifications = new NotifyPrefsStore(opts.notifications);
-    this.cleanupPrefs = new CleanupPrefs(opts.cleanup);
+    // The account's clean-up book (worker-nodes.md 17.1): a project is named by its repository there.
+    this.cleanupPrefs = new CleanupPrefs({
+      book: workspace.cleanup,
+      projects: async () => {
+        const state = await workspace.state();
+        return Promise.all([...state.projects, ...state.archived.projects].filter((p) => !p.away).map(async (p) => ({ id: p.id, repos: await workspace.repos.ofProject(p) })));
+      },
+    });
     this.mergeCleanup = new MergeCleanup({
       policies: () => this.cleanupPrefs.all(),
       session: async (id) => (await workspace.state()).sessions.find((s) => s.id === id) ?? null,
       checkoutOf: (id) => this.checkoutOf(id),
       runArchiveScript: (id) => this.runArchiveScript(id),
-      discardWorktree: (id, deleteBranch) => this.discardWorktree(id, deleteBranch),
+      // Its work is on the host: a reply makes the worktree again (worker-nodes.md 17.3).
+      discardWorktree: (id, deleteBranch) => this.discardWorktree(id, deleteBranch, true),
       // The merged session alone, as its clean-up's policy says: the sessions under it are not this merge's to put away.
       archive: (id) => workspace.setArchived('session', id, true, { only: [id] }),
       notice: (id, text) => this.notice(id, text, 'info'),
@@ -658,14 +681,33 @@ export class SessionRuntime implements McpSessions {
       remove: (id) => this.deleteSession(id),
     });
     this.host = this.makeHost();
-    this.checkouts = new SessionWorktrees(this.host);
+    this.checkouts = new SessionWorktrees(this.host, async () => (await this.cleanupPrefs.auto()).idleDays, (id, remove) => this.removeSafely(id, remove));
+    this.autoCleanup = new AutoCleanup({
+      kind: this.kind,
+      auto: () => this.cleanupPrefs.auto(),
+      facts: (opts) => this.autoFacts(opts),
+      remove: async (id) => {
+        await this.checkouts.discardWorktree(id, false, true, true);
+        this.notice(id, AUTO_REMOVED_NOTICE, 'info');
+      },
+      freeBytes: () => this.worktreesFreeBytes(),
+      now: () => this.now(),
+      registry: workspace.background,
+    });
+    this.diskWatch = new DiskWatch({
+      freeBytes: () => this.worktreesFreeBytes(),
+      machine: () => opts.window?.name || 'This computer',
+      running: () => this.anyRunning,
+      urgent: () => this.autoCleanup.now({ ignoreIdle: true, force: false, untilFree: true }),
+      publish: (notice) => workspace.setDisk(notice),
+    }, sizeText);
     this.info = new AgentInfo(this.host, opts.window?.kind ?? 'app', opts.window?.name ?? '');
   }
 
   /** What the runtime's slices share (runtime/host.ts), built once. */
   private makeHost(): RuntimeHost {
     return {
-      admitTurn: () => this.admitTurn(),
+      admitTurn: (sessionId) => this.admitTurn(sessionId),
       workspace: this.workspace,
       adapters: this.adapters,
       dataDir: this.dataDir,
@@ -962,17 +1004,52 @@ export class SessionRuntime implements McpSessions {
   /** Turns and sessions admitted and not yet working (`admitTurn`), and who waits for there to be none. */
   private admitting = 0;
   private readonly admittedWaiters = new Set<() => void>();
+  /** Per worktree (its owning session's id): turns admitted into it and not yet working, and the safe removal holding it. */
+  private readonly admittedInto = new Map<string, number>();
+  private readonly beingRemoved = new Set<string>();
 
-  private admitTurn(): () => void {
+  /** The session whose worktree a session works in: its host's for a guest, else its own. */
+  private worktreeOwnerOf(sessionId: string): string {
+    return this.records.get(sessionId)?.guest?.hostId ?? sessionId;
+  }
+
+  private admitTurn(sessionId?: string): () => void {
     if (this.restartHeldUntil > this.now()) throw new Refused(RESTART_HOLD_REFUSAL);
+    const owner = sessionId ? this.worktreeOwnerOf(sessionId) : null;
+    if (owner && this.beingRemoved.has(owner)) throw new Refused(WORKTREE_BEING_REMOVED);
     this.admitting++;
+    if (owner) this.admittedInto.set(owner, (this.admittedInto.get(owner) ?? 0) + 1);
     let done = false;
     return () => {
       if (done) return;
       done = true;
       this.admitting--;
+      if (owner) {
+        const left = (this.admittedInto.get(owner) ?? 1) - 1;
+        if (left > 0) this.admittedInto.set(owner, left);
+        else this.admittedInto.delete(owner);
+      }
       if (this.admitting === 0) for (const waiter of [...this.admittedWaiters]) waiter();
     };
+  }
+
+  /**
+   * A removal that must lose nothing (the automatic one, Storage's) holds the worktree from its last look to the stored
+   * change: claimed before anything is awaited, refused while a turn into it is being admitted, and while it is held a
+   * turn, a compaction or a guest's start there is refused (`admitTurn`). Inside the hold it looks again
+   * (`stillSafeToRemove`) and keeps the worktree with that reason.
+   */
+  private async removeSafely(sessionId: string, remove: () => Promise<void>): Promise<void> {
+    if (this.beingRemoved.has(sessionId)) throw new Refused('Kestrel is already removing this worktree.');
+    if (this.admittedInto.has(sessionId)) throw new Refused('Kept the worktree: a turn in it is starting.');
+    this.beingRemoved.add(sessionId);
+    try {
+      const keep = await this.stillSafeToRemove(sessionId);
+      if (keep) throw new Refused(`Kept the worktree: ${keep}`);
+      await remove();
+    } finally {
+      this.beingRemoved.delete(sessionId);
+    }
   }
 
   /**
@@ -1064,6 +1141,8 @@ export class SessionRuntime implements McpSessions {
 
   private async replyNow(sessionId: string, text: string, change: Partial<SessionSettings>, opts: ReplyOptions): Promise<'sent' | 'delivered' | 'queued'> {
     if (opts.notice || opts.fromAgent) return reply(this.host, sessionId, text, change, opts);
+    // A worktree Kestrel removed because its work was safe elsewhere is made again first (worker-nodes.md 17.3).
+    await this.restoreWorktree(sessionId);
     // The user's own message makes the session theirs again (docs/designs/pr-autopilot.md).
     if (!opts.autopilot) await this.autopilot?.userSpoke(sessionId);
     // Only what the user typed takes a ticket up: an Autopilot round or a review card's fix (`autopilot`) is Kestrel's words.
@@ -1359,6 +1438,105 @@ export class SessionRuntime implements McpSessions {
     return this.checkouts.markLostWorktrees();
   }
 
+  /**
+   * At startup, after the lost worktrees are marked: the automatic removal's pass soon and every six hours, and the disk
+   * looked at when a turn starts or ends and when a worktree is made (worker-nodes.md 17.2 and 17.4). A change that may
+   * make a worktree removable (an archive, a completion, a turn's end) asks for a pass after the settle time.
+   */
+  startCleanup(): void {
+    this.autoCleanup.start();
+    let last = '';
+    const offPrefs = this.cleanupPrefs.onChange(() => this.autoCleanup.soon());
+    const offChanges = this.workspace.onChange(() => void this.workspace.state().then((state) => {
+      const all = [...state.sessions, ...state.archived.sessions];
+      this.anyRunning = all.some((s) => s.state === 'running');
+      // What a pass or a look depends on: who is working, which worktrees exist, what is archived or complete.
+      const signature = JSON.stringify([all.filter((s) => s.state === 'running' || s.state === 'attention').map((s) => s.id), all.filter((s) => s.worktreePath).map((s) => s.id), state.archived.sessions.map((s) => s.id), all.filter((s) => s.markedComplete).map((s) => s.id)]);
+      if (signature === last) return;
+      last = signature;
+      void this.diskWatch.check();
+      this.autoCleanup.soon();
+    }).catch(() => undefined));
+    this.stopDiskWatch = () => {
+      offPrefs();
+      offChanges();
+    };
+    void this.diskWatch.check();
+  }
+
+  /** Free bytes where the worktrees are kept (one `statfs`); null when it cannot be measured. */
+  /** Free and total bytes where Kestrel keeps its worktrees, as Settings → Storage shows them; null when it cannot be read. */
+  diskSpace(): { free: number; total: number } | null {
+    try {
+      const dir = join(this.dataDir, 'worktrees');
+      const fs = statfsSync(existsSync(dir) ? dir : this.dataDir);
+      return { free: fs.bavail * fs.bsize, total: fs.blocks * fs.bsize };
+    } catch {
+      return null;
+    }
+  }
+
+  private worktreesFreeBytes(): number | null {
+    try {
+      const dir = join(this.dataDir, 'worktrees');
+      const fs = statfsSync(existsSync(dir) ? dir : this.dataDir);
+      return fs.bavail * fs.bsize;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * What the automatic removal decides from (shared/stale-worktrees.ts `AutoFacts`): this computer's own sessions with a
+   * worktree on disk that might go, and for those only what git says (uncommitted files, commits on no remote).
+   */
+  private async autoFacts(opts: { idleDays: number; ignoreIdle: boolean }): Promise<AutoFacts[]> {
+    const state = await this.workspace.state();
+    const now = this.now();
+    const archived = new Set(state.archived.sessions.map((s) => s.id));
+    const all = [...state.sessions, ...state.archived.sessions];
+    const busy = (s: { state: string }) => s.state === 'running' || s.state === 'attention';
+    const out: AutoFacts[] = [];
+    for (const s of all) {
+      if (s.hostId || s.runsOn || !s.worktreePath || !s.branch || s.worktreeDiscarded || !existsSync(s.worktreePath) || busy(s)) continue;
+      const base = { state: s.state, merged: s.request === 'merged', complete: Boolean(s.markedComplete), archived: archived.has(s.id), lastActivityAt: activityAt(s) };
+      if (!opts.ignoreIdle && staleReason(base, now, opts.idleDays) === null) continue;
+      const where = await this.checkoutOf(s.id).catch(() => null);
+      const review = this.delegation.reviewOf(s.id);
+      out.push({
+        ...base,
+        sessionId: s.id,
+        uncommitted: await uncommittedFiles(s.worktreePath).catch(() => Number.NaN),
+        unpushed: where ? await unpushedCommits(where.checkout, where.branch) : Number.NaN,
+        guestWriting: all.some((g) => g.hostId === s.id && busy(g)),
+        reviewOpen: Boolean(review && review.status !== 'done'),
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Asked just before a safe removal, so nothing that happened since the clean-up's look is missed: the reason to keep
+   * the worktree (a guest at work in it, a review open, a turn being started, a changed file, a commit not pushed), or
+   * null when it still loses nothing.
+   */
+  private async stillSafeToRemove(sessionId: string): Promise<string | null> {
+    const state = await this.workspace.state();
+    const all = [...state.sessions, ...state.archived.sessions];
+    const busy = (s: { state: string }) => s.state === 'running' || s.state === 'attention';
+    if (all.some((s) => s.id === sessionId && busy(s))) return 'its session is working.';
+    if (all.some((g) => g.hostId === sessionId && busy(g))) return 'a session is at work in it.';
+    const review = this.delegation.reviewOf(sessionId);
+    if (review && review.status !== 'done') return 'a review of it is open.';
+    const where = await this.checkoutOf(sessionId).catch(() => null);
+    if (!where) return 'Kestrel cannot find its checkout.';
+    const uncommitted = await uncommittedFiles(where.worktree).catch(() => Number.NaN);
+    if (!(uncommitted === 0)) return 'it has files that are not committed.';
+    const unpushed = await unpushedCommits(where.checkout, where.branch);
+    if (!(unpushed === 0)) return 'it has commits that are not pushed.';
+    return null;
+  }
+
   /** At startup: every project's repository forgets worktrees whose folders are gone. */
   pruneWorktrees(): Promise<void> {
     return this.checkouts.pruneWorktrees();
@@ -1369,19 +1547,29 @@ export class SessionRuntime implements McpSessions {
     return this.checkouts.checkoutOf(sessionId);
   }
 
+  /** Told when a worktree came or went (Settings → Storage elsewhere reads the offers record). Returns the undo. */
+  onWorktreesChange(listener: () => void): () => void {
+    return this.checkouts.onWorktreesChange(listener);
+  }
+
   /** Every session worktree on disk, with its size and whether it is suggested for cleanup (worktree-cleanup.ts). */
   worktrees(refresh = false): Promise<WorktreeList> {
     return this.checkouts.worktrees(refresh);
   }
 
   /** Remove several worktrees in one go (shared/stale-worktrees.ts; runtime/worktree-list.ts says which and how). */
-  removeWorktrees(which: BulkRemoval): Promise<{ removed: number; failed: { title: string; reason: string }[] }> {
+  removeWorktrees(which: BulkRemoval | readonly string[]): Promise<{ removed: number; failed: { title: string; reason: string }[] }> {
     return this.checkouts.removeWorktrees(which);
   }
 
+  /** A session whose worktree Kestrel removed gets it back at the same path (runtime/session-worktrees.ts); null when it needs nothing. */
+  restoreWorktree(sessionId: string): Promise<import('./runtime/session-worktrees.ts').RestoredFrom | null> {
+    return this.checkouts.restoreWorktree(sessionId);
+  }
+
   /** Remove a session's worktree (and its branch when asked), ending its agent; the session stays, marked discarded. */
-  discardWorktree(sessionId: string, deleteBranch: boolean): Promise<void> {
-    return this.checkouts.discardWorktree(sessionId, deleteBranch);
+  discardWorktree(sessionId: string, deleteBranch: boolean, restorable = false): Promise<void> {
+    return this.checkouts.discardWorktree(sessionId, deleteBranch, restorable);
   }
 
   /**
@@ -1631,6 +1819,9 @@ export class SessionRuntime implements McpSessions {
     await this.prWorkflow?.stop();
     this.stopPRWorkflowLookup?.();
     this.stopMergeCleanup();
+    this.stopDiskWatch();
+    this.diskWatch.close();
+    await this.autoCleanup.close();
     this.keepAwake.stop();
     this.knowledge.stop();
     for (const rec of this.records.values()) {

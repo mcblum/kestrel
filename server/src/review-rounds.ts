@@ -37,6 +37,11 @@ export class ReviewRoundsPrefs {
     return this.held;
   }
 
+  /** Changed on another computer of the account (settings/book.ts): read again on the next ask. */
+  reread(): void {
+    this.held = null;
+  }
+
   async view(): Promise<ReviewRoundsView> {
     return { rounds: await this.current(), defaultRounds: DEFAULT_REVIEW_ROUNDS };
   }

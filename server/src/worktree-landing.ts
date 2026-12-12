@@ -65,7 +65,7 @@ export async function pruneWorktrees(checkout: string): Promise<void> {
 }
 
 /** Remove the worktree folder, and the branch too when asked. */
-export async function discardWorktreeFolder(checkout: string, worktree: string, branch: string | null, deleteBranch: boolean): Promise<void> {
-  await removeWorktree(checkout, worktree);
+export async function discardWorktreeFolder(checkout: string, worktree: string, branch: string | null, deleteBranch: boolean, force = true): Promise<void> {
+  await removeWorktree(checkout, worktree, force);
   if (deleteBranch && branch) await oneAtATime(checkout, () => git(checkout, ['branch', '-D', branch]));
 }

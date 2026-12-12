@@ -73,7 +73,7 @@ describe('what the user is told about', () => {
   });
 
   it('only the events switched on', () => {
-    const prefs = { ...DEFAULT_NOTIFY, events: { 'needs-you': true, failed: false, done: false, 'review-request': false, ticket: false, 'pull-request': false, job: false } };
+    const prefs = { ...DEFAULT_NOTIFY, events: { 'needs-you': true, failed: false, done: false, 'review-request': false, ticket: false, 'pull-request': false, job: false, disk: false } };
     const before = [session('a', 'running'), session('b', 'running')];
     expect(told(before, [session('a', 'done'), session('b', 'attention', 'Needs you · ?')], { prefs }).map(([kind]) => kind)).toEqual(['needs-you']);
   });
@@ -86,11 +86,11 @@ describe('what the user is told about', () => {
 
 describe('the settings', () => {
   it('are on for all three with no sound until changed, and say when nothing is on', () => {
-    expect(DEFAULT_NOTIFY).toEqual({ enabled: true, banner: true, sound: 'none', events: { 'needs-you': true, failed: true, done: true, 'review-request': true, ticket: true, 'pull-request': true, job: true } });
+    expect(DEFAULT_NOTIFY).toEqual({ enabled: true, banner: true, sound: 'none', events: { 'needs-you': true, failed: true, done: true, 'review-request': true, ticket: true, 'pull-request': true, job: true, disk: true } });
     expect(notifies(DEFAULT_NOTIFY)).toBe(true);
     expect(notifies({ ...DEFAULT_NOTIFY, banner: false })).toBe(false);
     expect(notifies({ ...DEFAULT_NOTIFY, banner: false, sound: 'ping' })).toBe(true);
-    expect(notifies({ ...DEFAULT_NOTIFY, events: { 'needs-you': false, failed: false, done: false, 'review-request': false, ticket: false, 'pull-request': false, job: false } })).toBe(false);
+    expect(notifies({ ...DEFAULT_NOTIFY, events: { 'needs-you': false, failed: false, done: false, 'review-request': false, ticket: false, 'pull-request': false, job: false, disk: false } })).toBe(false);
   });
 
   it('refuse what they cannot use, with the reason, and read back anything unreadable as the default', () => {
@@ -98,7 +98,7 @@ describe('the settings', () => {
     expect(notifyProblem({ ...DEFAULT_NOTIFY, sound: 'gong' })).toBe('sound must be one of: none, chime, ping, pop.');
     expect(notifyProblem({ banner: 'yes', sound: 'none', events: {} })).toBe('banner must be true or false.');
     expect(notifyProblem({ banner: true, sound: 'none', events: { done: true } })).toMatch(/events must say true or false/);
-    expect(sanitizeNotify({ banner: false, sound: 'gong', events: { done: false } })).toEqual({ enabled: true, banner: false, sound: 'none', events: { 'needs-you': true, failed: true, done: false, 'review-request': true, ticket: true, 'pull-request': true, job: true } });
+    expect(sanitizeNotify({ banner: false, sound: 'gong', events: { done: false } })).toEqual({ enabled: true, banner: false, sound: 'none', events: { 'needs-you': true, failed: true, done: false, 'review-request': true, ticket: true, 'pull-request': true, job: true, disk: true } });
   });
 
   it('stores the cleanup threshold and opt-out independently, including concurrent changes', async () => {
@@ -117,8 +117,10 @@ describe('the settings', () => {
     expect(await route('GET')).toEqual({ status: 200, body: { prefs: DEFAULT_NOTIFY } });
     expect(await route('PUT', { banner: true })).toMatchObject({ status: 400 });
     const quiet = { banner: false, sound: 'chime', events: { 'needs-you': true, failed: true, done: false, 'review-request': true, ticket: true, 'pull-request': true, job: true } };
-    expect(await route('PUT', quiet)).toEqual({ status: 200, body: { prefs: { enabled: true, ...quiet } } });
-    expect(await store.prefs()).toEqual({ enabled: true, ...quiet });
+    // A client from before the low-disk kind leaves it out: it reads as on.
+    const stored = { enabled: true, ...quiet, events: { ...quiet.events, disk: true } };
+    expect(await route('PUT', quiet)).toEqual({ status: 200, body: { prefs: stored } });
+    expect(await store.prefs()).toEqual(stored);
     expect(await notificationsRoute(['api', 'other'], 'GET', async () => ({}), store)).toBeNull();
   });
 });
@@ -195,7 +197,7 @@ describe('told, or never told (0.0.23)', () => {
     expect(tellsSomehow({ banner: false, sound: 'ping' })).toBe(true);
     expect(tellsSomehow({ banner: false, sound: 'none' })).toBe(false);
     expect(silentReason({ ...DEFAULT_NOTIFY, banner: false })).toMatch(/Turn on desktop notifications/);
-    expect(silentReason({ ...DEFAULT_NOTIFY, events: { 'needs-you': false, failed: false, done: false, 'review-request': false, ticket: false, 'pull-request': false, job: false } })).toMatch(/Choose an event/);
+    expect(silentReason({ ...DEFAULT_NOTIFY, events: { 'needs-you': false, failed: false, done: false, 'review-request': false, ticket: false, 'pull-request': false, job: false, disk: false } })).toMatch(/Choose an event/);
     expect(silentReason(DEFAULT_NOTIFY)).toBeNull();
     // Turned off on purpose is not a mistake to point out.
     expect(silentReason({ ...off, banner: false })).toBeNull();
@@ -230,7 +232,7 @@ describe('a ticket newly assigned', () => {
     expect(ticketNotifyEvents(before, view([t('A-1'), t('A-2')], { on: false }), DEFAULT_NOTIFY)).toEqual([]);
     expect(ticketNotifyEvents(before, view([t('A-1'), t('A-2')], { unread: [] }), DEFAULT_NOTIFY)).toEqual([]);
     expect(ticketNotifyEvents(before, view([t('A-1')]), DEFAULT_NOTIFY)).toEqual([]); // a dismissed ticket is not listed
-    expect(ticketNotifyEvents(before, view([t('A-1'), t('A-2')]), { ...DEFAULT_NOTIFY, events: { ...DEFAULT_NOTIFY.events, ticket: false, 'pull-request': false, job: false } })).toEqual([]);
+    expect(ticketNotifyEvents(before, view([t('A-1'), t('A-2')]), { ...DEFAULT_NOTIFY, events: { ...DEFAULT_NOTIFY.events, ticket: false, 'pull-request': false, job: false, disk: false } })).toEqual([]);
   });
 
   it('is on by default, and settings from before it keep it on', () => {
@@ -401,5 +403,23 @@ describe('a device asking to join the account (issue 72)', () => {
     const first = notificationsOf(NOTHING_SEEN, none, DEFAULT_NOTIFY, AWAY);
     expect(first.events).toEqual([]);
     expect(first.seen.joinRequests).toBeNull();
+  });
+});
+
+describe('a low disk (worker-nodes.md 17.4)', () => {
+  const look = { focused: false, openSessionId: null };
+  const empty = { sessions: [], links: [], pullRequests: new Map(), reviewRequests: { requests: [], unread: [] }, tickets: { tickets: [], unread: [], sources: [], settings: { on: false, off: [], show: 'page' as const } } };
+  const notice = (key: string, level: 'warn' | 'urgent' = 'urgent') => ({ key, machine: 'Worker node 1', level, freeBytes: 4.2 * 1024 ** 3, cleanup: 'Kestrel removed 2 worktrees whose work is safe elsewhere.' });
+
+  it('is told once per rise, even on the first look, naming the computer and what the clean-up did', () => {
+    const first = notificationsOf(NOTHING_SEEN, { ...empty, disk: [notice('1')] }, DEFAULT_NOTIFY, look);
+    expect(first.events).toEqual([{ kind: 'disk', sessionId: '', title: 'Worker node 1: disk low', body: 'Disk low: 4.2 GB free. Kestrel removed 2 worktrees whose work is safe elsewhere.' }]);
+    expect(notificationsOf(first.seen, { ...empty, disk: [notice('1')] }, DEFAULT_NOTIFY, look).events).toEqual([]);
+    expect(notificationsOf(first.seen, { ...empty, disk: [notice('2')] }, DEFAULT_NOTIFY, look).events).toHaveLength(1);
+  });
+
+  it('follows its setting', () => {
+    const off = { ...DEFAULT_NOTIFY, events: { ...DEFAULT_NOTIFY.events, disk: false } };
+    expect(notificationsOf(NOTHING_SEEN, { ...empty, disk: [notice('1')] }, off, look).events).toEqual([]);
   });
 });

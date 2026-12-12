@@ -6,7 +6,7 @@ import { chmodSync, existsSync, lstatSync, unlinkSync } from 'node:fs';
 import { connect, createServer, type Server, type Socket } from 'node:net';
 import { dirname } from 'node:path';
 import type { Agent } from '../model.ts';
-import { NODE_JOBS_USAGE, parseNodeJobs, type NodeJobsArgs, NODE_COMMANDS, NODE_REQUEST_MAX_BYTES, notBuiltReason, parseNodeRequest, parseRecheck, type NodeAgentState, type NodeGitFacts, type NodeReply } from '../shared/node-commands.ts';
+import { NODE_CLEANUP_USAGE, parseNodeCleanup, type NodeCleanupArgs, NODE_JOBS_USAGE, parseNodeJobs, type NodeJobsArgs, NODE_COMMANDS, NODE_REQUEST_MAX_BYTES, notBuiltReason, parseNodeRequest, parseRecheck, type NodeAgentState, type NodeGitFacts, type NodeReply } from '../shared/node-commands.ts';
 import type { NodeStatus } from '../shared/node-status.ts';
 import { Refused } from '../refused.ts';
 import { checkSocketPathLength } from './socket-path.ts';
@@ -29,6 +29,8 @@ export interface ControlHandlers {
   /** The node's part of `kestrel node git`: read its git settings again, and say what only it knows (git-node.ts). */
   git(): Promise<NodeGitFacts>;
   jobs?(args: NodeJobsArgs): Promise<string>;
+  /** The node's part of `kestrel node cleanup`: what it would remove, or (with `yes`) removed (cleanup/node-command.ts). */
+  cleanup?(args: NodeCleanupArgs): Promise<string>;
 }
 
 export interface ControlSocket {
@@ -91,6 +93,12 @@ async function answer(line: string, handlers: ControlHandlers): Promise<{ reply:
     if (!args) return { reply: { ok: false, reason: `Usage: ${NODE_JOBS_USAGE}` } };
     if (!handlers.jobs) return { reply: { ok: false, reason: 'Scheduled jobs are unavailable on this node.' } };
     return { reply: { ok: true, command, message: await handlers.jobs(args) } };
+  }
+  if (command === 'cleanup') {
+    const args = parseNodeCleanup((JSON.parse(line) as { cleanup?: unknown }).cleanup);
+    if (!args) return { reply: { ok: false, reason: `Usage: ${NODE_CLEANUP_USAGE}` } };
+    if (!handlers.cleanup) return { reply: { ok: false, reason: 'The node is still starting. Try again in a moment.' } };
+    return { reply: { ok: true, command, message: await handlers.cleanup(args) } };
   }
   if (command === 'uninstall') {
     const done = await handlers.uninstall();

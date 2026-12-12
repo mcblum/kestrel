@@ -323,6 +323,43 @@ export async function launchChild(host: BringUpHost, child: Session, project: Pr
   rec.timeoutMinutes = await host.workspace.sessionTimeoutMinutes();
   rec.parentCompletion = parentCompletion;
   host.records.set(child.id, rec);
+  // A guest's start counts against its host's worktree until it is working, so a safe removal cannot take it meanwhile.
+  let admitted: () => void;
+  try {
+    admitted = hosted ? host.admitTurn(child.id) : () => undefined;
+  } catch (error) {
+    // Refused before anything began (its host's worktree is being removed): left idle, as for a failed start.
+    await host.idle(child.id);
+    return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+  }
+  try {
+    // What the caller read of the host may be stale: a safe removal could have ended between that look and this
+    // admission. Read again now, inside it, before anything of the guest is recorded or launched.
+    const checked = hosted ? await hostCheckoutNow(host, hosted) : { hosted };
+    if ('refused' in checked) {
+      await host.idle(child.id);
+      return { ok: false, reason: checked.refused };
+    }
+    return await launchAdmitted(host, child, rec, project, source, prompt, origin, settings, attachments, checked.hosted);
+  } finally {
+    admitted();
+  }
+}
+
+type Hosted = { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> };
+
+/** The guest's host's worktree as it is now: refused, saying why, when it was removed or is not on disk. */
+async function hostCheckoutNow(host: Pick<BringUpHost, 'workspace'>, hosted: Hosted): Promise<{ hosted: Hosted } | { refused: string }> {
+  const state = await host.workspace.state();
+  const now = state.sessions.find((s) => s.id === hosted.guest.hostId) ?? state.archived.sessions.find((s) => s.id === hosted.guest.hostId);
+  if (!now || now.worktreeDiscarded || !now.worktreePath || !existsSync(now.worktreePath)) {
+    const title = now ? `"${now.title}"` : 'The session it was asked from';
+    return { refused: `${title} has no worktree now (Kestrel removed it to free disk), so a guest cannot work in it. A reply in that session checks it out again; then ask again.` };
+  }
+  return { hosted: { guest: hosted.guest, host: { worktreePath: now.worktreePath, branch: now.branch } } };
+}
+
+async function launchAdmitted(host: BringUpHost, child: Session, rec: Live, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, settings: SessionSettings, attachments: ReturnType<typeof saidImages>, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }): Promise<{ ok: true } | { ok: false; reason: string }> {
   host.apply(child.id, rec, { type: 'user', id: `user-${randomUUID()}`, text: prompt, ...(attachments.length ? { attachments } : {}), byAgent: true });
   // Nobody is there to ask where it starts: the project's remembered answer, else the default branch.
   const base = project ? effectiveBase(undefined, await host.startBase.remembered(project.id), 'default') : undefined;

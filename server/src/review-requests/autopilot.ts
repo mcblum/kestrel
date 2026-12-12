@@ -1,4 +1,5 @@
 // A review session follows the request by number even after it leaves the review inbox.
+import { noWorktreeTail } from '../shared/working-tree.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { Runner } from '../background/runner.ts';
 import type { CommandRunner } from '../pull-requests/types.ts';
@@ -99,7 +100,7 @@ export class ReviewAutopilot {
   async set(id: string, on: boolean, cardId?: string, autoApprove?: boolean) {
     const session = (await this.workspace.state()).sessions.find((s) => s.id === id);
     const review = session?.review;
-    if (!review || !session.worktreePath || session.worktreeDiscarded) throw new Refused('Open a review session with a worktree to use review Autopilot.');
+    if (!review || !session.worktreePath || session.worktreeDiscarded) throw new Refused(`Open a review session with a worktree to use review Autopilot.${session ? noWorktreeTail(session) : ""}`);
     if (cardId !== undefined) {
       const offer = review.offer;
       if (!offer || offer.cardId !== cardId) throw new Refused('This Autopilot offer has ended.');

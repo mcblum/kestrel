@@ -296,8 +296,9 @@ export async function changedFiles(worktreePath: string, base: string): Promise<
   return (await readChanges(worktreePath, base)).files;
 }
 
-export async function removeWorktree(repoPath: string, worktreePath: string): Promise<void> {
-  await oneAtATime(repoPath, () => git(repoPath, ['worktree', 'remove', '--force', worktreePath]));
+export async function removeWorktree(repoPath: string, worktreePath: string, force = true): Promise<void> {
+  // Without force git refuses a worktree with a changed or untracked file: what a safe removal relies on.
+  await oneAtATime(repoPath, () => git(repoPath, ['worktree', 'remove', ...(force ? ['--force'] : []), worktreePath]));
 }
 
 /** The branch checked out in `path`, or null when HEAD is detached or there is no repository. */

@@ -43,8 +43,10 @@ export interface RuntimeHost {
    * Admits a turn or a new session that is about to begin: throws `RESTART_HOLD_REFUSAL` while an automatic restart for an
    * update holds the computer (`holdForRestart`), and otherwise counts it as starting until the returned `done` is
    * called, once it shows as working, so the restart's idle check waits for it rather than reading it as idle.
+   * `sessionId`: the session the turn is for; it then counts against the worktree it works in (its own, or its host's
+   * for a guest), and is refused while a safe removal holds that worktree (`removeSafely`).
    */
-  admitTurn(): () => void;
+  admitTurn(sessionId?: string): () => void;
   readonly workspace: Workspace;
   readonly adapters: Partial<Record<Agent, AgentAdapter>>;
   readonly dataDir: string;

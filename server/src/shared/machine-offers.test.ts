@@ -112,3 +112,27 @@ describe('a node’s settings and status facts for its page (worker-nodes.md sec
     expect(asOffersRecord(offersRecordOf(MINI, 1000, bypass as unknown as RemoteStartChoices))!.offers).toEqual(OFFERS);
   });
 });
+
+describe("every computer's settings, worktrees and disk for Settings elsewhere (worker-nodes.md section 18)", () => {
+  const computer = {
+    kind: 'desktop' as const,
+    settings: { name: 'Mac mini', remoteStarts: true, keepAwake: true, crashReports: false, env: [{ name: 'EDITOR', value: 'vim' }, { name: 'API_TOKEN', value: null }], mcp: [{ name: 'linear', on: true }] },
+    fixed: { sandboxAllowed: 2, sandboxInherit: false, commitSigning: true },
+    worktrees: [{ sessionId: 's1', title: 'Fix login', branch: 'fix-login', project: 'Kestrel', bytes: 2048, reason: 'merged' as const, uncommitted: 0, unpushed: 0, safe: true, lastActivityAt: 5 }],
+    worktreesTotal: 1,
+    disk: { level: 'ok' as const, free: 100, total: 1000 },
+  };
+
+  it('carries them, and an older record without them reads as before', () => {
+    const withComputer: RemoteStartChoices = { ...OFFERS, computer };
+    const read = asOffersRecord(JSON.parse(JSON.stringify(offersRecordOf(MINI, 1000, withComputer))))!.offers;
+    expect(read.computer).toMatchObject({ kind: 'desktop', fixed: computer.fixed, worktrees: computer.worktrees, worktreesTotal: 1, disk: computer.disk });
+    expect(read.computer!.settings).toMatchObject({ keepAwake: true, crashReports: false, mcp: [{ name: 'linear', on: true }] });
+    expect(asOffersRecord(offersRecordOf(MINI, 1000, OFFERS))!.offers.computer).toBeUndefined();
+  });
+
+  it('drops a part that is not one, and keeps the rest of the record', () => {
+    const odd = { ...OFFERS, computer: { kind: 'phone' } };
+    expect(asOffersRecord(offersRecordOf(MINI, 1000, odd as unknown as RemoteStartChoices))!.offers).toEqual(OFFERS);
+  });
+});

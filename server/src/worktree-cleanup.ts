@@ -31,6 +31,10 @@ export interface CleanupDeps {
   preview(checkout: string, worktree: string, branch: string): Promise<DiscardPreview>;
   /** The folder's size in bytes, or null when it could not be measured. */
   measure(path: string): Promise<number | null>;
+  /** Commits on a branch that are on no remote (cleanup/on-merge.ts `unpushedCommits`); an error counts as some. */
+  unpushed(checkout: string, branch: string): Promise<number>;
+  /** The account's idle days (shared/account-cleanup.ts). */
+  idleDays(): Promise<number>;
 }
 
 /**
@@ -87,15 +91,16 @@ async function mapLimited<T, R>(items: readonly T[], limit: number, run: (item: 
 export async function worktreeList(deps: CleanupDeps): Promise<WorktreeList> {
   const state = await deps.state();
   const now = deps.now();
+  const idleDays = await deps.idleDays();
   const archived = new Set(state.archived.sessions.map((s) => s.id));
   const projects = [...state.projects, ...state.archived.projects];
   const held = [...state.sessions, ...state.archived.sessions].filter((s) => s.worktreePath && s.branch && !s.worktreeDiscarded && existsSync(s.worktreePath));
   const rows = await mapLimited(held, CONCURRENCY, async (session): Promise<WorktreeRow> => {
     const path = session.worktreePath!;
     const checkout = deps.checkoutOf(session, state);
-    const [bytes, preview] = await Promise.all([deps.measure(path), checkout ? deps.preview(checkout, path, session.branch!).catch(() => null) : null]);
+    const [bytes, preview, unpushed] = await Promise.all([deps.measure(path), checkout ? deps.preview(checkout, path, session.branch!).catch(() => null) : null, checkout ? deps.unpushed(checkout, session.branch!) : Promise.resolve(Number.NaN)]);
     const lastActivityAt = activityAt(session);
-    const reason = staleReason({ state: session.state, merged: session.request === 'merged', archived: archived.has(session.id), lastActivityAt }, now);
+    const reason = staleReason({ state: session.state, merged: session.request === 'merged', complete: Boolean(session.markedComplete), archived: archived.has(session.id), lastActivityAt }, now, idleDays);
     // What git could not be asked about is not known to be clean: never offered with the others.
     const uncommitted = preview ? preview.uncommitted.length : Number.NaN;
     return {
@@ -108,7 +113,8 @@ export async function worktreeList(deps: CleanupDeps): Promise<WorktreeList> {
       reason,
       uncommitted: preview ? preview.uncommitted.length : 0,
       unmerged: preview ? preview.totalUnmerged : 0,
-      safe: removableInBulk({ reason, uncommitted }),
+      unpushed: Number.isFinite(unpushed) ? unpushed : 0,
+      safe: removableInBulk({ reason, uncommitted, unpushed }),
       lastActivityAt,
     };
   });

@@ -3,14 +3,19 @@
 // may follow the app-wide switches or have its own. Held once in the app store through useResource;
 // a change writes back what the server stored.
 import { GLOBAL_POLICY, NO_CLEANUP, POLICY_LABEL, policyFor, type CleanupPolicy, type PolicyByScope } from '@kestrel/server/cleanup-policy';
+import { DEFAULT_AUTO_REMOVAL, type AutoRemoval } from '@kestrel/server/account-cleanup';
 import { ready, type Sourced } from '@kestrel/server/sourced';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 import { SettingSection } from './SettingHelp.tsx';
 
-const CLEANUP_PATH = '/api/cleanup-policy';
-type Answer = { policies: PolicyByScope };
-const asPolicies = (raw: unknown): Sourced<PolicyByScope> => ready((raw as Answer).policies ?? {});
+export const CLEANUP_PATH = '/api/cleanup-policy';
+/** The route's answer, held whole: the merge policy and (AutoRemovalSetting.tsx) the automatic removal; an older server sends no `auto`. */
+export type CleanupAnswer = { policies: PolicyByScope; auto: AutoRemoval };
+export const asCleanup = (raw: unknown): Sourced<CleanupAnswer> => {
+  const answer = raw as Partial<CleanupAnswer>;
+  return ready({ policies: answer.policies ?? {}, auto: answer.auto ?? DEFAULT_AUTO_REMOVAL });
+};
 
 const HELP = (
   <p className="settings-help">
@@ -41,12 +46,12 @@ function Switches({ policy, disabled, onChange }: { policy: CleanupPolicy; disab
 
 /** `scope`: a project's id, or GLOBAL_POLICY for every project. */
 function Controls({ scope }: { scope: string }) {
-  const loaded = useResource(CLEANUP_PATH, asPolicies).value;
+  const loaded = useResource(CLEANUP_PATH, asCleanup).value;
   if (loaded.state !== 'ready') return <p className="settings-help">{loaded.state === 'loading' ? 'Loading…' : loaded.reason === RESTART_REASON ? OLDER_SERVER : loaded.reason}</p>;
-  const all = loaded.value;
+  const all = loaded.value.policies;
   const save = async (policy: CleanupPolicy | null) => {
-    const answer = await act(() => call<Answer>(CLEANUP_PATH, { method: 'PUT', body: JSON.stringify({ scope, policy }) }));
-    if (answer) putResource(CLEANUP_PATH, ready(answer.policies));
+    const answer = await act(() => call<{ policies: PolicyByScope }>(CLEANUP_PATH, { method: 'PUT', body: JSON.stringify({ scope, policy }) }));
+    if (answer) putResource(CLEANUP_PATH, ready({ ...loaded.value, policies: answer.policies }));
   };
   if (scope === GLOBAL_POLICY) return <Switches policy={all[GLOBAL_POLICY] ?? NO_CLEANUP} disabled={false} onChange={(next) => void save(next)} />;
   const own = all[scope];

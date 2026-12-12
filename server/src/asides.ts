@@ -7,6 +7,7 @@
 // writes, in Read only. Nothing about the parent changes. One key in one parent has one sidebar:
 // asking again gives back the one there is. Nothing here knows what the point is about; the caller
 // says, in the subject.
+import { noWorktreeTail } from './shared/working-tree.ts';
 import { existsSync } from 'node:fs';
 import type { AgentAdapter } from './agents/types.ts';
 import { AGENT_LABEL, type Agent, type ChatMessage, type Session } from './model.ts';
@@ -172,7 +173,7 @@ export class Asides {
     const point = conversation.messages.find((m) => m.id === request.at);
     if (!point) throw new Refused('That point is no longer in this conversation.');
     const directory = main.worktreePath;
-    if (!directory || main.worktreeDiscarded || !existsSync(directory)) throw new Refused(`A ${ASIDE_WORD} reads the session's worktree, and "${main.title}" has none now.`);
+    if (!directory || main.worktreeDiscarded || !existsSync(directory)) throw new Refused(`A ${ASIDE_WORD} reads the session's worktree, and "${main.title}" has none now.${noWorktreeTail(main)}`);
     const cut = asideCut(conversation.messages, request.at);
     // A live native transcript can end between a tool call and its result. Carry the visible
     // conversation as text into an independent thread instead of copying that protocol state.

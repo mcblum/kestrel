@@ -260,7 +260,7 @@ export async function flushQueue(host: TurnHost, id: string): Promise<void> {
 /** Start a turn on an idle session: the user's message(s), or a notice from Kestrel. `byUser`: the user wrote any of it. */
 /** The one place a turn begins: refused, before anything is changed, while a restart holds the computer (`admitTurn`). */
 async function sendTurn(host: TurnHost, session: Session, rec: Live, parts: OutgoingPart[], change: Partial<SessionSettings>, notice: boolean | 'inbox', byUser = false, reviewTarget?: Live['reviewTarget'], autopilotRun?: string): Promise<void> {
-  const admitted = host.admitTurn();
+  const admitted = host.admitTurn(session.id);
   try {
     await sendAdmitted(host, session, rec, parts, change, notice, byUser, reviewTarget, autopilotRun);
   } finally {
@@ -341,7 +341,7 @@ export const COMPACTING = 'Compacting the conversation';
  * started, and for an agent that cannot.
  */
 export async function compactTurn(host: TurnHost, sessionId: string): Promise<void> {
-  const admitted = host.admitTurn();
+  const admitted = host.admitTurn(sessionId);
   try {
     await compactAdmitted(host, sessionId);
   } finally {

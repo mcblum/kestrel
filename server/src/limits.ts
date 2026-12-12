@@ -42,6 +42,11 @@ export class DelegationLimitsPrefs {
     return this.held;
   }
 
+  /** Changed on another computer of the account (settings/book.ts): read again on the next ask. */
+  reread(): void {
+    this.held = null;
+  }
+
   async view(): Promise<DelegationLimitsView> {
     return { limits: await this.current(), defaults: DEFAULT_LIMITS };
   }

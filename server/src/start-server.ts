@@ -195,7 +195,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   const vaultKey = options.vaultKey !== undefined ? options.vaultKey : readVaultKey(env);
   // Kestrel's own MCP servers: definitions in the database, secret values sealed like the tracker keys (mcp-servers/).
   const mcpServers = new McpServerStore(db, vaultKey ? sealedSecrets(join(dataDir, PROTECTED_FILES.mcpSealed), vaultKey) : plainSecrets(join(dataDir, PROTECTED_FILES.mcpPlain)));
-  const runtime = new SessionRuntime(workspace, options.adapters ?? (scripted ? { claude: scriptedAdapter() } : { claude: claudeAdapter(), codex: codexAdapter(), opencode: opencodeAdapter({ dataDir }) }), dataDir, { window: { kind, name: here }, titleProviders: titles, suggestions: { settings: db, testKinds: scripted }, git: { settings: db, username: fake ? sampleUsername : undefined }, projectEdits: { settings: db }, completionPrefs: { settings: db }, knowledge: { settings: db }, remoteStarts: { settings: db }, startBase: { settings: db }, projectScripts: { settings: db }, projectEnv: { settings: db }, mcpServers, savedActions: { settings: db }, gitDefaults: { settings: db }, notifications: { settings: db }, cleanup: { settings: db }, whoDoesWhat: { settings: db }, keepAwake: { settings: db }, commandsKept: { settings: db }, planUsage: { settings: db }, openIn: { settings: db }, sandboxAllow: { settings: db }, commitSigning: { settings: db }, crashReports: { settings: db }, reviewPrefs: { settings: db }, colours: { settings: db }, reviewing: fake ? null : reviewingComments(), ...(fake ? { reviewRunner: async () => ({ stdout: '' }) } : {}) });
+  const runtime = new SessionRuntime(workspace, options.adapters ?? (scripted ? { claude: scriptedAdapter() } : { claude: claudeAdapter(), codex: codexAdapter(), opencode: opencodeAdapter({ dataDir }) }), dataDir, { window: { kind, name: here }, titleProviders: titles, suggestions: { settings: workspace.settings, testKinds: scripted }, git: { settings: workspace.settings, username: fake ? sampleUsername : undefined }, projectEdits: { settings: workspace.settings }, completionPrefs: { settings: workspace.settings }, knowledge: { settings: workspace.settings }, remoteStarts: { settings: db }, startBase: { settings: db }, projectScripts: { settings: db }, projectEnv: { settings: db }, mcpServers, savedActions: { settings: db }, gitDefaults: { settings: db }, notifications: { settings: db }, cleanup: { settings: db }, whoDoesWhat: { settings: workspace.settings }, keepAwake: { settings: db }, commandsKept: { settings: workspace.settings }, planUsage: { settings: db }, openIn: { settings: db }, sandboxAllow: { settings: db }, commitSigning: { settings: db }, crashReports: { settings: db }, reviewPrefs: { settings: workspace.settings }, colours: { settings: db }, reviewing: fake ? null : reviewingComments(), ...(fake ? { reviewRunner: async () => ({ stdout: '' }) } : {}) });
   if (demo && seeded && !story && !sidebarDemo && !releaseDemo && !prWorkflowDemo) await seedDemoExtras(workspace, runtime.savedActions, db);
   if (designReviewDemo && seeded) await seedDesignReview(workspace, runtime.suggestions, (id) => runtime.attachments.sessionDir(id));
   // SAMPLE: with fake data, one running session shows background work left running (seed.ts).
@@ -230,7 +230,9 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   if (!fake) void runtime.askPlanUsage();
   // Worktree folders removed by hand since the last run: their sessions say so, then their
   // repositories forget them. Not waited for.
-  void runtime.markLostWorktrees().then(() => runtime.pruneWorktrees()).catch((error) => console.error('[kestrel] worktree check failed', error));
+  void runtime.markLostWorktrees().then(() => runtime.pruneWorktrees()).catch((error) => console.error('[kestrel] worktree check failed', error))
+    // Then the automatic removal and the disk watch (worker-nodes.md 17.2, 17.4).
+    .finally(() => runtime.startCleanup());
   // Files attached in a composer and never sent: no window from before this start can send them.
   runtime.attachments.cleanDrafts();
   // A project's files removed long enough ago that no Undo can bring them back, and the folders of projects that are gone.
@@ -282,6 +284,15 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   workspace.arrangement.attachArchives({ archive: (id, agreed) => runtime.archiveSession(id, false, agreed), restore: (id) => workspace.setArchived('session', id, false) });
   // Settings → Git → Review requests: off, listed, or started on their own, and in which projects.
   const reviewPrefs = runtime.reviewPrefs;
+  // How Kestrel behaves is the account's (settings/book.ts): a change from another computer is read again by each
+  // setting's own reader, and whoever listens to one hears it as a change made here.
+  workspace.settingsBook.onAccountChange(() => {
+    workspace.limits.reread();
+    workspace.reviewRounds.reread();
+    runtime.whoDoesWhat.reread();
+    runtime.knowledge.reread();
+    void Promise.all([runtime.reviewPrefs.reread(), runtime.commandsKept.reread(), runtime.gitPrefs.reread()]).catch((error: unknown) => console.error('[kestrel] could not read the account settings again', error));
+  });
   let reviewSettings = await reviewPrefs.current();
   // Kestrel's own failures are reported from the installed app only, never with fake data, and only
   // while Settings → General → Crash reports is on (crash-reports/). KESTREL_CRASH_DSN is a test

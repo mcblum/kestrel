@@ -121,6 +121,12 @@ export class GitPrefs {
     return saved;
   }
 
+  /** Changed on another computer of the account (settings/book.ts): whoever watches the attention choices hears them. */
+  async reread(): Promise<void> {
+    const saved = await this.attention();
+    for (const listener of this.attentionListeners) listener(saved);
+  }
+
   /** Settings → Git → Autopilot (shared/autopilot.ts). Never throws: on any failure, the defaults. */
   async autopilot(): Promise<AutopilotPrefs> {
     try {

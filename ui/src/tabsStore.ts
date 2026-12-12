@@ -87,6 +87,17 @@ sidebarOrdersSocket.register({
   opened() {},
 });
 
+/**
+ * What the New session box starts with, read again: another computer of the account changed it here (Settings for this
+ * computer, `computer.settings.set`; worker-nodes.md 18). Only `remembered`: the tabs and the sidebar are this window's.
+ */
+export async function reloadRemembered(): Promise<void> {
+  if (!tabsView().loaded) return;
+  const stored = await call<{ remembered?: unknown; lastControls?: unknown }>('/api/ui-state');
+  const next = storedRemembered(stored);
+  if (JSON.stringify(next) !== JSON.stringify(tabsView().remembered)) setView({ ...tabsView(), remembered: next });
+}
+
 let loading = false;
 async function load() {
   if (loading || tabsView().loaded) return;

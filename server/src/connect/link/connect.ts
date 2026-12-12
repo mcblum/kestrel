@@ -1,5 +1,7 @@
 import { JobExpectations } from './job-expectations.ts';
 import { JobsSync } from './jobs-sync.ts';
+import { CleanupSync, type CleanupSource } from './cleanup-sync.ts';
+import { SettingsSync, type SettingsSource } from './settings-sync.ts';
 // Kestrel Connect on the desktop: the sign-in, this computer's device identity, the one switch, and
 // the relay link. It owns `ConnectView` (shared/connect.ts), pushes it whole on every change, and
 // dials nothing while the switch is off or nobody is signed in (design doc kestrel-connect.md, 8-9).
@@ -130,6 +132,10 @@ export interface ConnectDeps {
   /** The followups (followups/book.ts); with them, this computer's followups are one record of the account's (followups-sync.ts). */
   followups?: FollowupsSource;
   jobs?: import('../../workspace.ts').Workspace;
+  /** What Kestrel cleans up by itself (cleanup/book.ts); with it, the clean-up settings are the account's (cleanup-sync.ts). */
+  cleanup?: CleanupSource;
+  /** How Kestrel behaves (settings/book.ts); with it, those settings are the account's (settings-sync.ts). */
+  accountSettings?: SettingsSource;
   /** Bearings' book and moments (bearings/book.ts, moments-store.ts); with them, Bearings is the account's (bearings-sync.ts). */
   bearings?: BearingsAcrossSource;
   /** What this computer offers for a new session, where the other computers' records are kept, and what tells of a change (offers-sync.ts). */
@@ -290,6 +296,8 @@ export class KestrelConnect {
   /** Shares the followups with the account's other computers (followups-sync.ts). */
   readonly followups: FollowupsSync | null;
   readonly jobs: JobsSync | null;
+  readonly cleanup: CleanupSync | null;
+  readonly settingsSync: SettingsSync | null;
   /** Shares Bearings with the account's other computers (bearings-sync.ts). */
   readonly bearings: BearingsAcross | null;
   /** Shares what this computer offers for a new session, and reads the other computers' (offers-sync.ts). */
@@ -466,6 +474,34 @@ export class KestrelConnect {
           now: deps.now,
         })
       : null;
+    this.cleanup = deps.cleanup
+      ? new CleanupSync({
+          registry: this.background,
+          source: deps.cleanup,
+          api: () => (this.link.link.state === 'connected' ? this.api() : null),
+          key: () => this.isSetupFinished() ? this.keys.ready() : null,
+          keyFor: (generation) => this.keys.keyFor(generation),
+          desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
+          machines,
+          keptOff: () => this.currentKeptOff(),
+          headsRead: () => this.replica?.headsRead() ?? true,
+          now: deps.now,
+        })
+      : null;
+    this.settingsSync = deps.accountSettings
+      ? new SettingsSync({
+          registry: this.background,
+          source: deps.accountSettings,
+          api: () => (this.link.link.state === 'connected' ? this.api() : null),
+          key: () => this.isSetupFinished() ? this.keys.ready() : null,
+          keyFor: (generation) => this.keys.keyFor(generation),
+          desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
+          machines,
+          keptOff: () => this.currentKeptOff(),
+          headsRead: () => this.replica?.headsRead() ?? true,
+          now: deps.now,
+        })
+      : null;
     this.bearings = deps.bearings
       ? new BearingsAcross({
           registry: this.background,
@@ -484,6 +520,8 @@ export class KestrelConnect {
     if (this.arrangement) this.onKeptOff(() => this.arrangement?.kick());
     if (this.followups) this.onKeptOff(() => this.followups?.kick());
     if (this.jobs) this.onKeptOff(() => this.jobs?.kick());
+    if (this.cleanup) this.onKeptOff(() => this.cleanup?.kick());
+    if (this.settingsSync) this.onKeptOff(() => this.settingsSync?.kick());
     if (this.bearings) this.onKeptOff(() => this.bearings?.kick());
     const offers = deps.offers;
     this.offers = offers
@@ -574,6 +612,8 @@ export class KestrelConnect {
           this.arrangement?.kick();
           this.followups?.kick();
           this.jobs?.kick();
+          this.cleanup?.kick();
+          this.settingsSync?.kick();
           this.bearings?.kick();
           this.offers?.kick();
           this.replica?.kick();
@@ -753,6 +793,8 @@ export class KestrelConnect {
     this.arrangement?.kick();
     this.followups?.kick();
     this.jobs?.kick();
+    this.cleanup?.kick();
+    this.settingsSync?.kick();
     this.bearings?.kick();
     this.offers?.connected();
     this.replica?.kick();
@@ -792,6 +834,8 @@ export class KestrelConnect {
         this.arrangement?.kick();
         this.followups?.kick();
         this.jobs?.kick();
+        this.cleanup?.kick();
+        this.settingsSync?.kick();
         this.bearings?.kick();
         this.offers?.kick();
         this.replica?.kick();
@@ -1522,6 +1566,8 @@ export class KestrelConnect {
     await this.arrangement?.forget();
     await this.followups?.forget();
     await this.jobs?.forget();
+    await this.cleanup?.forget();
+    await this.settingsSync?.forget();
     await this.bearings?.forget();
     await this.offers?.forget();
     await this.replica?.forget();
@@ -1613,6 +1659,8 @@ export class KestrelConnect {
           await this.arrangement?.forget();
           await this.followups?.forget();
           await this.jobs?.forget();
+          await this.cleanup?.forget();
+          await this.settingsSync?.forget();
           await this.bearings?.forget();
           await this.offers?.forget();
           await this.replica?.forget();
@@ -1791,6 +1839,8 @@ export class KestrelConnect {
       this.arrangement?.kick();
       this.followups?.kick();
       this.jobs?.kick();
+      this.cleanup?.kick();
+      this.settingsSync?.kick();
       this.bearings?.kick();
       this.offers?.kick();
       this.replica?.kick();
@@ -1820,6 +1870,8 @@ export class KestrelConnect {
     await this.arrangement?.close();
     await this.followups?.close();
     await this.jobs?.close();
+    await this.cleanup?.close();
+    await this.settingsSync?.close();
     await this.bearings?.close();
     await this.offers?.close();
     await this.replica?.close();

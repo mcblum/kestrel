@@ -922,7 +922,11 @@ function connect() {
     else if (message.type === 'tickets') applyTickets(message.view);
     else if (message.type === 'seen') applySeen(message.seen);
     else if (message.type === 'plan-usage') applyPlanUsage(message.usage);
-    else if (message.type === 'computer-settings-changed') set({ computerSettingsRevision: current().computerSettingsRevision + 1 });
+    else if (message.type === 'account-settings-changed') void import('./data/resources.ts').then(({ askHeldAgain, ACCOUNT_SETTINGS_ROUTES }) => askHeldAgain((path) => ACCOUNT_SETTINGS_ROUTES.some((route) => path === route || path.startsWith(`${route}?`))));
+    else if (message.type === 'computer-settings-changed') {
+      set({ computerSettingsRevision: current().computerSettingsRevision + 1 });
+      void import('./tabsStore.ts').then(({ reloadRemembered }) => reloadRemembered()).catch(() => undefined);
+    }
     else if (message.type === 'machine-offers') set({ machineOffers: asMachineOffersView(message.offers) });
     else if (message.type === 'bearings') applyBearings(message.view);
     else if (message.type === 'jobs') set({ jobs: shareList(current().jobs ?? undefined, message.view as JobsView, sameSessionValue), jobComputers: shareList(current().jobComputers, message.computers as JobComputer[], sameSessionValue), jobComputerHere: message.here as string });

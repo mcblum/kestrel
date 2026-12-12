@@ -8,6 +8,7 @@ import type { SessionRuntime } from '../runtime.ts';
 import { cleanOffers } from '../shared/machine-offers.ts';
 import type { NodeUpdateNote } from '../shared/node-update.ts';
 import type { NodePublished } from '../shared/node-facts.ts';
+import type { ComputerPublished } from '../shared/computer-settings.ts';
 import type { KestrelKind } from '../shared/host-kind.ts';
 import { offeredClones } from '../shared/project-clone.ts';
 import { defaultFolder, folderName } from '../shared/project-folders.ts';
@@ -28,6 +29,8 @@ export interface OffersSettings {
   /** A worker node's settings and status facts for its page on other screens (node-settings/service.ts); absent elsewhere. */
   node?: NodePublished | null;
   desktopUpdate?: RemoteStartChoices['desktopUpdate'];
+  /** What Settings on another computer shows of this one (worker-nodes.md section 18); absent when it cannot be read now. */
+  computer?: ComputerPublished | null;
 }
 
 /** Where the offers are read from, so a test can stand in for the runtime. */
@@ -83,11 +86,22 @@ export function offersSource(runtime: SessionRuntime, workspace: Workspace, here
     ...(version ? { version } : {}),
     update: () => runtime.nodeUpdate?.note() ?? null,
     async settings() {
-      const [{ allowed }, { presets }, uiState, state, node, desktopUpdate] = await Promise.all([runtime.remoteStarts.prefs(), runtime.whoDoesWhat.current(), workspace.getUiState(), kind === 'node' ? workspace.view() : workspace.state(), kind === 'node' ? nodePublished(runtime) : null, runtime.nodeSettings?.desktopUpdate()]);
-      return { allowed, presets, uiState, projects: state.projects, ...(desktopUpdate ? { desktopUpdate } : {}), ...(node ? { node } : {}) };
+      const [{ allowed }, { presets }, uiState, state, node, desktopUpdate, computer] = await Promise.all([runtime.remoteStarts.prefs(), runtime.whoDoesWhat.current(), workspace.getUiState(), kind === 'node' ? workspace.view() : workspace.state(), kind === 'node' ? nodePublished(runtime) : null, runtime.nodeSettings?.desktopUpdate(), computerPublished(runtime)]);
+      return { allowed, presets, uiState, projects: state.projects, ...(desktopUpdate ? { desktopUpdate } : {}), ...(node ? { node } : {}), ...(computer ? { computer } : {}) };
     },
     agents: () => agentModels(runtime),
   };
+}
+
+/** What Settings on another computer shows of this one; null when it cannot be read now (the record goes without it). */
+async function computerPublished(runtime: SessionRuntime): Promise<ComputerPublished | null> {
+  if (!runtime.nodeSettings) return null;
+  try {
+    return await runtime.nodeSettings.computer();
+  } catch (error) {
+    console.error(`[kestrel] could not read this computer's settings for Settings elsewhere: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
 }
 
 /** A worker node's settings and facts; null on a desktop, and when they cannot be read now (the record goes without them). */
@@ -138,8 +152,10 @@ export function offersWatch(runtime: SessionRuntime, workspace: Workspace, kind:
     // A worker node's offers name the account's projects it could clone too: read from the view, which has them.
     const projects = onDifference('offers-projects', async () => projectsSignature((kind === 'node' ? await workspace.view() : await workspace.state()).projects, kind), other, workspace.background);
     const box = onDifference('offers-remembered', async () => rememberedSignature(await workspace.getUiState()), other, workspace.background);
+    // What Settings elsewhere shows of this computer (section 18): its worktrees' reasons follow the sessions.
+    const computer = onDifference('offers-computer', async () => JSON.stringify((await runtime.nodeSettings?.computer().catch(() => null)) ?? null), other, workspace.background);
     // A worker node's update note is part of the record (worker-nodes.md 4.2), and its settings and facts (section 10).
-    const offs = [runtime.onAgentsChange(() => !closed && changed(true)), runtime.whoDoesWhat.onChange(other), runtime.remoteStarts.onChange(other), workspace.onUiState(box.check), workspace.onChange(projects.check), projects.close, box.close, runtime.nodeUpdate?.onChange(other) ?? (() => undefined), runtime.nodeSettings?.onChange(other) ?? (() => undefined)];
+    const offs = [runtime.onAgentsChange(() => !closed && changed(true)), runtime.whoDoesWhat.onChange(other), runtime.remoteStarts.onChange(other), workspace.onUiState(box.check), workspace.onChange(projects.check), workspace.onChange(computer.check), runtime.onWorktreesChange(computer.check), projects.close, box.close, computer.close, runtime.nodeUpdate?.onChange(other) ?? (() => undefined), runtime.nodeSettings?.onChange(other) ?? (() => undefined), runtime.diskWatch.onLevelChange(other)];
     return () => {
       closed = true;
       offs.forEach((off) => off());
@@ -165,7 +181,9 @@ export function offersOf(source: Pick<OffersSource, 'here' | 'home' | 'user' | '
   const update = source.update?.() ?? null;
   // A worker node's settings and status facts, for its page on other screens (worker-nodes.md section 10).
   const node = source.kind === 'node' && settings.node ? { node: settings.node } : {};
-  return cleanOffers({ ...offers, ...(source.version ? { version: source.version } : {}), ...(update ? { update } : {}), ...node, ...(settings.desktopUpdate ? { desktopUpdate: settings.desktopUpdate } : {}) }, { home: source.home, user: source.user });
+  // Every computer's settings, worktrees and disk, for Settings with it picked elsewhere (worker-nodes.md section 18).
+  const computer = settings.computer ? { computer: settings.computer } : {};
+  return cleanOffers({ ...offers, ...(source.version ? { version: source.version } : {}), ...(update ? { update } : {}), ...node, ...(settings.desktopUpdate ? { desktopUpdate: settings.desktopUpdate } : {}), ...computer }, { home: source.home, user: source.user });
 }
 
 /** Read now, agents and all. */

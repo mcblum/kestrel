@@ -39,6 +39,12 @@ export class ReviewPrefs {
     return work;
   }
 
+  /** The settings changed on another computer of the account (settings/book.ts): every listener hears them. */
+  async reread(): Promise<void> {
+    const now = await this.current();
+    for (const listener of this.listeners) listener(now);
+  }
+
   onChange(listener: ReviewSettingsListener): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);

@@ -1,46 +1,58 @@
 import { describe, expect, test } from 'vitest';
-import { bulkLoss, cleanupLine, isBulkRemoval, orderRows, rowsToRemove, reasonText, RECENTLY_USED_MS, removableInBulk, sizeText, staleReason, STALE_AFTER_DAYS, summarize, type WorktreeRow } from './stale-worktrees.ts';
+import { autoRemovalOf, bulkLoss, chosenToRemove, worktreeStateText, cleanupLine, isBulkRemoval, orderRows, rowsToRemove, reasonText, RECENTLY_USED_MS, removableInBulk, sizeText, staleReason, summarize, type AutoFacts, type WorktreeRow } from './stale-worktrees.ts';
+
+const STALE_AFTER_DAYS = 14;
 
 const DAY = 24 * 60 * 60 * 1000;
 const now = 100 * DAY;
 const facts = (over = {}) => ({ state: 'done' as const, merged: false, archived: false, lastActivityAt: now - 2 * DAY, ...over });
-const row = (over: Partial<WorktreeRow> = {}): WorktreeRow => ({ sessionId: 's', title: 'A', project: 'P', path: '/w', branch: 'b', bytes: 1024 ** 2, reason: null, uncommitted: 0, unmerged: 0, safe: false, lastActivityAt: now, ...over });
+const row = (over: Partial<WorktreeRow> = {}): WorktreeRow => ({ sessionId: 's', title: 'A', project: 'P', path: '/w', branch: 'b', bytes: 1024 ** 2, reason: null, uncommitted: 0, unmerged: 0, unpushed: 0, safe: false, lastActivityAt: now, ...over });
 
 describe('which worktrees are suggested for cleanup', () => {
   test('a merged pull request, an archived session, or two weeks without activity', () => {
-    expect(staleReason(facts({ merged: true }), now)).toBe('merged');
-    expect(staleReason(facts({ archived: true }), now)).toBe('archived');
-    expect(staleReason(facts({ lastActivityAt: now - STALE_AFTER_DAYS * DAY }), now)).toBe('idle');
-    expect(staleReason(facts({ lastActivityAt: now - STALE_AFTER_DAYS * DAY + 1 }), now)).toBeNull();
-    expect(staleReason(facts(), now)).toBeNull();
+    expect(staleReason(facts({ merged: true }), now, STALE_AFTER_DAYS)).toBe('merged');
+    expect(staleReason(facts({ archived: true }), now, STALE_AFTER_DAYS)).toBe('archived');
+    expect(staleReason(facts({ lastActivityAt: now - STALE_AFTER_DAYS * DAY }), now, STALE_AFTER_DAYS)).toBe('idle');
+    expect(staleReason(facts({ lastActivityAt: now - STALE_AFTER_DAYS * DAY + 1 }), now, STALE_AFTER_DAYS)).toBeNull();
+    expect(staleReason(facts(), now, STALE_AFTER_DAYS)).toBeNull();
   });
   test('the strongest reason wins', () => {
-    expect(staleReason(facts({ merged: true, archived: true, lastActivityAt: 0 }), now)).toBe('merged');
-    expect(staleReason(facts({ archived: true, lastActivityAt: 0 }), now)).toBe('archived');
+    expect(staleReason(facts({ merged: true, archived: true, lastActivityAt: 0 }), now, STALE_AFTER_DAYS)).toBe('merged');
+    expect(staleReason(facts({ archived: true, lastActivityAt: 0 }), now, STALE_AFTER_DAYS)).toBe('archived');
   });
   test('not a session used in the last day, even with a merged pull request, unless it is archived', () => {
     const recent = now - RECENTLY_USED_MS + 1;
-    expect(staleReason(facts({ merged: true, lastActivityAt: recent }), now)).toBeNull();
-    expect(staleReason(facts({ merged: true, lastActivityAt: now - RECENTLY_USED_MS }), now)).toBe('merged');
-    expect(staleReason(facts({ archived: true, lastActivityAt: recent }), now)).toBe('archived');
+    expect(staleReason(facts({ merged: true, lastActivityAt: recent }), now, STALE_AFTER_DAYS)).toBeNull();
+    expect(staleReason(facts({ merged: true, lastActivityAt: now - RECENTLY_USED_MS }), now, STALE_AFTER_DAYS)).toBe('merged');
+    expect(staleReason(facts({ archived: true, lastActivityAt: recent }), now, STALE_AFTER_DAYS)).toBe('archived');
     // Archived and merged, but just used: suggested as archived, so it is not removed with the merged ones.
-    expect(staleReason(facts({ archived: true, merged: true, lastActivityAt: recent }), now)).toBe('archived');
+    expect(staleReason(facts({ archived: true, merged: true, lastActivityAt: recent }), now, STALE_AFTER_DAYS)).toBe('archived');
+  });
+  test('a session marked complete, however recently it was used, after merged', () => {
+    expect(staleReason(facts({ complete: true, lastActivityAt: now - 1 }), now, STALE_AFTER_DAYS)).toBe('complete');
+    expect(staleReason(facts({ complete: true, archived: true }), now, STALE_AFTER_DAYS)).toBe('complete');
+    expect(staleReason(facts({ complete: true, merged: true }), now, STALE_AFTER_DAYS)).toBe('merged');
+  });
+  test('idle after the days it is given', () => {
+    expect(staleReason(facts({ lastActivityAt: now - 7 * DAY }), now, 7)).toBe('idle');
+    expect(staleReason(facts({ lastActivityAt: now - 7 * DAY + 1 }), now, 7)).toBeNull();
   });
   test('never a session that is working or waiting on the user', () => {
-    for (const state of ['running', 'attention'] as const) expect(staleReason(facts({ state, merged: true, archived: true, lastActivityAt: 0 }), now)).toBeNull();
-    expect(staleReason(facts({ state: 'interrupted', merged: true }), now)).toBe('merged');
+    for (const state of ['running', 'attention'] as const) expect(staleReason(facts({ state, merged: true, archived: true, lastActivityAt: 0 }), now, STALE_AFTER_DAYS)).toBeNull();
+    expect(staleReason(facts({ state: 'interrupted', merged: true }), now, STALE_AFTER_DAYS)).toBe('merged');
   });
 });
 
 describe('what loses nothing by going', () => {
   test('any suggested worktree with no uncommitted file, whatever the reason', () => {
-    for (const reason of ['merged', 'archived', 'idle'] as const) expect(removableInBulk({ reason, uncommitted: 0 })).toBe(true);
+    for (const reason of ['merged', 'complete', 'archived', 'idle'] as const) expect(removableInBulk({ reason, uncommitted: 0, unpushed: 0 })).toBe(true);
   });
   test('not one with uncommitted files, one that is not suggested, or one git could not be asked about', () => {
-    expect(removableInBulk({ reason: 'merged', uncommitted: 2 })).toBe(false);
-    expect(removableInBulk({ reason: 'archived', uncommitted: 1 })).toBe(false);
-    expect(removableInBulk({ reason: null, uncommitted: 0 })).toBe(false);
-    expect(removableInBulk({ reason: 'merged', uncommitted: Number.NaN })).toBe(false);
+    expect(removableInBulk({ reason: 'merged', uncommitted: 2, unpushed: 0 })).toBe(false);
+    expect(removableInBulk({ reason: 'archived', uncommitted: 1, unpushed: 0 })).toBe(false);
+    expect(removableInBulk({ reason: null, uncommitted: 0, unpushed: 0 })).toBe(false);
+    expect(removableInBulk({ reason: 'merged', uncommitted: Number.NaN, unpushed: 0 })).toBe(false);
+    expect(removableInBulk({ reason: 'merged', uncommitted: 0, unpushed: 1 })).toBe(false);
   });
 });
 
@@ -48,6 +60,7 @@ describe('how the list reads', () => {
   test('says why each is suggested', () => {
     expect(reasonText('merged', now, now)).toBe('Its pull request is merged');
     expect(reasonText('archived', now, now)).toBe('Its session is archived');
+    expect(reasonText('complete', now, now)).toBe('Its session is marked complete');
     expect(reasonText('idle', now, now - 20 * DAY)).toBe('No activity for 20 days');
     expect(reasonText('idle', now, now - DAY)).toBe('No activity for 1 day');
   });
@@ -87,4 +100,69 @@ describe('removing several at once', () => {
   test('only the two kinds are accepted', () => {
     expect([isBulkRemoval('safe'), isBulkRemoval('stale'), isBulkRemoval('all'), isBulkRemoval(undefined)]).toEqual([true, true, false, false]);
   });
+});
+
+describe('removing by itself (worker-nodes.md 17.2)', () => {
+  const auto = (over: Partial<AutoFacts> = {}): AutoFacts => ({ ...facts(), sessionId: 's', uncommitted: 0, unpushed: 0, guestWriting: false, reviewOpen: false, ...over });
+
+  test('removes what is stale and safe, oldest activity first', () => {
+    const plan = autoRemovalOf([auto({ sessionId: 'new', archived: true, lastActivityAt: now - DAY }), auto({ sessionId: 'old', lastActivityAt: now - 30 * DAY }), auto({ sessionId: 'fresh' })], 7, now);
+    expect(plan).toEqual({ remove: ['old', 'new'], kept: [] });
+  });
+
+  test('keeps work that lives nowhere else, and says why in the user’s words', () => {
+    const plan = autoRemovalOf([
+      auto({ sessionId: 'dirty', archived: true, uncommitted: 2 }),
+      auto({ sessionId: 'local', archived: true, unpushed: 3 }),
+      auto({ sessionId: 'one', archived: true, unpushed: 1 }),
+      auto({ sessionId: 'unknown', archived: true, uncommitted: Number.NaN }),
+      auto({ sessionId: 'guest', archived: true, guestWriting: true }),
+      auto({ sessionId: 'review', archived: true, reviewOpen: true }),
+      auto({ sessionId: 'busy', archived: true, state: 'running' }),
+    ], 7, now);
+    expect(plan.remove).toEqual([]);
+    expect(plan.kept.map((k) => [k.sessionId, k.why])).toEqual([
+      ['dirty', 'Kept: 2 files in it are not committed.'],
+      ['local', 'Kept: 3 commits on its branch were never pushed.'],
+      ['one', 'Kept: 1 commit on its branch was never pushed.'],
+      ['unknown', 'Kept: Kestrel could not tell whether everything in it is committed.'],
+      ['guest', 'Kept: a session is working in it.'],
+      ['review', 'Kept: a review of its work is under way.'],
+    ]);
+  });
+
+  test('with the idle age ignored, takes every safe worktree of a session that is not working', () => {
+    const plan = autoRemovalOf([auto({ sessionId: 'fresh', lastActivityAt: now - 1 }), auto({ sessionId: 'busy', state: 'attention' })], 7, now, { ignoreIdle: true });
+    expect(plan.remove).toEqual(['fresh']);
+  });
+});
+
+describe('removing the worktrees chosen on Settings → Storage (worker-nodes.md 18.3)', () => {
+  test('takes only the chosen ones that lose nothing, and says why each other one stays', () => {
+    const rows = [
+      row({ sessionId: 'a', title: 'Safe', reason: 'merged', safe: true }),
+      row({ sessionId: 'b', title: 'Dirty', reason: 'merged', uncommitted: 2 }),
+      row({ sessionId: 'c', title: 'Ahead', reason: 'idle', unpushed: 1 }),
+      row({ sessionId: 'd', title: 'Fresh' }),
+      row({ sessionId: 'e', title: 'Unknown', reason: 'idle', uncommitted: Number.NaN }),
+      row({ sessionId: 'f', title: 'Not chosen', reason: 'merged', safe: true }),
+    ];
+    const { take, kept } = chosenToRemove(rows, ['a', 'b', 'c', 'd', 'e', 'gone', 'a']);
+    expect(take.map((r) => r.sessionId)).toEqual(['a']);
+    expect(kept).toEqual([
+      { title: 'Dirty', reason: 'It has 2 uncommitted files, so it is kept.' },
+      { title: 'Ahead', reason: 'It has 1 commit not pushed, so it is kept.' },
+      { title: 'Fresh', reason: 'It is not suggested for cleanup, so it is kept.' },
+      { title: 'Unknown', reason: 'Git could not say whether it has uncommitted files, so it is kept.' },
+      { title: 'gone', reason: 'Its worktree is no longer on disk.' },
+    ]);
+  });
+});
+
+test("a row's state on Storage says what keeps it, or that it is safe", () => {
+  expect(worktreeStateText(row({ reason: 'merged', safe: true }))).toBe('Safe to remove');
+  expect(worktreeStateText(row({ reason: 'merged', uncommitted: 3 }))).toBe('Uncommitted files');
+  expect(worktreeStateText(row({ reason: 'idle', unpushed: 2 }))).toBe('Unpushed commits');
+  expect(worktreeStateText(row({ uncommitted: -1 }))).toBe('Not known');
+  expect(worktreeStateText(row({}))).toBe('In use');
 });

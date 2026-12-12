@@ -1,7 +1,7 @@
 // Which session worktrees Kestrel suggests cleaning up, and which of those can go without losing
-// anything (Matt, 2026-11-18). Kestrel never removes a worktree on its own: it lists what looks
-// stale, says why, and the user removes them. Pure; the server gathers the facts
-// (worktree-cleanup.ts) and Settings → Worktrees shows the rows.
+// anything (Matt, 2026-11-18). Settings → Storage lists what looks stale and says why; the
+// automatic removal (worker-nodes.md 17.2, `autoRemovalOf`) reads the same rule and removes only
+// what loses nothing. Pure; the server gathers the facts (worktree-cleanup.ts, cleanup/auto.ts).
 import type { SessionState } from '../model.ts';
 
 export interface StorageReminderPrefs {
@@ -12,8 +12,6 @@ export interface StorageReminderPrefs {
 export const DEFAULT_STORAGE_REMINDER: StorageReminderPrefs = { enabled: true, thresholdGB: 20 };
 export const validStorageThreshold = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
 
-/** A worktree whose session has not been touched for this long is suggested for cleanup. */
-export const STALE_AFTER_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * A session used this recently is not suggested, even when its pull request is merged: work often
@@ -26,15 +24,18 @@ export const RECENTLY_USED_MS = DAY_MS;
  * Why a worktree is suggested:
  * - `merged`: the session's pull request is merged, so its work is on the host, and the session
  *   has not been used for a day.
+ * - `complete`: the user marked the session complete.
  * - `archived`: the session was archived.
- * - `idle`: nothing has happened in the session for `STALE_AFTER_DAYS` days.
+ * - `idle`: nothing has happened in the session for the account's idle days (shared/account-cleanup.ts).
  */
-export type StaleReason = 'merged' | 'archived' | 'idle';
+export type StaleReason = 'merged' | 'complete' | 'archived' | 'idle';
 
 export interface WorktreeFacts {
   state: SessionState;
   /** The session's pull request is merged. */
   merged: boolean;
+  /** The user marked it complete. */
+  complete?: boolean;
   archived: boolean;
   /** When the session last did anything, ms since 1970. */
   lastActivityAt: number;
@@ -43,25 +44,28 @@ export interface WorktreeFacts {
 /**
  * Why this worktree is suggested for cleanup, or null when it is not. A session that is working or
  * waiting on the user is never suggested, and neither is one used in the last day unless it is
- * archived. The strongest reason wins: merged, then archived, then idle.
+ * marked complete or archived. The strongest reason wins: merged, then complete, then archived, then
+ * idle (after `idleDays` days with nothing done in it).
  */
-export function staleReason(facts: WorktreeFacts, now: number): StaleReason | null {
+export function staleReason(facts: WorktreeFacts, now: number, idleDays: number): StaleReason | null {
   if (facts.state === 'running' || facts.state === 'attention') return null;
-  // Archiving is the user saying they are done with it, however recently it was used.
-  if (facts.archived && !facts.merged) return 'archived';
-  if (now - facts.lastActivityAt < RECENTLY_USED_MS) return facts.archived ? 'archived' : null;
-  if (facts.merged) return 'merged';
-  return now - facts.lastActivityAt >= STALE_AFTER_DAYS * DAY_MS ? 'idle' : null;
+  const recent = now - facts.lastActivityAt < RECENTLY_USED_MS;
+  if (facts.merged && !recent) return 'merged';
+  // Marking it complete or archiving it is the user saying they are done with it, however recently it was used.
+  if (facts.complete) return 'complete';
+  if (facts.archived) return 'archived';
+  if (recent) return null;
+  return now - facts.lastActivityAt >= idleDays * DAY_MS ? 'idle' : null;
 }
 
 /**
- * Whether removing it loses nothing: it is suggested for cleanup and has no uncommitted file. Its
- * commits are never at risk either way, since a branch is deleted only when git agrees everything
- * on it is merged, so a branch with unmerged commits is kept. Matt, 2026-11-18: an archived
- * session's clean worktree loses nothing just as a merged one does, and the button must count it.
- * A worktree git could not be asked about has an unknown count (NaN) and is never one of these.
+ * Whether removing it loses nothing: it is suggested for cleanup, has no uncommitted file, and every
+ * commit on its branch is on a remote (Matt, 2026-12-11: "we only want to do this if we don't have
+ * local work that doesn't live on remote"). Matt, 2026-11-18: an archived session's clean worktree
+ * loses nothing just as a merged one does, and the button must count it. A worktree git could not be
+ * asked about has an unknown count (NaN) and is never one of these.
  */
-export const removableInBulk = (row: { reason: StaleReason | null; uncommitted: number }): boolean => row.reason !== null && row.uncommitted === 0;
+export const removableInBulk = (row: { reason: StaleReason | null; uncommitted: number; unpushed: number }): boolean => row.reason !== null && row.uncommitted === 0 && row.unpushed === 0;
 
 /** One worktree as the list shows it. */
 export interface WorktreeRow {
@@ -78,13 +82,16 @@ export interface WorktreeRow {
   uncommitted: number;
   /** Commits its branch has that the main checkout's branch lacks. */
   unmerged: number;
-  /** Removing it loses nothing (`removableInBulk`): suggested, and no uncommitted file. */
+  /** Commits on its branch that are on no remote (an error counts as some). */
+  unpushed: number;
+  /** Removing it loses nothing (`removableInBulk`): suggested, no uncommitted file, nothing unpushed. */
   safe: boolean;
   lastActivityAt: number;
 }
 
 export function reasonText(reason: StaleReason, now: number, lastActivityAt: number): string {
   if (reason === 'merged') return 'Its pull request is merged';
+  if (reason === 'complete') return 'Its session is marked complete';
   if (reason === 'archived') return 'Its session is archived';
   const days = Math.floor((now - lastActivityAt) / DAY_MS);
   return `No activity for ${days} day${days === 1 ? '' : 's'}`;
@@ -121,9 +128,11 @@ export function cleanupLine(summary: WorktreeSummary): string | null {
   return `${count} worktree${count === 1 ? '' : 's'} can be cleaned up${bytes > 0 ? ` (${sizeText(bytes)})` : ''}`;
 }
 
-/** Stale first (merged, archived, idle), then the rest; the largest first within each. */
+const RANK: Readonly<Record<StaleReason, number>> = { merged: 0, complete: 1, archived: 2, idle: 3 };
+
+/** Stale first (merged, complete, archived, idle), then the rest; the largest first within each. */
 export function orderRows(rows: readonly WorktreeRow[]): WorktreeRow[] {
-  const rank = (r: WorktreeRow) => (r.reason === 'merged' ? 0 : r.reason === 'archived' ? 1 : r.reason === 'idle' ? 2 : 3);
+  const rank = (r: WorktreeRow) => (r.reason ? RANK[r.reason] : 4);
   return [...rows].sort((a, b) => rank(a) - rank(b) || (b.bytes ?? 0) - (a.bytes ?? 0) || a.title.localeCompare(b.title));
 }
 
@@ -137,6 +146,47 @@ export const isBulkRemoval = (value: unknown): value is BulkRemoval => value ===
 /** The rows a bulk removal takes. */
 export const rowsToRemove = (rows: readonly WorktreeRow[], which: BulkRemoval): WorktreeRow[] => rows.filter((r) => (which === 'safe' ? r.safe : r.reason !== null));
 
+const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** Why a worktree chosen on Settings → Storage is kept: null when removing it loses nothing (worker-nodes.md 18.3). */
+export function keptChoiceReason(row: Pick<WorktreeRow, 'reason' | 'uncommitted' | 'unpushed' | 'safe'>): string | null {
+  if (row.safe) return null;
+  if (!(row.uncommitted >= 0)) return 'Git could not say whether it has uncommitted files, so it is kept.';
+  if (row.uncommitted > 0) return `It has ${plural(row.uncommitted, 'uncommitted file', 'uncommitted files')}, so it is kept.`;
+  if (row.unpushed !== 0) return row.unpushed > 0 ? `It has ${plural(row.unpushed, 'commit', 'commits')} not pushed, so it is kept.` : 'Git could not say whether its commits are pushed, so it is kept.';
+  return 'It is not suggested for cleanup, so it is kept.';
+}
+
+/** A worktree's state in Settings → Storage's table (worker-nodes.md 18.3): what its row says, in a word or two. */
+export function worktreeStateText(row: Pick<WorktreeRow, 'reason' | 'uncommitted' | 'unpushed' | 'safe'>): string {
+  if (row.safe) return 'Safe to remove';
+  if (!(row.uncommitted >= 0)) return 'Not known';
+  if (row.uncommitted > 0) return 'Uncommitted files';
+  if (row.unpushed !== 0) return 'Unpushed commits';
+  return 'In use';
+}
+
+/**
+ * The worktrees a removal of chosen sessions takes, as they stand now: only the ones that lose nothing; for every other
+ * one chosen, why it stays (one no longer on disk is named by its id).
+ */
+export function chosenToRemove(rows: readonly WorktreeRow[], sessionIds: readonly string[]): { take: WorktreeRow[]; kept: { title: string; reason: string }[] } {
+  const byId = new Map(rows.map((r) => [r.sessionId, r]));
+  const take: WorktreeRow[] = [];
+  const kept: { title: string; reason: string }[] = [];
+  for (const id of new Set(sessionIds)) {
+    const row = byId.get(id);
+    if (!row) {
+      kept.push({ title: id, reason: 'Its worktree is no longer on disk.' });
+      continue;
+    }
+    const why = keptChoiceReason(row);
+    if (why) kept.push({ title: row.title, reason: why });
+    else take.push(row);
+  }
+  return { take, kept };
+}
+
 /**
  * What removing every suggested worktree loses for good, to say before it is done: the
  * uncommitted files, and which sessions they are in. Commits are not lost: a branch is deleted
@@ -146,3 +196,65 @@ export function bulkLoss(rows: readonly WorktreeRow[]): { files: number; session
   const dirty = rowsToRemove(rows, 'stale').filter((r) => r.uncommitted > 0);
   return { files: dirty.reduce((sum, r) => sum + r.uncommitted, 0), sessions: dirty.map((r) => r.title) };
 }
+
+// ---- removing by itself (worker-nodes.md 17.2) ---------------------------------------------------
+
+/** One worktree as the automatic removal sees it. */
+export interface AutoFacts extends WorktreeFacts {
+  sessionId: string;
+  /** Uncommitted files (ignored files do not count); NaN when git could not say. */
+  uncommitted: number;
+  /** Commits on its branch on no remote; an error counts as some. */
+  unpushed: number;
+  /** A guest is writing in it. */
+  guestWriting: boolean;
+  /** A review of its work is open. */
+  reviewOpen: boolean;
+}
+
+export interface AutoRemovalOptions {
+  /** Every worktree that is safe goes, however recently it was used (low disk, `kestrel node cleanup --all-safe`). */
+  ignoreIdle?: boolean;
+}
+
+/** What the automatic removal does: the sessions whose worktrees go, oldest activity first, and what it keeps and why. */
+export interface AutoRemovalPlan {
+  remove: string[];
+  kept: { sessionId: string; reason: StaleReason; why: string }[];
+}
+
+const filesText = (n: number): string => (n === 1 ? '1 file in it is' : `${n} files in it are`);
+const commitsText = (n: number): string => (n === 1 ? '1 commit on its branch was' : `${n} commits on its branch were`);
+
+/** Why a candidate is kept, in the user's words; null when it may go. */
+function keptWhy(f: AutoFacts): string | null {
+  if (f.guestWriting) return 'Kept: a session is working in it.';
+  if (f.reviewOpen) return 'Kept: a review of its work is under way.';
+  if (!Number.isFinite(f.uncommitted)) return 'Kept: Kestrel could not tell whether everything in it is committed.';
+  if (f.uncommitted > 0) return `Kept: ${filesText(f.uncommitted)} not committed.`;
+  if (f.unpushed > 0) return `Kept: ${commitsText(f.unpushed)} never pushed.`;
+  return null;
+}
+
+/**
+ * The automatic removal's one step: which worktrees go and which are kept, and why. A worktree goes only when it is
+ * stale (`staleReason` with the account's idle days, or any reason at all with `ignoreIdle`), nothing in it is
+ * uncommitted, every commit on its branch is on a remote, no guest writes in it and no review of it is open. Whether
+ * this computer removes at all (`autoRemovalOn`) is the caller's to ask first.
+ */
+export function autoRemovalOf(facts: readonly AutoFacts[], idleDays: number, now: number, opts: AutoRemovalOptions = {}): AutoRemovalPlan {
+  const remove: { id: string; at: number }[] = [];
+  const kept: AutoRemovalPlan['kept'] = [];
+  for (const f of facts) {
+    const working = f.state === 'running' || f.state === 'attention';
+    const reason = staleReason(f, now, idleDays) ?? (opts.ignoreIdle && !working ? 'idle' : null);
+    if (!reason) continue;
+    const why = keptWhy(f);
+    if (why) kept.push({ sessionId: f.sessionId, reason, why });
+    else remove.push({ id: f.sessionId, at: f.lastActivityAt });
+  }
+  return { remove: remove.sort((a, b) => a.at - b.at).map((r) => r.id), kept };
+}
+
+/** The line a session gets when the automatic removal took its worktree. */
+export const AUTO_REMOVED_NOTICE = "Kestrel removed this session's worktree to free disk: its work is on origin. A reply checks it out again.";

@@ -110,7 +110,7 @@ describe('statusLines', () => {
     const lines = statusLines(nodeStatusOf(inputs({ host: { user: 'kestrel', lingering: 'off', service: { manager: 'systemd', installed: true, active: true, mainPid: 4242 }, disk: { path: '/home/user/.kestrel', freeBytes: 1024 }, bundle: { version: '0.0.35', path: '/home/user/.kestrel/node/0.0.35' } } })));
     expect(lines.at(-4)).toBe('Service: running under systemd (kestrel-node.service)');
     expect(lines.at(-3)).toContain('sudo loginctl enable-linger kestrel');
-    expect(lines.at(-2)).toContain('Free disk in /home/user/.kestrel: 1.0 KB. Low:');
+    expect(lines.at(-2)).toContain('Free disk in /home/user/.kestrel: 1.0 KB. Disk low: 1.0 KB free.');
     expect(lines.at(-1)).toContain('The node runs 0.0.34: restart it to use 0.0.35');
   });
 });
