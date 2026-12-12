@@ -57,10 +57,11 @@ export function heldLists(reviews: ReviewsAnswer, tickets: TicketsAnswer, keptOf
   if (reviews.on) {
     const requests = reviews.view.requests.filter((r) => kept(r.projectId));
     const dismissed = reviews.view.dismissed.filter((r) => kept(r.projectId));
-    const keys = new Set([...requests, ...dismissed].map((r) => r.key));
+    const approved = reviews.view.approved.filter((r) => kept(r.projectId));
+    const keys = new Set([...requests, ...approved, ...dismissed].map((r) => r.key));
     heldReviews = {
       on: true,
-      view: { ...reviews.view, requests, dismissed, unread: reviews.view.unread.filter((key) => keys.has(key)), order: reviews.view.order.filter((key) => keys.has(key)) },
+      view: { ...reviews.view, requests, approved, dismissed, unread: reviews.view.unread.filter((key) => keys.has(key)), order: reviews.view.order.filter((key) => keys.has(key)) },
     };
   }
   const heldTickets: TicketsAnswer = tickets.on

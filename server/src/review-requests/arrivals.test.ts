@@ -26,11 +26,15 @@ const request = (number: number, others?: OthersReviews): ReviewRequest => ({
   ...(others ? { others } : {}),
 });
 
-/** A store whose record was stored before (empty), so arrivals are applied from the first answer. */
+/**
+ * A store whose record was stored before (empty), so arrivals are applied from the first answer. Every request here has a
+ * review session, so none is set aside for its approvals (set-aside.test.ts): what is read and unread is the arrivals' doing.
+ */
 function harness(arrivals: ReviewArrivals | null = NO_ARRIVALS) {
   const saved: { arrivals: ReviewArrivals | null; seen: readonly string[] } = { arrivals: null, seen: [] };
   const store = new ReviewRequestStore({ arrivals, saveArrivals: (a) => (saved.arrivals = a), saveSeen: (k) => (saved.seen = k) });
   const answer = (...requests: ReviewRequest[]) => store.set('github.com', ready(requests));
+  store.setReviewed(new Set([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => request(n).key)));
   return { store, saved, answer, unread: () => store.view().unread };
 }
 

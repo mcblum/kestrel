@@ -34,7 +34,7 @@ export type View =
   /** A workstream's page: what the work is for, its sessions, and what needs the user. */
   | { kind: 'workstream'; id: string }
   /** The Code reviews page: every request the user was asked to review; `filter: 'dismissed'` is the ones they dismissed. */
-  | { kind: 'code-reviews'; filter?: 'dismissed' }
+  | { kind: 'code-reviews'; filter?: 'dismissed' | 'approved' }
   /**
    * The Import page: Found (`#/import`, or opened on one project's sessions, `#/import/project/<id>`) or Imported
    * (`#/import/imported`, or filtered to one project, `#/import/imported/project/<id>`, or to no project with
@@ -106,7 +106,7 @@ export function parseViewPath(path: string): View {
   if (a === 'pull-requests') return pullRequestsView(isRequestFilter(b) ? b : undefined);
   if (a === 'import' && b === 'imported') return c === 'project' && d ? { kind: 'import', tab: 'imported', project: decodeURIComponent(d) } : { kind: 'import', tab: 'imported' };
   if (a === 'import') return b === 'project' && c ? { kind: 'import', project: decodeURIComponent(c) } : { kind: 'import' };
-  if (a === 'code-reviews') return b === 'dismissed' ? { kind: 'code-reviews', filter: 'dismissed' } : { kind: 'code-reviews' };
+  if (a === 'code-reviews') return b === 'dismissed' || b === 'approved' ? { kind: 'code-reviews', filter: b } : { kind: 'code-reviews' };
   if (a === 'all' && b === 'done') return { kind: 'all', filter: 'done' };
   if (a === 'attention' || a === 'all' || a === 'unscoped') return { kind: a };
   return OVERVIEW_VIEW;

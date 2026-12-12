@@ -36,7 +36,7 @@ export function WorkspacePage({ view }: { view: View }) {
   if (view.kind === 'whats-new') return <WhatsNewPage key={view.release ?? ''} release={view.release} />;
   if (view.kind === 'code') return <CodePage key={`${view.sessionId}:${view.messageId}:${view.at}`} view={view} />;
   if (view.kind === 'import') return <ImportRoute key={view.project ?? ''} tab={view.tab ?? 'found'} project={view.project} />;
-  if (view.kind === 'code-reviews') return <CodeReviewsPage dismissed={view.filter === 'dismissed'} />;
+  if (view.kind === 'code-reviews') return <CodeReviewsPage filter={view.filter} />;
   if (view.kind === 'review-request') return <ReviewRequestPage key={view.id} id={view.id} />;
   if (view.kind === 'tickets') return <TicketsPage list={view.filter ?? 'waiting'} />;
   if (view.kind === 'ticket') return <TicketPage key={view.id} id={view.id} />;

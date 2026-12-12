@@ -10,8 +10,11 @@
 // opened, a review of it is started, or it is marked read. The read keys are kept the same way.
 // How a request arrived decides whether it is new at all (arrivals.ts): one the host already calls
 // satisfied when it first arrives is read from the start.
+// A request somebody else already approved, which no session reviews, is set aside (`isSetAside`):
+// held apart as `approved`, out of the waiting list, for as long as that holds, and marked read for
+// good. The store is told which requests have a review session (`setReviewed`).
 import { arrive, NO_ARRIVALS, type ReviewArrivals } from './arrivals.ts';
-import { NO_REVIEW_REQUESTS, orderReviewRequests, withDismissed, type ReviewRequest, type ReviewRequestsView } from '../shared/review-requests.ts';
+import { isSetAside, NO_REVIEW_REQUESTS, orderReviewRequests, withDismissed, type ReviewRequest, type ReviewRequestsView } from '../shared/review-requests.ts';
 import type { Sourced } from '../shared/sourced.ts';
 
 interface HostEntry {
@@ -119,6 +122,14 @@ export class ReviewRequestStore {
     return true;
   }
 
+  private reviewed: ReadonlySet<string> = new Set();
+  /** The keys of the requests a review session was started for: none of them is set aside. */
+  setReviewed(keys: ReadonlySet<string>): void {
+    if (keys.size === this.reviewed.size && [...keys].every((key) => this.reviewed.has(key))) return;
+    this.reviewed = new Set(keys);
+    this.replace(this.hosts);
+  }
+
   private hosts: ReadonlyMap<string, HostEntry> = new Map();
   /** Why a review of a request could not be started on its own, by the request's key. */
   private notes: ReadonlyMap<string, string> = new Map();
@@ -157,7 +168,9 @@ export class ReviewRequestStore {
   }
 
   private arriving(hostName: string, requests: readonly ReviewRequest[], seeding: boolean): void {
-    const step = arrive(this.arrivals, this.seenKeys, requests, seeding);
+    // Only a request with a review is read or woken by how it arrived: one without is either set aside, and read
+    // for good, or has no approval at all. So its approvals are kept from the arrivals, which then only learn its key.
+    const step = arrive(this.arrivals, this.seenKeys, requests.map((r) => (this.reviewed.has(r.key) ? r : { key: r.key })), seeding);
     const listed = requests.map((r) => r.key).sort();
     const previous = this.arrivals.listed?.[hostName];
     if (!Array.isArray(previous) || previous.length !== listed.length || previous.some((key, i) => key !== listed[i])) {
@@ -210,12 +223,25 @@ export class ReviewRequestStore {
     for (const key of this.startStatuses.keys()) if (!keys.has(key)) this.startStatuses.delete(key);
     this.notes = new Map([...this.notes].filter(([key]) => keys.has(key)));
     const gone = new Set(this.dismissedKeys);
-    const seen = new Set(this.seenKeys);
+    const kept = listed.filter((r) => !gone.has(r.key));
+    const aside = new Set(kept.filter((r) => isSetAside(r, this.reviewed)).map((r) => r.key));
+    const waiting = kept.filter((r) => !aside.has(r.key));
+    // Set aside is read, for good (Matt, 2026-12-11: "hide (and mark as seen / read)"): one that comes back later,
+    // its approval withdrawn, is listed read and is not announced.
+    this.keepSeen(withDismissed(this.seenKeys, [...aside], true));
+    // And nothing wakes it later: a marker that it was read for arriving satisfied (arrivals.ts), kept from before
+    // requests were set aside or from a review since archived away, would make it unread once a review of it exists.
+    if (this.arrivals.quiet.some((key) => aside.has(key))) {
+      this.arrivals = { ...this.arrivals, quiet: this.arrivals.quiet.filter((key) => !aside.has(key)) };
+      this.options.saveArrivals?.(this.arrivals);
+    }
     const alreadyWaiting = names.flatMap((name) => [...(hosts.get(name)!.alreadyWaiting ?? [])]).sort();
+    const seen = new Set(this.seenKeys);
     const view: ReviewRequestsView = {
       ...(alreadyWaiting.length ? { alreadyWaiting } : {}),
-      requests: orderReviewRequests(listed.filter((r) => !gone.has(r.key)).map((r) => (this.notes.has(r.key) ? { ...r, notStarted: this.notes.get(r.key)! } : r))),
-      unread: listed.filter((r) => !gone.has(r.key) && !seen.has(r.key)).map((r) => r.key).sort(),
+      requests: orderReviewRequests(waiting.map((r) => (this.notes.has(r.key) ? { ...r, notStarted: this.notes.get(r.key)! } : r))),
+      approved: orderReviewRequests(kept.filter((r) => aside.has(r.key))),
+      unread: waiting.filter((r) => !seen.has(r.key)).map((r) => r.key).sort(),
       dismissed: orderReviewRequests(listed.filter((r) => gone.has(r.key))),
       order: [...this.order],
       problems: names.flatMap((name) => (hosts.get(name)!.problem ? [{ hostName: name, reason: hosts.get(name)!.problem! }] : [])),

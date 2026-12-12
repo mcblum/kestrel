@@ -203,9 +203,9 @@ interface ReviewingSession {
  * The requests to start a review of now: in a chosen project, with no review session yet, and not
  * already tried (`tried`: a start that was refused is not asked again), and not one the host says
  * has every approval it needs (Matt, 2026-11-25: "if approvals are satisfied we would not want to
- * start a review automatically"). That one stays listed and can be started by hand; it is due again
- * as soon as it stops being satisfied, so it is not a refusal and nothing is noted. One approval
- * that does not satisfy the host holds nothing back. Oldest first, so a request does not wait
+ * start a review automatically"). That one can be started by hand; it is due again as soon as it
+ * stops being satisfied, so it is not a refusal and nothing is noted. A request with any approval
+ * and no review is set aside by the store (`isSetAside`) and is not among `requests` at all. Oldest first, so a request does not wait
  * behind newer ones, and only as many as leave MAX_REVIEWS_AT_ONCE at work.
  */
 export function reviewsToStart<T extends Pick<ReviewRequest, 'key' | 'projectId' | 'updatedAt' | 'others'>>(settings: ReviewAutomation, requests: readonly T[], sessions: readonly ReviewingSession[], tried: ReadonlySet<string>): T[] {

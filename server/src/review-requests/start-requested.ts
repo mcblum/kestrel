@@ -9,8 +9,9 @@ import type { ReviewRequestStore } from './store.ts';
 
 export async function startRequestedReview(store: Pick<ReviewRequestStore, 'view' | 'dismiss' | 'markSeen'>, startReview: (request: ReviewRequest, opts: StartReviewOptions) => Promise<Session>, key: string, opts: StartReviewOptions = {}): Promise<Session> {
   const held = store.view();
-  // Starting a review of a dismissed request restores it: it waits on the user again.
-  const request = held.requests.find((r) => r.key === key) ?? held.dismissed.find((r) => r.key === key);
+  // Starting a review of a dismissed request restores it: it waits on the user again. One set aside as
+  // already approved comes back by itself once its review session exists.
+  const request = [...held.requests, ...held.approved, ...held.dismissed].find((r) => r.key === key);
   if (!request) throw new Refused('This review is no longer waiting on you: it was reviewed, merged, closed, or the request was taken back.');
   store.dismiss([key], false);
   store.markSeen([key], true);

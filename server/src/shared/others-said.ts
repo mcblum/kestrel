@@ -64,6 +64,14 @@ export function othersSaid(request: { others?: OthersReviews }): OthersSaid {
 /** Whether the host says the request has every approval it needs: what holds back a review that would start on its own. Pure. */
 export const isSatisfied = (request: { others?: OthersReviews }): boolean => request.others?.satisfied === true;
 
+/**
+ * Whether somebody else has already approved it: the host says it has every approval it needs, or
+ * at least one other reviewer's approval still counts. What sets a request nobody started on aside
+ * (`isSetAside` in review-requests.ts). A request for changes beside an approval does not undo it:
+ * somebody else is already on it either way. Pure.
+ */
+export const hasApproval = (request: { others?: OthersReviews }): boolean => request.others !== undefined && (request.others.satisfied || request.others.approvedBy.length > 0);
+
 const isLogins = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 200 && value.every((v) => typeof v === 'string' && v.length > 0 && v.length <= 200);
 
 /** What a server sent, checked: anything that is not one reads as absent. */

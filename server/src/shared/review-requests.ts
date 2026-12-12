@@ -2,7 +2,7 @@
 // (review-requests/) and pushes, and what the sidebar's CODE REVIEWS section lists. Only a request
 // made of the user by name counts, never one made of a team they are in. Pure and browser-safe.
 import { hostTerms, isHostKind, type HostKind } from './host-terms.ts';
-import { asOthersReviews, othersSaid, type OthersReviews } from './others-said.ts';
+import { asOthersReviews, hasApproval, othersSaid, type OthersReviews } from './others-said.ts';
 import { stickyPermission, type PermissionLevel } from './permissions.ts';
 import { sessionDot, type Seen } from './unread.ts';
 import { checkFindings, type Finding } from './findings.ts';
@@ -53,8 +53,14 @@ export interface ReviewRequestProblem {
 export interface ReviewRequestsView {
   /** Requests restored when polling started. They retain their unread status without triggering a new alert. */
   alreadyWaiting?: string[];
-  /** The requests that wait on the user: every one a host lists, minus the ones the user dismissed. */
+  /** The requests that wait on the user: every one a host lists, minus the ones the user dismissed and the ones set aside (`approved`). */
   requests: ReviewRequest[];
+  /**
+   * The requests set aside because somebody else already approved them and the user started no
+   * review (`isSetAside`): not waiting, never unread, never started on their own. One comes back by
+   * itself when its approval is withdrawn or a review of it starts.
+   */
+  approved: ReviewRequest[];
   /** The keys of the waiting requests the user has not looked at yet: new ones, until they are opened or marked read. */
   unread: string[];
   /** The requests a host still lists that the user dismissed, most recently changed first. Nothing is done with them until they are restored. */
@@ -64,7 +70,16 @@ export interface ReviewRequestsView {
   order: string[];
 }
 
-export const NO_REVIEW_REQUESTS: ReviewRequestsView = { requests: [], unread: [], dismissed: [], problems: [], order: [] };
+export const NO_REVIEW_REQUESTS: ReviewRequestsView = { requests: [], approved: [], unread: [], dismissed: [], problems: [], order: [] };
+
+/**
+ * The one rule for a request that is set aside (Matt, 2026-12-11): somebody else has already
+ * approved it (`hasApproval`) and no session reviews it (`reviewed`: the keys of the requests a
+ * review session was started for, on any computer of the account). It is out of the waiting list
+ * and never unread. Starting a review of it, or the approval being withdrawn, brings it back; a
+ * request the user dismissed is dismissed, not set aside. Pure.
+ */
+export const isSetAside = (request: Pick<ReviewRequest, 'key' | 'others'>, reviewed: ReadonlySet<string>): boolean => hasApproval(request) && !reviewed.has(request.key);
 
 /** How many dismissed keys, and how many read ones, are kept; past it the oldest are forgotten. */
 export const MAX_DISMISSED = 5000;
@@ -204,13 +219,14 @@ function isProblem(value: unknown): value is ReviewRequestProblem {
 /** What a server pushed, checked: anything that is not a view (an older server) reads as nothing. */
 export function asReviewRequestsView(raw: unknown): ReviewRequestsView {
   if (typeof raw !== 'object' || raw === null) return NO_REVIEW_REQUESTS;
-  const v = raw as { requests?: unknown; problems?: unknown; dismissed?: unknown };
+  const v = raw as { requests?: unknown; problems?: unknown; dismissed?: unknown; approved?: unknown };
   if (!Array.isArray(v.requests) || !Array.isArray(v.problems)) return NO_REVIEW_REQUESTS;
   const dismissed = Array.isArray(v.dismissed) ? v.dismissed.filter(isReviewRequest).map(checkedOthers) : [];
+  const approved = Array.isArray(v.approved) ? v.approved.filter(isReviewRequest).map(checkedOthers) : [];
   const order = Array.isArray((raw as { order?: unknown }).order) ? ((raw as { order: unknown[] }).order.filter(isString) as string[]) : [];
   const unread = Array.isArray((raw as { unread?: unknown }).unread) ? ((raw as { unread: unknown[] }).unread.filter(isString) as string[]) : [];
   const alreadyWaiting = asDismissedKeys((raw as ReviewRequestsView).alreadyWaiting);
-  return { ...(alreadyWaiting.length ? { alreadyWaiting } : {}), requests: v.requests.filter(isReviewRequest).map(checkedOthers), unread, dismissed, problems: v.problems.filter(isProblem), order };
+  return { ...(alreadyWaiting.length ? { alreadyWaiting } : {}), requests: v.requests.filter(isReviewRequest).map(checkedOthers), approved, unread, dismissed, problems: v.problems.filter(isProblem), order };
 }
 
 /** The posted review that an Autopilot decision applies to. */

@@ -575,13 +575,13 @@ export function applyPullRequests(message: { all?: unknown; changes?: unknown })
 export function applyReviewRequests(raw: unknown) {
   const prev = current().reviewRequests;
   const view = asReviewRequestsView(raw);
-  const byKey = new Map([...prev.requests, ...prev.dismissed].map((r) => [r.key, r]));
+  const byKey = new Map([...prev.requests, ...prev.approved, ...prev.dismissed].map((r) => [r.key, r]));
   const shared = (list: ReviewRequestsView['requests'], held: ReviewRequestsView['requests']) => {
     const next = list.map((r) => shareJson(byKey.get(r.key), r));
     return next.length === held.length && next.every((r, i) => r === held[i]) ? held : next;
   };
-  const next: ReviewRequestsView = { alreadyWaiting: shareJson(prev.alreadyWaiting, view.alreadyWaiting), requests: shared(view.requests, prev.requests), unread: shareJson(prev.unread, view.unread), dismissed: shared(view.dismissed, prev.dismissed), problems: shareJson(prev.problems, view.problems), order: shareJson(prev.order, view.order) };
-  if (next.alreadyWaiting !== prev.alreadyWaiting || next.requests !== prev.requests || next.unread !== prev.unread || next.dismissed !== prev.dismissed || next.problems !== prev.problems || next.order !== prev.order) set({ reviewRequests: next });
+  const next: ReviewRequestsView = { alreadyWaiting: shareJson(prev.alreadyWaiting, view.alreadyWaiting), requests: shared(view.requests, prev.requests), approved: shared(view.approved, prev.approved), unread: shareJson(prev.unread, view.unread), dismissed: shared(view.dismissed, prev.dismissed), problems: shareJson(prev.problems, view.problems), order: shareJson(prev.order, view.order) };
+  if (next.alreadyWaiting !== prev.alreadyWaiting || next.requests !== prev.requests || next.approved !== prev.approved || next.unread !== prev.unread || next.dismissed !== prev.dismissed || next.problems !== prev.problems || next.order !== prev.order) set({ reviewRequests: next });
 }
 
 /**

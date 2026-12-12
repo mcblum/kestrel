@@ -49,6 +49,7 @@ import { asReviewArrivals } from './review-requests/arrivals.ts';
 import { githubReviewRequests } from './review-requests/github.ts';
 import { gitlabReviewRequests } from './review-requests/gitlab.ts';
 import { ReviewRequestStore } from './review-requests/store.ts';
+import { trackReviewed } from './review-requests/reviewed.ts';
 import { REVIEW_CHECK_MS, syncReviewRequests } from './review-requests/sync.ts';
 import { reviewStarter } from './review-requests/auto.ts';
 import { asDismissedKeys, asReviewOrder, reviewSessionTitle } from './shared/review-requests.ts';
@@ -264,6 +265,8 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
     order: storedReviewOrder ?? [],
     saveOrder: (order) => void db.putSetting(REVIEW_ORDER_KEY, JSON.stringify(order)).catch((error: unknown) => console.error('[kestrel] could not store the review order', error)),
   });
+  // A request somebody else approved is set aside unless a review of it was started: the store hears which were, before any host answers.
+  const stopTrackingReviewed = await trackReviewed(workspace, reviewRequests);
   // Colours and the review requests dismissed are parts of the account's arrangement (arrangement-store.ts): a change of
   // either here travels, and the account's are taken here, as groups and tags are.
   workspace.arrangement.attach({
@@ -507,6 +510,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
           async () => {
             reviewRequestSync?.stop();
             clearInterval(reviewStartTimer);
+            stopTrackingReviewed();
           },
         ],
         ['tickets', async () => ticketSync.stop()],

@@ -95,7 +95,7 @@ export function menuTargetFor(ws: WorkspaceState, kind: string | undefined, id: 
   if (kind === 'tag') return { kind: 'tag', tag: id };
   if (kind === 'review') {
     const held = appStore.get().reviewRequests;
-    const waiting = held.requests.find((r) => r.key === id);
+    const waiting = held.requests.find((r) => r.key === id) ?? held.approved.find((r) => r.key === id);
     const request = waiting ?? held.dismissed.find((r) => r.key === id);
     const sessionId = ws.sessions.find((s) => s.review?.key === id)?.id;
     return {

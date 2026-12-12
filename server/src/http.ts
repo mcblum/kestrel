@@ -761,7 +761,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
           key = reviewRequestKey({ hostName: canonicalHost(ref.hostName), repository: ref.repository, number: ref.number });
           store.setStartStatus(key, null);
           const inbox = options.reviewRequests.view();
-          if (![...inbox.requests, ...inbox.dismissed].some(row => row.key === key && row.projectId)) {
+          if (![...inbox.requests, ...inbox.approved, ...inbox.dismissed].some(row => row.key === key && row.projectId)) {
             const home = await requestHome(ref, (await workspace.state()).projects, null, originUrl);
             if (!home) return send(req, res, 409, { error: 'Add this repository as a Kestrel project to review it.' });
             progress('Reading request details…');

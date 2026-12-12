@@ -5,6 +5,7 @@ import { localOpener, openSession, openView, opener } from '../route.ts';
 import { destinationOf } from '../splitNavigation.ts';
 // Reviews assigned to the user. Active review sessions are grouped above the queue. The toolbar
 // (search, who asked, project, opened, approved) filters both groups, and bulk actions apply to checked, visible requests.
+// Approved lists the requests set aside because somebody else already approved them and no review was started (`isSetAside`).
 import { memo, useCallback, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import { asReviewSort, REVIEW_APPROVAL, REVIEW_APPROVAL_LABEL, type ReviewApproval, filterReviews, isFiltering, REVIEW_SORT_BY, REVIEW_SORT_LABEL, sortDirectionLabel, sortReviews, type ReviewSort, NO_REVIEW_FILTERS, placeChoices, REVIEW_WITHIN, REVIEW_WITHIN_LABEL, splitStarted, whoChoices, type ReviewFilters, type ReviewWithin } from '@kestrel/server/review-filter';
@@ -90,7 +91,7 @@ const ReviewRow = memo(function ReviewRow({ request, dismissed, onStart, checked
 const APPROVAL_CHOICES = REVIEW_APPROVAL.filter((a) => a !== 'any').map((a) => ({ value: a, label: REVIEW_APPROVAL_LABEL[a] }));
 const WITHIN_CHOICES = REVIEW_WITHIN.filter((w) => w !== 'any').map((w) => ({ value: w, label: REVIEW_WITHIN_LABEL[w] }));
 
-function Empty({ dismissed, off }: { dismissed: boolean; off: boolean }) {
+function Empty({ dismissed, approved, off }: { dismissed: boolean; approved: boolean; off: boolean }) {
   if (off)
     return (
       <div className="empty">
@@ -105,8 +106,8 @@ function Empty({ dismissed, off }: { dismissed: boolean; off: boolean }) {
     );
   return (
     <div className="empty">
-      <h2>{dismissed ? 'Nothing dismissed' : 'No review is waiting on you'}</h2>
-      <p>{dismissed ? 'A request you dismiss is kept here while its host still lists it, so it can be restored.' : 'A pull or merge request shows here when somebody asks you, by name, to review it.'}</p>
+      <h2>{dismissed ? 'Nothing dismissed' : approved ? 'Nothing set aside' : 'No review is waiting on you'}</h2>
+      <p>{dismissed ? 'A request you dismiss is kept here while its host still lists it, so it can be restored.' : approved ? 'A request somebody else has already approved is kept here until you start a review of it.' : 'A pull or merge request shows here when somebody asks you, by name, to review it.'}</p>
     </div>
   );
 }
@@ -134,7 +135,9 @@ function rememberSort(sort: ReviewSort): void {
 const REVIEWING_SHOWN = 10;
 const SORT_OPTIONS = REVIEW_SORT_BY.flatMap((by) => [true, false].map((descending) => ({ by, descending })));
 
-export function CodeReviewsPage({ dismissed }: { dismissed: boolean }) {
+export function CodeReviewsPage({ filter }: { filter?: 'dismissed' | 'approved' }) {
+  const dismissed = filter === 'dismissed';
+  const approved = filter === 'approved';
   const [dialog, setDialog] = useState<{ request?: ReviewRequest; newTab?: boolean }>();
   const [batchStarting, setBatchStarting] = useState(false);
   const showRequest = useCallback((request: ReviewRequest, newTab: boolean) => setDialog({ request, newTab }), []);
@@ -148,7 +151,7 @@ export function CodeReviewsPage({ dismissed }: { dismissed: boolean }) {
   const [reviewingOpen, setReviewingOpen] = useState(false);
   const [allReviewing, setAllReviewing] = useState(false);
   const now = useMinuteNow();
-  const everything = dismissed ? view.dismissed : view.requests;
+  const everything = dismissed ? view.dismissed : approved ? view.approved : view.requests;
   const names = useMemo(() => {
     const byId = new Map((projects ?? []).map((p) => [p.id, p.name]));
     return (id: string) => byId.get(id);
@@ -183,7 +186,7 @@ export function CodeReviewsPage({ dismissed }: { dismissed: boolean }) {
   const sortLabel = (option: ReviewSort) => option.by === 'activity'
     ? sortDirectionLabel(option)
     : `${REVIEW_SORT_LABEL[option.by]} · ${sortDirectionLabel(option).toLowerCase()}`;
-  const chip = (label: string, count: number, on: boolean, filter?: 'dismissed') => (
+  const chip = (label: string, count: number, on: boolean, filter?: 'dismissed' | 'approved') => (
     <PageHeaderTab label={label} selected={on} aria-pressed={on} {...localOpener(filter ? { kind: 'code-reviews', filter } : { kind: 'code-reviews' })}>
       <span className="chip-count">{count}</span>
     </PageHeaderTab>
@@ -194,12 +197,14 @@ export function CodeReviewsPage({ dismissed }: { dismissed: boolean }) {
         <button type="button" className="primary-button small" onClick={() => setDialog({})}><Plus aria-hidden />New review</button>
       } views={
         <div className="local-tabs" role="group" aria-label="Review view">
-          {chip('Waiting', view.requests.length, !dismissed)}
+          {chip('Waiting', view.requests.length, !filter)}
+          {chip('Approved', view.approved.length, approved, 'approved')}
           {chip('Dismissed', view.dismissed.length, dismissed, 'dismissed')}
         </div>
       } />
       {dialog && <StartReviewDialog {...dialog} close={() => setDialog(undefined)} />}
       <div className="inbox-controls">
+        {approved && <p className="inbox-view-note">Somebody else has already approved these and you have not started a review, so they are left out of Waiting. Starting a review brings one back.</p>}
         {dismissed && <p className="inbox-view-note">Dismissed reviews are hidden from Waiting. Restore a review to bring it back.</p>}
         {everything.length > 0 && (
           <div className="inbox-toolbar" role="group" aria-label="Filter and sort reviews">
@@ -273,14 +278,14 @@ export function CodeReviewsPage({ dismissed }: { dismissed: boolean }) {
         </section>
       )}
       {everything.length === 0 ? (
-        <Empty dismissed={dismissed} off={off} />
+        <Empty dismissed={dismissed} approved={approved} off={off} />
       ) : matchCount === 0 ? (
         <div className="empty">
           <h2>No review matches these filters</h2>
         </div>
       ) : list.length > 0 && (
         <section className="page-section">
-          {!dismissed && <h2 className="review-queue-heading">Not started <span>{list.length}</span></h2>}
+          {!filter && <h2 className="review-queue-heading">Not started <span>{list.length}</span></h2>}
           <ul className="inbox-list">
             {list.map((request) => <ReviewRow key={request.key} request={request} checked={picked.has(request.key)} toggle={toggle} onStart={showRequest} dismissed={dismissed} />)}
           </ul>

@@ -16,7 +16,8 @@ import { useMinuteNow } from '../useNow.ts';
 import { PageHeader } from './PageHeader.tsx';
 
 export function ReviewRequestPage({ id }: { id: string }) {
-  const waiting = useApp((s) => s.reviewRequests.requests.find((r) => r.key === id));
+  // One set aside as already approved is shown as a waiting one is: it can be started or dismissed from here.
+  const waiting = useApp((s) => s.reviewRequests.requests.find((r) => r.key === id) ?? s.reviewRequests.approved.find((r) => r.key === id));
   const dismissed = useApp((s) => s.reviewRequests.dismissed.find((r) => r.key === id));
   const request = waiting ?? dismissed;
   const project = useApp((s) => (request?.projectId ? s.workspace?.projects.find((p) => p.id === request.projectId) : undefined));
