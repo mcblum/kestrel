@@ -169,6 +169,10 @@ status and the cards that propose a change (`KESTREL_DEMO_SCENE=tickets`, data i
 restarts. `pnpm demo --sidebar` seeds a busy organization's workspace, for looking at the sidebar
 with many projects, colours and pins.
 
+`pnpm demo --design-review` is the demo with one open design card of three screens, light and dark, on
+"Redesign the tide journal" (Platform), for trying the card docked and full screen (`KESTREL_DEMO_SCENE=design-review`,
+`server/src/seed-design-review.ts`, data in `~/.kestrel-demo-design-review`).
+
 `pnpm demo --release` is the demo with 0.0.34's sidebar changes laid out to try by hand
 (`KESTREL_DEMO_SCENE=release`, `server/src/seed-release.ts`, data in `~/.kestrel-demo-release`; add
 `--fresh` to make it again). The server log prints the same list when it makes the scene:

@@ -4,7 +4,7 @@
 // started, how long it ran, how it ended, Stop where the agent can stop it on its own (and why not
 // where it cannot), and what it printed. Output is asked for while the pane shows a running command,
 // about once a second, and once more when it ends. The list itself comes on the live channel.
-import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { memo, useEffect, useRef, useState, type RefObject } from 'react';
 import { CircleAlert } from 'lucide-react';
 import { elapsedText, KIND_LABEL, taskCommand } from '@kestrel/server/background-tasks';
 import { taskRowName } from '@kestrel/server/task-row-name';
@@ -13,6 +13,7 @@ import { commandMenu } from '@kestrel/server/menu';
 import { contextMenu } from '../menuState.ts';
 import { actions, messageFor, useApp } from '../store.ts';
 import { PaneHead } from './PaneHead.tsx';
+import { clampSize, DragDivider } from './DragDivider.tsx';
 import { isTypedText } from '../typed-text.ts';
 
 /** How often a running command's output is asked for while it is shown. */
@@ -75,47 +76,24 @@ export const CommandsPane = memo(function CommandsPane({ sessionId, selectedId, 
   );
 });
 
-/** A dividing line being dragged: `onMove` hears how far down the pointer is from where it was pressed. */
-function dragLine(event: ReactPointerEvent<HTMLDivElement>, onMove: (movedPx: number) => void): void {
-  event.preventDefault();
-  const handle = event.currentTarget;
-  const startY = event.clientY;
-  handle.setPointerCapture(event.pointerId);
-  const move = (e: PointerEvent) => onMove(e.clientY - startY);
-  const stop = () => {
-    handle.removeEventListener('pointermove', move);
-    handle.removeEventListener('pointerup', stop);
-    handle.removeEventListener('pointercancel', stop);
-  };
-  handle.addEventListener('pointermove', move);
-  handle.addEventListener('pointerup', stop);
-  handle.addEventListener('pointercancel', stop);
-}
-
-/** The line between the list and the chosen command: drag it, or arrow keys on it; double-click puts it back. */
+/** The line between the list and the chosen command. */
 function ListDivider({ height, pane, onResize }: { height: number; pane: RefObject<HTMLDivElement | null>; onResize: (px: number) => void }) {
   const clamp = (px: number) => {
     const el = pane.current;
     const list = el?.querySelector('.commands-list');
     // The most the list may take: the pane below the list's top, less what the output keeps.
     const room = el && list ? el.getBoundingClientRect().bottom - list.getBoundingClientRect().top - DETAIL_MIN_PX : px;
-    return Math.round(Math.max(LIST_MIN_PX, Math.min(px, Math.max(LIST_MIN_PX, room))));
+    return clampSize(px, LIST_MIN_PX, room);
   };
-  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => dragLine(event, (moved) => onResize(clamp(height + moved)));
   return (
-    <div
-      className="commands-divider"
-      role="separator"
-      aria-orientation="horizontal"
-      aria-label="Resize the command list and its output"
-      aria-valuenow={height}
-      tabIndex={0}
-      onPointerDown={onPointerDown}
-      onDoubleClick={() => onResize(clamp(LIST_DEFAULT_PX))}
-      onKeyDown={(e) => {
-        if (e.key === 'ArrowUp') onResize(clamp(height - NUDGE_PX));
-        if (e.key === 'ArrowDown') onResize(clamp(height + NUDGE_PX));
-      }}
+    <DragDivider
+      orientation="horizontal"
+      label="Resize the command list and its output"
+      value={height}
+      nudge={NUDGE_PX}
+      onDragStart={() => (moved) => onResize(clamp(height + moved))}
+      onNudge={(by) => onResize(clamp(height + by))}
+      onReset={() => onResize(clamp(LIST_DEFAULT_PX))}
     />
   );
 }
@@ -272,7 +250,7 @@ function CommandSource({ line, height }: { line: string; height: number | null }
   );
 }
 
-/** The line between the command text and its output: drag it, or arrow keys on it; double-click puts it back. */
+/** The line between the command text and its output. */
 function SourceDivider({ height, onResize }: { height: number | null; onResize: (px: number | null) => void }) {
   const line = useRef<HTMLDivElement>(null);
   // Where the text's height stands now, and the most it may take: the details below its top, less what the output keeps.
@@ -283,30 +261,25 @@ function SourceDivider({ height, onResize }: { height: number | null; onResize: 
     const box = source.getBoundingClientRect();
     return { now: box.height, room: detail.getBoundingClientRect().bottom - box.top - OUTPUT_MIN_PX };
   };
-  const clamp = (px: number, room: number) => Math.round(Math.max(SOURCE_MIN_PX, Math.min(px, Math.max(SOURCE_MIN_PX, room))));
-  const nudge = (by: number) => {
-    const at = measure();
-    if (at) onResize(clamp(at.now + by, at.room));
-  };
+  const clamp = (px: number, room: number) => clampSize(px, SOURCE_MIN_PX, room);
   return (
-    <div
-      ref={line}
-      className="commands-divider source-divider"
-      role="separator"
-      aria-orientation="horizontal"
-      aria-label="Resize the command and its output"
-      aria-valuenow={height ?? undefined}
-      tabIndex={0}
-      onPointerDown={(event) => {
-        const at = measure();
-        if (at) dragLine(event, (moved) => onResize(clamp(at.now + moved, at.room)));
-      }}
-      onDoubleClick={() => onResize(null)}
-      onKeyDown={(e) => {
-        if (e.key === 'ArrowUp') nudge(-NUDGE_PX);
-        if (e.key === 'ArrowDown') nudge(NUDGE_PX);
-      }}
-    />
+      <DragDivider
+        ref={line}
+        orientation="horizontal"
+        className="source-divider"
+        label="Resize the command and its output"
+        value={height ?? undefined}
+        nudge={NUDGE_PX}
+        onDragStart={() => {
+          const at = measure();
+          return at ? (moved) => onResize(clamp(at.now + moved, at.room)) : null;
+        }}
+        onNudge={(by) => {
+          const at = measure();
+          if (at) onResize(clamp(at.now + by, at.room));
+        }}
+        onReset={() => onResize(null)}
+      />
   );
 }
 

@@ -1,9 +1,11 @@
 import { InteractionCard } from './InteractionCard.tsx';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import { Check, ExternalLink, Image as ImageIcon, MessageSquare, Pencil } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ChevronDown, ChevronRight, ExternalLink, Image as ImageIcon, Pencil, Plus } from 'lucide-react';
 import { previewWithTheme, variantShown } from '@kestrel/server/design-review';
 import { saveCardSetting, useCardSetting } from '../cardMinimized.ts';
+import { commentCount, commentScope, commentSummary, composeReturnNote, readComments, readEditor, type CommentEditor, type DesignComment } from '../designComments.ts';
+import { CommentForm, commentOpener, DecisionButtons, DesignLightbox, type ReviewDecisions, type ReviewScreen } from './DesignReviewFull.tsx';
+import { useStageRatio } from '../designStage.ts';
 import '../styles/design-review.css';
 
 export type DesignAnswer = { kind: 'approved' | 'discuss' } | { kind: 'returned'; note: string };
@@ -20,7 +22,9 @@ interface Props {
   submissionStatus?: string;
   onAnswer: (answer: DesignAnswer) => void;
   openDesigner: () => void;
-  initialNote?: boolean;
+  /** The comments and open editor a card starts with when it has no `stateKey` (the preview page). */
+  initialComments?: readonly DesignComment[];
+  initialEditor?: CommentEditor | null;
   initialVariant?: number;
   /** The spend in words ("6,100 tokens this pass, 18,420 in all"); `tokens` when absent. */
   spend?: string;
@@ -44,31 +48,26 @@ function useKept(key: string | undefined, initial: string) {
   return [key ? stored : local, (value: string) => (key ? saveCardSetting(key, value) : setLocal(value))] as const;
 }
 
-/** A screenshot over the whole window, with the card's own switches; Escape or Close puts it away. */
-function DesignLightbox({ name, src, alt, controls, close }: { name: string; src: string; alt: string; controls: ReactNode; close: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const node = dialog.current!;
-    node.showModal();
-    return () => node.close();
-  }, []);
-  return createPortal(
-    <dialog ref={dialog} className="kestrel dr-lightbox" aria-label={`${name}, full screen`} onCancel={(event) => { event.preventDefault(); close(); }}>
-      <div className="dr-lightbox-bar">{controls}<span className="dr-lightbox-gap" /><button type="button" className="secondary-button small" onClick={close}>Close</button></div>
-      <div className="dr-lightbox-shot" onClick={close}><img src={src} alt={alt} /></div>
-    </dialog>, document.body,
-  );
-}
-
 export function DesignReviewCard(p: Props) {
   const [kept, select] = useKept(p.stateKey && `${p.stateKey}.screen`, '0');
   const [chosen, choose] = useKept(p.stateKey && `${p.stateKey}.appearance`, p.screens[0]?.variants[p.initialVariant ?? -1]?.label ?? '');
   const [large, enlarge] = useState(false);
-  const [editing, edit] = useState(p.initialNote ?? false);
-  const [note, write] = useState('');
+  // The comments and the one being written: a typed draft of this card's, one copy read and written docked and in full
+  // screen alike, kept across switching between them, navigation and reloads.
+  const [savedComments, keepComments] = useKept(p.stateKey && `${p.stateKey}.comments`, JSON.stringify(p.initialComments ?? []));
+  const [savedEditor, keepEditor] = useKept(p.stateKey && `${p.stateKey}.commentEditor`, p.initialEditor ? JSON.stringify(p.initialEditor) : '');
+  const [listOpen, openList] = useKept(p.stateKey && `${p.stateKey}.commentsOpen`, '');
+  const comments = readComments(savedComments);
+  const editor = readEditor(savedEditor);
+  // Once the card is answered its draft has gone with the answer (or is no longer wanted).
+  const answered = !!p.answer;
+  useEffect(() => {
+    if (answered && (savedComments !== '[]' || savedEditor)) { keepComments('[]'); keepEditor(''); }
+  }, [answered, savedComments, savedEditor]); // eslint-disable-line react-hooks/exhaustive-deps
   const index = p.screens[Number(kept)] ? Number(kept) : 0;
   const screen = p.screens[index];
   const image = screen && variantShown(screen.variants, chosen || null, p.first ?? 'light');
+  const ratio = useStageRatio(p.screens.flatMap((s) => s.variants.map((v) => v.url)));
   const preview = p.previewUrl && <a href={previewWithTheme(p.previewUrl, image?.label)} target="_blank" rel="noreferrer">Live preview <ExternalLink/></a>;
   const controls = screen && image && <>
     {p.screens.length > 1 ? <div className="dr-segments" role="group" aria-label="Screenshot">
@@ -80,21 +79,81 @@ export function DesignReviewCard(p: Props) {
   </>;
   const approvalLabel = p.finalPass ? 'Looks good' : 'Looks right';
   const talk = () => { if (!p.answer && !p.finalPass) p.onAnswer({kind:'discuss'}); p.openDesigner(); };
-  const talkButton = <button className={image ? 'secondary-button small' : 'primary-button small'} onClick={talk}><MessageSquare/>{p.finalPass ? 'Chat with designer' : 'Talk to the designer'}</button>;
-  return <InteractionCard compact="wrap" title={p.title} icon={<ImageIcon />} className="design-review" label={<span className="dr-kicker"><ImageIcon/>Design review</span>} exitLabel="Close design review" busy={!!p.submissionStatus} foldKey="design-review"
+  const outcome = p.answer && <Outcome answer={p.answer} approvalLabel={approvalLabel} />;
+  const decisions: ReviewDecisions = {
+    approvalLabel,
+    talkLabel: p.finalPass ? 'Chat with designer' : 'Talk to the designer',
+    ...(outcome ? { outcome } : {}),
+    status: { text: p.submissionStatus ?? 'Awaiting review', waiting: !p.submissionStatus },
+    ...(p.paused ? { paused: pausedText(p.passes) } : {}),
+    canApprove: p.canApprove !== false,
+    seen: !!image,
+    finalPass: !!p.finalPass,
+    busy: !!p.submissionStatus,
+    approve: () => p.onAnswer({ kind: 'approved' }),
+    talk,
+    sendBack: (list: readonly DesignComment[]) => p.onAnswer({ kind: 'returned', note: composeReturnNote(list) }),
+  };
+  const setComments = (list: readonly DesignComment[]) => keepComments(JSON.stringify(list));
+  const setEditor = (e: CommentEditor | null) => keepEditor(e ? JSON.stringify(e) : '');
+  const openEditor = commentOpener(p.screens, (i) => select(String(i)), setEditor);
+  const commenting = !p.answer && !p.finalPass && !p.paused;
+  const busy = !!p.submissionStatus;
+  return <InteractionCard compact="wrap" title={p.title} icon={<ImageIcon />} className="design-review" label={<span className="dr-kicker"><ImageIcon/>Design review</span>} exitLabel="Close design review" busy={busy} foldKey="design-review"
     status={p.answer ? { text: p.answer.kind === 'approved' ? approvalLabel : p.answer.kind === 'returned' ? 'Sent back' : 'Talking it through' } : { text: p.submissionStatus ?? 'Awaiting review', waiting: !p.submissionStatus }}
     acknowledge={!!p.answer} onExit={p.answer ? undefined : p.onClose}
       footer={<div className="dr-footer">
-        {p.answer ? <><b>{p.answer.kind==='approved'?approvalLabel:p.answer.kind==='returned'?'Sent back with your note':'Opened the designer’s conversation'}</b>{p.answer.kind==='returned' && <blockquote>{p.answer.note}</blockquote>}</> :
-    p.paused ? <><p>You’ve sent this back {p.passes === undefined || p.passes === 2 ? 'twice' : p.passes === 1 ? 'once' : `${p.passes} times`}. Further passes are paused until you talk it through.</p><div className="interaction-card-actions"><button className="primary-button small" onClick={talk}><MessageSquare/>Talk to the designer</button></div></> :
-    editing && !p.finalPass ? <><label htmlFor="design-note">What should change?</label><textarea id="design-note" autoFocus value={note} disabled={!!p.submissionStatus} onChange={e=>write(e.target.value)}/><div className="dr-actions interaction-card-actions"><button className="secondary-button small" disabled={!!p.submissionStatus} onClick={()=>edit(false)}>Cancel</button><button className="primary-button small" disabled={!!p.submissionStatus || !note.trim()} onClick={()=>p.onAnswer({kind:'returned',note})}>Send note to designer</button></div></> :
-    <div className="dr-actions interaction-card-actions">{!p.finalPass && <button className="secondary-button small" disabled={!!p.submissionStatus} onClick={()=>edit(true)}><Pencil/>Send back with a note</button>}{image && talkButton}{p.canApprove !== false && <button className={image ? 'primary-button small' : 'secondary-button small'} disabled={!!p.submissionStatus} onClick={()=>p.onAnswer({kind:'approved'})}><Check/>{approvalLabel}</button>}{!image && talkButton}</div>}{p.submissionStatus && <span role="status">{p.submissionStatus}</span>}
+        {outcome ? outcome : <>
+          {p.paused && <p>{pausedText(p.passes)}</p>}
+          {editor && commenting
+            ? <CommentForm screens={p.screens} comments={comments} setComments={setComments} editor={editor} setEditor={setEditor} openEditor={openEditor}
+                scopeId="dr-docked-comment-scope" autoFocus={!large} disabled={busy} />
+            : <DecisionButtons decisions={decisions} comments={commenting ? comments : []} className="dr-actions interaction-card-actions" />}
+        </>}{p.submissionStatus && <span role="status">{p.submissionStatus}</span>}
       </div>}>
     <div className="dr-credit interaction-context">Drawn by {p.designer} <span>· {p.model}</span><span className="dr-cost">{p.spend ?? `${p.tokens.toLocaleString()} tokens`}</span></div>
-    {screen && image && <figure><button type="button" className="dr-shot" title="View full screen" onClick={()=>enlarge(true)}><img src={image.url} alt={screen.name + ' in ' + image.label}/></button>
+    {screen && image && <figure><button type="button" className="dr-shot" title="View full screen" style={ratio ? { aspectRatio: `1 / ${ratio}` } : undefined} onClick={()=>enlarge(true)}><img src={image.url} alt={screen.name + ' in ' + image.label}/></button>
       <figcaption>{controls}{preview}</figcaption></figure>}
-    {screen && image && large && <DesignLightbox name={screen.name} src={image.url} alt={screen.name + ' in ' + image.label} controls={<>{controls}{preview}</>} close={()=>enlarge(false)}/>}
+    {screen && image && large && <DesignLightbox title={p.title} screens={p.screens} index={index} select={(i)=>select(String(i))}
+      shotOf={(s)=>variantShown(s.variants, image.label, p.first ?? 'light')} choose={choose}
+      previewHref={p.previewUrl && previewWithTheme(p.previewUrl, image.label)}
+      comments={comments} setComments={setComments} editor={editor} setEditor={setEditor}
+      decisions={decisions} close={()=>enlarge(false)}/>}
+    {commenting && <CommentsRow screens={p.screens} screen={screen} comments={comments} editor={editor} busy={busy}
+      open={listOpen === '1'} setOpen={(open) => openList(open ? '1' : '')} openEditor={openEditor} />}
     {!image && <div className="dr-missing"><strong className="interaction-outcome">No screenshot available</strong><p>{p.unavailable}</p>{p.previewUrl && <a href={previewWithTheme(p.previewUrl, p.first)}>Open live preview</a>}</div>}
 
   </InteractionCard>;
+}
+
+/** Under the screenshot: how many comments and the screens they are on, the list when unfolded, and Add a comment. */
+function CommentsRow(p: { screens: readonly ReviewScreen[]; screen: ReviewScreen | undefined; comments: readonly DesignComment[]; editor: CommentEditor | null;
+  busy: boolean; open: boolean; setOpen: (open: boolean) => void; openEditor: (editor: CommentEditor) => void }) {
+  const locked = !!p.editor || p.busy;
+  const shown = p.open && p.comments.length > 0;
+  return <section className="dr-notes" aria-label="Comments">
+    <div className="dr-notes-row">
+      {p.comments.length
+        ? <button type="button" className="dr-notes-toggle" aria-expanded={shown} onClick={() => p.setOpen(!shown)}>
+            {shown ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}<strong>{commentCount(p.comments)}</strong><span>{commentSummary(p.comments)}</span>
+          </button>
+        : <span className="dr-notes-empty">No comments yet</span>}
+      <button type="button" className="secondary-button" disabled={locked}
+        onClick={() => p.openEditor({ index: -1, screen: p.screens.length > 1 && p.screen ? p.screen.name : null, body: '' })}><Plus />Add a comment</button>
+    </div>
+    {shown && <div className="dr-notes-list">{p.comments.map((c, i) => <article key={i} className={`dr-comment${p.editor?.index === i ? ' editing' : ''}`}>
+      <div><strong>{commentScope(c)}</strong><p>{c.body}</p></div>
+      <button type="button" className="icon-button dr-comment-edit" title="Edit comment" aria-label={`Edit comment on ${commentScope(c)}`} disabled={locked}
+        onClick={() => { p.openEditor({ index: i, screen: c.screen, body: c.body }); p.setOpen(false); }}><Pencil aria-hidden /></button>
+    </article>)}</div>}
+  </section>;
+}
+
+function pausedText(passes: number | undefined): string {
+  return `You’ve sent this back ${passes === undefined || passes === 2 ? 'twice' : passes === 1 ? 'once' : `${passes} times`}. Further passes are paused until you talk it through.`;
+}
+
+/** What the card was answered with: the same words docked and in full screen. */
+function Outcome({ answer, approvalLabel }: { answer: DesignAnswer; approvalLabel: string }) {
+  return <div className="dr-outcome"><b>{answer.kind === 'approved' ? approvalLabel : answer.kind === 'returned' ? 'Sent back with your note' : 'Opened the designer’s conversation'}</b>{answer.kind === 'returned' && <blockquote>{answer.note}</blockquote>}</div>;
 }

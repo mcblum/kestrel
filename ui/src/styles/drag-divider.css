@@ -1,0 +1,7 @@
+.kestrel .drag-divider { position: relative; flex: none; background: var(--s-line); touch-action: none; }
+.kestrel .drag-divider.horizontal { height: 1px; cursor: row-resize; }
+.kestrel .drag-divider.vertical { width: 1px; cursor: col-resize; }
+.kestrel .drag-divider::before { content: ''; position: absolute; z-index: 1; }
+.kestrel .drag-divider.horizontal::before { left: 0; right: 0; top: -4px; height: 9px; }
+.kestrel .drag-divider.vertical::before { top: 0; bottom: 0; left: -4px; width: 9px; }
+.kestrel .drag-divider:hover, .kestrel .drag-divider:active, .kestrel .drag-divider:focus-visible { background: var(--s-muted); outline: 0; }

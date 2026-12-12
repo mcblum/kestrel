@@ -79,6 +79,7 @@ import { seedStory } from './seed-story.ts';
 import { seedPRWorkflow, seedPRWorkflowFollowups } from './seed-pr-workflow.ts';
 import { seedSidebar } from './seed-sidebar.ts';
 import { RELEASE_TRY, seedRelease } from './seed-release.ts';
+import { seedDesignReview } from './seed-design-review.ts';
 import { LOOPBACK_HOST, newLaunchToken, sessionToken } from './security.ts';
 import { mcpUrl } from './kestrel-mcp.ts';
 import { previewStartComputers, seedAccountPreview } from './seed-account.ts';
@@ -153,6 +154,8 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   const ticketsDemo = demo && env.KESTREL_DEMO_SCENE === 'tickets';
   // KESTREL_DEMO_SCENE=pr-workflow (`pnpm demo --pr-workflow`): pull request workflows at different steps (seed-pr-workflow.ts).
   const prWorkflowDemo = demo && env.KESTREL_DEMO_SCENE === 'pr-workflow';
+  // KESTREL_DEMO_SCENE=design-review (`pnpm demo --design-review`): the demo with one open design card (seed-design-review.ts).
+  const designReviewDemo = demo && env.KESTREL_DEMO_SCENE === 'design-review';
   // KESTREL_FAKE=1 opens the separate seeded fake store. Real sessions work in both.
   const fake = demo || env.KESTREL_FAKE === '1';
 
@@ -194,6 +197,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   const mcpServers = new McpServerStore(db, vaultKey ? sealedSecrets(join(dataDir, PROTECTED_FILES.mcpSealed), vaultKey) : plainSecrets(join(dataDir, PROTECTED_FILES.mcpPlain)));
   const runtime = new SessionRuntime(workspace, options.adapters ?? (scripted ? { claude: scriptedAdapter() } : { claude: claudeAdapter(), codex: codexAdapter(), opencode: opencodeAdapter({ dataDir }) }), dataDir, { window: { kind, name: here }, titleProviders: titles, suggestions: { settings: db, testKinds: scripted }, git: { settings: db, username: fake ? sampleUsername : undefined }, projectEdits: { settings: db }, completionPrefs: { settings: db }, knowledge: { settings: db }, remoteStarts: { settings: db }, startBase: { settings: db }, projectScripts: { settings: db }, projectEnv: { settings: db }, mcpServers, savedActions: { settings: db }, gitDefaults: { settings: db }, notifications: { settings: db }, cleanup: { settings: db }, whoDoesWhat: { settings: db }, keepAwake: { settings: db }, commandsKept: { settings: db }, planUsage: { settings: db }, openIn: { settings: db }, sandboxAllow: { settings: db }, commitSigning: { settings: db }, crashReports: { settings: db }, reviewPrefs: { settings: db }, colours: { settings: db }, reviewing: fake ? null : reviewingComments(), ...(fake ? { reviewRunner: async () => ({ stdout: '' }) } : {}) });
   if (demo && seeded && !story && !sidebarDemo && !releaseDemo && !prWorkflowDemo) await seedDemoExtras(workspace, runtime.savedActions, db);
+  if (designReviewDemo && seeded) await seedDesignReview(workspace, runtime.suggestions, (id) => runtime.attachments.sessionDir(id));
   // SAMPLE: with fake data, one running session shows background work left running (seed.ts).
   if (fake && !story && !sidebarDemo && !prWorkflowDemo) {
     const sample = sampleBackgroundTasks(Date.now());

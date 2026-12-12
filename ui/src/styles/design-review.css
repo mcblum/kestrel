@@ -2,9 +2,10 @@
 .dr-kicker,.dr-credit,.design-review figcaption,.dr-actions,.design-review figcaption a{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .dr-kicker,.dr-credit,.design-review figcaption{font-size:12px;color:var(--s-muted)}
 .dr-cost,.design-review figcaption a{margin-left:auto}
-.dr-shot{display:block;width:100%;padding:0;border:0;background:none;cursor:zoom-in}
+/* One size for every screen: as tall as the tallest screenshot for its width (designStage.ts); each fills the width and is centred. */
+.dr-shot{display:flex;align-items:center;justify-content:center;width:100%;padding:0;border:0;background:none;cursor:zoom-in}
 .design-review figure{margin:0;border-block:1px solid var(--s-line);background:var(--s-side);padding:14px 16px 0}
-.design-review img{display:block;width:100%;border:1px solid var(--s-line);border-radius:6px}
+.design-review img{display:block;width:100%;height:auto;border:1px solid var(--s-line);border-radius:6px}
 .design-review figcaption{min-height:42px;gap:10px 16px;padding-block:8px}
 .dr-segments{display:inline-flex;flex-wrap:wrap;gap:4px;padding:3px;border:1px solid var(--s-line);border-radius:7px}
 .dr-segments button{font:inherit;color:var(--s-muted);background:transparent;border:1px solid transparent;border-radius:4px;padding:4px 10px;white-space:nowrap;cursor:pointer}
@@ -12,15 +13,71 @@
 .dr-segments button:hover{color:var(--s-ink)}
 
 .design-review a{color:inherit}.design-review figcaption a svg{width:12px}
-.design-review .dr-footer{display:grid;gap:8px;justify-items:start}.design-review textarea{width:100%;min-height:64px;border:1px solid var(--s-line);background:var(--s-bg);color:inherit;border-radius:5px;padding:8px}
+.design-review .dr-footer{display:grid;gap:8px}.design-review .dr-footer p{margin:0}
+/* The docked comments row (design/design-review-docked): the count and screens, unfolded to the list, Add at its right. */
+.dr-notes{padding:10px 0 2px;font-size:13px}
+.dr-notes-row,.dr-notes-toggle,.dr-notes-list article{display:flex;align-items:center;gap:8px}
+.dr-notes-row{justify-content:space-between}
+.dr-notes-row>.secondary-button{flex-shrink:0}
+.dr-notes-toggle{min-width:0;padding:4px 0;border:0;background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer}
+.dr-notes-toggle svg{flex:none;width:14px;height:14px}
+.dr-notes-toggle strong{font-weight:600;white-space:nowrap}
+.dr-notes-toggle span,.dr-notes-empty{font-size:12px;color:var(--s-muted)}
+.dr-notes-toggle span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dr-notes-list{margin-top:8px;max-height:150px;overflow:auto}
+.dr-notes-list article{justify-content:space-between;padding:8px 4px;border-top:1px solid var(--s-line);border-bottom:0}
+.dr-notes-list article>div{min-width:0}
 .design-review blockquote{white-space:pre-wrap;margin:0;border-left:2px solid var(--s-line);padding-left:10px}.dr-missing{background:var(--s-side);padding:16px 20px}
 
 .dr-kicker svg{width:14px;height:14px}
 
-.kestrel.dr-lightbox{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:var(--s-bg);color:var(--s-ink)}
-.kestrel.dr-lightbox[open]{display:flex;flex-direction:column}
-.dr-lightbox-bar{display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;padding:8px 14px;border-bottom:1px solid var(--s-line);font-size:12px;color:var(--s-muted)}
-.dr-lightbox-bar a{display:flex;align-items:center;gap:8px;color:inherit}.dr-lightbox-bar a svg{width:12px}
-.dr-lightbox-gap{flex:1}
-.dr-lightbox-shot{flex:1;min-height:0;overflow:auto;display:grid;place-items:center;padding:16px;cursor:zoom-out}
-.dr-lightbox-shot img{max-width:100%;max-height:100%;object-fit:contain;border:1px solid var(--s-line);border-radius:6px}
+.design-review .dr-outcome{display:grid;gap:8px}
+
+.kestrel.dr-lightbox{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:var(--s-side);color:var(--s-ink);overflow:hidden}
+/* The window's drag areas (tab strip, sidebar top) are worked out regardless of what covers them, so in the app they
+   would take the clicks meant for the sidebar's top row. The whole dialog is no-drag while it is open. */
+.kestrel.dr-lightbox,.kestrel.dr-lightbox *{-webkit-app-region:no-drag}
+.kestrel.dr-lightbox[open]{display:grid;grid-template-rows:minmax(0,1fr)}
+.dr-full-shot{margin:0;min-width:0;min-height:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);padding:24px}
+.dr-full-shot img{width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 2px 5px #0002)}
+.dr-rail{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--s-paper);font-size:13px}
+.kestrel .dr-rail h2{font-size:16px;font-weight:600;line-height:1.35;letter-spacing:-.3px;overflow-wrap:anywhere;margin:4px 0 7px}
+.kestrel .dr-rail h3{font-size:13px;font-weight:600;margin:0}
+.dr-rail-muted,.dr-rail-status,.dr-rail-details a{font-size:12px;color:var(--s-muted)}
+.dr-rail-top,.dr-rail-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.dr-rail-top .dr-segments{background:var(--s-side);padding:2px;gap:2px}
+.dr-rail-top .dr-segments button[aria-pressed=true]{box-shadow:0 1px 3px #0002}
+.dr-rail-top{flex:none;padding:14px 18px;border-bottom:1px solid var(--s-line)}
+.dr-rail-details{flex:none;padding:16px 18px 10px}
+.dr-rail-details a{display:inline-flex;align-items:center;gap:4px;color:var(--s-ink);text-underline-offset:3px}.dr-rail-details a svg{width:12px;height:12px}
+.dr-rail-screens{flex:0 1 auto;max-height:40%;min-height:56px;overflow:auto;padding:6px 18px 14px}
+.dr-rail-screens.alone{flex:1 1 auto;max-height:none}
+.dr-screen{display:flex;align-items:center;gap:10px;width:100%;margin-top:3px;padding:6px 8px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;text-align:start}
+button.dr-screen{cursor:pointer}button.dr-screen:hover{background:var(--s-soft)}
+.dr-screen[aria-pressed=true]{background:var(--s-soft);font-weight:600}
+.dr-screen img{flex:none;width:46px;height:32px;object-fit:cover;object-position:top;border:1px solid var(--s-line);border-radius:3px}
+.dr-screen span{flex:1;min-width:0;overflow-wrap:anywhere}.dr-screen svg{flex:none;width:14px;height:14px}
+.dr-rail-comments{flex:1 1 0;min-height:96px;overflow:auto;padding:16px 18px}
+.dr-comment{padding:12px 0;border-bottom:1px solid var(--s-line)}.dr-comment:last-of-type{border-bottom:0}
+.dr-comment strong{font-size:12px;font-weight:600}
+.dr-comment.editing strong,.dr-comment.editing p{color:var(--s-muted)}
+.dr-comment-edit{width:22px;height:22px;border-radius:5px}.dr-comment-edit svg{width:13px;height:13px}
+.dr-comment-edit:hover:not(:disabled){color:var(--s-ink);background:color-mix(in srgb,var(--s-ink) 8%,transparent)}
+.dr-comment-edit:disabled{opacity:.4}
+.dr-comment p{margin:4px 0 0;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.dr-rail-comments > .dr-rail-muted{margin:10px 0 0}
+.dr-comment-form{display:grid;gap:8px}
+.dr-comment-form h3{margin:0;font-size:12px;font-weight:600}
+.dr-comment-form label{font-size:12px;color:var(--s-muted)}
+.dr-comment-form select,.dr-comment-form textarea{width:100%;color:var(--s-ink);background:var(--s-paper);border:1px solid var(--s-line);border-radius:5px;padding:7px;font:inherit}
+.dr-comment-form textarea{min-height:96px;resize:vertical}
+.dr-comment-form .interaction-card-actions{justify-content:flex-end}
+.dr-rail-foot{flex:none;display:grid;gap:10px;padding:16px 18px;border-top:1px solid var(--s-line)}
+.dr-rail-foot p{margin:0}
+.dr-rail-status{display:flex;align-items:center;gap:7px}
+.dr-rail-actions{display:grid;gap:6px}
+.dr-rail .dr-outcome{display:grid;gap:8px}
+.dr-rail blockquote{white-space:pre-wrap;margin:0;border-left:2px solid var(--s-line);padding-left:10px;max-height:40vh;overflow:auto}
+@media(max-width:650px){.kestrel.dr-lightbox[open]{grid-template-columns:1fr!important;grid-template-rows:30vh minmax(0,1fr)}.kestrel.dr-lightbox .drag-divider.vertical{display:none}.dr-full-shot{padding:10px}}
+
+.dr-too-long{margin:0 0 8px;font-size:12px;line-height:1.4;color:var(--s-red)}

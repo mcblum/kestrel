@@ -8,9 +8,6 @@
    there are, so the list does not jump as commands come and go; the output keeps at least 120px. */
 .kestrel .commands-list { flex: none; box-sizing: border-box; max-height: calc(100% - 160px); min-height: 64px; overflow-y: auto; padding: 4px; }
 /* The line under the list, with a taller grab area than it looks; like the tools column's own dividers. */
-.kestrel .commands-divider { position: relative; flex: none; height: 1px; background: var(--s-line); cursor: row-resize; touch-action: none; }
-.kestrel .commands-divider::before { content: ''; position: absolute; left: 0; right: 0; top: -4px; height: 9px; z-index: 1; }
-.kestrel .commands-divider:hover, .kestrel .commands-divider:active, .kestrel .commands-divider:focus-visible { background: var(--s-muted); outline: 0; }
 .kestrel .command-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 0 8px; background: transparent; border: 0; border-radius: 6px; font: inherit; font-size: 12px; color: var(--s-ink); text-align: start; cursor: pointer; }
 .kestrel .command-row:hover { background: var(--s-soft); }
 .kestrel .command-row.selected { background: var(--s-soft); }

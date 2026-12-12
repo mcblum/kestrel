@@ -17,6 +17,8 @@
 #                             ~/.kestrel-demo-tickets): open Tickets in the top menu
 #   pnpm demo --pr-workflow   pull request workflows at different steps: one asking, three under way, one
 #                             ready for a pull request (its own data, ~/.kestrel-demo-pr-workflow)
+#   pnpm demo --design-review the demo with one open design card of three screens, to try its full-screen
+#                             view (its own data, ~/.kestrel-demo-design-review)
 #   pnpm demo --light|--dark  force the theme
 #
 # KESTREL_DEMO_DIR puts the data somewhere else.
@@ -42,6 +44,7 @@ release=0
 reviews=0
 tickets=0
 prworkflow=0
+designreview=0
 for arg in "$@"; do
   case "$arg" in
     --fresh) fresh=1 ;;
@@ -51,14 +54,18 @@ for arg in "$@"; do
     --reviews) story=1; reviews=1 ;;
     --tickets) tickets=1 ;;
     --pr-workflow) prworkflow=1 ;;
+    --design-review) designreview=1 ;;
     --light) export KESTREL_APP_THEME=light ;;
     --dark) export KESTREL_APP_THEME=dark ;;
-    -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $arg (try --help)" >&2; exit 2 ;;
   esac
 done
 
-if [ "$prworkflow" = 1 ]; then
+if [ "$designreview" = 1 ]; then
+  export KESTREL_DEMO_SCENE=design-review
+  DIR="${KESTREL_DEMO_DIR:-$HOME/.kestrel-demo-design-review}"
+elif [ "$prworkflow" = 1 ]; then
   export KESTREL_DEMO_SCENE=pr-workflow
   DIR="${KESTREL_DEMO_DIR:-$HOME/.kestrel-demo-pr-workflow}"
 elif [ "$tickets" = 1 ]; then
