@@ -607,7 +607,10 @@ export class SessionRuntime implements McpSessions {
           },
         }),
         // A Design part's result, looked at before it is built on (design-reviews.ts).
-        designKind({ answered: (card, answer, note) => this.designs.answered(card, answer, note) }),
+        designKind({
+          approve: (card) => this.designs.approve(card),
+          answered: (card, answer, note) => this.designs.answered(card, answer, note),
+        }),
         ticketWorkKind({
           attach: (id, key, from) => this.ticketTaken(id, key, from),
           detach: (id, key) => this.tickets.detach(id, key),
@@ -620,6 +623,7 @@ export class SessionRuntime implements McpSessions {
       record: (session) => this.recordFor(session),
       suggestions: this.suggestions,
       deliver: (to, text, from) => this.delegation.deliver(to, text, from),
+      wakeForApproval: (id, designer) => this.delegation.wakeForDesignApproval(id, designer),
       relayNote: async (id, note) => void (await this.relayDesignNote(id, note)),
       relayElsewhere: (id, note) => this.delegation.relayDesignNoteElsewhere(id, note),
       browserAddress: (id) => this.browser.addressOf(id),

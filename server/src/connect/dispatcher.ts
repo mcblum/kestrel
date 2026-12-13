@@ -389,6 +389,13 @@ export class ConnectDispatcher {
         return this.cardFile(request.args);
       case 'design.shotRead':
         return this.designShot(request.args);
+      case 'design.approved': {
+        const { sessionId, designerId, title, finalPass } = request.args;
+        await this.session(sessionId);
+        await this.notAside(sessionId);
+        const deferred = await this.deps.runtime.delegation.receiveDesignApprovalFromElsewhere(sessionId, { id: designerId, title, finalPass });
+        return deferred ? { deferred } : {};
+      }
       case 'review.post':
         return this.postReview(request.args);
       case 'suggestion.answer':

@@ -8,7 +8,7 @@ import { CommentForm, commentOpener, DecisionButtons, DesignLightbox, type Revie
 import { useStageRatio } from '../designStage.ts';
 import '../styles/design-review.css';
 
-export type DesignAnswer = { kind: 'approved' | 'discuss' } | { kind: 'returned'; note: string };
+export type DesignAnswer = { kind: 'approved'; detail?: string } | { kind: 'discuss' } | { kind: 'returned'; note: string };
 interface Props {
   title: string;
   designer: string;
@@ -117,6 +117,7 @@ export function DesignReviewCard(p: Props) {
     {screen && image && large && <DesignLightbox title={p.title} screens={p.screens} index={index} select={(i)=>select(String(i))}
       shotOf={(s)=>variantShown(s.variants, image.label, p.first ?? 'light')} choose={choose}
       previewHref={p.previewUrl && previewWithTheme(p.previewUrl, image.label)}
+      {...(p.stateKey ? { zoomKey: `${p.stateKey}.zoom` } : {})}
       comments={comments} setComments={setComments} editor={editor} setEditor={setEditor}
       decisions={decisions} close={()=>enlarge(false)}/>}
     {commenting && <CommentsRow screens={p.screens} screen={screen} comments={comments} editor={editor} busy={busy}
@@ -155,5 +156,8 @@ function pausedText(passes: number | undefined): string {
 
 /** What the card was answered with: the same words docked and in full screen. */
 function Outcome({ answer, approvalLabel }: { answer: DesignAnswer; approvalLabel: string }) {
-  return <div className="dr-outcome"><b>{answer.kind === 'approved' ? approvalLabel : answer.kind === 'returned' ? 'Sent back with your note' : 'Opened the designer’s conversation'}</b>{answer.kind === 'returned' && <blockquote>{answer.note}</blockquote>}</div>;
+  return <div className="dr-outcome">
+    <b>{answer.kind === 'approved' ? answer.detail ?? approvalLabel : answer.kind === 'returned' ? 'Sent back with your note' : 'Opened the designer’s conversation'}</b>
+    {answer.kind === 'returned' && <blockquote>{answer.note}</blockquote>}
+  </div>;
 }

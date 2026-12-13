@@ -186,6 +186,7 @@ export interface ConnectOpArgs {
   'file.read': { sessionId: string; messageId: string };
   /** One screenshot of a design card in the conversation, by the card and its place in `shots`; read as `file.read` reads. */
   'design.shotRead': { sessionId: string; suggestionId: string; index: number };
+  'design.approved': { sessionId: string; designerId: string; title: string; finalPass: boolean };
   /** Checked by ReviewReplies.post, as the desk's are: the same edits and the same refusals. */
   'review.post': { sessionId: string; cardId: string; verdict?: unknown; summary?: unknown; findings?: unknown; withoutComment?: unknown };
   /** A suggestion card in the conversation (a tag, a ticket change, a move, a review offer): one of its buttons, its x, or Undo on the line it left. */
@@ -660,6 +661,12 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   // Matt, 2026-12-10: a phone opens what a card put in front of the user, named by the card, never by a path.
   'file.read': { mapsTo: 'a file card\'s file (connect/card-files.ts), as the window opens it', fields: ['sessionId', 'messageId'], check: (a) => all({ sessionId: id(a, 'sessionId'), messageId: id(a, 'messageId') }) },
   'design.shotRead': { mapsTo: 'a design card\'s screenshot (connect/card-files.ts), as the card draws it', fields: ['sessionId', 'suggestionId', 'index'], check: (a) => all({ sessionId: id(a, 'sessionId'), suggestionId: id(a, 'suggestionId'), index: shotIndex(a, 'index') }) },
+  'design.approved': {
+    mapsTo: 'wake the session that started an approved design, from the computer that holds its card',
+    who: 'desk', never: 'between-sessions',
+    fields: ['sessionId', 'designerId', 'title', 'finalPass'],
+    check: (a) => all({ sessionId: id(a, 'sessionId'), designerId: id(a, 'designerId'), title: text(200)(a, 'title'), finalPass: flag(a, 'finalPass') }),
+  },
   'review.post': {
     mapsTo: 'POST /api/sessions/:id/review-reply',
     fields: ['sessionId', 'cardId', 'verdict', 'summary', 'findings', 'withoutComment'],

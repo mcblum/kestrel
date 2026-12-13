@@ -219,7 +219,7 @@ async function turnEnded(host: EventHost, id: string, rec: Live, reason: 'comple
   await awaitOwnCards(host, id, rec);
   // The user's queued messages are the next turn; news from other sessions goes along with them.
   if (flush && rec.queue.items.length > 0 && !rec.handle?.busy()) return host.flushQueue(id);
-  return host.delegation.drainInbox(id);
+  await host.delegation.drainInbox(id);
 }
 
 /** A picture a tool returned: stored under the session's media folder, shown under that tool's result (runtime/images.ts). */

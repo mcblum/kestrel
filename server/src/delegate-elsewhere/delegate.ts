@@ -317,6 +317,13 @@ export class ElsewhereDelegation {
     return answer.reached ? answer.reason : `${where.machine.name} did not answer (${answer.reason}).`;
   }
 
+  async approveDesign(target: { id: string; title: string; machine: Machine }, designer: { id: string; title: string; finalPass: boolean }): Promise<string | undefined> {
+    const result = await this.askThere('ask_session', target, 'design.approved', {
+      sessionId: target.id, designerId: designer.id, title: designer.title, finalPass: designer.finalPass,
+    }) as { deferred?: unknown } | null;
+    return typeof result?.deferred === 'string' ? result.deferred : undefined;
+  }
+
   /** The links across computers this computer made (its children elsewhere), with the view's: for who may note or stop whom. */
   async relations(): Promise<{ links: Link[]; workstreams: Awaited<ReturnType<Workspace['view']>>['workstreams'] }> {
     const [view, record] = await Promise.all([this.ws.view(), this.ws.elsewhere()]);
@@ -324,7 +331,7 @@ export class ElsewhereDelegation {
   }
 
   /** One operation asked of the computer `target` runs on; refused with that computer's reason, or `notReached`'s. */
-  private async askThere(tool: AcrossTool, target: { title: string; machine: Machine }, op: 'session.ask' | 'session.note' | 'session.wait' | 'session.stop' | 'session.reviewBy', args: Record<string, unknown>, opts: { timeoutMs?: number } = {}): Promise<unknown> {
+  private async askThere(tool: AcrossTool, target: { title: string; machine: Machine }, op: 'session.ask' | 'session.note' | 'session.wait' | 'session.stop' | 'session.reviewBy' | 'design.approved', args: Record<string, unknown>, opts: { timeoutMs?: number } = {}): Promise<unknown> {
     const port = this.rt.elsewhere;
     if (!port) throw new Refused(`"${target.title}" runs on ${target.machine.name}, and Kestrel Connect is not connected on this computer, so it cannot be asked. Nothing was sent.`);
     const answer = await port.ask(target.machine.id, op, args, opts);

@@ -323,6 +323,46 @@ describe('delegate naming another computer', () => {
     await until(() => w.mini.fake.turns.length === 2, 'the designer there redraws');
     expect(w.mini.fake.turns[1]!.text).toBe(`${REDRAW_TEXT}\n\nCalmer, like a receipt.`);
     await until(() => suggestionsIn(w.laptop.runtime.overlay(session.id)?.messages ?? []).filter((c) => c.kind === 'design').length === 2, 'the second pass’s card');
+
+    const revised = suggestionsIn(w.laptop.runtime.overlay(session.id)?.messages ?? []).find((c) => c.kind === 'design' && c.state === 'open')!;
+    await w.laptop.runtime.suggestions.answer(session.id, revised.id, 'approve');
+    await w.laptop.runtime.suggestions.idle();
+    expect(await w.laptop.runtime.designs.refusal(session.id, 'build')).toBeNull();
+    await until(() => texts.some((text) => text.includes('answered “Looks right”: build on it.')), 'the starter hears the approval');
+    expect(w.mini.fake.turns).toHaveLength(2);
+    expect(w.mini.runtime.recordOf(started!.id)!.queue.items).toEqual([]);
+  });
+
+  it('wakes the remote orchestrator for Build when its design is approved on the laptop', async () => {
+    const w = await world();
+    const builds: ToolResult[] = [];
+    w.mini.fake.script = async (turn) => {
+      if (turn.text.endsWith('Lead the checkout')) {
+        await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Draw the checkout', role: 'design' }] });
+      } else if (turn.text.endsWith('Draw the checkout')) {
+        const name = 'checkout-light.png';
+        writeFileSync(join(turn.options.directory, name), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+        await turn.options.tools.sendFile({ path: name });
+      } else if (turn.text.includes('answered “Looks right”: build on it.')) {
+        builds.push(await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Build the checkout', role: 'build' }] }));
+      }
+    };
+    const root = await caller(w, async (turn) => {
+      await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Lead the checkout', machine: 'Mac mini' }] });
+    });
+    const card = () => suggestionsIn(w.laptop.runtime.overlay(root.id)?.messages ?? []).find((c) => c.kind === 'design');
+    await until(() => !!card(), 'the laptop gets the design review');
+    expect(card()!.payload.starterId).not.toBe(root.id);
+    const refused = await w.laptop.runtime.elsewhere!.ask(w.mini.id(), 'design.approved', {
+      sessionId: card()!.payload.starterId, designerId: root.id, title: 'Unrelated design', finalPass: false,
+    });
+    expect(refused).toMatchObject({ ok: false, reason: 'That session did not delegate this design.' });
+    expect(w.mini.fake.turns.some((turn) => turn.text.includes('Unrelated design'))).toBe(false);
+    await w.laptop.runtime.suggestions.answer(root.id, card()!.id, 'approve');
+    await w.laptop.runtime.suggestions.idle();
+    await until(() => builds.length === 1, 'the remote orchestrator starts Build');
+    expect(builds[0]!.text).toMatch(/^Started 1 session/);
+    expect(w.mini.runtime.recordOf(card()!.about!)!.queue.items).toEqual([]);
   });
 
   it('a Design part there gets the user\'s own words and their picture, a line that looks like a key left out before it went', async () => {

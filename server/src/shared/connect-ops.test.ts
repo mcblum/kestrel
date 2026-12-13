@@ -100,6 +100,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'attachment.read': { sessionId: 's1', attachmentId: 'a1' },
   'file.read': { sessionId: 's1', messageId: 'file-1' },
   'design.shotRead': { sessionId: 's1', suggestionId: 'g1', index: 0 },
+  'design.approved': { sessionId: 's1', designerId: 's2', title: 'Checkout', finalPass: true },
   'review.post': { sessionId: 's1', cardId: 'review-1', verdict: 'approve', withoutComment: true },
   'suggestion.answer': { sessionId: 's1', suggestionId: 'g1', button: 'accept', toggles: ['merge', 'watch'] },
   'suggestion.dismiss': { sessionId: 's1', suggestionId: 'g1' },
@@ -153,7 +154,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
 };
 
 /** Every operation only a desktop of the keyring may ask (Matt, 2026-11-27, and onboarding.md 19.6). */
-const DESK_ONLY = ['job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'vault.poll', 'session.checkTurn', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'computer.settings.set', 'computer.worktrees.remove', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus'];
+const DESK_ONLY = ['job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'vault.poll', 'session.checkTurn', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'computer.settings.set', 'computer.worktrees.remove', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus', 'design.approved'];
 
 describe('the operations', () => {
   it('are the ones in the spec, each saying what it maps to', () => {
@@ -362,7 +363,7 @@ describe('session.report: a delegated child\'s report crossing back (worker-node
 });
 
 describe('one session asking another across computers (Matt, 2026-11-29)', () => {
-  it.each(['session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy'] as const)('%s is desk-only, and refused to a phone in plain words', (op) => {
+  it.each(['design.approved', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy'] as const)('%s is desk-only, and refused to a phone in plain words', (op) => {
     expect(checkRequestFrom({ op, args: GOOD[op]! }, false)).toEqual({ ok: false, reason: BETWEEN_SESSIONS_FROM_PHONE });
     expect(checkRequestFrom({ op, args: GOOD[op]! }, true)).toMatchObject({ ok: true });
   });

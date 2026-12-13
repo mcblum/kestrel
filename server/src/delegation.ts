@@ -3,7 +3,7 @@
 // rules are here. Everything an agent is told is plain text; a refusal never throws at it.
 import { noWorktreeTail } from './shared/working-tree.ts';
 import { reviewComment, sameAgentNote, clipSummary, findingsText, handOverAgainText, guestIntro, guestWrites, handBackText, nextRoundText, reviewBrief, reviewEndNotice, verdictOf, writerRefusal, reviewOutcome, reviewPhase, sanitizeReview, type Guest, type Review, type ReviewPhase } from './shared/worktree-guests.ts';
-import { lookText, roleOpening, unsignedLine, userSaidPart, withRoleOpening } from './shared/design-work.ts';
+import { designAnsweredText, lookText, roleOpening, unsignedLine, userSaidPart, withRoleOpening } from './shared/design-work.ts';
 import type { DesignResult } from './shared/design-review.ts';
 import { sanitizeUserSaid, userSaidOf, userSaidText, type UserSaid } from './shared/user-said.ts';
 import type { CarriedSaid } from './runtime/bring-up.ts';
@@ -43,7 +43,7 @@ import { mayNote, noteRefusal, noteSent, noteText, type NoteOutcome } from './sh
 import { stoppedLine, stoppedPhrase, stoppedTold, stopRefusal, holdFoldRelease, withExpect, withoutExpect, waitsElsewhere, type ReportAs } from './shared/delegate-elsewhere.ts';
 import type { Machine } from './shared/machines.ts';
 import { parentHears, reviewOverReports, turnReports, waitsEnd, type ReportRole, type CompletionMode, ASSIGNMENT_GUIDANCE } from './shared/turn-reports.ts';
-import { depthOf, foldIdOf, rootOf, isFoldLink, subtreeIds } from './tree.ts';
+import { depthOf, foldIdOf, rootOf, isFoldLink, startLinkOf, subtreeIds } from './tree.ts';
 import { changesUnknown, namedSession, namedTaskProblem, notThatSessionsProject, nothingToReview, notTheirSessionToReview, notYourSessionToReview, reviewAlreadyUnderWay, reviewAskedReport, reviewStartedTold, writerAtWork } from './shared/review-of-session.ts';
 import { archivesOnAccount } from './arrange-elsewhere.ts';
 import { archivedOnAccountTold, notOnAccount } from './shared/archive-refusal.ts';
@@ -2511,6 +2511,32 @@ export class Delegation {
     return this.away.relayDesignNote(designerId, note);
   }
 
+  /** Approval gives the starter a turn even if its agent process has not been opened since restart. */
+  async wakeForDesignApproval(starterId: string, designer: { id: string; title: string; finalPass: boolean }): Promise<string | undefined> {
+    const away = await this.away.whereRuns(starterId);
+    return away ? this.away.approveDesign(away, designer) : this.receiveDesignApproval(starterId, designer);
+  }
+
+  /** A desk can relay approval only to the session that delegated the design. */
+  async receiveDesignApprovalFromElsewhere(starterId: string, designer: { id: string; title: string; finalPass: boolean }): Promise<string | undefined> {
+    const { links } = await this.ws.state();
+    const link = startLinkOf(designer.id, links);
+    const startedHere = link?.kind === 'delegate' && link.parentId === starterId;
+    if (!startedHere && !await this.away.isChildElsewhere(starterId, designer.id)) {
+      throw new Refused('That session did not delegate this design.');
+    }
+    return this.receiveDesignApproval(starterId, designer);
+  }
+
+  private async receiveDesignApproval(starterId: string, designer: { id: string; title: string; finalPass: boolean }): Promise<string | undefined> {
+    const starter = await this.session(starterId);
+    const rec = await this.rt.queueNews(starter, designAnsweredText('approved', designer), designer.id);
+    if (!rec) throw new Refused('That session has no conversation to resume.');
+    // Approval is an explicit user action. It can resume a stopped orchestrator while its queued messages stay held.
+    rec.stopped = false;
+    return this.drainInbox(starterId, true);
+  }
+
   /** Why a part of this role from `callerId` is refused by the design gate or the pass limit (shared/design-gate.ts), or null. */
   private async designRefusal(callerId: string, roles: readonly (string | null | undefined)[]): Promise<void> {
     for (const role of new Set(roles)) {
@@ -2533,17 +2559,30 @@ export class Delegation {
   private readonly draining = new Set<string>();
 
   /** Give an idle session the news that queued up while it was busy. One turn for all of it. */
-  async drainInbox(parentId: string): Promise<void> {
-    if (this.draining.has(parentId)) return;
+  async drainInbox(parentId: string, resume = false): Promise<string | undefined> {
     const rec = this.rt.recordOf(parentId);
-    if (!rec || rec.inbox.length === 0 || rec.stopped || !rec.handle || rec.handle.busy() || rec.pendingInput.size > 0) return;
+    if (!rec) {
+      if (resume) throw new Refused('That session has no conversation to resume.');
+      return;
+    }
+    if (rec.inbox.length === 0 || (!resume && (!rec.handle || rec.stopped || isWorking(rec)))) return;
     const parent = (await this.ws.state()).sessions.find((s) => s.id === parentId);
-    if (!parent || parent.state !== 'done') return;
-    if (this.draining.has(parentId) || rec.inbox.length === 0) return;
+    if (rec.inbox.length === 0) return;
+    if (!parent) {
+      if (resume) throw new Refused('That session is no longer open.');
+      return;
+    }
+    if (rec.pendingInput.size > 0 || rec.keptSteps.size > 0) {
+      return resume ? 'The orchestrator is waiting for an answer and will receive the approval on its next turn.' : undefined;
+    }
+    if (this.draining.has(parentId) || isWorking(rec) || rec.stopped || parent.state !== 'done') {
+      return resume ? 'The orchestrator will receive the approval on its next turn.' : undefined;
+    }
     this.draining.add(parentId);
     try {
       await this.rt.reply(parentId, rec.inbox.map(inboxText).join('\n'), {}, { notice: true, inbox: true });
     } catch (error) {
+      if (resume) throw error;
       console.error('[kestrel] could not wake', parentId, error);
     } finally {
       this.draining.delete(parentId);

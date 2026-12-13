@@ -49,7 +49,8 @@ async function draws(turn: Turn, shots = true): Promise<void> {
 }
 
 async function world(opts: { who?: WhoDoesWhat; window?: { kind: 'node'; name: string } } = {}) {
-  const workspace = new Workspace(memoryPersistence());
+  const db = memoryPersistence();
+  const workspace = new Workspace(db);
   const claude = new FakeAgents();
   const codex = new FakeAgents();
   const opencode = new FakeAgents();
@@ -60,7 +61,7 @@ async function world(opts: { who?: WhoDoesWhat; window?: { kind: 'node'; name: s
   await runtime.whoDoesWhat.set(opts.who ?? who);
   const cards = (id: string): Suggestion[] => runtime.overlay(id)?.messages.flatMap((m) => (m.suggestion?.kind === DESIGN_KIND ? [m.suggestion] : [])) ?? [];
   const sessions = async () => (await workspace.state()).sessions;
-  return { workspace, claude, codex, opencode, runtime, project, cards, sessions };
+  return { db, dataDir, workspace, claude, codex, opencode, runtime, project, cards, sessions };
 }
 type World = Awaited<ReturnType<typeof world>>;
 
@@ -109,9 +110,83 @@ describe('a Design part’s result, seen before it is built on', () => {
 
     await w.runtime.suggestions.answer(hostId, shown.id, 'approve');
     await quiet(() => host.build.length === 2, 'the host hears the answer');
+    await w.runtime.suggestions.idle();
     expect(host.texts[2]).toContain('answered “Looks right”: build on it.');
     expect(host.build[1]!.text).toMatch(/^Started 1 session/);
     expect(card()).toMatchObject({ state: 'answered', answer: 'approve', line: 'Looks right' });
+    expect(w.codex.turns).toHaveLength(1);
+    expect(w.runtime.recordOf(designer.id)!.queue.items).toEqual([]);
+  });
+
+  it('resumes the orchestrator and starts Build after approving a stored card following a restart', async () => {
+    const w = await world();
+    const { hostId, designer, card } = await withDesign(w);
+    const open = card();
+    await w.runtime.shutdown();
+
+    const workspace = new Workspace(w.db);
+    const claude = new FakeAgents();
+    const build = new FakeAgents();
+    quiets.push(workspace, claude, build);
+    const runtime = new SessionRuntime(workspace, { claude: claude.adapter(), opencode: build.adapter() }, w.dataDir);
+    await runtime.whoDoesWhat.set(who);
+    await runtime.recoverAfterRestart();
+    const started: ToolText[] = [];
+    claude.script = async (turn) => {
+      if (turn.text.includes('answered “Looks right”: build on it.')) {
+        started.push(await turn.options.tools.delegate({ tasks: [{ project: 'app', brief: 'Wire the checkout in', role: 'build' }] }));
+      }
+    };
+
+    await runtime.suggestions.answer(hostId, open.id, 'approve');
+    await runtime.suggestions.idle();
+    await quiet(() => started.length === 1, 'the resumed orchestrator starts Build');
+    expect(claude.resumes).toHaveLength(1);
+    expect(claude.turns[0]!.text).toContain('answered “Looks right”: build on it.');
+    expect(started[0]!.text).toMatch(/^Started 1 session/);
+    expect(build.starts).toHaveLength(1);
+    expect(runtime.recordOf(designer.id)?.queue.items ?? []).toEqual([]);
+    await runtime.shutdown();
+  });
+
+  it.each(['stopped', 'waiting'] as const)('handles approval when the orchestrator is %s', async (state) => {
+    const w = await world();
+    const { host, hostId, designer, card } = await withDesign(w);
+    const news = '[Kestrel] More news for the orchestrator.';
+    const requestId = 'orchestrator-question';
+    const originalScript = w.claude.script;
+    w.claude.script = (turn) => {
+      if (turn.text !== news) return originalScript(turn);
+      if (state === 'waiting') turn.emit({
+        type: 'needs-input',
+        request: { id: requestId, kind: 'approval', tool: 'test', title: 'Continue?', detail: 'Confirm this step.', options: [{ id: 'allow', label: 'Allow', role: 'allow' }] },
+      });
+    };
+    w.claude.hold = true;
+    await w.runtime.delegation.deliver(hostId, news);
+    await w.claude.settled();
+    const turn = w.claude.turns.at(-1)!;
+    expect(turn.text).toBe(news);
+    if (state === 'stopped') await w.runtime.stop(hostId);
+    else expect(w.runtime.recordOf(hostId)!.pendingInput.has(requestId)).toBe(true);
+    await w.runtime.idle(hostId);
+    const turns = w.claude.turns.length;
+    w.claude.hold = false;
+
+    await w.runtime.suggestions.answer(hostId, card().id, 'approve');
+    await w.runtime.suggestions.idle();
+    if (state === 'waiting') {
+      expect(card().line).toBe('Looks right. The orchestrator is waiting for an answer and will receive the approval on its next turn.');
+      expect(w.claude.turns).toHaveLength(turns);
+      await w.runtime.answer(hostId, requestId, { optionId: 'allow' });
+      turn.done();
+    } else {
+      expect(card().line).toBe('Looks right');
+    }
+    await quiet(() => host.build.some((result) => !result.isError), 'the orchestrator starts Build after approval');
+    expect(w.claude.turns[turns]!.text).toContain('answered “Looks right”: build on it.');
+    expect(w.opencode.starts).toHaveLength(1);
+    expect(w.runtime.recordOf(designer.id)!.queue.items).toEqual([]);
   });
 
   it('is released by a message the user types in the session that started it, and not by one an agent sends', async () => {
@@ -184,6 +259,9 @@ describe('a Design part’s result, seen before it is built on', () => {
     expect(talked).toMatchObject({ state: 'open', opens: designer.id });
     await w.runtime.suggestions.answer(hostId, card().id, 'approve');
     expect(await w.runtime.designs.refusal(hostId, 'build')).toBeNull();
+    await w.runtime.suggestions.idle();
+    await quiet(() => host.texts.some((text) => text.includes('answered “Looks good”: build on it.')), 'the starter hears final approval');
+    expect(w.runtime.recordOf(designer.id)!.queue.items).toEqual([]);
   });
 
   it('stops after the number of send-backs the setting allows', async () => {

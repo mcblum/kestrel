@@ -2,13 +2,14 @@
 // When a Design part's turn ends, what it handed over is gathered (shared/design-review.ts) and shown on ONE card on the
 // top of its tree (`requestCardHome`, the request cards' rule), about the designer's session; across computers it rides
 // up with the report instead and the computer that holds the top raises it. The answers are carried out here: "Looks
-// right" tells the starter to build on it; "Send back with a note" sends the note to the designer as the user's own
+// right" wakes the starter to build on it; "Send back with a note" sends the note to the designer as the user's own
 // message, to be redrawn. The final pass offers approval and a conversation with the designer. The
 // gate and the stop read the cards themselves (shared/design-gate.ts). Storage is the cards, in their conversations,
 // through the facade like every message; nothing here is pushed in the workspace state.
 import type { Session, WorkspaceState } from './model.ts';
 import { AGENT_LABEL } from './model.ts';
 import type { Suggestions } from './suggestions/service.ts';
+import type { Pressed } from './suggestions/registry.ts';
 import type { Suggestion } from './shared/suggestions.ts';
 import { DESIGN_KIND, DESIGN_SHOTS_MAX, isImageName, sanitizeDesignResult, spendOf, tokensOf, type DesignLive, type DesignResult, type DesignShot } from './shared/design-review.ts';
 import { designFacts, designHold, designHoldAmong, passesStopped, sendBacks, unsignedDesigns, type DesignCardFact } from './shared/design-gate.ts';
@@ -44,6 +45,8 @@ export interface DesignReviewsHost {
   suggestions: Suggestions;
   /** Tell a session here, as a child's report is told (`Delegation.deliver`). */
   deliver(toId: string, text: string, fromId: string): Promise<void>;
+  /** Wake the starter to act on the approval, here or on another computer. */
+  wakeForApproval(starterId: string, designer: { id: string; title: string; finalPass: boolean }): Promise<string | undefined>;
   /** The user's note, as their own message, to a designer here; its turn is a pass that reports up (`relay`). */
   relayNote(designerId: string, note: string): Promise<void>;
   /** The same, to a designer on another computer (`session.reply` with `relay`): null when sent, else why not. */
@@ -183,18 +186,29 @@ export class DesignReviews {
 
   // ---- the answers ---------------------------------------------------------------------------------------------------
 
-  /** The user answered a design card (suggestions/design-kind.ts): what it means is done here. The card's line. */
-  async answered(card: Suggestion, answer: 'approve' | 'return' | 'later', note: string | null): Promise<string> {
+  approve(card: Suggestion): Pressed {
+    const result = sanitizeDesignResult(card.payload);
+    if (!result) throw new Refused('That design card no longer names its designer.');
+    const finalPass = card.payload.finalPass === true;
+    const line = finalPass ? 'Looks good' : 'Looks right';
+    return {
+      state: 'answered', line,
+      after: {
+        // The card must release Build before the starter can act on the approval.
+        run: async () => {
+          const deferred = await this.host.wakeForApproval(result.starterId, { title: result.title, id: result.designerId, finalPass });
+          return deferred ? `${line}. ${deferred}` : line;
+        },
+        failed: (reason) => `${line}. The session that started the design could not be resumed. ${reason}`,
+      },
+    };
+  }
+
+  /** Carry out a send-back or dismissal and return the card's line. */
+  async answered(card: Suggestion, answer: 'return' | 'later', note: string | null): Promise<string> {
     const result = sanitizeDesignResult(card.payload);
     if (!result) throw new Refused('That design card no longer names its designer.');
     const state = await this.host.state();
-    const designer = { title: result.title, id: result.designerId, finalPass: card.payload.finalPass === true };
-    const starterHere = state.sessions.some((s) => s.id === result.starterId);
-    const tell = (text: string) => (starterHere ? this.host.deliver(result.starterId, text, result.designerId) : Promise.resolve());
-    if (answer === 'approve') {
-      await tell(designAnsweredText('approved', designer));
-      return designer.finalPass ? 'Looks good' : 'Looks right';
-    }
     if (answer === 'later') return `Put away unanswered: nothing is built on it until you answer, or write in “${state.sessions.find((s) => s.id === result.starterId)?.title ?? 'the session that asked for it'}”`;
     const text = (note ?? '').trim();
     if (await this.atLimit(result.starterId, state)) {
@@ -203,7 +217,7 @@ export class DesignReviews {
     // A designer on another computer (`machine`, set when its result was carried here) gets it there.
     const failed = result.machine ? await this.host.relayElsewhere(result.designerId, text) : (await this.host.relayNote(result.designerId, text), null);
     if (failed) throw new Refused(`The note could not reach the designer: ${failed}`);
-    await tell(designAnsweredText('returned', designer));
+    await this.host.deliver(result.starterId, designAnsweredText('returned', { title: result.title, id: result.designerId }), result.designerId);
     return 'Sent back with your note: the designer is redrawing it';
   }
 

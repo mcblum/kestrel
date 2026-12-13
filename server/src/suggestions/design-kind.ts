@@ -8,11 +8,9 @@ import type { Suggestion } from '../shared/suggestions.ts';
 import type { Pressed, Proposal, SuggestionKind } from './registry.ts';
 
 export interface DesignKindDeps {
-  /**
-   * The user answered a design card: Kestrel does what the answer means (tells the starter, sends the note to the
-   * designer, pauses the passes). Resolves with the card's line; throws `Refused` with the reason when it cannot.
-   */
-  answered(card: Suggestion, answer: 'approve' | 'return' | 'later', note: string | null): Promise<string>;
+  approve(card: Suggestion): Pressed;
+  /** Send a design back or dismiss it, returning the card's line. */
+  answered(card: Suggestion, answer: 'return' | 'later', note: string | null): Promise<string>;
 }
 
 /** The card's title and the line under it: what it shows and who drew it, with the tokens. */
@@ -43,7 +41,7 @@ export function designKind(deps: DesignKindDeps): SuggestionKind {
       return designAnswerRefusal(card, button, text);
     },
     async press(_ctx, card, button, _picks, _toggles, text): Promise<Pressed> {
-      if (button === DESIGN_ANSWER.approve) return { state: 'answered', line: await deps.answered(card, 'approve', null) };
+      if (button === DESIGN_ANSWER.approve) return deps.approve(card);
       if (button === DESIGN_ANSWER.sendBack) {
         const note = (text ?? '').trim();
         return { state: 'answered', line: await deps.answered(card, 'return', note), payload: { note } };
