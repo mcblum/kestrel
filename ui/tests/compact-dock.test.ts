@@ -72,15 +72,15 @@ test('a compact card shown for another session draws the band: stoplights, then 
   assert.match(html, /<\/div><div class="interaction-card-title" role="heading" aria-level="2">Tag this session PROJ-482\?<\/div>/);
 });
 
-test('a compact card with no source keeps its one-line header (the hover card, the Needs you dock)', async () => {
-  const html = await card({ title: 'Kestrel', compact: true, minimized: false, label: 'Project', children: 'body' });
+test('the transient sidebar preview keeps its one-line header without window controls', async () => {
+  const html = await card({ title: 'Kestrel', compact: true, preview: true, minimized: false, label: 'Project', children: 'body' });
   assert.doesNotMatch(html, /interaction-card-banded/);
-  assert.doesNotMatch(html, /interaction-card-source/);
+  assert.doesNotMatch(html, /interaction-card-source|card-stoplights/);
   assert.match(html, /class="interaction-card-title" role="heading" aria-level="2" title="Kestrel">Kestrel</);
 });
 
-test('a card can ask for the band without a source (the workflow dock): its type at the right, its heading below', async () => {
-  const html = await card({ title: 'Pull request workflow', heading: 'PROJ-482: Tighten the sandbox', compact: true, band: true, minimized: false, label: 'Pull request workflow', children: 'body' });
+test('a workflow without a child source uses the same band with its heading below', async () => {
+  const html = await card({ title: 'Pull request workflow', heading: 'PROJ-482: Tighten the sandbox', compact: true, minimized: false, label: 'Pull request workflow', children: 'body' });
   assert.match(html, /interaction-card-banded/);
   assert.match(html, /<div class="interaction-card-label">Pull request workflow<\/div><\/div><div class="interaction-card-title" role="heading" aria-level="2">PROJ-482: Tighten the sandbox<\/div>/);
 });
@@ -88,7 +88,7 @@ test('a card can ask for the band without a source (the workflow dock): its type
 test('minimized, a card for another session keeps its status mark at the left and the source link at the right', async () => {
   const { createElement } = await import('react');
   const html = await card({
-    title: 'Pull request workflow', compact: true, band: true, source,
+    title: 'Pull request workflow', compact: true, source,
     minimizedStatus: { marker: createElement('i', { className: 'status-dot' }), title: 'Pull request workflow' },
     children: 'body',
   });

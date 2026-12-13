@@ -12,11 +12,18 @@ import '../styles/transcript-cards.css';
 
 interface Host {
   inline: boolean;
+  page?: boolean;
   /** Where in which conversation the card is drawn (`<session>:<message or row>`): its fold is remembered by it. */
   scope?: string;
 }
 
 export const CardHost = createContext<Host>({ inline: false });
+
+const pageHost: Host = { inline: false, page: true };
+
+export function PageCards({ children }: { children: ReactNode }) {
+  return <CardHost.Provider value={pageHost}>{children}</CardHost.Provider>;
+}
 
 /** Draw the cards under it in the transcript's inline shell, remembering their folds under `scope`. */
 export function TranscriptCards({ scope, children }: { scope: string; children: ReactNode }) {
@@ -150,7 +157,7 @@ export function InlineInteractionCard({
           setFolded(!folded);
         } : undefined}>
         <div className="card-head-line">
-          <CardCaption type={label} status={status} action={<>{headerAction}{source && <CardSourceLink source={source} />}</>} />
+          <CardCaption type={label} status={status} action={headerAction || source ? <>{headerAction}{source && <CardSourceLink source={source} />}</> : undefined} />
           {minimizable && (
             <button type="button" className="card-fold" aria-expanded={!folded} aria-controls={content}
               aria-label={`${folded ? 'Show' : 'Fold'} ${title}`} title={folded ? 'Show' : 'Fold'} onClick={() => setFolded(!folded)}>

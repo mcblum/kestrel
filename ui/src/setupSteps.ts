@@ -26,7 +26,13 @@ const put = (runs: SetupRuns | undefined) => {
 
 setupSocket.register({
   message: (message) => {
-    if (message.type === 'setup-runs') put(message.runs as SetupRuns);
+    if (message.type === 'setup-runs') {
+      setApp({
+        setupRuns: message.runs as SetupRuns,
+        activeSetupSections: Array.isArray(message.activeSections) ? message.activeSections : [],
+        runningSetupSection: typeof message.runningSection === 'string' ? message.runningSection : null,
+      });
+    }
     // Other computers' requests for values (setupValues.ts owns that slice): one handler holds the prefix.
     if (message.type === 'setup-value-requests') putValueRequests(message.requests);
   },

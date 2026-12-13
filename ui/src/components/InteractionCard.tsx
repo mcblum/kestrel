@@ -1,5 +1,6 @@
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode, type Ref } from 'react';
 import { ArrowUpRight, ChevronUp, PanelTop } from 'lucide-react';
+import { PageSection } from './PageSection.tsx';
 import { CardStoplights } from './CardStoplights.tsx';
 import { CardHost, InlineInteractionCard } from './InlineCard.tsx';
 import '../styles/dock-row.css';
@@ -72,7 +73,7 @@ export interface InteractionCardProps {
   label?: ReactNode;
   headingId?: string;
   headerAction?: ReactNode;
-  /** Shown in a view other than its owner's: the owning session, linked, at the right of the header and the minimized row. */
+  /** Shown in a view other than its owner's: the owning session, linked, beside the window controls and on the minimized row. */
   source?: CardSource;
   context?: ReactNode;
   className?: string;
@@ -99,17 +100,10 @@ export interface InteractionCardProps {
   resize?: { label: string; onClick: () => void; icon?: import('lucide-react').LucideIcon };
   expanded?: boolean;
   attention?: boolean;
-  /**
-   * One header line (stoplights, title, header action) and reading-size type: a card docked over the composer or
-   * floating beside a row. `true` clips a long title to that line; `'wrap'` lets it run on (a question, a finding).
-   */
+  /** Use compact spacing for a docked window. */
   compact?: boolean | 'wrap';
-  /**
-   * The compact header as a band (design/compact-card-source/): the stoplights, "From <session> ↗" beside them, the
-   * card's type (`label`) and header action at the right; the title below it at the card's whole width, wrapping.
-   * A compact card shown with a source always takes it; `true` asks for it without one (the workflow dock).
-   */
-  band?: boolean;
+  /** A transient preview beside a sidebar row. */
+  preview?: boolean;
   footer?: ReactNode;
   /**
    * What goes in the footer before the owner's cancel (a question's typed answer): the inline shell draws it, then
@@ -127,21 +121,48 @@ export interface InteractionCardProps {
 }
 
 /**
- * A card in the conversation draws the inline shell (InlineCard.tsx); docked, floating and page cards draw
- * the window shell with its stoplights. The render site chooses, through `TranscriptCards`.
+ * A card in the conversation draws the inline shell. A page can reuse its actions with a page heading.
+ * Docked and floating windows share the control band.
  */
 export function InteractionCard(props: InteractionCardProps) {
   const inherited = useContext(CardSourceContext);
   const waitedOn = useContext(CardAttentionContext);
   const source = props.source ?? inherited ?? undefined;
-  return useContext(CardHost).inline ? <InlineInteractionCard {...props} source={source} /> : <WindowCard {...props} attention={props.attention ?? waitedOn} source={source} />;
+  const host = useContext(CardHost);
+  if (host.page) return <PageInteraction {...props} />;
+  return host.inline ? <InlineInteractionCard {...props} source={source} /> : <WindowCard {...props} attention={props.attention ?? waitedOn} source={source} />;
+}
+
+function PageInteraction({
+  title, heading, headingId, headerAction, className, context, children, footerLead, footer,
+  onExit, exitButton, exitLabel, busy, acknowledge, status,
+}: InteractionCardProps) {
+  const [dismissed, setDismissed] = useState(false);
+  if (dismissed) return null;
+  const cancel = onExit && exitButton !== false && (
+    <button type="button" className="secondary-button" disabled={busy} onClick={onExit}>{exitLabel ?? 'Cancel'}</button>
+  );
+  return <PageSection title={heading ?? title} titleId={headingId} className={className} headingAction={<>
+    {status && <span className="settings-status" role="status">{status.text}</span>}
+    {headerAction}
+  </>}>
+    {context}
+    {children}
+    {(footerLead || footer || cancel || acknowledge) && <div className="interaction-card-actions">
+      {footerLead}{cancel}{footer}
+      {acknowledge && <button type="button" className="secondary-button" onClick={() => {
+        setDismissed(true);
+        if (typeof acknowledge === 'function') acknowledge();
+      }}>Done</button>}
+    </div>}
+  </PageSection>;
 }
 
 /** Keep the live card mounted while minimized so its drafts, selections, and request state survive. */
 function WindowCard({
   title, heading = title, headingId, label, headerAction, source: from, context, className, cardRef, cardId, onClick, exitLabel = 'Dismiss',
   onExit, busy, minimized: held, onMinimize, minimizeLabel = `Minimize ${title}`, minimizable = true,
-  restoreLabel = `Restore ${title}`, minimizedContent = title, minimizedStatus, icon, resize, expanded, attention, compact, band: asked, footerLead, footer, acknowledge, children,
+  restoreLabel = `Restore ${title}`, minimizedContent = title, minimizedStatus, icon, resize, expanded, attention, compact, preview, footerLead, footer, acknowledge, children,
 }: InteractionCardProps) {
   const [local, setLocal] = useState(false);
   const minimized = held ?? local;
@@ -160,7 +181,7 @@ function WindowCard({
     controls.current?.querySelector<HTMLButtonElement>(minimized ? '.review-minimized' : 'button:has([data-color="yellow"])')?.focus();
   }, [minimized]);
   if (dismissed) return null;
-  const band = !!compact && (asked || !!from);
+  const band = !preview;
   const close = onExit === null ? undefined : { label: exitLabel, onClick: busy ? undefined : onExit ?? (() => setDismissed(true)) };
   return <div ref={cardRef} onClick={onClick} data-card={cardId} className={`interaction-card${minimized ? ' interaction-card-minimized' : ''}${compact ? ' interaction-card-compact' : ''}${compact === 'wrap' ? ' interaction-card-compact-wrap' : ''}${band ? ' interaction-card-banded' : ''}${className ? ` ${className}` : ''}`} aria-busy={busy}>
     {attention && !minimized && <span className="working-trace attention-trace" aria-hidden />}
@@ -173,15 +194,14 @@ function WindowCard({
     </div>}
     <div className="interaction-card-content" id={content} hidden={minimized}>
       {!minimized && <header className={context ? "interaction-card-header with-context" : "interaction-card-header"} ref={node => { controls.current = node; }}>
-        <div className="interaction-card-controls">
-          <CardStoplights label={`${title} controls`} close={close} expanded={expanded} resize={resize}
-            minimize={minimizable ? { label: minimizeLabel, onClick: () => toggle(true) } : undefined} />
+        {(!preview || label || headerAction || from) && <div className="interaction-card-controls">
+          {!preview && <CardStoplights label={`${title} controls`} close={close} expanded={expanded} resize={resize}
+            minimize={minimizable ? { label: minimizeLabel, onClick: () => toggle(true) } : undefined} />}
           {/* In the band the source sits beside the stoplights, so reading and tab order follow what is drawn. */}
-          {band && from && <CardSourceLink source={from} />}
+          {from && <CardSourceLink source={from} />}
           {label && <div className="interaction-card-label">{label}</div>}
           {headerAction && <div className="interaction-card-header-action">{headerAction}</div>}
-          {!band && from && <CardSourceLink source={from} />}
-        </div>
+        </div>}
         <div className="interaction-card-title" id={headingId} role="heading" aria-level={2} title={compact === true && !band ? title : undefined}>{heading}</div>
         {context && <div className="interaction-card-header-context interaction-context">{context}</div>}
       </header>}

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-async function render(inline: boolean, props: Record<string, unknown>): Promise<string> {
+async function render(inline: boolean | 'page', props: Record<string, unknown>): Promise<string> {
   const { createServer } = await import('vite');
   const { createElement } = await import('react');
   const { renderToStaticMarkup } = await import('react-dom/server');
@@ -18,9 +18,9 @@ async function render(inline: boolean, props: Record<string, unknown>): Promise<
   });
   try {
     const { InteractionCard } = await vite.ssrLoadModule('/src/components/InteractionCard.tsx');
-    const { TranscriptCards } = await vite.ssrLoadModule('/src/components/InlineCard.tsx');
+    const { PageCards, TranscriptCards } = await vite.ssrLoadModule('/src/components/InlineCard.tsx');
     const card = createElement(InteractionCard, props);
-    return renderToStaticMarkup(inline ? createElement(TranscriptCards, { scope: 's1:m1' }, card) : card);
+    return renderToStaticMarkup(inline === 'page' ? createElement(PageCards, null, card) : inline ? createElement(TranscriptCards, { scope: 's1:m1' }, card) : card);
   } finally {
     await vite.close();
   }
@@ -76,4 +76,21 @@ test('folding keeps the same caption and heading visible and leaves the body mou
   assert.deepEqual(headerText(html), headerText(expanded));
   assert.match(html, /class="card-fold" aria-expanded="false"[^>]*aria-label="Show Report"/);
   assert.match(html, /hidden="">.*kept/s);
+});
+
+test('page approvals use a section heading and keep their labelled commands in order', async () => {
+  const html = await render('page', { ...pending, acknowledge: true });
+  assert.match(html, /<h2[^>]*>Run a command<\/h2>/);
+  assert.match(html, /Cancel request<\/button>ALLOW/);
+  assert.match(html, /role="status">Awaiting answer<.*?<\/header>/s);
+  assert.match(html, /ALLOW<button[^>]*>Done<\/button>/);
+  assert.doesNotMatch(html, /card-stoplights|card-fold/);
+});
+
+test('own and child windows share the control band and put the subject after the label', async () => {
+  const own = await render(false, pending);
+  const child = await render(false, { ...pending, source: { title: 'Sidebar review', open() {} } });
+  assert.match(own, /interaction-card-banded/);
+  assert.doesNotMatch(own, /interaction-card-source/);
+  assert.match(child, /class="card-stoplights".*Open session: Sidebar review.*Approval needed.*role="heading" aria-level="2">Run a command/s);
 });

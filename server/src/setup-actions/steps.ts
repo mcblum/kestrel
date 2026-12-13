@@ -141,6 +141,7 @@ export class SetupSteps {
   private readonly listeners = new Set<(runs: SetupRuns) => void>();
   private readonly undos = new Map<string, () => Promise<void>>();
   private readonly sectionRuns = new Map<SetupGroup, Set<AbortController>>();
+  private executingSection: { group: SetupGroup; run: AbortController } | null = null;
   private chain: Promise<unknown> = Promise.resolve();
   private undoCount = 0;
 
@@ -166,7 +167,7 @@ export class SetupSteps {
     const fresh = freshRuns(this.runState, this.raw.lines);
     if (fresh !== this.runState) {
       this.runState = fresh;
-      for (const listener of this.listeners) listener(this.runState);
+      this.notifyRuns();
     }
     return applyDismissals(this.raw, await this.dismissed());
   }
@@ -183,6 +184,18 @@ export class SetupSteps {
     return this.runState;
   }
 
+  runningSection(): SetupGroup | null {
+    return this.executingSection?.group ?? null;
+  }
+
+  activeSections(): SetupGroup[] {
+    return [...this.sectionRuns.keys()];
+  }
+
+  private notifyRuns(): void {
+    for (const listener of this.listeners) listener(this.runState);
+  }
+
   onChange(listener: (runs: SetupRuns) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -190,7 +203,7 @@ export class SetupSteps {
 
   private set(id: string, state: SetupRunState): void {
     this.runState = { ...this.runState, [id]: state };
-    for (const listener of this.listeners) listener(this.runState);
+    this.notifyRuns();
   }
 
   /** One at a time: two runs never write the same file or git setting together. */
@@ -218,8 +231,11 @@ export class SetupSteps {
     const abort = new AbortController();
     current.add(abort);
     this.sectionRuns.set(group, current);
+    this.notifyRuns();
     return this.queued(async () => {
       if (abort.signal.aborted) return { done: [], waiting: [], failed: [], also: [], undo: null };
+      this.executingSection = { group, run: abort };
+      this.notifyRuns();
       const list = await this.list();
       const line = lineId ? list.lines.find(item => item.id === lineId && item.group === group) : undefined;
       if (lineId) {
@@ -231,7 +247,9 @@ export class SetupSteps {
       return this.carryOut(order, list, also, {}, !line, abort.signal);
     }).finally(() => {
       current.delete(abort);
+      if (this.executingSection?.run === abort) this.executingSection = null;
       if (current.size === 0) this.sectionRuns.delete(group);
+      this.notifyRuns();
     });
   }
 
@@ -325,6 +343,6 @@ export class SetupSteps {
   /** The page was left: results from before go, so the next visit starts from the checks. */
   forget(): void {
     this.runState = {};
-    for (const listener of this.listeners) listener(this.runState);
+    this.notifyRuns();
   }
 }

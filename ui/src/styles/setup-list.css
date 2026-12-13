@@ -2,7 +2,7 @@
 .kestrel .setup-groups { display: grid; gap: 10px; max-width: 680px; margin-top: 20px; }
 .kestrel .setup-already .setup-groups { margin-top: 0; }
 .kestrel .setup-group { min-width: 0; border: 1px solid var(--s-line); border-radius: 10px; background: var(--s-paper); }
-.kestrel .setup-group-header { display: flex; align-items: center; gap: 12px; padding: 12px; }
+.kestrel .setup-group-header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px; }
 .kestrel .setup-group h2.setup-group-heading { flex: 1; min-width: 0; margin: 0; }
 .kestrel .setup-group-toggle {
   display: flex;
@@ -21,7 +21,8 @@
 .kestrel .setup-group-toggle:hover { background: var(--s-soft); }
 .kestrel .setup-group-toggle > svg { flex: none; width: 16px; height: 16px; margin-top: 3px; color: var(--s-label); }
 .kestrel .setup-group-toggle[aria-expanded='true'] > svg { transform: rotate(90deg); }
-.kestrel .setup-group-overview { display: grid; gap: 4px; min-width: 0; }
+.kestrel .setup-group-overview { display: grid; gap: 4px; min-width: 0; flex: 1 1 180px; }
+.kestrel .setup-group-summary { margin: 0; padding-inline-start: 28px; }
 .kestrel .setup-group-title { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 14px; font-weight: 650; }
 .kestrel .setup-group-overview .settings-help, .kestrel .setup-group-title .settings-status { font-weight: 400; }
 .kestrel .setup-group-overview .settings-help { overflow-wrap: anywhere; }
@@ -85,6 +86,7 @@
 
 @container (max-width: 480px) {
   .kestrel .setup-group-header { align-items: stretch; flex-direction: column; gap: 8px; }
+  .kestrel .setup-group-overview { flex-basis: auto; }
   .kestrel .setup-group-header > .setup-group-actions { padding-inline-start: 28px; }
 }
 /* What stands between a step and done (a step to do first, values to type here): set apart from the

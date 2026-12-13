@@ -54,7 +54,7 @@ import { useMinuteNow } from '../useNow.ts';
 import { cardTrigger } from '../hoverCardState.ts';
 import { cameFromText } from '@kestrel/server/session-card';
 import { HoverCardHost } from './HoverCard.tsx';
-import { FoldChevron, foldClick, FoldToggle, RollupDots, RowMore, RowOpen, useFold } from './SidebarRowParts.tsx';
+import { FoldChevron, foldClick, FoldToggle, RollupDots, RowMore, RowOpen, rowOpener, useFold } from './SidebarRowParts.tsx';
 import { containerDots, workstreamDots } from '@kestrel/server/status';
 import { openRowMenu } from './sidebarMenuTarget.ts';
 import { age, filingMark, GROUP_MIME, MENU_MIME, projectName, PROJECT_MIME, SESSION_MIME, statusText, UNSCOPED } from '../labels.ts';
@@ -207,7 +207,7 @@ const TreeRow = memo(function TreeRow({ node, depth, activeId, rootId, groupId, 
     <li style={{ '--depth': depth } as CSSProperties}>
       {/* The row's button, with its Archive button laid over its right end on hover (sidebar-rows.css). */}
       <div className="tree-row-box">
-        <button
+        <div
           className={`tree-row${session.review ? ' review-session' : ''}${session.review && !inWorkstream ? ' review-row' : ''}${isOpen ? (primary ? ' selected' : ' open-elsewhere') : ''}${inWorkstream ? ' reference' : ''}${session.filing.status === 'hidden' ? ' dimmed' : ''}${edge ? ` drop-${edge}` : ''}${tint.className}`}
           style={tint.style}
           draggable={!renaming}
@@ -230,15 +230,16 @@ const TreeRow = memo(function TreeRow({ node, depth, activeId, rootId, groupId, 
             const id = event.dataTransfer.getData(SESSION_MIME);
             if (id) void dropSession(id, rootId, groupId, lowerHalf(event));
           }}
+          {...rowOpener(newTab => (actions.openedFrom(session.id, reference), openSession(session.id, newTab)))}
           data-menu-kind="session"
           data-menu-id={session.id}
-          {...opener((newTab) => (actions.openedFrom(session.id, reference), openSession(session.id, newTab)))}
           // A double-click renames, as on every row that has a name of its own. A reference row
           // (under a workstream or a tag) is renamed in the session's own row, not here.
           onDoubleClick={reference ? undefined : () => actions.startRename(session.id)}
           {...(renaming ? {} : cardTrigger({ kind: 'session', id: session.id, lineage: lineage ? { text: lineage, sessionId: relatedTitle ? relatedId : undefined } : null }))}
-          aria-description={sessionTip(session, projects, dot.label, delegates > 0 && !relatedTitle ? `${lineage}; drag to move them together` : lineage, machine)}
         >
+          <button type="button" className="sidebar-row-target" aria-label={session.title}
+            aria-description={sessionTip(session, projects, dot.label, delegates > 0 && !relatedTitle ? `${lineage}; drag to move them together` : lineage, machine)} />
           {renaming && !reference ? (
             <span className="tree-title">
               <RenameInput label="Session name" value={session.title} onDone={(name) => name !== session.title && void actions.renameSession(session.id, name)} />
@@ -274,7 +275,7 @@ const TreeRow = memo(function TreeRow({ node, depth, activeId, rootId, groupId, 
             {statusMark}
             <RowIcons session={session} hasDot={hasStatus} />
           </span>
-        </button>
+        </div>
         {offersArchive(session.state, renaming) && <RowArchive sessionId={session.id} title={session.title} />}
       </div>
       {hasUnder && fold.open && (
@@ -681,7 +682,7 @@ function ProjectBlock({ project, workspace, homes, leaveOut, route, activeId, on
           {...foldClick(view, () => (only ? openPath({ kind: 'project', id: project.id }, [path, pathStep('project', project.id)]) : tabActions.toggleCollapsed(key)))}
           onDoubleClick={() => !elsewhere && actions.startRename(project.id)}
         >
-          <span className="repo-icon">{project.name[0]}</span>
+          <span className="repo-icon" aria-hidden>{project.name[0]}</span>
           <span className="fold-label">{renaming ? <RenameInput label="Project name" value={project.name} onDone={(name) => name !== project.name && void actions.renameProject(project.id, name)} /> : project.name}</span>
           <FoldChevron open={open} />
           {elsewhere && (

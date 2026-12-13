@@ -1,9 +1,9 @@
-import { InteractionCard } from '../components/InteractionCard.tsx';
+import { PageSection } from '../components/PageSection.tsx';
 // A followup's checklist as a card (design/bearings-followups/): on the Bearings Followups tab, with its project, Pin
 // and the session it came from; and under the reply it came from, labelled Followup. Every copy reads the one row in
 // the store, so a check made in one shows in all of them.
 import { memo, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowUpRight, Ellipsis, ListTodo, Pin } from 'lucide-react';
+import { ArrowUpRight, Ellipsis, Pin } from 'lucide-react';
 import { hasSubsteps, doneCount, type FollowupRow } from '@kestrel/server/followups';
 import type { Followup } from '@kestrel/server/model';
 import { appStore, reportRefusal, setEditingFollowup, useApp } from '../store.ts';
@@ -177,23 +177,23 @@ export const FollowupCard = memo(function FollowupCard({ row }: { row: FollowupR
     if (appStore.get().editingFollowup) return reportRefusal('Save or close the current followup editor first.');
     void pinFollowup(row.id);
   }
-  return <InteractionCard title={row.title} headingId={titleId} icon={<ListTodo />}
+  return <PageSection titleId={titleId}
       className={`fu-wall-card${row.followupArchived ? '' : ' fu-selectable'}${selected ? ' fu-selected' : ''}`}
-      headerAction={<span className="fu-card-project"><ProjectName projectId={row.projectId} /></span>}
-      heading={row.followupArchived ? row.title : <button type="button" className="fu-select-title" aria-pressed={selected}
+      headingAction={<span className="fu-card-project"><ProjectName projectId={row.projectId} /></span>}
+      title={row.followupArchived ? row.title : <button type="button" className="fu-select-title" aria-pressed={selected}
         onClick={showInSidebar}>{row.title}</button>}
       onClick={row.followupArchived ? undefined : e => {
         if (e.target instanceof Element && !e.target.closest('button, input, label, a, dialog') && !window.getSelection()?.toString()) showInSidebar();
-      }}
-      exitLabel={`Archive ${row.title}`} onExit={row.followupArchived ? null : () => void archiveFollowup(row, true)}
-      footer={<div className="fu-foot">
-        {row.sessionId && <button type="button" className="fu-source" title={row.sessionTitle} onClick={(e) => openSource(row, wantsNewTab(e))}>
+      }}>
+    <div className="fu-card" data-followup-id={row.id} tabIndex={-1}>
+      <FollowupProgress followup={row} row={row} masonry />
+      <CardPreview row={row} />
+    </div>
+    <div className="fu-foot">
+      {row.sessionId && <button type="button" className="fu-source" title={row.sessionTitle} onClick={(e) => openSource(row, wantsNewTab(e))}>
         <span className="fu-source-title">{row.sessionTitle}</span><ArrowUpRight size={13} aria-hidden />
       </button>}
       <FollowupActions row={row} />
-      </div>}><article className="fu-card" data-followup-id={row.id} aria-labelledby={titleId} tabIndex={-1}>
-    <FollowupProgress followup={row} row={row} masonry />
-    <CardPreview row={row} />
-
-  </article></InteractionCard>;
+    </div>
+  </PageSection>;
 });

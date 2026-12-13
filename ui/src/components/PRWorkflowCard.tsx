@@ -444,7 +444,7 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
     minimizeKey: workflowMinimizedKey(sessionId), minimized, onMinimize: setMinimized,
     exitLabel: finished ? 'Dismiss finished workflow' : `Cancel the workflow of ${request?.title ?? progress.title ?? session.title}`, onExit: close,
     resize: { label: 'Open selected workflow in sidebar', icon: PanelRight, onClick: () => setWorkflowSidebar(true, { id: session.id, front: sessionId, workflowId: progress.id }) },
-    compact: true, band: true, className: 'pr-wfd-card', headerAction: counts,
+    compact: true, className: 'pr-wfd-card', headerAction: counts,
     label: several ? 'Pull request workflows' : 'Pull request workflow', heading: requestTitle,
     minimizedStatus: {
       marker: <Mark state={currentState(progress)} />,

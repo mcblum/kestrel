@@ -44,12 +44,12 @@ import { COMPLETED_PAGE, completedListed } from '@kestrel/server/completed-works
 import { byWorkstreamRecency, delegatedText, isComplete, workstreamShape, workstreamSummary } from '@kestrel/server/workstreams';
 import { WORKSTREAM_MIME } from '../labels.ts';
 import { cardTrigger } from '../hoverCardState.ts';
-import { opener, openSession, openView, type Route } from '../route.ts';
+import { openSession, openView, type Route } from '../route.ts';
 import { actions, useApp } from '../store.ts';
 import { tabActions, useSessionOrder, useTabs } from '../tabsStore.ts';
 import { CompletedSwitch, Heading, useSectionOpen } from './SidebarHeading.tsx';
 import { RenameInput } from './SidebarRename.tsx';
-import { FoldToggle, RollupDots, RowMore, RowOpen, useFold } from './SidebarRowParts.tsx';
+import { FoldToggle, RollupDots, RowMore, RowOpen, rowOpener, useFold } from './SidebarRowParts.tsx';
 import { RowIcons } from './RowIcons.tsx';
 import { RowMachine } from './RowMachine.tsx';
 import { useMachineName } from '../machines.ts';
@@ -123,21 +123,21 @@ export function WorkstreamBlock({ workstream, present, pinned = false, kept = fa
   return (
     <div className={`tag-block workstream-block${reorders && reorder.edge ? ` drop-${reorder.edge}` : ''}${tint.className}`} style={tint.style} {...(reorders ? reorder.props : {})}>
       <div className="fold-row">
-        <button
-          type="button"
+        <div
           className={`side-link tag-link workstream-link${state}`}
           // One menu for the workstream wherever it is asked for: a right-click here, its …, its tab (Matt, 2026-11-22).
           data-menu-kind="workstream"
           data-menu-id={id}
+          {...rowOpener(openLead)}
           // Under PINNED it is its lead's pin: dragged as that session, so PINNED reorders it and a drop elsewhere unpins it.
           draggable={(pinned ? !!lead : reorders) && !renaming && !renamingLead}
           onDragStart={pinned && lead ? startDrag(SESSION_MIME, lead.id) : reorders ? startDrag(WORKSTREAM_MIME, id) : undefined}
-          {...opener(openLead)}
           // The lead's title renames as a session's does; with no lead the second line names the workstream, renamed only on the computer that holds it.
           onDoubleClick={() => (lead || !workstream.heldOn) && actions.startRename(lead ? leadRename(lead.id) : id)}
           {...(lead && !renaming && !renamingLead ? cardTrigger({ kind: 'session', id: lead.id, lineage: { text: `Leads the workstream ${name} · ${summary}` } }) : {})}
-          aria-description={`Leads the workstream ${name}: ${summary}${machine ? ` · ${lead ? 'Runs' : 'Held'} on ${machine}` : ''}`}
         >
+          <button type="button" className="sidebar-row-target" aria-label={lead?.title ?? name}
+            aria-description={`Leads the workstream ${name}: ${summary}${machine ? ` · ${lead ? 'Runs' : 'Held'} on ${machine}` : ''}`} />
           <Waypoints aria-hidden />
           <span className="fold-label workstream-label">
             <span className="workstream-first">
@@ -145,7 +145,6 @@ export function WorkstreamBlock({ workstream, present, pinned = false, kept = fa
                 {lead && renamingLead ? <RenameInput label="Session name" value={lead.title} onDone={(next) => next !== lead.title && void actions.renameSession(lead.id, next)} /> : <>{machine && <RowMachine machine={machine} held={!lead} />}{lead ? lead.title : name}</>}
               </span>
               {/* After the title, as a project's chevron follows its name (Matt, 2026-11-22). */}
-              {/* The fold; the row itself opens the lead's conversation. A span, since a button cannot hold a button. */}
               <FoldToggle open={open} toggle={toggle} label={`the sessions of ${name}`} />
             </span>
             <span className="tree-where">
@@ -169,7 +168,7 @@ export function WorkstreamBlock({ workstream, present, pinned = false, kept = fa
             {/* After them, on the first line: how many open requests the sessions under it have, as the icon and a number, red with a cross when one needs you. */}
             {broughtIn && <BroughtInMark rollup={broughtIn} description={workstreamRequestsDescription(broughtIn)} />}
           </span>
-        </button>
+        </div>
         <RowOpen view={{ kind: 'workstream', id }} name={name} what="workstream" />
         <RowMore kind="workstream" id={id} name={name} />
       </div>

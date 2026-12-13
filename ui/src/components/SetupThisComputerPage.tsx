@@ -1,4 +1,5 @@
-import { InteractionCard } from './InteractionCard.tsx';
+import { useApp } from '../store.ts';
+import { useCardMinimized } from '../cardMinimized.ts';
 // Settings → Connections → Kestrel Connect → Set up this computer (`#/settings/connections/setup`;
 // docs/designs/onboarding.md, sections 3, 7 and 18): a page in the main canvas, never a panel from the
 // side. Each section starts with a summary and its commands in a terminal block that copies and runs,
@@ -6,7 +7,7 @@ import { InteractionCard } from './InteractionCard.tsx';
 // here; dismissed lines under Dismissed. Everything a line or card says comes from the server's list
 // and the pure functions over it (setup-list.ts, setup-sections.ts): this page only draws it.
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Ban, Check, ChevronRight, Circle, CircleAlert, Clock, KeyRound, ListChecks, LoaderCircle, MessageSquare, Play, RefreshCw, RotateCcw, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Ban, Check, ChevronRight, Circle, CircleAlert, Clock, KeyRound, LoaderCircle, MessageSquare, Play, RefreshCw, RotateCcw, X } from 'lucide-react';
 import { missingText, SETUP_GROUPS, setupActLabel, setupLeft, setupToDo, type SetupItems, type SetupLine, type SetupList } from '@kestrel/server/setup-list';
 import { itemId, itemsDismissable, sectionActLabel, setupSectionOf, type SetupRunState, type SetupRuns, type SetupSection } from '@kestrel/server/setup-sections';
 import { useResource } from '../data/resources.ts';
@@ -214,11 +215,11 @@ function ActButton({ icon, label, working = 'Working…', busy = false, onAct, .
 }
 
 /** Run, on a command's own block, where a chat's code block has it: a small button after Copy. */
-function BlockRun({ label, busy, onRun }: { label: string; busy: boolean; onRun: () => Promise<unknown> }) {
+function BlockRun({ label, busy, queued = false, onRun }: { label: string; busy: boolean; queued?: boolean; onRun: () => Promise<unknown> }) {
   const [clicked, start] = useWorking();
   const on = clicked || busy;
   return (
-    <button type="button" className={`copy-button code-run${on ? ' is-running' : ''}`} aria-label={on ? `${label}: working` : label} title={on ? 'Working…' : label} aria-busy={on} disabled={on} onClick={() => start(onRun)}>
+    <button type="button" className={`copy-button code-run${on ? ' is-running' : ''}`} aria-label={on ? `${label}: ${queued ? 'queued' : 'working'}` : label} title={queued ? 'Queued' : on ? 'Working…' : label} aria-busy={on} disabled={on} onClick={() => start(onRun)}>
       {on ? <LoaderCircle className="is-running" aria-hidden /> : <Play aria-hidden />}
     </button>
   );
@@ -353,60 +354,69 @@ function Line({ line, list, runs }: { line: SetupLine; list: SetupList; runs: Se
   );
 }
 
-function SectionCard({ section, list, runs }: { section: SetupSection; list: SetupList; runs: SetupRuns }) {
+function SetupChecklistSection({ section, list, runs }: { section: SetupSection; list: SetupList; runs: SetupRuns }) {
   const id = useId();
-  const [open, setOpen] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
+  const [open, setOpen] = useCardMinimized(`setup-section:${list.here.id}:${section.group}`);
+  const sectionActive = useApp(s => s.activeSetupSections.includes(section.group));
+  const sectionRunning = useApp(s => s.runningSetupSection === section.group);
+  const disclosure = useRef<HTMLButtonElement>(null);
   const lines = list.lines.filter((l) => l.group === section.group && !l.dismissed);
   const toDo = lines.filter(setupToDo);
   const here = lines.filter((l) => !setupToDo(l));
-  const busy = lines.some((l) => runs[l.id]?.state === 'running');
+  const running = sectionRunning || lines.some((l) => runs[l.id]?.state === 'running');
+  const queued = sectionActive && !sectionRunning;
+  const busy = sectionActive || running;
   /**
    * One click runs the section and opens it, so what each step is doing shows at once. A section of one step
    * runs that step as its own button would: the click is the person's go-ahead for it (the knowledge base).
    */
-  const runSection = (): Promise<unknown> => {
+  const runSection = async () => {
     setOpen(true);
-    return setupSteps.runSection(section.group, toDo.length === 1 ? toDo[0]!.id : undefined);
+    await setupSteps.runSection(section.group, toDo.length === 1 ? toDo[0]!.id : undefined);
   };
   const steps = toDo.length === 1 ? '1 step' : `${toDo.length} steps`;
-  if (dismissed) return null;
   return (
-    <InteractionCard title={section.title} icon={<ListChecks />} headingId={`${id}-title`} exitLabel={`Cancel ${section.title}`} onExit={() => {
-      void setupSteps.cancelSection(section.group).then(cancelled => { if (cancelled) setDismissed(true); });
-    }}><section className="setup-group" aria-labelledby={`${id}-title`}>
+    <section className="setup-group" aria-labelledby={`${id}-title`}>
       <div className="setup-group-header">
-        <h2 className="setup-group-heading">
-          <button
-            type="button"
-            className="setup-group-toggle"
-            aria-expanded={open}
-            aria-controls={`${id}-steps`}
-            aria-labelledby={`${id}-title`}
-            aria-describedby={`${id}-status ${id}-summary`}
-            onClick={() => setOpen(!open)}
-          >
-            <ChevronRight aria-hidden />
-            <span className="setup-group-overview">
+        <div className="setup-group-overview">
+          <h2 className="setup-group-heading" aria-labelledby={`${id}-title`}>
+            <button
+              type="button"
+              ref={disclosure}
+              className="setup-group-toggle"
+              aria-expanded={open}
+              aria-controls={`${id}-steps`}
+              aria-labelledby={`${id}-title`}
+              aria-describedby={`${id}-status ${id}-summary`}
+              onClick={() => setOpen(!open)}
+            >
+              <ChevronRight aria-hidden />
               <span className="setup-group-title">
-                <span id={`${id}-status`} className="settings-status">{section.finished ? 'Done' : `${section.left} to do`}</span>
+                <span id={`${id}-title`}>{section.title}</span>
+                <span id={`${id}-status`} className="settings-status">{queued ? 'Queued' : running ? 'Running' : section.finished ? 'Done' : `${section.left} to do`}</span>
               </span>
-              <span id={`${id}-summary`} className="settings-help">{section.summary}</span>
-            </span>
-          </button>
-        </h2>
+            </button>
+          </h2>
+          <p id={`${id}-summary`} className="settings-help setup-group-summary">{section.summary}</p>
+        </div>
         {/* A section with no one command (MCP servers, files) has only Run to offer. */}
         {!section.finished && !section.command && (
           <div className="setup-group-actions">
             <ActButton
               icon={<Play aria-hidden />}
               label={sectionActLabel(section.group, list.others.map((o) => o.name))}
-              working={`Working on ${steps}…`}
+              working={queued ? 'Queued' : `Working on ${steps}…`}
               busy={busy}
               title="Runs what each step needs first, and pauses a step that needs you."
               onAct={runSection}
             />
           </div>
+        )}
+        {sectionActive && (
+          <ActButton icon={<X aria-hidden />} label={`Cancel ${section.title} run`} working="Cancelling…"
+            onAct={async () => {
+              if (await setupSteps.cancelSection(section.group)) disclosure.current?.focus();
+            }} />
         )}
       </div>
       {!section.finished && section.command && (
@@ -414,35 +424,31 @@ function SectionCard({ section, list, runs }: { section: SetupSection; list: Set
           <CodeFrame
             lang={langOf(section.command.shell)}
             code={section.command.text}
-            tools={<BlockRun label={`Run ${section.title}`} busy={busy} onRun={runSection} />}
+            tools={<BlockRun label={`Run ${section.title}`} busy={busy} queued={queued} onRun={runSection} />}
           />
           {section.uncovered.length > 0 && <p className="settings-help setup-group-uncovered">No command for {section.uncovered.join(', ')}: open {section.title} for {section.uncovered.length === 1 ? 'it' : 'those'}.</p>}
         </div>
       )}
       <div id={`${id}-steps`} className="setup-group-steps" hidden={!open}>
-        {open && (
-          <>
-            {toDo.length > 0 && (
-              <ul className="setup-lines">
-                {toDo.map((line) => (
-                  <Line key={line.id} line={line} list={list} runs={runs} />
-                ))}
-              </ul>
-            )}
-            {here.length > 0 && (
-              <details className="setup-already">
-                <summary>Completed or dismissed ({here.length})</summary>
-                <ul className="setup-lines">
-                  {here.map((line) => (
-                    <Line key={line.id} line={line} list={list} runs={runs} />
-                  ))}
-                </ul>
-              </details>
-            )}
-          </>
+        {toDo.length > 0 && (
+          <ul className="setup-lines">
+            {toDo.map((line) => (
+              <Line key={line.id} line={line} list={list} runs={runs} />
+            ))}
+          </ul>
+        )}
+        {here.length > 0 && (
+          <details className="setup-already">
+            <summary>Completed or dismissed ({here.length})</summary>
+            <ul className="setup-lines">
+              {here.map((line) => (
+                <Line key={line.id} line={line} list={list} runs={runs} />
+              ))}
+            </ul>
+          </details>
         )}
       </div>
-    </section></InteractionCard>
+    </section>
   );
 }
 
@@ -520,7 +526,7 @@ export function SetupThisComputerPage() {
       {active.length > 0 && (
         <div className="setup-groups">
           {active.map((section) => (
-            <SectionCard key={section.group} section={section} list={list} runs={runs} />
+            <SetupChecklistSection key={section.group} section={section} list={list} runs={runs} />
           ))}
         </div>
       )}
@@ -529,7 +535,7 @@ export function SetupThisComputerPage() {
           <summary>Completed ({finished.length})</summary>
           <div className="setup-groups">
             {finished.map((section) => (
-              <SectionCard key={section.group} section={section} list={list} runs={runs} />
+              <SetupChecklistSection key={section.group} section={section} list={list} runs={runs} />
             ))}
           </div>
         </details>

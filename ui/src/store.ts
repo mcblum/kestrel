@@ -184,6 +184,8 @@ export interface AppState {
   desktopAccounts?: DesktopAccounts;
   /** Set up this computer's runs, as the server pushes them (setupSteps.ts owns the writes). */
   setupRuns: SetupRuns;
+  activeSetupSections: readonly string[];
+  runningSetupSection: string | null;
   /** The imports kept by the server, newest first, as it pushes them (`import-runs`; importRuns.ts owns the writes). */
   importRuns: readonly ImportRun[];
   /** An import is being started from this window (importRuns.ts `start`): Import waits until the server accepts or refuses it. */
@@ -280,7 +282,7 @@ function readWorkflowSidebar(): Pick<AppState, 'workflowSidebar' | 'workflowPinn
   } catch { return defaults; }
 }
 
-const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, ...readWorkflowSidebar(), sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, computerSettingsRevision: 0, bearings: null, jobs: null, jobComputers: [], jobComputerHere: 'local', followups: null, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
+const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, ...readWorkflowSidebar(), sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, computerSettingsRevision: 0, bearings: null, jobs: null, jobComputers: [], jobComputerHere: 'local', followups: null, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, activeSetupSections: [], runningSetupSection: null, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
 
 /** The one store (Zustand). Everything the app knows about the server lives here, once. */
 const appStoreApi = createStore<AppState>()(() => initialState);
@@ -292,7 +294,7 @@ function set(patch: Partial<AppState>) {
 }
 
 /** For the modules that own a slice's writes: the tabs (tabsStore.ts), the simulator (simulatorStore.ts) and agent sign-ins (signIn.ts). */
-export function setApp(patch: Pick<Partial<AppState>, 'tabs' | 'simulator' | 'signIn' | 'connect' | 'desktopAccounts' | 'setupRuns' | 'importRuns' | 'importStarting' | 'setupValueRequests' | 'updateChannel' | 'workflowSidebar' | 'workflowPinned' | 'workflowChosen' | 'workflowFlows'>) {
+export function setApp(patch: Pick<Partial<AppState>, 'tabs' | 'simulator' | 'signIn' | 'connect' | 'desktopAccounts' | 'setupRuns' | 'activeSetupSections' | 'runningSetupSection' | 'importRuns' | 'importStarting' | 'setupValueRequests' | 'updateChannel' | 'workflowSidebar' | 'workflowPinned' | 'workflowChosen' | 'workflowFlows'>) {
   set(patch);
   if ('workflowSidebar' in patch || 'workflowPinned' in patch || 'workflowChosen' in patch || 'workflowFlows' in patch) {
     const { workflowSidebar, workflowPinned, workflowChosen, workflowFlows } = current();

@@ -26,6 +26,20 @@ export function foldClick(view: View, toggle: () => void) {
   } };
 }
 
+/** Let the marks receive pointer hover. Clicks anywhere on this row open it, including
+ * native keyboard activation of its named button. Disclosure and editing own their gestures. */
+export function rowOpener(open: (newTab: boolean) => void) {
+  const handlers = opener(open);
+  const rowOnly = (handle: (event: MouseEvent) => void) => (event: MouseEvent) => {
+    if (!(event.target instanceof Element) || !event.target.closest('.fold-toggle, .inline-input')) handle(event);
+  };
+  return {
+    onClick: rowOnly(handlers.onClick),
+    onAuxClick: rowOnly(handlers.onAuxClick),
+    onContextMenuCapture: rowOnly(handlers.onContextMenuCapture),
+  };
+}
+
 export function FoldChevron({ open }: { open: boolean }) {
   return open ? <ChevronDown className="fold-chevron" aria-hidden /> : <ChevronRight className="fold-chevron" aria-hidden />;
 }
@@ -42,25 +56,22 @@ export function useFold(key: string): { open: boolean; toggle: () => void } {
 
 /**
  * The chevron right after the title of a row that opens a conversation (a workstream's lead, a session
- * with sessions under it): the row itself opens the conversation, so this folds what is under it. A
- * span, since a button cannot hold a button.
+ * with sessions under it): the row itself opens the conversation, so this folds what is under it.
  */
 export function FoldToggle({ open, toggle, label }: { open: boolean; toggle: () => void; /** What it shows or hides, after "Show" or "Hide". */ label: string }) {
   return (
-    <span
+    <button
+      type="button"
       className="fold-toggle"
-      role="button"
-      tabIndex={0}
       aria-expanded={open}
       aria-label={`${open ? 'Hide' : 'Show'} ${label}`}
       draggable={false}
       onDragStart={noDrag}
       onClick={(event) => (event.stopPropagation(), toggle())}
       onDoubleClick={(event) => event.stopPropagation()}
-      onKeyDown={(event) => (event.key === 'Enter' || event.key === ' ') && (event.preventDefault(), event.stopPropagation(), toggle())}
     >
       <FoldChevron open={open} />
-    </span>
+    </button>
   );
 }
 
@@ -70,7 +81,7 @@ export function RollupDots({ dots, folded }: { dots: readonly string[]; folded: 
   return (
     <span className="row-dots row-dot">
       {dots.map((dot) => (
-        <span key={dot} className={`status-dot ${dot}`} title={folded ? rollupLabel(dot) : undefined} />
+        <span key={dot} className={`status-dot ${dot}`} role={folded ? 'img' : undefined} aria-label={folded ? rollupLabel(dot) : undefined} title={folded ? rollupLabel(dot) : undefined} />
       ))}
     </span>
   );

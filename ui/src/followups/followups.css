@@ -48,14 +48,14 @@
   .kestrel .fu-wall-card.fu-selectable { transition: none; }
 }
 .kestrel .fu-select-title { padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
-.kestrel .fu-wall-card .interaction-card-header-action { min-width: 0; }
+.kestrel .fu-wall-card { break-inside: avoid; margin-block-end: 16px; padding: 12px; border: 1px solid var(--s-line); border-radius: 10px; background: var(--s-paper); }
 .kestrel .fu-card-project { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--s-muted); font-size: 12px; }
 .kestrel .fu-card-description { margin: 0 0 12px; }
 .kestrel .fu-card-description p { margin: 0; line-height: 1.45; }
 .kestrel .fu-card-description p[data-expanded=false] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .kestrel .fu-card-description button { text-decoration: underline; }
 .kestrel :is(.fu-wall-card, .fu-pinned) { --fu-divider: color-mix(in srgb, var(--s-ink) 25%, var(--s-line)); }
-.kestrel .fu-wall-card .interaction-card-footer { margin-inline: 18px; padding-inline: 0; border-color: var(--fu-divider); }
+.kestrel .fu-wall-card > .fu-foot { border-color: var(--fu-divider); }
 .kestrel :is(.fu-wall-card, .fu-pinned) .fu-progress { height: 2px; margin: 0 0 12px; background: var(--fu-divider); }
 .kestrel .fu-wall-card .fu-progress-heading { margin-bottom: 12px; }
 .kestrel .fu-run-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-inline-start: auto; }

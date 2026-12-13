@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import type { InputCard } from '@kestrel/server/model';
 import { ShieldCheck } from 'lucide-react';
+import { PageCards } from '../components/InlineCard.tsx';
 import { InteractionCard } from '../components/InteractionCard.tsx';
 import { CardOptions } from '../components/CardOptions.tsx';
 import { DelegationRequest, isDelegationRequest } from '../components/DelegationRequest.tsx';
@@ -48,14 +49,14 @@ export function ApprovalDecision({ sessionId, card }: { sessionId: string; card:
 
   return (
     <div className="qrow-decide">
-      {isDelegationRequest(card) ? (
+      <PageCards>{isDelegationRequest(card) ? (
         <DelegationRequest key={card.id} card={card} disabled={!!submission} onAnswer={(answer) => void pick(answer)} />
       ) : (
-        <InteractionCard title={card.title} icon={<ShieldCheck />} exitLabel="Cancel approval" acknowledge={card.options.length === 0} busy={!!submission} onExit={() => void pick({ cancelled: true })}>
+        <InteractionCard key={card.id} title={card.title} icon={<ShieldCheck />} exitLabel="Cancel approval" acknowledge={card.options.length === 0} busy={!!submission} onExit={() => void pick({ cancelled: true })}
+          footer={<CardOptions buttons card={card} onPick={(optionId, confirm) => void pick({ optionId, ...confirm })} pendingId={submission?.optionId ?? null} disabled={!!submission} />}>
           <CommandDetail text={card.detail} />
-          <CardOptions card={card} onPick={(optionId, confirm) => void pick({ optionId, ...confirm })} pendingId={submission?.optionId ?? null} disabled={!!submission} />
         </InteractionCard>
-      )}
+      )}</PageCards>
       {submission && <div role="status">{submission.sent ? 'Sent' : 'Sending…'}</div>}
       {error && (
         <p className="qrow-error" role="alert">

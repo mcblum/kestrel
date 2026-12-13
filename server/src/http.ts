@@ -1224,7 +1224,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
     if (options.reviewRequests && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'review-requests', view: options.reviewRequests.view() }));
     if (options.tickets && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'tickets', view: options.tickets.store.view() }));
     if (options.connect && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'connect-state', view: options.connect.view() }));
-    if (options.connect?.steps && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'setup-runs', runs: options.connect.steps.runs() }));
+    if (options.connect?.steps && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'setup-runs', runs: options.connect.steps.runs(), activeSections: options.connect.steps.activeSections(), runningSection: options.connect.steps.runningSection() }));
     if (runtime && runtime.imports.runs().length > 0 && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'import-runs', runs: runtime.imports.runs() }));
     if (options.connect?.values && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'setup-value-requests', requests: options.connect.values.view() }));
     workspace.seen.view().then((seen) => ws.readyState === ws.OPEN && ws.send(JSON.stringify({ type: 'seen', seen })), (error) => console.error('[kestrel] could not send what was seen', error));
@@ -1331,7 +1331,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
 
   // Set up this computer's runs, whole, whenever one changes: a few lines at most.
   const unsubscribeSetupRuns = options.connect?.steps?.onChange((runs) => {
-    const json = JSON.stringify({ type: 'setup-runs', runs });
+    const json = JSON.stringify({ type: 'setup-runs', runs, activeSections: options.connect?.steps?.activeSections(), runningSection: options.connect?.steps?.runningSection() });
     for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(json);
   });
 

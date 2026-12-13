@@ -1,4 +1,4 @@
-import { InteractionCard } from './InteractionCard.tsx';
+import { PageSection } from './PageSection.tsx';
 import { askDialog } from './askDialog.ts';
 // Settings → Connections → Kestrel Connect (design doc kestrel-connect.md, section 9): signed in or
 // out, Sign in / Sign out, the one switch (off by default; it saves as it is changed) and the
@@ -96,12 +96,12 @@ const openSetup = opener((newTab) => openView({ kind: 'settings', section: 'conn
 const canSetUp = (view: ConnectView) => view.setupPermissions?.syncSettings !== false && view.link.state === 'connected' && view.keys.state === 'ready' && view.devices.some((d) => !d.here && isComputerKind(d.kind) && d.inAccount);
 
 /** Right after this computer was let in (onboarding.md 7, step 2): the offer to build its set-up list. */
-function SetupOffer({ view }: { view: ConnectView }) {
+export function SetupOffer({ view }: { view: ConnectView }) {
   const [later, setLater] = useState(false);
   const others = view.devices.filter((d) => !d.here && isComputerKind(d.kind) && d.inAccount).map((d) => d.name);
   if (later || others.length === 0) return null;
   return (
-    <InteractionCard title="Set up this computer" icon={<ListChecks />} onExit={() => setLater(true)}><div className="connect-setup-offer">
+    <PageSection title="Set up this computer"><div className="connect-setup-offer">
       <p className="connect-join-title">Set up {thisComputer()} from your other machines?</p>
       <p className="settings-help">Kestrel lists what {others.join(' and ')} {others.length === 1 ? 'has' : 'have'} that {thisComputer()} does not: agents, git, tools, projects, MCP servers and agent settings. No password, token or key is copied; each one is signed in to or entered here.</p>
       <div className="connect-join-actions interaction-card-actions">
@@ -112,7 +112,7 @@ function SetupOffer({ view }: { view: ConnectView }) {
           <ListChecks aria-hidden /> Build the list
         </button>
       </div>
-    </div></InteractionCard>
+    </div></PageSection>
   );
 }
 
@@ -120,7 +120,7 @@ function SetupOffer({ view }: { view: ConnectView }) {
 function SecondCode({ by, problem, name }: { by: string; problem: string | null; name: string }) {
   const [code, setCode] = useState('');
   return (
-    <InteractionCard title="Finish joining" icon={<Monitor />} exitLabel="Cancel joining" onExit={() => void connectActions.cancelJoin()}><div className="connect-join" role="alert">
+    <PageSection title="Finish joining"><div className="connect-join" role="alert">
       <p className="connect-join-title">{by} let {name} in</p>
       <form
         className="connect-join-form"
@@ -143,7 +143,7 @@ function SecondCode({ by, problem, name }: { by: string; problem: string | null;
         </div>
       </form>
       {problem ? <p className="settings-help" role="alert">{problem}</p> : <p className="settings-help">If {by} shows no second code, you did not let {name} in there: choose Cancel.</p>}
-    </div></InteractionCard>
+    </div></PageSection>
   );
 }
 
@@ -168,28 +168,30 @@ export function ThisComputerJoining({ view }: { view: ConnectView }) {
   if (joining?.state === 'confirm') return <SecondCode by={joining.by} problem={joining.problem} name={name} />;
   if (joining?.state === 'code')
     return (
-      <InteractionCard title="Device join code" icon={<Monitor />} exitLabel="Cancel joining" onExit={() => void connectActions.cancelJoin()}><div className="connect-join" role="status">
+      <PageSection title="Device join code"><div className="connect-join" role="status">
         {/* Waiting on the other device: the Visualizer's moving line, around this box (styles/working-trace.css). */}
         <span className="working-trace" aria-hidden />
         <p className="connect-join-title">Type this code on {joining.by}</p>
         <code className="connect-join-code">{joining.code}</code>
         <p className="settings-help">Until {untilText(joining.expiresAt)}.</p>
-      </div></InteractionCard>
+        <button type="button" className="secondary-button small" onClick={() => void connectActions.cancelJoin()}>Cancel joining</button>
+      </div></PageSection>
     );
   if (joining?.state === 'asking')
     return (
-      <InteractionCard title="Device join request" icon={<Monitor />} exitLabel="Cancel joining" onExit={() => void connectActions.cancelJoin()}><div className="connect-join" role="status">
+      <PageSection title="Device join request"><div className="connect-join" role="status">
         <span className="working-trace" aria-hidden />
         <p className="connect-join-title">{name} is asking to join your account</p>
         <p className="settings-help">On your phone or another computer signed in to Kestrel Connect, open the request and choose Let in. It shows a code to type there. The request is open until {untilText(joining.expiresAt)}.</p>
-      </div></InteractionCard>
+        <button type="button" className="secondary-button small" onClick={() => void connectActions.cancelJoin()}>Cancel joining</button>
+      </div></PageSection>
     );
   if (joining?.state === 'ended')
     return (
-      <InteractionCard title="Device join result" icon={<Monitor />}><div className="connect-join">
+      <PageSection title="Device join result"><div className="connect-join">
         <p className="settings-help" role="alert">{joining.reason}</p>
         {askAgain}
-      </div></InteractionCard>
+      </div></PageSection>
     );
   if (view.keys.state !== 'locked') return null;
   return (

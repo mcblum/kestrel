@@ -1,10 +1,11 @@
+import { PageSection } from './PageSection.tsx';
 import { InteractionCard } from './InteractionCard.tsx';
 // Another device asking to be let into the account (kestrel-connect.md, "Account stage 1 as built"): who is asking,
 // Let in, the field for the code it shows, Allow and Not me, then the second code to type there. One card, drawn
 // in Settings → Connections and over any page (JoinRequestOverlay.tsx; issue 72), so its rules are written once. All it
 // shows is the server's `ConnectJoinRequest` from the store's `connect` slice; what to do next is the server's
 // (connect/link/join.ts): the six digits typed here, three tries, the second code, never on sign-in alone.
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { CircleAlert, LoaderCircle, Monitor, Smartphone } from 'lucide-react';
 import { joinRequestTitle, type ConnectJoinRequest } from '@kestrel/server/connect';
 import { connectActions } from '../connectStore.ts';
@@ -17,7 +18,7 @@ const isOpen = (request: ConnectJoinRequest): boolean => request.state !== 'show
 
 function CodeForm({ request, problem, refuse }: { request: ConnectJoinRequest; problem: ReactNode; refuse: ReactNode }) {
   const [code, setCode] = useState('');
-  const inputId = `join-code-${request.id}`;
+  const inputId = useId();
   return (
     <form
       onSubmit={(e) => {
@@ -89,33 +90,35 @@ export function JoinRequestCard({ request, as: Tag, titleId, minimized, onMinimi
       Not me
     </button>
   );
-  return (
-    <Tag className="connect-join-request"><InteractionCard compact="wrap" title={open ? joinRequestTitle(request) : request.name} headingId={titleId} icon={<Icon />} label={<span className="connect-join-device" aria-hidden><Icon /></span>} minimized={minimized} onMinimize={onMinimize}
-      exitLabel={open ? "Refuse device request" : "Dismiss device request"}
-      busy={request.state === 'letting-in'}
-      footer={request.state !== 'typing' && request.state !== 'letting-in' && (
-        <div className="connect-join-request-actions interaction-card-actions">
-          {open ? refuse : (
-            <button type="button" className="secondary-button small" onClick={() => void connectActions.dismissRequest(request.id)}>
-              Done
-            </button>
-          )}
-          {request.state === 'waiting' && (
-            <button type="button" className="primary-button small" onClick={() => void connectActions.openRequest(request.id)}>
-              Let in
-            </button>
-          )}
-        </div>
-      )}
-      onExit={() => void (open ? connectActions.refuseRequest(request.id) : connectActions.dismissRequest(request.id))}>
-      {request.state === 'typing' ? <CodeForm request={request} problem={problem} refuse={refuse} /> : (
-        <>
-          <div className="connect-join-body">
-            <Detail request={request} />
-            {problem}
-          </div>
-        </>
-      )}
-    </InteractionCard></Tag>
+  const title = open ? joinRequestTitle(request) : request.name;
+  const content = request.state === 'typing' ? <CodeForm request={request} problem={problem} refuse={refuse} /> : (
+    <div className="connect-join-body">
+      <Detail request={request} />
+      {problem}
+    </div>
   );
+  const actions = request.state !== 'typing' && request.state !== 'letting-in' && (
+    <div className="connect-join-request-actions interaction-card-actions">
+      {open ? refuse : (
+        <button type="button" className="secondary-button small" onClick={() => void connectActions.dismissRequest(request.id)}>
+          {Tag === 'li' ? 'Clear request' : 'Done'}
+        </button>
+      )}
+      {request.state === 'waiting' && (
+        <button type="button" className="primary-button small" onClick={() => void connectActions.openRequest(request.id)}>
+          Let in
+        </button>
+      )}
+    </div>
+  );
+  return <Tag className="connect-join-request">
+    {Tag === 'li' ? <PageSection title={title} titleId={titleId}>{content}{actions}</PageSection> : (
+      <InteractionCard compact="wrap" title={title} headingId={titleId} icon={<Icon />} label="Device request"
+        minimized={minimized} onMinimize={onMinimize} minimizeLabel="Put aside on this device"
+        exitLabel={open ? 'Refuse device request' : 'Dismiss device request'} busy={request.state === 'letting-in'}
+        footer={actions} onExit={() => void (open ? connectActions.refuseRequest(request.id) : connectActions.dismissRequest(request.id))}>
+        {content}
+      </InteractionCard>
+    )}
+  </Tag>;
 }

@@ -127,9 +127,13 @@ it('cancels the rest of a setup section while keeping its completed step and an 
   const projects = steps.runSection('projects');
   await running;
   const git = steps.runSection('git');
+  expect(steps.activeSections()).toEqual(['projects', 'git']);
+  expect(steps.runningSection()).toBe('projects');
   steps.cancelSection('projects');
   release();
   expect((await projects).done).toHaveLength(1);
   expect((await git).done.length).toBeGreaterThan(0);
+  expect(steps.activeSections()).toEqual([]);
+  expect(steps.runningSection()).toBeNull();
   expect(seen.some(id => id.toLowerCase().includes('wren'))).toBe(false);
 });

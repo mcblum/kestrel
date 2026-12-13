@@ -75,10 +75,11 @@
 .kestrel .interaction-card-compact .interaction-card-header:has(.interaction-card-label):has(.interaction-card-header-action) { grid-template-columns: auto minmax(0, 1fr) minmax(0, auto) minmax(0, auto); }
 .kestrel .interaction-card-compact .interaction-card-label + .interaction-card-header-action { grid-column: 4; }
 .kestrel .interaction-card-compact .interaction-card-header.with-context { padding-bottom: 8px; }
-/* The band (`band`, design/compact-card-source/): a compact card shown for another session, or the workflow dock. A grey
+/* The composer and overlay control band (design/compact-card-source/). A grey
    band holds the stoplights, "From <session> ↗" beside them (it gives way first, with an ellipsis), then the card's type
    and its header action at the right; the title is below the band at the card's whole width and wraps. */
 .kestrel .interaction-card.interaction-card-banded .interaction-card-header { display: block; padding: 0; }
+.kestrel .interaction-card-banded .interaction-card-controls:has(> .interaction-card-header-action):not(:has(> .interaction-card-label)) > .interaction-card-header-action { margin-inline-start: auto; }
 .kestrel .interaction-card.interaction-card-banded .interaction-card-controls {
   display: flex; align-items: center; gap: 9px; min-width: 0; padding: 4px 12px;
   background: var(--s-soft); border-bottom: 1px solid var(--s-line);
@@ -95,14 +96,12 @@
 .kestrel .interaction-card.interaction-card-banded .interaction-card-header-context { padding: 0 12px; }
 .kestrel .interaction-card.interaction-card-banded .interaction-card-header.with-context { padding-bottom: 8px; }
 .kestrel .interaction-card-footer { padding: 10px 18px; border-top: 1px solid var(--s-line); }
-.kestrel .interaction-card-body > :is(.decision-box, .suggestion-card, .delegation-request, .design-review, .connect-join-request, .pr-wf, .fu-card, .setup-group, .setup-value-request) {
+.kestrel .interaction-card-body > :is(.decision-box, .suggestion-card, .delegation-request, .design-review, .connect-join-request, .pr-wf, .fu-card, .setup-value-request) {
   margin: 0;
   padding: 0;
   border: 0;
   background: transparent;
 }
-.kestrel .interaction-card:has(.fu-card) { break-inside: avoid; }
-.kestrel .fu-wall > .interaction-card { margin-block: 0 16px; }
 .kestrel .interaction-card :is(.primary-button, .secondary-button) { line-height: 1.5; }
 .kestrel .interaction-card-actions, .kestrel .interaction-card-reply { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .kestrel .interaction-card-actions { justify-content: flex-end; }

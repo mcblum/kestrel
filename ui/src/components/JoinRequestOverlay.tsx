@@ -1,6 +1,6 @@
 // A device asking to join the account, drawn over whatever page is open (issue 72): the same card Settings →
 // Connections draws (JoinRequestCard.tsx), floating at the top of the main canvas, never a side panel and never a
-// change of page. It can be put aside (its close button, or Escape inside it), which is this window's view state only:
+// change of page. It can be put aside (its Put aside button, or Escape inside it), which is this window's view state only:
 // the request stays in Settings → Connections. It goes by itself when the request is answered on another device,
 // withdrawn or runs out, because it is drawn from the store's `connect` slice, which the server pushes. On the
 // Connections page the page's own card is enough, so nothing floats there.
@@ -35,7 +35,7 @@ function Floating({ request, minimized }: { request: ConnectJoinRequest; minimiz
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return;
         e.stopPropagation();
-        joinOverlay.putAside(request.id);
+        if (!minimized) ref.current?.querySelector<HTMLButtonElement>('button:has([data-color="yellow"])')?.click();
       }}
     >
       <JoinRequestCard request={request} as="section" titleId={titleId} minimized={minimized} onMinimize={small => small ? joinOverlay.putAside(request.id) : joinOverlay.bringBack(request.id)} />
