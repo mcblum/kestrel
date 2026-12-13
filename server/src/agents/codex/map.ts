@@ -6,7 +6,7 @@
 // `mcp__<server>__<tool>` (Kestrel's own tools then read "Open … in the browser" and so on).
 import type { TodoItem } from '../../model.ts';
 import { clip, shortPath, summarizeTool, type ElementLookup } from '../claude/describe.ts';
-import type { AgentEvent } from '../types.ts';
+import { vaultReadDetail, type AgentEvent } from '../types.ts';
 import { pathsInside } from '../edited-paths.ts';
 
 type Obj = Record<string, unknown>;
@@ -232,9 +232,10 @@ export class CodexMapper {
         const { text, images } = mcpResult(item.result);
         const error = isObj(item.error) ? str(item.error.message) : '';
         const failed = item.status !== 'completed' || Boolean(error) || (isObj(item.result) && item.result.isError === true);
+        const vaultDetail = vaultReadDetail(name, failed);
         return [
-          ...images.map((image, i) => ({ type: 'image' as const, id: `${id}-${i}`, ...image })),
-          { type: 'tool', id, name, summary: summarizeTool(name, isObj(item.arguments) ? item.arguments : {}, this.cwd, this.element), status: failed ? 'failed' : 'finished', detail: clip(error || text, RESULT_LIMIT) },
+          ...(vaultDetail === null ? images.map((image, i) => ({ type: 'image' as const, id: `${id}-${i}`, ...image })) : []),
+          { type: 'tool', id, name, summary: summarizeTool(name, isObj(item.arguments) ? item.arguments : {}, this.cwd, this.element), status: failed ? 'failed' : 'finished', detail: vaultDetail ?? clip(error || text, RESULT_LIMIT) },
         ];
       }
       case 'dynamicToolCall':

@@ -39,7 +39,6 @@ import { copyValues, type CopyDeps, type CopyReport } from '../../setup-values/c
 import { readValues, sourceText, type ValueSources } from '../../setup-values/read.ts';
 import { ValueRequests } from '../../setup-values/requests.ts';
 import { VaultSync } from '../../kestrel-vault/sync.ts';
-import type { ShareStore } from '../../kestrel-vault/store.ts';
 import type { DiscoveredServer } from '../../shared/setup.ts';
 import { ReplicaSync } from './replica-sync.ts';
 import type { AccountReplica } from '../../account-replica.ts';
@@ -84,7 +83,7 @@ const FRESH_FOR_MS = 60_000;
 
 export interface ConnectDeps {
   vault: Vault;
-  secretSync?: { store: ShareStore };
+  secretSync?: Pick<ConstructorParameters<typeof VaultSync>[0], 'store' | 'projects'>;
   claimAccount?: (id: string) => void;
   setupRequired?: boolean;
   identity: IdentityProvider;
@@ -675,7 +674,6 @@ export class KestrelConnect {
       ...deps.secretSync,
       changed: () => { this.vaultRevision++; this.changed(); },
       background: this.background,
-      projects: () => deps.projectIds?.() ?? Promise.resolve(this.projectIds),
       scope: () => {
         const local = this.myDevice()?.id;
         const tokens = this.data.tokens;

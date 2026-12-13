@@ -194,7 +194,9 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   // The app's key for the sealed store, read once from its private pipe (connect/link/vault.ts).
   const vaultKey = options.vaultKey !== undefined ? options.vaultKey : readVaultKey(env);
   // Kestrel's own MCP servers: definitions in the database, secret values sealed like the tracker keys (mcp-servers/).
-  const mcpServers = new McpServerStore(db, vaultKey ? sealedSecrets(join(dataDir, PROTECTED_FILES.mcpSealed), vaultKey) : plainSecrets(join(dataDir, PROTECTED_FILES.mcpPlain)));
+  let connectNow: KestrelConnect | null = null;
+  const mcpServers = new McpServerStore(db, vaultKey ? sealedSecrets(join(dataDir, PROTECTED_FILES.mcpSealed), vaultKey) : plainSecrets(join(dataDir, PROTECTED_FILES.mcpPlain)),
+    (projectId) => connectNow?.secretSync?.credentials(projectId) ?? null);
   const runtime = new SessionRuntime(workspace, options.adapters ?? (scripted ? { claude: scriptedAdapter() } : { claude: claudeAdapter(), codex: codexAdapter(), opencode: opencodeAdapter({ dataDir }) }), dataDir, { window: { kind, name: here }, titleProviders: titles, suggestions: { settings: workspace.settings, testKinds: scripted }, git: { settings: workspace.settings, username: fake ? sampleUsername : undefined }, projectEdits: { settings: workspace.settings }, completionPrefs: { settings: workspace.settings }, knowledge: { settings: workspace.settings }, remoteStarts: { settings: db }, startBase: { settings: db }, projectScripts: { settings: db }, projectEnv: { settings: db }, mcpServers, savedActions: { settings: db }, gitDefaults: { settings: db }, notifications: { settings: db }, cleanup: { settings: db }, whoDoesWhat: { settings: workspace.settings }, keepAwake: { settings: db }, commandsKept: { settings: workspace.settings }, planUsage: { settings: db }, openIn: { settings: db }, sandboxAllow: { settings: db }, commitSigning: { settings: db }, crashReports: { settings: db }, reviewPrefs: { settings: workspace.settings }, colours: { settings: db }, reviewing: fake ? null : reviewingComments(), ...(fake ? { reviewRunner: async () => ({ stdout: '' }) } : {}) });
   if (demo && seeded && !story && !sidebarDemo && !releaseDemo && !prWorkflowDemo) await seedDemoExtras(workspace, runtime.savedActions, db);
   if (designReviewDemo && seeded) await seedDesignReview(workspace, runtime.suggestions, (id) => runtime.attachments.sessionDir(id));
@@ -211,7 +213,6 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   }
   // A project another computer lists whose folder is already on this disk is added by itself, at start and
   // when such a project first shows up (account-adopt.ts).
-  let connectNow: KestrelConnect | null = null;
   const look = oneLook();
   const adoptHere = new AdoptHere({
     registry: workspace.background,
@@ -389,6 +390,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   runtime.useNodeSettings(settingsOfNode);
   const connect = await startConnect({ kind, dataDir, settings: db, fake, workspace, runtime, reviewRequests, tickets, ticketsApi, pullRequests: details.store, mcpServers, vaultKey, sessionRoute: sessionPage.route, clones, version, desktopRoot: kind === 'app' ? env.KESTREL_DESKTOP_ROOT : undefined, setupRequired: kind === 'app' && env.KESTREL_ACCOUNT_SETUP_REQUIRED === '1' });
   connectNow = connect;
+  runtime.vault = connect.secretSync;
   const adoptNow = () => { if (connect.mayAdoptProjects()) void adoptHere.check(); };
   const unwatchWorkspaceAdopt = workspace.onChange(adoptNow);
   let couldAdopt = connect.mayAdoptProjects();

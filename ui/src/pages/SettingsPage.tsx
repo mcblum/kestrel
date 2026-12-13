@@ -5,7 +5,9 @@ import { SessionTimeoutSetting } from '../components/SessionTimeoutSetting.tsx';
 // only: a project's own settings are on its page's Settings tab. Nothing opens in a panel from the side.
 import { PlanUsageOverview } from '../components/controls/PlanUsage.tsx';
 import type { SettingsSection } from '@kestrel/server/routes';
-import { useEffect, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { guardLeave } from '../unsaved.ts';
+import { WorkspaceSideContext } from '../workspaceSide.ts';
 import { TicketsSettings } from '../components/TicketsSetting.tsx';
 import { BearingsSettings } from '../bearings/BearingsSettings.tsx';
 import { SaveBar } from '../components/SaveBar.tsx';
@@ -229,6 +231,8 @@ function OtherComputerSection({ section, computer }: { section: string; computer
 
 export function SettingsPage({ section: asked = 'general' }: { section?: string }) {
   const computers = useSettingsComputers();
+  const side = useContext(WorkspaceSideContext);
+  const [vaultVisit, setVaultVisit] = useState(0);
   const nodeId = workerNodeId(RENAMED[asked] ?? asked);
   // A node's old page (`#/settings/connections/nodes/<id>`) is Settings with that computer picked, on General.
   useEffect(() => {
@@ -243,7 +247,13 @@ export function SettingsPage({ section: asked = 'general' }: { section?: string 
   const section = other?.kind === 'node' && WINDOW_SECTIONS.has(askedSection) ? 'general' : askedSection;
   const setupLeftCount = useSetupLeft();
   const item = (id: SettingsSection) => other?.kind === 'node' && WINDOW_SECTIONS.has(id) ? null : (
-    <button key={id} className={`side-link${section.split('/')[0] === id ? ' active' : ''}`} aria-current={section.split('/')[0] === id ? 'page' : undefined} {...opener((newTab) => openView({ kind: 'settings', section: id }, newTab))}>
+    <button key={id} className={`side-link${section.split('/')[0] === id ? ' active' : ''}`} aria-current={section.split('/')[0] === id ? 'page' : undefined} {...opener((newTab) => {
+      if (id === 'vault' && section === 'vault' && !newTab) {
+        guardLeave(() => setVaultVisit((visit) => visit + 1), side);
+      } else {
+        openView({ kind: 'settings', section: id }, newTab);
+      }
+    }, () => openView({ kind: 'settings', section: id }))}>
       {SECTION_NAV[id].icon}
       <span className="link-label">{SECTION_NAV[id].label}</span>
       {computers.picked && ACCOUNT_SECTIONS.has(id) && <span className="nav-scope" title={ALL_COMPUTERS} aria-label={ALL_COMPUTERS}><Globe aria-hidden /></span>}
@@ -323,7 +333,7 @@ export function SettingsPage({ section: asked = 'general' }: { section?: string 
         ) : section === 'workflow' ? (
           <Workflow />
         ) : section === 'vault' ? (
-          <VaultSettings />
+          <VaultSettings key={vaultVisit} />
         ) : section === 'connections' ? (
           <Connections other={other} />
         ) : section === 'connections/recovery' ? (

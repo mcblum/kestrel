@@ -31,6 +31,15 @@ function replay(name: string): { events: AgentEvent[]; mapper: CodexMapper; turn
 const tools = (events: AgentEvent[]) => events.filter((e): e is Extract<AgentEvent, { type: 'tool' }> => e.type === 'tool');
 const finalTexts = (events: AgentEvent[]) => events.filter((e) => e.type === 'message' && e.done).map((e) => (e as { text: string }).text);
 
+it('keeps a Vault read value out of Codex transcript events', () => {
+  const events = new CodexMapper(CWD).map('item/completed', { item: {
+    id: 'vault', type: 'mcpToolCall', server: 'kestrel', tool: 'vault_read', status: 'completed',
+    arguments: { name: 'TOKEN' }, result: { content: [{ type: 'text', text: 'private-value-sentinel' }] },
+  } });
+  expect(tools(events)).toMatchObject([{ status: 'finished', detail: 'Vault value delivered to the agent.' }]);
+  expect(JSON.stringify(events)).not.toContain('private-value-sentinel');
+});
+
 describe('CodexMapper on recorded traffic', () => {
   it('a plain reply streams, then completes with the whole text', () => {
     const { events, turn } = replay('chat');

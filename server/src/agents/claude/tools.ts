@@ -85,6 +85,9 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
         id: jobId, machine: z.string().optional().describe('Computer name from job_read.'),
       }, (args) => job('run', args)),
       tool('job_pause', 'Ask the user to pause or resume a scheduled job.', { id: jobId, paused: z.boolean() }, (args) => job('pause', args)),
+      tool('vault_read', 'Read a named Vault secret for the current task when the user has authorized it. This may ask for one-time approval. Never repeat the value in messages, displayed tool arguments, files, or logs.', {
+        name: z.string().trim().min(1).max(100).describe('Exact name of the secret.'),
+      }, ({ name }) => guarded(() => host.vaultRead?.(name) ?? Promise.resolve({ isError: true, text: 'Vault is unavailable here.' }))),
       tool('list_projects', 'List the projects registered in Kestrel: name, its directories (path, and whether each is a git repository), and the default directory\'s path. Use it to see where work may happen. On a worker node it then lists the account\'s projects not cloned there yet (cloned: false, with a note saying when or why not); naming one to handoff, delegate, spawn or move_to_project clones it first. With other computers in the account, each project says which of them have it (or would clone it) and which take work now (`computers`), and the projects only other computers have are listed after (`here: false`): name one of those computers as `machine` in delegate or spawn to run work there.', {}, () =>
         guarded(async () => ({ text: JSON.stringify(await host.listProjects()) })),
       ),

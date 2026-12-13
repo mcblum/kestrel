@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
+    "./vault": "./src/shared/vault.ts",
     "./onboarding": "./src/shared/onboarding.ts",
     "./read-along": "./src/shared/read-along.ts",
     "./model": "./src/model.ts",

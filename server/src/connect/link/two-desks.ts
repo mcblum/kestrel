@@ -33,6 +33,7 @@ import { pushSource } from './push.ts';
 import { memoryVault } from './vault.ts';
 import { wireElsewhere } from '../../delegate-elsewhere/wire.ts';
 import { fileShareStore } from '../../kestrel-vault/store.ts';
+import { vaultProjects } from '../../kestrel-vault/projects.ts';
 
 const TOKEN = 'test-token';
 let cleanup: Array<() => Promise<void> | void> = [];
@@ -73,7 +74,7 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
   const desk = new KestrelConnect({
     background: workspace.background,
     vault: memoryVault({ tokens: tokensFor(0, Date.now()), device: null }),
-    ...(sharePath ? { secretSync: { store: fileShareStore(sharePath, Buffer.alloc(32, 1)) } } : {}),
+    ...(sharePath ? { secretSync: { store: fileShareStore(sharePath, Buffer.alloc(32, 1)), projects: (local: string) => vaultProjects(workspace, local) } } : {}),
     identity: new FakeIdentity(),
     service,
     settings,

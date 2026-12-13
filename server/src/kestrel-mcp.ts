@@ -71,6 +71,7 @@ export async function serveSessionMcp(req: IncomingMessage, res: ServerResponse,
   }
   const server = kestrelMcpServer(tools.host, tools.omit).instance;
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  res.setHeader('Cache-Control', 'no-store');
   res.on('close', () => {
     void transport.close();
     void server.close();

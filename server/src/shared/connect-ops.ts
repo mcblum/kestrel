@@ -727,7 +727,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   // Copying a set-up step's values (onboarding.md section 19): desk to desk, on a click there and Allow here.
   'setup.values': { mapsTo: 'the request card on Set up this computer and Connections (setup-values/requests.ts)', who: 'desk', never: 'setup', fields: ['requestId', 'line', 'names'], check: (a) => all({ requestId: id(a, 'requestId'), line: setupLine(a, 'line'), names: valueNames(a, 'names') }) },
   'setup.values.withdraw': { mapsTo: 'the request card goes (setup-values/requests.ts)', who: 'desk', never: 'setup', fields: ['requestId'], check: (a) => all({ requestId: id(a, 'requestId') }) },
-  'vault.poll': { mapsTo: 'account Vault inventory and machine access', who: 'desk', never: 'setup', fields: ['inventory', 'id', 'revision', 'access'], check: (a) => {
+  'vault.poll': { mapsTo: 'account Vault inventory and edits', who: 'desk', never: 'setup', fields: ['inventory', 'id', 'revision', 'access', 'projects', 'agentAccess', 'edit', 'remove'], check: (a) => {
     const parsed = vaultPoll.safeParse(a);
     return parsed.success ? { ok: true, value: parsed.data } : fail('The Vault request is invalid.');
   } },

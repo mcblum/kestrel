@@ -37,6 +37,7 @@ import { OidcProvider } from './identity.ts';
 import { HttpConnectService } from './service.ts';
 import { readVaultKey } from './vault.ts';
 import { fileShareStore } from '../../kestrel-vault/store.ts';
+import { vaultProjects } from '../../kestrel-vault/projects.ts';
 import { PROTECTED_FILES } from '../../shared/protected-files.ts';
 import { connectVault, desktopAccountStore } from './desktop-accounts.ts';
 import { seenSource } from './seen-sync.ts';
@@ -220,7 +221,8 @@ export async function startConnect(opts: { kind: KestrelKind; dataDir: string; s
   const key = opts.vaultKey !== undefined ? opts.vaultKey : readVaultKey();
   const vault = connectVault(opts.dataDir, key);
   const secretSync = !opts.fake
-    ? { store: fileShareStore(join(opts.dataDir, key ? PROTECTED_FILES.vaultSealed : PROTECTED_FILES.vaultPlain), key) }
+    ? { store: fileShareStore(join(opts.dataDir, key ? PROTECTED_FILES.vaultSealed : PROTECTED_FILES.vaultPlain), key),
+        projects: (local: string) => vaultProjects(opts.workspace, local) }
     : undefined;
   const claimAccount = opts.kind === 'app' ? await desktopAccountStore(opts.desktopRoot ?? opts.dataDir, opts.dataDir, key) : undefined;
   // How a refusal names this computer to the phone.

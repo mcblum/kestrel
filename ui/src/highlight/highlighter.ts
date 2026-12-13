@@ -36,6 +36,19 @@ export function cachedTokens(language: HighlightLanguage, code: string): CodeTok
   return cache.get(keyOf(language, code)) ?? null;
 }
 
+function tokenize(loaded: Grammars, language: HighlightLanguage, code: string): CodeToken[] | null {
+  try {
+    return flattenTokens(loaded.highlightTree(code, language));
+  } catch {
+    return null;
+  }
+}
+
+/** Tokenize without retaining the source or tokens in the shared cache. */
+export function uncachedTokens(language: HighlightLanguage, code: string): CodeToken[] | null {
+  return grammars && withinHighlightLimit(code) ? tokenize(grammars, language, code) : null;
+}
+
 /**
  * `code`'s tokens, now, when the grammars are loaded; null when they are not or the code is past
  * the limit (drawn plain). A highlighter that throws on odd input leaves the code plain too.
@@ -49,12 +62,8 @@ export function tokensNow(language: HighlightLanguage, code: string): CodeToken[
     cache.set(key, held);
     return held;
   }
-  let tokens: CodeToken[];
-  try {
-    tokens = flattenTokens(grammars.highlightTree(code, language));
-  } catch {
-    return null;
-  }
+  const tokens = tokenize(grammars, language, code);
+  if (!tokens) return null;
   cache.set(key, tokens);
   if (cache.size > CACHE_BLOCKS) cache.delete(cache.keys().next().value!);
   return tokens;

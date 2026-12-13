@@ -3,13 +3,19 @@ import { Runner } from '../background/runner.ts';
 import type { Background } from '../background/registry.ts';
 import type { RemoteAnswer } from '../connect/link/remote-sessions.ts';
 import { Refused } from '../refused.ts';
-import { vaultEntry, vaultInventory, vaultItem, type vaultCreate, type vaultChange, type VaultPoll } from '../shared/vault.ts';
+import { vaultEntry, vaultInventory, vaultItem, type vaultCreate, type vaultChange, type VaultItem, type VaultPoll } from '../shared/vault.ts';
 import type { z } from 'zod';
 import type { ShareStore, VaultRecord } from './store.ts';
+import { vaultProjectId, type VaultProject } from './projects.ts';
 
 const LIMIT = 128;
 interface Scope { local: string; account: string; generation: number }
 interface Computer { id: string; name: string; worker: boolean }
+export interface VaultCredentials {
+  account: string;
+  byId(id: string): string | undefined;
+  byName(name: string): string | undefined;
+}
 interface VaultDeps {
   store: ShareStore;
   scope(): Scope | null;
@@ -17,9 +23,16 @@ interface VaultDeps {
   signingKey(id: string): string | null;
   connected(): boolean;
   poll(peer: string, args: VaultPoll): Promise<RemoteAnswer>;
-  projects(): Promise<readonly string[]>;
+  projects(local: string): Promise<readonly VaultProject[]>;
   background: Background | null;
   changed?(): void;
+}
+
+// Older peers can still read and sync secrets with zero or one project.
+function legacyItem({ projects, agentAccess: _agentAccess, displayName: _displayName, description: _description, ...item }: VaultItem, catalog: readonly VaultProject[]) {
+  if (!projects.length) return { ...item, project: null };
+  const localId = projects.length === 1 ? catalog.find(({ id, localId }) => id === projects[0] && localId)?.localId : undefined;
+  return localId === undefined ? null : { ...item, project: localId };
 }
 
 export class VaultSync {
@@ -61,81 +74,236 @@ export class VaultSync {
 
   local() { return this.deps.scope()?.local ?? null; }
 
-  view() {
+  async view() {
     const scope = this.deps.scope();
-    const computers = scope ? this.deps.computers() : [];
-    const items = scope ? this.deps.store.read()
-      .filter((record) => this.matches(scope, record) && this.key(record.source) === record.sourceKey)
+    if (!scope) return { local: null, storage: this.deps.store.storage, computers: [], items: [], projects: [] };
+    const catalog = await this.projectCatalog(scope);
+    const computers = this.deps.computers();
+    const items = this.trustedRecords(scope)
       .map((record) => ({
-        ...record.item, source: record.source,
+        ...this.scopedItem(record, catalog), source: record.source,
         access: record.source === scope.local ? this.access(record) : record.item.access.filter((id) => computers.some((computer) => computer.id === id)),
-      })) : [];
-    return { local: scope?.local ?? null, storage: this.deps.store.storage, computers, items };
+      }));
+    return { local: scope.local, storage: this.deps.store.storage, computers, items,
+      projects: catalog.map(({ id, name, localId }) => ({ id, name, localId })) };
   }
 
-  async create({ value, ...details }: z.infer<typeof vaultCreate>) {
+  async create({ value, agentAccess = 'never', ...details }: Omit<z.infer<typeof vaultCreate>, 'agentAccess'> & { agentAccess?: VaultItem['agentAccess'] }) {
     const scope = this.scope();
-    if (details.project !== null && !(await this.deps.projects()).includes(details.project)) {
-      throw new Refused('Choose a project in this account.');
-    }
+    const catalog = await this.projectCatalog(scope);
+    const projects = this.checkProjects(scope, details.projects, catalog);
     const sourceKey = this.key(scope.local);
     if (!this.sameScope(scope) || !sourceKey) throw new Refused('The Vault account changed.');
     const records = this.deps.store.read();
-    const existing = this.view().items;
-    if (existing.some((item) => item.name === details.name && item.project === details.project)) {
-      throw new Refused('Choose a different name in this scope.');
-    }
-    if (existing.filter((item) => item.source === scope.local).length >= LIMIT) throw new Refused('This computer’s Vault is full.');
-    const item = { ...details, id: randomUUID(), revision: 1, access: [scope.local] };
+    const existing = this.trustedRecords(scope, records);
+    this.checkName(existing.map((record) => this.scopedItem(record, catalog)), { ...details, projects });
+    if (existing.filter((record) => record.source === scope.local).length >= LIMIT) throw new Refused('This computer’s Vault is full.');
+    const item = { ...details, projects, agentAccess, id: randomUUID(), revision: 1, access: [scope.local] };
     this.write([...records, { account: scope.account, local: scope.local, source: scope.local, sourceKey, item, value, grants: [{ id: scope.local, key: sourceKey }] }]);
     return item;
   }
 
-  async change(id: string, change: z.infer<typeof vaultChange>) {
-    const scope = this.scope();
-    const record = this.deps.store.read().find((row) => this.matches(scope, row) && row.item.id === id && row.sourceKey === this.key(row.source));
-    if (!record) throw new Refused('This Vault secret is unavailable.');
-    if (record.source === scope.local) return this.saveAccess(scope, id, change);
-    const answer = await this.deps.poll(record.source, { id, ...change });
-    if (!this.sameScope(scope) || record.sourceKey !== this.key(record.source)) throw new Refused('The Vault account changed.');
-    if (!answer.ok) throw new Refused('Could not save access. Check that the computer holding this secret is connected and refresh Vault.');
-    const parsed = vaultItem.safeParse(answer.result);
-    if (parsed.success && parsed.data.id === id) {
-      const item = parsed.data;
-      const records = this.deps.store.read();
-      this.write(records.map((row) =>
-        this.matches(scope, row) && row.source === record.source && row.item.id === id && row.item.revision < item.revision
-          ? { ...row, item, value: item.access.includes(scope.local) ? row.value : null }
-          : row));
-    }
-    this.kick();
+  private async projectCatalog(scope: Scope) {
+    const catalog = await this.deps.projects(scope.local);
+    if (!this.sameScope(scope)) throw new Refused('The Vault account changed.');
+    return catalog;
   }
 
-  private saveAccess(scope: Scope, id: string, change: z.infer<typeof vaultChange>) {
+  private scopedItem(record: VaultRecord, catalog: readonly VaultProject[]): VaultItem {
+    const projects = [...new Set(record.item.projects.map((id) => vaultProjectId(catalog, record.source, record.local, id)))].sort();
+    return { ...record.item, projects };
+  }
+
+  private trustedRecords(scope: Scope, records = this.deps.store.read()) {
+    return records.filter((record) => this.matches(scope, record) && this.key(record.source) === record.sourceKey);
+  }
+
+  private checkProjects(scope: Scope, ids: readonly string[], catalog: readonly VaultProject[], previous: readonly string[] = []) {
+    const projects = [...new Set(ids.map((id) => vaultProjectId(catalog, scope.local, scope.local, id)))].sort();
+    if (projects.some((id) => !previous.includes(id) && !catalog.some((project) => project.id === id))) {
+      throw new Refused('Choose projects in this account.');
+    }
+    return projects;
+  }
+
+  private checkName(items: readonly VaultItem[], details: Pick<VaultItem, 'name' | 'projects'>) {
+    const { name, projects } = details;
+    if (items.some((item) => item.name === name &&
+      (projects.length ? item.projects.some((project) => projects.includes(project)) : !item.projects.length))) {
+      throw new Refused('Choose a different name in this scope.');
+    }
+  }
+
+  private find(scope: Scope, id: string) {
+    const record = this.deps.store.read().find((row) => this.matches(scope, row) && row.item.id === id && row.sourceKey === this.key(row.source));
+    if (!record) throw new Refused('This Vault secret is unavailable.');
+    return record;
+  }
+
+  reveal(id: string, revision: number) {
+    const scope = this.scope();
+    const record = this.find(scope, id);
+    return { value: this.checkRead(scope, record, revision) };
+  }
+
+  private checkRead(scope: Scope, record: VaultRecord, revision: number) {
+    const access = record.source === scope.local ? this.access(record) : record.item.access;
+    if (!access.includes(scope.local)) throw new Refused('This computer does not have access to this secret.');
+    if (record.item.revision !== revision) throw new Refused('This secret changed. Refresh Vault and try again.');
+    if (record.value === null) throw new Refused('This secret has not synced to this computer yet.');
+    return record.value;
+  }
+
+  /** A lookup for the actual project starting an MCP server, over this account's granted local copies. */
+  async credentials(projectId: string | null): Promise<VaultCredentials | null> {
+    const scope = this.deps.scope();
+    if (!scope) return null;
+    const catalog = await this.projectCatalog(scope);
+    const project = catalog.find(({ localId }) => localId === projectId)?.id;
+    const visible = this.trustedRecords(scope).filter((record) =>
+      !record.item.projects.length || (project !== undefined && this.scopedItem(record, catalog).projects.includes(project)));
+    const valueOf = (record: VaultRecord | undefined) => {
+      if (!record) return undefined;
+      const access = record.source === scope.local ? this.access(record) : record.item.access;
+      return access.includes(scope.local) ? record.value ?? undefined : undefined;
+    };
+    return {
+      account: scope.account,
+      byId: (id) => valueOf(visible.find((record) => record.item.id === id)),
+      byName: (name) => {
+        const named = visible.filter((record) => record.item.name === name);
+        const scoped = named.filter((record) => record.item.projects.length > 0);
+        const matches = scoped.length ? scoped : named;
+        return matches.length === 1 ? valueOf(matches[0]) : undefined;
+      },
+    };
+  }
+
+  /** Prepare a direct read without releasing the value. An approval is valid for only this revision. */
+  async agentRead(name: string, projectId: string | null) {
+    const scope = this.scope();
+    const catalog = await this.projectCatalog(scope);
+    const project = catalog.find(({ localId }) => localId === projectId)?.id;
+    const eligible = this.trustedRecords(scope).filter((record) => record.item.name === name);
+    const assigned = eligible.filter((record) => project !== undefined && this.scopedItem(record, catalog).projects.includes(project));
+    const appWide = eligible.filter(({ item }) => !item.projects.length);
+    const candidates = assigned.length ? assigned : appWide;
+    if (candidates.length !== 1) throw new Refused('The Vault secret is unavailable or its name is ambiguous.');
+    const { item } = candidates[0]!;
+    if (item.agentAccess === 'never' || (item.agentAccess === 'projects' && !assigned.length)) {
+      throw new Refused('This session is outside the secret’s agent access policy.');
+    }
+    this.checkRead(scope, candidates[0]!, item.revision);
+    return {
+      approvalRequired: item.agentAccess === 'approval',
+      read: () => {
+        if (!this.sameScope(scope)) throw new Refused('The Vault account changed. Ask again.');
+        return this.reveal(item.id, item.revision);
+      },
+    };
+  }
+
+  async change(id: string, change: z.infer<typeof vaultChange>) {
+    const scope = this.scope();
+    const catalog = await this.projectCatalog(scope);
+    const record = this.find(scope, id);
+    if ('access' in change && change.projects !== undefined) {
+      change = { ...change, projects: this.checkProjects(scope, change.projects, catalog, this.scopedItem(record, catalog).projects) };
+    }
+    if (!this.sameScope(scope) || record.sourceKey !== this.key(record.source)) throw new Refused('The Vault account changed.');
+    if (record.source === scope.local) return this.saveChange(scope, id, change, catalog);
+    const answer = await this.deps.poll(record.source, { id, ...change });
+    if (!this.sameScope(scope) || record.sourceKey !== this.key(record.source)) throw new Refused('The Vault account changed.');
+    if (!answer.ok) throw new Refused(answer.reached ? answer.reason : 'Could not save. Check that the computer holding this secret is connected and refresh Vault.');
+    const parsed = vaultItem.safeParse(answer.result);
+    if (!parsed.success || parsed.data.id !== id || parsed.data.revision !== change.revision + 1) {
+      throw new Refused('The computer holding this secret returned an invalid update. Refresh Vault and try again.');
+    }
+    const item = typeof answer.result === 'object' && answer.result !== null && 'project' in answer.result
+      ? { ...parsed.data, projects: ('access' in change ? change.projects : undefined) ?? this.scopedItem(record, catalog).projects,
+          agentAccess: record.item.agentAccess, displayName: record.item.displayName, description: record.item.description }
+      : parsed.data;
+    const replaced = 'edit' in change && change.edit.replacement !== undefined;
     const records = this.deps.store.read();
-    const record = records.find((row) => this.matches(scope, row) && row.source === scope.local && row.sourceKey === this.key(scope.local) && row.item.id === id);
-    if (!record || record.item.revision !== change.revision) throw new Refused('This secret’s access changed. Refresh Vault and try again.');
-    const access = [...new Set(change.access)];
-    const grants = access.map((id) => {
-      const key = this.key(id);
-      if (!key) throw new Refused('A selected computer is no longer trusted.');
-      return { id, key };
-    });
-    const item = { ...record.item, access, revision: record.item.revision + 1 };
-    this.write(records.map((row) => row === record ? { ...record, item, grants } : row));
+    this.write(records.map((row) => {
+      if (!this.matches(scope, row) || row.source !== record.source || row.item.id !== id || row.item.revision >= item.revision) return row;
+      const keepValue = !replaced && row.item.revision === change.revision && item.access.includes(scope.local);
+      return { ...row, item, value: keepValue ? row.value : null };
+    }));
+    this.kick();
     return item;
   }
 
-  answer(peer: string, args: VaultPoll) {
+  async remove(id: string, revision: number) {
+    const scope = this.scope();
+    const record = this.find(scope, id);
+    if (record.source === scope.local) return this.removeOwn(scope, id, revision);
+    const answer = await this.deps.poll(record.source, { id, revision, remove: true });
+    if (!this.sameScope(scope) || record.sourceKey !== this.key(record.source)) throw new Refused('The Vault account changed.');
+    if (!answer.ok) throw new Refused(answer.reached ? answer.reason : 'Could not delete the secret. Check that its source computer is connected.');
+    this.write(this.deps.store.read().filter((row) => !(this.matches(scope, row) && row.source === record.source && row.item.id === id)));
+  }
+
+  private removeOwn(scope: Scope, id: string, revision: number) {
+    const records = this.deps.store.read();
+    const record = records.find((row) => this.matches(scope, row) && row.source === scope.local && row.sourceKey === this.key(scope.local) && row.item.id === id);
+    if (!record || record.item.revision !== revision) throw new Refused('This secret changed. Refresh Vault and try again.');
+    this.write(records.filter((row) => row !== record));
+    return { removed: true };
+  }
+
+  private saveChange(scope: Scope, id: string, change: z.infer<typeof vaultChange>, catalog: readonly VaultProject[]) {
+    const records = this.deps.store.read();
+    const record = records.find((row) => this.matches(scope, row) && row.source === scope.local && row.sourceKey === this.key(scope.local) && row.item.id === id);
+    if (!record || record.item.revision !== change.revision) throw new Refused('This secret changed. Refresh Vault and try again.');
+    const updateAccess = 'access' in change;
+    const access = updateAccess ? [...new Set(change.access)] : this.access(record);
+    const grants = updateAccess ? access.map((id) => {
+      const key = this.key(id);
+      if (!key) throw new Refused('A selected computer is no longer trusted.');
+      return { id, key };
+    }) : record.grants;
+    const item = {
+      ...this.scopedItem(record, catalog), access, revision: record.item.revision + 1,
+      ...(updateAccess ? { ...(change.projects !== undefined ? { projects: change.projects } : {}), agentAccess: change.agentAccess ?? record.item.agentAccess } : {
+        name: change.edit.name ?? record.item.name,
+        displayName: change.edit.displayName === undefined ? record.item.displayName : change.edit.displayName ?? undefined,
+        description: change.edit.description === undefined ? record.item.description : change.edit.description ?? undefined,
+        format: change.edit.replacement?.format ?? record.item.format,
+        agentAccess: change.edit.agentAccess ?? record.item.agentAccess,
+      }),
+    };
+    if (item.name !== record.item.name || (updateAccess && change.projects !== undefined)) {
+      this.checkName(this.trustedRecords(scope, records).filter((other) => other.item.id !== id).map((other) => this.scopedItem(other, catalog)), item);
+    }
+    const value = updateAccess ? record.value : change.edit.replacement?.value ?? record.value;
+    this.write(records.map((row) => row === record ? { ...record, item, grants, value } : row));
+    return item;
+  }
+
+  async answer(peer: string, args: VaultPoll) {
     const scope = this.scope();
     if (peer === scope.local || !this.key(peer)) throw new Refused('That computer is no longer in your Kestrel account.');
-    if ('access' in args) return this.saveAccess(scope, args.id, args);
+    if ('remove' in args) return this.removeOwn(scope, args.id, args.revision);
+    const catalog = await this.projectCatalog(scope);
+    if (!this.key(peer)) throw new Refused('That computer is no longer in your Kestrel account.');
+    if ('access' in args || 'edit' in args) {
+      const change = 'access' in args && args.projects !== undefined
+        ? { ...args, projects: [...new Set(args.projects.map((id) => vaultProjectId(catalog, peer, scope.local, id)))].sort() }
+        : args;
+      const item = this.saveChange(scope, args.id, change, catalog);
+      return 'edit' in args || args.agentAccess !== undefined ? item : legacyItem(item, catalog) ?? item;
+    }
     const own = this.deps.store.read().filter((row) => this.matches(scope, row) && row.source === scope.local && row.sourceKey === this.key(scope.local));
-    if ('inventory' in args) return own.map((record) => ({ ...record.item, access: this.access(record) }));
+    if ('inventory' in args) {
+      const items = own.map((record) => ({ ...this.scopedItem(record, catalog), access: this.access(record) }));
+      return args.inventory === true ? items.flatMap((item) => legacyItem(item, catalog) ?? []) : items;
+    }
     const record = own.find((row) => row.item.id === args.id && row.item.revision === args.revision);
     if (!record) return null;
     const access = this.access(record);
-    return { item: { ...record.item, access }, value: access.includes(peer) ? record.value : null };
+    const item = { ...this.scopedItem(record, catalog), access };
+    return { item: legacyItem(item, catalog) ?? item, value: access.includes(peer) ? record.value : null };
   }
 
   /** Clear replicas even after Connect has stopped accepting frames for the outgoing identity. */
@@ -170,7 +338,10 @@ export class VaultSync {
     if (!sourceKey) return;
     const belongs = (record: VaultRecord) => this.matches(scope, record) && record.source === source;
     const prior = new Map(this.deps.store.read().filter(belongs).map((record) => [record.item.id, record]));
-    const answer = await this.deps.poll(source, { inventory: true });
+    let answer = await this.deps.poll(source, { inventory: 'projects' });
+    if (!answer.ok && answer.reached && answer.reason === 'The Vault request is invalid.' && this.sameScope(scope) && sourceKey === this.key(source)) {
+      answer = await this.deps.poll(source, { inventory: true });
+    }
     if (!this.sameScope(scope) || sourceKey !== this.key(source) || !answer.ok) return;
     const inventory = vaultInventory.safeParse(answer.result);
     if (!inventory.success) return;
@@ -201,6 +372,10 @@ export class VaultSync {
     }
     if (!this.sameScope(scope) || sourceKey !== this.key(source)) return;
     const current = this.deps.store.read();
+    const currentIds = new Set(current.filter(belongs).map((record) => record.item.id));
+    for (const id of updates.keys()) {
+      if (prior.has(id) && !currentIds.has(id)) updates.delete(id);
+    }
     const kept = current.filter((record) => {
       if (!belongs(record)) return true;
       const next = updates.get(record.item.id);

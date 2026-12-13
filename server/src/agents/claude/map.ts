@@ -7,7 +7,7 @@
 // Anything with a `parent_tool_use_id` belongs to a sub-agent (Task tool): it is not the main
 // conversation, so only its file changes are noticed.
 import { limitsFromEvent, tokensFromResult } from './usage.ts';
-import { KESTREL_TOOLS, type AgentEvent, type KestrelToolsStatus } from '../types.ts';
+import { KESTREL_TOOLS, vaultReadDetail, type AgentEvent, type KestrelToolsStatus } from '../types.ts';
 import type { TodoItem } from '../../model.ts';
 import { clip, editedFile, mayChangeFiles, summarizeTool, type ElementLookup } from './describe.ts';
 import { pathsInside } from '../edited-paths.ts';
@@ -288,6 +288,12 @@ export class ClaudeMapper {
       if (block.type !== 'tool_result') continue;
       const name = this.toolNames.get(block.tool_use_id) ?? '';
       const failed = block.is_error === true;
+      const vaultDetail = vaultReadDetail(name, failed);
+      if (vaultDetail !== null) {
+        if (!subAgent) events.push({ type: 'tool', id: block.tool_use_id, name, summary: this.toolSummaries.get(block.tool_use_id) ?? name,
+          status: failed ? 'failed' : 'finished', detail: vaultDetail });
+        continue;
+      }
       if (!subAgent && TASK_TOOLS.has(name)) {
         const subject = this.creating.get(block.tool_use_id);
         const id = /#(\w+)/.exec(resultText(block.content))?.[1] ?? /"id"\s*:\s*"?(\w+)/.exec(resultText(block.content))?.[1];

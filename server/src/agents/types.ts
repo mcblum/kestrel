@@ -210,6 +210,7 @@ export const KESTREL_TOOLS = [
   'job_preflight',
   'job_run',
   'job_pause',
+  'vault_read',
   'list_projects',
   'add_project',
   'handoff',
@@ -273,6 +274,10 @@ export const KESTREL_TOOLS = [
 ] as const;
 export type KestrelToolName = (typeof KESTREL_TOOLS)[number];
 
+/** A direct Vault read is returned to the agent alone. Its transcript activity gets a receipt. */
+export const vaultReadDetail = (name: string, failed: boolean): string | null =>
+  name === 'mcp__kestrel__vault_read' ? (failed ? 'Vault value was not delivered.' : 'Vault value delivered to the agent.') : null;
+
 /** Whether a tool's schema is in front of the agent from its first turn. The session tools are
  *  (an agent that has to look `spawn` up first often never does); the browser and simulator
  *  tools are most of the text and used by few sessions, so those are looked up when wanted. */
@@ -308,6 +313,7 @@ export interface ElsewhereProjectInfo {
 
 /** What an agent may ask Kestrel for, on behalf of one session. Built per session by the runtime. */
 export interface KestrelToolHost {
+  vaultRead?(name: string): Promise<ToolResult>;
   jobTool?(action: 'list' | 'read' | 'propose' | 'preflight' | 'run' | 'pause', args: Record<string, unknown>): Promise<ToolResult>;
   jobReport?(report: { outcome: 'ok' | 'failed'; summary: string }): Promise<ToolResult>;
   /** The registered projects; on a worker node, then the account's projects it has not cloned (`cloned: false`, worker-nodes.md 9.3). */

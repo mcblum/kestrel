@@ -9,7 +9,7 @@ import { addTokens, realTokens, type TurnTokens } from '../../shared/plan-usage.
 import type { TodoItem } from '../../model.ts';
 import { clip, type ElementLookup } from '../claude/describe.ts';
 import { pathsInside } from '../edited-paths.ts';
-import type { AgentEvent } from '../types.ts';
+import { vaultReadDetail, type AgentEvent } from '../types.ts';
 import { editedPaths, kestrelCall, summarize } from './tools.ts';
 
 type Obj = Record<string, unknown>;
@@ -221,6 +221,10 @@ export class OpencodeMapper {
     const call: ToolCall = { tool: str(part.tool), input: isObj(state.input) ? state.input : {}, sessionID };
     this.calls.set(callID, call);
     if (child !== null) return state.status === 'running' && child ? [{ type: 'subagent-output', id: child, text: summarize(call.tool, call.input, this.cwd) }] : [];
+    if (state.status === 'completed' || state.status === 'error') {
+      const detail = vaultReadDetail(kestrelCall(call.tool, call.input).name, state.status === 'error');
+      if (detail !== null) return [{ ...this.toolEvent(callID, call, state.status === 'error' ? 'failed' : 'finished'), detail }];
+    }
     switch (state.status) {
       case 'running':
         return [this.toolEvent(callID, call, 'started')];

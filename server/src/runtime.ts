@@ -31,6 +31,7 @@ import type { NodeUpdateOps } from './node-update/updater.ts';
 import type { NodeSettingsOps } from './node-settings/service.ts';
 import { PlanUsageStore } from './plan-usage.ts';
 import type { McpServerStore } from './mcp-servers/store.ts';
+import type { VaultSync } from './kestrel-vault/sync.ts';
 import { finishedProposal, pullRequestProposals } from './tickets/moments.ts';
 import { sameTag } from './shared/tags.ts';
 import { commentOnPR } from './pull-requests/create.ts';
@@ -2046,6 +2047,30 @@ export class SessionRuntime implements McpSessions {
   /** The Kestrel tools one session gets (delegation, display, suggestions, tickets, knowledge, browser, simulator). */
   jobs?: JobsScheduler;
   jobActions?: import('./jobs/service.ts').JobsService;
+  vault: VaultSync | null = null;
+
+  private async readVault(sessionId: string, name: string): Promise<ToolResult> {
+    const context = async () => {
+      const session = (await this.workspace.state()).sessions.find(({ id }) => id === sessionId);
+      if (!session || !isWorking(this.records.get(sessionId))) throw new Refused('Vault reads require an active session.');
+      return session.startedIn ?? null;
+    };
+    const project = await context();
+    const vault = this.vault;
+    if (!vault) throw new Refused('Vault is unavailable here.');
+    const prepared = await vault.agentRead(name, project);
+    if (prepared.approvalRequired) {
+      if (inReplay()) throw new Refused('A Vault read needs a new approval.');
+      const allowed = await this.requestApproval(sessionId, {
+        id: `vault-read-${randomUUID()}`, kind: 'approval', tool: 'vault_read', title: 'Allow agent to read a Vault secret?',
+        detail: `The agent in this session will receive the value of “${name}”.`,
+        options: [{ id: 'deny', label: 'Deny', role: 'deny' }, { id: 'allow', label: 'Allow once', role: 'allow' }],
+      });
+      if (!allowed) throw new Refused('The Vault read was not approved.');
+    }
+    if (await context() !== project) throw new Refused('The session’s project changed. Ask again.');
+    return { text: prepared.read().value };
+  }
 
   private jobsForTools() {
     if (!this.jobActions) throw new Refused('Scheduled jobs are unavailable here.');
@@ -2068,6 +2093,7 @@ export class SessionRuntime implements McpSessions {
       if (!await this.jobs?.report(sessionId, report)) throw new Refused('Only an active scheduled job run can report its outcome.');
       return { text: 'The job report was recorded.' };
     }, jobTool: (action, args) => this.jobTool(sessionId, action, args), offerPRWorkflow: args => this.offerPRWorkflow(sessionId, args), ...this.delegation.hostFor(sessionId), ...this.display.hostFor(sessionId), ...this.reviewReplies.hostFor(sessionId), ...this.suggestions.hostFor(sessionId), ...this.ticketTools(sessionId), ...this.followupTools(sessionId), ...this.knowledgeTools(sessionId), ...this.setupTools(sessionId), ...this.importedTools(sessionId), ...this.browser.hostFor(sessionId), ...this.sim.hostFor(sessionId) };
+    host.vaultRead = (name) => this.readVault(sessionId, name);
     return this.asideGuard(sessionId, host);
   }
 

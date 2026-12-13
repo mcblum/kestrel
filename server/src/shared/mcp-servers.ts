@@ -21,6 +21,8 @@ export type McpValuePlace = 'env' | 'header';
 export interface McpValueDef {
   key: string;
   secret: boolean;
+  vaultId?: string;
+  vaultTemplate?: true;
   /** The value, for one that is not secret only. */
   value?: string;
 }
@@ -47,11 +49,14 @@ export type McpSecretValues = Record<string, string>;
 export type McpSecrets = Record<string, McpSecretValues>;
 
 export const slotOf = (place: McpValuePlace, key: string): string => `${place}:${key}`;
+export const templateSlotOf = (slot: string): string => `vault-template:${slot}`;
 
 /** What anyone but a session's agent may see of a value: whether a secret is set, never what it is. */
 export interface McpValueView {
   key: string;
   secret: boolean;
+  vaultId?: string;
+  vaultTemplate?: true;
   /** Not secret: the value. */
   value?: string;
   /** Has a value (a secret: in the sealed store on this computer). */
@@ -100,6 +105,24 @@ const MAX_ARGS = 100;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
+const VAULT_ID = /^[A-Za-z0-9._:-]{1,200}$/;
+export const hasVaultReference = (value: string): boolean => value.includes('{{vault.');
+
+/** Parse only the configured template. Resolved credentials are inserted verbatim, never expanded again. */
+export function vaultTemplateParts(value: string): Array<string | { name: string }> | null {
+  const parts: Array<string | { name: string }> = [];
+  let remaining = value;
+  for (let start = remaining.indexOf('{{vault.'); start !== -1; start = remaining.indexOf('{{vault.')) {
+    const reference = /^\{\{vault\.([^{}\r\n]{1,100})\}\}/.exec(remaining.slice(start));
+    const name = reference?.[1]?.trim();
+    if (!reference || !name) return null;
+    parts.push(remaining.slice(0, start), { name });
+    remaining = remaining.slice(start + reference[0].length);
+  }
+  parts.push(remaining);
+  return parts;
+}
+
 /** The words for each kind, for the UI and refusals. */
 export const KIND_LABEL: Record<McpKind, string> = { stdio: 'Local command', http: 'HTTP', sse: 'SSE' };
 
@@ -136,7 +159,7 @@ function values(raw: unknown, place: McpValuePlace): { defs: McpValueDef[]; type
   for (const item of raw) {
     if (!isObj(item)) throw new Refused('Each variable or header needs a name.');
     const key = str(item.key).trim();
-    if (!key && !str(item.value)) continue; // an empty row
+    if (!key && !str(item.value) && item.vaultId === undefined) continue; // an empty row
     if (place === 'env' && !ENV_KEY.test(key)) throw new Refused(`"${key}" is not a usable environment variable name: letters, digits and _, not starting with a digit.`);
     if (place === 'header' && !HEADER_KEY.test(key)) throw new Refused(`"${key}" is not a usable header name.`);
     const folded = place === 'header' ? key.toLowerCase() : key;
@@ -146,10 +169,22 @@ function values(raw: unknown, place: McpValuePlace): { defs: McpValueDef[]; type
     const value = item.value;
     if (value !== undefined && value !== null && typeof value !== 'string') throw new Refused(`The value of ${key} must be text.`);
     if (typeof value === 'string' && value.length > MAX_VALUE) throw new Refused(`The value of ${key} is too long.`);
+    if (item.vaultId !== undefined) {
+      if (typeof item.vaultId !== 'string' || !VAULT_ID.test(item.vaultId) || value || item.clear || !secret) {
+        throw new Refused(`Choose one Vault secret for ${key}.`);
+      }
+      defs.push({ key, secret: true, vaultId: item.vaultId });
+      continue;
+    }
+    const template = typeof value === 'string' && hasVaultReference(value) ? value : null;
+    if (template && !vaultTemplateParts(template)) throw new Refused(`Use a complete Vault reference such as {{vault.SECRET_KEY}} for ${key}.`);
     if (secret) {
-      defs.push({ key, secret: true });
+      defs.push({ key, secret: true, ...(template || (!value && !item.clear && item.vaultTemplate === true) ? { vaultTemplate: true } : {}) });
       if (typeof value === 'string' && value !== '') typed[slotOf(place, key)] = value;
       if (item.clear === true) cleared.push(slotOf(place, key));
+    } else if (template) {
+      defs.push({ key, secret: true, vaultTemplate: true });
+      typed[slotOf(place, key)] = template;
     } else {
       defs.push({ key, secret: false, value: typeof value === 'string' ? value : '' });
     }
@@ -197,22 +232,33 @@ export function parseServerInput(raw: unknown, projectIds: readonly string[]): M
 }
 
 /** The secret slots a definition has. */
-export const secretSlots = (def: McpServerDef): string[] => [...def.env.filter((v) => v.secret).map((v) => slotOf('env', v.key)), ...def.headers.filter((v) => v.secret).map((v) => slotOf('header', v.key))];
+export const valueSlots = (def: Pick<McpServerDef, 'env' | 'headers'>) => [
+  ...def.env.map((value) => ({ value, place: 'env' as const, slot: slotOf('env', value.key) })),
+  ...def.headers.map((value) => ({ value, place: 'header' as const, slot: slotOf('header', value.key) })),
+];
+
+const localSecret = (value: McpValueDef) => value.secret && !value.vaultId && !value.vaultTemplate;
+export const secretSlots = (def: McpServerDef): string[] => valueSlots(def).filter(({ value }) => localSecret(value)).map(({ slot }) => slot);
 
 /** A server's stored values after a save: what was kept, what was typed, minus what was cleared or is no longer secret. */
 export function nextSecrets(def: McpServerDef, before: McpSecretValues, typed: McpSecretValues, cleared: readonly string[]): McpSecretValues {
-  const slots = secretSlots(def);
-  return Object.fromEntries(slots.flatMap((slot) => {
-    const value = typed[slot] ?? (cleared.includes(slot) ? undefined : before[slot]);
-    return value ? [[slot, value]] : [];
+  const slots = valueSlots(def).filter(({ value }) => value.secret && !value.vaultId);
+  return Object.fromEntries(slots.flatMap(({ slot, value: def }) => {
+    const storageSlot = def.vaultTemplate ? templateSlotOf(slot) : slot;
+    const value = typed[slot] ?? (cleared.includes(slot) ? undefined : before[storageSlot]);
+    return value ? [[storageSlot, value]] : [];
   }));
 }
 
 /** A stored definition, checked: anything malformed reads as no server. */
 export function asServerDef(raw: unknown): McpServerDef | null {
   if (!isObj(raw)) return null;
-  const valueList = (v: unknown): McpValueDef[] =>
-    Array.isArray(v) ? v.filter(isObj).filter((x) => typeof x.key === 'string' && x.key).map((x) => (x.secret === false ? { key: x.key as string, secret: false, value: str(x.value) } : { key: x.key as string, secret: true })) : [];
+  const valueList = (v: unknown): McpValueDef[] => Array.isArray(v) ? v.filter(isObj).flatMap((x): McpValueDef[] => {
+    if (typeof x.key !== 'string' || !x.key) return [];
+    if (x.vaultId !== undefined) return typeof x.vaultId === 'string' && VAULT_ID.test(x.vaultId) ? [{ key: x.key, secret: true, vaultId: x.vaultId }] : [];
+    if (x.vaultTemplate === true) return [{ key: x.key, secret: true, vaultTemplate: true }];
+    return [x.secret === false ? { key: x.key, secret: false, value: str(x.value) } : { key: x.key, secret: true }];
+  }) : [];
   const name = str(raw.name);
   const kind = raw.kind as McpKind;
   if (!NAME.test(name) || !MCP_KINDS.includes(kind)) return null;
@@ -230,7 +276,10 @@ export const asServerDefs = (raw: unknown): McpServerDef[] => (Array.isArray(raw
 
 /** What may be shown of a server: the names of its secrets and whether each is set, never a value. */
 export function serverView(def: McpServerDef, stored: McpSecretValues = {}): McpServerView {
-  const view = (place: McpValuePlace) => (v: McpValueDef): McpValueView => (v.secret ? { key: v.key, secret: true, set: Boolean(stored[slotOf(place, v.key)]) } : { key: v.key, secret: false, value: v.value ?? '', set: (v.value ?? '') !== '' });
+  const view = (place: McpValuePlace) => (v: McpValueDef): McpValueView => (v.secret
+    ? { key: v.key, secret: true, set: Boolean(v.vaultId || stored[v.vaultTemplate ? templateSlotOf(slotOf(place, v.key)) : slotOf(place, v.key)]),
+        ...(v.vaultId ? { vaultId: v.vaultId } : {}), ...(v.vaultTemplate ? { vaultTemplate: true } : {}) }
+    : { key: v.key, secret: false, value: v.value ?? '', set: (v.value ?? '') !== '' });
   const codex = codexCannot(def);
   return {
     ...(def.importedFrom ? { importedFrom: def.importedFrom } : {}),

@@ -15,6 +15,15 @@ function run(messages: SdkLike[], cwd: string): AgentEvent[] {
   return messages.flatMap((m) => mapper.map(m));
 }
 
+it('keeps a Vault read value out of Claude transcript events', () => {
+  const events = run([
+    { type: 'assistant', message: { id: 'm1', content: [{ type: 'tool_use', id: 'vault', name: 'mcp__kestrel__vault_read', input: { name: 'TOKEN' } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'vault', content: 'private-value-sentinel' }] } },
+  ], '/work/demo');
+  expect(events.at(-1)).toMatchObject({ status: 'finished', detail: 'Vault value delivered to the agent.' });
+  expect(JSON.stringify(events)).not.toContain('private-value-sentinel');
+});
+
 describe('Claude event mapping, from a recorded run', () => {
   const messages = recorded('write-approval');
   const cwd = (messages[0] as any).cwd as string;
@@ -22,7 +31,7 @@ describe('Claude event mapping, from a recorded run', () => {
 
   it('starts with the agent session id; this older recording only had list_projects, so the rest are named as missing', () => {
     const started = events[0]!;
-    expect(started).toMatchObject({ type: 'started', kestrelTools: 'missing', missing: ['job_report', 'job_list', 'job_read', 'job_propose', 'job_preflight', 'job_run', 'job_pause', 'add_project', 'handoff', 'move_to_project', 'delegate', 'spawn', 'session_status', 'ask_session', 'send_note', 'complete_sessions', 'complete_workstream', 'wait_for', 'archive_session', 'fold_session', 'stop_session', 'rename_session', 'restore_session', 'compact_session', 'session_commands', 'take_back_messages', 'show_widget', 'suggest_followup', 'send_file', 'next_step', 'post_review', 'start_review', 'offer_pr_workflow', 'suggest', 'ticket_read', 'ticket_update', 'followup_read', 'followup_check', 'knowledge_search', 'knowledge_read', 'knowledge_propose', 'setup_list', 'setup_run_step', 'setup_run_command', 'imported_list', 'imported_read', 'imported_file', 'imported_propose_project', 'browser_navigate', 'browser_read', 'browser_click', 'browser_type', 'browser_screenshot', 'browser_console', 'sim_list', 'sim_boot', 'sim_launch', 'sim_screenshot', 'sim_tap', 'sim_swipe', 'sim_pinch', 'sim_type', 'sim_key', 'sim_button', 'sim_open_url', 'sim_appearance'], model: 'claude-haiku-5-5' });
+    expect(started).toMatchObject({ type: 'started', kestrelTools: 'missing', missing: ['job_report', 'job_list', 'job_read', 'job_propose', 'job_preflight', 'job_run', 'job_pause', 'vault_read', 'add_project', 'handoff', 'move_to_project', 'delegate', 'spawn', 'session_status', 'ask_session', 'send_note', 'complete_sessions', 'complete_workstream', 'wait_for', 'archive_session', 'fold_session', 'stop_session', 'rename_session', 'restore_session', 'compact_session', 'session_commands', 'take_back_messages', 'show_widget', 'suggest_followup', 'send_file', 'next_step', 'post_review', 'start_review', 'offer_pr_workflow', 'suggest', 'ticket_read', 'ticket_update', 'followup_read', 'followup_check', 'knowledge_search', 'knowledge_read', 'knowledge_propose', 'setup_list', 'setup_run_step', 'setup_run_command', 'imported_list', 'imported_read', 'imported_file', 'imported_propose_project', 'browser_navigate', 'browser_read', 'browser_click', 'browser_type', 'browser_screenshot', 'browser_console', 'sim_list', 'sim_boot', 'sim_launch', 'sim_screenshot', 'sim_tap', 'sim_swipe', 'sim_pinch', 'sim_type', 'sim_key', 'sim_button', 'sim_open_url', 'sim_appearance'], model: 'claude-haiku-5-5' });
     expect((started as any).agentSessionId).toBe((messages[0] as any).session_id);
   });
 

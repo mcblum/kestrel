@@ -48,16 +48,16 @@ import { asNodePublished } from '../../shared/node-facts.ts';
 import { asComputerPublished, asDesktopUpdateSettings, computerSettingRefusal, isComputerSettingKey, isNodeSettingKey, UPDATE_SETTING } from '../../shared/computer-settings.ts';
 import { SETUP_GROUPS, type SetupGroup } from '../../shared/setup-list.ts';
 import type { SetupSteps } from '../../setup-actions/steps.ts';
-import { vaultId, vaultCreate, vaultChange } from '../../shared/vault.ts';
+import { vaultId, vaultCreate, vaultChange, vaultRevision } from '../../shared/vault.ts';
 
 export type ConnectAnswer = { status: number; body?: unknown };
 type ReadBody = () => Promise<Record<string, unknown>>;
 
 const SECTIONS: readonly string[] = SETUP_GROUPS.map((g) => g.id);
 
-/** Local settings only. All Vault HTTP answers contain metadata. */
+/** Local settings only. Inventory and writes return metadata. Reveal reads this computer's granted copy. */
 async function vaultRoute(parts: readonly string[], method: string, readBody: ReadBody, vault: NonNullable<KestrelConnect['secretSync']>): Promise<ConnectAnswer | null> {
-  if (parts.length === 3 && method === 'GET') return { status: 200, body: vault.view() };
+  if (parts.length === 3 && method === 'GET') return { status: 200, body: await vault.view() };
   if (parts.length === 3 && method === 'POST') {
     const { local, ...body } = await readBody();
     if (!local || local !== vault.local()) throw new Refused('The Vault account changed. Open Vault again.');
@@ -66,12 +66,28 @@ async function vaultRoute(parts: readonly string[], method: string, readBody: Re
     return { status: 201, body: await vault.create(request.data) };
   }
   const id = vaultId.safeParse(parts[3]);
+  if (id.success && parts.length === 4 && method === 'DELETE') {
+    const { local, revision } = await readBody();
+    if (!local || local !== vault.local()) throw new Refused('The Vault account changed. Open Vault again.');
+    const request = vaultRevision.safeParse(revision);
+    if (!request.success) return { status: 400, body: { error: 'Refresh the secret’s revision.' } };
+    await vault.remove(id.data, request.data);
+    return { status: 204 };
+  }
+  if (id.success && parts.length === 5 && parts[4] === 'reveal' && method === 'POST') {
+    const { local, revision } = await readBody();
+    if (!local || local !== vault.local()) throw new Refused('The Vault account changed. Open Vault again.');
+    const request = vaultRevision.safeParse(revision);
+    if (!request.success) return { status: 400, body: { error: 'Refresh the secret’s revision.' } };
+    return { status: 200, body: vault.reveal(id.data, request.data) };
+  }
   if (id.success && parts.length === 4 && method === 'PUT') {
     const { local, ...body } = await readBody();
     if (!local || local !== vault.local()) throw new Refused('The Vault account changed. Open Vault again.');
     const request = vaultChange.safeParse(body);
-    if (!request.success) return { status: 400, body: { error: 'Choose eligible computers and refresh the secret’s revision.' } };
-    await vault.change(id.data, request.data);
+    if (!request.success) return { status: 400, body: { error: 'Use a valid name, access selection, and replacement value up to 16,384 characters.' } };
+    const item = await vault.change(id.data, request.data);
+    if ('edit' in request.data) return { status: 200, body: item };
     return { status: 204 };
   }
   return null;

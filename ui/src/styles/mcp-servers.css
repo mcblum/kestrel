@@ -9,7 +9,7 @@
 .kestrel .mcp-servers .setup-heading:first-of-type { margin-top: 10px; }
 .kestrel .mcp-back { margin-bottom: 14px; }
 .kestrel .mcp-values { display: grid; gap: 8px; }
-.kestrel .mcp-value-row { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(160px, 2fr) auto auto auto; align-items: center; gap: 8px; }
+.kestrel .mcp-value-row { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(160px, 2fr) auto auto auto auto; align-items: center; gap: 8px; }
 .kestrel .mcp-value-secret { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--s-muted); white-space: nowrap; }
 .kestrel .mcp-value-secret input { margin: 0; accent-color: var(--s-ink); }
 .kestrel .mcp-tools { margin: 6px 0 0; padding-left: 18px; font-size: 12px; color: var(--s-ink); }

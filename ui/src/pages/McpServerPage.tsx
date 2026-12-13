@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, FlaskConical, Plus, Trash2, X } from 'lucide-react';
 import { KIND_LABEL, MCP_KINDS, type McpKind, type McpServerView } from '@kestrel/server/mcp-servers';
 import { fetchResource } from '../data/resources.ts';
+import { useVaultInventory } from '../data/vault.ts';
 import { asServerList, MCP_SERVERS_PATH, serverSection, useMcpServers } from '../components/McpServers.tsx';
 import { SettingRow } from '../components/SettingRow.tsx';
 import { SettingHeading } from '../components/SettingHelp.tsx';
@@ -27,6 +28,8 @@ interface ValueRow {
   set: boolean;
   /** A stored secret to be cleared on save. */
   clear: boolean;
+  vaultId: string | null;
+  vaultTemplate?: true;
 }
 
 interface Draft {
@@ -42,18 +45,22 @@ interface Draft {
 }
 
 let nextRowId = 1;
-const row = (over: Partial<ValueRow> = {}): ValueRow => ({ id: nextRowId++, key: '', secret: true, value: '', set: false, clear: false, ...over });
+const row = (over: Partial<ValueRow> = {}): ValueRow => ({ id: nextRowId++, key: '', secret: true, value: '', set: false, clear: false, vaultId: null, ...over });
 
 const emptyDraft = (projectId: string): Draft => ({ name: '', kind: 'http', command: '', args: '', url: '', values: [], projectId });
 
 function draftOf(server: McpServerView): Draft {
-  const values = (server.kind === 'stdio' ? server.env : server.headers).map((v) => row({ key: v.key, secret: v.secret, value: v.secret ? '' : (v.value ?? ''), set: v.set }));
+  const values = (server.kind === 'stdio' ? server.env : server.headers).map((v) => row({ key: v.key, secret: v.secret,
+    value: v.secret ? '' : (v.value ?? ''), set: v.set, vaultId: v.vaultId ?? null, vaultTemplate: v.vaultTemplate }));
   return { name: server.name, kind: server.kind, command: server.command ?? '', args: (server.args ?? []).join('\n'), url: server.url ?? '', values, projectId: server.projectId ?? '' };
 }
 
 /** What is sent: the rows as the server takes them, secrets only when typed. */
 function bodyOf(draft: Draft): Record<string, unknown> {
-  const values = draft.values.map((v) => ({ key: v.key.trim(), secret: v.secret, ...(v.secret ? (v.value ? { value: v.value } : {}) : { value: v.value }), ...(v.secret && v.clear && !v.value ? { clear: true } : {}) }));
+  const values = draft.values.map((v) => v.vaultId !== null
+    ? { key: v.key.trim(), secret: true, vaultId: v.vaultId }
+    : { key: v.key.trim(), secret: v.secret, ...(!v.secret || v.value ? { value: v.value } : {}),
+        ...(v.secret && v.clear && !v.value ? { clear: true } : {}), ...(v.secret && v.vaultTemplate ? { vaultTemplate: true } : {}) });
   const base = { name: draft.name.trim(), kind: draft.kind, projectId: draft.projectId || null };
   return draft.kind === 'stdio'
     ? { ...base, command: draft.command.trim(), args: draft.args.split('\n').map((a) => a.trim()).filter(Boolean), env: values }
@@ -67,7 +74,8 @@ function problemOf(draft: Draft): string | null {
   if (!draft.name.trim()) return 'Give the server a name.';
   if (draft.kind === 'stdio' && !draft.command.trim()) return 'Give the command to run.';
   if (draft.kind !== 'stdio' && !draft.url.trim()) return 'Give the address.';
-  if (draft.values.some((v) => !v.key.trim() && (v.value || v.set))) return 'Each value needs a name.';
+  if (draft.values.some((v) => !v.key.trim() && (v.value || v.set || v.vaultId !== null))) return 'Each value needs a name.';
+  if (draft.values.some((v) => v.vaultId === '')) return 'Choose a Vault secret.';
   return null;
 }
 
@@ -76,6 +84,12 @@ const back = () => openView({ kind: 'settings', section: 'agent-setup' }, false)
 
 function ValueRows({ draft, setDraft }: { draft: Draft; setDraft: (d: Draft) => void }) {
   const local = draft.kind === 'stdio';
+  const { value: resource } = useVaultInventory();
+  const inventory = resource.state === 'ready' ? resource.value : null;
+  const project = inventory?.projects?.find(({ localId }) => localId === draft.projectId)?.id;
+  const eligible = inventory?.items.filter((item) => inventory.local !== null && item.access.includes(inventory.local) &&
+    (!draft.projectId || !item.projects.length || (project !== undefined && item.projects.includes(project)))) ?? [];
+  const scope = (ids: string[]) => ids.length ? ids.map((id) => inventory?.projects?.find((project) => project.id === id)?.name ?? 'Unavailable project').join(', ') : 'App-wide';
   const change = (id: number, patch: Partial<ValueRow>) => setDraft({ ...draft, values: draft.values.map((v) => (v.id === id ? { ...v, ...patch } : v)) });
   return (
     <div className="mcp-values">
@@ -83,25 +97,37 @@ function ValueRows({ draft, setDraft }: { draft: Draft; setDraft: (d: Draft) => 
       {draft.values.map((v) => (
         <div className="mcp-value-row" key={v.id}>
           <input className="form-control mcp-value-key" aria-label={local ? 'Variable name' : 'Header name'} placeholder={local ? 'API_TOKEN' : 'Authorization'} spellCheck={false} value={v.key} onChange={(e) => change(v.id, { key: e.target.value })} />
-          <input
+          {v.vaultId !== null ? <select className="form-control mcp-value-value" aria-label={`Vault secret for ${v.key || 'this value'}`}
+            value={v.vaultId} onChange={(event) => change(v.id, { vaultId: event.target.value })}>
+            <option value="">{eligible.length ? 'Choose a Vault secret' : 'No eligible Vault secrets'}</option>
+            {v.vaultId && !eligible.some(({ id }) => id === v.vaultId) && <option value={v.vaultId}>
+              {inventory?.items.find(({ id }) => id === v.vaultId)?.name ?? 'Vault secret'} (unavailable)
+            </option>}
+            {eligible.map((item) => <option key={item.id} value={item.id}>
+              {item.displayName && item.displayName !== item.name ? `${item.displayName} (${item.name})` : item.name} · {scope(item.projects)}
+            </option>)}
+          </select> : <input
             className="form-control mcp-value-value"
             aria-label={`Value of ${v.key || 'this value'}`}
             type={v.secret ? 'password' : 'text'}
             autoComplete="off"
             spellCheck={false}
-            placeholder={v.secret ? (v.set && !v.clear ? 'Set. Type to replace it' : 'Not set') : 'Value'}
+            placeholder={v.secret ? (v.set && !v.clear ? (v.vaultTemplate ? 'Vault template saved. Type to replace it' : 'Set. Type to replace it') : 'Not set') : 'Value'}
             value={v.value}
             onChange={(e) => change(v.id, { value: e.target.value })}
-          />
-          <label className="mcp-value-secret" title="A secret is sealed on this computer and never shown again">
+          />}
+          {v.vaultId === null && <label className="mcp-value-secret" title="A secret is sealed on this computer and never shown again">
             <input type="checkbox" checked={v.secret} onChange={(e) => change(v.id, { secret: e.target.checked, value: e.target.checked ? '' : v.value })} />
             Secret
-          </label>
-          {v.secret && v.set && !v.clear && (
+          </label>}
+          {v.vaultId === null && v.secret && v.set && !v.clear && (
             <button type="button" className="link-button" onClick={() => change(v.id, { clear: true, value: '' })}>
               Clear
             </button>
           )}
+          <button type="button" className="link-button" onClick={() => change(v.id, {
+            vaultId: v.vaultId === null ? '' : null, secret: true, value: '', clear: false, set: false, vaultTemplate: undefined,
+          })}>{v.vaultId === null ? 'Use Vault secret' : 'Enter value'}</button>
           <button type="button" className="icon-button" aria-label={`Remove ${v.key || 'this value'}`} onClick={() => setDraft({ ...draft, values: draft.values.filter((x) => x.id !== v.id) })}>
             <X aria-hidden />
           </button>
@@ -172,7 +198,10 @@ function Editor({ stored, projectId }: { stored: McpServerView | null; projectId
         </SettingRow>
       )}
       {draft.kind === 'sse' && <p className="settings-help">Codex speaks only streamable HTTP, so this server is left out of Codex sessions; Claude and OpenCode sessions get it.</p>}
-      <SettingRow label={local ? 'Environment variables' : 'Headers'} stacked help={<p className="settings-help">Each value is secret unless you switch that off: a secret is sealed on this computer, never copied to another, and shown only as set or not set once saved. It is put only into this server's own entry when a session starts.</p>}>
+      <SettingRow label={local ? 'Environment variables' : 'Headers'} stacked help={<p className="settings-help">
+        Enter a value or choose a Vault secret. You can also type <code>{'{{vault.SECRET_KEY}}'}</code> inside a value
+        {!local && <> such as <code>{'Bearer {{vault.SECRET_KEY}}'}</code></>}.
+      </p>}>
         <ValueRows draft={draft} setDraft={setDraft} />
       </SettingRow>
       <SettingRow label="Applies to" htmlFor={id('where')}>

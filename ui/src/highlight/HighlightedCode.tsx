@@ -20,7 +20,7 @@ interface Highlighted {
 }
 
 /** Tokens as spans with their role's class; text with no role stays a bare text node. */
-function tokenNodes(tokens: readonly CodeToken[]): ReactNode[] {
+export function tokenNodes(tokens: readonly CodeToken[]): ReactNode[] {
   return tokens.map((token, i) =>
     token.role ? (
       <span key={i} className={`tok-${token.role}`}>

@@ -14,6 +14,17 @@ function play(mapper: OpencodeMapper, events: Record<string, unknown>[]): AgentE
   return events.flatMap((e) => mapper.map(e));
 }
 
+it('keeps a Vault read value out of OpenCode transcript events', () => {
+  const mapper = new OpencodeMapper(SESSION, '/work/demo');
+  mapper.beginTurn();
+  const events = mapper.map({ type: 'message.part.updated', properties: { part: {
+    type: 'tool', sessionID: SESSION, callID: 'vault', tool: 'kestrel_vault_read',
+    state: { status: 'completed', input: { name: 'TOKEN' }, output: 'private-value-sentinel' },
+  } } });
+  expect(events).toMatchObject([{ status: 'finished', detail: 'Vault value delivered to the agent.' }]);
+  expect(JSON.stringify(events)).not.toContain('private-value-sentinel');
+});
+
 describe('OpencodeMapper on a recorded turn', () => {
   const mapper = new OpencodeMapper(SESSION, '/work/demo');
   mapper.beginTurn();

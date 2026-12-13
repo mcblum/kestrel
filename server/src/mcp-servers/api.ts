@@ -73,6 +73,14 @@ export async function mcpServersRoute(parts: readonly string[], method: string, 
     }
     return null;
   }
-  if (parts.length === 4 && parts[3] === 'test' && method === 'POST') return { status: 200, body: await (api.probe ?? probeServer)(await store.configOf(name)) };
+  if (parts.length === 4 && parts[3] === 'test' && method === 'POST') {
+    let config;
+    try { config = await store.probeConfig(name); }
+    catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      return { status: 200, body: { ok: false, error: error.message } };
+    }
+    return { status: 200, body: await (api.probe ?? probeServer)(config) };
+  }
   return null;
 }

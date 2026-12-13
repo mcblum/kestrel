@@ -4,20 +4,50 @@ export const vaultId = z.string().regex(/^[A-Za-z0-9._:-]{1,200}$/);
 export const vaultRevision = z.number().int().safe().nonnegative();
 export const vaultValue = z.string().min(1).max(16_384);
 export const vaultAccess = z.array(vaultId).max(128);
-export const vaultCreate = z.strictObject({
+const projectId = z.union([vaultId, z.string().regex(/^account\|[^/\s|]+\/[^\s|]+$/).max(508),
+  z.string().regex(/^machine\|[A-Za-z0-9._:-]{1,200}\|[A-Za-z0-9._:-]{1,200}$/)]);
+const vaultProjects = z.array(projectId).max(128).transform((ids) => [...new Set(ids)].sort());
+export const VAULT_AGENT_ACCESS = ['never', 'any', 'projects', 'approval'] as const;
+export type VaultAgentAccess = (typeof VAULT_AGENT_ACCESS)[number];
+const agentAccess = z.enum(VAULT_AGENT_ACCESS);
+const displayName = z.string().trim().min(1).max(100);
+const description = z.string().trim().min(1).max(500);
+const details = z.strictObject({
   name: z.string().trim().min(1).max(100),
-  project: vaultId.nullable(),
   format: z.enum(['Text', 'JSON', 'YAML']),
+});
+const create = details.extend({
   value: vaultValue,
 });
-export const vaultChange = z.strictObject({ revision: vaultRevision, access: vaultAccess });
-export const vaultItem = vaultCreate.omit({ value: true }).extend({
+const legacyScope = { project: vaultId.nullable() };
+const projectScope = { projects: vaultProjects };
+const projectsOf = <T extends { project: string | null }>({ project, ...record }: T) =>
+  ({ ...record, projects: project === null ? [] : [project], agentAccess: 'never' as const, displayName: undefined, description: undefined });
+const metadata = { agentAccess: agentAccess.default('never'), displayName: displayName.optional(), description: description.optional() };
+export const vaultCreate = z.union([create.extend({ ...projectScope, ...metadata }), create.extend(legacyScope).transform(projectsOf)]);
+const accessChange = z.strictObject({ revision: vaultRevision, access: vaultAccess, projects: vaultProjects.optional(), agentAccess: agentAccess.optional() });
+const editChange = z.strictObject({
+  revision: vaultRevision,
+  edit: z.strictObject({
+    name: details.shape.name.optional(),
+    displayName: displayName.nullable().optional(),
+    description: description.nullable().optional(),
+    replacement: create.omit({ name: true }).optional(),
+    agentAccess: agentAccess.optional(),
+  }).refine((edit) => Object.values(edit).some((value) => value !== undefined)),
+});
+export const vaultChange = z.union([accessChange, editChange]);
+const item = details.extend({
   id: vaultId, revision: vaultRevision, access: vaultAccess,
 });
+export const vaultItem = z.union([item.extend({ ...projectScope, ...metadata }), item.extend(legacyScope).transform(projectsOf)]);
+export type VaultItem = z.infer<typeof vaultItem>;
 export const vaultPoll = z.union([
-  z.strictObject({ inventory: z.literal(true) }),
+  z.strictObject({ inventory: z.union([z.literal(true), z.literal('projects')]) }),
   z.strictObject({ id: vaultId, revision: vaultRevision }),
-  vaultChange.extend({ id: vaultId }),
+  z.strictObject({ id: vaultId, revision: vaultRevision, remove: z.literal(true) }),
+  accessChange.extend({ id: vaultId }),
+  editChange.extend({ id: vaultId }),
 ]);
 export type VaultPoll = z.infer<typeof vaultPoll>;
 export const vaultEntry = z.strictObject({ item: vaultItem, value: vaultValue.nullable() });
