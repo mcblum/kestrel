@@ -32,6 +32,7 @@ import { memoryQueueStore } from './held-queue.ts';
 import { pushSource } from './push.ts';
 import { memoryVault } from './vault.ts';
 import { wireElsewhere } from '../../delegate-elsewhere/wire.ts';
+import { fileShareStore } from '../../kestrel-vault/store.ts';
 
 const TOKEN = 'test-token';
 let cleanup: Array<() => Promise<void> | void> = [];
@@ -51,6 +52,7 @@ export interface DeskOptions {
   cleanup?: boolean;
   /** Carries the settings book (settings-sync.ts). */
   accountSettings?: boolean;
+  accountVault?: boolean;
 }
 
 /** A desk of the account: the real Connect module with a dispatcher over a real runtime, every agent a fake. */
@@ -60,6 +62,7 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
   const fake = new FakeAgents();
   const adapters = Object.fromEntries(SELECTABLE_AGENTS.map((a): [Agent, AgentAdapter] => [a, { ...fake.adapter(), agent: a }])) as Record<Agent, AgentAdapter>;
   const runtime = new SessionRuntime(workspace, adapters, realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-remote-'))));
+  const sharePath = opts.accountVault ? join(mkdtempSync(join(tmpdir(), 'kestrel-vault-')), 'vault-shares.sealed') : null;
   const settings = memorySettings();
   // The session page's routes, as index.ts builds them; sample pull requests, so no host is asked.
   const details = detailsSources(true);
@@ -70,10 +73,12 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
   const desk = new KestrelConnect({
     background: workspace.background,
     vault: memoryVault({ tokens: tokensFor(0, Date.now()), device: null }),
+    ...(sharePath ? { secretSync: { store: fileShareStore(sharePath, Buffer.alloc(32, 1)) } } : {}),
     identity: new FakeIdentity(),
     service,
     settings,
     computerName: name,
+    projectIds: async () => (await workspace.state()).projects.map(({ id }) => id),
     listen: fakeListener().listen,
     here: name,
     dispatch: (deviceId, send, desk) => new ConnectDispatcher({ workspace, runtime, deviceId, here: name, send, desk, keptOff: () => [], sessionRoute: page.route, lists }),
@@ -103,7 +108,7 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
   workspace.arrangement.attachArchives({ archive: (id) => runtime.archiveSession(id), restore: (id) => workspace.setArchived('session', id, false) });
   /** This desk's turns and session chains waited out; its debounced uploads are left for the test to run (test-agent.ts `quiesceWith`). */
   const settle = () => quiesceWith({ debounces: 'leave' }, workspace, fake);
-  return { workspace, runtime, fake, desk, settings, persistence, settle, page, id: () => desk.device()!.id };
+  return { workspace, runtime, fake, desk, settings, persistence, settle, page, sharePath, id: () => desk.device()!.id };
 }
 
 /** A window's POST as it came back: the status, and the body's error or answer (null for 204). */

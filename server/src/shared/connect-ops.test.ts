@@ -109,6 +109,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'reviewEnd.act': { sessionId: 's1', cardId: 'c1', action: 'fix', findingIds: ['f1', 'f2'] },
   'setup.values': { requestId: 'r1', line: 'mcp:home-assistant', names: ['HOMEASSISTANT_URL', 'HOMEASSISTANT_TOKEN'] },
   'setup.values.withdraw': { requestId: 'r1' },
+  'vault.poll': { inventory: true },
   'session.checkTurn': { sessionId: 's1' },
   'session.snapshot': { sessionId: 's1' },
   'session.details': { sessionId: 's1', section: 'pull-requests', refresh: true },
@@ -152,7 +153,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
 };
 
 /** Every operation only a desktop of the keyring may ask (Matt, 2026-11-27, and onboarding.md 19.6). */
-const DESK_ONLY = ['job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'session.checkTurn', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'computer.settings.set', 'computer.worktrees.remove', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus'];
+const DESK_ONLY = ['job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'vault.poll', 'session.checkTurn', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'computer.settings.set', 'computer.worktrees.remove', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus'];
 
 describe('the operations', () => {
   it('are the ones in the spec, each saying what it maps to', () => {

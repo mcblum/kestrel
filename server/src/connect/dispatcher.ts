@@ -33,6 +33,7 @@ import { connectCompletionRefusal, shownOverConnect, workflowsShown } from '../s
 import { isComputerKind, type DeviceKind } from '../shared/connect.ts';
 import type { Workspace } from '../workspace.ts';
 import type { ValueRequests } from '../setup-values/requests.ts';
+import type { VaultSync } from '../kestrel-vault/sync.ts';
 import { connectLists, type ConnectLists, type ListKind } from './lists.ts';
 import { deskLeadChoices } from '../remote-starts/choices.ts';
 import { remoteStartsOff } from '../remote-starts/prefs.ts';
@@ -116,6 +117,7 @@ export interface DeskOps {
   kindOf(device: string): DeviceKind | null;
   sharePresets?(): boolean;
   values?: Pick<ValueRequests, 'ask' | 'withdraw' | 'dropDevice' | 'close'> | null;
+  vault?: Pick<VaultSync, 'answer'> | null;
 }
 
 /**
@@ -439,6 +441,15 @@ export class ConnectDispatcher {
       case 'setup.values.withdraw':
         this.deps.desk?.values?.withdraw(device, request.args.requestId);
         return {};
+      case 'vault.poll': {
+        const vault = this.deps.desk?.vault;
+        if (!vault) throw new Refused('Kestrel Vault is unavailable on this computer.');
+        try {
+          return await vault.answer(device, request.args);
+        } catch (error) {
+          throw error instanceof Refused ? error : new Refused('Kestrel Vault could not answer.');
+        }
+      }
       case 'session.attachFile':
         return this.attach(request.args);
       // Desk only: a worker node's Update now (worker-nodes.md 4.2).

@@ -48,11 +48,34 @@ import { asNodePublished } from '../../shared/node-facts.ts';
 import { asComputerPublished, asDesktopUpdateSettings, computerSettingRefusal, isComputerSettingKey, isNodeSettingKey, UPDATE_SETTING } from '../../shared/computer-settings.ts';
 import { SETUP_GROUPS, type SetupGroup } from '../../shared/setup-list.ts';
 import type { SetupSteps } from '../../setup-actions/steps.ts';
+import { vaultId, vaultCreate, vaultChange } from '../../shared/vault.ts';
 
 export type ConnectAnswer = { status: number; body?: unknown };
 type ReadBody = () => Promise<Record<string, unknown>>;
 
 const SECTIONS: readonly string[] = SETUP_GROUPS.map((g) => g.id);
+
+/** Local settings only. All Vault HTTP answers contain metadata. */
+async function vaultRoute(parts: readonly string[], method: string, readBody: ReadBody, vault: NonNullable<KestrelConnect['secretSync']>): Promise<ConnectAnswer | null> {
+  if (parts.length === 3 && method === 'GET') return { status: 200, body: vault.view() };
+  if (parts.length === 3 && method === 'POST') {
+    const { local, ...body } = await readBody();
+    if (!local || local !== vault.local()) throw new Refused('The Vault account changed. Open Vault again.');
+    const request = vaultCreate.safeParse(body);
+    if (!request.success) return { status: 400, body: { error: 'Enter a valid name, scope, and value up to 16,384 characters.' } };
+    return { status: 201, body: await vault.create(request.data) };
+  }
+  const id = vaultId.safeParse(parts[3]);
+  if (id.success && parts.length === 4 && method === 'PUT') {
+    const { local, ...body } = await readBody();
+    if (!local || local !== vault.local()) throw new Refused('The Vault account changed. Open Vault again.');
+    const request = vaultChange.safeParse(body);
+    if (!request.success) return { status: 400, body: { error: 'Choose eligible computers and refresh the secret’s revision.' } };
+    await vault.change(id.data, request.data);
+    return { status: 204 };
+  }
+  return null;
+}
 
 /** Set up this computer's own routes: dismiss, run, undo. Only from the window; a phone has no operation for them. */
 async function setupStepRoute(part: string, method: string, readBody: ReadBody, steps: SetupSteps): Promise<ConnectAnswer | null> {
@@ -130,6 +153,7 @@ export async function connectRoute(parts: readonly string[], method: string, rea
 
 async function connectRouteInner(parts: readonly string[], method: string, readBody: ReadBody, connect: KestrelConnect, offers?: NodeAnswers, local?: NodeSettingsOps): Promise<ConnectAnswer | null> {
   try {
+    if (parts[2] === 'vault' && connect.secretSync) return await vaultRoute(parts, method, readBody, connect.secretSync);
     if (parts.length === 2) {
       if (method === 'GET') return { status: 200, body: connect.view() };
       if (method !== 'PATCH') return null;

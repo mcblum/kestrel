@@ -11,6 +11,7 @@ import { ANSWER_MAX, FINDING_ACTIONS, FINDING_IDS_MAX, findingTargetsProblem, va
 import { REVIEW_END_ACTIONS, type ReviewEndAction } from './round-findings.ts';
 import { isPicks, isToggles } from './suggestions.ts';
 import { VALUE_NAME, VALUE_NAMES_MAX } from './setup-values.ts';
+import { vaultPoll, type VaultPoll } from './vault.ts';
 import type { PageAsk } from './transcript-page.ts';
 import { SELECTABLE_AGENTS, type Agent, type PinKind } from '../model.ts';
 import { isPermissionLevel, type PermissionLevel } from './permissions.ts';
@@ -225,6 +226,7 @@ export interface ConnectOpArgs {
   'setup.values': { requestId: string; line: string; names: string[] };
   /** The asking computer took its request back (Cancel, or it gave up waiting). */
   'setup.values.withdraw': { requestId: string };
+  'vault.poll': VaultPoll;
   // Desk only: what the window's own page does with a session, asked by another desktop that shows it (Matt,
   // 2026-11-27: "the view should (where possible) be exactly the same as with a local session"; account-sessions.md,
   // "A session on another computer drawn as one here"). Each calls the route's own function there (session-routes.ts).
@@ -718,6 +720,10 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   // Copying a set-up step's values (onboarding.md section 19): desk to desk, on a click there and Allow here.
   'setup.values': { mapsTo: 'the request card on Set up this computer and Connections (setup-values/requests.ts)', who: 'desk', never: 'setup', fields: ['requestId', 'line', 'names'], check: (a) => all({ requestId: id(a, 'requestId'), line: setupLine(a, 'line'), names: valueNames(a, 'names') }) },
   'setup.values.withdraw': { mapsTo: 'the request card goes (setup-values/requests.ts)', who: 'desk', never: 'setup', fields: ['requestId'], check: (a) => all({ requestId: id(a, 'requestId') }) },
+  'vault.poll': { mapsTo: 'account Vault inventory and machine access', who: 'desk', never: 'setup', fields: ['inventory', 'id', 'revision', 'access'], check: (a) => {
+    const parsed = vaultPoll.safeParse(a);
+    return parsed.success ? { ok: true, value: parsed.data } : fail('The Vault request is invalid.');
+  } },
   // A session on another computer drawn as one here (Matt, 2026-11-27; account-sessions.md, "A session on another
   // computer drawn as one here, as built"). Desk only: a phone gets none of these. Each calls the route's own function
   // there (session-routes.ts), with that computer's checks; a file is confined to the session's folder by the same code.

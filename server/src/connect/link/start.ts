@@ -36,6 +36,8 @@ import { KestrelConnect } from './connect.ts';
 import { OidcProvider } from './identity.ts';
 import { HttpConnectService } from './service.ts';
 import { readVaultKey } from './vault.ts';
+import { fileShareStore } from '../../kestrel-vault/store.ts';
+import { PROTECTED_FILES } from '../../shared/protected-files.ts';
 import { connectVault, desktopAccountStore } from './desktop-accounts.ts';
 import { seenSource } from './seen-sync.ts';
 import { arrangementSource } from './arrangement-sync.ts';
@@ -217,6 +219,9 @@ export async function startConnect(opts: { kind: KestrelKind; dataDir: string; s
   const identity = new OidcProvider(async () => (await service.config()).issuer, CONNECT_SIGN_IN[opts.kind].client);
   const key = opts.vaultKey !== undefined ? opts.vaultKey : readVaultKey();
   const vault = connectVault(opts.dataDir, key);
+  const secretSync = !opts.fake
+    ? { store: fileShareStore(join(opts.dataDir, key ? PROTECTED_FILES.vaultSealed : PROTECTED_FILES.vaultPlain), key) }
+    : undefined;
   const claimAccount = opts.kind === 'app' ? await desktopAccountStore(opts.desktopRoot ?? opts.dataDir, opts.dataDir, key) : undefined;
   // How a refusal names this computer to the phone.
   const here = hereOf(opts.kind, hostPlatform(), computerName());
@@ -225,7 +230,7 @@ export async function startConnect(opts: { kind: KestrelKind; dataDir: string; s
   const lists = connectLists(opts.runtime.reviewPrefs, opts.reviewRequests ?? null, opts.tickets ?? null, pulls);
   const clones = opts.clones !== undefined ? opts.clones : nodeClones(opts.kind, opts.dataDir, opts.workspace);
   const dispatch = (deviceId: string, send: (frame: Envelope) => void, desk: DeskOps): ConnectDispatcher => new ConnectDispatcher({ workspace: opts.workspace, runtime: opts.runtime, deviceId, here, send, lists, reviewRequests: opts.reviewRequests ?? null, tickets: opts.ticketsApi ?? null, desk, keptOff: () => connect.keptOff(), projectKeptOff: (id) => connect.projectKeptOff(id), kind: opts.kind, clones, sessionRoute: opts.sessionRoute ?? null, ...(opts.version ? { version: opts.version } : {}) });
-  const connect: KestrelConnect = new KestrelConnect({ background: opts.workspace.background, projectIds: async () => {
+  const connect: KestrelConnect = new KestrelConnect({ background: opts.workspace.background, secretSync, projectIds: async () => {
     const state = await opts.workspace.state();
     return [...state.projects, ...state.archived.projects].map(({ id }) => id);
   }, onProjectsChange: (listener) => opts.workspace.onChange(listener), kind: opts.kind, vault, claimAccount, setupRequired: opts.setupRequired, identity, service, settings: opts.settings, remoteStarts: opts.runtime.remoteStarts, models: opts.runtime.whoDoesWhat, computerName: computerName(), unavailable: opts.fake ? SAMPLE_DATA_REASON : connectCryptoProblem(), dispatch, here, held: { source: heldSource(opts.workspace, opts.runtime, lists), queue: fileQueueStore(join(opts.dataDir, HELD_QUEUE_FILE)) }, push: { source: pushSource(opts.workspace, opts.runtime, opts.reviewRequests ?? null, opts.tickets ?? null, opts.pullRequests ?? null) }, setup: setupDeps(opts.workspace, opts.runtime, opts.fake, opts.dataDir, opts.mcpServers ?? null), replica: opts.workspace.account, projects: opts.workspace.accountProjects, dataDir: opts.dataDir, seen: seenSource(opts.workspace), arrangement: arrangementSource(opts.workspace), followups: followupsSource(opts.workspace), jobs: opts.workspace, cleanup: cleanupSource(opts.workspace, opts.runtime.cleanupPrefs), accountSettings: settingsSource(opts.workspace), bearings: bearingsAcrossSource(opts.workspace), offers: { source: offersSource(opts.runtime, opts.workspace, here, undefined, undefined, opts.kind, opts.version), store: opts.workspace.accountOffers, watch: offersWatch(opts.runtime, opts.workspace, opts.kind) } });

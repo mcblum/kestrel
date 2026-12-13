@@ -160,6 +160,7 @@ export interface ConnectView {
   setupPermissions?: SetupPermissions;
   accounts?: ConnectAccountChoice[];
   accountRevision?: number;
+  vaultRevision?: number;
   accountSwitching?: boolean;
   accountSignIn?: { url: string };
   accountError?: string | null;

@@ -38,6 +38,8 @@ import type { DeskOps } from '../dispatcher.ts';
 import { copyValues, type CopyDeps, type CopyReport } from '../../setup-values/copy.ts';
 import { readValues, sourceText, type ValueSources } from '../../setup-values/read.ts';
 import { ValueRequests } from '../../setup-values/requests.ts';
+import { VaultSync } from '../../kestrel-vault/sync.ts';
+import type { ShareStore } from '../../kestrel-vault/store.ts';
 import type { DiscoveredServer } from '../../shared/setup.ts';
 import { ReplicaSync } from './replica-sync.ts';
 import type { AccountReplica } from '../../account-replica.ts';
@@ -82,6 +84,7 @@ const FRESH_FOR_MS = 60_000;
 
 export interface ConnectDeps {
   vault: Vault;
+  secretSync?: { store: ShareStore };
   claimAccount?: (id: string) => void;
   setupRequired?: boolean;
   identity: IdentityProvider;
@@ -214,6 +217,7 @@ const ATTENTION_LEASE_REFRESH_MS = 30_000;
 
 
 export class KestrelConnect {
+  readonly secretSync: VaultSync | null;
   /** Where its background passes register (background/registry.ts): the server's, or one of its own. */
   readonly background: Background;
   /** What its listeners set going (a frame, the link coming up), tracked so a test can wait it out. */
@@ -229,6 +233,7 @@ export class KestrelConnect {
   private signInStarting = false;
   private generation = 0;
   private viewRevision = 0;
+  private vaultRevision = 0;
   private readonly attention: Runner<boolean>;
   /** Takes this computer's published set-up records down once configuration sync is off (`withdrawSetupRecord`). */
   private readonly withdrawal: Runner;
@@ -666,6 +671,25 @@ export class KestrelConnect {
       now: deps.now,
       timeoutMs: deps.callTimeoutMs,
     }));
+    this.secretSync = deps.secretSync ? new VaultSync({
+      ...deps.secretSync,
+      changed: () => { this.vaultRevision++; this.changed(); },
+      background: this.background,
+      projects: () => deps.projectIds?.() ?? Promise.resolve(this.projectIds),
+      scope: () => {
+        const local = this.myDevice()?.id;
+        const tokens = this.data.tokens;
+        return tokens && this.enabled && !this.switching && !this.removedFromAccount && this.isSetupFinished() && local && this.keys.member(local)
+          ? { local, account: accountId(tokens), generation: this.generation } : null;
+      },
+      computers: () => {
+        const local = this.myDevice();
+        return local ? [{ id: local.id, name: this.name(), worker: kind === 'node' }, ...this.otherComputers().map((computer) => ({ ...computer, worker: this.keys.device(computer.id)?.kind === 'node' }))] : [];
+      },
+      signingKey: (id) => this.removedHere.has(id) ? null : this.keys.member(id),
+      connected: () => this.link.link.state === 'connected',
+      poll: (device, args) => this.remote.ask(device, 'vault.poll', args),
+    }) : null;
     this.join = new AccountJoin({
       api: () => (this.link.link.state === 'connected' ? new JoinApi(this.call()) : null),
       me: () => {
@@ -806,6 +830,7 @@ export class KestrelConnect {
     // What a window watches on another computer is asked for again over a new channel.
     this.caller.linkBack();
     this.remote.linkBack();
+    this.secretSync?.kick();
     await this.held?.deliverWaiting();
     await this.keys.reseal().catch((error: unknown) => console.error(`[kestrel] could not re-seal held conversations under the new key: ${message(error)}`));
   }
@@ -852,7 +877,7 @@ export class KestrelConnect {
     if (!this.isSetupFinished() || !this.deps.dispatch || this.blocked) return null;
     if (this.dispatcher?.deviceId !== deviceId) {
       this.dispatcher?.dispatch.close();
-      const desk: DeskOps = { kindOf: (id) => (this.removedHere.has(id) ? null : (this.keys.device(id)?.kind ?? null)), values: this.values, sharePresets: () => this.data.syncSettings !== false };
+      const desk: DeskOps = { kindOf: (id) => (this.removedHere.has(id) ? null : (this.keys.device(id)?.kind ?? null)), values: this.values, vault: this.secretSync, sharePresets: () => this.data.syncSettings !== false };
       const generation = this.generation;
       this.dispatcher = { deviceId, dispatch: this.deps.dispatch(deviceId, (frame) => {
         if (!this.blocked && this.generation === generation) this.channel.sendSealed(frame);
@@ -877,6 +902,7 @@ export class KestrelConnect {
       }
     });
     this.data = await this.deps.vault.read();
+    if (!this.data.tokens || !this.data.device) this.clearVaultReplicas();
     if (this.deps.setupRequired && this.data.setupFinished === undefined) {
       await this.save({ ...this.data, setupFinished: false });
     }
@@ -974,6 +1000,7 @@ export class KestrelConnect {
     return {
       enabled: this.enabled,
       account: this.account,
+      ...(this.secretSync ? { vaultRevision: this.vaultRevision } : {}),
       ...(this.kind === 'app' ? {
         accountRevision: this.viewRevision,
         accounts: this.accountChoices(),
@@ -1319,6 +1346,7 @@ export class KestrelConnect {
     this.removedFromAccount = true;
     this.keys.reset();
     this.join.reset();
+    this.clearVaultReplicas();
     await this.save({ ...this.data, device: null, attentionToken: undefined });
   }
 
@@ -1556,7 +1584,16 @@ export class KestrelConnect {
     }
   }
 
+  private clearVaultReplicas(): void {
+    try {
+      this.secretSync?.purgeReplicas();
+    } catch {
+      console.error('[kestrel] Vault could not clear received copies.');
+    }
+  }
+
   private async clearAccountView(): Promise<void> {
+    this.clearVaultReplicas();
     await this.keys.settled();
     this.keys.reset();
     this.join.reset();
@@ -1601,7 +1638,10 @@ export class KestrelConnect {
    */
   async leaveAccount(): Promise<'left' | 'not-signed-in'> {
     const device = this.data.device;
-    if (!this.data.tokens) return 'not-signed-in';
+    if (!this.data.tokens) {
+      this.clearVaultReplicas();
+      return 'not-signed-in';
+    }
     if (device) {
       try {
         await this.signedIn((token) => this.deps.service.removeDevice(token, device.id));
@@ -1863,6 +1903,7 @@ export class KestrelConnect {
     await this.permissionWrites;
     this.link.stop();
     this.caller.close();
+    await this.secretSync?.close();
     this.dispatcher?.dispatch.close();
     this.dispatcher = null;
     await this.held?.close();

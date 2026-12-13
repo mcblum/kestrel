@@ -1,7 +1,7 @@
 // Kestrel's own secrets, kept out of a confined session's reach (Matt, 2026-11-22). The protected store's
 // files live in Kestrel's data folder: the tracker credentials (tickets/credentials.ts), the MCP servers'
-// secret values (mcp-servers/secrets.ts) and Kestrel Connect's sign-in and device keys (connect/link/vault.ts), each sealed under a key the app keeps in the
-// OS keystore, or a plain file only the user can read where there is none. A session another session
+// secret values (mcp-servers/secrets.ts), account Vault (kestrel-vault/store.ts), and Connect's sign-in
+// and device keys (connect/link/vault.ts), each sealed under a key the app keeps in the OS keystore, or a plain file only the user can read where there is none. A session another session
 // started (`confineShell`) may not read, search or write them, for every provider:
 // - every tool call Kestrel sees (Claude's hook, a Codex or OpenCode ask) is checked here first, through
 //   the adapter's `intercept`: a file tool aimed at one, a search over a folder holding one, or a command
@@ -17,6 +17,8 @@ export const PROTECTED_FILES = {
   connectPlain: 'connect.json',
   mcpSealed: 'mcp-servers.sealed',
   mcpPlain: 'mcp-servers.json',
+  vaultSealed: 'vault-shares.sealed',
+  vaultPlain: 'vault-shares.json',
 } as const;
 
 export const PROTECTED_FILE_NAMES: readonly string[] = Object.values(PROTECTED_FILES);

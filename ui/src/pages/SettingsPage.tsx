@@ -1,3 +1,5 @@
+import { VaultSettings } from './VaultSettings.tsx';
+import { LockKeyhole } from 'lucide-react';
 import { SessionTimeoutSetting } from '../components/SessionTimeoutSetting.tsx';
 // Settings, in the main canvas: a list of sections on the left, the chosen one on the right. App-wide
 // only: a project's own settings are on its page's Settings tab. Nothing opens in a panel from the side.
@@ -190,6 +192,7 @@ const SECTION_NAV: Record<SettingsSection, { label: string; icon: React.ReactNod
   'git': { label: 'Git', icon: <GitBranch aria-hidden /> },
   'code-reviews': { label: 'Code reviews', icon: <Eye aria-hidden /> },
   'tickets': { label: 'Tickets', icon: <Ticket aria-hidden /> },
+  'vault': { label: 'Vault', icon: <LockKeyhole aria-hidden /> },
   'connections': { label: 'Connections', icon: <Plug aria-hidden /> },
   'worktrees': { label: 'Storage', icon: <FolderGit2 aria-hidden /> },
   'archived': { label: 'Archived', icon: <Archive aria-hidden /> },
@@ -201,7 +204,7 @@ const RENAMED: Record<string, string> = { 'tag-suggestions': 'workflow' };
  * Sections that are wholly the account's, the same whichever computer is picked (worker-nodes.md 18.6): marked "All
  * computers" in the list. A section with any row of a computer's own is not.
  */
-const ACCOUNT_SECTIONS: ReadonlySet<SettingsSection> = new Set(['colours', 'presets', 'bearings', 'git']);
+const ACCOUNT_SECTIONS: ReadonlySet<SettingsSection> = new Set(['colours', 'presets', 'bearings', 'git', 'vault']);
 /** What a worker node has no window for: left out of the list when one is picked. */
 const WINDOW_SECTIONS: ReadonlySet<string> = new Set(['appearance', 'notifications', 'shortcuts']);
 /** Sections that follow the computer picked, drawn from its record when it is not this one. */
@@ -277,6 +280,7 @@ export function SettingsPage({ section: asked = 'general' }: { section?: string 
         {item('code-reviews')}
         {item('tickets')}
         {item('connections')}
+        {item('vault')}
         {item('worktrees')}
         {item('archived')}
       </nav>
@@ -318,6 +322,8 @@ export function SettingsPage({ section: asked = 'general' }: { section?: string 
           <BearingsSettings />
         ) : section === 'workflow' ? (
           <Workflow />
+        ) : section === 'vault' ? (
+          <VaultSettings />
         ) : section === 'connections' ? (
           <Connections other={other} />
         ) : section === 'connections/recovery' ? (

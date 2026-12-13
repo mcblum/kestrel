@@ -1,0 +1,39 @@
+.kestrel .vault-settings { max-width: 680px; }
+.kestrel .vault-settings h1 { font-size: 28px; margin: 0; }
+.kestrel .vault-settings h2 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 15px; }
+.kestrel .vault-settings p { margin: 6px 0 12px; font-size: 13px; color: var(--s-muted); }
+.kestrel .vault-settings small { display: block; color: var(--s-muted); font-size: 12px; }
+.kestrel .vault-settings svg { width: 16px; height: 16px; flex: none; }
+.kestrel .vault-crumb, .kestrel .vault-bar, .kestrel .vault-scope { display: flex; align-items: center; gap: 8px; }
+.kestrel .vault-crumb { font-size: 12px; color: var(--s-muted); margin-bottom: 14px; }
+.kestrel .vault-crumb svg { width: 12px; }
+.kestrel .vault-crumb button { border: 0; background: none; color: inherit; cursor: pointer; padding: 0; font: inherit; }
+.kestrel .vault-bar { justify-content: space-between; }
+.kestrel .vault-section { margin: 27px 0 9px; }
+.kestrel .vault-list { border: 1px solid var(--s-line); border-radius: 8px; overflow: hidden; }
+.kestrel .vault-record { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 14px; text-align: left; background: none; border: 0; color: inherit; cursor: pointer; }
+.kestrel .vault-record strong { display: flex; gap: 9px; align-items: center; overflow-wrap: anywhere; }
+.kestrel .vault-record:hover, .kestrel .vault-device:hover { background: var(--s-soft); }
+.kestrel .vault-record + .vault-record, .kestrel .vault-device + .vault-device { border-top: 1px solid var(--s-line); }
+.kestrel .vault-settings button:disabled { opacity: .5; cursor: default; }
+.kestrel .vault-fields { max-width: 550px; margin-top: 24px; display: grid; gap: 18px; }
+.kestrel .vault-fields label, .kestrel .vault-fields legend { font-size: 13px; font-weight: 600; }
+.kestrel .vault-fields input[type=text], .kestrel .vault-fields textarea, .kestrel .vault-fields select { box-sizing: border-box; display: block; width: 100%; padding: 9px 11px; margin: 6px 0; border: 1px solid var(--s-line); border-radius: 6px; background: transparent; color: inherit; font: inherit; font-weight: 400; }
+.kestrel .vault-fields textarea { resize: vertical; min-height: 120px; font-family: ui-monospace, monospace; line-height: 1.65; }
+.kestrel .vault-fields fieldset { border: 0; margin: 0; padding: 0; }
+.kestrel .vault-choices, .kestrel .vault-actions { display: flex; gap: 8px; }
+.kestrel .vault-choices { margin-top: 6px; }
+.kestrel .vault-choices label { display: flex; align-items: center; gap: 7px; flex: 1; padding: 10px 12px; border: 1px solid var(--s-line); border-radius: 6px; cursor: pointer; }
+.kestrel .vault-choices label:has(:checked) { border-color: var(--s-ink); background: var(--s-soft); }
+.kestrel .vault-settings input { accent-color: var(--s-ink); }
+.kestrel .vault-actions { justify-content: flex-end; border-top: 1px solid var(--s-line); padding-top: 14px; }
+.kestrel .vault-device { display: flex; align-items: center; gap: 12px; padding: 13px 15px; cursor: pointer; }
+.kestrel .vault-device input { width: 16px; height: 16px; margin: 0; }
+.kestrel .vault-unit { display: grid; place-items: center; width: 35px; height: 35px; border: 1px solid var(--s-line); border-radius: 7px; background: var(--s-soft); }
+.kestrel .vault-settings .vault-help { margin: 12px 0 17px; font-size: 12px; }
+.kestrel .vault-settings .vault-error { color: var(--s-red); }
+@media (max-width: 760px) {
+  .kestrel .vault-record { grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
+  .kestrel .vault-record small { grid-column: 1; margin-left: 25px; }
+  .kestrel .vault-record > svg { grid-column: 2; grid-row: 1 / 3; }
+}
