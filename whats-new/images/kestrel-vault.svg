@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="430" height="230" viewBox="0 0 430 230">
+  <title>A vault shares credentials with a desktop and a worker node</title>
+  <g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M144 99h-18q-12 0-12-12v-5q0-12-12-12H94m192 61h18q12 0 12 12v5q0 12 12 12h8" opacity=".6"/>
+    <circle cx="114" cy="85" r="5" class="surface"/>
+    <circle cx="316" cy="145" r="5" class="surface"/>
+
+    <rect x="14" y="41" width="80" height="54" rx="8" fill="currentColor" fill-opacity=".06"/>
+    <path d="M14 83h80m-49 12v12m18-12v12m-26 0h34"/>
+    <path d="m43 65 7 7 14-16"/>
+
+    <rect x="336" y="122" width="80" height="76" rx="8" fill="currentColor" fill-opacity=".06"/>
+    <path d="M336 147h80m-80 26h80" opacity=".6"/>
+    <path d="M353 135h20m-20 25h20m-20 25h20"/>
+    <g fill="currentColor" stroke="none">
+      <circle cx="399" cy="135" r="3"/>
+      <circle cx="399" cy="160" r="3"/>
+      <circle cx="399" cy="185" r="3"/>
+    </g>
+
+    <rect x="144" y="49" width="142" height="132" rx="17" fill="currentColor" fill-opacity=".10"/>
+    <rect x="155" y="60" width="120" height="110" rx="11"/>
+    <path d="M150 80v18m0 34v18m125-66h-12m12 62h-12"/>
+    <circle cx="209" cy="115" r="29" fill="currentColor" fill-opacity=".08"/>
+    <path d="M198 113v-7a11 11 0 0 1 22 0v7"/>
+    <rect x="193" y="113" width="32" height="22" rx="5" class="surface"/>
+    <path d="M209 122v5"/>
+    <path d="M165 181v7m100-7v7"/>
+  </g>
+</svg>
