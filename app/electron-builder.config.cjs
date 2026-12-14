@@ -61,6 +61,7 @@ module.exports = {
     signIgnore: ['/Contents/Resources/bin/claude$'],
     notarize: false,
     extendInfo: {
+      KestrelTmuxAttach: 1,
       LSApplicationCategoryType: 'public.app-category.developer-tools',
       NSHumanReadableCopyright: '© 2026 Matt Blum',
       // Folders may be dropped on the Dock icon (main.mjs, open-file: Create project with them).

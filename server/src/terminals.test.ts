@@ -249,3 +249,17 @@ describe('the user\'s terminals', () => {
     expect(env).toEqual({ PATH: '/bin', TERM: 'xterm-256color', COLORTERM: 'truecolor' });
   });
 });
+
+it('attaches one exact tmux session directly and refuses commands', () => {
+  const { spawn, spawned } = fakePty();
+  const terms = new Terminals(spawn, { TMUX: 'old', TMUX_PANE: '%3' }, { platform: 'mac', titlePollMs: 0 });
+  const id = terms.attachTmux('project:p', '/repo', 'task-123', {});
+  expect(terms.attachTmux('project:p', '/repo', 'task-123', {})).toBe(id);
+  expect(spawned).toHaveLength(1);
+  expect(spawned[0]?.shell).toBe('tmux');
+  expect(spawned[0]?.args).toEqual(['-N', 'attach-session', '-t', '=task-123']);
+  expect(spawned[0]?.options.env.TMUX).toBeUndefined();
+  expect(spawned[0]?.written).toEqual([]);
+  for (const bad of ['-d', 'a:b', '', 'x;ls', 42]) expect(() => terms.attachTmux('project:p', '/repo', bad, {})).toThrow(Refused);
+  terms.closeAll();
+});

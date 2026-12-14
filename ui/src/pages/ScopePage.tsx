@@ -2,13 +2,18 @@
 // it is, and the same six pane icons in the same place), then the page beside its panes. A project's
 // panes work in its folder; a group has none, so Files and Changes are shown but off, and its
 // terminals open in the home folder.
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
+import { useTerminals } from '../terminalStore.ts';
+
 import type { PaneId } from '@kestrel/server/pane-layout';
 import { scopeKey, type Scope } from '@kestrel/server/scope';
 import { useBrowserTitle } from '../browserStore.ts';
 import { PaneArea } from '../components/PaneArea.tsx';
 import { PaneToolbar, type PaneButtonExtras } from '../components/PaneToolbar.tsx';
 import { usePanes } from '../paneState.ts';
+
+// Prevent a remount from reopening a pane the user closed.
+const shown = new Map<string, number>();
 
 const NO_FOLDER = 'A group has no folder';
 const GROUP_TERMINAL = 'A group has no folder, so its terminals open in your home folder.';
@@ -33,6 +38,12 @@ const NO_COMMANDS = 'Commands belong to a session: open one to see what its agen
 export function ScopePage({ scope, bar, changes, context, children, noDirectory = false, elsewhere }: Props) {
   const key = scopeKey(scope);
   const panes = usePanes(key);
+  const { tmuxRequest } = useTerminals(key);
+  useEffect(() => {
+    if (!tmuxRequest || shown.get(key) === tmuxRequest) return;
+    shown.set(key, tmuxRequest);
+    panes.show('terminal');
+  }, [key, tmuxRequest, panes]);
   const browserTitle = useBrowserTitle(key);
   const group = scope.kind === 'group';
   // No folder here at all: as for a group, Files and Changes are shown but off, saying why.

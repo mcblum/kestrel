@@ -5,6 +5,7 @@
 // folder, so its shells open in the user's home folder.
 //
 //   in:  term-list {sessionId}                          -> term-list {sessionId, terminals}
+//        term-tmux {sessionId, tmux, cols, rows}         -> term-tmux-started {sessionId, terminalId} | term-tmux-error {sessionId, message}
 //        term-new {sessionId, cols, rows}               -> term-created {sessionId, terminalId} | term-error {sessionId, message}
 //        term-open {sessionId, terminalId, cols, rows, attach?} -> term-data {…, attach, data} (recent output first), term-exit {…, attach, code}
 //        term-input {…, data} · term-resize {…, cols, rows} · term-close {…} (stop watching; the shell keeps running)
@@ -20,6 +21,7 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import type { WebSocket } from 'ws';
+import { isAwayProjectId } from './shared/account-projects.ts';
 import { noFolderReason } from './scope-folder.ts';
 import { runnableBlock } from './shared/code-run.ts';
 import { normalizeScopeKey, parseScope } from './shared/scope.ts';
@@ -42,6 +44,7 @@ export interface TerminalMessage {
   attach?: unknown;
   target?: unknown;
   after?: unknown;
+  tmux?: unknown;
   actionId?: unknown;
   lang?: unknown;
   text?: unknown;
@@ -72,6 +75,19 @@ export function terminalSocket(ws: WebSocket, terminals: Terminals, folderOf: (k
   };
   const sendList = (sessionId: string) => say({ type: 'term-list', sessionId, terminals: terminals.list(sessionId) });
   const stopWatching = terminals.onChange((sessionId) => listed.has(sessionId) && sendList(sessionId));
+
+  async function attachTmux(sessionId: string, m: TerminalMessage) {
+    try {
+      const scope = parseScope(sessionId);
+      if (scope?.kind !== 'project' || isAwayProjectId(scope.id)) throw new Refused('Choose a local project.');
+      const cwd = await folderOf(sessionId);
+      if (!cwd || !existsSync(cwd)) throw new Refused('This project needs a local folder.');
+      const terminalId = terminals.attachTmux(sessionId, cwd, m.tmux, m);
+      say({ type: 'term-tmux-started', sessionId, terminalId });
+    } catch (error) {
+      say({ type: 'term-tmux-error', sessionId, message: errorText(error) });
+    }
+  }
 
   async function create(sessionId: string, m: TerminalMessage) {
     const directory = await terminalFolder(sessionId, folderOf);
@@ -144,6 +160,7 @@ export function terminalSocket(ws: WebSocket, terminals: Terminals, folderOf: (k
     const sessionId = normalizeScopeKey(m.sessionId);
     if (!sessionId) return;
     if (m.type === 'term-list') return (listed.add(sessionId), sendList(sessionId), undefined);
+    if (m.type === 'term-tmux') return (listed.add(sessionId), attachTmux(sessionId, m));
     if (m.type === 'term-new') return (listed.add(sessionId), create(sessionId, m));
     if (m.type === 'term-run') return (listed.add(sessionId), run(sessionId, m));
     if (m.type === 'term-run-stop') return terminals.stopRun(sessionId);

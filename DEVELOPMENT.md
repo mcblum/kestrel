@@ -2,6 +2,20 @@
 
 Build, run, and test Kestrel locally. For the Mac app download and a product overview, see the [README](README.md).
 
+## Attach an existing tmux session on macOS
+
+In a packaged Mac build, open a terminal on a registered local project's page with:
+
+```sh
+open -n -a Kestrel --args --tmux-project="/absolute/project/path" --attach-tmux=task-42
+```
+
+The project path must match one local project's folder. The session must already exist on
+the default tmux server. Use a name of up to 128 letters, digits, underscores or hyphens,
+without a leading hyphen. The app reuses an attached tab for the same session. Detach with
+Control-B then D to leave the session running. The flags accept no shell commands.
+Clients can check for `KestrelTmuxAttach` equal to 1 in the app's Info.plist before launching.
+
 ## Run it from source
 
 Needs Node 24 or newer (the server uses Node's built-in SQLite) and pnpm.

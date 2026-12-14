@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { createFolderQueue, foldersInArgs, foldersOnly } from './open-folders.mjs';
+import { createFolderQueue, foldersInArgs, foldersOnly, tmuxRequest } from './open-folders.mjs';
 
 describe('foldersOnly', () => {
   const dirs = new Set(['/Users/me/Code/site', '/Users/me/Code/api']);
@@ -50,4 +50,13 @@ describe('foldersInArgs (Windows and Linux: folders named on the command line)',
   test('the program itself is never a folder to open', () => {
     assert.deepEqual(foldersInArgs(['/work/repo'], '/work', isDir), []);
   });
+});
+
+test('tmux needs a single explicit name and an existing absolute project folder', () => {
+  const parse = (...args) => tmuxRequest(['Kestrel', ...args], (path) => path === '/my project');
+  const folder = '--tmux-project=/my project';
+  assert.deepEqual(parse(folder, '--attach-tmux=task-42'), { project: '/my project', name: 'task-42' });
+  for (const bad of ['--attach-tmux=', '--attach-tmux=-d', '--attach-tmux=x;ls', '--attach-tmux=a:b']) assert.equal(parse(folder, bad), null);
+  assert.equal(parse(folder, '--attach-tmux=a', '--attach-tmux=b'), null);
+  assert.equal(parse('/my project', '--attach-tmux=a'), null);
 });
