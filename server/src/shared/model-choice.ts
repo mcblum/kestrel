@@ -6,8 +6,9 @@
 // from the agent's own list: models are grouped into families by their name with the version
 // number and any bracketed note taken out ("Opus 5.5" → opus, "GPT-6.1-Sol" → gpt sol, so Codex's
 // Sol, Terra and Luna lines are families of their own), and the highest version in each family is
-// current. Entries that stand for
-// the same model (an alias and its full id) are listed once. The agent's "Default" entry (id '')
+// current unless the family has a configured default. An adapter can also recommend a model to
+// list first. Entries that stand for the same model (an alias and its full id) are listed once.
+// The agent's "Default" entry (id '')
 // is a row of its own, named for the model it stands for, unless another row is that same model.
 import type { ModelOption } from '../agents/types.ts';
 import type { MenuItem } from './menu.ts';
@@ -89,7 +90,7 @@ function rowsOf(models: readonly ModelOption[]): ModelOption[] {
   return base && !stoodFor ? [{ ...base, label: defaultName(base) }, ...rows] : rows;
 }
 
-/** The agent's list split into the current models (newest of each family, in the agent's order) and the rest. */
+/** Split the list into first-level models and the rest, keeping the agent's order after its recommendation. */
 export function splitModels(models: readonly ModelOption[]): { current: ModelOption[]; more: ModelOption[] } {
   const rows = rowsOf(models);
   // The default's row: its own, or the row that stands for the same model (a configured GPT-6-Astra
@@ -102,7 +103,9 @@ export function splitModels(models: readonly ModelOption[]): { current: ModelOpt
     const best = newest.get(family(m.label));
     if (!best || (!isDefault(best) && (isDefault(m) || version(m) > version(best)))) newest.set(family(m.label), m);
   }
-  const current = rows.filter((m) => newest.get(family(m.label)) === m);
+  const recommended = rows.find((m) => m.recommended);
+  const current = rows.filter((m) => m !== recommended && newest.get(family(m.label)) === m);
+  if (recommended) current.unshift(recommended);
   return { current, more: rows.filter((m) => !current.includes(m)) };
 }
 

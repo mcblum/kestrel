@@ -93,7 +93,7 @@ describe('models', () => {
     ]);
     expect(options).toEqual([
       { id: '', label: 'Default', description: 'The model set in your Codex config, else One', resolves: 'm1' },
-      { id: 'm1', label: 'One', description: 'first', resolves: 'm1' },
+      { id: 'm1', label: 'One', description: 'first', resolves: 'm1', recommended: true },
       { id: 'm3', label: 'm3', resolves: 'm3' },
     ]);
   });

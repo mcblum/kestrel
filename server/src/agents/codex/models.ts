@@ -57,6 +57,7 @@ function toOption(m: Obj, id: string, label: string, description: string): Model
 /**
  * `model/list`'s `data` as picker entries: Default first (standing for `configured`, the model in
  * the user's Codex config, when Codex lists it, else the catalogue default), hidden models left out.
+ * The catalogue default is recommended even when the config selects a different model.
  */
 export function toOptions(data: unknown, configured?: string | null): ModelOption[] {
   const models = visible(data);
@@ -65,7 +66,11 @@ export function toOptions(data: unknown, configured?: string | null): ModelOptio
   const catalogue = models.find((m) => m.isDefault === true);
   const description = catalogue ? `The model set in your Codex config, else ${name(catalogue)}` : FALLBACK_MODELS[0]!.description!;
   const first = preferred ? toOption(preferred, '', 'Default', description) : { id: '', label: 'Default', description };
-  return [first, ...models.map((m) => toOption(m, str(m.id), name(m), str(m.description)))];
+  const options = models.map((m) => {
+    const option = toOption(m, str(m.id), name(m), str(m.description));
+    return m === catalogue ? { ...option, recommended: true } : option;
+  });
+  return [first, ...options];
 }
 
 /** Each listed model's fast tier id (models without one are left out), and the Default's under ''. */

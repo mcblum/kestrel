@@ -601,6 +601,8 @@ export interface ModelOption {
   fast?: boolean;
   /** The agent's canonical id this entry stands for (an alias such as `opus` resolves to one). */
   resolves?: string;
+  /** The adapter recommends showing this entry first in the model menu. */
+  recommended?: boolean;
 }
 
 /**
