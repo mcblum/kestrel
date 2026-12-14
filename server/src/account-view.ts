@@ -26,6 +26,7 @@ import { accountArchive, type ArchiveFact } from './shared/account-archive.ts';
 import { ACCOUNT_ARCHIVE_LISTED_MAX, refusalsOf, type AccountArchiveView } from './shared/archive-refusal.ts';
 import type { Fields } from './shared/arrangement.ts';
 import type { AccountHead, Machine } from './shared/machines.ts';
+import { listedNowhere } from './filing.ts';
 import { buildTree } from './tree.ts';
 
 const NO_TAGS: readonly string[] = [];
@@ -86,6 +87,7 @@ function viewOf(head: AccountHead, projectId: string | null, arranged: ReturnTyp
     ...(head.stopped ? { stopped: true } : {}),
     ...(head.review ? { review: head.review } : {}),
     ...(head.jobRun ? { jobRun: head.jobRun } : {}),
+    ...(head.ranBy ? { ranBy: head.ranBy } : {}),
     ...(head.hostId ? { hostId: head.hostId } : {}),
     runsOn: head.runsOn,
     filing: { projectId: head.filing === 'unscoped' ? null : projectId, status: projectId === null && head.filing !== 'hidden' ? 'unscoped' : head.filing, discarded: false },
@@ -177,7 +179,7 @@ export function withRemote(state: WorkspaceState, heads: readonly AccountHead[],
   }
   if (remote.length === 0 && remoteArchived.length === 0 && away.byId.size === 0 && alsoOn.size === 0) return state;
   const sessions = remote.length > 0 ? [...state.sessions, ...remote] : state.sessions;
-  const inGroup = (groupId: string | null) => sessions.filter((s) => s.groupId === groupId && !s.aside).map((s) => s.id);
+  const inGroup = (groupId: string | null) => sessions.filter((s) => s.groupId === groupId && !listedNowhere(s)).map((s) => s.id);
   // Every list a remote session joined is drawn again: the sessions with no group, and each group one is in.
   const regrouped = [...new Set(remote.flatMap((s) => (s.groupId ? [s.groupId] : [])))];
   const ownProjects = alsoOn.size > 0 ? state.projects.map((p) => (alsoOn.has(p.id) ? { ...p, alsoOn: alsoOn.get(p.id)! } : p)) : state.projects;

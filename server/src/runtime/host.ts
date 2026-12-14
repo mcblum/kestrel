@@ -84,6 +84,14 @@ export interface RuntimeHost {
   readonly mcpServers: McpServerStore | null;
   /** The model presets and the "Who does what" table (who-does-what/prefs.ts). */
   readonly whoDoesWhat: WhoDoesWhatPrefs;
+  /** The account's agents and the roles the user added (agent-book/service.ts). */
+  readonly agentBook: import('../agent-book/service.ts').AgentsService;
+  /** The account's factories (factories/service.ts): which a session's project is in, and where its parts' agents are looked for. */
+  readonly factories: import('../factories/service.ts').FactoriesService;
+  /** A factory's foreman (factories/foreman.ts): the standing block its session is given. */
+  readonly foreman: Pick<import('../factories/foreman.ts').Foreman, 'blockFor'>;
+  /** Factories drafted by an agent (factories/drafts.ts): the standing block a drafting session is given. */
+  readonly factoryDrafts: Pick<import('../factories/drafts.ts').FactoryDrafts, 'blockFor'>;
   /** Each project's base branch and remote (git-defaults/prefs.ts). */
   readonly gitDefaults: GitDefaultsPrefs;
   readonly sandboxAllow: SandboxAllowList;

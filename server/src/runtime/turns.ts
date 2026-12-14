@@ -10,7 +10,7 @@ import type { InputAnswer } from '../agents/types.ts';
 import type { DraftRefs } from '../attachments/store.ts';
 import { AGENT_LABEL, type Agent, type Session, type SessionSettings } from '../model.ts';
 import { inboxText } from '../shared/delegation-report.ts';
-import { remoteStartPermission } from '../shared/permissions.ts';
+import { isReadOnlyPurpose, remoteStartPermission } from '../shared/permissions.ts';
 import { afterTurn, enqueue, queuedChanges, removeQueued, takeAll, type OutgoingPart } from '../shared/queue.ts';
 import { anyRunning } from '../shared/subagents.ts';
 import { RESTORED_NOTICE } from '../shared/workstreams.ts';
@@ -388,7 +388,7 @@ function showUserParts(host: TurnHost, sessionId: string, rec: Live, parts: Outg
 
 /** Model, effort, fast mode and permission can change between messages; the next turn is built with them. */
 function applySettings(host: TurnHost, session: Session, rec: Live, change: Partial<SessionSettings>): void {
-  const next: SessionSettings = { ...rec.settings, ...definedChange(change) };
+  const next: SessionSettings = { ...rec.settings, ...definedChange(change), ...(isReadOnlyPurpose(session.purpose) ? { permission: 'readonly' as const } : {}) };
   if (sameSettings(next, rec.settings)) return;
   rec.settings = next;
   rebuild(host, session, rec);
@@ -506,6 +506,8 @@ export async function answerCard(host: TurnHost, sessionId: string, requestId: s
   host.apply(sessionId, rec, { type: 'resolved', requestId, label, ...answers });
   if (rec.pendingInput.size > 0) return;
   await host.workspace.setState(sessionId, 'running', 'Working…', ACTIVITY);
+  // Answered: running again, so its next state change is news (and a workflow's stage waiting on it runs again).
+  host.delegation.onSessionRunning(sessionId);
   if (rec.handle?.busy()) watchTurn(host, sessionId, rec);
   // What the user wrote while the card waited goes into the turn now.
   await deliverHeld(host.midTurn, sessionId, rec);

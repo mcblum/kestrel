@@ -8,7 +8,8 @@ import { CommentForm, commentOpener, DecisionButtons, DesignLightbox, type Revie
 import { useStageRatio } from '../designStage.ts';
 import '../styles/design-review.css';
 
-export type DesignAnswer = { kind: 'approved'; detail?: string } | { kind: 'discuss' } | { kind: 'returned'; note: string };
+/** `comments`: what the note was composed from, so a send-back can say which screens it is about. */
+export type DesignAnswer = { kind: 'approved'; detail?: string } | { kind: 'discuss' } | { kind: 'returned'; note: string; comments?: readonly DesignComment[] };
 interface Props {
   title: string;
   designer: string;
@@ -92,7 +93,7 @@ export function DesignReviewCard(p: Props) {
     busy: !!p.submissionStatus,
     approve: () => p.onAnswer({ kind: 'approved' }),
     talk,
-    sendBack: (list: readonly DesignComment[]) => p.onAnswer({ kind: 'returned', note: composeReturnNote(list) }),
+    sendBack: (list: readonly DesignComment[]) => p.onAnswer({ kind: 'returned', note: composeReturnNote(list), comments: list }),
   };
   const setComments = (list: readonly DesignComment[]) => keepComments(JSON.stringify(list));
   const setEditor = (e: CommentEditor | null) => keepEditor(e ? JSON.stringify(e) : '');

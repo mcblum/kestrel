@@ -61,3 +61,16 @@ it('compacts a reused session only when its agent says its window is that full',
   expect(compactsBeforeRun({ usedTokens: 120_000, windowTokens: 200_000 })).toBe(true);
   expect(compactsBeforeRun({ usedTokens: 5, windowTokens: 0 })).toBe(false);
 });
+
+it("writes a workflow's schedule under its old name too, and reads one a computer from before the rename wrote", () => {
+  const schedule: JobFields = { ...fields, def: { name: 'Nightly: schedule', project: 'example.org/team/repo', prompt: 'Start it.', timeoutMinutes: 5, needs: [], check: null, workflow: { id: 'f1', input: 0 } } };
+  const book = bookWithNew({}, 'factory-f1-0', head, schedule, 1);
+  // A computer not yet updated reads `factory`.
+  expect(book['j|factory-f1-0|def']?.[1]).toMatchObject({ workflow: { id: 'f1', input: 0 }, factory: { id: 'f1', input: 0 } });
+  expect(jobOf(book, 'factory-f1-0')?.def.workflow).toEqual({ id: 'f1', input: 0 });
+  // What such a computer wrote: `factory` alone.
+  const { workflow: _named, ...old } = schedule.def;
+  const written = { ...book, 'j|factory-f1-0|def': [1, { ...old, factory: { id: 'f1', input: 0 } }] as [number, never] };
+  expect(jobOf(written, 'factory-f1-0')?.def).toMatchObject({ workflow: { id: 'f1', input: 0 } });
+  expect(jobOf(written, 'factory-f1-0')?.def).not.toHaveProperty('factory');
+});

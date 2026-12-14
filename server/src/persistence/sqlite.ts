@@ -1,4 +1,7 @@
+import type { StoredStoreItem } from '../shared/factory-store-replica.ts';
+import { storeRecordBytes, type StoreCollectedSummary, type StoreCollection, type StoreRecord, type StoreQuery, type StoreUsage } from '../shared/factory-store.ts';
 import { indexedFollowups } from '../followups/indexed.ts';
+import { sanitizePartAgent } from '../shared/roles.ts';
 import type { FollowupEntry } from '../shared/followups.ts';
 // SQLite provider, on Node's built-in driver (no native module to build).
 // Statements are prepared once and reused; WAL keeps readers from blocking the writer.
@@ -15,6 +18,9 @@ import type { ProjectInstructions } from '../shared/project-instructions.ts';
 import type { ProjectFileRow } from '../shared/project-files.ts';
 import { HISTORY_CLASSIFICATION_ATTEMPTS, needsClassification, type MomentMark, type SessionMoments } from '../shared/bearings.ts';
 import type { SpendRow } from '../shared/bearings-spend.ts';
+import type { AgentPart } from '../shared/agent-parts.ts';
+import { asRun, runJson, type Run } from '../shared/workflow-run.ts';
+import { asArrival, type ArrivalRecord } from '../shared/arrivals.ts';
 import { createLocalPersistence } from './local.ts';
 import { foldersByProject, migrateFolders, SETTLE_DEFAULT, SYNC_LEGACY_PATH } from './sqlite-folders.ts';
 import type { LocalDriver, Persistence, SessionPatch, StoredDetail, WorkstreamPatch } from './types.ts';
@@ -80,8 +86,79 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS bearings_moments_newest ON bearings_moments(newest);
   CREATE TABLE IF NOT EXISTS bearings_spend (day TEXT NOT NULL, kind TEXT NOT NULL, agent TEXT NOT NULL, model TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY (day, kind, agent, model));
   CREATE TABLE IF NOT EXISTS bearings_settings (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS agent_parts (
+    session_id TEXT PRIMARY KEY, machine TEXT NOT NULL, agent_id TEXT NOT NULL, version INTEGER NOT NULL, project_id TEXT,
+    at INTEGER NOT NULL, done INTEGER NOT NULL, sent_back INTEGER NOT NULL, findings INTEGER NOT NULL, rounds INTEGER NOT NULL,
+    fallback INTEGER NOT NULL, tokens INTEGER NOT NULL, claims_tried INTEGER NOT NULL DEFAULT 0, claims_failed INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, machine TEXT NOT NULL, workflow_id TEXT NOT NULL, state TEXT NOT NULL, updated_at INTEGER NOT NULL, json TEXT NOT NULL);
+  CREATE INDEX IF NOT EXISTS runs_updated ON runs(updated_at);
+  CREATE TABLE IF NOT EXISTS arrivals (id TEXT PRIMARY KEY, factory_id TEXT NOT NULL, machine TEXT NOT NULL, decision TEXT NOT NULL, at INTEGER NOT NULL, updated_at INTEGER NOT NULL, json TEXT NOT NULL);
+  CREATE INDEX IF NOT EXISTS arrivals_factory_at ON arrivals(factory_id, at);
+  CREATE TABLE IF NOT EXISTS factory_store (
+    factory TEXT NOT NULL, collection TEXT NOT NULL, id TEXT NOT NULL,
+    changed_at INTEGER NOT NULL, bytes INTEGER NOT NULL, json TEXT NOT NULL,
+    PRIMARY KEY (factory, collection, id)
+  );
+  CREATE INDEX IF NOT EXISTS factory_store_changed ON factory_store(factory, collection, changed_at, id);
+  CREATE INDEX IF NOT EXISTS factory_store_collected ON factory_store(factory, collection, json_extract(json, '$.fields.arrivalInput'), json_extract(json, '$.fields.arrivedAt'))
+    WHERE json_type(json, '$.fields.arrivalInput') = 'text' AND json_type(json, '$.fields.arrivedAt') = 'integer';
+  CREATE TABLE IF NOT EXISTS factory_store_items (
+    factory TEXT NOT NULL, collection TEXT NOT NULL, id TEXT NOT NULL,
+    pending INTEGER NOT NULL, json TEXT NOT NULL,
+    PRIMARY KEY (factory, collection, id)
+  );
+  CREATE INDEX IF NOT EXISTS factory_store_pending ON factory_store_items(factory, collection, id) WHERE pending = 1;
+  CREATE INDEX IF NOT EXISTS factory_store_remote_id ON factory_store_items(factory, json_extract(json, '$.remoteId'));
+
+  CREATE TABLE IF NOT EXISTS factory_store_usage (
+    factory TEXT NOT NULL, collection TEXT NOT NULL, records INTEGER NOT NULL, bytes INTEGER NOT NULL,
+    PRIMARY KEY (factory, collection)
+  );
+  CREATE TRIGGER IF NOT EXISTS factory_store_insert AFTER INSERT ON factory_store BEGIN
+    INSERT INTO factory_store_usage (factory, collection, records, bytes)
+      VALUES (new.factory, new.collection, 1, new.bytes)
+      ON CONFLICT(factory, collection) DO UPDATE SET records = records + 1, bytes = bytes + new.bytes;
+  END;
+  CREATE TRIGGER IF NOT EXISTS factory_store_update AFTER UPDATE OF bytes ON factory_store BEGIN
+    UPDATE factory_store_usage SET bytes = bytes - old.bytes + new.bytes
+      WHERE factory = old.factory AND collection = old.collection;
+  END;
+  CREATE TRIGGER IF NOT EXISTS factory_store_delete AFTER DELETE ON factory_store BEGIN
+    UPDATE factory_store_usage SET records = records - 1, bytes = bytes - old.bytes
+      WHERE factory = old.factory AND collection = old.collection;
+    DELETE FROM factory_store_usage WHERE factory = old.factory AND collection = old.collection AND records = 0;
+  END;
 `;
 // New tables are added to SCHEMA with IF NOT EXISTS, so a store written before them opens with them empty.
+
+/**
+ * A store written before the rename (Factories design, section 16) kept runs in `workflows`, with the definition's id in
+ * `factory_id`: moved into `runs` once and the old table dropped. Safe to run again: with no old table it does nothing,
+ * and a row already in `runs` is kept.
+ */
+export function moveRunsTable(db: DatabaseSync): void {
+  if (!hasTable(db, 'workflows')) return;
+  const columns = db.prepare('PRAGMA table_info(workflows)').all() as { name: string }[];
+  if (!columns.some((column) => column.name === 'factory_id')) return;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.exec(`INSERT OR IGNORE INTO runs (id, machine, workflow_id, state, updated_at, json)
+      SELECT id, machine, factory_id, state, updated_at, json FROM workflows;
+      DROP INDEX IF EXISTS workflows_updated;
+      DROP TABLE workflows;`);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+/** A store written before verify claims were counted (Factories, section 15) gains their two columns, at 0. */
+function addVerifyClaimColumns(db: DatabaseSync): void {
+  const columns = db.prepare('PRAGMA table_info(agent_parts)').all() as { name: string }[];
+  if (!columns.some((column) => column.name === 'claims_tried')) db.exec('ALTER TABLE agent_parts ADD COLUMN claims_tried INTEGER NOT NULL DEFAULT 0');
+  if (!columns.some((column) => column.name === 'claims_failed')) db.exec('ALTER TABLE agent_parts ADD COLUMN claims_failed INTEGER NOT NULL DEFAULT 0');
+}
 
 /** Index eligible history once on upgrade. Subsequent moment writes maintain membership. */
 function addBearingsHistoryIndex(db: DatabaseSync): void {
@@ -201,6 +278,17 @@ function addHostColumn(db: DatabaseSync): void {
   db.exec("UPDATE sessions SET host_id = (SELECT json_extract(d.json, '$.guest.hostId') FROM session_detail d WHERE d.session_id = sessions.id) WHERE EXISTS (SELECT 1 FROM session_detail d WHERE d.session_id = sessions.id AND json_type(d.json, '$.guest.hostId') = 'text')");
 }
 
+/**
+ * Stores written before an agent's sessions were marked on their row (Session.ranBy): add the column, and fill it from
+ * each session's stored role run, where the agent was kept until then.
+ */
+function addRanByColumn(db: DatabaseSync): void {
+  const columns = db.prepare('PRAGMA table_info(sessions)').all() as { name: string }[];
+  if (columns.some((c) => c.name === 'ran_by')) return;
+  db.exec('ALTER TABLE sessions ADD COLUMN ran_by TEXT');
+  db.exec("UPDATE sessions SET ran_by = (SELECT json_extract(d.json, '$.roleRun.agent') FROM session_detail d WHERE d.session_id = sessions.id) WHERE EXISTS (SELECT 1 FROM session_detail d WHERE d.session_id = sessions.id AND json_type(d.json, '$.roleRun.agent') = 'object')");
+}
+
 /** Add optional metadata columns to stores written before they were used. */
 function addRunMetadataColumns(db: DatabaseSync): void {
   const columns = db.prepare('PRAGMA table_info(sessions)').all() as { name: string }[];
@@ -222,6 +310,17 @@ function addImportColumns(db: DatabaseSync): void {
 }
 
 /** A stored import mark, or none when the row was not imported. */
+/** The agent that ran a session, from its column; nothing where it cannot be read. */
+function ranByOf(raw: unknown): Pick<Session, 'ranBy'> {
+  if (typeof raw !== 'string') return {};
+  try {
+    const ranBy = sanitizePartAgent(JSON.parse(raw));
+    return ranBy ? { ranBy } : {};
+  } catch {
+    return {};
+  }
+}
+
 function importedFromOf(r: any): Pick<Session, 'importedFrom'> {
   if (typeof r.imported_id !== 'string' || !r.imported_id || typeof r.import_id !== 'string') return {};
   const source = {
@@ -312,11 +411,14 @@ class SqliteDriver implements LocalDriver {
     addAsideColumn(this.db);
     addHostColumn(this.db);
     addRunMetadataColumns(this.db);
+    addRanByColumn(this.db);
     addImportColumns(this.db);
     addGroupProjectColumn(this.db);
     addWorkstreamStateColumns(this.db);
     addRequestStateColumn(this.db);
     addBearingsHistoryIndex(this.db);
+    addVerifyClaimColumns(this.db);
+    moveRunsTable(this.db);
     if (!this.db.prepare('PRAGMA table_info(session_detail)').all().some(column => column.name === 'followups')) {
       this.db.exec('BEGIN IMMEDIATE');
       try {
@@ -416,6 +518,7 @@ class SqliteDriver implements LocalDriver {
   }
   /** Links and the stored conversation go with it (ON DELETE CASCADE). */
   deleteSession(id: string) {
+    this.sql('DELETE FROM agent_parts WHERE session_id = ?').run(id);
     return this.sql('DELETE FROM sessions WHERE id = ?').run(id).changes > 0;
   }
   getSetting(key: string) {
@@ -453,8 +556,8 @@ class SqliteDriver implements LocalDriver {
   }
   insertSession(s: Session) {
     this.sql(
-      'INSERT INTO sessions (id, title, agent, state, note, started_in, started_folder_id, landed_in, worktree_path, branch, worktree_discarded, group_id, created_at, updated_at, last_activity_at, completed_at, marked_complete, stopped, turn_by_user, review, aside, host_id, purpose, imported_origin, imported_id, imported_at, import_id, import_continued_at, import_filed_at, imported_folder, imported_branch, imported_starred, import_compaction_checked, job_run, worktree_removed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    ).run(s.id, s.title, s.agent, s.state, s.note, s.startedIn, s.startedFolderId ?? null, s.landedIn, s.worktreePath, s.branch, s.worktreeDiscarded ? 1 : 0, s.groupId, s.createdAt, s.updatedAt, s.lastActivityAt ?? null, s.completedAt ?? null, s.markedComplete ? 1 : 0, s.stopped ? 1 : 0, s.turnByUser ? 1 : 0, s.review ? JSON.stringify(s.review) : null, s.aside ? JSON.stringify(s.aside) : null, s.hostId ?? null, s.purpose ?? null, s.importedFrom?.origin ?? null, s.importedFrom?.id ?? null, s.importedFrom?.at ?? null, s.importedFrom?.importId ?? null, s.importedFrom?.continuedAt ?? null, s.importedFrom?.filedAt ?? null, s.importedFrom?.folder ?? null, s.importedFrom?.branch ?? null, s.importedFrom?.starred ? 1 : null, s.importedFrom?.compactionChecked ?? null, s.jobRun ? JSON.stringify(s.jobRun) : null, s.worktreeRemoved ?? null);
+      'INSERT INTO sessions (id, title, agent, state, note, started_in, started_folder_id, landed_in, worktree_path, branch, worktree_discarded, group_id, created_at, updated_at, last_activity_at, completed_at, marked_complete, stopped, turn_by_user, review, aside, host_id, purpose, imported_origin, imported_id, imported_at, import_id, import_continued_at, import_filed_at, imported_folder, imported_branch, imported_starred, import_compaction_checked, job_run, ran_by, worktree_removed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(s.id, s.title, s.agent, s.state, s.note, s.startedIn, s.startedFolderId ?? null, s.landedIn, s.worktreePath, s.branch, s.worktreeDiscarded ? 1 : 0, s.groupId, s.createdAt, s.updatedAt, s.lastActivityAt ?? null, s.completedAt ?? null, s.markedComplete ? 1 : 0, s.stopped ? 1 : 0, s.turnByUser ? 1 : 0, s.review ? JSON.stringify(s.review) : null, s.aside ? JSON.stringify(s.aside) : null, s.hostId ?? null, s.purpose === 'teach' ? `teach:${s.teaches ?? ''}` : s.purpose === 'foreman' ? `foreman:${s.foremanOf ?? ''}` : (s.purpose ?? null), s.importedFrom?.origin ?? null, s.importedFrom?.id ?? null, s.importedFrom?.at ?? null, s.importedFrom?.importId ?? null, s.importedFrom?.continuedAt ?? null, s.importedFrom?.filedAt ?? null, s.importedFrom?.folder ?? null, s.importedFrom?.branch ?? null, s.importedFrom?.starred ? 1 : null, s.importedFrom?.compactionChecked ?? null, s.jobRun ? JSON.stringify(s.jobRun) : null, s.ranBy ? JSON.stringify(s.ranBy) : null, s.worktreeRemoved ?? null);
   }
   updateSession(id: string, patch: SessionPatch) {
     const keys = (Object.keys(patch) as (keyof SessionPatch)[]).filter((k) => patch[k] !== undefined);
@@ -664,6 +767,165 @@ class SqliteDriver implements LocalDriver {
     this.sql('INSERT INTO bearings_settings (id, value) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value').run(value);
   }
 
+  listAgentParts(): AgentPart[] {
+    return (this.sql('SELECT * FROM agent_parts ORDER BY at DESC, session_id').all() as any[]).map(rowToPart);
+  }
+  getAgentPart(sessionId: string): AgentPart | null {
+    const row = this.sql('SELECT * FROM agent_parts WHERE session_id = ?').get(sessionId);
+    return row ? rowToPart(row) : null;
+  }
+  putAgentPart(p: AgentPart) {
+    this.sql(`INSERT INTO agent_parts (session_id, machine, agent_id, version, project_id, at, done, sent_back, findings, rounds, fallback, tokens, claims_tried, claims_failed)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(session_id) DO UPDATE SET machine = excluded.machine, agent_id = excluded.agent_id, version = excluded.version, project_id = excluded.project_id,
+        at = excluded.at, done = excluded.done, sent_back = excluded.sent_back, findings = excluded.findings, rounds = excluded.rounds, fallback = excluded.fallback, tokens = excluded.tokens,
+        claims_tried = excluded.claims_tried, claims_failed = excluded.claims_failed`)
+      .run(p.session, p.machine, p.agent, p.version, p.project, p.at, p.done ? 1 : 0, p.sentBack, p.findings, p.rounds, p.fallback, p.tokens, p.claimsTried, p.claimsFailed);
+  }
+  deleteAgentParts(sessionIds: readonly string[]) {
+    for (const id of sessionIds) this.sql('DELETE FROM agent_parts WHERE session_id = ?').run(id);
+  }
+
+  listRuns(): Run[] {
+    return (this.sql('SELECT json FROM runs ORDER BY updated_at DESC, id').all() as { json: string }[]).flatMap((r) => runOfJson(r.json) ?? []);
+  }
+  getRun(id: string): Run | null {
+    const row = this.sql('SELECT json FROM runs WHERE id = ?').get(id) as { json: string } | undefined;
+    return row ? runOfJson(row.json) : null;
+  }
+  putRun(w: Run) {
+    this.sql(`INSERT INTO runs (id, machine, workflow_id, state, updated_at, json) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET machine = excluded.machine, workflow_id = excluded.workflow_id, state = excluded.state, updated_at = excluded.updated_at, json = excluded.json`)
+      .run(w.id, w.machine, w.workflow.id, w.state, w.updatedAt, JSON.stringify(runJson(w)));
+  }
+  deleteRuns(ids: readonly string[]) {
+    for (const id of ids) this.sql('DELETE FROM runs WHERE id = ?').run(id);
+  }
+
+  listArrivals(): ArrivalRecord[] {
+    return (this.sql('SELECT json FROM arrivals ORDER BY at DESC, id').all() as { json: string }[]).flatMap((r) => arrivalOfJson(r.json) ?? []);
+  }
+  getArrival(id: string): ArrivalRecord | null {
+    const row = this.sql('SELECT json FROM arrivals WHERE id = ?').get(id) as { json: string } | undefined;
+    return row ? arrivalOfJson(row.json) : null;
+  }
+  putArrival(a: ArrivalRecord) {
+    this.sql(`INSERT INTO arrivals (id, factory_id, machine, decision, at, updated_at, json) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET factory_id = excluded.factory_id, machine = excluded.machine, decision = excluded.decision, at = excluded.at, updated_at = excluded.updated_at, json = excluded.json`)
+      .run(a.id, a.factory, a.machine, a.decision, a.at, a.updatedAt, JSON.stringify(a));
+  }
+  deleteArrivals(ids: readonly string[]) {
+    for (const id of ids) this.sql('DELETE FROM arrivals WHERE id = ?').run(id);
+  }
+
+  storeCollections(factory: string): StoreCollection[] {
+    return this.sql(`SELECT u.collection AS name, u.records AS count,
+      (SELECT changed_at FROM factory_store WHERE factory = u.factory AND collection = u.collection ORDER BY changed_at DESC LIMIT 1) AS changedAt
+      FROM factory_store_usage u WHERE u.factory = ? ORDER BY u.collection`).all(factory) as unknown as StoreCollection[];
+  }
+
+  storeCollected(factory: string): StoreCollectedSummary[] {
+    return this.sql(`SELECT collection, json_extract(json, '$.fields.arrivalInput') AS input,
+      COUNT(*) AS count, MAX(json_extract(json, '$.fields.arrivedAt')) AS lastAt FROM factory_store
+      WHERE factory = ? AND json_type(json, '$.fields.arrivalInput') = 'text' AND json_type(json, '$.fields.arrivedAt') = 'integer'
+      GROUP BY collection, input`).all(factory) as unknown as StoreCollectedSummary[];
+  }
+
+  storeRecords(factory: string, collection: string, query: StoreQuery): StoreRecord[] {
+    const where = ['factory = ?', 'collection = ?'];
+    const args: (string | number)[] = [factory, collection];
+    if (query.changedSince !== undefined) {
+      where.push('changed_at > ?');
+      args.push(query.changedSince);
+    }
+    if (query.filter) {
+      args.push('$.fields.' + JSON.stringify(query.filter.field));
+      if ('equals' in query.filter) {
+        where.push('json(json -> ?) = json(?)');
+        args.push(JSON.stringify(query.filter.equals));
+      } else {
+        where.push(query.filter.set ? 'json_type(json, ?) IS NOT NULL' : 'json_type(json, ?) IS NULL');
+      }
+    }
+    const sort = query.sort ? 'json_extract(json, ?)' : 'changed_at';
+    if (query.sort) args.push('$.fields.' + JSON.stringify(query.sort));
+    const direction = query.descending ? 'DESC' : 'ASC';
+    const rows = this.sql(`SELECT json FROM factory_store WHERE ${where.join(' AND ')} ORDER BY ${sort} COLLATE BINARY ${direction}, id ${direction} LIMIT ? OFFSET ?`)
+      .all(...args, query.limit, query.offset) as { json: string }[];
+    return rows.map((row) => JSON.parse(row.json) as StoreRecord);
+  }
+
+  storeRecord(factory: string, collection: string, id: string): StoreRecord | null {
+    const row = this.sql('SELECT json FROM factory_store WHERE factory = ? AND collection = ? AND id = ?').get(factory, collection, id) as { json: string } | undefined;
+    return row ? JSON.parse(row.json) as StoreRecord : null;
+  }
+
+  storeUsage(factory: string, collection: string): StoreUsage {
+    return this.sql(`SELECT COUNT(*) AS collections, COALESCE(SUM(records) FILTER (WHERE collection = ?), 0) AS collectionRecords,
+      COALESCE(SUM(records), 0) AS records, COALESCE(SUM(bytes), 0) AS bytes FROM factory_store_usage WHERE factory = ?`).get(collection, factory) as unknown as StoreUsage;
+  }
+
+  putStoreRecord(factory: string, collection: string, record: StoreRecord): void {
+    this.sql(`INSERT INTO factory_store (factory, collection, id, changed_at, bytes, json) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(factory, collection, id) DO UPDATE SET changed_at = excluded.changed_at, bytes = excluded.bytes, json = excluded.json`)
+      .run(factory, collection, record.id, record.changedAt, storeRecordBytes(record), JSON.stringify(record));
+  }
+
+  deleteStoreRecords(factory: string, collection: string, id?: string): number {
+    const result = id === undefined
+      ? this.sql('DELETE FROM factory_store WHERE factory = ? AND collection = ?').run(factory, collection)
+      : this.sql('DELETE FROM factory_store WHERE factory = ? AND collection = ? AND id = ?').run(factory, collection, id);
+    return Number(result.changes);
+  }
+
+  storeItem(factory: string, collection: string, id: string): StoredStoreItem | null {
+    const row = this.sql('SELECT json FROM factory_store_items WHERE factory = ? AND collection = ? AND id = ?').get(factory, collection, id) as { json: string } | undefined;
+    return row ? JSON.parse(row.json) as StoredStoreItem : null;
+  }
+
+  storeItemByRemoteId(factory: string, remoteId: string): StoredStoreItem | null {
+    const row = this.sql("SELECT json FROM factory_store_items WHERE factory = ? AND json_extract(json, '$.remoteId') = ?")
+      .get(factory, remoteId) as { json: string } | undefined;
+    return row ? JSON.parse(row.json) as StoredStoreItem : null;
+  }
+
+  deleteStoreItem(factory: string, collection: string, id: string): void {
+    this.sql('DELETE FROM factory_store_items WHERE factory = ? AND collection = ? AND id = ?').run(factory, collection, id);
+  }
+
+  pruneStoreReplica(factory: string, scan: number): void {
+    const missing = "factory = ? AND pending = 0 AND json_extract(json, '$.remoteId') IS NOT NULL AND json_extract(json, '$.seenAtScan') IS NOT ?";
+    this.sql(`DELETE FROM factory_store WHERE factory = ? AND (collection, id) IN
+      (SELECT collection, id FROM factory_store_items WHERE ${missing})`).run(factory, factory, scan);
+    this.sql(`DELETE FROM factory_store_items WHERE ${missing}`).run(factory, scan);
+  }
+
+  queueLiveStoreItems(factory: string): void {
+    this.sql(`UPDATE factory_store_items SET pending = 1, json = json_set(json, '$.pending', json('true'), '$.reason', NULL)
+      WHERE factory = ? AND (collection, id) IN (SELECT collection, id FROM factory_store WHERE factory = ?)`).run(factory, factory);
+  }
+
+  storePendingStatus(factory: string, collection: string, ids: readonly string[]): { id: string; reason: string | null }[] {
+    if (ids.length === 0) return [];
+    return this.sql(`SELECT id, json_extract(json, '$.reason') AS reason
+      FROM factory_store_items WHERE factory = ? AND collection = ? AND pending = 1
+      AND id IN (SELECT value FROM json_each(?))`).all(factory, collection, JSON.stringify(ids)) as unknown as { id: string; reason: string | null }[];
+  }
+
+  putStoreItem(item: StoredStoreItem): void {
+    this.sql(`INSERT INTO factory_store_items (factory, collection, id, pending, json) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(factory, collection, id) DO UPDATE SET pending = excluded.pending, json = excluded.json`)
+      .run(item.factory, item.collection, item.id, Number(item.pending), JSON.stringify(item));
+  }
+
+  pendingStoreItems(factory: string, limit: number, after?: { collection: string; id: string }): StoredStoreItem[] {
+    const rows = after
+      ? this.sql(`SELECT json FROM factory_store_items WHERE factory = ? AND pending = 1 AND
+          (collection, id) > (?, ?) ORDER BY collection, id LIMIT ?`).all(factory, after.collection, after.id, limit)
+      : this.sql('SELECT json FROM factory_store_items WHERE factory = ? AND pending = 1 ORDER BY collection, id LIMIT ?').all(factory, limit);
+    return rows.map((row) => JSON.parse(row.json as string) as StoredStoreItem);
+  }
+
   begin() {
     this.db.exec('BEGIN IMMEDIATE');
   }
@@ -677,6 +939,35 @@ class SqliteDriver implements LocalDriver {
     this.statements.clear();
     this.db.close();
   }
+}
+
+/** A session's purpose as its column holds it: `setup`, `teach:<agent id>` for a session teaching an agent, `foreman:<factory id>` for a factory's foreman. */
+function purposeOf(raw: unknown): Pick<Session, 'purpose' | 'teaches' | 'foremanOf'> {
+  if (raw === 'setup') return { purpose: 'setup' };
+  if (raw === 'drafting') return { purpose: 'drafting' };
+  if (typeof raw === 'string' && raw.startsWith('foreman:') && raw.length > 8) return { purpose: 'foreman', foremanOf: raw.slice(8) };
+  if (typeof raw === 'string' && raw.startsWith('teach:') && raw.length > 6) return { purpose: 'teach', teaches: raw.slice(6) };
+  return {};
+}
+
+function arrivalOfJson(json: string): ArrivalRecord | null {
+  try {
+    return asArrival(JSON.parse(json));
+  } catch {
+    return null;
+  }
+}
+
+function runOfJson(json: string): Run | null {
+  try {
+    return asRun(JSON.parse(json));
+  } catch {
+    return null;
+  }
+}
+
+function rowToPart(r: any): AgentPart {
+  return { session: r.session_id, machine: r.machine, agent: r.agent_id, version: r.version, project: r.project_id ?? null, at: r.at, done: r.done === 1, sentBack: r.sent_back, findings: r.findings, rounds: r.rounds, fallback: r.fallback, tokens: r.tokens, claimsTried: r.claims_tried ?? 0, claimsFailed: r.claims_failed ?? 0 };
 }
 
 function rowToSession(r: any): Session {
@@ -706,7 +997,8 @@ function rowToSession(r: any): Session {
     ...(aside ? { aside } : {}),
     ...(typeof r.host_id === 'string' && r.host_id ? { hostId: r.host_id } : {}),
     ...(r.job_run ? { jobRun: JSON.parse(r.job_run) as Session['jobRun'] } : {}),
-    ...(r.purpose === 'setup' ? { purpose: 'setup' as const } : {}),
+    ...ranByOf(r.ran_by),
+    ...purposeOf(r.purpose),
     ...(typeof r.worktree_removed === 'string' && r.worktree_removed ? { worktreeRemoved: r.worktree_removed } : {}),
     ...importedFromOf(r),
   };

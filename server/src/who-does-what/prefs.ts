@@ -1,63 +1,115 @@
-// Where the model presets and the "Who does what" table are kept (shared/who-does-what.ts): one
-// small named setting in the store. Shaped like start-base/prefs.ts: writes run one after another.
+// The model presets and the "Who does what" table (shared/who-does-what.ts), as the account's: read from and written to
+// the book (who-does-what/book.ts, shared/account-who.ts), which connect/link/agents-sync.ts merges with every other
+// computer's. The one way in for every reader (the window's route, `runnerFor`, the standing instruction, jobs, smart
+// routing): `current()`, worked out once per change of the book, and `onChange`.
+//
+// A save stamps only the fields that changed (`bookWithWho`). With the jobs and the agents given (the runtime), a job
+// or an agent's runner naming a preset that was folded into another, or an agent's runner written before ids were the
+// account's (a name alone), is pointed at the preset it now is, by id, whenever the book, the jobs or the agents change.
 import { randomUUID } from 'node:crypto';
-import { cleanWhoDoesWhat, NOBODY, sanitizeWhoDoesWhat, type WhoDoesWhat } from '../shared/who-does-what.ts';
-import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
+import { agentsOf, bookWithDefinition, pointedRunner } from '../shared/account-agents.ts';
+import { bookWithChange, jobsOf } from '../shared/account-jobs.ts';
+import { bookWithWho, movedOf, whoOf } from '../shared/account-who.ts';
+import { cleanWhoDoesWhat, type ModelPreset, type WhoDoesWhat } from '../shared/who-does-what.ts';
+import type { Fields } from '../shared/arrangement.ts';
+import { memoryPersistence } from '../persistence/memory.ts';
+import { Runner } from '../background/runner.ts';
+import type { Background } from '../background/registry.ts';
+import type { FieldBook } from '../field-book.ts';
+import { WhoBook } from './book.ts';
 
-import { mergeChanges, mergeWhoDoesWhat } from '../shared/who-does-what-merge.ts';
+/** The books that name presets by id: a job's `def.preset`, an agent's runners. */
+export interface PresetRefs {
+  jobs: FieldBook;
+  agents: FieldBook;
+}
 
-export const WHO_DOES_WHAT_KEY = 'who-does-what';
+export interface WhoDoesWhatOptions {
+  /** The book (workspace.whoDoesWhat); a book of its own in memory when none is given (a test of this alone). */
+  book?: WhoBook;
+  refs?: PresetRefs;
+  registry?: Background | null;
+}
 
 export class WhoDoesWhatPrefs {
-  private writes: Promise<unknown> = Promise.resolve();
-  private readonly store: SettingStore;
+  readonly book: WhoBook;
+  private cached: Promise<WhoDoesWhat> | null = null;
+  private readonly ready: Promise<void>;
   private readonly listeners = new Set<() => void>();
+  private readonly pointing: Runner | null;
 
-  /** Told after each change (a preset added, changed or removed, a role given another). Returns the undo. */
+  constructor(opts: WhoDoesWhatOptions = {}) {
+    this.book = opts.book ?? new WhoBook(memoryPersistence());
+    this.ready = this.book.takeOld().catch((error: unknown) => console.error('[kestrel] could not read the model presets kept before they were the account’s', error));
+    this.book.onChange(() => {
+      this.cached = null;
+      for (const listener of this.listeners) listener();
+    });
+    const refs = opts.refs;
+    this.pointing = refs
+      ? new Runner({ name: 'preset-refs', failure: 'could not point jobs and agents at their presets', pass: () => this.pointRefs(refs), registry: opts.registry ?? null })
+      : null;
+    if (this.pointing) {
+      const again = () => void this.pointing!.run();
+      this.book.onChange(again);
+      refs!.jobs.onChange(again);
+      refs!.agents.onChange(again);
+      void this.ready.then(again);
+    }
+  }
+
+  /** Told after each change (a preset added, changed or removed, a role given another), here or from the account. Returns the undo. */
   onChange(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => void this.listeners.delete(listener);
   }
 
-  constructor(opts: { settings?: SettingStore } = {}) {
-    this.store = opts.settings ?? memorySettings();
+  /** The table as every view reads it, worked out once per change of the book. */
+  current(): Promise<WhoDoesWhat> {
+    this.cached ??= this.ready.then(() => this.book.book()).then(whoOf);
+    return this.cached;
   }
 
-  async current(): Promise<WhoDoesWhat> {
-    const raw = await this.store.getSetting(WHO_DOES_WHAT_KEY);
-    if (!raw) return NOBODY;
-    try {
-      return sanitizeWhoDoesWhat(JSON.parse(raw));
-    } catch {
-      return NOBODY; // unreadable: no presets and no roles, and the next write replaces it
-    }
-  }
-
-  /** Changed on another computer of the account (settings/book.ts): told as a change made here is. */
-  reread(): void {
-    for (const listener of this.listeners) listener();
-  }
-
-  mergeMissing(other: WhoDoesWhat): Promise<void> {
-    const work = this.writes.then(async () => {
-      const merged = mergeWhoDoesWhat(await this.current(), other, () => randomUUID().slice(0, 8));
-      if (mergeChanges(merged)) await this.storeWho(merged.who);
+  /** Stores a record that passed `whoDoesWhatProblem`: new presets get an id, and only what changed is stamped. */
+  async set(value: unknown): Promise<WhoDoesWhat> {
+    await this.ready;
+    return this.book.change((book, now) => {
+      const next = bookWithWho(book, cleanWhoDoesWhat(value, () => randomUUID()), now);
+      return { book: next, answer: whoOf(next) };
     });
-    this.writes = work.catch(() => undefined);
-    return work;
   }
 
-  private async storeWho(value: unknown): Promise<WhoDoesWhat> {
-    const updated = cleanWhoDoesWhat(value, () => randomUUID().slice(0, 8));
-    await this.store.putSetting(WHO_DOES_WHAT_KEY, JSON.stringify(updated));
-    for (const listener of this.listeners) listener();
-    return updated;
+  /** Resolves once the first reading is done and no pointing of jobs and agents is under way or queued. */
+  async settled(): Promise<void> {
+    await this.ready;
+    await this.pointing?.settled();
   }
 
-  /** Stores a record that passed `whoDoesWhatProblem`; new presets get an id. */
-  set(value: unknown): Promise<WhoDoesWhat> {
-    const work = this.writes.then(() => this.storeWho(value));
-    this.writes = work.catch(() => undefined);
-    return work;
+  /** Points every job and agent at the preset it now is (`movedOf`, `pointedRunner`); writes only where one changes. */
+  private async pointRefs(refs: PresetRefs): Promise<void> {
+    const book = await this.book.book();
+    const moved = movedOf(book);
+    const { presets } = whoOf(book);
+    await refs.jobs.change((jobs, now) => ({ book: pointedJobs(jobs, moved, now), answer: undefined }));
+    await refs.agents.change((agents, now) => ({ book: pointedAgents(agents, moved, presets, now), answer: undefined }));
   }
+}
+
+/** The jobs book with every job naming a folded preset pointed at the one kept. The same book when none does. */
+export function pointedJobs(book: Fields, moved: ReadonlyMap<string, string>, now: number): Fields {
+  if (moved.size === 0) return book;
+  return jobsOf(book).reduce((out, job) => {
+    const to = job.def.preset !== undefined ? moved.get(job.def.preset) : undefined;
+    return to ? bookWithChange(out, job.id, { def: { ...job.def, preset: to } }, now) : out;
+  }, book);
+}
+
+/** The agents' book with every runner pointed at the preset it now is (`pointedRunner`). The same book when none changes. */
+export function pointedAgents(book: Fields, moved: ReadonlyMap<string, string>, presets: readonly ModelPreset[], now: number): Fields {
+  return agentsOf(book).reduce((out, agent) => {
+    const runner = pointedRunner(agent.def.runner, moved, presets);
+    const fallbacks = agent.def.fallbacks.map((r) => pointedRunner(r, moved, presets));
+    if (runner === agent.def.runner && fallbacks.every((r, i) => r === agent.def.fallbacks[i])) return out;
+    return bookWithDefinition(out, agent.id, { ...agent.def, runner, fallbacks }, now);
+  }, book);
 }

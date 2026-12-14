@@ -11,6 +11,7 @@ import { nodeGitPaths } from '../shared/node-git.ts';
 import { hostsWithKey, toolSignIns as toolSignInsOf } from '../shared/node-git-status.ts';
 import { readNodeGitSettings } from './node-git-env.ts';
 import { agentsFolder, toolsFolder } from '../agents/kestrel-agents.ts';
+import { browserFolder } from '../shared/node-browser.ts';
 import type { Systemctl } from './service.ts';
 
 export interface UninstallIo {
@@ -95,6 +96,12 @@ async function deleteInstall(deps: UninstallDeps, managedBySystemd: boolean): Pr
   if (deps.exists(agents)) {
     deps.remove(agents);
     done.push(`Deleted the agents' programs Kestrel installed (${agents}). Their sign-ins and settings in your home folder are left as they are.`);
+  }
+  // The browser `kestrel node browser` installed is a program in Kestrel's folder too (shared/node-browser.ts).
+  const browser = browserFolder(deps.dataDir);
+  if (deps.exists(browser)) {
+    deps.remove(browser);
+    done.push(`Deleted the browser Kestrel installed (${browser}).`);
   }
   // The node's git key is the node's alone: it goes with the node even when the data folder is kept.
   const git = nodeGitPaths(deps.dataDir);

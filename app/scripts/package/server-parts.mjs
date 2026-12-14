@@ -1,6 +1,6 @@
 // The parts of the server that are not in its one-file bundle, laid out the same way for the app (stage.mjs) and for
 // a worker node's bundle (scripts/release/node-bundle/make-node-bundle.mjs): node-pty, its one native module, and the
-// Claude Code program the Agent SDK runs.
+// Claude Code program the Agent SDK runs; and, for a node only, playwright-core, which drives its headless browser.
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -50,4 +50,10 @@ export function claudePackageDir({ root, sdkDir, os, arch }) {
   const version = JSON.parse(readFileSync(join(sdkDir, 'package.json'), 'utf8')).version;
   const fetched = join(root, 'dist', 'cache', `claude-${os}-${arch}-${version}`, 'package');
   return existsSync(join(fetched, exe)) ? fetched : null;
+}
+
+/** playwright-core, whole, into `outDir` (a node_modules/playwright-core folder): it has no dependencies of its own, and
+ *  its installer and helpers run from its own files. A worker node only; the app's browser is its window's pane. */
+export function copyPlaywright({ playwrightDir, outDir }) {
+  cpSync(playwrightDir, outDir, { recursive: true, dereference: true, filter: (src) => !/\.(map|md)$/.test(src) || src.endsWith('README.md') });
 }

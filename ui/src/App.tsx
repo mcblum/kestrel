@@ -1,4 +1,5 @@
 import { openDestinationMenu } from './splitNavigation.ts';
+import { useAskDraftSweep } from './components/askDrafts.ts';
 import { UnsavedDialog } from './components/SaveBar.tsx';
 import { FOLLOWUP_WIDTH, SIDEBAR_WIDTH } from '@kestrel/server/sidebar';
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
@@ -56,6 +57,8 @@ export function App() {
   const tabsLoaded = useTabs((v) => v.loaded);
   const sidebarWidth = useTabs((v) => v.sidebar.width ?? SIDEBAR_WIDTH.initial);
   // Full, a narrow rail when the window cannot fit it (sidebarRail.ts), or hidden (⌘B).
+  // A workflow card's draft goes once its card is no longer asked (components/askDrafts.ts).
+  useAskDraftSweep();
   const sidebarMode = useSidebarMode();
   const sidebarHidden = sidebarMode === 'hidden';
   const floatOpen = useSidebarFloating() && sidebarMode === 'rail';

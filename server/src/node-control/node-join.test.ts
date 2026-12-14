@@ -2,6 +2,7 @@
 // control socket, the join flow) and a desktop of the account (two-desks.ts), on the fake service, relay and
 // identity provider. The node is driven through its socket as a terminal would drive it (join-client.ts).
 import { gitStatusOf } from '../shared/node-git-status.ts';
+import { NO_BROWSER } from '../shared/node-status-fixture.ts';
 import { EMPTY_GIT_SETTINGS } from '../shared/node-git.ts';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -298,7 +299,7 @@ describe('a node removed from the account', () => {
     expect(s.node.device()).toBeNull();
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(s.service.sockets.length).toBe(sockets);
-    const status = nodeStatusOf({ version: '0.0.34', kind: 'node', platform: 'linux', name: NODE, connect: connectStatusOf(s.node), agents: [], availability: { available: [], notes: {} }, sandbox: { available: true }, git: gitStatusOf(EMPTY_GIT_SETTINGS, false), host: { user: 'kestrel', lingering: 'on', service: { manager: 'systemd', installed: true, active: true, mainPid: 4242 }, disk: { path: '/home/user/.kestrel', freeBytes: 50 * 1024 ** 3 }, bundle: { version: '0.0.34', path: '/home/user/.kestrel/node/0.0.34' } }, pid: 4242 });
+    const status = nodeStatusOf({ version: '0.0.34', kind: 'node', platform: 'linux', name: NODE, connect: connectStatusOf(s.node), agents: [], availability: { available: [], notes: {} }, sandbox: { available: true }, git: gitStatusOf(EMPTY_GIT_SETTINGS, false), browser: NO_BROWSER, host: { user: 'kestrel', lingering: 'on', service: { manager: 'systemd', installed: true, active: true, mainPid: 4242 }, disk: { path: '/home/user/.kestrel', freeBytes: 50 * 1024 ** 3 }, bundle: { version: '0.0.34', path: '/home/user/.kestrel/node/0.0.34' } }, pid: 4242 });
     expect(status.connect).toMatchObject({ inAccount: false, removed: true, connected: false });
     expect(statusLines(status).join('\n')).toContain(REMOVED_NODE);
   });

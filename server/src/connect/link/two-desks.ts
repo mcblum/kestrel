@@ -1,9 +1,7 @@
 // Two desks of one account on the fake service and its relay, each with the real Connect module and a real runtime
 // whose agents are fakes, the laptop serving its window over HTTP and WebSocket: what the tests of a session that
 // runs on another computer share (remote-sessions.test.ts, remote-actions.test.ts). Not imported by the app.
-import { mkdtempSync, realpathSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import type { AgentAdapter } from '../../agents/types.ts';
@@ -13,6 +11,7 @@ import { memoryPersistence } from '../../persistence/memory.ts';
 import { createProject } from '../../project-store.ts';
 import { SessionRuntime } from '../../runtime.ts';
 import { memorySettings } from '../../suggestions/prefs.ts';
+import { testTempDir } from '../../test-temp.ts';
 import { FakeAgents, quiesce, quiesceWith, until } from '../../test-agent.ts';
 import { Workspace } from '../../workspace.ts';
 import { detailsSources } from '../../details-api.ts';
@@ -49,6 +48,7 @@ export interface DeskOptions {
   /** Writes and reads the account's projects (project-sync.ts), so another computer's clone of a repository is this one's project too. */
   projects?: boolean;
   jobs?: boolean;
+  agents?: boolean;
   /** Carries the clean-up book (cleanup-sync.ts). */
   cleanup?: boolean;
   /** Carries the settings book (settings-sync.ts). */
@@ -62,8 +62,8 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
   const workspace = new Workspace(persistence);
   const fake = new FakeAgents();
   const adapters = Object.fromEntries(SELECTABLE_AGENTS.map((a): [Agent, AgentAdapter] => [a, { ...fake.adapter(), agent: a }])) as Record<Agent, AgentAdapter>;
-  const runtime = new SessionRuntime(workspace, adapters, realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-remote-'))));
-  const sharePath = opts.accountVault ? join(mkdtempSync(join(tmpdir(), 'kestrel-vault-')), 'vault-shares.sealed') : null;
+  const runtime = new SessionRuntime(workspace, adapters, testTempDir('kestrel-remote-'));
+  const sharePath = opts.accountVault ? join(testTempDir('kestrel-vault-'), 'vault-shares.sealed') : null;
   const settings = memorySettings();
   // The session page's routes, as index.ts builds them; sample pull requests, so no host is asked.
   const details = detailsSources(true);
@@ -90,6 +90,7 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
     arrangement: arrangementSource(workspace),
     followups: followupsSource(workspace),
     ...(opts.jobs ? { jobs: workspace } : {}),
+    ...(opts.agents ? { agents: workspace } : {}),
     ...(opts.cleanup ? { cleanup: cleanupSource(workspace, runtime.cleanupPrefs) } : {}),
     ...(opts.accountSettings ? { accountSettings: settingsSource(workspace) } : {}),
     bearings: bearingsAcrossSource(workspace),

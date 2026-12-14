@@ -16,8 +16,12 @@ export class JobSkipped extends Error {
   constructor() { super('The job’s own check said there was nothing to do.'); }
 }
 
-/** A run ready to start: how to start it, and the session it goes on in when that is not a new one. */
-export interface PreparedRun { start: () => Promise<unknown>; session?: string }
+/**
+ * A run ready to start: how to start it, and the session it goes on in when that is not a new one. `settled`: the run is
+ * over once it started, with this outcome (a workflow's schedule, whose run is starting its run; the run is
+ * followed as a run, not as this run).
+ */
+export interface PreparedRun { start: () => Promise<unknown>; session?: string; settled?: JobReport }
 
 export interface JobClaims {
   /** The client maps already-held to done, and not-open to held. */
@@ -263,10 +267,12 @@ export class JobsScheduler {
   private async launch(job: Job, occ: JobOccurrence, machine: string, claims: JobClaims, privateRun: boolean, test = false): Promise<string | undefined> {
     let session: string = randomUUID();
     let start: (() => Promise<unknown>) | undefined;
+    let settled: JobReport | undefined;
     let failure: unknown;
     try {
       const prepared = await this.deps.prepare(job, occ, session, privateRun);
       start = prepared.start;
+      settled = prepared.settled;
       session = prepared.session ?? session;
     } catch (error) {
       failure = error;
@@ -296,6 +302,10 @@ export class JobsScheduler {
       try {
         if (!start) throw failure;
         await start();
+        if (settled) {
+          await this.finish(job, occ, { ...settled, at: this.timers.now() }, claims);
+          this.active.delete(session);
+        }
         return session;
       } catch (error) {
         const summary = error instanceof Error ? error.message : 'The session could not start.';

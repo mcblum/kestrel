@@ -10,7 +10,7 @@ import { DialogShell } from './DialogShell.tsx';
 import '../styles/save-bar.css';
 
 /** `watch`: what decides which editors are shown (a page's section), so the bar looks again when it changes. */
-export function SaveBar({ watch, sticky = false }: { watch?: string; sticky?: boolean }) {
+export function SaveBar({ watch, sticky = false, status }: { watch?: string; sticky?: boolean; status?: string }) {
   const side = useContext(WorkspaceSideContext);
   const { drafts } = useDrafts();
   const [saving, setSaving] = useState(false);
@@ -24,7 +24,7 @@ export function SaveBar({ watch, sticky = false }: { watch?: string; sticky?: bo
   const problem = visible.find((d) => d.changed && d.problem !== null)?.problem ?? null;
   return (
     <footer className={`save-bar${sticky ? ' sticky' : ''}`} aria-label="Save changes">
-      <span className={`save-bar-status${problem ? ' problem' : ''}`} role={problem ? 'alert' : 'status'}>{problem ?? (changed ? 'You have changes that are not saved.' : 'No changes to save.')}</span>
+      <span className={`save-bar-status${problem ? ' problem' : ''}`} role={problem ? 'alert' : 'status'}>{problem ?? (changed ? (status ?? 'You have changes that are not saved.') : 'No changes to save.')}</span>
       <button type="button" className="secondary-button" disabled={!changed || saving} onClick={() => discardDrafts(side)}>Discard</button>
       <button type="button" className="primary-button" disabled={!changed || blocked || problem !== null || saving} onClick={async () => {
         setSaving(true);
@@ -39,7 +39,7 @@ export function UnsavedDialog() {
   const { drafts, leaving, scope } = useDrafts();
   const [busy, setBusy] = useState(false);
   if (!leaving) return null;
-  const changed = drafts.filter(d => d.changed && (scope === 'all' || d.side === scope));
+  const changed = drafts.filter(d => d.changed && !d.persistent && (scope === 'all' || d.side === scope));
   const what = [...new Set(changed.map((d) => d.what))].join(' and ');
   const problem = changed.find((d) => d.problem !== null)?.problem ?? null;
   const blocked = changed.some((d) => d.blocked);

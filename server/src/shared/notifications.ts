@@ -1,3 +1,4 @@
+import type { ForemanNotice } from './foreman.ts';
 import type { JobsView } from '../jobs/service.ts';
 // Desktop notifications and sounds (0.0.20, matt/kestrel#17): when a session finishes, fails or
 // needs an answer, (0.0.23) the user is asked to review a pull request, or (tickets) a ticket is
@@ -12,6 +13,7 @@ import type { PullRequestLookup } from './details.ts';
 import { attentionBySession, attentionLine, DEFAULT_ATTENTION_PREFS, occurrenceKey, type AttentionPrefs } from './request-attention.ts';
 import type { Sourced } from './sourced.ts';
 import { UPDATED_REVIEW } from './review-reply.ts';
+import { VERIFY_FAILED_NOTE } from './verify-report.ts';
 import { isOn } from './autopilot.ts';
 import { PLATFORM_NAME, type Platform } from './platform.ts';
 import type { ReviewRequestsView } from './review-requests.ts';
@@ -19,6 +21,8 @@ import { TIMEOUT_NOTE, statusOf, type StatusKey } from './status.ts';
 import { ticketsOn, type TicketsView } from './tickets.ts';
 import type { ValueRequestView } from './setup-values.ts';
 import { joinRequestTitle, type ConnectJoinRequest } from './connect.ts';
+import { runNotice, type RunNotice } from './workflow-run.ts';
+import type { MissedArrival } from './factory-computers.ts';
 import { archiveRefusedBody, archiveRefusedTitle, refusalKey } from './archive-refusal.ts';
 import { diskNoticeLines, type DiskNotice } from './disk-space.ts';
 
@@ -107,7 +111,7 @@ export interface Looking {
   openSessionId: string | null;
 }
 
-type Notified = Pick<SessionView, 'id' | 'title' | 'state' | 'note'> & Partial<Pick<SessionView, 'request' | 'stopped' | 'aside' | 'review' | 'lastActivityAt' | 'jobRun' | 'turnByUser'>>;
+type Notified = Pick<SessionView, 'id' | 'title' | 'state' | 'note'> & Partial<Pick<SessionView, 'request' | 'stopped' | 'aside' | 'review' | 'lastActivityAt' | 'jobRun' | 'turnByUser' | 'purpose'>>;
 
 /** The event a change of status is, if it is one worth telling: only a session that was working can finish or fail. */
 type SessionKind = Extract<NotifyKind, 'done' | 'failed' | 'needs-you'>;
@@ -144,12 +148,19 @@ export function notifyEvents(before: readonly Notified[] | null, after: readonly
     const old = was.get(session.id);
     if (!old || old === session) continue;
     // A sidebar is drawn only in its pane, beside the conversation it is about: it is never news (shared/asides.ts).
-    if (session.aside || (session.jobRun && !session.turnByUser)) continue;
+    // A factory's foreman: what it asks and declines is told by what arrived (`foremanEvents`), once, never by its session's turns.
+    if (session.aside || (session.jobRun && !session.turnByUser) || session.purpose === 'foreman' || session.purpose === 'drafting') continue;
     if (session.review && session.state === 'done' && session.note?.startsWith(UPDATED_REVIEW) &&
       (old.state !== 'done' || old.note !== session.note || old.lastActivityAt !== session.lastActivityAt)) {
       if (prefs.events['review-request'] && !(looking.focused && looking.openSessionId === session.id)) {
         events.push({ kind: 'review-request', sessionId: session.id, title: session.title, body: session.note });
       }
+      continue;
+    }
+    // A verify part's report with a failure (shared/verify-report.ts) waits on the user's answer on its card: news even
+    // for a delegated part, whose finishing otherwise is its starter's to hear.
+    if (session.state === 'done' && session.note?.startsWith(VERIFY_FAILED_NOTE) && (old.state !== 'done' || old.note !== session.note || old.lastActivityAt !== session.lastActivityAt)) {
+      if (prefs.events['needs-you'] && !(looking.focused && looking.openSessionId === session.id)) events.push({ kind: 'needs-you', sessionId: session.id, title: session.title, body: session.note });
       continue;
     }
     const timedOut = (session.stopped || session.state === 'interrupted') && session.note.startsWith(TIMEOUT_NOTE);
@@ -288,6 +299,12 @@ export interface NotifySeen {
   pushFailures?: readonly string[] | null;
   /** The set-backs of archives already seen (shared/archive-refusal.ts, `refusalKey`); absent before the first look at them. */
   archiveRefusals?: readonly string[] | null;
+  /** The runs' moments already told (`runNotice`); absent before the first look at them. */
+  runs?: readonly string[] | null;
+  /** What arrived and nobody took, already told (`MissedArrival.key`); absent before the first look at them. */
+  missedArrivals?: readonly string[] | null;
+  /** The foremen's questions and declines already told (`ForemanNotice.key`); absent before the first look at them. */
+  foremen?: readonly string[] | null;
   /** The keys of low-disk notices already told (shared/disk-space.ts); absent before the first. */
   disk?: readonly string[] | null;
 }
@@ -371,6 +388,54 @@ function archiveRefusalEvents(before: readonly string[] | null | undefined, sess
   return { events, seen };
 }
 
+/**
+ * A run (shared/workflow-run.ts) is news when it comes to wait at a gate (as a session that needs the user), stops
+ * (as one that failed) or reaches its end (as one that finished), each moment once by its key, under that kind's
+ * setting. Nothing on the first look; what is seen moves on whatever the settings say. Not while its lead is the
+ * session in front of a focused window, where the card is in view. Pure.
+ */
+function runEvents(before: readonly string[] | null | undefined, now: readonly RunNotice[] | undefined, prefs: NotifyPrefs, looking: Looking): { events: NotifyEvent[]; seen: readonly string[] | null } {
+  if (!now) return { events: [], seen: before ?? null };
+  const told = now.flatMap((w) => runNotice(w) ?? []);
+  const seen = told.map((t) => t.key);
+  if (!before || !prefs.enabled) return { events: [], seen };
+  const had = new Set(before);
+  const events = told
+    .filter((t) => !had.has(t.key) && prefs.events[t.kind] && !(looking.focused && looking.openSessionId === t.sessionId))
+    .map(({ kind, sessionId, title, body }): NotifyEvent => ({ kind, sessionId, title, body }));
+  return { events, seen };
+}
+
+/**
+ * Something that arrived for a workflow and no computer of its list took in time (workflows/inputs/missed.ts) is news
+ * once, by its key, as a session that failed: with the workflow's name and why. Nothing on the first look; what is seen
+ * moves on whatever the settings say. Pure.
+ */
+/**
+ * A factory's foreman asked the user (each asking once) or declined what arrived: news once, by its key, as a session
+ * that needs the user or one that finished. Nothing on the first look; what is seen moves on whatever the settings say. Pure.
+ */
+function foremanEvents(before: readonly string[] | null | undefined, now: readonly ForemanNotice[] | undefined, prefs: NotifyPrefs, looking: Looking): { events: NotifyEvent[]; seen: readonly string[] | null } {
+  if (!now) return { events: [], seen: before ?? null };
+  const seen = now.map((n) => n.key);
+  if (!before || !prefs.enabled) return { events: [], seen };
+  const had = new Set(before);
+  const events = now
+    .map((n) => ({ n, kind: n.kind === 'asked' ? 'needs-you' as const : 'done' as const }))
+    .filter(({ n, kind }) => !had.has(n.key) && prefs.events[kind] && !(looking.focused && n.sessionId && looking.openSessionId === n.sessionId))
+    .map(({ n, kind }): NotifyEvent => ({ kind, sessionId: n.sessionId ?? '', title: n.title, body: n.body }));
+  return { events, seen };
+}
+
+function missedArrivalEvents(before: readonly string[] | null | undefined, now: readonly MissedArrival[] | undefined, prefs: NotifyPrefs): { events: NotifyEvent[]; seen: readonly string[] | null } {
+  if (!now) return { events: [], seen: before ?? null };
+  const seen = now.map((m) => m.key);
+  if (!before || !prefs.enabled || !prefs.events.failed) return { events: [], seen };
+  const had = new Set(before);
+  const events = now.filter((m) => !had.has(m.key)).map((m): NotifyEvent => ({ kind: 'failed', sessionId: '', title: m.factoryName, body: `Nothing was taken for ${m.label}. ${m.why}` }));
+  return { events, seen };
+}
+
 /** What is there now: the workspace's sessions and links, their pull requests (the PR store's, by session), the review requests and the tickets. */
 export interface NotifyNow {
   jobs?: Pick<JobsView[number], 'id' | 'def' | 'runs' | 'localFailures' | 'jobEvents'>[] | null;
@@ -387,6 +452,12 @@ export interface NotifyNow {
   joinRequests?: readonly JoinRequestNotice[];
   /** A worker node's refused pushes, held until the session's next push: its push sender passes them, the window never does. */
   pushFailures?: readonly PushFailureNotice[];
+  /** The runs: the window passes those it holds, the desk's push sender only this computer's own. */
+  runs?: readonly RunNotice[];
+  /** What arrived for a workflow and nobody took: the window passes them; the desk's push sender never does (the service tells the phones). */
+  missedArrivals?: readonly MissedArrival[];
+  /** The foremen's questions and declines (shared/foreman.ts `foremanNotices`): the window from the factories' view, the desk's push sender this computer's own. */
+  foremen?: readonly ForemanNotice[];
   /** This computer's low disk (worker-nodes.md 17.4), from the workspace's state: the window and the push sender alike. */
   disk?: readonly DiskNotice[];
 }
@@ -422,6 +493,9 @@ export function notificationsOf(seen: NotifySeen, now: NotifyNow, prefs: NotifyP
   const joins = joinRequestEvents(seen.joinRequests, now.joinRequests, looking);
   const pushes = pushFailureEvents(seen.pushFailures, now.pushFailures, prefs);
   const refusals = archiveRefusalEvents(seen.archiveRefusals, now.sessions, prefs, looking);
+  const runs = runEvents(seen.runs, now.runs, prefs, looking);
+  const missed = missedArrivalEvents(seen.missedArrivals, now.missedArrivals, prefs);
+  const foremen = foremanEvents(seen.foremen, now.foremen, prefs, looking);
   const disk = diskEvents(seen.disk, now.disk, prefs);
   const jobs = now.jobs?.flatMap((job) => [
     ...(job.jobEvents ?? []).map((event) => ({ ...event, title: job.def.name, kind: 'job' as const })),
@@ -433,8 +507,8 @@ export function notificationsOf(seen: NotifySeen, now: NotifyNow, prefs: NotifyP
   const hadJobs = new Set(seen.jobs);
   const jobEvents = seen.jobs && prefs.enabled && prefs.events.job ? jobs?.filter((job) => !hadJobs.has(job.key)) ?? [] : [];
   return {
-    events: [...jobEvents, ...joins.events, ...setup.events, ...events, ...pushes.events, ...refusals.events, ...disk.events],
-    seen: { ...(jobs ? { jobs: jobs.map((job) => job.key) } : {}), sessions: now.sessions, requests: now.reviewRequests.requests.map((r) => r.key), tickets: ticketsBefore(now.tickets), checks: checks.seen, setupRequests: setup.seen, joinRequests: joins.seen, pushFailures: pushes.seen, archiveRefusals: refusals.seen, disk: disk.seen },
+    events: [...jobEvents, ...joins.events, ...setup.events, ...events, ...pushes.events, ...refusals.events, ...runs.events, ...missed.events, ...foremen.events, ...disk.events],
+    seen: { ...(jobs ? { jobs: jobs.map((job) => job.key) } : {}), sessions: now.sessions, requests: now.reviewRequests.requests.map((r) => r.key), tickets: ticketsBefore(now.tickets), checks: checks.seen, setupRequests: setup.seen, joinRequests: joins.seen, pushFailures: pushes.seen, archiveRefusals: refusals.seen, runs: runs.seen, missedArrivals: missed.seen, foremen: foremen.seen, disk: disk.seen },
   };
 }
 

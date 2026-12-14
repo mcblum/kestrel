@@ -18,6 +18,19 @@ export interface TicketSprint {
   current: boolean;
 }
 
+export const TICKET_LABELS_MAX = 64;
+export const TICKET_LABEL_LENGTH = 128;
+
+export function ticketLabels(labels: readonly unknown[]): string[] {
+  const kept = new Set<string>();
+  for (const label of labels) {
+    if (typeof label !== 'string' || !label || label.length > TICKET_LABEL_LENGTH) continue;
+    kept.add(label);
+    if (kept.size >= TICKET_LABELS_MAX) break;
+  }
+  return [...kept];
+}
+
 export interface Ticket {
   /** Unique across trackers: the source, then the tracker's own identity (`gitlab:host/group/app#12`, `jira:site/PLAT-12`). */
   key: string;
@@ -38,6 +51,7 @@ export interface Ticket {
   priority?: number;
   priorityName?: string;
   assignee?: string;
+  labels?: string[];
   sprint?: TicketSprint | null;
   /** Where the tracker's project lives as a repository, for matching a Kestrel project: `host` and `repository` (GitLab). */
   repository?: { hostName: string; path: string };
@@ -447,6 +461,7 @@ function asTicket(raw: unknown): Ticket | null {
     updatedAt: num(raw.updatedAt) ? raw.updatedAt : 0,
     ...(num(raw.priority) ? { priority: raw.priority } : {}),
     ...(str(raw.priorityName) ? { priorityName: raw.priorityName } : {}),
+    ...(Array.isArray(raw.labels) ? { labels: ticketLabels(raw.labels) } : {}),
     ...(str(raw.assignee) ? { assignee: raw.assignee } : {}),
     sprint,
     ...(repo ? { repository: repo } : {}),
@@ -522,4 +537,16 @@ export function choicesOf(tickets: readonly Ticket[], field: 'tracker' | 'projec
     if (v && !seen.has(v)) seen.set(v, field === 'priorityName' ? (t.priority ?? 99) : 0);
   }
   return [...seen].sort(([a, pa], [b, pb]) => pa - pb || a.localeCompare(b)).map(([v]) => v);
+}
+
+
+export const TICKET_LIST_PAGE_MAX = 100;
+export interface TicketListQuery {
+  source: string;
+  assignedToMe?: boolean;
+  label?: string;
+  status?: string;
+  changedSince?: number;
+  offset?: number;
+  limit?: number;
 }

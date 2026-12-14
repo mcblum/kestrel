@@ -187,8 +187,13 @@ export const BETWEEN_SESSIONS_FROM_PHONE = 'What one session asks of another goe
  * of the work of a session on another computer by naming it (issue 141), told once how the review ended. The computer
  * the reviewed session runs on knows that asker from the review's own record (`Review.askedFrom`), not a listener.
  */
-export type ReportAs = 'parent' | 'asker' | 'waiter' | 'review';
-export const REPORT_AS: readonly ReportAs[] = ['parent', 'asker', 'waiter', 'review'];
+export type ReportAs = 'parent' | 'asker' | 'waiter' | 'review' | 'factory' | 'factory-note';
+/**
+ * `factory`: how a request a session here sent to another factory ended (shared/factory-requests.ts), said once by the
+ * computer that took it, about its arrival; `factory-note`: what it says before that (routed to a run, or waiting on the
+ * user), which leaves the expectation in place for the end.
+ */
+export const REPORT_AS: readonly ReportAs[] = ['parent', 'asker', 'waiter', 'review', 'factory', 'factory-note'];
 
 export const lostWorkerNote = (name: string, minutes = DEFAULT_TIMEOUT_MINUTES) => `No response from ${name} for ${minuteLabel(minutes)}. Kestrel will check the turn when the worker reconnects.`;
 
@@ -241,7 +246,7 @@ export interface ExpectElsewhere {
   targetId: string;
   targetTitle: string;
   machine: Machine;
-  as: 'asker' | 'waiter' | 'review' | 'fold';
+  as: 'asker' | 'waiter' | 'review' | 'fold' | 'factory';
   reason?: string;
   /** For a wait: the workstream it is shown in. */
   workstreamId?: string;
@@ -302,7 +307,7 @@ const machineOf = (v: unknown): Machine | null => {
 const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.flatMap((x) => (obj(x) ? [obj(x)!] : [])) : []);
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const relation = (v: unknown): 'asker' | 'waiter' | null => (v === 'asker' || v === 'waiter' ? v : null);
-const expected = (v: unknown): ExpectElsewhere['as'] | null => (v === 'fold' || v === 'review' ? v : relation(v));
+const expected = (v: unknown): ExpectElsewhere['as'] | null => (v === 'fold' || v === 'review' || v === 'factory' ? v : relation(v));
 const optional = <K extends string>(key: K, v: unknown, max = 500): { [k in K]?: string } => (str(v, max) ? ({ [key]: v } as { [k in K]: string }) : {});
 
 /** The stored record as read back; anything that cannot be read is left out. */
@@ -404,9 +409,11 @@ export function reportVerdict(record: ElsewhereRecord, device: string, a: { repo
     }
     return done({ ...record, children: record.children.map((c) => (c === child ? { ...c, lastReport: a.text } : c)) });
   }
-  const expect = record.expects.find((e) => e.as === a.as && e.targetId === a.fromId && e.whoId === a.toId && e.machine.id === device);
+  const as = a.as === 'factory-note' ? 'factory' : a.as;
+  const expect = record.expects.find((e) => e.as === as && e.targetId === a.fromId && e.whoId === a.toId && e.machine.id === device);
   if (!expect) return { deliver: false, refusal: NOBODY_TO_TELL };
-  return done(withoutExpect(record, expect));
+  // A request's notes come before its end, which alone answers it.
+  return done(a.as === 'factory-note' ? record : withoutExpect(record, expect));
 }
 
 /** The id the link to a session on another computer is known by in this computer's links: never a stored link's. */

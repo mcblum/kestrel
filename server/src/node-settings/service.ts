@@ -10,6 +10,8 @@
 // - autoReviews: Settings → Code reviews' mode (review-settings/prefs.ts, through `reviewModeFor`).
 // - projects, push: the node's Projects settings (project-clone/prefs.ts).
 // - followDesktopVersion: "Keep this node on my desktops' version" (node-update/store.ts), then the updater looks again.
+// - browserPath: the Chromium the browser tools drive instead of the pinned one (headless-browser/locate.ts).
+// - factoryWork: "Takes factory work" (workflows/inputs/factory-work.ts), which a desktop takes from another computer too.
 //
 // What it publishes (`published`) is what the node's offers record carries for its page: the settings, read back from
 // those stores, and the status facts (shared/node-facts.ts). `onChange` tells the offers sync when either may differ.
@@ -18,7 +20,7 @@ import type { Agent } from '../model.ts';
 import { Refused } from '../refused.ts';
 import type { KestrelKind } from '../shared/host-kind.ts';
 import type { NodeFacts, NodePublished } from '../shared/node-facts.ts';
-import { autoReviewsOf, computerSettingRefusal, publishedWorktreesOf, settingKeysOf, withEnvVar, envRowsOf, type ComputerFixedRows, type ComputerKind, type ComputerPublished, type ComputerSettingKey, type ComputerSettingsValues, type EnvChange, type McpSwitch, type PublishedDisk, type DesktopUpdateSettings, UPDATE_SETTING, nodeSettingRefusal, nodeStartModeOf, notANode, restartBusy, restartingText, restartNoService, reviewModeFor, withNodeStart, type NodeHas, type NodeRestartAnswer, type NodeSettingKey, type NodeSettingsValues, type NodeStartChange } from '../shared/computer-settings.ts';
+import { autoReviewsOf, computerSettingRefusal, FACTORY_WORK_SETTING, publishedWorktreesOf, settingKeysOf, withEnvVar, envRowsOf, type ComputerFixedRows, type ComputerKind, type ComputerPublished, type ComputerSettingKey, type ComputerSettingsValues, type EnvChange, type McpSwitch, type PublishedDisk, type DesktopUpdateSettings, UPDATE_SETTING, nodeSettingRefusal, nodeStartModeOf, notANode, restartBusy, restartingText, restartNoService, reviewModeFor, withNodeStart, type NodeHas, type NodeRestartAnswer, type NodeSettingKey, type NodeSettingsValues, type NodeStartChange } from '../shared/computer-settings.ts';
 import type { NodeProjectPrefs } from '../shared/node-push.ts';
 import type { ReviewSettings } from '../shared/review-settings.ts';
 import { startFromOf, storedRemembered, withStartFrom, type StartFrom } from '../shared/sticky-controls.ts';
@@ -43,6 +45,10 @@ export interface NodeSettingsDeps {
   projects: { current(): Promise<NodeProjectPrefs>; set(change: Partial<NodeProjectPrefs>): Promise<unknown>; onChange: Listen };
   /** "Keep this node on my desktops' version"; `set` also has the updater look again. */
   follow: { current(): Promise<boolean>; set(on: boolean): Promise<unknown> };
+  /** "Takes factory work" (workflows/inputs/factory-work.ts). */
+  factoryWork: { current(): Promise<boolean>; set(on: boolean): Promise<unknown>; onChange: Listen };
+  /** The Browser setting, on a node (`NodeBrowserSetting`), and whether a path is a program here. Absent on a desktop. */
+  browser?: { current(): Promise<string>; set(path: string): Promise<unknown>; isProgram(path: string): boolean };
   /** The agents Kestrel runs here, and each one's models (an agent that cannot list them answers none). */
   agents(): readonly Agent[];
   models(agent: Agent): Promise<readonly ModelOption[]>;
@@ -101,7 +107,7 @@ export class NodeSettings {
 
   constructor(private readonly deps: NodeSettingsDeps) {
     const told = () => this.changed();
-    this.offs = [deps.remoteStarts.onChange(told), deps.reviews.onChange(told), deps.projects.onChange(told), ...[...(deps.watch ?? []), ...(deps.extras?.watch ?? [])].map((listen) => listen(told))];
+    this.offs = [deps.remoteStarts.onChange(told), deps.reviews.onChange(told), deps.projects.onChange(told), deps.factoryWork.onChange(told), ...[...(deps.watch ?? []), ...(deps.extras?.watch ?? [])].map((listen) => listen(told))];
   }
 
   /** Told when a setting or a fact may have changed. Returns the undo. */
@@ -122,13 +128,16 @@ export class NodeSettings {
 
   /** The settings as their own stores have them now. */
   async values(): Promise<NodeSettingsValues> {
-    const [starts, raw, reviews, projects, follow] = await Promise.all([this.deps.remoteStarts.prefs(), this.deps.uiState.get(), this.deps.reviews.current(), this.deps.projects.current(), this.deps.follow.current()]);
+    const [starts, raw, reviews, projects, follow, factoryWork] = await Promise.all([this.deps.remoteStarts.prefs(), this.deps.uiState.get(), this.deps.reviews.current(), this.deps.projects.current(), this.deps.follow.current(), this.deps.factoryWork.current()]);
     const start = deskStart(raw);
-    return { name: this.deps.name(), remoteStarts: starts.allowed, agent: start.agent, model: start.model, mode: nodeStartModeOf(start.permission), autoReviews: autoReviewsOf(reviews.mode), projects: projects.projects, push: projects.push, followDesktopVersion: follow };
+    const browserPath = this.deps.browser ? await this.deps.browser.current() : null;
+    return { name: this.deps.name(), remoteStarts: starts.allowed, agent: start.agent, model: start.model, mode: nodeStartModeOf(start.permission), autoReviews: autoReviewsOf(reviews.mode), projects: projects.projects, push: projects.push, followDesktopVersion: follow, factoryWork, ...(browserPath === null ? {} : { browserPath }) };
   }
 
   async desktopUpdate(): Promise<DesktopUpdateSettings | null> {
-    return this.deps.kind === 'app' ? { restartWhenIdle: await this.deps.follow.current() } : null;
+    if (this.deps.kind !== 'app') return null;
+    const [restartWhenIdle, factoryWork] = await Promise.all([this.deps.follow.current(), this.deps.factoryWork.current()]);
+    return { restartWhenIdle, factoryWork };
   }
 
   /** What the node's offers record carries for its page. */
@@ -142,8 +151,8 @@ export class NodeSettings {
    * then carried out by the setting's own function. Answers what is published now; a refusal throws `Refused`.
    */
   async set(key: NodeSettingKey, value: unknown): Promise<NodePublished | DesktopUpdateSettings> {
-    // `node.settings.set`, as before section 18: a desktop answered only its update switch.
-    if (this.deps.kind !== 'node' && key !== UPDATE_SETTING) throw new Refused(notANode(this.deps.name()));
+    // `node.settings.set`, as before section 18: a desktop answers only its update switch and "Takes factory work".
+    if (this.deps.kind !== 'node' && key !== UPDATE_SETTING && key !== FACTORY_WORK_SETTING) throw new Refused(notANode(this.deps.name()));
     const refusal = nodeSettingRefusal(key, value, await this.has(key, value));
     if (refusal) throw new Refused(refusal);
     await this.carryOut(key, value);
@@ -230,6 +239,10 @@ export class NodeSettings {
 
   /** What only this node can check: its agents, and the models of the agent a model is for. */
   private async has(key: ComputerSettingKey, value: unknown): Promise<NodeHas | undefined> {
+    if (key === 'browserPath') {
+      const browser = this.deps.browser;
+      return browser ? { here: this.deps.name(), agents: [], agent: 'claude', models: () => null, isProgram: (path) => browser.isProgram(path) } : undefined;
+    }
     if (key !== 'agent' && key !== 'model') return undefined;
     const agent = deskStart(await this.deps.uiState.get()).agent;
     const models = key === 'model' && value !== '' ? (await this.deps.models(agent)).map((m) => m.id) : [];
@@ -274,6 +287,11 @@ export class NodeSettings {
         return void (await this.deps.projects.set({ push: value as boolean }));
       case UPDATE_SETTING:
         return void (await this.deps.follow.set(value as boolean));
+      case FACTORY_WORK_SETTING:
+        return void (await this.deps.factoryWork.set(value as boolean));
+      case 'browserPath':
+        if (!this.deps.browser) throw new Refused(`${this.deps.name()} has no Browser setting: its browser is its window's pane.`);
+        return void (await this.deps.browser.set(value as string));
     }
   }
 

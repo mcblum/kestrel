@@ -30,6 +30,7 @@ export interface HeldRecord {
   session: string | null;
   project: string | null;
   bytes: number;
+  version?: number;
   body?: string;
 }
 
@@ -64,12 +65,12 @@ const num = (value: unknown): number | null => (typeof value === 'number' && Num
 const str = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 const q = encodeURIComponent;
 
-function asRecord(raw: unknown): HeldRecord | null {
+function asRecord(raw: unknown, includeVersion = false): HeldRecord | null {
   const r = obj(raw);
   const id = str(r.id);
   const generation = num(r.generation);
   if (!id || generation === null) return null;
-  return { id, generation, session: str(r.session), project: str(r.project), bytes: num(r.bytes) ?? 0, ...(typeof r.body === 'string' ? { body: r.body } : {}) };
+  return { id, generation, session: str(r.session), project: str(r.project), bytes: num(r.bytes) ?? 0, ...(includeVersion && num(r.version) !== null ? { version: r.version as number } : {}), ...(typeof r.body === 'string' ? { body: r.body } : {}) };
 }
 
 export class HeldApi {
@@ -142,18 +143,23 @@ export class HeldApi {
     const changes: HeldChange[] = [];
     let from = since;
     for (let page = 0; page < MAX_FEED_PAGES; page++) {
-      const answer = obj(await this.call('GET', `/held/changes?list=${q(listTag)}&since=${from}`));
-      for (const raw of list(answer.changes)) {
-        const c = obj(raw);
-        const id = str(c.id);
-        const seq = num(c.seq);
-        if (id && seq !== null) changes.push({ id, seq, writer: str(c.writer), deleted: c.deleted === true });
-      }
-      const next = num(answer.next) ?? from;
-      if (answer.more !== true || next <= from) return { changes, next: Math.max(next, from) };
-      from = next;
+      const answer = await this.changePage(listTag, from);
+      changes.push(...answer.changes);
+      if (!answer.more || answer.next <= from) return { changes, next: Math.max(answer.next, from) };
+      from = answer.next;
     }
     return { changes, next: from };
+  }
+
+  async changePage(listTag: string, since: number, limit?: number, paged = false): Promise<{ changes: HeldChange[]; next: number; more: boolean }> {
+    const answer = obj(await this.call('GET', `/held/changes?list=${q(listTag)}&since=${since}${limit === undefined ? '' : `&limit=${limit}`}${paged ? '&paged=1' : ''}`));
+    const changes = list(answer.changes).flatMap((raw): HeldChange[] => {
+      const row = obj(raw);
+      const id = str(row.id);
+      const seq = num(row.seq);
+      return id && seq !== null ? [{ id, seq, writer: str(row.writer), deleted: row.deleted === true }] : [];
+    });
+    return { changes, next: num(answer.next) ?? since, more: answer.more === true };
   }
 
   async recordsBelow(generation: number, limit = 50): Promise<HeldRecord[]> {
@@ -161,11 +167,11 @@ export class HeldApi {
   }
 
   /** Records by id, with their bodies (at most 100 at a time); an id the service does not hold is left out. */
-  async readRecords(ids: readonly string[]): Promise<HeldRecord[]> {
+  async readRecords(ids: readonly string[], includeVersion = false): Promise<HeldRecord[]> {
     const out: HeldRecord[] = [];
     for (let i = 0; i < ids.length; i += 100) {
       const answer = obj(await this.call('POST', '/held/records/read', { ids: ids.slice(i, i + 100) }));
-      out.push(...list(answer.records).flatMap((r) => asRecord(r) ?? []));
+      out.push(...list(answer.records).flatMap((r) => asRecord(r, includeVersion) ?? []));
     }
     return out;
   }

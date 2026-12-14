@@ -282,3 +282,6 @@
 .kestrel .connect-account-identity small { display: block; margin-top: 2px; color: var(--s-muted); }
 .kestrel .connect-account-nickname { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 12px; border-top: 1px solid var(--s-line); }
 .kestrel .connect-account-nickname label small { display: block; margin-top: 2px; color: var(--s-muted); }
+
+/* Under a settings page heading: whose the settings are (Settings → Factories, as drawn). */
+.settings-body .settings-meta { color: var(--s-muted); font-size: 12px; margin: -4px 0 12px }

@@ -179,8 +179,12 @@ export function designAnswerRefusal(card: Pick<Suggestion, 'payload' | 'buttons'
     if (answer === DESIGN_ANSWER.approve && card.payload.paused !== true) return 'Nothing of this design could be shown here, so it cannot be signed off from this card: open the designer’s session to see it, and answer there.';
     return 'That design card has no such answer.';
   }
-  if (answer === DESIGN_ANSWER.sendBack && !(note ?? '').trim()) return 'Say what should change: a design is sent back with a note.';
-  if (answer === DESIGN_ANSWER.sendBack && (note ?? '').length > DESIGN_NOTE_MAX) return `The note is longer than ${DESIGN_NOTE_MAX} characters.`;
+  if (answer !== DESIGN_ANSWER.sendBack) return null;
+  const read = readDecisions(note, drawingsOfPayload(card.payload.drawings));
+  if (read && 'problem' in read) return read.problem;
+  if (read) return decisionCounts(read.decisions).revise === 0 ? 'Mark at least one drawing to revise, or answer Looks right.' : null;
+  if (!(note ?? '').trim()) return 'Say what should change: a design is sent back with a note.';
+  if ((note ?? '').length > DESIGN_NOTE_MAX) return `The note is longer than ${DESIGN_NOTE_MAX} characters.`;
   return null;
 }
 
@@ -274,3 +278,169 @@ export function designOut(r: DesignResult, here: string, shots: DesignShot[], sh
     ...(shotsLeft > 0 ? { shotsLeft: (r.shotsLeft ?? 0) + shotsLeft } : {}),
   };
 }
+
+// ---- one decision per drawing (design/workflow-inputs, "Design · select drawings"; Matt signed off 2026-12-11) ----------
+//
+// Each screen a designer hands over (a light and dark pair of one name, `screensOf`) is a drawing of the card, by a key
+// from its name. The person approves each or marks it to revise with a note of its own. A send-back carries those notes
+// to the designer as the person's words, each beside its drawing, and names the drawings approved, which must not
+// change. The next pass's card keeps the approved drawings as they were (their screenshots carried over) and shows the
+// redrawn ones as revised, to be looked at again. The design is signed off ("Looks right", the gate's approved) only
+// when every drawing is approved; approving all at once stays one click.
+
+/** Where a drawing of a card stands: to be looked at, approved on an earlier pass and carried, or redrawn after a note. */
+export type DrawingState = 'waiting' | 'approved' | 'revised';
+
+export interface DesignDrawing {
+  key: string;
+  name: string;
+  state: DrawingState;
+  /** The note it was last sent back with, on a card after it was sent back (and on a revised one, what was asked). */
+  note?: string;
+  /** How many times it was sent back, across passes. */
+  revisions?: number;
+}
+
+/** What the person decided for a drawing: approved, or to revise with this note. */
+export type DrawingDecision = 'approved' | { note: string };
+
+export const drawingKey = (name: string): string => name.trim().toLowerCase().replace(/\s+/g, ' ');
+
+const STATES: readonly DrawingState[] = ['waiting', 'approved', 'revised'];
+
+/** A card's drawings as stored, made safe; [] when it has none (a card from before, or one with nothing to show). */
+export function drawingsOfPayload(raw: unknown): DesignDrawing[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((d): DesignDrawing[] => {
+    const v = obj(d);
+    const name = str(v.name, 200);
+    if (!name) return [];
+    const note = str(v.note, DESIGN_NOTE_MAX);
+    const revisions = typeof v.revisions === 'number' && v.revisions > 0 ? Math.min(1_000, Math.floor(v.revisions)) : 0;
+    return [{ key: str(v.key, 200) || drawingKey(name), name, state: STATES.includes(v.state as DrawingState) ? (v.state as DrawingState) : 'waiting', ...(note ? { note } : {}), ...(revisions ? { revisions } : {}) }];
+  }).slice(0, DESIGN_SHOTS_MAX);
+}
+
+/** A card's decisions as stored, by drawing key. */
+export function decisionsOfPayload(raw: unknown): Record<string, DrawingDecision> {
+  const out: Record<string, DrawingDecision> = {};
+  for (const [key, d] of Object.entries(obj(raw))) {
+    if (d === 'approved') out[key] = 'approved';
+    else if (str(obj(d).note, DESIGN_NOTE_MAX).trim()) out[key] = { note: str(obj(d).note, DESIGN_NOTE_MAX).trim() };
+  }
+  return out;
+}
+
+/** The card a pass follows: its drawings, the decisions it was sent back with, and its screenshots. */
+export interface PreviousPass {
+  drawings: readonly DesignDrawing[];
+  decisions: Readonly<Record<string, DrawingDecision>>;
+  shots: readonly DesignShot[];
+  /** The one note the whole design was sent back with, when no drawing was decided on its own. */
+  wholeNote?: string;
+}
+
+/**
+ * A pass's drawings and the screenshots its card shows. With a pass before it that was sent back: in that card's order,
+ * an approved drawing not handed over again is carried as it was (approved, its screenshots kept); one asked to be
+ * revised and handed over again is revised; one handed over again that was approved waits to be looked at again; one
+ * neither approved nor redrawn is left out (the designer named its screens anew); then the drawings that are new.
+ * A pass sent back whole, with one note and no drawing decided on its own (`wholeNote`), asked for every drawing not
+ * already approved to be revised: those redrawn carry that note, and so do drawings handed over under new names.
+ */
+export function passDrawings(shots: readonly DesignShot[], previous: PreviousPass | null): { drawings: DesignDrawing[]; shots: DesignShot[] } {
+  const screens = screensOf(shots);
+  const fresh = new Map(screens.map((s) => [drawingKey(s.name), s]));
+  if (!previous || previous.drawings.length === 0) return { drawings: screens.map((s) => ({ key: drawingKey(s.name), name: s.name, state: 'waiting' })), shots: [...shots] };
+  const old = new Map(screensOf(previous.shots).map((s) => [drawingKey(s.name), s]));
+  const drawings: DesignDrawing[] = [];
+  const kept: DesignShot[] = [];
+  const used = new Set<string>();
+  for (const p of previous.drawings) {
+    const d = previous.decisions[p.key] ?? (p.state === 'approved' ? 'approved' : undefined);
+    // Sent back whole with one note: every drawing not already approved was asked to be revised, with that note.
+    const note = d && d !== 'approved' ? d.note : !d && previous.wholeNote ? previous.wholeNote : undefined;
+    const revisions = (p.revisions ?? 0) + (note ? 1 : 0);
+    const counted = revisions ? { revisions } : {};
+    const redrawn = fresh.get(p.key);
+    if (redrawn) {
+      used.add(p.key);
+      drawings.push({ key: p.key, name: redrawn.name, state: note ? 'revised' : 'waiting', ...(note ? { note } : {}), ...counted });
+      kept.push(...redrawn.variants.map((v) => v.shot));
+      continue;
+    }
+    const before = old.get(p.key);
+    if (!before || d !== 'approved') continue;
+    drawings.push({ key: p.key, name: p.name, state: 'approved', ...counted });
+    kept.push(...before.variants.map((v) => v.shot));
+  }
+  for (const s of screens) {
+    const key = drawingKey(s.name);
+    if (used.has(key) || drawings.some((d) => d.key === key)) continue;
+    // After the whole design was sent back with one note, what comes back is a revision whatever the designer named it.
+    drawings.push(previous.wholeNote ? { key, name: s.name, state: 'revised', note: previous.wholeNote, revisions: 1 } : { key, name: s.name, state: 'waiting' });
+    kept.push(...s.variants.map((v) => v.shot));
+  }
+  return { drawings, shots: kept.slice(-DESIGN_SHOTS_MAX) };
+}
+
+/** The answer's text read as decisions per drawing (`{ "revise": { key: note } }`, the rest approved), or null for a plain note. */
+export function readDecisions(text: string | undefined, drawings: readonly DesignDrawing[]): { decisions: Record<string, DrawingDecision> } | { problem: string } | null {
+  const t = (text ?? '').trim();
+  if (!t.startsWith('{')) return null;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(t);
+  } catch {
+    return { problem: 'The decisions did not arrive in a form Kestrel can read. Answer again.' };
+  }
+  const revise = obj(obj(raw).revise);
+  const decisions: Record<string, DrawingDecision> = {};
+  for (const [key, note] of Object.entries(revise)) {
+    const d = drawings.find((x) => x.key === key);
+    if (!d) return { problem: `This card has no drawing "${key}".` };
+    const words = typeof note === 'string' ? note.trim() : '';
+    if (!words) return { problem: `Say what should change in “${d.name}”: each drawing to revise needs its own note.` };
+    if (words.length > DESIGN_NOTE_MAX) return { problem: `The note on “${d.name}” is longer than ${DESIGN_NOTE_MAX} characters.` };
+    decisions[key] = { note: words };
+  }
+  for (const d of drawings) decisions[d.key] ??= 'approved';
+  return { decisions };
+}
+
+/** Every drawing approved. */
+export const allApproved = (drawings: readonly DesignDrawing[]): Record<string, DrawingDecision> => Object.fromEntries(drawings.map((d) => [d.key, 'approved' as const]));
+
+/** How many drawings were decided which way. */
+export function decisionCounts(decisions: Readonly<Record<string, DrawingDecision>>): { approved: number; revise: number } {
+  const all = Object.values(decisions);
+  return { approved: all.filter((d) => d === 'approved').length, revise: all.filter((d) => d !== 'approved').length };
+}
+
+/**
+ * The message a send-back sends the designer, as the person's own words: each note beside the drawing it is about, then
+ * the drawings approved, which must not change. With one drawing, or a note for the whole design, the note alone.
+ */
+export function sendBackText(drawings: readonly DesignDrawing[], decisions: Readonly<Record<string, DrawingDecision>>): string {
+  const revise = drawings.filter((d) => decisions[d.key] && decisions[d.key] !== 'approved');
+  const approved = drawings.filter((d) => decisions[d.key] === 'approved');
+  const noteOf = (d: DesignDrawing) => (decisions[d.key] as { note: string }).note;
+  if (drawings.length <= 1 && revise.length === 1) return noteOf(revise[0]!);
+  const quoted = (list: readonly DesignDrawing[]) => list.map((d) => `“${d.name}”`).join(', ');
+  return [
+    `Please revise ${revise.length === 1 ? 'one drawing' : `${revise.length} drawings`}. My notes, beside each drawing:`,
+    '',
+    ...revise.map((d) => `- “${d.name}”: ${noteOf(d)}`),
+    '',
+    ...(approved.length ? [`Approved, and must not change: ${quoted(approved)}. Do not hand ${approved.length === 1 ? 'it' : 'them'} over again.`] : []),
+    `Redraw only ${revise.length === 1 ? 'that drawing' : 'those drawings'}, and hand ${revise.length === 1 ? 'it' : 'each'} over again with send_file under the same name.`,
+  ].join('\n');
+}
+
+/** A card's drawings counted, as a run keeps them for later conditions: how many, and how many were ever sent back. */
+export interface DrawingCount {
+  total: number;
+  revised: number;
+}
+
+export const drawingCount = (drawings: readonly DesignDrawing[]): DrawingCount => ({ total: drawings.length, revised: drawings.filter((d) => (d.revisions ?? 0) > 0).length });

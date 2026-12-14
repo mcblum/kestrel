@@ -10,6 +10,8 @@ import { REMOTE_STARTS_KEY } from '../remote-starts/prefs.ts';
 import { FakeAgents } from '../test-agent.ts';
 import { startKestrel, type KestrelHandle } from '../start-server.ts';
 import { needsWindow, WINDOW_THINGS, type WindowThing } from '../shared/no-window.ts';
+import { noBrowserRefusal, type NodeBrowser } from '../shared/node-browser-state.ts';
+import { hostPlatform } from '../host.ts';
 import { NO_KEYSTORE_NOTE } from '../shared/protected-files.ts';
 import { askNode } from './client.ts';
 import { startNode, type NodeHandle } from './start-node.ts';
@@ -73,7 +75,7 @@ describe('a worker node, started through the same function as the app', () => {
     // Arrange
     const { server } = await node();
     const name = server.connect.view().computerName;
-    const refusals = needsWindow('node', name);
+    const refusals = needsWindow('node', name, hostPlatform());
     const session = await server.runtime.start({ agent: 'claude', projectId: null, prompt: 'hello', title: 'Node check' });
 
     // Act: the turn runs to its end
@@ -100,14 +102,19 @@ describe('a worker node, started through the same function as the app', () => {
     }
     said.notification = [server.runtime.noWindow.notification ?? 'NOT REFUSED'];
 
-    for (const thing of WINDOW_THINGS) {
+    // The browser tools drive a headless browser on a node: with none installed they say so, naming the node and the command.
+    const noBrowser = server.runtime.nodeBrowser();
+    expect(noBrowser?.ready).toBe(false);
+    for (const sentence of said.browser) expect(sentence).toBe(noBrowserRefusal(name, noBrowser as Extract<NodeBrowser, { ready: false }>));
+    expect(said.browser[0]).toContain(`${name} has no browser installed. Run "kestrel node browser" there`);
+    for (const thing of WINDOW_THINGS.filter((t) => t !== 'browser')) {
       expect(said[thing]?.length, thing).toBeGreaterThan(0);
       for (const sentence of said[thing] ?? []) {
         expect(sentence, thing).toBe(refusals[thing]);
-        expect(sentence, thing).toContain(`${name} has no screen.`);
+        // The simulator on a node that is not a Mac says that, not that it has no screen.
+        expect(sentence, thing).toContain(thing === 'simulator' && hostPlatform() !== 'mac' ? `${name} is not a Mac with Xcode.` : `${name} has no screen.`);
       }
     }
-    expect(said.browser![0]).toContain('browser');
     expect(said.simulator![0]).toContain('simulator');
     expect(said['open-in']![0]).toContain('Open in');
     expect(said['folder-chooser']![0]).toContain('folder');

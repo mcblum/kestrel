@@ -1,3 +1,4 @@
+import { ticketLabels } from '../../shared/tickets.ts';
 // GitHub issues as tickets, through `gh api` with the sign-in Kestrel already uses for pull requests
 // ("borrow, do not build"): one search for open issues assigned to the user across every repository,
 // and an issue's description and comments. GitHub issues have no sprint, so every one is in the rest
@@ -67,6 +68,7 @@ export function mapGithubIssue(item: Fields): Ticket | null {
     url: /^https:\/\//.test(text(item.html_url)) ? text(item.html_url) : '',
     openedAt: Date.parse(text(item.created_at)) || 0,
     updatedAt: Date.parse(text(item.updated_at)) || 0,
+    ...(labels.length ? { labels: ticketLabels(labels) } : {}),
     ...(priority ? { priority: priority.priority, priorityName: priority.name } : {}),
     ...(assignee ? { assignee } : {}),
     sprint: milestoneSprint(item.milestone, 0), // GitHub milestones have no start date, so never current: `now` does not matter

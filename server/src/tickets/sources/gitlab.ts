@@ -1,3 +1,4 @@
+import { ticketLabels } from '../../shared/tickets.ts';
 // GitLab work items (issues) as tickets, through `glab api` on a server glab is already signed in
 // to, so no new sign-in: open issues assigned to the user across every project on that server, an
 // issue's description and its comments (notes, without GitLab's own system notes), and the
@@ -115,6 +116,7 @@ export function mapGitlabIssue(item: Fields, host: string, now: number): Ticket 
     url: /^https?:\/\//.test(text(item.web_url)) ? text(item.web_url) : '',
     openedAt: Date.parse(text(item.created_at)) || 0,
     updatedAt: Date.parse(text(item.updated_at)) || 0,
+    ...(labels.length ? { labels: ticketLabels(labels) } : {}),
     ...(priority ? { priority: priority.priority, priorityName: priority.name } : {}),
     ...(assignee ? { assignee } : {}),
     sprint: iterationSprint(item.iteration, now) ?? milestoneSprint(item.milestone, now),

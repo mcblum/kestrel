@@ -9,6 +9,7 @@ import { NodeUpdateStore } from '../node-update/store.ts';
 import { memorySettings } from '../suggestions/prefs.ts';
 import { deskStart } from '../remote-starts/session-start.ts';
 import type { NodeFacts } from '../shared/node-facts.ts';
+import { FactoryWorkStore } from '../workflows/inputs/factory-work.ts';
 import type { WorktreeRow } from '../shared/stale-worktrees.ts';
 import { NodeSettings, RESTART_AFTER_MS, type ComputerExtras, type NodeSettingsDeps } from './service.ts';
 
@@ -34,6 +35,7 @@ function node(over: Partial<NodeSettingsDeps> = {}) {
     reviews: new ReviewPrefs({ settings }),
     projects: new NodeProjectPrefsStore(settings),
     follow: { current: async () => (await updateStore.current()).follow, set: async (on) => { await updateStore.set({ follow: on }); looked++; } },
+    factoryWork: new FactoryWorkStore(settings),
     agents: () => ['claude', 'codex'],
     models: async (agent) => (agent === 'claude' ? [{ id: 'sonnet', label: 'Sonnet', efforts: ['high'] }, { id: 'opus', label: 'Opus' }] : []),
     facts: async () => FACTS,
@@ -51,7 +53,7 @@ describe('NodeSettings', () => {
   test('publishes the settings as their own stores hold them, and the facts', async () => {
     const { s } = node();
     expect(await s.published()).toEqual({
-      settings: { name: 'Worker node 1', remoteStarts: true, agent: 'claude', model: 'sonnet', mode: 'ask', autoReviews: false, projects: 'every', push: true, followDesktopVersion: true },
+      settings: { name: 'Worker node 1', remoteStarts: true, agent: 'claude', model: 'sonnet', mode: 'ask', autoReviews: false, projects: 'every', push: true, followDesktopVersion: true, factoryWork: true },
       facts: FACTS,
     });
   });
@@ -105,11 +107,45 @@ describe('NodeSettings', () => {
     await expect(s.set('remoteStarts', 'yes')).rejects.toBeInstanceOf(Refused);
   });
 
+  test("the Browser setting: published, checked to be a program there, and carried out by the node's own store", async () => {
+    let path = '';
+    const browser = { current: async () => path, set: async (p: string) => void (path = p), isProgram: (p: string) => p === '/usr/bin/chromium' };
+    const { s } = node({ browser });
+    expect((await s.published()).settings.browserPath).toBe('');
+    await expect(s.set('browserPath', '/usr/bin/nothing')).rejects.toThrow('/usr/bin/nothing is not a program on Worker node 1.');
+    await expect(s.set('browserPath', 'chromium')).rejects.toThrow('must be a full path');
+    const now = (await s.set('browserPath', '/usr/bin/chromium')) as { settings: { browserPath?: string } };
+    expect(now.settings.browserPath).toBe('/usr/bin/chromium');
+    // Cleared: the pinned browser again; no program to check.
+    await s.set('browserPath', '');
+    expect(path).toBe('');
+  });
+
+  test('a node with no Browser setting store publishes none and refuses it with the reason', async () => {
+    const { s } = node();
+    expect((await s.published()).settings).not.toHaveProperty('browserPath');
+    await expect(s.set('browserPath', '/usr/bin/chromium')).rejects.toThrow('has no Browser setting');
+  });
+
   test('the desktop update switch defaults on and saves to the computer’s settings', async () => {
     const { s, settings } = node({ kind: 'app' });
-    expect(await s.desktopUpdate()).toEqual({ restartWhenIdle: true });
-    expect(await s.set('followDesktopVersion', false)).toEqual({ restartWhenIdle: false });
+    expect(await s.desktopUpdate()).toEqual({ restartWhenIdle: true, factoryWork: true });
+    expect(await s.set('followDesktopVersion', false)).toEqual({ restartWhenIdle: false, factoryWork: true });
     expect((await new NodeUpdateStore(settings).current()).follow).toBe(false);
+  });
+
+  test('"Takes factory work" is on by default, and a node or a desktop takes it from another computer, one value, checked', async () => {
+    const changed: number[] = [];
+    for (const kind of ['node', 'app'] as const) {
+      const { s, settings } = node({ kind });
+      s.onChange(() => changed.push(1));
+      expect((await s.values()).factoryWork).toBe(true);
+      await expect(s.set('factoryWork', 'off')).rejects.toThrow('"Takes factory work" is on or off');
+      await s.set('factoryWork', false);
+      expect(await new FactoryWorkStore(settings).current()).toBe(false);
+      expect(kind === 'app' ? (await s.desktopUpdate())?.factoryWork : (await s.published()).settings.factoryWork).toBe(false);
+    }
+    expect(changed.length).toBeGreaterThanOrEqual(2);
   });
 
   test('a desktop refuses node-only settings and manual node restart', async () => {

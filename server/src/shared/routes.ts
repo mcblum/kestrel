@@ -3,14 +3,14 @@
 import { DEFAULT_REQUEST_FILTER, isRequestFilter, type RequestFilter } from './pull-request-list.ts';
 
 /** A project page's local tabs, in the order of its top bar. Sessions is the default and has no path of its own. */
-export const PROJECT_TABS = ['sessions', 'instructions', 'files', 'settings'] as const;
+export const PROJECT_TABS = ['sessions', 'instructions', 'files', 'agents', 'settings'] as const;
 export type ProjectTab = (typeof PROJECT_TABS)[number];
 /** The sections of a project's Settings tab, in menu order; a path selects the visible section. */
 export const PROJECT_SECTIONS = ['general', 'folders', 'git', 'actions', 'scripts', 'environment', 'agent-setup'] as const;
 export type ProjectSection = (typeof PROJECT_SECTIONS)[number];
 
 /** Settings' sections, in the order of its list (ui SettingsPage draws its list from this). */
-export const SETTINGS_SECTIONS = ['general', 'appearance', 'colours', 'notifications', 'shortcuts', 'presets', 'workflow', 'bearings', 'agent-setup', 'usage', 'environment', 'permissions', 'git', 'code-reviews', 'tickets', 'connections', 'vault', 'worktrees', 'archived'] as const;
+export const SETTINGS_SECTIONS = ['general', 'appearance', 'colours', 'notifications', 'shortcuts', 'presets', 'workflow', 'factories', 'bearings', 'agent-setup', 'usage', 'environment', 'permissions', 'git', 'code-reviews', 'tickets', 'connections', 'vault', 'worktrees', 'experimental', 'archived'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 /** Pages under a Settings section that have an address of their own (an MCP server's page is by name, `agent-setup/mcp/<name>`). */
 export const SETTINGS_PAGES = ['connections/recovery', 'connections/setup', 'agent-setup/mcp/new'] as const;
@@ -18,6 +18,17 @@ export const SETTINGS_PAGES = ['connections/recovery', 'connections/setup', 'age
 export type View =
   | { kind: 'bearings'; threadId?: string }
   | { kind: 'jobs'; id?: string; edit?: true }
+  /**
+   * The Factories page (docs/designs/factories.md section 3): its tabs (`#/factories`), an agent's page
+   * (`#/factories/agents/<id>`), New agent (`#/factories/agents/new`) and Add a role (`#/factories/roles/new`); and a
+   * workflow's own page (`#/factories/w/<id>`, its Definition & versions tab `…/definition`), one of its stages opened
+   * (`…/stages/<stage id>`) and one run followed through (`…/runs/<run id>`). The factory level (design/factories-studio):
+   * Factory overview (`#/factories`) and All runs (`…/all`), the two pages at the top of the level's list, New factory
+   * (`…/new`), and one factory's pages (`#/factories/x/<id>`, a section after it, and the item the section opens).
+   * `…/directory`, the Factories tab before the list replaced the tabs (2026-12-11), still opens: as Factory overview,
+   * which now carries that list of factories.
+   */
+  | { kind: 'factories'; agent?: string; add?: 'role'; workflow?: string; tab?: 'definition'; stage?: string; run?: string; page?: FactoriesPage; factory?: string; section?: FactorySection; item?: string; way?: NewFactoryWay; draft?: string; review?: true }
   | { kind: 'overview' }
   | { kind: 'attention' }
   /** The workspace's Pull requests page; `filter` is the chip chosen, kept in the path (none for the default, Open). */
@@ -29,7 +40,7 @@ export type View =
   | { kind: 'move'; sessionId: string; projectId: string; groupId?: string }
   | { kind: 'group'; id: string }
   /** `tab`: the project's Instructions, Files or Settings tab (none: Sessions); `section` the part of Settings to show. */
-  | { kind: 'project'; id: string; tab?: Exclude<ProjectTab, 'sessions'>; section?: ProjectSection }
+  | { kind: 'project'; id: string; tab?: Exclude<ProjectTab, 'sessions'>; section?: ProjectSection; agent?: string; role?: string }
   | { kind: 'tag'; id: string }
   /** A workstream's page: what the work is for, its sessions, and what needs the user. */
   | { kind: 'workstream'; id: string }
@@ -72,20 +83,58 @@ const isSection = (s: string | undefined): s is ProjectSection => (PROJECT_SECTI
 /** Old project settings in the global Settings page (`#/settings/project:<id>`). */
 const OLD_PROJECT_SETTINGS = 'project:';
 
-function parseProject(id: string, c: string | undefined, d: string | undefined): View {
+function parseProject(id: string, c: string | undefined, d: string | undefined, e?: string): View {
   // `…/folders` was the folders page (2026-11-15); it is now the Settings tab's Folders section.
   if (c === 'folders') return projectSettings(id, 'folders');
   if (c === 'settings') return projectSettings(id, isSection(d) ? d : undefined);
+  if (c === 'agents') return { kind: 'project', id, tab: 'agents', ...(d ? { agent: decodeURIComponent(d) } : {}), ...(d === 'new' && e ? { role: decodeURIComponent(e) } : {}) };
   if (c === 'instructions' || c === 'files') return projectTab(id, c);
   return { kind: 'project', id };
+}
+
+/** The pages at the top of the factory level other than Factory overview (All runs, New factory), by their path's word. */
+export const FACTORIES_PAGES = ['all', 'new'] as const;
+export type FactoriesPage = (typeof FACTORIES_PAGES)[number];
+/** One factory's sections (its list down the left) and the pages they open, by their path's word. */
+export const FACTORY_SECTIONS = ['arrivals', 'runs', 'teams', 'workflows', 'context', 'arrival', 'address', 'start', 'move', 'change'] as const;
+export type FactorySection = (typeof FACTORY_SECTIONS)[number];
+/** New factory's two ways (design/new-factory): `#/factories/new/manual` and `…/describe`; `#/factories/new` is the choice. */
+export const NEW_FACTORY_WAYS = ['manual', 'describe'] as const;
+export type NewFactoryWay = (typeof NEW_FACTORY_WAYS)[number];
+const isNewFactoryWay = (v: string | undefined): v is NewFactoryWay => (NEW_FACTORY_WAYS as readonly (string | undefined)[]).includes(v);
+const isFactoriesPage = (v: string | undefined): v is FactoriesPage => (FACTORIES_PAGES as readonly (string | undefined)[]).includes(v);
+const isFactorySection = (v: string | undefined): v is FactorySection => (FACTORY_SECTIONS as readonly (string | undefined)[]).includes(v);
+
+/** A Factories page's path, after `#/factories`. */
+function parseWorkflows(b: string | undefined, c: string | undefined, d: string | undefined, e: string | undefined): View {
+  if (b === 'new' && isNewFactoryWay(c)) return { kind: 'factories', page: 'new', way: c };
+  if (isFactoriesPage(b)) return { kind: 'factories', page: b };
+  // A factory drafted by an agent (factories/drafts.ts): its session's page, and its proposal's.
+  if (b === 'drafts' && c) return { kind: 'factories', draft: decodeURIComponent(c), ...(d === 'review' ? { review: true as const } : {}) };
+  if (b === 'directory') return { kind: 'factories' };
+  if (b === 'x' && c) {
+    const factory = decodeURIComponent(c);
+    if (!isFactorySection(d)) return { kind: 'factories', factory };
+    return { kind: 'factories', factory, section: d, ...(e ? { item: decodeURIComponent(e) } : {}) };
+  }
+  if (b === 'agents' && c) return { kind: 'factories', agent: decodeURIComponent(c) };
+  if (b === 'roles' && c === 'new') return { kind: 'factories', add: 'role' };
+  // `f` and `workflows` are the paths from before the rename (a factory, a workflow of it), still read.
+  if ((b !== 'w' && b !== 'f') || !c) return { kind: 'factories' };
+  const workflow = decodeURIComponent(c);
+  if (d === 'definition') return { kind: 'factories', workflow, tab: 'definition' };
+  if (d === 'stages' && e) return { kind: 'factories', workflow, stage: decodeURIComponent(e) };
+  if ((d === 'runs' || d === 'workflows') && e) return { kind: 'factories', workflow, run: decodeURIComponent(e) };
+  return { kind: 'factories', workflow };
 }
 
 /** The view a path names; anything unknown is the Overview. */
 export function parseViewPath(path: string): View {
   const [, a, b, c, d, e] = path.replace(/^#/, '').split('/');
   const id = b ? decodeURIComponent(b) : '';
-  if (a === 'project' && id) return parseProject(id, c, d);
+  if (a === 'project' && id) return parseProject(id, c, d, e);
   if (a === 'bearings') return id ? { kind: 'bearings', threadId: id } : { kind: 'bearings' };
+  if (a === 'factories') return parseWorkflows(b, c, d, e);
   if (a === 'jobs') return id ? { kind: 'jobs', id, ...(c === 'edit' ? { edit: true } : {}) } : { kind: 'jobs' };
   if (a === 'group' && id) return { kind: 'group', id };
   if (a === 'tag' && id) return { kind: 'tag', id };
@@ -118,8 +167,24 @@ export const IMPORT_NO_PROJECT = 'none';
 /** The path of a view, the inverse of `parseViewPath`. */
 export function viewPath(view: View): string {
   if (view.kind === 'jobs' && view.id) return `#/jobs/${encodeURIComponent(view.id)}${view.edit ? '/edit' : ''}`;
+  if (view.kind === 'factories' && view.agent) return `#/factories/agents/${encodeURIComponent(view.agent)}`;
+  if (view.kind === 'factories' && view.add) return '#/factories/roles/new';
+  if (view.kind === 'factories' && view.factory) {
+    const at = `#/factories/x/${encodeURIComponent(view.factory)}`;
+    if (!view.section) return at;
+    return `${at}/${view.section}${view.item ? `/${encodeURIComponent(view.item)}` : ''}`;
+  }
+  if (view.kind === 'factories' && view.draft) return `#/factories/drafts/${encodeURIComponent(view.draft)}${view.review ? '/review' : ''}`;
+  if (view.kind === 'factories' && view.page) return `#/factories/${view.page}${view.page === 'new' && view.way ? `/${view.way}` : ''}`;
+  if (view.kind === 'factories' && view.workflow) {
+    const at = `#/factories/w/${encodeURIComponent(view.workflow)}`;
+    if (view.stage) return `${at}/stages/${encodeURIComponent(view.stage)}`;
+    if (view.run) return `${at}/runs/${encodeURIComponent(view.run)}`;
+    return view.tab ? `${at}/${view.tab}` : at;
+  }
   if (view.kind === 'bearings' && view.threadId) return `#/bearings/${encodeURIComponent(view.threadId)}`;
   if (view.kind === 'project' && view.tab === 'settings') return `#/project/${encodeURIComponent(view.id)}/settings${view.section ? `/${view.section}` : ''}`;
+  if (view.kind === 'project' && view.tab === 'agents' && view.agent) return `#/project/${encodeURIComponent(view.id)}/agents/${encodeURIComponent(view.agent)}${view.agent === 'new' && view.role ? `/${encodeURIComponent(view.role)}` : ''}`;
   if (view.kind === 'project' && view.tab) return `#/project/${encodeURIComponent(view.id)}/${view.tab}`;
   if (view.kind === 'group' || view.kind === 'project' || view.kind === 'tag' || view.kind === 'workstream' || view.kind === 'review-request' || view.kind === 'ticket') return `#/${view.kind}/${encodeURIComponent(view.id)}`;
   if (view.kind === 'settings') return view.section ? `#/settings/${view.section.split('/').map(encodeURIComponent).join('/')}` : '#/settings';
@@ -141,6 +206,7 @@ export function viewPath(view: View): string {
  */
 export function containerOf(view: View): View {
   if (view.kind === 'bearings') return { kind: 'bearings' };
+  if (view.kind === 'factories') return { kind: 'factories' };
   if (view.kind === 'all') return { kind: 'all' };
   if (view.kind === 'pull-requests') return { kind: 'pull-requests' };
   if (view.kind === 'code-reviews') return { kind: 'code-reviews' };

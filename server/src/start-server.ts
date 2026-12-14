@@ -1,5 +1,11 @@
+import { publishStoreLaunch, storeBin } from './factories/store-launch.ts';
 import { hostPlatform } from './host.ts';
 import { startJobs } from './jobs/start.ts';
+import { startWorkflowInputs } from './workflows/inputs/start.ts';
+import { FactoryWorkStore } from './workflows/inputs/factory-work.ts';
+import { workflowInputSources } from './workflows/inputs/wiring.ts';
+import { factoryTakes, factoryTakesWords } from './workflows/inputs/pull-requests.ts';
+import { LOCAL_AGENT_MACHINE } from './shared/account-agents.ts';
 // Starts Kestrel's server: the one start function both entries call, index.ts for the app (Electron, `pnpm dev:server`,
 // `pnpm demo`) and node.ts for a worker node (docs/designs/worker-nodes.md, section 3). Everything that was wired at
 // the top of index.ts is wired here, in the same order; the entry says what kind of server this is, where its data is
@@ -197,7 +203,9 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   let connectNow: KestrelConnect | null = null;
   const mcpServers = new McpServerStore(db, vaultKey ? sealedSecrets(join(dataDir, PROTECTED_FILES.mcpSealed), vaultKey) : plainSecrets(join(dataDir, PROTECTED_FILES.mcpPlain)),
     (projectId) => connectNow?.secretSync?.credentials(projectId) ?? null);
-  const runtime = new SessionRuntime(workspace, options.adapters ?? (scripted ? { claude: scriptedAdapter() } : { claude: claudeAdapter(), codex: codexAdapter(), opencode: opencodeAdapter({ dataDir }) }), dataDir, { window: { kind, name: here }, titleProviders: titles, suggestions: { settings: workspace.settings, testKinds: scripted }, git: { settings: workspace.settings, username: fake ? sampleUsername : undefined }, projectEdits: { settings: workspace.settings }, completionPrefs: { settings: workspace.settings }, knowledge: { settings: workspace.settings }, remoteStarts: { settings: db }, startBase: { settings: db }, projectScripts: { settings: db }, projectEnv: { settings: db }, mcpServers, savedActions: { settings: db }, gitDefaults: { settings: db }, notifications: { settings: db }, cleanup: { settings: db }, whoDoesWhat: { settings: workspace.settings }, keepAwake: { settings: db }, commandsKept: { settings: workspace.settings }, planUsage: { settings: db }, openIn: { settings: db }, sandboxAllow: { settings: db }, commitSigning: { settings: db }, crashReports: { settings: db }, reviewPrefs: { settings: workspace.settings }, colours: { settings: db }, reviewing: fake ? null : reviewingComments(), ...(fake ? { reviewRunner: async () => ({ stdout: '' }) } : {}) });
+  const runtime = new SessionRuntime(workspace, options.adapters ?? (scripted ? { claude: scriptedAdapter() } : { claude: claudeAdapter(), codex: codexAdapter(), opencode: opencodeAdapter({ dataDir }) }), dataDir, { window: { kind, name: here }, nodeBrowser: { settings: db }, titleProviders: titles, suggestions: { settings: workspace.settings, testKinds: scripted }, git: { settings: workspace.settings, username: fake ? sampleUsername : undefined }, projectEdits: { settings: workspace.settings }, completionPrefs: { settings: workspace.settings }, knowledge: { settings: workspace.settings }, remoteStarts: { settings: db }, startBase: { settings: db }, projectScripts: { settings: db }, projectEnv: { settings: db }, mcpServers, savedActions: { settings: db }, gitDefaults: { settings: db }, notifications: { settings: db }, cleanup: { settings: db }, keepAwake: { settings: db }, commandsKept: { settings: workspace.settings }, planUsage: { settings: db }, openIn: { settings: db }, sandboxAllow: { settings: db }, commitSigning: { settings: db }, crashReports: { settings: db }, reviewPrefs: { settings: workspace.settings }, colours: { settings: db }, reviewing: fake ? null : reviewingComments(), ...(fake ? { reviewRunner: async () => ({ stdout: '' }) } : {}) });
+  runtime.factoryStoreBin = storeBin(dataDir, env);
+  runtime.factoryStoreHost = kind;
   if (demo && seeded && !story && !sidebarDemo && !releaseDemo && !prWorkflowDemo) await seedDemoExtras(workspace, runtime.savedActions, db);
   if (designReviewDemo && seeded) await seedDesignReview(workspace, runtime.suggestions, (id) => runtime.attachments.sessionDir(id));
   // SAMPLE: with fake data, one running session shows background work left running (seed.ts).
@@ -290,7 +298,6 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   workspace.settingsBook.onAccountChange(() => {
     workspace.limits.reread();
     workspace.reviewRounds.reread();
-    runtime.whoDoesWhat.reread();
     runtime.knowledge.reread();
     void Promise.all([runtime.reviewPrefs.reread(), runtime.commandsKept.reread(), runtime.gitPrefs.reread()]).catch((error: unknown) => console.error('[kestrel] could not read the account settings again', error));
   });
@@ -386,7 +393,9 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   runtime.useNodeUpdate(updates?.updater ?? null);
   // A worker node's settings another computer may change, and its Restart (worker-nodes.md section 10): made before
   // Kestrel Connect, whose offers record publishes them and whose dispatcher carries out `node.settings.set`.
-  const settingsOfNode = nodeSettings({ kind, settings: db, version, dataDir, workspace, runtime, name: () => connectNow?.view().computerName || here, connect: () => connectNow, projects: nodePrefs, update: updates ? { store: updates.store, updater: updates.updater } : null, mirror });
+  const factoryWork = new FactoryWorkStore(db);
+  runtime.takesFactoryWork = () => factoryWork.current();
+  const settingsOfNode = nodeSettings({ kind, factoryWork, settings: db, version, dataDir, workspace, runtime, name: () => connectNow?.view().computerName || here, connect: () => connectNow, projects: nodePrefs, update: updates ? { store: updates.store, updater: updates.updater } : null, mirror });
   runtime.useNodeSettings(settingsOfNode);
   const connect = await startConnect({ kind, dataDir, settings: db, fake, workspace, runtime, reviewRequests, tickets, ticketsApi, pullRequests: details.store, mcpServers, vaultKey, sessionRoute: sessionPage.route, clones, version, desktopRoot: kind === 'app' ? env.KESTREL_DESKTOP_ROOT : undefined, setupRequired: kind === 'app' && env.KESTREL_ACCOUNT_SETUP_REQUIRED === '1' });
   connectNow = connect;
@@ -435,11 +444,23 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   // Bearings on this computer (bearings/): read after a turn ends, never on a timer that looks for work.
   const bearings = startBearings({ db, workspace, runtime, connect, dataDir, noAsks: fake || scripted });
   // The followups of every session (followups/): listed for Bearings and the pinned followup.
+  // An agent made here is by this computer once it has an account (shared/account-agents.ts adopts the ones made before).
+  runtime.agentBook.machine = () => connect.deviceIdHere() ?? LOCAL_AGENT_MACHINE;
+  workspace.agentParts.machine = () => connect.deviceIdHere() ?? LOCAL_AGENT_MACHINE;
+  runtime.workflows.machine = () => connect.deviceIdHere() ?? LOCAL_AGENT_MACHINE;
+  runtime.factories.machine = () => connect.deviceIdHere() ?? LOCAL_AGENT_MACHINE;
   const jobs = startJobs(workspace, runtime, connect, !fake, { hostKind: kind, hostPlatform: hostPlatform(), clones });
+  // What starts a workflow from outside a session (workflows/inputs/): one computer takes each arrival.
+  const workflowWiring = workflowInputSources({ workspace, runtime, connect, tickets, ticketSources: sourcesOfTickets, reviewRequests, dataDir, vaultKey, fake });
+  const workflowInputs = startWorkflowInputs(workspace, runtime, connect, workflowWiring.sources, { takesWork: () => factoryWork.current(), ...(fake ? {} : { verdicts: { arrival: (f, k) => jobs.service.arrivalVerdict?.(f, k), onChange: (listener) => jobs.service.onChange(listener) } }) });
+  const offFactoryWork = factoryWork.onChange(() => workflowInputs.sources.kick());
+  runtime.factoryHooks = workflowWiring.hooks;
+  runtime.hookCounts = workflowWiring.hookCounts;
+  runtime.inputNotes = (factory) => workflowInputs.sources.notesOf(factory);
   const followups = runtime.followups = new FollowupsService({ book: workspace.followups, workspace, runtime });
   followups.runs = runtime.followupRuns = new FollowupRuns(db, workspace, runtime, followups);
   if (seeded && prWorkflowDemo) await seedPRWorkflowFollowups(followups);
-  const app = createKestrelServer(workspace, { token, allowedOrigins: uiOrigins, port }, runtime, { details: { sources: details, sample: fake }, writers: titles, sessionRoutes: sessionPage, reviewRequests, tickets: ticketsApi, crashReporting, connect, bearings, followups, jobs: jobs.service, ...(whatsNew ? { whatsNew } : {}), ...(startComputers ? { startComputers } : {}) });
+  const app = createKestrelServer(workspace, { token, allowedOrigins: uiOrigins, port }, runtime, { kind, details: { sources: details, sample: fake }, writers: titles, sessionRoutes: sessionPage, reviewRequests, tickets: ticketsApi, crashReporting, connect, bearings, followups, jobs: jobs.service, ...(whatsNew ? { whatsNew } : {}), ...(startComputers ? { startComputers } : {}) });
   watchedNow = () => app.watched();
   checkTickets = () => void ticketSync.check();
   await app.listen();
@@ -454,6 +475,8 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   runtime.watchRequestAttention(details.store, fake, (sessionId, base, sha) => watchBasePipeline(workspace, details, sessionId, base, sha));
   // A review of a session's own work that the last run left in its rounds, or closing: ended, or its card raised. Not waited for.
   void runtime.delegation.recoverReviews().catch((error: unknown) => console.error('[kestrel] could not recover the reviews under way', error));
+  // This computer's workflows picked up where they were (workflows/runner.ts).
+  void runtime.workflowRunner.boot().catch((error: unknown) => console.error('[kestrel] could not pick up the workflows under way', error));
   // The requests the user was asked to review, asked of each host the projects are on and pushed.
   // With fake data they are samples, and no host is asked.
   const seedSampleReviews = async (): Promise<void> => {
@@ -494,7 +517,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   // review that finishes frees a place for one that waited.
   runtime.useReviewDismissed((key) => reviewRequests.isDismissed(key));
   // Archived review sessions count: a request whose review was archived after an approval is not started again.
-  const reviewStarts = reviewStarter({ settings: () => reviewPrefs.current(), sessions: async () => { const state = await workspace.state(); return [...state.sessions, ...state.archived.sessions]; }, start: (request) => runtime.startReview(request, { automatic: true }), registry: workspace.background }, reviewRequests);
+  const reviewStarts = reviewStarter({ settings: () => reviewPrefs.current(), sessions: async () => { const state = await workspace.state(); return [...state.sessions, ...state.archived.sessions]; }, start: (request) => runtime.startReview(request, { automatic: true }), factoryTakes: async (request) => { const f = factoryTakes(await runtime.factories.allInputs(), await runtime.workflows.switches(), request); return f ? factoryTakesWords(f.factory.name) : null; }, registry: workspace.background }, reviewRequests);
   reviewRequests.onChange(() => void reviewStarts.run());
   const reviewStartTimer = setInterval(() => void reviewStarts.run(), REVIEW_CHECK_MS);
   reviewPrefs.onChange((next) => {
@@ -509,6 +532,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   // Stands in for the Electron shell handing the token to the UI: the Vite dev server reads this
   // file (owner-only) and injects it into the page it serves. It is rewritten on every launch.
   // (The Electron shell hands the token over directly and sets KESTREL_NO_LAUNCH_FILE.) A worker node has no page to hand it to.
+  const unpublishStore = kind === 'app' ? publishStoreLaunch(dataDir, boundPort, token) : null;
   if (kind === 'app' && env.KESTREL_NO_LAUNCH_FILE !== '1') writeFileSync(join(dataDir, 'launch.json'), JSON.stringify({ port: boundPort, token }), { mode: 0o600 });
 
   console.log(`[kestrel] server on http://${LOOPBACK_HOST}:${boundPort} (loopback only) · ${fake ? (scripted ? 'fake data, scripted agent' : 'fake data') : 'real store'} · ${kind === 'node' ? 'worker node, no window' : `UI origins: ${uiOrigins.join(', ')}`}`);
@@ -520,6 +544,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
     (closing ??= (async () => {
       const took = await timedSteps([
         ['jobs', jobs.close],
+        ['workflow inputs', async () => { offFactoryWork(); await workflowInputs.close(); }],
         ['agents', () => runtime.shutdown()],
         ['pull requests', async () => pullRequestSync.stop()],
         [
@@ -541,7 +566,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
         ['bearings', async () => bearings.close()],
         ['followups', async () => followups.close()],
         ['connect', () => { unwatchAdopt(); unwatchWorkspaceAdopt(); return connect.close(); }],
-        ['http', () => app.close()],
+        ['http', () => { unpublishStore?.(); return app.close(); }],
         ['store', () => db.close()],
       ]);
       console.log(`[kestrel] stopped (${took})`);

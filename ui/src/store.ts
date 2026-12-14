@@ -1,4 +1,7 @@
 import type { JobComputer, JobsView } from '@kestrel/server/jobs';
+import type { AgentsView } from '@kestrel/server/agent-book';
+import type { WorkflowsView } from '@kestrel/server/workflows';
+import type { FactoriesView } from '@kestrel/server/factories';
 import { accountStorageKey } from './account-storage.ts';
 import { askDialog } from './components/askDialog.ts';
 import { buildTree, foldIdOf } from '@kestrel/server/tree';
@@ -166,6 +169,12 @@ export interface AppState {
   /** Bearings' view (its status, recent moments and what it spent), as the server pushes it on its own channel (server/src/bearings/routes.ts); null until the first push or answer. */
   bearings: BearingsView | null;
   jobs: JobsView | null;
+  /** The account's agents and every role (server agent-book/), pushed whole as `{ type: 'agents', view }`; null until the first push. */
+  agents: AgentsView | null;
+  /** The account's workflows and the runs held here (server workflows/service.ts), pushed whole by the server. */
+  workflows: WorkflowsView | null;
+  /** The account's factories, The Nest last, and the projects' default marks (server factories/service.ts), pushed whole as `{ type: 'factories', view }`; null until the first push. */
+  factories: FactoriesView | null;
   jobComputers: JobComputer[];
   jobComputerHere: string;
   /** Every session's followups and the pin, as the server pushes them on their own channel (server/src/followups/routes.ts); null until the first push. */
@@ -282,7 +291,7 @@ function readWorkflowSidebar(): Pick<AppState, 'workflowSidebar' | 'workflowPinn
   } catch { return defaults; }
 }
 
-const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, ...readWorkflowSidebar(), sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, computerSettingsRevision: 0, bearings: null, jobs: null, jobComputers: [], jobComputerHere: 'local', followups: null, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, activeSetupSections: [], runningSetupSection: null, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
+const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, ...readWorkflowSidebar(), sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, computerSettingsRevision: 0, bearings: null, jobs: null, agents: null, workflows: null, factories: null, jobComputers: [], jobComputerHere: 'local', followups: null, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, activeSetupSections: [], runningSetupSection: null, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
 
 /** The one store (Zustand). Everything the app knows about the server lives here, once. */
 const appStoreApi = createStore<AppState>()(() => initialState);
@@ -451,6 +460,38 @@ function sameSessionValue(a: unknown, b: unknown): boolean {
   const right = b as Record<string, unknown>;
   const keys = Object.keys(left);
   return keys.length === Object.keys(right).length && keys.every((k) => sameSessionValue(left[k], right[k]));
+}
+
+/** The agents' view with what did not change kept as it was, so rows reading one agent or role do not re-render for another's change. */
+function shareAgents(prev: AgentsView | null, next: AgentsView): AgentsView {
+  const agents = shareList(prev?.agents, next.agents, sameSessionValue);
+  const roles = shareList(prev?.roles, next.roles, sameSessionValue);
+  // Each agent's scorecard keeps its identity while it counts the same, so an unchanged agent's row and page do not draw again.
+  const scorecards = Object.fromEntries(Object.entries(next.scorecards ?? {}).map(([id, card]) => [id, prev?.scorecards?.[id] && sameSessionValue(prev.scorecards[id], card) ? prev.scorecards[id]! : card]));
+  const sameCards = prev?.scorecards && Object.keys(prev.scorecards).length === Object.keys(scorecards).length && Object.entries(scorecards).every(([id, card]) => prev.scorecards[id] === card);
+  // Each agent's notes rows (which projects have its notes file) keep their identity while they say the same.
+  const notes = Object.fromEntries(Object.entries(next.notes ?? {}).map(([id, rows]) => [id, prev?.notes?.[id] && sameSessionValue(prev.notes[id], rows) ? prev.notes[id]! : rows]));
+  const sameNotes = !!prev?.notes && Object.keys(prev.notes).length === Object.keys(notes).length && Object.entries(notes).every(([id, rows]) => prev.notes[id] === rows);
+  return prev && agents === prev.agents && roles === prev.roles && prev.learning === next.learning && prev.tryFirst === next.tryFirst && prev.factories === next.factories && sameCards && sameNotes ? prev : { ...next, agents, roles, scorecards: sameCards ? prev!.scorecards : scorecards, notes: sameNotes ? prev!.notes : notes };
+}
+
+/** The workflows' view with each unchanged workflow and run kept as it was, so a row draws again only for its own change. */
+function shareWorkflows(prev: WorkflowsView | null, next: WorkflowsView): WorkflowsView {
+  const workflows = shareList(prev?.workflows, next.workflows, sameSessionValue);
+  const runs = shareList(prev?.runs, next.runs, sameSessionValue);
+  const inputs = prev && JSON.stringify(prev.inputs) === JSON.stringify(next.inputs) ? prev.inputs : next.inputs;
+  const incoming = next.missed ?? [];
+  const missed = prev && prev.missed.length === incoming.length && prev.missed.every((m, n) => m.key === incoming[n]!.key) ? prev.missed : incoming;
+  return prev && workflows === prev.workflows && runs === prev.runs && inputs === prev.inputs && missed === prev.missed ? prev : { workflows, runs, inputs, missed };
+}
+
+/** The factories' view with each unchanged factory kept as it was, so a row draws again only for its own change. */
+function shareFactories(prev: FactoriesView | null, next: FactoriesView): FactoriesView {
+  const factories = shareList(prev?.factories, next.factories, sameSessionValue);
+  const defaults = prev && sameSessionValue(prev.defaults, next.defaults) ? prev.defaults : next.defaults;
+  const arrivals = shareList(prev?.arrivals, next.arrivals ?? [], sameSessionValue);
+  const drafts = shareJson(prev?.drafts, next.drafts ?? []);
+  return prev && factories === prev.factories && defaults === prev.defaults && arrivals === prev.arrivals && drafts === prev.drafts ? prev : { factories, defaults, arrivals, drafts };
 }
 
 /** Keep the previous array (and items) wherever the incoming data is identical. */
@@ -932,6 +973,9 @@ function connect() {
     else if (message.type === 'machine-offers') set({ machineOffers: asMachineOffersView(message.offers) });
     else if (message.type === 'bearings') applyBearings(message.view);
     else if (message.type === 'jobs') set({ jobs: shareList(current().jobs ?? undefined, message.view as JobsView, sameSessionValue), jobComputers: shareList(current().jobComputers, message.computers as JobComputer[], sameSessionValue), jobComputerHere: message.here as string });
+    else if (message.type === 'agents') set({ agents: shareAgents(current().agents, message.view as AgentsView) });
+    else if (message.type === 'workflows') set({ workflows: shareWorkflows(current().workflows, message.view as WorkflowsView) });
+    else if (message.type === 'factories') set({ factories: shareFactories(current().factories, message.view as FactoriesView) });
     else if (message.type === 'followups') applyFollowups(message.view as FollowupsView, true);
     else if (message.type === 'whats-new') set({ whatsNew: message.view as WhatsNewView });
     else handlerFor(message.type)?.message(message);
@@ -1090,7 +1134,7 @@ export const actions = {
   moveGroupToProject: async (groupId: string, projectId: string): Promise<boolean> => (await act(() => call(`/api/groups/${encodeURIComponent(groupId)}/project`, { method: 'POST', body: JSON.stringify({ projectId }) }).then(() => true))) ?? false,
   renameGroup: (id: string, name: string): Promise<unknown> => act(() => call(`/api/groups/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) })),
   deleteGroup: (id: string, unpinSessions = false) => act(() => call(`/api/groups/${encodeURIComponent(id)}${unpinSessions ? '?unpinSessions=1' : ''}`, { method: 'DELETE' })),
-  createSession: (input: { prompt: string; agent: Agent; projectId: string | null; groupId: string | null; folderId?: string | null; model?: string; effort?: string; fast?: boolean; modelChosen?: boolean; permission?: PermissionLevel; base?: BaseChoice; rememberBase?: boolean; purpose?: 'setup'; machine?: string | null; startId?: string } & Partial<AttachmentRefs>, onError?: (reason: string) => void) => act(() => call<{ id: string }>('/api/sessions', { method: 'POST', body: JSON.stringify(input) }), onError),
+  createSession: (input: { prompt: string; agent: Agent; projectId: string | null; groupId: string | null; folderId?: string | null; model?: string; effort?: string; fast?: boolean; modelChosen?: boolean; permission?: PermissionLevel; base?: BaseChoice; rememberBase?: boolean; purpose?: 'setup'; teaches?: string; machine?: string | null; startId?: string } & Partial<AttachmentRefs>, onError?: (reason: string) => void) => act(() => call<{ id: string }>('/api/sessions', { method: 'POST', body: JSON.stringify(input) }), onError),
   /** A start on another computer: its reason comes back to be shown on the page that waited for it, not in the error line. */
   startThere: async (input: { machine: string; prompt: string; agent: Agent; projectId: string | null; model?: string; permission: PermissionLevel; startId: string } & Partial<AttachmentRefs>): Promise<{ id: string } | { error: string }> => {
     try {
@@ -1446,6 +1490,19 @@ export const drafts = {
       return localStorage.getItem(DRAFT_PREFIX + id) ?? '';
     } catch {
       return '';
+    }
+  },
+  /** The ids of the drafts kept on this machine whose id starts with `prefix`. */
+  ids(prefix: string): string[] {
+    try {
+      const out: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key?.startsWith(DRAFT_PREFIX + prefix)) out.push(key.slice(DRAFT_PREFIX.length));
+      }
+      return out;
+    } catch {
+      return [];
     }
   },
   set(id: string, text: string): void {

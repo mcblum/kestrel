@@ -1,0 +1,117 @@
+/* New factory, Change factory and a factory draft's pages (design/new-factory/drawing.css, as built). Grey chrome only. */
+.kestrel .nf { max-width: 960px }
+.kestrel .nf-intro { font-size: 16px; color: var(--s-muted); margin: -12px 0 26px }
+.kestrel .nf-back { display: inline-block; color: var(--s-muted); margin: -8px 0 23px }
+.kestrel .nf-ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px }
+.kestrel .nf-way { background: var(--s-paper); border: 1px solid var(--s-line); border-radius: 10px; padding: 25px; display: flex; flex-direction: column; align-items: flex-start }
+.kestrel .nf-way > svg { width: 18px; height: 18px; margin-bottom: 21px; color: var(--s-muted) }
+.kestrel .nf-way h2 { font: 600 23px/1.2 Georgia, serif; letter-spacing: -.6px; margin: 0 }
+.kestrel .nf-way p { font-size: 14px; line-height: 1.65; color: var(--s-muted); margin: 10px 0 24px }
+.kestrel .nf-way > div { margin-top: auto }
+.kestrel .nf-resume { display: inline-flex; align-items: center; gap: 8px; margin: 20px 0 }
+.kestrel .nf-resume svg { width: 14px; height: 14px }
+
+.kestrel .nf-sheet { max-width: 680px }
+.kestrel .nf-sheet > label { display: grid; gap: 8px; font-size: 14px; font-weight: 600; margin-bottom: 18px }
+.kestrel .nf-sheet input, .kestrel .nf-sheet textarea, .kestrel .nf-fields input, .kestrel .nf-fields textarea, .kestrel .nf-brief textarea, .kestrel .nf-revise textarea { font: inherit; font-size: 14px; line-height: 1.5 }
+.kestrel .nf-sheet textarea, .kestrel .nf-fields textarea { resize: vertical }
+.kestrel .nf-sheet fieldset { border: 0; padding: 0; margin: 0 }
+.kestrel .nf-sheet legend { font-weight: 600; margin-bottom: 8px; font-size: 14px }
+.kestrel .nf-sheet > p { color: var(--s-muted); margin: 18px 0; max-width: 62ch }
+
+.kestrel .nf-projects { border-block: 1px solid var(--s-line) }
+.kestrel .nf-projects label { display: flex; align-items: flex-start; gap: 11px; padding: 11px 0; margin: 0; font-weight: 400 }
+.kestrel .nf-projects label + label { border-top: 1px solid var(--s-line) }
+.kestrel .nf-projects input { accent-color: var(--s-ink); margin: 3px 0 0; width: auto }
+.kestrel .nf-projects small { display: block; color: var(--s-muted); margin-top: 2px; line-height: 1.4 }
+.kestrel .nf-projects label.off b { color: var(--s-muted) }
+
+.kestrel .nf-brief { max-width: 720px }
+.kestrel .nf-starter { position: relative; margin-bottom: 24px }
+.kestrel .nf-starter label, .kestrel .nf-brief-body label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 8px }
+.kestrel .nf-starter label small { font-size: 12px; font-weight: 400; color: var(--s-muted); margin-left: 4px }
+.kestrel .nf-starter-list { position: absolute; z-index: 2; top: 100%; left: 0; margin-top: 4px; padding: 5px; width: min(415px, 100%); max-height: min(53vh, 460px); overflow: auto; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-paper); box-shadow: 0 5px 18px color-mix(in srgb, var(--s-ink) 12%, transparent) }
+.kestrel .nf-starter-list [role=option] { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 11px; cursor: pointer; border-radius: 5px }
+.kestrel .nf-starter-list [data-active=true] { background: var(--s-soft) }
+.kestrel .nf-starter-list b, .kestrel .nf-starter-list small { display: block }
+.kestrel .nf-starter-list small { font-size: 12px; color: var(--s-muted); margin-top: 1px }
+.kestrel .nf-starter-list svg { width: 15px; height: 15px; flex: none }
+.kestrel .nf-brief-body textarea { width: 100%; font-size: 15px; line-height: 1.6; resize: vertical; min-height: 128px }
+.kestrel .nf-launch { margin-top: 18px; border-top: 1px solid var(--s-line); padding-top: 16px; display: flex; align-items: center; gap: 24px; justify-content: space-between }
+.kestrel .nf-launch p, p.nf-launch { color: var(--s-muted); line-height: 1.6; margin: 0 }
+.kestrel .nf-starter-preview { color: var(--s-muted); line-height: 1.6; margin: 4px 0 0; white-space: pre-wrap }
+.kestrel .nf-example { padding: 16px 20px; border-left: 2px solid var(--s-line); background: var(--s-side); margin-top: 16px }
+.kestrel .nf-example > div { display: flex; align-items: center; justify-content: space-between }
+.kestrel .nf-example p { line-height: 1.65; margin: 9px 0 0; color: var(--s-muted) }
+
+.kestrel .nf .interaction-card { max-width: 800px }
+.kestrel .nf-transcript { padding: 6px 0 14px; border-bottom: 1px solid var(--s-line); font-size: 14px; line-height: 1.55 }
+.kestrel .nf-transcript p { margin: 4px 0; white-space: pre-wrap }
+.kestrel .nf-you { margin-left: 12%; background: var(--s-soft); border-radius: 8px; padding: 10px 14px; margin-bottom: 10px }
+.kestrel .nf-you b, .kestrel .nf-agent b { font-size: 12px }
+.kestrel .nf-agent { margin: 14px 0 6px }
+.kestrel .nf-notice.error p { color: var(--s-red) }
+.kestrel .nf-step { display: flex; align-items: center; gap: 8px; color: var(--s-muted); font-size: 12px; padding: 4px 0 }
+.kestrel .nf-step svg { width: 13px; height: 13px; flex: none }
+.kestrel .nf-status { display: flex; align-items: center; gap: 8px; padding: 14px 0 0 }
+.kestrel .nf-status > svg { width: 16px; height: 16px }
+.kestrel .nf-status span, .kestrel .nf-hint { color: var(--s-muted); font-size: 12px }
+.kestrel .nf-hint { margin: 6px 0 0 28px }
+.kestrel .nf-note { display: flex; gap: 8px; align-items: flex-start; color: var(--s-muted); margin: 12px 0 0 }
+.kestrel .nf-note svg { width: 15px; height: 15px; flex: none; margin-top: 2px }
+
+.kestrel .nf-lede { color: var(--s-muted); margin: 0 0 12px }
+.kestrel .nf-fact { display: grid; grid-template-columns: 18px 90px 1fr; gap: 9px; align-items: baseline; border-top: 1px solid var(--s-line); padding: 10px 0 }
+.kestrel .nf-fact svg { width: 16px; height: 16px; align-self: start; margin-top: 2px; color: var(--s-muted) }
+.kestrel .nf-fact span { color: var(--s-muted); white-space: pre-wrap }
+.kestrel .nf-workflow { border: 1px solid var(--s-line); border-radius: 7px; margin: 12px 0 14px; padding: 14px 16px; background: var(--s-bg) }
+.kestrel .nf-kicker { display: flex; align-items: center; gap: 7px; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--s-muted); font-weight: 650 }
+.kestrel .nf-kicker svg { width: 15px; height: 15px }
+.kestrel .nf-workflow h2 { margin: 4px 0 10px }
+.kestrel .nf-stage { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; padding: 6px 0; align-items: start }
+/* Room for any number (the drawing's 20px circle clipped "2" and "3"): at least a circle, wider for more digits. */
+.kestrel .nf-ordinal { min-width: 22px; height: 22px; padding: 0 6px; line-height: 20px; font-size: 11px; font-variant-numeric: tabular-nums; text-align: center; border-radius: 11px; border: 1px solid var(--s-line); color: var(--s-ink) }
+.kestrel .nf-stage > span:last-child { color: var(--s-muted); font-size: 12px }
+.kestrel .nf-stage p { margin: 1px 0 0; color: var(--s-muted) }
+.kestrel .nf-diff { border-top: 1px solid var(--s-line) }
+.kestrel .nf-diff > div { display: grid; grid-template-columns: 98px 1fr; gap: 14px; align-items: baseline; border-bottom: 1px solid var(--s-line); padding: 13px 0 }
+.kestrel .nf-diff p, .kestrel .nf-diff dd, .kestrel .nf-diff-kind small { color: var(--s-muted) }
+.kestrel .nf-diff p, .kestrel .nf-diff dl { margin: 4px 0 0 }
+.kestrel .nf-diff dl { display: grid; grid-template-columns: 65px 1fr; gap: 6px }
+.kestrel .nf-diff dd { margin: 0 }
+.kestrel .nf-diff-kind small { display: block }
+.kestrel .nf-revise { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; width: 100% }
+.kestrel .nf-revise label { display: grid; gap: 6px; flex: 1 1 300px; font-size: 13px; font-weight: 600 }
+.kestrel .nf-revise textarea { resize: vertical; width: 100%; font-weight: 400 }
+.kestrel .nf-revise .interaction-card-actions { margin-left: auto }
+.kestrel .nf-address { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--s-line) }
+.kestrel .nf-address code { overflow-wrap: anywhere }
+
+.kestrel .nf-tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--s-line); margin: -9px 0 24px }
+.kestrel .nf-tabs a { padding: 8px 0; color: var(--s-muted) }
+.kestrel .nf-tabs a.on { border-bottom: 2px solid var(--s-ink); color: var(--s-ink); font-weight: 600 }
+.kestrel .nf-edit-layout { display: grid; grid-template-columns: minmax(320px, 1.65fr) minmax(225px, 1fr); align-items: start; gap: 18px }
+.kestrel .nf-edit, .kestrel .nf-ask { padding: 22px 24px; border: 1px solid var(--s-line); border-radius: 10px; background: var(--s-paper) }
+.kestrel .nf-ask { background: var(--s-side) }
+.kestrel .nf-method { display: flex; gap: 7px; align-items: center; font-weight: 600; font-size: 12px; color: var(--s-muted) }
+.kestrel .nf-method svg { width: 15px; height: 15px }
+.kestrel .nf-edit-layout h2 { font: 600 23px/1.25 Georgia, serif; letter-spacing: -.6px; margin: 14px 0 7px }
+.kestrel .nf-edit-layout p { line-height: 1.65; color: var(--s-muted); margin: 0 0 18px }
+.kestrel .nf-fields { display: grid; gap: 14px; margin-top: 18px }
+.kestrel .nf-fields > label, .kestrel .nf-pair > label { display: grid; gap: 6px; font-size: 13px; font-weight: 600 }
+.kestrel .nf-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px }
+.kestrel .nf-check { display: flex; align-items: center; gap: 8px; font-size: 13px }
+.kestrel .nf-check input { width: auto; accent-color: var(--s-ink) }
+.kestrel .nf-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace !important; font-size: 12px !important }
+.kestrel .nf-fields .note { margin: 0 }
+.kestrel .nf-more { font-size: 13px; color: var(--s-muted) }
+.kestrel .nf-edit-foot { display: flex; gap: 12px; justify-content: flex-end; align-items: center; margin-top: 16px }
+.kestrel .nf-edit-foot small { margin-right: auto; color: var(--s-muted) }
+.kestrel .nf-draft-link { display: flex; align-items: center; gap: 12px; border: 1px solid var(--s-line); padding: 12px 16px; border-radius: 8px; margin: 0 0 25px; color: inherit }
+.kestrel .nf-draft-link svg { flex: none; width: 16px; height: 16px }
+.kestrel .nf-draft-link svg:last-child { margin-left: auto }
+.kestrel .nf-draft-link small { display: block; color: var(--s-muted); margin-top: 2px; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical }
+
+@media (max-width: 1000px) {
+  .kestrel .nf-ways, .kestrel .nf-edit-layout { grid-template-columns: 1fr }
+}

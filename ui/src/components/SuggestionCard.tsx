@@ -21,6 +21,15 @@ import type { ChatMessage } from '@kestrel/server/model';
 import { inOptions, JOB_CARD, shownSuggestion, tickedChoices, type Suggestion, type SuggestionButton } from '@kestrel/server/suggestions';
 import { cardSession, requestCardGone } from '@kestrel/server/request-cards';
 import { DESIGN_KIND } from '@kestrel/server/design-review';
+import { VERIFY_KIND } from '@kestrel/server/verify-report';
+import { WorkflowProposalCard, LessonCard, ProposalCard, ForemanQuestionCard, WorkflowGateCard } from './FactoryCards.tsx';
+import { GATE_KIND } from '@kestrel/server/workflow-gates';
+import { FOREMAN_KIND } from '@kestrel/server/foreman';
+import { WORKFLOW_PROPOSAL_KIND } from '@kestrel/server/account-workflows';
+
+/** A lesson an agent recorded (server agent-book/lesson-kind.ts). */
+const LESSON_KIND = 'lesson';
+import { AGENT_PROPOSAL_KIND } from '@kestrel/server/account-agents';
 import { useApp, useCardSubmission } from '../store.ts';
 import { withTyped } from '@kestrel/server/tag-match';
 import { useKnownTags } from './SessionTags.tsx';
@@ -209,12 +218,19 @@ export function SuggestionCard({ sessionId, suggestion, waiting }: { sessionId: 
 export const SuggestionDock = memo(function SuggestionDock({ sessionId, messages }: { sessionId: string; messages: readonly ChatMessage[] | undefined }) {
   const pullRequests = useApp((s) => s.pullRequests);
   const putAway = useApp((s) => s.putAway);
-  // A design card is drawn in the conversation itself (DesignReview.tsx), not here.
-  const shown = useMemo(() => shownSuggestion(messages, (s) => s.kind !== DESIGN_KIND && !putAway.has(s.id) && requestCardGone(s, pullRequests.get(cardSession(s))) === null), [messages, pullRequests, putAway]);
+  // A design card is drawn in the conversation itself (DesignReview.tsx), not here; so is a verify card (VerifyReport.tsx).
+  const shown = useMemo(() => shownSuggestion(messages, (s) => s.kind !== DESIGN_KIND && s.kind !== VERIFY_KIND && !putAway.has(s.id) && requestCardGone(s, pullRequests.get(cardSession(s))) === null), [messages, pullRequests, putAway]);
   const about = shown?.suggestion.about;
   const aboutTitle = useApp((s) => (about && about !== sessionId ? s.sessionsById.get(about)?.title : undefined));
   if (!shown) return null;
-  const card = <SuggestionCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} waiting={shown.waiting} />;
+  // The Factories cards are drawn as Design drew them (WorkflowCards.tsx).
+  const kind = shown.suggestion.kind;
+  const card = kind === LESSON_KIND ? <LessonCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} />
+    : kind === AGENT_PROPOSAL_KIND ? <ProposalCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} />
+    : kind === FOREMAN_KIND ? <ForemanQuestionCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} />
+    : kind === GATE_KIND ? <WorkflowGateCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} />
+    : kind === WORKFLOW_PROPOSAL_KIND ? <WorkflowProposalCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} />
+    : <SuggestionCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} waiting={shown.waiting} />;
   // A card placed here about a session under this one names that session, as a mirrored card does.
   return about && aboutTitle
     ? <CardSourceContext.Provider value={{ title: aboutTitle, open: (e) => openSession(about, wantsNewTab(e)) }}>{card}</CardSourceContext.Provider>

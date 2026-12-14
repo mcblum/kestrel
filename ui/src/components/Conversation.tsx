@@ -26,7 +26,12 @@ import { WidgetView } from './Widget.tsx';
 import { Pictures } from './Pictures.tsx';
 import { SuggestionLine } from './SuggestionCard.tsx';
 import { DesignReview } from './DesignReview.tsx';
+import { GateSuggestionReceipt } from './WorkflowAskCard.tsx';
+import { RunHistoryList } from '../factories/RunHistoryList.tsx';
+import { GATE_KIND } from '@kestrel/server/workflow-gates';
+import { VerifyReport } from './VerifyReport.tsx';
 import { DESIGN_KIND } from '@kestrel/server/design-review';
+import { VERIFY_KIND } from '@kestrel/server/verify-report';
 import { SignInOffer } from './SignIn.tsx';
 import { drafts, type AttachmentRefs } from '../store.ts';
 import { SentAttachments } from './attachments/SentAttachments.tsx';
@@ -196,7 +201,11 @@ function MessageBody({ message, sessionId, onChoice, onReply, onReuse, withoutSt
       </div>
     );
   // A design card stays drawn where it was raised, as the record of what was shown and answered (DesignReview.tsx).
-  if (message.suggestion?.kind === DESIGN_KIND) return <DesignReview sessionId={sessionId} suggestion={message.suggestion} />;
+  if (message.suggestion?.kind === DESIGN_KIND) return <DesignReview sessionId={sessionId} suggestion={message.suggestion} docked />;
+  // A verify card likewise (VerifyReport.tsx); answered or renewed, it is the quiet line any card leaves.
+  if (message.suggestion?.kind === VERIFY_KIND) return <VerifyReport sessionId={sessionId} suggestion={message.suggestion} />;
+  // An answered gate stays as its receipt (WorkflowAskCard.tsx), with the run's history under it on request.
+  if (message.suggestion?.kind === GATE_KIND) return <GateSuggestionReceipt suggestion={message.suggestion} fallback={<SuggestionLine sessionId={sessionId} suggestion={message.suggestion} />} historyOf={(run) => <RunHistoryList run={run} />} />;
   if (message.suggestion) return <SuggestionLine sessionId={sessionId} suggestion={message.suggestion} />;
   if (message.reviewEnd && message.id) return <ReviewEndLine sessionId={sessionId} cardId={message.id} end={message.reviewEnd} />;
   if (!mine && !hasContent(message)) return null;

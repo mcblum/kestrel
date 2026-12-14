@@ -30,6 +30,24 @@ const every: View[] = [
   { kind: 'import', tab: 'imported', project: 'none' },
   { kind: 'import', tab: 'imported', project: 'p/x' },
   { kind: 'import', project: 'p/x' },
+  { kind: 'factories' },
+  { kind: 'factories', agent: 'a 1' },
+  { kind: 'factories', page: 'all' },
+  { kind: 'factories', page: 'new' },
+  { kind: 'factories', page: 'new', way: 'manual' },
+  { kind: 'factories', page: 'new', way: 'describe' },
+  { kind: 'factories', draft: 's 1' },
+  { kind: 'factories', draft: 's 1', review: true },
+  { kind: 'factories', factory: 'f 1', section: 'change', item: 'projects' },
+  { kind: 'factories', factory: 'f 1' },
+  { kind: 'factories', factory: 'f 1', section: 'arrivals' },
+  { kind: 'factories', factory: 'f 1', section: 'teams', item: 'github.com/a/b' },
+  { kind: 'factories', factory: 'f 1', section: 'move', item: 'r/2' },
+  { kind: 'factories', add: 'role' },
+  { kind: 'factories', workflow: 'f/1' },
+  { kind: 'factories', workflow: 'f/1', tab: 'definition' },
+  { kind: 'factories', workflow: 'f/1', stage: 'try-it' },
+  { kind: 'factories', workflow: 'f/1', run: 'w 9' },
 ];
 
 describe('page routes', () => {
@@ -49,8 +67,8 @@ describe('page routes', () => {
     expect(parseViewPath('#/project/p1/settings/nowhere')).toEqual({ kind: 'project', id: 'p1', tab: 'settings' });
   });
 
-  it("gives a project's Instructions and Files tabs a path each, and Sessions · Instructions · Files · Settings is the bar's order", () => {
-    expect(PROJECT_TABS).toEqual(['sessions', 'instructions', 'files', 'settings']);
+  it("gives a project's Instructions and Files tabs a path each, and Sessions · Instructions · Files · Agents · Settings is the bar's order", () => {
+    expect(PROJECT_TABS).toEqual(['sessions', 'instructions', 'files', 'agents', 'settings']);
     expect(viewPath(projectTab('p1', 'instructions'))).toBe('#/project/p1/instructions');
     expect(viewPath(projectTab('p1', 'files'))).toBe('#/project/p1/files');
     expect(projectTab('p1', 'sessions')).toEqual({ kind: 'project', id: 'p1' });
@@ -72,6 +90,11 @@ describe('page routes', () => {
   it("sends a project's old section of the global Settings to its Settings tab", () => {
     expect(parseViewPath(`#/settings/${encodeURIComponent('project:p 1')}`)).toEqual({ kind: 'project', id: 'p 1', tab: 'settings', section: 'agent-setup' });
     expect(parseViewPath('#/settings/project:')).toEqual({ kind: 'settings', section: 'project:' });
+  });
+
+  it("opens the home's old Factories tab as Factory overview, and All runs as its own page (2026-12-11)", () => {
+    expect(parseViewPath('#/factories/directory')).toEqual({ kind: 'factories' });
+    expect(parseViewPath('#/factories/all')).toEqual({ kind: 'factories', page: 'all' });
   });
 
   it('reads anything unknown as the Overview', () => {

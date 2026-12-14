@@ -10,7 +10,6 @@ import type { CommandRunner, SetupFs } from './io.ts';
 import type { StepContext, StepResult } from './steps.ts';
 import { agentInstallStep, installStep, openStep } from './install-steps.ts';
 import { knowledgeStep } from './knowledge-step.ts';
-import { modelsStep, type ModelsTarget } from './models-step.ts';
 import { cloneStep, gitIdentityStep, hostSignInStep, sshHostsStep, sshKeyStep } from './git-steps.ts';
 
 /** What the steps reach on this computer; tests give a temporary home folder and a fake runner. */
@@ -28,8 +27,6 @@ export interface ExecuteDeps {
   mcp?: McpTarget;
   /** Settings → Workflow → Knowledge base, through its own functions (18.15). */
   knowledge?: KnowledgeTarget;
-  /** Settings → Models & roles, through its own store (onboarding.md 19). */
-  models?: ModelsTarget;
 }
 
 export interface KnowledgeTarget {
@@ -119,8 +116,6 @@ export function executor(deps: ExecuteDeps) {
         return (await import('./file-steps.ts')).filesStep(deps, ctx, action);
       case 'knowledge':
         return knowledgeStep(deps, ctx, action);
-      case 'models':
-        return modelsStep(deps, ctx, action);
     }
   };
 }

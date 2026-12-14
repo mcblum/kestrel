@@ -11,6 +11,10 @@
 //   choices a Claude child's card offers (scripted-sandbox.ts), and finishes once answered;
 // - one containing "/questions" asks two questions on one card ("/question" one), and finishes once answered
 //   (scripted-questions.ts);
+// - a stage of a workflow's run works for six seconds and calls `stage_report` with its first choice ("/stagefail"
+//   in the stage's prompt fails its first try in each run instead); "/workflow Ship a fix" starts that workflow;
+//   a design stage whose prompt says "/drawings" hands over three drawings in light and dark instead and waits on its
+//   card: sent back, it redraws only the drawings the note names; "Looks right", it reports (scripted-drawings.ts);
 // - one containing "/fail" fails the turn;
 // - one containing "/shots 12" takes 12 screenshots with a tap between each (scripted-shots.ts);
 // - one containing "/approvals 12" asks for 12 approvals in a row, a tool line with each, and
@@ -25,6 +29,8 @@
 //   and the highlighting can be tried; "/streamcode" streams a reply with a long code block in it;
 // - one containing "/review" hands over a sample review with `post_review`, so its card can be seen
 //   (in a review session; any other refuses it);
+// - a drafting session's turn says it is reading, then hands over a sample draft with `factory_draft`
+//   after a few seconds (scripted-drafting.ts), so the Drafting and Review pages can be tried;
 // - the brief of a review of a session's own work hands over three findings with `post_review`, one
 //   with a question, so the rounds review's card can be seen; a sidebar's first turn gets a short answer;
 // - one containing "/edit notes.md" writes (appends a line to) that file in the session's folder,
@@ -53,8 +59,12 @@ import { scriptedRefusals } from './scripted-refusals.ts';
 import { scriptedSandboxCard } from './scripted-sandbox.ts';
 import { scriptedQuestionsCard } from './scripted-questions.ts';
 import { CODE_SAMPLE, STREAMED_CODE_CHARS_PER_TICK, STREAMED_CODE_REPLY } from './scripted-code.ts';
+import { drawingsAsked, writeDrawings } from './scripted-drawings.ts';
+import { isDraftingTurn, scriptedDraft } from './scripted-drafting.ts';
 
 const DEFAULT_HOLD_S = 25;
+/** The workflow stages ("workflow|stage") whose first try "/stagefail" has failed already: the next try is done. */
+const failedStages = new Set<string>();
 const TICK_MS = 4000;
 /** How long the stand-in takes to read a message sent into its turn. */
 const READ_DELAY_MS = 1500;
@@ -83,6 +93,10 @@ function handle(emit: (e: AgentEvent) => void, id: string, tools: KestrelToolHos
   let holding = false;
   /** Messages sent into the turn and not read yet, by id. */
   let unread: string[] = [];
+  /** A design stage that draws ("/drawings"): its stage's choices and how many passes it drew. */
+  let drawing: { choices: string[]; pass: number } | null = null;
+  /** How many drafts this session has handed over (a drafting session's turns; scripted-drafting.ts). */
+  let drafts = 0;
   const clear = () => {
     timers.forEach(clearTimeout);
     timers = [];
@@ -108,6 +122,60 @@ function handle(emit: (e: AgentEvent) => void, id: string, tools: KestrelToolHos
       if (attachments?.length) say(gotAttachments(attachments));
       const first = (text || attachments?.[0]?.name || '').split('\n')[0]!.slice(0, 80);
       void runScriptedSuggestion(text, tools, emit).catch((error) => console.error('[kestrel] scripted suggestion failed', error));
+      // SCRIPTED: a design stage that draws: its drawings handed over, then its card waits; a send-back redraws the
+      // drawings it names; "Looks right" has it report to its first choice.
+      if (drawing && /said it looks right/.test(text)) {
+        void tools.stageReport({ outcome: 'done', to: drawing.choices[0], summary: 'The drawings were approved.' })
+          .then(() => finish({ type: 'done', reason: 'complete' }), () => finish({ type: 'done', reason: 'complete' }));
+        return;
+      }
+      if ((/call stage_report as your last action/i.test(text) && text.includes('/drawings')) || (drawing && /sent it back/.test(text))) {
+        const first = !drawing;
+        drawing ??= { choices: [...text.matchAll(/^- "([^"]+)"/gm)].map((m) => m[1]!), pass: 0 };
+        drawing.pass += 1;
+        const names = drawingsAsked(text, first);
+        say(first ? 'Drawing the station views and their chooser.' : `Redrawing ${names.join(', ')}.`);
+        const files = writeDrawings(cwd, names, drawing.pass);
+        timers.push(setTimeout(() => {
+          void files.reduce<Promise<unknown>>((done, f) => done.then(() => tools.sendFile(f)), Promise.resolve())
+            .then(() => finish({ type: 'done', reason: 'complete' }), () => finish({ type: 'done', reason: 'complete' }));
+        }, 2000));
+        return;
+      }
+      // SCRIPTED: a stage of a workflow's run works a few seconds and reports to its first choice, so a run can
+      // be watched moving; a stage whose prompt says "/stagefail" fails its first try in each run, so Retry can be tried.
+      if (/call stage_report as your last action/i.test(text)) {
+        const choices = [...text.matchAll(/^- "([^"]+)"/gm)].map((m) => m[1]!);
+        const at = /the stage "[^"]*" \(([^)]+)\) of the workflow "[^"]*", in run ([^.,\s]+)/.exec(text);
+        const key = at ? `${at[2]}|${at[1]}` : null;
+        const failing = text.includes('/stagefail') && key !== null && !failedStages.has(key);
+        if (failing) failedStages.add(key);
+        say(failing ? 'Working on the stage, and this try will fail.' : `Working on the stage, then on to "${choices[0]}".`);
+        timers.push(setTimeout(() => {
+          void tools.stageReport(failing ? { outcome: 'failed', summary: 'The scripted stage was asked to fail.' } : { outcome: 'done', to: choices[0], summary: `Scripted work done; on to "${choices[0]}".` })
+            .then(() => finish({ type: 'done', reason: 'complete' }), () => finish({ type: 'done', reason: 'complete' }));
+        }, 6000));
+        return;
+      }
+      // SCRIPTED: a drafting session's turn works a few seconds and hands over a sample draft (scripted-drafting.ts).
+      if (isDraftingTurn(text)) {
+        drafts += 1;
+        say('Reading the account’s factories, projects and workflows, then drafting.');
+        timers.push(setTimeout(() => {
+          void tools.factoryDraft(scriptedDraft(text, drafts - 1))
+            .then((result) => say(result.isError ? result.text : 'I drafted the factory: its workflow, an agent and the foreman’s routing. What I left out, and why, is in the draft.'), (error: unknown) => say(String(error)))
+            .then(() => finish({ type: 'done', reason: 'complete' }));
+        }, 5000));
+        return;
+      }
+      // SCRIPTED: "/workflow Ship it" starts a run of that workflow from this session.
+      const workflow = /\/workflow\s+(.+)$/m.exec(text);
+      if (workflow) {
+        void tools.workflowStart({ workflow: workflow[1]!.trim(), text: 'The cart forgets what is in it.' })
+          .then((result) => say(result.text), (error: unknown) => say(String(error)))
+          .then(() => timers.push(setTimeout(() => finish({ type: 'done', reason: 'complete' }), 300)));
+        return;
+      }
       if (text.includes('/fail')) return void timers.push(setTimeout(() => finish({ type: 'failed', reason: 'The scripted agent was asked to fail.', kind: 'other' }), 500));
       if (text.includes('/sandbox')) {
         const request = scriptedSandboxCard(`req-${randomUUID()}`);

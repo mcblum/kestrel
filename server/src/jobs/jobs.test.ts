@@ -248,6 +248,33 @@ describe('jobs service and scheduler', () => {
     }
   });
 
+  it('settles a workflow schedule\'s run as soon as its run started, with no session waited on', async () => {
+    const timers = manualTimers(start + 60_000);
+    const book = new JobsBook(memoryPersistence(), timers.now);
+    await book.saveBook(bookWithNew({}, 'example', { at: start - hour, by: 'one' }, fields, start - hour), {});
+    const report = vi.fn(async () => {});
+    const started = vi.fn(async () => {});
+    const prepare = vi.fn(async (): Promise<PreparedRun> => ({ start: started, settled: { outcome: 'ok', summary: 'Its run started.' } }));
+    const background = new Background();
+    const scheduler = new JobsScheduler({
+      book, timers, registry: background, machine: () => ({ id: 'one', account: true }), keptOff: async () => [],
+      claims: { ...localClaims, claim: async () => 'yours' as const, report }, sessions: async () => [], prepare, stop: async () => {}, onSessionsChange: () => () => {},
+    });
+    try {
+      await background.quiesce();
+      const job = jobOf(await book.book(), 'example')!;
+      expect(started).toHaveBeenCalledTimes(1);
+      expect(job.runs).toHaveLength(1);
+      expect(job.runs[0]).toMatchObject({ claim: { by: 'one' }, end: { outcome: 'ok', summary: 'Its run started.' } });
+      expect(report).toHaveBeenCalledWith(expect.anything(), 'ok', 'Its run started.', expect.anything());
+      scheduler.kick();
+      await background.quiesce();
+      expect(prepare).toHaveBeenCalledTimes(1);
+    } finally {
+      await scheduler.close();
+    }
+  });
+
   it('finishes a skipped run on an account with the service unreachable: it is not run again, and its report is the service’s ok', async () => {
     const timers = manualTimers(start + 60_000);
     const book = new JobsBook(memoryPersistence(), timers.now);

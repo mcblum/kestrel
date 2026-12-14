@@ -81,3 +81,23 @@ export const heldFromLabel = (from: Pick<MessageFrom, 'title'>): string => `From
 
 /** What the held strip says when all it holds are notes and the session is not working. */
 export const heldNotesHint = (n: number): string => `${n === 1 ? 'It goes' : 'They go'} with the agent's next turn: a note from another session starts no turn by itself.`;
+
+export const RUN_NOTES_MAX = 20;
+
+export interface RunNote {
+  id: string;
+  fromId: string;
+  fromTitle: string;
+  text: string;
+  at: number;
+  session: string | null;
+}
+
+export interface RunNoteRequest {
+  run: string;
+  factory: string;
+  id: string;
+  fromId: string;
+  fromTitle: string;
+  note: string;
+}

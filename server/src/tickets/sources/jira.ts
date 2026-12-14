@@ -1,3 +1,4 @@
+import { ticketLabels } from '../../shared/tickets.ts';
 // Jira Cloud issues as tickets, over Jira's REST API with the account's email and an API token the
 // user pasted in Settings → Tickets (credentials.ts). Open issues assigned to the
 // user (`assignee = currentUser()`, not done), the sprint each is in from the board's Sprint field
@@ -15,6 +16,8 @@ import { adfToMarkdown } from './jira-adf.ts';
 export const JIRA_TIMEOUT_MS = 15_000;
 export const JIRA_TICKET_LIMIT = 100;
 export const JIRA_JQL = 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC';
+/** Open tickets with a label, for a workflow's ticket input: the label quoted as JQL quotes a string. */
+export const jiraLabelJql = (label: string): string => `labels = "${label.replace(/["\\]/g, (c) => `\\${c}`)}" AND statusCategory != Done ORDER BY updated DESC`;
 
 type Fields = Record<string, unknown>;
 type Fetch = (url: string, init: { method?: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{ status: number; ok: boolean; json(): Promise<unknown>; text(): Promise<string> }>;
@@ -72,6 +75,7 @@ export function mapJiraIssue(issue: Fields, site: string, sprintField: string | 
   const priorityName = isFields(f.priority) ? text(f.priority.name) : '';
   const project = isFields(f.project) ? text(f.project.name) || text(f.project.key) : '';
   const assignee = isFields(f.assignee) ? text(f.assignee.displayName) : '';
+  const labels = Array.isArray(f.labels) ? f.labels.filter((label): label is string => typeof label === 'string') : [];
   return {
     key: `jira:${site}/${key}`,
     source: 'jira',
@@ -83,6 +87,7 @@ export function mapJiraIssue(issue: Fields, site: string, sprintField: string | 
     url: `https://${site}/browse/${key}`,
     openedAt: Date.parse(text(f.created)) || 0,
     updatedAt: Date.parse(text(f.updated)) || 0,
+    ...(labels.length ? { labels: ticketLabels(labels) } : {}),
     ...(priorityName ? { priorityName, ...(PRIORITY[priorityName.toLowerCase()] ? { priority: PRIORITY[priorityName.toLowerCase()] } : {}) } : {}),
     ...(assignee ? { assignee } : {}),
     sprint: sprintField ? jiraSprint(f[sprintField]) : null,
@@ -189,22 +194,24 @@ export function mapJiraStatus(raw: unknown): TicketMove | null {
 export function jiraTicketSource(creds: JiraCredentials, fetcher?: Fetch): TicketSource {
   const client = jiraClient(creds, fetcher);
   let sprintField: Promise<string | null> | null = null;
+  const search = async (jql: string): Promise<Sourced<Ticket[]>> => {
+    try {
+      // The Sprint field's id is the site's own; asked once. A site without boards has none.
+      sprintField ??= client.get('/rest/api/3/field').then(sprintFieldId, () => null);
+      const field = await sprintField;
+      const answer = await client.post('/rest/api/3/search/jql', { jql, maxResults: JIRA_TICKET_LIMIT, fields: ['summary', 'status', 'priority', 'project', 'assignee', 'created', 'updated', 'labels', ...(field ? [field] : [])] });
+      const issues = isFields(answer) && Array.isArray(answer.issues) ? answer.issues.filter(isFields) : null;
+      if (!issues) return unavailable('Jira gave an answer Kestrel cannot read.');
+      return ready(issues.flatMap((issue) => mapJiraIssue(issue, creds.site, field) ?? []));
+    } catch (error) {
+      return unavailable(reasonOf(error));
+    }
+  };
   return {
     kind: 'jira',
     name: `Jira (${creds.site})`,
-    async assignedToMe(): Promise<Sourced<Ticket[]>> {
-      try {
-        // The Sprint field's id is the site's own; asked once. A site without boards has none.
-        sprintField ??= client.get('/rest/api/3/field').then(sprintFieldId, () => null);
-        const field = await sprintField;
-        const answer = await client.post('/rest/api/3/search/jql', { jql: JIRA_JQL, maxResults: JIRA_TICKET_LIMIT, fields: ['summary', 'status', 'priority', 'project', 'assignee', 'created', 'updated', ...(field ? [field] : [])] });
-        const issues = isFields(answer) && Array.isArray(answer.issues) ? answer.issues.filter(isFields) : null;
-        if (!issues) return unavailable('Jira gave an answer Kestrel cannot read.');
-        return ready(issues.flatMap((issue) => mapJiraIssue(issue, creds.site, field) ?? []));
-      } catch (error) {
-        return unavailable(reasonOf(error));
-      }
-    },
+    assignedToMe: () => search(JIRA_JQL),
+    labelled: (label) => search(jiraLabelJql(label)),
     async read(ticket): Promise<Sourced<TicketDetail>> {
       try {
         return ready(mapJiraDetail(await client.get(`/rest/api/3/issue/${encodeURIComponent(ticket.ref)}?fields=description,comment`)));

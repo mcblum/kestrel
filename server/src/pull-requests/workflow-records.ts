@@ -1,5 +1,5 @@
 import { workflowActive } from '../shared/pr-workflow.ts';
-import type { PRWorkflowRecord } from './workflow.ts';
+import type { PRWorkflowRecord } from './pr-runs.ts';
 
 /**
  * How a session's pull request workflows are kept: a list per session, oldest first, so several requests of one
@@ -56,6 +56,7 @@ export function putWorkflow(list: readonly PRWorkflowRecord[], record: PRWorkflo
 }
 
 /** Every workflow still running, and the newest `FINISHED_WORKFLOWS_KEPT` of the rest, in their order. */
+export const prunedWorkflows = (list: readonly PRWorkflowRecord[]): PRWorkflowRecord[] => pruned(list);
 function pruned(list: readonly PRWorkflowRecord[]): PRWorkflowRecord[] {
   const finished = list.filter(flow => !workflowLive(flow));
   const dropped = new Set(finished.slice(0, Math.max(0, finished.length - FINISHED_WORKFLOWS_KEPT)));

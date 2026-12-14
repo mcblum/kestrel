@@ -149,12 +149,25 @@ describe('kestrel node uninstall', () => {
     expect(r.lines).toContain('  glab at gitlab.example.test (~/.config/glab-cli): glab auth logout --hostname gitlab.example.test');
   });
 
+  test('deletes the browser Kestrel installed, even when the data folder is kept', async () => {
+    const paths = installed();
+    const browser = join(paths.kestrel, 'browser', 'chromium_headless_shell-1');
+    mkdirSync(browser, { recursive: true });
+    writeFileSync(join(browser, 'INSTALLATION_COMPLETE'), '');
+    const r = run({ answers: ['yes', 'no'], service: SERVICE_RUNNING, running: true, reply: { ok: true, command: 'uninstall', message: 'left' } });
+    expect(await r.done).toBe(0);
+    expect(existsSync(join(paths.kestrel, 'browser'))).toBe(false);
+    expect(existsSync(join(paths.kestrel, 'kestrel.sqlite'))).toBe(true);
+    expect(r.lines).toContain(`Deleted the browser Kestrel installed (${join(paths.kestrel, 'browser')}).`);
+  });
+
   test('says nothing of the agents folder when Kestrel installed no agent', async () => {
     installed();
     const r = run({ answers: ['yes', 'no'], service: SERVICE_RUNNING, running: true, reply: { ok: true, command: 'uninstall', message: 'left' } });
     expect(await r.done).toBe(0);
     expect(r.lines.join('\n')).not.toContain("agents' programs");
     expect(r.lines.join('\n')).not.toContain('gh and glab');
+    expect(r.lines.join('\n')).not.toContain('the browser Kestrel installed');
   });
 
   test('a yes to the second question deletes the data folder too', async () => {

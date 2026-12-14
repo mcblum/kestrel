@@ -1,3 +1,5 @@
+import type { StoredStoreItem } from '../shared/factory-store-replica.ts';
+import type { StoreCollectedSummary, StoreCollection, StoreQuery, StoreRecord, StoreUsage } from '../shared/factory-store.ts';
 import type { FollowupEntry } from '../shared/followups.ts';
 // The persistence facade. Everything above this file (workspace logic, HTTP, adapters) talks to
 // `Persistence` and never to a database. A cloud version swaps the provider, not the callers.
@@ -9,7 +11,7 @@ import type { FollowupEntry } from '../shared/followups.ts';
 //  - Multi-step writes go through `transaction`, and use the `tx` handle they are given.
 import type { InboxNews } from '../shared/delegation-report.ts';
 import type { Guest, Review } from '../shared/worktree-guests.ts';
-import type { RoleRun } from '../shared/who-does-what.ts';
+import type { RoleRun } from '../shared/roles.ts';
 import type { UserSaid } from '../shared/user-said.ts';
 import type { StoredCommands } from '../shared/commands.ts';
 import type { WaitingStep } from '../shared/waiting-steps.ts';
@@ -22,8 +24,13 @@ import type { ProjectInstructions } from '../shared/project-instructions.ts';
 import type { ProjectFileRow } from '../shared/project-files.ts';
 import type { MomentMark, SessionMoments } from '../shared/bearings.ts';
 import type { SpendRow } from '../shared/bearings-spend.ts';
+import type { AgentPart } from '../shared/agent-parts.ts';
+import type { Run } from '../shared/workflow-run.ts';
+import type { ArrivalRecord } from '../shared/arrivals.ts';
 
 export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutput' | 'kestrelTools' | 'kestrelMissing' | 'projectMissing' | 'mcpServers' | 'agentSessionId' | 'settings' | 'queue' | 'usage' | 'slashCommands'> & {
+  /** A prepared workflow lead can take its first turn even after a server restart. */
+  workflowLead?: boolean;
   /** News from sessions this one started, waiting for its next turn. Never shown; absent when there is none. */
   inbox?: readonly InboxNews[];
   /** Started by `spawn`: it has no link to say so, and it is held to its own worktree like any other child. */
@@ -44,6 +51,12 @@ export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutp
   reviewCards?: import('../shared/open-cards.ts').ReviewCards;
   /** The role's part it was started for, and who has been tried (shared/who-does-what.ts). */
   roleRun?: RoleRun;
+  /** A verify part: the session whose work it checks, when that is not its host or starter (verify-reports.ts). */
+  verifies?: string;
+  /** The verify part waiting for this session's turn to end, to try its failed claims again (verify-reports.ts). */
+  verifyWaits?: string;
+  /** A Build part's being tried before it is called done (shared/try-first.ts `TryFirstRecord`). Absent when it never was. */
+  tryFirst?: import('../shared/try-first.ts').TryFirstRecord;
   /** The user's own words it was given at its start (shared/user-said.ts). Never sent to a window: `Workspace.detail` leaves it out. */
   userSaid?: UserSaid;
   /** When its agent last changed a file in the folder it works in (runtime/record.ts `wroteAt`). Absent when none was seen, and on records stored before 0.0.35. */
@@ -227,6 +240,53 @@ export interface Persistence {
   getBearingsSettings(): Promise<string | null>;
   putBearingsSettings(value: string): Promise<void>;
 
+  // What the parts an agent of the book ran came to (shared/agent-parts.ts): one row per part's session, this
+  // computer's and those the account's other computers ran. Another computer's has no session here, so no foreign key.
+
+  /** Every part held, the most recently changed first. */
+  listAgentParts(): Promise<AgentPart[]>;
+  getAgentPart(sessionId: string): Promise<AgentPart | null>;
+  /** Stores the part, replacing the one with its session. A deleted session's part goes with it. */
+  putAgentPart(part: AgentPart): Promise<void>;
+  deleteAgentParts(sessionIds: readonly string[]): Promise<void>;
+
+  // Runs, one piece of work going through a workflow (shared/workflow-run.ts): this computer's, which it alone
+  // writes, and those the account's other computers run, read from them. No foreign key: another computer's stage
+  // sessions are not here.
+
+  /** Every run held, the most recently changed first. */
+  listRuns(): Promise<Run[]>;
+  getRun(id: string): Promise<Run | null>;
+  /** Stores the run, replacing the one with its id. */
+  putRun(run: Run): Promise<void>;
+  deleteRuns(ids: readonly string[]): Promise<void>;
+
+  // Arrivals at a factory (shared/arrivals.ts): this computer's, which it alone writes, and those the account's other
+  // computers took, read from them.
+
+  /** Every arrival held, the newest first. */
+  listArrivals(): Promise<ArrivalRecord[]>;
+  getArrival(id: string): Promise<ArrivalRecord | null>;
+  /** Stores the arrival, replacing the one with its id. */
+  putArrival(arrival: ArrivalRecord): Promise<void>;
+  deleteArrivals(ids: readonly string[]): Promise<void>;
+
+  storeCollections(factory: string): Promise<StoreCollection[]>;
+  storeCollected(factory: string): Promise<StoreCollectedSummary[]>;
+  storeRecords(factory: string, collection: string, query: StoreQuery): Promise<StoreRecord[]>;
+  storeRecord(factory: string, collection: string, id: string): Promise<StoreRecord | null>;
+  storeUsage(factory: string, collection: string): Promise<StoreUsage>;
+  putStoreRecord(factory: string, collection: string, record: StoreRecord): Promise<void>;
+  deleteStoreRecords(factory: string, collection: string, id?: string): Promise<number>;
+  storeItem(factory: string, collection: string, id: string): Promise<StoredStoreItem | null>;
+  storeItemByRemoteId(factory: string, remoteId: string): Promise<StoredStoreItem | null>;
+  deleteStoreItem(factory: string, collection: string, id: string): Promise<void>;
+  pruneStoreReplica(factory: string, scan: number): Promise<void>;
+  queueLiveStoreItems(factory: string): Promise<void>;
+  storePendingStatus(factory: string, collection: string, ids: readonly string[]): Promise<{ id: string; reason: string | null }[]>;
+  putStoreItem(item: StoredStoreItem): Promise<void>;
+  pendingStoreItems(factory: string, limit: number, after?: { collection: string; id: string }): Promise<StoredStoreItem[]>;
+
   /**
    * Run `fn` atomically. Everything inside must use `tx`. If `fn` throws, nothing it wrote is
    * kept. Transactions and single calls on the same provider never interleave.
@@ -321,6 +381,34 @@ export interface LocalDriver {
   deleteSpendBefore(day: string): void;
   getBearingsSettings(): string | null;
   putBearingsSettings(value: string): void;
+  listAgentParts(): AgentPart[];
+  getAgentPart(sessionId: string): AgentPart | null;
+  putAgentPart(part: AgentPart): void;
+  deleteAgentParts(sessionIds: readonly string[]): void;
+  listRuns(): Run[];
+  getRun(id: string): Run | null;
+  putRun(run: Run): void;
+  deleteRuns(ids: readonly string[]): void;
+  listArrivals(): ArrivalRecord[];
+  getArrival(id: string): ArrivalRecord | null;
+  putArrival(arrival: ArrivalRecord): void;
+  deleteArrivals(ids: readonly string[]): void;
+
+  storeCollections(factory: string): StoreCollection[];
+  storeCollected(factory: string): StoreCollectedSummary[];
+  storeRecords(factory: string, collection: string, query: StoreQuery): StoreRecord[];
+  storeRecord(factory: string, collection: string, id: string): StoreRecord | null;
+  storeUsage(factory: string, collection: string): StoreUsage;
+  putStoreRecord(factory: string, collection: string, record: StoreRecord): void;
+  deleteStoreRecords(factory: string, collection: string, id?: string): number;
+  storeItem(factory: string, collection: string, id: string): StoredStoreItem | null;
+  storeItemByRemoteId(factory: string, remoteId: string): StoredStoreItem | null;
+  deleteStoreItem(factory: string, collection: string, id: string): void;
+  pruneStoreReplica(factory: string, scan: number): void;
+  queueLiveStoreItems(factory: string): void;
+  storePendingStatus(factory: string, collection: string, ids: readonly string[]): { id: string; reason: string | null }[];
+  putStoreItem(item: StoredStoreItem): void;
+  pendingStoreItems(factory: string, limit: number, after?: { collection: string; id: string }): StoredStoreItem[];
   begin(): void;
   commit(): void;
   rollback(): void;

@@ -9,7 +9,6 @@ import { unknownNestedField } from '../shared/connect-ops.ts';
 import { askStart } from '../remote-start.ts';
 import type { AccountHead, Machine } from '../shared/machines.ts';
 import type { ElsewhereFrom, ElsewhereLink } from '../shared/delegate-elsewhere.ts';
-import type { Role } from '../shared/who-does-what.ts';
 import type { Attachment } from '../shared/attachments.ts';
 import { imagesLeftOn, saidImages, toWire, withoutKeyLines, type UserSaid, type WireUserSaid } from '../shared/user-said.ts';
 import type { ElsewherePort } from './port.ts';
@@ -27,7 +26,8 @@ export interface StartThere {
   text: string;
   agent: Agent;
   presetId?: string;
-  role: Role | null;
+  /** The role by id: a built-in role or one the user added, which the other computer holds too. */
+  role: string | null;
   mode: 'ask' | 'auto';
   /** The link (a delegate child); absent for a spawn, which is not linked. */
   link?: ElsewhereLink;

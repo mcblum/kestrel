@@ -1,0 +1,122 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { stdin } from 'node:process';
+import { askNode } from '../node-control/client.ts';
+import { nodeSocketPath } from '../node-control/socket-path.ts';
+import { COMMAND_INPUT_ENV } from '../shared/workflow-command-input.ts';
+import { storeOperation, type StoreOperation } from '../shared/factory-store-operations.ts';
+
+export const STORE_USAGE = 'kestrel store <list [collection]|get collection id|put collection id [field=value ...]|delete collection [id]> [--factory name]';
+export const STORE_LAUNCH_FILE = 'store-launch.json';
+
+function jsonValue(text: string): unknown {
+  try { return JSON.parse(text); } catch { return text; }
+}
+
+async function readFields(): Promise<unknown> {
+  let text = '';
+  stdin.setEncoding('utf8');
+  for await (const chunk of stdin) {
+    text += chunk;
+    if (Buffer.byteLength(text) > 64 * 1024) throw new Error('The JSON input is too large for a record.');
+  }
+  return JSON.parse(text);
+}
+
+async function request(args: readonly string[], env: NodeJS.ProcessEnv): Promise<StoreOperation> {
+  const [op, ...rest] = args;
+  if (!op) throw new Error(STORE_USAGE);
+  const positional: string[] = [];
+  const flags: Record<string, unknown> = {};
+  let fromStdin = false;
+  for (let i = 0; i < rest.length; i++) {
+    const word = rest[i]!;
+    if (word === '--json') continue;
+    if (word === '--descending') { flags.descending = true; continue; }
+    if (word === '--stdin') { fromStdin = true; continue; }
+    if (!word.startsWith('--')) { positional.push(word); continue; }
+    const value = rest[++i];
+    if (value === undefined) throw new Error(`Give a value after ${word}.`);
+    switch (word) {
+      case '--factory': flags.factory = value; break;
+      case '--sort': flags.sort = value; break;
+      case '--limit': flags.limit = Number(value); break;
+      case '--offset': flags.offset = Number(value); break;
+      case '--expect': flags.expect = Number(value); break;
+      case '--changed-since': flags.changedSince = Number(value); break;
+      case '--set': flags.filter = { field: value, set: true }; break;
+      case '--not-set': flags.filter = { field: value, set: false }; break;
+      case '--where': {
+        const at = value.indexOf('=');
+        if (at < 1) throw new Error('Give --where field=value.');
+        flags.filter = { field: value.slice(0, at), equals: jsonValue(value.slice(at + 1)) };
+        break;
+      }
+      default: throw new Error(`Unknown option ${word}.`);
+    }
+  }
+  const [collection, id, ...entries] = positional;
+  const stageFactory = env[COMMAND_INPUT_ENV.factoryId] || env[COMMAND_INPUT_ENV.factory];
+  const factory = stageFactory || flags.factory;
+  if (stageFactory && flags.factory && flags.factory !== stageFactory && flags.factory !== env[COMMAND_INPUT_ENV.factory]) {
+    throw new Error('A command stage uses the store of its own factory.');
+  }
+  delete flags.factory;
+  if ((op === 'list' && id !== undefined) || (op !== 'put' && entries.length) || (op !== 'put' && fromStdin)) throw new Error(STORE_USAGE);
+  const fields = op === 'put' ? fromStdin ? await readFields() : Object.fromEntries(entries.map((entry) => {
+    const at = entry.indexOf('=');
+    if (at < 1) throw new Error('Give field=value for each field, or use --stdin for a JSON object.');
+    return [entry.slice(0, at), jsonValue(entry.slice(at + 1))];
+  })) : undefined;
+  if (fromStdin && entries.length) throw new Error('Use --stdin or field=value arguments.');
+  const parsed = storeOperation.safeParse({ op, factory, collection, ...flags,
+    ...(op === 'list' ? {} : { id }), ...(op === 'put' ? { fields } : {}),
+  });
+  if (!parsed.success) throw new Error(STORE_USAGE);
+  return parsed.data;
+}
+
+async function desktop(dataDir: string, input: StoreOperation, writer: string): Promise<unknown> {
+  let launch: { port: number; token: string };
+  try {
+    launch = JSON.parse(await readFile(join(dataDir, STORE_LAUNCH_FILE), 'utf8'));
+    if (!Number.isSafeInteger(launch.port) || launch.port < 1 || launch.port > 65_535 || typeof launch.token !== 'string') throw new Error();
+  } catch {
+    throw new Error('Kestrel is not running here.');
+  }
+  let response: Response;
+  try {
+    response = await fetch(`http://127.0.0.1:${launch.port}/api/factories/store-command`, {
+      method: 'POST', headers: { authorization: `Bearer ${launch.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ input, writer }), signal: AbortSignal.timeout(10_000), redirect: 'error',
+    });
+  } catch {
+    throw new Error('Kestrel is not running here or did not answer.');
+  }
+  const result = await response.json() as { error?: string };
+  if (!response.ok) throw new Error(result.error ?? 'Kestrel refused the store operation.');
+  return result;
+}
+
+export async function storeCli(args: readonly string[], context: { dataDir: string; node: boolean; env?: NodeJS.ProcessEnv }): Promise<number> {
+  try {
+    if (args.length === 1 && ['--help', '-h'].includes(args[0]!)) { console.log(STORE_USAGE); return 0; }
+    const env = context.env ?? process.env;
+    const input = await request(args, env);
+    const run = env[COMMAND_INPUT_ENV.run];
+    const stage = env[COMMAND_INPUT_ENV.stage];
+    const writer = run && stage ? `Run ${run} command ${stage}` : 'Command';
+    const result = context.node
+      ? await askNode(nodeSocketPath(context.dataDir), 'store', undefined, undefined, { input, writer }).then((reply) => {
+        if (!reply.ok) throw new Error(reply.reason);
+        return reply.store;
+      })
+      : await desktop(context.dataDir, input, writer);
+    console.log(JSON.stringify(result));
+    const answer = result as { record?: unknown; deleted?: number };
+    return answer.record === null || answer.deleted === 0 ? 1 : 0;
+  } catch (error) {
+    console.error(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
+    return 2;
+  }
+}

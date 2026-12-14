@@ -4,7 +4,7 @@
 // worktree, in rounds with it as the author, exactly as one the user started there (delegation.ts `startReview`).
 // A session naming itself, or its own host, is asking for a review of its own work: that is still the user's card.
 // Pure and browser-safe: who is named, and the words.
-import { ROLE_LABEL, type Role } from './who-does-what.ts';
+import { partLabel, type RolePart } from './roles.ts';
 
 /** What a `delegate` task names, as far as this rule reads it. */
 export interface NamedReviewTask {
@@ -47,8 +47,8 @@ export const nothingToReview = (title: string, id: string): string =>
 export const changesUnknown = (title: string, problem: string): string => `Kestrel cannot tell what "${title}" changed, so no review was started: ${problem}`;
 
 /** A writing guest is at work in that worktree: a review reads finished work. */
-export const writerAtWork = (title: string, writer: { title: string; id: string; role: Role }): string =>
-  `"${writer.title}" (${writer.id}) is doing the ${ROLE_LABEL[writer.role]} part in the worktree of "${title}" now, and a review reads finished work. Ask for the review after that part hands back.`;
+export const writerAtWork = (title: string, writer: { title: string; id: string } & RolePart): string =>
+  `"${writer.title}" (${writer.id}) is doing the ${partLabel(writer)} part in the worktree of "${title}" now, and a review reads finished work. Ask for the review after that part hands back.`;
 
 /**
  * On the computer the named session runs on (issue 141): the session on another computer that asked is not its starter

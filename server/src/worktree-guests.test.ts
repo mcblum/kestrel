@@ -86,12 +86,12 @@ describe('the rule in words', () => {
   });
 
   it('tells a Design guest how to do Design work once, after where it is, and a Build or Review guest only where it is', () => {
-    const design = guestIntro('design', 'Fix the inputs');
+    const design = guestIntro({ role: 'design' }, 'Fix the inputs');
     expect(design).toMatch(/^You are doing the Design part of the task of the session "Fix the inputs", in its worktree/);
     expect(design.split(designerText()).length - 1).toBe(1);
     expect(design.endsWith(`\n\n${designerText()}`)).toBe(true);
-    expect(guestIntro('build', 'Fix the inputs')).toBe('You are doing the Build part of the task of the session "Fix the inputs", in its worktree, while it waits: your changes are made here, in its branch, and it carries on from them. Do exactly your part and nothing more, do not commit unless the brief asks, and end by saying what you made and what is left for the rest of the task.');
-    expect(guestIntro('review', 'Fix the inputs')).toBe('You are reviewing the work of the session "Fix the inputs", in its worktree. You can read everything here and run its tests, and you change no file.');
+    expect(guestIntro({ role: 'build' }, 'Fix the inputs')).toBe('You are doing the Build part of the task of the session "Fix the inputs", in its worktree, while it waits: your changes are made here, in its branch, and it carries on from them. Do exactly your part and nothing more, do not commit unless the brief asks, and end by saying what you made and what is left for the rest of the task.');
+    expect(guestIntro({ role: 'review' }, 'Fix the inputs')).toBe('You are reviewing the work of the session "Fix the inputs", in its worktree. You can read everything here and run its tests, and you change no file.');
   });
 
   it('allows one writer in a worktree at a time', () => {

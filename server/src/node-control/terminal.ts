@@ -11,7 +11,8 @@ import { createInterface } from 'node:readline';
 import { hostPlatform } from '../host.ts';
 import { offlineStatusLines } from '../shared/node-host.ts';
 import { nodeInstallPaths } from '../shared/node-service.ts';
-import type { AgentsArgs, CliCommand, GitArgs, LogOptions } from './args.ts';
+import type { AgentsArgs, BrowserArgs, CliCommand, GitArgs, LogOptions } from './args.ts';
+import { browserFromTerminal } from './browser-terminal.ts';
 import { gitFromTerminal } from './git-terminal.ts';
 import { agentsFromTerminal, onPath } from './agents-terminal.ts';
 import { nodeAgentsEnv } from '../agents/kestrel-agents.ts';
@@ -136,7 +137,7 @@ export async function overview(t: Terminal): Promise<number> {
 }
 
 /** Runs one command; resolves with the exit code. */
-export function runCommand(t: Terminal, command: CliCommand, logOptions?: LogOptions, agents?: AgentsArgs, extra: { git?: GitArgs; jobs?: NodeJobsArgs; cleanup?: NodeCleanupArgs; json?: boolean; version?: string } = {}): Promise<number> {
+export function runCommand(t: Terminal, command: CliCommand, logOptions?: LogOptions, agents?: AgentsArgs, extra: { git?: GitArgs; browser?: BrowserArgs; jobs?: NodeJobsArgs; cleanup?: NodeCleanupArgs; json?: boolean; version?: string } = {}): Promise<number> {
   const path = nodeSocketPath(t.dataDir);
   switch (command) {
     case 'status':
@@ -147,6 +148,8 @@ export function runCommand(t: Terminal, command: CliCommand, logOptions?: LogOpt
       return runClient(path, command, out, err, undefined, extra.cleanup ?? { yes: false, allSafe: false });
     case 'git':
       return gitFromTerminal(t.home, t.dataDir, extra.git ?? { yes: false, manual: false });
+    case 'browser':
+      return browserFromTerminal(t.home, t.dataDir, extra.browser ?? { yes: false });
     case 'start':
       return start(t);
     case 'stop':

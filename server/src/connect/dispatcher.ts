@@ -35,6 +35,7 @@ import type { Workspace } from '../workspace.ts';
 import type { ValueRequests } from '../setup-values/requests.ts';
 import type { VaultSync } from '../kestrel-vault/sync.ts';
 import { connectLists, type ConnectLists, type ListKind } from './lists.ts';
+import { phoneWorkflowsOf } from '../shared/phone-workflows.ts';
 import { deskLeadChoices } from '../remote-starts/choices.ts';
 import { remoteStartsOff } from '../remote-starts/prefs.ts';
 import { agentModels, offersNow, offersSource } from '../remote-starts/offers.ts';
@@ -47,8 +48,11 @@ import { notANode } from '../shared/computer-settings.ts';
 import type { NodeSettingsOps } from '../node-settings/service.ts';
 import { doesNotHave } from '../shared/start-computer.ts';
 import { noRunnerThere, startLine, withoutParent, withParent } from '../shared/delegate-elsewhere.ts';
-import { nextRunner, ROLE_LABEL, type WhoDoesWhat } from '../shared/who-does-what.ts';
+import { nextRunner, type WhoDoesWhat } from '../shared/who-does-what.ts';
 import { routedRunners } from '../shared/smart-routing.ts';
+import { agentRunners, localAgentProject } from '../shared/account-agents.ts';
+import { defaultFactoryOf, whoDoes } from '../shared/account-factories.ts';
+import { partLabel, partOf, partPresets, roleNamed, unknownRoleRefusal, type PartAgent, type RoleDef } from '../shared/roles.ts';
 import { withRoleOpening } from '../shared/design-work.ts';
 import { fromWire } from '../shared/user-said.ts';
 import { startAt } from '../delegate-elsewhere/carry.ts';
@@ -190,7 +194,10 @@ export class ConnectDispatcher {
     const offOrders = deps.workspace.arrangement.onOrders(() => this.listChanged('state'));
     const offColours = deps.runtime.colours.onChange(() => this.listChanged('state'));
     const offJobs = deps.workspace.jobs.onChange(() => this.listChanged('state'));
+    // A workflow or a run changed (a gate reached, a stage moved): a phone's workflows follow.
+    const offWorkflows = deps.runtime.workflows.onChange(() => this.listChanged('state'));
     this.unsubscribe = () => {
+      offWorkflows();
       offLive();
       offLists();
       offSeen();
@@ -346,6 +353,11 @@ export class ConnectDispatcher {
         return this.startSession(device, request.args);
       case 'session.report':
         return this.deps.runtime.delegation.reportFromElsewhere(device, request.args);
+      case 'run.note':
+        return this.deps.runtime.takeRunNote(request.args);
+      case 'factory.request':
+        // A run on that computer asks a factory whose project is here (factories/requests.ts): recorded for its foreman.
+        return this.deps.runtime.factoryRequests.take(request.args, device);
       case 'session.fold':
         await this.session(request.args.toId);
         await this.notAside(request.args.toId);
@@ -804,15 +816,18 @@ export class ConnectDispatcher {
   /** The state as GET /api/state gives it, with the seen record as GET /api/seen gives it. */
   private async stateAnswer(): Promise<StateAnswer> {
     const ws = this.deps.workspace;
-    const [state, seen, view, orders, colours, heads, book, jobs] = await Promise.all([ws.state(), ws.seen.view(), ws.view(), ws.arrangement.orders(), this.deps.runtime.colours.current(), ws.account.heads(), ws.arrangement.book(), this.deps.runtime.jobActions?.accountView()]);
+    const [state, seen, view, orders, colours, heads, book, jobs, workflowsView, factoriesView] = await Promise.all([ws.state(), ws.seen.view(), ws.view(), ws.arrangement.orders(), this.deps.runtime.colours.current(), ws.account.heads(), ws.arrangement.book(), this.deps.runtime.jobActions?.accountView(), this.deps.runtime.workflows.view(), this.deps.runtime.factories.view()]);
     // The pins in sight in the window's view, in the account's order: a pinned session of another computer is listed too.
     // The sidebar's orders and colours are the account's arrangement, so a phone draws the same sidebar, and so are the
     // archives: those of other computers' sessions it would not learn from their sleeping computer, and why one was set back.
     const own = new Set([...state.sessions, ...state.archived.sessions].map((s) => s.id));
     const archive = accountArchiveView(view, heads, own, book);
     const keptOff = this.deps.projectKeptOff ?? (() => false);
+    const foremanCards = (await this.deps.runtime.foreman?.openCards().catch(() => undefined)) ?? [];
+    // While Factories is switched off (shared/factories-switch.ts) a phone gets no workflows or arrivals at all.
+    const workflows = this.deps.runtime.agentBook.switch.on ? phoneWorkflowsOf({ ...workflowsView, factories: factoriesView.factories, arrivals: factoriesView.arrivals, foremanCards }, keptOff) : undefined;
     const hasPrivateRuns = [...state.sessions, ...state.archived.sessions].some((session) => session.jobRun?.private);
-    if (!hasPrivateRuns && !this.hasPrivateProjects(state)) return { ...state, pins: view.pins, seen, orders, colours, accountArchive: archive, ...(jobs ? { jobs } : {}) };
+    if (!hasPrivateRuns && !this.hasPrivateProjects(state)) return { ...state, pins: view.pins, seen, orders, colours, accountArchive: archive, ...(workflows ? { workflows } : {}), ...(jobs ? { jobs } : {}) };
     const keep = (session: Session) => this.shownToPhone(session);
     const hidden = new Set([...state.sessions, ...state.archived.sessions].filter((s) => !keep(s)).map((s) => s.id));
     const show = (id: string) => !hidden.has(id);
@@ -831,7 +846,7 @@ export class ConnectDispatcher {
     const workstreams = state.workstreams.filter((w) => w.sessionIds.every(show));
     const archivedWorkstreams = state.archivedWorkstreams.filter((w) => w.sessionIds.every(show));
     return {
-      ...state, projects, groups, sessions, links, workstreams, archivedWorkstreams, ...(jobs ? { jobs } : {}),
+      ...state, projects, groups, sessions, links, workstreams, archivedWorkstreams, ...(workflows ? { workflows } : {}), ...(jobs ? { jobs } : {}),
       trees: Object.fromEntries(Object.entries(state.trees).filter(([id]) => id === 'ungrouped' || visibleGroups.has(id)).map(([id, rows]) => [id, tree(rows)])),
       waits: state.waits?.filter((w) => show(w.waiterId) && show(w.targetId) && workstreams.some((s) => s.id === w.workstreamId)),
       archived: { sessions: archivedSessions, projects: state.archived.projects.filter((p) => !keptOff(p.id)), groups: archivedGroups },
@@ -932,11 +947,13 @@ export class ConnectDispatcher {
   private async startDelegated(device: string, a: Omit<ConnectOpArgs['session.start'], 'startId'>, id: string): Promise<StartAnswer> {
     await this.mayStart();
     const who = await this.deps.runtime.whoDoesWhat.current();
-    const pick = this.delegatedPick(a, who);
+    const role = a.role ? await this.roleHere(a.role) : null;
+    const where = await this.whereToStart(a.projectId ?? null, a.from?.branch);
+    const filled = await this.bookAgentFor(a, role, who, where.projectId);
+    const pick: { presetId?: string; agent?: Agent; mode?: 'ask' | 'auto' } = filled?.pick ?? this.delegatedPick(a, role, who);
     const agents = pick.agent !== undefined ? await agentModels(this.deps.runtime, pick.agent) : [];
     const run = remoteStartRun(pick, who.presets, await this.deps.workspace.getUiState(), this.deps.here, agents);
     await this.refuseAgentThatCannotRun(run.agent, agents);
-    const where = await this.whereToStart(a.projectId ?? null, a.from?.branch);
     // A project cloned for this start has every branch `origin` has: its worktree is cut from the commit once it arrives.
     const start = !a.from ? undefined : where.clone ? { head: a.from.sha, base: a.from.sha, baseRef: a.from.branch } : await startAt(await this.repoOf(where.projectId, a.folderId), a.from, this.deps.here);
     if (a.link) {
@@ -948,9 +965,9 @@ export class ConnectDispatcher {
     try {
       const said = a.userSaid ? fromWire(a.userSaid, pictures) : null;
       // A role's own opening and, for a Design part, the user's words (shared/design-work.ts) are said here, where the child starts, as for one started here.
-      const text = withRoleOpening(a.role, a.text, said);
+      const text = withRoleOpening(role?.kind ?? null, a.text, said);
       const prompt = a.link ? `${startLine(a.link, a.from ?? null)}\n\n${ASSIGNMENT_GUIDANCE}\n\n${text}` : text;
-      const session = await this.deps.runtime.start({ ...run, dispatchedTimeoutMinutes: a.timeoutMinutes, id, projectId: where.projectId, folderId: where.clone ? null : (a.folderId ?? null), prompt, byUser: false, ...(a.title ? { title: a.title } : {}), ...(start ? { start } : {}), ...(where.clone ? { clone: where.clone } : {}), ...(said ? { userSaid: { said, show: a.role === 'design' } } : {}), ...(a.role ? { roleRun: { role: a.role, brief: a.text, tried: pick.presetId ? [pick.presetId] : [] } } : {}) });
+      const session = await this.deps.runtime.start({ ...run, dispatchedTimeoutMinutes: a.timeoutMinutes, id, projectId: where.projectId, folderId: where.clone ? null : (a.folderId ?? null), prompt, byUser: false, ...(a.title ? { title: a.title } : {}), ...(start ? { start } : {}), ...(where.clone ? { clone: where.clone } : {}), ...(said ? { userSaid: { said, show: role?.kind === 'design' } } : {}), ...(role ? { roleRun: { ...partOf(role), brief: a.text, tried: pick.presetId ? [pick.presetId] : [], ...(filled ? { agent: filled.ranBy } : {}) } } : {}), ...(filled ? { ranBy: filled.ranBy } : {}) });
       return { sessionId: session.id, title: session.title, agent: session.agent, note: session.note };
     } catch (error) {
       for (const p of pictures) this.deps.runtime.attachments.removeFile(id, p.id);
@@ -959,17 +976,50 @@ export class ConnectDispatcher {
     }
   }
 
+  /**
+   * The agent of the account's book that fills a role started here from another computer, as one started here would be
+   * filled (delegation.ts `runnerFor`, shared/account-factories.ts `whoDoes`): in the project's default factory, the one
+   * for the role scoped to this project, else the factory's, run on its first runner that can run here. Recorded as the session's `ranBy`, so its parts count on its
+   * scorecard. None when the start names a preset, names no role, or the project is not here yet (one being cloned).
+   */
+  private async bookAgentFor(a: Omit<ConnectOpArgs['session.start'], 'startId'>, role: RoleDef | null, who: WhoDoesWhat, projectId: string | null): Promise<{ pick: { presetId: string; mode?: 'ask' | 'auto' }; ranBy: PartAgent } | null> {
+    if (!role || a.presetId !== undefined) return null;
+    const book = await this.deps.runtime.agentBook.inUse();
+    if (book.agents.length === 0) return null;
+    const project = projectId ? (await this.deps.workspace.state()).projects.find((p) => p.id === projectId) : undefined;
+    const keys = project ? await this.deps.workspace.repos.ofProject(project) : [];
+    const homes = await this.deps.runtime.factories.homes();
+    const agent = whoDoes(role.id, keys, defaultFactoryOf(keys, homes.factories, homes.defaults), book.agents, project && !project.away ? localAgentProject(project.id) : undefined);
+    if (!agent) return null;
+    const preset = nextRunner(agentRunners(agent, who.presets), [], this.deps.runtime.availableAgents());
+    if (!preset) return null;
+    return { pick: { presetId: preset.id, ...(a.mode ? { mode: a.mode } : {}) }, ranBy: { id: agent.id, version: agent.text.version, factory: agent.def.factory ?? undefined } };
+  }
+
   /** What runs delegated work here: the role's first preset that can run (refused when it has some and none can), else the agent named. */
-  private delegatedPick(a: Omit<ConnectOpArgs['session.start'], 'startId'>, who: WhoDoesWhat): { presetId?: string; agent?: Agent; mode?: 'ask' | 'auto' } {
+  private delegatedPick(a: Omit<ConnectOpArgs['session.start'], 'startId'>, role: RoleDef | null, who: WhoDoesWhat): { presetId?: string; agent?: Agent; mode?: 'ask' | 'auto' } {
     const mode = a.mode ? { mode: a.mode } : {};
     if (a.presetId !== undefined) return { presetId: a.presetId, ...mode };
-    if (a.role) {
-      const { runners } = routedRunners(who, a.role, this.deps.runtime.planUsage.view(), this.deps.runtime.availableAgents(), Date.now());
+    // A role the user added runs on the presets of its kind's built-in role; a verify role with no agent, on the agent named.
+    const presets = role ? partPresets(partOf(role)) : null;
+    if (role && presets) {
+      const { runners } = routedRunners(who, presets, this.deps.runtime.planUsage.view(), this.deps.runtime.availableAgents(), Date.now());
       const preset = nextRunner(runners, [], this.deps.runtime.availableAgents());
       if (preset) return { presetId: preset.id, ...mode };
-      if (runners.length > 0) throw new Refused(noRunnerThere(ROLE_LABEL[a.role], runners[0]!.name, this.deps.here, runners.length > 1));
+      if (runners.length > 0) throw new Refused(noRunnerThere(partLabel(partOf(role)), runners[0]!.name, this.deps.here, runners.length > 1));
     }
     return { ...(a.agent ? { agent: a.agent } : {}), ...mode };
+  }
+
+  /**
+   * The role a start names, by id, as this computer's book holds it: the account's roles, so one the user added on the
+   * caller's computer is here too. Refused, with the roles there are, when the book has not reached this computer yet.
+   */
+  private async roleHere(id: string): Promise<RoleDef> {
+    const { roles } = await this.deps.runtime.agentBook.inUse();
+    const role = roleNamed(id, roles);
+    if (!role) throw new Refused(`${unknownRoleRefusal(id, roles) ?? `Unknown role "${id}".`} ${this.deps.here} may not have the account's roles yet. Nothing was started.`);
+    return role;
   }
 
   /** The repository a delegated start's commit is checked in: the folder named, else the project's default. */

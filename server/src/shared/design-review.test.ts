@@ -2,7 +2,7 @@
 // on what they have not seen), the one check on an answer, the screens it pairs, the spend in words, and what leaves
 // this computer with a report.
 import { describe, expect, it } from 'vitest';
-import { DESIGN_ANSWER, designAnswerRefusal, designButtons, designOut, designShows, KEY_LEFT_OUT, previewWithTheme, sanitizeDesignResult, screensOf, showingText, spendOf, spendText, variantShown, type DesignResult, type DesignShot } from './design-review.ts';
+import { allApproved, decisionCounts, DESIGN_ANSWER, designAnswerRefusal, drawingCount, passDrawings, readDecisions, sendBackText, designButtons, designOut, designShows, KEY_LEFT_OUT, previewWithTheme, sanitizeDesignResult, screensOf, showingText, spendOf, spendText, variantShown, type DesignResult, type DesignShot } from './design-review.ts';
 
 const shot = (name: string, caption?: string): DesignShot => ({ name, sessionId: 'd1', kind: 'raw', ref: `/w/${name}`, ...(caption ? { caption } : {}) });
 
@@ -118,5 +118,63 @@ describe('a result leaving this computer with a report', () => {
     expect(previewWithTheme('/src/preview/tides/index.html', 'Light')).toBe('/src/preview/tides/index.html?theme=light');
     expect(previewWithTheme('http://localhost:5173/', 'As drawn')).toBe('http://localhost:5173/');
     expect(previewWithTheme('http://localhost:5173/', undefined)).toBe('http://localhost:5173/');
+  });
+});
+
+describe('one decision per drawing', () => {
+  const three = [shot('empty-light.png', 'Empty · light'), shot('empty-dark.png', 'Empty · dark'), shot('filled-light.png', 'Filled · light'), shot('error-light.png', 'Error · light')];
+  const first = passDrawings(three, null);
+
+  it('makes each screen a drawing, light and dark one drawing, all waiting', () => {
+    expect(first.drawings).toEqual([{ key: 'empty', name: 'Empty', state: 'waiting' }, { key: 'filled', name: 'Filled', state: 'waiting' }, { key: 'error', name: 'Error', state: 'waiting' }]);
+    expect(first.shots).toHaveLength(4);
+  });
+
+  it('reads decisions: a note per drawing to revise, the rest approved; a plain note is no decisions', () => {
+    expect(readDecisions(JSON.stringify({ revise: { error: ' Red. ' } }), first.drawings)).toEqual({ decisions: { empty: 'approved', filled: 'approved', error: { note: 'Red.' } } });
+    expect(readDecisions('Make it calmer.', first.drawings)).toBeNull();
+    expect(readDecisions('{not json', first.drawings)).toMatchObject({ problem: expect.stringContaining('Answer again') });
+    expect(readDecisions(JSON.stringify({ revise: { filled: '' } }), first.drawings)).toMatchObject({ problem: expect.stringContaining('“Filled”') });
+  });
+
+  it('words a send-back with each note beside its drawing and the approved ones named', () => {
+    const decisions = { empty: 'approved' as const, filled: { note: 'Less padding.' }, error: { note: 'Red.' } };
+    const text = sendBackText(first.drawings, decisions);
+    expect(text).toContain('Please revise 2 drawings.');
+    expect(text).toContain('- “Filled”: Less padding.\n- “Error”: Red.');
+    expect(text).toContain('Approved, and must not change: “Empty”. Do not hand it over again.');
+    expect(decisionCounts(decisions)).toEqual({ approved: 1, revise: 2 });
+    // One drawing: the note alone, as before.
+    expect(sendBackText([first.drawings[0]!], { empty: { note: 'Calmer.' } })).toBe('Calmer.');
+  });
+
+  it('a redraw replaces only the drawings asked for, which come back revised; approved ones keep their screenshots', () => {
+    const decisions = { empty: 'approved' as const, filled: 'approved' as const, error: { note: 'Red.' } };
+    const redraw = [shot('error-light.png', 'Error · light')].map((s) => ({ ...s, ref: '/w/2/error-light.png' }));
+    const next = passDrawings(redraw, { drawings: first.drawings, decisions, shots: first.shots });
+    expect(next.drawings.map((d) => [d.name, d.state, d.revisions ?? 0])).toEqual([['Empty', 'approved', 0], ['Filled', 'approved', 0], ['Error', 'revised', 1]]);
+    expect(next.shots.map((s) => s.ref)).toEqual(['/w/empty-light.png', '/w/empty-dark.png', '/w/filled-light.png', '/w/2/error-light.png']);
+    expect(drawingCount(next.drawings)).toEqual({ total: 3, revised: 1 });
+  });
+
+  it('after a plain note, nothing is carried: the new pass is looked at whole', () => {
+    const next = passDrawings([shot('form-light.png')], { drawings: first.drawings, decisions: {}, shots: first.shots });
+    expect(next.drawings.map((d) => [d.name, d.state])).toEqual([['form', 'waiting']]);
+  });
+
+  it('a design sent back whole with one note: what comes back is revised with that note, under its old name or a new one', () => {
+    const whole = { drawings: first.drawings, decisions: {}, shots: first.shots, wholeNote: 'Make the button larger.' };
+    const sameName = passDrawings([shot('form-light.png')], whole).drawings;
+    expect(sameName).toEqual([expect.objectContaining({ state: 'revised', note: 'Make the button larger.', revisions: 1 })]);
+    const renamed = passDrawings([shot('another-light.png')], whole).drawings;
+    expect(renamed).toEqual([expect.objectContaining({ state: 'revised', note: 'Make the button larger.', revisions: 1 })]);
+    expect(drawingCount(renamed)).toEqual({ total: 1, revised: 1 });
+  });
+
+  it('checks a decisions answer on the card the one way', () => {
+    const c = { payload: { ...result(), drawings: first.drawings } as Record<string, unknown>, buttons: designButtons('screenshots') };
+    expect(designAnswerRefusal(c, DESIGN_ANSWER.sendBack, JSON.stringify({ revise: {} }))).toContain('Mark at least one drawing');
+    expect(designAnswerRefusal(c, DESIGN_ANSWER.sendBack, JSON.stringify({ revise: { error: 'Red.' } }))).toBeNull();
+    expect(allApproved(first.drawings)).toEqual({ empty: 'approved', filled: 'approved', error: 'approved' });
   });
 });

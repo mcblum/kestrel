@@ -35,6 +35,7 @@ describe('GitLab issues as tickets', () => {
       url: `https://${HOST}/shop/web/-/work_items/27`,
       openedAt: Date.parse('2026-11-20T10:00:00Z'),
       updatedAt: Date.parse('2026-11-22T02:00:00Z'),
+      labels: ['workflow::In progress', 'priority::2'],
       priority: 2,
       priorityName: 'priority::2',
       assignee: 'sam',

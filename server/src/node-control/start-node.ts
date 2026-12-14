@@ -75,7 +75,10 @@ export async function startNode(options: NodeOptions): Promise<NodeHandle> {
     const runtime = server.runtime;
     return nodeCleanup({ cleanup: runtime.autoCleanup, rows: async () => (await runtime.worktrees(true)).rows, titleOf: (id) => titles.get(id) ?? id, sizeOf: sizeText, now: () => Date.now() }, args);
   };
-  const control = await listenControl(nodeSocketPath(options.dataDir), { status, join, uninstall, agents, git, jobs: (args) => nodeJobs(server?.runtime.jobActions, args), cleanup, stop: () => (options.onStop ?? (() => void close()))() });
+  const control = await listenControl(nodeSocketPath(options.dataDir), { status, join, uninstall, agents, git, jobs: (args) => nodeJobs(server?.runtime.jobActions, args), cleanup, store: (args) => {
+    if (!server) throw new Error('The node is still starting.');
+    return server.runtime.factoryStoreCommand(args);
+  }, stop: () => (options.onStop ?? (() => void close()))() });
   try {
     // No UI origins, no launch file: nothing is a window. The protected store is the file only the user can read.
     server = await startKestrel({ kind: 'node', dataDir: options.dataDir, port: options.port, uiOrigins: [], vaultKey: null, ...(options.env ? { env: options.env } : {}), ...(options.persistence ? { persistence: options.persistence } : {}), ...(options.adapters ? { adapters: options.adapters } : {}) });

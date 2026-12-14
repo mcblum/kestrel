@@ -28,7 +28,36 @@ export interface JobDefinition {
   reuseSession?: boolean;
   needs: string[];
   check: string | null;
+  /**
+   * A workflow's schedule input (Factories design, section 7): its run starts a run of that workflow instead of a
+   * session with the prompt, and it is kept by the workflow (workflows/inputs/schedule.ts), never edited as a job.
+   */
+  workflow?: JobWorkflow;
+  /**
+   * A factory's schedule input (Factories design, section 16): its run is an arrival at that factory through that input,
+   * taken by the intake (workflows/inputs/schedule.ts); kept by the factory, never edited as a job. `workflow` is the
+   * same from before inputs moved to the factory, and such a job is removed once its input moved.
+   */
+  factoryInput?: JobFactoryInput;
 }
+
+/** Which factory, and which of its inputs, a job's runs arrive through. */
+export interface JobFactoryInput { factory: string; input: string }
+const isJobFactoryInput = (value: unknown): value is JobFactoryInput => {
+  const v = value as Partial<JobFactoryInput> | null;
+  return typeof v === 'object' && v !== null && typeof v.factory === 'string' && /^[\w-]{1,80}$/.test(v.factory) && typeof v.input === 'string' && /^[A-Za-z0-9_-]{4,40}$/.test(v.input);
+};
+
+/** Which workflow, and which of its inputs, a job's runs start. */
+export interface JobWorkflow { id: string; input: number }
+const isJobWorkflow = (value: unknown): value is JobWorkflow => {
+  const v = value as Partial<JobWorkflow> | null;
+  return typeof v === 'object' && v !== null && typeof v.id === 'string' && /^[\w-]{1,80}$/.test(v.id) && Number.isInteger(v.input) && (v.input as number) >= 0 && (v.input as number) < 8;
+};
+/** Why a job cannot be changed as a job: it is a workflow's schedule. Null for any other. */
+export const workflowJobRefusal = (job: Pick<Job, 'def'> | null): string | null =>
+  job?.def.factoryInput ? "This schedule is an input of the factory it belongs to; change it on that factory's inputs."
+  : job?.def.workflow ? `This schedule starts the workflow it belongs to; change it on that workflow (Factories → its definition).` : null;
 
 export interface JobFields {
   def: JobDefinition;
@@ -61,7 +90,11 @@ export function jobProblem(value: unknown): string | null {
   if (!def || !nonempty(def.name)) return 'Give the job a name.';
   if (!nonempty(def.project)) return 'Choose a project.';
   if (!nonempty(def.prompt) || def.prompt.length > MAX_JOB_PROMPT) return 'Enter a prompt of at most 20,000 characters.';
-  if (def.preset === undefined ? !['claude', 'codex', 'opencode'].includes(def.agent ?? '') || typeof def.model !== 'string'
+  if (def.factoryInput !== undefined) {
+    if (!isJobFactoryInput(def.factoryInput) || def.workflow !== undefined || def.preset !== undefined || def.agent !== undefined || def.model !== undefined) return 'A factory\'s schedule names its factory and input, and no agent.';
+  } else if (def.workflow !== undefined) {
+    if (!isJobWorkflow(def.workflow) || def.preset !== undefined || def.agent !== undefined || def.model !== undefined) return 'A workflow\'s schedule names its workflow and input, and no agent.';
+  } else if (def.preset === undefined ? !['claude', 'codex', 'opencode'].includes(def.agent ?? '') || typeof def.model !== 'string'
     : !nonempty(def.preset) || def.agent !== undefined || def.model !== undefined) return 'Choose a preset or an agent and model.';
   if (!Number.isInteger(def.timeoutMinutes) || def.timeoutMinutes < 1 || def.timeoutMinutes > 1440) return 'Choose a time limit between 1 minute and 24 hours.';
   if ([def.retryElsewhere, def.tellWhenDone, def.readOnly, def.reuseSession].some((flag) => flag !== undefined && typeof flag !== 'boolean')) return 'Choose whether to retry elsewhere, tell when done, run read-only or reuse the session.';
@@ -106,17 +139,32 @@ export function jobFieldsOf({ def, schedule, on, paused }: JobFields): JobFields
       name: def.name, project: def.project, prompt: def.prompt, timeoutMinutes: def.timeoutMinutes,
       needs: [...def.needs], check: def.check, retryElsewhere: def.retryElsewhere ?? false, tellWhenDone: def.tellWhenDone ?? false, readOnly: def.readOnly ?? false,
       skipUnless: def.skipUnless?.trim() || null, reuseSession: def.reuseSession ?? false,
-      ...(def.preset === undefined ? { agent: def.agent!, model: def.model! } : { preset: def.preset }),
+      ...(def.factoryInput ? { factoryInput: { factory: def.factoryInput.factory, input: def.factoryInput.input } } : def.workflow ? { workflow: { id: def.workflow.id, input: def.workflow.input } } : def.preset === undefined ? { agent: def.agent!, model: def.model! } : { preset: def.preset }),
     },
     schedule: { rule: schedule.rule, zone: schedule.zone, from: schedule.from, ...(schedule.said !== undefined ? { said: schedule.said } : {}) },
     on: [...on], paused,
   };
 }
 
+/**
+ * A workflow's schedule names its workflow as `workflow`, and as `factory` too, its name from before the rename (Factories
+ * design, section 16), which a computer not yet updated reads. Written with both; read from either.
+ */
+const defOnWire = (def: unknown): unknown => {
+  const d = def as JobFields['def'] | undefined;
+  return d?.workflow ? { ...d, factory: d.workflow } : def;
+};
+const defOffWire = (def: unknown): unknown => {
+  if (!def || typeof def !== 'object') return def;
+  const { factory, ...rest } = def as JobFields['def'] & { factory?: JobWorkflow };
+  return rest.workflow || !factory ? rest : { ...rest, workflow: factory };
+};
+const onWire = (part: (typeof parts)[number], value: unknown): unknown => (part === 'def' ? defOnWire(value) : value);
+
 export function jobOf(book: Fields, id: string): Job | null {
   const head = book[headKey(id)]?.[1] as unknown as JobHead | null;
   if (!head || !finite(head.at) || !nonempty(head.by)) return null;
-  const fields = Object.fromEntries(parts.map((part) => [part, book[prefix(id) + part]?.[1]])) as unknown as JobFields;
+  const fields = Object.fromEntries(parts.map((part) => [part, part === 'def' ? defOffWire(book[prefix(id) + part]?.[1]) : book[prefix(id) + part]?.[1]])) as unknown as JobFields;
   if (jobProblem(fields)) return null;
   return { id, head: { at: head.at, by: head.by }, ...jobFieldsOf(fields), runs: runsOf(book, id) };
 }
@@ -127,13 +175,13 @@ export function jobsOf(book: Fields): Job[] {
 }
 
 export function bookWithNew(book: Fields, id: string, head: JobHead, fields: JobFields, now: number): Fields {
-  return stampSet(book, { [headKey(id)]: jsonValue(head), ...Object.fromEntries(parts.map((part) => [prefix(id) + part, jsonValue(fields[part])])) }, now);
+  return stampSet(book, { [headKey(id)]: jsonValue(head), ...Object.fromEntries(parts.map((part) => [prefix(id) + part, jsonValue(onWire(part, fields[part]))])) }, now);
 }
 
 export function bookWithChange(book: Fields, id: string, fields: Partial<JobFields>, now: number): Fields {
   const changes = parts.flatMap((part) => {
     const key = prefix(id) + part;
-    const value = jsonValue(fields[part]);
+    const value = jsonValue(onWire(part, fields[part]));
     return part in fields && !sameValue(book[key]?.[1], value) ? [[key, value]] as const : [];
   });
   return changes.length ? stampSet(book, Object.fromEntries(changes), now) : book;

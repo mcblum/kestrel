@@ -1,3 +1,5 @@
+import type { StoredStoreItem } from '../shared/factory-store-replica.ts';
+import { storeRecordBytes, type StoreCollectedSummary, type StoreCollection, type StoreRecord, type StoreQuery, type StoreUsage } from '../shared/factory-store.ts';
 import { indexedFollowups } from '../followups/indexed.ts';
 // In-memory provider. It exists to keep the facade honest: the same contract tests run against
 // this and SQLite, so nothing above the facade can come to depend on SQL.
@@ -10,6 +12,9 @@ import { pinKey, type PinRef } from '../shared/pins.ts';
 import type { AccountChunk, AccountHead } from '../shared/machines.ts';
 import type { ProjectInstructions } from '../shared/project-instructions.ts';
 import type { ProjectFileRow } from '../shared/project-files.ts';
+import type { AgentPart } from '../shared/agent-parts.ts';
+import type { Run } from '../shared/workflow-run.ts';
+import type { ArrivalRecord } from '../shared/arrivals.ts';
 import { needsClassification, type MomentMark, type SessionMoments } from '../shared/bearings.ts';
 import type { SpendRow } from '../shared/bearings-spend.ts';
 import { createLocalPersistence } from './local.ts';
@@ -38,10 +43,15 @@ interface Data {
   moments: Map<string, SessionMoments>;
   spend: Map<string, SpendRow>;
   bearingsSettings: string | null;
+  agentParts: Map<string, AgentPart>;
+  runs: Map<string, Run>;
+  storeItems: Map<string, StoredStoreItem>;
+  store: Map<string, { factory: string; collection: string; record: StoreRecord }>;
+  arrivals: Map<string, ArrivalRecord>;
 }
 
-const empty = (): Data => ({ projects: [], groups: [], sessions: [], links: [], details: new Map(), agentIds: new Set(), settings: new Map(), tags: new Map(), pins: [], requests: new Map(), workstreams: [], waits: [], accountSessions: new Map(), accountDetails: new Map(), accountRecords: new Map(), instructions: new Map(), projectFiles: new Map(), reviewPosts: new Map(), moments: new Map(), spend: new Map(), bearingsSettings: null });
-const copy = (d: Data): Data => ({ projects: [...d.projects], groups: [...d.groups], sessions: [...d.sessions], links: [...d.links], details: new Map(d.details), agentIds: new Set(d.agentIds), settings: new Map(d.settings), tags: new Map(d.tags), pins: [...d.pins], requests: new Map(d.requests), workstreams: [...d.workstreams], waits: [...d.waits], accountSessions: new Map(d.accountSessions), accountDetails: new Map(d.accountDetails), accountRecords: new Map(d.accountRecords), instructions: new Map(d.instructions), projectFiles: new Map(d.projectFiles), reviewPosts: new Map(d.reviewPosts), moments: new Map(d.moments), spend: new Map(d.spend), bearingsSettings: d.bearingsSettings });
+const empty = (): Data => ({ projects: [], groups: [], sessions: [], links: [], details: new Map(), agentIds: new Set(), settings: new Map(), tags: new Map(), pins: [], requests: new Map(), workstreams: [], waits: [], accountSessions: new Map(), accountDetails: new Map(), accountRecords: new Map(), instructions: new Map(), projectFiles: new Map(), reviewPosts: new Map(), moments: new Map(), spend: new Map(), bearingsSettings: null, agentParts: new Map(), runs: new Map(), storeItems: new Map(), store: new Map(), arrivals: new Map() });
+const copy = (d: Data): Data => ({ projects: [...d.projects], groups: [...d.groups], sessions: [...d.sessions], links: [...d.links], details: new Map(d.details), agentIds: new Set(d.agentIds), settings: new Map(d.settings), tags: new Map(d.tags), pins: [...d.pins], requests: new Map(d.requests), workstreams: [...d.workstreams], waits: [...d.waits], accountSessions: new Map(d.accountSessions), accountDetails: new Map(d.accountDetails), accountRecords: new Map(d.accountRecords), instructions: new Map(d.instructions), projectFiles: new Map(d.projectFiles), reviewPosts: new Map(d.reviewPosts), moments: new Map(d.moments), spend: new Map(d.spend), bearingsSettings: d.bearingsSettings, agentParts: new Map(d.agentParts), runs: new Map(d.runs), storeItems: new Map(d.storeItems), store: new Map(d.store), arrivals: new Map(d.arrivals) });
 
 /** An imported session's mark with the patch's continued, filed and compaction-checked times applied, as SQLite's columns would read; nothing for any other session. */
 function importPatch(s: Session, continuedAt: number | undefined, filedAt: number | null | undefined, compactionChecked: number | undefined): Pick<Session, 'importedFrom'> {
@@ -183,6 +193,7 @@ class MemoryDriver implements LocalDriver {
     moments.delete(id);
     this.data.reviewPosts.delete(id);
     this.data.moments = moments;
+    this.deleteAgentParts([id]);
     return found;
   }
   insertSession(s: Session) {
@@ -406,6 +417,183 @@ class MemoryDriver implements LocalDriver {
   putBearingsSettings(value: string) {
     this.data.bearingsSettings = value;
   }
+  listAgentParts() {
+    return [...this.data.agentParts.values()].sort((a, b) => b.at - a.at || (a.session < b.session ? -1 : 1)).map((p) => ({ ...p }));
+  }
+  getAgentPart(sessionId: string) {
+    const p = this.data.agentParts.get(sessionId);
+    return p ? { ...p } : null;
+  }
+  putAgentPart(p: AgentPart) {
+    this.data.agentParts = new Map(this.data.agentParts).set(p.session, { ...p });
+  }
+  listRuns() {
+    return [...this.data.runs.values()].sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? -1 : 1)).map((w) => structuredClone(w));
+  }
+  getRun(id: string) {
+    const w = this.data.runs.get(id);
+    return w ? structuredClone(w) : null;
+  }
+  putRun(w: Run) {
+    this.data.runs = new Map(this.data.runs).set(w.id, structuredClone(w));
+  }
+  deleteRuns(ids: readonly string[]) {
+    this.data.runs = new Map([...this.data.runs].filter(([id]) => !ids.includes(id)));
+  }
+  listArrivals() {
+    return [...this.data.arrivals.values()].sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1)).map((a) => structuredClone(a));
+  }
+  getArrival(id: string) {
+    const a = this.data.arrivals.get(id);
+    return a ? structuredClone(a) : null;
+  }
+  putArrival(a: ArrivalRecord) {
+    this.data.arrivals = new Map(this.data.arrivals).set(a.id, structuredClone(a));
+  }
+  deleteArrivals(ids: readonly string[]) {
+    this.data.arrivals = new Map([...this.data.arrivals].filter(([id]) => !ids.includes(id)));
+  }
+  deleteAgentParts(sessionIds: readonly string[]) {
+    this.data.agentParts = new Map([...this.data.agentParts].filter(([id]) => !sessionIds.includes(id)));
+  }
+  storeCollections(factory: string): StoreCollection[] {
+    const collections = new Map<string, StoreCollection>();
+    for (const row of this.data.store.values()) {
+      if (row.factory !== factory) continue;
+      const summary = collections.get(row.collection) ?? { name: row.collection, count: 0, changedAt: 0 };
+      summary.count++;
+      summary.changedAt = Math.max(summary.changedAt, row.record.changedAt);
+      collections.set(row.collection, summary);
+    }
+    return [...collections.values()].sort((a, b) => Buffer.compare(Buffer.from(a.name), Buffer.from(b.name)));
+  }
+
+  storeCollected(factory: string): StoreCollectedSummary[] {
+    const entries = new Map<string, StoreCollectedSummary>();
+    for (const row of this.data.store.values()) {
+      if (row.factory !== factory) continue;
+      const { arrivalInput, arrivedAt } = row.record.fields;
+      if (typeof arrivalInput !== 'string' || typeof arrivedAt !== 'number' || !Number.isInteger(arrivedAt)) continue;
+      const key = JSON.stringify([row.collection, arrivalInput]);
+      const summary = entries.get(key) ?? { collection: row.collection, input: arrivalInput, count: 0, lastAt: 0 };
+      summary.count++;
+      summary.lastAt = Math.max(summary.lastAt, arrivedAt);
+      entries.set(key, summary);
+    }
+    return [...entries.values()];
+  }
+
+  storeRecords(factory: string, collection: string, query: StoreQuery): StoreRecord[] {
+    const filter = query.filter;
+    const matches = (record: StoreRecord) => {
+      if (query.changedSince !== undefined && record.changedAt <= query.changedSince) return false;
+      if (!filter) return true;
+      const value = Object.hasOwn(record.fields, filter.field) ? record.fields[filter.field] : undefined;
+      return 'equals' in filter ? JSON.stringify(value) === JSON.stringify(filter.equals) : (value !== undefined) === filter.set;
+    };
+    const sortValue = (record: StoreRecord) => {
+      if (!query.sort) return record.changedAt;
+      const value = Object.hasOwn(record.fields, query.sort) ? record.fields[query.sort] : undefined;
+      if (typeof value === 'boolean') return Number(value);
+      return Array.isArray(value) ? JSON.stringify(value) : value;
+    };
+    const compare = (a: StoreRecord, b: StoreRecord) => {
+      const left = sortValue(a);
+      const right = sortValue(b);
+      let order = 0;
+      if (left === undefined) order = right === undefined ? 0 : -1;
+      else if (right === undefined) order = 1;
+      else if (typeof left === 'number') order = typeof right === 'number' ? left - right : -1;
+      else if (typeof right === 'number') order = 1;
+      else order = Buffer.compare(Buffer.from(String(left)), Buffer.from(String(right)));
+      return (order || Buffer.compare(Buffer.from(a.id), Buffer.from(b.id))) * (query.descending ? -1 : 1);
+    };
+    return [...this.data.store.values()].filter((row) => row.factory === factory && row.collection === collection && matches(row.record))
+      .map((row) => row.record).sort(compare).slice(query.offset, query.offset + query.limit).map((record) => structuredClone(record));
+  }
+
+  storeRecord(factory: string, collection: string, id: string): StoreRecord | null {
+    const row = this.data.store.get(JSON.stringify([factory, collection, id]));
+    return row ? structuredClone(row.record) : null;
+  }
+
+  storeUsage(factory: string, collection: string): StoreUsage {
+    const collections = new Set<string>();
+    const usage: StoreUsage = { collections: 0, collectionRecords: 0, records: 0, bytes: 0 };
+    for (const row of this.data.store.values()) {
+      if (row.factory !== factory) continue;
+      collections.add(row.collection);
+      if (row.collection === collection) usage.collectionRecords++;
+      usage.records++;
+      usage.bytes += storeRecordBytes(row.record);
+    }
+    return { ...usage, collections: collections.size };
+  }
+
+  putStoreRecord(factory: string, collection: string, record: StoreRecord): void {
+    this.data.store.set(JSON.stringify([factory, collection, record.id]), { factory, collection, record: structuredClone(record) });
+  }
+
+  deleteStoreRecords(factory: string, collection: string, id?: string): number {
+    if (id !== undefined) return Number(this.data.store.delete(JSON.stringify([factory, collection, id])));
+    let count = 0;
+    for (const [key, row] of this.data.store) {
+      if (row.factory === factory && row.collection === collection) {
+        this.data.store.delete(key);
+        count++;
+      }
+    }
+    return count;
+  }
+
+  storeItem(factory: string, collection: string, id: string): StoredStoreItem | null {
+    const item = this.data.storeItems.get(JSON.stringify([factory, collection, id]));
+    return item ? structuredClone(item) : null;
+  }
+
+  storeItemByRemoteId(factory: string, remoteId: string): StoredStoreItem | null {
+    for (const item of this.data.storeItems.values()) {
+      if (item.factory === factory && item.remoteId === remoteId) return structuredClone(item);
+    }
+    return null;
+  }
+
+  deleteStoreItem(factory: string, collection: string, id: string): void {
+    this.data.storeItems.delete(JSON.stringify([factory, collection, id]));
+  }
+
+  pruneStoreReplica(factory: string, scan: number): void {
+    for (const [key, item] of this.data.storeItems) {
+      if (item.factory !== factory || item.pending || !item.remoteId || item.seenAtScan === scan) continue;
+      this.data.storeItems.delete(key);
+      this.data.store.delete(key);
+    }
+  }
+
+  queueLiveStoreItems(factory: string): void {
+    for (const [key, item] of this.data.storeItems) {
+      if (item.factory === factory && this.data.store.has(key)) this.data.storeItems.set(key, { ...item, pending: true, reason: null });
+    }
+  }
+
+  storePendingStatus(factory: string, collection: string, ids: readonly string[]): { id: string; reason: string | null }[] {
+    return ids.flatMap((id) => {
+      const item = this.data.storeItems.get(JSON.stringify([factory, collection, id]));
+      return item?.pending ? [{ id, reason: item.reason }] : [];
+    });
+  }
+
+  putStoreItem(item: StoredStoreItem): void {
+    this.data.storeItems.set(JSON.stringify([item.factory, item.collection, item.id]), structuredClone(item));
+  }
+
+  pendingStoreItems(factory: string, limit: number, after?: { collection: string; id: string }): StoredStoreItem[] {
+    return [...this.data.storeItems.values()].filter((item) => item.factory === factory && item.pending &&
+      (!after || item.collection > after.collection || (item.collection === after.collection && item.id > after.id)))
+      .sort((a, b) => a.collection === b.collection ? (a.id < b.id ? -1 : 1) : (a.collection < b.collection ? -1 : 1))
+      .slice(0, limit).map((item) => structuredClone(item));
+  }
+
   begin() {
     this.snapshot = copy(this.data);
   }

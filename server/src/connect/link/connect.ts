@@ -1,5 +1,9 @@
+import { FactoryStoreSync } from './factory-store-sync.ts';
+import type { AccountFactory } from '../../shared/account-factories.ts';
+import { factoryStoreSharing, factoryStays } from '../../shared/account-factories.ts';
 import { JobExpectations } from './job-expectations.ts';
-import { JobsSync } from './jobs-sync.ts';
+import { JobsSync, keptJobProjects } from './jobs-sync.ts';
+import { AgentsSync } from './agents-sync.ts';
 import { CleanupSync, type CleanupSource } from './cleanup-sync.ts';
 import { SettingsSync, type SettingsSource } from './settings-sync.ts';
 // Kestrel Connect on the desktop: the sign-in, this computer's device identity, the one switch, and
@@ -20,6 +24,7 @@ import { pollDeviceGrant, promptOf, type DeviceSignInPrompt } from './device-sig
 import type { KestrelKind } from '../../shared/host-kind.ts';
 import { listenForCallback, type LoopbackCallback } from './loopback.ts';
 import { DIAL_FRESH_FOR_MS, RelayLink } from './relay-link.ts';
+import { HookLink } from './hooks.ts';
 import { ServiceRefusal, type ConnectService, type ServiceMethod } from './service.ts';
 import { AccountKeys, type KeysTrust } from './account-keys.ts';
 import { HeldApi, type ServiceCall } from './held-api.ts';
@@ -31,7 +36,6 @@ import { accountId } from './desktop-accounts.ts';
 import type { AccountSharing, StoredDevice, StoredTokens, Vault, VaultData } from './vault.ts';
 import { RemoteStarts } from '../../remote-starts/prefs.ts';
 import type { SetupPermissions } from '../../shared/connect.ts';
-import type { WhoDoesWhatPrefs } from '../../who-does-what/prefs.ts';
 import { SetupRecords } from './setup-records.ts';
 import type { PublishedGit } from '../../shared/node-commands.ts';
 import type { DeskOps } from '../dispatcher.ts';
@@ -90,7 +94,6 @@ export interface ConnectDeps {
   service: ConnectService;
   settings: SettingStore;
   remoteStarts?: RemoteStarts;
-  models?: WhoDoesWhatPrefs;
   /** The host name, the name when the user gave none. */
   computerName: string;
   /** Why Connect cannot be used in this copy (sample data), or null. */
@@ -134,6 +137,14 @@ export interface ConnectDeps {
   /** The followups (followups/book.ts); with them, this computer's followups are one record of the account's (followups-sync.ts). */
   followups?: FollowupsSource;
   jobs?: import('../../workspace.ts').Workspace;
+  /** The agents' book (agent-book/book.ts); with it, this computer's agents are one record of the account's (agents-sync.ts). */
+  agents?: import('../../workspace.ts').Workspace;
+  factoryStores?: {
+    workspace: import('../../workspace.ts').Workspace;
+    on(): boolean;
+    factories(): Promise<readonly AccountFactory[]>;
+    watch(listener: () => void): () => void;
+  };
   /** What Kestrel cleans up by itself (cleanup/book.ts); with it, the clean-up settings are the account's (cleanup-sync.ts). */
   cleanup?: CleanupSource;
   /** How Kestrel behaves (settings/book.ts); with it, those settings are the account's (settings-sync.ts). */
@@ -300,6 +311,10 @@ export class KestrelConnect {
   /** Shares the followups with the account's other computers (followups-sync.ts). */
   readonly followups: FollowupsSync | null;
   readonly jobs: JobsSync | null;
+  /** Shares the agents and the roles the user added with the account's other computers (agents-sync.ts). */
+  readonly agents: AgentsSync | null;
+  private readonly factoryStores: FactoryStoreSync | null;
+  private readonly stopFactoryStoresWatch?: () => void;
   readonly cleanup: CleanupSync | null;
   readonly settingsSync: SettingsSync | null;
   /** Shares Bearings with the account's other computers (bearings-sync.ts). */
@@ -308,13 +323,10 @@ export class KestrelConnect {
   readonly offers: OffersSync | null;
 
   private readonly remoteStarts: RemoteStarts;
-  private stopModelWatch?: () => void;
   private stopRemoteStartsWatch?: () => void;
   private allowJobs = true;
   private finishingSetup = false;
   private permissionWrites: Promise<unknown> = Promise.resolve();
-  private modelSync: Promise<void> | null = null;
-  private modelSyncAgain = false;
 
   constructor(private readonly deps: ConnectDeps) {
     this.remoteStarts = deps.remoteStarts ?? new RemoteStarts({ settings: deps.settings });
@@ -478,6 +490,20 @@ export class KestrelConnect {
           now: deps.now,
         })
       : null;
+    this.agents = deps.agents
+      ? new AgentsSync({
+          registry: this.background,
+          source: deps.agents,
+          api: () => (this.link.link.state === 'connected' ? this.api() : null),
+          key: () => this.isSetupFinished() ? this.keys.ready() : null,
+          keyFor: (generation) => this.keys.keyFor(generation),
+          desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
+          machines,
+          keptOff: () => this.currentKeptOff(),
+          headsRead: () => this.replica?.headsRead() ?? true,
+          now: deps.now,
+        })
+      : null;
     this.cleanup = deps.cleanup
       ? new CleanupSync({
           registry: this.background,
@@ -506,6 +532,21 @@ export class KestrelConnect {
           now: deps.now,
         })
       : null;
+    this.factoryStores = deps.factoryStores ? new FactoryStoreSync({
+      registry: this.background,
+      store: deps.factoryStores.workspace.factoryStore,
+      factories: () => this.travellingFactoryStores(),
+      sharing: async () => factoryStoreSharing(await deps.factoryStores!.workspace.factories.book()),
+      device: () => this.deviceIdHere(),
+      pagedChanges: async () => (await this.deps.service.config()).pagedChanges === true,
+      link: () => {
+        const key = this.keys.ready();
+        return this.link.link.state === 'connected' && this.isSetupFinished() && key ? { api: this.api(), key } : null;
+      },
+      keyFor: (generation) => this.keys.keyFor(generation),
+    }) : null;
+    this.stopFactoryStoresWatch = deps.factoryStores?.watch(() => this.factoryStores?.kick());
+    if (this.factoryStores) this.onKeptOff(() => this.factoryStores?.kick());
     this.bearings = deps.bearings
       ? new BearingsAcross({
           registry: this.background,
@@ -524,6 +565,7 @@ export class KestrelConnect {
     if (this.arrangement) this.onKeptOff(() => this.arrangement?.kick());
     if (this.followups) this.onKeptOff(() => this.followups?.kick());
     if (this.jobs) this.onKeptOff(() => this.jobs?.kick());
+    if (this.agents) this.onKeptOff(() => this.agents?.kick());
     if (this.cleanup) this.onKeptOff(() => this.cleanup?.kick());
     if (this.settingsSync) this.onKeptOff(() => this.settingsSync?.kick());
     if (this.bearings) this.onKeptOff(() => this.bearings?.kick());
@@ -611,11 +653,12 @@ export class KestrelConnect {
         // A session head was written or deleted somewhere in the account: read the change feed.
         if (kind === 'changed') {
           this.jobNoticed();
-          this.syncModels();
           this.seen?.kick();
           this.arrangement?.kick();
           this.followups?.kick();
           this.jobs?.kick();
+          this.agents?.kick();
+          this.factoryStores?.kick();
           this.cleanup?.kick();
           this.settingsSync?.kick();
           this.bearings?.kick();
@@ -721,6 +764,33 @@ export class KestrelConnect {
     }, now);
   }
 
+  private hooksHere: HookLink | null = null;
+
+  /** The workflows' incoming hooks on the service, as this computer reaches them (hooks.ts). */
+  hookLink(): HookLink {
+    this.hooksHere ??= new HookLink({
+      link: () => {
+        const key = this.keys.ready();
+        return this.link.link.state === 'connected' && this.isSetupFinished() && key && this.deviceIdHere() ? { call: this.call(), key } : null;
+      },
+      keyFor: (generation) => this.keys.keyFor(generation),
+    });
+    return this.hooksHere;
+  }
+
+  /** How many incoming hooks the service keeps for one account, as its config says; null when it does not say. */
+  async hooksPerAccount(): Promise<number | null> {
+    return (await this.deps.service.config()).hooksPerAccount ?? null;
+  }
+
+  /** The address a sender posts to: shown once, when a hook is made or its secret replaced. */
+  async hookAddress(id: string, secret: string): Promise<string | null> {
+    const origin = this.deps.service.origin?.();
+    if (!origin) return null;
+    const path = (await this.deps.service.config()).hooksPath ?? '/h';
+    return `${origin}${path}/${encodeURIComponent(id)}/${encodeURIComponent(secret)}`;
+  }
+
   jobComputerName(id: string): string {
     return id === (this.deviceIdHere() ?? 'local') ? this.name() : this.accountDevices.find((device) => device.id === id)?.name ?? 'another computer';
   }
@@ -815,13 +885,14 @@ export class KestrelConnect {
     this.arrangement?.kick();
     this.followups?.kick();
     this.jobs?.kick();
+    this.agents?.kick();
+    this.factoryStores?.kick();
     this.cleanup?.kick();
     this.settingsSync?.kick();
     this.bearings?.kick();
     this.offers?.connected();
     this.replica?.kick();
     this.projects?.kick();
-    this.syncModels();
     this.withdrawSetupRecord();
     this.inflight.track(this.setup?.refreshOnce(), "could not write this computer's set-up record");
     this.inflight.track(this.push?.refreshPhones(), 'could not read the phones');
@@ -857,6 +928,7 @@ export class KestrelConnect {
         this.arrangement?.kick();
         this.followups?.kick();
         this.jobs?.kick();
+        this.agents?.kick();
         this.cleanup?.kick();
         this.settingsSync?.kick();
         this.bearings?.kick();
@@ -892,12 +964,6 @@ export class KestrelConnect {
         this.allowJobs = allowed;
         if (this.isSetupFinished()) this.changed();
       }), 'could not read remote jobs permission');
-    });
-    this.stopModelWatch = this.deps.models?.onChange(() => {
-      if (this.data.syncSettings === true) {
-        const refresh = this.setup?.refresh();
-        this.inflight.track(refresh?.then(() => this.setup?.refresh()), "could not publish changes to presets and roles");
-      }
     });
     this.data = await this.deps.vault.read();
     if (!this.data.tokens || !this.data.device) this.clearVaultReplicas();
@@ -1379,6 +1445,22 @@ export class KestrelConnect {
       ) }];
   }
 
+  private async travellingFactoryStores(): Promise<string[]> {
+    const source = this.deps.factoryStores;
+    if (!source?.on()) return [];
+    const [factories, keptOff, book] = await Promise.all([
+      source.factories(), keptJobProjects(source.workspace, await this.currentKeptOff()), source.workspace.factories.book(),
+    ]);
+    const sharing = factoryStoreSharing(book);
+    return factories.filter((factory) => !sharing.get(factory.id)?.withdrawn && !factoryStays(factory, { keptOff, me: this.deviceIdHere() ?? '' })).map(({ id }) => id);
+  }
+
+  async factoryStoreLocation(factory: string): Promise<'local' | 'waiting' | 'account'> {
+    if (!this.factoryStores || !this.data.tokens || !(await this.travellingFactoryStores()).includes(factory)) return 'local';
+    const key = this.keys.ready();
+    return key && await this.factoryStores.ready(factory, key) ? 'account' : 'waiting';
+  }
+
   isSetupFinished(): boolean {
     return !this.finishingSetup && (this.data.setupFinished ?? !this.deps.setupRequired);
   }
@@ -1428,7 +1510,6 @@ export class KestrelConnect {
       if (finish) this.inflight.track(this.linkUp(), 'could not start Connect after setup');
       else if (choices.syncSettings === true) {
         this.setupRefresh();
-        this.syncModels();
       } else if (withdrawSetupRecord) this.withdrawSetupRecord();
       return this.view();
     }));
@@ -1471,32 +1552,6 @@ export class KestrelConnect {
     const delay = Math.min((this.deps.withdrawRetryMs ?? WITHDRAW_RETRY_MS) * 2 ** this.withdrawFailures, WITHDRAW_RETRY_MAX_MS);
     this.withdrawFailures += 1;
     this.withdrawal.later(delay, undefined, { retry: true });
-  }
-
-  private syncModels(): void {
-    const { setup, modelSync, deps: { models } } = this;
-    if (!setup || !models || this.data.syncSettings !== true || !this.isSetupFinished()
-      || this.link.link.state !== 'connected' || !this.inAccount()) return;
-    if (modelSync) {
-      this.modelSyncAgain = true;
-      return;
-    }
-    const generation = this.generation;
-    const device = this.data.device?.id;
-    const work = (async () => {
-      for (const record of await setup.others(await this.api().devices())) {
-        if (this.data.syncSettings !== true || this.generation !== generation || this.data.device?.id !== device) return;
-        if (record.models) await models.mergeMissing(record.models.who);
-      }
-    })();
-    this.modelSync = work.finally(() => {
-      this.modelSync = null;
-      if (this.modelSyncAgain) {
-        this.modelSyncAgain = false;
-        this.syncModels();
-      }
-    });
-    this.inflight.track(this.modelSync, 'could not sync model presets and roles');
   }
 
   assertAccountStable(): void {
@@ -1601,6 +1656,7 @@ export class KestrelConnect {
     await this.arrangement?.forget();
     await this.followups?.forget();
     await this.jobs?.forget();
+    await this.agents?.forget();
     await this.cleanup?.forget();
     await this.settingsSync?.forget();
     await this.bearings?.forget();
@@ -1697,6 +1753,7 @@ export class KestrelConnect {
           await this.arrangement?.forget();
           await this.followups?.forget();
           await this.jobs?.forget();
+          await this.agents?.forget();
           await this.cleanup?.forget();
           await this.settingsSync?.forget();
           await this.bearings?.forget();
@@ -1877,6 +1934,7 @@ export class KestrelConnect {
       this.arrangement?.kick();
       this.followups?.kick();
       this.jobs?.kick();
+      this.agents?.kick();
       this.cleanup?.kick();
       this.settingsSync?.kick();
       this.bearings?.kick();
@@ -1909,6 +1967,9 @@ export class KestrelConnect {
     await this.arrangement?.close();
     await this.followups?.close();
     await this.jobs?.close();
+    await this.agents?.close();
+    this.stopFactoryStoresWatch?.();
+    await this.factoryStores?.close();
     await this.cleanup?.close();
     await this.settingsSync?.close();
     await this.bearings?.close();
@@ -1916,7 +1977,6 @@ export class KestrelConnect {
     await this.replica?.close();
     await this.projects?.close();
     this.push?.close();
-    this.stopModelWatch?.();
     this.stopRemoteStartsWatch?.();
     this.listeners.clear();
     await this.writes;

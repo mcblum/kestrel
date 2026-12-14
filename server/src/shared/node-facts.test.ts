@@ -1,7 +1,7 @@
 // What a worker node publishes for its page: the status facts in words, from the same value `status` prints.
 import { describe, expect, test } from 'vitest';
-import { asNodeFacts, asNodePublished, FACT_MAX, nodeFactsOf } from './node-facts.ts';
-import { statusFor } from './node-status-fixture.ts';
+import { asNodeFacts, asNodePublished, FACT_MAX, hasBrowser, nodeFactsOf } from './node-facts.ts';
+import { NO_BROWSER, statusFor } from './node-status-fixture.ts';
 
 describe('nodeFactsOf', () => {
   test('words each fact the page shows, without its label', () => {
@@ -30,6 +30,26 @@ describe('nodeFactsOf', () => {
     const facts = nodeFactsOf({ ...status, projects: many });
     expect(facts.projects.length).toBe(FACT_MAX);
     expect(asNodeFacts(facts)).toEqual(facts);
+  });
+});
+
+describe('the browser fact', () => {
+  test('says whether the browser tools work there, in the words status uses', () => {
+    const ready = nodeFactsOf(statusFor());
+    expect(ready.browser).toEqual({ ready: true, text: expect.stringContaining('headless, installed by Kestrel') });
+    expect(hasBrowser(ready)).toBe(true);
+    const none = nodeFactsOf(statusFor({ browser: NO_BROWSER }));
+    expect(none.browser).toMatchObject({ ready: false, text: expect.stringMatching(/^Not available\./) });
+    expect(hasBrowser(none)).toBe(false);
+    expect(asNodeFacts(none)).toEqual(none);
+  });
+
+  test('a node from before it says nothing, which is no browser', () => {
+    const { browser: _browser, ...old } = nodeFactsOf(statusFor());
+    expect(asNodeFacts(old)).toEqual(old);
+    expect(hasBrowser(asNodeFacts(old))).toBe(false);
+    expect(hasBrowser(null)).toBe(false);
+    expect(asNodeFacts({ ...old, browser: { ready: 'yes', text: 'x' } })).toEqual(old);
   });
 });
 

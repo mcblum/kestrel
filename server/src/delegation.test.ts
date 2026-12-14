@@ -1011,10 +1011,13 @@ describe('a signed commit in a child (0.0.18)', () => {
     await w.settle();
     const [parent, child] = w.agents.starts;
     const secrets = child!.options.protectedFiles!;
-    expect(secrets.map((f) => basename(f)).sort()).toEqual(['connect.json', 'connect.sealed', 'mcp-servers.json', 'mcp-servers.sealed', 'trackers.json', 'trackers.sealed', 'vault-shares.json', 'vault-shares.sealed']);
+    expect(secrets.map((f) => basename(f)).sort()).toEqual(['connect.json', 'connect.sealed', 'hooks.json', 'hooks.sealed', 'mcp-servers.json', 'mcp-servers.sealed', 'trackers.json', 'trackers.sealed', 'vault-shares.json', 'vault-shares.sealed']);
     expect(secrets.every((f) => dirname(f) === w.data)).toBe(true);
     expect(await child!.options.intercept!({ tool: 'Read', input: { file_path: join(w.data, 'trackers.json') } })).toEqual({ allow: false, message: PROTECTED_REFUSAL });
     expect(await child!.options.intercept!({ tool: 'Bash', input: { command: `cat ${join(w.data, 'connect.sealed')}` } })).toEqual({ allow: false, message: PROTECTED_REFUSAL });
+    // The workflows' hook secrets are kept the same way, by reading and by a command.
+    expect(await child!.options.intercept!({ tool: 'Read', input: { file_path: join(w.data, 'hooks.sealed') } })).toEqual({ allow: false, message: PROTECTED_REFUSAL });
+    expect(await child!.options.intercept!({ tool: 'Bash', input: { command: `cat ${join(w.data, 'hooks.json')}` } })).toEqual({ allow: false, message: PROTECTED_REFUSAL });
     expect(await child!.options.intercept!({ tool: 'Read', input: { file_path: join(w.data, 'notes.txt') } })).toEqual({ allow: true });
     // The top-level session is not confined: it can read the file, as the user can.
     expect(parent!.options.protectedFiles).toBeUndefined();

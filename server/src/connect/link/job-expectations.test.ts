@@ -140,3 +140,25 @@ it('replaces an open occurrence, refiles it after rotation and withdraws it on p
   await feed.read();
   expect(feed.get(job.id, occ.id)).toMatchObject({ state: 'ok', holder: device.id });
 });
+
+it('announces an arrival once, and the verdict says when nobody claimed it by then', async () => {
+  const clock = manualTimers(start);
+  const service = new FakeService();
+  service.held.generation = 1;
+  service.held.expectationNow = clock.now;
+  const key = { idKey: Buffer.alloc(32, 1), adk: Buffer.alloc(32, 2), generation: 1 };
+  const device = await service.registerDevice('token', 'Worker');
+  const claims = new JobExpectations(() => ({ key, device: device.id, name: device.name, call: (method, path, body) => service.call('token', device.id, method, path, body) }), clock.now);
+  const feed = new JobVerdicts(claims, clock.now);
+  expect(await claims.announceArrival('f1', 'APP-12', 'Triage: Ticket APP-12', start + 60_000)).toBe(true);
+  await feed.read();
+  expect(feed.getArrival('f1', 'APP-12')).toMatchObject({ state: 'open', holder: null });
+  clock.advance(61_000);
+  await feed.read();
+  expect(feed.getArrival('f1', 'APP-12')).toMatchObject({ state: 'expired', holder: null });
+  // Another, claimed while open: the claim holds it.
+  expect(await claims.announceArrival('f1', 'APP-13', 'Triage: Ticket APP-13', clock.now() + 60_000)).toBe(true);
+  expect(await claims.claimArrival('f1', 'APP-13', 'Triage: Ticket APP-13', 600)).toBe('yours');
+  await feed.read();
+  expect(feed.getArrival('f1', 'APP-13')).toMatchObject({ state: 'held', holder: device.id });
+});

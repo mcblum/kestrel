@@ -14,7 +14,6 @@ import type { McpScope } from './setup.ts';
 import { repositoryKey } from './knowledge.ts';
 import { SETUP_ANSWERS } from './setup-values.ts';
 import type { Platform } from './platform.ts';
-import { sanitizeWhoDoesWhat, type WhoDoesWhat } from './who-does-what.ts';
 
 export const SETUP_RECORD_VERSION = 1;
 
@@ -288,8 +287,6 @@ export interface SetupRecord {
   projects: SetupProject[];
   /** The knowledge base this machine uses (onboarding.md 18.15): its repository key and name only. Absent in older records. */
   knowledge?: SetupKnowledge | null;
-  /** Settings → Models & roles: the model presets and the Who does what table, as configuration. Absent in older records. */
-  models?: SetupModels | null;
   /** A part that could not be read, and why ("gh is not installed"). Never a value. */
   problems: { part: SetupPart; reason: string }[];
 }
@@ -320,20 +317,7 @@ export interface MachineInventory {
   projects: { name: string; folders: { name: string; path: string; origin: string | null }[] }[];
   /** The knowledge base in use: its repository key (`repositoryKey`) or remote, and its name, before the split. */
   knowledge?: { repo: string | null; name: string } | null;
-  /** The model presets and Who does what as stored here, before the split. */
-  whoDoesWhat?: WhoDoesWhat | null;
   problems: { part: SetupPart; reason: string }[];
-}
-
-/**
- * The model presets and the Who does what table (onboarding.md 19): names, agents, model ids, efforts and
- * which preset does what. Nothing in it grants access. The user's own note on who does what is free text,
- * so it is carried only when no key shape is found in it.
- */
-export interface SetupModels {
-  who: WhoDoesWhat;
-  /** The note on who does what was left out: something in it looks like a key. */
-  instructionLeftOut: boolean;
 }
 
 export interface SetupKnowledge {
@@ -452,7 +436,6 @@ export function setupRecordOf(found: MachineInventory): SetupRecord {
     tools: found.tools.filter((t) => t.name.length <= 64 && !looksLikeKey(t.name)).map((t) => ({ name: t.name, why: t.why.map((w) => homePath(w, home)), found: t.found })),
     projects: found.projects.map((p) => ({ name: p.name, folders: p.folders.map((f) => ({ name: f.name, path: homePath(f.path, home), origin: f.origin ? splitRemote(f.origin) : null })) })),
     knowledge: knowledgeOf(found.knowledge),
-    models: modelsOf(found.whoDoesWhat),
     problems: found.problems,
   };
 }
@@ -467,27 +450,7 @@ function knowledgeOf(found: MachineInventory['knowledge']): SetupKnowledge | nul
 }
 
 /** Free text in which something looks like a key: a known shape anywhere, or a random-looking word. */
-const textHasKey = (text: string): boolean => keyShapeIn(text) !== null || text.split(/\s+/).some(looksRandom);
-
-/** The most of a record's models part read back; a bigger one is not read at all. */
-export const MAX_MODELS_JSON = 64_000;
-
-/** The presets and roles as the record carries them: a preset with anything key-like in it is left out, and so is such a note. Null with no preset. */
-export function modelsOf(who: WhoDoesWhat | null | undefined): SetupModels | null {
-  if (!who) return null;
-  const clean = sanitizeWhoDoesWhat({ ...who, presets: who.presets.filter((p) => ![p.name, p.model, p.effort].some(textHasKey)) });
-  if (clean.presets.length === 0) return null;
-  const leftOut = textHasKey(clean.instruction);
-  return { who: leftOut ? { ...clean, instruction: '' } : clean, instructionLeftOut: leftOut };
-}
-
-/** A record's models part read back: only through `sanitizeWhoDoesWhat` and the same key check, and only up to a size. */
-function readModels(value: unknown): SetupModels | null {
-  const m = record(value);
-  if (!m.who || JSON.stringify(m.who).length > MAX_MODELS_JSON) return null;
-  const read = modelsOf(sanitizeWhoDoesWhat(m.who));
-  return read && { ...read, instructionLeftOut: read.instructionLeftOut || m.instructionLeftOut === true };
-}
+export const textHasKey = (text: string): boolean => keyShapeIn(text) !== null || text.split(/\s+/).some(looksRandom);
 
 /** A record read back from the service, checked for shape; anything else is null. */
 export function asSetupRecord(value: unknown): SetupRecord | null {
@@ -499,6 +462,7 @@ export function asSetupRecord(value: unknown): SetupRecord | null {
   const k = r.knowledge as Record<string, unknown> | null | undefined;
   const knowledge = k && typeof k === 'object' && typeof k.repo === 'string' && typeof k.name === 'string' ? { repo: k.repo, name: k.name } : null;
   const answers = Array.isArray(machine.answers) ? machine.answers.filter((a): a is string => typeof a === 'string') : undefined;
-  const base = value as SetupRecord;
-  return { ...base, machine: { id: machine.id, name: machine.name, platform: base.machine.platform, ...(answers ? { answers } : {}) }, knowledge, models: readModels(r.models) };
+  // A record from before Who does what was the account's may still carry its `models`: not read (shared/account-who.ts).
+  const { models: _models, ...base } = value as SetupRecord & { models?: unknown };
+  return { ...base, machine: { id: machine.id, name: machine.name, platform: base.machine.platform, ...(answers ? { answers } : {}) }, knowledge };
 }

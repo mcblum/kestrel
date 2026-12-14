@@ -51,6 +51,7 @@ import { shownReviewEnd, type RoundFindings } from '../shared/round-findings.ts'
 import { NO_REVIEW_REQUESTS, type ReviewRequest, type ReviewRequestsView } from '../shared/review-requests.ts';
 import { REVIEWS_OFF_REASON } from '../shared/review-settings.ts';
 import { NO_TICKETS, TICKETS_OFF_REASON, type Ticket, type TicketsView } from '../shared/tickets.ts';
+import { turnFactoriesOn } from '../test-factories.ts';
 
 /** Every server and agent of the test: what `quiet` waits out. */
 let quiets: Quiescent[] = [];
@@ -162,6 +163,9 @@ describe.each(SELECTABLE_AGENTS)('every operation, for a %s session', (agent) =>
 
     const state = await d.ok('state.read');
     expect(state).toEqual({ ...(await d.workspace.state()), seen: await d.workspace.seen.view(), orders: await d.workspace.arrangement.orders(), colours: await d.runtime.colours.current(), accountArchive: { archived: [], restored: [], refused: [] } });
+    // With Factories switched on (Settings → Experimental), the phone's state carries the workflows too.
+    await turnFactoriesOn(d.runtime);
+    expect(((await d.ok('state.read')) as { workflows?: unknown }).workflows).toEqual({ factories: [{ id: 'nest', name: 'The Nest', missed: 0 }], workflows: [], runs: [], arrivals: [], questions: [] });
 
     const first = await d.ok('session.read', { sessionId: session.id, last: 1 });
     expect(first.total).toBe(2);
@@ -931,7 +935,10 @@ describe('the Code reviews and Tickets lists on a phone', () => {
     const d = await desk();
     expect(await d.ok('tickets.read')).toEqual({ on: false, reason: TICKETS_OFF_REASON });
     const view = tickets([ticket(1)], ['jira', 'github']);
-    d.ticketStore.set(view);
+    d.ticketStore.set({
+      ...view,
+      tickets: view.tickets.map((ticket) => ({ ...ticket, labels: ['triage only'] })),
+    });
     expect(await d.ok('tickets.read')).toEqual({ on: true, view, sourcesOff: ['Jira Cloud is switched off in Settings → Tickets.', 'GitHub issues are switched off in Settings → Tickets.'] });
   });
 

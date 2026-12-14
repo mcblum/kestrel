@@ -4,9 +4,9 @@ import { adminCommandHere, SETUP_SECTIONS, setupActionText, setupStepsOf, type A
 import type { NodeStatus } from '../../shared/node-status.ts';
 import type { WorkerDetail, WorkerStep } from './model.ts';
 
-const SECTIONS = [1, 2, 3, 4] as const;
+const SECTIONS = [1, 2, 3, 4, 5] as const;
 
-/** System, Account, Agents and Git: ready when the node says so; the one under way; left once passed or finished. */
+/** System, Account, Agents, Git and Browser: ready when the node says so; the one under way; left once passed or finished. */
 export function configureSteps(status: NodeStatus | null, sandbox: SandboxHere, current: number | null, finished: boolean): WorkerStep[] {
   const steps = status ? setupStepsOf(status, sandbox) : [];
   return SECTIONS.map((n): WorkerStep => {

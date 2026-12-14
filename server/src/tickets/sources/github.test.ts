@@ -30,6 +30,7 @@ describe('GitHub issues as tickets', () => {
         url: 'https://github.com/acme/hooks/issues/12',
         openedAt: Date.parse('2026-11-20T10:00:00Z'),
         updatedAt: Date.parse('2026-11-22T02:00:00Z'),
+        labels: ['In progress', 'P1'],
         priority: 1,
         priorityName: 'P1',
         assignee: 'sam',
@@ -37,6 +38,12 @@ describe('GitHub issues as tickets', () => {
         repository: { hostName: 'github.com', path: 'acme/hooks' },
       },
     ]);
+  });
+
+  it('bounds labels retained for ticket filtering', () => {
+    const labels = ['x'.repeat(129), ...Array.from({ length: 70 }, (_, i) => `label-${i}`)];
+    const [ticket] = mapGithubIssues(JSON.stringify({ items: [{ ...ITEM, labels }] }));
+    expect(ticket?.labels).toEqual(labels.slice(1, 65));
   });
 
   it('asks one search for open issues assigned to the user, and reads an issue with its comments', async () => {

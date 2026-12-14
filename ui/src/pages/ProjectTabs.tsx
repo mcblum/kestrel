@@ -10,14 +10,14 @@ import { PROJECT_TABS, projectTab, type ProjectTab } from '@kestrel/server/route
 const TABS: readonly ProjectTab[] = PROJECT_TABS;
 /** A project only another computer of the account has: its sessions, and its instructions and files as published there (no settings here). */
 export const AWAY_TABS: readonly ProjectTab[] = ['sessions', 'instructions', 'files'];
-const LABEL: Record<ProjectTab, string> = { sessions: 'Sessions', instructions: 'Instructions', files: 'Files', settings: 'Settings' };
+const LABEL: Record<ProjectTab, string> = { sessions: 'Sessions', instructions: 'Instructions', files: 'Files', agents: 'Agents', settings: 'Settings' };
 export const tabId = (projectId: string, tab: ProjectTab) => `project-${projectId}-${tab}-tab`;
 export const panelId = (projectId: string, tab: ProjectTab) => `project-${projectId}-${tab}-panel`;
 
 /** The element the page scrolls in (the project page's main pane). */
 const scroller = (el: HTMLElement | null) => el?.closest<HTMLElement>('.pane-main') ?? null;
 
-export function ProjectTabs({ projectId, tab, tabs = TABS }: { projectId: string; tab: ProjectTab; tabs?: readonly ProjectTab[] }) {
+export function ProjectTabs({ projectId, tab, tabs = TABS, agentCount }: { projectId: string; tab: ProjectTab; tabs?: readonly ProjectTab[]; agentCount?: number }) {
   const list = useRef<HTMLDivElement>(null);
   const memory = useRef<ScrollMemory>({});
   const shown = useRef(tab);
@@ -64,7 +64,7 @@ export function ProjectTabs({ projectId, tab, tabs = TABS }: { projectId: string
           className={`local-tab${t === tab ? ' selected' : ''}`}
           {...localOpener(projectTab(projectId, t))}
         >
-          {LABEL[t]}
+          {LABEL[t]}{t === 'agents' && agentCount !== undefined && <span className="local-tab-count"> {agentCount}</span>}
         </button>
       ))}
     </div>

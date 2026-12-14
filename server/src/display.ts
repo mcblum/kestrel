@@ -76,18 +76,27 @@ export class Display {
   }
 
   private async sendFile(sessionId: string, args: { path?: string; caption?: string }): Promise<ToolResult> {
-    const given = typeof args.path === 'string' ? args.path.trim() : '';
-    if (!given) throw new Refused('path is empty. Give the path of the file to show.');
+    const { path, size } = await this.fileFor(sessionId, typeof args.path === 'string' ? args.path : '');
+    const caption = typeof args.caption === 'string' && args.caption.trim() ? args.caption.trim().slice(0, 500) : undefined;
+    this.host.showCard(sessionId, { type: 'card', id: `file-${randomUUID()}`, file: { path, name: basename(path), ...(caption ? { caption } : {}), bytes: size } });
+    return { text: 'Shown to the user.' };
+  }
+
+  /**
+   * A file an agent names to show the user (`send_file`, `verify_report`'s screenshots): its real path, confined to where
+   * such a file may be (`agentFileRoots`), and what it is. Throws `Refused` with the reason. The one check for both.
+   */
+  async fileFor(sessionId: string, given: string): Promise<{ path: string; size: number }> {
+    const named = given.trim();
+    if (!named) throw new Refused('path is empty. Give the path of the file to show.');
     const directory = await this.host.directoryOf(sessionId);
     if (!directory) throw new Refused('This session has no folder on disk.');
-    const target = isAbsolute(given) ? given : resolve(directory, given);
+    const target = isAbsolute(named) ? named : resolve(directory, named);
     if (!existsSync(target)) throw new Refused(`No such file: ${target}`);
     const path = this.confine(target, await this.agentFileRoots(sessionId, directory));
     const stat = statSync(path);
     if (!stat.isFile()) throw new Refused(`${path} is not a file. Send one file at a time.`);
-    const caption = typeof args.caption === 'string' && args.caption.trim() ? args.caption.trim().slice(0, 500) : undefined;
-    this.host.showCard(sessionId, { type: 'card', id: `file-${randomUUID()}`, file: { path, name: basename(path), ...(caption ? { caption } : {}), bytes: stat.size } });
-    return { text: 'Shown to the user.' };
+    return { path, size: stat.size };
   }
 
   /**

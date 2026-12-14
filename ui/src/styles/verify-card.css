@@ -1,0 +1,31 @@
+/* The verify card (VerifyReport.tsx), as Design drew it (design/factory-cards/). Grey chrome; the result's colour only. */
+.verify-meta, .verify-status, .verify-counts button, .verify-round { display: flex; align-items: center; gap: 8px }
+.verify-counts svg, .verify-status svg, .verify-meta svg { width: 15px; height: 15px; flex: none }
+.verify-meta, .verify-row p, .verify-row small, .verify-round { color: var(--s-muted); font-size: 12px }
+.verify-meta { margin-bottom: 12px }
+.verify-round select { color: var(--s-ink); background: var(--s-paper); border: 1px solid var(--s-line); border-radius: 6px; padding: 5px 8px; font: inherit }
+.verify-counts { display: flex; flex-wrap: wrap; border: 1px solid var(--s-line); border-radius: 7px; background: var(--s-bg); padding: 6px; margin: 14px 0 8px }
+.verify-counts button { background: transparent; border: 0; padding: 5px 12px; gap: 6px; color: var(--s-label); font-size: 12px; border-radius: 4px; cursor: pointer }
+.verify-counts .chosen, .verify-counts button:hover { background: var(--s-soft) }
+.verify-counts b { font-size: 16px; font-variant-numeric: tabular-nums; color: var(--s-ink) }
+.verify-rows { max-height: 355px; overflow: auto; scrollbar-gutter: stable }
+.verify-row { display: grid; grid-template-columns: 105px 1fr 96px; gap: 12px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--s-line) }
+.verify-row:last-child { border: 0 }
+.verify-row strong { font-weight: 600 }
+.verify-row p { margin: 4px 0 0; line-height: 1.5 }
+.verify-status { font-size: 12px; gap: 5px; align-self: start; margin-top: 1px }
+.verify-card .verify-r-0 { color: var(--s-green) }
+.verify-card .verify-r-1 { color: light-dark(#a2463c, #e59d91) }
+.verify-card .verify-r-2 { color: var(--s-muted) }
+.verify-thumb { position: relative; background: var(--s-paper); border: 1px solid var(--s-line); border-radius: 5px; padding: 0; overflow: hidden; cursor: zoom-in }
+.verify-thumb img { width: 100%; height: 46px; object-fit: cover; display: block }
+.verify-thumb > span { position: absolute; bottom: 1px; right: 1px; background: var(--s-paper); color: var(--s-ink); border-radius: 3px; padding: 1px 3px; display: flex; align-items: center; gap: 3px; font-size: 10px }
+.verify-thumb > span svg { width: 14px; height: 14px }
+.verify-modal { width: min(730px, 85vw); max-height: 85dvh; overflow: auto; border: 1px solid var(--s-line); background: var(--s-paper); color: var(--s-ink); border-radius: 12px; padding: 20px }
+.verify-modal::backdrop { background: #0007 }
+.verify-modal h2 { font-size: 18px; margin: 5px 0 12px }
+.verify-modal img { display: block; width: 100%; border: 1px solid var(--s-line); border-radius: 6px }
+.verify-shot-tabs { display: flex; gap: 6px; margin: 8px 0 }
+.verify-shot-tabs button[aria-pressed=true] { border-color: var(--s-muted) }
+.verify-card.docked .verify-rows { max-height: 174px }
+@media (max-width: 600px) { .verify-row { grid-template-columns: 1fr 66px } .verify-status { grid-column: 1 / -1 } }

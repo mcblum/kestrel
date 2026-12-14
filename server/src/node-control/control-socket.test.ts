@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { gitStatusOf } from '../shared/node-git-status.ts';
+import { NO_BROWSER } from '../shared/node-status-fixture.ts';
 import { EMPTY_GIT_SETTINGS } from '../shared/node-git.ts';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
@@ -35,6 +36,7 @@ const status: NodeStatus = nodeStatusOf({
   availability: { available: ['claude'], notes: {} },
   sandbox: { available: true },
   git: gitStatusOf(EMPTY_GIT_SETTINGS, false),
+  browser: NO_BROWSER,
   host: { user: 'kestrel', lingering: 'on', service: { manager: 'systemd', installed: true, active: true, mainPid: 4242 }, disk: { path: '/home/user/.kestrel', freeBytes: 50 * 1024 ** 3 }, bundle: { version: '0.0.34', path: '/home/user/.kestrel/node/0.0.34' } }, pid: 4242,
 });
 
@@ -49,7 +51,7 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const start = async (path = nodeSocketPath(dir)) => (control = await listenControl(path, { status: async () => status, stop: () => void stops++, join: noJoin, uninstall: noUninstall, agents: noAgents, git: noGit }));
+const start = async (path = nodeSocketPath(dir), extra: { store?: (args: unknown) => Promise<unknown> } = {}) => (control = await listenControl(path, { status: async () => status, stop: () => void stops++, join: noJoin, uninstall: noUninstall, agents: noAgents, git: noGit, ...extra }));
 
 /** One raw line out, everything the node says back. */
 const raw = (path: string, line: string): Promise<string> =>
@@ -124,11 +126,19 @@ describe('the control socket', () => {
     expect(stops).toBe(0);
   });
 
+  test('the private store socket takes a store request larger than a status request', async () => {
+    const store = vi.fn(async (operation: unknown) => operation);
+    const { path } = await start(undefined, { store });
+    const operation = { input: { op: 'put', collection: 'tickets', id: 'A', fields: { text: 'a'.repeat(1500) } } };
+    expect(await askNode(path, 'store', undefined, undefined, operation)).toEqual({ ok: true, command: 'store', store: operation });
+    expect(store).toHaveBeenCalledOnce();
+  });
+
   test('an unknown command is refused, saying which commands there are', async () => {
     const { path } = await start();
     const reply = JSON.parse(await raw(path, '{"command":"shell"}\n'));
     expect(reply).toMatchObject({ ok: false });
-    expect(reply.reason).toBe('"shell" is not a command the node answers. The commands are status, stop, join, agents, git, jobs, cleanup, uninstall.');
+    expect(reply.reason).toBe('"shell" is not a command the node answers. The commands are status, stop, join, agents, git, store, jobs, cleanup, uninstall.');
   });
 
   test('a request that is not JSON, or too long, is refused and never reaches a command', async () => {

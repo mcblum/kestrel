@@ -12,6 +12,11 @@ export interface TicketSource {
   name: string;
   /** Open tickets assigned to the signed-in user. Never throws: a tracker that cannot answer says why. */
   assignedToMe(): Promise<Sourced<Ticket[]>>;
+  /**
+   * Open tickets carrying a label, assigned to anyone (a workflow's ticket input; Factories design, section 7). Only the
+   * trackers a workflow may be started from have it (Jira, Linear). Never throws.
+   */
+  labelled?(label: string): Promise<Sourced<Ticket[]>>;
   /** One ticket's description, criteria and comments. Never throws. */
   read(ticket: Ticket): Promise<Sourced<TicketDetail>>;
   /**

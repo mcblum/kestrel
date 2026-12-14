@@ -5,7 +5,7 @@
 import { Refused } from '../refused.ts';
 import { reasonOf } from '../shared/sourced.ts';
 import type { TicketChange } from '../shared/ticket-changes.ts';
-import { ticketOf, ticketsOn, TICKETS_OFF_REASON, type Ticket } from '../shared/tickets.ts';
+import { sourceIdOf, ticketOf, ticketsOn, ticketSourceOn, TICKET_LIST_PAGE_MAX, TICKETS_OFF_REASON, type Ticket, type TicketListQuery } from '../shared/tickets.ts';
 import type { Workstream } from '../model.ts';
 import { ticketBrief, ticketText } from './brief.ts';
 import type { MentionSituation } from '../shared/ticket-mention.ts';
@@ -19,6 +19,8 @@ export interface SessionTickets {
   ticketOf(sessionId: string): Promise<Ticket | { reason: string }>;
   /** The ticket as the tracker has it now, for `ticket_read`: the session's own, or one Kestrel lists named by its key. Read only. Throws a `Refused` saying why there is none. */
   read(sessionId: string, key?: string): Promise<string>;
+  named(key: string): Promise<Ticket>;
+  list(query: TicketListQuery): Promise<{ tickets: Ticket[]; next: number | null }>;
   moveTo(key: string, category: Exclude<TicketChange, 'comment'>): Promise<TicketMoved>;
   moveBack(key: string, to: string): Promise<TicketMoved>;
   comment(key: string, body: string): Promise<void>;
@@ -34,6 +36,8 @@ export interface SessionTickets {
 
 /** What a runtime without tickets says (tests, the story scenes). */
 export const NO_SESSION_TICKETS: SessionTickets = {
+  named: async () => { throw new Refused('Tickets are not available here.'); },
+  list: async () => { throw new Refused('Tickets are not available here.'); },
   ticketOf: async () => ({ reason: 'Tickets are not available here.' }),
   read: async () => {
     throw new Refused('Tickets are not available here.');
@@ -87,10 +91,12 @@ export function sessionTickets(deps: SessionTicketsDeps): SessionTickets {
     if (!ticketsOn(store.view())) throw new Refused(TICKETS_OFF_REASON);
     const want = key.trim().toLowerCase();
     if (!want) throw new Refused('Name the ticket by its key, like PLAT-12.');
-    const found = store.view().tickets.filter((t) => t.key.toLowerCase() === want || t.ref.toLowerCase() === want);
+    const view = store.view();
+    const listed = [...new Map([...view.tickets, ...view.dismissed, ...view.attached, ...view.closed].map((ticket) => [ticket.key, ticket])).values()];
+    const found = listed.filter((t) => t.key.toLowerCase() === want || t.ref.toLowerCase() === want);
     if (found.length === 1) return found[0]!;
     if (found.length > 1) throw new Refused(`${key} names more than one listed ticket (${found.map((t) => `${t.tracker} ${t.ref}`).join(', ')}); give the full key: ${found.map((t) => t.key).join(' or ')}.`);
-    throw new Refused(`Kestrel does not list ${key}. It holds only the open tickets assigned to the user, from the trackers switched on in Settings → Tickets; ask the user for what you need from any other.`);
+    throw new Refused(`Kestrel does not list ${key}. Check the lists from the trackers switched on in Settings → Tickets.`);
   };
   const sourceFor = async (key: string) => {
     const ticket = store.ticket(key);
@@ -104,6 +110,33 @@ export function sessionTickets(deps: SessionTicketsDeps): SessionTickets {
       const ticket = await attached(sessionId);
       if ('reason' in ticket) return ticket;
       return (await sync.sourceOf(ticket)) ? ticket : { reason: `${ticket.ref}’s tracker is not connected or is switched off in Settings → Tickets.` };
+    },
+    async named(key) {
+      const ticket = named(key);
+      if (!(await sync.sourceOf(ticket))) throw new Refused(`${ticket.ref}’s tracker is not connected or is switched off in Settings → Tickets.`);
+      return ticket;
+    },
+    async list(query) {
+      const view = store.view();
+      if (!ticketsOn(view)) throw new Refused(TICKETS_OFF_REASON);
+      const offset = query.offset ?? 0;
+      const limit = query.limit ?? TICKET_LIST_PAGE_MAX;
+      if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > TICKET_LIST_PAGE_MAX) {
+        throw new Refused(`Use a nonnegative ticket page offset and a page size from 1 to ${TICKET_LIST_PAGE_MAX}.`);
+      }
+      const folded = (text: string) => text.trim().toLowerCase();
+      const source = folded(query.source);
+      if (!source) throw new Refused('Name a ticket source.');
+      const assigned = [...view.tickets, ...view.dismissed];
+      const selected = query.assignedToMe === true ? assigned : [...assigned, ...view.attached, ...view.closed];
+      const tickets = [...new Map(selected.map((ticket) => [ticket.key, ticket])).values()].filter((ticket) =>
+        ticketSourceOn(view.settings, ticket.source) &&
+        (folded(ticket.source) === source || folded(ticket.tracker) === source || sourceIdOf(ticket.source) === source) &&
+        (!query.label || ticket.labels?.some((label) => folded(label) === folded(query.label!))) &&
+        (!query.status || [ticket.status.name, ticket.status.category].some((status) => folded(status) === folded(query.status!))) &&
+        (query.changedSince === undefined || ticket.updatedAt > query.changedSince),
+      ).sort((a, b) => b.updatedAt - a.updatedAt || a.key.localeCompare(b.key));
+      return { tickets: tickets.slice(offset, offset + limit), next: offset + limit < tickets.length ? offset + limit : null };
     },
     async read(sessionId, key) {
       const ticket = key === undefined ? await attached(sessionId) : named(key);

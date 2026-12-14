@@ -107,14 +107,14 @@ describe('the browser bridge', () => {
     expect(bridge.inFlight()).toBe(0);
   });
 
-  it('when the session is open only in a plain browser tab, says the pane needs the desktop app', async () => {
+  it('when the session is open only in a plain browser tab, explains that this desktop server has no browser backend', async () => {
     const { bridge, clock } = setup();
     const tab = fakeWindow(bridge);
     tab.serve('s1', false);
     const call = bridge.request('s1', 'read', {}, OP);
     expect(tab.sent).toHaveLength(0);
     clock.fire(CLAIM);
-    expect(await call).toEqual({ ok: false, error: NEEDS_DESKTOP });
+    expect(await call).toEqual({ ok: false, error: 'This desktop server has no browser backend without a Kestrel app window.' });
   });
 
   it('a window that stopped showing the session is not asked', async () => {

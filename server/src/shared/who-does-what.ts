@@ -2,7 +2,7 @@
 // model, effort and fast mode, saved once and picked from the controls under the message box. The
 // "Who does what" table points each role (Design, Build, Review) at a preset, and carries a few
 // lines of the user's own on who should do what; the Review role is the separate review model.
-// One stored record, app-wide. Pure and browser-safe: the rules and the words.
+// The account's, one set on every computer (shared/account-who.ts). Pure and browser-safe: the rules and the words.
 import { AGENT_LABEL, isSelectableAgent, type Agent } from '../model.ts';
 import { effortLabel } from './model-choice.ts';
 import type { Controls } from './tabs.ts';
@@ -404,40 +404,31 @@ const CANNOT_RUN = /usage limit|rate.?limit|limit reached|too many requests|\b42
 /** The agent refused the preset's model by name (one its sign-in does not offer): the next preset may well run. */
 const MODEL_REFUSED = /model\b.{0,80}\b(is not supported|not supported|does not exist|not found|do not have access|not available|unavailable)|\b(unknown|invalid|unsupported|unrecogni[sz]ed) model\b|model_not_found/i;
 
-/** A role's work in flight: what was asked and who has been tried, so it can be given to the next. Stored with the session. */
-export interface RoleRun {
-  role: Role;
-  /** The task as it was given, without anything Kestrel put before it. */
-  brief: string;
-  /** Preset ids already tried, this session's own last. */
-  tried: string[];
-}
+/** A role as the words below name it: a built-in role, or a part's role (shared/roles.ts `RolePart`) with its own name. */
+export type RoleWord = Role | { role: string; name?: string };
 
-export function sanitizeRoleRun(value: unknown): RoleRun | null {
-  const v = obj(value);
-  if (!(ROLES as readonly unknown[]).includes(v.role) || typeof v.brief !== 'string' || !Array.isArray(v.tried)) return null;
-  return { role: v.role as Role, brief: v.brief, tried: v.tried.filter((id): id is string => typeof id === 'string') };
-}
+/** What a role is called in a sentence: an added role's own name, a built-in role's label. The one place a role is worded. */
+export const roleWord = (r: RoleWord): string => (typeof r === 'string' ? ROLE_LABEL[r] : (r.name ?? (ROLE_LABEL as Record<string, string>)[r.role] ?? r.role));
 
 const named = (preset: ModelPreset): string => `"${preset.name}" (${presetSummary(preset)})`;
 
 /** The card that asks before a role's work goes to its next choice. */
-export const fallbackAsk = (role: Role, from: ModelPreset, why: string, to: ModelPreset): { title: string; body: string } => ({
-  title: `${ROLE_LABEL[role]} cannot run on "${from.name}"`,
-  body: `${named(from)} ${why}. Next in your order for ${ROLE_LABEL[role]} is ${named(to)}. Use it for this part, or leave the part where it is?`,
+export const fallbackAsk = (role: RoleWord, from: ModelPreset, why: string, to: ModelPreset): { title: string; body: string } => ({
+  title: `${roleWord(role)} cannot run on "${from.name}"`,
+  body: `${named(from)} ${why}. Next in your order for ${roleWord(role)} is ${named(to)}. Use it for this part, or leave the part where it is?`,
 });
 
 /** What the user is told when a role's work went to its next choice. */
-export const fallbackNotice = (role: Role, from: ModelPreset, why: string, to: ModelPreset, inPlace: boolean): string =>
-  `${ROLE_LABEL[role]}: ${named(from)} ${why}, so ${inPlace ? 'the same session carries on with' : 'this part was given to'} ${named(to)}. Change the order in Settings → Models & roles → Who does what.`;
+export const fallbackNotice = (role: RoleWord, from: ModelPreset, why: string, to: ModelPreset, inPlace: boolean): string =>
+  `${roleWord(role)}: ${named(from)} ${why}, so ${inPlace ? 'the same session carries on with' : 'this part was given to'} ${named(to)}. Change the order in Settings → Models & roles → Who does what.`;
 
 /** What a session is told when the part it handed out was moved to another runner, so it keeps waiting on the right one. */
-export const fallbackTold = (role: Role, title: string, from: ModelPreset, why: string, to: ModelPreset, newId: string | null): string =>
-  `The ${ROLE_LABEL[role]} part "${title}" could not go on: ${named(from)} ${why}. Kestrel gave it to ${named(to)}${newId ? `, as a new session (${newId})` : ', in the same session'}. Do not do that part yourself; you are told when it finishes.`;
+export const fallbackTold = (role: RoleWord, title: string, from: ModelPreset, why: string, to: ModelPreset, newId: string | null): string =>
+  `The ${roleWord(role)} part "${title}" could not go on: ${named(from)} ${why}. Kestrel gave it to ${named(to)}${newId ? `, as a new session (${newId})` : ', in the same session'}. Do not do that part yourself; you are told when it finishes.`;
 
 /** What is added to a failure report when there was nobody else to give the work to. */
-export const noFallbackLeft = (role: Role, runners: readonly ModelPreset[]): string =>
-  runners.length <= 1 ? `No other preset is set for ${ROLE_LABEL[role]}, so nothing else was tried. Tell the user; they can add a fallback in Settings → Models & roles → Who does what, or you can do this part yourself if they agree.` : `Every preset set for ${ROLE_LABEL[role]} was tried or is not connected. Tell the user.`;
+export const noFallbackLeft = (role: RoleWord, runners: readonly ModelPreset[]): string =>
+  runners.length <= 1 ? `No other preset is set for ${roleWord(role)}, so nothing else was tried. Tell the user; they can add a fallback in Settings → Models & roles → Who does what, or you can do this part yourself if they agree.` : `Every preset set for ${roleWord(role)} was tried or is not connected. Tell the user.`;
 
 /** What a replacement session is told before its brief: someone started this and could not finish. */
 export const takeoverIntro = (from: ModelPreset, sameFolder: boolean): string =>
@@ -501,6 +492,20 @@ export function withRowList(who: WhoDoesWhat, row: RoleRow, ids: readonly string
   if (row === 'review') return { ...who, reviewers: list, roles: { ...who.roles, review: list[0] ?? null } };
   return { ...who, roles: { ...who.roles, [row]: list[0] ?? null }, fallbacks: { ...who.fallbacks, [row]: list.slice(1) } };
 }
+
+const presetNameKey = (name: string): string => name.trim().toLowerCase();
+/** One preset, the same on two computers or made twice: name (ignoring case), agent, model, effort and fast mode. */
+export const samePreset = (a: ModelPreset, b: ModelPreset): boolean => presetNameKey(a.name) === presetNameKey(b.name) && a.agent === b.agent && a.model === b.model && a.effort === b.effort && a.fast === b.fast;
+
+/**
+ * The preset someone names: by its id, the account's; else by its name, ignoring case (what an agent sees, and what a
+ * record written before ids were the account's holds). Null when there is none.
+ */
+export const presetNamed = (presets: readonly ModelPreset[], given: string): ModelPreset | null => presets.find((p) => p.id === given) ?? presets.find((p) => presetNameKey(p.name) === presetNameKey(given)) ?? null;
+
+/** Why a named preset cannot be used: there is none of that id or name. */
+export const noSuchPreset = (given: string, presets: readonly ModelPreset[]): string =>
+  `There is no model preset "${given}". ${presets.length > 0 ? `The presets are ${presets.map((p) => `"${p.name}"`).join(', ')}.` : 'None is set up: the user adds them in Settings → Model presets.'} Name one of them, or give an agent and model instead.`;
 
 /** The record with a preset taken out of every row (it was removed). */
 export const withoutPreset = (who: WhoDoesWhat, id: string): WhoDoesWhat => ROLE_ROWS.reduce((next, row) => withRowList(next, row, rowList(next, row).filter((x) => x !== id)), who);

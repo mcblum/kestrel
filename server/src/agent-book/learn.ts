@@ -1,0 +1,109 @@
+// `agent_learn` (docs/designs/factories.md sections 4 and 8): one sentence an agent of the account's book is given from
+// then on, recorded by the session it ran (`Session.ranBy`) or by the session that started that one. Never for an agent
+// that is not the caller's own or its child's. What taught it is kept with it: the user's note when a design was sent
+// back and the user's own words when they said so, both taken by Kestrel as they were written, never the agent's
+// retelling; the finding or the claim, in the agent's words. In Ask first the `lesson` card asks; in Keep, and prune
+// the lesson is kept at once and the card is a line with Undo. The same for Claude, Codex and OpenCode.
+import type { ChatMessage, Session, WorkspaceState } from '../model.ts';
+import type { LessonPlaces } from '../shared/agent-brief.ts';
+import { lessonWhereText, type LessonWhere } from '../shared/account-agents.ts';
+import { Refused } from '../refused.ts';
+import { LESSON_NOTE_MAX, LESSON_SOURCES, type LessonSource } from '../shared/account-agents.ts';
+import { typedByUser } from '../shared/user-said.ts';
+import { SHOWN_TEXT } from '../suggestions/service.ts';
+import { startLinkOf } from '../tree.ts';
+import type { ToolResult } from '../agents/types.ts';
+import { LESSON_KIND } from './lesson-kind.ts';
+import type { AgentsService } from './service.ts';
+
+export interface AgentLearnArgs {
+  lesson: string;
+  taught_by: string;
+  what?: string;
+  session?: string;
+  /** Where it went (design section 16): "agent" (the default), "notes" with the project and path, or "knowledge". */
+  where?: string;
+  project?: string;
+  path?: string;
+}
+
+export interface AgentLearnDeps {
+  /** Where the session's agent may put a lesson: its notes path, whether it may write, whether a knowledge base is in use (runtime.ts `lessonPlaces`). */
+  places(session: Session): Promise<LessonPlaces>;
+  /** The name of the project a session works in, or null. */
+  projectName(session: Session): Promise<string | null>;
+  state(): Promise<WorkspaceState>;
+  book: Pick<AgentsService, 'learn' | 'view'>;
+  /** The note the user last sent a designer's work back with, verbatim, or null. */
+  sentBackNote(sessionId: string): Promise<string | null>;
+  /** A session's conversation, or null. */
+  messages(sessionId: string): Promise<readonly ChatMessage[] | null>;
+  /** The suggestions: the card in Ask first, the line with Undo in Keep, and prune. */
+  suggest(sessionId: string, args: Record<string, unknown>): Promise<ToolResult>;
+  act(sessionId: string, args: Record<string, unknown>): Promise<{ line?: string }>;
+}
+
+/** What Kestrel takes as having taught the lesson, or why it cannot. */
+async function taughtBy(kind: LessonSource, target: string, what: string, deps: AgentLearnDeps): Promise<string> {
+  if (kind === 'design') {
+    const note = await deps.sentBackNote(target);
+    if (note === null) throw new Refused('No design of that session was sent back with a note, so a design did not teach this. Say what did: a review finding that was fixed, a check that failed, or the user saying so.');
+    return note.slice(0, LESSON_NOTE_MAX);
+  }
+  if (kind === 'user') {
+    const typed = (await deps.messages(target))?.findLast(typedByUser)?.text.trim();
+    if (!typed) throw new Refused('The user has typed nothing in that session, so they did not teach this. Say what did.');
+    return typed.slice(0, LESSON_NOTE_MAX);
+  }
+  if (!what) throw new Refused(`Say in \`what\` the ${kind === 'finding' ? 'review finding that was fixed' : 'claim that failed and was then made to work'}.`);
+  return what.slice(0, LESSON_NOTE_MAX);
+}
+
+/** Where the lesson went, as recorded, or why it cannot be recorded so. */
+async function whereOf(args: AgentLearnArgs, session: Session, deps: AgentLearnDeps): Promise<LessonWhere | undefined> {
+  const kind = (args.where ?? 'agent').trim() || 'agent';
+  if (kind === 'agent') return undefined;
+  if (kind !== 'notes' && kind !== 'knowledge') throw new Refused('Say where the lesson went in `where`: agent (the default), notes or knowledge.');
+  const places = await deps.places(session);
+  if (kind === 'knowledge') {
+    if (!places.knowledge) throw new Refused('No knowledge base is in use, so the lesson cannot have gone there. Record it for the agent (where "agent"), or write it into the project\'s notes file.');
+    return { kind: 'knowledge' };
+  }
+  if (!places.notesPath) throw new Refused('This session has no repository, so there is no notes file the lesson could have gone into. Record it for the agent (where "agent").');
+  if (!places.mayWrite) throw new Refused(`This part never writes, so it did not write ${places.notesPath}. Propose the line for that file to the session you report to, in your report.`);
+  const project = (args.project ?? '').trim() || (await deps.projectName(session)) || '';
+  return { kind: 'notes', project, path: (args.path ?? '').trim() || places.notesPath };
+}
+
+/** The `agent_learn` tool for one session. Never throws: a refusal is a tool error with its reason. */
+export function agentLearnTool(sessionId: string, deps: AgentLearnDeps): (args: AgentLearnArgs) => Promise<ToolResult> {
+  return async (args) => {
+    try {
+      const state = await deps.state();
+      const target = (args.session ?? '').trim() || sessionId;
+      if (target !== sessionId && startLinkOf(target, state.links)?.parentId !== sessionId) throw new Refused('A session learns only for its own agent or for the agent of a session it started; that session is neither.');
+      const session = state.sessions.find((s) => s.id === target);
+      if (!session) throw new Refused('There is no such session here.');
+      const whose = target === sessionId ? 'This session' : `“${session.title}”`;
+      if (!session.ranBy) throw new Refused(`${whose} was not run by an agent of the account's book, so there is no agent to learn this. Lessons are for the agents agent_list names.`);
+      const agent = (await deps.book.view()).agents.find((a) => a.id === session.ranBy!.id);
+      if (!agent) throw new Refused(`The agent that ran ${target === sessionId ? 'this session' : `“${session.title}”`} is no longer in the account's book.`);
+      if (!(LESSON_SOURCES as readonly string[]).includes(args.taught_by)) throw new Refused('Say what taught the lesson in taught_by: design, finding, verify or user.');
+      const kind = args.taught_by as LessonSource;
+      const note = await taughtBy(kind, target, (args.what ?? '').trim(), deps);
+      const where = await whereOf(args, session, deps);
+      const learned = await deps.book.learn(agent.id, { text: args.lesson, from: { kind, note }, session: target, version: session.ranBy.version, ...(where ? { where } : {}) });
+      if (learned.outcome === 'quiet') return { text: `The user asked not to be asked about lessons for ${agent.def.name}. Nothing was recorded. Carry on.` };
+      const payload = { kind: LESSON_KIND, agentId: agent.id, key: learned.lesson.key };
+      if (learned.outcome === 'proposed') {
+        const shown = await deps.suggest(sessionId, payload);
+        return shown.isError ? shown : { text: shown.text === SHOWN_TEXT ? `The lesson is proposed for ${agent.def.name}: the user keeps it or not on a card. ${SHOWN_TEXT}` : shown.text };
+      }
+      await deps.act(sessionId, payload);
+      if (where) return { text: `Recorded where it went for ${agent.def.name}: ${lessonWhereText(where, agent.def.name)} It is not given to the agent. Carry on.` };
+      return { text: `Kept for ${agent.def.name}: it is given this lesson from its next session on. The user can remove it from the agent's page. Carry on.` };
+    } catch (error) {
+      return { isError: true, text: error instanceof Error ? error.message : String(error) };
+    }
+  };
+}

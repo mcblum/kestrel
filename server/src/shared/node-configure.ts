@@ -9,13 +9,14 @@ import { REMOVED_NODE } from './node-status.ts';
 import { enableLingerCommand, WITHOUT_LINGERING } from './node-service.ts';
 import { SANDBOX_INSTALL_UNKNOWN, SANDBOX_RESTART, WITHOUT_SANDBOX } from './node-sandbox.ts';
 import { nodeCommandLine } from './node-commands.ts';
+import { BROWSER_CANNOT_START, BROWSER_LIBRARIES_UNTIL_INSTALLED, type BrowserLibrariesHere } from './node-browser-state.ts';
 
-/** The steps, in the order they are offered: what needs an administrator first, then the account, agents and git. */
-export const SETUP_STEPS = ['lingering', 'sandbox', 'join', 'agents', 'git'] as const;
+/** The steps, in the order they are offered: what needs an administrator first, then the account, agents, git and the browser. */
+export const SETUP_STEPS = ['lingering', 'sandbox', 'browser-libraries', 'join', 'agents', 'git', 'browser'] as const;
 export type SetupStepId = (typeof SETUP_STEPS)[number];
 
 /** The kestrel commands a step runs in this terminal. */
-export type SetupCommand = 'join' | 'agents' | 'git';
+export type SetupCommand = 'join' | 'agents' | 'git' | 'browser';
 
 /** What the terminal itself sees of the sandbox's programs (the node worked out its own answer when it started). */
 export interface SandboxHere {
@@ -23,6 +24,8 @@ export interface SandboxHere {
   missing: string[];
   /** The command that installs them on this distribution, or null when no package manager on the list is here. */
   install: string | null;
+  /** Whether the browser cannot start for want of libraries (`browserLibrariesOf`); absent when it was not asked. */
+  browserLibraries?: BrowserLibrariesHere;
 }
 
 export type SetupAction =
@@ -35,7 +38,7 @@ export type SetupAction =
 
 export interface SetupStep {
   id: SetupStepId;
-  /** The section it is drawn in, 1 to 4, whether or not it is left: lingering and the sandbox share 1, System. */
+  /** The section it is drawn in, 1 to 5, whether or not it is left: lingering, the sandbox and the browser's libraries share 1, System. */
   number: number;
   title: string;
   done: boolean;
@@ -48,15 +51,21 @@ export interface SetupStep {
 const TITLES: Record<SetupStepId, string> = {
   lingering: 'Lingering',
   sandbox: 'Command sandbox',
+  'browser-libraries': 'Browser libraries',
   join: 'Account',
   agents: 'Agents',
   git: 'Git',
+  browser: 'Browser',
 };
 
-const SECTIONS: Record<SetupStepId, number> = { lingering: 1, sandbox: 1, join: 2, agents: 3, git: 4 };
+const SECTIONS: Record<SetupStepId, number> = { lingering: 1, sandbox: 1, 'browser-libraries': 1, join: 2, agents: 3, git: 4, browser: 5 };
 
 /** The sections' headings, by number. */
-export const SETUP_SECTIONS: Record<number, string> = { 1: 'System', 2: 'Account', 3: 'Agents', 4: 'Git' };
+export const SETUP_SECTIONS: Record<number, string> = { 1: 'System', 2: 'Account', 3: 'Agents', 4: 'Git', 5: 'Browser' };
+
+/** The steps only an administrator can do: offered first, as one plan (`adminPlanOf`). */
+export type AdminStepId = 'lingering' | 'sandbox' | 'browser-libraries';
+const isAdminStep = (id: SetupStepId): id is AdminStepId => id === 'lingering' || id === 'sandbox' || id === 'browser-libraries';
 
 /** The command a step's action names, as it is typed. */
 export function setupActionText(action: SetupAction): string {
@@ -100,14 +109,38 @@ function sandboxStep(s: NodeStatus, here: SandboxHere | null): Omit<SetupStep, '
   return { done: false, left: `${names(missing)} ${missing.length === 1 ? 'is' : 'are'} not installed. ${WITHOUT_SANDBOX}`, action: { kind: 'admin', command: here?.install ?? null } };
 }
 
+/**
+ * The libraries the browser needs: only an administrator installs them, so they are offered here, in the System section,
+ * only when the installed browser itself cannot start for want of them (`browserLibrariesOf`); then Playwright's install
+ * command is the action. Not asked, not knowable here, or a browser the person chose: not offered.
+ */
+/** The libraries' step where the browser could not be asked: nothing to say, so configure says nothing of it. */
+export const LIBRARIES_NOT_CHECKED = 'Not checked here.';
+
+function browserLibrariesStep(s: NodeStatus, here: SandboxHere | null): Omit<SetupStep, 'id' | 'number' | 'title'> {
+  const libraries = here?.browserLibraries;
+  if (s.browser.source === 'setting') return { done: true, left: 'The browser is the one the Browser setting names; Kestrel does not check its libraries.', action: null };
+  if (libraries?.until === 'installed') return { done: true, left: BROWSER_LIBRARIES_UNTIL_INSTALLED, action: null };
+  if (!libraries || libraries.missing !== true) return { done: true, left: libraries?.missing === false ? 'The browser starts: the libraries it needs are installed.' : LIBRARIES_NOT_CHECKED, action: null };
+  return { done: false, left: BROWSER_CANNOT_START, action: { kind: 'admin', command: libraries.install } };
+}
+
+/** The browser the `browser_*` tools drive on this node (shared/node-browser-state.ts): installed by `kestrel node browser`. */
+function browserStep(s: NodeStatus): Omit<SetupStep, 'id' | 'number' | 'title'> {
+  if (s.browser.ready) return { done: true, left: s.browser.source === 'setting' ? `The Browser setting's ${s.browser.program} is used.` : `Chromium ${s.browser.version ?? ''} is installed.`.replace('  ', ' '), action: null };
+  return { done: false, left: s.browser.why ?? 'No browser yet.', action: { kind: 'run', command: 'browser' } };
+}
+
 /** Every step, done or not, from the node's status and what the terminal sees. Pure. */
 export function setupStepsOf(status: NodeStatus, here: SandboxHere | null): SetupStep[] {
   const of: Record<SetupStepId, Omit<SetupStep, 'id' | 'number' | 'title'>> = {
     lingering: lingeringStep(status),
     sandbox: sandboxStep(status, here),
+    'browser-libraries': browserLibrariesStep(status, here),
     join: joinStep(status),
     agents: agentsStep(status),
     git: gitStep(status),
+    browser: browserStep(status),
   };
   return SETUP_STEPS.map((id) => ({ id, number: SECTIONS[id], title: TITLES[id], ...of[id] }));
 }
@@ -129,7 +162,7 @@ export function setupSummary(status: NodeStatus | null, here: SandboxHere | null
 export type AdminRunner = 'root' | 'sudo' | 'none';
 
 export interface AdminCommand {
-  id: 'lingering' | 'sandbox';
+  id: AdminStepId;
   /** As it is shown, and as it would be pasted. */
   text: string;
   /** As it is run: through sudo, or as it is when this is root. */
@@ -139,7 +172,7 @@ export interface AdminCommand {
 /** What the System section offers, once, before the account, agents and git. */
 export interface AdminPlan {
   /** What is missing, each said with what happens without it. */
-  needs: { id: 'lingering' | 'sandbox'; text: string }[];
+  needs: { id: AdminStepId; text: string }[];
   /** The administrator's commands, in order; empty when only a restart is left. */
   commands: AdminCommand[];
   /** The node restarts afterwards (or only that), since it works the sandbox out when it starts. */
@@ -152,6 +185,9 @@ export interface AdminPlan {
 
 /** Said where no package manager on the list is found. */
 export const UNKNOWN_PACKAGE_MANAGER = `Kestrel does not know this system's package manager. Install bubblewrap and socat with it, then run "${nodeCommandLine('configure')}" again.`;
+
+/** Where Playwright's installer cannot install the browser's libraries itself. */
+export const BROWSER_LIBRARIES_BY_HAND = "Kestrel cannot install the browser's libraries on this system. Install Chromium's libraries with your package manager.";
 
 /** Said where sudo is not installed and this is not root. */
 export const NO_SUDO = 'sudo is not installed here, so Kestrel cannot run these. Ask an administrator to run them as root:';
@@ -169,21 +205,21 @@ const commandOf = (id: AdminCommand['id'], text: string, runner: AdminRunner): A
 
 /** The System section's plan, from the steps and who can run an administrator's command here. Pure. */
 export function adminPlanOf(steps: readonly SetupStep[], runner: AdminRunner): AdminPlan | null {
-  const left = steps.filter((s) => (s.id === 'lingering' || s.id === 'sandbox') && !s.done);
+  const left = steps.filter((s) => isAdminStep(s.id) && !s.done);
   if (left.length === 0) return null;
   const needs: AdminPlan['needs'] = [];
   const commands: AdminCommand[] = [];
   const cannot: string[] = [];
   let restart = false;
   for (const step of left) {
-    const id = step.id as AdminCommand['id'];
+    const id = step.id as AdminStepId;
     const action = step.action!;
     if (action.kind === 'restart') {
       needs.push({ id, text: 'bubblewrap and socat are installed, but the node started before they were.' });
       restart = true;
     } else if (action.kind === 'admin') {
       needs.push({ id, text: step.left });
-      if (action.command === null) cannot.push(UNKNOWN_PACKAGE_MANAGER);
+      if (action.command === null) cannot.push(id === 'browser-libraries' ? BROWSER_LIBRARIES_BY_HAND : UNKNOWN_PACKAGE_MANAGER);
       else {
         commands.push(commandOf(id, action.command, runner));
         if (id === 'sandbox') restart = true;

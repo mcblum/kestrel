@@ -40,9 +40,8 @@ import { headLabel } from '../../shared/machines.ts';
 import { followupsLabel } from '../../shared/account-followups.ts';
 import { memoryQueueStore } from './held-queue.ts';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
-import { modelsOf, setupLabel, SETUP_RECORD_VERSION, type SetupRecord } from '../../shared/setup-record.ts';
+import { setupLabel, SETUP_RECORD_VERSION, type SetupRecord } from '../../shared/setup-record.ts';
 import { defaultComputer, projectOn } from '../../shared/start-computer.ts';
-import { NOBODY } from '../../shared/who-does-what.ts';
 import { createKestrelServer } from '../../http.ts';
 import type { AddressInfo } from 'node:net';
 import { createProject } from '../../project-store.ts';
@@ -114,7 +113,6 @@ async function newDesk(service: FakeService, wires: Relay, name = 'Desk', setup?
     service,
     settings,
     remoteStarts: runtime.remoteStarts,
-    models: runtime.whoDoesWhat,
     computerName: name,
     listen: fakeListener().listen,
     here,
@@ -122,10 +120,7 @@ async function newDesk(service: FakeService, wires: Relay, name = 'Desk', setup?
     dispatch: (deviceId, send) => new ConnectDispatcher({ workspace, runtime, deviceId, here, send, keptOff: () => [] }),
     held: { source: heldSource(workspace, runtime, connectLists(runtime.reviewPrefs, null, null)), queue: memoryQueueStore() },
     push: { source: pushSource(workspace, runtime, null, null) },
-    ...(setup ? { setup: { ...setup, inventory: async (...args) => {
-      const inventory = await setup.inventory(...args);
-      return account ? { ...inventory, models: modelsOf(await runtime.whoDoesWhat.current()) } : inventory;
-    } } } : {}),
+    ...(setup ? { setup } : {}),
     ...(account ? {
       setupRequired: account.setupRequired,
       replica: workspace.account,
@@ -1034,8 +1029,6 @@ it('keeps two accounts apart while a new store joins and later reads its own acc
   await quiet(() => first.fake.turns.length === 1, 'the work turn starts');
 
   const joinedHome = await newDesk(home, homeRelay, 'Other home computer', setup, { subject: 'home' });
-  const everyday = { id: 'everyday', name: 'Everyday', agent: 'claude', model: '', effort: '', fast: false } as const;
-  await joinedHome.runtime.whoDoesWhat.set({ ...NOBODY, presets: [everyday], instruction: 'Review changes with care.' });
   await joinedHome.desk.setSetupPermissions({ syncSettings: true });
   const homeProject = await createProject(joinedHome.workspace, { name: 'Home project' });
   const homeSession = await joinedHome.runtime.start({ agent: 'claude', projectId: homeProject.id, prompt: 'Home turn' });
@@ -1095,9 +1088,7 @@ it('keeps two accounts apart while a new store joins and later reads its own acc
   expect(work.held.records.has(homeHead)).toBe(false);
 
   const [setupTag, offerTag] = tags(pending);
-  await pending.runtime.whoDoesWhat.set({ ...NOBODY, presets: [{ ...everyday, id: 'local', name: 'Local' }] });
   expect(home.held.records.has(setupTag!)).toBe(false);
-  expect((await pending.runtime.whoDoesWhat.current()).instruction).toBe('');
   await expect(pending.desk.setupList()).rejects.toThrow('Configuration sync is off');
   await quiet(() => home.held.records.has(offerTag!), 'the first offers arrive');
   const offer = home.held.records.get(offerTag!)!;
@@ -1127,8 +1118,7 @@ it('keeps two accounts apart while a new store joins and later reads its own acc
   expect(await permissionRoute('setup-permissions', 'PATCH', on)).toMatchObject({ status: 200, body: { setupPermissions: on } });
   expect(pending.desk.mayAdoptProjects()).toBe(true);
   expect((await pending.runtime.remoteStarts.prefs()).allowed).toBe(true);
-  await quiet(async () => home.held.records.has(setupTag!) && (await pending.runtime.whoDoesWhat.current()).instruction === 'Review changes with care.', 'configuration is published and merged after enabling sync');
-  await quiet(async () => (await joinedHome.runtime.whoDoesWhat.current()).presets.some(({ name }) => name === 'Local'), 'new presets can flow back to the other opted-in computer');
+  await quiet(() => home.held.records.has(setupTag!), 'configuration is published after enabling sync');
   expect(await permissionRoute('setup-permissions', 'PATCH', off)).toMatchObject({ status: 200, body: { setupPermissions: off } });
   expect(pending.desk.mayAdoptProjects()).toBe(false);
   expect((await pending.runtime.remoteStarts.prefs()).allowed).toBe(false);

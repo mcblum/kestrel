@@ -257,7 +257,7 @@ function show(target: OpenTarget, newTab: boolean, id = newId()): void {
 function openNewNow(prefill: Partial<Controls>, choice: Preselect, newTab: boolean): void {
   const restore = newTab ? null : parked();
   const scoped = restore?.controls ?? withScope(startingControls(tabsView()), prefill);
-  const { purpose: _purpose, ...plain } = scoped;
+  const { purpose: _purpose, teaches: _teaches, ...plain } = scoped;
   const pinned = prefill.pinned ?? scoped.pinned ?? startingControls(tabsView()).pinned;
   const controls: Controls = { ...plain, ...(prefill.pinned !== undefined ? { pinEdited: false } : {}), ...(pinned !== undefined ? { pinned } : {}) };
   const id = newId();
@@ -272,11 +272,22 @@ function openNewNow(prefill: Partial<Controls>, choice: Preselect, newTab: boole
 
 /** Ask the agent (onboarding.md 18.12): a New session screen of its own, with no project, its message filled in and not sent. */
 function openSetupAskNow(text: string): void {
-  const { purpose: _purpose, ...plain } = withScope(startingControls(tabsView()), { projectId: null, groupId: null });
+  const { purpose: _purpose, teaches: _teaches, ...plain } = withScope(startingControls(tabsView()), { projectId: null, groupId: null });
   const id = newId();
   // The screen reads its draft once, as it renders: the text is put there first.
   drafts.set(`tab:${id}`, text);
   show({ kind: 'new', controls: { ...plain, purpose: 'setup' }, preselect: { projectId: null } }, true, id);
+}
+
+/**
+ * Teach (Factories): a New session screen of its own, its first message filled in and not sent. In the agent's project,
+ * or with the project the user last chose for an agent of every project; `teaches` marks it as teaching that agent.
+ */
+function openTeachNow(text: string, projectId: string | null, teaches: string | null, allowBypass = true): void {
+  const { purpose: _purpose, teaches: _teaches, ...plain } = withScope(startingControls(tabsView()), projectId ? { projectId, groupId: null } : {});
+  const id = newId();
+  drafts.set(`tab:${id}`, text);
+  show({ kind: 'new', controls: { ...plain, ...(!allowBypass && plain.permission === 'bypass' ? { permission: 'ask' as const } : {}), ...(teaches ? { teaches } : {}) }, preselect: projectId ? { projectId } : {} }, true, id);
 }
 
 const guardLeave = (go: () => void, scope: WorkspaceSide | 'all' = sideOf(tabsView().state)) => guardDrafts(go, scope);
@@ -309,6 +320,8 @@ export const tabActions = {
   },
   /** Ask the agent about a Set up this computer step: nothing is sent until the person presses send. */
   openSetupAsk: (text: string): void => guardLeave(() => openSetupAskNow(text)),
+  openRepositoryNotes: (text: string, projectId: string): void => openTeachNow(text, projectId, null, false),
+  openTeach: (text: string, projectId: string | null, teaches: string | null): void => guardLeave(() => openTeachNow(text, projectId, teaches)),
   /** Show a session or page: in the tab in front, in the tab already showing it, or in a new tab. */
   open(target: Extract<OpenTarget, { kind: 'session' | 'page' }>, newTab = false): void {
     guardLeave(() => show(target, newTab));

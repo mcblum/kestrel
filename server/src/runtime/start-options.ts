@@ -5,7 +5,8 @@ import { openCardsOf, recoverFindingRelays } from '../shared/open-cards.ts';
 import type { WhoDoesWhat } from '../shared/who-does-what.ts';
 import type { KnowledgeBrief } from '../knowledge/service.ts';
 import { kestrelToolName } from '../agents/claude/map.ts';
-import { standingInstruction, type InstructionContext } from '../agents/instruction.ts';
+import { standingInstruction, type InstructionContext, type RolesBook } from '../agents/instruction.ts';
+import type { AgentBrief } from '../shared/agent-brief.ts';
 import type { InputRequest, StartOptions } from '../agents/types.ts';
 import { userMcpServers } from '../claude-config.ts';
 import { sessionServers, starterOf } from '../mcp-servers/session.ts';
@@ -19,6 +20,7 @@ import { mostUsedTags } from '../shared/tags.ts';
 import { turnUnderWay } from '../shared/turns.ts';
 import { CUT_OFF_STEP, cutOffNews, survives } from '../shared/waiting-steps.ts';
 import { startLinkOf } from '../tree.ts';
+import { toolsOffWhen } from '../shared/factories-switch.ts';
 import { Refused, type Workspace } from '../workspace.ts';
 import type { Live } from './record.ts';
 import type { AccountMaterial } from '../project-material/across.ts';
@@ -37,6 +39,18 @@ export interface StartRequestParts {
   browserElement: StartOptions['browserElement'];
   /** The user's "Who does what" table, for the standing instruction (shared/who-does-what.ts). */
   who?: WhoDoesWhat;
+  /** The roles that apply to the session's project and who fills each (agents/instruction.ts `rolesText`). */
+  roles?: RolesBook;
+  /** The agent that runs the session (shared/agent-brief.ts). */
+  agent?: AgentBrief;
+  /** For a session teaching an agent: that agent as the book holds it now (shared/agent-teach.ts `teachingText`). */
+  teaching?: string[];
+  /** For a factory's foreman: its factory's list to route from (shared/foreman.ts `foremanBlock`). */
+  foreman?: string[];
+  /** For a session drafting a factory: what it may draft from (shared/factory-draft.ts `draftingBlock`). */
+  drafting?: string[];
+  /** Factories is switched off for the account (shared/factories-switch.ts): its tools are left out and not named. */
+  factoriesOff?: boolean;
   /** The knowledge base in use, as this session is told of it (knowledge/service.ts `briefFor`); absent or null: none. */
   knowledge?: KnowledgeBrief | null;
   /** The session's attachments folder (attachments/store.ts): always readable. */
@@ -123,6 +137,7 @@ export async function agentStartOptions(workspace: Workspace, req: StartRequestP
     ...(settings.effort ? { effort: settings.effort } : {}),
     ...(settings.fast !== undefined ? { fast: settings.fast } : {}),
     tools: req.tools,
+    ...(req.factoriesOff ? { omitTools: toolsOffWhen(false) } : {}),
     browserElement: req.browserElement,
     permission: settings.permission,
     // A session another session started is held to its own folder, commands included.
@@ -142,6 +157,12 @@ export async function agentStartOptions(workspace: Workspace, req: StartRequestP
       reviewingPullRequest: state.sessions.some(session => session.id === sessionId && session.review),
       origin: origin ?? link?.kind,
       ...(req.who ? { who: req.who } : {}),
+      ...(req.roles ? { roles: req.roles } : {}),
+      ...(req.agent ? { agent: req.agent } : {}),
+      ...(req.teaching?.length ? { teaching: req.teaching } : {}),
+      ...(req.foreman?.length ? { foreman: req.foreman } : {}),
+      ...(req.drafting?.length ? { drafting: req.drafting } : {}),
+      ...(req.factoriesOff ? { factoriesOff: true } : {}),
       ...(req.knowledge ? { knowledge: req.knowledge } : {}),
       ...(brief && (brief.instructions || brief.files || brief.there || brief.missing) ? { project: brief } : {}),
       // Most used first: the instruction lists only the first few.

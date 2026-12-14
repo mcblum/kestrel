@@ -1,9 +1,13 @@
-// The agent's side of the browser pane: six tools that drive the pane the user watches. The
-// address rules are checked here, before anything reaches the window; the page work happens in
-// the window (browser-bridge.ts carries it). Everything that comes back from a page is untrusted
-// text: it is clipped, labelled as page content, and handed to the agent. Kestrel never acts on it.
+// The agent's side of the browser: six tools that drive the pane the user watches on a desktop, or
+// a worker node's headless Chromium (headless-browser/). The address rules are checked here, before
+// anything reaches a browser; the page work happens behind a `BrowserBackend`: the window, which
+// browser-bridge.ts carries calls to, or the node's own browser. Both perform every op with the one
+// shared function (shared/browser-perform.ts), so the inputs, answers and refusals are the same.
+// Everything that comes back from a page is untrusted text: it is clipped, labelled as page content,
+// and handed to the agent. Kestrel never acts on it.
+import { keepScreenshot } from './browser-shots.ts';
 import type { KestrelToolHost, ToolResult } from './agents/types.ts';
-import { BrowserBridge, type BridgeOutcome } from './browser-bridge.ts';
+import type { BridgeOutcome } from './browser-bridge.ts';
 import { actRefusal, describeElement, parseAct, parseRead } from './shared/browser-scripts.ts';
 import {
   checkBrowserUrl,
@@ -20,9 +24,19 @@ import { Refused } from './workspace.ts';
 
 export type BrowserToolHost = Pick<KestrelToolHost, 'browserNavigate' | 'browserRead' | 'browserClick' | 'browserType' | 'browserScreenshot' | 'browserConsole'>;
 
+/** Where a session's browser calls are carried out: the window's pane (`BrowserBridge`) or a node's headless browser. */
+export interface BrowserBackend {
+  /** Run one op in the browser of a session. Resolves with the answer or a reason; never rejects. */
+  request(sessionId: string, op: BrowserOp, args: Record<string, unknown>, timeoutMs: number): Promise<BridgeOutcome>;
+  /** Kestrel's own server and interface, which the browser never opens (a node's browser checks every request with it). */
+  protect?(guard: BrowserGuard): void;
+}
+
 /** What the browser tools need from the runtime. */
 export interface BrowserHost {
   notice(sessionId: string, text: string, level: 'error'): void;
+  /** Where a session's screenshots are kept as files (browser-shots.ts), when the browser keeps none of its own (the pane). */
+  shotsDir?(sessionId: string): string;
 }
 
 /** How long each op may take in the window. Navigation waits for the page, plus room to open the pane. */
@@ -39,15 +53,19 @@ export class BrowserTools {
   private readonly lastRead = new Map<string, ReadonlyMap<number, string>>();
 
   constructor(
-    readonly bridge: BrowserBridge,
+    readonly backend: BrowserBackend,
     private readonly host: BrowserHost,
-    /** Why the pane cannot be used on this computer (it has no screen), or null. Every tool is refused with it. */
-    private readonly noScreen: string | null = null,
+    /**
+     * Why no browser can be used on this computer now, or null: a node with no browser installed. Asked at every call,
+     * so a browser installed while the node runs is used at once. Every tool is refused with it.
+     */
+    private readonly unavailable: () => string | null = () => null,
   ) {}
 
   /** Kestrel's own server port and UI origins: the pane never opens them. Set once the server is listening. */
   protect(guard: BrowserGuard): void {
     this.guardRules = { ...guard };
+    this.backend.protect?.(guard);
   }
 
   /** The address each session's pane last loaded (`browser_navigate`), in this server run: a Design part's live thing (design-reviews.ts). */
@@ -77,7 +95,8 @@ export class BrowserTools {
   /** A refusal goes back to the agent and shows in the conversation, like Kestrel's other tools. */
   private async guard(sessionId: string, tool: string, work: () => Promise<ToolResult>): Promise<ToolResult> {
     try {
-      if (this.noScreen) throw new Refused(this.noScreen);
+      const unavailable = this.unavailable();
+      if (unavailable) throw new Refused(unavailable);
       return await work();
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
@@ -88,7 +107,7 @@ export class BrowserTools {
 
   /** Ask the window; a failure there is a plain error result, not a refusal. */
   private async ask(sessionId: string, op: BrowserOp, args: Record<string, unknown> = {}): Promise<Answer> {
-    const outcome: BridgeOutcome = await this.bridge.request(sessionId, op, args, TIMEOUT_MS[op]);
+    const outcome: BridgeOutcome = await this.backend.request(sessionId, op, args, TIMEOUT_MS[op]);
     if (!outcome.ok) return { failed: { text: outcome.error, isError: true } };
     return { page: typeof outcome.result === 'object' && outcome.result !== null ? (outcome.result as Record<string, unknown>) : {} };
   }
@@ -147,7 +166,12 @@ export class BrowserTools {
     const data = str(r.data, 30 * 1024 * 1024);
     if (!SCREENSHOT_TYPES.has(mediaType) || !data) return { text: 'The browser pane returned no picture.', isError: true };
     const size = typeof r.width === 'number' && typeof r.height === 'number' ? ` (${r.width}×${r.height})` : '';
-    return { text: `Screenshot of the visible page${size}, shown to the user too. Page: ${where(r)}`, image: { mediaType, data } };
+    // A node's browser has nobody watching it: the picture is kept as a file the agent can hand over with send_file.
+    const savedAs = str(r.savedAs, 4000);
+    if (savedAs) return { text: `Screenshot of the visible page${size}. Nobody watches this browser live: to show it to the user, call send_file with ${savedAs}. Page: ${where(r)}`, image: { mediaType, data } };
+    // The pane's picture is kept as a file too, so it can be named by path (send_file, verify_report).
+    const kept = this.host.shotsDir && mediaType === 'image/png' ? keepScreenshot(this.host.shotsDir(sessionId), Buffer.from(data, 'base64'), Date.now()) : null;
+    return { text: `Screenshot of the visible page${size}, shown to the user too.${kept ? ` Kept as ${kept}.` : ''} Page: ${where(r)}`, image: { mediaType, data } };
   }
 
   private async console(sessionId: string): Promise<ToolResult> {

@@ -1,8 +1,13 @@
 // What needs a window, and what a worker node says when it is asked for one (docs/designs/worker-nodes.md,
 // section 3). One pure function: the server uses it where each of these is served (the tools, the routes),
 // and every screen that shows a node's session uses it for the same words. Nothing here fails quietly: a
-// node that cannot do something says "<name> has no screen." and what was asked.
+// node that cannot do something says "<name> has no screen." and what was asked; the simulator on a node that
+// is not a Mac says that instead, since a screen is not what it lacks (shared/node-browser-state.ts). The
+// browser *pane* needs a window; the `browser_*` tools on a node drive a headless browser instead
+// (headless-browser/), refused only while the node has none (`noBrowserRefusal`).
 import { hasNoWindow, type KestrelKind } from './host-kind.ts';
+import { notAMacRefusal } from './node-browser-state.ts';
+import type { Platform } from './platform.ts';
 
 /** Everything that needs a window and so a screen. */
 export type WindowThing = 'browser' | 'simulator' | 'open-in' | 'notification' | 'folder-chooser' | 'whats-new' | 'import';
@@ -23,12 +28,13 @@ const ASKED: Record<WindowThing, string> = {
 /** The refusal for each thing on a computer called `name`, or null where nothing is refused (the app refuses none). */
 export type WindowRefusals = Readonly<Record<WindowThing, string | null>>;
 
-export function needsWindow(kind: KestrelKind, name: string): WindowRefusals {
+/** `platform`: the computer's (`hostPlatform`), taken as an argument so tests cover all three. */
+export function needsWindow(kind: KestrelKind, name: string, platform: Platform): WindowRefusals {
   const computer = name.trim() || 'This computer';
   const refuse = (thing: WindowThing): string | null => (hasNoWindow(kind) ? `${computer} has no screen. ${ASKED[thing]}` : null);
   return {
     browser: refuse('browser'),
-    simulator: refuse('simulator'),
+    simulator: hasNoWindow(kind) && platform !== 'mac' ? notAMacRefusal(computer) : refuse('simulator'),
     'open-in': refuse('open-in'),
     notification: refuse('notification'),
     'folder-chooser': refuse('folder-chooser'),

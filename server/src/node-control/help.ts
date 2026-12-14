@@ -17,11 +17,11 @@ const RUN_ABOUT = 'Run the node in this terminal (what the service runs).';
 const HELP: Record<Exclude<HelpTopic, 'node'>, CommandHelp> = {
   configure: {
     usage: 'node configure',
-    more: 'First what needs an administrator (lingering, and bubblewrap and socat for the command sandbox): each is said with what happens without it, the exact commands are shown, and on one yes they run here through sudo, which asks for your password itself, before anything slow. Then joining your account, the agents (one is enough; the others are optional) and git. Any step can be skipped. Run it again at any time: it asks the node what is left and offers only that. With no terminal it asks nothing and runs nothing, and lists what is left.',
+    more: 'First what needs an administrator (lingering, and bubblewrap and socat for the command sandbox): each is said with what happens without it, the exact commands are shown, and on one yes they run here through sudo, which asks for your password itself, before anything slow. Then joining your account, the agents (one is enough; the others are optional), git and the browser. Any step can be skipped. Run it again at any time: it asks the node what is left and offers only that. With no terminal it asks nothing and runs nothing, and lists what is left.',
   },
   status: {
     usage: 'node status [--json]',
-    more: 'Says the version, whether the node is signed in, in your account and connected, each agent, git, the command sandbox, lingering, where secrets are kept and free disk. --json prints the same facts as one line of JSON, {"running":false} when no node answers.',
+    more: 'Says the version, whether the node is signed in, in your account and connected, each agent, git, the browser, the command sandbox, lingering, where secrets are kept and free disk. --json prints the same facts as one line of JSON, {"running":false} when no node answers.',
   },
   join: {
     usage: 'node join',
@@ -35,6 +35,11 @@ const HELP: Record<Exclude<HelpTopic, 'node'>, CommandHelp> = {
     usage: 'node git [--yes] [--manual]',
     more: 'Makes this node’s own SSH key (in ~/.kestrel/git, never ~/.ssh), asks which of your account’s git sites to use (a numbered choice, all or skip), installs gh or glab for them and signs them in, adds the key there on one yes per site, sets signing and the commit name and email, and ends with what is still to do. --manual does every host by hand; --yes asks nothing.',
   },
+  browser: {
+    usage: 'node browser [--yes]',
+    more: 'Installs the headless Chromium the browser tools drive on this node (browser_navigate and the rest), at the version this Kestrel was built with, into ~/.kestrel/browser, with Playwright’s own installer: never globally, never with sudo. First it checks the system libraries the browser needs; only an administrator can install those, so it shows the exact command (kestrel node configure offers to run it). --yes installs without asking. To drive another Chromium instead, set the node’s Browser setting to its path.',
+  },
+  store: { usage: 'store <list|get|put|delete> [--factory name]', more: 'Prints JSON. A command stage already knows its factory. Use --stdin to pass fields as a JSON object.' },
   jobs: {
     usage: 'node jobs [pause|resume|preflight <name>]',
     more: 'Lists the next run, computers and last outcome for each job. Pause or resume a named job, or check how it would run on this node. Quote a name containing spaces.',

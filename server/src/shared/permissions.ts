@@ -95,6 +95,12 @@ export const remoteStartPermission = (deskChoice: PermissionLevel): PermissionLe
  * parent's child runs in Auto. A read-only parent's child, or one whose parent is unknown,
  * starts in Manual. Whatever the mode, the child's commands stay in its sandbox.
  */
+/**
+ * Sessions whose mode is read-only and never changes (a factory's foreman, a session drafting a factory): whatever a
+ * message or a settings change asks, their permission stays `readonly`.
+ */
+export const isReadOnlyPurpose = (purpose: string | undefined): boolean => purpose === 'foreman' || purpose === 'drafting';
+
 export function childPermission(parent: PermissionLevel | undefined): PermissionLevel {
   if (parent === undefined || parent === 'readonly') return DEFAULT_PERMISSION;
   return stickyPermission(parent);

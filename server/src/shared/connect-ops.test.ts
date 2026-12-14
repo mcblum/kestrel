@@ -86,10 +86,12 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'pins.set': { kind: 'review', id: 'github.com/acme/shop/412', pinned: true },
   'session.start': { projectId: 'p1', text: 'go' },
   'session.report': { reportId: 'r1', fromId: 'c1', toId: 'p1', as: 'parent', text: '[Kestrel] Your delegated session finished.' },
+  'factory.request': { key: 'request:k1', factory: 'f-infra', text: 'A DNS entry.', label: 'the stage "DNS"', fromFactoryName: 'Products', fromRun: 'run-1', fromWorkflow: 'Ship it', fromStage: 'dns', fromSession: 's1', waits: true, depth: 1 },
   'session.fold': { fromId: 'p1', fromTitle: 'Release', toId: 'c1', level: 1, foldId: 'f1' },
   'session.refold': { parentId: 'p1', childId: 'c1', foldId: 'f1' },
   'session.detachFold': { childId: 'c1', foldId: 'f1', side: 'child' },
   'session.ask': { fromId: 'p1', fromTitle: 'Release', toId: 'c1', message: 'Add the dark ones too.' },
+  'run.note': { run: 'run-1', factory: 'factory', id: 'note-1', fromId: 's1', fromTitle: 'Stage', note: 'Group these two.' },
   'session.note': { fromId: 'p1', fromTitle: 'Release', toId: 'c1', note: 'Use the dark theme.' },
   'session.wait': { fromId: 'p1', fromTitle: 'Release', toId: 'c1', reason: 'the screenshots' },
   'session.commands': { sessionId: 'c1', by: { sessionId: 'p1', title: 'Release' }, action: 'stop', commandId: 'k1', reason: 'port clash' },
@@ -154,7 +156,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
 };
 
 /** Every operation only a desktop of the keyring may ask (Matt, 2026-11-27, and onboarding.md 19.6). */
-const DESK_ONLY = ['job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'vault.poll', 'session.checkTurn', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'computer.settings.set', 'computer.worktrees.remove', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus', 'design.approved'];
+const DESK_ONLY = ['job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'vault.poll', 'session.checkTurn', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'computer.settings.set', 'computer.worktrees.remove', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus', 'design.approved', 'factory.request', 'run.note'];
 
 describe('the operations', () => {
   it('are the ones in the spec, each saying what it maps to', () => {
@@ -341,7 +343,7 @@ describe('session.start for work delegated from another computer (worker-nodes.m
     [{ text: 'go', startId: START, link: { ...LINK, depth: 99 } }, /depth/],
     [{ text: 'go', startId: START, link: LINK, from: { branch: 'b', sha: 'abc' } }, /sha/],
     [{ text: 'go', startId: START, link: LINK, from: { branch: '-x', sha: SHA40 } }, /branch/],
-    [{ text: 'go', startId: START, role: 'boss' }, /role must be one of/],
+    [{ text: 'go', startId: START, role: 'no such role!' }, /role must be an id/],
   ])('refuses %j', (args, reason) => {
     const checked = checkRequestFrom({ op: 'session.start', args }, true);
     expect(checked.ok).toBe(false);

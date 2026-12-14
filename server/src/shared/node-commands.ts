@@ -6,7 +6,7 @@
 // `kestrel` is a general command; the worker node's are under its `node` group (`kestrel node <command>`), and its old
 // name `kestrel-node` still takes them as they were first typed, with no group (`kestrel-node run`). It takes more words
 // than the socket answers. What must work while no node is running, or drives the others, is done by the terminal itself
-// and never reaches the socket (`TERMINAL_COMMANDS`: `configure`, `start`, `logs`, `upgrade`); `status`, `stop`, `agents` and
+// and never reaches the socket (`TERMINAL_COMMANDS`: `configure`, `start`, `logs`, `upgrade`, `browser`); `status`, `stop`, `agents` and
 // `uninstall` are begun in the terminal, which asks the running node for the part only it can do
 // (node-control/terminal.ts). `agents` is the checklist: installing and signing in run in the terminal, which has the
 // person's keyboard and screen (an agent's own sign-in needs a real terminal); the node's part is to forget what it
@@ -35,6 +35,7 @@ export const NODE_COMMANDS = {
   git: { built: true, about: 'Make this node’s git key, check it at your git hosts, and set the commit name and email ([--yes]).' },
   // The node's part of `kestrel node uninstall`: refuse while a session has work that is not pushed, then leave the
   // account. Deleting the service and the folder is the terminal's part, once the node has stopped.
+  store: { built: true, about: 'Read or write a factory store on this node.' },
   jobs: { built: true, about: 'List scheduled jobs, pause or resume one, or run this node’s pre-flight.' },
   // Worktrees whose work is safe elsewhere (worker-nodes.md 17.5): a dry run unless --yes, whatever the switch says.
   cleanup: { built: true, about: 'List each worktree and whether Kestrel would remove it ([--yes] [--all-safe]). Never removes work that lives nowhere else.' },
@@ -57,6 +58,9 @@ export const TERMINAL_COMMANDS = {
   start: { about: 'Start the node’s service (systemctl --user).' },
   logs: { about: 'Read the node’s log (-f to follow, -n <lines> for more or fewer).' },
   upgrade: { about: 'Install the newest version of this node’s channel (or the version given), as the install command does.' },
+  // Playwright's own installer, pointed at Kestrel's folder, with the person watching (shared/node-browser.ts). The running
+  // node needs no word of it: it looks for the browser each time a browser tool is called.
+  browser: { about: 'Install the headless browser the browser tools drive on this node, into Kestrel’s folder ([--yes]).' },
 } as const;
 
 export type TerminalCommand = keyof typeof TERMINAL_COMMANDS;
@@ -75,11 +79,12 @@ export const NODE_GROUP = 'node';
 export const nodeCommandLine = (command: string): string => `${NODE_CLI} ${NODE_GROUP} ${command}`;
 
 /** Every command of the `node` group, in the order its list shows them: setting up first, then running, then the rest. */
-export const NODE_GROUP_COMMAND_NAMES: readonly (NodeCommand | TerminalCommand)[] = ['configure', 'status', 'join', 'agents', 'git', 'jobs', 'cleanup', 'start', 'stop', 'logs', 'uninstall'];
+export const NODE_GROUP_COMMAND_NAMES: readonly (NodeCommand | TerminalCommand)[] = ['configure', 'status', 'join', 'agents', 'git', 'browser', 'jobs', 'cleanup', 'start', 'stop', 'logs', 'uninstall'];
 
 /** `kestrel`'s own commands, beside the `node` group, each with its line. */
 export const TOP_COMMANDS = {
   node: { about: `This computer as a worker node: set it up, run it, and see how it is (${NODE_CLI} ${NODE_GROUP} <command>).` },
+  store: NODE_COMMANDS.store,
   upgrade: TERMINAL_COMMANDS.upgrade,
   version: { about: 'Print the version of Kestrel installed here.' },
   help: { about: `Say more about a command: ${NODE_CLI} help <command>.` },
@@ -162,7 +167,7 @@ export const whyHere = (state: NodeAgentState): string => (state.problem ? nodeA
  * One answer: a line of JSON. `status` carries the status; `stop` says it is stopping; `uninstall` says what it did;
  * `agents` carries what the node says about each agent.
  */
-export type NodeReply<Status = unknown> = { ok: true; command: NodeCommand; status?: Status; message?: string; agents?: NodeAgentState[]; git?: NodeGitFacts } | { ok: false; reason: string };
+export type NodeReply<Status = unknown> = { ok: true; command: NodeCommand; status?: Status; message?: string; agents?: NodeAgentState[]; git?: NodeGitFacts; store?: unknown } | { ok: false; reason: string };
 
 /** What another computer of the account publishes about its git (its set-up record), for the node's checklist. */
 export interface PublishedGit {
@@ -208,6 +213,7 @@ export function parseRecheck(line: string): { ok: true; recheck: Agent[] } | { o
 
 /** The longest request line the socket reads: a command name is short. */
 export const NODE_REQUEST_MAX_BYTES = 1024;
+export const NODE_STORE_REQUEST_MAX_BYTES = 64 * 1024;
 
 /** A request line as a command name, or why it is not one. Never throws. */
 export function parseNodeRequest(line: string): { ok: true; command: NodeCommand } | { ok: false; reason: string } {

@@ -1,3 +1,4 @@
+import { sealHookFrame, secretHash } from '../hook-frames.ts';
 import type { JobVerdict } from './job-expectations.ts';
 // Stand-ins for the identity provider and the Connect service, so tests never reach the network.
 import type { CallbackResult, LoopbackCallback } from './loopback.ts';
@@ -135,8 +136,20 @@ export class FakeService implements ConnectService {
     this.checkAccess(token);
   }
 
+  /** The service's `hooksPerAccount`, when a test sets one; the held service refuses a hook past it as the service does. */
+  get hooksPerAccount(): number | undefined {
+    return this.held.hooksPerAccount;
+  }
+  set hooksPerAccount(n: number | undefined) {
+    this.held.hooksPerAccount = n;
+  }
+
   async config(): Promise<ServiceConfig> {
-    return { issuer: 'https://id.example.test/realms/kestrel', relayPath: '/api/v1/relay' };
+    return { issuer: 'https://id.example.test/realms/kestrel', relayPath: '/api/v1/relay', hooksPath: '/h', ...(this.hooksPerAccount !== undefined ? { hooksPerAccount: this.hooksPerAccount } : {}) };
+  }
+
+  origin(): string {
+    return 'https://connect.example.test';
   }
 
   async registerDevice(accessToken: string, name: string, kind: DeviceKind = 'desktop', keys?: PublicIdentity): Promise<RegisteredDevice> {
@@ -390,6 +403,78 @@ export class FakeHeldService {
       holder: device, previousHolder: old?.holder ?? null, generation, retry: body.retry === true, until: now + Number(body.limit) * 1000 });
   }
 
+  // ---- incoming hooks (the service's contract, Factories design section 15) ------------------------------------------
+
+  hookKey: { keyId: string; publicKey: string } | null = null;
+  readonly hooksHeld = new Map<string, { secretHash: string; createdAt: number }>();
+  /** How many hooks one account may have (the config's `hooksPerAccount`); none when undefined. */
+  hooksPerAccount: number | undefined = undefined;
+  readonly frames = new Map<string, { id: string; hook: string; keyId: string; bytes: number; seq: number; receivedAt: number; expiresAt: number; sealed: string }>();
+  private hookSeq = 0;
+  private frameCount = 0;
+
+  /**
+   * What `POST /h/<id>/<secret>` does on the service: 404 for an unknown hook or a wrong secret, else the body and
+   * headers sealed to the account's hook key at once and only the sealed frame kept. Answers the status.
+   */
+  receive(hookId: string, secret: string, headers: [string, string][], body: Buffer, now = Date.now()): number {
+    const hook = this.hooksHeld.get(hookId);
+    if (!hook || hook.secretHash !== secretHash(secret) || !this.hookKey) return 404;
+    if (body.length > 256 * 1024) return 413;
+    if ([...this.frames.values()].filter((f) => f.hook === hookId).length >= 200) return 429;
+    const id = `frame${String(++this.frameCount).padStart(17, '0')}`;
+    const sealed = sealHookFrame(Buffer.from(this.hookKey.publicKey, 'base64url'), this.hookKey.keyId, hookId, id, { receivedAt: now, headers: headers.map(([n, v]) => [n.toLowerCase(), v]), body });
+    this.frames.set(id, { id, hook: hookId, keyId: this.hookKey.keyId, bytes: sealed.length, seq: ++this.hookSeq, receivedAt: now, expiresAt: now + 7 * 86_400_000, sealed });
+    this.notices.push({ to: [...this.devices.keys()], message: { service: 'changed', seq: this.hookSeq } });
+    return 202;
+  }
+
+  private hookCall(deviceId: string, method: string, parts: string[], params: URLSearchParams, b: Row): unknown {
+    if (method !== 'GET' && !isComputerKind(this.devices.get(deviceId)?.kind)) this.refuse(403, 'not-a-desktop', 'Only a computer changes hooks.');
+    const meta = (f: { sealed: string } & Row) => {
+      const { sealed: _sealed, ...rest } = f;
+      return rest;
+    };
+    const [, a, c, frame] = parts;
+    if (a === 'key' && method === 'PUT') {
+      this.hookKey = { keyId: b.keyId as string, publicKey: b.publicKey as string };
+      return { key: { ...this.hookKey, updatedAt: new Date().toISOString() } };
+    }
+    if (!a && method === 'GET') return { key: this.hookKey, hooks: [...this.hooksHeld].map(([id, h]) => ({ id, createdAt: h.createdAt, updatedAt: h.createdAt, waiting: [...this.frames.values()].filter((f) => f.hook === id).length })) };
+    if (a === 'changes' && method === 'GET') {
+      const since = Number(params.get('since') ?? 0);
+      const changes = [...this.frames.values()].filter((f) => f.seq > since).map((f) => ({ seq: f.seq, hook: f.hook, frame: f.id }));
+      return { changes, next: Math.max(since, this.hookSeq), more: false };
+    }
+    if (a && !c && method === 'PUT') {
+      if (!this.hookKey) this.refuse(409, 'no-hook-key', 'Publish the hook key first.');
+      const fresh = !this.hooksHeld.has(a);
+      if (fresh && this.hooksPerAccount !== undefined && this.hooksHeld.size >= this.hooksPerAccount) this.refuse(409, 'too-many-hooks', 'This account has as many hooks as the service keeps.');
+      this.hooksHeld.set(a, { secretHash: b.secretHash as string, createdAt: this.hooksHeld.get(a)?.createdAt ?? Date.now() });
+      return { hook: { id: a, createdAt: 0, updatedAt: 0, fresh } };
+    }
+    if (a && !c && method === 'DELETE') {
+      if (!this.hooksHeld.delete(a)) this.refuse(404, 'unknown-hook', 'No such hook.');
+      for (const [id, f] of this.frames) if (f.hook === a) this.frames.delete(id);
+      return null;
+    }
+    if (a && c === 'frames' && !frame && method === 'GET') {
+      const after = Number(params.get('after') ?? 0);
+      const list = [...this.frames.values()].filter((f) => f.hook === a && f.seq > after).sort((x, y) => x.seq - y.seq);
+      return { frames: list.map(meta), next: list.at(-1)?.seq ?? after, more: false };
+    }
+    if (a && c === 'frames' && frame) {
+      const f = this.frames.get(frame);
+      if (!f || f.hook !== a) this.refuse(404, 'unknown-frame', 'No such frame.');
+      if (method === 'GET') return { frame: f };
+      if (method === 'DELETE') {
+        this.frames.delete(frame);
+        return null;
+      }
+    }
+    return this.refuse(404, 'not-found', 'No such route.');
+  }
+
   async call(deviceId: string, method: string, path: string, body?: unknown): Promise<unknown> {
     this.calls.push(`${method} ${path}`);
     if (this.down) throw new Error('fetch failed');
@@ -399,6 +484,7 @@ export class FakeHeldService {
     const params = new URLSearchParams(query);
     const parts = (route ?? '').split('/').filter(Boolean).map(decodeURIComponent);
     if (parts[0] === 'expectations') return this.expectationCall(deviceId, method, parts, params, b);
+    if (parts[0] === 'hooks') return this.hookCall(deviceId, method, parts, params, b);
     const id = parts[2];
     const key = parts[0] === 'held' && id && id !== 'inbox' && id !== 'read' ? `${method} /held/${parts[1]}/:id` : parts[0] === 'join' && parts[1] ? `${method} /join/:id` : `${method} /${parts.join('/')}`;
     if (method === 'PATCH' && parts[0] === 'devices' && parts.length === 2) return this.rename(deviceId, parts[1] as string, b.name);

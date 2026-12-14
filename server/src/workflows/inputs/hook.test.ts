@@ -1,0 +1,360 @@
+// A factory's incoming addresses, end to end on the fake service (connect-fakes.ts): each made with its own name, address
+// shown once and secret only in the sealed store; a frame sealed by the service is opened, checked and taken on one
+// computer of two, its run waiting at the outside gate; a frame replayed, a bad signature and a flood start at most one
+// run; two addresses of one factory each go their own way, and removing one leaves the other; the service's limit on
+// addresses is read from its config; an address pinned to a project kept off Kestrel Connect is refused, with the reason.
+// The payloads are made up: no sender is named.
+import { createHmac, randomBytes } from 'node:crypto';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { AgentsBook } from '../../agent-book/book.ts';
+import { AgentsService } from '../../agent-book/service.ts';
+import { Background } from '../../background/registry.ts';
+import { FakeHeldService } from '../../connect/link/connect-fakes.ts';
+import { HookLink } from '../../connect/link/hooks.ts';
+import { FactoriesBook } from '../../factories/book.ts';
+import { FactoriesService } from '../../factories/service.ts';
+import { memoryPersistence } from '../../persistence/memory.ts';
+import { Refused } from '../../refused.ts';
+import { JOB_STAGGER_MS } from '../../shared/job-step.ts';
+import { OUTSIDE_GATE_NAME } from '../../shared/workflow-input.ts';
+import { Arrivals } from '../arrivals.ts';
+import { WorkflowsBook } from '../book.ts';
+import { WorkflowRunner } from '../runner.ts';
+import { Runs } from '../runs.ts';
+import { WorkflowsService } from '../service.ts';
+import { FakeHost } from '../test-host.ts';
+import { memoryHookSecrets, type HookSecretStore } from './hook-secrets.ts';
+import { hookInputSource, hookNotices } from './hook.ts';
+import { ALL_KEPT_OFF, FactoryHooks, hookKeptOffRefusal, hooksFullRefusal } from './hooks-service.ts';
+import { Intake } from './intake.ts';
+import { InputSources } from './sources.ts';
+import { FakeExpectations } from './test-support.ts';
+
+const REPO = 'example.com/app';
+const shipping = {
+  name: 'Triage',
+  project: REPO,
+  on: ['Studio', 'Worker'],
+  start: 'look',
+  stages: {
+    look: { does: { role: 'build' }, prompt: 'Look into it.', readOnly: true, to: [{ stage: 'draft' }] },
+    draft: { does: { action: 'open-draft' }, to: [{ stage: 'end' }] },
+  },
+};
+const body = (id: string, extra: Record<string, unknown> = {}) => Buffer.from(JSON.stringify({ issue: { id, title: 'TypeError in checkout' }, ...extra }), 'utf8');
+const json: [string, string][] = [['Content-Type', 'application/json']];
+const secretOf = (address: string): string => address.split('/').at(-1)!;
+
+describe('an incoming hook', () => {
+  let held: FakeHeldService;
+  let clock: { t: number };
+  let expectations: FakeExpectations;
+  const adk = randomBytes(32);
+  const idKey = randomBytes(32);
+
+  beforeEach(() => {
+    held = new FakeHeldService();
+    held.addDevice('dev-a', 'Studio', 'desktop');
+    held.addDevice('dev-b', 'Worker', 'desktop');
+    held.generation = 1;
+    clock = { t: 1_000_000 };
+    expectations = new FakeExpectations();
+  });
+
+  const linkFor = (device: string) => new HookLink({ link: () => ({ call: (method, path, b) => held.call(device, method, path, b), key: { idKey, adk, generation: 1 } }), keyFor: () => adk });
+
+  /**
+   * One computer of the account: its own store, workflows, factories (one factory, Shop, made with id `shop`), arrivals,
+   * intake, hook source and sealed store.
+   */
+  function desk(id: string, name: string, secrets: HookSecretStore = memoryHookSecrets(), keptOff: string[] = []) {
+    const db = memoryPersistence();
+    const host = new FakeHost();
+    host.machine = () => id;
+    host.now = () => clock.t;
+    const background = new Background();
+    let n = 0;
+    let made = 0;
+    const agents = new AgentsService(new AgentsBook(db), () => `${id}-a${++n}`);
+    const service = new WorkflowsService(new WorkflowsBook(db, () => clock.t), new Runs(db), async () => ({ roles: (await agents.view()).roles, agents: [] }), () => `${id}-x${++n}`);
+    service.machine = () => id;
+    const factories = new FactoriesService(new FactoriesBook(db), agents, service, async () => [{ projectId: 'p1', name: 'App', keys: [REPO] }], () => (made++ === 0 ? 'shop' : `${id}-i${made}`));
+    const runner = new WorkflowRunner(service, host, background, () => `${id}-w${++n}`);
+    const arrivals = new Arrivals(db);
+    const intake = new Intake({
+      factory: (fid) => factories.withInputs(fid),
+      workflows: { workflow: (wid) => service.workflow(wid), switches: () => service.switches() },
+      arrivals, runner,
+      machine: () => ({ id, account: true, names: [name] }),
+      claims: () => expectations.for(id),
+      keptOff: async () => keptOff,
+      takesWork: () => true,
+      now: () => clock.t,
+    });
+    const link = linkFor(id);
+    // As wiring.ts wires it: the source looks again on the service's notices and when this computer's secrets change.
+    const notices = hookNotices(() => () => undefined);
+    const source = hookInputSource({ link, connected: () => true, secrets, keptOff: async (ref) => ref.input.pin?.project ? keptOff.includes(ref.input.pin.project) : false, onNotice: notices.onNotice });
+    const reader = { inputs: () => factories.allInputs(), switches: () => service.switches(), onChange: () => () => undefined };
+    const sources = new InputSources({ reader, intake, sources: [source], registry: background, now: () => clock.t });
+    const hooks = new FactoryHooks({ factories, link, secrets, address: async (hook, secret) => `https://connect.example.test/h/${hook}/${secret}`, limit: async () => held.hooksPerAccount ?? null, keptOff: async (repo) => (keptOff.includes(repo) ? 'App' : null), secretsChanged: notices.secretsChanged });
+    /** One pass; a pass that is told to wait sets a debounce, which a test leaves rather than flushing round after round. */
+    const pass = async (debounces: 'flush' | 'leave' = 'flush') => {
+      sources.kick();
+      await background.quiesce({ debounces });
+    };
+    return { host, service, factories, arrivals, background, link, source, sources, hooks, secrets, pass };
+  }
+
+  /** Two computers holding one factory and workflow, with an address pinned to it made on the first. */
+  async function two(opts: { signature?: string; signing?: string; dedupe?: string } = {}) {
+    const a = desk('dev-a', 'Studio');
+    const b = desk('dev-b', 'Worker');
+    await a.factories.create({ name: 'Shop', projects: [REPO] });
+    const { id } = await a.service.save(null, shipping, 'shop');
+    const made = await a.hooks.create('shop', { name: 'Errors', pin: { workflow: id, project: null }, dedupe: opts.dedupe ?? '/issue/id', ...opts });
+    await b.service.book.change(async () => ({ book: await a.service.book.book(), answer: undefined }));
+    await b.factories.book.change(async () => ({ book: await a.factories.book.book(), answer: undefined }));
+    for (const c of [a, b]) await c.service.setSwitch('hook', true);
+    const hook = (await a.hooks.state('shop'))[0]!.id;
+    return { a, b, id, input: made.input, hook, secret: secretOf(made.address), made };
+  }
+
+  it('is made named, with its address shown once and its secret only in the sealed store; the factory holds no secret', async () => {
+    const { a, input, hook, secret, made } = await two();
+    expect(made.address).toBe(`https://connect.example.test/h/${hook}/${secret}`);
+    expect(held.hooksHeld.get(hook)?.secretHash).not.toContain(secret);
+    expect((await a.secrets.read())[hook]).toEqual({ address: secret, signing: null });
+    expect(JSON.stringify(await a.factories.book.book())).not.toContain(secret);
+    expect(await a.hooks.state('shop')).toEqual([expect.objectContaining({ input, name: 'Errors', id: hook, address: true, signing: false, dedupe: '/issue/id' })]);
+  });
+
+  it('two computers and one frame: only one takes it, records the arrival and starts its run behind the outside gate', async () => {
+    const { a, b, hook, secret } = await two();
+    expect(held.receive(hook, secret, json, body('i-1'), clock.t)).toBe(202);
+    await a.pass();
+    await b.pass();
+    clock.t += JOB_STAGGER_MS;
+    await b.pass();
+    expect(await a.service.runs.list()).toHaveLength(1);
+    expect(await b.service.runs.list()).toHaveLength(0);
+    expect(a.host.leads).toHaveLength(1);
+    expect(b.host.leads).toHaveLength(0);
+    expect(held.frames.size).toBe(0);
+    const [run] = await a.service.runs.list();
+    expect(run!.input).toMatchObject({ kind: 'hook', key: `hook|${hook}|i-1`, text: expect.stringContaining('TypeError in checkout') });
+    expect(Object.values(run!.def.stages).map((s) => s.name)).toContain(OUTSIDE_GATE_NAME);
+    expect(await a.arrivals.list()).toEqual([expect.objectContaining({ factory: 'shop', decision: 'pinned', source: expect.objectContaining({ kind: 'hook', name: 'Errors' }), runs: [run!.id] })]);
+  });
+
+  it('a frame is never lost to a wait: one told to wait or that another took it leaves it, and only the computer that recorded it deletes it', async () => {
+    const { a, b, hook, secret } = await two();
+    held.receive(hook, secret, json, body('i-5'), clock.t);
+    const key = `hook|${hook}|i-5`;
+    // The first computer claims it and goes away before it writes the arrival.
+    expect(await expectations.for('dev-a').claimArrival('shop', key, 'x', 60)).toBe('yours');
+    clock.t += JOB_STAGGER_MS;
+    await b.pass('leave');
+    expect(held.frames.size).toBe(1);
+    expect(await b.arrivals.list()).toEqual([]);
+    // Its claim runs out; the second takes it, records it and only then lets the frame go.
+    expectations.t = 61_000;
+    clock.t += JOB_STAGGER_MS;
+    await b.pass('leave');
+    expect(await b.arrivals.list()).toEqual([expect.objectContaining({ key, machine: 'dev-b', decision: 'pinned' })]);
+    expect(held.frames.size).toBe(0);
+  });
+
+  it('a computer told another took it leaves the frame to the one that recorded it', async () => {
+    const { a, b, hook, secret } = await two();
+    held.receive(hook, secret, json, body('i-6'), clock.t);
+    const key = `hook|${hook}|i-6`;
+    // The service says it is done (another computer claimed and reported) before any record reaches this one.
+    await expectations.for('dev-a').claimArrival('shop', key, 'x', 60);
+    await expectations.for('dev-a').reportArrival('shop', key, 'x', 'ok', '');
+    clock.t += JOB_STAGGER_MS;
+    await b.pass('leave');
+    expect(await b.arrivals.list()).toEqual([]);
+    expect(held.frames.size).toBe(1);
+    void a;
+  });
+
+  it('a wrong address secret is refused by the service and nothing arrives', async () => {
+    const { a, hook } = await two();
+    expect(held.receive(hook, 'not-the-secret-at-all-000000', json, body('i-1'))).toBe(404);
+    await a.pass();
+    expect(await a.service.runs.list()).toHaveLength(0);
+  });
+
+  it('a frame replayed starts nothing more', async () => {
+    const { a, hook, secret } = await two();
+    held.receive(hook, secret, json, body('i-1'), clock.t);
+    await a.pass();
+    held.receive(hook, secret, json, body('i-1'), clock.t);
+    await a.pass();
+    expect(await a.service.runs.list()).toHaveLength(1);
+    expect(held.frames.size).toBe(0);
+  });
+
+  it('a flood for one issue is de-duplicated to one run', async () => {
+    const { a, hook, secret } = await two();
+    for (let n = 0; n < 25; n++) held.receive(hook, secret, json, body('i-7', { n }), clock.t);
+    await a.pass();
+    expect(await a.service.runs.list()).toHaveLength(1);
+    expect(held.frames.size).toBe(0);
+  });
+
+  it('a bad signature is dropped and counted, never started, and a good one starts', async () => {
+    const signing = ['sign', 'ing-secret-for-tests'].join('');
+    const { a, input, hook, secret } = await two({ signature: 'X-Signature', signing });
+    const raw = body('i-2');
+    held.receive(hook, secret, [...json, ['X-Signature', `sha256=${'0'.repeat(64)}`]], raw, clock.t);
+    held.receive(hook, secret, json, body('i-3'), clock.t);
+    await a.pass();
+    expect(await a.service.runs.list()).toHaveLength(0);
+    expect(a.source.counts('shop', input)).toEqual({ dropped: { badSignature: 1, unsigned: 1 } });
+    expect(held.frames.size).toBe(0);
+    const mac = createHmac('sha256', signing).update(raw).digest('hex');
+    held.receive(hook, secret, [...json, ['X-Signature', `sha256=${mac}`]], raw, clock.t);
+    await a.pass();
+    expect(await a.service.runs.list()).toHaveLength(1);
+  });
+
+  it('a computer without the signing secret leaves a signed frame for one that has it', async () => {
+    const signing = ['sign', 'ing-secret-for-tests'].join('');
+    const { a, b, hook, secret } = await two({ signature: 'X-Signature', signing });
+    const raw = body('i-4');
+    held.receive(hook, secret, [...json, ['X-Signature', createHmac('sha256', signing).update(raw).digest('hex')]], raw, clock.t);
+    await b.pass();
+    expect(held.frames.size).toBe(1);
+    await a.pass();
+    expect(await a.service.runs.list()).toHaveLength(1);
+  });
+
+  it('a frame left for want of the signing secret is taken by the same computer once it has the secret, without a restart', async () => {
+    const signing = ['sign', 'ing-secret-for-tests'].join('');
+    const { a, b, hook, secret } = await two({ signature: 'X-Signature', signing });
+    const raw = body('i-5');
+    held.receive(hook, secret, [...json, ['X-Signature', createHmac('sha256', signing).update(raw).digest('hex')]], raw, clock.t);
+    await b.pass();
+    expect(held.frames.size).toBe(1);
+    expect(await b.service.runs.list()).toEqual([]);
+    // The secret reaches this computer too: its next looks read the frame again.
+    await b.secrets.write(await a.secrets.read());
+    await b.pass('leave');
+    clock.t += JOB_STAGGER_MS;
+    await b.pass();
+    expect(await b.service.runs.list()).toHaveLength(1);
+    expect(held.frames.size).toBe(0);
+  });
+
+  it('pasting the signing secret in the address’s settings takes the frames that waited for it, with no pass asked for', async () => {
+    const signing = ['sign', 'ing-secret-for-tests'].join('');
+    const { a, input, hook, secret } = await two({ signature: 'X-Signature', signing });
+    // The header stays and this computer holds no signing secret: a signed frame waits.
+    await a.hooks.configure('shop', input, { signing: null });
+    const raw = body('i-6');
+    held.receive(hook, secret, [...json, ['X-Signature', createHmac('sha256', signing).update(raw).digest('hex')]], raw, clock.t);
+    await a.pass();
+    expect(held.frames.size).toBe(1);
+    expect(await a.service.runs.list()).toEqual([]);
+    // Only the settings route's own function is called: the watcher is told by it.
+    await a.hooks.configure('shop', input, { signing });
+    await a.background.quiesce();
+    expect(await a.service.runs.list()).toHaveLength(1);
+    expect(held.frames.size).toBe(0);
+  });
+
+  it('takes the signature option and the de-duplication field after the fact, the secret only in the sealed store', async () => {
+    const signing = ['sign', 'ing-secret-for-tests'].join('');
+    const { a, input, hook, secret } = await two();
+    await expect(a.hooks.configure('shop', input, { signature: 'X-Signature' })).rejects.toThrow("Paste the sender's signing secret");
+    await expect(a.hooks.configure('shop', input, { signature: 'not a header', signing })).rejects.toThrow('letters, digits and dashes');
+    await a.hooks.configure('shop', input, { signature: 'X-Signature', signing, dedupe: '/event/id' });
+    expect((await a.factories.inputs('shop'))[0]!.spec).toMatchObject({ signature: 'X-Signature', dedupe: '/event/id' });
+    expect(JSON.stringify(await a.factories.book.book())).not.toContain(signing);
+    expect((await a.secrets.read())[hook]?.signing).toBe(signing);
+    expect((await a.hooks.state('shop'))[0]).toMatchObject({ signature: 'X-Signature', signing: true, dedupe: '/event/id' });
+    const raw = Buffer.from(JSON.stringify({ event: { id: 'e-1' } }), 'utf8');
+    held.receive(hook, secret, [...json, ['X-Signature', createHmac('sha256', signing).update(raw).digest('hex')]], raw, clock.t);
+    await a.pass();
+    expect(await a.service.runs.list()).toHaveLength(1);
+    // Cleared here: the header stays, and this computer holds no secret for it.
+    await a.hooks.configure('shop', input, { signing: null });
+    expect((await a.hooks.state('shop'))[0]).toMatchObject({ signature: 'X-Signature', signing: false });
+    await a.hooks.configure('shop', input, { signature: null, dedupe: null });
+    expect((await a.hooks.state('shop'))[0]).toMatchObject({ signature: null, dedupe: null });
+  });
+
+  it('is refused when pinned to a project kept off Kestrel Connect, or when every project of the factory is, with the reason', async () => {
+    const off = desk('dev-a', 'Studio', memoryHookSecrets(), [REPO]);
+    await off.factories.create({ name: 'Shop', projects: [REPO] });
+    const { id } = await off.service.save(null, shipping, 'shop');
+    await expect(off.hooks.create('shop', { name: 'Errors', pin: { workflow: id, project: REPO } })).rejects.toThrow(new Refused(hookKeptOffRefusal('App')));
+    await expect(off.hooks.create('shop', { name: 'Inbox' })).rejects.toThrow(new Refused(ALL_KEPT_OFF));
+    expect(held.hooksHeld.size).toBe(0);
+    expect(await off.factories.inputs('shop')).toEqual([]);
+  });
+
+  it('a factory has many addresses, each its own; one frame per address goes its own way, and removing one leaves the other', async () => {
+    const { a, id, input, hook, secret } = await two();
+    const { id: other } = await a.service.save(null, { ...shipping, name: 'Other' }, 'shop');
+    const second = await a.hooks.create('shop', { name: 'Billing', pin: { workflow: other, project: null } });
+    await expect(a.hooks.create('shop', { name: 'billing' })).rejects.toThrow('Billing');
+    const states = await a.hooks.state('shop');
+    expect(states.map((h) => h.name)).toEqual(['Errors', 'Billing']);
+    const hook2 = states[1]!.id;
+    expect(hook2).not.toBe(hook);
+    held.receive(hook, secret, json, body('i-1'), clock.t);
+    held.receive(hook2, secretOf(second.address), json, body('i-1'), clock.t);
+    await a.pass();
+    const runs = await a.service.runs.list();
+    expect(runs.map((r) => r.workflow.id).sort()).toEqual([id, other].sort());
+    expect((await a.arrivals.list()).map((r) => r.source.name).sort()).toEqual(['Billing', 'Errors']);
+    await a.hooks.remove('shop', input);
+    expect([...held.hooksHeld.keys()]).toEqual([hook2]);
+    expect(Object.keys(await a.secrets.read())).toEqual([hook2]);
+    expect((await a.factories.inputs('shop')).map((i) => i.name)).toEqual(['Billing']);
+  });
+
+  it('is refused past the number of addresses the service keeps for an account, the number read from its config', async () => {
+    const { a } = await two();
+    held.hooksPerAccount = 1;
+    await expect(a.hooks.create('shop', { name: 'Billing' })).rejects.toThrow(new Refused(hooksFullRefusal(1)));
+    expect(held.hooksHeld.size).toBe(1);
+    expect((await a.factories.inputs('shop')).map((i) => i.name)).toEqual(['Errors']);
+  });
+
+  it('is refused with the reason, not an internal error, when Kestrel Connect is not connected', async () => {
+    const a = desk('dev-a', 'Studio');
+    await a.factories.create({ name: 'Shop', projects: [REPO] });
+    const offline = new FactoryHooks({ factories: a.factories, link: new HookLink({ link: () => null, keyFor: () => adk }), secrets: memoryHookSecrets(), address: async (hook, secret) => `https://connect.example.test/h/${hook}/${secret}`, limit: async () => null, keptOff: async () => null });
+    const made = offline.create('shop', { name: 'Support inbox' });
+    await expect(made).rejects.toBeInstanceOf(Refused);
+    await expect(made).rejects.toThrow(/Kestrel Connect/);
+    expect((await a.factories.inputs('shop')).map((i) => i.name)).toEqual([]);
+  });
+
+  it('what arrives at an address that pins no workflow is recorded for the foreman and starts nothing', async () => {
+    const { a } = await two();
+    const inbox = await a.hooks.create('shop', { name: 'Inbox' });
+    const hook2 = (await a.hooks.state('shop')).find((h) => h.input === inbox.input)!.id;
+    held.receive(hook2, secretOf(inbox.address), json, body('i-9'), clock.t);
+    await a.pass();
+    expect(await a.service.runs.list()).toEqual([]);
+    expect(await a.arrivals.list()).toEqual([expect.objectContaining({ decision: 'pending', source: expect.objectContaining({ name: 'Inbox' }) })]);
+  });
+
+  it('rotates one address, and removes it with what waits in it', async () => {
+    const { a, input, hook, secret } = await two();
+    const { address } = await a.hooks.rotate('shop', input);
+    expect(address).not.toContain(secret);
+    expect(held.receive(hook, secret, json, body('i-1'))).toBe(404);
+    held.receive(hook, secretOf(address), json, body('i-1'));
+    await a.hooks.remove('shop', input);
+    expect(held.hooksHeld.size).toBe(0);
+    expect(held.frames.size).toBe(0);
+    expect(await a.secrets.read()).toEqual({});
+    expect(await a.factories.inputs('shop')).toEqual([]);
+  });
+});

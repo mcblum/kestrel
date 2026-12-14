@@ -5,7 +5,7 @@
 // `kestrel node` alone lists the group's commands. The words the first version took with no group (`kestrel-node run`,
 // `kestrel status`, `kestrel setup`) are still taken as the node's (`OLD_NODE_WORDS`): a node installed before has a unit
 // that runs `kestrel-node run` and an install script that runs `kestrel setup`. Anything else is refused with the reason.
-// Only `logs`, `agents`, `git` (--yes, --manual), `status` (--json) and `upgrade` (a version) take more words.
+// Only `logs`, `agents`, `git` (--yes, --manual), `browser` (--yes), `status` (--json) and `upgrade` (a version) take more words.
 import type { Agent } from '../model.ts';
 import { NODE_CLEANUP_USAGE, parseNodeCleanup, type NodeCleanupArgs, NODE_JOBS_USAGE, parseNodeJobs, type NodeJobsArgs, NODE_CLI, NODE_GROUP, NODE_GROUP_COMMAND_NAMES, OLD_NODE_WORDS, TOP_COMMAND_NAMES, type NodeCommand, type TerminalCommand } from '../shared/node-commands.ts';
 
@@ -36,14 +36,20 @@ export type UsageScope = 'top' | 'node';
 
 export type CliAction =
   | { action: 'run' }
+  | { action: 'store'; args: string[] }
   | { action: 'overview' }
   | { action: 'version' }
-  | { action: 'command'; command: CliCommand; logs?: LogOptions; agents?: AgentsArgs; git?: GitArgs; jobs?: NodeJobsArgs; cleanup?: NodeCleanupArgs; json?: boolean; version?: string }
+  | { action: 'command'; command: CliCommand; logs?: LogOptions; agents?: AgentsArgs; git?: GitArgs; browser?: BrowserArgs; jobs?: NodeJobsArgs; cleanup?: NodeCleanupArgs; json?: boolean; version?: string }
   | { action: 'help'; command?: HelpTopic }
   | { action: 'error'; reason: string; scope: UsageScope };
 
 /** A version as the install script takes it: 1.2.3 or 1.2.3-beta.4. */
 export const isNodeVersion = (value: string): boolean => /^\d+\.\d+\.\d+(-beta\.\d+)?$/.test(value);
+
+/** `browser`'s choice (node-control/browser-terminal.ts): `--yes` installs without asking. */
+export interface BrowserArgs {
+  yes: boolean;
+}
 
 /** `git`'s choices (git-checklist.ts): `--yes` asks nothing; `--manual` does every host by hand; whether there is a terminal is decided where it runs. */
 export interface GitArgs {
@@ -104,6 +110,7 @@ const nodeWord = (word: string | undefined): CliCommand | 'run' | null => (word 
 const fail = (reason: string, scope: UsageScope): CliAction => ({ action: 'error', reason, scope });
 
 export function parseCliArgs(args: readonly string[]): CliAction {
+  if (args[0] === 'store') return { action: 'store', args: args.slice(1) };
   const [first, ...rest] = args;
   if (first === undefined) return { action: 'overview' };
   if (isHelpWord(first)) return helpOf(rest);
@@ -165,6 +172,11 @@ function commandOf(command: CliCommand, rest: readonly string[]): CliAction {
     if (wrong.length === 0) return { action: 'command', command: 'git', git: { yes: rest.includes('--yes') || rest.includes('-y'), manual: rest.includes('--manual') } };
     return fail(`"git" does not take "${wrong.join(' ').slice(0, 40)}". It takes --yes and --manual.`, 'node');
   }
+  if (command === 'browser') {
+    const wrong = rest.filter((a) => a !== '--yes' && a !== '-y');
+    if (wrong.length === 0) return { action: 'command', command: 'browser', browser: { yes: rest.length > 0 } };
+    return fail(`"browser" does not take "${wrong.join(' ').slice(0, 40)}". It takes --yes.`, 'node');
+  }
   return rest.length === 0 ? { action: 'command', command } : fail(`"${command}" takes no arguments.`, 'node');
 }
 
@@ -173,7 +185,7 @@ function helpOf(rest: readonly string[]): CliAction {
   if (rest.length === 0) return { action: 'help' };
   const [word, ...more] = rest;
   if (word === NODE_GROUP) return more.length === 0 ? { action: 'help', command: 'node' } : nodeHelpOf(more);
-  if (rest.length === 1 && (word === 'upgrade' || word === 'version')) return { action: 'help', command: word };
+  if (rest.length === 1 && (word === 'upgrade' || word === 'version' || word === 'store')) return { action: 'help', command: word };
   if (rest.length === 1 && isHelpWord(word)) return { action: 'help' };
   if (rest.length === 1 && nodeWord(word)) return { action: 'help', command: nodeWord(word)! };
   return fail(notACommand(rest.join(' ')), 'top');

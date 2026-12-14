@@ -21,10 +21,10 @@ import { MAX_PIN_ID_LENGTH, PIN_KINDS } from './pins.ts';
 import { COMMAND_ACTIONS, CONTROL_REASON_MAX, commandRefusal, type CommandAction } from './session-controls.ts';
 import { BETWEEN_SESSIONS_FROM_PHONE, DELEGATE_FROM_PHONE, REPORT_AS, REPORT_TEXT_MAX, SHA, STOP_REASON_MAX, type ElsewhereFrom, type ElsewhereLink, type ReportAs } from './delegate-elsewhere.ts';
 import { NOTE_MAX } from './notes.ts';
+import { REQUEST_TEXT_MAX } from './factory-requests.ts';
 import { readPRWorkflow, type PRWorkflowChoices } from './pr-workflow.ts';
 import { readWorkflowRemember, type WorkflowRemember } from './pr-workflow-parts.ts';
 import { WAIT_REASON_MAX } from './waits.ts';
-import { ROLES, type Role } from './who-does-what.ts';
 import { checkWireSaid, type WireUserSaid } from './user-said.ts';
 
 /**
@@ -168,12 +168,12 @@ export interface ConnectOpArgs {
   /**
    * Desk only, from a session delegating to this computer (Matt, 2026-11-29; worker-nodes.md section 11, "As built"):
    * `link` (who started it: that session, its title, its computer, `kind: 'delegate'`, how deep it is there; needs
-   * `startId`), `from` (the branch and exact commit on `origin` its worktree starts at), `role` (resolved by this
-   * computer's own Who does what unless the caller supplies the preset the user picked), `title`, and `userSaid` (the user's own words its starter had, shared/user-said.ts,
+   * `startId`), `from` (the branch and exact commit on `origin` its worktree starts at), `role` (by id, a built-in role or one the
+   * user added, the account's on every computer; resolved by that computer's agents and Who does what, both the account's, unless the caller supplies the preset the user picked), `title`, and `userSaid` (the user's own words its starter had, shared/user-said.ts,
    * each line with a key shape left out before it left; with it, `draftId` and `attachments` are their pictures, in
    * order). A phone's start never carries them (`DELEGATE_FROM_PHONE`).
    */
-  'session.start': { timeoutMinutes?: number; projectId?: string; folderId?: string; presetId?: string; agent?: Agent; model?: string; mode?: 'ask' | 'auto'; text: string; draftId?: string; attachments?: string[]; startId?: string; base?: string; link?: ElsewhereLink; from?: ElsewhereFrom; role?: Role; title?: string; userSaid?: WireUserSaid };
+  'session.start': { timeoutMinutes?: number; projectId?: string; folderId?: string; presetId?: string; agent?: Agent; model?: string; mode?: 'ask' | 'auto'; text: string; draftId?: string; attachments?: string[]; startId?: string; base?: string; link?: ElsewhereLink; from?: ElsewhereFrom; role?: string; title?: string; userSaid?: WireUserSaid };
   /** What `session.start` may pick from here: this computer's switch, its agents and presets, and what its New session box starts with. */
   'session.startChoices': Record<string, never>;
   'media.read': { sessionId: string; name: string };
@@ -325,6 +325,7 @@ export interface ConnectOpArgs {
   'session.detachFold': { childId: string; foldId: string; side: 'parent' | 'child' | 'owner' };
   'session.ask': { fromId: string; fromTitle: string; toId: string; message: string; completion?: import('./turn-reports.ts').CompletionMode };
   /** Desk only (`send_note` across computers): a note into the session's running turn at its next step, or its next turn. */
+  'run.note': import('./notes.ts').RunNoteRequest;
   'session.note': { fromId: string; fromTitle: string; toId: string; note: string };
   /**
    * Desk only (`wait_for` across computers): the session `fromId` on the asking computer waits on `toId` here and is told
@@ -338,6 +339,12 @@ export interface ConnectOpArgs {
   'session.commands': { sessionId: string; by: { sessionId: string; title: string }; action: CommandAction; commandId?: string; reason?: string };
   /** Desk only (`take_back_messages` across computers): what the session `fromId` there queued in `toId` here, taken back. */
   'session.unqueue': { fromId: string; fromTitle: string; toId: string };
+  /**
+   * Desk only (a request to another factory, shared/factory-requests.ts): the computer asked takes it as an arrival of
+   * that factory, for its foreman, with `key` as its key (so its id is the one the asking computer expects reports
+   * about); how it ends comes back as a `session.report` as `factory` (notes before that as `factory-note`).
+   */
+  'factory.request': FactoryRequestArgs;
   /**
    * Desk only (`delegate` with role "review" naming a session across computers, issue 141): a review of the work of the
    * session here, started at once with no card by the session `by` on the asking computer, which hears once how it ended
@@ -355,6 +362,22 @@ export const PATH_MAX = 4096;
 /** As many findings as one Fix sends (shared/findings.ts, the routes' own limit). */
 export { FINDING_IDS_MAX };
 export type ConnectOp = keyof ConnectOpArgs;
+
+/** What `factory.request` carries: the request, and the run, stage and session it came from. */
+export interface FactoryRequestArgs {
+  key: string;
+  factory: string;
+  text: string;
+  project?: string;
+  label: string;
+  fromFactoryName: string;
+  fromRun: string;
+  fromWorkflow: string;
+  fromStage?: string;
+  fromSession: string;
+  waits: boolean;
+  depth: number;
+}
 
 /** A decrypted request body: one operation and its arguments. */
 export type ConnectRequest = { [K in ConnectOp]: { op: K; args: ConnectOpArgs[K] } }[ConnectOp];
@@ -631,7 +654,8 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
       return all({
         link: optional(a, 'link', elsewhereLink),
         from: optional(a, 'from', elsewhereFrom),
-        role: optional(a, 'role', oneOf(ROLES)),
+        // By id: a built-in role, or one the user added, which every computer of the account holds the same (shared/account-agents.ts).
+        role: optional(a, 'role', id),
         title: optional(a, 'title', text(200)),
         projectId: optional(a, 'projectId', id),
         folderId: optional(a, 'folderId', id),
@@ -876,6 +900,12 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     fields: ['fromId', 'fromTitle', 'toId', 'message', 'completion'],
     check: (a) => all({ fromId: id(a, 'fromId'), fromTitle: text(200)(a, 'fromTitle'), toId: id(a, 'toId'), message: text(MESSAGE_MAX)(a, 'message'), completion: optional(a, 'completion', oneOf(['wake', 'record'] as const)) }),
   },
+  'run.note': {
+    mapsTo: 'Deliver a note to a run under way on its owning computer',
+    who: 'desk', never: 'between-sessions',
+    fields: ['run', 'factory', 'id', 'fromId', 'fromTitle', 'note'],
+    check: (a) => all({ run: id(a, 'run'), factory: id(a, 'factory'), id: id(a, 'id'), fromId: id(a, 'fromId'), fromTitle: text(200)(a, 'fromTitle'), note: text(NOTE_MAX)(a, 'note') }),
+  },
   'session.note': {
     mapsTo: 'what send_note does for a session here (Delegation.noteFrom), from a session on the asking computer',
     who: 'desk',
@@ -901,6 +931,17 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
       if (refusal) return fail(refusal);
       return all({ sessionId: id(a, 'sessionId'), by: sessionRef(a.by), action: oneOf(COMMAND_ACTIONS)(a, 'action'), commandId: optional(a, 'commandId', id), reason: optional(a, 'reason', text(CONTROL_REASON_MAX)) });
     },
+  },
+  'factory.request': {
+    mapsTo: 'what a request to another factory does when this computer takes it (FactoryRequests.take), from a run on the asking computer',
+    who: 'desk',
+    never: 'between-sessions',
+    fields: ['key', 'factory', 'text', 'project', 'label', 'fromFactoryName', 'fromRun', 'fromWorkflow', 'fromStage', 'fromSession', 'waits', 'depth'],
+    check: (a) => all({
+      key: id(a, 'key'), factory: id(a, 'factory'), text: text(REQUEST_TEXT_MAX + 400)(a, 'text'), project: optional(a, 'project', text(300)), label: text(300)(a, 'label'),
+      fromFactoryName: text(200)(a, 'fromFactoryName'), fromRun: id(a, 'fromRun'), fromWorkflow: text(200, true)(a, 'fromWorkflow'), fromStage: optional(a, 'fromStage', id), fromSession: id(a, 'fromSession'),
+      waits: flag(a, 'waits'), depth: typeof a.depth === 'number' && Number.isInteger(a.depth) && a.depth >= 1 && a.depth <= 10 ? { ok: true, value: a.depth } : fail('depth must be a whole number from 1 to 10.'),
+    }),
   },
   'session.unqueue': {
     mapsTo: 'what take_back_messages does for a session here (SessionControls.takeBackFor): the queue\'s remove, for what that session queued',

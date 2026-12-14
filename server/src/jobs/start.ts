@@ -1,4 +1,5 @@
 import { matchProject } from '../shared/projects.ts';
+import { noSuchPreset, presetNamed } from '../shared/who-does-what.ts';
 import { ServiceRefusal } from '../connect/link/service.ts';
 import { JobVerdicts } from '../connect/link/job-expectations.ts';
 import { commandPasses, preflight, type PreflightOptions } from './preflight.ts';
@@ -13,7 +14,17 @@ import type { SessionRuntime } from '../runtime.ts';
 import { chosenFolder } from '../runtime/projects.ts';
 import type { Workspace } from '../workspace.ts';
 import { JobSkipped, JobsScheduler } from './scheduler.ts';
+import { scheduleArrival } from '../workflows/inputs/schedule.ts';
+import type { Arrival } from '../shared/workflow-input.ts';
 import { JobsService } from './service.ts';
+
+/** A workflow's scheduled run: its run started through the intake, which this run's claim already covers. */
+async function startScheduledRun(runtime: SessionRuntime, arrival: Arrival): Promise<void> {
+  if (!runtime.workflowIntake) throw new Refused('Factories are not ready on this computer yet.');
+  const answer = await runtime.workflowIntake.take(arrival, { claimed: true });
+  if (answer.taken === 'started' || answer.taken === 'collected' || answer.taken === 'done') return;
+  throw new Refused(answer.why);
+}
 
 /** As long as a reused session's compaction is waited for before the run starts fresh instead. */
 const COMPACT_WAIT_MS = 5 * 60_000;
@@ -46,6 +57,12 @@ export function startJobs(workspace: Workspace, runtime: SessionRuntime, connect
     const { project, folder } = match;
     return project.elsewhere?.repos[0] ?? (folder?.isGit ? (await workspace.repos.ofFolder(folder.path))[0] : undefined) ?? project.id;
   };
+  service.resolvePreset = async (given) => {
+    const { presets } = await runtime.whoDoesWhat.current();
+    const found = presetNamed(presets, given);
+    if (!found) throw new Refused(noSuchPreset(given, presets));
+    return found.id;
+  };
   service.computers = () => {
     const here = connect.deviceIdHere() ?? LOCAL_JOB_MACHINE;
     return [{ id: here, name: connect.jobComputerName(here) }, ...(connect.otherComputers?.() ?? [])];
@@ -57,6 +74,7 @@ export function startJobs(workspace: Workspace, runtime: SessionRuntime, connect
   const claims = connect.jobExpectations(() => timers.now());
   const verdicts = new JobVerdicts(claims, timers.now);
   service.verdict = (job, occurrence) => verdicts.get(job, occurrence);
+  service.arrivalVerdict = (workflow, arrival) => verdicts.getArrival(workflow, arrival);
   service.computerName = (id) => connect.jobComputerName(id);
   const inspect = async (job: Job, remote = false) => preflight(workspace, runtime, job, {
     ...host, remote, computer: connect.deviceIdHere(),
@@ -136,6 +154,14 @@ export function startJobs(workspace: Workspace, runtime: SessionRuntime, connect
     },
     ready,
     prepare: async (job, occ, id, privateRun) => {
+      // A workflow's schedule (workflows/inputs/schedule.ts): its run starts the workflow's run, already claimed here.
+      const arrival = scheduleArrival(job, occ);
+      if (arrival) {
+        const input = (await runtime.factories.withInputs(arrival.factory))?.inputs.find((input) => input.id === arrival.input);
+        return { start: () => startScheduledRun(runtime, arrival), settled: {
+          outcome: 'ok', summary: input?.collect ? 'The arrival was collected.' : 'Its run started.',
+        } };
+      }
       let checked = await inspect(job);
       // A test run is the user asking for it now: it never skips, and starts in a session of its own.
       const scheduled = !occ.id.startsWith('t-');

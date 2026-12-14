@@ -1,0 +1,186 @@
+import { noteText } from '../shared/notes.ts';
+import { resolve } from 'node:path';
+import { hostPlatform, stageScript } from '../host.ts';
+import { COMMAND_INPUT_ENV } from '../shared/workflow-command-input.ts';
+// What the workflow runner asks of the rest of Kestrel (workflows/runner.ts `WorkflowHost`), carried out by the functions
+// the rest already uses: a stage's session is the delegation's `startStage`, a turn is the runtime's `reply`, a command is
+// a project script's run, a gate is a card raised on the top of the lead's tree as a design or verify card is.
+import { existsSync } from 'node:fs';
+import { MAIN_CHECKOUT } from '../shared/working-tree.ts';
+import { workingTreeIn } from '../working-tree.ts';
+import { folderOf } from '../shared/project-folders.ts';
+import { commandScratch } from './command-files.ts';
+import { runScript } from '../project-scripts/run.ts';
+import { Refused } from '../refused.ts';
+import type { SessionRuntime } from '../runtime.ts';
+import { requestCardHome } from '../shared/request-cards.ts';
+import { kindOf } from '../shared/roles.ts';
+import type { Run } from '../shared/workflow-run.ts';
+import type { Workspace } from '../workspace.ts';
+import { asGatePayload, GATE_KIND, cardAsksNow } from '../shared/workflow-gates.ts';
+import { gatePayloadOf, optionsPayloadOf } from '../shared/workflow-gates.ts';
+import { openOwnCard } from '../runtime/events.ts';
+import { stageAsk } from '../shared/stage-asks.ts';
+import { checksDesigns } from '../shared/who-does-what.ts';
+import { type VerifyResult } from '../shared/verify-report.ts';
+import type { WorkflowHost } from './runner.ts';
+
+export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: () => string, dataDir: string): WorkflowHost {
+  /** Where a run's gate cards are shown: the top of the lead's tree, by the rule the design and verify cards use. */
+  const homeOf = async (run: Run): Promise<string | null> => {
+    if (!run.lead) return null;
+    const state = await ws.state();
+    return requestCardHome(run.lead, state.links, state.workstreams, (id) => state.sessions.some((s) => s.id === id));
+  };
+  /** A run's open gate and options cards, taken down with a line. */
+  const closeOpen = async (run: Run, line: string): Promise<void> => {
+    const home = await homeOf(run);
+    if (!home) return;
+    for (const card of await rt.suggestions.cardsIn(home)) {
+      if (card.kind === GATE_KIND && card.state === 'open' && asGatePayload(card.payload)?.runId === run.id) rt.suggestions.replace({ ...card, state: 'expired', answeredAt: Date.now(), line });
+    }
+  };
+  const workingFolder = async (id: string, checkPlain = false): Promise<string | null> => {
+    const state = await ws.state();
+    const session = state.sessions.find((s) => s.id === id);
+    if (!session) return null;
+    const tree = workingTreeIn(state, session);
+    if (tree.tree) return tree.tree.path;
+    const project = state.projects.find((p) => p.id === session.startedIn);
+    const source = project ? folderOf(project, session.folderId) : null;
+    if (tree.reason !== MAIN_CHECKOUT || !project || !source || source.isGit || !existsSync(source.path)) return null;
+    if (checkPlain) rt.checkPlainFolderFree(project, source, state.sessions, id);
+    return source.path;
+  };
+  return {
+    now: () => Date.now(),
+    machine,
+    leadOf: async (sessionId) => {
+      const state = await ws.state();
+      const session = state.sessions.find((s) => s.id === sessionId);
+      if (!session) throw new Refused('A run is started from a session, and there is no such session.');
+      const project = state.projects.find((p) => p.id === (session.landedIn ?? session.startedIn));
+      if (!project) throw new Refused('A run works in a project, and this session has none. Move it into the project first.');
+      return { project: project.id, repositories: project.away ? (project.elsewhere?.repos ?? []) : await ws.repos.ofProject(project) };
+    },
+    startStage: (leadId, stage, started) => rt.delegation.startStage(leadId, stage, started),
+    chained: (parent, stage, child) => rt.foreman.fromWorkflow(parent, stage, child),
+    startLead: (project, stage, started) => rt.delegation.startInputLead(project, stage, started),
+    prepareLead: async (run) => {
+      const state = await ws.state();
+      const lead = state.sessions.find((s) => s.id === run.lead);
+      if (lead && (run.input.kind === 'session' || (lead.purpose !== 'foreman' && lead.startedIn === run.project))) {
+        await rt.recordOf(lead.id)?.launching;
+        if (!(await workingFolder(lead.id, true))) {
+          const session = (await ws.state()).sessions.find((s) => s.id === lead.id);
+          throw new Refused(session?.state === 'attention' && session.note ? session.note : 'The lead has no working folder. Restore its worktree or start the run from a session with a project folder.');
+        }
+        return lead.id;
+      }
+      if (run.lead && !lead) throw new Refused('The run’s lead is gone. Start the run again in a project with a folder.');
+      if (!run.project) throw new Refused('Choose a project with a folder before starting this workflow.');
+      const session = await rt.start({
+        agent: rt.availableAgents()[0] ?? 'claude',
+        projectId: run.project,
+        prompt: `Prepare the workspace for the workflow “${run.def.name}”.`,
+        title: run.def.name.slice(0, 60),
+        permission: 'auto',
+        prepareOnly: true,
+      });
+      return session.id;
+    },
+    projectFor: async (repository) => {
+      const state = await ws.state();
+      for (const project of state.projects) {
+        if (project.away) continue;
+        if ((await ws.repos.ofProject(project)).includes(repository)) return project.id;
+      }
+      return (await rt.nodeProjects?.cloneNamed(repository))?.id ?? null;
+    },
+    deliverRunNote: (session, note) => rt.note(session, noteText(note.fromTitle, note.fromId, note.text), {
+      sessionId: note.fromId, title: note.fromTitle, body: note.text, kind: 'note',
+    }),
+    sendTurn: async (sessionId, text) => void (await rt.reply(sessionId, text, {}, { fromAgent: true })),
+    stopTurn: (sessionId) => rt.stop(sessionId),
+    working: (sessionId) => rt.isRunning(sessionId),
+    folderOf: (leadId) => workingFolder(leadId),
+    commandScratch: commandScratch(dataDir),
+    commandContext: async (run) => {
+      const project = (await ws.state()).projects.find((p) => p.id === run.project)?.name ?? '';
+      const arrival = run.input.arrival && run.input.sourceName === undefined ? await ws.arrivals.get(run.input.arrival) : null;
+      return { project, source: arrival ? { name: arrival.source.name, at: arrival.at } : null };
+    },
+    runCommand: async (cwd, command, timeoutMs, vars, signal) => {
+      const bin = rt.factoryStoreBin;
+      const platform = hostPlatform();
+      const pathVariable = COMMAND_INPUT_ENV.executableDir;
+      const commandVars = bin ? {
+        ...vars,
+        [pathVariable]: resolve(bin),
+        [COMMAND_INPUT_ENV.executable]: resolve(bin, platform === 'windows' ? 'kestrel.cmd' : 'kestrel'),
+        KESTREL_DATA_DIR: dataDir,
+        [COMMAND_INPUT_ENV.storeHost]: rt.factoryStoreHost,
+      } : vars;
+      const outcome = await runScript({ kind: 'setup', script: bin ? stageScript(command, process.env.SHELL, pathVariable, platform) : command, cwd, vars: commandVars, timeoutMs, signal });
+      if (outcome.status === 'ok') return { code: 0, output: outcome.tail };
+      if (outcome.status === 'failed') return { code: outcome.code ?? 1, output: outcome.tail };
+      if (outcome.status === 'timed-out') return { code: 124, output: `It passed its time limit. ${outcome.tail}` };
+      if (outcome.status === 'not-run') return { code: 127, output: outcome.reason };
+      return { code: 130, output: `It was stopped. ${outcome.tail}` };
+    },
+    raiseGate: async (run, stageId) => {
+      // The run page can still show a gate when its lead is unavailable.
+      if (!run.lead) return;
+      const home = await homeOf(run);
+      if (!home) throw new Refused('The session it started from is gone.');
+      await closeOpen(run, 'Asked again');
+      await rt.suggestions.raise(home, run.lead, { kind: GATE_KIND, ...gatePayloadOf(run, stageId) });
+    },
+    raiseOptions: async (run) => {
+      // A run with no session to hang its card on (an input's, before its first stage) is asked on its page.
+      const home = await homeOf(run);
+      if (!home || !run.lead) return;
+      await closeOpen(run, 'Asked again');
+      await rt.suggestions.raise(home, run.lead, { kind: GATE_KIND, ...optionsPayloadOf(run) });
+    },
+    closeGates: (run, line) => closeOpen(run, line),
+    hasAskCard: async (run) => {
+      // With no session to hang it on, the run's page asks: nothing is missing.
+      const home = await homeOf(run);
+      if (!home || !run.lead) return true;
+      // Only the card of what it waits on now counts: one left open from an earlier step is closed when this one is raised.
+      return (await rt.suggestions.cardsIn(home)).some((card) => card.kind === GATE_KIND && card.state === 'open' && cardAsksNow(asGatePayload(card.payload), run));
+    },
+    tellLead: async (run, text) => {
+      // Run notifications cover arrivals and runs that took no stage turn.
+      if (run.input.kind !== 'session' || !Object.values(run.stages).some((stage) => stage.session)) return;
+      if (run.lead && (await ws.state()).sessions.some((s) => s.id === run.lead)) await rt.delegation.deliver(run.lead, text);
+    },
+    takeClaims: (sessionId) => rt.verifies.take(sessionId),
+    askOf: async (sessionId) => {
+      const session = (await ws.state()).sessions.find((s) => s.id === sessionId);
+      const rec = session ? await rt.recordFor(session) : null;
+      if (!session || !rec) return null;
+      return stageAsk({ state: session.state, note: session.note, ownCard: openOwnCard(rec)?.title ?? null, messages: rec.messages });
+    },
+    showDesign: async (sessionId) => {
+      const session = (await ws.state()).sessions.find((s) => s.id === sessionId);
+      if (!session) return null;
+      const reported = rt.workflowRunner.holdsReport(sessionId);
+      const shown = await rt.designs.stageTurnEnded(session, rt.recordOf(sessionId)?.turnByUser === true, reported);
+      // With "Check a design before it is built on" off, a design shown does not hold a stage that reported.
+      if (!shown || (reported && !checksDesigns(await rt.whoDoesWhat.current()))) return null;
+      return shown;
+    },
+    showClaims: async (sessionId, claims, authorId, went) => {
+      const session = (await ws.state()).sessions.find((s) => s.id === sessionId);
+      const handed = { claims: claims.claims.map((c) => ({ claim: c.claim, result: c.result as VerifyResult, note: c.note, shots: c.shots ?? [] })), summary: claims.summary };
+      return session ? rt.verifies.showStage(session, handed, authorId, went) : null;
+    },
+    isVerify: async (does) => {
+      const book = await rt.agentBook.view();
+      const role = 'role' in does ? does.role : 'agent' in does ? book.agents.find((a) => a.id === does.agent)?.def.role : null;
+      return kindOf(role ?? null, book.roles) === 'verify';
+    },
+  };
+}

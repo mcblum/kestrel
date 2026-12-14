@@ -19,7 +19,14 @@ export function nextLandedIn(current: string | null, evidence: GitEvidence | nul
   return current;
 }
 
-type FilingInput = Pick<Session, 'id' | 'startedIn' | 'landedIn' | 'worktreeDiscarded'> & Partial<Pick<Session, 'aside'>>;
+type FilingInput = Pick<Session, 'id' | 'startedIn' | 'landedIn' | 'worktreeDiscarded'> & Partial<Pick<Session, 'aside' | 'purpose'>>;
+
+/**
+ * A session that is no row of any list: a sidebar about a finding, drawn only in its pane (shared/asides.ts), and a
+ * factory's foreman, reached from its factory's pages (Factories design, section 15, "The factory pages, as built"), and a
+ * session drafting a factory, reached from its draft's page (shared/factory-draft.ts).
+ */
+export const listedNowhere = (session: Partial<Pick<Session, 'aside' | 'purpose'>>): boolean => Boolean(session.aside) || session.purpose === 'foreman' || session.purpose === 'drafting';
 
 /**
  * Decide where one session is listed.
@@ -36,8 +43,9 @@ type FilingInput = Pick<Session, 'id' | 'startedIn' | 'landedIn' | 'worktreeDisc
  * Git evidence always wins: wherever landedIn is set, that is the project.
  */
 export function fileSession(session: FilingInput, links: readonly Link[]): Filing {
-  // A sidebar about a finding is drawn only in its pane, beside the session it is about (shared/asides.ts).
-  if (session.aside) return { projectId: session.startedIn, status: 'hidden', discarded: false };
+  // A sidebar about a finding is drawn only in its pane, beside the session it is about (shared/asides.ts); a foreman
+  // only on its factory's pages.
+  if (listedNowhere(session)) return { projectId: session.startedIn, status: 'hidden', discarded: false };
   const discarded = session.worktreeDiscarded && session.landedIn !== null;
   const handedOff = links.some((l) => l.parentId === session.id && l.kind === 'handoff');
   const isChild = startLinkOf(session.id, links) !== undefined;

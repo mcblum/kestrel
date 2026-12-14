@@ -4,6 +4,7 @@ import { DEFAULT_LOG_LINES, MAX_LOG_LINES, parseAgentsArgs, parseCliArgs, parseL
 describe('parseCliArgs: kestrel’s own commands', () => {
   test('no argument is the overview; version and upgrade are kestrel’s own', () => {
     expect(parseCliArgs([])).toEqual({ action: 'overview' });
+    expect(parseCliArgs(['store', 'list', 'tickets'])).toEqual({ action: 'store', args: ['list', 'tickets'] });
     expect(parseCliArgs(['version'])).toEqual({ action: 'version' });
     expect(parseCliArgs(['--version'])).toEqual({ action: 'version' });
     expect(parseCliArgs(['version', 'now'])).toMatchObject({ action: 'error', scope: 'top' });
@@ -24,7 +25,7 @@ describe('parseCliArgs: kestrel’s own commands', () => {
 
   test('anything else is an error that lists kestrel’s own commands', () => {
     const answer = parseCliArgs(['restart']);
-    expect(answer).toEqual({ action: 'error', scope: 'top', reason: '"restart" is not a kestrel command. The commands are node, upgrade, version, help.' });
+    expect(answer).toEqual({ action: 'error', scope: 'top', reason: '"restart" is not a kestrel command. The commands are node, store, upgrade, version, help.' });
   });
 });
 
@@ -60,6 +61,9 @@ describe('parseCliArgs: the node group', () => {
     expect(parseCliArgs(['node', 'git', '--manual', '--yes'])).toEqual({ action: 'command', command: 'git', git: { yes: true, manual: true } });
     expect(parseCliArgs(['node', 'git', '--force'])).toEqual({ action: 'error', scope: 'node', reason: '"git" does not take "--force". It takes --yes and --manual.' });
     expect(parseCliArgs(['node', 'status', '--yes'])).toEqual({ action: 'error', scope: 'node', reason: '"status" takes only --json.' });
+    expect(parseCliArgs(['node', 'browser'])).toEqual({ action: 'command', command: 'browser', browser: { yes: false } });
+    expect(parseCliArgs(['node', 'browser', '-y'])).toEqual({ action: 'command', command: 'browser', browser: { yes: true } });
+    expect(parseCliArgs(['node', 'browser', '--manual'])).toMatchObject({ action: 'error', scope: 'node' });
     expect(parseCliArgs(['node', 'uninstall', '--yes'])).toEqual({ action: 'error', scope: 'node', reason: '"uninstall" takes no arguments.' });
   });
 
@@ -67,7 +71,7 @@ describe('parseCliArgs: the node group', () => {
     expect(parseCliArgs(['node', 'restart'])).toEqual({
       action: 'error',
       scope: 'node',
-      reason: '"restart" is not a kestrel node command. The commands are configure, status, join, agents, git, jobs, cleanup, start, stop, logs, uninstall, run.',
+      reason: '"restart" is not a kestrel node command. The commands are configure, status, join, agents, git, browser, jobs, cleanup, start, stop, logs, uninstall, run.',
     });
   });
 });

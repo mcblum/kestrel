@@ -14,6 +14,11 @@ export interface ReviewStarterDeps {
   sessions(): Promise<readonly { state: string; review?: { key: string } }[]>;
   /** Start the review (the runtime's `startReview`); throws with a reason when it cannot. */
   start(request: ReviewRequest): Promise<unknown>;
+  /**
+   * The words to note on a request a workflow's input starts work for (workflows/inputs/pull-requests.ts
+   * `factoryTakes`): the workflow wins, and this starter says so once on the request instead of starting a review.
+   */
+  factoryTakes?(request: ReviewRequest): Promise<string | null>;
   /** The server's background registry (workspace.background); absent in a test of this alone. */
   registry?: Background | null;
 }
@@ -32,6 +37,12 @@ export function reviewStarter(deps: ReviewStarterDeps, store: ReviewRequestStore
     // One after another: each start changes how many are at work for the next pass, not this one,
     // and `reviewsToStart` already left room only for these.
     for (const request of due) {
+      const taken = (await deps.factoryTakes?.(request)) ?? null;
+      if (taken) {
+        // Noted once: a noted request is not tried again until the setting changes (`reviewsToStart`'s `tried`).
+        store.note(request.key, taken);
+        continue;
+      }
       try {
         await deps.start(request);
         // The review session is where its news shows from now on.

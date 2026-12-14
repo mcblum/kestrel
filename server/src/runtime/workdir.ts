@@ -23,6 +23,7 @@ import type { RunScript } from '../project-scripts/run.ts';
 import { DEFAULT_PREFIX } from '../shared/branch-prefix.ts';
 import type { Agent, Attachment, Project, ProjectFolder, SessionSettings } from '../model.ts';
 import type { KestrelKind } from '../shared/host-kind.ts';
+import type { Platform } from '../shared/platform.ts';
 import type { BaseChoice } from '../shared/start-base.ts';
 import type { Simulator } from '../simulator.ts';
 import type { SuggestionOptions } from '../suggestions/index.ts';
@@ -32,7 +33,9 @@ import type { Titler } from './titling.ts';
 
 export interface RuntimeOptions {
   /** What this server is and what this computer is called, for what needs a window and so a screen (shared/no-window.ts). Default: the app. */
-  window?: { kind: KestrelKind; name: string };
+  window?: { kind: KestrelKind; name: string; platform?: Platform };
+  /** Where a worker node's Browser setting is kept (headless-browser/locate.ts). */
+  nodeBrowser?: { settings?: SettingStore };
   simulator?: Simulator;
   /** Who writes short session titles (agents/title-providers.ts); none by default. */
   titleProviders?: readonly TitleProvider[];
@@ -62,8 +65,6 @@ export interface RuntimeOptions {
   projectScripts?: { settings?: SettingStore; run?: RunScript };
   /** Where Settings → Workflow → Keep awake is kept, and what holds the Mac awake (keep-awake/hold.ts). */
   keepAwake?: Pick<KeepAwakeOptions, 'settings' | 'hold' | 'power' | 'available'>;
-  /** Where the model presets and the "Who does what" table are kept (who-does-what/prefs.ts). */
-  whoDoesWhat?: { settings?: SettingStore };
   /** Adds a comment to a pull request, run in a worktree (pull-requests/create.ts); tests pass their own. */
   requestComment?: (cwd: string, number: number, body: string, host: HostKind) => Promise<void>;
   /** Where the cleanup policies are kept (cleanup/prefs.ts). */

@@ -12,6 +12,7 @@ import { PLATFORM_NAME, type Platform } from './platform.ts';
 import { NO_KEYSTORE_NOTE } from './protected-files.ts';
 import type { MirrorMode } from './computer-settings.ts';
 import type { NodeUpdateNote } from './node-update.ts';
+import { browserStatusLine, type NodeBrowserStatus } from './node-browser-state.ts';
 
 /** What the server knows, handed over as plain values. */
 export interface NodeStatusInputs {
@@ -39,6 +40,8 @@ export interface NodeStatusInputs {
   sandbox: { available: true } | { available: false; reason: string };
   /** What `kestrel node git` made and found (shared/node-git-status.ts). */
   git: NodeGitStatus;
+  /** The browser the `browser_*` tools drive (shared/node-browser-state.ts). */
+  browser: NodeBrowserStatus;
   /** The machine: the service, lingering, free disk, the installed bundle (node-control/host-facts.ts). */
   host: HostFacts;
   /** The running node's process id, to tell whether systemd started it. */
@@ -105,6 +108,7 @@ export interface NodeStatus {
   agents: NodeAgentState[];
   sandbox: { available: boolean; why: string | null };
   git: NodeGitStatus;
+  browser: NodeBrowserStatus;
   secrets: { storage: ConnectStorage; where: string };
   host: HostFacts;
   pid: number;
@@ -156,6 +160,7 @@ export function nodeStatusOf(i: NodeStatusInputs): NodeStatus {
     agents: agentStatesOf(i.agents, i.availability),
     sandbox: i.sandbox.available ? { available: true, why: null } : { available: false, why: i.sandbox.reason },
     git: i.git,
+    browser: i.browser,
     secrets: { storage: i.connect.storage, where: i.connect.storage === 'file' ? NO_KEYSTORE_NOTE : KEYSTORE_WHERE },
     host: i.host,
     pid: i.pid,
@@ -175,6 +180,7 @@ export function statusLines(s: NodeStatus): string[] {
     ...s.agents.map((a) => `  ${NODE_AGENT_LABEL[a.agent]}: ${a.canRun ? 'can run' : `cannot run. ${whyHere(a)}`}`),
     `Command sandbox: ${s.sandbox.available ? 'available' : `not available. ${s.sandbox.why ?? ''}`.trim()}`,
     ...gitStatusLines(s.git),
+    browserStatusLine(s.browser),
     ...(s.projects ? [projectsLine(s.projects)] : []),
     ...(s.update?.line ? [`Update: ${s.update.line}`] : []),
     s.secrets.where,

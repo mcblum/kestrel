@@ -318,3 +318,90 @@ describe('a Design part two levels down', () => {
     expect(top.findLast((t) => t.includes('Your delegated session'))).toContain('Not signed off yet: the user has not answered “Looks right” on the design “');
   });
 });
+
+describe('one decision per drawing (design/workflow-inputs, "Design · select drawings")', () => {
+  const ALL = ['Empty', 'Filled', 'Error'];
+  type Drawing = { key: string; name: string; state: string; note?: string; revisions?: number };
+  const drawingsOf = (card: Suggestion) => (card.payload.drawings as Drawing[]).map((d) => [d.name, d.state]);
+  const shotNames = (card: Suggestion) => (card.payload.shots as { name: string }[]).map((s) => s.name);
+
+  /** The designer draws all three screens first; after a send-back, only those the note names beside them. */
+  async function threeDrawings(w: World) {
+    w.codex.script = async (turn) => {
+      const asked = turn.n === 1 ? ALL : ALL.filter((name) => turn.text.includes(`- “${name}”:`));
+      for (const name of asked) {
+        for (const scheme of ['light', 'dark']) {
+          const file = `${name.toLowerCase()}-${scheme}.png`;
+          writeFileSync(join(turn.options.directory, file), Buffer.from([0x89, 0x50, 0x4e, 0x47, turn.n]));
+          await turn.options.tools.sendFile({ path: file, caption: `${name} · ${scheme}` });
+        }
+      }
+      turn.emit({ type: 'done', reason: 'complete', tokens: { input: 1000, output: 1 } });
+    };
+    w.claude.script = async (turn) => {
+      if (turn.n === 1) await turn.options.tools.delegate({ tasks: [{ project: 'app', brief: 'Draw the form', role: 'design' }] });
+    };
+    const session = await w.runtime.start({ agent: 'claude', projectId: w.project.id, prompt: 'Make the form', permission: 'auto', byUser: true });
+    await quiet(() => w.cards(session.id).length === 1, 'the first card');
+    return { hostId: session.id, card: () => w.cards(session.id).at(-1)! };
+  }
+  const decide = (revise: Record<string, string>) => JSON.stringify({ revise });
+
+  it('shows each drawing as an item waiting to be looked at', async () => {
+    const w = await world();
+    const { card } = await threeDrawings(w);
+    expect(drawingsOf(card())).toEqual([['Empty', 'waiting'], ['Filled', 'waiting'], ['Error', 'waiting']]);
+    expect(shotNames(card())).toHaveLength(6);
+  });
+
+  it('a partial send-back carries each note beside its drawing, names the approved ones, and holds Build', async () => {
+    const w = await world();
+    const { hostId, card } = await threeDrawings(w);
+    await w.runtime.suggestions.answer(hostId, card().id, 'return', undefined, undefined, decide({ error: 'Say what is wrong, in red.' }));
+    await quiet(() => w.codex.turns.length === 2 && w.cards(hostId).length === 2, 'the redraw and its card');
+    const told = w.codex.turns[1]!.text;
+    expect(told).toContain(REDRAW_TEXT);
+    expect(told).toContain('- “Error”: Say what is wrong, in red.');
+    expect(told).toContain('Approved, and must not change: “Empty”, “Filled”.');
+    expect(w.cards(hostId)[0]!.payload.decisions).toEqual({ empty: 'approved', filled: 'approved', error: { note: 'Say what is wrong, in red.' } });
+    // The redraw replaced only the drawing asked for; it comes back marked revised, the approved ones carried.
+    expect(drawingsOf(card())).toEqual([['Empty', 'approved'], ['Filled', 'approved'], ['Error', 'revised']]);
+    expect((card().payload.drawings as Drawing[])[2]).toMatchObject({ note: 'Say what is wrong, in red.', revisions: 1 });
+    expect(w.codex.turns[1]!.text).not.toContain('- “Empty”');
+    expect(shotNames(card())).toEqual(['empty-light.png', 'empty-dark.png', 'filled-light.png', 'filled-dark.png', 'error-light.png', 'error-dark.png']);
+    // Not signed off while one drawing waits.
+    expect(await w.runtime.designs.refusal(hostId, 'build')).toContain('A design is waiting for the user');
+    await w.runtime.suggestions.answer(hostId, card().id, 'approve');
+    expect(card().payload.decisions).toEqual({ empty: 'approved', filled: 'approved', error: 'approved' });
+    expect(await w.runtime.designs.refusal(hostId, 'build')).toBeNull();
+  });
+
+  it('approves all at once with one “Looks right”', async () => {
+    const w = await world();
+    const { hostId, card } = await threeDrawings(w);
+    await w.runtime.suggestions.answer(hostId, card().id, 'approve');
+    expect(card()).toMatchObject({ state: 'answered', answer: 'approve', payload: expect.objectContaining({ decisions: { empty: 'approved', filled: 'approved', error: 'approved' } }) });
+    expect(await w.runtime.designs.refusal(hostId, 'build')).toBeNull();
+  });
+
+  it('refuses a drawing to revise with no note, a drawing the card does not have, and decisions with nothing to revise', async () => {
+    const w = await world();
+    const { hostId, card } = await threeDrawings(w);
+    await expect(w.runtime.suggestions.answer(hostId, card().id, 'return', undefined, undefined, decide({ error: '  ' }))).rejects.toThrow('each drawing to revise needs its own note');
+    await expect(w.runtime.suggestions.answer(hostId, card().id, 'return', undefined, undefined, decide({ header: 'No.' }))).rejects.toThrow('no drawing "header"');
+    await expect(w.runtime.suggestions.answer(hostId, card().id, 'return', undefined, undefined, decide({}))).rejects.toThrow('Mark at least one drawing to revise');
+    expect(w.codex.turns).toHaveLength(1);
+  });
+
+  it('a second send-back of the same drawing counts it once among those revised', async () => {
+    const w = await world();
+    await w.workspace.limits.set({ maxChildrenPerDelegate: 5, maxDepth: 2, maxLiveSessionsPerTree: 10, maxDesignPasses: 3 });
+    const { hostId, card } = await threeDrawings(w);
+    await w.runtime.suggestions.answer(hostId, card().id, 'return', undefined, undefined, decide({ error: 'Red.' }));
+    await quiet(() => w.cards(hostId).length === 2, 'the second card');
+    await w.runtime.suggestions.answer(hostId, card().id, 'return', undefined, undefined, decide({ error: 'Darker red.', filled: 'Less padding.' }));
+    await quiet(() => w.cards(hostId).length === 3, 'the third card');
+    expect(drawingsOf(card())).toEqual([['Empty', 'approved'], ['Filled', 'revised'], ['Error', 'revised']]);
+    expect((card().payload.drawings as Drawing[]).map((d) => d.revisions ?? 0)).toEqual([0, 1, 2]);
+  });
+});

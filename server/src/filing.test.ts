@@ -68,6 +68,11 @@ describe('fileSession: parents', () => {
     expect(fileSession(s('o', null, null), links).status).toBe('unscoped');
     expect(fileSession(s('o', 'bellbird', null), links)).toEqual({ projectId: 'bellbird', status: 'started', discarded: false });
   });
+  test("a factory's foreman is listed in no project: its factory's pages reach it, and the runs it leads are listed where they work", () => {
+    const foreman = { ...s('f', 'bellbird', null), purpose: 'foreman' as const };
+    expect(fileSession(foreman, [])).toEqual({ projectId: 'bellbird', status: 'hidden', discarded: false });
+    expect(fileSession(s('stage', 'platform', null), [link('f', 'stage', 'delegate')]).projectId).toBe('platform');
+  });
   test('parent rules win for a session that is both a child and a handing-off parent', () => {
     // mid is a child of top and handed off to leaf without changing anything.
     const links = [link('top', 'mid', 'handoff'), link('mid', 'leaf', 'handoff')];

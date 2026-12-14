@@ -1,7 +1,8 @@
 // How Design work is briefed (issue 145): one wording for the session that delegates it and one for the designer.
 import { describe, expect, it } from 'vitest';
 import type { DesignResult } from './design-review.ts';
-import { buildWaitsRefusal, designAnsweredText, designBriefingText, designerText, lookText, passesStoppedRefusal, roleOpening, SHOW_BEFORE_SIGN_OFF, SHOW_WHAT_YOU_DREW, unsignedLine, userSaidPart, withRoleOpening } from './design-work.ts';
+import { buildWaitsRefusal, designAnsweredText, designBriefingText, designerText, lookText, passesStoppedRefusal, roleOpening, SHOW_BEFORE_SIGN_OFF, SHOW_WHAT_YOU_DREW, unsignedLine, userSaidPart, verifierText, verifyBrief, withRoleOpening } from './design-work.ts';
+import { guestIntro } from './worktree-guests.ts';
 import { NOTHING_TYPED, USER_SAID_END, USER_SAID_HEADING, userSaidOf, userSaidText } from './user-said.ts';
 import { ROLES } from './who-does-what.ts';
 
@@ -116,5 +117,24 @@ describe('what the session a Design part reports to is told', () => {
 
   it('in every standing instruction, to show anything visual before asking for sign-off', () => {
     expect(SHOW_BEFORE_SIGN_OFF).toContain('show it to them first');
+  });
+});
+
+describe('what a verify part is told (Factories, design section 5)', () => {
+  it('opens a verify part with how to try, read-only, ending with verify_report', () => {
+    const text = verifierText();
+    expect(roleOpening('verify')).toBe(text);
+    for (const said of ['what was asked for and what was claimed', 'run definition', "project's own instructions", 'browser tools', 'simulator tools', 'one claim', 'Never edit a file', 'Never say works for something you did not operate', 'Call verify_report last']) expect(text).toContain(said);
+    expect(withRoleOpening('verify', 'Check it')).toBe(`${text}\n\nCheck it`);
+  });
+
+  it('a verify guest is told the same, and nothing of the user\'s words', () => {
+    expect(guestIntro({ role: 'r|qa', kind: 'verify' }, 'Build: form')).toContain(verifierText());
+    expect(userSaidPart('verify', userSaidOf(undefined, [{ author: 'you', text: 'Make it blue' }]))).toBe('');
+  });
+
+  it('is given what was asked for and what the part said it did', () => {
+    expect(verifyBrief('Add undo', 'Added undo to the toast.')).toContain('What was asked for:\nAdd undo');
+    expect(verifyBrief('', '')).toContain('(no brief was recorded)');
   });
 });

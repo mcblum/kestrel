@@ -83,8 +83,6 @@ function wanted(line: SetupLine, lines: readonly SetupLine[]): string[] {
       return lines.filter((l) => l.action?.kind === 'clone' && repositoryKey(l.action.origin) === a.repo).map((l) => l.id);
     case 'git-identity':
     case 'ssh-hosts':
-    // The presets are brought whether or not their agents are here (a role falls to its next choice meanwhile).
-    case 'models':
       return [];
   }
 }

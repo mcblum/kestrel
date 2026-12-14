@@ -32,12 +32,14 @@ export interface SdkLike {
 const RESULT_LIMIT = 2000;
 
 /** `connected` only when the server is up and every Kestrel tool is present; else which are missing. */
-export function kestrelToolsCheck(init: SdkLike): { status: KestrelToolsStatus; missing: string[] } {
+export function kestrelToolsCheck(init: SdkLike, omitted: readonly string[] = []): { status: KestrelToolsStatus; missing: string[] } {
   const server = (init.mcp_servers ?? []).find((s: any) => s.name === KESTREL_SERVER);
   const tools: string[] = init.tools ?? [];
-  const missing = KESTREL_TOOLS.filter((t) => !tools.includes(kestrelToolName(t))) as string[];
+  // A tool left out on purpose (Factories' while it is off) is not missing.
+  const expected = KESTREL_TOOLS.filter((t) => !omitted.includes(t)) as string[];
+  const missing = expected.filter((t) => !tools.includes(kestrelToolName(t)));
   const up = server?.status === 'connected';
-  return { status: up && missing.length === 0 ? 'connected' : 'missing', missing: up ? missing : [...KESTREL_TOOLS] };
+  return { status: up && missing.length === 0 ? 'connected' : 'missing', missing: up ? missing : expected };
 }
 
 export const kestrelToolsStatus = (init: SdkLike): KestrelToolsStatus => kestrelToolsCheck(init).status;
@@ -166,6 +168,8 @@ export class ClaudeMapper {
     private readonly element?: ElementLookup,
     /** Kestrel's own MCP servers handed to this session, for the header. */
     private readonly handed?: readonly HandedServer[],
+    /** Kestrel tools left out of this session on purpose (StartOptions `omitTools`): not reported missing. */
+    private readonly omitted: readonly string[] = [],
   ) {}
 
   map(m: SdkLike): AgentEvent[] {
@@ -197,7 +201,7 @@ export class ClaudeMapper {
 
   private started(m: SdkLike): AgentEvent {
     const servers = (m.mcp_servers ?? []).map((s: any) => `${s.name}: ${s.status}`).join(', ');
-    const check = kestrelToolsCheck(m);
+    const check = kestrelToolsCheck(m, this.omitted);
     return { type: 'started', agentSessionId: m.session_id, model: m.model, kestrelTools: check.status, missing: check.missing, detail: servers, warning: unexpectedTools(m, this.expectedServers), ...(this.handed?.length ? { mcpServers: claudeServerStates(m, this.handed) } : {}) };
   }
 

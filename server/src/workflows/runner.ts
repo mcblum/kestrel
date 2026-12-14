@@ -1,0 +1,909 @@
+import type { RunNote } from '../shared/notes.ts';
+import { quietFinish } from '../shared/workflow-run.ts';
+// The workflow runner (Factories design, section 6): it only carries out what `workflowStep` (shared/workflow-run.ts)
+// decides. Every event goes through one queue drained by one background runner (background/runner.ts), so two events
+// for a run never interleave and a test waits it out with `quiesce()`. Only this computer's own runs are
+// moved here; another computer's are read, never written.
+//
+// - A role or agent stage is a session started as `delegate` starts one, a delegate child of the run's lead
+//   (`WorkflowHost.startStage`); `same`, and a stage entered again, send a turn to that session instead.
+// - A stage's `stage_report` is held until its turn ends, so the next stage never starts while it still works.
+// - A command runs in the lead's worktree with the stage's time limit, outside the queue; its exit is an event.
+// - A gate is a card in the lead's conversation (workflows/gate-kind.ts); its answer is an event.
+// - Time is checked on every pass; a pass is asked for at the next deadline.
+// - After a restart (`boot`), a stage whose turn ended while Kestrel was away is a turn without a report, and a command
+//   that was cut off runs again.
+// - A stage that asks (Factories design, section 15, "A stage that asks"): when a stage's turn ends without a report
+//   while its session waits on the user (`WorkflowHost.askOf`: the one rule, shared/stage-asks.ts), or a card of its own
+//   waits mid-turn (`asking`), the run waits on the user there; its next turn (`turnStarted`) is the answer. A design
+//   stage's turn shows its design card (`WorkflowHost.showDesign`, the design reviews' own path) and waits on it; a verify
+//   stage's claims go on the verify card (`WorkflowHost.showClaims`), and a failure the stage has no way for waits on the
+//   user's choice there. A card put away is `declined`: the run is paused at the stage.
+// - An action stage is carried out by the module given for it (`useActions`: the pull request workflow's, and the request actions in any other workflow's run), in a
+//   pass of its own (`factory-actions`) that the module's world nudges: every run it handles is looked at once a
+//   pass, in its order, and what came of it is sent back as an event through the same queue. A run no module
+//   handles stops at an action stage with the reason.
+// - Every step is read and written in one transaction (`Runs.change`), so a write made meanwhile by anyone else is
+//   never lost; a module may add its own bookkeeping to what is written (`written`).
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { clearCommandScratch, writeCommandFiles } from './command-files.ts';
+import { commandInputOf } from '../shared/workflow-command-input.ts';
+import { unsupportedAction } from '../shared/request-actions.ts';
+import { FACTORIES_OFF } from '../shared/factories-switch.ts';
+import { Refused } from '../refused.ts';
+import type { Background, Settles } from '../background/registry.ts';
+import { Runner } from '../background/runner.ts';
+import { builderOf, workflowStep, newRun, type RunInput, nextTimeout, REPORT_OUTCOMES, sessionOfStage, SUMMARY_MAX, EVIDENCE_MAX, type StageReport, type Run, type RunAct, type RunEvent } from '../shared/workflow-run.ts';
+import { exitTo, isSessionStage, stageKind, type FactoryCall, type WorkflowStage, type StageDoes, type WorkflowCall } from '../shared/workflow.ts';
+import { notAStageRefusal } from '../shared/factory-requests.ts';
+import type { FactoryRequests } from '../factories/requests.ts';
+import { CHAIN_DEPTH_MAX, CHAIN_LIVE_MAX, chainDepthOf, chainFrom, chainOf, chainText, chainTooDeep, chainTooMany } from '../shared/workflow-chain.ts';
+import { ChainActions } from './chain.ts';
+import { openWays } from '../shared/workflow-run.ts';
+import { checkAnswers, type Answers } from '../shared/workflow-fields.ts';
+import { LOCAL_RUN_MACHINE, runIsMine } from '../shared/account-runs.ts';
+import { boundedArrival, defForArrival, type Arrival, type ArrivalValue, type SwitchedInputKind } from '../shared/workflow-input.ts';
+import type { WorkflowsService } from './service.ts';
+import { PR_WORKFLOW_ID } from '../shared/pr-workflow-definition.ts';
+import type { DesignShot } from '../shared/design-review.ts';
+
+function arrivalOf(input: RunInput) {
+  const { arrival, arrivalAt, sourceName } = input;
+  return {
+    ...(arrival === undefined ? {} : { arrival }),
+    ...(arrivalAt === undefined ? {} : { arrivalAt }),
+    ...(sourceName === undefined ? {} : { sourceName }),
+  };
+}
+
+const MINUTE = 60_000;
+/** What a command's output adds to its stage's line. */
+const OUTPUT_KEPT = 1_500;
+
+/** What a verify stage handed over with `verify_report`, as the runner reads it (verify-reports.ts `take`). */
+export interface HandedClaims {
+  claims: { claim: string; result: string; note: string; shots?: DesignShot[] }[];
+  summary: string;
+}
+
+/** What the runner asks of the rest of Kestrel. */
+export interface WorkflowHost {
+  now(): number;
+  /**
+   * A run a workflow stage of `parent` started (workflows/chain.ts), recorded as an arrival of its own source in the
+   * factory (factories/foreman.ts `fromWorkflow`). Optional: a host with no arrivals records nothing.
+   */
+  chained?(parent: Run, stage: string, child: Run): Promise<void>;
+  /** This computer's id on the account (`local` before it has one). */
+  machine(): string;
+  /** The session a run starts from: its project, and whether it may run one (refused with the reason). */
+  leadOf(sessionId: string): Promise<{ project: string | null; repositories: readonly string[] }>;
+  /**
+   * A stage's session, started as `delegate` starts one, a delegate child of the lead, with no card. `started` is called
+   * with its id as soon as it exists, before its first turn can end. Refused with the reason.
+   */
+  /** `factory`: the run's, which the stage's agent is looked for in (shared/account-factories.ts `whoDoes`). */
+  /** `project`: the project the stage works in when it is not the lead's (a run the foreman routed to another project). */
+  startStage(leadId: string, stage: { does: StageDoes; brief: string; title: string; auto?: boolean; factory?: string | null; project?: string | null }, started: (id: string) => void): Promise<string>;
+  /**
+   * The first stage of a run an input started: a session of its own in the project, in Auto or read-only, which is
+   * the run's lead. `started` is called with its id as soon as it exists. Refused with the reason.
+   */
+  startLead(project: string, stage: { does: StageDoes; brief: string; title: string; readOnly: boolean; factory?: string | null }, started: (id: string) => void): Promise<string>;
+  /** The project here that holds a repository, by its key: its id, or null when there is none on this computer. */
+  projectFor(repository: string): Promise<string | null>;
+  /** A turn for a stage's session that exists. */
+  sendTurn(sessionId: string, text: string): Promise<void>;
+  /** Stop a stage's turn under way, saying why. */
+  stopTurn(sessionId: string, reason: string): Promise<void>;
+  /** Whether the session's turn is under way now. */
+  working(sessionId: string): boolean;
+  /** Prepare the run's lead before publishing a stage that needs its workspace. */
+  prepareLead?(run: Run): Promise<string>;
+  /** Where a command stage runs, or null when the lead has no working folder. */
+  folderOf(leadId: string): Promise<string | null>;
+  commandScratch?: string;
+  commandContext?(run: Run): Promise<{ project: string; source: { name: string; at: number } | null }>;
+  runCommand(cwd: string, command: string, timeoutMs: number, vars: Record<string, string>, signal: AbortSignal): Promise<{ code: number; output: string }>;
+  /** Raise a gate's card (its open ways and form, from the run); take down a run's open gate cards with a line. */
+  raiseGate(run: Run, stage: string): Promise<void>;
+  /** Raise the card asking the person for the options a run waits for before its first stage. */
+  raiseOptions(run: Run): Promise<void>;
+  closeGates(run: Run, line: string): Promise<void>;
+  /**
+   * Whether the card a waiting run asks on (its gate's, or its options') is open where it would be raised; true too when
+   * it has nowhere to be raised (it is asked on the run's page). Absent: the host cannot say, and nothing is raised again.
+   */
+  hasAskCard?(run: Run): Promise<boolean>;
+  /** Tell the lead how the run ended or why it stopped. */
+  tellLead(run: Run, text: string): Promise<void>;
+  /** What a verify stage handed over this turn, taken (its card is not raised: the run reads it). */
+  takeClaims(sessionId: string): HandedClaims | null;
+  /** Whether a stage's role is of kind verify. */
+  isVerify(does: StageDoes): Promise<boolean>;
+  /**
+   * Whether a stage's session waits on the user now its turn ended, by the one rule (shared/stage-asks.ts): what it
+   * waits for in words, or null.
+   */
+  deliverRunNote?(sessionId: string, note: RunNote): Promise<unknown>;
+  askOf(sessionId: string): Promise<string | null>;
+  /**
+   * A design stage's turn ended: its design card raised as any Design part's is, when it is a Design part and
+   * "Check a design before it is built on" is on. The card's words, or null when nothing waits on it.
+   */
+  /** The card's title, and its drawings counted (shared/design-review.ts `drawingCount`) when it shows any. */
+  showDesign(sessionId: string): Promise<{ line: string; drawings?: { total: number; revised: number } } | null>;
+  /**
+   * A verify stage's claims on the verify card, with `authorId` as the builder its failures go to. `went`: the run
+   * did not wait on it (it passed, or its failure way was taken), so the card is raised already settled with that line.
+   * The card's words.
+   */
+  showClaims(sessionId: string, claims: HandedClaims, authorId: string | null, went: string | null): Promise<string | null>;
+}
+
+/**
+ * A module that carries out action stages (Factories design, section 6), for the runs it says it handles: the
+ * pull request workflow's (pull-requests/pr-actions.ts). Nothing here knows what an action does.
+ */
+export interface WorkflowActions {
+  /** Whether it carries out this run's actions (it knows what the run must carry for them). */
+  handles(run: Run): boolean;
+  /**
+   * One look at every run of this computer it handles, whatever its state: carry out or check the action each is
+   * at, and anything else it keeps of them. What came of it goes back through `send`, which resolves with the run
+   * as it then is (null when there is no such run), or rejects with the step's words.
+   */
+  pass(runs: readonly Run[], send: (id: string, event: RunEvent) => Promise<Run | null>): Promise<void>;
+  /** What it adds to a change of one of its runs before it is written (its own bookkeeping). */
+  written?(before: Run, after: Run): Run;
+  /** Why one of its runs is not changed from the workflow's page or its routes, or null when it may be. */
+  controlRefusal?(run: Run): string | null;
+}
+
+/** `fresh`: a run not stored yet, which its first event (`started`) stores already stepped, in the one write. */
+type Item = { run: string; event: RunEvent; fresh?: Run; commandSignal?: AbortSignal; answer?: (result: { run: Run; act: RunAct } | Error) => void } | { turn: string; failed: string | null };
+
+export class WorkflowRunner {
+  private readonly queue: Item[] = [];
+  private readonly runner: Runner;
+  /** Sessions that are stages of a run here: what `turnEnded` answers for at once. */
+  private readonly stageSessions = new Set<string>();
+  /**
+   * Stage sessions started but not yet recorded on their run (the `session` event): a fast agent may report, or end
+   * its turn, before that. Live only: the event is taken in the same pass that started it.
+   */
+  private readonly starting = new Map<string, { run: string; stage: string }>();
+  /** `stage_report` calls held until the stage's turn ends, by session. */
+  private readonly reports = new Map<string, { run: string; stage: string; report: StageReport }>();
+  private scratchReady?: Promise<void>;
+  private readonly commandInputs = new Map<string, { remove: () => Promise<void>; abort: AbortController }>();
+  private readonly commands = new Set<Promise<void>>();
+  private newId: () => string = () => crypto.randomUUID();
+  private readonly modules: WorkflowActions[] = [];
+  private readonly actions: Runner;
+
+  constructor(
+    private readonly service: WorkflowsService,
+    private readonly host: WorkflowHost,
+    registry: Background | null,
+    newId?: () => string,
+  ) {
+    if (newId) this.newId = newId;
+    this.runner = new Runner({ name: 'factory-workflows', failure: 'a factory workflow could not move on', pass: () => this.drain(), registry });
+    const commands: Settles = {
+      name: 'factory-commands',
+      busy: () => this.commands.size > 0,
+      settled: async () => {
+        while (this.commands.size > 0) await Promise.allSettled([...this.commands]);
+      },
+    };
+    registry?.register(commands);
+    this.actions = new Runner({ name: 'factory-actions', failure: 'a workflow action could not be carried out', pass: () => this.actionsPass(), registry });
+    // A workflow stage, which starts another workflow's run: the engine's own, for every run.
+    this.modules.push(new ChainActions({
+      startChained: (parent, stage) => this.startChained(parent, stage),
+      runOf: (id) => this.service.runs.get(id),
+      sendRequest: (run, stage, words) => {
+        const call = run.def.stages[stage]!.does as FactoryCall;
+        if (!this.requests) throw new Refused('Requests to other factories are not wired on this computer.');
+        return this.requests.send({ run, stage, session: run.lead ?? run.id, words, factory: call.factory, project: call.project ?? null, waits: call.waits });
+      },
+    }));
+  }
+
+  // ---- actions ---------------------------------------------------------------------------------------------------
+
+  /** A module that carries out action stages; the function returned takes it away. */
+  useActions(module: WorkflowActions): () => void {
+    this.modules.push(module);
+    this.nudgeActions();
+    return () => {
+      const at = this.modules.indexOf(module);
+      if (at >= 0) this.modules.splice(at, 1);
+    };
+  }
+
+  /** Something an action waits on may have changed: a pass over them soon (merged with others asked meanwhile). */
+  nudgeActions(): void {
+    this.actions.later(50, undefined);
+  }
+
+  /** A pass over the actions now, resolving when one that began after this call has finished. */
+  actionsNow(): Promise<void> {
+    return this.actions.run();
+  }
+
+  private moduleFor(run: Run): WorkflowActions | null {
+    return this.modules.find((m) => m.handles(run)) ?? null;
+  }
+
+  private async actionsPass(): Promise<void> {
+    if (this.modules.length === 0) return;
+    const me = this.host.machine();
+    const mine = (await this.service.runs.list()).filter((run) => runIsMine(run, me));
+    for (const module of [...this.modules]) {
+      const runs = mine.filter((run) => module.handles(run));
+      if (runs.length > 0) await module.pass(runs, (id, event) => this.act(id, event));
+    }
+  }
+
+  /**
+   * An event for one of this computer's runs from Kestrel itself (an action module, a card of its own): taken in
+   * turn like any, with no refusal for a module's run. Resolves with the run as it then is.
+   */
+  act(id: string, event: RunEvent): Promise<Run | null> {
+    return new Promise((resolve, reject) => {
+      this.queue.push({
+        run: id,
+        event,
+        answer: (result) => {
+          if (result instanceof Error) return result instanceof Refused && result.message === NO_SUCH ? resolve(null) : reject(result);
+          if (result.act.type === 'tell') reject(new Refused(result.act.words));
+          else resolve(result.run);
+        },
+      });
+      void this.runner.run();
+    });
+  }
+
+  // ---- starting --------------------------------------------------------------------------------------------------
+
+  /**
+   * A run of a workflow started from a session, with what comes in and its answers to the workflow's options (checked
+   * now: an unknown id or a wrong kind is refused naming the field; a required one left out is asked for on a card, as
+   * is everything when `askFirst`). Refused, with the reason, before anything is stored.
+   */
+  async start(workflow: string, leadId: string, text: string, options?: unknown, askFirst = false): Promise<Run> {
+    if (!this.factoriesOn()) throw new Refused(FACTORIES_OFF);
+    const f = await this.service.named(workflow);
+    if (f.id === PR_WORKFLOW_ID) throw new Refused('The pull request workflow starts from a session\'s pull request, on its card above the message box, not as a workflow is started.');
+    const lead = await this.host.leadOf(leadId);
+    if (f.def.project !== 'all' && !lead.repositories.includes(f.def.project)) throw new Refused(`"${f.def.name}" is for the repository ${f.def.project}, and this session's project is not.`);
+    if (f.def.project === 'all' && !(await this.service.covers(f.factory, lead.repositories))) throw new Refused(`"${f.def.name}" works in the projects of its factory, and this session's project is not one of them. Add the project to the factory first.`);
+    const machine = this.host.machine();
+    // With no account there is one computer, and it just starts (design section 7).
+    if (machine !== LOCAL_RUN_MACHINE && f.def.on.length > 0 && !f.def.on.includes(machine) && !f.def.on.some((name) => this.isThisComputer(name))) {
+      throw new Refused(`"${f.def.name}" runs on ${f.def.on.join(', ')}, and this is not one of them. Start it from a session on one of those computers.`);
+    }
+    const given = optionsGiven(f.def.options ?? [], options);
+    const run = newRun({ id: this.newId(), workflow: { id: f.id, version: f.version, name: f.def.name }, inFactory: await this.service.factoryOf(f.factory), def: f.def, machine, lead: leadId, project: lead.project, input: { kind: 'session', text, session: leadId } }, this.host.now());
+    await this.begin(run, { type: 'started', ...given, ...(askFirst ? { askFirst } : {}) });
+    return (await this.service.runs.get(run.id)) ?? run;
+  }
+
+  /**
+   * A run of what arrived at a factory (workflows/inputs/intake.ts), in the workflow and project its input pins or the
+   * foreman chose, with what came in: its first stage's session is its lead, in Auto, never Bypass. What came through a
+   * hook gets the default gate before anything leaves the computer, decided now, whatever workflow it went to
+   * (`defForArrival`). The caller has made sure this computer is the one to start it. Refused, with the reason, before
+   * anything is stored.
+   */
+  async startFromInput(arrival: Arrival, route: { workflow: string; project: string; options?: Answers }, arrivalId: string, source?: { name: string; at: number }): Promise<Run> {
+    const bounded = boundedArrival(arrival);
+    return this.startArrival({ factory: arrival.factory, kind: arrival.from.kind, text: bounded.text, key: bounded.key, from: bounded.from.label, data: bounded.data, id: arrivalId, source }, route, null, undefined, route.options);
+  }
+
+  /**
+   * A run of an arrival the foreman routed, or the user started or moved (factories/foreman.ts): in the workflow and
+   * project chosen, checked again here against the factory. `lead`: the foreman's session, whose delegate children its
+   * stages are (in the route's project, so a request spanning projects makes a workstream by the delegation's rule);
+   * null when its first stage is its own lead. Its stages run in Auto, never Bypass. Refused, with the reason, before
+   * anything is stored.
+   */
+  async startArrival(arrival: { factory: string; kind: SwitchedInputKind | 'you'; text: string; key: string; from: string; data: Record<string, ArrivalValue>; id: string; source?: { name: string; at: number } | undefined }, route: { workflow: string; project: string }, lead: string | null, movedFrom?: string, options?: unknown, askFirst = false): Promise<Run> {
+    if (!this.factoriesOn()) throw new Refused(FACTORIES_OFF);
+    const f = await this.service.workflow(route.workflow);
+    if (f.factory !== arrival.factory) throw new Refused(`"${f.def.name}" is not a workflow of the factory this came to.`);
+    if (f.def.project !== 'all' && f.def.project !== route.project) throw new Refused(`"${f.def.name}" works only in ${f.def.project}, not ${route.project}.`);
+    const project = await this.host.projectFor(route.project);
+    if (!project) throw new Refused(`"${f.def.name}" would work in ${route.project}, which is not a project on this computer.`);
+    const kind = arrival.kind;
+    // A request from another factory's run carries how deep it is (shared/factory-requests.ts): the chain bound counts across.
+    const fromRun = typeof arrival.data.fromRun === 'string' ? arrival.data.fromRun : null;
+    const chain = fromRun && typeof arrival.data.depth === 'number' ? { chain: { run: fromRun, stage: typeof arrival.data.fromStage === 'string' ? arrival.data.fromStage : '', workflowName: typeof arrival.data.fromWorkflow === 'string' ? arrival.data.fromWorkflow : '', depth: arrival.data.depth } } : {};
+    const input = { kind, text: arrival.text, session: null, key: arrival.key, from: arrival.from, data: arrival.data, arrival: arrival.id, ...(arrival.source ? { sourceName: arrival.source.name, arrivalAt: arrival.source.at } : {}), ...(movedFrom ? { movedFrom } : {}), ...chain };
+    const given = optionsGiven(f.def.options ?? [], options);
+    const run = newRun({ id: this.newId(), workflow: { id: f.id, version: f.version, name: f.def.name }, inFactory: await this.service.factoryOf(f.factory), def: defForArrival(f.def, kind), machine: this.host.machine(), lead, project, input }, this.host.now());
+    await this.begin(run, { type: 'started', ...given, ...(askFirst ? { askFirst } : {}) });
+    return (await this.service.runs.get(run.id)) ?? run;
+  }
+
+  /**
+   * The run a workflow stage of `parent` starts (shared/workflow-chain.ts): of another workflow of the same factory, in
+   * the project the stage names (else the parent's), led by the same lead, never Bypass (its stages start as the parent's
+   * do), with what came into the parent and where it got to as what comes in. What came from outside keeps its source,
+   * so the run gets the outside gate if the first run did (`defForArrival`). Its options are the stage's answers, and
+   * one it must have that they leave out is asked for on the options card. Refused, with the reason, before anything is
+   * stored: Factories off, a built-in workflow, itself, another factory's, too deep a chain, or too many runs under way.
+   */
+  async startChained(parent: Run, stageId: string): Promise<Run> {
+    if (!this.factoriesOn()) throw new Refused(FACTORIES_OFF);
+    const stage = parent.def.stages[stageId];
+    if (!stage || !('workflow' in stage.does)) throw new Refused('That stage starts no workflow.');
+    const call = stage.does as WorkflowCall;
+    if (chainDepthOf(parent) > CHAIN_DEPTH_MAX) throw new Refused(chainTooDeep(stage.name));
+    if (call.workflow === PR_WORKFLOW_ID) throw new Refused('The pull request workflow starts from a session\'s pull request, not from another workflow.');
+    // By id; a definition saved where the factory's workflows were not known names it as written, so by name too.
+    const f = await this.service.workflow(call.workflow).catch(() => this.service.named(call.workflow)).catch(() => {
+      throw new Refused(`"${stage.name}" starts a workflow that is no longer in the factory. Change the stage to name one that is.`);
+    });
+    if (f.id === parent.workflow.id) throw new Refused('A workflow cannot start itself: loop back to one of its own stages instead.');
+    if (!parent.inFactory || f.factory !== parent.inFactory.id) throw new Refused(`"${f.def.name}" is not a workflow of this run's factory.`);
+    const runs = await this.service.runs.list();
+    if (runs.filter((r) => r.inFactory?.id === f.factory && (r.state === 'running' || r.state === 'waiting' || r.state === 'paused')).length >= CHAIN_LIVE_MAX) throw new Refused(chainTooMany(stage.name));
+    const project = call.project ? await this.host.projectFor(call.project) : parent.project;
+    if (!project) throw new Refused(call.project ? `"${stage.name}" names ${call.project}, which is not a project on this computer.` : `"${stage.name}" has no project to start the run in: name one in the stage.`);
+    if (call.project) {
+      if (f.def.project !== 'all' && f.def.project !== call.project) throw new Refused(`"${f.def.name}" works only in ${f.def.project}, not ${call.project}.`);
+      if (f.def.project === 'all' && !(await this.service.covers(f.factory, [call.project]))) throw new Refused(`${call.project} is not a project of the factory "${parent.inFactory.name}".`);
+    } else if (f.def.project !== 'all' && parent.lead && !(await this.host.leadOf(parent.lead)).repositories.includes(f.def.project)) {
+      throw new Refused(`"${f.def.name}" works only in ${f.def.project}: name it as the stage's project.`);
+    }
+    const chain = chainOf(parent, stageId);
+    const text = chainText(parent, stage.prompt);
+    const kind = parent.input.kind;
+    const input: RunInput = kind === 'session'
+      ? { kind: 'session', text, session: parent.input.session, chain }
+      : { kind, text, session: null, key: `${parent.input.key ?? parent.id}|${parent.id}|${stageId}`, from: chainFrom(parent), data: parent.input.data ?? {}, ...arrivalOf(parent.input), chain };
+    const given = optionsGiven(f.def.options ?? [], call.options);
+    const run = newRun({ id: this.newId(), workflow: { id: f.id, version: f.version, name: f.def.name }, inFactory: await this.service.factoryOf(f.factory), def: kind === 'session' ? f.def : defForArrival(f.def, kind), machine: this.host.machine(), lead: parent.lead, project, input }, this.host.now());
+    await this.begin(run, { type: 'started', ...given });
+    const started = (await this.service.runs.get(run.id)) ?? run;
+    await this.host.chained?.(parent, stageId, started).catch((error: unknown) => console.error('[kestrel] could not record a run a workflow stage started', run.id, messageOf(error)));
+    return started;
+  }
+
+  /**
+   * Requests to other factories (factories/requests.ts), set where the runtime is built: a request stage's sending, what
+   * a stage's session waits on when its turn ends, and the tool's sending.
+   */
+  requests: Pick<FactoryRequests, 'send' | 'awaitingOf'> | null = null;
+
+  /**
+   * `factory_request` from a session: only one that is a stage of a run here under way (shared/factory-requests.ts says
+   * why); the request goes from that run, as asked mid-work by that session. Refused with the reason.
+   */
+  async requestFrom(sessionId: string, ask: { factory: string; words: string; project?: string | null; waits: boolean }): Promise<{ arrival: string; factoryName: string; machine: { id: string; name: string }; run: Run }> {
+    if (!this.factoriesOn()) throw new Refused(FACTORIES_OFF);
+    const found = await this.stageOf(sessionId);
+    if (!found || found.run.state !== 'running') throw new Refused(notAStageRefusal);
+    if (!this.requests) throw new Refused('Requests to other factories are not wired on this computer.');
+    const sent = await this.requests.send({ run: found.run, stage: null, session: sessionId, ...ask });
+    return { ...sent, run: found.run };
+  }
+
+  /**
+   * Whether Factories is switched on (shared/factories-switch.ts): no run of the account's workflows starts while it is
+   * off; runs under way go on (switching it off waits for them). Set where the agents' book is (runtime.ts).
+   */
+  factoriesOn: () => boolean = () => true;
+
+  /** Names this computer may be called by in a workflow's `on`, besides its id; set where the account is known. */
+  isThisComputer: (name: string) => boolean = () => false;
+
+  // ---- what happens ----------------------------------------------------------------------------------------------
+
+  /**
+   * A user's control (retry, skip, pause, resume, stop) or a gate's answer. Resolves with the run as it now is;
+   * refused with the step's words when it cannot be done now, or when the run is another computer's.
+   */
+  async control(id: string, event: RunEvent): Promise<Run> {
+    const run = await this.service.runs.get(id);
+    const held = run ? this.moduleFor(run)?.controlRefusal?.(run) : null;
+    if (held) throw new Refused(held);
+    return new Promise((resolve, reject) => {
+      this.queue.push({
+        run: id,
+        event,
+        answer: (result) => {
+          if (result instanceof Error) reject(result);
+          else if (result.act.type === 'tell') reject(new Refused(result.act.words));
+          else resolve(result.run);
+        },
+      });
+      void this.runner.run();
+    });
+  }
+
+  /**
+   * `stage_report`: checked against the stage's choices and held until the stage's turn ends. Refused for a session
+   * that is no stage of a running run here, naming the choices when `to` is not one of them.
+   */
+  async report(sessionId: string, raw: { outcome?: unknown; to?: unknown; summary?: unknown; evidence?: unknown }): Promise<string> {
+    const found = await this.stageOf(sessionId);
+    if (!found) throw new Refused('stage_report is only for a session that is a stage of a run under way, which this session is not. Say what you did in your reply instead.');
+    const { run, id, stage } = found;
+    if (!(REPORT_OUTCOMES as readonly unknown[]).includes(raw.outcome)) throw new Refused('Say the outcome: "done", "failed" or "blocked".');
+    // Only the ways whose condition holds for the run's answers are offered (shared/workflow-conditions.ts).
+    const open = openWays(run, id).filter((t) => t.on !== 'fail');
+    const to = typeof raw.to === 'string' ? raw.to.trim() : '';
+    if (raw.outcome === 'done' && !open.some((t) => t.stage === to)) {
+      const closed = stage.to.some((t) => t.stage === to);
+      throw new Refused(`"${to || '(none)'}" is not ${closed ? 'open to this stage for this run\'s answers' : 'one of this stage\'s choices'}. Choose one of: ${open.map((t) => `"${t.stage}"${t.when ? ` (${t.when})` : ''}`).join(', ')}.`);
+    }
+    const summary = typeof raw.summary === 'string' ? raw.summary.trim().slice(0, SUMMARY_MAX) : '';
+    if (!summary) throw new Refused('Give a short summary of what the stage did.');
+    const evidence = Array.isArray(raw.evidence) ? raw.evidence.filter((e): e is string => typeof e === 'string' && e.length > 0 && e.length < 1000).slice(0, EVIDENCE_MAX) : [];
+    this.reports.set(sessionId, { run: run.id, stage: id, report: { outcome: raw.outcome as StageReport['outcome'], to: raw.outcome === 'done' ? to : null, summary, evidence } });
+    return `Recorded: ${raw.outcome}${raw.outcome === 'done' ? `, on to "${to}"` : ''}. End your turn now; the run moves on when it ends.`;
+  }
+
+  /**
+   * A session's turn ended (delegation's `onChildState`): true when it is a stage of a run here, whose runner takes
+   * it from there (its lead is not told of each stage); false for any other session. `failed`: the failure, when the
+   * turn failed.
+   */
+  turnEnded(sessionId: string, failed: string | null): boolean {
+    if (!this.stageSessions.has(sessionId)) return false;
+    this.queue.push({ turn: sessionId, failed });
+    void this.runner.run();
+    return true;
+  }
+
+  /** Whether a stage's session handed over a `stage_report` in the turn under way (held until it ends). */
+  holdsReport(sessionId: string): boolean {
+    return this.reports.has(sessionId);
+  }
+
+  /** Whether a session is a stage of a run here (its turns and cards are the runner's). */
+  isStage(sessionId: string): boolean {
+    return this.stageSessions.has(sessionId);
+  }
+
+  /**
+   * A stage's session started a turn (the user answered it, or Kestrel sent one): a run waiting on the user at that
+   * stage runs again. Nothing for any other session.
+   */
+  turnStarted(sessionId: string): void {
+    if (!this.stageSessions.has(sessionId)) return;
+    void this.forAsk(sessionId, (run) => ({ type: 'replied', stage: run.ask!.stage }));
+    void this.forRequest(sessionId);
+  }
+
+  /** A stage's session that waited on another factory took its next turn (the outcome): its run goes on at that stage. */
+  private async forRequest(sessionId: string): Promise<void> {
+    const me = this.host.machine();
+    for (const run of await this.service.runs.list()) {
+      if (runIsMine(run, me) && run.state === 'waiting' && run.at && run.wait?.session === sessionId) await this.send(run.id, { type: 'replied', stage: run.at });
+    }
+  }
+
+  /** A card of a stage's own waits on the user while its turn is under way (a permission or a question card). */
+  askingNow(sessionId: string, line: string): void {
+    if (!this.stageSessions.has(sessionId)) return;
+    void this.stageOf(sessionId).then((found) => (found ? this.send(found.run.id, { type: 'asking', stage: found.id, line, kind: 'question' }) : undefined)).catch((error: unknown) => console.error('[kestrel] could not note a stage waiting on the user', error));
+  }
+
+  /** The user put a stage's card away unanswered, or it cannot be answered any more: its run is paused there. */
+  declined(sessionId: string, reason: string): Promise<void> {
+    return this.forAsk(sessionId, (run) => ({ type: 'declined', stage: run.ask!.stage, reason }));
+  }
+
+  /** The user accepted a verify stage's claims on its card: the stage passes, by its pass way. */
+  async accepted(sessionId: string, summary: string): Promise<void> {
+    const found = await this.askingAt(sessionId);
+    if (!found) return;
+    const to = (openWays(found.run, found.id).find((t) => t.on === 'pass') ?? openWays(found.run, found.id).find((t) => t.on === undefined))?.stage ?? exitTo(found.stage, true)?.stage ?? null;
+    if (!to) return;
+    await this.send(found.run.id, { type: 'report', stage: found.id, report: { outcome: 'done', to, summary: summary.slice(0, SUMMARY_MAX), evidence: [] }, as: 'accepted' });
+  }
+
+  /** The run here waiting on the user (or paused while it did) at a stage this session works in, and that stage. */
+  private async askingAt(sessionId: string): Promise<{ run: Run; id: string; stage: WorkflowStage } | null> {
+    const me = this.host.machine();
+    for (const run of await this.service.runs.list()) {
+      if (!runIsMine(run, me) || !run.ask || !run.at || (run.state !== 'waiting' && run.state !== 'paused')) continue;
+      if (sessionOfStage(run, run.ask.stage) === sessionId) return { run, id: run.ask.stage, stage: run.def.stages[run.ask.stage]! };
+    }
+    return null;
+  }
+
+  private async forAsk(sessionId: string, event: (run: Run) => RunEvent): Promise<void> {
+    const found = await this.askingAt(sessionId);
+    if (found) await this.send(found.run.id, event(found.run));
+  }
+
+  /** After a restart: this computer's running runs picked up where they were. */
+  async boot(): Promise<void> {
+    await this.prepareCommandScratch();
+    const me = this.host.machine();
+    for (const run of await this.service.runs.list()) {
+      if (!runIsMine(run, me) || (run.state !== 'running' && run.state !== 'waiting' && run.state !== 'paused')) continue;
+      for (const rec of Object.values(run.stages)) if (rec.session) this.stageSessions.add(rec.session);
+      await this.deliverRunNotes(run);
+      await this.raiseMissingCard(run);
+      if (run.state !== 'running' || !run.at) continue;
+      const stage = run.def.stages[run.at]!;
+      const session = sessionOfStage(run, run.at);
+      // A turn that ended while Kestrel was away: read as any turn's end (it may have ended asking the user).
+      if (isSessionStage(stage) && session && !this.host.working(session)) this.queue.push({ turn: session, failed: null });
+      else if (isSessionStage(stage) && !session) this.queue.push({ run: run.id, event: { type: 'retry' } });
+      else if (stageKind(stage.does) === 'command') this.queue.push({ run: run.id, event: { type: 'retry' } });
+    }
+    await this.runner.run();
+  }
+
+  /**
+   * A run that waits on the person for its options or at a gate, whose card is not there: Kestrel stopped between
+   * storing the wait and raising the card, so it is raised now. One whose card is open is left as it is.
+   */
+  private async raiseMissingCard(run: Run): Promise<void> {
+    if (!this.host.hasAskCard || run.state !== 'waiting' || run.wait || run.ask) return;
+    const gate = !run.startWait && run.at && stageKind(run.def.stages[run.at]!.does) === 'gate' ? run.at : null;
+    if (!run.startWait && !gate) return;
+    try {
+      if (await this.host.hasAskCard(run)) return;
+      if (gate) await this.host.raiseGate(run, gate);
+      else await this.host.raiseOptions(run);
+    } catch (error) {
+      console.error('[kestrel] could not raise a waiting run\'s card again', run.id, messageOf(error));
+    }
+  }
+
+  async close(): Promise<void> {
+    await Promise.all([this.runner.close(), this.actions.close()]);
+  }
+
+  // ---- the pass --------------------------------------------------------------------------------------------------
+
+  /**
+   * A new run and its start, as one write: it is first stored already at its first stage (or waiting for its options),
+   * never as a run that has not started, so a restart finds either no run (its arrival starts it again) or one the
+   * boot's rules pick up.
+   */
+  private begin(run: Run, event: RunEvent): Promise<void> {
+    this.queue.push({ run: run.id, event, fresh: run });
+    return this.runner.run();
+  }
+
+  private send(id: string, event: RunEvent): Promise<void> {
+    this.queue.push({ run: id, event });
+    return this.runner.run();
+  }
+
+  private async drain(): Promise<void> {
+    await this.queueTimeouts();
+    while (this.queue.length > 0) {
+      const item = this.queue.shift()!;
+      if ('turn' in item) {
+        await this.onTurn(item.turn, item.failed);
+        continue;
+      }
+      if (item.commandSignal?.aborted) continue;
+      try {
+        const result = await this.step(item.run, item.event, item.fresh);
+        if (item.event.type === 'session') this.starting.delete(item.event.session);
+        item.answer?.(result);
+      } catch (error) {
+        item.answer?.(error instanceof Error ? error : new Error(String(error)));
+        if (!item.answer) throw error;
+      }
+    }
+    await this.armTimer();
+  }
+
+  /** One event for one run: stepped and stored in one transaction, and its act carried out. */
+  private async step(id: string, event: RunEvent, fresh?: Run): Promise<{ run: Run; act: RunAct }> {
+    const me = this.host.machine();
+    const now = this.host.now();
+    let prepared: string | undefined;
+    let previousLead: string | null | undefined;
+    let preparationError: string | undefined;
+    // Publish the stage and its prepared lead together so the action pass cannot see an unprepared checkout.
+    if (this.host.prepareLead) {
+      const before = (await this.service.runs.get(id)) ?? fresh;
+      if (before && runIsMine(before, me) && before.workflow.id !== PR_WORKFLOW_ID) {
+        const { act } = workflowStep(before, event, now);
+        // A first session stage already brings its lead up through the session runtime.
+        if (act.type === 'run-command' || act.type === 'run-action' || act.type === 'raise-gate' || (act.type === 'start-session' && before.input.kind === 'session')) {
+          try {
+            prepared = await this.host.prepareLead(before);
+            previousLead = before.lead;
+          } catch (error) {
+            preparationError = messageOf(error);
+          }
+        }
+      }
+    }
+    const stepped = await this.service.runs.change<Refused | { run: Run; act: RunAct }>(id, (stored) => {
+      const run = stored ?? fresh;
+      if (!run) return { write: null, answer: new Refused(NO_SUCH) };
+      if (!runIsMine(run, me)) return { write: null, answer: new Refused(`That run is on another computer of the account; change it there.`) };
+      let result = workflowStep(run, event, now);
+      if (result.run !== run && prepared) result = { ...result, run: { ...result.run, lead: prepared } };
+      if (result.run !== run && preparationError) {
+        result = workflowStep(result.run, { type: 'stop', reason: preparationError }, now);
+      }
+      // A new run whose start changed nothing (its options were refused) is still stored, as it was made.
+      if (result.run === run) return { write: stored ? null : run, answer: result };
+      const module = this.moduleFor(result.run);
+      const written = module?.written ? module.written(run, result.run) : result.run;
+      return { write: written, answer: { run: written, act: result.act } };
+    });
+    if (stepped instanceof Error) throw stepped;
+    const result = stepped;
+    // A gate answered from anywhere but its card (a route, a phone's control): its card says so too.
+    if ((event.type === 'answer' || event.type === 'options') && result.act.type !== 'tell') {
+      const cardLead = previousLead === undefined ? result.run.lead : previousLead;
+      await this.host.closeGates({ ...result.run, lead: cardLead }, 'Answered elsewhere').catch(() => undefined);
+    }
+    if (event.type === 'skip' && result.act.type !== 'tell') await this.removeCommandInput(id);
+    if (result.act.type !== 'tell') await this.deliverRunNotes(result.run);
+    await this.carry(result.run, result.act);
+    return result;
+  }
+
+  private async deliverRunNotes(run: Run): Promise<void> {
+    if (!this.host.deliverRunNote || !run.at || (run.state !== 'running' && run.state !== 'waiting') ||
+        !isSessionStage(run.def.stages[run.at]!)) return;
+    const session = sessionOfStage(run, run.at);
+    if (!session) return;
+    for (const note of run.notes ?? []) {
+      if (note.session) continue;
+      try {
+        await this.host.deliverRunNote(session, note);
+      } catch (error) {
+        console.error('[kestrel] could not deliver a run note', messageOf(error));
+        return;
+      }
+      await this.service.runs.change(run.id, (latest) => ({
+        write: latest ? { ...latest, notes: latest.notes?.map((n) => n.id === note.id ? { ...n, session } : n), updatedAt: Math.max(latest.updatedAt, this.host.now()) } : null,
+        answer: undefined,
+      }));
+    }
+  }
+
+  private async carry(run: Run, act: RunAct): Promise<void> {
+    switch (act.type) {
+      case 'start-session':
+        return this.startSession(run, act.stage, act.text);
+      case 'send-turn':
+        this.stageSessions.add(act.session);
+        await this.host.sendTurn(act.session, act.text).catch((error: unknown) => this.queueStop(run, `The stage "${run.def.stages[act.stage]!.name}" could not be given its turn: ${messageOf(error)}`));
+        return;
+      case 'run-command':
+        return this.runCommand(run, act.stage, act.command, act.timeoutMinutes);
+      case 'run-action':
+        if (!this.moduleFor(run)) {
+          const stage = run.def.stages[act.stage]!;
+          this.queueStop(run, unsupportedAction(stage.name, act.action));
+        } else this.nudgeActions();
+        return;
+      // A card is raised behind the step, never inside it: the step may be a press of another card in the same
+      // conversation (a foreman's start let go, a gate after a gate), which raising would wait on.
+      case 'raise-options':
+        return this.behind(this.host.raiseOptions(run).catch((error: unknown) => console.error('[kestrel] could not ask for a run\'s options', run.id, messageOf(error))));
+      case 'raise-gate':
+        return this.behind(this.host.raiseGate(run, act.stage).catch((error: unknown) => void this.send(run.id, { type: 'stop', reason: `The gate "${run.def.stages[act.stage]!.name}" could not be shown: ${messageOf(error)}` })));
+      case 'stop': {
+        await this.removeCommandInput(run.id);
+        this.nudgeActions();
+        const session = run.at ? sessionOfStage(run, run.at) : null;
+        if (session && this.host.working(session)) await this.host.stopTurn(session, `The run "${run.def.name}" stopped: ${act.reason}`).catch(() => undefined);
+        await this.host.closeGates(run, `Stopped: ${act.reason}`).catch(() => undefined);
+        if (run.quiet) return;
+        await this.host.tellLead(run, `[Kestrel] The run "${run.def.name}" (${run.id}) stopped at "${run.at ? run.def.stages[run.at]!.name : 'its start'}": ${act.reason} The user can retry or skip that stage, or leave it stopped.`).catch(() => undefined);
+        return;
+      }
+      case 'end':
+        await this.removeCommandInput(run.id);
+        // A run that waits on this one (a workflow stage) looks again.
+        this.nudgeActions();
+        await this.host.closeGates(run, act.reason).catch(() => undefined);
+        if (run.quiet || quietFinish(run)) return;
+        await this.host.tellLead(run, `[Kestrel] The run "${run.def.name}" (${run.id}) finished. ${act.reason}${lastSummary(run)}`).catch(() => undefined);
+        return;
+      case 'tell':
+      case 'none':
+        return;
+    }
+  }
+
+  /** Work carried on behind the step, waited out by `quiesce()` as a command is. */
+  private behind(work: Promise<unknown>): void {
+    const tracked: Promise<void> = work.then(() => undefined).finally(() => this.commands.delete(tracked));
+    this.commands.add(tracked);
+  }
+
+  private queueStop(run: Run, reason: string): void {
+    this.queue.unshift({ run: run.id, event: { type: 'stop', reason } });
+  }
+
+  private async startSession(run: Run, stage: string, text: string): Promise<void> {
+    const s = run.def.stages[stage]!;
+    const fromInput = run.input.kind !== 'session';
+    if (!run.lead && !(fromInput && run.project)) return this.queueStop(run, 'It has no session to start its stages from.');
+    const started = (id: string) => {
+      this.stageSessions.add(id);
+      this.starting.set(id, { run: run.id, stage });
+    };
+    const startedAt = new Date(run.startedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'medium' });
+    const title = `${`${s.name}: ${run.def.name}`.slice(0, 57 - startedAt.length)} · ${startedAt}`;
+    try {
+      const id = run.lead
+        ? await this.host.startStage(run.lead, { does: s.does, brief: text, title, factory: run.inFactory?.id ?? null, ...(fromInput ? { auto: true, project: run.project } : {}) }, started)
+        : await this.host.startLead(run.project!, { does: s.does, brief: text, title, readOnly: s.readOnly === true, factory: run.inFactory?.id ?? null }, started);
+      this.stageSessions.add(id);
+      // Recorded before anything else of this run is taken: its turn may end at any moment.
+      this.queue.unshift({ run: run.id, event: { type: 'session', stage, session: id } });
+    } catch (error) {
+      this.queueStop(run, `The stage "${s.name}" could not start: ${messageOf(error)}`);
+    }
+  }
+
+  private async runCommand(run: Run, stage: string, command: string, minutes: number): Promise<void> {
+    const cwd = run.lead ? await this.host.folderOf(run.lead) : null;
+    if (!cwd) return void this.queue.unshift({ run: run.id, event: { type: 'exit', stage, code: 127, output: 'The lead has no working folder. Restore its worktree or start the run from a session with a project folder.' } });
+    await this.removeCommandInput(run.id);
+    let files: Awaited<ReturnType<typeof writeCommandFiles>>;
+    try {
+      await this.prepareCommandScratch();
+      const context = await this.host.commandContext?.(run);
+      const root = this.host.commandScratch ?? await mkdtemp(join(tmpdir(), 'kestrel-command-test-'));
+      files = await writeCommandFiles(root, run, stage, context?.project ?? '', commandInputOf(run, context?.source)).catch(async (error: unknown) => {
+        if (!this.host.commandScratch) await clearCommandScratch(root);
+        throw error;
+      });
+      if (!this.host.commandScratch) files.remove = () => clearCommandScratch(root);
+    } catch (error) {
+      this.queue.unshift({ run: run.id, event: { type: 'exit', stage, code: 126, output: messageOf(error) } });
+      return;
+    }
+    const abort = new AbortController();
+    this.commandInputs.set(run.id, { remove: files.remove, abort });
+    const work = this.host
+      .runCommand(cwd, command, minutes * MINUTE, files.vars, abort.signal)
+      .catch((error: unknown) => ({ code: 126, output: messageOf(error) }))
+      .then(async ({ code, output }) => {
+        if (abort.signal.aborted) return;
+        await files.remove().catch((error: unknown) => console.error('[kestrel] could not remove workflow command files', messageOf(error)));
+        if (abort.signal.aborted) return;
+        this.queue.push({ run: run.id, event: { type: 'exit', stage, code, output: output.slice(-OUTPUT_KEPT) }, commandSignal: abort.signal });
+        await this.runner.run();
+        if (this.commandInputs.get(run.id)?.abort === abort) this.commandInputs.delete(run.id);
+      });
+    this.behind(work);
+  }
+
+  private prepareCommandScratch(): Promise<void> {
+    return this.scratchReady ??= this.host.commandScratch ? clearCommandScratch(this.host.commandScratch) : Promise.resolve();
+  }
+
+  private async removeCommandInput(id: string): Promise<void> {
+    const input = this.commandInputs.get(id);
+    if (!input) return;
+    this.commandInputs.delete(id);
+    input.abort.abort();
+    await input.remove().catch((error: unknown) => console.error('[kestrel] could not remove workflow command files', messageOf(error)));
+  }
+
+  /** A stage's turn ended: its held report, a verify stage's claims, or a turn without a report. */
+  private async onTurn(sessionId: string, failedWhy: string | null): Promise<void> {
+    const found = await this.stageOf(sessionId);
+    const held = this.reports.get(sessionId);
+    if (!found) return void this.reports.delete(sessionId);
+    const { run, id, stage } = found;
+    // A design stage that drew something waits on its card, whatever it reported: "Looks right" has it report. The
+    // report is read meanwhile (`holdsReport`), then let go.
+    const design = failedWhy ? null : await this.host.showDesign(sessionId);
+    this.reports.delete(sessionId);
+    if (design) return void (await this.step(run.id, { type: 'asking', stage: id, line: design.line, kind: 'design', ...(design.drawings ? { drawings: design.drawings } : {}) }));
+    const claims = this.host.takeClaims(sessionId);
+    if (claims && (await this.host.isVerify(stage.does))) return this.onClaims(run, id, stage, sessionId, claims);
+    if (held && held.run === run.id && held.stage === id) return void (await this.step(run.id, { type: 'report', stage: id, report: held.report }));
+    if (failedWhy) return void (await this.step(run.id, { type: 'report', stage: id, report: { outcome: 'failed', to: null, summary: `Its turn failed: ${failedWhy}`, evidence: [] } }));
+    const asks = await this.host.askOf(sessionId);
+    if (asks) return void (await this.step(run.id, { type: 'asking', stage: id, line: asks, kind: 'question' }));
+    // It asked another factory and waits for the outcome, which comes back as a message starting its next turn.
+    const awaiting = await this.requests?.awaitingOf(run, sessionId).catch(() => null);
+    if (awaiting) return void (await this.step(run.id, { type: 'awaiting', stage: id, line: awaiting.line, on: awaiting.on }));
+    await this.step(run.id, { type: 'turn-ended', stage: id });
+  }
+
+  /**
+   * A verify stage's claims: shown on the verify card. None failed, or a failure the stage has a way for: the run
+   * goes that way and the card says so. A failure it has no way for waits on the user's choice on the card.
+   */
+  private async onClaims(run: Run, id: string, stage: WorkflowStage, sessionId: string, claims: HandedClaims): Promise<void> {
+    const report = claimsReport({ to: openWays(run, id) }, claims);
+    const failures = claims.claims.filter((c) => c.result === 'fails').length;
+    const way = report.outcome === 'done' ? report.to : (stage.to.find((t) => t.on === 'fail')?.stage ?? null);
+    const went = way ? wentLine(run, way) : null;
+    const line = await this.host.showClaims(sessionId, claims, builderOf(run, id), went).catch((error: unknown) => (console.error('[kestrel] could not show a verify stage\'s claims', error), null));
+    if (report.outcome === 'done' || way || line === null) return void (await this.step(run.id, { type: 'report', stage: id, report, ...(report.outcome === 'done' ? { as: 'passed' as const } : {}), failures }));
+    await this.step(run.id, { type: 'asking', stage: id, line, kind: 'verify', failures });
+  }
+
+  /** The running run here whose stage under way works in this session, and that stage. */
+  /** The factory of the run a session is a stage of (null in a run of none), or undefined when it is no stage here. */
+  async factoryOfStage(sessionId: string): Promise<string | null | undefined> {
+    const found = await this.stageOf(sessionId);
+    return found ? (found.run.inFactory?.id ?? null) : undefined;
+  }
+
+  async storeStageOf(sessionId: string): Promise<{ factory: string | null; writer: string; run: string; lead: string | null } | null> {
+    const found = await this.stageOf(sessionId);
+    return found ? { factory: found.run.inFactory?.id ?? null, writer: `Run ${found.run.id} stage ${found.id}`, run: found.run.id, lead: found.run.lead } : null;
+  }
+
+  private async stageOf(sessionId: string): Promise<{ run: Run; id: string; stage: WorkflowStage } | null> {
+    const me = this.host.machine();
+    for (const run of await this.service.runs.list()) {
+      if (!runIsMine(run, me) || !run.at || !(run.state === 'running' || (run.state === 'waiting' && run.ask))) continue;
+      const stage = run.def.stages[run.at]!;
+      if (isSessionStage(stage) && sessionOfStage(run, run.at) === sessionId) return { run, id: run.at, stage };
+    }
+    // Started, and not yet recorded on its run.
+    const starting = this.starting.get(sessionId);
+    const run = starting ? await this.service.runs.get(starting.run) : null;
+    if (!starting || !run || run.state !== 'running' || run.at !== starting.stage) return null;
+    return { run, id: starting.stage, stage: run.def.stages[starting.stage]! };
+  }
+
+  // ---- time ------------------------------------------------------------------------------------------------------
+
+  private async queueTimeouts(): Promise<void> {
+    const now = this.host.now();
+    const me = this.host.machine();
+    for (const run of await this.service.runs.list()) {
+      const at = runIsMine(run, me) ? nextTimeout(run) : null;
+      if (at !== null && at <= now) this.queue.push({ run: run.id, event: { type: 'timeout' } });
+    }
+  }
+
+  private async armTimer(): Promise<void> {
+    const me = this.host.machine();
+    const next = (await this.service.runs.list()).flatMap((run) => (runIsMine(run, me) ? (nextTimeout(run) ?? []) : []));
+    if (next.length > 0) this.runner.later(Math.max(1_000, Math.min(...next) - this.host.now()), undefined, { retry: true });
+  }
+}
+
+const NO_SUCH = 'There is no such run.';
+
+/** A start's answers to the options, checked before anything is stored (the required ones may be asked for later). */
+function optionsGiven(fields: Parameters<typeof checkAnswers>[0], options: unknown): { options?: Answers } {
+  if (options === undefined || options === null) return {};
+  const read = checkAnswers(fields, options, 'The options', true);
+  if (!read.ok) throw new Refused(read.problem);
+  return { options: read.answers };
+}
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** A verify stage passes with at least one working claim and no failures. */
+export function claimsReport(stage: Pick<WorkflowStage, 'to'>, handed: HandedClaims): StageReport {
+  const worked = handed.claims.filter((c) => c.result === 'works').length;
+  const failed = handed.claims.filter((c) => c.result === 'fails' || worked === 0);
+  const counts = `${worked} of ${handed.claims.length} claims worked`;
+  if (worked > 0 && failed.length === 0) return { outcome: 'done', to: exitTo(stage, true)?.stage ?? null, summary: `${counts}. ${handed.summary}`.trim(), evidence: [] };
+  return { outcome: 'failed', to: null, summary: `${counts}: ${failed.map((c) => `${c.claim}: ${c.result}${c.note ? ` (${c.note})` : ''}`).join('; ')}`.slice(0, SUMMARY_MAX), evidence: [] };
+}
+
+/** Where a verify stage's round took the run, as its card says. */
+const wentLine = (run: Run, to: string): string => (to === 'end' ? 'The run went on to its end' : `The run went on to "${run.def.stages[to]?.name ?? to}"`);
+
+const lastSummary = (run: Run): string => {
+  const last = run.history.at(-1);
+  return last?.summary ? ` The last stage, "${last.stage}", said: ${last.summary}` : '';
+};

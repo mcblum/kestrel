@@ -40,7 +40,7 @@ export interface Draft {
  * - skip: nothing is shown; the model is told why, so it stops trying.
  * - show: the card is shown; with `apply`, that button is pressed at once instead (a standing "Always").
  */
-export type Proposal = { type: 'refuse'; reason: string } | { type: 'skip'; text: string } | { type: 'show'; draft: Draft; apply?: string };
+export type Proposal = { type: 'refuse'; reason: string } | { type: 'skip'; text: string } | { type: 'show'; draft: Draft; apply?: string; replace?: string };
 
 /** What pressing a button did. `undo` (kept on the suggestion) offers Undo on its line. */
 export interface Pressed {

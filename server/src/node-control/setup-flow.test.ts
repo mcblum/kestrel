@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { NodeJoinEvent } from '../shared/node-commands.ts';
 import type { AdminRunner, SandboxHere } from '../shared/node-configure.ts';
-import { statusFor } from '../shared/node-status-fixture.ts';
+import { NO_BROWSER, READY_BROWSER, statusFor } from '../shared/node-status-fixture.ts';
 import type { NodeStatus } from '../shared/node-status.ts';
 import { drawJoin } from './join-draw.ts';
 import { PLAIN_JOIN_STYLE, STOPPED_EXIT } from './join-client.ts';
@@ -15,11 +15,11 @@ const PRESENT: SandboxHere = { missing: [], install: APT };
 
 interface MachineOptions {
   /** What each step changes when it runs. */
-  effects?: Partial<Record<'join' | 'agents' | 'git' | 'restart', Status>>;
+  effects?: Partial<Record<'join' | 'agents' | 'git' | 'browser' | 'restart', Status>>;
   /** What an administrator has done by the time Enter is pressed at "check again", one entry per press. */
   admin?: (Status & { here?: SandboxHere })[];
   here?: SandboxHere;
-  codes?: Partial<Record<'join' | 'agents' | 'git', number>>;
+  codes?: Partial<Record<'join' | 'agents' | 'git' | 'browser', number>>;
   runner?: AdminRunner;
   /** Whether sudo accepts the password. */
   sudoAccepts?: boolean;
@@ -55,6 +55,7 @@ function machine(start: Status | null, { effects = {}, admin = [], here = PRESEN
       const program = argv[0] === 'sudo' ? argv[1]! : argv[0]!;
       if (fails.includes(program)) return { ok: false, reason: 'it ended with exit code 100.', output: ['E: Unable to locate package bubblewrap'] };
       if (program === 'loginctl') facts = { ...facts, lingering: 'on' };
+      else if (program.endsWith('node')) sandbox = { ...sandbox, browserLibraries: { missing: false, install: null } };
       else sandbox = PRESENT;
       return { ok: true, reason: '', output: [] };
     },
@@ -91,7 +92,7 @@ async function play(m: ReturnType<typeof machine>, answers: (string | null)[], i
 }
 
 const FRESH: Status = { inAccount: false, canRun: [], keyIsThere: false, lingering: 'off', sandbox: false };
-const SET_UP: Partial<Record<'join' | 'agents' | 'git' | 'restart', Status>> = { join: { inAccount: true }, agents: { canRun: ['claude'] }, git: { keyIsThere: true }, restart: { sandbox: true } };
+const SET_UP: Partial<Record<'join' | 'agents' | 'git' | 'browser' | 'restart', Status>> = { join: { inAccount: true }, agents: { canRun: ['claude'] }, git: { keyIsThere: true }, browser: { browser: READY_BROWSER }, restart: { sandbox: true } };
 
 describe('kestrel node configure: what needs an administrator comes first, offered once', () => {
   test('a fresh node: found and explained, one yes, sudo checks the password, both run and the node restarts before the account', async () => {
@@ -101,11 +102,13 @@ describe('kestrel node configure: what needs an administrator comes first, offer
     // Everything an administrator does happens before the slow steps, in one go after the one yes.
     expect(m.ran).toEqual(['sudo -v', 'sudo loginctl enable-linger nodeuser', 'sudo apt-get install -y bubblewrap socat', 'restart', 'join in 2', 'agents in 3', 'git in 4']);
     expect(prompts[0]).toBe('Run them now? sudo asks for your password if it needs it. [Y/n] ');
-    expect(lines.slice(0, 4)).toEqual(['Kestrel worker node: set up Worker node 1', '', '1  System', '   Lingering is off. Without it the node stops when your last login session ends']);
+    expect(lines.slice(0, 6)).toEqual(['Kestrel worker node: set up Worker node 1', '', 'ok: Already done: Browser.', '', '1  System', '   Lingering is off. Without it the node stops when your last login session ends']);
     expect(flat).toContain('Without them every command of a confined Claude session asks first.');
     expect(text).toContain('   Kestrel can run these now:\n\n       sudo loginctl enable-linger nodeuser\n       sudo apt-get install -y bubblewrap socat\n');
     expect(flat).toContain('Then it restarts the node so it uses the sandbox.');
     expect(text).toContain('   ok: Lingering is on.\n   ok: bubblewrap and socat are in use.');
+    // Where the browser could not be asked whether it starts, configure says nothing of its libraries.
+    expect(text).not.toContain('Not checked here.');
     expect(text).toContain('2  Account\n   Not in your account yet: sign in and ask to join it.\n   Sign in and join now? [Y/n] ');
     expect(text).toContain('3  Agents');
     expect(text).toContain('4  Git');
@@ -189,13 +192,44 @@ describe('kestrel node configure: what needs an administrator comes first, offer
   });
 });
 
+describe('kestrel node configure: the browser', () => {
+  const LIBRARIES = 'sudo /opt/kestrel/bin/node /opt/kestrel/playwright-core/cli.js install-deps chromium-headless-shell';
+
+  test('comes last, under its own section, by "kestrel node browser"', async () => {
+    const m = machine({ inAccount: true, canRun: ['claude'], browser: NO_BROWSER }, { effects: SET_UP });
+    const { code, text } = await play(m, []);
+    expect(code).toBe(0);
+    expect(m.ran).toEqual(['browser in 5']);
+    expect(text).toContain('ok: Already done: System, Account, Agents, Git.');
+  });
+
+  test('skipped, it is left to do with its command', async () => {
+    const m = machine({ inAccount: true, canRun: ['claude'], browser: NO_BROWSER }, { codes: { browser: 1 } });
+    const { code, text } = await play(m, []);
+    expect(code).toBe(1);
+    expect(text).toContain('kestrel node browser');
+  });
+
+  test("its system libraries join the administrator's one yes, with no restart of their own", async () => {
+    const m = machine({ inAccount: true, canRun: ['claude'] }, { here: { ...PRESENT, browserLibraries: { missing: true, install: LIBRARIES } } });
+    const { code, text, flat } = await play(m, ['']);
+    expect(code).toBe(0);
+    expect(m.ran).toEqual(['sudo -v', LIBRARIES]);
+    expect(text).toContain(`       ${LIBRARIES}\n`);
+    expect(flat).toContain('The browser does not start: some system libraries it needs are not installed');
+    expect(flat).not.toContain('restarts the node');
+    expect(text).toContain("Installing the browser's libraries...");
+    expect(text).toContain('ok: The browser starts: the libraries it needs are installed.');
+  });
+});
+
 describe('kestrel node configure: the account, agents and git', () => {
   test('run again, it offers only what is left: done already is one line, and a node in the account starts at the agents', async () => {
     const m = machine({ ...FRESH, inAccount: true, lingering: 'on', sandbox: true }, { effects: SET_UP });
     const { code, text } = await play(m, []);
     expect(code).toBe(0);
     expect(m.ran).toEqual(['agents in 3', 'git in 4']);
-    expect(text).toContain('ok: Already done: System, Account.');
+    expect(text).toContain('ok: Already done: System, Account, Browser.');
     expect(text).not.toContain('2  Account');
   });
 

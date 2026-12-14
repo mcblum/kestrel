@@ -123,6 +123,7 @@ async function newerStart(repo: string, up: Upstream): Promise<FreshStart> {
 
 export class BaseRefresh {
   private readonly held = new Map<string, HeldFetch>();
+  private readonly fetchedListeners = new Set<(repo: string) => void>();
   private readonly run: FetchRunner;
   private readonly now: () => number;
   private readonly timeoutMs: number;
@@ -133,6 +134,12 @@ export class BaseRefresh {
     this.now = opts.now ?? Date.now;
     this.timeoutMs = opts.timeoutMs ?? BASE_FETCH_TIMEOUT_MS;
     this.reuseMs = opts.reuseMs ?? BASE_FETCH_REUSE_MS;
+  }
+
+  /** Told when a fetch of a repository's base worked: what was read at the base before may have changed (agent-book/notes.ts). */
+  onFetched(listener: (repo: string) => void): () => void {
+    this.fetchedListeners.add(listener);
+    return () => this.fetchedListeners.delete(listener);
   }
 
   /** Where a new worktree in `repo` starts. Never throws and never refuses: anything wrong starts from the local base. */
@@ -186,6 +193,10 @@ export class BaseRefresh {
     if (held && (held.endedAt === null || this.now() - held.endedAt < this.reuseMs)) return held.result;
     const result = this.fetchWithin(repo, up);
     this.held.set(key, { endedAt: null, result });
+    void result.then((failure) => {
+      if (failure !== null) return;
+      for (const listener of this.fetchedListeners) listener(repo);
+    });
     void result.then(() => this.held.get(key)?.result === result && this.held.set(key, { endedAt: this.now(), result }));
     return result;
   }

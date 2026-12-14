@@ -18,7 +18,7 @@ import type { SessionDetail, SessionView } from '@kestrel/server/model';
 import type { Sourced } from '@kestrel/server/sourced';
 import type { Panes } from '../paneState.ts';
 import { filingMark, projectName, UNSCOPED } from '../labels.ts';
-import { FilingTag } from '../components/FilingTag.tsx';
+import { FilingTag } from './FilingTag.tsx';
 import { actions, appStore, useApp } from '../store.ts';
 import { GitSummary } from './details/GitSummary.tsx';
 import { CONVERSATION_ID, requestButton } from '@kestrel/server/session-documents';

@@ -460,7 +460,7 @@ export class CodexHandle implements AgentHandle {
       this.threadId = str(thread.id);
       this.model = isObj(opened) ? str(opened.model) : '';
       this.server = server;
-      this.emit(await this.startedEvent(server.rpc, policy.readOnly ? this.deps.omittedTools(this.opts.permission) : []));
+      this.emit(await this.startedEvent(server.rpc, [...(policy.readOnly ? this.deps.omittedTools(this.opts.permission) : []), ...(this.opts.omitTools ?? [])]));
       return server;
     } catch (error) {
       server.kill();

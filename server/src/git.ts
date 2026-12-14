@@ -2,6 +2,7 @@
 // and the changed-file list with unified diffs. Worktrees live under Kestrel's data directory,
 // never inside the project.
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { readFile } from 'node:fs/promises';
@@ -356,6 +357,20 @@ export async function uncommittedFiles(worktreePath: string): Promise<number> {
 /** The full id of the commit the worktree is on. */
 export async function headCommit(worktreePath: string): Promise<string> {
   return (await git(worktreePath, ['rev-parse', 'HEAD'])).trim();
+}
+
+/**
+ * The state of a worktree's work as one string: the commit it is on and a digest of what is not committed, so the
+ * same work is recognised again whether or not it was committed in between (the try-first rule, shared/try-first.ts).
+ */
+export async function worktreeState(worktreePath: string): Promise<string> {
+  const [head, status, diff] = await Promise.all([
+    git(worktreePath, ['rev-parse', 'HEAD'], { allowFail: true }),
+    git(worktreePath, ['status', '--porcelain', '-z']),
+    git(worktreePath, ['diff', 'HEAD', '--no-ext-diff'], { allowFail: true }),
+  ]);
+  const pending = status.trim() ? createHash('sha256').update(status).update('\0').update(diff).digest('hex').slice(0, 16) : 'clean';
+  return `${head.trim()}:${pending}`;
 }
 
 /** Whether `commit` is in the history of `ref`. False when either is unknown. */

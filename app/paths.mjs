@@ -37,7 +37,7 @@ export function serverLaunch() {
 export function bundledBinaries() {
   if (!isPackaged) return {};
   const bin = join(process.resourcesPath, 'bin');
-  const found = {};
+  const found = { KESTREL_STORE_BIN: bin };
   const claude = join(bin, process.platform === 'win32' ? 'claude.exe' : 'claude');
   const sim = join(bin, 'kestrel-sim');
   if (existsSync(claude)) found.KESTREL_CLAUDE_EXECUTABLE = claude;

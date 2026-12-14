@@ -3,16 +3,16 @@ import { isNodeCommand, NODE_GROUP_COMMAND_NAMES, nodeCommandLine, OLD_NODE_WORD
 
 describe('the closed list of node commands', () => {
   test('names every command the socket answers, and only those', () => {
-    expect([...NODE_COMMAND_NAMES].sort()).toEqual(['agents', 'cleanup', 'git', 'jobs', 'join', 'status', 'stop', 'uninstall']);
+    expect([...NODE_COMMAND_NAMES].sort()).toEqual(['agents', 'cleanup', 'git', 'jobs', 'join', 'status', 'stop', 'store', 'uninstall']);
   });
 
   test('status, stop, join, agents, git, jobs, cleanup and uninstall are built in this version', () => {
     const built = NODE_COMMAND_NAMES.filter((name) => NODE_COMMANDS[name].built);
-    expect(built.sort()).toEqual(['agents', 'cleanup', 'git', 'jobs', 'join', 'status', 'stop', 'uninstall']);
+    expect(built.sort()).toEqual(['agents', 'cleanup', 'git', 'jobs', 'join', 'status', 'stop', 'store', 'uninstall']);
   });
 
-  test('configure, start, logs and upgrade are the terminal’s alone: they work with no node running, so the socket never takes them', () => {
-    expect([...TERMINAL_COMMAND_NAMES].sort()).toEqual(['configure', 'logs', 'start', 'upgrade']);
+  test('configure, start, logs, upgrade and browser are the terminal’s alone: they work with no node running, so the socket never takes them', () => {
+    expect([...TERMINAL_COMMAND_NAMES].sort()).toEqual(['browser', 'configure', 'logs', 'start', 'upgrade']);
     for (const name of TERMINAL_COMMAND_NAMES) {
       expect(isNodeCommand(name)).toBe(false);
       expect(parseNodeRequest(JSON.stringify({ command: name }))).toMatchObject({ ok: false });
@@ -22,7 +22,7 @@ describe('the closed list of node commands', () => {
 
   test('the node group takes every command of both lists but upgrade (kestrel’s own), each once, configure first', () => {
     expect(NODE_GROUP_COMMAND_NAMES[0]).toBe('configure');
-    expect([...NODE_GROUP_COMMAND_NAMES, 'upgrade'].sort()).toEqual([...NODE_COMMAND_NAMES, ...TERMINAL_COMMAND_NAMES].sort());
+    expect([...NODE_GROUP_COMMAND_NAMES, 'store', 'upgrade'].sort()).toEqual([...NODE_COMMAND_NAMES, ...TERMINAL_COMMAND_NAMES].sort());
     expect(nodeCommandLine('agents')).toBe('kestrel node agents');
   });
 

@@ -1,3 +1,4 @@
+import { ticketLabels } from '../../shared/tickets.ts';
 // Linear issues as tickets, over Linear's GraphQL API (https://api.linear.app/graphql) with a personal
 // API key the user pasted in Settings → Tickets (credentials.ts), sent as `Authorization: <key>` with
 // no "Bearer", as Linear documents for personal keys. Open issues assigned to the signed-in user
@@ -23,8 +24,10 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 const isFields = (value: unknown): value is Fields => typeof value === 'object' && value !== null;
 const nodesOf = (value: unknown): Fields[] => (isFields(value) && Array.isArray(value.nodes) ? value.nodes.filter(isFields) : []);
 
-const ISSUE_FIELDS = 'id identifier title url priority priorityLabel createdAt updatedAt state { id name type } team { id key name } cycle { name number isActive } assignee { name displayName }';
+const ISSUE_FIELDS = 'id identifier title url priority priorityLabel createdAt updatedAt state { id name type } team { id key name } cycle { name number isActive } assignee { name displayName } labels { nodes { name } }';
 export const ASSIGNED_QUERY = `query Assigned($first: Int!, $finished: [String!]) { viewer { assignedIssues(first: $first, filter: { state: { type: { nin: $finished } } }) { nodes { ${ISSUE_FIELDS} } } } }`;
+/** Open issues with a label, assigned to anyone, for a workflow's ticket input. */
+export const LABELLED_QUERY = `query Labelled($first: Int!, $finished: [String!], $label: String!) { issues(first: $first, filter: { state: { type: { nin: $finished } }, labels: { name: { eq: $label } } }) { nodes { ${ISSUE_FIELDS} } } }`;
 export const ISSUE_QUERY = 'query Issue($id: String!) { issue(id: $id) { description comments(first: 50) { nodes { body createdAt user { name displayName } } } } }';
 export const STATES_QUERY = 'query States($id: String!) { issue(id: $id) { state { id name type } team { states(first: 100) { nodes { id name type position } } } } }';
 export const STATUS_QUERY = 'query Status($id: String!) { issue(id: $id) { state { name type } } }';
@@ -58,6 +61,7 @@ export function mapLinearIssue(issue: Fields): Ticket | null {
   const team = isFields(issue.team) ? issue.team : {};
   const priority = typeof issue.priority === 'number' && issue.priority > 0 ? issue.priority : null;
   const assignee = isFields(issue.assignee) ? text(issue.assignee.displayName) || text(issue.assignee.name) : '';
+  const labels = isFields(issue.labels) && Array.isArray(issue.labels.nodes) ? issue.labels.nodes.flatMap((label) => isFields(label) && text(label.name) ? [text(label.name)] : []) : [];
   return {
     key: `linear:${identifier}`,
     source: 'linear',
@@ -69,6 +73,7 @@ export function mapLinearIssue(issue: Fields): Ticket | null {
     url: /^https:\/\//.test(text(issue.url)) ? text(issue.url) : '',
     openedAt: Date.parse(text(issue.createdAt)) || 0,
     updatedAt: Date.parse(text(issue.updatedAt)) || 0,
+    ...(labels.length ? { labels: ticketLabels(labels) } : {}),
     ...(priority ? { priority, priorityName: text(issue.priorityLabel) || `P${priority}` } : {}),
     ...(assignee ? { assignee } : {}),
     sprint: linearSprint(issue.cycle),
@@ -154,6 +159,15 @@ export function linearTicketSource(key: string, fetcher?: LinearFetch): TicketSo
         const viewer = isFields(data) && isFields(data.viewer) ? data.viewer : null;
         if (!viewer) return unavailable('Linear gave an answer Kestrel cannot read.');
         return ready(nodesOf(viewer.assignedIssues).flatMap((issue) => mapLinearIssue(issue) ?? []));
+      } catch (error) {
+        return unavailable(reasonOf(error));
+      }
+    },
+    async labelled(label): Promise<Sourced<Ticket[]>> {
+      try {
+        const data = await client(LABELLED_QUERY, { first: LINEAR_TICKET_LIMIT, finished: FINISHED, label });
+        if (!isFields(data) || !isFields(data.issues)) return unavailable('Linear gave an answer Kestrel cannot read.');
+        return ready(nodesOf(data.issues).flatMap((issue) => mapLinearIssue(issue) ?? []));
       } catch (error) {
         return unavailable(reasonOf(error));
       }

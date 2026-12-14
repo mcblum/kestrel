@@ -10,6 +10,8 @@ import type { AsideOf } from './shared/asides.ts';
 
 export interface NewSession {
   jobRun?: Session['jobRun'];
+  /** The agent of the book that runs it (Session.ranBy). */
+  ranBy?: Session['ranBy'];
   id?: string;
   title: string;
   agent: Agent;
@@ -28,7 +30,11 @@ export interface NewSession {
   /** A guest: the session whose worktree it works in (Session.hostId). */
   hostId?: string;
   /** Started from Set up this computer's Ask the agent (Session.purpose). */
-  purpose?: 'setup';
+  purpose?: 'setup' | 'teach' | 'foreman' | 'drafting';
+  /** The agent it teaches (Session.teaches). */
+  teaches?: string;
+  /** The factory whose foreman it is (Session.foremanOf). */
+  foremanOf?: string;
 }
 
 export interface DelegateTask {
@@ -41,6 +47,8 @@ export interface DelegateTask {
   title?: string;
   /** The child is a guest in this session's worktree (Session.hostId). */
   hostId?: string;
+  /** The agent of the book that runs it (Session.ranBy). */
+  ranBy?: Session['ranBy'];
 }
 
 export const EMPTY_DETAIL: StoredDetail = { messages: [], files: [], agentOutput: '', kestrelTools: 'connected' };
@@ -68,7 +76,10 @@ export async function insertSession(tx: Persistence, s: NewSession, now: number)
     ...(s.aside ? { aside: s.aside } : {}),
     ...(s.hostId ? { hostId: s.hostId } : {}),
     ...(s.jobRun ? { jobRun: s.jobRun } : {}),
+    ...(s.ranBy ? { ranBy: s.ranBy } : {}),
     ...(s.purpose ? { purpose: s.purpose } : {}),
+    ...(s.purpose === 'teach' && s.teaches ? { teaches: s.teaches } : {}),
+    ...(s.purpose === 'foreman' && s.foremanOf ? { foremanOf: s.foremanOf } : {}),
   };
   await tx.insertSession(session);
   return session;

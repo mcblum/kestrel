@@ -11,10 +11,12 @@
 import type { ChatMessage, Link, SessionState } from '../model.ts';
 
 import { DESIGN_KIND } from './design-review.ts';
+import { VERIFY_KIND } from './verify-report.ts';
 
 type WithDesign = Pick<ChatMessage, 'suggestion'>;
+/** An open design card, or an open verify report (shared/verify-report.ts): both drawn at the foot until answered. */
 export const isOpenDesignReview = (message: WithDesign): boolean =>
-  message.suggestion?.kind === DESIGN_KIND && message.suggestion.state === 'open';
+  (message.suggestion?.kind === DESIGN_KIND || message.suggestion?.kind === VERIFY_KIND) && message.suggestion.state === 'open';
 
 type WithNext = Pick<ChatMessage, 'next'>;
 

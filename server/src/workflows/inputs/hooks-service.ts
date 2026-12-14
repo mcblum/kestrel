@@ -1,0 +1,197 @@
+// A factory's incoming addresses (Factories design, sections 7 and 16: "A factory can have many incoming webhook urls,
+// too"). Each is an input of the factory of its own (shared/factory-inputs.ts), with a short name the user gives it, its
+// own id, address and secret, its own optional signature check and de-duplication field, its own switch, and optionally
+// a workflow and project it always goes to. Making one makes an id and an address secret here, registers the id and the
+// secret's SHA-256 with Kestrel Connect (the account's hook key published first), keeps the secret in the sealed store
+// (hook-secrets.ts) and saves the input. The address is answered once, for the user to copy; afterwards it is shown only
+// as set or not set, and rotating makes a new one. Rotating, configuring and removing one never touches another.
+//
+// The service keeps a bounded number of hooks per account, which it says in its config (`hooksPerAccount`); reaching it
+// is refused with the reason, the number read from the service and never written here. What a sender posts passes
+// through Kestrel Connect, so an address is refused for a factory whose every project is kept off it, and one pinned to
+// a kept-off project; what arrives through an address is never routed to a kept-off project (the intake and the
+// foreman refuse it). Every refusal says why.
+import { newHookId, newHookSecret } from '../../connect/hook-frames.ts';
+import type { HookLink } from '../../connect/link/hooks.ts';
+import { Refused } from '../../refused.ts';
+import { ServiceRefusal } from '../../connect/link/service.ts';
+import type { FactoryInput, InputPin } from '../../shared/factory-inputs.ts';
+import type { HookInput, HookState } from '../../shared/workflow-input.ts';
+import type { FactoriesService } from '../../factories/service.ts';
+import type { HookSecretStore } from './hook-secrets.ts';
+
+export const NO_ADDRESS = 'Kestrel Connect did not say where senders post to; try again once it is connected.';
+export const hookKeptOffRefusal = (project: string): string => `${project} is kept off Kestrel Connect, and what a sender posts to an address passes through it. Switch "Keep off Kestrel Connect" off for the project in its Settings, or send this address elsewhere.`;
+export const ALL_KEPT_OFF = 'Every project of this factory is kept off Kestrel Connect, and what a sender posts to an address passes through it. Switch "Keep off Kestrel Connect" off for one of them first.';
+export const hooksFullRefusal = (limit: number): string => `Kestrel Connect keeps at most ${limit} incoming address${limit === 1 ? '' : 'es'} for one account, and this account has ${limit}. Remove one you no longer use first.`;
+export const NOT_HELD_HERE = "This computer does not hold this address's secret. Rotate the address here first.";
+
+export interface FactoryHooksDeps {
+  factories: Pick<FactoriesService, 'withInputs' | 'allInputs' | 'saveInput' | 'removeInput' | 'inputProblem'>;
+  link: Pick<HookLink, 'putHook' | 'deleteHook' | 'hooks'>;
+  secrets: HookSecretStore;
+  /** The address a sender posts to, or null when the service has not said. */
+  address(id: string, secret: string): Promise<string | null>;
+  /** How many hooks the service keeps for one account (its config's `hooksPerAccount`), or null when it does not say. */
+  limit(): Promise<number | null>;
+  /** The project's name when the repository's project is kept off Kestrel Connect, else null. */
+  keptOff(repository: string): Promise<string | null>;
+  /** Told after this computer's hook secrets changed, so frames left for want of one are looked at again. */
+  secretsChanged?(): void;
+}
+
+/** What making or changing an address takes. */
+export interface HookOptions {
+  name?: string;
+  on?: boolean;
+  pin?: InputPin | null;
+  collect?: string | null;
+  signature?: string | null;
+  dedupe?: string | null;
+  /** The sender's signing secret, kept only in the sealed store here; null clears it. */
+  signing?: string | null;
+}
+
+type HookOf = FactoryInput & { spec: HookInput & { id: string } };
+const isHook = (i: FactoryInput): i is HookOf => i.spec.kind === 'hook' && typeof i.spec.id === 'string';
+
+/** An address of a factory as its page shows it: never the address or a secret. */
+export interface FactoryHookState extends HookState {
+  input: string;
+  name: string;
+  on: boolean;
+  pin: InputPin | null;
+  collect?: string;
+}
+
+export class FactoryHooks {
+  constructor(private readonly deps: FactoryHooksDeps) {}
+
+  private async hookOf(factoryId: string, inputId: string): Promise<HookOf> {
+    const found = await this.deps.factories.withInputs(factoryId);
+    if (!found) throw new Refused('There is no such factory.');
+    const input = found.inputs.find((i) => i.id === inputId);
+    if (!input || !isHook(input)) throw new Refused(`${found.factory.name} has no such incoming address.`);
+    return input;
+  }
+
+  /** Refused when what a sender posts could only reach kept-off projects, or the address is pinned to one. */
+  private async allowed(factoryId: string, pin: InputPin | null | undefined): Promise<void> {
+    const found = await this.deps.factories.withInputs(factoryId);
+    if (!found) throw new Refused('There is no such factory.');
+    if (pin?.project) {
+      const kept = await this.deps.keptOff(pin.project);
+      if (kept) throw new Refused(hookKeptOffRefusal(kept));
+    }
+    const off = await Promise.all(found.factory.projects.map((p) => this.deps.keptOff(p)));
+    if (found.factory.projects.length > 0 && off.every((k) => k !== null)) throw new Refused(ALL_KEPT_OFF);
+  }
+
+  /** A new address for a factory, named. Answers the address, once. */
+  async create(factoryId: string, opts: HookOptions & { name: string }): Promise<{ input: string; address: string }> {
+    await this.allowed(factoryId, opts.pin);
+    if (opts.signature && !opts.signing) throw new Refused("Paste the sender's signing secret, or leave the signature header out.");
+    const limit = await this.deps.limit();
+    if (limit !== null && (await this.deps.factories.allInputs()).filter((r) => r.input.spec.kind === 'hook').length >= limit) throw new Refused(hooksFullRefusal(limit));
+    const id = newHookId();
+    const secret = newHookSecret();
+    const address = await this.deps.address(id, secret);
+    if (!address) throw new Refused(NO_ADDRESS);
+    const raw = { name: opts.name, on: opts.on ?? true, pin: opts.pin ?? null, collect: opts.collect ?? null, spec: { kind: 'hook', id, signature: opts.signature ?? null, dedupe: opts.dedupe ?? null } };
+    // Checked as the factory will save it before anything is registered, so a refusal leaves nothing behind.
+    const problem = await this.deps.factories.inputProblem(factoryId, null, raw);
+    if (problem) throw new Refused(problem);
+    try {
+      await this.deps.link.putHook(id, secret);
+    } catch (error) {
+      if (limit === null && /too-many|as many hooks/i.test(String((error as Error).message))) throw new Refused('Kestrel Connect keeps no more incoming addresses for this account. Remove one you no longer use first.');
+      // The service's own refusal (not connected, signed out) is said as it is, never as an internal error.
+      if (error instanceof ServiceRefusal) throw new Refused(error.message);
+      throw error;
+    }
+    try {
+      await this.deps.secrets.write({ ...(await this.deps.secrets.read()), [id]: { address: secret, signing: opts.signing ?? null } });
+      const input = await this.deps.factories.saveInput(factoryId, null, raw);
+      return { input: input.id, address };
+    } catch (error) {
+      await this.deps.link.deleteHook(id).catch(() => undefined);
+      await this.forget(id);
+      throw error;
+    }
+  }
+
+  /** A new secret for one address: its old address stops working at once. Answers the new address, once. */
+  async rotate(factoryId: string, inputId: string): Promise<{ input: string; address: string }> {
+    const hook = await this.hookOf(factoryId, inputId);
+    await this.allowed(factoryId, hook.pin);
+    const secret = newHookSecret();
+    const address = await this.deps.address(hook.spec.id, secret);
+    if (!address) throw new Refused(NO_ADDRESS);
+    await this.deps.link.putHook(hook.spec.id, secret);
+    const book = await this.deps.secrets.read();
+    await this.deps.secrets.write({ ...book, [hook.spec.id]: { address: secret, signing: book[hook.spec.id]?.signing ?? null } });
+    return { input: inputId, address };
+  }
+
+  /**
+   * One address's name, switch, pin, signature header and de-duplication field saved as the input (checked as every
+   * input is); the signing secret goes to the sealed store here, `null` clears it, absent leaves it. A new header with no
+   * secret held here is refused, as when it is made. Nothing is saved when nothing changed.
+   */
+  async configure(factoryId: string, inputId: string, change: HookOptions): Promise<FactoryHookState> {
+    const hook = await this.hookOf(factoryId, inputId);
+    if (change.pin !== undefined) await this.allowed(factoryId, change.pin);
+    const book = await this.deps.secrets.read();
+    const held = book[hook.spec.id];
+    const signature = change.signature === undefined ? hook.spec.signature : change.signature;
+    const dedupe = change.dedupe === undefined ? hook.spec.dedupe : change.dedupe;
+    const signing = change.signing === undefined ? (held?.signing ?? null) : change.signing;
+    if (change.signing !== undefined && !held) throw new Refused(NOT_HELD_HERE);
+    if (signature && signature !== hook.spec.signature && !signing) throw new Refused("Paste the sender's signing secret, or leave the signature header out.");
+    const next = { name: change.name ?? hook.name, on: change.on ?? hook.on, pin: change.pin === undefined ? hook.pin : change.pin, collect: change.collect === undefined ? hook.collect ?? null : change.collect, spec: { kind: 'hook', id: hook.spec.id, signature, dedupe } };
+    if (JSON.stringify(next) !== JSON.stringify({ name: hook.name, on: hook.on, pin: hook.pin, collect: hook.collect ?? null, spec: { kind: 'hook', id: hook.spec.id, signature: hook.spec.signature, dedupe: hook.spec.dedupe } })) {
+      await this.deps.factories.saveInput(factoryId, inputId, next);
+    }
+    if (held && signing !== held.signing) {
+      await this.deps.secrets.write({ ...(await this.deps.secrets.read()), [hook.spec.id]: { ...held, signing } });
+      this.deps.secretsChanged?.();
+    }
+    return (await this.state(factoryId)).find((h) => h.input === inputId)!;
+  }
+
+  /** One address removed from the service and its factory: what was waiting in it is deleted. No other is touched. */
+  async remove(factoryId: string, inputId: string): Promise<{ removed: string }> {
+    const hook = await this.hookOf(factoryId, inputId);
+    await this.deps.link.deleteHook(hook.spec.id).catch((error: unknown) => {
+      // One the service no longer has is gone already.
+      if (!/no such hook|unknown-hook|404/i.test(String((error as Error)?.message))) throw error;
+    });
+    await this.forget(hook.spec.id);
+    return this.deps.factories.removeInput(factoryId, inputId);
+  }
+
+  /** Every address of a factory removed from the service, before the factory itself is deleted. */
+  async removeAll(factoryId: string): Promise<void> {
+    const found = await this.deps.factories.withInputs(factoryId);
+    for (const input of (found?.inputs ?? []).filter(isHook)) await this.remove(factoryId, input.id);
+  }
+
+  /** What a factory's page shows of its addresses: set or not set, and how many frames wait in each. */
+  async state(factoryId: string, opts: { ask: boolean } = { ask: false }): Promise<FactoryHookState[]> {
+    const found = await this.deps.factories.withInputs(factoryId);
+    const hooks = (found?.inputs ?? []).filter(isHook);
+    if (hooks.length === 0) return [];
+    const book = await this.deps.secrets.read();
+    const waiting = opts.ask ? await this.deps.link.hooks().catch(() => []) : [];
+    return hooks.map((h) => ({
+      input: h.id, name: h.name, on: h.on, pin: h.pin, ...(h.collect ? { collect: h.collect } : {}),
+      id: h.spec.id, address: Boolean(book[h.spec.id]), signature: h.spec.signature, signing: Boolean(book[h.spec.id]?.signing), dedupe: h.spec.dedupe,
+      waiting: opts.ask ? (waiting.find((w) => w.id === h.spec.id)?.waiting ?? null) : null,
+    }));
+  }
+
+  private async forget(id: string): Promise<void> {
+    const { [id]: _gone, ...rest } = await this.deps.secrets.read();
+    await this.deps.secrets.write(rest);
+  }
+}

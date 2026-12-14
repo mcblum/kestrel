@@ -6,7 +6,7 @@ import { chmodSync, existsSync, lstatSync, unlinkSync } from 'node:fs';
 import { connect, createServer, type Server, type Socket } from 'node:net';
 import { dirname } from 'node:path';
 import type { Agent } from '../model.ts';
-import { NODE_CLEANUP_USAGE, parseNodeCleanup, type NodeCleanupArgs, NODE_JOBS_USAGE, parseNodeJobs, type NodeJobsArgs, NODE_COMMANDS, NODE_REQUEST_MAX_BYTES, notBuiltReason, parseNodeRequest, parseRecheck, type NodeAgentState, type NodeGitFacts, type NodeReply } from '../shared/node-commands.ts';
+import { NODE_CLEANUP_USAGE, parseNodeCleanup, type NodeCleanupArgs, NODE_JOBS_USAGE, parseNodeJobs, type NodeJobsArgs, NODE_COMMANDS, NODE_REQUEST_MAX_BYTES, NODE_STORE_REQUEST_MAX_BYTES, notBuiltReason, parseNodeRequest, parseRecheck, type NodeAgentState, type NodeGitFacts, type NodeReply } from '../shared/node-commands.ts';
 import type { NodeStatus } from '../shared/node-status.ts';
 import { Refused } from '../refused.ts';
 import { checkSocketPathLength } from './socket-path.ts';
@@ -29,6 +29,7 @@ export interface ControlHandlers {
   /** The node's part of `kestrel node git`: read its git settings again, and say what only it knows (git-node.ts). */
   git(): Promise<NodeGitFacts>;
   jobs?(args: NodeJobsArgs): Promise<string>;
+  store?(args: unknown): Promise<unknown>;
   /** The node's part of `kestrel node cleanup`: what it would remove, or (with `yes`) removed (cleanup/node-command.ts). */
   cleanup?(args: NodeCleanupArgs): Promise<string>;
 }
@@ -88,6 +89,10 @@ async function answer(line: string, handlers: ControlHandlers): Promise<{ reply:
     return { reply: { ok: true, command, agents: await handlers.agents(asked.recheck) } };
   }
   if (command === 'git') return { reply: { ok: true, command, git: await handlers.git() } };
+  if (command === 'store') {
+    if (!handlers.store) return { reply: { ok: false, reason: 'The factory store is unavailable on this node.' } };
+    return { reply: { ok: true, command, store: await handlers.store((JSON.parse(line) as { store?: unknown }).store) } };
+  }
   if (command === 'jobs') {
     const args = parseNodeJobs((JSON.parse(line) as { jobs?: unknown }).jobs);
     if (!args) return { reply: { ok: false, reason: `Usage: ${NODE_JOBS_USAGE}` } };
@@ -117,7 +122,8 @@ function serve(socket: Socket, handlers: ControlHandlers): void {
   socket.on('data', (chunk: string) => {
     if (handled) return;
     received += chunk;
-    if (Buffer.byteLength(received) > NODE_REQUEST_MAX_BYTES) {
+    const max = /^\s*\{\s*"command"\s*:\s*"store"/.test(received) ? NODE_STORE_REQUEST_MAX_BYTES : NODE_REQUEST_MAX_BYTES;
+    if (Buffer.byteLength(received) > max) {
       handled = true;
       return reply(socket, { ok: false, reason: 'That request is too long.' });
     }
@@ -126,6 +132,9 @@ function serve(socket: Socket, handlers: ControlHandlers): void {
     handled = true;
     const line = received.slice(0, end);
     const parsed = parseNodeRequest(line);
+    if (Buffer.byteLength(line) > NODE_REQUEST_MAX_BYTES && (!parsed.ok || parsed.command !== 'store')) {
+      return reply(socket, { ok: false, reason: 'That request is too long.' });
+    }
     if (parsed.ok && parsed.command === 'join') return converse(socket, received.slice(end + 1), handlers.join);
     // The request is in: the answer may take a while (uninstall asks git and the service), and the terminal waits for it.
     socket.setTimeout(0);

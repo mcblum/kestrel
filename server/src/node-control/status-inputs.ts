@@ -2,6 +2,9 @@
 // start-node.ts so the server's own start (start-server.ts) can read it too, for the facts a node publishes for its
 // page on other screens (node-settings/service.ts), without importing the node's entry.
 import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { locateNodeBrowser } from '../headless-browser/locate.ts';
+import { nodeBrowserStatus } from '../shared/node-browser-state.ts';
 import { hostSandboxSupport, type SandboxSupport } from '../agents/claude/sandbox-support.ts';
 import { computerName } from '../connect/link/start.ts';
 import type { KestrelConnect } from '../connect/link/connect.ts';
@@ -20,7 +23,7 @@ export interface NodeStatusParts {
   version: string;
   kind: KestrelKind;
   dataDir: string;
-  runtime: Pick<SessionRuntime, 'availableAgents' | 'agentAvailability' | 'nodeProjects' | 'nodeUpdate'>;
+  runtime: Pick<SessionRuntime, 'availableAgents' | 'agentAvailability' | 'nodeProjects' | 'nodeUpdate' | 'nodeBrowser'>;
   connect: Pick<KestrelConnect, 'view' | 'inAccount' | 'wasRemoved'>;
 }
 
@@ -46,6 +49,7 @@ export async function nodeStatusInputs(server: NodeStatusParts, probe: HostProbe
     availability: await server.runtime.agentAvailability(),
     sandbox: nodeSandbox(hostSandboxSupport()),
     git: gitStatusOf(readNodeGitSettings(server.dataDir), existsSync(nodeGitPaths(server.dataDir).key)),
+    browser: nodeBrowserStatus(server.runtime.nodeBrowser() ?? locateNodeBrowser({ dataDir: server.dataDir, home: homedir(), setting: '', platform: hostPlatform(), arch: process.arch }), hostPlatform()),
     host: await hostFacts(probe),
     pid: process.pid,
     projects: (await server.runtime.nodeProjects?.status()) ?? undefined,

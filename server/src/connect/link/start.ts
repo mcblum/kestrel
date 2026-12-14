@@ -12,7 +12,6 @@ import { readSetupRecordAndFiles } from '../../setup-inventory/index.ts';
 import { nodeFs } from '../../setup-inventory/io.ts';
 import { knownMcpServers } from '../../setup-inventory/mcp.ts';
 import type { SetupChecks } from '../../shared/setup-list.ts';
-import type { WhoDoesWhat } from '../../shared/who-does-what.ts';
 import { executor } from '../../setup-actions/execute.ts';
 import { installHostOf } from '../../setup-actions/host.ts';
 import { nodeRunner, nodeSetupFs } from '../../setup-actions/io.ts';
@@ -113,8 +112,6 @@ function setupDepsBase(workspace: Workspace, runtime: SessionRuntime, fake: bool
     return project ? { projectId: project.id, name: project.name, repo: (await knowledge.repositoryKeys(project))[0] ?? null } : null;
   };
   let knowledgeHere: { repo: string; name: string } | null = null;
-  // The model presets and Who does what here, as last read (onboarding.md 19).
-  let whoHere: WhoDoesWhat | null = null;
   const knowledgeTarget: KnowledgeTarget = {
     current: async () => {
       const found = await inUse();
@@ -152,18 +149,14 @@ function setupDepsBase(workspace: Workspace, runtime: SessionRuntime, fake: bool
     get knowledge() {
       return knowledgeHere;
     },
-    get whoDoesWhat() {
-      return whoHere;
-    },
   };
-  const execute = executor({ home, platform, run: nodeRunner(platform), fs: nodeSetupFs, host: () => installHostOf(platform, find, process.env), dataDir, addProject: projectAdder(workspace), knowledge: knowledgeTarget, models: runtime.whoDoesWhat, ...(mcpServers ? { mcp: mcpTarget(mcpServers) } : {}) });
+  const execute = executor({ home, platform, run: nodeRunner(platform), fs: nodeSetupFs, host: () => installHostOf(platform, find, process.env), dataDir, addProject: projectAdder(workspace), knowledge: knowledgeTarget, ...(mcpServers ? { mcp: mcpTarget(mcpServers) } : {}) });
   return {
     checks,
     refresh: async () => {
       if (mcpServers) mcpViews = new Map((await mcpServers.list()).servers.map((v) => [v.name, v]));
       const found = await inUse().catch(() => null);
       knowledgeHere = found?.repo ? { repo: found.repo, name: found.name } : null;
-      whoHere = await runtime.whoDoesWhat.current().catch(() => null);
     },
     execute: async (action, ctx) => {
       const result = await execute(action, ctx);
@@ -197,7 +190,6 @@ function setupDepsBase(workspace: Workspace, runtime: SessionRuntime, fake: bool
           const found = await inUse();
           return found && !keptOff.includes(found.projectId) ? { repo: found.repo, name: found.name } : null;
         },
-        whoDoesWhat: () => runtime.whoDoesWhat.current(),
       });
       fileRecords = read.files;
       return read.record;
@@ -235,9 +227,19 @@ export async function startConnect(opts: { kind: KestrelKind; dataDir: string; s
   const connect: KestrelConnect = new KestrelConnect({ background: opts.workspace.background, secretSync, projectIds: async () => {
     const state = await opts.workspace.state();
     return [...state.projects, ...state.archived.projects].map(({ id }) => id);
-  }, onProjectsChange: (listener) => opts.workspace.onChange(listener), kind: opts.kind, vault, claimAccount, setupRequired: opts.setupRequired, identity, service, settings: opts.settings, remoteStarts: opts.runtime.remoteStarts, models: opts.runtime.whoDoesWhat, computerName: computerName(), unavailable: opts.fake ? SAMPLE_DATA_REASON : connectCryptoProblem(), dispatch, here, held: { source: heldSource(opts.workspace, opts.runtime, lists), queue: fileQueueStore(join(opts.dataDir, HELD_QUEUE_FILE)) }, push: { source: pushSource(opts.workspace, opts.runtime, opts.reviewRequests ?? null, opts.tickets ?? null, opts.pullRequests ?? null) }, setup: setupDeps(opts.workspace, opts.runtime, opts.fake, opts.dataDir, opts.mcpServers ?? null), replica: opts.workspace.account, projects: opts.workspace.accountProjects, dataDir: opts.dataDir, seen: seenSource(opts.workspace), arrangement: arrangementSource(opts.workspace), followups: followupsSource(opts.workspace), jobs: opts.workspace, cleanup: cleanupSource(opts.workspace, opts.runtime.cleanupPrefs), accountSettings: settingsSource(opts.workspace), bearings: bearingsAcrossSource(opts.workspace), offers: { source: offersSource(opts.runtime, opts.workspace, here, undefined, undefined, opts.kind, opts.version), store: opts.workspace.accountOffers, watch: offersWatch(opts.runtime, opts.workspace, opts.kind) } });
+  }, onProjectsChange: (listener) => opts.workspace.onChange(listener), kind: opts.kind, vault, claimAccount, setupRequired: opts.setupRequired, identity, service, settings: opts.settings, remoteStarts: opts.runtime.remoteStarts, computerName: computerName(), unavailable: opts.fake ? SAMPLE_DATA_REASON : connectCryptoProblem(), dispatch, here, held: { source: heldSource(opts.workspace, opts.runtime, lists), queue: fileQueueStore(join(opts.dataDir, HELD_QUEUE_FILE)) }, push: { source: pushSource(opts.workspace, opts.runtime, opts.reviewRequests ?? null, opts.tickets ?? null, opts.pullRequests ?? null) }, setup: setupDeps(opts.workspace, opts.runtime, opts.fake, opts.dataDir, opts.mcpServers ?? null), replica: opts.workspace.account, projects: opts.workspace.accountProjects, dataDir: opts.dataDir, seen: seenSource(opts.workspace), arrangement: arrangementSource(opts.workspace), followups: followupsSource(opts.workspace), jobs: opts.workspace, cleanup: cleanupSource(opts.workspace, opts.runtime.cleanupPrefs), accountSettings: settingsSource(opts.workspace), agents: opts.workspace, factoryStores: {
+    workspace: opts.workspace,
+    on: () => opts.runtime.agentBook.switch.on,
+    factories: () => opts.runtime.factories.own(),
+    watch: (listen) => {
+      const stopBook = opts.workspace.factories.onChange(listen);
+      const stopSwitch = opts.runtime.agentBook.switch.onChange(listen);
+      return () => { stopBook(); stopSwitch(); };
+    },
+  }, bearings: bearingsAcrossSource(opts.workspace), offers: { source: offersSource(opts.runtime, opts.workspace, here, undefined, undefined, opts.kind, opts.version), store: opts.workspace.accountOffers, watch: offersWatch(opts.runtime, opts.workspace, opts.kind) } });
   // A workflow a device started completes only what that device may change (runtime.ts, `connectKeptOff`).
   opts.runtime.connectKeptOff = (id) => connect.projectKeptOff(id);
   await connect.start();
+  opts.runtime.factoryStoreLocation = (factory) => connect.factoryStoreLocation(factory);
   return connect;
 }

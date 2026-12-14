@@ -27,6 +27,8 @@ export interface Controls {
   modelChosen?: boolean;
   /** Opened by Set up this computer's Ask the agent (Session.purpose): sent with no project only. Never remembered. */
   purpose?: 'setup';
+  /** Opened by an agent's Teach (Factories): the id of the agent the session teaches (Session.teaches). Never remembered. */
+  teaches?: string;
   /**
    * The computer of the account the session starts on, by its device id; absent or null: this one (issue 52,
    * shared/start-computer.ts). This box's own choice: never remembered, never carried to another box.

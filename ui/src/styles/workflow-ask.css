@@ -1,0 +1,74 @@
+/* The workflow cards as Design drew them (design/workflow-inputs; WorkflowAskCard.tsx, DesignDrawings.tsx): fields, ways,
+   the next stage and receipts. Grey chrome; colour only for the waiting dot and a required field left empty. */
+.kestrel .workflow-ask .interaction-card-body { max-height: 42vh; overflow: auto; scrollbar-gutter: stable }
+.kestrel .workflow-ask:has(.wa-form) .interaction-card-body { max-height: 49vh }
+.kestrel .workflow-ask.interaction-card-compact:has(.wa-form) .interaction-card-body { max-height: 40vh }
+.kestrel .workflow-ask:has(.wa-form) .interaction-card-body { padding-top: 12px }
+.kestrel .workflow-ask.wa-wide .interaction-card-body { max-height: 66vh }
+.kestrel .workflow-ask p { margin: 0 }
+.kestrel .wa-signal { display: inline-flex; align-items: center; gap: 6px; color: var(--s-muted); font-size: 11px; white-space: nowrap }
+.kestrel .wa-waiting::before, .kestrel .wa-dot { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--s-amber) }
+.kestrel .wa-intro { margin-bottom: 12px !important }
+.kestrel .wa-count { font-weight: 600; color: var(--s-muted); font-size: 11px; margin-bottom: 10px !important }
+.kestrel .wa-field { min-width: 0; margin: 0 0 13px; padding: 0; border: 0; display: block }
+.kestrel .wa-field legend { font-size: 13px; font-weight: 625; padding: 0 }
+.kestrel .wa-required { font-size: 10px; font-weight: 400; margin-left: 5px; color: var(--s-muted) }
+.kestrel .wa-error { color: light-dark(#a13930, #ffa49a) }
+.kestrel .wa-hint { display: block; margin: 2px 0 5px; font-size: 12px; color: var(--s-muted) }
+.kestrel .wa-field .wa-entry { display: block; width: 100%; padding: 6px 9px; margin-top: 5px; font: inherit; font-size: 13px; background: var(--s-paper); color: var(--s-ink); border: 1px solid var(--s-line); border-radius: 5px; box-sizing: border-box }
+.kestrel .wa-field textarea.wa-entry { resize: vertical }
+.kestrel .wa-field .wa-entry[type=number] { width: 80px }
+.kestrel .wa-field .wa-entry[aria-invalid=true] { border-color: light-dark(#b57269, #bf7a72) }
+.kestrel .workflow-ask input, .kestrel .run-start input { accent-color: var(--s-ink) }
+.kestrel .wa-choices { margin: 6px 0 }
+.kestrel .wa-option { display: flex; gap: 10px; padding: 9px 12px; align-items: flex-start; background: var(--s-paper); border: 1px solid var(--s-line); cursor: pointer }
+.kestrel .wa-option:first-child { border-radius: 6px 6px 0 0 }
+.kestrel .wa-option:last-child { border-radius: 0 0 6px 6px }
+.kestrel .wa-option + .wa-option { border-top: 0 }
+.kestrel .wa-option input[type=radio] { margin: 4px 0 0; padding: 0; border: 0; background: none; accent-color: var(--s-ink) }
+.kestrel .wa-option b { font-weight: 600 }
+.kestrel .wa-option small { display: block; font-size: 12px; color: var(--s-muted) }
+.kestrel .wa-option:has(:checked) { background: var(--s-side) }
+.kestrel .wa-checks, .kestrel .wa-check, .kestrel .wa-checks label { display: flex; align-items: center; gap: 5px }
+.kestrel .wa-checks { gap: 16px; flex-wrap: wrap; margin-top: 4px }
+.kestrel .wa-check { margin-top: 4px; width: fit-content }
+.kestrel .wa-next { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--s-muted); border-top: 1px solid var(--s-line); padding-top: 10px; margin-top: 10px }
+.kestrel .wa-next svg, .kestrel .wa-foot-next svg { width: 14px; height: 14px }
+.kestrel .wa-next b { color: var(--s-ink); font-weight: 550 }
+.kestrel .wa-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.kestrel .wa-foot > .interaction-card-actions { margin-left: auto }
+.kestrel .wa-foot-next { display: flex; align-items: center; gap: 8px; color: var(--s-muted); font-size: 12px }
+.kestrel .wa-by { font-size: 12px; color: var(--s-muted) }
+.kestrel .wa-answers { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 10px 0 0 }
+.kestrel .wa-answers dt { color: var(--s-muted) }
+.kestrel .wa-answers dd { margin: 0 }
+/* The run's history as drawn: the time, then what happened and what came of it. */
+.kestrel .wa-history { margin-top: 24px }
+.kestrel .wa-history h2 { font-size: 15px; font-weight: 640; margin: 0 0 4px }
+.kestrel .wa-history > div { display: flex; gap: 18px; border-bottom: 1px solid var(--s-line); padding: 11px 0 }
+.kestrel .wa-history time { width: 62px; flex: none; font-size: 12px; color: var(--s-muted) }
+.kestrel .wa-history b { font-size: 13px; font-weight: 570 }
+.kestrel .wa-history small { display: block; font-size: 12px; color: var(--s-muted) }
+.kestrel .wa-history .end { margin-left: auto; font-size: 12px }
+/* Starting a run by hand (RouteForm.tsx): the work, then the run's options, the first stage, and Start run. */
+.kestrel .run-start, .kestrel .floor .run-start { display: block; max-width: 660px }
+.kestrel .floor .run-start .wa-field legend, .kestrel .floor .run-start-work { font-size: 13px }
+.kestrel .run-start h2, .kestrel .floor .run-start h2 { font-size: 19px; font-weight: 640; margin: 8px 0 0; padding-top: 19px; border-top: 1px solid var(--s-line) }
+.kestrel .run-start h3, .kestrel .floor .run-start h3 { font-size: 15px; font-weight: 640; margin: 20px 0 12px }
+.kestrel .run-start-work { display: block; margin: 12px 0 0 }
+.kestrel .run-start-work b { font-size: 13px; font-weight: 625 }
+.kestrel .run-start-work textarea { display: block; width: 100%; margin-top: 5px; padding: 6px 9px; font: inherit; font-size: 13px; background: var(--s-paper); color: var(--s-ink); border: 1px solid var(--s-line); border-radius: 5px; resize: vertical; box-sizing: border-box }
+.kestrel .run-start-actions { display: flex; justify-content: flex-end; padding: 12px 0 }
+/* A finished run's stage flow (RunFloor.tsx): each stage it came to, a left-out one muted, with why. */
+.kestrel .run-flow-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--s-line); padding: 16px 0 }
+.kestrel .run-flow-title h2 { font-size: 15px; font-weight: 640; margin: 0 }
+.kestrel .run-flow-title small { font-size: 12px; color: var(--s-muted) }
+.kestrel .run-flow-list { background: var(--s-paper); border: 1px solid var(--s-line); padding: 0 16px; border-radius: 9px }
+.kestrel .run-flow-list > div { display: flex; gap: 18px; align-items: center; border-bottom: 1px solid var(--s-line); padding: 11px 0 }
+.kestrel .run-flow-list > div:last-child { border: 0 }
+.kestrel .run-flow-list svg { width: 14px; height: 14px; flex: none }
+.kestrel .run-flow-list b { font-size: 13px; font-weight: 570 }
+.kestrel .run-flow-list small { display: block; font-size: 12px; color: var(--s-muted) }
+.kestrel .run-flow-list .skip { color: var(--s-muted) }
+/* "Required" stays beside its label on every page (the floor draws a small on a line of its own). */
+.kestrel .wa-field legend .wa-required { display: inline }

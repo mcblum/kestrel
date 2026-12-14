@@ -1,0 +1,912 @@
+/* The factory level's pages (design/factories-studio): the drawing's own stylesheet, lifted as it was drawn, every rule
+   scoped to .floor. design/factories-studio/README.md maps each screen to the page that draws it. */
+.floor {
+  background: var(--s-bg);
+  font-size: 13px;
+  --s-soft: light-dark(#eeefed, #2b2c2b);
+  --s-side: light-dark(#f5f5f3, #1d1e1d);
+  --s-bg: light-dark(#fcfcfb, #202120);
+  --s-paper: light-dark(#fff, #262726);
+  --s-line: light-dark(#dadbd7, #40413e);
+  --s-muted: light-dark(#676965, #afb0ab);
+  --s-ink: light-dark(#282a26, #ebebe7);
+  --s-accent: var(--s-ink);
+}
+.floor a {
+  color: inherit;
+  text-decoration: none;
+}
+.floor a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.floor button,
+.floor a {
+  cursor: pointer;
+}
+.floor button:disabled {
+  cursor: default;
+}
+.floor .top,
+.floor .byline,
+.floor .section-title,
+.floor .line,
+.floor .decision,
+.floor .bulk,
+.floor .heading,
+.floor .end,
+.floor .person,
+.floor .chips,
+.floor .project,
+.floor .choices,
+.floor .state,
+.floor .notice,
+.floor .strip,
+.floor .machine {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.floor .top {
+  background: var(--s-side);
+  border-bottom: 1px solid var(--s-line);
+  height: 45px;
+  padding: 0 20px;
+  font-size: 12px;
+}
+.floor .top > svg:not(:first-child) {
+  width: 11px;
+  color: var(--s-muted);
+}
+.floor .top button{
+  background: transparent;
+}
+.floor .end {
+  margin-left: auto;
+}
+.floor select,
+.floor textarea,
+.floor input:not([type='checkbox']) {
+  color: var(--s-ink);
+  background: var(--s-paper);
+  border: 1px solid var(--s-line);
+  border-radius: 5px;
+  padding: 6px 9px;
+}
+.floor .top select {
+  font-size: 11px;
+}
+.floor .layout {
+  display: grid;
+}
+.floor .rail {
+  background: var(--s-side);
+  padding: 25px 12px;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--s-line);
+  overflow: auto;
+}
+.floor .rail-label,
+.floor .eyebrow {
+  text-transform: uppercase;
+  color: var(--s-muted);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+}
+.floor .rail-label {
+  padding: 0 9px;
+  margin: 4px 0 9px;
+}
+.floor .rail-label:not(:first-child) {
+  margin-top: 28px;
+}
+.floor .rail a,
+.floor .project-list a {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: 5px;
+}
+.floor .rail .on,
+.floor .project-list .on {
+  background: var(--s-soft);
+  font-weight: 600;
+}
+
+.floor .parent {
+  font-weight: 600;
+}
+.floor .rail svg,
+.floor .machine svg {
+  width: 15px;
+}
+.floor .machine {
+  margin-top: auto;
+  padding: 12px 8px 0;
+  color: var(--s-muted);
+  font-size: 11px;
+  border-top: 1px solid var(--s-line);
+}
+.floor .page {
+  overflow: auto;
+}
+.floor .paper {
+  max-width: 1240px;
+  margin: auto;
+  padding: 35px clamp(24px, 3.7vw, 60px) 65px;
+}
+.floor .heading {
+  margin: 0 0 26px;
+}
+.kestrel .floor h1,
+.floor h1 {
+  font-size: 34px;
+  letter-spacing: -1.55px;
+  font-weight: 650;
+  line-height: 1.2;
+  margin: 6px 0;
+}
+.kestrel .floor h2,
+.floor h2 {
+  font-size: 16px;
+  letter-spacing: -0.4px;
+}
+.kestrel .floor h3,
+.floor h3 {
+  font-size: 22px;
+  letter-spacing: -0.8px;
+}
+.floor .heading p,
+.floor .fac-ident p,
+.floor .note,
+.floor .byline {
+  color: var(--s-muted);
+}
+.floor .head-actions {
+  margin-left: auto;
+}
+.floor .block {
+  margin: 0 0 28px;
+  min-width: 0;
+}
+.floor .section-title {
+  margin-bottom: 11px;
+}
+.floor .num {
+  font:
+    11px ui-monospace,
+    monospace;
+  color: var(--s-muted);
+  border: 1px solid var(--s-line);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+.floor .directory-row {
+  display: grid;
+  align-items: center;
+  gap: 20px;
+  grid-template-columns: 72px 1fr 80px 102px 16px;
+  padding: 17px 20px;
+  border: 1px solid var(--s-line);
+  background: var(--s-paper);
+}
+.floor .directory-row + .directory-row {
+  border-top: 0;
+}
+.floor .directory-row:first-of-type {
+  border-radius: 8px 8px 0 0;
+}
+.floor .directory-row:last-of-type {
+  border-radius: 0 0 8px 8px;
+}
+.floor .directory-row:only-of-type {
+  border-radius: 8px;
+}
+.floor .stamp {
+  background: var(--s-soft);
+  border: 1px solid var(--s-line);
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  height: 68px;
+}
+.floor .factory-mark {
+  width: 56px;
+  height: 56px;
+  color: var(--s-ink);
+}
+.floor .chips {
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.floor .chips .project {
+  background: var(--s-side);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+.floor .project {
+  display: inline-flex;
+  gap: 5px;
+}
+.floor .project svg {
+  width: 14px;
+  height: 14px;
+}
+.floor small,
+.floor time {
+  font-size: 11.5px;
+  color: var(--s-muted);
+}
+.floor small {
+  display: block;
+}
+.floor .count {
+  border-left: 1px solid var(--s-line);
+  padding-left: 15px;
+}
+.floor .count strong {
+  font-size: 24px;
+  font-weight: 550;
+  line-height: 1.2;
+  letter-spacing: -1px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.floor i {
+  display: inline-block;
+  background: var(--s-amber);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.floor .queue {
+  border-top: 1px solid var(--s-line);
+}
+.floor .queue-item {
+  display: grid;
+  grid-template-columns: 29px minmax(150px, 1fr) 132px 44px 12px;
+  gap: 12px;
+  align-items: center;
+  border-bottom: 1px solid var(--s-line);
+  padding: 12px 5px;
+}
+.floor .queue-item svg:last-child,
+.floor .directory-row > svg:last-child {
+  width: 13px;
+  color: var(--s-muted);
+}
+.floor .small-symbol {
+  width: 29px;
+  height: 29px;
+  border: 1px solid var(--s-line);
+  border-radius: 7px;
+  background: var(--s-paper);
+  display: grid;
+  place-items: center;
+}
+.floor .queue-item b,
+.floor .line b,
+.floor table b {
+  font-weight: 600;
+}
+.floor .queue-item small,
+.floor .person small {
+  margin-top: 2px;
+}
+.floor .state {
+  font-size: 12px;
+  gap: 6px;
+}
+.floor .strip {
+  border-block: 1px solid var(--s-line);
+  margin-bottom: 25px;
+  padding: 13px 0;
+  gap: 0;
+}
+.floor .strip > a,
+.floor .strip > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 18px;
+  border-left: 1px solid var(--s-line);
+}
+.floor .strip > :first-child {
+  padding-left: 0;
+  border: 0;
+}
+.floor .strip svg,
+.floor .line > svg,
+.floor .person svg {
+  color: var(--s-muted);
+}
+.floor .overview-grid,
+.floor .context-grid,
+.floor .teams {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(240px, 1fr);
+  gap: 30px;
+}
+.floor .desk {
+  border-left: 1px solid var(--s-line);
+  padding-left: 23px;
+}
+.floor .desk .section-title .end svg,
+.floor .desk .section-title .end:empty {
+  display: none;
+}
+.floor .overview-grid .queue-item {
+  grid-template-columns: 29px 1fr 119px 12px;
+  gap: 9px;
+}
+.floor .overview-grid time {
+  display: none;
+}
+.floor .line,
+.floor .decision {
+  border-bottom: 1px solid var(--s-line);
+  padding: 11px 2px;
+}
+.floor .line .end,
+.floor .section-title a,
+.floor .desk .block > a:last-child {
+  font-size: 12px;
+  color: var(--s-muted);
+}
+.floor .section-title a svg,
+.floor .desk .block > a:last-child svg {
+  width: 12px;
+  vertical-align: middle;
+}
+.floor .desk .block > a:last-child {
+  display: block;
+  margin-top: 8px;
+}
+.floor .composer {
+  border: 1px solid var(--s-line);
+  border-radius: 7px;
+  background: var(--s-paper);
+  padding: 8px;
+  margin-top: 13px;
+  text-align: right;
+}
+.kestrel .floor textarea,
+.floor textarea {
+  resize: vertical;
+  min-height: 60px;
+}
+.kestrel .floor .composer textarea,
+.floor .composer textarea {
+  border: 0;
+  width: 100%;
+  min-height: 53px;
+  resize: vertical;
+}
+.floor .empty {
+  margin: 50px auto;
+  text-align: center;
+  max-width: 400px;
+}
+.floor .empty > * {
+  margin: 8px auto;
+}
+.floor .reading {
+  max-width: 780px;
+}
+.floor .reading .interaction-card {
+  margin: 15px 0;
+}
+.floor .bulk,
+.floor .notice,
+.floor .decision {
+  padding: 12px;
+  background: var(--s-side);
+  border: 1px solid var(--s-line);
+  border-radius: 6px;
+  margin-bottom: 16px;
+}
+.floor .bulk b {
+  margin-right: auto;
+}
+.floor table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 12.5px;
+}
+.floor th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--s-muted);
+  background: var(--s-side);
+}
+.floor th,
+.floor td {
+  border-bottom: 1px solid var(--s-line);
+  padding: 9px 12px;
+}
+.floor td:first-child:has(input) {
+  width: 28px;
+  padding: 7px;
+}
+.floor .chosen {
+  background: var(--s-soft);
+}
+.floor input[type='checkbox'] {
+  accent-color: var(--s-ink);
+}
+.floor .teams {
+  grid-template-columns: 190px minmax(0, 1fr);
+}
+.floor .project-list {
+  border-right: 1px solid var(--s-line);
+  padding-right: 16px;
+}
+.floor .project-list a > svg {
+  margin-left: auto;
+  width: 12px;
+}
+.floor .team-title {
+  font-size: 21px;
+  font-weight: 600;
+}
+.floor .teams .block {
+  margin-top: 22px;
+}
+.floor .note {
+  font-size: 12px;
+  margin-top: 12px;
+}
+.floor .context-grid {
+  grid-template-columns: 1fr 1fr;
+}
+.floor .ff-rail {
+  color: var(--s-muted);
+}
+.floor .ff-rail rect {
+  fill: var(--s-paper);
+  stroke: currentColor;
+}
+
+.floor td a {
+  display: block;
+}
+.floor td a svg {
+  vertical-align: middle;
+}
+.floor label {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+}
+.floor .choices {
+  margin: 12px 0;
+}
+.floor .choices label {
+  flex: 1;
+}
+.floor .form {
+  display: grid;
+  gap: 16px;
+}
+.floor .form > .primary-button {
+  justify-self: start;
+}
+.floor .phone {
+  width: 160px;
+  border: 3px solid var(--s-line);
+  border-radius: 18px;
+  padding: 9px 12px 25px;
+  background: var(--s-side);
+}
+.floor .phone small,
+.floor .phone p {
+  margin-top: 9px;
+}
+.floor .phone h3 {
+  font-size: 16px;
+}
+.floor .failure {
+  color: light-dark(#9d4242, #efaaaa);
+}
+.floor .byline {
+  margin-bottom: 20px;
+}
+.floor .directory-row:hover,
+.floor .queue-item:hover,
+.floor .line:hover {
+  background: var(--s-side);
+  text-decoration: none;
+}
+@media (max-width: 1000px) {
+  .floor .overview-grid,
+  .floor .context-grid {
+    grid-template-columns: 1fr;
+  }
+  .floor .desk {
+    border: 0;
+    padding: 0;
+  }
+  .floor .directory-row {
+    grid-template-columns: 54px 1fr 63px 86px 12px;
+    gap: 12px;
+  }
+  .floor .stamp {
+    height: 54px;
+  }
+  .floor .teams {
+    grid-template-columns: 150px 1fr;
+  }
+}
+.floor .paper {
+  width: 100%;
+}
+.floor .page {
+  width: 100%;
+  max-width: none;
+}
+.floor .reading label textarea {
+  width: 100%;
+}
+.floor {
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  color: var(--s-ink);
+}
+.floor .layout {
+  height: auto;
+  min-height: 0;
+  flex: 1;
+  /* One list, the same width at both levels (Matt, 2026-12-11), whatever the window's width. */
+  grid-template-columns: 182px minmax(0, 1fr);
+}
+.floor .paper {
+  max-width: 1080px;
+  padding: 30px clamp(20px, 2.7vw, 40px) 44px;
+}
+.floor .eyebrow {
+  margin-bottom: 8px;
+}
+.floor .heading h1 {
+  font:
+    600 34px/1.15 Georgia,
+    serif;
+  letter-spacing: -1.35px;
+}
+.floor .heading p:empty {
+  display: none;
+}
+.floor .rail {
+  padding: 23px 10px;
+  background: var(--s-bg);
+}
+.floor .rail .back {
+  margin-bottom: 18px;
+  color: var(--s-muted);
+  font-size: 12px;
+}
+.floor .first-factory {
+  margin: 0 0 30px;
+  padding: 18px 22px 22px;
+  background: var(--s-side);
+  max-width: none;
+}
+
+.floor .first-factory h3 {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.floor .first-factory p {
+  margin: 10px 0 17px;
+  max-width: 50ch;
+}
+.floor .first-factory .primary-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.floor .first-factory .factory-mark {
+  width: 52px;
+  height: 52px;
+}
+.floor .fac-ident h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 18px;
+}
+.floor .fac-ident h3 small {
+  font: 500 11px system-ui;
+  letter-spacing: 0;
+  border: 1px solid var(--s-line);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.floor .overview-grid {
+  grid-template-columns: minmax(0, 1.6fr) minmax(200px, 1fr);
+  gap: 18px;
+}
+.floor .team-actions {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.floor .line {
+  padding-inline: 9px;
+}
+.floor tr:hover td,
+.floor a.line:hover,
+.floor .rail a:hover {
+  background: var(--s-soft);
+}
+.floor .project-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px;
+}
+.floor fieldset {
+  border: 1px solid var(--s-line);
+  border-radius: 6px;
+}
+.floor .directory-row {
+  padding: 12px 18px;
+}
+.floor .top {
+  flex: none;
+}
+.floor .desk .composer textarea {
+  width: 100%;
+}
+.floor .first-factory .interaction-card-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font:
+    600 24px Georgia,
+    serif;
+  letter-spacing: -0.6px;
+}
+.floor .first-factory .interaction-card-content {
+  padding: 0;
+}
+.floor .first-factory .interaction-card-header {
+  padding: 0;
+}
+.floor .first-factory .interaction-card-body {
+  padding: 0 0 0 66px;
+}
+.floor .rail a svg {
+  flex: none;
+}
+.floor .rail a {
+  white-space: nowrap;
+}
+.floor .detail-tabs {
+  display: flex;
+  gap: 16px;
+  border-bottom: 1px solid var(--s-line);
+  margin: 0 0 22px;
+}
+.floor .detail-tabs button {
+  color: var(--s-muted);
+  background: transparent;
+  padding: 6px 0 9px;
+}
+.floor .detail-tabs button[aria-current] {
+  color: var(--s-ink);
+  box-shadow: inset 0 -2px currentColor;
+}
+.floor .overview-desk .block {
+  margin-bottom: 26px;
+}
+.floor .home-decision,
+.floor .home-run{
+  display: grid;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 6px;
+  border-bottom: 1px solid var(--s-line);
+}
+.floor .home-decision {
+  grid-template-columns: 7px minmax(0, 1fr) auto 12px;
+}
+.floor .home-run {
+  grid-template-columns: 15px minmax(0, 1fr) auto 12px;
+}
+.floor .overview-desk a:not(.primary-button, .directory-row):hover {
+  background: var(--s-soft);
+  text-decoration: none;
+}
+.floor .overview-desk small {
+  margin-top: 3px;
+}
+.floor .home-decision span,
+.floor .home-run > small {
+  font-size: 12px;
+  color: var(--s-muted);
+}
+.floor .overview-desk a > svg:last-child {
+  width: 12px;
+  color: var(--s-muted);
+}
+.floor .home-run > svg:first-child {
+  width: 15px;
+  color: var(--s-muted);
+}
+.floor .overview-desk b {
+  font-weight: 600;
+}
+.floor .project.tinted > svg {
+  color: var(--tint);
+}
+/* Parts not in the drawing, built plainly in its own terms. */
+.floor .composer-note {
+  display: block;
+  margin-top: 7px;
+  color: var(--s-muted);
+}
+.floor .nest-pointer {
+  margin-top: 14px;
+}
+.floor .nest-pointer a {
+  color: var(--s-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.floor .nest-pointer svg {
+  width: 12px;
+  height: 12px;
+}
+.floor .fac-facts {
+  display: block;
+  color: var(--s-muted);
+}
+.floor .arrival-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+.floor .arrival-filters select {
+  width: auto;
+}
+.floor .arrival-search {
+  flex: 1 1 220px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+}
+.floor .arrival-search svg {
+  position: absolute;
+  left: 9px;
+  width: 13px;
+  height: 13px;
+  color: var(--s-muted);
+}
+.floor .arrival-search input {
+  padding-left: 28px;
+}
+.floor .arrivals-older {
+  margin-top: 14px;
+}
+.floor .input-row {
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.floor .address-settings {
+  display: grid;
+  gap: 12px;
+  padding: 12px 0 16px 26px;
+  border-bottom: 1px solid var(--s-line);
+}
+.floor .stage-count {
+  margin-left: 8px;
+  color: var(--s-muted);
+}
+.floor .stage-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  border-block: 1px solid var(--s-line);
+  margin-bottom: 25px;
+  padding: 13px 0;
+  font-size: 13px;
+  color: var(--s-muted);
+}
+.floor .stage-path > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.floor .stage-path > span.on {
+  color: var(--s-ink);
+  font-weight: 650;
+}
+.floor .stage-path svg {
+  width: 13px;
+  height: 13px;
+}
+.floor .stage-path .sep {
+  margin-right: 4px;
+}
+.floor .run-controls {
+  display: flex;
+  gap: 8px;
+  margin: -8px 0 18px;
+}
+.floor .line > .end {
+  white-space: nowrap;
+}
+.floor .reading .line small {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.floor .overview-desk > .note {
+  margin: 0 0 24px;
+}
+.floor .field-link {
+  align-self: flex-start;
+  font-size: 12px;
+  color: var(--s-muted);
+}
+/* An agent's tabs other than Overview keep their own drawing (design/factory-agent) inside the shell. */
+.floor .factory-page.agent-tab {
+  display: block;
+  background: transparent;
+}
+/* The top level's list (design/factory-floor): Overview and All runs, then the factories under a heading that carries
+   New factory's +, as the app's sidebar headings carry theirs. A factory's row ends in one dot while something in it
+   waits on the user; idle draws nothing. */
+.floor .rail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 28px;
+  padding-right: 0;
+}
+.floor .rail .rail-add {
+  padding: 3px;
+  color: var(--s-muted);
+}
+.floor .rail .rail-add svg {
+  width: 13px;
+  height: 13px;
+}
+.floor .rail .rail-item .factory-mark {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.floor .rail-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.floor .rail .rail-status {
+  margin-left: auto;
+  flex: none;
+}
+.floor .overview-desk > .block:last-child {
+  margin-top: 8px;
+}

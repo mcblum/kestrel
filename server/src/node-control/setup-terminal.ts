@@ -13,6 +13,10 @@ import { missingSandboxPackages, sandboxInstallCommand } from '../shared/node-sa
 import { agentsFromTerminal, onPath, terminalIo } from './agents-terminal.ts';
 import { askNode, nodeAnswers, waitUntil } from './client.ts';
 import { gitFromTerminal } from './git-terminal.ts';
+import { browserFromTerminal, browserInstallHere } from './browser-terminal.ts';
+import { browserLibrariesHere } from './browser-install.ts';
+import { locateNodeBrowser } from '../headless-browser/locate.ts';
+import type { BrowserLibrariesHere } from '../shared/node-browser-state.ts';
 import { runForOutput, serviceState } from './host-facts.ts';
 import { joinFromTerminal } from './join-terminal.ts';
 import { unitAction } from './service.ts';
@@ -83,7 +87,13 @@ export async function setupFromTerminal(home: string, dataDir: string): Promise<
   const has = onPath(nodeAgentsEnv(process.env, dataDir));
   const hasHere = onPath(process.env);
   const service = () => serviceState({ platform: hostPlatform(), run: runForOutput });
-  const sandboxHere = () => ({ missing: missingSandboxPackages(has), install: sandboxInstallCommand(has) });
+  // Whether the browser starts is asked of the installed browser (it runs it), so it is asked once here and again
+  // after an administrator's command ran, never each time the steps are read and never on a timer.
+  const browserInstall = browserInstallHere(dataDir);
+  const platform = hostPlatform();
+  const pinnedBrowser = () => locateNodeBrowser({ dataDir, home, setting: '', platform, arch: process.arch });
+  let browserLibraries: BrowserLibrariesHere = await browserLibrariesHere(browserInstall, pinnedBrowser());
+  const sandboxHere = () => ({ missing: missingSandboxPackages(has), install: sandboxInstallCommand(has), browserLibraries });
   const interactive = process.stdin.isTTY === true && process.stdout.isTTY === true;
   // The node's last status: the screen's progress line and closing outcomes are drawn from it.
   let latest: NodeStatus | null = null;
@@ -113,7 +123,11 @@ export async function setupFromTerminal(home: string, dataDir: string): Promise<
           ? await joinFromTerminal(path, { next: false, section, screen })
           : command === 'agents'
             ? await agentsFromTerminal(home, dataDir, { only: null, yes: false, check: false }, nested, false)
-            : await gitFromTerminal(home, dataDir, { yes: false, manual: false }, nested);
+            : command === 'browser'
+              ? await browserFromTerminal(home, dataDir, { yes: false }, nested)
+              : await gitFromTerminal(home, dataDir, { yes: false, manual: false }, nested);
+      // The browser was just installed: ask it now, so what is left says whether it starts.
+      if (command === 'browser') browserLibraries = await browserLibrariesHere(browserInstall, pinnedBrowser());
       // The command printed on its own: what setup says next starts a new block.
       ran();
       return code;
@@ -133,6 +147,7 @@ export async function setupFromTerminal(home: string, dataDir: string): Promise<
     runAdmin: async (argv) => {
       const done = await handoff(`Running ${argv.join(' ')}`, () => runAdmin(argv));
       ran();
+      browserLibraries = await browserLibrariesHere(browserInstall, pinnedBrowser());
       return done;
     },
   };

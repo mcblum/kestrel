@@ -9,6 +9,8 @@
 //                               (server/src/shared/node-agent-versions.ts: OpenCode's is the server's SDK's)
 //   tools.json                  the versions and checksums `kestrel node git` installs gh and glab at
 //                               (server/src/shared/node-git-tools.ts)
+//   browser.json                the playwright-core version and headless Chromium revision `kestrel node browser`
+//                               installs (server/src/shared/node-browser.ts)
 //   bin/kestrel-node            the launcher (launcher.sh): the bundle's Node first on PATH, then the server. The install
 //                               links it into ~/.local/bin as `kestrel` and `kestrel-node`
 //   bin/kestrel                 a link to it, by the name the unit runs it by (`kestrel node run`)
@@ -17,6 +19,7 @@
 //   server/kestrel-node.mjs     the server with the kestrel-node entry, built to one JavaScript file (no tsx)
 //   server/node_modules/node-pty                                    with a pty.node built for this architecture
 //   server/node_modules/@anthropic-ai/claude-agent-sdk-linux-<arch>  Claude Code's program, as the Agent SDK ships it
+//   server/node_modules/playwright-core                             drives the headless browser, and installs it
 //   share/kestrel-node.service  the systemd --user unit (shared/node-service.ts)
 //   share/install.sh            the install script, as in the checkout (it names no version): what `kestrel upgrade`
 //                               runs, on the installed version's channel (server/src/node-control/upgrade.ts)
@@ -38,12 +41,13 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { buildServer } from '../../../app/scripts/package/build-server.mjs';
-import { claudePackageDir, copyNodePty, findPackageDir } from '../../../app/scripts/package/server-parts.mjs';
+import { claudePackageDir, copyNodePty, copyPlaywright, findPackageDir } from '../../../app/scripts/package/server-parts.mjs';
 import { isVersion } from '../../../app/release-channel.mjs';
 import { bundleFileName, checksumFileName, checksumLine, checksumProblem, elfArchOf, isNodeBundleArch } from '../../../server/src/shared/node-bundle.ts';
 import { serviceUnitText } from '../../../server/src/shared/node-service.ts';
 import { AGENT_PINS_FILE, agentPinsOf, agentPinsText } from '../../../server/src/shared/node-agent-versions.ts';
 import { TOOL_PINS_FILE, toolPinsOf, toolPinsText } from '../../../server/src/shared/node-git-tools.ts';
+import { BROWSER_PIN_FILE, browserPinOf, browserPinText, PLAYWRIGHT_PACKAGE } from '../../../server/src/shared/node-browser.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..', '..', '..');
@@ -137,6 +141,8 @@ async function stageServer() {
   cpSync(claude, claudeOut, { recursive: true, dereference: true });
   chmodSync(join(claudeOut, 'claude'), 0o755);
   needArch(join(claudeOut, 'claude'), 'Claude Code');
+  const playwrightDir = findPackageDir(join(root, 'server'), PLAYWRIGHT_PACKAGE) ?? fail(`${PLAYWRIGHT_PACKAGE} is not installed (pnpm install)`);
+  copyPlaywright({ playwrightDir, outDir: join(out, 'node_modules', PLAYWRIGHT_PACKAGE) });
 }
 
 function stageFiles() {
@@ -147,6 +153,10 @@ function stageFiles() {
   const tools = toolPinsOf();
   writeFileSync(join(STAGE, TOOL_PINS_FILE), toolPinsText(tools));
   step(`tools: gh ${tools.gh.version}, glab ${tools.glab.version}`);
+  const playwrightDir = findPackageDir(join(root, 'server'), PLAYWRIGHT_PACKAGE) ?? fail(`${PLAYWRIGHT_PACKAGE} is not installed (pnpm install)`);
+  const browser = browserPinOf(JSON.parse(readFileSync(join(root, 'server', 'package.json'), 'utf8')), JSON.parse(readFileSync(join(playwrightDir, 'browsers.json'), 'utf8')));
+  writeFileSync(join(STAGE, BROWSER_PIN_FILE), browserPinText(browser));
+  step(`browser: Chromium ${browser.browserVersion} (playwright-core ${browser.playwright}, revision ${browser.revision})`);
   mkdirSync(join(STAGE, 'bin'), { recursive: true });
   writeFileSync(join(STAGE, 'bin', 'kestrel-node'), readFileSync(join(here, 'launcher.sh'), 'utf8').replaceAll('@ARCH@', ARCH));
   chmodSync(join(STAGE, 'bin', 'kestrel-node'), 0o755);

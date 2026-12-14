@@ -1,14 +1,23 @@
-import { sameOpenCards, type OpenCards } from './shared/open-cards.ts';
+import { FactoryStore } from './factories/store.ts';
 import { JobsBook } from './jobs/book.ts';
+import { AgentParts } from './agent-book/parts.ts';
+import { OLD_WHO_DOES_WHAT_KEY, WhoBook } from './who-does-what/book.ts';
+import { AgentsBook } from './agent-book/book.ts';
+import { WorkflowsBook } from './workflows/book.ts';
+import { FactoriesBook, FactoryDraftsBook } from './factories/book.ts';
+import { Runs } from './workflows/runs.ts';
+import { Arrivals } from './workflows/arrivals.ts';
+import { isLocalPRRun, prRecordOf, prRunOf, type PRWorkflowRecord } from './pull-requests/pr-runs.ts';
+import type { Run } from './shared/workflow-run.ts';
+import { sameOpenCards, type OpenCards } from './shared/open-cards.ts';
 import { CleanupBook } from './cleanup/book.ts';
 import { accountSettingStore, SESSION_TIMEOUT_KEY, SettingsBook } from './settings/book.ts';
 import type { ProjectNames } from './shared/account-settings.ts';
 import { bookScopeOf } from './shared/account-cleanup.ts';
 import type { SettingStore } from './suggestions/prefs.ts';
 import type { DiskNotice } from './shared/disk-space.ts';
-import type { PRWorkflowRecord } from './pull-requests/workflow.ts';
 import { sessionWorkflows, workflowRef, workflowSignature, workflowViewRevision, type PRWorkflowProgress } from './shared/pr-workflow.ts';
-import { primaryWorkflow, putWorkflow, readWorkflowLists, visibleWorkflows, type WorkflowLists } from './pull-requests/workflow-records.ts';
+import { primaryWorkflow, prunedWorkflows, putWorkflow, readWorkflowLists, visibleWorkflows, type WorkflowLists } from './pull-requests/workflow-records.ts';
 // Workspace logic: the operations that keep sessions, groups and links consistent.
 // Depends only on the Persistence facade. Holds the one cached copy of the derived state.
 // Pure derivation is in workspace-derive.ts, the session record and limit checks in
@@ -96,13 +105,15 @@ const pinTimesOf = (json: string | null, pins: readonly Pin[]): PinTimes => {
 };
 const wasContinued = (s: Session): boolean => s.importedFrom?.continuedAt !== undefined;
 
-async function readPRWorkflows(db: Pick<Persistence, 'getSetting'>): Promise<WorkflowLists> {
-  const raw = await db.getSetting('pr-workflows');
-  try {
-    return readWorkflowLists(JSON.parse(raw ?? '{}'));
-  } catch {
-    return Object.create(null);
-  }
+/** The setting pull request workflows were kept in before they were workflows of the built-in workflow. */
+const OLD_PR_WORKFLOWS = 'pr-workflows';
+
+/** Each session's pull request workflows, oldest first, read from the workflows of the built-in workflow. */
+function prListsOf(runs: readonly Run[]): WorkflowLists {
+  const lists: WorkflowLists = Object.create(null);
+  const ours = runs.filter(isLocalPRRun).sort((a, b) => a.startedAt - b.startedAt || (a.id < b.id ? -1 : 1));
+  for (const run of ours) if (run.lead) (lists[run.lead] ??= []).push(prRecordOf(run));
+  return lists;
 }
 
 /** What a window is told of a stored workflow: its progress, without the form, branch and runs the server keeps. */
@@ -132,6 +143,23 @@ export class Workspace {
   /** The account's followups as this computer holds them (followups/book.ts); the view is built by followups/service.ts. */
   readonly followups: FollowupBook;
   readonly jobs: JobsBook;
+  /** The account's agents and the roles the user added, as this computer holds them (agent-book/book.ts, shared/account-agents.ts). */
+  readonly agents: AgentsBook;
+  /** Who does what, the model presets and the roles table, as this computer holds the account's (who-does-what/book.ts, shared/account-who.ts). */
+  readonly whoDoesWhat: WhoBook;
+  /** What the parts the account's agents ran came to (agent-book/parts.ts, shared/agent-parts.ts): the scorecard's facts. */
+  readonly agentParts: AgentParts;
+  /** The account's workflow definitions as this computer holds them (workflows/book.ts, shared/account-workflows.ts). */
+  readonly workflows: WorkflowsBook;
+  /** The workflows this computer runs and those the account's other computers run (workflows/workflows.ts). */
+  readonly runs: Runs;
+  /** What arrived at the factories, this computer's and the others' (shared/arrivals.ts). */
+  readonly arrivals: Arrivals;
+  /** The account's factories as this computer holds them (factories/book.ts, shared/account-factories.ts). */
+  readonly factories: FactoriesBook;
+  readonly factoryStore: FactoryStore;
+  /** The factories drafted by an agent, waiting for the person's approval (shared/factory-draft.ts). */
+  readonly factoryDrafts: FactoryDraftsBook;
   /** What Kestrel cleans up by itself, the account's (cleanup/book.ts; worker-nodes.md 17.1). */
   readonly cleanup: CleanupBook;
   /** How Kestrel behaves, for the account (settings/book.ts; worker-nodes.md 18.6): the one copy. */
@@ -177,6 +205,17 @@ export class Workspace {
     this.projectMaterial = new ProjectMaterial(db, clock);
     this.followups = new FollowupBook(db, clock);
     this.jobs = new JobsBook(db, clock);
+    this.agents = new AgentsBook(db, clock);
+    this.agentParts = new AgentParts(db, clock);
+    this.whoDoesWhat = new WhoBook(db, clock, () => this.settings.getSetting(OLD_WHO_DOES_WHAT_KEY));
+    this.workflows = new WorkflowsBook(db, clock);
+    this.factories = new FactoriesBook(db, clock);
+    this.factoryStore = new FactoryStore(db, clock);
+    this.factoryDrafts = new FactoryDraftsBook(db, clock);
+    this.runs = new Runs(db);
+    this.arrivals = new Arrivals(db);
+    // A workflow's change is a change of the workspace: a pull request workflow is drawn on its session.
+    this.runs.onChange(() => this.changed());
     this.cleanup = new CleanupBook(db, clock);
     this.bearings = new BearingsBook(db, clock);
     this.bearingsMoments = new MomentsStore(db, async () => new Set((await this.account.heads()).map((h) => h.id)));
@@ -439,7 +478,7 @@ export class Workspace {
    * (pull-requests/workflow-records.ts). What acts on one workflow of several reads `prWorkflowLists`.
    */
   async prWorkflowRecords(): Promise<Record<string, PRWorkflowRecord>> {
-    const lists = await readPRWorkflows(this.db);
+    const lists = await this.prWorkflowLists();
     const records: Record<string, PRWorkflowRecord> = Object.create(null);
     for (const [sessionId, list] of Object.entries(lists)) {
       const primary = primaryWorkflow(list);
@@ -448,9 +487,52 @@ export class Workspace {
     return records;
   }
 
-  /** Every session's workflows, oldest first. */
+  /** Every session's workflows, oldest first: the built-in workflow's workflows, read once per change of them. */
   async prWorkflowLists(): Promise<WorkflowLists> {
-    return readPRWorkflows(this.db);
+    await this.oldPRWorkflowsRead();
+    const runs = await this.runs.list();
+    if (this.prLists?.from !== runs) this.prLists = { from: runs, lists: prListsOf(runs) };
+    return this.prLists.lists;
+  }
+
+  private prLists: { from: readonly Run[]; lists: WorkflowLists } | null = null;
+  private oldPRWorkflows: Promise<void> | null = null;
+
+  /**
+   * The first reading of the setting pull request workflows were kept in before they were workflows of the built-in
+   * workflow: each record becomes a workflow, in one transaction that then deletes the setting, so the setting is there,
+   * untouched, until the workflows holding it are written. A second run finds nothing; a record whose workflow is there
+   * already is left as it is. Each session keeps its running workflows and its newest finished ones, as before.
+   */
+  private oldPRWorkflowsRead(): Promise<void> {
+    this.oldPRWorkflows ??= this.runs
+      .transact(async (tx, db) => {
+        const raw = await db.getSetting(OLD_PR_WORKFLOWS);
+        if (raw === null) return;
+        let lists: WorkflowLists;
+        try {
+          lists = readWorkflowLists(JSON.parse(raw));
+        } catch {
+          lists = Object.create(null);
+        }
+        const sessions = new Map((await db.listSessions()).map((x) => [x.id, x]));
+        const now = this.clock();
+        for (const [lead, list] of Object.entries(lists)) {
+          const session = sessions.get(lead);
+          const kept = prunedWorkflows(list);
+          for (const [index, given] of kept.entries()) {
+            const record = given.id ? (given as PRWorkflowRecord & { id: string }) : { ...given, id: randomUUID() };
+            if (await tx.get(record.id)) continue;
+            await tx.put(prRunOf(record, { lead, project: session?.landedIn ?? session?.startedIn ?? null, now, startedAt: now - kept.length + index }, null));
+          }
+        }
+        await db.deleteSetting(OLD_PR_WORKFLOWS);
+      })
+      .catch((error: unknown) => {
+        this.oldPRWorkflows = null;
+        console.error('[kestrel] could not read the pull request workflows kept before they were factory workflows', error);
+      });
+    return this.oldPRWorkflows;
   }
 
   /** Acknowledge only the revision that was actually visible to the window. */
@@ -465,24 +547,35 @@ export class Workspace {
    * adds a new workflow beside the others; see `putWorkflow` for the rest.
    */
   async setPRWorkflow(id: string, given: PRWorkflowRecord, expected?: PRWorkflowRecord | null): Promise<boolean> {
+    await this.oldPRWorkflowsRead();
     // A record made new has no instance id yet and is given one here; a step's update carries its workflow's own.
-    const record: PRWorkflowRecord = given.id ? given : { ...given, id: randomUUID() };
-    const saved = await this.db.transaction(async tx => {
-      const all = await readPRWorkflows(tx);
-      const before = all[id] ?? [];
-      const prior = before.find(flow => flow.id === record.id);
-      const viewRevision = prior && workflowSignature(prior) !== workflowSignature(record)
-        ? workflowViewRevision(prior) + 1 : prior?.viewRevision;
+    const record = (given.id ? given : { ...given, id: randomUUID() }) as PRWorkflowRecord & { id: string };
+    const session = (await this.state()).sessions.find((x) => x.id === id);
+    const project = session?.landedIn ?? session?.startedIn ?? null;
+    const now = this.clock();
+    return this.runs.transact(async (tx) => {
+      const runs = (await tx.list()).filter((run) => isLocalPRRun(run) && run.lead === id).sort((a, b) => a.startedAt - b.startedAt || (a.id < b.id ? -1 : 1));
+      const before = runs.map(prRecordOf);
+      const prior = before.find((flow) => flow.id === record.id);
+      const viewRevision = prior && workflowSignature(prior) !== workflowSignature(record) ? workflowViewRevision(prior) + 1 : prior?.viewRevision;
       const versioned = viewRevision === undefined ? record : { ...record, viewRevision };
       const after = putWorkflow(before, versioned, expected, given.id);
       if (!after) return false;
       if (JSON.stringify(before) === JSON.stringify(after)) return true;
-      all[id] = after;
-      await tx.putSetting('pr-workflows', JSON.stringify(all));
+      const byId = new Map(runs.map((run) => [run.id, run]));
+      const kept = new Set(after.map((flow) => flow.id));
+      await tx.delete(runs.filter((run) => !kept.has(run.id)).map((run) => run.id));
+      // A new workflow starts after the session's others, so the order they are listed in is the order they came.
+      let latest = runs.reduce((max, run) => Math.max(max, run.startedAt), 0);
+      for (const flow of after) {
+        if (before.includes(flow)) continue;
+        const prev = byId.get(flow.id!) ?? null;
+        const startedAt = prev?.startedAt ?? Math.max(now, latest + 1);
+        latest = Math.max(latest, startedAt);
+        await tx.put(prRunOf(flow as PRWorkflowRecord & { id: string }, { lead: id, project, now, startedAt }, prev));
+      }
       return true;
     });
-    if (saved) this.changed();
-    return saved;
   }
 
   /** One session's Autopilot as stored; null when it has none. */
@@ -1497,7 +1590,7 @@ export class Workspace {
    * "An unrelated new task." A session with no link, not in the caller's folder. It still counts
    * against the live-session limit of the caller's tree, so a runaway caller cannot flood the app.
    */
-  async spawn(callerId: string, task: { projectId: string; folderId?: string | null; title: string; agent?: Agent }): Promise<Session> {
+  async spawn(callerId: string, task: { projectId: string; folderId?: string | null; title: string; agent?: Agent; ranBy?: Session['ranBy'] }): Promise<Session> {
     const limits = await this.limits.current();
     const created = await this.db.transaction(async (tx) => {
       const [sessions, links, projects] = await Promise.all([tx.listSessions(), tx.listLinks(), tx.listProjects()]);
@@ -1505,7 +1598,7 @@ export class Workspace {
       if (!caller) throw new Refused(`No such session: ${callerId}`);
       if (!projects.some((p) => p.id === task.projectId)) throw new Refused(`No such project: ${task.projectId}. Call list_projects to see where you may work.`);
       checkLive(limits, callerId, 1, sessions, links);
-      const spawned = await this.insertSession(tx, { title: task.title, agent: task.agent ?? caller.agent, startedIn: task.projectId, startedFolderId: task.folderId ?? null, groupId: null, state: 'running', note: 'Started by spawn' });
+      const spawned = await this.insertSession(tx, { title: task.title, agent: task.agent ?? caller.agent, startedIn: task.projectId, startedFolderId: task.folderId ?? null, groupId: null, state: 'running', note: 'Started by spawn', ...(task.ranBy ? { ranBy: task.ranBy } : {}) });
       await copyTags(tx, callerId, [spawned.id]);
       return spawned;
     });
@@ -1628,7 +1721,7 @@ export class Workspace {
       const group = groups.find((g) => g.id === orchestrator.groupId) ?? null;
       const children: Session[] = [];
       for (const t of tasks) {
-        const child = await this.insertSession(tx, { id: t.id, title: t.title ?? t.brief, agent: t.agent ?? orchestrator.agent, startedIn: t.projectId, startedFolderId: t.folderId ?? null, groupId: childGroupId(group, t.projectId), state: 'running', note: 'Started by delegate', ...(t.hostId ? { hostId: t.hostId } : {}) });
+        const child = await this.insertSession(tx, { id: t.id, title: t.title ?? t.brief, agent: t.agent ?? orchestrator.agent, startedIn: t.projectId, startedFolderId: t.folderId ?? null, groupId: childGroupId(group, t.projectId), state: 'running', note: 'Started by delegate', ...(t.hostId ? { hostId: t.hostId } : {}), ...(t.ranBy ? { ranBy: t.ranBy } : {}) });
         await tx.insertLink({ id: randomUUID(), parentId: orchestratorId, childId: child.id, kind: 'delegate' });
         children.push(child);
       }
@@ -1933,6 +2026,33 @@ export class Workspace {
     });
     this.changed();
     return { index };
+  }
+
+  /**
+   * The sessions of runs another factory started for a request join the workstream of the session that asked, made with
+   * it when it has none (section 15, "A request to another factory"): one piece of work. A session already in another
+   * workstream, or not on this computer, stays where it is. Answers whether anything changed.
+   */
+  async joinRequestWorkstream(leadId: string, sessionIds: readonly string[], name: string): Promise<boolean> {
+    const changed = await this.db.transaction(async (tx) => {
+      const workstreams = await tx.listWorkstreams();
+      if (!(await tx.getSession(leadId))) return false;
+      const fresh: string[] = [];
+      for (const id of new Set(sessionIds)) {
+        if (id === leadId || workstreamOf(workstreams, id) || !(await tx.getSession(id))) continue;
+        fresh.push(id);
+      }
+      if (fresh.length === 0) return false;
+      const current = workstreamOf(workstreams, leadId);
+      if (current) {
+        await tx.setWorkstreamSessions(current.id, [...current.sessionIds, ...fresh]);
+        return true;
+      }
+      await tx.insertWorkstream({ id: randomUUID(), name: workstreamName(name) || 'Workstream', objective: '', createdAt: this.clock(), status: 'active', archivedAt: null, sessionIds: [leadId, ...fresh] });
+      return true;
+    });
+    if (changed) this.changed();
+    return changed;
   }
 
   /** Undo of `removeFromWorkstream`: put the session back at the place it had, never ahead of the lead. */

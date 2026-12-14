@@ -12,7 +12,8 @@ import { matchProject } from '../shared/projects.ts';
 import { defaultFolder } from '../shared/project-folders.ts';
 import { childPermission } from '../shared/permissions.ts';
 import { cannotStartOn, cloneOn, doesNotHave, projectOn, remoteMode } from '../shared/start-computer.ts';
-import { modeOfRole, ROLES, type Role, type WhoDoesWhat } from '../shared/who-does-what.ts';
+import { modeOfRole, type WhoDoesWhat } from '../shared/who-does-what.ts';
+import { partLabel, partOf, partPresets, roleNamed, unknownRoleRefusal, type RolePart } from '../shared/roles.ts';
 import { projectComputers, ELSEWHERE_PROJECTS_MAX, type ComputerRow } from '../shared/delegate-computers.ts';
 import { branchLine, childLinks, matchComputer, notAGuest, notReached, olderThere, reportVerdict, shortSha, withExpect, withListener, withoutExpect, withoutListener, type CallerPlan, type ElsewhereFrom, type ElsewhereLink, type ListenerElsewhere, type ReportAs, type AcrossTool } from '../shared/delegate-elsewhere.ts';
 import { unknownThere } from '../shared/connect-ops.ts';
@@ -53,7 +54,8 @@ export interface RemoteTask {
   brief: string;
   agent: Agent;
   presetId?: string;
-  role: Role | null;
+  /** The part's role: a built-in role, or one the user added (the account's, so the other computer holds it too); sent by id. */
+  role: RolePart | null;
   plan: CallerPlan & { kind: 'base' | 'push' };
   /** A role task for the caller's own project: here it would have been a guest in the caller's worktree. */
   wasGuest: boolean;
@@ -99,7 +101,7 @@ export class ElsewhereDelegation {
   async resolve(caller: Session, tasks: readonly { task: ElsewhereBrief; machine: Machine }[], projectId?: string): Promise<RemoteTask[]> {
     const port = this.rt.elsewhere;
     if (!port) throw new Refused('Kestrel Connect is not connected on this computer, so no other computer can be asked. Run the work here.');
-    const [view, offers, state] = await Promise.all([this.ws.view(), this.ws.accountOffers.view(), this.ws.state()]);
+    const [view, offers, state, book] = await Promise.all([this.ws.view(), this.ws.accountOffers.view(), this.ws.state(), tasks.some(({ task }) => task.role !== undefined) ? this.rt.agentBook.inUse() : null]);
     const home = caller.landedIn ?? caller.startedIn;
     const homeProject = state.projects.find((p) => p.id === home) ?? null;
     const homeFolder = homeProject ? (homeProject.folders.find((f) => f.id === state.sessions.find((x) => x.id === caller.id)?.folderId) ?? defaultFolder(homeProject) ?? null) : null;
@@ -131,15 +133,17 @@ export class ElsewhereDelegation {
         problems.push(cannot);
         continue;
       }
-      if (t.role !== undefined && !(ROLES as readonly string[]).includes(t.role)) {
-        problems.push(`Unknown role "${t.role}". Use one of: ${ROLES.join(', ')}; or leave it out.`);
+      // Every role, a role the user added too: the roles and agents are the account's, so the other computer holds the same.
+      const named = t.role !== undefined && book ? roleNamed(t.role, book.roles) : null;
+      if (t.role !== undefined && !named) {
+        problems.push(unknownRoleRefusal(t.role, book?.roles ?? []) ?? `Unknown role "${t.role}".`);
         continue;
       }
       if (t.agent !== undefined && t.agent !== '' && !isSelectableAgent(t.agent)) {
         problems.push(`Unknown agent "${t.agent}".`);
         continue;
       }
-      const role = (t.role as Role | undefined) ?? null;
+      const role = named ? partOf(named) : null;
       const agent = (t.agent ? t.agent : caller.agent) as Agent;
       const missing = !role && held ? held.missing.find((x) => x.agent === agent) : undefined;
       if (missing) {
@@ -160,13 +164,16 @@ export class ElsewhereDelegation {
 
   /** Whether the user set any of these tasks' roles to start only after they approve (Who does what here). */
   asks(tasks: readonly RemoteTask[], who: WhoDoesWhat | null): boolean {
-    return who !== null && tasks.some((t) => t.role !== null && modeOfRole(who, t.role) === 'ask');
+    return who !== null && tasks.some((t) => {
+      const presets = t.role ? partPresets(t.role) : null;
+      return presets !== null && modeOfRole(who, presets) === 'ask';
+    });
   }
 
   /** The approval card's line for a task sent to another computer. */
   line(t: RemoteTask, title: string | null): string {
     const from = t.plan.kind === 'push' ? ` · from \`${t.plan.branch}\`${t.plan.commit ? ' (changed files committed first)' : ''}` : '';
-    return `• ${title ? `${title} · ` : ''}${t.project.name} · on ${t.machine.name} · ${t.role ? `${t.role} (as set up there)` : t.agent}${from}\n  ${t.brief}`;
+    return `• ${title ? `${title} · ` : ''}${t.project.name} · on ${t.machine.name} · ${t.role ? `${partLabel(t.role)} (as set up there)` : t.agent}${from}\n  ${t.brief}`;
   }
 
   /**
@@ -208,7 +215,7 @@ export class ElsewhereDelegation {
       const joined = await this.ws.delegateElsewhere(callerId, [{ childId: startId, timeoutMinutes, projectId: t.project.id, machine: t.machine, title, project: t.project.name, startedAt: Date.now() }], named);
       if (joined.workstream) workstream = { name: joined.workstream.name, created: workstream?.created === true || joined.created };
       const reason = await startThere(
-        { timeoutMinutes, machine: t.machine, project: t.project, projectThere: t.projectThere, repos: t.project.away ? (t.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(t.project), startId, title, text: t.brief, agent: t.agent, presetId: t.presetId, role: t.role, mode: remoteMode(permission, t.machine.name).mode, link, from, said: this.saidOut(callerId, said) },
+        { timeoutMinutes, machine: t.machine, project: t.project, projectThere: t.projectThere, repos: t.project.away ? (t.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(t.project), startId, title, text: t.brief, agent: t.agent, presetId: t.presetId, role: t.role?.role ?? null, mode: remoteMode(permission, t.machine.name).mode, link, from, said: this.saidOut(callerId, said) },
         this.startDeps(),
       ).catch(async (error: unknown) => {
         await this.ws.dropChildElsewhere(startId);
@@ -231,7 +238,7 @@ export class ElsewhereDelegation {
     const shown = title ?? titleFrom(task.brief);
     const startId = randomUUID();
     const reason = await startThere(
-      { timeoutMinutes: await this.ws.sessionTimeoutMinutes(), machine: task.machine, project: task.project, projectThere: task.projectThere, repos: task.project.away ? (task.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(task.project), startId, title: shown, text: task.brief, agent: task.agent, role: task.role, mode: remoteMode(childPermission(await this.rt.permissionOf(callerId)), task.machine.name).mode, from: null, said: this.saidOut(callerId, said) },
+      { timeoutMinutes: await this.ws.sessionTimeoutMinutes(), machine: task.machine, project: task.project, projectThere: task.projectThere, repos: task.project.away ? (task.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(task.project), startId, title: shown, text: task.brief, agent: task.agent, role: task.role?.role ?? null, mode: remoteMode(childPermission(await this.rt.permissionOf(callerId)), task.machine.name).mode, from: null, said: this.saidOut(callerId, said) },
       this.startDeps(),
     );
     void caller;

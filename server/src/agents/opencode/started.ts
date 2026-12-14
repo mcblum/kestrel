@@ -14,8 +14,8 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 /** The Kestrel tools a session at this level should have. */
-export function expectedTools(opts: Pick<StartOptions, 'permission'>): string[] {
-  const omitted = opts.permission === 'readonly' ? READ_ONLY_OMITTED : [];
+export function expectedTools(opts: Pick<StartOptions, 'permission' | 'omitTools'>): string[] {
+  const omitted = [...(opts.permission === 'readonly' ? READ_ONLY_OMITTED : []), ...(opts.omitTools ?? [])];
   return KESTREL_TOOLS.filter((t) => !omitted.includes(t));
 }
 

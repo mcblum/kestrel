@@ -7,7 +7,7 @@ import { openCardsOf, recoverFindingRelays, reviewCardsOf } from '../shared/open
 import { agentListener, watchTurn } from './turn-watch.ts';
 import { sessionSource } from '../shared/imported-sessions.ts';
 import { sanitizeGuest, sanitizeReview, type Guest } from '../shared/worktree-guests.ts';
-import { sanitizeRoleRun, type RoleRun } from '../shared/who-does-what.ts';
+import { sanitizeRoleRun, type RoleRun } from '../shared/roles.ts';
 import { keepingImages, sanitizeUserSaid, saidImages, type UserSaid } from '../shared/user-said.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -24,18 +24,22 @@ import { AGENT_LABEL, type Agent, type Project, type ProjectFolder, type Session
 import { attachmentsLabel } from '../shared/attachments.ts';
 import { readUsage } from '../shared/details.ts';
 import { effectiveBase, type BaseChoice } from '../shared/start-base.ts';
-import { childPermission, DEFAULT_PERMISSION, type PermissionLevel } from '../shared/permissions.ts';
+import { childPermission, DEFAULT_PERMISSION, isReadOnlyPurpose, type PermissionLevel } from '../shared/permissions.ts';
 import { afterTurn, EMPTY_QUEUE, type OutgoingPart } from '../shared/queue.ts';
 import { titleFrom } from '../title.ts';
 import { Refused } from '../workspace.ts';
 import { ACTIVITY, type RuntimeHost } from './host.ts';
+import { folderOf } from '../shared/project-folders.ts';
 import { chosenFolder } from './projects.ts';
 import { copiedNotice, copyIntoWorktree, resolveEnv } from '../project-env/resolve.ts';
 import { runSetup, SetupFailed } from './project-scripts.ts';
 import { newRecord, type Live } from './record.ts';
+import { asTryFirstRecord } from '../shared/try-first.ts';
 import { Abandoned, prepareWorkdir, type CloneStart, type Launch } from './workdir.ts';
 
 export interface StartRequest {
+  /** Prepare the lead's workspace and leave the agent dormant. */
+  prepareOnly?: boolean;
   jobRun?: Session['jobRun'];
   dispatchedTimeoutMinutes?: number;
   /**
@@ -69,8 +73,12 @@ export interface StartRequest {
   start?: WorktreeStart;
   /** A review of somebody else's request (shared/review-requests.ts). */
   review?: ReviewMark;
-  /** Started from Set up this computer's Ask the agent (Session.purpose): with no project only. */
-  purpose?: 'setup';
+  /** Started from Set up this computer's Ask the agent, or drafting a factory (Session.purpose): with no project only. A drafting session is read-only. */
+  purpose?: 'setup' | 'drafting';
+  /** The agent of the account's book this session teaches (Session.teaches; shared/agent-teach.ts). Never in Bypass. */
+  teaches?: string;
+  /** The factory whose foreman this session is (Session.foremanOf; factories/foreman.ts): read-only, never anything else. */
+  foremanOf?: string;
   /** What the agent is told before the prompt, not shown as the user's (a ticket the message named). */
   context?: string;
   /** Shown in the conversation before the first message (the import card of a claude.ai chat it carries on; design section 8). */
@@ -85,6 +93,8 @@ export interface StartRequest {
   userSaid?: { said: UserSaid; show: boolean };
   /** The role it was started for by a session on another computer (connect/dispatcher.ts), so a Design part is known as one here. */
   roleRun?: RoleRun;
+  /** The agent of the account's book that runs it (Session.ranBy), when a session on another computer started it for a role one fills. */
+  ranBy?: Session['ranBy'];
   /**
    * The project is cloned first (a worker node starting a session asked by another device, item 64): `projectId` is
    * null, the row says `clone.note` while it runs, and the session moves into the project once it is cloned.
@@ -114,7 +124,7 @@ export async function startSession(host: BringUpHost, req: StartRequest): Promis
 
 async function startAdmitted(host: BringUpHost, req: StartRequest): Promise<Session> {
   const adapter = host.adapters[req.agent];
-  if (!adapter) throw new Refused(`${AGENT_LABEL[req.agent]} is not available in Kestrel. Pick another agent.`);
+  if (!adapter && !req.prepareOnly) throw new Refused(`${AGENT_LABEL[req.agent]} is not available in Kestrel. Pick another agent.`);
   const prompt = req.prompt.trim() ? req.prompt : '';
   if (!prompt && !req.draft?.ids.length) throw new Refused('Describe the task first.');
   const state = await host.workspace.state();
@@ -123,6 +133,7 @@ async function startAdmitted(host: BringUpHost, req: StartRequest): Promise<Sess
   const source = project ? chosenFolder(project, req.folderId) : null;
   if (project && source) host.checkPlainFolderFree(project, source, state.sessions);
   if (source && !existsSync(source.path)) throw new Refused(`${source.path} no longer exists. Remove it from ${project!.name} and add it again.`);
+  if (req.prepareOnly && !source) throw new Refused('Add a folder to the project before starting this workflow.');
   // A project with no directory yet works like no project at all: a scratch folder, no worktree.
   const folder = source?.path ?? host.scratch();
 
@@ -133,10 +144,10 @@ async function startAdmitted(host: BringUpHost, req: StartRequest): Promise<Sess
   const userSaid = req.userSaid?.said ?? null;
   const attachments = req.userSaid?.show ? [...given, ...saidImages(userSaid)] : given;
   const title = req.title ?? titleFrom(prompt || attachmentsLabel(given)); // files alone: titled by their names
-  if (req.purpose && project) throw new Refused('A session from Set up this computer starts with no project.');
+  if (req.purpose && project) throw new Refused(req.purpose === 'drafting' ? 'A session drafting a factory starts with no project.' : 'A session from Set up this computer starts with no project.');
   if (req.clone && (project || req.purpose)) throw new Refused('A session whose project is cloned first starts with no project named.');
-  const session = await host.workspace.addSession({ id, title, agent: req.agent, startedIn: project?.id ?? null, startedFolderId: source?.id ?? null, groupId: req.groupId ?? null, state: 'running', note: req.clone?.note ?? 'Starting…', ...(req.review ? { review: req.review } : {}), ...(req.purpose ? { purpose: req.purpose } : {}), ...(req.jobRun ? { jobRun: req.jobRun } : {}) });
-  const settings: SessionSettings = { ...(req.dispatchedTimeoutMinutes ? { dispatchedTimeoutMinutes: req.dispatchedTimeoutMinutes } : {}), model: req.model ?? '', permission: req.jobRun ? (req.permission === 'readonly' ? 'readonly' : 'auto') : req.permission ?? DEFAULT_PERMISSION, ...(req.effort ? { effort: req.effort } : {}), ...(req.fast !== undefined ? { fast: req.fast } : {}) };
+  const session = await host.workspace.addSession({ id, title, agent: req.agent, startedIn: project?.id ?? null, startedFolderId: source?.id ?? null, groupId: req.groupId ?? null, state: req.prepareOnly ? 'done' : 'running', note: req.prepareOnly ? 'Preparing workflow workspace…' : req.clone?.note ?? 'Starting…', ...(req.review ? { review: req.review } : {}), ...(req.purpose ? { purpose: req.purpose } : req.teaches ? { purpose: 'teach' as const, teaches: req.teaches } : req.foremanOf ? { purpose: 'foreman' as const, foremanOf: req.foremanOf } : {}), ...(req.jobRun ? { jobRun: req.jobRun } : {}), ...(req.ranBy ? { ranBy: req.ranBy } : {}) });
+  const settings: SessionSettings = { ...(req.dispatchedTimeoutMinutes ? { dispatchedTimeoutMinutes: req.dispatchedTimeoutMinutes } : {}), model: req.model ?? '', permission: req.foremanOf || isReadOnlyPurpose(req.purpose) ? 'readonly' : req.jobRun ? (req.permission === 'readonly' ? 'readonly' : 'auto') : req.teaches && req.permission === 'bypass' ? 'auto' : req.permission ?? DEFAULT_PERMISSION, ...(req.effort ? { effort: req.effort } : {}), ...(req.fast !== undefined ? { fast: req.fast } : {}) };
   const rec = newRecord({ settings, modelChosen: req.modelChosen === true, userSaid, ...(req.roleRun ? { roleRun: req.roleRun } : {}) }, null);
   host.records.set(id, rec);
   rec.timeoutMinutes = req.dispatchedTimeoutMinutes ?? await host.workspace.sessionTimeoutMinutes();
@@ -144,7 +155,21 @@ async function startAdmitted(host: BringUpHost, req: StartRequest): Promise<Sess
   // A prompt the user did not type (work from another computer, a review, a ticket's) is not counted as theirs (shared/user-said.ts).
   host.apply(id, rec, { type: 'user', id: `user-${randomUUID()}`, text: prompt, attachments, ...(req.byUser ? {} : { composed: true as const }) });
   host.queue(rec, () => host.upkeep.persist(id, rec));
-  const launch: Launch = { agent: req.agent, project, source, folder, prompt, ...(req.context ? { context: req.context } : {}), attachments, title, generateTitle: req.title === undefined, settings, ...(base ? { base } : {}), ...(req.start ? { start: req.start } : {}), ...(req.clone ? { clone: req.clone } : {}) };
+  const launch: Launch = { agent: req.agent, project, source, folder, prompt, ...(req.context ? { context: req.context } : {}), attachments, title, generateTitle: !req.prepareOnly && req.title === undefined, settings, ...(base ? { base } : {}), ...(req.start ? { start: req.start } : {}), ...(req.clone ? { clone: req.clone } : {}) };
+  if (req.prepareOnly) {
+    try {
+      const where = await launchWorkdir(host, id, launch);
+      rec.base = where.base;
+      rec.unstarted = { ...launch, workdir: where };
+      await host.upkeep.persist(id, rec);
+      await host.workspace.setDetail(id, { workflowLead: true });
+      await host.workspace.setState(id, 'done', 'Workflow workspace ready');
+      return (await host.workspace.state()).sessions.find((row) => row.id === id) ?? session;
+    } catch (error) {
+      await host.workspace.setState(id, 'done', error instanceof Error ? error.message : String(error));
+      throw error;
+    }
+  }
   if (source?.isGit || req.clone) {
     void startLaunch(host, id, rec, launch);
     return session;
@@ -181,10 +206,7 @@ async function bringUp(host: BringUpHost, id: string, rec: Live, adapter: AgentA
       if (launch.start?.prefix === REVIEW_BRANCH_PREFIX) host.onEvent(id, rec, { type: 'status', text });
     };
     reviewStatus('Creating the review worktree…');
-    where ??= await prepareWorkdir(
-      { titler: host.titler, workspace: host.workspace, worktreesDir: join(host.dataDir, 'worktrees'), branchPrefix: () => host.gitPrefs.prefixForNewBranch(), freshStart: async (repo) => (launch.start ? { start: launch.start, notice: null } : launch.base === 'default' ? host.baseRefresh.startFromDefault(repo, await host.gitDefaults.of(project?.id)) : host.baseRefresh.startFor(repo)), notice: (n) => host.notice(id, n.text, n.level) },
-      { sessionId: id, agent: launch.agent, prompt: prompt || attachmentsLabel(launch.attachments ?? []), title: launch.title, generate: launch.generateTitle, repo: source?.isGit ? source.path : null, folder: launch.folder, signal },
-    );
+    where ??= await launchWorkdir(host, id, launch, signal);
     rec.base = where.base;
     // A worktree that starts ahead of its base (a review, at the request's commit) has changes to
     // show before anything is edited: read them now. Nothing else would until the first turn ends,
@@ -245,6 +267,15 @@ async function bringUp(host: BringUpHost, id: string, rec: Live, adapter: AgentA
     host.onEvent(id, rec, { type: 'failed', reason: `The agent could not be started: ${reason}`, kind: failureKind(error) });
     return reason;
   }
+}
+
+/** The same folder and base selection for a new turn and a lead prepared without a turn. */
+function launchWorkdir(host: BringUpHost, id: string, launch: Launch, signal?: AbortSignal) {
+  const { project, source, prompt } = launch;
+  return prepareWorkdir(
+    { titler: host.titler, workspace: host.workspace, worktreesDir: join(host.dataDir, 'worktrees'), branchPrefix: () => host.gitPrefs.prefixForNewBranch(), freshStart: async (repo) => (launch.start ? { start: launch.start, notice: null } : launch.base === 'default' ? host.baseRefresh.startFromDefault(repo, await host.gitDefaults.of(project?.id)) : host.baseRefresh.startFor(repo)), notice: (n) => host.notice(id, n.text, n.level) },
+    { sessionId: id, agent: launch.agent, prompt: prompt || attachmentsLabel(launch.attachments ?? []), title: launch.title, generate: launch.generateTitle, repo: source?.isGit ? source.path : null, folder: launch.folder, signal },
+  );
 }
 
 /** A clone that failed: its reason is said as it is, not as an agent that could not start. */
@@ -390,6 +421,14 @@ export async function loadRecord(host: Pick<RuntimeHost, 'workspace' | 'records'
   const rec = newRecord({ messages, reviewCards, files: stored.files, agentOutput: stored.agentOutput, kestrelTools: stored.kestrelTools, kestrelMissing: stored.kestrelMissing ?? [], projectMissing: stored.projectMissing ?? [], mcpServers: stored.mcpServers ?? [], agentSessionId: stored.agentSessionId, settings: stored.settings ?? { model: '', permission: session.startedIn ? DEFAULT_PERMISSION : 'readonly' }, usage: readUsage(stored.usage),
     // Queued before the server last stopped: the turn they waited for is gone, so they wait for the user.
     queue: afterTurn(stored.queue ?? EMPTY_QUEUE, 'stopped') }, base);
+  if (stored.workflowLead && !stored.agentSessionId) {
+    const project = (await host.workspace.state()).projects.find((p) => p.id === session.startedIn);
+    const source = project ? folderOf(project, session.startedFolderId) : null;
+    const directory = session.worktreePath ?? source?.path;
+    if (directory && existsSync(directory) && !session.worktreeDiscarded) {
+      rec.unstarted = { agent: session.agent, project: project ?? null, source, folder: directory, prompt: stored.messages.find((m) => m.author === 'you')?.text ?? '', title: session.title, generateTitle: false, settings: rec.settings, workdir: { directory, branch: session.branch ?? null, base } };
+    }
+  }
   // News that was waiting for its next turn when the server last stopped still is.
   rec.inbox = [...(stored.inbox ?? [])];
   rec.spawned = stored.spawned === true;
@@ -397,6 +436,9 @@ export async function loadRecord(host: Pick<RuntimeHost, 'workspace' | 'records'
   rec.guest = sanitizeGuest(stored.guest);
   rec.review = sanitizeReview(stored.review);
   rec.roleRun = sanitizeRoleRun(stored.roleRun);
+  rec.verifies = typeof stored.verifies === 'string' && stored.verifies ? stored.verifies : null;
+  rec.verifyWaits = typeof stored.verifyWaits === 'string' && stored.verifyWaits ? stored.verifyWaits : null;
+  rec.tryFirst = asTryFirstRecord(stored.tryFirst);
   rec.userSaid = sanitizeUserSaid(stored.userSaid);
   rec.wroteAt = typeof stored.wroteAt === 'number' && Number.isFinite(stored.wroteAt) ? stored.wroteAt : null;
   // Kestrel's own cards kept over a restart stay open through later turns until answered.

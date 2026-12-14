@@ -87,7 +87,6 @@ export function agentStepRefusal(line: SetupLine | undefined, list: SetupList): 
   const kind = line.action?.kind;
   if (kind === 'ssh-key') return `"${line.title}" makes a key with no passphrase, which only the person's own click on its line may do. Ask them to press Run there.`;
   if (kind === 'knowledge') return `"${line.title}" is the person's choice of knowledge base, made only by their click on its line or in Settings → Workflow → Knowledge base.`;
-  if (kind === 'models') return `"${line.title}" changes which agent does what, which only the person does: by their click on its line or in Settings → Models & roles.`;
   if (line.run === 'os-prompt' || line.run === 'open') return `"${line.title}" needs the operating system's own prompt or page: ask the person to press Run on its line.`;
   if (needsPerson(line)) return `"${line.title}" needs the person: ask them to press Run on its line.`;
   const plain = refusalOf(line, list);

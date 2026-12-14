@@ -202,6 +202,34 @@ export function failureKind(error: unknown): 'auth' | 'other' {
 
 /** Kestrel's tools, by their plain names. Each adapter exposes them in its own way (in-process
  *  MCP, a stdio MCP server, an MCP entry in the server config) and spells the names its own way. */
+/** What `foreman_route` takes (factories/foreman.ts): start (one route per project), ask the user, or decline. */
+export interface ForemanRouteArgs {
+  action: 'start' | 'ask' | 'decline';
+  starts?: { project: string; workflow: string; options?: Record<string, unknown> }[];
+  question?: string;
+  reason?: string;
+}
+
+/** What `factory_request` takes (factories/requests.ts): the other factory, what is asked, the project it concerns, whether to wait. */
+export interface FactoryRequestToolArgs {
+  factory: string;
+  request: string;
+  project?: string;
+  wait?: boolean;
+}
+
+/** What `factory_propose` takes (factories/tools.ts): for a change, the factory and only what changes. */
+export interface FactoryProposeArgs {
+  factory?: string;
+  name?: string;
+  purpose?: string;
+  projects?: string[];
+  context?: string;
+  foreman_instructions?: string;
+  foreman_asks?: 'always' | 'unsure';
+  why?: string;
+}
+
 export const KESTREL_TOOLS = [
   'job_report',
   'job_list',
@@ -240,11 +268,33 @@ export const KESTREL_TOOLS = [
   'offer_pr_workflow',
   'suggest',
   'ticket_read',
+  'ticket_list',
   'ticket_update',
   'followup_read',
   'followup_check',
   'knowledge_search',
   'knowledge_read',
+  'agent_list',
+  'agent_read',
+  'agent_learn',
+  'agent_propose',
+  'verify_report',
+  'stage_report',
+  'workflow_list',
+  'workflow_read',
+  'workflow_propose',
+  'workflow_start',
+  'factory_list',
+  'factory_read',
+  'factory_propose',
+  'factory_draft',
+  'foreman_route',
+  'factory_request',
+  'store_list',
+  'store_get',
+  'store_put',
+  'store_delete',
+  'run_note',
   'knowledge_propose',
   'setup_list',
   'setup_run_step',
@@ -313,6 +363,8 @@ export interface ElsewhereProjectInfo {
 
 /** What an agent may ask Kestrel for, on behalf of one session. Built per session by the runtime. */
 export interface KestrelToolHost {
+  /** Whether Factories is switched on for the account (shared/factories-switch.ts); absent: on (a test's host). Its tools refuse while off. */
+  factoriesOn?(): boolean;
   vaultRead?(name: string): Promise<ToolResult>;
   jobTool?(action: 'list' | 'read' | 'propose' | 'preflight' | 'run' | 'pause', args: Record<string, unknown>): Promise<ToolResult>;
   jobReport?(report: { outcome: 'ok' | 'failed'; summary: string }): Promise<ToolResult>;
@@ -369,15 +421,48 @@ export interface KestrelToolHost {
   /** Drop an optional action into the conversation (suggestions/service.ts). Never waits for the user. */
   suggest(args: { kind: string } & Record<string, unknown>): Promise<ToolResult>;
   /** A ticket as the tracker has it now (status, description, criteria, comments): the session's own, or a listed one named by `key`. Read only. */
+  ticketList?(args: import('../shared/tickets.ts').TicketListQuery): Promise<ToolResult>;
   ticketRead(args?: { key?: string }): Promise<ToolResult>;
   /** Propose a change to the session's ticket (In progress, In review, a comment), as a `ticket` suggestion: never waits for the user. */
-  ticketUpdate(args: { change: string; body?: string; reason?: string }): Promise<ToolResult>;
+  ticketUpdate(args: { change: string; key?: string; body?: string; reason?: string }): Promise<ToolResult>;
   /** The followups this session offered or was started from, each item numbered. Read only. */
   followupRead(): Promise<ToolResult>;
   /** Check (or uncheck) one item of such a followup: the item it was started from, or any item of one it offered. */
   followupCheck(args: { followup: string; item: number; checked?: boolean }): Promise<ToolResult>;
   /** The entries of the knowledge base in use that match a query, as index lines. Read only. */
   knowledgeSearch(args: { query: string }): Promise<ToolResult>;
+  /** The account's agents and every role, one short record each (shared/agent-brief.ts `agentListText`). Read only. */
+  agentList(): Promise<ToolResult>;
+  /** One agent of the account's book, whole, by its id or name. Read only. */
+  agentRead(args: { agent: string }): Promise<ToolResult>;
+  /** One lesson for this session's agent or a child's (agent-book/learn.ts): proposed on a card in Ask first, kept with a line and Undo in Keep, and prune. */
+  agentLearn(args: { lesson: string; taught_by: string; what?: string; session?: string; where?: string; project?: string; path?: string }): Promise<ToolResult>;
+  /** `verify_report`: a part whose role is of kind verify hands over what it tried (verify-reports.ts). */
+  verifyReport(args: { claims?: unknown; summary?: unknown }): Promise<ToolResult>;
+  /** `stage_report` (workflows/runner.ts `report`): a stage of a run under way says how it ended and where the work goes next. */
+  stageReport(args: { outcome: string; to?: string; summary: string; evidence?: string[] }): Promise<ToolResult>;
+  /** `workflow_list`, `workflow_read`: the account's workflows and one whole, with its runs. Read only. */
+  workflowList(): Promise<ToolResult>;
+  workflowRead(args: { workflow: string }): Promise<ToolResult>;
+  /** `workflow_propose` (workflows/tools.ts): a new workflow, or a new version of one, on a card that never blocks. */
+  workflowPropose(args: { workflow?: string; definition: string; why?: string; factory?: string }): Promise<ToolResult>;
+  /** `workflow_start`: start a run of a workflow from this session, asked by its mode as `delegate` asks. */
+  workflowStart(args: { workflow: string; text?: string; options?: Record<string, unknown> }): Promise<ToolResult>;
+  /** `agent_propose` (agent-book/propose.ts): a new agent, or a new version of one's instructions, on a card that never blocks. */
+  agentPropose(args: { agent?: string; instructions: string; name?: string; role?: string; project?: string; factory?: string; notes?: string; folded_lessons?: string[]; why?: string }): Promise<ToolResult>;
+  /** `factory_list`, `factory_read` (factories/tools.ts): the account's factories, The Nest included, and one whole. Read only. */
+  factoryList(): Promise<ToolResult>;
+  factoryRead(args: { factory: string }): Promise<ToolResult>;
+  /** `factory_propose` (factories/tools.ts): a new factory, or a change to one, on a card that never blocks. */
+  factoryPropose(args: FactoryProposeArgs): Promise<ToolResult>;
+  /** `factory_draft` (factories/drafts.ts): a drafting session hands over its whole draft, checked before it is accepted. */
+  factoryDraft(args: import('../shared/factory-draft.ts').FactoryDraftArgs): Promise<ToolResult>;
+  /** `foreman_route` (factories/foreman.ts): a factory's foreman says where what arrived goes, once per arrival. */
+  foremanRoute(args: ForemanRouteArgs): Promise<ToolResult>;
+  /** `factory_request` (factories/requests.ts): a stage's session asks another factory for something, mid-work. */
+  factoryRequest(args: FactoryRequestToolArgs): Promise<ToolResult>;
+  runNote?(args: { run: string; note: string }): Promise<ToolResult>;
+  factoryStore?(args: import('../shared/factory-store-operations.ts').StoreOperation): Promise<ToolResult>;
   /** One entry of the knowledge base, whole. Read only. */
   knowledgeRead(args: { id: string }): Promise<ToolResult>;
   /** Propose an entry, or a correction to one, as a `knowledge` suggestion: never waits for the user, and nothing leaves this computer before they agree. */
@@ -433,6 +518,11 @@ export interface StartOptions {
   /** Standing instruction for this session (same text for every agent). */
   instruction: string;
   tools: KestrelToolHost;
+  /**
+   * Kestrel tools this session is not given, by name, beyond the read-only ones each adapter leaves out itself: Factories'
+   * while it is off (shared/factories-switch.ts). Not offered, and not reported missing.
+   */
+  omitTools?: readonly string[];
   model?: string;
   /** Reasoning effort, one of the model's `efforts`; absent means the model's own default. */
   effort?: string;

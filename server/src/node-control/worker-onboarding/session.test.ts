@@ -4,7 +4,7 @@ import { configureOutcomes, configureSteps } from './configure-frame.ts';
 import type { WorkerAnswer, WorkerFrame, WorkerPrompt } from './model.ts';
 import { WorkerSession } from './session.ts';
 import type { WorkerTerminal } from './terminal.tsx';
-import { statusFor } from '../../shared/node-status-fixture.ts';
+import { NO_BROWSER, statusFor } from '../../shared/node-status-fixture.ts';
 
 /** A terminal that records what it was shown and answers each question from a list. */
 function fakeTerminal(answers: WorkerAnswer[] = []) {
@@ -148,8 +148,11 @@ describe("configure's progress and closing outcomes", () => {
 
   it('are the node status, section by section', () => {
     const status = statusFor({ inAccount: true, canRun: [], lingering: 'on', sandbox: true });
-    expect(configureSteps(status, sandbox, 3, false).map((s) => `${s.label} ${s.state}`)).toEqual(['System ready', 'Account ready', 'Agents active', 'Git ready']);
-    expect(configureSteps(status, sandbox, null, true).map((s) => s.state)).toEqual(['ready', 'ready', 'left', 'ready']);
+    expect(configureSteps(status, sandbox, 3, false).map((s) => `${s.label} ${s.state}`)).toEqual(['System ready', 'Account ready', 'Agents active', 'Git ready', 'Browser ready']);
+    expect(configureSteps(status, sandbox, null, true).map((s) => s.state)).toEqual(['ready', 'ready', 'left', 'ready', 'ready']);
+    const noBrowser = statusFor({ inAccount: true, canRun: ['claude'], lingering: 'on', sandbox: true, browser: NO_BROWSER });
+    expect(configureSteps(noBrowser, sandbox, null, true).map((s) => s.state)).toEqual(['ready', 'ready', 'ready', 'ready', 'left']);
+    expect(configureOutcomes(noBrowser, sandbox, 'sudo')).toContainEqual(expect.objectContaining({ state: 'left', command: 'kestrel node browser' }));
   });
 
   it('name one command for each step that is left', () => {

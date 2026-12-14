@@ -4,6 +4,7 @@ import { EMPTY_GIT_SETTINGS, type NodeGitSettings } from './node-git.ts';
 import { gitStatusOf } from './node-git-status.ts';
 import type { Lingering } from './node-service.ts';
 import { nodeStatusOf, type NodeStatus } from './node-status.ts';
+import type { NodeBrowserStatus } from './node-browser-state.ts';
 
 export const READY_GIT: NodeGitSettings = {
   ...EMPTY_GIT_SETTINGS,
@@ -16,7 +17,12 @@ export const READY_GIT: NodeGitSettings = {
 };
 
 /** A node's status as the server builds it, with the facts a test changes. */
-export function statusFor({ inAccount = true, removed = false, canRun = ['claude', 'codex', 'opencode'] as Agent[], git = READY_GIT, keyIsThere = true, lingering = 'on' as Lingering, sandbox = true } = {}): NodeStatus {
+/** The browser as `status` carries it once `kestrel node browser` installed it. */
+export const READY_BROWSER: NodeBrowserStatus = { ready: true, source: 'pinned', program: '/home/node/.kestrel/browser/chromium_headless_shell-1/chrome-headless-shell-linux64/chrome-headless-shell', version: '159.0.8154.6', why: null };
+/** And before. */
+export const NO_BROWSER: NodeBrowserStatus = { ready: false, source: null, program: null, version: null, why: 'Not installed. Run "kestrel node browser" to install it.' };
+
+export function statusFor({ inAccount = true, removed = false, canRun = ['claude', 'codex', 'opencode'] as Agent[], git = READY_GIT, keyIsThere = true, lingering = 'on' as Lingering, sandbox = true, browser = READY_BROWSER } = {}): NodeStatus {
   return nodeStatusOf({
     version: '0.0.35',
     kind: 'node',
@@ -35,6 +41,7 @@ export function statusFor({ inAccount = true, removed = false, canRun = ['claude
     availability: { available: canRun, notes: {} },
     sandbox: sandbox ? { available: true } : { available: false, reason: 'bubblewrap and socat were not both installed when the node started.' },
     git: gitStatusOf(git, keyIsThere),
+    browser,
     host: { user: 'nodeuser', lingering, service: { manager: 'systemd', installed: true, active: true, mainPid: 1 }, disk: { path: '/home/node/.kestrel', freeBytes: 1e10 }, bundle: null },
     pid: 1,
   });

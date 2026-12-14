@@ -1,0 +1,20 @@
+/* The lesson and proposal cards (FactoryCards.tsx), as Design drew them (design/factory-cards/). Grey chrome. */
+.factory-meta, .factory-quote small { color: var(--s-muted); font-size: 12px }
+.factory-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 12px }
+.factory-why { margin: 0 0 8px; color: var(--s-label) }
+.factory-quote { border-inline-start: 2px solid var(--s-line); padding-left: 12px }
+.factory-quote p { margin: 3px 0; white-space: pre-wrap }
+.factory-diffhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 16px 0 8px }
+.factory-diff { max-height: 220px; overflow: auto; border: 1px solid var(--s-line); border-radius: 6px }
+.factory-diff > div { display: flex; gap: 8px; padding: 8px 12px; line-height: 1.6; overflow-wrap: anywhere }
+.factory-diff span { font-family: var(--s-mono, monospace); color: var(--s-muted); flex: none; min-width: 0.6em }
+.factory-diff .add { background: color-mix(in srgb, var(--s-green) 9%, var(--s-paper)) }
+.factory-diff .remove { background: var(--s-side); text-decoration: line-through; text-decoration-color: var(--s-muted) }
+.factory-lessons { margin-top: 16px }
+.factory-lessons summary { cursor: pointer; font-weight: 550 }
+.factory-lessons ul { margin: 6px 0 0; padding-left: 24px; color: var(--s-label) }
+/* The foreman's question (design/factories-studio/19-foreman-question): a project and a workflow side by side, then the answer. */
+.foreman-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px }
+.foreman-choices label, .foreman-answer { display: flex; flex-direction: column; gap: 6px; font-size: 13px }
+.foreman-answer { margin-top: 12px }
+.foreman-answer span { color: var(--s-muted) }

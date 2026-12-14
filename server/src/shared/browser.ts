@@ -13,8 +13,8 @@ export type BrowserOp = (typeof BROWSER_OPS)[number];
 export const isBrowserOp = (value: unknown): value is BrowserOp => typeof value === 'string' && (BROWSER_OPS as readonly string[]).includes(value);
 
 /** Why an agent's browser call could not run. The UI says the first one too, in the empty pane. */
-export const NEEDS_DESKTOP = 'The browser pane needs the desktop app.';
-export const NO_WINDOW = 'Open this session in Kestrel to use the browser.';
+export const NEEDS_DESKTOP = 'This desktop server has no browser backend without a Kestrel app window.';
+export const NO_WINDOW = 'This desktop server has no browser backend for this session. Open the session in a Kestrel app window to use the browser.';
 export const NO_PAGE = 'No page is open in the browser pane. Call browser_navigate first.';
 
 /** The browser's own cookies and storage, apart from the app's. */

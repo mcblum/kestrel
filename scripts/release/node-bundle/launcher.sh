@@ -14,5 +14,6 @@ KESTREL_PACKAGED=1
 KESTREL_APP_VERSION="$(cat -- "$root/VERSION")"
 # The Claude Code program the Agent SDK runs, from its per-platform package in the bundle.
 KESTREL_CLAUDE_EXECUTABLE="$root/server/node_modules/@anthropic-ai/claude-agent-sdk-linux-@ARCH@/claude"
-export PATH KESTREL_PACKAGED KESTREL_APP_VERSION KESTREL_CLAUDE_EXECUTABLE
+KESTREL_STORE_BIN="$root/bin"
+export KESTREL_STORE_BIN PATH KESTREL_PACKAGED KESTREL_APP_VERSION KESTREL_CLAUDE_EXECUTABLE
 exec "$root/node/bin/node" "$root/server/kestrel-node.mjs" "$@"

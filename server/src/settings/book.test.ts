@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { ReviewPrefs } from '../review-settings/prefs.ts';
-import { WhoDoesWhatPrefs } from '../who-does-what/prefs.ts';
 import type { ProjectNames } from '../shared/account-settings.ts';
 import { accountSettingStore, SETTINGS_BOOK_KEY, SettingsBook } from './book.ts';
 
@@ -26,12 +25,13 @@ describe('the account settings book under the settings’ own stores', () => {
   it('writes a change into the book, and a cleared property as a cleared field', async () => {
     const db = memoryPersistence();
     const book = new SettingsBook(db);
-    const who = new WhoDoesWhatPrefs({ settings: accountSettingStore(db, book, names) });
-    await who.set({ ...(await who.current()), instruction: 'Keep it short.' });
-    expect((await book.book())['who-does-what|instruction']?.[1]).toBe('Keep it short.');
-    expect((await who.current()).instruction).toBe('Keep it short.');
-    await db.putSetting('who-does-what', JSON.stringify({ instruction: 'stale local copy' }));
-    expect((await who.current()).instruction).toBe('Keep it short.');
+    // Who does what is kept in a book of its own since Factories (who-does-what/book.ts); any account setting shows this.
+    const store = accountSettingStore(db, book, names);
+    await store.putSetting('review-rounds', JSON.stringify({ rounds: 4 }));
+    expect((await book.book())['review-rounds|rounds']?.[1]).toBe(4);
+    expect(JSON.parse((await store.getSetting('review-rounds'))!)).toEqual({ rounds: 4 });
+    await db.putSetting('review-rounds', JSON.stringify({ rounds: 1 }));
+    expect(JSON.parse((await store.getSetting('review-rounds'))!)).toEqual({ rounds: 4 });
   });
 
   it('passes every other key through to the settings table', async () => {

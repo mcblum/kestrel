@@ -1,3 +1,4 @@
+import { storeCli } from './factories/store-cli.ts';
 // The worker node's entry point, the `kestrel` command (and `kestrel-node`, its first name; docs/designs/worker-nodes.md,
 // sections 3 and 4): Kestrel's server with no window, started by a service instead of by Electron. It calls the same
 // start function as index.ts. `kestrel node run` starts it (what the service's unit runs; `kestrel-node run` still does);
@@ -22,17 +23,19 @@ const dataDir = resolveDataDir();
 useHostKind('node');
 process.env.PATH = nodeAgentsEnv(process.env, dataDir).PATH;
 
-if (cli.action === 'help') {
+if (cli.action === 'store') {
+  process.exitCode = await storeCli(cli.args, { dataDir, node: true });
+} else if (cli.action === 'help') {
   console.log(cli.command ? commandHelpText(cli.command) : usageText());
 } else if (cli.action === 'version') {
   console.log(`${NODE_CLI} ${kestrelVersion()}`);
 } else if (cli.action === 'overview') {
   process.exitCode = await overview({ home: homedir(), dataDir });
 } else if (cli.action === 'error') {
-  console.error(`${cli.reason}\n\n${cli.scope === 'node' ? nodeUsageText() : usageText()}`);
+  console.error(`${cli.reason}\nThis is kestrel ${kestrelVersion() || '(checkout)'}. To update an installed worker node, run kestrel upgrade.\n\n${cli.scope === 'node' ? nodeUsageText() : usageText()}`);
   process.exitCode = 2;
 } else if (cli.action === 'command') {
-  process.exitCode = await runCommand({ home: homedir(), dataDir }, cli.command, cli.logs ?? { follow: false, lines: DEFAULT_LOG_LINES }, cli.agents, { ...(cli.git ? { git: cli.git } : {}), ...(cli.jobs ? { jobs: cli.jobs } : {}), ...(cli.cleanup ? { cleanup: cli.cleanup } : {}), ...(cli.json ? { json: true } : {}), ...(cli.version ? { version: cli.version } : {}) });
+  process.exitCode = await runCommand({ home: homedir(), dataDir }, cli.command, cli.logs ?? { follow: false, lines: DEFAULT_LOG_LINES }, cli.agents, { ...(cli.git ? { git: cli.git } : {}), ...(cli.browser ? { browser: cli.browser } : {}), ...(cli.jobs ? { jobs: cli.jobs } : {}), ...(cli.cleanup ? { cleanup: cli.cleanup } : {}), ...(cli.json ? { json: true } : {}), ...(cli.version ? { version: cli.version } : {}) });
 } else {
   await runNode({ dataDir, port: Number(process.env.KESTREL_NODE_PORT ?? 4318), env: process.env });
 }

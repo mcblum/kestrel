@@ -4,6 +4,7 @@
 // turn ends, its branch is pushed and its report crosses back and reaches the caller as a local child's would. Every
 // refusal is said in words an agent can act on, and nothing runs on the laptop instead. Each desk runs one session in a
 // test here, so its fake agent's turns are that session's.
+import { bookWithRole } from '../shared/account-agents.ts';
 import { FollowupsService } from '../followups/service.ts';
 import { COMPLETE_ITEM, FollowupRuns } from '../followups/runs.ts';
 import { execFileSync } from 'node:child_process';
@@ -15,6 +16,7 @@ import { account, closeDesks, laptopWindow, type Desk } from '../connect/link/tw
 import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 import { makeRepo } from '../test-repo.ts';
 import { type Quiescent, until, whenQuiet, type Turn } from '../test-agent.ts';
+import { turnFactoriesOn } from '../test-factories.ts';
 import type { ToolResult } from '../agents/types.ts';
 import { NOBODY, type WhoDoesWhat } from '../shared/who-does-what.ts';
 import { archivesOnAccount } from '../arrange-elsewhere.ts';
@@ -261,6 +263,57 @@ describe('delegate naming another computer', () => {
     expect(result?.text).toMatch(/^Started 1 session/);
     await until(() => w.mini.fake.starts.length === 1, 'the child uses the selected preset');
     expect(w.mini.fake.starts[0]!.options.model).toBe('haiku');
+  });
+
+  it('a role the user added goes there by id and runs on its kind\'s presets; a computer without the role yet refuses with the reason', async () => {
+    const w = await world();
+    const who: WhoDoesWhat = { ...NOBODY, presets: [{ id: 'building', name: 'Building', agent: 'claude', model: 'sonnet', effort: '', fast: false }], roles: { ...NOBODY.roles, build: 'building' } };
+    await w.mini.runtime.whoDoesWhat.set(who);
+    await w.laptop.runtime.whoDoesWhat.set(who);
+    // Added roles apply only with Factories on (Settings → Experimental); each desk is switched on here without the sync.
+    await turnFactoriesOn(w.laptop.runtime);
+    await turnFactoriesOn(w.mini.runtime);
+    // The roles are the account's (agents-sync.ts); both computers hold the same one here without the sync.
+    const addRole = (desk: Desk) => desk.workspace.agents.change((b, now) => ({ book: bookWithRole(b, 'r-checkout', { name: 'Checkout fixes', kind: 'build', about: '' }, now), answer: undefined }));
+    await addRole(w.laptop);
+    let answer = '';
+    await caller(w, async (turn) => {
+      answer = (await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Fix the total.', title: 'Total', role: 'Checkout fixes', machine: 'mac mini' }] })).text;
+    });
+    expect(answer).toContain('Mac mini may not have the account\'s roles yet');
+    expect(w.mini.fake.starts).toHaveLength(0);
+
+    await addRole(w.mini);
+    await caller(w, async (turn) => {
+      answer = (await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Fix the total.', title: 'Total', role: 'Checkout fixes', machine: 'mac mini' }] })).text;
+    });
+    const [result] = JSON.parse(answer.slice(answer.indexOf('['))) as { id: string; started: boolean }[];
+    expect(result).toMatchObject({ started: true });
+    await quiet(() => w.mini.fake.starts.length === 1, 'the part starts on the Mac mini');
+    expect(w.mini.fake.starts[0]!.options.model).toBe('sonnet');
+  });
+
+  it('a Design part there is run by the agent of the account\'s book that fills Design, and records it as ranBy', async () => {
+    const w = await world();
+    const who: WhoDoesWhat = { ...NOBODY, presets: [{ id: 'drawing', name: 'Drawing', agent: 'claude', model: 'opus', effort: '', fast: false }], roles: { ...NOBODY.roles, design: 'drawing' } };
+    await w.mini.runtime.whoDoesWhat.set(who);
+    await w.laptop.runtime.whoDoesWhat.set(who);
+    await turnFactoriesOn(w.laptop.runtime);
+    await turnFactoriesOn(w.mini.runtime);
+    const { id: factory } = await w.mini.runtime.factories.create({ name: 'Shop', projects: ['example.test/acme/shop'] });
+    const { id: agentId } = await w.mini.runtime.agentBook.create({ def: { name: 'Shop Design', role: 'design', scope: 'all', runner: { preset: 'Drawing' }, fallbacks: [], servers: [], done: '', run: null }, text: 'Draw first.' });
+    w.mini.fake.script = async (turn) => {
+      turn.emit({ type: 'message', id: 'd1', text: 'Drawn.', delta: 'Drawn.', done: true });
+    };
+    let answer = '';
+    await caller(w, async (turn) => {
+      answer = (await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Redraw the checkout page.', title: 'Checkout look', role: 'design', machine: 'mac mini' }] })).text;
+    });
+    const [result] = JSON.parse(answer.slice(answer.indexOf('['))) as { id: string; started: boolean }[];
+    expect(result).toMatchObject({ started: true });
+    await quiet(async () => (await childThere(w.mini, result!.id))?.ranBy?.id === agentId, 'the Mac mini records the agent that ran the part');
+    expect((await childThere(w.mini, result!.id))!.ranBy).toEqual({ id: agentId, version: 1, factory });
+    expect(w.mini.fake.starts.at(-1)!.options.model).toBe('opus');
   });
 
   it('a Design part there is told how to do Design work, after where it starts and before its brief', async () => {

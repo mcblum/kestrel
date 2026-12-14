@@ -80,6 +80,9 @@ async function inheritedCount(command: RepoCommand, base: string, start: string)
   return Number.isFinite(count) && count > 0 ? count : 0;
 }
 
+/** A generated request needs work committed on the branch first. */
+export class CommitRequired extends Error {}
+
 /**
  * What the form starts with: blank for "Manually", written for "Generated"; the base is the default
  * branch either way. "Generated" describes the commits after the session's recorded start (or, when
@@ -96,7 +99,7 @@ export async function preparePR(cwd: string, branch: string, generated: boolean,
   const logRange = start ? `${start}..${branch}` : `origin/${base}..${branch}`;
   const diffRange = start ? `${start}..${branch}` : `origin/${base}...${branch}`;
   const commits = await command('git', ['log', '--format=%s', logRange, '--']);
-  if (!commits) throw new Error(start ? "Nothing is committed on this branch yet. Commit this session's changes, then generate the text." : 'There are no commits on this branch beyond the default branch to describe yet.');
+  if (!commits) throw new CommitRequired(start ? "Nothing is committed on this branch yet. Commit this session's changes, then generate the text." : 'There are no commits on this branch beyond the default branch to describe yet.');
   const material: PRMaterial = {
     branch,
     base,

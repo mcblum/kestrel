@@ -10,7 +10,7 @@ const settings: NodeSettingsValues = { name: 'Worker node 1', remoteStarts: true
 
 describe('NODE_SETTINGS', () => {
   test('is exactly the list the design decided, and nothing else', () => {
-    expect(NODE_SETTING_KEYS).toEqual(['name', 'remoteStarts', 'agent', 'model', 'mode', 'autoReviews', 'projects', 'push', 'followDesktopVersion']);
+    expect(NODE_SETTING_KEYS).toEqual(['name', 'remoteStarts', 'agent', 'model', 'mode', 'autoReviews', 'projects', 'push', 'followDesktopVersion', 'browserPath', 'factoryWork']);
     expect(isNodeSettingKey('crashReports')).toBe(false);
     expect(isNodeSettingKey('toString')).toBe(false);
   });
@@ -60,6 +60,19 @@ describe('nodeSettingRefusal', () => {
     expect(nodeSettingRefusal('projects', 'some')).toContain('every, on-start');
   });
 
+  test("the browser is a full path to a program there, or empty for the one Kestrel installs", () => {
+    expect(nodeSettingRefusal('browserPath', '')).toBeNull();
+    expect(nodeSettingRefusal('browserPath', '/usr/bin/chromium')).toBeNull();
+    expect(nodeSettingRefusal('browserPath', 'C:\\Chromium\\chrome.exe')).toBeNull();
+    expect(nodeSettingRefusal('browserPath', 'chromium')).toBe("The browser's path must be a full path, like /usr/bin/chromium.");
+    expect(nodeSettingRefusal('browserPath', '/x'.repeat(501))).toContain('at most 1000 characters');
+    expect(nodeSettingRefusal('browserPath', '/usr/bin/chromium\n')).toContain('at most 1000 characters');
+    expect(nodeSettingRefusal('browserPath', 3)).toContain('or empty for the one Kestrel installs');
+    const there = { ...has, isProgram: (path: string) => path === '/usr/bin/chromium' };
+    expect(nodeSettingRefusal('browserPath', '/usr/bin/chromium', there)).toBeNull();
+    expect(nodeSettingRefusal('browserPath', '/usr/bin/nothing', there)).toBe('/usr/bin/nothing is not a program on Worker node 1.');
+  });
+
   test('the agent must be one the node has, checked on the node', () => {
     expect(nodeSettingRefusal('agent', 'opencode')).toBeNull();
     expect(nodeSettingRefusal('agent', 'opencode', has)).toBe('OpenCode is not on Worker node 1.');
@@ -105,6 +118,11 @@ describe('asNodeSettings', () => {
     const { push: _push, ...partial } = settings;
     expect(asNodeSettings(partial)).toBeNull();
     expect(asNodeSettings([])).toBeNull();
+  });
+
+  test('the Browser setting is read when there and may be missing (a node from before it)', () => {
+    expect(asNodeSettings({ ...settings, browserPath: '/usr/bin/chromium' })).toEqual({ ...settings, browserPath: '/usr/bin/chromium' });
+    expect(asNodeSettings({ ...settings, browserPath: 'chromium' })).toBeNull();
   });
 });
 

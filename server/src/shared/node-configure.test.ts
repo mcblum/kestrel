@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import { EMPTY_GIT_SETTINGS } from './node-git.ts';
 import { adminPlanOf, NO_SUDO, nextSetupStep, SETUP_STEPS, setupActionText, setupStepsOf, setupSummary, UNKNOWN_PACKAGE_MANAGER, type SandboxHere } from './node-configure.ts';
-import { READY_GIT, statusFor } from './node-status-fixture.ts';
+import { NO_BROWSER, READY_GIT, statusFor } from './node-status-fixture.ts';
 import type { NodeStatus } from './node-status.ts';
 
 const HERE_OK: SandboxHere = { missing: [], install: 'sudo apt-get install -y bubblewrap socat' };
-const HERE_MISSING: SandboxHere = { missing: ['bubblewrap', 'socat'], install: 'sudo apt-get install -y bubblewrap socat' };
+const LIBRARIES = 'sudo /opt/kestrel/bin/node /opt/kestrel/playwright-core/cli.js install-deps chromium-headless-shell';
+const HERE_MISSING: SandboxHere = { missing: ['bubblewrap', 'socat'], install: 'sudo apt-get install -y bubblewrap socat', browserLibraries: { missing: true, install: LIBRARIES } };
 
 const todo = (status: NodeStatus, here: SandboxHere = HERE_OK) => setupStepsOf(status, here).filter((s) => !s.done).map((s) => s.id);
 
@@ -13,23 +14,43 @@ describe('setupStepsOf: what is left, from what the node reports', () => {
   test('a node that is all set up has nothing left, in the fixed order', () => {
     const steps = setupStepsOf(statusFor(), HERE_OK);
     expect(steps.map((s) => s.id)).toEqual([...SETUP_STEPS]);
-    // Lingering and the sandbox share the System section, drawn first.
-    expect(steps.map((s) => s.number)).toEqual([1, 1, 2, 3, 4]);
+    // Lingering, the sandbox and the browser's libraries share the System section, drawn first; the browser is last.
+    expect(steps.map((s) => s.number)).toEqual([1, 1, 1, 2, 3, 4, 5]);
     expect(steps.every((s) => s.done && s.action === null)).toBe(true);
   });
 
-  test('a fresh node: what needs an administrator first, then join, agents and git', () => {
-    const status = statusFor({ inAccount: false, canRun: [], git: EMPTY_GIT_SETTINGS, keyIsThere: false, lingering: 'off', sandbox: false });
-    expect(todo(status, HERE_MISSING)).toEqual(['lingering', 'sandbox', 'join', 'agents', 'git']);
+  test('a fresh node: what needs an administrator first, then join, agents, git and the browser', () => {
+    const status = statusFor({ inAccount: false, canRun: [], git: EMPTY_GIT_SETTINGS, keyIsThere: false, lingering: 'off', sandbox: false, browser: NO_BROWSER });
+    expect(todo(status, HERE_MISSING)).toEqual(['lingering', 'sandbox', 'browser-libraries', 'join', 'agents', 'git', 'browser']);
     const steps = setupStepsOf(status, HERE_MISSING);
     expect(steps.map((s) => s.action)).toEqual([
       { kind: 'admin', command: 'sudo loginctl enable-linger nodeuser' },
       { kind: 'admin', command: 'sudo apt-get install -y bubblewrap socat' },
+      { kind: 'admin', command: LIBRARIES },
       { kind: 'run', command: 'join' },
       { kind: 'run', command: 'agents' },
       { kind: 'run', command: 'git' },
+      { kind: 'run', command: 'browser' },
     ]);
-    expect(steps.map((s) => setupActionText(s.action!))).toEqual(['sudo loginctl enable-linger nodeuser', 'sudo apt-get install -y bubblewrap socat', 'kestrel node join', 'kestrel node agents', 'kestrel node git']);
+    expect(steps.map((s) => setupActionText(s.action!))).toEqual(['sudo loginctl enable-linger nodeuser', 'sudo apt-get install -y bubblewrap socat', LIBRARIES, 'kestrel node join', 'kestrel node agents', 'kestrel node git', 'kestrel node browser']);
+  });
+
+  test("the browser: its libraries are an administrator's step only when the browser cannot start for want of them", () => {
+    const libraries = (here: SandboxHere, status = statusFor()) => setupStepsOf(status, here).find((s) => s.id === 'browser-libraries')!;
+    expect(libraries(HERE_OK)).toMatchObject({ done: true, left: 'Not checked here.' });
+    expect(libraries({ ...HERE_OK, browserLibraries: { missing: false, install: null } })).toMatchObject({ done: true, left: 'The browser starts: the libraries it needs are installed.' });
+    expect(libraries({ ...HERE_OK, browserLibraries: { missing: null, install: null } })).toMatchObject({ done: true, left: 'Not checked here.' });
+    expect(libraries(HERE_MISSING)).toMatchObject({ done: false, action: { kind: 'admin', command: LIBRARIES } });
+    // A browser the Browser setting names is the user's own: its libraries are not Kestrel's to check.
+    const own = statusFor({ browser: { ready: true, source: 'setting', program: '/opt/chromium/chrome', version: null, why: null } });
+    expect(libraries(HERE_MISSING, own).done).toBe(true);
+  });
+
+  test('the browser: done once installed or named by the setting; otherwise "kestrel node browser", with the reason', () => {
+    const browser = (status: NodeStatus) => setupStepsOf(status, HERE_OK).find((s) => s.id === 'browser')!;
+    expect(browser(statusFor())).toMatchObject({ done: true, action: null });
+    expect(browser(statusFor({ browser: NO_BROWSER }))).toMatchObject({ done: false, left: NO_BROWSER.why, action: { kind: 'run', command: 'browser' } });
+    expect(browser(statusFor({ browser: { ready: true, source: 'setting', program: '/opt/chromium/chrome', version: null, why: null } })).left).toBe("The Browser setting's /opt/chromium/chrome is used.");
   });
 
   test('a node removed from the account is not in it, and says so', () => {
@@ -89,7 +110,8 @@ describe('nextSetupStep', () => {
 });
 
 describe('adminPlanOf: the System section, offered once before the slow steps', () => {
-  const fresh = (here: SandboxHere = HERE_MISSING) => setupStepsOf(statusFor({ lingering: 'off', sandbox: false }), here);
+  const SANDBOX_MISSING: SandboxHere = { ...HERE_MISSING, browserLibraries: { missing: false, install: null } };
+  const fresh = (here: SandboxHere = SANDBOX_MISSING) => setupStepsOf(statusFor({ lingering: 'off', sandbox: false }), here);
 
   test('nothing needs an administrator: no plan', () => {
     expect(adminPlanOf(setupStepsOf(statusFor(), HERE_OK), 'sudo')).toBeNull();
@@ -124,6 +146,16 @@ describe('adminPlanOf: the System section, offered once before the slow steps', 
     expect(plan.commands.map((c) => c.id)).toEqual(['lingering']);
     expect(plan.cannot).toEqual([UNKNOWN_PACKAGE_MANAGER]);
     expect(plan.restart).toBe(false);
+  });
+
+  test("the browser's libraries join the same one yes, after the sandbox; they need no restart", () => {
+    const plan = adminPlanOf(fresh(HERE_MISSING), 'sudo')!;
+    expect(plan.commands.map((c) => c.id)).toEqual(['lingering', 'sandbox', 'browser-libraries']);
+    expect(plan.commands[2]).toEqual({ id: 'browser-libraries', text: LIBRARIES, argv: LIBRARIES.split(' ') });
+    expect(plan.needs.map((n) => n.text)[2]).toContain('browser');
+    const onlyLibraries = adminPlanOf(setupStepsOf(statusFor(), { ...HERE_OK, browserLibraries: { missing: true, install: LIBRARIES } }), 'sudo')!;
+    expect(onlyLibraries).toMatchObject({ restart: false, canRun: true });
+    expect(adminPlanOf(setupStepsOf(statusFor(), { ...HERE_OK, browserLibraries: { missing: true, install: LIBRARIES } }), 'root')!.commands[0]!.text).toBe(LIBRARIES.replace('sudo ', ''));
   });
 
   test('installed after the node started: only a restart, which needs no administrator', () => {

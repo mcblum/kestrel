@@ -7,6 +7,7 @@ import { NO_TOOLS } from './agents/test-support.ts';
 import { KESTREL_TOOLS, loadsWithSession, type KestrelToolHost } from './agents/types.ts';
 import { mcpSessionOf, mcpUrl, READ_ONLY_OMITTED, serveSessionMcp } from './kestrel-mcp.ts';
 import { sessionToken } from './security.ts';
+import { FACTORIES_OFF, FACTORY_TOOLS, toolsOffWhen } from './shared/factories-switch.ts';
 
 const LAUNCH = 'launch-token-for-tests';
 const host: KestrelToolHost = { ...NO_TOOLS, listProjects: async () => [{ name: 'alpha' }] as never };
@@ -14,12 +15,12 @@ let server: Server | null = null;
 
 afterEach(() => new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve())));
 
-async function serve(omit: readonly string[] = []): Promise<number> {
+async function serve(omit: readonly string[] = [], served: KestrelToolHost = host): Promise<number> {
   server = createServer((req, res) => {
     const id = mcpSessionOf(req.url);
     if (!id) return void res.writeHead(404).end();
     const port = (server!.address() as AddressInfo).port;
-    void serveSessionMcp(req, res, id, { token: LAUNCH, allowedOrigins: [], port }, { toolsFor: (s) => (s === 'one' ? { host, omit } : null) });
+    void serveSessionMcp(req, res, id, { token: LAUNCH, allowedOrigins: [], port }, { toolsFor: (s) => (s === 'one' ? { host: served, omit } : null) });
   });
   await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
   return (server.address() as AddressInfo).port;
@@ -132,7 +133,23 @@ describe('session MCP endpoint', () => {
     expect(READ_ONLY_OMITTED.length).toBeGreaterThan(0);
   });
 
-  it("refuses another session's token, the launch token, no token, a browser origin and a foreign host", async () => {
+  it('leaves out Factories\' tools while Factories is off, and refuses a call to one with where to turn it on', async () => {
+    const port = await serve(toolsOffWhen(false), { ...host, factoriesOn: () => false });
+    const listed = await (await call(port, 'one', rpc(1, 'tools/list'))).json();
+    const names: string[] = listed.result.tools.map((t: { name: string }) => t.name);
+    for (const tool of FACTORY_TOOLS) expect(names).not.toContain(tool);
+    expect([...names].sort()).toEqual(KESTREL_TOOLS.filter((t) => !(FACTORY_TOOLS as readonly string[]).includes(t)).sort());
+    // A session that started while it was on keeps the tool in its list; a call is refused once it is off.
+    server!.close();
+    const again = await serve([], { ...host, factoriesOn: () => false });
+    const { result } = await (await call(again, 'one', rpc(2, 'tools/call', { name: 'factory_list', arguments: {} }))).json();
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toBe(FACTORIES_OFF);
+    const store = await (await call(again, 'one', rpc(3, 'tools/call', { name: 'store_list', arguments: {} }))).json();
+    expect(store.result).toMatchObject({ isError: true, content: [{ text: FACTORIES_OFF }] });
+  });
+
+    it("refuses another session's token, the launch token, no token, a browser origin and a foreign host", async () => {
     const port = await serve();
     expect((await call(port, 'one', rpc(1, 'tools/list'), { Authorization: `Bearer ${sessionToken(LAUNCH, 'two')}` })).status).toBe(401);
     expect((await call(port, 'one', rpc(1, 'tools/list'), { Authorization: `Bearer ${LAUNCH}` })).status).toBe(401);

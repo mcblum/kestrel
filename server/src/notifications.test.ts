@@ -267,6 +267,45 @@ describe('one rule for the window and for push (Kestrel Connect phase 6)', () =>
     expect(notificationsOf(second.seen, now([session('a', 'done')], ['r1', 'r2'], ['T-1', 'T-2']), DEFAULT_NOTIFY, AWAY).events).toEqual([]);
   });
 
+  it('tells of a run waiting at a gate, stopping and ending, each moment once, under that kind\'s setting', () => {
+    const wf = (state: 'running' | 'waiting' | 'stopped' | 'ended', at: string | null, steps: number, reason: string | null = null) => ({ id: 'w1', state, at, reason, lead: 'lead', history: Array.from({ length: steps }, () => ({ stage: 'x', at: 0, outcome: 'done' as const, to: null, summary: '' })), workflow: { name: 'Fix it' } });
+    const look = (seen: typeof NOTHING_SEEN, w: ReturnType<typeof wf>, prefs = DEFAULT_NOTIFY, looking = AWAY) => notificationsOf(seen, { ...now([], [], []), runs: [w] }, prefs, looking);
+    const first = look(NOTHING_SEEN, wf('running', 'build', 0));
+    expect(first.events).toEqual([]);
+    const waiting = look(first.seen, wf('waiting', 'ship', 3));
+    expect(waiting.events).toEqual([{ kind: 'needs-you', sessionId: 'lead', title: 'Fix it', body: 'Waiting at "ship" for your answer.' }]);
+    expect(look(waiting.seen, wf('waiting', 'ship', 3)).events).toEqual([]);
+    expect(look(waiting.seen, wf('stopped', 'qa', 5, 'It reached its limit of 4 stages.')).events.map((e) => [e.kind, e.body])).toEqual([['failed', 'Stopped: It reached its limit of 4 stages.']]);
+    expect(look(waiting.seen, wf('ended', null, 6)).events.map((e) => e.kind)).toEqual(['done']);
+    // The setting for that kind is off, or its lead is in front of a focused window: nothing.
+    expect(look(waiting.seen, wf('ended', null, 6), { ...DEFAULT_NOTIFY, events: { ...DEFAULT_NOTIFY.events, done: false } }).events).toEqual([]);
+    expect(look(waiting.seen, wf('ended', null, 6), DEFAULT_NOTIFY, { focused: true, openSessionId: 'lead' }).events).toEqual([]);
+  });
+
+  it('tells once, with the factory\'s name and why, of what arrived and nobody took', () => {
+    const missed = { key: 'f1|APP-12|expired|', factory: 'f1', factoryName: 'Shop', label: 'Ticket APP-12', at: 1, why: 'No computer it runs on took it in time: none of them answered.' };
+    const look = (seen: typeof NOTHING_SEEN, list: (typeof missed)[], prefs = DEFAULT_NOTIFY) => notificationsOf(seen, { ...now([], [], []), missedArrivals: list }, prefs, AWAY);
+    const first = look(NOTHING_SEEN, []);
+    expect(first.events).toEqual([]);
+    const told = look(first.seen, [missed]);
+    expect(told.events).toEqual([{ kind: 'failed', sessionId: '', title: 'Shop', body: 'Nothing was taken for Ticket APP-12. No computer it runs on took it in time: none of them answered.' }]);
+    expect(look(told.seen, [missed]).events).toEqual([]);
+    expect(look(first.seen, [missed], { ...DEFAULT_NOTIFY, events: { ...DEFAULT_NOTIFY.events, failed: false } }).events).toEqual([]);
+  });
+
+  it("tells once when a factory's foreman asks and once when it declines, and never by its session's turns", () => {
+    const notice = (kind: 'asked' | 'declined', key: string) => ({ key, kind, arrival: 'a1', title: 'Kestrel: the foreman asks', body: 'Which app? (Add search)', sessionId: 'foreman' });
+    const look = (seen: typeof NOTHING_SEEN, list: ReturnType<typeof notice>[], sessions = [] as ReturnType<typeof session>[], looking = AWAY) => notificationsOf(seen, { ...now(sessions, [], []), foremen: list }, DEFAULT_NOTIFY, looking);
+    const first = look(NOTHING_SEEN, [], [session('foreman', 'running', '', { purpose: 'foreman' })]);
+    expect(first.events).toEqual([]);
+    const asked = look(first.seen, [notice('asked', 'a1|asked|5')], [session('foreman', 'attention', 'Needs you · Which app?', { purpose: 'foreman' })]);
+    expect(asked.events).toEqual([{ kind: 'needs-you', sessionId: 'foreman', title: 'Kestrel: the foreman asks', body: 'Which app? (Add search)' }]);
+    expect(look(asked.seen, [notice('asked', 'a1|asked|5')]).events).toEqual([]);
+    expect(look(asked.seen, [notice('declined', 'a1|declined')]).events.map((e) => e.kind)).toEqual(['done']);
+    // In front of the user in a focused window: nothing.
+    expect(look(first.seen, [notice('asked', 'a1|asked|5')], [], { focused: true, openSessionId: 'foreman' }).events).toEqual([]);
+  });
+
   it('tells of a local missed job once and keeps scheduled session finishes quiet', () => {
     const jobRun = { job: 'job', occurrence: '11' };
     const first = notificationsOf(NOTHING_SEEN, { ...now([session('run', 'running', '', { jobRun })], [], []), jobs: [] }, DEFAULT_NOTIFY, AWAY);
@@ -403,6 +442,14 @@ describe('a device asking to join the account (issue 72)', () => {
     const first = notificationsOf(NOTHING_SEEN, none, DEFAULT_NOTIFY, AWAY);
     expect(first.events).toEqual([]);
     expect(first.seen.joinRequests).toBeNull();
+  });
+});
+
+describe('a verify report with a failure (Factories, design section 5)', () => {
+  it('tells the user, even of a delegated part, and not of one that passed', () => {
+    const links = [{ childId: 'v', kind: 'delegate' as const }];
+    expect(told([session('v', 'running')], [session('v', 'done', 'Verification: 1 of 3 claims tried failed')], { links })).toEqual([['needs-you', 'v', 'Verification: 1 of 3 claims tried failed']]);
+    expect(told([session('v', 'running')], [session('v', 'done', 'Finished · waiting for your next message')], { links })).toEqual([]);
   });
 });
 

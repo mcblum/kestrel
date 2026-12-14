@@ -1,0 +1,694 @@
+// A workflow's definition (Factories design, section 6): one document, checked here and nowhere else. `parseWorkflow`
+// reads a definition (an object, or its JSON text) and either gives it back in its canonical shape or says what is wrong
+// with it; `workflowProblem` is the same check with the problem alone; `workflowText` is the canonical serialization, the
+// one text a version is compared and shown by. Every refusal names the place in the document it is about
+// ("stages.review.to[1].stage: …"). Pure and browser-safe.
+//
+// A stage does one of five things: `role` or `agent` (a session, started as `delegate` starts one), `action` (one of
+// WORKFLOW_ACTIONS, which Kestrel itself carries out), `command` (a shell command whose exit says pass or fail), or
+// `gate` (a card the user answers with the stage's `to` as its choices). Loops are allowed; the workflow's `limits` and
+// each stage's `retries` bound them (shared/workflow-run.ts).
+import { holdsKey } from './project-material-record.ts';
+import { CHAIN_DEPTH_MAX } from './workflow-chain.ts';
+import { NEST_ID, NEST_NAME } from './factory-ids.ts';
+import { NEST_TAKES_NO_REQUESTS, OWN_FACTORY_REFUSAL, notAFactoryRefusal, projectNotThereRefusal, REQUESTS_PER_RUN } from './factory-requests.ts';
+import { roleNamed, type RoleDef } from './roles.ts';
+import { readInput } from './workflow-input.ts';
+import { checkAnswers, parseForm, STAGE_OUTCOME_FIELDS, type Answers, type Field } from './workflow-fields.ts';
+import { conditionJson, parseCondition, refsOf, strandedDetail, type CheckedStage, type Condition } from './workflow-conditions.ts';
+
+import { COMMAND_INPUT_WORDS } from './workflow-command-input.ts';
+export { COMMAND_INPUT_HELP } from './workflow-command-input.ts';
+
+// ---- bounds (design section 14; changed only with the doc) -----------------------------------------------------------
+
+/** Stages in a workflow. */
+export const WORKFLOW_STAGES_MAX = 40;
+export const WORKFLOW_NAME_MAX = 80;
+export const STAGE_NAME_MAX = 80;
+/** A stage's prompt (a gate's question). */
+export const STAGE_PROMPT_MAX = 8_000;
+/** A command stage's command. */
+export const STAGE_COMMAND_MAX = 2_000;
+/** A transition's `when`, which the agent reads and Kestrel never reasons about. */
+export const WHEN_MAX = 300;
+/** Ways out of one stage. */
+export const STAGE_TO_MAX = 8;
+export const RETRIES_MAX = 5;
+export const DEFAULT_RETRIES = 1;
+export const STAGE_MINUTES_MAX = 24 * 60;
+export const DEFAULT_SESSION_MINUTES = 60;
+export const DEFAULT_COMMAND_MINUTES = 10;
+/** Computers a workflow names, in order. */
+export const FACTORY_COMPUTERS_MAX = 8;
+export const WORKFLOW_INPUTS_MAX = 8;
+/** The workflow's limits: stage runs in one run (a loop counts each time round) and its minutes. */
+export const LIMIT_STAGES_MAX = 200;
+export const DEFAULT_LIMIT_STAGES = 20;
+export const LIMIT_MINUTES_MAX = 7 * 24 * 60;
+export const DEFAULT_LIMIT_MINUTES = 8 * 60;
+/** The JSON text of a definition, before it is read. */
+export const WORKFLOW_TEXT_MAX = 200_000;
+
+/**
+ * The request actions as an agent is told them, worded once, as part of the format (`WORKFLOW_FORMAT_WORDS`);
+ * shared/request-actions.ts says which step carries each out.
+ */
+export const REQUEST_ACTION_WORDS =
+  'An action stage, {"action": "<name>"}, is a step Kestrel itself carries out on the run\'s branch (its lead session\'s, which every role stage of the run works in), exactly as the built-in pull request workflow does: open-draft or open-request (pushes the branch, never forced and never a base branch, and opens the request with text written from its commits; an open one is taken instead), mark-ready, review (an adversarial review, in rounds), watch-ci (Autopilot fixes failing checks), merge-when-green (Autopilot merges once the host says the request is ready; nothing merges without this stage), wait-for-merge (waits for a person to merge it), watch-base-pipeline (watches the target branch after the merge), mark-complete. A step done passes by the stage\'s pass way; a closed request or a failure stops the run with the reason, and a stopped Autopilot holds it, saying why. propose-ticket-move is not carried out in a workflow yet: a session stage proposes the move instead.';
+
+/** A workflow stage as an agent is told it, worded once, as part of the format (shared/workflow-chain.ts has its bounds). */
+export const WORKFLOW_STAGE_WORDS = `A workflow stage, {"workflow": "<id or name of another workflow of the same factory>", "project": "<a repository key; this run's project when left out>", "options": {answers to its options}, "waits": true or false}, starts a run of that workflow led by the same session, with what came into this run and where it got to (the stage's prompt, when it has one, goes in front): with waits true (the default) this run waits and passes when that run ends, or fails when it stops; with waits false it hands over and goes on at once. A workflow never starts itself or one that comes back to it, runs started this way go at most ${CHAIN_DEPTH_MAX} deep, and the pull request workflow is never started this way.`;
+
+/** A request stage as an agent is told it, worded once, as part of the format (shared/factory-requests.ts has its bounds). */
+export const FACTORY_REQUEST_WORDS = `A request stage, {"factory": "<id or name of another factory of the account>", "project": "<one of that factory's repository keys, when it is about one>", "waits": true or false}, asks that factory for what the stage's prompt says (required), with what came into this run and where it got to: it arrives there and that factory's foreman routes it to its own workflow, agents and gates; nothing in the request chooses inside it. With waits true (the default) this run waits and passes when that factory's work finished, or fails when it stopped, could not start or was declined; with waits false it asks and goes on. Never The Nest or this run's own factory (use a workflow stage there); one run sends at most ${REQUESTS_PER_RUN} requests, and runs started by other runs, across factories too, go at most ${CHAIN_DEPTH_MAX} deep.`;
+
+/**
+ * The definition format as an agent is told it, worded once: `workflow_propose`'s description and the drafting session's
+ * block (shared/factory-draft.ts) both say this.
+ */
+export const WORKFLOW_FORMAT_WORDS = `The definition is JSON: name, start, stages (each with does: one of role, agent, action, workflow, factory, command or gate; prompt; to: the next stages, each with when, and on "pass" or "fail" where it is a way for a result; retries, minutes, same), limits (stages, minutes), and optionally project, on and quiet. Set quiet to true to suppress successful completion notices while keeping failures and requests for input. A command can read and write the factory store with kestrel store. Session stages can use the store tools, list tickets with ticket_list, and send run_note to active runs in the same factory. A factory input can collect arrivals into the store for later runs. Optionally options: fields whoever starts a run answers (each { id, label, kind: choice, choices, toggle, text or number, values, default, required }); a gate may carry a form of the same fields; a stage may carry only, and a way out if, a condition over the answers ({ field, equals | includes | on | answered }, or all / any / not of those; a gate's field is "stage.field", what a session stage came to is "stage.outcome", "stage.sentBack", "stage.failures"). The start stage may be a command. Commands run in the lead’s worktree or its plain project folder. At most ${WORKFLOW_STAGES_MAX} stages. A definition that does not parse, or where some answers leave a stage with no way out, is refused before any card, naming the place and the reason. ${REQUEST_ACTION_WORDS} ${WORKFLOW_STAGE_WORDS} ${FACTORY_REQUEST_WORDS} ${COMMAND_INPUT_WORDS}`;
+
+/** The end of a run, as a transition names it. */
+export const END = 'end';
+
+/**
+ * What Kestrel itself may carry out at a stage: the pull request workflow's steps, by name (design section 6). They are
+ * carried out by a module the runner is given (`WorkflowActions` in workflows/runner.ts); today that is the pull request
+ * run's (pull-requests/pr-actions.ts), which carries them out for the runs of the built-in pull request
+ * workflow, where the request's form and choices are. In any other run, and for `propose-ticket-move`, a stage
+ * naming one stops the run at run time with the reason.
+ */
+export const WORKFLOW_ACTIONS = ['open-draft', 'open-request', 'mark-ready', 'review', 'watch-ci', 'merge-when-green', 'wait-for-merge', 'watch-base-pipeline', 'mark-complete', 'propose-ticket-move'] as const;
+export type WorkflowAction = (typeof WORKFLOW_ACTIONS)[number];
+export const isWorkflowAction = (value: unknown): value is WorkflowAction => (WORKFLOW_ACTIONS as readonly unknown[]).includes(value);
+
+/** What starts a run (design section 7); each kind's shape is read by shared/workflow-input.ts `readInput`. */
+export const WORKFLOW_INPUT_KINDS = ['session', 'schedule', 'ticket', 'pull-request', 'hook', 'slack'] as const;
+export type WorkflowInputKind = (typeof WORKFLOW_INPUT_KINDS)[number];
+export interface WorkflowInput {
+  kind: WorkflowInputKind;
+  /** Whatever else the input says, kept as written (each kind is read by its own part when it is built). */
+  [key: string]: unknown;
+}
+
+// ---- the document ----------------------------------------------------------------------------------------------------
+
+/**
+ * A stage that starts a run of another workflow of the same factory (Matt, 2026-12-12: "One workflow should also be able
+ * to route to another"; shared/workflow-chain.ts): the target by id, the project it works in (a repository key; this
+ * run's when absent), answers to its options, and whether this run waits for its outcome (`waits`) or hands over.
+ */
+export interface WorkflowCall {
+  workflow: string;
+  project?: string;
+  options?: Answers;
+  waits: boolean;
+}
+/**
+ * A stage that asks another factory of the account for something (Matt, 2026-12-12; shared/factory-requests.ts): the
+ * target by id, the project it concerns (a repository key of that factory's, optional), and whether this run waits for
+ * the outcome. What is asked is the stage's prompt, with what came into this run and where it got to.
+ */
+export interface FactoryCall {
+  factory: string;
+  project?: string;
+  waits: boolean;
+}
+export type StageDoes = { role: string } | { agent: string } | { action: WorkflowAction } | { command: string } | { gate: true } | WorkflowCall | FactoryCall;
+export const STAGE_KINDS = ['role', 'agent', 'action', 'command', 'gate', 'workflow', 'request'] as const;
+export type StageKind = (typeof STAGE_KINDS)[number];
+
+/**
+ * A way out of a stage. `on: 'fail'` is where a failure goes instead of being tried again (a command's non-zero exit, a
+ * session's failed report, a verify stage's failed claim); `on: 'pass'` is where a command, action or verify stage goes
+ * when it passed, and one without `on` is a pass's way too. A session stage chooses among them with `stage_report`.
+ */
+export const WAY_OUTCOMES = ['pass', 'fail'] as const;
+export type WayOutcome = (typeof WAY_OUTCOMES)[number];
+
+export interface StageTo {
+  stage: string;
+  when: string;
+  on?: WayOutcome;
+  /**
+   * Offered only while this holds for the run's answers (shared/workflow-conditions.ts): to a session's
+   * `stage_report`, on a gate's card, and to the engine's own pick for an action or command.
+   */
+  if?: Condition;
+}
+
+export interface WorkflowStage {
+  name: string;
+  does: StageDoes;
+  prompt: string;
+  /** The stage whose session this one carries on in, or null for a session of its own. */
+  same: string | null;
+  retries: number;
+  timeoutMinutes: number;
+  to: StageTo[];
+  /**
+   * A session stage that may read and may not edit files or run commands. Only for a run an input started, whose
+   * lead runs in Auto: a stage marked so runs read-only (workflows/inputs/intake.ts).
+   */
+  readOnly?: true;
+  /**
+   * The stage this one is drawn as part of when it comes straight after it on a run's way (or after another stage
+   * part of the same one): a continuation of it, not a step of its own (`isPartOfAbove` in shared/workflow-run.ts).
+   */
+  partOf?: string;
+  /** Entered only while this holds for the run's answers; otherwise passed through by its pass way, and the history says why. */
+  only?: Condition;
+  /** A gate's form: fields the person fills in with their answer, kept on the run under the gate's id. */
+  form?: Field[];
+}
+
+export interface WorkflowLimits {
+  stages: number;
+  minutes: number;
+}
+
+export interface Workflow {
+  name: string;
+  /** Every project, or the one whose repository key this is. */
+  project: 'all' | string;
+  /** Successful runs finish without a notification. */
+  quiet?: boolean;
+  /** The computers that may run it, in order; none means whichever computer it is started on. */
+  on: string[];
+  start: string;
+  /** What whoever starts a run answers (the person, an agent, the foreman, a pinned input's saved answers). */
+  options?: Field[];
+  stages: Record<string, WorkflowStage>;
+  limits: WorkflowLimits;
+}
+
+/** Another workflow of the same factory, as a workflow stage is checked against it. */
+export interface KnownWorkflow {
+  id: string;
+  name: string;
+  options: readonly Field[];
+  /** The workflows its own stages start, by id: what a cycle is looked for in. */
+  starts: readonly string[];
+}
+
+/** Another factory of the account, as a request stage is checked against it. */
+export interface KnownFactory {
+  id: string;
+  name: string;
+  /** Its projects, by repository key. */
+  projects: readonly string[];
+}
+
+/** What a definition is checked against: the account's roles and agents. */
+export interface WorkflowKnown {
+  roles: readonly RoleDef[];
+  agents: readonly { id: string; name: string }[];
+  /**
+   * The other workflows of the factory it is saved in, for its workflow stages; absent where they are not known (a stored
+   * definition read back), where only the shape is checked and run time checks the rest.
+   */
+  workflows?: readonly KnownWorkflow[];
+  /** Its own id when it is a new version of one: a stage may not start it, nor one that comes back to it. */
+  self?: string;
+  /** The account's other factories (not The Nest, not this one), for its request stages; absent where they are not known. */
+  factories?: readonly KnownFactory[];
+  /** The factory it is saved in, which a request stage never asks. */
+  home?: { id: string; name: string };
+  /** A workflow built into Kestrel, which a stage never starts. */
+  builtIn?: (id: string) => boolean;
+  /**
+   * Take a role or agent by its id as written, without looking for it: a stored definition read back, or one arriving
+   * from another computer whose book may name an agent this one has not received yet. Run time checks it again.
+   */
+  lenient?: boolean;
+}
+
+/** What a stored definition is read back with: its shape is checked, its roles and agents are not. */
+export const STORED: WorkflowKnown = { roles: [], agents: [], lenient: true };
+
+/**
+ * A definition read: the workflow, and the inputs a definition stored before inputs moved to the factory still names
+ * (`legacyInputs`, a session's left out), which the factories move once (factories/service.ts `moveInputs`); or the problem.
+ */
+export type ParsedWorkflow = { ok: true; workflow: Workflow; legacyInputs: WorkflowInput[] } | { ok: false; problem: string; path?: string };
+
+/** Why a definition being saved may not name inputs: they belong to its factory now. */
+export const INPUTS_MOVED =
+  "what starts work belongs to the factory now, not to a workflow: leave \"inputs\" out, and add the input to the factory (its schedule, tickets, review requests or incoming addresses), sending it to this workflow or to the foreman.";
+
+export const stageKind = (does: StageDoes): StageKind => ('role' in does ? 'role' : 'agent' in does ? 'agent' : 'action' in does ? 'action' : 'command' in does ? 'command' : 'workflow' in does ? 'workflow' : 'factory' in does ? 'request' : 'gate');
+/** A stage Kestrel itself carries out, whose result passes it or not: an action, starting another workflow's run, or asking another factory. */
+export const isCarriedOut = (kind: StageKind): boolean => kind === 'action' || kind === 'workflow' || kind === 'request';
+/** A stage that is a session (role or agent): it ends with `stage_report`. */
+export const isSessionStage = (stage: Pick<WorkflowStage, 'does'>): boolean => {
+  const kind = stageKind(stage.does);
+  return kind === 'role' || kind === 'agent';
+};
+
+// ---- reading ---------------------------------------------------------------------------------------------------------
+
+const STAGE_ID = /^[A-Za-z][\w-]{0,39}$/;
+const obj = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+
+class Problem extends Error {
+  readonly path?: string;
+  constructor(message: string, path?: string) {
+    super(message);
+    this.path = path;
+  }
+}
+const fail = (where: string, what: string): never => {
+  throw new Problem(`${where}: ${what}`, where);
+};
+
+function wholeIn(value: unknown, where: string, min: number, max: number, fallback: number): number {
+  if (value === undefined || value === null) return fallback;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) fail(where, `a whole number from ${min} to ${max}.`);
+  return value as number;
+}
+
+function boundedText(value: unknown, where: string, max: number, required: boolean): string {
+  if (value !== undefined && value !== null && typeof value !== 'string') fail(where, 'write it as text.');
+  const t = text(value);
+  if (required && t.length === 0) fail(where, 'it is missing.');
+  if (t.length > max) fail(where, `at most ${max} characters (it has ${t.length}).`);
+  if (holdsKey(t)) fail(where, 'it looks like it holds a secret (a key or a token). A workflow never holds one: name where it is kept instead.');
+  return t;
+}
+
+function readDoes(value: unknown, where: string, known: WorkflowKnown): StageDoes {
+  if (!obj(value)) return fail(where, 'say what the stage does: { "role" }, { "agent" }, { "action" }, { "command" }, { "workflow" }, { "factory" } or { "gate": true }.');
+  const doesKeys = STAGE_KINDS.map(kind => kind === 'request' ? 'factory' : kind);
+  const keys = Object.keys(value).filter((k) => (doesKeys as readonly string[]).includes(k));
+  if (keys.length !== 1) return fail(where, 'a stage does exactly one of role, agent, action, command, workflow, factory or gate.');
+  const key = keys[0];
+  if (key === 'role') {
+    const name = boundedText(value.role, `${where}.role`, 80, true);
+    if (known.lenient) return { role: name };
+    const role = roleNamed(name, known.roles);
+    if (!role) return fail(`${where}.role`, `there is no role "${name}". The roles are: ${known.roles.map((r) => r.name).join(', ')}.`);
+    return { role: role.id };
+  }
+  if (key === 'agent') {
+    const name = boundedText(value.agent, `${where}.agent`, 80, true);
+    if (known.lenient) return { agent: name };
+    const agent = known.agents.find((a) => a.id === name) ?? known.agents.find((a) => a.name.toLowerCase() === name.toLowerCase());
+    if (!agent) return fail(`${where}.agent`, known.agents.length > 0 ? `there is no agent "${name}". The agents are: ${known.agents.map((a) => a.name).join(', ')}.` : `there is no agent "${name}": the account has no agents yet.`);
+    return { agent: agent.id };
+  }
+  if (key === 'action') {
+    if (!isWorkflowAction(value.action)) return fail(`${where}.action`, `there is no action "${String(value.action)}". The actions are: ${WORKFLOW_ACTIONS.join(', ')}.`);
+    return { action: value.action };
+  }
+  if (key === 'command') return { command: boundedText(value.command, `${where}.command`, STAGE_COMMAND_MAX, true) };
+  if (key === 'workflow') return readCall(value, where, known);
+  if (key === 'factory') return readRequest(value, where, known);
+  if (value.gate !== true) return fail(`${where}.gate`, 'write { "gate": true }; the question is the stage\'s prompt and its choices are its "to".');
+  return { gate: true };
+}
+
+function readCall(value: Record<string, unknown>, where: string, known: WorkflowKnown): WorkflowCall {
+  const named = boundedText(value.workflow, `${where}.workflow`, 80, true);
+  if (known.builtIn?.(named)) fail(`${where}.workflow`, `"${named}" is built into Kestrel and is not started by another workflow.`);
+  const target = known.workflows ? (known.workflows.find((w) => w.id === named) ?? known.workflows.find((w) => w.name.toLowerCase() === named.toLowerCase())) : undefined;
+  if (known.workflows && !known.lenient && !target) {
+    fail(`${where}.workflow`, known.workflows.length > 0 ? `there is no workflow "${named}" in this factory. Its workflows are: ${known.workflows.map((w) => `${w.name} (${w.id})`).join(', ')}.` : `there is no workflow "${named}" in this factory: it has no other workflows yet.`);
+  }
+  const id = target?.id ?? named;
+  if (known.self && id === known.self) fail(`${where}.workflow`, 'a workflow cannot start itself: loop back to one of its own stages instead.');
+  const project = value.project === undefined || value.project === null ? undefined : boundedText(value.project, `${where}.project`, 300, true);
+  if (value.waits !== undefined && typeof value.waits !== 'boolean') fail(`${where}.waits`, 'write true (this run waits for the other run\'s outcome) or false (it hands over and goes on).');
+  let options: Answers | undefined;
+  if (value.options !== undefined && value.options !== null) {
+    if (!obj(value.options)) fail(`${where}.options`, 'give the answers as an object, each option\'s id with its answer.');
+    if (holdsKey(JSON.stringify(value.options))) fail(`${where}.options`, 'it looks like it holds a secret (a key or a token). A workflow never holds one: name where it is kept instead.');
+    // Checked now against the target's options where it is known; what is left out is asked for when the run starts.
+    const read = target ? checkAnswers(target.options, value.options, `${where}.options`, true) : null;
+    if (read && !read.ok) throw new Problem(read.problem, where);
+    options = read && read.ok ? onlyGiven(read.answers, value.options as Record<string, unknown>) : (value.options as Answers);
+  }
+  return { workflow: id, ...(project ? { project } : {}), ...(options && Object.keys(options).length > 0 ? { options } : {}), waits: value.waits !== false };
+}
+
+function readRequest(value: Record<string, unknown>, where: string, known: WorkflowKnown): FactoryCall {
+  const named = boundedText(value.factory, `${where}.factory`, 80, true);
+  if (named === NEST_ID || named.toLowerCase() === NEST_NAME.toLowerCase()) fail(`${where}.factory`, NEST_TAKES_NO_REQUESTS);
+  if (known.home && (named === known.home.id || named.toLowerCase() === known.home.name.toLowerCase())) fail(`${where}.factory`, OWN_FACTORY_REFUSAL);
+  const target = known.factories ? (known.factories.find((f) => f.id === named) ?? known.factories.find((f) => f.name.toLowerCase() === named.toLowerCase())) : undefined;
+  if (known.factories && !known.lenient && !target) fail(`${where}.factory`, notAFactoryRefusal(named, known.factories.map((f) => f.name)));
+  const project = value.project === undefined || value.project === null ? undefined : boundedText(value.project, `${where}.project`, 300, true);
+  if (project && target && !target.projects.includes(project)) fail(`${where}.project`, projectNotThereRefusal(project, target.name));
+  if (value.waits !== undefined && typeof value.waits !== 'boolean') fail(`${where}.waits`, 'write true (this run waits for the other factory\'s outcome) or false (it asks and goes on).');
+  return { factory: target?.id ?? named, ...(project ? { project } : {}), waits: value.waits !== false };
+}
+
+/** The answers as written, checked: what the defaults filled in is the target's to fill when the run starts. */
+const onlyGiven = (answers: Answers, given: Record<string, unknown>): Answers => Object.fromEntries(Object.entries(answers).filter(([id]) => id in given));
+
+function readTo(value: unknown, where: string, kind: StageKind): StageTo[] {
+  if (!Array.isArray(value) || value.length === 0) return fail(where, kind === 'gate' ? 'a gate needs at least one choice: list them in "to".' : 'say where the work goes next: at least one { "stage", "when" }, or { "stage": "end" }.');
+  if (value.length > STAGE_TO_MAX) return fail(where, `at most ${STAGE_TO_MAX} ways out of a stage.`);
+  const seen = new Set<string>();
+  return value.map((raw, i) => {
+    const at = `${where}[${i}]`;
+    if (!obj(raw)) return fail(at, 'write it as { "stage", "when" }.');
+    const stage = boundedText(raw.stage, `${at}.stage`, 40, true);
+    const when = boundedText(raw.when, `${at}.when`, WHEN_MAX, value.length > 1 || kind === 'gate');
+    if (raw.on !== undefined && !(WAY_OUTCOMES as readonly unknown[]).includes(raw.on)) fail(`${at}.on`, 'write "pass" or "fail".');
+    if (raw.on !== undefined && kind === 'gate') fail(`${at}.on`, 'a gate is answered, so it has no pass or failure: leave "on" out.');
+    if (raw.if !== undefined && raw.if !== null && raw.on === 'fail') fail(`${at}.if`, 'a failure goes where it goes: only a way it passes by is offered by a condition.');
+    const id = `${stage}|${raw.on ?? ''}`;
+    if (seen.has(id)) fail(`${at}.stage`, `"${stage}" is named twice here.`);
+    seen.add(id);
+    return { stage, when, ...(raw.on === 'pass' || raw.on === 'fail' ? { on: raw.on } : {}) };
+  });
+}
+
+function readStage(id: string, value: unknown, known: WorkflowKnown): WorkflowStage {
+  const where = `stages.${id}`;
+  if (!obj(value)) return fail(where, 'write the stage as an object.');
+  const does = readDoes(value.does, `${where}.does`, known);
+  const kind = stageKind(does);
+  const session = kind === 'role' || kind === 'agent';
+  const same = value.same === undefined || value.same === null ? null : boundedText(value.same, `${where}.same`, 40, true);
+  if (same !== null && !session) fail(`${where}.same`, 'only a role or agent stage carries on in another stage\'s session.');
+  return {
+    name: boundedText(value.name ?? id, `${where}.name`, STAGE_NAME_MAX, true),
+    does,
+    prompt: boundedText(value.prompt, `${where}.prompt`, STAGE_PROMPT_MAX, session || kind === 'gate' || kind === 'request'),
+    same,
+    retries: wholeIn(value.retries, `${where}.retries`, 0, RETRIES_MAX, kind === 'gate' ? 0 : DEFAULT_RETRIES),
+    timeoutMinutes: wholeIn(value.timeoutMinutes, `${where}.timeoutMinutes`, 1, STAGE_MINUTES_MAX, kind === 'command' || kind === 'action' ? DEFAULT_COMMAND_MINUTES : kind === 'workflow' || kind === 'request' ? STAGE_MINUTES_MAX : DEFAULT_SESSION_MINUTES),
+    to: readTo(value.to, `${where}.to`, kind),
+    ...readOnlyOf(value.readOnly, where, session),
+    ...(value.partOf === undefined || value.partOf === null ? {} : { partOf: boundedText(value.partOf, `${where}.partOf`, 40, true) }),
+    ...formOf(value.form, where, kind),
+  };
+}
+
+function formOf(value: unknown, where: string, kind: StageKind): { form?: Field[] } {
+  if (value === undefined || value === null) return {};
+  if (kind !== 'gate') return fail(`${where}.form`, 'only a gate asks with a form.');
+  const read = parseForm(value, `${where}.form`);
+  if (!read.ok) throw new Problem(read.problem, `${where}.form`);
+  return { form: read.fields };
+}
+
+function readOnlyOf(value: unknown, where: string, session: boolean): { readOnly?: true } {
+  if (value === undefined || value === null || value === false) return {};
+  if (value !== true) return fail(`${where}.readOnly`, 'write true, or leave it out.');
+  if (!session) return fail(`${where}.readOnly`, 'only a role or agent stage runs read-only.');
+  return { readOnly: true };
+}
+
+/**
+ * The inputs a definition names, read for the move to the factory: every workflow is started from a session, so that one
+ * (and Slack, never built) is dropped. A stored definition's are read leniently (one that cannot be read is left behind);
+ * a definition being saved may name only a session (`INPUTS_MOVED`).
+ */
+function readInputs(value: unknown, lenient: boolean): WorkflowInput[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) return lenient ? [] : fail('inputs', INPUTS_MOVED);
+  if (lenient) {
+    return value.flatMap((raw) => {
+      if (!obj(raw) || raw.kind === 'session' || raw.kind === 'slack' || !(WORKFLOW_INPUT_KINDS as readonly unknown[]).includes(raw.kind) || holdsKey(JSON.stringify(raw))) return [];
+      try {
+        return [{ ...readInput(raw as WorkflowInput, 'inputs') } as WorkflowInput];
+      } catch {
+        return [];
+      }
+    });
+  }
+  value.forEach((raw, i) => {
+    if (!obj(raw) || (raw.kind !== 'session' && raw.kind !== 'slack')) fail(`inputs[${i}]`, INPUTS_MOVED);
+  });
+  return [];
+}
+
+/** Which stages can be reached from the start. */
+function reachable(start: string, stages: Record<string, WorkflowStage>): Set<string> {
+  const seen = new Set<string>([start]);
+  const queue = [start];
+  while (queue.length > 0) {
+    for (const t of stages[queue.shift()!]!.to) if (t.stage !== END && !seen.has(t.stage)) (seen.add(t.stage), queue.push(t.stage));
+  }
+  return seen;
+}
+
+/** Which stages have a way to the end. */
+function reachesEnd(stages: Record<string, WorkflowStage>): Set<string> {
+  const ends = new Set<string>();
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const [id, stage] of Object.entries(stages)) {
+      if (!ends.has(id) && stage.to.some((t) => t.stage === END || ends.has(t.stage))) (ends.add(id), (grew = true));
+    }
+  }
+  return ends;
+}
+
+function checkGraph(start: string, stages: Record<string, WorkflowStage>): void {
+  for (const [id, stage] of Object.entries(stages)) {
+    stage.to.forEach((t, i) => {
+      if (t.stage !== END && !(t.stage in stages)) fail(`stages.${id}.to[${i}].stage`, `there is no stage "${t.stage}". Name one of ${Object.keys(stages).join(', ')}, or "end".`);
+    });
+    if (stage.same !== null) {
+      const other = stages[stage.same];
+      if (!other) return fail(`stages.${id}.same`, `there is no stage "${stage.same}".`);
+      if (stage.same === id) fail(`stages.${id}.same`, 'a stage cannot carry on in its own session.');
+      if (!isSessionStage(other)) fail(`stages.${id}.same`, `"${stage.same}" is not a role or agent stage, so it has no session to carry on in.`);
+      if (other.same !== null) fail(`stages.${id}.same`, `"${stage.same}" itself carries on in "${other.same}": name "${other.same}".`);
+    }
+    if (stage.partOf !== undefined) {
+      if (!(stage.partOf in stages)) fail(`stages.${id}.partOf`, `there is no stage "${stage.partOf}".`);
+      if (stage.partOf === id) fail(`stages.${id}.partOf`, 'a stage cannot be part of itself.');
+    }
+  }
+  const from = reachable(start, stages);
+  const unreached = Object.keys(stages).filter((id) => !from.has(id));
+  if (unreached.length > 0) fail(`stages.${unreached[0]}`, `no stage leads here from the start ("${start}").`);
+  const ends = reachesEnd(stages);
+  const stuck = Object.keys(stages).filter((id) => !ends.has(id));
+  if (stuck.length > 0) fail(`stages.${stuck[0]}.to`, 'there is no way from this stage to the end.');
+}
+
+/** The workflows a definition's stages start, by id. */
+export const startsOf = (stages: Record<string, Pick<WorkflowStage, 'does'>>): string[] => [...new Set(Object.values(stages).flatMap((s) => ('workflow' in s.does ? [s.does.workflow] : [])))];
+
+/**
+ * A run that would come back to this workflow through the ones its stages start, as far as the factory's definitions
+ * show: refused naming the way round. Only a version of a saved workflow can be come back to (a new one has no id yet).
+ */
+function checkChain(stages: Record<string, WorkflowStage>, known: WorkflowKnown): void {
+  if (!known.self || !known.workflows) return;
+  const byId = new Map(known.workflows.map((w) => [w.id, w]));
+  for (const [id, stage] of Object.entries(stages)) {
+    if (!('workflow' in stage.does)) continue;
+    const way = wayBack(stage.does.workflow, known.self, byId);
+    if (way) fail(`stages.${id}.does.workflow`, `this would start a run that comes back to this workflow: ${[...way.map((w) => byId.get(w)?.name ?? w), 'this workflow'].join(' → ')}. Loop back to one of its own stages instead.`);
+  }
+}
+
+/** The workflows from `from` to one that starts `self`, or null when none does. */
+function wayBack(from: string, self: string, byId: ReadonlyMap<string, KnownWorkflow>): string[] | null {
+  const queue: string[][] = [[from]];
+  const seen = new Set<string>([from]);
+  while (queue.length > 0) {
+    const way = queue.shift()!;
+    const here = byId.get(way.at(-1)!);
+    if (!here) continue;
+    if (here.starts.includes(self)) return way;
+    for (const next of here.starts) if (!seen.has(next)) (seen.add(next), queue.push([...way, next]));
+  }
+  return null;
+}
+
+function read(raw: unknown, known: WorkflowKnown): { workflow: Workflow; legacyInputs: WorkflowInput[] } {
+  let value = raw;
+  if (typeof raw === 'string') {
+    if (raw.length > WORKFLOW_TEXT_MAX) fail('the definition', `at most ${WORKFLOW_TEXT_MAX} characters.`);
+    try {
+      value = JSON.parse(raw);
+    } catch (error) {
+      fail('the definition', `it is not JSON that can be read (${error instanceof Error ? error.message : String(error)}).`);
+    }
+  }
+  if (!obj(value)) return fail('the definition', 'write it as one object: { name, project, on, start, stages, limits }.');
+  const name = boundedText(value.name, 'name', WORKFLOW_NAME_MAX, true);
+  const project = boundedText(value.project ?? 'all', 'project', 300, true);
+  if (value.on !== undefined && !Array.isArray(value.on)) fail('on', 'list the computers that may run it, in order.');
+  if (value.quiet !== undefined && typeof value.quiet !== 'boolean') fail('quiet', 'use true or false.');
+  const on = ((value.on as unknown[] | undefined) ?? []).map((c, i) => boundedText(c, `on[${i}]`, 80, true));
+  if (on.length > FACTORY_COMPUTERS_MAX) fail('on', `at most ${FACTORY_COMPUTERS_MAX} computers.`);
+  if (new Set(on).size !== on.length) fail('on', 'a computer is named twice.');
+  const legacyInputs = readInputs(value.inputs, known.lenient === true);
+  if (!obj(value.stages) || Object.keys(value.stages).length === 0) return fail('stages', 'a workflow needs at least one stage.');
+  const ids = Object.keys(value.stages);
+  if (ids.length > WORKFLOW_STAGES_MAX) fail('stages', `at most ${WORKFLOW_STAGES_MAX} stages (it has ${ids.length}).`);
+  for (const id of ids) if (!STAGE_ID.test(id) || id === END) fail(`stages.${id}`, `a stage's id is a letter then up to 39 letters, digits, - or _, and not "${END}".`);
+  const stages = Object.fromEntries(ids.map((id) => [id, readStage(id, (value.stages as Record<string, unknown>)[id], known)]));
+  const start = boundedText(value.start ?? ids[0], 'start', 40, true);
+  if (!(start in stages)) fail('start', `there is no stage "${start}".`);
+  checkGraph(start, stages);
+  checkChain(stages, known);
+  const options = value.options === undefined || value.options === null ? undefined : formRead(value.options, 'options');
+  readConditions(value.stages as Record<string, unknown>, stages, options ?? [], start);
+  // Read-only is the mode of the session an input starts the run with; the stages after it are its children, in Auto.
+  for (const [id, stage] of Object.entries(stages)) if (stage.readOnly && id !== start) fail(`stages.${id}.readOnly`, 'only the first stage runs read-only: the stages after it are sessions under it, in Auto.');
+  const limits = obj(value.limits) ? value.limits : {};
+  if (value.limits !== undefined && !obj(value.limits)) fail('limits', 'write { "stages", "minutes" }.');
+  const workflow: Workflow = {
+    name,
+    project,
+    on,
+    start,
+    ...(value.quiet === true ? { quiet: true } : {}),
+    ...(options ? { options } : {}),
+    stages: ordered(start, stages),
+    limits: {
+      stages: wholeIn(limits.stages, 'limits.stages', 1, LIMIT_STAGES_MAX, DEFAULT_LIMIT_STAGES),
+      minutes: wholeIn(limits.minutes, 'limits.minutes', 1, LIMIT_MINUTES_MAX, DEFAULT_LIMIT_MINUTES),
+    },
+  };
+  return { workflow, legacyInputs };
+}
+
+function formRead(value: unknown, where: string): Field[] {
+  const read = parseForm(value, where);
+  if (!read.ok) throw new Problem(read.problem, where);
+  return read.fields;
+}
+
+/**
+ * Every field a condition may name, by reference: an option by its id, a gate's field as `stage.field`, and what a
+ * session stage came to as `stage.outcome`, `stage.sentBack` and `stage.failures`.
+ */
+export function fieldScopeOf(def: Pick<Workflow, 'options' | 'stages'>): Map<string, Field> {
+  const scope = new Map<string, Field>();
+  for (const f of def.options ?? []) scope.set(f.id, f);
+  for (const [id, stage] of Object.entries(def.stages)) {
+    for (const f of stage.form ?? []) scope.set(`${id}.${f.id}`, { ...f, label: `${stage.name}: ${f.label}` });
+    if (isSessionStage(stage)) for (const f of STAGE_OUTCOME_FIELDS) scope.set(`${id}.${f.id}`, { ...f, label: `${stage.name}: ${f.label}` });
+  }
+  return scope;
+}
+
+/** The references a stage itself answers (its form, or its outcome): a condition of its own on them is no condition. */
+const ownRefs = (id: string, stage: WorkflowStage): string[] => [...(stage.form ?? []).map((f) => `${id}.${f.id}`), ...(isSessionStage(stage) ? STAGE_OUTCOME_FIELDS.map((f) => `${id}.${f.id}`) : [])];
+
+/** The stages' `only` and their ways' `if`, read against the fields, then every combination of answers checked. */
+function readConditions(raw: Record<string, unknown>, stages: Record<string, WorkflowStage>, options: readonly Field[], start: string): void {
+  const scope = fieldScopeOf({ options: [...options], stages });
+  for (const [id, stage] of Object.entries(stages)) {
+    const rawStage = raw[id] as Record<string, unknown>;
+    const own = ownRefs(id, stage);
+    if (rawStage.only !== undefined && rawStage.only !== null) {
+      const read = parseCondition(rawStage.only, `stages.${id}.only`, scope);
+      if (!read.ok) throw new Problem(read.problem, `stages.${id}.only`);
+      const self = refsOf(read.condition).find((r) => own.includes(r));
+      if (self) fail(`stages.${id}.only`, `"${self}" is this stage's own answer, which is given only once it is entered.`);
+      stage.only = read.condition;
+    }
+    const rawTo = rawStage.to as unknown[];
+    stage.to.forEach((t, i) => {
+      const value = (rawTo[i] as Record<string, unknown>).if;
+      if (value === undefined || value === null) return;
+      const read = parseCondition(value, `stages.${id}.to[${i}].if`, scope);
+      if (!read.ok) throw new Problem(read.problem, `stages.${id}.to[${i}].if`);
+      const self = isSessionStage(stage) ? refsOf(read.condition).find((r) => own.includes(r)) : undefined;
+      if (self) fail(`stages.${id}.to[${i}].if`, `"${self}" is what this stage comes to, which is known only once it has chosen its way.`);
+      t.if = read.condition;
+    });
+  }
+  const checked: Record<string, CheckedStage> = Object.fromEntries(Object.entries(stages).map(([id, s]) => {
+    const kind = stageKind(s.does);
+    return [id, { kind: kind === 'role' || kind === 'agent' ? 'session' : kind === 'workflow' || kind === 'request' ? 'action' : kind, ...(s.only ? { only: s.only } : {}), to: s.to, picksOwnWay: picksOwnWay(s) }];
+  }));
+  const always = new Set([...scope.entries()].filter(([, f]) => f.required || f.default !== undefined).map(([ref]) => ref));
+  const problem = strandedDetail(start, checked, scope, always);
+  if (problem) throw new Problem(problem.message, problem.path);
+}
+
+/** A gate with a form whose every way has an `if`: it picks its own way from the answers, and exactly one holds. */
+export const picksOwnWay = (stage: Pick<WorkflowStage, 'does' | 'form' | 'to'>): boolean => stageKind(stage.does) === 'gate' && !!stage.form && stage.to.every((t) => t.if !== undefined);
+
+/** The stages in one order: the start, then as they are reached, each stage's ways out in their order. */
+function ordered(start: string, stages: Record<string, WorkflowStage>): Record<string, WorkflowStage> {
+  const order: string[] = [start];
+  for (let i = 0; i < order.length; i++) for (const t of stages[order[i]!]!.to) if (t.stage !== END && !order.includes(t.stage)) order.push(t.stage);
+  return Object.fromEntries(order.map((id) => [id, stages[id]!]));
+}
+
+/** A definition read and checked: the workflow in its canonical shape, or the problem, with the place it is about. */
+export function parseWorkflow(raw: unknown, known: WorkflowKnown): ParsedWorkflow {
+  try {
+    return { ok: true, ...read(raw, known) };
+  } catch (error) {
+    if (error instanceof Problem) return { ok: false, problem: error.message, path: error.path };
+    throw error;
+  }
+}
+
+/** What is wrong with a definition, or null. */
+export function workflowProblem(raw: unknown, known: WorkflowKnown): string | null {
+  const parsed = parseWorkflow(raw, known);
+  return parsed.ok ? null : parsed.problem;
+}
+
+// ---- the canonical text ----------------------------------------------------------------------------------------------
+
+const stageOut = (s: WorkflowStage): Record<string, unknown> => ({
+  name: s.name,
+  does: s.does,
+  ...(s.prompt ? { prompt: s.prompt } : {}),
+  same: s.same,
+  retries: s.retries,
+  timeoutMinutes: s.timeoutMinutes,
+  to: s.to.map((t) => ({ stage: t.stage, when: t.when, ...(t.on ? { on: t.on } : {}), ...(t.if ? { if: conditionJson(t.if) } : {}) })),
+  ...(s.readOnly ? { readOnly: true } : {}),
+  ...(s.partOf ? { partOf: s.partOf } : {}),
+  ...(s.only ? { only: conditionJson(s.only) } : {}),
+  ...(s.form ? { form: s.form } : {}),
+});
+
+/** The canonical text of a workflow: one key order, the stages in `ordered`'s order, two-space indent. */
+export function workflowText(f: Workflow): string {
+  return JSON.stringify(
+    {
+      name: f.name,
+      project: f.project,
+      on: f.on,
+      start: f.start,
+      ...(f.quiet ? { quiet: true } : {}),
+      ...(f.options ? { options: f.options } : {}),
+      stages: Object.fromEntries(Object.entries(f.stages).map(([id, s]) => [id, stageOut(s)])),
+      limits: { stages: f.limits.stages, minutes: f.limits.minutes },
+    },
+    null,
+    2,
+  );
+}
+
+/** Every piece of text in a workflow, for the key-shape rule where a stored one is read back. */
+export const workflowHoldsKey = (f: Workflow): boolean => holdsKey(workflowText(f));
+
+/** The way out of a command or action stage for a pass or a failure: the `to` marked so; for a pass, one with no mark. */
+export function exitTo(stage: Pick<WorkflowStage, 'to'>, passed: boolean): StageTo | null {
+  const mark = passed ? 'pass' : 'fail';
+  return stage.to.find((t) => t.on === mark) ?? (passed ? (stage.to.find((t) => t.on === undefined) ?? null) : null);
+}
+
+/**
+ * A gate's choices as the user is offered them, on its card and on the workflow's page alike: each worded by its `when`
+ * (else the stage it goes to, or Finish), the first the primary one.
+ */
+export interface GateChoice {
+  stage: string;
+  label: string;
+  primary: boolean;
+}
+export const gateChoices = (to: readonly Pick<StageTo, 'stage' | 'when'>[]): GateChoice[] =>
+  to.map((t, i) => ({ stage: t.stage, label: t.when || (t.stage === END ? 'Finish' : t.stage), primary: i === 0 }));

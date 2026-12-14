@@ -1,4 +1,11 @@
 import { attachJobs, jobsRoute } from './jobs/routes.ts';
+import { agentsRoute, attachAgents } from './agent-book/routes.ts';
+import { FACTORIES_OFF } from './shared/factories-switch.ts';
+
+/** The first part of every Factories route under /api, refused while the switch is off. */
+const FACTORIES_ROUTES: ReadonlySet<string> = new Set(['workflows', 'runs', 'workflow-inputs', 'factories', 'factory-defaults', 'factory-drafts']);
+import { attachWorkflows, workflowsRoute } from './workflows/routes.ts';
+import { attachFactories, factoriesRoute, factoryDraftsRoute } from './factories/routes.ts';
 import { ANSWER_TEXT_MAX, ANSWERS_BODY_BYTES, QUESTION_MAX, QUESTIONS_MAX } from './shared/answers.ts';
 import { canonicalHost } from './shared/host-terms.ts';
 import { parseRequestRef, requestHome } from './review-requests/convert.ts';
@@ -27,7 +34,7 @@ import { Terminals } from './terminals.ts';
 import { terminalFolder } from './scope-folder.ts';
 import { scopeKey } from './shared/scope.ts';
 import { terminalSocket, type TerminalMessage } from './terminal-socket.ts';
-import { isBrowserMessage } from './browser-bridge.ts';
+import { BrowserBridge, isBrowserMessage } from './browser-bridge.ts';
 import { simRoute } from './sim-api.ts';
 import { windowThingOf } from './window-routes.ts';
 import { organizeRoute } from './organize-api.ts';
@@ -59,7 +66,7 @@ import { delegationLimitsRoute } from './limits-api.ts';
 import { validTimeoutMinutes, TIMEOUT_PROBLEM } from './shared/session-timeout.ts';
 import { reviewRoundsRoute } from './review-rounds.ts';
 import { ADMITTED_WAIT_MS, restartWhenIdle } from './shared/quit-check.ts';
-import { nodeSettingRefusal, UPDATE_SETTING } from './shared/computer-settings.ts';
+import { FACTORY_WORK_SETTING, nodeSettingRefusal, UPDATE_SETTING } from './shared/computer-settings.ts';
 import { quitCheckNow } from './quit-check-now.ts';
 import { commitSigningRoute } from './commit-signing/api.ts';
 import { crashReportsRoute } from './crash-reports/api.ts';
@@ -122,6 +129,12 @@ export const BODY_TOO_LARGE = 'That is more than Kestrel takes in one request. C
 const BROADCAST_COALESCE_MS = 15;
 
 /** Effort and fast mode from a body (controls-api.ts), a bad value as a 400. */
+/** The agent a new session is to teach (shared/agent-teach.ts), when it is the account's; refused with the reason otherwise. */
+async function teachable(runtime: SessionRuntime, id: string): Promise<string> {
+  if (!(await runtime.agentBook.view()).agents.some((a) => a.id === id)) throw new Refused('That agent is no longer in the account\'s book, so there is nothing to teach.');
+  return id;
+}
+
 function speed(body: Record<string, unknown>): ReturnType<typeof speedFields> {
   try {
     return speedFields(body);
@@ -190,6 +203,7 @@ export interface KestrelServer {
 export interface KestrelServerOptions {
   /** The user's shells; tests pass one with a stand-in pty. */
   terminals?: Terminals;
+  kind?: import('./shared/host-kind.ts').KestrelKind;
   /** How a saved action's preview address is waited for (saved-actions/run.ts); tests pass a stand-in. */
   actionPreview?: PreviewWait;
   /** Where the Details pane's pull requests come from; `sample` for the fake store. Default: the real sources. */
@@ -525,8 +539,8 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       if (method === 'POST') {
         const body = await readJson(req);
         const refusal = nodeSettingRefusal(body.key, body.value);
-        if (refusal || body.key !== UPDATE_SETTING) return send(req, res, 400, { error: refusal ?? 'Only the update switch is changed here.' });
-        await runtime.nodeSettings.set(UPDATE_SETTING, body.value);
+        if (refusal || (body.key !== UPDATE_SETTING && body.key !== FACTORY_WORK_SETTING)) return send(req, res, 400, { error: refusal ?? 'Only the update switch and "Takes factory work" are changed here.' });
+        await runtime.nodeSettings.set(body.key, body.value);
         return send(req, res, 200, (await runtime.nodeSettings.desktopUpdate()) ?? {});
       }
     }
@@ -609,6 +623,43 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     }
     const jobs = options.jobs ? await jobsRoute(parts, method, () => readJson(req), options.jobs, options.writers) : null;
     if (jobs) return send(req, res, jobs.status, jobs.body);
+    // The account's agents and the roles the user added (agent-book/routes.ts).
+    const agents = runtime ? await agentsRoute(parts, method, () => readJson(req), runtime.agentBook, () => runtime.agentScopes(), () => runtime.factoriesSwitchOffRefusal()) : null;
+    if (agents) return send(req, res, agents.status, agents.body);
+    // Factories behind its switch (shared/factories-switch.ts): while it is off every route of theirs is refused with where
+    // to turn it on (the agents' book's own routes say so themselves, as its view and the switch answer).
+    if (runtime && !runtime.agentBook.switch.on && FACTORIES_ROUTES.has(parts[1] ?? '')) return send(req, res, 409, { error: FACTORIES_OFF });
+    if (runtime && method === 'POST' && parts[1] === 'factories' && parts[2] === 'store-command' && parts.length === 3) {
+      if (options.kind === 'node') throw new Refused('Use the node control socket for store commands.');
+      return send(req, res, 200, await runtime.factoryStoreCommand(await readJson(req)));
+    }
+    if (runtime && method === 'GET' && parts[1] === 'factories' && parts[3] === 'store' && parts.length <= 6) {
+      const [factory, collection, id] = [parts[2], parts[4], parts[5]];
+      if (id) return send(req, res, 200, await runtime.factoryStoreOperation({ op: 'get', factory, collection, id }));
+      const number = (key: string) => {
+        const value = url.searchParams.get(key);
+        return value === null ? undefined : Number(value);
+      };
+      let filter: unknown;
+      try {
+        const raw = url.searchParams.get('filter');
+        if (raw !== null) filter = JSON.parse(raw);
+      } catch {
+        throw new Refused('The store filter must be JSON.');
+      }
+      return send(req, res, 200, await runtime.factoryStoreOperation({
+        op: 'list', factory, collection, offset: number('offset'), limit: number('limit'), changedSince: number('changedSince'),
+        sort: url.searchParams.get('sort') ?? undefined, descending: url.searchParams.get('descending') === 'true', filter,
+      }));
+    }
+    // The account's workflows and the workflows held here (workflows/routes.ts).
+    const workflows = runtime ? await workflowsRoute(parts, method, () => readJson(req), runtime.workflows, runtime.workflowRunner) : null;
+    if (workflows) return send(req, res, workflows.status, workflows.body);
+    // The account's factories (factories/routes.ts).
+    const factories = runtime ? await factoriesRoute(parts, method, () => readJson(req), runtime.factories, { hooks: runtime.factoryHooks, counts: (f, i) => runtime.hookCounts(f, i), notes: (f) => runtime.inputNotes(f), collected: async (f) => await runtime.factoryStoreLocation(f) === 'waiting' ? null : workspace.factoryStore.collected(f) }, runtime.foreman) : null;
+    if (factories) return send(req, res, factories.status, factories.body);
+    const drafts = runtime ? await factoryDraftsRoute(parts, method, () => readJson(req), runtime.factoryDrafts) : null;
+    if (drafts) return send(req, res, drafts.status, drafts.body);
     const followups = options.followups ? await followupsRoute(parts, method, () => readJson(req), options.followups) : null;
     if (followups) return send(req, res, followups.status, followups.body);
     // Variables, .env files and files copied into new worktrees (project-env/api.ts).
@@ -841,7 +892,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
           if (body.base !== undefined && !isBaseChoice(body.base)) throw new BadRequest('base must be "default" or "current"');
           if (body.rememberBase !== undefined && typeof body.rememberBase !== 'boolean') throw new BadRequest('rememberBase must be true or false');
           const base = body.base === undefined ? {} : { base: body.base as BaseChoice, rememberBase: body.rememberBase === true };
-          const session = await runtime.start({ agent, projectId: optionalId(body.projectId, 'projectId'), folderId: optionalId(body.folderId, 'folderId'), prompt: messageText(body.prompt, 'prompt', draft !== null), draft, model, permission: body.permission as never, ...speed(body), ...(body.modelChosen === true ? { modelChosen: true } : {}), groupId: optionalId(body.groupId, 'groupId'), ...base, ...(body.purpose === 'setup' ? { purpose: 'setup' as const } : {}), byUser: true });
+          const session = await runtime.start({ agent, projectId: optionalId(body.projectId, 'projectId'), folderId: optionalId(body.folderId, 'folderId'), prompt: messageText(body.prompt, 'prompt', draft !== null), draft, model, permission: body.permission as never, ...speed(body), ...(body.modelChosen === true ? { modelChosen: true } : {}), groupId: optionalId(body.groupId, 'groupId'), ...base, ...(body.purpose === 'setup' ? { purpose: 'setup' as const } : {}), ...(typeof body.teaches === 'string' && body.teaches ? { teaches: await teachable(runtime, body.teaches) } : {}), byUser: true });
           return send(req, res, 201, session);
         }
         const session = await workspace.addSession({
@@ -1147,7 +1198,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     if (req.method === 'OPTIONS') return send(req, res, 204);
     route(req, res).catch((error: unknown) => {
       if (error instanceof BadRequest) return send(req, res, 400, { error: error.message });
-      if (error instanceof Refused) return send(req, res, 409, { error: error.message });
+      if (error instanceof Refused) return send(req, res, 409, { error: error.message, field: error.field });
       console.error('[kestrel] request failed', req.method, req.url, error);
       send(req, res, 500, { error: 'Internal error' });
     });
@@ -1185,7 +1236,8 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
     ws.on('error', (error) => console.error('[kestrel] socket error', error));
     const terminal = terminalSocket(ws, terminals, folderOf, runtime && { resolve: (key, actionId) => resolveAction({ state: () => workspace.state(), actions: () => runtime.savedActions.all(), env: () => runtime.projectEnv.all(), folderOf: async (k) => (await folderOf(k)) || null }, key, actionId), preview: options.actionPreview }, async (key) => (runtime ? runtime.folderNote(key) : null));
     // The agent's browser calls, performed by the window that shows the session (browser-bridge.ts).
-    const browser = runtime?.browser.bridge.connect((payload) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(payload)));
+    const bridge = runtime?.browser.backend;
+    const browser = bridge instanceof BrowserBridge ? bridge.connect((payload) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(payload))) : undefined;
     // The simulator's live picture and the user's touches (sim-socket.ts).
     const sim = runtime && simSocket(runtime.sim.simulator, runtime.sim, {
       sendText: (payload) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(payload)),
@@ -1236,6 +1288,9 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
   // Bearings' view, whole, on its own channel (bearings/routes.ts).
   const unsubscribeBearings = options.bearings ? attachBearings(sockets, options.bearings) : null;
   const unsubscribeJobs = options.jobs ? attachJobs(sockets, options.jobs) : null;
+  const unsubscribeAgents = runtime ? attachAgents(sockets, runtime.agentBook) : null;
+  const unsubscribeWorkflows = runtime ? attachWorkflows(sockets, runtime.workflows) : null;
+  const unsubscribeFactories = runtime ? attachFactories(sockets, runtime.factories) : null;
   const unsubscribeFollowups = options.followups ? attachFollowups(sockets, options.followups) : null;
 
   // Each agent account's plan usage, whole, whenever what a window draws changed (plan-usage.ts): never per token.
@@ -1428,6 +1483,9 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
         unsubscribeBearings?.();
         unsubscribeFollowups?.();
         unsubscribeJobs?.();
+        unsubscribeAgents?.();
+        unsubscribeWorkflows?.();
+        unsubscribeFactories?.();
         unsubscribePlanUsage?.();
         unsubscribeReviewRequests?.();
         unsubscribeTickets?.();

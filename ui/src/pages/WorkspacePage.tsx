@@ -1,5 +1,8 @@
 // The content of the workspace tab. The sidebar chooses the destination; this renders it.
 import { JobsPage } from './JobsPage.tsx';
+import { FactoriesRoute } from '../factories/FactoriesRoute.tsx';
+import { FactoriesOff } from '../factories/FactoriesOff.tsx';
+import { useFactoriesOn } from '../factoriesSwitch.ts';
 import type { View } from '../route.ts';
 import { useApp } from '../store.ts';
 import { ListPage } from './ListPage.tsx';
@@ -26,6 +29,7 @@ export function WorkspacePage({ view }: { view: View }) {
   const workspace = useApp((s) => s.workspace);
   if (!workspace) return null;
   if (view.kind === 'jobs') return <JobsPage key={`${view.id ?? ''}:${!!view.edit}`} view={view} />;
+  if (view.kind === 'factories') return <FactoriesGate view={view} />;
   if (view.kind === 'bearings') return <BearingsPage threadId={view.threadId} />;
   if (view.kind === 'overview') return <OnboardingGate><OverviewPage workspace={workspace} /></OnboardingGate>;
   if (view.kind === 'attention') return <NeedsYouPage workspace={workspace} />;
@@ -47,3 +51,8 @@ export function WorkspacePage({ view }: { view: View }) {
 }
 
 export { viewTitle };
+
+/** Factories' pages while it is on; a plain page saying where to turn it on while it is off (shared/factories-switch.ts). */
+function FactoriesGate({ view }: { view: Parameters<typeof FactoriesRoute>[0]['view'] }) {
+  return useFactoriesOn() ? <FactoriesRoute view={view} /> : <FactoriesOff />;
+}

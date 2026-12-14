@@ -139,6 +139,12 @@ export interface JobRunMark {
 
 export interface Session {
   jobRun?: JobRunMark;
+  /**
+   * The agent of the account's book that ran it, and the version of its instructions it was given (Factories, design
+   * section 3; shared/account-agents.ts): what the agent's page lists as its sessions. Set only at creation; absent on
+   * a session no agent ran.
+   */
+  ranBy?: import('./shared/roles.ts').PartAgent;
   id: string;
   title: string;
   agent: Agent;
@@ -204,7 +210,14 @@ export interface Session {
    * `'setup'` on a session started from Set up this computer's Ask the agent (shared/setup-agent.ts): the
    * only sessions that may run a set-up step or command, each on a card. Set only at creation, by that tab.
    */
-  purpose?: 'setup';
+  purpose?: 'setup' | 'teach' | 'foreman' | 'drafting';
+  /** With `purpose: 'teach'`: the agent of the account's book it teaches (shared/agent-teach.ts). Set only at creation. */
+  teaches?: string;
+  /**
+   * With `purpose: 'foreman'`: the factory whose foreman it is (shared/foreman.ts, factories/foreman.ts): it reads what
+   * arrives there and routes it with `foreman_route`, read-only. Set only at creation.
+   */
+  foremanOf?: string;
   /**
    * Set on a session brought in from an agent's own store (docs/designs/import.md, section 5;
    * shared/imported-sessions.ts): where it came from, and the import it came in with. Set only at

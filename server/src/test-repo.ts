@@ -17,3 +17,13 @@ export function makeRepo(): string {
   git('-c', 'user.email=t@example.com', '-c', 'user.name=T', 'commit', '-q', '-m', 'first');
   return dir;
 }
+
+/**
+ * A throwaway repository whose `origin` is `git@example.org:team/<name>.git` (never fetched), so its project has the
+ * repository key `example.org/team/<name>`, which is how a factory names it.
+ */
+export function makeRepoWithOrigin(name: string): string {
+  const dir = makeRepo();
+  execFileSync('git', ['remote', 'add', 'origin', `git@example.org:team/${name}.git`], { cwd: dir, stdio: 'ignore' });
+  return dir;
+}

@@ -13,6 +13,7 @@ import type { Sourced } from './sourced.ts';
 import { REVIEWS_OFF_REASON, type ReviewMode } from './review-settings.ts';
 import type { ReviewRequestsView } from './review-requests.ts';
 import type { Seen } from './unread.ts';
+import type { PhoneWorkflows } from './phone-workflows.ts';
 import { ticketsOn, ticketSourcesOff, TICKETS_OFF_REASON, type TicketsView } from './tickets.ts';
 
 export type ReviewsAnswer = { on: false; reason: string } | { on: true; view: ReviewRequestsView };
@@ -36,6 +37,8 @@ export type StateAnswer = WorkspaceState & {
   colours?: ColourSettings;
   /** The account's archives of other computers' sessions and every set-back held (issue 123). Absent from a desk older than them. */
   accountArchive?: AccountArchiveView;
+  /** The workflows and their runs as a phone reads them (`phoneWorkflowsOf`), bounded. Absent from a desk older than them. */
+  workflows?: PhoneWorkflows;
 };
 
 export function reviewsAnswer(view: ReviewRequestsView, mode: ReviewMode): ReviewsAnswer {
@@ -43,7 +46,13 @@ export function reviewsAnswer(view: ReviewRequestsView, mode: ReviewMode): Revie
 }
 
 export function ticketsAnswer(view: TicketsView): TicketsAnswer {
-  return ticketsOn(view) ? { on: true, view, sourcesOff: ticketSourcesOff(view.settings) } : { on: false, reason: TICKETS_OFF_REASON };
+  if (!ticketsOn(view)) return { on: false, reason: TICKETS_OFF_REASON };
+  const withoutLabels = <T extends { labels?: string[] }>({ labels: _labels, ...ticket }: T) => ticket;
+  const { tickets, dismissed, closed, attached } = view;
+  return {
+    on: true, sourcesOff: ticketSourcesOff(view.settings),
+    view: { ...view, tickets: tickets.map(withoutLabels), dismissed: dismissed.map(withoutLabels), closed: closed.map(withoutLabels), attached: attached.map(withoutLabels) },
+  };
 }
 
 /**

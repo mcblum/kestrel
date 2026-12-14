@@ -52,6 +52,17 @@ export function scriptShell(env: Env, script: string, platform: Platform = hostP
   return { file: env.SHELL || UNIX_FALLBACK[platform], args: ['-l', '-c', script], verbatim: false };
 }
 
+/** Install the stage launcher after any login profile has constructed PATH. */
+export function stageScript(script: string, shell: string | undefined, pathVariable: string, platform = hostPlatform()): string {
+  if (platform === 'windows') {
+    return `set "NoDefaultCurrentDirectoryInExePath=1" & set "PATH=%${pathVariable}%;%PATH%" & ${script}`;
+  }
+  const name = shell?.split('/').at(-1);
+  if (name === 'fish') return `functions -e kestrel\nset -gx PATH "$${pathVariable}" $PATH\n${script}`;
+  if (name === 'csh' || name === 'tcsh') return `setenv PATH "$${pathVariable}:$PATH"\n${script}`;
+  return `unalias kestrel 2>/dev/null || :\nunset -f kestrel 2>/dev/null || :\nexport PATH="$${pathVariable}:$PATH"\n${script}`;
+}
+
 /** Runs a program to its end; never rejects. For the short system tools below. */
 export type RunTool = (file: string, args: readonly string[]) => Promise<void>;
 const runTool: RunTool = (file, args) => new Promise((resolve) => execFile(file, [...args], { timeout: 10_000, windowsHide: true }, () => resolve()));

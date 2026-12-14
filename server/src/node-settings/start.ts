@@ -1,6 +1,7 @@
 // A worker node's settings service as the server makes it (start-server.ts), with what it reads from the rest: each
 // setting's own store, the status facts from what `kestrel node status` prints, the running turns from the quit check,
 // and whether systemd runs the node. Desktops use the same service for the update switch.
+import { accessSync, constants, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import type { KestrelConnect } from '../connect/link/connect.ts';
 import { hostPlatform } from '../host.ts';
@@ -22,6 +23,7 @@ import type { Workspace } from '../workspace.ts';
 import { GLOBAL_ENV, NO_ENV } from '../shared/project-env.ts';
 import type { McpSwitch } from '../shared/computer-settings.ts';
 import { NodeSettings, type ComputerExtras } from './service.ts';
+import type { FactoryWorkStore } from '../workflows/inputs/factory-work.ts';
 
 export interface NodeSettingsWiring {
   kind: KestrelKind;
@@ -37,9 +39,22 @@ export interface NodeSettingsWiring {
   projects: NodeProjectPrefsStore;
   update: { store: NodeUpdateStore; updater: Pick<NodeUpdater, 'check'> } | null;
   mirror: Pick<ProjectMirror, 'onIdle'> | null;
+  /** "Takes factory work". */
+  factoryWork: FactoryWorkStore;
 }
 
 const STARTING = 'Kestrel Connect is still starting on this node. Try again in a moment.';
+
+/** Whether a path is a file this user may run: what the Browser setting may name. */
+function isProgram(path: string): boolean {
+  try {
+    if (!statSync(path).isFile()) return false;
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** The computer’s settings service. */
 export function nodeSettings(w: NodeSettingsWiring): NodeSettings {
@@ -65,6 +80,8 @@ export function nodeSettings(w: NodeSettingsWiring): NodeSettings {
         void w.update?.updater.check();
       },
     },
+    factoryWork: w.factoryWork,
+    ...((setting) => (setting ? { browser: { current: () => setting.current(), set: (path: string) => setting.set(path), isProgram } } : {}))(w.runtime.nodeBrowserSetting),
     agents: () => w.runtime.availableAgents(),
     models: async (agent) => (await w.runtime.models(agent).catch(() => ({ models: [] }))).models,
     facts: async () => nodeFactsOf(nodeStatusOf(await nodeStatusInputs({ version: w.version, kind: w.kind, dataDir: w.dataDir, runtime: w.runtime, connect: connectNow() }, probe))),

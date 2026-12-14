@@ -3,6 +3,8 @@ import { childLinkOf, subtreeIds } from '../tree.ts';
 import { activityAt } from './session-order.ts';
 import { leadOf } from './workstreams.ts';
 import { workflowSeenKey } from './account-seen.ts';
+import { PR_WORKFLOW, PR_STEPS, prStart, type PRStep } from './pr-workflow-definition.ts';
+import { isPartOfAbove } from './workflow-run.ts';
 import type { PRWorkflowPart } from './pr-workflow-parts.ts';
 
 export const PR_ORDERS = ['review', 'draft', 'skip'] as const;
@@ -34,18 +36,7 @@ export function readPRWorkflow(value: unknown): PRWorkflowChoices | null {
   return { ...(v.askBeforeFixing === true ? { askBeforeFixing: true } : {}), order: v.order, ci: v.ci, merge: v.merge, pipeline: v.pipeline, complete: v.complete };
 }
 
-export const PR_STEPS = {
-  draft: 'Open a draft PR',
-  review: 'Adversarial review',
-  ready: 'Mark as ready',
-  open: 'Open PR',
-  ci: 'Watch CI with Autopilot',
-  merge: 'Merge when checks pass',
-  manualMerge: 'Wait for manual merge',
-  pipeline: 'Monitor main pipeline',
-  complete: 'Mark session complete',
-} as const;
-export type PRStep = keyof typeof PR_STEPS;
+export { PR_STEPS, type PRStep } from './pr-workflow-definition.ts';
 
 export interface PRWorkflowProgress {
   /** Monotonic revision of the visible workflow state. Older records start at revision one. */
@@ -81,20 +72,9 @@ export interface PRWorkflowProgress {
   line: string;
 }
 
+/** The steps a workflow takes: its route through the built-in pull request workflow (shared/pr-workflow.ts `prStart`). */
 export function workflowSteps(choices: PRWorkflowChoices, existing?: PRWorkflowProgress['existing']): PRStep[] {
-  const steps: PRStep[] = choices.order === 'draft' ? ['draft', 'review', 'ready'] : choices.order === 'review' ? ['review', 'open'] : ['open'];
-  if (existing) {
-    steps.splice(0, steps.length, existing === 'draft' ? 'draft' : 'open');
-    if (choices.order !== 'skip') steps.push('review');
-    // A draft is marked ready whether or not it is reviewed first: Autopilot watches only an open request.
-    if (existing === 'draft') steps.push('ready');
-  }
-  if (choices.ci) steps.push('ci');
-  if (choices.merge) steps.push('merge');
-  else if (choices.pipeline) steps.push('manualMerge');
-  if (choices.pipeline) steps.push('pipeline');
-  if (choices.complete) steps.push('complete');
-  return steps;
+  return prStart(choices, existing).route;
 }
 
 /** An explicit retry keeps the plan and the finished steps. Decisions on findings and manual merges use their own controls. */
@@ -122,11 +102,7 @@ export type PRStepState = PRWorkflowProgress['status'] | 'incomplete' | 'done' |
  * after a manual merge, or with no CI step, stands on its own.
  */
 export function stepIsChild(steps: readonly PRStep[], index: number): boolean {
-  const id = steps[index];
-  const above = steps[index - 1];
-  if (id === 'merge') return above === 'ci';
-  if (id === 'pipeline') return above === 'ci' || (above === 'merge' && stepIsChild(steps, index - 1));
-  return false;
+  return isPartOfAbove(PR_WORKFLOW, steps, index);
 }
 
 export function workflowStepStates(progress: PRWorkflowProgress): { id: PRStep; label: string; state: PRStepState; child: boolean }[] {

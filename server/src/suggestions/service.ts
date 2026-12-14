@@ -259,6 +259,14 @@ export class Suggestions {
     const proposal = await kind.propose(ctx, payload);
     if (proposal.type === 'refuse') return { isError: true, text: proposal.reason };
     if (proposal.type === 'skip') return { text: proposal.text };
+    if (proposal.replace) {
+      const previous = ctx.messages.find((m) => m.suggestion?.id === proposal.replace)?.suggestion;
+      if (!previous || previous.state !== 'open' || this.pressed.has(previous.id)) {
+        return { isError: true, text: 'That ticket card was answered while it changed. Propose the remaining ticket again.' };
+      }
+      this.host.show(home, { ...previous, ...proposal.draft });
+      return { text: SHOWN_TEXT };
+    }
     const suggestion = await this.newSuggestion(home, ctx, kind, proposal.draft);
     if (!proposal.apply) {
       this.host.show(home, suggestion);

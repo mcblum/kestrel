@@ -41,6 +41,13 @@ export const computerWorktreesPath = (id: string): string => `/api/connect/devic
 export const UPDATE_SETTING = 'followDesktopVersion';
 export const FOLLOW_LABEL = 'Restart to update when idle';
 
+/**
+ * "Takes factory work" (Settings → Factories → Computers; Factories design, sections 10 and 15): whether this computer
+ * takes what arrives for a workflow that lists it. On by default. A computer of every kind has it.
+ */
+export const FACTORY_WORK_SETTING = 'factoryWork';
+export const FACTORY_WORK_LABEL = 'Takes factory work';
+
 /** The modes a node's New session box may start in, as another computer sets them: Manual and Auto, never Bypass. */
 export type NodeStartMode = 'ask' | 'auto';
 export const NODE_START_MODES: readonly NodeStartMode[] = ['ask', 'auto'];
@@ -61,6 +68,13 @@ export interface NodeSettingsValues {
   projects: MirrorMode;
   push: boolean;
   followDesktopVersion: boolean;
+  /**
+   * Browser: the path of another Chromium for the `browser_*` tools, or '' for the one Kestrel installs. Absent from a
+   * node from before it, and on a desktop, whose browser is its window's pane.
+   */
+  browserPath?: string;
+  /** "Takes factory work". Absent from a computer from before it: on. */
+  factoryWork?: boolean;
 }
 
 export type NodeSettingKey = keyof NodeSettingsValues;
@@ -75,6 +89,8 @@ export interface NodeHas {
   agent: Agent;
   /** The model ids an agent offers there; null when it cannot list them now (then only its default may be chosen). */
   models(agent: Agent): readonly string[] | null;
+  /** Whether a path is a program there (the Browser setting); absent: not checked. */
+  isProgram?(path: string): boolean;
 }
 
 interface SettingSpec {
@@ -113,6 +129,18 @@ function modelRefusal(value: unknown, has?: NodeHas): string | null {
 }
 
 const modeRefusal = (value: unknown): string | null => (NODE_START_MODES.includes(value as NodeStartMode) ? null : value === 'bypass' ? 'New sessions on a worker node start in Manual or Auto, never Bypass.' : 'The mode is Manual (ask) or Auto (auto).');
+/** The longest path the Browser setting takes. */
+export const BROWSER_PATH_MAX = 1000;
+export const BROWSER_PATH_LABEL = 'Browser';
+
+function browserPathRefusal(value: unknown, has?: NodeHas): string | null {
+  if (typeof value !== 'string' || value.length > BROWSER_PATH_MAX || CONTROL.test(value)) return `The browser is the path of a Chromium program of at most ${BROWSER_PATH_MAX} characters, or empty for the one Kestrel installs.`;
+  if (value === '') return null;
+  if (!value.startsWith('/') && !/^[A-Za-z]:[\\/]/.test(value)) return `The browser's path must be a full path, like /usr/bin/chromium.`;
+  if (has?.isProgram && !has.isProgram(value)) return `${value} is not a program on ${has.here}.`;
+  return null;
+}
+
 const projectsRefusal = (value: unknown): string | null => (MIRROR_MODES.includes(value as MirrorMode) ? null : `Projects is one of: ${MIRROR_MODES.join(', ')}.`);
 
 /** The kinds of computer of the account: a desktop (the app's window) or a worker node. */
@@ -192,6 +220,8 @@ export const COMPUTER_SETTINGS: { readonly [K in ComputerSettingKey]: ComputerSe
   projects: { label: 'Projects', kinds: NODE_ONLY, refusal: projectsRefusal },
   push: { label: PUSH_LABEL, kinds: NODE_ONLY, refusal: onOrOff(PUSH_LABEL) },
   [UPDATE_SETTING]: { label: FOLLOW_LABEL, kinds: BOTH, refusal: onOrOff(FOLLOW_LABEL) },
+  browserPath: { label: BROWSER_PATH_LABEL, kinds: NODE_ONLY, refusal: browserPathRefusal },
+  [FACTORY_WORK_SETTING]: { label: FACTORY_WORK_LABEL, kinds: BOTH, refusal: onOrOff(FACTORY_WORK_LABEL) },
   keepAwake: { label: 'Keep this computer awake during a session', kinds: DESKTOP_ONLY, refusal: onOrOff('Keep this computer awake during a session') },
   crashReports: { label: 'Send crash reports', kinds: BOTH, refusal: onOrOff('Send crash reports') },
   startFrom: { label: 'New sessions start with', kinds: BOTH, refusal: startFromRefusal },
@@ -219,7 +249,9 @@ export function computerSettingRefusal(key: unknown, value: unknown, kind?: Comp
 }
 
 /** The nine keys a worker node's list had, and the record shape its page read (`node` in its offers record). */
-export const NODE_SETTING_KEYS: NodeSettingKey[] = ['name', 'remoteStarts', 'agent', 'model', 'mode', 'autoReviews', 'projects', 'push', UPDATE_SETTING];
+export const NODE_SETTING_KEYS: NodeSettingKey[] = ['name', 'remoteStarts', 'agent', 'model', 'mode', 'autoReviews', 'projects', 'push', UPDATE_SETTING, 'browserPath', FACTORY_WORK_SETTING];
+/** Keys a computer from before them does not publish. */
+const OPTIONAL_KEYS: readonly NodeSettingKey[] = ['browserPath', FACTORY_WORK_SETTING];
 export const NODE_SETTINGS: { readonly [K in NodeSettingKey]: SettingSpec } = Object.fromEntries(NODE_SETTING_KEYS.map((k) => [k, COMPUTER_SETTINGS[k]])) as unknown as { readonly [K in NodeSettingKey]: SettingSpec };
 export const isNodeSettingKey = (value: unknown): value is NodeSettingKey => typeof value === 'string' && (NODE_SETTING_KEYS as string[]).includes(value);
 
@@ -231,11 +263,15 @@ export function nodeSettingRefusal(key: unknown, value: unknown, has?: NodeHas):
 
 export interface DesktopUpdateSettings {
   restartWhenIdle: boolean;
+  /** "Takes factory work". Absent from a desktop from before it: on. */
+  factoryWork?: boolean;
 }
 
 export function asDesktopUpdateSettings(raw: unknown): DesktopUpdateSettings | null {
-  const value = obj(raw)?.restartWhenIdle;
-  return typeof value === 'boolean' ? { restartWhenIdle: value } : null;
+  const o = obj(raw);
+  const value = o?.restartWhenIdle;
+  if (typeof value !== 'boolean') return null;
+  return { restartWhenIdle: value, ...(typeof o?.factoryWork === 'boolean' ? { factoryWork: o.factoryWork } : {}) };
 }
 
 // ---- what a computer publishes for its Settings, read only ---------------------------------------------------
@@ -336,7 +372,8 @@ const obj = (value: unknown): Record<string, unknown> | null => (typeof value ==
 export function asNodeSettings(raw: unknown): NodeSettingsValues | null {
   const o = obj(raw);
   if (!o) return null;
-  for (const key of NODE_SETTING_KEYS) if (nodeSettingRefusal(key, o[key]) !== null) return null;
+  // A computer from before the Browser setting, or "Takes factory work", publishes none of it.
+  for (const key of NODE_SETTING_KEYS) if (!(OPTIONAL_KEYS.includes(key) && o[key] === undefined) && nodeSettingRefusal(key, o[key]) !== null) return null;
   return {
     name: o.name as string,
     remoteStarts: o.remoteStarts as boolean,
@@ -347,6 +384,8 @@ export function asNodeSettings(raw: unknown): NodeSettingsValues | null {
     projects: o.projects as MirrorMode,
     push: o.push as boolean,
     followDesktopVersion: o.followDesktopVersion as boolean,
+    ...(typeof o.browserPath === 'string' ? { browserPath: o.browserPath } : {}),
+    ...(typeof o.factoryWork === 'boolean' ? { factoryWork: o.factoryWork } : {}),
   };
 }
 

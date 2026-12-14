@@ -26,9 +26,10 @@ export const isRequestCard = (kind: string): boolean => REQUEST_CARD_KINDS.inclu
 
 /**
  * The kinds of card shown where `requestCardHome` says, about a session further down the tree: the request cards, and
- * the card a Design part's result is looked at on (shared/design-review.ts, issue 145), raised however deep the part is.
+ * the card a Design part's result is looked at on (shared/design-review.ts, issue 145), and a verify part's report
+ * (shared/verify-report.ts), raised however deep the part is.
  */
-export const PLACED_CARD_KINDS: readonly string[] = [...REQUEST_CARD_KINDS, 'design'];
+export const PLACED_CARD_KINDS: readonly string[] = [...REQUEST_CARD_KINDS, 'design', 'verify'];
 
 export const isPlacedCard = (kind: string): boolean => PLACED_CARD_KINDS.includes(kind);
 

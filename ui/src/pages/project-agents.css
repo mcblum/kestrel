@@ -1,0 +1,23 @@
+.project-agents { padding-block: 1.25rem; }
+.project-agents h2 { margin: 0 0 .4rem; font: 500 1.65rem/1.2 Georgia, serif; letter-spacing: -.035em; }
+.project-agents p { margin: 0 0 1rem; color: var(--s-muted); }
+.project-agents-heading { display: flex; align-items: start; justify-content: space-between; gap: 1rem; }
+.project-agent-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .75rem; }
+.project-agent-card { display: grid; gap: .4rem; padding: 1rem; text-align: start; border: 1px solid var(--s-line); border-radius: .5rem; background: var(--s-paper); color: inherit; }
+.project-agent-cards, .project-agents > .project-agent-card { margin-bottom: 1.5rem; }
+.project-agent-roster { width: 100%; text-align: start; border-collapse: collapse; }
+.project-agent-roster td, .project-agent-roster th { padding: .5rem; border-bottom: 1px solid var(--s-line); text-align: start; }
+.project-agent-roster td:last-child { text-align: end; }
+.project-agent-roster small { display: block; }
+
+.project-agent-card strong { font: 500 1.35rem/1.2 Georgia, serif; }
+.project-agent-card small, .project-agent-role, .project-agent-roster thead { color: var(--s-muted); text-transform: uppercase; letter-spacing: .07em; font-size: .7rem; }
+.project-agent-role { padding-top: 1rem; }
+.project-agent-roster .text-button { color: inherit; background: transparent; border: 0; padding: 0; text-decoration: underline; text-underline-offset: .2em; }
+.project-agent-roster small { color: var(--s-muted); margin-top: .2rem; }
+.project-repository-notes { border-top: 1px solid var(--s-line); margin-top: 1.25rem; padding-top: 1rem; min-width: 0; }
+.project-repository-notes h3 { margin: 0 0 .5rem; }
+.project-repository-notes input { width: 100%; }
+.project-agents .form, .project-agents.form > form { display: grid; gap: 1rem; }
+.project-agents.form label, .project-repository-notes label { display: grid; gap: .4rem; margin-bottom: .6rem; }
+.project-agents.form :is(input, select, textarea) { width: 100%; font: inherit; padding: .6rem; color: inherit; background: var(--s-paper); border-radius: .3rem; border: 1px solid var(--s-line); }

@@ -1,3 +1,5 @@
+import { storeRecordBytes } from './shared/factory-store.ts';
+import { FactoryStore } from './factories/store.ts';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { MAX_HANDOFFS_IN_A_ROW, Refused, Workspace } from './workspace.ts';
 import { DEFAULT_LIMITS } from './limits.ts';
@@ -15,6 +17,9 @@ import { PROJECT_INSTRUCTIONS_MAX } from './shared/project-instructions.ts';
 import { memorySecrets } from './mcp-servers/secrets.ts';
 import { sessionServers } from './mcp-servers/session.ts';
 import { triesOf } from './shared/bearings.ts';
+import { parseWorkflow } from './shared/workflow.ts';
+import { workflowStep, newRun } from './shared/workflow-run.ts';
+import { BUILT_IN_ROLES } from './shared/roles.ts';
 
 // The same behaviour must hold on every provider behind the facade.
 describe.each([
@@ -34,6 +39,81 @@ describe.each([
 
   const add = (id: string, startedIn: string | null, extra: object = {}) => ws.addSession({ id, title: id.toUpperCase(), agent: 'claude', startedIn, ...extra });
   const filings = async () => Object.fromEntries((await ws.state()).sessions.map((s) => [s.id, s.filing]));
+
+  test('pages factory data with consistent filtering, limits and local write expectations', async () => {
+    const store = new FactoryStore(db, () => tick);
+    const first = await store.put('factory', 'tickets', 'ABC-1', { seen: false, title: 'First' }, 'User');
+    const later = await store.put('factory', 'tickets', 'ABC-2', { seen: false, title: 'Second' }, 'User');
+    await store.put('factory', 'tickets', 'ABC-3', { seen: 0, title: 'Third' }, 'User');
+    await store.put('factory', 'tickets', 'ABC-4', { title: 'Fourth' }, 'User');
+    await store.put('other', 'tickets', 'ABC-5', { seen: false }, 'User');
+    expect(await store.list('factory', 'tickets', { filter: { field: 'seen', equals: false }, sort: 'title', limit: 1, offset: 1 })).toEqual([later]);
+    expect((await store.list('factory', 'tickets', { filter: { field: 'seen', set: false } })).map((record) => record.id)).toEqual(['ABC-4']);
+    const writes = await Promise.allSettled([
+      store.put('factory', 'tickets', 'ABC-1', { seen: true }, 'Stage', first.changedAt),
+      store.put('factory', 'tickets', 'ABC-1', { seen: true }, 'Stage', first.changedAt),
+    ]);
+    expect(writes.map((result) => result.status)).toEqual(['fulfilled', 'rejected']);
+    expect(await store.get('factory', 'tickets', 'ABC-1')).toEqual({ ...first, fields: { seen: true, title: 'First' }, changedAt: first.changedAt + 1, writer: 'Stage' });
+    expect((await store.list('factory', 'tickets', { changedSince: first.changedAt })).map((record) => record.id)).toEqual(['ABC-1']);
+    expect(await store.collections('factory')).toEqual([{ name: 'tickets', count: 4, changedAt: first.changedAt + 1 }]);
+    await expect(store.list('factory', 'tickets', { limit: 201 })).rejects.toThrow('page size');
+    const saved = await store.get('factory', 'tickets', 'ABC-1');
+    expect(saved).not.toBeNull();
+    if (!saved) throw new Error('The updated record is missing.');
+    const usage = await db.storeUsage('factory', 'tickets');
+    expect(usage).toMatchObject({ collections: 1, records: 4, collectionRecords: 4 });
+    await expect(db.transaction(async (tx) => {
+      await tx.deleteStoreRecords('factory', 'tickets');
+      throw new Error('Undo the delete.');
+    })).rejects.toThrow('Undo the delete.');
+    expect(await db.storeUsage('factory', 'tickets')).toEqual(usage);
+    expect(await store.delete('factory', 'tickets', 'ABC-1')).toBe(1);
+    expect(await db.storeUsage('factory', 'tickets')).toEqual({ ...usage, bytes: usage.bytes - storeRecordBytes(saved), records: 3, collectionRecords: 3 });
+    expect(await store.delete('factory', 'tickets')).toBe(3);
+    expect(await store.collections('factory')).toEqual([]);
+    expect(await store.get('other', 'tickets', 'ABC-5')).not.toBeNull();
+  });
+
+  test('reads a page near the end of a 10,000-record factory collection', async () => {
+    const store = new FactoryStore(db, () => tick);
+    await db.transaction(async (tx) => {
+      for (let i = 0; i < 10_000; i++) {
+        await tx.putStoreRecord('factory', 'tickets', {
+          id: `ABC-${i}`, fields: { rank: 9_999 - i }, madeAt: i + 1, changedAt: i + 1, writer: 'User',
+        });
+      }
+    });
+    const page = await store.list('factory', 'tickets', { sort: 'rank', offset: 9_995, limit: 200 });
+    expect(page.map((record) => record.id)).toEqual(['ABC-4', 'ABC-3', 'ABC-2', 'ABC-1', 'ABC-0']);
+    await expect(store.put('factory', 'tickets', 'NEW', {}, 'User')).rejects.toThrow('Delete records you no longer need from this collection');
+    expect(await store.collections('factory')).toEqual([{ name: 'tickets', count: 10_000, changedAt: 10_000 }]);
+  });
+
+  test('stores a workflow whole, reads it back, lists the newest first and deletes it', async () => {
+    const parsed = parseWorkflow({ name: 'Fix', stages: { build: { does: { role: 'build' }, prompt: 'Build it.', to: [{ stage: 'ok' }] }, ok: { does: { gate: true }, prompt: 'Good?', to: [{ stage: 'end', when: 'Yes' }] } } }, { roles: BUILT_IN_ROLES, agents: [] });
+    if (!parsed.ok) throw new Error(parsed.problem);
+    const base = newRun({ id: 'w1', workflow: { id: 'f1', version: 2, name: 'Fix' }, def: parsed.workflow, machine: 'm1', lead: null, project: 'bellbird', input: { kind: 'session', text: 'Broken.', session: null } }, 5);
+    const going = workflowStep(workflowStep(base, { type: 'started' }, 6).run, { type: 'session', stage: 'build', session: 's1' }, 7).run;
+    await db.putRun(going);
+    await db.putRun({ ...base, id: 'w0', updatedAt: 1 });
+    expect(await db.getRun('w1')).toEqual(going);
+    expect((await db.listRuns()).map((w) => w.id)).toEqual(['w1', 'w0']);
+    await db.deleteRuns(['w0']);
+    expect((await db.listRuns()).map((w) => w.id)).toEqual(['w1']);
+    expect(await db.getRun('w0')).toBeNull();
+  });
+
+  test('stores an arrival whole, reads it back, lists the newest first and deletes it', async () => {
+    const a = { id: 'a-1', factory: 'f1', key: 'hook|h|frame|1', source: { kind: 'hook' as const, name: 'Alerts', input: 'i1', label: 'the address Alerts' }, text: 'Down.', data: { n: 1 }, repository: null, at: 10, updatedAt: 11, machine: 'm1', decision: 'pending' as const, by: null, reason: null, routes: [], runs: [] };
+    await db.putArrival(a);
+    await db.putArrival({ ...a, id: 'a-0', at: 5 });
+    expect(await db.getArrival('a-1')).toEqual(a);
+    expect((await db.listArrivals()).map((x) => x.id)).toEqual(['a-1', 'a-0']);
+    await db.deleteArrivals(['a-0']);
+    expect((await db.listArrivals()).map((x) => x.id)).toEqual(['a-1']);
+    expect(await db.getArrival('a-0')).toBeNull();
+  });
 
   test('keeps the user\'s words a session was given with its stored detail, and never hands them to a window', async () => {
     await add('child', 'bellbird');
@@ -1728,5 +1808,66 @@ describe.each([
     const sent = JSON.stringify(await ws.view());
     expect(sent).not.toContain('Private to the project page.');
     expect(sent).not.toContain('secret-plan.md');
+  });
+});
+
+// The parts an agent of the book ran (agent-book/parts.ts, shared/agent-parts.ts): one row per session on every
+// provider, each fact counted where it happens, and nothing for a session no agent ran.
+describe.each([
+  ['sqlite', () => sqlitePersistence(':memory:')],
+  ['memory', () => memoryPersistence()],
+])('agent parts on %s', (_name, makeDb) => {
+  let db: Persistence;
+  let ws: Workspace;
+  let tick: number;
+
+  beforeEach(async () => {
+    tick = 1000;
+    db = makeDb();
+    ws = new Workspace(db, () => tick++);
+    await ws.addProject({ id: 'bellbird', name: 'bellbird', path: '/repos/bellbird', isGit: true });
+    await ws.addSession({ id: 'ran', title: 'Draw it', agent: 'claude', startedIn: 'bellbird', ranBy: { id: 'a1', version: 3 } });
+    await ws.addSession({ id: 'plain', title: 'Fix it', agent: 'claude', startedIn: 'bellbird' });
+  });
+
+  test('counts each fact on the part, stamped when it happened, and keeps it apart from the session', async () => {
+    const parts = ws.agentParts;
+    await parts.tokens('ran', 1200);
+    await parts.sentBack('ran');
+    await parts.findings('ran', 3);
+    await parts.rounds('ran', 2);
+    await parts.passedOn('ran');
+    await parts.finished('ran');
+    await parts.finished('ran');
+    await parts.tokens('ran', 300);
+    await parts.claims('ran', 3, 1);
+    await parts.claims('ran', 2, 0);
+    expect(await db.listAgentParts()).toEqual([{ session: 'ran', machine: 'local', agent: 'a1', version: 3, project: 'bellbird', at: expect.any(Number), done: true, sentBack: 1, findings: 3, rounds: 2, fallback: 1, tokens: 1500, claimsTried: 5, claimsFailed: 1 }]);
+  });
+
+  test('counts nothing for a session no agent ran, or one that is gone', async () => {
+    await ws.agentParts.finished('plain');
+    await ws.agentParts.tokens('nowhere', 10);
+    expect(await db.listAgentParts()).toEqual([]);
+  });
+
+  test("keeps another computer's part with no session here, and a deleted session's part goes with it", async () => {
+    const theirs = { session: 'elsewhere', machine: 'mini', agent: 'a1', version: 2, project: null, at: 5, done: true, sentBack: 0, findings: 1, rounds: 1, fallback: 0, tokens: 9, claimsTried: 3, claimsFailed: 1 };
+    await db.putAgentPart(theirs);
+    await ws.agentParts.finished('ran');
+    expect((await db.listAgentParts()).map((p) => p.session)).toEqual(['ran', 'elsewhere']);
+    expect(await db.getAgentPart('elsewhere')).toEqual(theirs);
+    await db.deleteSession('ran');
+    expect((await db.listAgentParts()).map((p) => p.session)).toEqual(['elsewhere']);
+    await db.deleteAgentParts(['elsewhere']);
+    expect(await db.listAgentParts()).toEqual([]);
+  });
+
+  test('a fact told while a transaction rolls back is not kept', async () => {
+    await expect(db.transaction(async (tx) => {
+      await tx.putAgentPart({ session: 'ran', machine: 'local', agent: 'a1', version: 3, project: null, at: 1, done: true, sentBack: 0, findings: 0, rounds: 0, fallback: 0, tokens: 0, claimsTried: 0, claimsFailed: 0 });
+      throw new Error('no');
+    })).rejects.toThrow('no');
+    expect(await db.listAgentParts()).toEqual([]);
   });
 });

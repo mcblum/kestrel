@@ -3,7 +3,8 @@
 // unwrapped. The app's server runs on Electron's Node (BoringSSL), not the Node the tests run on, and a
 // cipher one has and the other lacks once made every seal fail with "Unknown cipher" (2026-11-23).
 // Connect stays off with the reason rather than failing quietly.
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { createHmac, generateKeyPairSync, randomBytes } from 'node:crypto';
+import { newHookKey, openHookFrame, sealHookFrame, signatureMatches } from './hook-frames.ts';
 import { newAccountKey, openSealed, sealWith, unwrapKey, wrapKey } from './account-key.ts';
 import { FrameCipher, helloSigned, joinCode, joinConfirmCode, joinJoinedSigned, signJoinJoined, joinCommitment, joinCommitted, joinWelcomeSigned, newEphemeral, newIdentity, newJoinNonce, publicIdentity, sessionKeys, signHello, signJoinWelcome } from './keys.ts';
 
@@ -26,6 +27,15 @@ function joiningWorks(): void {
   if (!sessionKeys(ce, ee.publicKey, ce.publicKey, ee.publicKey).callerToCallee.equals(sessionKeys(ee, ce.publicKey, ce.publicKey, ee.publicKey).callerToCallee)) throw new Error('two devices did not agree a key');
 }
 
+/** An incoming hook's frame sealed to a hook key and opened (X25519, HKDF-SHA256, AES-256-GCM), and a signature checked (HMAC-SHA256). */
+function hookFramesWork(): void {
+  const key = newHookKey();
+  const body = Buffer.from('{"ok":true}');
+  const opened = openHookFrame(sealHookFrame(key.publicKey, key.keyId, 'h', 'f', { receivedAt: 1, headers: [['x-sig', 'v']], body }), key, 'h', 'f');
+  if (!opened.body.equals(body)) throw new Error('a hook frame did not open to what was sealed');
+  if (!signatureMatches(body, 's', createHmac('sha256', 's').update(body).digest('hex'))) throw new Error('a hook signature did not check');
+}
+
 /** Null when everything works; otherwise a sentence saying what does not. */
 export function connectCryptoProblem(): string | null {
   try {
@@ -39,6 +49,7 @@ export function connectCryptoProblem(): string | null {
     const raw = device.publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64url');
     if (!unwrapKey(wrapKey(adk, raw, 1, 'd'), device.privateKey, 1, 'd').equals(adk)) throw new Error('a wrapped key did not unwrap');
     joiningWorks();
+    hookFramesWork();
     return null;
   } catch (error) {
     return `Kestrel Connect cannot run here: this build's cryptography failed (${message(error)}). Update Kestrel.`;

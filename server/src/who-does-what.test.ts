@@ -297,3 +297,14 @@ describe("an agent's own list of models, and a row that waits for it", () => {
     expect(waitsForModels({ ...row, name: 'Mine' }, false)).toBe(false);
   });
 });
+
+describe('naming a preset (presetNamed)', () => {
+  const presets: ModelPreset[] = [{ id: 'p-1', name: 'Everyday', agent: 'claude', model: 'sonnet', effort: '', fast: false }];
+  it('finds a preset by its id, else by its name ignoring case, and says which there are when none matches', async () => {
+    const { presetNamed, noSuchPreset } = await import('./shared/who-does-what.ts');
+    expect(presetNamed(presets, 'p-1')?.name).toBe('Everyday');
+    expect(presetNamed(presets, ' everyday ')?.id).toBe('p-1');
+    expect(presetNamed(presets, 'Deep')).toBeNull();
+    expect(noSuchPreset('Deep', presets)).toBe('There is no model preset "Deep". The presets are "Everyday". Name one of them, or give an agent and model instead.');
+  });
+});

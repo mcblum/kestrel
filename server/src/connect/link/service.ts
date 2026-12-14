@@ -10,6 +10,11 @@ import type { DeviceKind } from '../../shared/connect.ts';
 export interface ServiceConfig {
   issuer: string;
   relayPath: string;
+  /** Where senders post to an incoming hook (`config hooks.path`; `/h` when the service does not say). */
+  hooksPath?: string;
+  /** How many incoming hooks the service keeps for one account (`hooksPerAccount`), when it says. */
+  hooksPerAccount?: number;
+  pagedChanges?: boolean;
 }
 
 export interface RegisteredDevice {
@@ -30,6 +35,8 @@ export class ServiceRefusal extends Error {
 
 export interface ConnectService {
   config(): Promise<ServiceConfig>;
+  /** The service's own origin, for an incoming hook's address (`<origin><hooks.path>/<id>/<secret>`). */
+  origin?(): string;
   readAttention?(token: string): Promise<boolean | null>;
   /** Registers a device with its public keys (shown to whoever lets it in; trusted by nobody for being there). */
   registerDevice(accessToken: string, name: string, kind?: DeviceKind, keys?: PublicIdentity): Promise<RegisteredDevice>;
@@ -84,14 +91,21 @@ export class HttpConnectService implements ConnectService {
     private readonly fetcher: typeof fetch = fetch,
   ) {}
 
+  origin(): string {
+    return new URL(this.baseUrl).origin;
+  }
+
   config(): Promise<ServiceConfig> {
     this.found ??= (async () => {
       const res = await this.fetcher(`${this.baseUrl}/api/v1/config`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
       if (!res.ok) throw await refusalOf(res);
-      const body = (await res.json()) as { relay?: { path?: unknown }; oidc?: { issuer?: unknown } };
+      const body = (await res.json()) as { relay?: { path?: unknown }; oidc?: { issuer?: unknown }; hooks?: { path?: unknown; hooksPerAccount?: unknown }; hooksPerAccount?: unknown; held?: { pagedChanges?: unknown } };
       if (typeof body.oidc?.issuer !== 'string' || typeof body.relay?.path !== 'string' || !body.relay.path.startsWith('/')) throw new Error('The Kestrel Connect service did not say how to sign in.');
       this.relayPath = body.relay.path;
-      return { issuer: body.oidc.issuer, relayPath: body.relay.path };
+      const hooksPath = typeof body.hooks?.path === 'string' && /^\/[A-Za-z0-9_/-]*$/.test(body.hooks.path) ? body.hooks.path : undefined;
+      const perAccount = body.hooksPerAccount ?? body.hooks?.hooksPerAccount;
+      const hooksPerAccount = typeof perAccount === 'number' && Number.isInteger(perAccount) && perAccount >= 0 ? perAccount : undefined;
+      return { issuer: body.oidc.issuer, relayPath: body.relay.path, ...(hooksPath ? { hooksPath } : {}), ...(hooksPerAccount !== undefined ? { hooksPerAccount } : {}), ...(body.held?.pagedChanges === true ? { pagedChanges: true } : {}) };
     })();
     this.found.catch(() => (this.found = null));
     return this.found;

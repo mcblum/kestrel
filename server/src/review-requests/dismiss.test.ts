@@ -16,6 +16,7 @@ import { mapGitlabItem } from './gitlab.ts';
 import { reviewSettingsRoute } from '../review-settings/api.ts';
 import { ReviewPrefs } from '../review-settings/prefs.ts';
 import { reviewStarter } from './auto.ts';
+import { factoryTakesWords } from '../workflows/inputs/pull-requests.ts';
 import { ReviewRequestStore } from './store.ts';
 
 const request = (number: number, updatedAt = number): ReviewRequest => {
@@ -247,6 +248,25 @@ describe('a new request is unread', () => {
     store.set('github.com', ready([{ ...request(1), projectId: 'p1' }, request(2)]));
     await reviewStarter({ settings: async () => settings, sessions: async () => [], start: async () => undefined }, store).run();
     expect(store.view().unread).toEqual([request(2).key]);
+  });
+
+  it('says a workflow takes a request exactly once, and starts no review of it', async () => {
+    const { store } = listed();
+    const settings = { mode: 'start' as const, projects: 'all' as const };
+    store.set('github.com', ready([{ ...request(1), projectId: 'p1' }]));
+    const words = factoryTakesWords('Review bot');
+    let asked = 0;
+    let started = 0;
+    let changes = 0;
+    store.onChange(() => changes++);
+    const starter = reviewStarter({ settings: async () => settings, sessions: async () => [], start: async () => void started++, factoryTakes: async () => (asked++, words) }, store);
+    await starter.run();
+    await starter.run();
+    await starter.run();
+    expect(started).toBe(0);
+    expect(asked).toBe(1);
+    expect(changes).toBe(1);
+    expect(store.view().requests.find((r) => r.number === 1)?.notStarted).toBe(words);
   });
 
   it('has a status that says so, unless Kestrel could not start it, which matters more', () => {

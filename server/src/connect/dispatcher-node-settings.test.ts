@@ -16,6 +16,7 @@ import { memorySettings } from '../suggestions/prefs.ts';
 import { FakeAgents } from '../test-agent.ts';
 import { Workspace } from '../workspace.ts';
 import { NodeSettings } from '../node-settings/service.ts';
+import { FactoryWorkStore } from '../workflows/inputs/factory-work.ts';
 import { connectLists } from './lists.ts';
 import { ConnectDispatcher } from './dispatcher.ts';
 
@@ -43,6 +44,7 @@ async function computer(kind: KestrelKind, running: string[] = []) {
     reviews: runtime.reviewPrefs,
     projects,
     follow: { current: async () => follow, set: async (on) => void (follow = on) },
+    factoryWork: new FactoryWorkStore(memorySettings()),
     agents: () => runtime.availableAgents(),
     models: async () => [],
     facts: async () => ({ agents: { claude: 'Can run', codex: 'Can run', opencode: 'Can run' }, git: '', sandbox: 'Available', lingering: 'On', freeDisk: '9 GB free.', projects: '' }),
@@ -83,6 +85,15 @@ describe('node.settings.set', () => {
     expect(await mac.ask('phone-1', 'node.settings.set', request)).toEqual({ ok: false, reason: NEVER_REMOTE['node.settings'] });
     expect(await mac.ask('node-2', 'node.settings.set', request)).toMatchObject({ ok: true, result: { restartWhenIdle: false } });
     expect(await mac.ask('mac-1', 'node.settings.set', { ...request, value: 'yes' })).toMatchObject({ ok: false, reason: expect.stringContaining('true or false') });
+  });
+
+  it('takes "Takes factory work" from another computer on a node and on a desktop, never from a phone', async () => {
+    for (const kind of ['node', 'app'] as const) {
+      const c = await computer(kind);
+      const request = { key: 'factoryWork', value: false };
+      expect(await c.ask('phone-1', 'node.settings.set', request)).toEqual({ ok: false, reason: NEVER_REMOTE['node.settings'] });
+      expect(await c.ask('mac-1', 'node.settings.set', request)).toMatchObject({ ok: true, result: kind === 'node' ? { settings: { factoryWork: false } } : { factoryWork: false } });
+    }
   });
 
   it('a desktop that is not a node refuses', async () => {

@@ -6,7 +6,7 @@
 // the hard rules are constraints; a design is drawn before it is written up; a pass sent back is redrawn.
 // One place words it, for the session that delegates and for the designer, for every agent.
 // Pure and browser-safe.
-import type { Role } from './who-does-what.ts';
+import type { RoleKind } from './roles.ts';
 import { userSaidText, type UserSaid } from './user-said.ts';
 import { spendText, type DesignResult } from './design-review.ts';
 
@@ -32,25 +32,39 @@ export function designerText(): string {
   return `How to do Design work: work from the user's words and the intent in the brief, not from a checklist. Draw it first and write it up afterwards. When a pass is sent back, redraw it from the user's words rather than patch the last one. Treat as a constraint only what the brief calls a hard rule; the rest is yours to judge. ${SHOW_WHAT_YOU_DREW}`;
 }
 
-/** What a session started for a role is told about that kind of work before its brief, or '' when nothing. */
-export function roleOpening(role: Role | null | undefined): string {
-  return role === 'design' ? designerText() : '';
+/**
+ * What a session doing verify (QA) work is told about how to do it, before its brief (Factories, design section 5; Matt,
+ * 2026-12-10: "once the feature is declared as 'working' something actually clicks the UI, tries it, and sees that it
+ * does, in fact, work").
+ */
+export function verifierText(): string {
+  return 'How to do QA work: you are given what was asked for and what was claimed, and you find out whether it really works by trying it. Run the project as your agent\'s run definition says (its command, what says it is ready, its address), or, when there is none, as the project\'s own instructions say. Operate it as a person would, through the browser tools (browser_navigate, browser_read, browser_click, browser_type, browser_screenshot) or the simulator tools (sim_*): click it, type into it, reload it. Write each thing you tried as one claim: works, fails, or could not try with the reason. Never edit a file: you change nothing here. Never say works for something you did not operate, and take a screenshot of each thing you saw working. Call verify_report last, with every claim and its screenshots.';
+}
+
+/** What a session started for a role is told about its kind of work before its brief, or '' when nothing (by the role's kind, shared/roles.ts). */
+export function roleOpening(kind: RoleKind | null | undefined): string {
+  return kind === 'design' ? designerText() : kind === 'verify' ? verifierText() : '';
+}
+
+/** The brief a verify part is given about another part's work: what was asked for, then what that part said it did. */
+export function verifyBrief(asked: string, claimed: string): string {
+  return [`What was asked for:\n${asked.trim() || '(no brief was recorded)'}`, `What the part that did it says it did:\n${claimed.trim() || '(it said nothing)'}`, 'Try what it says works, and anything the request needs that it does not mention.'].join('\n\n');
 }
 
 /**
  * The user's own words as a role child is shown them (shared/user-said.ts): under "The user said", for a Design part
  * only; '' for any other role, and when the starter carried none (a computer from before sent no words).
  */
-export function userSaidPart(role: Role | null | undefined, said: UserSaid | null | undefined): string {
-  return role === 'design' && said ? userSaidText(said) : '';
+export function userSaidPart(kind: RoleKind | null | undefined, said: UserSaid | null | undefined): string {
+  return kind === 'design' && said ? userSaidText(said) : '';
 }
 
 /**
  * A role child's first message: what its role is told, the user's own words (a Design part only), then the brief, which
  * comes last and cannot replace or edit them. A guest's opening is its `guestIntro`, which says the role's part itself.
  */
-export function withRoleOpening(role: Role | null | undefined, brief: string, said?: UserSaid | null, opening: string = roleOpening(role)): string {
-  return [opening, userSaidPart(role, said), brief].filter(Boolean).join('\n\n');
+export function withRoleOpening(kind: RoleKind | null | undefined, brief: string, said?: UserSaid | null, opening: string = roleOpening(kind)): string {
+  return [opening, userSaidPart(kind, said), brief].filter(Boolean).join('\n\n');
 }
 
 // ---- after a Design part's turn (parts 3 to 6) ----------------------------------------------------------------------
@@ -113,3 +127,9 @@ export function buildWaitsRefusal(card: { title: string; designerId: string }, h
 export function passesStoppedRefusal(passes: number): string {
   return `This design work has used its allowance of ${passes} feedback-driven redraws. Wait for the user to approve the latest design or discuss it with the designer. A message the user types here lets passes start again.`;
 }
+
+/**
+ * What a workflow's design stage is told when the user answers its card "Looks right" (Factories design, section 15, "A
+ * design stage"): its stage is finished, and it reports so by its normal route.
+ */
+export const designApprovedForStageText = '[Kestrel] The user looked at your design and said it looks right. Your design stage is finished: call stage_report now with outcome "done", one of your stage\'s choices as "to", and a short summary of the design. Do not redraw it.';

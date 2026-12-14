@@ -5,6 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { sqlitePersistence } from './sqlite.ts';
+import { newRun, runJson } from '../shared/workflow-run.ts';
+import { parseWorkflow } from '../shared/workflow.ts';
+import { BUILT_IN_ROLES } from '../shared/roles.ts';
 
 describe('an older store', () => {
   it('backfills followups once, rolls back checklist and transcript together and reopens from the partial index', async () => {
@@ -109,6 +112,27 @@ describe('an older store', () => {
     await db.close();
     db = sqlitePersistence(path);
     expect((await db.getSession('guest'))!.hostId).toBe('host');
+    await db.close();
+  });
+
+  it('marks each session an agent ran from what its detail kept, once, and keeps the mark after a restart', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'kestrel-sqlite-')), 'kestrel.db');
+    await sqlitePersistence(path).close();
+    const old = new DatabaseSync(path);
+    old.exec('ALTER TABLE sessions DROP COLUMN ran_by');
+    const insert = old.prepare('INSERT INTO sessions (id, title, agent, state, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    for (const id of ['ran', 'plain', 'odd']) insert.run(id, id, 'claude', 'done', '', 1, 1);
+    const detail = old.prepare('INSERT INTO session_detail (session_id, json) VALUES (?, ?)');
+    detail.run('ran', JSON.stringify({ messages: [], roleRun: { role: 'design', brief: 'x', tried: [], agent: { id: 'a1', version: 3 } } }));
+    detail.run('plain', JSON.stringify({ messages: [], roleRun: { role: 'design', brief: 'x', tried: [] } }));
+    detail.run('odd', JSON.stringify({ messages: [], roleRun: { agent: { id: 7 } } }));
+    old.close();
+    let db = sqlitePersistence(path);
+    expect((await db.getSession('ran'))!.ranBy).toEqual({ id: 'a1', version: 3 });
+    for (const id of ['plain', 'odd']) expect((await db.getSession(id))!.ranBy).toBeUndefined();
+    await db.close();
+    db = sqlitePersistence(path);
+    expect((await db.getSession('ran'))!.ranBy).toEqual({ id: 'a1', version: 3 });
     await db.close();
   });
 
@@ -232,6 +256,29 @@ describe('an older store', () => {
     await db.close();
     const again = sqlitePersistence(path);
     expect(await again.listWaits()).toEqual([wait]);
+    await again.close();
+  });
+  it('written before the rename moves its runs from the workflows table into runs once, read in the new words', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'kestrel-sqlite-')), 'kestrel.db');
+    await sqlitePersistence(path).close();
+    const parsed = parseWorkflow({ name: 'Fix', start: 'build', stages: { build: { does: { role: 'build' }, prompt: 'Build it.', to: [{ stage: 'end' }] } } }, { roles: BUILT_IN_ROLES, agents: [] });
+    if (!parsed.ok) throw new Error(parsed.problem);
+    const run = newRun({ id: 'w1', workflow: { id: 'f1', version: 2, name: 'Fix' }, def: parsed.workflow, machine: 'm1', lead: null, project: 'p1', input: { kind: 'session', text: 'Broken.', session: null } }, 5);
+    // As a computer from before the rename wrote it: the workflow under `factory` only, in a table called workflows.
+    const { workflow: _named, ...written } = runJson(run);
+    const old = new DatabaseSync(path);
+    old.exec('CREATE TABLE workflows (id TEXT PRIMARY KEY, machine TEXT NOT NULL, factory_id TEXT NOT NULL, state TEXT NOT NULL, updated_at INTEGER NOT NULL, json TEXT NOT NULL); CREATE INDEX workflows_updated ON workflows(updated_at);');
+    old.prepare('INSERT INTO workflows (id, machine, factory_id, state, updated_at, json) VALUES (?, ?, ?, ?, ?, ?)').run('w1', 'm1', 'f1', run.state, run.updatedAt, JSON.stringify(written));
+    old.close();
+
+    const db = sqlitePersistence(path);
+    expect(await db.listRuns()).toEqual([run]);
+    await db.close();
+    const check = new DatabaseSync(path);
+    expect(check.prepare("SELECT name FROM sqlite_master WHERE name = 'workflows'").get()).toBeUndefined();
+    check.close();
+    const again = sqlitePersistence(path);
+    expect(await again.listRuns()).toEqual([run]);
     await again.close();
   });
 });

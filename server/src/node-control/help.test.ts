@@ -11,7 +11,7 @@ describe('kestrel’s help', () => {
     const lines = text.split('\n');
     expect(lines.slice(0, 4)).toEqual(['Kestrel', 'Worker node 1 (Kestrel 0.0.35): set up.', '', 'Usage: kestrel <command>']);
     expect(listed(text)).toEqual([...TOP_COMMAND_NAMES, ...NODE_GROUP_COMMAND_NAMES, 'run']);
-    expect(TOP_COMMAND_NAMES).toEqual(['node', 'upgrade', 'version', 'help']);
+    expect(TOP_COMMAND_NAMES).toEqual(['node', 'store', 'upgrade', 'version', 'help']);
     expect(lines).toContain('Worker node commands (kestrel node <command>):');
     expect(lines).toContain('  upgrade    Install the newest version of this node’s channel (or the version given), as the install command does.');
     expect(lines).toContain('  configure  Set this node up, one step at a time: what needs an administrator, your account, the agents and git.');
@@ -32,6 +32,8 @@ describe('kestrel’s help', () => {
     expect(commandHelpText('upgrade')).toMatch(/^Usage: kestrel upgrade \[version\]\n/);
     expect(commandHelpText('upgrade')).toContain('checksum is checked before anything is unpacked');
     expect(commandHelpText('version')).toMatch(/^Usage: kestrel version\n/);
+    expect(commandHelpText('browser')).toMatch(/^Usage: kestrel node browser \[--yes\]\n/);
+    expect(commandHelpText('browser')).toContain('never globally, never with sudo');
   });
 
   test('the usage names kestrel, never only the old name, and never a node command without its group', () => {

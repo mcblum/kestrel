@@ -1,0 +1,97 @@
+// The workflow tools (workflows/tools.ts): what an agent reads, what it proposes and the card that saves it, and starting
+// a run only on the caller's yes.
+import { beforeEach, describe, expect, it } from 'vitest';
+import { Background } from '../background/registry.ts';
+import { memoryPersistence } from '../persistence/memory.ts';
+import { BUILT_IN_ROLES } from '../shared/roles.ts';
+import { SHOWN_TEXT } from '../suggestions/service.ts';
+import type { Suggestion } from '../shared/suggestions.ts';
+import type { ToolResult } from '../agents/types.ts';
+import { WorkflowsBook } from './book.ts';
+import { WorkflowRunner } from './runner.ts';
+import { WorkflowsService } from './service.ts';
+import { FakeHost } from './test-host.ts';
+import { workflowProposalKind, workflowTools, type WorkflowProposal, type WorkflowTools } from './tools.ts';
+import { Runs } from './runs.ts';
+
+const known = async () => ({ roles: [...BUILT_IN_ROLES], agents: [] });
+const definition = (prompt = 'Fix the bug.') =>
+  JSON.stringify({ name: 'Fix it', start: 'build', stages: { build: { does: { role: 'build' }, prompt, to: [{ stage: 'end' }] } } });
+
+describe('the workflow tools', () => {
+  let service: WorkflowsService;
+  let runner: WorkflowRunner;
+  let suggested: Record<string, unknown>[];
+  let yes: boolean;
+  let tools: WorkflowTools;
+
+  beforeEach(() => {
+    const db = memoryPersistence();
+    const host = new FakeHost();
+    service = new WorkflowsService(new WorkflowsBook(db, () => host.t), new Runs(db), known);
+    runner = new WorkflowRunner(service, host, new Background(), () => 'w1');
+    suggested = [];
+    yes = true;
+    tools = workflowTools('lead', {
+      service,
+      runner,
+      suggest: async (_id, args): Promise<ToolResult> => (suggested.push(args), { text: SHOWN_TEXT }),
+      approve: async () => yes,
+    });
+  });
+
+  it('lists none, then the saved one, and reads it with its definition', async () => {
+    const first = (await tools.workflowList()).text;
+    expect(first).toContain('no workflows of its own yet');
+    expect(first).toContain('Pull request workflow (id pull-request): built into Kestrel');
+    await service.save(null, definition());
+    expect((await tools.workflowList()).text).toContain('Fix it (id ');
+    const read = await tools.workflowRead({ workflow: 'fix it' });
+    expect(read.text).toContain('build (role build)');
+    expect(read.text).toContain('"start": "build"');
+    expect((await tools.workflowRead({ workflow: 'nope' })).isError).toBe(true);
+  });
+
+  it('refuses a definition that does not parse before any card, naming the place', async () => {
+    const bad = await tools.workflowPropose({ definition: JSON.stringify({ name: 'X', start: 'a', stages: { a: { does: { role: 'build' }, to: [{ stage: 'b' }] } } }) });
+    expect(bad.isError).toBe(true);
+    expect(bad.text).toContain('stages.a');
+    expect(suggested).toEqual([]);
+  });
+
+  it('proposes a new workflow, and a new version with what changed; the card saves it', async () => {
+    const made = await tools.workflowPropose({ definition: definition(), why: 'For bugs.' });
+    expect(made.text).toContain('Proposed the workflow Fix it');
+    const proposal = suggested[0]!.proposal as WorkflowProposal;
+    expect(proposal).toMatchObject({ workflowId: null, version: 1, why: 'For bugs.' });
+    const kind = workflowProposalKind({ save: (id, raw) => service.save(id, raw) });
+    const shown = await kind.propose({} as never, suggested[0]!);
+    expect(shown.type === 'show' && shown.draft.buttons?.map((b) => b.label)).toEqual(['Not now', 'Save as version 1']);
+    await kind.press({} as never, { payload: { proposal } } as unknown as Suggestion, 'save');
+    expect((await service.view()).workflows.filter((f) => !f.builtIn)).toHaveLength(1);
+
+    expect((await tools.workflowPropose({ workflow: 'Fix it', definition: definition() })).text).toContain('nothing changed');
+    await tools.workflowPropose({ workflow: 'Fix it', definition: definition('Fix it properly.') });
+    expect(suggested[1]).toMatchObject({ proposal: { version: 2, base: 1 } });
+    expect(String(suggested[1]!.diff)).toContain('Fix it properly.');
+  });
+
+  it('refuses a new workflow with a name already taken', async () => {
+    await service.save(null, definition());
+    expect((await tools.workflowPropose({ definition: definition('Other.') })).text).toContain('already a workflow called');
+  });
+
+  it('starts a run only on a yes', async () => {
+    await service.save(null, definition());
+    yes = false;
+    expect((await tools.workflowStart({ workflow: 'Fix it', text: 'Broken.' })).text).toContain('did not start it');
+    expect(await service.runs.list()).toEqual([]);
+    yes = true;
+    expect((await tools.workflowStart({ workflow: 'Fix it', text: 'Broken.' })).text).toContain('Started run w1');
+  });
+
+  it('refuses a stage report from a session that is no stage', async () => {
+    const r = await tools.stageReport({ outcome: 'done', to: 'end', summary: 'x' });
+    expect(r.isError).toBe(true);
+  });
+});

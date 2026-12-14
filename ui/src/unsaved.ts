@@ -15,8 +15,12 @@ export interface Draft {
   problem: string | null;
   /** This draft can still be discarded, but its destination cannot take a save right now. */
   blocked?: boolean;
+  /** The editor keeps this draft when its page closes. */
+  persistent?: boolean;
   /** True when it was stored. */
   save: () => Promise<boolean>;
+  /** Navigate after the successful save has been cleared. */
+  saved?: () => void;
   /** Back to what is stored. */
   discard: () => void;
 }
@@ -46,7 +50,7 @@ const emit = (next: Partial<DraftsView> = {}): void => {
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
 
 export const useDrafts = (): DraftsView => useSyncExternalStore(subscribe, () => view);
-const changedDrafts = (scope: DraftScope = 'all'): Entry[] => [...entries.values()].filter(d => d.changed && (scope === 'all' || scope === d.side));
+const changedDrafts = (scope: DraftScope = 'all', leaving = false): Entry[] => [...entries.values()].filter(d => d.changed && (!leaving || !d.persistent) && (scope === 'all' || scope === d.side));
 
 /** Register an editor's draft while it is on the page. The returned ref goes on an element inside the editor. */
 export function useDraft(draft: Draft): RefObject<HTMLSpanElement | null> {
@@ -67,9 +71,15 @@ export function useDraft(draft: Draft): RefObject<HTMLSpanElement | null> {
 }
 
 /** Save every changed draft. False when one could not be saved (it has a problem, or the server refused). */
-export async function saveDrafts(scope: DraftScope): Promise<boolean> {
-  for (const draft of changedDrafts(scope)) {
+export async function saveDrafts(scope: DraftScope, leaving = false): Promise<boolean> {
+  for (const draft of changedDrafts(scope, leaving)) {
     if (draft.blocked || draft.problem !== null || !(await draft.save())) return false;
+    if (draft.saved) {
+      const current = [...entries.values()].find((entry) => entry.anchor === draft.anchor);
+      if (current) current.changed = false;
+      emit();
+      draft.saved();
+    }
   }
   return true;
 }
@@ -80,7 +90,7 @@ export function discardDrafts(scope: DraftScope): void {
 
 /** Do `go`, which takes the user off the page in front: at once when nothing is unsaved, else after they answer. */
 export function guardLeave(go: () => void, scope: DraftScope): void {
-  if (changedDrafts(scope).length === 0) return go();
+  if (changedDrafts(scope, true).length === 0) return go();
   emit({ leaving: go, scope });
 }
 
@@ -89,16 +99,16 @@ export const leave = {
   stay: (): void => emit({ leaving: null }),
   discard(): void {
     const go = view.leaving;
-    discardDrafts(view.scope);
+    for (const entry of changedDrafts(view.scope, true)) entry.discard();
     // The drafts are still registered until their editors re-render; they must not stop this way out.
-    for (const entry of changedDrafts(view.scope)) entry.changed = false;
+    for (const entry of changedDrafts(view.scope, true)) entry.changed = false;
     emit({ leaving: null });
     go?.();
   },
   async save(): Promise<void> {
     const go = view.leaving;
-    const saved = await saveDrafts(view.scope);
-    if (saved) for (const entry of changedDrafts(view.scope)) entry.changed = false;
+    const saved = await saveDrafts(view.scope, true);
+    if (saved) for (const entry of changedDrafts(view.scope, true)) entry.changed = false;
     emit({ leaving: null });
     if (saved) go?.();
   },
@@ -108,7 +118,7 @@ export const leave = {
 // desktop app asks in a dialog of its own (app/main.mjs, `will-prevent-unload`).
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeunload', (event) => {
-    if (changedDrafts().length === 0) return;
+    if (changedDrafts('all', true).length === 0) return;
     event.preventDefault();
     event.returnValue = '';
   });

@@ -1,6 +1,6 @@
 // Kestrel's own secrets, kept out of a confined session's reach (Matt, 2026-11-22). The protected store's
 // files live in Kestrel's data folder: the tracker credentials (tickets/credentials.ts), the MCP servers'
-// secret values (mcp-servers/secrets.ts), account Vault (kestrel-vault/store.ts), and Connect's sign-in
+// secret values (mcp-servers/secrets.ts), account Vault (kestrel-vault/store.ts), the workflows' hook secrets (workflows/inputs/hook-secrets.ts) and Connect's sign-in
 // and device keys (connect/link/vault.ts), each sealed under a key the app keeps in the OS keystore, or a plain file only the user can read where there is none. A session another session
 // started (`confineShell`) may not read, search or write them, for every provider:
 // - every tool call Kestrel sees (Claude's hook, a Codex or OpenCode ask) is checked here first, through
@@ -17,6 +17,9 @@ export const PROTECTED_FILES = {
   connectPlain: 'connect.json',
   mcpSealed: 'mcp-servers.sealed',
   mcpPlain: 'mcp-servers.json',
+  /** The workflows' incoming hooks: each hook's address secret and its sender's signature secret (workflows/inputs/hook-secrets.ts). */
+  hooksSealed: 'hooks.sealed',
+  hooksPlain: 'hooks.json',
   vaultSealed: 'vault-shares.sealed',
   vaultPlain: 'vault-shares.json',
 } as const;
@@ -27,7 +30,7 @@ export const PROTECTED_FILE_NAMES: readonly string[] = Object.values(PROTECTED_F
 export const NO_KEYSTORE_NOTE = "This computer has no keystore Kestrel can use, so secret values are kept in a file in Kestrel's data folder that only you can read.";
 
 /** The reason a call is refused. Said for the agent, which passes it on. */
-export const PROTECTED_REFUSAL = "Kestrel: that is Kestrel's own credential store, which a session started by another session may not read, search or change. Ask the user if a tracker, an MCP server or Kestrel Connect needs looking at.";
+export const PROTECTED_REFUSAL = "Kestrel: that is Kestrel's own credential store, which a session started by another session may not read, search or change. Ask the user if a tracker, an MCP server, a workflow's hook or Kestrel Connect needs looking at.";
 
 /** File tools and the key holding the path each reads or writes (Claude's names; Codex and OpenCode calls are passed as these). */
 const PATH_KEYS: Record<string, string> = { Read: 'file_path', Write: 'file_path', Edit: 'file_path', MultiEdit: 'file_path', NotebookEdit: 'notebook_path', Grep: 'path', Glob: 'path' };

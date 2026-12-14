@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { nodeStatusOf, projectsLine, REMOVED_NODE, statusLines, type NodeProjects, type NodeStatusInputs } from './node-status.ts';
 import { NO_KEYSTORE_NOTE } from './protected-files.ts';
 import { nodeUpdateLine } from './node-update.ts';
+import { NO_BROWSER, READY_BROWSER } from './node-status-fixture.ts';
 
 const inputs = (change: Partial<NodeStatusInputs> = {}, connect: Partial<NodeStatusInputs['connect']> = {}): NodeStatusInputs => ({
   version: '0.0.34',
@@ -15,11 +16,21 @@ const inputs = (change: Partial<NodeStatusInputs> = {}, connect: Partial<NodeSta
   availability: { available: ['claude'], notes: { codex: 'Codex is not signed in.' } },
   sandbox: { available: false, reason: 'the command sandbox on Linux needs bubblewrap and socat installed (then restart Kestrel)' },
   git: gitStatusOf(EMPTY_GIT_SETTINGS, false),
+  browser: NO_BROWSER,
   host: { user: 'kestrel', lingering: 'on', service: { manager: 'systemd', installed: true, active: true, mainPid: 4242 }, disk: { path: '/home/user/.kestrel', freeBytes: 50 * 1024 ** 3 }, bundle: { version: '0.0.34', path: '/home/user/.kestrel/node/0.0.34' } }, pid: 4242,
   ...change,
 });
 
 describe('nodeStatusOf', () => {
+  test('carries the browser as the one rule says, and status prints its line after git', () => {
+    const none = nodeStatusOf(inputs());
+    expect(none.browser).toEqual(NO_BROWSER);
+    const lines = statusLines(none);
+    expect(lines.find((l) => l.startsWith('Browser:'))).toBe('Browser: not available. Not installed. Run "kestrel node browser" to install it.');
+    expect(lines.findIndex((l) => l.startsWith('Browser:'))).toBeGreaterThan(lines.findIndex((l) => l.startsWith('Git')));
+    expect(statusLines(nodeStatusOf(inputs({ browser: READY_BROWSER })))).toContain('Browser: Chromium 159.0.8154.6 headless, installed by Kestrel.');
+  });
+
   test('a node signed out says it is not signed in, not in the account, and why it is not connected', () => {
     const status = nodeStatusOf(inputs());
     expect(status.connect).toEqual({ signedIn: false, email: null, inAccount: false, removed: false, connected: false, notConnected: 'Not signed in to Kestrel Connect. Run "kestrel node join" to sign in and join your account.' });

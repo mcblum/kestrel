@@ -9,6 +9,7 @@ import { diskLevelOf, isDiskLevel, type DiskLevel } from './disk-space.ts';
 import { WITHOUT_LINGERING } from './node-service.ts';
 import { asNodeSettings, type NodeSettingsValues } from './computer-settings.ts';
 import { projectsLine, type NodeStatus } from './node-status.ts';
+import { browserFact } from './node-browser-state.ts';
 
 /** The status facts as the page shows them: one line each, never a secret, never a path other than what `status` prints. */
 export interface NodeFacts {
@@ -21,6 +22,11 @@ export interface NodeFacts {
   /** How low the disk is (shared/disk-space.ts), so the page draws urgent in the error colour. Absent from a node from before. */
   diskLevel?: DiskLevel;
   projects: string;
+  /**
+   * Whether the `browser_*` tools work there, and the line that says so (shared/node-browser-state.ts), so another
+   * computer can tell before it sends work that needs a browser. Absent from a node from before it had one: none.
+   */
+  browser?: { ready: boolean; text: string };
 }
 
 /** What the node's offers record carries for its page. */
@@ -61,6 +67,7 @@ export function nodeFactsOf(s: NodeStatus): NodeFacts {
     freeDisk: diskFact(s),
     diskLevel: diskLevelOf(s.host.disk?.freeBytes ?? null),
     projects: bounded(s.projects ? unlabelled(projectsLine(s.projects), 'Projects: ') : 'Not read yet.'),
+    browser: { ready: s.browser.ready, text: bounded(browserFact(s.browser)) },
   };
 }
 
@@ -81,8 +88,12 @@ export function asNodeFacts(raw: unknown): NodeFacts | null {
     freeDisk: o.freeDisk as string,
     ...(isDiskLevel(o.diskLevel) ? { diskLevel: o.diskLevel } : {}),
     projects: o.projects as string,
+    ...((b) => (b && typeof b.ready === 'boolean' && fact(b.text) ? { browser: { ready: b.ready, text: b.text } } : {}))(obj(o.browser)),
   };
 }
+
+/** Whether a computer's published facts say the browser tools work there: a node that says nothing has none. Pure. */
+export const hasBrowser = (facts: NodeFacts | null | undefined): boolean => facts?.browser?.ready === true;
 
 /** What a node published for its page, as a reader may use it; null when either part is not one. */
 export function asNodePublished(raw: unknown): NodePublished | null {

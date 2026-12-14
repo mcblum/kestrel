@@ -22,6 +22,8 @@ export interface Machine {
 /** One session of another machine: the entry of that machine's held index, with where it runs. */
 export interface AccountHead {
   jobRun?: import('../model.ts').JobRunMark;
+  /** The agent of the book that ran it (Session.ranBy). */
+  ranBy?: import('./roles.ts').PartAgent;
   id: string;
   /** The machine it runs on (its device id in the account). */
   runsOn: string;
@@ -124,6 +126,9 @@ function asHead(raw: unknown, runsOn: string): AccountHead | null {
   const job = text(jobRun?.job);
   const occurrence = text(jobRun?.occurrence);
   const review = asReviewMark(r.review);
+  const ran = obj(r.ranBy);
+  const ranId = text(ran?.id);
+  const ranVersion = ran && Number.isInteger(ran.version) && (ran.version as number) > 0 ? (ran.version as number) : null;
   return {
     id,
     runsOn,
@@ -133,6 +138,7 @@ function asHead(raw: unknown, runsOn: string): AccountHead | null {
     note: text(r.note) ?? '',
     project: p && projectId ? { id: projectId, name: text(p.name) ?? '' } : null,
     ...(job && occurrence ? { jobRun: { job, occurrence } } : {}),
+    ...(ranId && ranVersion !== null ? { ranBy: { id: ranId, version: ranVersion } } : {}),
     ...(hostId ? { hostId } : {}),
     ...(review ? { review } : {}),
     repos: Array.isArray(r.repos) ? r.repos.filter((k): k is string => typeof k === 'string' && k.length > 0 && k.length <= 300).slice(0, 20) : [],

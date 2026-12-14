@@ -11,13 +11,14 @@ import { AGENT_LABEL } from './model.ts';
 import type { Suggestions } from './suggestions/service.ts';
 import type { Pressed } from './suggestions/registry.ts';
 import type { Suggestion } from './shared/suggestions.ts';
-import { DESIGN_KIND, DESIGN_SHOTS_MAX, isImageName, sanitizeDesignResult, spendOf, tokensOf, type DesignLive, type DesignResult, type DesignShot } from './shared/design-review.ts';
+import { DESIGN_ANSWER, DESIGN_KIND, DESIGN_SHOTS_MAX, decisionsOfPayload, drawingCount, drawingsOfPayload, isImageName, passDrawings, sanitizeDesignResult, spendOf, tokensOf, type DesignDrawing, type DesignLive, type DesignResult, type DesignShot, type DrawingCount, type PreviousPass } from './shared/design-review.ts';
 import { designFacts, designHold, designHoldAmong, passesStopped, sendBacks, unsignedDesigns, type DesignCardFact } from './shared/design-gate.ts';
-import { buildWaitsRefusal, designAnsweredText, passesStoppedRefusal, unsignedLine } from './shared/design-work.ts';
+import { buildWaitsRefusal, designAnsweredText, designApprovedForStageText, passesStoppedRefusal, unsignedLine } from './shared/design-work.ts';
 import { requestCardHome } from './shared/request-cards.ts';
 import { typedByUser } from './shared/user-said.ts';
 import { childLinkOf, rootOf } from './tree.ts';
 import { checksDesigns, presetForRole, presetSummary, type Role, type WhoDoesWhat } from './shared/who-does-what.ts';
+import { partKind, type RoleKind } from './shared/roles.ts';
 import type { DelegationLimits } from './shared/delegation-limits.ts';
 import type { Live } from './runtime/record.ts';
 import { Refused } from './refused.ts';
@@ -57,6 +58,11 @@ export interface DesignReviewsHost {
   noScreen: string | null;
   who(): Promise<WhoDoesWhat>;
   limits(): Promise<DelegationLimits>;
+  /**
+   * A workflow's stages (workflows/runner.ts): whether a designer is one, so the answer goes to the designer and its
+   * run rather than to its starter (the run's lead); and the card put away, which pauses its run.
+   */
+  stage?: { is(sessionId: string): boolean; declined(sessionId: string, reason: string): Promise<void>; turn(sessionId: string, text: string): Promise<void> };
 }
 
 /** Where a pass began: the designer's conversation length and its tokens then. */
@@ -65,7 +71,7 @@ interface PassStart {
   tokens: number;
 }
 
-const isDesign = (rec: Pick<Live, 'guest' | 'roleRun'> | null | undefined): boolean => rec?.guest?.role === 'design' || rec?.roleRun?.role === 'design';
+const isDesign = (rec: Pick<Live, 'guest' | 'roleRun'> | null | undefined): boolean => (rec?.guest ? partKind(rec.guest) === 'design' : false) || (rec?.roleRun ? partKind(rec.roleRun) === 'design' : false);
 
 export class DesignReviews {
   private readonly passStart = new Map<string, PassStart>();
@@ -80,7 +86,8 @@ export class DesignReviews {
 
   /** The session that started a Design part: a guest's host, a delegate's parent, a spawner. */
   private starterOf(session: Session, rec: Live, state: WorkspaceState): string | null {
-    return rec.guest?.hostId ?? childLinkOf(session.id, state.links)?.parentId ?? rec.spawnedBy ?? null;
+    // A run's first stage that nobody started (an input's, or one started by hand) is its own starter: its card is shown in it.
+    return rec.guest?.hostId ?? childLinkOf(session.id, state.links)?.parentId ?? rec.spawnedBy ?? (rec.roleRun ? session.id : null);
   }
 
   /** Where a card about this designer is shown: the top of its starter's tree, by the request cards' one rule. */
@@ -126,7 +133,7 @@ export class DesignReviews {
    * card is renewed with all three answers and the send-backs count again, and nobody up the tree is told. The result,
    * and whether its card was raised here or goes up with the report; null for a session that is no Design part.
    */
-  async turnEnded(session: Session, own: boolean): Promise<{ result: DesignResult; home: { id: string; title: string } | null } | null> {
+  async turnEnded(session: Session, own: boolean): Promise<{ result: DesignResult; home: { id: string; title: string } | null; drawings?: DrawingCount } | null> {
     const rec = await this.host.record(session);
     if (!rec || !isDesign(rec)) return null;
     const state = await this.host.state();
@@ -140,8 +147,8 @@ export class DesignReviews {
       if (!own && state.sessions.some((s) => s.id === starterId)) this.passingUp.set(starterId, [...(this.passingUp.get(starterId) ?? []), result]);
       return { result, home: null };
     }
-    const home = await this.raise(result, state);
-    return { result, home };
+    const { home, drawings } = await this.raiseCounted(result, state);
+    return { result, home, drawings };
   }
 
   /** A result carried here with a report from another computer: its card is raised here, or it goes on up. */
@@ -150,7 +157,7 @@ export class DesignReviews {
     const state = await this.host.state();
     const out: { result: DesignResult; home: { id: string; title: string } | null }[] = [];
     for (const result of results) {
-      if (this.topIsHere(result.starterId, state) || this.topIsHere(toId, state)) out.push({ result, home: await this.raise(result, state, toId) });
+      if (this.topIsHere(result.starterId, state) || this.topIsHere(toId, state)) out.push({ result, home: (await this.raiseCounted(result, state, toId)).home });
       else {
         this.passingUp.set(toId, [...(this.passingUp.get(toId) ?? []), result]);
         out.push({ result, home: null });
@@ -166,15 +173,34 @@ export class DesignReviews {
     return results;
   }
 
-  /** The card raised on the top of the tree, the designer's earlier open card there withdrawn first. The home. */
-  private async raise(result: DesignResult, state: WorkspaceState, startedBy: string = result.starterId): Promise<{ id: string; title: string }> {
+  /**
+   * The card raised on the top of the tree, the designer's earlier open card there withdrawn first. Its drawings follow
+   * the designer's card before it (`passDrawings`): approved ones carried as they were, redrawn ones marked revised.
+   * The home, and the drawings counted.
+   */
+  private async raiseCounted(result: DesignResult, state: WorkspaceState, startedBy: string = result.starterId): Promise<{ home: { id: string; title: string }; drawings?: DrawingCount }> {
     const homeId = this.homeOf(result.designerId, startedBy, state);
+    let drawn: DesignDrawing[] = [];
     await this.host.suggestions.raise(homeId, result.designerId, async () => {
       const finalPass = !result.own && await this.atLimit(result.starterId, state);
+      const previous = await this.previousPass(homeId, result.designerId);
       await this.withdrawOpen(homeId, result.designerId);
-      return { kind: DESIGN_KIND, ...result, ...(finalPass ? { finalPass: true } : {}) };
+      const { drawings, shots } = passDrawings(result.shots, previous);
+      drawn = drawings;
+      return { kind: DESIGN_KIND, ...result, shots, ...(drawings.length ? { drawings } : {}), ...(finalPass ? { finalPass: true } : {}) };
     });
-    return { id: homeId, title: state.sessions.find((s) => s.id === homeId)?.title ?? 'the session the work started in' };
+    return { home: { id: homeId, title: state.sessions.find((s) => s.id === homeId)?.title ?? 'the session the work started in' }, ...(drawn.length ? { drawings: drawingCount(drawn) } : {}) };
+  }
+
+  /** The designer's newest card in `homeId` that showed drawings, with what was decided on it; null when there is none. */
+  private async previousPass(homeId: string, designerId: string): Promise<PreviousPass | null> {
+    const cards = (await this.host.suggestions.cardsIn(homeId)).filter((c) => c.kind === DESIGN_KIND && c.payload.designerId === designerId && c.payload.withdrawn !== true && drawingsOfPayload(c.payload.drawings).length > 0);
+    const last = cards.sort((a, b) => a.createdAt - b.createdAt).at(-1);
+    if (!last) return null;
+    const sentBack = last.answer === DESIGN_ANSWER.sendBack;
+    const decisions = sentBack ? decisionsOfPayload(last.payload.decisions) : {};
+    const wholeNote = sentBack && Object.keys(decisions).length === 0 && typeof last.payload.note === 'string' ? last.payload.note.trim() : '';
+    return { drawings: drawingsOfPayload(last.payload.drawings), decisions, shots: sanitizeDesignResult(last.payload)?.shots ?? [], ...(wholeNote ? { wholeNote } : {}) };
   }
 
   /** Open cards of this designer shown in `homeId`, withdrawn: a newer pass replaces them. */
@@ -196,6 +222,11 @@ export class DesignReviews {
       after: {
         // The card must release Build before the starter can act on the approval.
         run: async () => {
+          // A workflow's design stage: the designer is told and its run moves; its lead hears how the run ends.
+          if (!result.machine && this.host.stage?.is(result.designerId)) {
+            await this.host.stage.turn(result.designerId, designApprovedForStageText);
+            return line;
+          }
           const deferred = await this.host.wakeForApproval(result.starterId, { title: result.title, id: result.designerId, finalPass });
           return deferred ? `${line}. ${deferred}` : line;
         },
@@ -209,7 +240,16 @@ export class DesignReviews {
     const result = sanitizeDesignResult(card.payload);
     if (!result) throw new Refused('That design card no longer names its designer.');
     const state = await this.host.state();
-    if (answer === 'later') return `Put away unanswered: nothing is built on it until you answer, or write in “${state.sessions.find((s) => s.id === result.starterId)?.title ?? 'the session that asked for it'}”`;
+    const finalPass = card.payload.finalPass === true;
+    // A workflow's design stage: the designer is told and its run moves, its lead hears how the run ends.
+    const stage = !result.machine && this.host.stage?.is(result.designerId) ? this.host.stage : null;
+    if (answer === 'later') {
+      if (stage) {
+        await stage.declined(result.designerId, finalPass ? 'The design used up its redraws and you put it away unanswered: the run is paused at this stage. Resume it, or write to the designer, to carry on.' : 'You put the design away unanswered: the run is paused at this stage. Resume it, or write to the designer, to carry on.');
+        return 'Put away unanswered: the run is paused at this stage';
+      }
+      return `Put away unanswered: nothing is built on it until you answer, or write in “${state.sessions.find((s) => s.id === result.starterId)?.title ?? 'the session that asked for it'}”`;
+    }
     const text = (note ?? '').trim();
     if (await this.atLimit(result.starterId, state)) {
       throw new Refused('The design has reached its redraw limit. Open the designer’s conversation to discuss changes.');
@@ -217,8 +257,30 @@ export class DesignReviews {
     // A designer on another computer (`machine`, set when its result was carried here) gets it there.
     const failed = result.machine ? await this.host.relayElsewhere(result.designerId, text) : (await this.host.relayNote(result.designerId, text), null);
     if (failed) throw new Refused(`The note could not reach the designer: ${failed}`);
-    await this.host.deliver(result.starterId, designAnsweredText('returned', { title: result.title, id: result.designerId }), result.designerId);
+    // A stage's lead hears how the run ends, not of each pass.
+    if (!stage) await this.host.deliver(result.starterId, designAnsweredText('returned', { title: result.title, id: result.designerId }), result.designerId);
     return 'Sent back with your note: the designer is redrawing it';
+  }
+
+  /**
+   * A workflow's design stage ended a turn (workflows/runner.ts): its card raised as any Design part's is, and the
+   * card's title. Nothing (null) for a session that is no Design part, or whose turn only reported its stage after its
+   * design was signed off ("Looks right" told it to).
+   */
+  async stageTurnEnded(session: Session, own: boolean, reported: boolean): Promise<{ line: string; drawings?: DrawingCount } | null> {
+    if (reported && (await this.signedOff(session))) return null;
+    const raised = await this.turnEnded(session, own);
+    return raised ? { line: `Look at the design: ${raised.result.title}`, ...(raised.drawings ? { drawings: raised.drawings } : {}) } : null;
+  }
+
+  /** Whether the designer's newest card was answered "Looks right". */
+  private async signedOff(session: Session): Promise<boolean> {
+    const rec = await this.host.record(session);
+    const state = await this.host.state();
+    const starterId = rec ? this.starterOf(session, rec, state) : null;
+    if (!starterId) return false;
+    const facts = designFacts(await this.cardsAt([...new Set([this.homeOf(session.id, starterId, state), ...this.homesFor(starterId, state)])])).filter((f) => f.designerId === session.id);
+    return facts.at(-1)?.state === 'approved';
   }
 
   private async atLimit(starterId: string, state: WorkspaceState): Promise<boolean> {
@@ -229,8 +291,8 @@ export class DesignReviews {
 
   // ---- the gate and the stop -----------------------------------------------------------------------------------------
 
-  /** Why a `delegate` or `spawn` of `role` from `starterId` is refused now (parts 4 and 5), or null. */
-  async refusal(starterId: string, role: Role | null | undefined): Promise<string | null> {
+  /** Why a `delegate` or `spawn` of a role of this kind from `starterId` is refused now (parts 4 and 5), or null. */
+  async refusal(starterId: string, role: RoleKind | null | undefined): Promise<string | null> {
     if (role !== 'build' && role !== 'design') return null;
     const state = await this.host.state();
     const facts = await this.factsFor(starterId, state);
@@ -296,6 +358,21 @@ export class DesignReviews {
 
   private async cardsAt(homes: readonly string[]): Promise<Suggestion[]> {
     return (await Promise.all(homes.map((h) => this.host.suggestions.cardsIn(h)))).flat();
+  }
+
+  /**
+   * The note the user last sent this designer's work back with, as they wrote it (the card's own record of it), or null
+   * when none was sent back here: what a lesson learned from it keeps verbatim (Factories, design section 4).
+   */
+  async sentBackNote(designerId: string): Promise<string | null> {
+    const state = await this.host.state();
+    const session = state.sessions.find((s) => s.id === designerId);
+    const rec = session ? await this.host.record(session) : null;
+    const starterId = session && rec ? this.starterOf(session, rec, state) : null;
+    if (!starterId) return null;
+    const cards = await this.cardsAt([...new Set([this.homeOf(designerId, starterId, state), ...this.homesFor(starterId, state)])]);
+    const sent = cards.filter((c) => c.kind === DESIGN_KIND && c.payload.designerId === designerId && c.answer === DESIGN_ANSWER.sendBack && typeof c.payload.note === 'string' && c.payload.note.trim());
+    return sent.sort((a, b) => (a.answeredAt ?? a.createdAt) - (b.answeredAt ?? b.createdAt)).at(-1)?.payload.note as string | undefined ?? null;
   }
 
   private async factsFor(starterId: string, state: WorkspaceState): Promise<DesignCardFact[]> {

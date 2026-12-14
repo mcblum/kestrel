@@ -1,3 +1,4 @@
+import { turnFactoriesOn } from '../test-factories.ts';
 // The `ticket` suggestion end to end, through a real runtime with a scripted agent and the sample
 // tracker: the `ticket_update` tool, each button, the standing answers, Undo, that it never blocks,
 // Kestrel's own In progress proposal, and the refusals. No test reaches a real tracker.
@@ -38,7 +39,7 @@ async function world(opts: { on?: boolean; attach?: boolean; connected?: boolean
   let calls: Record<string, unknown>[] = [];
   agents.script = async (turn) => {
     prompts.push(turn.text);
-    for (const args of calls) results.push(await (args.read ? turn.options.tools.ticketRead(typeof args.read === 'string' ? { key: args.read } : undefined) : turn.options.tools.ticketUpdate(args as never)));
+    for (const args of calls) results.push(await (args.list ? turn.options.tools.ticketList!(args.list as never) : args.read ? turn.options.tools.ticketRead(typeof args.read === 'string' ? { key: args.read } : undefined) : turn.options.tools.ticketUpdate(args as never)));
   };
   const session = await runtime.start({ agent: 'claude', projectId: null, prompt: 'Work BELL-139' });
   await agents.settled();
@@ -59,6 +60,38 @@ async function world(opts: { on?: boolean; attach?: boolean; connected?: boolean
 }
 
 describe('the ticket suggestion', () => {
+  it('lists held tickets read-only by source, assignment, label, status and change time with paging', async () => {
+    const w = await world({ attach: false });
+    await turnFactoriesOn(w.runtime);
+    const held = w.store.view().tickets.slice(0, 2).map((ticket, i) => ({
+      ...ticket, labels: ['triage'], status: { name: 'To Do', category: 'todo' as const }, updatedAt: NOW + i,
+    }));
+    w.store.set('fake', { state: 'ready', value: held }, NOW);
+    const list = { source: 'fake', assignedToMe: true, label: 'TRIAGE', status: 'todo', changedSince: NOW - 1, limit: 1 };
+    const [first, second, empty] = await w.turn([{ list }, { list: { ...list, offset: 1 } }, { list: { ...list, label: 'missing' } }]);
+    expect(JSON.parse(first!.text)).toMatchObject({ tickets: [{ key: held[1]!.key }], next: 1 });
+    expect(JSON.parse(second!.text)).toMatchObject({ tickets: [{ key: held[0]!.key }], next: null });
+    expect(JSON.parse(empty!.text)).toEqual({ tickets: [], next: null });
+    expect(w.suggestions()).toEqual([]);
+  });
+
+  it('adds keyed changes to one card and asks no more after Allow always', async () => {
+    const w = await world({ attach: false });
+    await turnFactoriesOn(w.runtime);
+    const [a, b] = w.store.view().tickets;
+    expect(a && b).toBeTruthy();
+    const calls = [a!, b!].map((ticket) => ({ key: ticket.key, change: 'comment', body: 'Grouped in triage.' }));
+    expect(await w.turn(calls)).toEqual([{ text: SHOWN_TEXT }, { text: SHOWN_TEXT }]);
+    const [card] = openSuggestions(w.runtime.recordOf(w.id)!.messages);
+    expect(openSuggestions(w.runtime.recordOf(w.id)!.messages)).toHaveLength(1);
+    expect(card?.detail).toContain(a!.ref);
+    expect(card?.detail).toContain(b!.ref);
+    await w.runtime.suggestions.answer(w.id, card!.id, 'always');
+    const later = await w.turn(calls.map((change) => ({ ...change, body: 'Follow-up.' })));
+    expect(later.every((result) => result.text.includes('Done without asking'))).toBe(true);
+    expect(openSuggestions(w.runtime.recordOf(w.id)!.messages)).toEqual([]);
+  });
+
   it('shows a card without pausing the turn, with Allow, Allow always, Deny and Don’t ask again', async () => {
     const w = await world();
     expect(await w.turn([{ change: 'in-progress', reason: 'Starting on it.' }])).toEqual([{ text: SHOWN_TEXT }]);

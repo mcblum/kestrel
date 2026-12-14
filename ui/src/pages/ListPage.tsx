@@ -27,6 +27,7 @@ import { ProjectFolderLine } from './ProjectFolderLine.tsx';
 import { AWAY_TABS, ProjectPanel, ProjectTabs } from './ProjectTabs.tsx';
 import { ProjectSettingsTab } from './ProjectSettingsTab.tsx';
 import { ProjectInstructionsTab } from './ProjectInstructionsTab.tsx';
+import { ProjectAgentsTab, useProjectAgents } from './ProjectAgentsTab.tsx';
 import { ProjectFilesTab } from './ProjectFilesTab.tsx';
 import { projectTabOf } from '@kestrel/server/routes';
 import { ProjectElsewhereAdd, ProjectElsewhereEmpty, ProjectElsewhereLine } from './ProjectElsewhere.tsx';
@@ -35,7 +36,7 @@ import '../styles/away-projects.css';
 
 const sessionCount = (n: number) => `${n} session${n === 1 ? '' : 's'}`;
 
-export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'jobs' } | { kind: 'bearings' } | { kind: 'overview' } | { kind: 'attention' } | { kind: 'pull-requests' } | { kind: 'settings' } | { kind: 'move' } | { kind: 'new-project' } | { kind: 'code' } | { kind: 'workstream' } | { kind: 'review-request' } | { kind: 'code-reviews' } | { kind: 'import' } | { kind: 'tickets' } | { kind: 'ticket' } | { kind: 'whats-new' }>; workspace: WorkspaceState }) {
+export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'jobs' } | { kind: 'factories' } | { kind: 'bearings' } | { kind: 'overview' } | { kind: 'attention' } | { kind: 'pull-requests' } | { kind: 'settings' } | { kind: 'move' } | { kind: 'new-project' } | { kind: 'code' } | { kind: 'workstream' } | { kind: 'review-request' } | { kind: 'code-reviews' } | { kind: 'import' } | { kind: 'tickets' } | { kind: 'ticket' } | { kind: 'whats-new' }>; workspace: WorkspaceState }) {
   const [filters, setFilters] = useState<Filters>(() => view.kind === 'all' && view.filter ? { ...NO_FILTERS, status: view.filter } : NO_FILTERS);
   const [sort, setSort] = useState<Sort>(DEFAULT_SORT);
   const inScope = useMemo(() => workspace.sessions.filter((s) => inView(s, view)), [workspace.sessions, view]);
@@ -88,9 +89,11 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'job
       {hasFilters(filters) && rows.length > 0 && <p className="filter-note">{rows.length} of {inScope.length} shown</p>}
     </>
   );
+  const projectAgents = useProjectAgents(project?.id);
+  const agentDetail = project && view.kind === 'project' && view.tab === 'agents' && !!view.agent;
   const page = (
     <div className={`page column${menu ? ' collection' : ''}`}>
-      <PageHeader
+      {!agentDetail && <PageHeader
         views={(view.kind === 'all' || view.kind === 'unscoped') && <>
           <button className={`local-tab${view.kind === 'all' ? ' selected' : ''}`} {...localOpener({ kind: 'all' })}>All sessions</button>
           <button className={`local-tab${view.kind === 'unscoped' ? ' selected' : ''}`} {...localOpener({ kind: 'unscoped' })}>Sessions</button>
@@ -101,10 +104,10 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'job
         menu={menu}
         // A project's, group's or tag's colour, as one circle in the corner (Settings → Colours has the same).
         mark={project && !elsewhere ? <ProjectColourPicker projectId={project.id} name={project.name} /> : tagged ? <TagColourPicker tag={view.id} /> : undefined}
-      />
+      />}
       {project && !elsewhere ? (
         <>
-          <ProjectTabs projectId={project.id} tab={tab} />
+          {!agentDetail && <ProjectTabs projectId={project.id} tab={tab} agentCount={projectAgents.owned.length} />}
           <ProjectPanel projectId={project.id} tab="sessions" shown={tab === 'sessions'}>
             {sessions}
           </ProjectPanel>
@@ -118,6 +121,7 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'job
               <ProjectFilesTab project={project} />
             </ProjectPanel>
           )}
+          {tab === 'agents' && view.kind === 'project' && (agentDetail ? <ProjectAgentsTab project={project} view={view} data={projectAgents} /> : <ProjectPanel projectId={project.id} tab="agents" shown><ProjectAgentsTab project={project} view={view} data={projectAgents} /></ProjectPanel>)}
           {tab === 'settings' && (
             <ProjectPanel projectId={project.id} tab="settings" shown>
               <ProjectSettingsTab project={project} section={view.kind === 'project' ? view.section : undefined} />

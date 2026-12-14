@@ -1,4 +1,5 @@
-import { CalendarClock } from 'lucide-react';
+import { CalendarClock, Factory } from 'lucide-react';
+import { useFactoriesOn } from '../factoriesSwitch.ts';
 import { FollowupCount } from '../followups/FollowupCount.tsx';
 import { destinationOf, openDestinationMenu } from '../splitNavigation.ts';
 import { inCompletedSessions } from '@kestrel/server/archiving';
@@ -923,6 +924,8 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
   const reviewsSection = hasReviewSection(reviewSettings);
   const sidebarPrefs = useTabs((v) => v.sidebar);
   const menu = useMemo(() => menuOrder(sidebarPrefs), [sidebarPrefs]);
+  // Factories' row only while it is switched on (shared/factories-switch.ts).
+  const factoriesOn = useFactoriesOn();
   // Folded PINNED still shows the open session if it is drawn there.
   const keptPin = activeId ? pinnedHolder(pinnedRows, workspace, homes, activeId) : undefined;
 
@@ -961,6 +964,7 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
     jobs: <button type="button" className={`side-link${isView(route, { kind: 'jobs' }) ? ' active' : ''}`} title="Scheduled jobs" aria-label="Scheduled jobs" {...opener((newTab) => openView({ kind: 'jobs' }, newTab))}><CalendarClock aria-hidden />Scheduled jobs</button>,
     'pull-requests': <PullRequestsLink active={isView(route, { kind: 'pull-requests' })} />,
     'code-reviews': hasReviewLink(reviewSettings) ? <ReviewsLink active={isView(route, { kind: 'code-reviews' })} /> : null,
+    factories: factoriesOn && <button type="button" className={`side-link${isView(route, { kind: 'factories' }) ? ' active' : ''}`} title="Factories" aria-label="Factories" {...opener((newTab) => openView({ kind: 'factories' }, newTab))}><Factory aria-hidden />Factories</button>,
     tickets: <TicketsLink active={route?.view.kind === 'tickets' || route?.view.kind === 'ticket'} />,
   };
 

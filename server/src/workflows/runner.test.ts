@@ -1,0 +1,356 @@
+// The runner carries out what the step decides (workflows/runner.ts), here against a fake of the rest of Kestrel: a
+// workflow with a loop, a command, a gate and a verify stage run to its end, the same stopped by its limits, the report
+// held until the turn ends, and a run picked up after a restart.
+import { beforeEach, describe, expect, it } from 'vitest';
+import { Background } from '../background/registry.ts';
+import { memoryPersistence } from '../persistence/memory.ts';
+import { BUILT_IN_ROLES } from '../shared/roles.ts';
+import { WorkflowsBook } from './book.ts';
+import { WorkflowRunner } from './runner.ts';
+import { FakeHost } from './test-host.ts';
+import { WorkflowsService } from './service.ts';
+import { Runs } from './runs.ts';
+
+const known = async () => ({ roles: [...BUILT_IN_ROLES], agents: [{ id: 'qa1', name: 'Coastal QA' }] });
+
+/** Build, then the tests (a command), then review (which may send it back to build), a gate, then QA. */
+const definition = (limits = { stages: 20, minutes: 120 }) => ({
+  name: 'Fix it',
+  start: 'build',
+  stages: {
+    build: { does: { role: 'build' }, prompt: 'Fix the bug.', to: [{ stage: 'tests' }] },
+    tests: { does: { command: 'pnpm test' }, retries: 0, to: [{ stage: 'review', when: 'pass', on: 'pass' }, { stage: 'build', when: 'fail', on: 'fail' }] },
+    review: { does: { role: 'review' }, prompt: 'Review it.', retries: 0, to: [{ stage: 'build', when: 'Something to fix.' }, { stage: 'ship', when: 'Good.' }] },
+    ship: { does: { gate: true }, prompt: 'Try it?', to: [{ stage: 'qa', when: 'Yes' }, { stage: 'end', when: 'No' }] },
+    qa: { does: { agent: 'Coastal QA' }, prompt: 'Try it.', retries: 0, to: [{ stage: 'end', when: 'works', on: 'pass' }, { stage: 'build', when: 'a claim failed', on: 'fail' }] },
+  },
+  limits,
+});
+
+describe('the workflow runner', () => {
+  let host: FakeHost;
+  let background: Background;
+  let service: WorkflowsService;
+  let runner: WorkflowRunner;
+  let ids: number;
+
+  beforeEach(async () => {
+    const db = memoryPersistence();
+    host = new FakeHost();
+    background = new Background();
+    service = new WorkflowsService(new WorkflowsBook(db, () => host.t), new Runs(db), known);
+    ids = 0;
+    runner = new WorkflowRunner(service, host, background, () => `w${++ids}`);
+  });
+
+  const save = (limits?: { stages: number; minutes: number }) => service.save(null, definition(limits));
+  const settle = () => background.quiesce();
+  const current = async () => (await service.runs.get('w1'))!;
+  /** A stage's session reports and ends its turn. */
+  const reportAndEnd = async (session: string, outcome: 'done' | 'failed', to?: string) => {
+    await runner.report(session, { outcome, to, summary: `${session} ${outcome}` });
+    runner.turnEnded(session, null);
+    await settle();
+  };
+
+  it('runs a workflow with a loop, a command, a gate and a verify stage to its end', async () => {
+    await save();
+    await runner.start('fix it', 'lead', 'The button does nothing.');
+    await settle();
+    expect(host.started).toEqual([{ lead: 'lead', does: { role: 'build' }, title: expect.stringMatching(/^build: Fix it · .+/), id: 's1' }]);
+    await reportAndEnd('s1', 'done', 'tests');
+    expect(host.commands).toEqual(['pnpm test']);
+    expect(host.started.map((s) => s.id)).toEqual(['s1', 's2']);
+    // Review sends it back: the next turn goes to the build stage's own session.
+    await reportAndEnd('s2', 'done', 'build');
+    expect(host.turns.at(-1)?.session).toBe('s1');
+    expect(host.turns.at(-1)?.text).toContain('visit 2');
+    await reportAndEnd('s1', 'done', 'tests');
+    await reportAndEnd('s2', 'done', 'ship');
+    expect(host.gates).toEqual(['ship']);
+    expect((await current()).state).toBe('waiting');
+    await runner.control('w1', { type: 'answer', stage: 'ship', to: 'qa' });
+    await settle();
+    expect(host.started.at(-1)).toMatchObject({ does: { agent: 'qa1' }, id: 's3' });
+    // The verify stage hands over claims, not a stage report: none failed, so it passes.
+    host.claims.set('s3', { claims: [{ claim: 'The button works.', result: 'works', note: '' }], summary: 'Tried in the browser.' });
+    runner.turnEnded('s3', null);
+    await settle();
+    const done = await current();
+    expect(done.state).toBe('ended');
+    expect(done.history.map((h) => `${h.stage}:${h.outcome}:${h.to}`)).toEqual([
+      'build:done:tests', 'tests:passed:review', 'review:done:build', 'build:done:tests', 'tests:passed:review', 'review:done:ship', 'ship:answered:qa', 'qa:done:end',
+    ]);
+    expect(host.told.at(-1)).toContain('finished');
+    expect(host.closed.at(-1)).toContain('reached the end');
+  });
+
+  it('stops the same workflow when it reaches its limits, and tells the lead why', async () => {
+    await save({ stages: 4, minutes: 120 });
+    await runner.start('Fix it', 'lead', 'Broken.');
+    await settle();
+    await reportAndEnd('s1', 'done', 'tests');
+    await reportAndEnd('s2', 'done', 'build');
+    await reportAndEnd('s1', 'done', 'tests');
+    const stopped = await current();
+    expect(stopped.state).toBe('stopped');
+    expect(stopped.reason).toContain('limit of 4 stages');
+    expect(host.told.at(-1)).toContain('stopped');
+  });
+
+  it('a failed claim sends the work back to build, by the verify stage\'s failure way', async () => {
+    await save();
+    await runner.start('Fix it', 'lead', 'Broken.');
+    await settle();
+    await reportAndEnd('s1', 'done', 'tests');
+    await reportAndEnd('s2', 'done', 'ship');
+    await runner.control('w1', { type: 'answer', stage: 'ship', to: 'qa' });
+    await settle();
+    host.claims.set('s3', { claims: [{ claim: 'The button works.', result: 'fails', note: 'Nothing happens.' }], summary: '' });
+    runner.turnEnded('s3', null);
+    await settle();
+    expect(host.turns.at(-1)).toMatchObject({ session: 's1' });
+    expect(host.turns.at(-1)?.text).toContain('Nothing happens.');
+  });
+
+  it('a failing command goes back to build', async () => {
+    await save();
+    host.exits = [1];
+    await runner.start('Fix it', 'lead', 'Broken.');
+    await settle();
+    await reportAndEnd('s1', 'done', 'tests');
+    expect(host.turns.at(-1)?.session).toBe('s1');
+  });
+
+  it('holds a stage report until its turn ends', async () => {
+    await save();
+    await runner.start('Fix it', 'lead', 'Broken.');
+    await settle();
+    await runner.report('s1', { outcome: 'done', to: 'tests', summary: 'Fixed.' });
+    await settle();
+    expect(host.commands).toEqual([]);
+    runner.turnEnded('s1', null);
+    await settle();
+    expect(host.commands).toEqual(['pnpm test']);
+  });
+
+  it('refuses a report that names no choice, naming them, and one from a session that is no stage', async () => {
+    await save();
+    await runner.start('Fix it', 'lead', 'Broken.');
+    await settle();
+    await expect(runner.report('s1', { outcome: 'done', to: 'ship', summary: 'x' })).rejects.toThrow('Choose one of: "tests"');
+    await expect(runner.report('nobody', { outcome: 'done', to: 'tests', summary: 'x' })).rejects.toThrow('only for a session that is a stage');
+    expect(runner.turnEnded('nobody', null)).toBe(false);
+  });
+
+  it('a turn without a report is tried again, then the run stops', async () => {
+    await save();
+    await runner.start('Fix it', 'lead', 'Broken.');
+    await settle();
+    runner.turnEnded('s1', null);
+    await settle();
+    expect(host.turns.at(-1)?.text).toContain('without calling stage_report');
+    runner.turnEnded('s1', null);
+    await settle();
+    expect((await current()).state).toBe('stopped');
+  });
+
+  it('refuses a control it cannot do now with the step\'s words', async () => {
+    await save();
+    await runner.start('Fix it', 'lead', 'Broken.');
+    await settle();
+    await expect(runner.control('w1', { type: 'resume' })).rejects.toThrow('The run is not paused.');
+    await runner.control('w1', { type: 'pause' });
+    expect((await current()).state).toBe('paused');
+  });
+
+  it('refuses to start a workflow for another repository, or that does not exist', async () => {
+    await service.save(null, { ...definition(), name: 'Other', project: 'example.com/other' });
+    await expect(runner.start('Other', 'lead', 'x')).rejects.toThrow('is for the repository example.com/other');
+    await expect(runner.start('Nope', 'lead', 'x')).rejects.toThrow('There is no workflow "Nope"');
+  });
+
+  it('picks a run up after a restart: a turn that ended while away is a turn without a report', async () => {
+    await save();
+    await runner.start('Fix it', 'lead', 'Broken.');
+    await settle();
+    runner.close();
+    const again = new WorkflowRunner(service, host, background, () => 'w9');
+    await again.boot();
+    await settle();
+    expect(host.turns.at(-1)).toMatchObject({ session: 's1' });
+    expect(host.turns.at(-1)?.text).toContain('without calling stage_report');
+    expect(again.turnEnded('s1', null)).toBe(true);
+  });
+
+  describe('a stage that asks the user', () => {
+    /** Triage asks, then designs, then QA with no way for a failure: each waits on the user where it should. */
+    const asks = () => service.save(null, {
+      name: 'Bug reports',
+      start: 'triage',
+      stages: {
+        triage: { does: { role: 'build' }, prompt: 'Triage it.', timeoutMinutes: 10, retries: 0, to: [{ stage: 'design', when: 'It is real.' }, { stage: 'end', when: 'Already reported.' }] },
+        design: { does: { role: 'design' }, prompt: 'Draw the fix.', to: [{ stage: 'qa' }] },
+        qa: { does: { agent: 'Coastal QA' }, prompt: 'Try it.', retries: 0, to: [{ stage: 'end', on: 'pass' }] },
+      },
+      limits: { stages: 10, minutes: 60 },
+    });
+    const MIN = 60_000;
+
+    it('waits on the user past its time limit without failing, and finishes once answered', async () => {
+      await asks();
+      await runner.start('Bug reports', 'lead', 'The save button does nothing.');
+      await settle();
+      host.asks.set('s1', 'Which browser did you see it in?');
+      runner.turnEnded('s1', null);
+      await settle();
+      expect(await current()).toMatchObject({ state: 'waiting', ask: { stage: 'triage', session: 's1', line: 'Which browser did you see it in?' } });
+      host.t += 120 * MIN;
+      await runner.control('w1', { type: 'timeout' }).catch(() => undefined);
+      await settle();
+      expect((await current()).state).toBe('waiting');
+      expect(host.turns).toEqual([]);
+      // The user answers in the session: its next turn, then its report.
+      host.asks.delete('s1');
+      runner.turnStarted('s1');
+      await settle();
+      expect((await current())).toMatchObject({ state: 'running', ask: null });
+      await reportAndEnd('s1', 'done', 'end');
+      const run = await current();
+      expect(run.state).toBe('ended');
+      expect(run.history.map((h) => h.outcome)).toEqual(['asked', 'replied', 'done']);
+      expect(run.history[1]!.waitedMs).toBe(120 * MIN);
+    });
+
+    it('a card waiting mid-turn holds the stage\'s time too', async () => {
+      await asks();
+      await runner.start('Bug reports', 'lead', 'Broken.');
+      await settle();
+      runner.askingNow('s1', 'Allow a command outside the worktree?');
+      await settle();
+      expect((await current()).ask).toMatchObject({ line: 'Allow a command outside the worktree?' });
+      runner.turnStarted('s1');
+      await settle();
+      expect((await current()).state).toBe('running');
+    });
+
+    it('a design stage waits on its card; "Looks right" has it report, and the run goes on', async () => {
+      await asks();
+      await runner.start('Bug reports', 'lead', 'Broken.');
+      await settle();
+      await reportAndEnd('s1', 'done', 'design');
+      host.designs.set('s2', 'Look at the design: Save button');
+      // It reported in the same turn it drew: the card still holds it.
+      await runner.report('s2', { outcome: 'done', to: 'qa', summary: 'Drawn.' });
+      runner.turnEnded('s2', null);
+      await settle();
+      expect(await current()).toMatchObject({ state: 'waiting', at: 'design', ask: { kind: 'design', line: 'Look at the design: Save button' } });
+      // Looks right: the designer is told, takes a turn and reports; that turn shows no new card.
+      host.designs.delete('s2');
+      runner.turnStarted('s2');
+      await settle();
+      await reportAndEnd('s2', 'done', 'qa');
+      expect(await current()).toMatchObject({ state: 'running', at: 'qa' });
+    });
+
+    it('a design stage keeps how many drawings its card showed and how many were sent back, for later conditions', async () => {
+      await asks();
+      await runner.start('Bug reports', 'lead', 'Broken.');
+      await settle();
+      await reportAndEnd('s1', 'done', 'design');
+      host.designs.set('s2', { line: 'Look at the design: Save button', drawings: { total: 3, revised: 0 } });
+      runner.turnEnded('s2', null);
+      await settle();
+      // Sent back: the redraw's card shows one drawing revised.
+      runner.turnStarted('s2');
+      await settle();
+      host.designs.set('s2', { line: 'Look at the design: Save button', drawings: { total: 3, revised: 1 } });
+      runner.turnEnded('s2', null);
+      await settle();
+      host.designs.delete('s2');
+      runner.turnStarted('s2');
+      await settle();
+      await reportAndEnd('s2', 'done', 'qa');
+      expect((await current()).answers.design).toMatchObject({ outcome: 'approved', sentBack: 1, drawings: 3, revisedDrawings: 1 });
+    });
+
+    it('a verify stage with no way for a failure waits on the user\'s choice; accepting it passes the stage', async () => {
+      await asks();
+      await runner.start('Bug reports', 'lead', 'Broken.');
+      await settle();
+      await reportAndEnd('s1', 'done', 'design');
+      await reportAndEnd('s2', 'done', 'qa');
+      host.claims.set('s3', { claims: [{ claim: 'Save works', result: 'fails', note: 'Nothing happens.' }], summary: '' });
+      runner.turnEnded('s3', null);
+      await settle();
+      expect(host.shown).toEqual([{ session: 's3', author: 's2', went: null }]);
+      expect(await current()).toMatchObject({ state: 'waiting', at: 'qa', ask: { kind: 'verify' } });
+      await runner.accepted('s3', 'Accepted as is.');
+      await settle();
+      expect(await current()).toMatchObject({ state: 'ended' });
+    });
+
+    it('a verify stage whose failure has a way takes it, and its card says where the run went', async () => {
+      await save();
+      await runner.start('Fix it', 'lead', 'Broken.');
+      await settle();
+      await reportAndEnd('s1', 'done', 'tests');
+      await reportAndEnd('s2', 'done', 'ship');
+      await runner.control('w1', { type: 'answer', stage: 'ship', to: 'qa' });
+      await settle();
+      host.claims.set('s3', { claims: [{ claim: 'It works', result: 'fails', note: '' }], summary: '' });
+      runner.turnEnded('s3', null);
+      await settle();
+      expect(host.shown.at(-1)).toEqual({ session: 's3', author: 's2', went: 'The run went on to "build"' });
+      expect((await current()).at).toBe('build');
+    });
+
+    it('put away unanswered pauses it at the stage; a reply takes it up again', async () => {
+      await asks();
+      await runner.start('Bug reports', 'lead', 'Broken.');
+      await settle();
+      host.asks.set('s1', 'Which browser?');
+      runner.turnEnded('s1', null);
+      await settle();
+      await runner.declined('s1', 'You put it away.');
+      expect(await current()).toMatchObject({ state: 'paused', at: 'triage', reason: 'You put it away.' });
+      runner.turnStarted('s1');
+      await settle();
+      expect(await current()).toMatchObject({ state: 'running', at: 'triage' });
+    });
+
+    it('still waits after a restart, and carries on when answered then', async () => {
+      await asks();
+      await runner.start('Bug reports', 'lead', 'Broken.');
+      await settle();
+      host.asks.set('s1', 'Which browser?');
+      runner.turnEnded('s1', null);
+      await settle();
+      await runner.close();
+      const again = new WorkflowRunner(service, host, background, () => 'w9');
+      await again.boot();
+      await settle();
+      expect(await current()).toMatchObject({ state: 'waiting', ask: { stage: 'triage' } });
+      expect(host.turns).toEqual([]);
+      host.asks.delete('s1');
+      again.turnStarted('s1');
+      await settle();
+      await again.report('s1', { outcome: 'done', to: 'end', summary: 'Already reported.' });
+      again.turnEnded('s1', null);
+      await settle();
+      expect((await current()).state).toBe('ended');
+    });
+
+    it('a turn that ended asking while Kestrel was away waits on the user after the restart', async () => {
+      await asks();
+      await runner.start('Bug reports', 'lead', 'Broken.');
+      await settle();
+      await runner.close();
+      host.asks.set('s1', 'Which browser?');
+      const again = new WorkflowRunner(service, host, background, () => 'w9');
+      await again.boot();
+      await settle();
+      expect(await current()).toMatchObject({ state: 'waiting', ask: { line: 'Which browser?' } });
+    });
+  });
+});

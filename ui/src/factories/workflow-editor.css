@@ -1,0 +1,161 @@
+.workflow-editor {
+  display: grid;
+  gap: 14px;
+  color: var(--s-ink);
+  margin-bottom: 16px;
+}
+
+.wf-section, .wf-tools, .wf-kind, .wf-way {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.wf-section { justify-content: space-between; }
+.wf-section h2 { margin: 0; }
+.wf-tools { flex-wrap: wrap; }
+.wf-section small { display: block; color: var(--s-muted); }
+.wf-section .wf-kind { display: flex; margin-bottom: 4px; }
+.wf-setup, .wf-stage {
+  border: 1px solid var(--s-line);
+  border-radius: 7px;
+  padding: 12px;
+}
+.wf-setup { background: var(--s-side); }
+.wf-stage {
+  background: var(--s-paper);
+  position: relative;
+  scroll-margin-top: 14px;
+}
+.wf-stage[data-number]::before {
+  content: attr(data-number);
+  position: absolute;
+  left: -37px;
+  top: 13px;
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  background: var(--s-side);
+  border: 1px solid var(--s-line);
+  border-radius: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.wf-sequence {
+  padding-left: 39px;
+  position: relative;
+  display: grid;
+}
+.wf-sequence::before {
+  content: '';
+  position: absolute;
+  inset: 16px auto 16px 15px;
+  border-left: 1px solid var(--s-line);
+}
+.wf-sequence.locked { gap: 14px; }
+.wf-gap { padding: 5px 0; }
+.wf-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--s-muted);
+  margin: 5px 0;
+}
+.wf-way, .wf-run, .wf-mark {
+  background: var(--s-side);
+  border: 1px solid var(--s-line);
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+.floor .wf-way a { text-decoration: underline; text-underline-offset: 2px; }
+.wf-run::before {
+  content: '';
+  display: inline-block;
+  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  background: var(--s-muted);
+}
+.wf-run.waiting::before { background: var(--s-amber); }
+.wf-form, .wf-fields {
+  display: grid;
+  align-items: end;
+  gap: 10px;
+  margin-top: 10px;
+}
+.wf-form > button { justify-self: start; }
+.wf-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  border: 1px solid var(--s-line);
+  border-radius: 5px;
+  padding: 10px;
+}
+.wf-form label { display: grid; gap: 4px; min-width: 0; }
+.wf-form .wf-check { display: flex; align-items: center; }
+.wf-error { color: light-dark(#9b2929, #ffa69e); margin: 8px 0; }
+.wf-stage:has(.wf-error) { border-color: light-dark(#be5959, #ad605a); }
+
+.wf-versions { display: grid; gap: 18px; }
+.wf-versions > section { min-width: 0; }
+.wf-versions > aside { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.wf-definition {
+  display: flex;
+  flex-direction: column;
+  height: max(280px, calc(100dvh - 310px));
+  border: 1px solid var(--s-line);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--s-paper);
+}
+.wf-definition header {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: var(--s-side);
+  border-bottom: 1px solid var(--s-line);
+}
+.wf-definition header span { color: var(--s-muted); }
+.wf-source { display: grid; grid-template-columns: auto minmax(0, 1fr); flex: 1; min-height: 0; }
+.wf-code { position: relative; min-height: 0; }
+.wf-definition pre, .floor .wf-code textarea {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 12px;
+  border: 0;
+  border-radius: 0;
+  font: 13px/21px ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: normal;
+  white-space: pre;
+  tab-size: 2;
+}
+.wf-code > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wf-definition pre { overflow: hidden; }
+.wf-definition .wf-gutter {
+  color: var(--s-muted);
+  background: var(--s-side);
+  text-align: right;
+  border-right: 1px solid var(--s-line);
+  user-select: none;
+}
+.floor .wf-code textarea {
+  resize: none;
+  overflow: auto;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--s-ink);
+  outline-offset: -2px;
+}
+
+.workflow-editor, .wf-sequence {
+  grid-template-columns: minmax(0, 1fr);
+}
+.wf-stage, .wf-setup, .wf-form, .wf-fields { min-width: 0; }
+.wf-section > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.wf-section > .wf-tools { justify-content: flex-end; }
+.wf-way { white-space: normal; overflow-wrap: anywhere; }
+.floor.workflow-page .paper { max-width: 100%; min-width: 0; box-sizing: border-box; }
+.floor.workflow-page .head-actions { display: flex; gap: 8px; }
+.wf-versions > aside { margin-bottom: 8px; }
+.kestrel .floor.workflow-page .page { display: block; min-width: 0; }

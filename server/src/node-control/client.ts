@@ -15,13 +15,13 @@ export const noNodeRunning = (path: string): string => `No worker node is runnin
  * Sends one command and resolves with the node's answer, or rejects with a sentence saying why there is none.
  * `recheck` goes with `agents` only: the agents the terminal just changed (shared/node-commands.ts).
  */
-export function askNode(path: string, command: NodeCommand, recheck?: readonly Agent[], jobs?: NodeJobsArgs, cleanup?: NodeCleanupArgs): Promise<NodeReply<NodeStatus>> {
+export function askNode(path: string, command: NodeCommand, recheck?: readonly Agent[], jobs?: NodeJobsArgs, store?: unknown, cleanup?: NodeCleanupArgs): Promise<NodeReply<NodeStatus>> {
   return new Promise((resolve, reject) => {
     const socket = connect(path);
     let received = '';
     socket.setEncoding('utf8');
     socket.setTimeout(SLOW_ANSWER_MS[command] ?? ANSWER_TIMEOUT_MS, () => (socket.destroy(), reject(new Error('The node did not answer in time.'))));
-    socket.once('connect', () => socket.write(`${JSON.stringify(command === 'agents' && recheck ? { command, recheck } : { command, ...(jobs && command === 'jobs' ? { jobs } : {}), ...(cleanup && command === 'cleanup' ? { cleanup } : {}) })}\n`));
+    socket.once('connect', () => socket.write(`${JSON.stringify(command === 'agents' && recheck ? { command, recheck } : { command, ...(jobs && command === 'jobs' ? { jobs } : {}), ...(cleanup && command === 'cleanup' ? { cleanup } : {}), ...(command === 'store' ? { store } : {}) })}\n`));
     socket.on('data', (chunk: string) => (received += chunk));
     socket.once('error', (error: NodeJS.ErrnoException) => reject(new Error(error.code === 'ENOENT' || error.code === 'ECONNREFUSED' ? noNodeRunning(path) : `Could not reach the node at ${path}: ${error.message}`)));
     socket.once('close', () => {

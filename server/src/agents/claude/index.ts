@@ -316,7 +316,7 @@ class ClaudeHandle implements AgentHandle {
       resume: this.sessionId ?? undefined,
       abortController: abort,
       // The user's servers first, so nothing they named can replace Kestrel's own.
-      mcpServers: { ...(this.opts.setup?.mcpServers as Options['mcpServers']), kestrel: kestrelMcpServer(this.opts.tools) },
+      mcpServers: { ...(this.opts.setup?.mcpServers as Options['mcpServers']), kestrel: kestrelMcpServer(this.opts.tools, this.opts.omitTools ?? []) },
       hooks: { PreToolUse: [{ hooks: [this.preToolUse] }] },
       ...(shellSandbox(this.opts) ? { sandbox: shellSandbox(this.opts) } : {}),
       ...(claudePermission(this.opts.permission).readOnly ? {} : { canUseTool: this.canUseTool }),
@@ -338,7 +338,7 @@ class ClaudeHandle implements AgentHandle {
 
   /** Runs one run and returns how it ended. Never rejects. */
   private async execute(run: Run): Promise<AgentEvent> {
-    const mapper = new ClaudeMapper(this.opts.directory, Object.keys(this.opts.setup?.mcpServers ?? {}), this.opts.browserElement, this.opts.setup?.kestrelServers);
+    const mapper = new ClaudeMapper(this.opts.directory, Object.keys(this.opts.setup?.mcpServers ?? {}), this.opts.browserElement, this.opts.setup?.kestrelServers, this.opts.omitTools ?? []);
     let outcome: Terminal | null = null;
     let started = false;
     const forward = (event: AgentEvent) => {

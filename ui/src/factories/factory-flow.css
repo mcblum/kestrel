@@ -1,0 +1,56 @@
+/* Shared workflow detail, run, history and proposal styles. */
+.kestrel .factory-flow { color:var(--s-ink); font:14px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif }
+.kestrel .factory-flow button { cursor:pointer }
+.kestrel .factory-flow .agent-page { max-width:min(1190px,100%); padding:32px var(--pad) 48px }
+.kestrel .factory-flow .ff-row,.kestrel .factory-flow .ff-workbar,.kestrel .factory-flow .ff-back,.kestrel .factory-flow .ff-status,.kestrel .factory-flow .ff-notice { display:flex; align-items:center; gap:9px }
+.kestrel .factory-flow .ff-back,.kestrel .factory-flow .ff-entry button,.kestrel .factory-flow .ff-event button { border:0; background:transparent; color:inherit; font:inherit; text-align:left; padding:0 }
+.kestrel .factory-flow :is(.ff-back,.ff-entry button,.ff-event button):hover:not(:disabled) { text-decoration:underline; text-underline-offset:3px }
+.kestrel .factory-flow .ff-status { display:inline-flex; gap:6px }
+.kestrel .factory-flow .ff-status i { width:7px; height:7px; display:inline-block; border-radius:50%; border:1px solid currentColor }
+.kestrel .factory-flow i.ff-wait { background:var(--s-amber); border-color:transparent }
+.kestrel .factory-flow i.ff-error { background:light-dark(#ad4844,#d67d78); border-color:transparent }
+.kestrel .factory-flow h2 { font-size:18px; font-weight:600; letter-spacing:-.45px; margin:22px 0 12px }
+.kestrel .factory-flow h2 em { font:12px ui-monospace,monospace; vertical-align:middle; background:var(--s-soft); border-radius:5px; padding:2px 6px; color:var(--s-muted); margin-left:5px; font-style:normal }
+.kestrel .factory-flow .ff-rail { position:absolute; left:8px; top:0; color:var(--s-muted); pointer-events:none; overflow:hidden }
+.kestrel .factory-flow .ff-rail rect,.kestrel .ff-proposal-flow .ff-rail rect { fill:var(--s-paper); stroke:var(--s-ink); stroke-width:1.7 }
+.kestrel .factory-flow .ff-back { font-size:12px; color:var(--s-muted); margin-bottom:20px }
+.kestrel .factory-flow .ff-back svg { width:14px; height:14px }
+.kestrel .factory-flow .ff-detailgrid { display:grid; grid-template-columns:minmax(0,1fr) 265px; gap:40px }
+.kestrel .factory-flow .ff-detailgrid aside { border-left:1px solid var(--s-line); padding-left:24px }
+.kestrel .factory-flow .ff-entry,.kestrel .factory-flow .ff-event,.kestrel .factory-flow .ff-workbar { border-bottom:1px solid var(--s-line); padding:12px 0 }
+.kestrel .factory-flow .ff-entry { display:flex; justify-content:space-between; align-items:center; gap:12px }
+.kestrel .factory-flow .ff-entry small { font-size:12px; color:var(--s-muted) }
+.kestrel .factory-flow .ff-notice,.kestrel .factory-flow .ff-workbar { padding:12px 15px; background:var(--s-side); border:1px solid var(--s-line); border-radius:8px; margin-bottom:18px }
+.kestrel .factory-flow .ff-notice { font-size:13px }
+.kestrel .factory-flow .ff-workbar + .interaction-card { max-width:760px }
+.kestrel .factory-flow .ff-workbar .space { flex:1 }
+.kestrel .factory-flow .ff-history { background:var(--s-paper); border:1px solid var(--s-line); border-radius:8px; padding:0 20px }
+.kestrel .factory-flow .ff-event { position:relative; display:grid; grid-template-columns:14px 1fr 3fr 50px 96px; gap:12px; align-items:center; min-height:52px }
+.kestrel .factory-flow .ff-event:last-child { border:0 }
+.kestrel .factory-flow .ff-event i { border:1px solid var(--s-muted); width:9px; height:9px; border-radius:50%; background:var(--s-paper); z-index:1 }
+.kestrel .factory-flow .ff-event:not(:last-child)::before { content:''; position:absolute; left:4px; top:50%; height:100%; border-left:1px solid var(--s-line) }
+.kestrel .factory-flow .ff-event span,.kestrel .factory-flow .ff-event button { font-size:13px }
+.kestrel .factory-flow .ff-event small { font-size:12px; color:var(--s-muted) }
+.kestrel .factory-flow .ff-version { display:grid; gap:3px; background:none; border:0; color:inherit; font:inherit; text-align:left; width:100%; padding:10px; border-radius:5px; cursor:pointer }
+.kestrel .factory-flow .ff-version small { font-size:12px; color:var(--s-muted) }
+.kestrel .factory-flow .ff-version.chosen { background:var(--s-soft) }
+.kestrel .factory-flow .ff-version-actions { display:flex; justify-content:flex-end; gap:8px; margin:0 0 12px }
+.kestrel .factory-flow .ff-changes { border:1px solid var(--s-line); border-radius:8px; overflow:auto; margin-bottom:18px; background:var(--s-paper) }
+/* The diff is react-diff-view's own table (app.css): the Factories pages' table look does not apply to it. */
+.kestrel .factory-flow .ff-changes table.diff { margin:0; font-size:10px }
+.kestrel .factory-flow .ff-changes table.diff :is(th,td) { padding:0 7px; border-bottom:0; font-weight:400; color:inherit; text-align:left }
+.kestrel .factory-flow .ff-changes table.diff td.diff-gutter { text-align:right; color:var(--s-muted) }
+.kestrel .factory-flow .ff-changes table.diff td.diff-code { padding:0 11px; white-space:pre }
+.kestrel .factory-flow .ff-hero-line { display:flex; align-items:center; gap:10px }
+.kestrel .factory-flow .ff-gone { padding:40px 0; color:var(--s-muted) }
+/* The proposal card's picture: the same rail, stage names beside it. */
+.kestrel .ff-proposal-flow { border:1px solid var(--s-line); border-radius:8px; background:var(--s-paper); padding:8px 16px; position:relative; color:var(--s-ink) }
+.kestrel .ff-proposal-flow .ff-rail { position:absolute; left:8px; top:8px; color:var(--s-muted); pointer-events:none }
+.kestrel .ff-proposal-flow ol { list-style:none; margin:0; padding:0 0 0 96px }
+.kestrel .ff-proposal-flow li { height:var(--row); display:flex; align-items:center; gap:8px; font-size:13px }
+.kestrel .ff-proposal-flow li small { color:var(--s-muted); font-size:11px }
+@media(max-width:800px){
+  .kestrel .factory-flow .agent-page { padding:20px 12px }
+  .kestrel .factory-flow .ff-detailgrid { grid-template-columns:1fr }
+  .kestrel .factory-flow .ff-rail { left:0 }
+}

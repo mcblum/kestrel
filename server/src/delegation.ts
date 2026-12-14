@@ -1,25 +1,34 @@
 // handoff, delegate, spawn, add_project, session_status, complete_workstream and wait_for: what Kestrel's tools do, and how a session
 // that delegates hears back. The tool handlers (agents/claude/tools.ts) only translate; the
 // rules are here. Everything an agent is told is plain text; a refusal never throws at it.
+import { withLearnText } from './shared/agent-brief.ts';
 import { noWorktreeTail } from './shared/working-tree.ts';
-import { reviewComment, sameAgentNote, clipSummary, findingsText, handOverAgainText, guestIntro, guestWrites, handBackText, nextRoundText, reviewBrief, reviewEndNotice, verdictOf, writerRefusal, reviewOutcome, reviewPhase, sanitizeReview, type Guest, type Review, type ReviewPhase } from './shared/worktree-guests.ts';
-import { designAnsweredText, lookText, roleOpening, unsignedLine, userSaidPart, withRoleOpening } from './shared/design-work.ts';
+import { reviewComment, sameAgentNote, clipSummary, findingsText, handOverAgainText, guestFor, guestIntro, guestWrites, handBackText, nextRoundText, reviewBrief, reviewEndNotice, verdictOf, writerRefusal, reviewOutcome, reviewPhase, sanitizeReview, type Guest, type Review, type ReviewPhase } from './shared/worktree-guests.ts';
+import { designAnsweredText, lookText, roleOpening, unsignedLine, userSaidPart, verifyBrief, withRoleOpening } from './shared/design-work.ts';
+import { triedLine, verifyFailedNote, verifyLookText, type VerifyReport } from './shared/verify-report.ts';
+import { NO_TRY_FIRST, notTriedLine, tryFirstStep, type TryFirstRecord } from './shared/try-first.ts';
+import type { VerifyEnd } from './verify-reports.ts';
 import type { DesignResult } from './shared/design-review.ts';
 import { sanitizeUserSaid, userSaidOf, userSaidText, type UserSaid } from './shared/user-said.ts';
 import type { CarriedSaid } from './runtime/bring-up.ts';
 import { isWanted, NO_PUSH_GRACE_MS } from './shared/autopilot.ts';
 import { workflowSteps } from './shared/pr-workflow.ts';
 import type { PRWorkflowRecord } from './pull-requests/workflow.ts';
-import { headCommit, originUrl } from './git.ts';
+import { headCommit, originUrl, worktreeState } from './git.ts';
 import { hostTerms } from './shared/host-terms.ts';
 import { ALREADY_A_REVIEW, CONVERT_DECLINED, convertAsk, START_REVIEW_OPTIONS, converted, noProjectFor, NOT_A_REQUEST, NOT_FIRST_MESSAGE, parseRequestRef, requestHome } from './review-requests/convert.ts';
 import { routedNotice, routedRunners, type RoutedRunners } from './shared/smart-routing.ts';
-import { independentReviewers, cannotRunNow, checksDesigns, fallbackAsk, fallbackNotice, fallbackTold, modeOfRole, nextRunner, noFallbackLeft, noReviewerReason, NOT_CONNECTED, orchestrateMove, orchestrateNotice, orchestratorsOf, pickReviewer, presetForRole, presetSummary, reviewAuthors, reviewersOf, ROLE_LABEL, ROLES, runnable, runnersOf, takeoverIntro, whenUnavailable, type Author, type Writer, type ModelPreset, type Role, type RoleRun, type WhoDoesWhat } from './shared/who-does-what.ts';
+import { independentReviewers, cannotRunNow, checksDesigns, fallbackAsk, fallbackNotice, fallbackTold, modeOfRole, nextRunner, noFallbackLeft, noReviewerReason, NOT_CONNECTED, orchestrateMove, orchestrateNotice, orchestratorsOf, pickReviewer, presetForRole, presetSummary, reviewAuthors, reviewersOf, ROLE_LABEL, ROLES, runnable, runnersOf, takeoverIntro, whenUnavailable, type Author, type Writer, type ModelPreset, type Role, type WhoDoesWhat } from './shared/who-does-what.ts';
+import { agentRunners, localAgentProject } from './shared/account-agents.ts';
+import { defaultFactoryOf, factoryForPart, whoDoes } from './shared/account-factories.ts';
+import { NO_AGENTS, type AgentsView } from './agent-book/service.ts';
+import { BUILT_IN_ROLES, kindOf, partKind, partLabel, partOf, partPresets, roleNamed, unknownRoleRefusal, type PartAgent, type RoleDef, type RolePart, type RoleRun } from './shared/roles.ts';
 import { HANDOFF_ARCHIVE_DECLINED, handedOffReason, handoffArchiveAsk, MOVE_DECLINED, moveApproved, moveAsk, movedNotice, movedQuietly, movedTold, moveFailed, projectWorkedIn } from './shared/session-move.ts';
 import { ALREADY_ARCHIVED, ARCHIVE_DECLINED, ARCHIVE_REASON_MAX, ARCHIVE_SESSION_KIND, archivedTold, archiveScope, archiveSessionAsk, NOT_STOPPED, notArchivedSelf, selfArchiveLater } from './shared/session-archive.ts';
 import { MOVE_KIND } from './suggestions/move-kind.ts';
 import { inboxText, legacyReport, REPORT_BODY_PREFIX, REPORT_CUT, REPORT_MAX, reportCard, type ReportBody, type ReportCard } from './shared/delegation-report.ts';
 import { randomUUID } from 'node:crypto';
+import type { StageDoes } from './shared/workflow.ts';
 import { basename, isAbsolute } from 'node:path';
 import type { AgentHandle, InputRequest, KestrelToolHost, ToolResult } from './agents/types.ts';
 import { limitMessage } from './limits.ts';
@@ -40,6 +49,7 @@ import { matchProject, type Match } from './shared/projects.ts';
 import { ALREADY_COMPLETE, completeRefusal, isComplete, isOpenWork, workstreamNotice, workstreamOf } from './shared/workstreams.ts';
 import { checkWait, waitsOnTarget } from './shared/waits.ts';
 import { mayNote, noteRefusal, noteSent, noteText, type NoteOutcome } from './shared/notes.ts';
+import { carriedOf as requestCarriedOf } from './shared/factory-requests.ts';
 import { stoppedLine, stoppedPhrase, stoppedTold, stopRefusal, holdFoldRelease, withExpect, withoutExpect, waitsElsewhere, type ReportAs } from './shared/delegate-elsewhere.ts';
 import type { Machine } from './shared/machines.ts';
 import { parentHears, reviewOverReports, turnReports, waitsEnd, type ReportRole, type CompletionMode, ASSIGNMENT_GUIDANCE } from './shared/turn-reports.ts';
@@ -107,9 +117,9 @@ type DelegateTask = Omit<Brief, 'project' | 'brief'> & { project?: string; brief
 const CONTINUE_HERE = 'Nothing was delegated. Continue the requested work in this session. Do not propose another delegation for this work.';
 const DELEGATION_DECLINED = 'The user declined the delegation. No sessions were started. Do not propose it again.';
 
-type Brief = { completion?: CompletionMode; project: string; folder?: string; brief: string; agent?: string; /** What the part is, as the user reads it in the sidebar (shared/agent-title.ts); the brief titles it when absent. */ title?: string; /** design, build or review: the agent and model the user chose for that kind of work (shared/who-does-what.ts). */ role?: string; /** Another computer of the account to run it on, by name (shared/delegate-elsewhere.ts); this one when absent. */ machine?: string };
+type Brief = { completion?: CompletionMode; project: string; folder?: string; brief: string; agent?: string; /** What the part is, as the user reads it in the sidebar (shared/agent-title.ts); the brief titles it when absent. */ title?: string; /** design, build or review: the agent and model the user chose for that kind of work (shared/who-does-what.ts). */ role?: string; /** Another computer of the account to run it on, by name (shared/delegate-elsewhere.ts); this one when absent. */ machine?: string; /** A workflow's agent stage: this agent of the account's book runs it, whatever else fills its role. */ agentId?: string; /** A run's stage: the run's factory, which its agent is looked for in (shared/account-factories.ts `factoryForPart`). */ factory?: string | null };
 /** What a task runs on: the agent, and the model, effort and fast mode when a role's preset names them. */
-type Runner = { agent: Agent; preset: ModelPreset | null; role: Role | null; /** The user set this role to start only after they approve. */ ask: boolean; /** The role's first choice, when it cannot run and the work goes to a later one. */ passed?: ModelPreset | null; /** The role's presets tried so far, the one used last. */ tried?: string[]; /** Routing by remaining usage put this preset before the user's top choice. */ moved?: RoutedRunners['moved'] };
+type Runner = { agent: Agent; preset: ModelPreset | null; /** The role the task was given for (shared/roles.ts), resolved from its name. */ role: RolePart | null; /** The agent of the account's book that fills the role (`whoDoes`), the version of its instructions and its factory. */ agentOf?: PartAgent & { name: string }; /** The factory the part was resolved in (`factoryForPart`); absent with none. */ factory?: string; /** The user set this role to start only after they approve. */ ask: boolean; /** The role's first choice, when it cannot run and the work goes to a later one. */ passed?: ModelPreset | null; /** The role's presets tried so far, the one used last. */ tried?: string[]; /** Routing by remaining usage put this preset before the user's top choice. */ moved?: RoutedRunners['moved'] };
 /** A task that runs in its caller's worktree, as its guest (shared/worktree-guests.ts). */
 type Hosted = { guest: Guest; host: Session } | null;
 type Target = { project: Project; folder: ProjectFolder | null };
@@ -128,17 +138,22 @@ function titleGiven(given: string | undefined): string | null {
 }
 
 /** What the approval card says runs a task: the agent, and the role's preset when there is one. */
-const runnerText = (r: Runner): string => (r.preset && r.role ? `${ROLE_LABEL[r.role]}: ${r.preset.name} (${presetSummary(r.preset)})${r.passed ? `, because "${r.passed.name}" ${NOT_CONNECTED}` : ''}` : r.agent);
+const runnerText = (r: Runner): string => (r.preset && r.role ? `${partLabel(r.role)}: ${r.agentOf && r.agentOf.name !== r.preset.name ? `${r.agentOf.name} on ` : ''}${r.preset.name} (${presetSummary(r.preset)})${r.passed ? `, because "${r.passed.name}" ${NOT_CONNECTED}` : ''}` : r.agent);
 /** The role's part a child is started for, kept with it so the part can go to the role's next choice. */
 // With no preset for the role, still a role's part (a Design part is known as one), with nothing tried to fall back from.
-const roleRunOf = (r: Runner, brief: string): RoleRun | null => (r.role ? { role: r.role, brief, tried: r.preset ? (r.tried ?? [r.preset.id]) : [] } : null);
+const roleRunOf = (r: Runner, brief: string): RoleRun | null => (r.role ? { ...r.role, brief, tried: r.preset ? (r.tried ?? [r.preset.id]) : [], ...(r.agentOf ? { agent: { id: r.agentOf.id, version: r.agentOf.version, ...(r.agentOf.factory ? { factory: r.agentOf.factory } : {}) } } : {}), ...(r.factory ? { factory: r.factory } : {}) } : null);
+/** The agent of the book that runs a part, as its session row records it (Session.ranBy). */
+const ranByOf = (r: Pick<Runner, 'agentOf'>): { ranBy?: PartAgent } => (r.agentOf ? { ranBy: { id: r.agentOf.id, version: r.agentOf.version, ...(r.agentOf.factory ? { factory: r.agentOf.factory } : {}) } } : {});
+/** Where a part's agent is looked for: the project's repository keys and the factory (`placeOf`). */
+type Place = { keys: readonly string[]; factory: string | null; localProject?: string };
+const NO_PLACE: Place = { keys: [], factory: null };
 /** What a session is sent when it carries on with the same part on another model. */
 const CARRY_ON = '[Kestrel] The model you were running on could not go on, so you are now on another one. Carry on with the part you were given from where you stopped: look at what you already changed first.';
 /** The user's words a child is given: its starter's snapshot, held in `from`'s attachments folder, shown to a Design part only. */
-const carriedOf = (said: UserSaid, from: string, role: Role | null | undefined): CarriedSaid => ({ said, from, show: role === 'design' });
+const carriedOf = (said: UserSaid, from: string, role: RolePart | null | undefined): CarriedSaid => ({ said, from, show: role ? partKind(role) === 'design' : false });
 /** A delegated task's first message: a guest's intro or its role's opening, the user's words for a Design part, then its brief. */
-const firstMessage = (t: { role: Role | null; brief: string; hosted: Hosted }, said: UserSaid): string =>
-  t.hosted ? withRoleOpening(t.hosted.guest.role, t.brief, said, guestIntro(t.hosted.guest.role, t.hosted.host.title)) : withRoleOpening(t.role, t.brief, said);
+const firstMessage = (t: { role: RolePart | null; brief: string; hosted: Hosted }, said: UserSaid): string =>
+  t.hosted ? withRoleOpening(partKind(t.hosted.guest), t.brief, said, guestIntro(t.hosted.guest, t.hosted.host.title)) : withRoleOpening(t.role ? partKind(t.role) : null, t.brief, said);
 /** The effort and fast mode a role's preset names; nothing without one. */
 const speedOf = (r: Runner): { effort?: string; fast?: boolean } => (r.preset ? { effort: r.preset.effort, fast: r.preset.fast } : {});
 
@@ -152,6 +167,8 @@ export class Delegation {
   /** What the user approved for a session that can only be done once its turn has ended: moving it into a project, or archiving it after a handoff. Live only. */
   /** Sessions whose agent has asked the user about moving: Kestrel does not ask them again itself. Live only. */
   private readonly moveAsked = new Set<string>();
+  /** Build parts whose held report is going up now: it is not tried again on the way. Live only: it lasts one call. */
+  private readonly releasing = new Set<string>();
   private readonly afterTurn = new Map<string, { move: Target & { folder: ProjectFolder } } | { archive: { reason: string; replacement?: string } } | { replacedBy: string }>();
 
   /**
@@ -198,8 +215,8 @@ export class Delegation {
       handoff: (a) => this.guard(callerId, 'handoff', () => this.handoff(callerId, a), a),
       moveToProject: (a) => this.guard(callerId, 'move_to_project', () => this.moveToProject(callerId, a), a),
       startReview: (a) => this.guard(callerId, 'start_review', () => this.convertToReview(callerId, a), a),
-      delegate: (a) => this.guard(callerId, 'delegate', () => this.delegateOrFollowup(callerId, a.tasks ?? [], { name: a.name, objective: a.objective }), a),
-      spawn: (a) => this.guard(callerId, 'spawn', () => this.spawn(callerId, a), a),
+      delegate: (a) => this.guard(callerId, 'delegate', () => this.delegateOrFollowup(callerId, a.tasks ?? [], { name: a.name, objective: a.objective }), a).then((r) => this.nudged(callerId, (a.tasks ?? []).map((t) => t.project), r)),
+      spawn: (a) => this.guard(callerId, 'spawn', () => this.spawn(callerId, a), a).then((r) => this.nudged(callerId, [a.project], r)),
       sessionStatus: (a) => this.guard(callerId, 'session_status', async () => {
         const status = await this.sessionStatus(callerId, a.id);
         const items = !a.id && await this.rt.followupRuns?.itemsFor(callerId);
@@ -230,6 +247,17 @@ export class Delegation {
    * wait on one of Kestrel's own cards runs as a step (`args`: what the agent gave it), so the card
    * can be taken up after a restart by making the same call again (`resumeStep`).
    */
+  /**
+   * A stage session that delegated or spawned into a project another factory looks after is told, once per session and
+   * factory, that a request goes through that factory's own workflow (section 15, "A request to another factory"). Never
+   * a refusal; projects in no factory and the caller's own factory's are untouched.
+   */
+  private async nudged(callerId: string, projects: readonly (string | undefined)[], result: ToolResult): Promise<ToolResult> {
+    if (result.isError) return result;
+    const lines = await this.rt.factoryNudges(callerId, projects.filter((p): p is string => !!p)).catch(() => []);
+    return lines.length > 0 ? { ...result, text: [result.text, ...lines].join('\n') } : result;
+  }
+
   private async guard(callerId: string, tool: string, work: () => Promise<ToolResult>, args?: unknown): Promise<ToolResult> {
     try {
       return await (isStepTool(tool) ? asStep(this.rt.steps, callerId, { kind: 'tool', tool, args: args ?? {} }, work) : work());
@@ -336,35 +364,78 @@ export class Delegation {
    * Who runs a task. With a role the user gave a preset, that preset's agent, whichever agent the
    * caller is and whatever `agent` says; a role with no preset is left to `agent`, else the caller's.
    */
-  private runnerFor(caller: Session, task: Brief, who: WhoDoesWhat | null, canChooseModel: boolean): Runner {
+  private runnerFor(caller: Session, task: Brief, who: WhoDoesWhat | null, canChooseModel: boolean, book: AgentsView = NO_AGENTS, place: Place = NO_PLACE): Runner {
+    const runner = this.runnerIn(caller, task, who, canChooseModel, book, place);
+    return runner.role && place.factory ? { ...runner, factory: place.factory } : runner;
+  }
+
+  private runnerIn(caller: Session, task: Brief, who: WhoDoesWhat | null, canChooseModel: boolean, book: AgentsView, place: Place): Runner {
     if (!task.role) return { agent: this.agentFor(caller, task.agent), preset: null, role: null, ask: false };
-    if (!(ROLES as readonly string[]).includes(task.role)) throw new Refused(`Unknown role "${task.role}". Use one of: ${ROLES.join(', ')}; or leave it out.`);
-    const role = task.role as Role;
+    const def = this.roleOf(task.role, book.roles);
+    const part = partOf(def);
+    // Whose presets the part runs on: its own (a built-in role), its kind's (an added role), or none (verify).
+    const role = partPresets(part);
+    const ask = who !== null && role !== null && modeOfRole(who, role) === 'ask';
+    // An agent of the part's factory fills the role for this project, or for the whole factory (section 16): its runners, through the same path.
+    const named = task.agentId ? (book.agents.find((a) => a.id === task.agentId) ?? null) : null;
+    if (task.agentId && !named) throw new Refused('That agent is no longer in the account\'s book. Tell the user; the workflow names it.');
+    const filled = named ?? whoDoes(def.id, place.keys, place.factory, book.agents, place.localProject);
+    if (filled) {
+      const runners = agentRunners(filled, who?.presets ?? []);
+      const routed = who && role ? this.routed(who, role, runners) : { runners, top: runners[0] };
+      if (!routed.top) throw new Refused(`${partLabel(part)} work goes to the agent "${filled.def.name}", and none of the presets it names exists here. Tell the user; they can change its runner on its page.`);
+      return { ...this.pick(caller, part, routed, ask, who, canChooseModel, `the agent "${filled.def.name}"`), agentOf: { id: filled.id, version: filled.text.version, name: filled.def.name, factory: filled.def.factory ?? undefined } };
+    }
+    if (!role) return { agent: this.agentFor(caller, task.agent), preset: null, role: part, ask: false };
     // The role's presets in the order to try them: the user's, or by remaining usage where they switched that on.
     const routed = who ? this.routed(who, role) : { runners: [] };
+    if (!who || !routed.top) return { agent: this.agentFor(caller, task.agent), preset: null, role: part, ask };
+    return this.pick(caller, part, routed, ask, who, canChooseModel, `${partLabel(part)} work`);
+  }
+
+  /**
+   * Of a part's runners in the order to try them, the first whose agent can run now; a later one is said on the card, and
+   * asked for unless the user chose otherwise. `whose`: who the work is set to, for the refusal when none can run.
+   */
+  private pick(caller: Session, part: RolePart, routed: RoutedRunners, ask: boolean, who: WhoDoesWhat | null, canChooseModel: boolean, whose: string): Runner {
     const runners = routed.runners;
     // The user's own top choice: what a refusal names, and what was passed over when it cannot run, however usage ordered the rest.
-    const first = routed.top;
-    const ask = who !== null && modeOfRole(who, role) === 'ask';
-    if (!who || !first) return { agent: this.agentFor(caller, task.agent), preset: null, role, ask };
-    // The first choice whose agent can run now; a later one is said on the card, and asked for unless the user chose otherwise.
+    const first = routed.top!;
     const preset = nextRunner(runners, [], this.rt.availableAgents());
-    if (!preset && ask && canChooseModel) return { agent: caller.agent, preset: null, role, ask, passed: first };
-    if (!preset) throw new Refused(`${ROLE_LABEL[role]} work is set to run on "${first.name}" (${presetSummary(first)}), but ${AGENT_LABEL[first.agent]} is not connected${runners.length > 1 ? ', and neither is any of its fallbacks' : ''}. Tell the user; they can connect it or change the role in Settings → Models & roles → Who does what.`);
+    if (!preset && ask && canChooseModel) return { agent: caller.agent, preset: null, role: part, ask, passed: first };
+    if (!preset) throw new Refused(`${whose} is set to run on "${first.name}" (${presetSummary(first)}), but ${AGENT_LABEL[first.agent]} is not connected${runners.length > 1 ? ', and neither is any of its fallbacks' : ''}. Tell the user; they can connect it or change ${whose.startsWith('the agent') ? 'the agent\'s runner on its page' : 'the role in Settings → Models & roles → Who does what'}.`);
     // Passed over only when it cannot run: a top choice that can, and that usage put second, was routed, not passed.
     const passed = this.rt.availableAgents().includes(first.agent) ? null : first;
-    return { agent: preset.agent, preset, role, ask: ask || (passed !== null && whenUnavailable(who) === 'ask'), passed, tried: runners.slice(0, runners.indexOf(preset) + 1).map((p) => p.id), ...(routed.moved && !passed && preset.id === runners[0]!.id ? { moved: routed.moved } : {}) };
+    return { agent: preset.agent, preset, role: part, ask: ask || (passed !== null && who !== null && whenUnavailable(who) === 'ask'), passed, tried: runners.slice(0, runners.indexOf(preset) + 1).map((p) => p.id), ...(routed.moved && !passed && preset.id === runners[0]!.id ? { moved: routed.moved } : {}) };
+  }
+
+  /**
+   * Where a part in this project is resolved (shared/account-factories.ts): the project's repository keys, and the
+   * factory its agent is looked for in, the run's (`run`) or, outside a run, the project's default factory.
+   */
+  private async placeOf(project: Project, run: string | null | undefined): Promise<Place> {
+    const keys = project.away ? (project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(project);
+    const homes = await this.rt.factories.homes();
+    return { keys, ...(!project.away ? { localProject: localAgentProject(project.id) } : {}), factory: factoryForPart(run ?? null, defaultFactoryOf(keys, homes.factories, homes.defaults)) };
+  }
+
+  /** The role a task names, from the roles there are; refused with their names when it is none of them. */
+  private roleOf(name: string, roles: readonly RoleDef[]): RoleDef {
+    const found = roleNamed(name, roles);
+    if (!found) throw new Refused(unknownRoleRefusal(name, roles)!);
+    return found;
   }
 
   /** A role's presets in the order to try them now (shared/smart-routing.ts), from the one copy of each agent's plan usage. */
-  private routed(who: WhoDoesWhat, role: Role): RoutedRunners {
-    return routedRunners(who, role, this.rt.planUsage.view(), this.rt.availableAgents(), Date.now());
+  private routed(who: WhoDoesWhat, role: Role, among?: readonly ModelPreset[]): RoutedRunners {
+    return routedRunners(who, role, this.rt.planUsage.view(), this.rt.availableAgents(), Date.now(), among);
   }
 
   /** The guest now writing in a host's worktree, if any. */
-  private writerIn(hostId: string, sessions: readonly Session[]): { title: string; id: string; role: Role } | null {
+  private writerIn(hostId: string, sessions: readonly Session[]): ({ title: string; id: string } & RolePart) | null {
     const writer = sessions.find((s) => s.state === 'running' && this.rt.recordOf(s.id)?.guest?.hostId === hostId && this.rt.recordOf(s.id)!.guest!.writes);
-    return writer ? { title: writer.title, id: writer.id, role: this.rt.recordOf(writer.id)!.guest!.role } : null;
+    const guest = writer ? this.rt.recordOf(writer.id)!.guest! : null;
+    return writer && guest ? { title: writer.title, id: writer.id, role: guest.role, ...(guest.kind ? { kind: guest.kind } : {}), ...(guest.name ? { name: guest.name } : {}) } : null;
   }
 
   /**
@@ -425,7 +496,7 @@ export class Delegation {
     return level !== undefined && NO_CARD_LEVELS.includes(level);
   }
 
-  private async approve(caller: Session, tool: 'fold_session' | 'delegate' | 'spawn' | 'ask_session' | 'handoff' | 'move_to_project' | 'start_review' | 'archive_session', title: string, lines: string[], allow = 'Start', always = false): Promise<boolean> {
+  private async approve(caller: Session, tool: 'fold_session' | 'delegate' | 'spawn' | 'ask_session' | 'handoff' | 'move_to_project' | 'start_review' | 'archive_session' | 'workflow_start', title: string, lines: string[], allow = 'Start', always = false): Promise<boolean> {
     // `always`: a role the user set to start only after they approve asks whatever the caller's mode.
     // A step taken up after a restart always goes through its card, to be compared with what was approved.
     if (!always && !inReplay() && (await this.startsWithoutCard(caller.id))) return true;
@@ -441,6 +512,11 @@ export class Delegation {
       ],
     };
     return this.rt.requestApproval(caller.id, request);
+  }
+
+  /** `workflow_start` asks as `delegate` does: on a card unless the caller runs in Auto or Bypass (workflows/tools.ts). */
+  async approveWorkflow(callerId: string, title: string, lines: string[]): Promise<boolean> {
+    return this.approve(await this.session(callerId), 'workflow_start', title, lines);
   }
 
   // ---- the tools --------------------------------------------------------------------------
@@ -655,7 +731,7 @@ export class Delegation {
     if (reviewOf) return this.reviewNamed(callerId, given, reviewOf);
     const tasks = given as Brief[];
     // Build waits for "Looks right", and a design sent back too often is not drawn again (issue 145): before anything is asked.
-    await this.designRefusal(callerId, tasks.map((t) => t.role));
+    await this.designRefusal(callerId, tasks.map((t) => t.role), tasks.some((t) => t.role) ? (await this.rt.agentBook.inUse()).roles : BUILT_IN_ROLES);
     const limits = await this.ws.limits.current();
     if (tasks.length > limits.maxChildrenPerDelegate) throw new Refused(limitMessage.tooManyTasks(limits, tasks.length));
     const checked = checkAgentTitles(tasks.map((t) => t.title));
@@ -670,13 +746,13 @@ export class Delegation {
     const awayTitles = awayAt.map((i) => checked.titles[i] ?? null);
     // A review of the work in this worktree is the user's to start: it goes to the one question
     // (suggestions/review-kind.ts), and never starts beside it.
-    const ownReview = resolved.find((t) => t.hosted?.guest.role === 'review');
+    const ownReview = resolved.find((t) => t.hosted && partKind(t.hosted.guest) === 'review');
     if (ownReview && tasks.length > 1) throw new Refused('A review of this session\'s work is asked for on its own: call delegate again with only that task, after the others.');
     if (ownReview) return this.rt.reviewAsked(ownReview.hosted!.host.id);
     await this.ws.checkLimits(callerId, tasks.length, { depth: true });
     const lines = [...resolved.map((t, i) => `• ${titles[i] ? `${titles[i]} · ` : ''}${targetName(t)} · ${runnerText(t)}${t.hosted ? ' · in this session\'s worktree' : ''}\n  ${t.brief}`), ...remote.map((t, i) => this.away.line(t, awayTitles[i] ?? null))];
     const who = tasks.some((t) => t.role) ? await this.rt.whoDoesWhat.current() : null;
-    const inAskMode = (role: Role | null) => who !== null && role !== null && modeOfRole(who, role) === 'ask';
+    const inAskMode = (role: RolePart | Role | null) => { const presets = role === null ? null : typeof role === 'string' ? role : partPresets(role); return who !== null && presets !== null && modeOfRole(who, presets) === 'ask'; };
     const title = `Start ${tasks.length} session${tasks.length === 1 ? '' : 's'}`;
     const mayStay = [...resolved, ...remote].every((task) => task.project.id === caller.startedIn)
       && resolved.every((task) => (task.folder?.id ?? null) === (caller.startedFolderId ?? null));
@@ -697,7 +773,7 @@ export class Delegation {
       const presetRoutes = Object.fromEntries(presets.map((preset) => [
         `model-${preset.id}`, { provider: AGENT_LABEL[preset.agent], model: preset.model || 'Default', effort: effortLabel(preset.effort) || 'Default' },
       ]));
-      const routesFor = (role: Role | null, fallback: DelegationRoute) => ({
+      const routesFor = (role: RolePart | Role | null, fallback: DelegationRoute) => ({
         allow: fallback, ...(inAskMode(role) ? presetRoutes : {}),
       });
       const delegationTasks = [
@@ -850,13 +926,14 @@ export class Delegation {
   }
 
   /** The tasks of a `delegate` that start on this computer, started; what the tool answer says of them. */
-  private async startHere(callerId: string, caller: Session, resolved: Awaited<ReturnType<Delegation['resolveTasks']>>, titles: readonly (string | null)[], named: { name?: string; objective?: string }, said: UserSaid, assignment?: { id: string; linked: (id: string) => Promise<void> }): Promise<{ report: object[]; workstream: { name: string; created: boolean } | null; guestWrites: boolean }> {
-    const { children, workstream, created } = await this.delegateIn(callerId, resolved.map((t, i) => ({ ...(assignment ? { id: assignment.id } : {}), projectId: t.project.id, folderId: t.folder?.id ?? null, brief: t.brief, agent: t.agent, title: titles[i] ?? titleFrom(t.brief), ...(t.hosted ? { hostId: t.hosted.guest.hostId } : {}) })), named);
+  private async startHere(callerId: string, caller: Session, resolved: Awaited<ReturnType<Delegation['resolveTasks']>>, titles: readonly (string | null)[], named: { name?: string; objective?: string }, said: UserSaid, assignment?: { id: string; linked: (id: string) => Promise<void>; parentPermission?: PermissionLevel }): Promise<{ report: object[]; workstream: { name: string; created: boolean } | null; guestWrites: boolean }> {
+    const { children, workstream, created } = await this.delegateIn(callerId, resolved.map((t, i) => ({ ...(assignment ? { id: assignment.id } : {}), projectId: t.project.id, folderId: t.folder?.id ?? null, brief: t.brief, agent: t.agent, title: titles[i] ?? titleFrom(t.brief), ...(t.hosted ? { hostId: t.hosted.guest.hostId } : {}), ...ranByOf(t) })), named);
     // The user sees, where they are, that the work now has one place to follow it. Nothing moved.
     if (workstream) this.rt.notice(callerId, workstreamNotice(workstream.name, created, children.map((c, i) => `${targetName(resolved[i]!)} · ${c.title}`)), 'info');
     if (assignment) await assignment.linked(children[0]!.id);
     for (const child of children) this.noteStarted(callerId, child.id, 'delegate');
-    const permission = await this.rt.permissionOf(callerId);
+    // A stage under a lead an input started runs in Auto whatever the lead's mode (a read-only first stage included).
+    const permission = assignment?.parentPermission ?? (await this.rt.permissionOf(callerId));
     const results = await Promise.all(children.map((child, i) => this.rt.launchChild(child, resolved[i]!.project, resolved[i]!.folder, firstMessage(resolved[i]!, said), 'delegate', this.modelOf(callerId, caller, resolved[i]!), permission, speedOf(resolved[i]!), resolved[i]!.hosted ?? undefined, roleRunOf(resolved[i]!, resolved[i]!.brief), null, carriedOf(said, callerId, resolved[i]!.role), resolved[i]!.completion)));
     for (const t of resolved) if (t.passed && t.preset && t.role) this.rt.notice(callerId, fallbackNotice(t.role, t.passed, NOT_CONNECTED, t.preset, false), 'warning');
     for (const t of resolved) if (t.moved && t.preset && t.role) this.rt.notice(callerId, routedNotice(t.role, t.preset, t.moved), 'info');
@@ -978,17 +1055,17 @@ export class Delegation {
 
   private async spawn(callerId: string, a: Brief): Promise<ToolResult> {
     const caller = await this.session(callerId);
-    await this.designRefusal(callerId, [a.role]);
+    await this.designRefusal(callerId, [a.role], a.role ? (await this.rt.agentBook.inUse()).roles : BUILT_IN_ROLES);
     const named = titleGiven(a.title);
     const [machine] = this.away.place([a]);
     if (machine) return this.spawnAway(callerId, caller, a, machine, named);
     const [task] = await this.resolveTasks(caller, [a]);
     await this.ws.checkLimits(callerId, 1, { depth: false });
     if (!(await this.approve(caller, 'spawn', 'Start a new session', [`• ${named ? `${named} · ` : ''}${targetName(task!)} · ${runnerText(task!)}\n  ${task!.brief}`]))) return { text: 'The user declined. Nothing was started.' };
-    const child = await this.ws.spawn(callerId, { projectId: task!.project.id, folderId: task!.folder?.id ?? null, title: named ?? titleFrom(task!.brief), agent: task!.agent });
+    const child = await this.ws.spawn(callerId, { projectId: task!.project.id, folderId: task!.folder?.id ?? null, title: named ?? titleFrom(task!.brief), agent: task!.agent, ...ranByOf(task!) });
     this.noteStarted(callerId, child.id, 'spawn');
     const said = await this.userSaidFor(callerId);
-    const launched = await this.rt.launchChild(child, task!.project, task!.folder, withRoleOpening(task!.role, task!.brief, said), 'spawn', this.modelOf(callerId, caller, task!), await this.rt.permissionOf(callerId), speedOf(task!), undefined, roleRunOf(task!, task!.brief), callerId, carriedOf(said, callerId, task!.role));
+    const launched = await this.rt.launchChild(child, task!.project, task!.folder, withRoleOpening(task!.role ? partKind(task!.role) : null, task!.brief, said), 'spawn', this.modelOf(callerId, caller, task!), await this.rt.permissionOf(callerId), speedOf(task!), undefined, roleRunOf(task!, task!.brief), callerId, carriedOf(said, callerId, task!.role));
     if (!launched.ok) return { isError: true, text: `The session was created (${child.id}) but could not start: ${launched.reason}` };
     return { text: `Started a separate session "${child.title}" (${child.id}) in ${targetName(task!)}. It is not linked to you and you will not hear back from it.` };
   }
@@ -1172,6 +1249,8 @@ export class Delegation {
     const projects = (await this.ws.state()).projects;
     const problems: string[] = [];
     const who = tasks.some((t) => t.role) ? await this.rt.whoDoesWhat.current() : null;
+    // The roles there are and the agents that fill them (the account's book), read once for the call.
+    const book = tasks.some((t) => t.role) ? await this.rt.agentBook.inUse() : NO_AGENTS;
     const out: (Target & { brief: string; hosted: Hosted; completion?: CompletionMode } & Runner)[] = [];
     // A task with a role, for the caller's own project and directory, runs in the caller's worktree (its host's, when the caller is a guest itself).
     const state0 = await this.ws.state();
@@ -1189,9 +1268,10 @@ export class Delegation {
       else if (!brief) problems.push(`The brief for ${found.project.name} is empty.`);
       else {
         try {
-          const runner = this.runnerFor(caller, t, who, canChooseModel);
-          const here = runner.role !== null && host !== undefined && host.worktreePath !== null && !host.worktreeDiscarded && found.project.id === host.startedIn && (found.folder?.id ?? null) === hostFolder;
-          out.push({ project: found.project, folder: found.folder, brief, completion: t.completion, ...runner, hosted: here ? { guest: { hostId: host.id, role: runner.role!, writes: guestWrites(runner.role!) }, host } : null });
+          const runner = this.runnerFor(caller, t, who, canChooseModel, book, t.role ? await this.placeOf(found.project, t.factory) : NO_PLACE);
+          // A factory's foreman reads only: what its runs' stages make goes in worktrees of their own, never as its guests.
+          const here = runner.role !== null && host !== undefined && host.purpose !== 'foreman' && host.worktreePath !== null && !host.worktreeDiscarded && found.project.id === host.startedIn && (found.folder?.id ?? null) === hostFolder;
+          out.push({ project: found.project, folder: found.folder, brief, completion: t.completion, ...runner, hosted: here ? { guest: guestFor(host.id, runner.role!), host } : null });
         } catch (error) {
           problems.push((error as Error).message);
         }
@@ -1403,11 +1483,17 @@ export class Delegation {
   /** A session is running again (the user replied or answered): its next state change is news. */
   onSessionRunning(id: string): void {
     this.told.delete(id);
+    // A workflow's stage waiting on the user: its answer is this turn, and the workflow runs again.
+    this.rt.workflowRunner?.turnStarted(id);
   }
 
   /** What the note says when a session finishes a turn. */
   async doneNote(id: string, stopped: boolean): Promise<string> {
     if (stopped) return 'Stopped';
+    // A verify report with a failure is news the user is told of (`notificationsOf`).
+    const handed = this.rt.verifies.pendingFailures(id);
+    const failed = handed ? verifyFailedNote({ claims: handed }) : null;
+    if (failed) return failed;
     const handedOff = (await this.ws.state()).links.some((l) => l.parentId === id && l.kind === 'handoff');
     return handedOff ? 'Handed off' : 'Finished · waiting for your next message';
   }
@@ -1424,10 +1510,24 @@ export class Delegation {
     const state0 = await this.ws.state();
     const child = state0.sessions.find((s) => s.id === childId);
     if (!child) return;
+    // A stage of a workflow's workflow: its runner takes the turn from here (workflows/runner.ts), and the lead hears how
+    // the workflow ends, not each stage. A turn waiting on the user is theirs, as any other's.
+    const failed = state === 'attention' && detail.startsWith(FAILED) ? detail.slice(FAILED.length) : null;
+    // A stage that built what a verify stage's failed claims were sent back to: the verifier tries again (its next round).
+    if (state === 'done' && this.rt.workflowRunner?.isStage(childId) && (await this.rt.verifies.authorEnded(child).catch(() => false))) return;
+    // A factory's foreman: its turn is a step of routing what arrived (factories/foreman.ts), never news for anyone.
+    if ((state === 'done' || failed !== null) && this.rt.foreman?.turnEnded(childId, failed)) return;
+    // A session drafting a factory: its turn's end makes its draft ready to review, or says there is none (factories/drafts.ts).
+    if (state === 'done' || failed !== null) this.rt.factoryDrafts?.turnEnded(childId, failed);
+    if ((state === 'done' || failed !== null) && this.rt.workflowRunner?.turnEnded(childId, failed)) return;
+    // A card of a stage's own waits on the user mid-turn: its workflow waits on the user too, its time not counted.
+    if (state === 'attention' && this.rt.workflowRunner?.isStage(childId)) return this.rt.workflowRunner.askingNow(childId, detail);
     // Read before the step below moves the review on: the turn that answered a round was a step of it.
     const phase = this.reviewPhaseOf(childId, state0);
     // A review is run by Kestrel: its reviewer's finish, and its author's answer, are steps of it (below).
     if (await this.reviewStep(child, state)) return;
+    // A verify part waited for this turn (its failed claims were sent here): it tries again, and the turn is a step of it.
+    if (state === 'done' && (await this.rt.verifies.authorEnded(child).catch((error: unknown) => (console.error('[kestrel] could not try the claims again', childId, error), false)))) return;
     // What the user approved for after this turn: the session moves into a project, or is archived.
     if (state === 'done' && (await this.finishTurn(child))) return;
     if (state === 'done') await this.offerMove(child).catch(() => undefined);
@@ -1449,7 +1549,20 @@ export class Delegation {
     // Stopped by another session: said as that, whatever a review of its work was doing.
     const inReview = !stopped && phase === 'under-way';
     const over = !stopped && phase === 'over' && state === 'done';
+    // A verify part's turn: its report goes on its card; with none, it is asked once to hand one over and nobody hears yet.
+    const verified = state === 'done' && !stopped && turn && !over ? await this.rt.verifies.turnEnded(child).catch((error: unknown) => (console.error('[kestrel] could not raise the verify card', childId, error), null)) : null;
+    if (verified === 'asked') return;
+    // A part Kestrel started to try a Build part's work (`tryFirst`) reports through its card, not as a turn; one that
+    // failed, or handed over no report when asked, lets the Build part's report go up saying it was not tried.
+    const holding = await this.heldBy(childId);
+    if (holding && verified) return;
+    if (holding && !stopped) return this.releaseBuild(holding.buildId, notTriedLine(holding.agent, state === 'done' ? 'it handed over no report.' : `its turn ended: ${detail}.`));
+    // A Build part's finished work is tried first when the user asked for that (Settings → Factories): its report waits.
+    const trying = state === 'done' && !stopped && turn && !over && !verified && !this.releasing.delete(childId) ? await this.tryFirst(child, detail, state0).catch((error: unknown) => (console.error('[kestrel] could not start trying the work', childId, error), null)) : null;
+    if (trying === 'held') return;
     const rec = this.rt.recordOf(childId);
+    const triedLine = rec?.tryFirst?.line ?? null;
+    if (triedLine) this.setTryFirst(childId, { line: null });
     const recordAskers = new Set(rec?.recordAskers);
     const askers = turn ? await this.rt.takeAskers(child) : [];
     // Waits from sessions on other computers end as this computer's own do: when it finished.
@@ -1479,15 +1592,15 @@ export class Delegation {
       const away = askedFrom ? { sessionId: r.to, title: askedFrom.title, machine: askedFrom.machine, as: 'review' as const } : await this.away.recipient(childId, r.to, r.as, own);
       // Told as its parent: to look at a design it drew, or that one below it is not signed off yet.
       // A parent on another computer is told to look there, where the screenshots arrive with this report (`reportFromElsewhere`).
-      const look = r.as === 'parent' ? (design ? (away ? '' : lookText(design.result, design.home, gated)) : await this.rt.designs.unsignedFor(childId)) : '';
+      const look = r.as === 'parent' ? (design ? (away ? '' : lookText(design.result, design.home, gated)) : verified ? verifyLookText(verified.round, verified.home) : await this.rt.designs.unsignedFor(childId)) : '';
       const guest = rec?.guest;
-      const actionable = over || look || design || reasons.has(r.to) || (guest?.writes && r.to === parent);
+      const actionable = over || look || design || verified || reasons.has(r.to) || (guest?.writes && r.to === parent);
       const record = state === 'done' && !stopped && !actionable &&
         (r.as === 'asker' ? recordAskers.has(r.to) : r.as === 'parent' && parentCompletion === 'record');
       // A local writing guest hands back to its host with the worktree and routing details.
-      const handBack = !away && r.as === 'parent' && state === 'done' && !stopped && guest?.writes && !over ? handBackText({ title: child.title, id: child.id, role: guest.role, runner: await this.runnerName(child, guest.role) }, said, guest.role === 'design' ? await this.buildRunner() : null, 'your delegate tool') : null;
+      const handBack = !away && r.as === 'parent' && state === 'done' && !stopped && guest?.writes && !over ? handBackText({ title: child.title, id: child.id, ...guest, runner: await this.runnerName(child, guest) }, said, partKind(guest) === 'design' ? await this.buildRunner() : null, 'your delegate tool') : null;
       const told = handBack ?? text;
-      const outgoing = look ? `${told}\n${look}` : told;
+      const outgoing = [told, r.as === 'parent' ? triedLine : null, look || null].filter(Boolean).join('\n');
       const body = r.to === parent ? bodyOf(child.title, told, answer, said) : undefined;
       if (away) {
         const carried = r.as === 'parent' ? [...(design ? [design.result] : []), ...this.rt.designs.takePassingUp(childId)] : [];
@@ -1503,6 +1616,111 @@ export class Delegation {
     if (turn && hostId && parent !== hostId && !askers.includes(hostId) && this.heldFor.get(hostId)?.endsWith(`:${childId}`)) {
       await this.heldReleased(hostId).catch((error: unknown) => console.error('[kestrel] could not look again at a held review', hostId, error));
     }
+  }
+
+  /**
+   * The Build part a verify part was started to try, while its report waits; null otherwise. Read from the two stored
+   * records (the verify part's `verifies`, the Build part's `tryFirst`), so a restart finds it.
+   */
+  private async heldBy(verifierId: string): Promise<{ buildId: string; agent: string } | null> {
+    const buildId = this.rt.recordOf(verifierId)?.verifies;
+    if (!buildId) return null;
+    const held = (await this.buildRecord(buildId))?.tryFirst?.held;
+    return held && held.verifierId === verifierId ? { buildId, agent: held.agent } : null;
+  }
+
+  /** A Build part's record, loaded from storage when it is not live (after a restart). */
+  private async buildRecord(buildId: string) {
+    const live = this.rt.recordOf(buildId);
+    if (live) return live;
+    const session = (await this.ws.state()).sessions.find((s) => s.id === buildId);
+    return session ? this.rt.recordFor(session) : null;
+  }
+
+  /** Change what a Build part keeps about being tried, and store it. */
+  private setTryFirst(buildId: string, change: Partial<TryFirstRecord>): void {
+    const rec = this.rt.recordOf(buildId);
+    if (!rec) return;
+    const next = { ...(rec.tryFirst ?? NO_TRY_FIRST), ...change };
+    rec.tryFirst = next.held || next.tried.length || next.line ? next : null;
+    this.rt.saveRecord(buildId);
+  }
+
+  /**
+   * "Try it before it is called done" (design section 5): a Build part's turn ended done. When the rule says so
+   * (`tryFirstStep`), the project's verify agent is started as a read-only guest in the same worktree, given the
+   * part's brief and report, and the part's report waits for its card ('held'). When it cannot run, the report goes up
+   * now saying why it was not tried. Nothing for any other part.
+   */
+  private async tryFirst(child: Session, detail: string, state0: Awaited<ReturnType<Workspace['state']>>): Promise<'held' | null> {
+    const rec = this.rt.recordOf(child.id);
+    const part = rec?.guest ?? rec?.roleRun ?? null;
+    if (!rec || !part || partKind(part) !== 'build') return null;
+    const book = await this.rt.agentBook.inUse();
+    if (!book.tryFirst) return null;
+    const project = state0.projects.find((p) => p.id === child.startedIn);
+    const hostId = rec.guest?.hostId ?? child.id;
+    const host = state0.sessions.find((s) => s.id === hostId);
+    if (!project || !host) return null;
+    const place = await this.placeOf(project, rec.roleRun?.factory ?? child.ranBy?.factory ?? null);
+    const agent = book.roles.filter((r) => r.kind === 'verify').map((r) => whoDoes(r.id, place.keys, place.factory, book.agents, place.localProject)).find((a) => a !== null) ?? null;
+    if (!agent && !this.rt.agentBook.switch.on) return null;
+    const runners = agent ? agentRunners(agent, (await this.rt.whoDoesWhat.current()).presets) : [];
+    const available = this.rt.availableAgents();
+    const first = runners[0];
+    const cannotRun = !agent ? null : !first ? `none of the presets it names exists here.` : runners.some((p) => available.includes(p.agent)) ? null : `${AGENT_LABEL[first.agent]} is not connected.`;
+    const path = host.worktreePath && !host.worktreeDiscarded ? host.worktreePath : null;
+    const state = path ? await worktreeState(path).catch(() => null) : null;
+    const step = tryFirstStep({
+      on: true, kind: 'build', done: true, changed: rec.wroteAt !== null, state, tried: rec.tryFirst?.tried ?? [],
+      verifier: agent ? { id: agent.id, name: agent.def.name, role: agent.def.role, run: agent.def.run } : null,
+      cannotRun, noBrowser: this.rt.browserRefusal(), noSimulator: this.rt.noWindow.simulator,
+    });
+    if (step.type === 'none') return null;
+    if (step.state) this.setTryFirst(child.id, { tried: [...(rec.tryFirst?.tried ?? []), step.state] });
+    if (step.type === 'not-tried') {
+      this.setTryFirst(child.id, { line: notTriedLine(agent?.def.name ?? 'the verify agent', step.reason) });
+      return null;
+    }
+    const folder = project.folders.find((f) => f.id === host.folderId);
+    const brief = verifyBrief(rec.roleRun?.brief ?? '', reportOf(this.rt.lastAgentText(child.id)));
+    try {
+      const resolved = await this.resolveTasks(child, [{ project: project.name, ...(folder ? { folder: folder.path } : {}), brief, role: step.agent.role }], false, project.id);
+      const started = await this.startHere(child.id, child, resolved, [`Try: ${child.title}`], {}, { messages: [], left: 0 });
+      const result = started.report[0] as { id: string; started: boolean; error?: string };
+      if (!result.started) throw new Refused(result.error ?? 'it could not start.');
+      // Its report is about the Build part's work: failed claims go to it, and it is counted against it.
+      const verifier = this.rt.recordOf(result.id);
+      if (verifier) {
+        verifier.verifies = child.id;
+        this.rt.saveRecord(result.id);
+      }
+      this.setTryFirst(child.id, { held: { verifierId: result.id, agent: step.agent.name, detail } });
+      this.rt.notice(child.id, `${step.agent.name} is trying this work before it is reported as done, in this worktree, without changing it.`, 'info');
+      return 'held';
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      this.setTryFirst(child.id, { line: notTriedLine(step.agent.name, error.message) });
+      return null;
+    }
+  }
+
+  /** A held Build part's report goes up now, saying how trying it ended. */
+  private async releaseBuild(buildId: string, line: string): Promise<void> {
+    const held = (await this.buildRecord(buildId))?.tryFirst?.held;
+    const state0 = await this.ws.state();
+    const build = state0.sessions.find((s) => s.id === buildId);
+    if (!held || !build) return;
+    this.setTryFirst(buildId, { held: null, line });
+    this.releasing.add(buildId);
+    await this.tell(build, 'done', held.detail, state0);
+  }
+
+  /** A verify card was accepted or declined (verify-reports.ts): a Build part waiting for it reports, saying how it ended. */
+  async verifyEnded(report: VerifyReport, how: VerifyEnd): Promise<void> {
+    const held = (await this.buildRecord(report.authorId))?.tryFirst?.held;
+    if (!held || held.verifierId !== report.verifierId) return;
+    await this.releaseBuild(report.authorId, triedLine(report, how));
   }
 
   /**
@@ -1677,18 +1895,20 @@ export class Delegation {
     const link = state0.links.find((l) => l.childId === child.id && l.kind === 'delegate');
     if (!run || !link || !cannotRunNow(reason)) return null;
     const who = await this.rt.whoDoesWhat.current();
-    const runners = runnersOf(who, run.role);
-    const from = who.presets.find((p) => p.id === run.tried.at(-1));
+    const runners = await this.partRunners(who, run);
+    const from = runners.find((p) => p.id === run.tried.at(-1)) ?? who.presets.find((p) => p.id === run.tried.at(-1));
     if (!from) return null;
     const to = nextRunner(runners, run.tried, this.rt.availableAgents());
-    if (!to) return noFallbackLeft(run.role, runners);
+    if (!to) return noFallbackLeft(run, runners);
     const why = `stopped with "${reason.slice(0, 120)}"`;
     const go = async (): Promise<void> => {
       const newId = await this.giveTo(child, link.parentId, run, from, to);
-      this.rt.notice(link.parentId, fallbackNotice(run.role, from, why, to, newId === null), 'warning');
+      // The scorecard's "parts on fallback" (agent-book/parts.ts): the part that could not run where it was given.
+      await this.ws.agentParts.passedOn(child.id);
+      this.rt.notice(link.parentId, fallbackNotice(run, from, why, to, newId === null), 'warning');
       const parent = (await this.ws.state()).sessions.find((s) => s.id === link.parentId);
       // Queued, not sent: the parent is not woken just to be told to keep waiting.
-      if (parent) await this.rt.queueNews(parent, `[Kestrel] ${fallbackTold(run.role, child.title, from, why, to, newId)}`);
+      if (parent) await this.rt.queueNews(parent, `[Kestrel] ${fallbackTold(run, child.title, from, why, to, newId)}`);
     };
     const failed = (error: unknown) => this.tell(child, 'attention', `${FAILED}${reason}. Kestrel could not give the part to "${to.name}": ${error instanceof Error ? error.message : String(error)}`, state0);
     const replay = inReplay();
@@ -1697,7 +1917,7 @@ export class Delegation {
       return true;
     }
     // Asked where the work was handed out. Not awaited: the failed session's own events must not wait on the user.
-    const { title, body } = fallbackAsk(run.role, from, why, to);
+    const { title, body } = fallbackAsk(run, from, why, to);
     const request: InputRequest = { id: `fallback-${randomUUID()}`, kind: 'approval', tool: 'delegate', title, detail: body, options: [{ id: 'allow', label: `Use ${to.name}`, role: 'allow' }, { id: 'deny', label: 'Not now', role: 'deny' }] };
     // A step, so a restart before the answer keeps the card; taken up again by `resumeStep`.
     const asked = asStep(this.rt.steps, link.parentId, { kind: 'fallback', childId: child.id, reason }, async () => {
@@ -1735,13 +1955,13 @@ export class Delegation {
     const host = guest ? state.sessions.find((s) => s.id === guest.hostId) : undefined;
     if (guest && !host) throw new Refused('The session whose worktree it worked in is gone.');
     await this.ws.checkLimits(parentId, 1, { depth: true });
-    const { children } = await this.delegateIn(parentId, [{ projectId: project.id, folderId: folder?.id ?? null, brief: run.brief, agent: to.agent, title: child.title, ...(guest && host ? { hostId: host.id } : {}) }]);
+    const { children } = await this.delegateIn(parentId, [{ projectId: project.id, folderId: folder?.id ?? null, brief: run.brief, agent: to.agent, title: child.title, ...(guest && host ? { hostId: host.id } : {}), ...(run.agent ? { ranBy: run.agent } : {}) }]);
     const next = children[0]!;
     this.noteStarted(parentId, next.id, 'delegate');
     // The part's own snapshot of the user's words goes on with it, unchanged (shared/user-said.ts).
     const said = rec ? rec.userSaid : sanitizeUserSaid((await this.ws.storedDetail(child.id))?.userSaid);
-    const prompt = [guest && host ? guestIntro(guest.role, host.title) : roleOpening(run.role), userSaidPart(run.role, said), takeoverIntro(from, guest !== null), run.brief].filter(Boolean).join('\n\n');
-    const launched = await this.rt.launchChild(next, project, folder, prompt, 'delegate', to.model, await this.rt.permissionOf(parentId), { effort: to.effort, fast: to.fast }, guest && host ? { guest, host } : undefined, { ...run, tried }, null, said ? carriedOf(said, child.id, run.role) : null, rec?.parentCompletion);
+    const prompt = [guest && host ? guestIntro(guest, host.title) : roleOpening(partKind(run)), userSaidPart(partKind(run), said), takeoverIntro(from, guest !== null), run.brief].filter(Boolean).join('\n\n');
+    const launched = await this.rt.launchChild(next, project, folder, prompt, 'delegate', to.model, await this.rt.permissionOf(parentId), { effort: to.effort, fast: to.fast }, guest && host ? { guest, host } : undefined, { ...run, tried }, null, said ? carriedOf(said, child.id, run) : null, rec?.parentCompletion);
     if (!launched.ok) throw new Refused(launched.reason);
     return next.id;
   }
@@ -1762,9 +1982,21 @@ export class Delegation {
     this.rt.notice(callerId, orchestrateNotice(preset, move, caller.agent), 'info');
   }
 
+  /**
+   * Everyone a part's work may go to, first choice first: the runners of the agent that ran it, while the book still has
+   * it; else its role's presets (by kind, `partPresets`).
+   */
+  private async partRunners(who: WhoDoesWhat, run: RoleRun): Promise<ModelPreset[]> {
+    const agent = run.agent ? (await this.rt.agentBook.inUse()).agents.find((a) => a.id === run.agent!.id) : undefined;
+    if (agent) return agentRunners(agent, who.presets);
+    const presets = partPresets(run);
+    return presets ? runnersOf(who, presets) : [];
+  }
+
   /** Who does a role, in words: its preset's name and what it is, else the session's own agent. */
-  private async runnerName(session: Pick<Session, 'agent'>, role: Role): Promise<string> {
-    const preset = presetForRole(await this.rt.whoDoesWhat.current(), role);
+  private async runnerName(session: Pick<Session, 'agent'>, role: RolePart): Promise<string> {
+    const presets = partPresets(role);
+    const preset = presets ? presetForRole(await this.rt.whoDoesWhat.current(), presets) : null;
     return preset && preset.agent === session.agent ? `${preset.name} (${presetSummary(preset)})` : AGENT_LABEL[session.agent];
   }
 
@@ -1916,7 +2148,7 @@ export class Delegation {
       return this.endReview(sessionId, 'findings', how === 'stopped' ? 'This session was stopped while it answered the findings, so the review ended there.' : 'This session\'s turn answering the findings failed, so the review ended there.', false);
     }
     const guest = own?.guest;
-    if (guest?.role !== 'review') return;
+    if (!guest || partKind(guest) !== 'review') return;
     const review = this.rt.recordOf(guest.hostId)?.review;
     if (!review || review.reviewerId !== sessionId || review.status !== 'reviewing') return;
     await this.endReview(guest.hostId, 'findings', `${review.reviewer} ${how === 'stopped' ? 'was stopped' : 'failed'} before it finished, so the review ended there.`, false);
@@ -2017,7 +2249,7 @@ export class Delegation {
     const latest = reports.at(-1);
     const context = reports.filter((m) => m === latest || /test|type.?check|vitest|pytest|specs? passed/i.test(m.text)).slice(-4);
     const brief = reviewBrief(rec.base, context.map((m) => reportOf(m.text)).join('\n\n'));
-    const launched = await this.rt.launchChild(child, project, folder, `${guestIntro('review', author.title)}\n\n${brief}`, 'delegate', preset.model, 'auto', { effort: preset.effort, fast: preset.fast }, { guest, host: author });
+    const launched = await this.rt.launchChild(child, project, folder, `${guestIntro({ role: 'review' }, author.title)}\n\n${brief}`, 'delegate', preset.model, 'auto', { effort: preset.effort, fast: preset.fast }, { guest, host: author });
     if (!launched.ok) throw new Refused(`The review could not start: ${launched.reason}`);
     rec.review = { reviewerId: child.id, reviewer, round: 1, rounds, status: 'reviewing', ...(opts.askBeforeFixing ? { askBeforeFixing: true as const } : {}), ...(opts.mergeAfterReview || (isWanted(author.autopilot) && author.autopilot.merge) ? { mergeAfterReview: true as const } : {}), ...(opts.comment ? { comment: true } : {}), reportOwed: true, ...(opts.askedBy ? { askedBy: opts.askedBy, ...(opts.askedFrom ? { askedFrom: opts.askedFrom } : {}) } : {}) };
     this.rt.saveRecord(authorId);
@@ -2103,7 +2335,7 @@ export class Delegation {
    */
   async handOverRound(reviewerId: string, args: { verdict?: unknown; summary?: unknown; findings?: unknown; earlier?: unknown }): Promise<ToolResult | null> {
     const guest = this.rt.recordOf(reviewerId)?.guest;
-    if (guest?.role !== 'review') return null;
+    if (!guest || partKind(guest) !== 'review') return null;
     const author = this.rt.recordOf(guest.hostId);
     if (!author?.review || author.review.reviewerId !== reviewerId) return null;
     if (author.review.status !== 'reviewing') throw new Refused('This round of the review is over: there is nothing to hand findings over to now.');
@@ -2164,7 +2396,7 @@ export class Delegation {
       return this.answerEnded(session, own);
     }
     const guest = own?.guest;
-    if (guest?.role !== 'review' || state !== 'done') return false;
+    if (!guest || partKind(guest) !== 'review' || state !== 'done') return false;
     return this.roundEnded(session, guest);
   }
 
@@ -2299,6 +2531,10 @@ export class Delegation {
       const fixes = requestedOpen.map((finding) => ({ finding, number: idNumber(finding.id) }));
       message = [review.verification.feedback, fixAllMessage(fixes, review.reviewer, card?.earlier), fixReportText(review.verification)].filter(Boolean).join('\n\n');
     }
+    // The scorecard's findings handed to the part (agent-book/parts.ts): those it is asked to answer, one for findings only in text.
+    await this.ws.agentParts.findings(guest.hostId, review.verification ? requestedOpen.length : card ? card.findings.filter((f) => !f.dismissed).length : 1);
+    // A correction to a session an agent of the book runs says, once, that it may learn from it (shared/agent-brief.ts).
+    message = withLearnText(message, await this.rt.learnTextFor((await this.ws.state()).sessions.find((s) => s.id === guest.hostId), 'finding'));
     await this.pass(guest.hostId, async () => {
       if (await this.rt.reply(guest.hostId, message, {}, { fromAgent: true, reviewRun: answering.reviewerId }) === 'queued') {
         const item = author.queue.items.findLast(item => item.fromAgent && item.text === message);
@@ -2330,7 +2566,10 @@ export class Delegation {
    * warning line scrolls away). Findings warn; they never block.
    */
   private async endReview(authorId: string, verdict: 'clean' | 'findings', problem = '', post = true, cancelled?: { stopAutopilot: boolean }): Promise<void> {
-    if (!this.rt.recordOf(authorId)?.review) return;
+    const ended = this.rt.recordOf(authorId)?.review;
+    if (!ended) return;
+    // The scorecard's rounds used on the part's work (agent-book/parts.ts), once, as the review ends.
+    if (!this.ending.has(authorId)) await this.ws.agentParts.rounds(authorId, ended.round);
     // Held until what it found is in front of the user: Autopilot looks only once this is done (`reviewHolds`).
     this.ending.add(authorId);
     try {
@@ -2402,6 +2641,69 @@ export class Delegation {
    * would. No card: the user asked. Refused, with why, when the role has no agent, the session has
    * no worktree or is still working, or another session is writing here.
    */
+  /**
+   * A workflow's role or agent stage (workflows/runner.ts): a session started as `delegate` starts one, with no card, a
+   * delegate child of the workflow's lead, in the lead's project and folder (in its worktree, as a guest, where a role
+   * part for the caller's own project goes), filed and confined by the rules every child has, in the lead's mode by
+   * `childPermission`. `started` is told its id before its first turn can end. Refused with the reason.
+   */
+  async startStage(leadId: string, stage: { does: StageDoes; brief: string; title: string; auto?: boolean; factory?: string | null; project?: string | null }, started: (id: string) => void): Promise<string> {
+    const lead = await this.session(leadId);
+    const state0 = await this.ws.state();
+    // A run the foreman routed works in the project it chose, not the foreman's (factories/foreman.ts).
+    const project = state0.projects.find((p) => p.id === (stage.project ?? lead.startedIn));
+    if (!project) throw new Refused('The session the workflow started from has no project.');
+    const folder = project.id === lead.startedIn ? project.folders.find((f) => f.id === lead.startedFolderId) : undefined;
+    const book = await this.rt.agentBook.inUse();
+    let role: string | undefined;
+    let agentId: string | undefined;
+    const does = stage.does;
+    if ('agent' in does) {
+      const agent = book.agents.find((a) => a.id === does.agent);
+      if (!agent) throw new Refused('The agent the stage names is no longer in the account\'s book.');
+      role = agent.def.role;
+      agentId = agent.id;
+    } else if ('role' in does) role = does.role;
+    else throw new Refused('Only a role or agent stage is a session.');
+    await this.designRefusal(leadId, [role], book.roles);
+    const resolved = await this.resolveTasks(lead, [{ project: project.name, ...(folder ? { folder: folder.path } : {}), brief: stage.brief, role, ...(agentId ? { agentId } : {}), factory: stage.factory ?? null }], false, project.id);
+    await this.ws.checkLimits(leadId, 1, { depth: true });
+    const id = randomUUID();
+    started(id);
+    const title = checkAgentTitles([stage.title.slice(0, 60)]);
+    const result = await this.startHere(leadId, lead, resolved, ['titles' in title ? (title.titles[0] ?? null) : null], {}, { messages: [], left: 0 }, { id, linked: async () => undefined, ...(stage.auto ? { parentPermission: 'auto' as const } : {}) });
+    const first = result.report[0] as { id: string; started: boolean; error?: string } | undefined;
+    if (!first?.started) throw new Refused(first?.error ?? 'it could not start.');
+    return first.id;
+  }
+
+  /**
+   * The first stage of a workflow an input started (workflows/inputs/): a session of its own in the project, with no
+   * parent, run by the role's or agent's runner as `delegate` would choose it, in Auto, or read-only where the stage says
+   * so; never Bypass and never a mode that waits on an approval (Factories design, section 6). It is the workflow's lead.
+   * Refused with the reason.
+   */
+  async startInputLead(projectId: string, stage: { does: StageDoes; brief: string; title: string; readOnly: boolean; factory?: string | null }, started: (id: string) => void): Promise<string> {
+    const state = await this.ws.state();
+    const project = state.projects.find((p) => p.id === projectId);
+    if (!project) throw new Refused('The project the workflow works in is not on this computer.');
+    const book = await this.rt.agentBook.inUse();
+    const does = stage.does;
+    const named = 'agent' in does ? book.agents.find((a) => a.id === does.agent) : null;
+    if ('agent' in does && !named) throw new Refused('The agent the stage names is no longer in the account\'s book.');
+    const role = named ? named.def.role : 'role' in does ? does.role : null;
+    if (!role) throw new Refused('Only a role or agent stage is a session.');
+    // Nobody started it: the runner is the role's (or the agent's), and with none, the first connected agent's own choice.
+    const caller = { agent: this.rt.availableAgents()[0] ?? 'claude' } as Session;
+    const runner = this.runnerFor(caller, { project: project.name, brief: stage.brief, role, ...(named ? { agentId: named.id } : {}) }, await this.rt.whoDoesWhat.current(), false, book, await this.placeOf(project, stage.factory ?? null));
+    const id = randomUUID();
+    started(id);
+    // It is the role's part as a delegated one is (a design stage raises its card, a verify stage hands over claims).
+    const roleRun = roleRunOf(runner, stage.brief);
+    const session = await this.rt.start({ id, ...ranByOf(runner), agent: runner.agent, projectId: project.id, prompt: stage.brief, model: runner.preset?.model ?? '', permission: stage.readOnly ? 'readonly' : 'auto', ...speedOf(runner), title: stage.title.slice(0, 60), ...(roleRun ? { roleRun } : {}) });
+    return session.id;
+  }
+
   async startRole(hostId: string, role: Role, brief: string): Promise<Session> {
     const text = brief.trim();
     if (!text) throw new Refused(`Say what the ${ROLE_LABEL[role]} part is first.`);
@@ -2431,9 +2733,9 @@ export class Delegation {
     this.noteStarted(hostId, child.id, 'delegate');
     // What the user typed here is theirs, the newest of their words: a Design part has it there, with no other brief.
     const said = await this.userSaidFor(hostId, text);
-    const prompt = role === 'design' ? [guestIntro(role, host.title), userSaidText(said, false)].join('\n\n') : `${guestIntro(role, host.title)}\n\n${text}`;
+    const prompt = role === 'design' ? [guestIntro({ role }, host.title), userSaidText(said, false)].join('\n\n') : `${guestIntro({ role }, host.title)}\n\n${text}`;
     const permission = await this.rt.permissionOf(hostId);
-    const launched = await this.rt.launchChild(child, project, folder, prompt, 'delegate', preset.model, permission, { effort: preset.effort, fast: preset.fast }, { guest: { hostId, role, writes: true }, host }, { role, brief: text, tried: runners.slice(0, runners.indexOf(preset) + 1).map((p) => p.id) }, null, carriedOf(said, hostId, role));
+    const launched = await this.rt.launchChild(child, project, folder, prompt, 'delegate', preset.model, permission, { effort: preset.effort, fast: preset.fast }, { guest: guestFor(hostId, { role }), host }, { role, brief: text, tried: runners.slice(0, runners.indexOf(preset) + 1).map((p) => p.id) }, null, carriedOf(said, hostId, { role }));
     if (!launched.ok) throw new Refused(`The ${ROLE_LABEL[role]} session could not start: ${launched.reason}`);
     return child;
   }
@@ -2482,6 +2784,12 @@ export class Delegation {
    */
   reportFromElsewhere(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; design?: unknown[]; draftId?: string; completion?: CompletionMode; reportBody?: ReportBody }): Promise<{ delivered: boolean }> {
     return this.away.receive(device, a, async (toId, text, fromId) => {
+      // How a request to another factory went (factories/requests.ts): its run or session is told by the requests' rule.
+      if (a.as === 'factory' || a.as === 'factory-note') {
+        const carried = requestCarriedOf(text);
+        if (carried) await this.rt.factoryRequests.received(carried, a.as === 'factory');
+        return;
+      }
       // What a Design part drew rides with it (design-reviews.ts): its card is raised here, or goes on up.
       const design = this.away.designReceived(a, toId);
       const raised = design.length > 0 ? await this.rt.designs.received(design, toId).catch((error: unknown) => (console.error('[kestrel] could not raise the design card', error), [])) : [];
@@ -2538,9 +2846,9 @@ export class Delegation {
   }
 
   /** Why a part of this role from `callerId` is refused by the design gate or the pass limit (shared/design-gate.ts), or null. */
-  private async designRefusal(callerId: string, roles: readonly (string | null | undefined)[]): Promise<void> {
-    for (const role of new Set(roles)) {
-      const why = role === 'build' || role === 'design' ? await this.rt.designs.refusal(callerId, role) : null;
+  private async designRefusal(callerId: string, names: readonly (string | null | undefined)[], roles: readonly RoleDef[] = BUILT_IN_ROLES): Promise<void> {
+    for (const kind of new Set(names.map((name) => kindOf(name, roles)))) {
+      const why = kind === 'build' || kind === 'design' ? await this.rt.designs.refusal(callerId, kind) : null;
       if (why) throw new Refused(why);
     }
   }

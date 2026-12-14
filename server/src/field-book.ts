@@ -60,6 +60,19 @@ export class FieldBook {
     });
   }
 
+  /**
+   * A change to this book made inside another book's change (`tx`, the transaction that one was given), so both are
+   * one transaction: what deleting a factory does to its agents and workflows. `work` returns the book changed (the same
+   * object for no change). Hands back what tells the views and the sync, to be called once the transaction committed.
+   */
+  async within(tx: Pick<Persistence, 'getSetting' | 'putSetting'>, work: (book: Fields) => Fields): Promise<() => void> {
+    const before = await this.book(tx);
+    const next = work(before);
+    if (next === before) return () => undefined;
+    await tx.putSetting(this.key, JSON.stringify(next));
+    return () => this.told(true);
+  }
+
   /** Sets these fields, stamped now. */
   set(values: Readonly<Record<string, FieldValue>>): Promise<void> {
     return this.change((book, now) => ({ book: stampSet(book, values, now), answer: undefined }));

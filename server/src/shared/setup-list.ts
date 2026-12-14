@@ -17,8 +17,6 @@ import { mcpRunnerTool, setupNeedsOf, sshHostOf } from './setup-needs.ts';
 import { listNameOf } from './mcp-servers.ts';
 import { copyOffersOf, copyStepOf, type SetupCopy } from './setup-values.ts';
 import { blankText, type HostTool, type SetupFile, type SetupFileKind, type SetupKnowledge, type SetupMcpServer, type SetupRecord, type SetupSshHost } from './setup-record.ts';
-import { andList, mergeDoesText, mergeDone, mergeLeftText, mergeWhoDoesWhat } from './who-does-what-merge.ts';
-import { NOBODY, type WhoDoesWhat } from './who-does-what.ts';
 
 export type { SetupCommand, SetupRun } from './setup-install.ts';
 
@@ -55,7 +53,6 @@ export type SetupAction =
   /** Use this repository as the knowledge base here (18.15): only on this line's own click. */
   | { kind: 'knowledge'; repo: string; name: string }
   /** Merge another computer's model presets and Who does what into this one's: adds what is missing, replaces nothing. */
-  | { kind: 'models'; who: WhoDoesWhat; instructionLeftOut: boolean };
 
 export interface SetupLine {
   /** Stable across reads: the same thing from two machines is one line. */
@@ -124,8 +121,6 @@ export interface SetupChecks {
   mcpMissing?(name: string): string[] | null;
   /** The knowledge base this computer uses now, by repository key and name; null when none. */
   knowledge?: SetupKnowledge | null;
-  /** The model presets and Who does what as stored here now; absent, this computer's record says. */
-  whoDoesWhat?: WhoDoesWhat | null;
   /** The `origin` of the git clone at a `~/…` path on this computer, or null when there is none there. */
   originAt?(path: string): string | null;
   /** The `Host` names in this computer's `~/.ssh/config` now; names only, read here and sent nowhere. */
@@ -380,7 +375,7 @@ function bundledLine(line: Omit<SetupLine, 'items' | 'done'>, bundle: Bundle): S
 }
 
 /** Fully defined steps: Kestrel knows exactly what to do (18.12). Every other kind offers Ask the agent. */
-const FULLY_DEFINED: ReadonlySet<SetupAction['kind']> = new Set(['git-identity', 'ssh-hosts', 'files', 'mcp', 'models']);
+const FULLY_DEFINED: ReadonlySet<SetupAction['kind']> = new Set(['git-identity', 'ssh-hosts', 'files', 'mcp']);
 
 /** Whether a line's step is fully defined: no judgment, nothing of the person's needed. Pure. */
 export const fullyDefined = (line: Pick<SetupLine, 'action' | 'run' | 'secrets'>): boolean => line.action !== null && FULLY_DEFINED.has(line.action.kind) && line.run === 'user';
@@ -424,33 +419,6 @@ function knowledgeLines(other: SetupRecord, checks: SetupChecks): Draft[] {
   }];
 }
 
-/** The model presets and roles line (onboarding.md 19): one per computer that has presets, merged in, never replacing. */
-function modelsLines(other: SetupRecord, here: SetupRecord, checks: SetupChecks): Draft[] {
-  const models = other.models;
-  if (!models || models.who.presets.length === 0) return [];
-  const current = checks.whoDoesWhat ?? here.models?.who ?? NOBODY;
-  const merge = mergeWhoDoesWhat(current, models.who, () => 'new');
-  const doing = mergeDoesText(merge);
-  // A preset for an agent that cannot run here yet is still brought: its roles go to the next choice until it can.
-  const notReady = [...new Set(merge.added.map((p) => p.agent))].filter((a) => !here.agents.some((h) => h.agent === a && h.state === 'ready'));
-  const waits = notReady.length > 0 ? ` ${andList(notReady.map((a) => AGENT_LABEL[a]))} ${notReady.length === 1 ? 'is' : 'are'} not ready here yet; until then, a role on ${notReady.length === 1 ? 'its' : 'their'} presets goes to its next choice.` : '';
-  const note = models.instructionLeftOut ? ' The note on who does what is not brought: something in it looks like a key.' : '';
-  const does = doing ? `${doing}, as Settings → Models & roles would. Nothing here is replaced.${mergeLeftText(merge)}${waits}${note}` : `This computer already has ${other.machine.name}'s presets and roles.${mergeLeftText(merge)}${note}`;
-  return [{
-    id: `models:${other.machine.id}`,
-    group: 'kestrel',
-    kind: 'bring',
-    title: 'Model presets and roles',
-    does,
-    secrets: [],
-    action: { kind: 'models', who: models.who, instructionLeftOut: models.instructionLeftOut },
-    run: 'user',
-    page: '#/settings/presets',
-    askAgent: false,
-    done: () => mergeDone(merge),
-  }];
-}
-
 /** Who a line's missing values may be copied from: only a line not done that names values (onboarding.md 19). */
 function copyOf(line: SetupLine, others: readonly SetupRecord[], checks: SetupChecks): SetupCopy | null {
   if (line.done || line.secrets.length === 0) return null;
@@ -466,7 +434,7 @@ export function setupListOf(here: SetupRecord, records: readonly SetupRecord[], 
   const host = checks.host ?? NO_HOST;
   const lines = new Map<string, Omit<SetupLine, 'items'> & { bundle?: Bundle }>();
   for (const other of others) {
-    const drafts = [...agentLines(other, here, host), ...gitLines(other, here, checks), ...toolLines(other, here, checks), ...projectLines(other, here, checks), ...mcpLines(other, here, checks), ...fileLines(other, here), ...knowledgeLines(other, checks), ...modelsLines(other, here, checks)];
+    const drafts = [...agentLines(other, here, host), ...gitLines(other, here, checks), ...toolLines(other, here, checks), ...projectLines(other, here, checks), ...mcpLines(other, here, checks), ...fileLines(other, here), ...knowledgeLines(other, checks)];
     for (const { done, ...draft } of drafts) {
       const seen = lines.get(draft.id);
       const bundle = seen?.bundle && draft.bundle ? mergeBundles(seen.bundle, draft.bundle) : (seen?.bundle ?? draft.bundle);
@@ -512,7 +480,6 @@ export function setupActLabel(line: Pick<SetupLine, 'action' | 'command' | 'run'
     case 'mcp':
     case 'files':
     case 'ssh-hosts':
-    case 'models':
       return `Copy from ${copySourceText(line.from)}`;
     case 'knowledge':
       return 'Use as knowledge base';

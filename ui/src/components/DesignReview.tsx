@@ -2,10 +2,14 @@
 // the suggestion says (designCard.ts), its screenshots fetched by reference, its answers sent as a suggestion's are. It
 // stays where it is once answered, as the record; put away or withdrawn, it is the quiet line any card leaves. Talk to
 // the designer opens the designer's session and answers nothing.
+//
+// A send-back whose comments are each about one screen goes as a decision per drawing (design-review.ts, `readDecisions`):
+// the screens commented on are to revise, each with its comments, and the rest are approved and must not change. With a
+// comment on the whole design, or on a card from before drawings were items, it goes as the one note.
 import { memo, useMemo } from 'react';
 import type { Suggestion } from '@kestrel/server/suggestions';
 import { DESIGN_ANSWER } from '@kestrel/server/design-review';
-import { designCardView } from '../designCard.ts';
+import { decisionsText, designCardView } from '../designCard.ts';
 import { openSession } from '../route.ts';
 import { useApp, useCardSubmission } from '../store.ts';
 import { suggestionActions } from '../suggestionsApi.ts';
@@ -16,7 +20,7 @@ import { useCompletionPrefs } from '../completionPrefs.ts';
 
 const NO_PICTURES: PictureRef[] = [];
 
-export const DesignReview = memo(function DesignReview({ sessionId, suggestion }: { sessionId: string; suggestion: Suggestion }) {
+export const DesignReview = memo(function DesignReview({ sessionId, suggestion }: { sessionId: string; suggestion: Suggestion; docked?: boolean }) {
   const submission = useCardSubmission(sessionId, 'suggestion', suggestion.id);
   const view = useMemo(() => designCardView(suggestion), [suggestion]);
   const urls = useBlobUrls(view?.pictures ?? NO_PICTURES, suggestion.id);
@@ -27,7 +31,7 @@ export const DesignReview = memo(function DesignReview({ sessionId, suggestion }
   const screens = view.screens.map((s) => ({ name: s.name, variants: s.variants.map((v) => ({ label: v.label, url: urls[v.picture] ?? '' })) }));
   const answer = (a: DesignAnswer) => {
     if (a.kind === 'approved') void suggestionActions.answer(sessionId, suggestion.id, DESIGN_ANSWER.approve);
-    else if (a.kind === 'returned') void suggestionActions.answer(sessionId, suggestion.id, DESIGN_ANSWER.sendBack, undefined, undefined, a.note);
+    else if (a.kind === 'returned') void suggestionActions.answer(sessionId, suggestion.id, DESIGN_ANSWER.sendBack, undefined, undefined, decisionsText(view, a.comments) ?? a.note);
   };
   return (
     <DesignReviewCard

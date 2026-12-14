@@ -10,7 +10,7 @@
 // of the account, agents and git is the command it names, run in this terminal and drawn under its section. Every
 // step can be skipped; with no terminal nothing is asked or run, and what is left is listed with each command.
 import { nodeCommandLine, type JoinStep, type NodeJoinEvent } from '../shared/node-commands.ts';
-import { adminCommandHere, adminPlanOf, NO_SUDO, SETUP_SECTIONS, setupActionText, setupStepsOf, type AdminPlan, type AdminRunner, type SandboxHere, type SetupCommand, type SetupStep, type SetupStepId } from '../shared/node-configure.ts';
+import { adminCommandHere, adminPlanOf, LIBRARIES_NOT_CHECKED, NO_SUDO, SETUP_SECTIONS, setupActionText, setupStepsOf, type AdminPlan, type AdminRunner, type AdminStepId, type SandboxHere, type SetupCommand, type SetupStep, type SetupStepId } from '../shared/node-configure.ts';
 import type { NodeStatus } from '../shared/node-status.ts';
 import { STOPPED_EXIT } from './join-client.ts';
 import { confirm, type AskHint, type TrustDetail } from './worker-onboarding/ask.ts';
@@ -90,9 +90,16 @@ const CHECK_AGAIN: AskHint = {
   initial: '',
 };
 
+/** What each administrator's step does, in the words of the one yes. */
+const ADMIN_DOING: Record<AdminStepId, string> = {
+  lingering: 'keep the node running after you log out',
+  sandbox: 'install bubblewrap and socat for the command sandbox',
+  'browser-libraries': "install the system libraries the browser needs, with Playwright's own installer",
+};
+
 /** What the administrator's commands do, where and why, before the one yes. */
 function adminTrust(plan: AdminPlan, runner: AdminRunner): TrustDetail {
-  const doing = plan.needs.map((n) => (n.id === 'lingering' ? 'keep the node running after you log out' : 'install bubblewrap and socat for the command sandbox'));
+  const doing = plan.needs.map((n) => ADMIN_DOING[n.id]);
   return {
     label: 'Administrator changes',
     action: `${doing.join(', and ').replace(/^./, (c) => c.toUpperCase())}${plan.restart ? ', then restart the node' : ''}.`,
@@ -163,7 +170,7 @@ class Setup {
 
   /** What the System section's steps are now: a tick each that is done, the reason each that is not. */
   private systemNow(): void {
-    for (const s of this.steps().filter((s) => s.number === SYSTEM)) this.say(SYSTEM, s.done ? 'done' : 'line', s.left);
+    for (const s of this.steps().filter((s) => s.number === SYSTEM && s.left !== LIBRARIES_NOT_CHECKED)) this.say(SYSTEM, s.done ? 'done' : 'line', s.left);
   }
 
   /** The administrator's commands, run now, one after the other; then the restart, when the plan has one. */
@@ -175,6 +182,7 @@ class Setup {
     let sandboxInstalled = true;
     for (const command of plan.commands) {
       if (command.id === 'sandbox') this.say(SYSTEM, 'wait', 'Installing bubblewrap and socat…');
+      if (command.id === 'browser-libraries') this.say(SYSTEM, 'wait', "Installing the browser's libraries…");
       const done = await this.deps.runAdmin(command.argv);
       if (done.ok) continue;
       if (command.id === 'sandbox') sandboxInstalled = false;
@@ -241,7 +249,7 @@ class Setup {
     return this.apply(plan, runner);
   }
 
-  /** 2 to 4: the command the step names, run here under its section; asked first only for the account. */
+  /** 2 to 5: the command the step names, run here under its section; asked first only for the account. */
   async run(step: SetupStep, command: SetupCommand): Promise<Outcome> {
     const section = step.number as JoinStep;
     this.say(section, 'heading', SETUP_SECTIONS[section]!);
@@ -279,10 +287,10 @@ class Setup {
 
   /** One line for what is done already, when anything is. */
   alreadyDone(): void {
-    const done = this.steps().filter((s) => s.done && s.id !== 'lingering' && s.id !== 'sandbox').map((s) => s.title);
+    const done = this.steps().filter((s) => s.done && s.number !== SYSTEM).map((s) => s.title);
     const system = this.steps().filter((s) => s.number === SYSTEM);
     if (system.every((s) => s.done)) done.unshift(SETUP_SECTIONS[SYSTEM]!);
-    if (done.length > 0 && done.length < 4) this.say(0, 'done', `Already done: ${done.join(', ')}.`);
+    if (done.length > 0 && done.length < Object.keys(SETUP_SECTIONS).length) this.say(0, 'done', `Already done: ${done.join(', ')}.`);
   }
 }
 
@@ -313,7 +321,7 @@ export async function runSetup(deps: SetupDeps, io: SetupIo, options: { interact
   setup.alreadyDone();
   const stopped = () => (io.say({ event: 'end', ok: false, text: `Stopped. "${SETUP_AGAIN}" picks up where you left off.` }), STOPPED_EXIT);
   if ((await setup.system()) === 'stop') return stopped();
-  for (const id of ['join', 'agents', 'git'] as const) {
+  for (const id of ['join', 'agents', 'git', 'browser'] as const) {
     const step = setup.step(id);
     if (step.done || step.action?.kind !== 'run') continue;
     if ((await setup.run(step, step.action.command)) === 'stop') return stopped();

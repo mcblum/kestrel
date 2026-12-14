@@ -122,6 +122,9 @@ async function sideEffects(host: EventHost, id: string, rec: Live, event: AgentE
       return host.delegation.onChildState(id, 'attention', event.request.title);
     case 'done':
       rec.usage = addTurnCost(rec.usage, event.costUsd, event.tokens);
+      // The scorecard's facts for a part an agent of the book ran (agent-book/parts.ts); nothing for any other session.
+      await host.workspace.agentParts.tokens(id, (event.tokens?.input ?? 0) + (event.tokens?.output ?? 0));
+      if (event.reason === 'complete') await host.workspace.agentParts.finished(id);
       if (!quiet) return turnEnded(host, id, rec, event.reason, event.timeout);
       await host.upkeep.refreshFiles(id, rec);
       return host.upkeep.flush(id, rec);
@@ -147,9 +150,14 @@ function keepOwnCards(rec: Live): void {
   rec.pendingInput = new Set([...rec.pendingInput].filter((requestId) => rec.kestrelRequests.has(requestId)));
 }
 
+/** One of Kestrel's own cards still open after the turn (it stays answerable), or null: what keeps the session needing the user. */
+export function openOwnCard(rec: Pick<Live, 'messages' | 'kestrelRequests' | 'keptSteps'>): { title: string } | null {
+  return rec.messages.find((m) => m.input && !m.input.resolved && (rec.kestrelRequests.has(m.input.id) || rec.keptSteps.has(m.input.id)))?.input ?? null;
+}
+
 /** With one of Kestrel's own cards still open after its turn, the session still needs the user: said on its row. */
 async function awaitOwnCards(host: EventHost, id: string, rec: Live): Promise<void> {
-  const open = rec.messages.find((m) => m.input && !m.input.resolved && (rec.kestrelRequests.has(m.input.id) || rec.keptSteps.has(m.input.id)))?.input;
+  const open = openOwnCard(rec);
   if (open) await host.workspace.setState(id, 'attention', `Needs you · ${open.title}`, ACTIVITY);
 }
 

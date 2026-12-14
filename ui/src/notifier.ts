@@ -14,6 +14,9 @@ import { playSound } from './sounds.ts';
 import { heldAttentionPrefs } from './attentionPrefs.ts';
 import { appStore, call, putResource } from './store.ts';
 import { activeTab, tabsView } from './tabsStore.ts';
+import { foremanNotices } from '@kestrel/server/foreman';
+import type { FactoriesView } from '@kestrel/server/factories';
+import { isBuiltInWorkflow } from '@kestrel/server/pr-workflow-definition';
 import { joinOverlay } from './joinOverlay.ts';
 // Registers the `setup-` socket handler, which fills the set-up value requests this watches, from the start.
 import './setupSteps.ts';
@@ -96,8 +99,16 @@ function show(event: NotifyEvent, prefs: NotifyPrefs): void {
 }
 
 /** What the last look saw (shared/notifications.ts); nothing until the server's first push, so what was already there is never news. */
-let seen: { rule: NotifySeen; jobs: unknown; sessions: unknown; reviewRequests: unknown; tickets: unknown; pullRequests: unknown; setupRequests: unknown; joinRequests: unknown; disk: unknown } = { rule: NOTHING_SEEN, jobs: null, sessions: null, reviewRequests: null, tickets: null, pullRequests: null, setupRequests: null, joinRequests: null, disk: null };
+let seen: { rule: NotifySeen; workflows: unknown; factories: unknown; jobs: unknown; sessions: unknown; reviewRequests: unknown; tickets: unknown; pullRequests: unknown; setupRequests: unknown; joinRequests: unknown; disk: unknown } = { rule: NOTHING_SEEN, workflows: null, factories: null, jobs: null, sessions: null, reviewRequests: null, tickets: null, pullRequests: null, setupRequests: null, joinRequests: null, disk: null };
 let asked = false;
+
+/** The foremen's questions and declines in the factories' view, each with its factory's foreman session to open. */
+function foremenOf(view: FactoriesView, sessions: readonly { id: string; purpose?: string; foremanOf?: string; createdAt: number }[]) {
+  const foremen = new Map<string, string>();
+  for (const s of [...sessions].sort((a, b) => a.createdAt - b.createdAt)) if (s.purpose === 'foreman' && s.foremanOf) foremen.set(s.foremanOf, s.id);
+  const names = new Map(view.factories.map((f) => [f.id, f.name]));
+  return foremanNotices(view.arrivals, (id) => names.get(id) ?? 'A factory', (f) => foremen.get(f) ?? null);
+}
 
 function check(): void {
   const state = appStore.get();
@@ -110,12 +121,14 @@ function check(): void {
     asked = true;
     void call<NotifyAnswer>(NOTIFICATIONS_PATH).then((answer) => putResource(NOTIFICATIONS_PATH, asNotifyPrefs(answer)), () => void (asked = false));
   }
-  if (seen.jobs === state.jobs && seen.sessions === ws.sessions && seen.reviewRequests === state.reviewRequests && seen.tickets === state.tickets && seen.pullRequests === state.pullRequests && seen.setupRequests === state.setupValueRequests && seen.joinRequests === joinRequests && seen.disk === ws.disk) return;
+  if (seen.workflows === state.workflows && seen.factories === state.factories && seen.jobs === state.jobs && seen.sessions === ws.sessions && seen.reviewRequests === state.reviewRequests && seen.tickets === state.tickets && seen.pullRequests === state.pullRequests && seen.setupRequests === state.setupValueRequests && seen.joinRequests === joinRequests && seen.disk === ws.disk) return;
   const prefs = heldPrefs();
+  // Nothing of Factories is news while it is switched off (shared/factories-switch.ts); the pull request workflow's runs still go in.
+  const factoriesOn = state.agents?.factories ?? false;
   const tab = tabsView().loaded ? activeTab(tabsView()) : undefined;
   // The one rule, which the desk's push sender also runs (server/src/connect/link/push.ts).
-  const next = notificationsOf(seen.rule, { jobs: state.jobs, sessions: ws.sessions, links: ws.links, pullRequests: state.pullRequests, attention: heldAttentionPrefs(), reviewRequests: state.reviewRequests, tickets: state.tickets, setupRequests: state.setupValueRequests, joinRequests: joinRequests ?? [], ...(ws.disk ? { disk: [ws.disk] } : {}) }, prefs, { focused: document.hasFocus(), openSessionId: tab?.kind === 'session' ? tab.sessionId : null });
-  seen = { rule: next.seen, jobs: state.jobs, sessions: ws.sessions, reviewRequests: state.reviewRequests, tickets: state.tickets, pullRequests: state.pullRequests, setupRequests: state.setupValueRequests, joinRequests, disk: ws.disk };
+  const next = notificationsOf(seen.rule, { jobs: state.jobs, sessions: ws.sessions, links: ws.links, pullRequests: state.pullRequests, attention: heldAttentionPrefs(), reviewRequests: state.reviewRequests, tickets: state.tickets, setupRequests: state.setupValueRequests, joinRequests: joinRequests ?? [], ...(ws.disk ? { disk: [ws.disk] } : {}), ...(state.workflows ? { runs: factoriesOn ? state.workflows.runs : state.workflows.runs.filter((r) => isBuiltInWorkflow(r.workflow.id)), ...(factoriesOn ? { missedArrivals: state.workflows.missed } : {}) } : {}), ...(state.factories && factoriesOn ? { foremen: foremenOf(state.factories, ws.sessions) } : {}) }, prefs, { focused: document.hasFocus(), openSessionId: tab?.kind === 'session' ? tab.sessionId : null });
+  seen = { rule: next.seen, workflows: state.workflows, factories: state.factories, jobs: state.jobs, sessions: ws.sessions, reviewRequests: state.reviewRequests, tickets: state.tickets, pullRequests: state.pullRequests, setupRequests: state.setupValueRequests, joinRequests, disk: ws.disk };
   const told = notifies(prefs) ? next.events : next.events.filter(deskOnlyEvent);
   if (told.length === 0) return;
   told.forEach((event) => show(event, prefs));

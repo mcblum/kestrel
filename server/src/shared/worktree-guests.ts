@@ -4,64 +4,70 @@
 // child of the session whose worktree it is (its host); it has no worktree of its own. One session
 // writes at a time: the host while no writing guest is at work, a writing guest while it is; a
 // reviewer never writes. Pure and browser-safe: the rule and the words.
-import type { Role } from './who-does-what.ts';
 import { checkFindings, type Finding } from './findings.ts';
 import { reviewEndId, roundNumbered, type EarlierFinding } from './round-findings.ts';
-import { ROLE_LABEL } from './who-does-what.ts';
+import { kindWrites, partKind, partLabel, sanitizeRolePart, type RoleKind, type RolePart } from './roles.ts';
 import { DEFAULT_REVIEW_ROUNDS } from './review-rounds.ts';
 import type { Machine } from './machines.ts';
 import { roleOpening } from './design-work.ts';
 
-export interface Guest {
+export interface Guest extends RolePart {
   /** The session whose worktree it works in. */
   hostId: string;
-  role: Role;
-  /** Design and Build change files; Review only reads. */
+  /** Its role's kind decides (shared/roles.ts): design and build change files; review and verify only read. */
   writes: boolean;
 }
 
-export const guestWrites = (role: Role): boolean => role !== 'review';
+/** Whether a guest of this kind of role changes files in its host's worktree. */
+export const guestWrites = (kind: RoleKind): boolean => kindWrites(kind);
+
+/** A guest for a role's part in a host's worktree. */
+export const guestFor = (hostId: string, part: RolePart): Guest => ({ hostId, ...part, writes: guestWrites(partKind(part)) });
 
 export function sanitizeGuest(value: unknown): Guest | null {
   const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
-  if (typeof v.hostId !== 'string' || !v.hostId || (v.role !== 'design' && v.role !== 'build' && v.role !== 'review')) return null;
-  return { hostId: v.hostId, role: v.role, writes: guestWrites(v.role) };
+  const part = sanitizeRolePart(v);
+  if (typeof v.hostId !== 'string' || !v.hostId || !part) return null;
+  return guestFor(v.hostId, part);
 }
 
 /** Why a guest may not change a file in its host's worktree, or null when it may. */
 export function guestEditRefusal(guest: Guest, path: string): string | null {
   if (guest.writes) return null;
+  if (partKind(guest) === 'verify') return `${path} was not changed: you are verifying this work, and a verifier does not change files. Say what you ran, what you saw and what failed; the session that wrote it makes the change.`;
   return `${path} was not changed: you are reviewing this work, and a reviewer does not change files. Say in your findings what should change and why; the session that wrote it makes the change.`;
 }
 
 /** What the host is told when it tries to change its own worktree while a guest is writing there. */
-export function hostEditRefusal(path: string, guest: { title: string; id: string; role: Role }): string {
-  return `${path} was not changed: "${guest.title}" (${guest.id}) is doing the ${ROLE_LABEL[guest.role]} part in this worktree now, and one session writes here at a time. You are told when it hands back; make your change then. To stop it, tell the user.`;
+export function hostEditRefusal(path: string, guest: { title: string; id: string } & RolePart): string {
+  return `${path} was not changed: "${guest.title}" (${guest.id}) is doing the ${partLabel(guest)} part in this worktree now, and one session writes here at a time. You are told when it hands back; make your change then. To stop it, tell the user.`;
 }
 
 /** Why another writing guest cannot start in a worktree now, or null when it can. */
-export function writerRefusal(busy: { title: string; role: Role } | null, startingWriters: number): string | null {
+export function writerRefusal(busy: ({ title: string } & RolePart) | null, startingWriters: number): string | null {
   if (startingWriters > 1) return 'One session writes in a worktree at a time: start one role here, and the next after it hands back.';
-  return busy && startingWriters > 0 ? `"${busy.title}" is doing the ${ROLE_LABEL[busy.role]} part in this worktree now, and one session writes here at a time. Start the next part after it hands back.` : null;
+  return busy && startingWriters > 0 ? `"${busy.title}" is doing the ${partLabel(busy)} part in this worktree now, and one session writes here at a time. Start the next part after it hands back.` : null;
 }
 
 /** What a guest is told about where it is, before its brief. */
-export function guestIntro(role: Role, hostTitle: string): string {
-  if (role === 'review') return `You are reviewing the work of the session "${hostTitle}", in its worktree. You can read everything here and run its tests, and you change no file.`;
-  const part = `You are doing the ${ROLE_LABEL[role]} part of the task of the session "${hostTitle}", in its worktree, while it waits: your changes are made here, in its branch, and it carries on from them. Do exactly your part and nothing more, do not commit unless the brief asks, and end by saying what you made and what is left for the rest of the task.`;
-  const opening = roleOpening(role);
+export function guestIntro(role: RolePart, hostTitle: string): string {
+  const kind = partKind(role);
+  if (kind === 'review') return `You are reviewing the work of the session "${hostTitle}", in its worktree. You can read everything here and run its tests, and you change no file.`;
+  if (kind === 'verify') return `You are doing the ${partLabel(role)} part for the session "${hostTitle}", in its worktree: run the work, operate it and say what you saw. You can read everything here and run anything, and you change no file.\n\n${roleOpening(kind)}`;
+  const part = `You are doing the ${partLabel(role)} part of the task of the session "${hostTitle}", in its worktree, while it waits: your changes are made here, in its branch, and it carries on from them. Do exactly your part and nothing more, do not commit unless the brief asks, and end by saying what you made and what is left for the rest of the task.`;
+  const opening = roleOpening(kind);
   return opening ? `${part}\n\n${opening}` : part;
 }
 
 /** What the host is told when a writing guest hands back: Kestrel's routing of what is left. */
-export function handBackText(guest: { title: string; id: string; role: Role; runner: string }, said: string, buildRunner: string | null, delegateTool: string): string {
+export function handBackText(guest: { title: string; id: string; runner: string } & RolePart, said: string, buildRunner: string | null, delegateTool: string): string {
   const next =
-    guest.role === 'design'
+    partKind(guest) === 'design'
       ? buildRunner
         ? `If something is left to build, the user has given Build work to ${buildRunner}: call ${delegateTool} with a task for what is left, role "build", saying what ${guest.runner} made and where; it carries on in this same worktree. If nothing is left, tell the user what was done.`
         : 'If something is left to build, carry on with it yourself now, from what was made: do not redo or restyle that part. If nothing is left, tell the user what was done.'
       : 'Check that the whole task is now done, finish anything left yourself, and tell the user what was done.';
-  return `[Kestrel] ${guest.runner} finished the ${ROLE_LABEL[guest.role]} part ("${guest.title}", ${guest.id}) in your worktree: its changes are here, in your branch; see them with git status and git diff.${said ? ` Its last message: ${said}` : ''} ${next}`;
+  return `[Kestrel] ${guest.runner} finished the ${partLabel(guest)} part ("${guest.title}", ${guest.id}) in your worktree: its changes are here, in your branch; see them with git status and git diff.${said ? ` Its last message: ${said}` : ''} ${next}`;
 }
 
 // ---- review ----------------------------------------------------------------------------------

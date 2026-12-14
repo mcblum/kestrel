@@ -7,7 +7,7 @@ import type { JobVerdict } from '../connect/link/job-expectations.ts';
 import { jobNotice } from '../shared/job-notices.ts';
 import { randomUUID } from 'node:crypto';
 import { Refused } from '../refused.ts';
-import { quietOutcome, bookWithChange, bookWithNew, bookWithout, jobFieldsOf, jobOf, jobProblem, jobsOf, jobWithdrawalKey, JOB_RUNS_KEPT, LOCAL_JOB_MACHINE, MAX_JOBS, type Job, type JobFields, type JobOutcome } from '../shared/account-jobs.ts';
+import { workflowJobRefusal, quietOutcome, bookWithChange, bookWithNew, bookWithout, jobFieldsOf, jobOf, jobProblem, jobsOf, jobWithdrawalKey, JOB_RUNS_KEPT, LOCAL_JOB_MACHINE, MAX_JOBS, type Job, type JobFields, type JobOutcome } from '../shared/account-jobs.ts';
 import { occurrencesOf, nextOccurrence, scheduleWords, upcoming, type JobOccurrence } from '../shared/job-schedule.ts';
 import type { JobsBook } from './book.ts';
 
@@ -63,6 +63,8 @@ export class JobsService {
   computers: () => { id: string; name: string }[] = () => [{ id: this.here(), name: 'This computer' }];
   projectNames?: () => Promise<ReadonlyMap<string, string>>;
   resolveProject?: (given: string) => Promise<string>;
+  /** A preset named by id or name, as the job stores it: its id (shared/who-does-what.ts `presetNamed`). Refused when there is none. */
+  resolvePreset?: (given: string) => Promise<string>;
 
   here(): string { return this.machine(); }
 
@@ -120,7 +122,8 @@ export class JobsService {
     const project = await this.resolveProject(raw.project);
     if (!Array.isArray(raw.on) || !raw.on.every((name) => typeof name === 'string')) throw new Refused('Choose computers by name.');
     const on = raw.on.map((name: string) => this.resolveComputer(name));
-    const { name, prompt, preset, agent, model, timeoutMinutes, retryElsewhere, tellWhenDone, readOnly, skipUnless = null, reuseSession, needs = [], check = null } = raw;
+    const { name, prompt, preset: named, agent, model, timeoutMinutes, retryElsewhere, tellWhenDone, readOnly, skipUnless = null, reuseSession, needs = [], check = null } = raw;
+    const preset = typeof named === 'string' && named.trim() && this.resolvePreset ? await this.resolvePreset(named.trim()) : named;
     const candidate = { def: { name, project, prompt, preset, agent, model, timeoutMinutes, retryElsewhere, tellWhenDone, readOnly, skipUnless, reuseSession, needs, check }, schedule: raw.schedule, on, paused: existing?.paused ?? false };
     const problem = jobProblem(candidate);
     if (problem) throw new Refused(problem);
@@ -132,6 +135,8 @@ export class JobsService {
   }
 
   verdict?: (job: string, occurrence: string) => JobVerdict | undefined;
+  /** The service's verdict on something that arrived for a workflow (workflows/inputs/missed.ts reads it). */
+  arrivalVerdict?: (workflow: string, arrival: string) => JobVerdict | undefined;
   computerName?: (id: string) => string;
   private readonly listeners = new Set<() => void>();
 
@@ -255,6 +260,8 @@ export class JobsService {
     await this.book.change((book, at) => {
       const job = jobOf(book, id);
       if (!job) throw new Refused('This job no longer exists.');
+      const kept = workflowJobRefusal(job);
+      if (kept) throw new Refused(kept);
       const fields = {
         def: 'def' in raw ? def : job.def,
         schedule: 'schedule' in raw ? raw.schedule : job.schedule,
@@ -277,7 +284,10 @@ export class JobsService {
 
   async delete(id: string): Promise<JobsView> {
     await this.book.change((book, at) => {
-      if (!jobOf(book, id)) throw new Refused('This job no longer exists.');
+      const job = jobOf(book, id);
+      if (!job) throw new Refused('This job no longer exists.');
+      const kept = workflowJobRefusal(job);
+      if (kept) throw new Refused(kept);
       return { book: bookWithout(book, id, at), answer: undefined };
     });
     return this.view();

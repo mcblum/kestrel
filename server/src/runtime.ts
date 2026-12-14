@@ -1,3 +1,8 @@
+import { noteRefusal, type RunNoteRequest } from './shared/notes.ts';
+import { runIsMine } from './shared/account-runs.ts';
+import { textHasKey } from './shared/setup-record.ts';
+import { factoriesOfProject, factoryNamed as findFactory } from './shared/account-factories.ts';
+import { storeOperation, type StoreOperation } from './shared/factory-store-operations.ts';
 import { Runner } from './background/runner.ts';
 import { JOB_CARD } from './shared/suggestions.ts';
 import { jobCard } from './jobs/tool-cards.ts';
@@ -43,7 +48,12 @@ import { gitlabCommands } from './pull-requests/gitlab.ts';
 import { REVIEW_KIND, reviewKind } from './suggestions/review-kind.ts';
 import type { RequestLink } from './model.ts';
 import { REVIEW_ASKED, REVIEW_STARTS, type Guest, type Review } from './shared/worktree-guests.ts';
-import { offersReview, presetSummary, startsReviewAlone, type RoleRun } from './shared/who-does-what.ts';
+import { offersReview, presetSummary, startsReviewAlone } from './shared/who-does-what.ts';
+import type { RoleRun } from './shared/roles.ts';
+import { AgentsService } from './agent-book/service.ts';
+import { agentListText, agentReadText, learnText, partMayWrite, withLearnText, type LessonPlaces } from './shared/agent-brief.ts';
+import { notesPathOf } from './shared/agent-notes.ts';
+import { AgentNotes, onDefaultBranch } from './agent-book/notes.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, statfsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -55,13 +65,37 @@ import { noteTurnEnd } from './bearings/turn-ends.ts';
 import type { HeldProjectFiles } from './connect/link/project-files-held.ts';
 import type { ElsewherePort } from './delegate-elsewhere/port.ts';
 import { ElsewhereReports } from './delegate-elsewhere/reports.ts';
+import { withExpect, withoutExpect } from './shared/delegate-elsewhere.ts';
 import { BaseRefresh } from './base-refresh.ts';
 import { BrowserBridge } from './browser-bridge.ts';
 import { BrowserTools } from './browser-tools.ts';
+import { shotsDirOf } from './browser-shots.ts';
+import { HeadlessBrowser } from './headless-browser/headless.ts';
+import { browserPin, locateNodeBrowser, NodeBrowserSetting } from './headless-browser/locate.ts';
+import { noBrowserRefusal, type NodeBrowser } from './shared/node-browser-state.ts';
+import type { Platform } from './shared/platform.ts';
 import { needsWindow, type WindowRefusals } from './shared/no-window.ts';
 import { CommitSigning } from './commit-signing/prefs.ts';
 import { CrashReports } from './crash-reports/prefs.ts';
-import { Delegation, type ChildOrigin } from './delegation.ts';
+import { Delegation, reportOf, type ChildOrigin } from './delegation.ts';
+import { VerifyReports } from './verify-reports.ts';
+import { verifyCounts } from './shared/verify-report.ts';
+import { verifyKind } from './suggestions/verify-kind.ts';
+import { gateKind } from './workflows/gate-kind.ts';
+import { foremanKind } from './factories/foreman-kind.ts';
+import { kestrelWorkflowHost } from './workflows/kestrel-host.ts';
+import { WorkflowRunner } from './workflows/runner.ts';
+import { Foreman } from './factories/foreman.ts';
+import { FactoryRequests } from './factories/requests.ts';
+import { otherFactoryNudge, requestToolAnswer } from './shared/factory-requests.ts';
+import { FactoryDrafts } from './factories/drafts.ts';
+import { kestrelToolName } from './agents/claude/map.ts';
+import type { FactoryHooks } from './workflows/inputs/hooks-service.ts';
+import type { HookCounts } from './workflows/inputs/hook.ts';
+import type { InputNote } from './workflows/inputs/sources.ts';
+import type { Intake } from './workflows/inputs/intake.ts';
+import { WorkflowsService } from './workflows/service.ts';
+import { FactoriesService } from './factories/service.ts';
 import { FindingActions } from './finding-actions.ts';
 import { ReviewEndActions } from './review-end.ts';
 import { Asides } from './asides.ts';
@@ -74,6 +108,8 @@ import { replyIdOf, turnSpans } from './shared/turns.ts';
 import { Forks } from './fork.ts';
 import { GitPrefs } from './git-settings/prefs.ts';
 import { READ_ONLY_OMITTED, type McpSessions } from './kestrel-mcp.ts';
+import { runsKeepingItOn, switchOffRefusal, toolsOffWhen } from './shared/factories-switch.ts';
+import { isBuiltInWorkflow } from './shared/pr-workflow-definition.ts';
 import { AGENT_LABEL, type Agent, type Followup, type LivePatch, type Project, type ProjectFolder, type Session, type SessionDetail, type SessionSettings } from './model.ts';
 import { OpenIn } from './open-in/prefs.ts';
 import { ProjectEdits } from './project-edits/prefs.ts';
@@ -96,13 +132,15 @@ import { BackgroundWork } from './runtime/background.ts';
 import { launchChild, loadRecord, startSession, type CarriedSaid, type StartRequest } from './runtime/bring-up.ts';
 import { githubByNumber, gitlabByNumber } from './pull-requests/by-number.ts';
 import { commitIsHere, currentBranch, git, originUrl, uncommittedFiles } from './git.ts';
+import { COMMIT_REQUEST } from './shared/commit-request.ts';
 import { startReview, type StartReviewOptions } from './review-requests/start.ts';
 import type { ReviewingComments } from './review-requests/reviewing.ts';
 import { ReviewReplies } from './review-requests/reply.ts';
 import { ReviewPrefs } from './review-settings/prefs.ts';
 import { ColourPrefs } from './colours/prefs.ts';
 import { execRunner } from './pull-requests/github.ts';
-import { publishPR, validatePRForm, type PRForm } from './pull-requests/create.ts';
+import type { TitleProvider } from './agents/title-providers.ts';
+import { CommitRequired, preparePR, publishPR, validatePRForm, type PRForm } from './pull-requests/create.ts';
 import { resolveProvider } from './pull-requests/choose.ts';
 import { sharedGlabSignIn } from './pull-requests/glab.ts';
 import { pullRequestNumberOf } from './shared/session-documents.ts';
@@ -202,6 +240,15 @@ import type { NodeProjectsTools } from './project-clone/mirror.ts';
 import type { NodePusher } from './runtime/node-push.ts';
 import { DesignReviews, designShotBytes } from './design-reviews.ts';
 import { designKind } from './suggestions/design-kind.ts';
+import { lessonKind } from './agent-book/lesson-kind.ts';
+import { agentProposeTool, proposalKind } from './agent-book/propose.ts';
+import { workflowProposalKind, workflowTools } from './workflows/tools.ts';
+import { factoryProposalKind, factoryTools } from './factories/tools.ts';
+import { NEST_REFUSAL } from './shared/factory-ids.ts';
+import { projectOwnsAgent, type AgentScope } from './agent-book/scope.ts';
+import { presetRoleOf, roleNamed } from './shared/roles.ts';
+import { presetForRole as rolePreset } from './shared/who-does-what.ts';
+import { agentLearnTool } from './agent-book/learn.ts';
 import { REDRAW_TEXT } from './shared/design-work.ts';
 
 /** A turn into a worktree a safe removal holds (`removeSafely`). */
@@ -229,6 +276,33 @@ export class SessionRuntime implements McpSessions {
   followups?: import('./followups/service.ts').FollowupsService;
   /** A Design part's result shown on one card before it is built on, the gate and the stop (issue 145). */
   readonly designs: DesignReviews;
+  /** A verify part's report, its card and its rounds (verify-reports.ts). */
+  readonly verifies: VerifyReports;
+  /** The account's workflows and the workflows held here (workflows/service.ts). */
+  readonly workflows: WorkflowsService;
+  /** The account's factories (factories/service.ts): what a part's agent is looked for in, the routes, the push and the tools. */
+  readonly factories: FactoriesService;
+  /** What moves this computer's workflows (workflows/runner.ts). */
+  readonly workflowRunner: WorkflowRunner;
+  /** Each factory's foreman (factories/foreman.ts): routes what arrives, and the user's hand on it. */
+  readonly foreman: Foreman;
+  /** Requests a run sends to another factory, and their outcomes coming back (factories/requests.ts). */
+  readonly factoryRequests: FactoryRequests;
+  /** This computer's own "Takes factory work", set where the server is started. */
+  takesFactoryWork: () => Promise<boolean> = async () => true;
+  /** Factories drafted by an agent (factories/drafts.ts): one drafting session per draft, applied on the person's approval. */
+  readonly factoryDrafts: FactoryDrafts;
+  factoryStoreBin: string | null = null;
+  factoryStoreHost: 'app' | 'node' = 'app';
+  factoryStoreLocation: (factory: string) => Promise<'local' | 'waiting' | 'account'> = async () => 'local';
+  /** What starts a workflow from outside a session (workflows/inputs/), set where Kestrel Connect starts. */
+  workflowIntake: Intake | null = null;
+  /** Making and changing the factories' incoming addresses (workflows/inputs/hooks-service.ts); null with fake data or before start. */
+  factoryHooks: FactoryHooks | null = null;
+  /** Frames one address dropped here, by reason (never what they held). */
+  hookCounts: (factory: string, input: string) => HookCounts = () => ({ dropped: {} });
+  /** What a factory's inputs refused lately. */
+  inputNotes: (factory: string) => InputNote[] = () => [];
   /** On a worker node, the account's projects it mirrors (project-clone/mirror.ts), handed over once Kestrel Connect is made; null in the app. */
   nodeProjects: NodeProjectsTools | null = null;
   /** The projects kept off Kestrel Connect while it holds anything (on and signed in), or null (start-server.ts): what an imported session's filing line says. */
@@ -251,11 +325,20 @@ export class SessionRuntime implements McpSessions {
   readonly asides: Asides;
   readonly display: Display;
   readonly browser: BrowserTools;
+  /** A worker node's headless browser, its Browser setting and where the tools find it (`browserTools`). Absent in the app. */
+  private headless?: HeadlessBrowser;
+  private stopHeadlessWatch?: () => void;
+  nodeBrowserSetting?: NodeBrowserSetting;
+  private nodeBrowserNow?: () => NodeBrowser;
   readonly sim: SimTools;
   /** What needs a window and is refused here, with the reason: nothing in the app, every one on a worker node (shared/no-window.ts). */
   readonly noWindow: WindowRefusals;
+  /** This computer's name, as its refusals say it. */
+  private readonly computerName: string;
   /** Generated session titles, in the background (runtime/titling.ts). */
   readonly titler: Titler;
+  /** Who may write a pull request's text (agents/title-providers.ts), as Create pull request asks them. */
+  private readonly prWriters: readonly TitleProvider[];
   readonly suggestions: Suggestions;
   private readonly stopReviewOffer: () => void;
   /** The PR store, once handed over (`watchRequestAttention`): what the failed-checks card reads. */
@@ -308,6 +391,10 @@ export class SessionRuntime implements McpSessions {
   private readonly stopMergeCleanup: () => void;
   /** The model presets and the "Who does what" table (who-does-what/prefs.ts). */
   readonly whoDoesWhat: WhoDoesWhatPrefs;
+  /** The account's agents and the roles the user added (agent-book/service.ts over the workspace's book). */
+  readonly agentBook: AgentsService;
+  /** Which projects have each agent's notes file (agent-book/notes.ts). */
+  readonly agentNotes: AgentNotes;
   /** Settings → Workflow → Keep awake: holds the Mac awake while any session is working (keep-awake/hold.ts). */
   readonly keepAwake: KeepAwake;
   private readonly stopKeepAwake: () => void;
@@ -488,8 +575,10 @@ export class SessionRuntime implements McpSessions {
       dataDir,
     );
     this.kind = opts.window?.kind ?? 'app';
-    this.noWindow = needsWindow(this.kind, opts.window?.name ?? '');
-    this.browser = new BrowserTools(new BrowserBridge(), { notice: (id, text, level) => this.notice(id, text, level) }, this.noWindow.browser);
+    const platform = opts.window?.platform ?? hostPlatform();
+    this.noWindow = needsWindow(this.kind, opts.window?.name ?? '', platform);
+    this.computerName = opts.window?.name ?? '';
+    this.browser = this.browserTools(opts, platform);
     this.sim = new SimTools(
       simulator,
       {
@@ -553,6 +642,7 @@ export class SessionRuntime implements McpSessions {
         }),
         ticketKind({
           ticketOf: (id) => this.tickets.ticketOf(id),
+          ticketNamed: (key) => this.tickets.named(key),
           moveTo: (key, category) => this.tickets.moveTo(key, category),
           moveBack: (key, to) => this.tickets.moveBack(key, to),
           comment: (key, body) => this.tickets.comment(key, body),
@@ -574,6 +664,19 @@ export class SessionRuntime implements McpSessions {
             if (failure) throw new Refused(failure.reason);
           },
           restore: (id) => workspace.setArchived('session', id, false),
+        }),
+        proposalKind({
+          view: () => this.agentBook.view(),
+          adopt: (id, text, folded) => this.agentBook.adopt(id, text, folded),
+          create: (raw) => this.agentBook.create(raw),
+        }),
+        workflowProposalKind({ save: (id, raw, factory) => this.workflows.save(id, raw, factory) }),
+        factoryProposalKind({ create: (raw) => this.factories.create(raw), change: (id, raw) => this.factories.change(id, raw) }),
+        lessonKind({
+          agent: (id) => this.agentBook.agent(id),
+          keep: (agentId, key) => this.agentBook.changeLesson(agentId, key, { keep: true }),
+          remove: (agentId, keys) => this.agentBook.removeLessons(agentId, keys),
+          quiet: (agentId) => this.agentBook.quiet(agentId),
         }),
         importedFileKind(this.importedKindDeps(workspace)),
         importedProjectKind(this.importedKindDeps(workspace)),
@@ -612,6 +715,17 @@ export class SessionRuntime implements McpSessions {
           approve: (card) => this.designs.approve(card),
           answered: (card, answer, note) => this.designs.answered(card, answer, note),
         }),
+        // A verify part's report, looked at before work is called working (verify-reports.ts).
+        verifyKind({ answered: (card, answer) => this.verifies.answered(card, answer) }),
+        // A workflow's gate: the workflow waits for the user's choice (workflows/gate-kind.ts).
+        gateKind({
+          answer: async (id, stage, to, answers) => void (await this.workflowRunner.control(id, { type: 'answer', stage, ...(to ? { to } : {}), answers })),
+          decline: async (id, stage, reason) => void (await this.workflowRunner.control(id, { type: 'declined', stage, reason }).catch(() => undefined)),
+          options: async (id, answers) => void (await this.workflowRunner.control(id, { type: 'options', answers })),
+          stop: async (id, reason) => void (await this.workflowRunner.control(id, { type: 'stop', reason }).catch(() => undefined)),
+        }),
+        // The foreman's question: what arrived waits on the user (factories/foreman-kind.ts).
+        foremanKind({ chosen: (p, r) => this.foreman.chosen(p, r), answered: (p, t) => this.foreman.answered(p, t), declined: (p) => this.foreman.declined(p) }),
         ticketWorkKind({
           attach: (id, key, from) => this.ticketTaken(id, key, from),
           detach: (id, key) => this.tickets.detach(id, key),
@@ -631,6 +745,34 @@ export class SessionRuntime implements McpSessions {
       noScreen: this.noWindow.browser,
       who: () => this.whoDoesWhat.current(),
       limits: () => workspace.limits.current(),
+      stage: {
+        is: (id) => this.workflowRunner.isStage(id),
+        declined: (id, reason) => this.workflowRunner.declined(id, reason),
+        turn: async (id, text) => void (await this.reply(id, text, {}, { fromAgent: true })),
+      },
+    });
+    this.verifies = new VerifyReports({
+      state: () => workspace.state(),
+      record: (session) => this.recordFor(session),
+      saveRecord: (id) => this.saveRecordNow(id),
+      suggestions: this.suggestions,
+      deliver: (to, text, from) => this.delegation.deliver(to, text, from),
+      turn: async (id, text) => void (await this.reply(id, text, {}, { fromAgent: true })),
+      lastSaid: (id) => reportOf(this.lastAgentText(id)),
+      fileFor: (id, path) => this.display.fileFor(id, path),
+      directoryOf: (id) => this.directoryOf(id),
+      keepPicture: (id, name, bytes) => this.keepPicture(id, name, bytes),
+      rounds: () => workspace.reviewRounds.current(),
+      verifierName: async (session) => (session.ranBy ? (await this.agentBook.view()).agents.find((a) => a.id === session.ranBy!.id)?.def.name : undefined) ?? AGENT_LABEL[session.agent],
+      machine: this.kind === 'node' ? opts.window?.name || null : null,
+      learnText: (session) => this.learnTextFor(session, 'verify'),
+      countClaims: (verifierId, authorId, round) => this.countClaims(verifierId, authorId, round),
+      ended: (report, how) => this.delegation.verifyEnded(report, how),
+      stage: {
+        is: (id) => this.workflowRunner.isStage(id),
+        accepted: (id, summary) => this.workflowRunner.accepted(id, summary),
+        declined: (id, reason) => this.workflowRunner.declined(id, reason),
+      },
     });
     this.stopReviewOffer = workspace.onRequestLinked((id, link) => {
       void this.handleLinkedRequest(id, link).catch((error: unknown) => console.error('[kestrel] could not offer a PR workflow', error));
@@ -669,13 +811,81 @@ export class SessionRuntime implements McpSessions {
       notice: (id, text) => this.notice(id, text, 'info'),
     });
     this.stopMergeCleanup = workspace.onMerged((id, merged) => void this.cleanUpAfterMerge(id, merged).catch(error => console.error('[kestrel] merge cleanup failed', error)));
-    this.whoDoesWhat = new WhoDoesWhatPrefs(opts.whoDoesWhat);
+    this.whoDoesWhat = new WhoDoesWhatPrefs({ book: workspace.whoDoesWhat, refs: { jobs: workspace.jobs, agents: workspace.agents }, registry: workspace.background });
+    this.agentBook = new AgentsService(workspace.agents, undefined, workspace.agentParts);
+    this.workflows = new WorkflowsService(workspace.workflows, workspace.runs, async () => {
+      const view = await this.agentBook.view();
+      return { roles: view.roles, agents: view.agents.map((a) => ({ id: a.id, name: a.def.name })) };
+    });
+    this.factories = new FactoriesService(workspace.factories, this.agentBook, this.workflows, () => this.agentScopes(), undefined, workspace.background);
+    this.factories.useArrivals(workspace.arrivals);
+    const homes = async () => (await this.factories.homes()).factories;
+    this.agentBook.homes = homes;
+    this.workflows.homes = homes;
+    // Which projects have each agent's notes file (agent-book/notes.ts): looked at again when an agent or a factory
+    // changes and when a project's base is fetched, never on a timer of its own.
+    this.agentNotes = new AgentNotes({
+      agents: () => this.agentBook.view(),
+      factories: homes,
+      projects: async () => (await workspace.state()).projects,
+      folderRepos: (path) => workspace.repos.ofFolder(path),
+      save: (answers) => workspace.agentParts.setOwnNotes(answers),
+      registry: workspace.background,
+    });
+    workspace.agents.onChange(() => this.agentNotes.kick());
+    workspace.factories.onChange(() => {
+      this.agentBook.refresh();
+      this.agentNotes.kick();
+    });
+    this.baseRefresh.onFetched(() => this.agentNotes.kick());
+    this.agentNotes.kick();
+    this.workflowRunner = new WorkflowRunner(this.workflows, kestrelWorkflowHost(this, workspace, () => this.workflows.machine(), dataDir), workspace.background);
+    this.workflowRunner.factoriesOn = () => this.agentBook.switch.on;
+    this.workflows.factoriesOn = () => this.agentBook.switch.on;
+    this.workflows.knownFactories = async () => (await this.factories.own()).map((f) => ({ id: f.id, name: f.name, projects: f.projects }));
+    this.workflowRunner.isThisComputer = (name) => name.trim().toLowerCase() === (this.elsewhere?.here()?.name ?? '').trim().toLowerCase();
+    this.foreman = new Foreman(this, workspace, workspace.background, kestrelToolName);
+    this.factoryRequests = new FactoryRequests({
+      registry: workspace.background,
+      on: () => this.agentBook.switch.on,
+      book: () => this.factories.book.book(),
+      machine: () => this.workflows.machine(),
+      here: () => this.elsewhere?.here() ?? null,
+      takesWork: () => this.takesFactoryWork(),
+      keysHere: async () => [...new Set((await this.agentScopes()).flatMap((s) => s.keys))],
+      keptOff: () => this.elsewhere?.keptOff() ?? [],
+      others: () => this.elsewhere?.computers() ?? [],
+      offers: async () => workspace.accountOffers.view(),
+      projects: async () => (await workspace.view()).projects,
+      ask: async (machine, args) => {
+        if (!this.elsewhere) return { ok: false, reason: 'this computer is not connected to the account.' };
+        const answer = await this.elsewhere.ask(machine, 'factory.request', { ...args });
+        return answer.ok ? { ok: true } : { ok: false, reason: answer.reason };
+      },
+      arrivals: workspace.arrivals,
+      runs: this.workflows.runs,
+      record: (factory, source, key, text, repository, data) => this.foreman.fromFactory(factory, source, key, text, repository, data),
+      send: (runId, event) => this.workflowRunner.act(runId, event),
+      deliver: (sessionId, text, wake) => this.delegation.deliver(sessionId, text, undefined, !wake),
+      expect: async (sessionId, arrival, factoryName, machine, on) => {
+        const expect = { whoId: sessionId, targetId: arrival, targetTitle: factoryName, machine, as: 'factory' as const, at: Date.now() };
+        await workspace.updateElsewhere((record) => (on ? withExpect(record, expect) : withoutExpect(record, expect)));
+      },
+      report: (arrival, to, text) => this.elsewhereReports.send(arrival, { sessionId: to.sessionId, title: '', machine: to.machine, as: to.as }, text),
+      sessionTitle: async (id) => (await workspace.state()).sessions.find((x) => x.id === id)?.title ?? null,
+      join: (leadId, ids, name) => workspace.joinRequestWorkstream(leadId, ids, name),
+      now: () => Date.now(),
+    });
+    this.workflowRunner.requests = this.factoryRequests;
+    this.factoryDrafts = new FactoryDrafts(this, workspace.factoryDrafts, kestrelToolName, () => this.workflows.machine());
+    this.factories.useDrafts(workspace.factoryDrafts);
     this.keepAwake = new KeepAwake({ ...opts.keepAwake, working: async () => (await workspace.state()).sessions.some((s) => s.state === 'running') });
     // Asked again whenever anything changes: a session starting or ending is such a change.
     this.stopKeepAwake = workspace.onChange(() => void this.keepAwake.refresh().catch(() => undefined));
     this.projectScripts = { scripts: new ProjectScriptsPrefs(opts.projectScripts), run: opts.projectScripts?.run };
     this.openIn = new OpenIn(opts.openIn);
     this.sandboxAllow = new SandboxAllowList({ settings: opts.sandboxAllow?.settings, context: () => folderContext(workspace, dataDir) });
+    this.prWriters = opts.titleProviders ?? [];
     this.titler = new Titler(workspace, opts.titleProviders, opts.titleWait, undefined, (id, tags) => this.suggestions.fromTitle(id, tags));
     this.upkeep = new Upkeep(workspace, (id, patch) => this.emitLive(id, patch), (rec, work) => this.queue(rec, work), (id) => this.commands.stored(id), (id) => this.records.get(id));
     this.forks = this.makeForks();
@@ -722,6 +932,10 @@ export class SessionRuntime implements McpSessions {
       nodePushes: async () => (this.nodePush ? this.nodePush.on() : false),
       records: this.records,
       agents: this.agents,
+      agentBook: this.agentBook,
+      factories: this.factories,
+      foreman: this.foreman,
+      factoryDrafts: this.factoryDrafts,
       upkeep: this.upkeep,
       background: this.background,
       commands: this.commands,
@@ -891,11 +1105,25 @@ export class SessionRuntime implements McpSessions {
     this.mcpAccess = access;
   }
 
+  /**
+   * Why "Enable factories" may not be switched off now (shared/factories-switch.ts `switchOffRefusal`): runs of the
+   * account's workflows under way, on any computer of the account; null when nothing runs.
+   */
+  async factoriesSwitchOffRefusal(): Promise<string | null> {
+    const running = runsKeepingItOn((await this.workflows.view()).runs, isBuiltInWorkflow);
+    return switchOffRefusal(running.map((r) => ({ workflowName: r.workflow.name })));
+  }
+
+  /** The Kestrel tools a session is not given: the acting ones while read-only, and Factories' while it is off. */
+  omittedTools(permission: PermissionLevel): readonly string[] {
+    return [...(permission === 'readonly' ? READ_ONLY_OMITTED : []), ...toolsOffWhen(this.agentBook.switch.on)];
+  }
+
   /** A loaded session's Kestrel tools, for the MCP endpoint (kestrel-mcp.ts). */
   toolsFor(sessionId: string): { host: KestrelToolHost; omit: readonly string[] } | null {
     const rec = this.records.get(sessionId);
     if (!rec) return null;
-    return { host: this.toolHost(sessionId), omit: rec.settings.permission === 'readonly' ? READ_ONLY_OMITTED : [] };
+    return { host: this.toolHost(sessionId), omit: this.omittedTools(rec.settings.permission) };
   }
 
   /** Everything a watcher needs to start from; loads the session into memory if it is only stored. */
@@ -1176,7 +1404,9 @@ export class SessionRuntime implements McpSessions {
   async relayDesignNote(designerId: string, note: string): Promise<'sent' | 'delivered' | 'queued'> {
     const session = (await this.workspace.state()).sessions.find((s) => s.id === designerId);
     if (!session) throw new Refused('The designer’s session is no longer here.');
-    await this.queueNews(session, REDRAW_TEXT);
+    // Counted here, on the designer's computer, whichever computer the card was answered on (design-reviews.ts `answered`).
+    await this.workspace.agentParts.sentBack(designerId);
+    await this.queueNews(session, withLearnText(REDRAW_TEXT, await this.learnTextFor(session, 'design')));
     return this.reply(designerId, note, {}, { relay: true });
   }
 
@@ -1432,8 +1662,9 @@ export class SessionRuntime implements McpSessions {
 
   /** Delete a session for good, with its worktree; its branch stays when it holds work (runtime/session-worktrees.ts). */
   async deleteSession(sessionId: string): Promise<void> {
-    // A design card about it goes first, while its conversation is still here to say so.
+    // A design card about it goes first, while its conversation is still here to say so; so does a verify report.
     await this.designs.withdraw([sessionId]).catch((error: unknown) => console.error('[kestrel] could not withdraw design cards', error));
+    await this.verifies.withdraw([sessionId]).catch((error: unknown) => console.error('[kestrel] could not withdraw verify cards', error));
     await this.delegation.designsWithdrawn().catch((error: unknown) => console.error('[kestrel] could not carry on a review held for a design', error));
     return this.checkouts.deleteSession(sessionId);
   }
@@ -1597,6 +1828,7 @@ export class SessionRuntime implements McpSessions {
     await this.workspace.setArchived('session', sessionId, true, { only: ids, changedIds, replacement, onArchived: replacement ? () => this.followReplacement(sessionId, replacement) : undefined });
     // A design card about one of them goes: it can no longer be answered there, so it holds nothing back.
     await this.designs.withdraw(ids).catch((error: unknown) => console.error('[kestrel] could not withdraw design cards', error));
+    await this.verifies.withdraw(ids).catch((error: unknown) => console.error('[kestrel] could not withdraw verify cards', error));
     await this.delegation.designsWithdrawn().catch((error: unknown) => console.error('[kestrel] could not carry on a review held for a design', error));
     return null;
   }
@@ -1652,6 +1884,7 @@ export class SessionRuntime implements McpSessions {
     if (!sample && workflow) {
       this.prWorkflow = new PRWorkflow({
         workspace: this.workspace,
+        runner: this.workflowRunner,
         publish: async (session, form, branch) => {
           const cwd = await this.directoryOf(session.id);
           if (!cwd || !branch || await currentBranch(cwd) !== branch) throw new Refused('The checkout changed branches before the pull request opened.');
@@ -1664,6 +1897,36 @@ export class SessionRuntime implements McpSessions {
           store.due(session.id);
           void store.current(session.id).catch(() => undefined);
           return { number, host: provider.kind };
+        },
+        // A request action in a run of another workflow (pull-requests/request-actions.ts): the form Create pull request
+        // prepares for the lead session's checkout, by the same function, its text written by the same writers.
+        branchWorking: (session) => this.isRunning(session.id),
+        askToCommit: async (session) => {
+          await this.reply(session.id, `${COMMIT_REQUEST} Include the work done by this workflow on the branch.`, {}, { fromAgent: true });
+        },
+        prepare: async (session) => {
+          const cwd = await this.directoryOf(session.id);
+          if (!cwd) throw new Refused('The session the run works in has no checkout.');
+          const branch = await currentBranch(cwd);
+          if (!branch) throw new Refused('The run\'s checkout is not on a branch.');
+          const provider = await resolveProvider(await originUrl(cwd), sharedGlabSignIn);
+          if (provider.kind === 'none') throw new Refused(provider.reason);
+          const commands = provider.kind === 'gitlab' ? gitlabCommands : githubCommands;
+          const detail = await this.workspace.storedDetail(session.id);
+          const model = detail?.settings?.model || undefined;
+          const writers = detail?.workflowLead && !detail.agentSessionId ? [] : this.prWriters;
+          if (await uncommittedFiles(cwd)) throw new CommitRequired('The run’s branch has uncommitted changes.');
+          const prepared = await preparePR(cwd, branch, true, { commands, writers, agent: session.agent, model, base: (await this.gitDefaults.of(session.startedIn)).baseBranch });
+          return { form: { title: prepared.title, body: prepared.body, base: prepared.base }, branch };
+        },
+        openRequest: async (session) => {
+          const cwd = await this.directoryOf(session.id);
+          if (!cwd) return null;
+          const lookup = await store.current(session.id).catch(() => store.peek(session.id));
+          const pr = lookup?.state === 'ready' ? lookup.value.pullRequests.find((p) => p.state === 'open' || p.state === 'draft') : undefined;
+          if (!pr) return null;
+          const provider = await resolveProvider(await originUrl(cwd), sharedGlabSignIn);
+          return provider.kind === 'none' ? null : { number: pr.number, host: provider.kind };
         },
         ready: async (session, url, host) => {
           const cwd = await this.directoryOf(session.id);
@@ -1815,11 +2078,14 @@ export class SessionRuntime implements McpSessions {
   }
 
   async shutdown(): Promise<void> {
+    await this.headless?.shutdown();
+    this.stopHeadlessWatch?.();
     await this.openCardsSeed.close();
     await this.reviewAutopilot.stop();
     this.attentionWatch?.stop();
     this.autopilot?.stop();
     this.stopKeepAwake();
+    await this.factoryRequests.close();
     this.stopReviewOffer();
     await this.prWorkflow?.stop();
     this.stopPRWorkflowLookup?.();
@@ -1838,7 +2104,75 @@ export class SessionRuntime implements McpSessions {
     await Promise.all([...this.records.entries()].map(([id, r]) => this.upkeep.flush(id, r)));
   }
 
+  // ---- the browser tools' backend ------------------------------------------------------------
+
+  /**
+   * The window's pane in the app (browser-bridge.ts); a headless Chromium on a worker node (headless-browser/), refused
+   * while the node has none, with the sentence that names the node and the command to run there.
+   */
+  private browserTools(opts: RuntimeOptions, platform: Platform): BrowserTools {
+    const host = { notice: (id: string, text: string, level: 'error') => this.notice(id, text, level), shotsDir: (id: string) => shotsDirOf(this.dataDir, id) };
+    if (this.kind !== 'node') return new BrowserTools(new BrowserBridge(), host, () => this.noWindow.browser);
+    const name = opts.window?.name ?? '';
+    const setting = new NodeBrowserSetting(opts.nodeBrowser?.settings);
+    this.nodeBrowserSetting = setting;
+    void setting.current().catch(() => undefined);
+    const pin = browserPin(homedir());
+    this.nodeBrowserNow = () => locateNodeBrowser({ dataDir: this.dataDir, home: homedir(), setting: setting.known(), platform, arch: process.arch, pin });
+    const headless = new HeadlessBrowser({
+      program: () => {
+        const b = this.nodeBrowserNow!();
+        return b.ready ? b.program : { refused: noBrowserRefusal(name, b) };
+      },
+      name: () => name,
+      shotsDir: (id) => shotsDirOf(this.dataDir, id),
+    });
+    this.headless = headless;
+    // A session archived or deleted closes its browser; nothing is read while none is open.
+    this.stopHeadlessWatch = this.workspace.onChange(() => {
+      if (headless.openSessions().length === 0) return;
+      void this.workspace.state().then((state) => headless.keepOnly(new Set(state.sessions.map((s) => s.id)))).catch(() => undefined);
+    });
+    return new BrowserTools(headless, host, () => {
+      const b = this.nodeBrowserNow!();
+      return b.ready ? null : noBrowserRefusal(name, b);
+    });
+  }
+
+  /** Why the browser tools cannot drive a browser here now (a node without one); null when they can. */
+  browserRefusal(): string | null {
+    const b = this.nodeBrowserNow?.();
+    if (b) return b.ready ? null : noBrowserRefusal(this.computerName, b);
+    return this.noWindow.browser;
+  }
+
+  /** On a worker node: the browser the tools drive now, by the one rule (shared/node-browser-state.ts). Null in the app. */
+  nodeBrowser(): NodeBrowser | null {
+    return this.nodeBrowserNow?.() ?? null;
+  }
+
   // ---- internals -------------------------------------------------------------------------
+
+  /**
+   * A picture outside a session's folder kept with its attachments (a verify report's screenshot from the scratch
+   * folder), so its card can show it by reference: its attachment id, or null when it could not be kept.
+   */
+  private keepPicture(sessionId: string, name: string, bytes: Buffer): string | null {
+    try {
+      const draftId = randomUUID();
+      const kept = this.attachments.saveDraft(draftId, { name }, bytes);
+      return this.attachments.claim(sessionId, { draftId, ids: [kept.id] })[0]?.id ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** A verify round's claims, counted on the author's part and the verifier's own (agent-book/parts.ts). */
+  private async countClaims(verifierId: string, authorId: string, round: import('./shared/verify-report.ts').VerifyRound): Promise<void> {
+    const n = verifyCounts(round.claims);
+    await this.workspace.agentParts.claims(verifierId, n.works + n.fails, n.fails);
+    if (authorId !== verifierId) await this.workspace.agentParts.claims(authorId, n.works + n.fails, n.fails);
+  }
 
   /** The shared scratch folder sessions without a directory work in, made when first needed. */
   private scratch(): string {
@@ -1912,7 +2246,7 @@ export class SessionRuntime implements McpSessions {
   }
 
   /** `ticket_read` and `ticket_update`: the session's ticket, read now; a change to it only ever proposed, as a `ticket` suggestion. */
-  private ticketTools(sessionId: string): Pick<KestrelToolHost, 'ticketRead' | 'ticketUpdate'> {
+  private ticketTools(sessionId: string): Pick<KestrelToolHost, 'ticketRead' | 'ticketUpdate' | 'ticketList'> {
     return {
       ticketRead: async (args) => {
         try {
@@ -1921,7 +2255,24 @@ export class SessionRuntime implements McpSessions {
           return { isError: true, text: error instanceof Error ? error.message : String(error) };
         }
       },
-      ticketUpdate: (args) => this.suggestions.suggest(sessionId, { ...args, kind: TICKET_KIND }),
+      ticketList: async (args) => {
+        try {
+          this.agentBook.switch.require();
+          return { text: JSON.stringify(await this.tickets.list(args)) };
+        } catch (error) {
+          return { isError: true, text: error instanceof Error ? error.message : String(error) };
+        }
+      },
+      ticketUpdate: async (args) => {
+        if (!args.key) return this.suggestions.suggest(sessionId, { ...args, kind: TICKET_KIND });
+        try {
+          this.agentBook.switch.require();
+          const stage = await this.workflowRunner.storeStageOf(sessionId);
+          return await this.suggestions.suggest(stage?.lead ?? sessionId, { ...args, kind: TICKET_KIND, batch: stage?.run ?? sessionId });
+        } catch (error) {
+          return { isError: true, text: error instanceof Error ? error.message : String(error) };
+        }
+      },
     };
   }
 
@@ -1938,6 +2289,27 @@ export class SessionRuntime implements McpSessions {
     });
   }
 
+  /**
+   * The sentence a correction carries to a session an agent of the book runs (shared/agent-brief.ts `learnText`), with
+   * the three places it may put what it learned worked out for that session: its role's notes file in its repository, whether
+   * it may write there, and whether a knowledge base is in use. '' for a session no agent ran.
+   */
+  async learnTextFor(session: Session | undefined, taughtBy: 'design' | 'finding' | 'verify'): Promise<string> {
+    if (!session?.ranBy) return '';
+    return learnText(session.ranBy, taughtBy, await this.lessonPlaces(session));
+  }
+
+  /** Where a session's agent may put a lesson (shared/agent-brief.ts `LessonPlaces`). */
+  async lessonPlaces(session: Session): Promise<LessonPlaces> {
+    const view = await this.agentBook.view();
+    const agent = session.ranBy ? view.agents.find((a) => a.id === session.ranBy!.id) : undefined;
+    const role = agent ? roleNamed(agent.def.role, view.roles) : undefined;
+    const project = await this.projectOfSession(session.id);
+    const hasRepository = !!project && !project.away && project.folders.some((f) => f.isGit);
+    const knowledge = !!(await this.knowledge.settings().catch(() => null))?.projectId;
+    return { notesPath: agent && hasRepository ? notesPathOf(agent.def, role?.name ?? agent.def.role) : null, mayWrite: partMayWrite(role?.kind, hasRepository), knowledge };
+  }
+
   /** The project a session works in, or null when it has none. */
   private async projectOfSession(sessionId: string): Promise<Project | null> {
     const state = await this.workspace.state();
@@ -1946,7 +2318,132 @@ export class SessionRuntime implements McpSessions {
   }
 
   /** `knowledge_search`, `knowledge_read` and `knowledge_propose`: the knowledge base read as merged; an addition only ever proposed, as a `knowledge` suggestion. */
-  private knowledgeTools(sessionId: string): Pick<KestrelToolHost, 'knowledgeSearch' | 'knowledgeRead' | 'knowledgePropose'> {
+  /** A factory of the user's an agent names (by id or name), for something made in it: its id; refused for The Nest and one that is not there. */
+  private async factoryNamed(given: string): Promise<string> {
+    const found = await this.factories.named(given);
+    if (found.builtIn) throw new Refused(NEST_REFUSAL);
+    return found.id;
+  }
+
+  async takeRunNote(request: RunNoteRequest): Promise<{ text: string }> {
+    this.agentBook.switch.require();
+    const problem = noteRefusal(request.note, true, request.run);
+    if (problem) throw new Refused(problem);
+    if (textHasKey(request.note)) throw new Refused('Remove the key from the note before sending it.');
+    await this.workflowRunner.control(request.run, { type: 'run-note', request });
+    return { text: 'Recorded on the run. It goes to the current or next session stage and starts no turn.' };
+  }
+
+  private async runNote(sessionId: string, args: { run: string; note: string }): Promise<ToolResult> {
+    try {
+      this.agentBook.switch.require();
+      const note = args.note.trim();
+      const problem = noteRefusal(note, true, args.run);
+      if (problem) throw new Refused(problem);
+      if (textHasKey(note)) throw new Refused('Remove the key from the note before sending it.');
+      const run = await this.workspace.runs.get(args.run);
+      if (!run?.inFactory || run.state === 'ended' || run.state === 'stopped') throw new Refused('There is no such run under way in a factory.');
+      const sender = (await this.workspace.state()).sessions.find((session) => session.id === sessionId);
+      if (!sender || sender.purpose === 'drafting') throw new Refused('This session cannot send a note to a run.');
+      // The same factory scope as the store. Passing the run's factory resolves a project in several.
+      await this.sessionFactoryStoreScope(sessionId, run.inFactory.id, true);
+      const request = { run: run.id, factory: run.inFactory.id, id: crypto.randomUUID(), fromId: sender.id, fromTitle: sender.title.slice(0, 200), note };
+      if (runIsMine(run, this.workflows.machine())) return this.takeRunNote(request);
+      if (!this.elsewhere) throw new Refused('This computer is not connected to the account.');
+      const result = await this.elsewhere.ask(run.machine, 'run.note', request);
+      if (!result.ok) throw new Refused(result.reason);
+      return { text: 'Recorded on the run. It goes to the current or next session stage and starts no turn.' };
+    } catch (error) {
+      return { isError: true, text: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  async factoryStoreOperation(raw: unknown, sessionId?: string, writer = 'User'): Promise<unknown> {
+    this.agentBook.switch.require();
+    const parsed = storeOperation.safeParse(raw);
+    if (!parsed.success) throw new Refused('Invalid factory store request. Check the operation, fields and filters.');
+    const input = parsed.data;
+    const scope = sessionId
+      ? await this.sessionFactoryStoreScope(sessionId, input.factory, input.op === 'put' || input.op === 'delete')
+      : input.factory ? { factory: await this.factoryNamed(input.factory), writer } : null;
+    if (!scope) throw new Refused('Name the factory whose store you want to use.');
+    return this.workspace.factoryStore.operate(scope.factory, input, scope.writer, await this.factoryStoreLocation(scope.factory));
+  }
+
+  private async sessionFactoryStoreScope(sessionId: string, named: string | undefined, writes: boolean): Promise<{ factory: string; writer: string }> {
+    const session = (await this.workspace.state()).sessions.find((candidate) => candidate.id === sessionId);
+    if (!session) throw new Refused('This session is no longer available.');
+    if (session.purpose === 'drafting' && writes) throw new Refused('A drafting session can only read the factory store.');
+    const stage = await this.workflowRunner.storeStageOf(sessionId);
+    const draft = session.purpose === 'drafting' ? (await this.factoryDrafts.list()).find((record) => record.session === sessionId) : null;
+    const fixed = stage?.factory ?? session.foremanOf ?? draft?.factory;
+    const writer = stage?.writer ?? `Session ${session.id}`;
+    if (fixed) {
+      const factory = await this.factoryNamed(fixed);
+      if (named && await this.factoryNamed(named) !== factory) throw new Refused('This session only has access to its own factory store.');
+      return { factory, writer };
+    }
+    if (stage || session.purpose === 'drafting' || session.purpose === 'foreman') throw new Refused('This session has no factory store.');
+    const project = await this.projectOfSession(sessionId);
+    const keys = project ? await this.workspace.repos.ofProject(project) : [];
+    const choices = factoriesOfProject(keys, await this.factories.own());
+    const chosen = named ? findFactory(named, choices) : choices.length === 1 ? choices[0] : null;
+    if (!chosen || chosen.builtIn) throw new Refused(choices.length > 1 && !named ? 'Name which factory store this project belongs to.' : 'This session has no access to that factory store.');
+    return { factory: chosen.id, writer };
+  }
+
+  async factoryStoreCommand(raw: unknown): Promise<unknown> {
+    const args = raw as { input?: unknown; writer?: unknown } | null;
+    const writer = typeof args?.writer === 'string' && /^Run [a-zA-Z0-9_-]+ command [a-zA-Z0-9_-]+$/.test(args.writer) ? args.writer : 'Command';
+    return this.factoryStoreOperation(args?.input, undefined, writer);
+  }
+
+  private async factoryStoreTool(sessionId: string, args: StoreOperation): Promise<ToolResult> {
+    try {
+      return { text: JSON.stringify(await this.factoryStoreOperation(args, sessionId)) };
+    } catch (error) {
+      return { isError: true, text: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  /** Every project an agent may be scoped to: its id, name and repository keys (the scopes route, agent_propose). */
+  /** Which (session, factory) pairs were told of a request instead of a delegate, so each is told once. */
+  private readonly nudgedPairs = new Set<string>();
+
+  /**
+   * The nudge for a stage session's `delegate` or `spawn` naming projects (shared/factory-requests.ts `otherFactoryNudge`):
+   * one sentence per other factory looking after one of them, once per session and factory.
+   */
+  async factoryNudges(sessionId: string, projects: readonly string[]): Promise<string[]> {
+    if (!this.agentBook.switch.on || projects.length === 0) return [];
+    const own = await this.workflowRunner.factoryOfStage(sessionId);
+    if (own === undefined) return [];
+    const [factories, scopes, state] = await Promise.all([this.factories.own(), this.agentScopes(), this.workspace.state()]);
+    const ownKeys = factories.find((f) => f.id === own)?.projects ?? [];
+    const lines: string[] = [];
+    for (const named of new Set(projects.map((p) => p.trim()))) {
+      const project = state.projects.find((p) => p.id === named || p.name.toLowerCase() === named.toLowerCase() || p.folders.some((f) => f.path === named));
+      const keys = project ? (scopes.find((s) => s.projectId === project.id)?.keys ?? []) : [];
+      if (!project || keys.length === 0 || keys.some((k) => ownKeys.includes(k))) continue;
+      const other = factories.find((f) => f.id !== own && f.projects.some((k) => keys.includes(k)));
+      if (!other || this.nudgedPairs.has(`${sessionId}|${other.id}`)) continue;
+      this.nudgedPairs.add(`${sessionId}|${other.id}`);
+      lines.push(otherFactoryNudge(project.name, other.name, 'factory_request'));
+    }
+    return lines;
+  }
+
+  async agentScopes(): Promise<AgentScope[]> {
+    return Promise.all((await this.workspace.state()).projects.map(async (p) => ({ projectId: p.id, name: p.name, keys: p.away ? (p.elsewhere?.repos ?? []) : await this.workspace.repos.ofProject(p) })));
+  }
+
+  /** Keep agents whose projects are unregistered in the book, outside the tools' inventory. */
+  private async agentsForTools() {
+    const [view, scopes] = await Promise.all([this.agentBook.inUse(), this.agentScopes()]);
+    return { ...view, agents: view.agents.filter((agent) => agent.def.factory !== null || scopes.some((scope) => projectOwnsAgent(scope, agent))) };
+  }
+
+  private knowledgeTools(sessionId: string): Pick<KestrelToolHost, 'knowledgeSearch' | 'knowledgeRead' | 'knowledgePropose' | 'agentList' | 'agentRead' | 'agentLearn' | 'agentPropose'> {
     const answer = async (work: (project: Project | null) => Promise<string>): Promise<ToolResult> => {
       try {
         return { text: await work(await this.projectOfSession(sessionId)) };
@@ -1956,8 +2453,50 @@ export class SessionRuntime implements McpSessions {
     };
     return {
       knowledgeSearch: (args) => answer((project) => this.knowledge.search(project, args.query)),
+      agentList: () => answer(async () => agentListText(await this.agentsForTools())),
+      agentRead: (args) => answer(async () => {
+        const view = await this.agentsForTools();
+        const wanted = args.agent.trim().toLowerCase();
+        const agent = view.agents.find((a) => a.id === args.agent.trim()) ?? view.agents.find((a) => a.def.name.toLowerCase() === wanted);
+        if (!agent) throw new Refused(`There is no agent "${args.agent}". agent_list names them.`);
+        return agentReadText(agent, view.roles);
+      }),
       knowledgeRead: (args) => answer((project) => this.knowledge.read(project, args.id)),
+      agentLearn: agentLearnTool(sessionId, {
+        places: (session) => this.lessonPlaces(session),
+        projectName: async (session) => (await this.projectOfSession(session.id))?.name ?? null,
+        state: () => this.workspace.state(),
+        book: { view: () => this.agentBook.inUse(), learn: (id, request) => this.agentBook.learn(id, request) },
+        sentBackNote: (id) => this.designs.sentBackNote(id),
+        messages: async (id) => {
+          await this.snapshot(id);
+          return this.recordOf(id)?.messages ?? null;
+        },
+        suggest: (id, args) => this.suggestions.suggest(id, args),
+        act: (id, args) => this.suggestions.act(id, args),
+      }),
       knowledgePropose: (args) => this.suggestions.suggest(sessionId, { ...args, kind: KNOWLEDGE_KIND }),
+      agentPropose: agentProposeTool(sessionId, {
+        view: () => this.agentsForTools(),
+        projectId: async () => (await this.projectOfSession(sessionId))?.id,
+        factoryAllowed: () => this.agentBook.switch.require(),
+        notesExist: async (path) => {
+          const project = await this.projectOfSession(sessionId);
+          const folder = project?.folders.find((candidate) => candidate.isGit);
+          return folder ? onDefaultBranch(folder.path, path).catch(() => null) : null;
+        },
+        scopes: () => this.agentScopes(),
+        factoryNamed: (given) => this.factoryNamed(given),
+        // A new agent runs on its role's preset in Who does what, by name; with none, on the agent of the session that proposed it.
+        runnerFor: async (role) => {
+          const kind = presetRoleOf(role.kind);
+          const preset = kind ? rolePreset(await this.whoDoesWhat.current(), kind) : null;
+          if (preset) return { preset: preset.name };
+          const session = (await this.workspace.state()).sessions.find((s) => s.id === sessionId);
+          return { agent: session?.agent ?? 'claude', model: '', effort: '' };
+        },
+        suggest: (id, args) => this.suggestions.suggest(id, args),
+      }),
     };
   }
 
@@ -2089,10 +2628,10 @@ export class SessionRuntime implements McpSessions {
   }
 
   private toolHost(sessionId: string): KestrelToolHost {
-    const host: KestrelToolHost = { jobReport: async (report) => {
+    const host: KestrelToolHost = { factoriesOn: () => this.agentBook.switch.on, factoryStore: (args) => this.factoryStoreTool(sessionId, args), runNote: (args) => this.runNote(sessionId, args), jobReport: async (report) => {
       if (!await this.jobs?.report(sessionId, report)) throw new Refused('Only an active scheduled job run can report its outcome.');
       return { text: 'The job report was recorded.' };
-    }, jobTool: (action, args) => this.jobTool(sessionId, action, args), offerPRWorkflow: args => this.offerPRWorkflow(sessionId, args), ...this.delegation.hostFor(sessionId), ...this.display.hostFor(sessionId), ...this.reviewReplies.hostFor(sessionId), ...this.suggestions.hostFor(sessionId), ...this.ticketTools(sessionId), ...this.followupTools(sessionId), ...this.knowledgeTools(sessionId), ...this.setupTools(sessionId), ...this.importedTools(sessionId), ...this.browser.hostFor(sessionId), ...this.sim.hostFor(sessionId) };
+    }, jobTool: (action, args) => this.jobTool(sessionId, action, args), offerPRWorkflow: args => this.offerPRWorkflow(sessionId, args), ...this.delegation.hostFor(sessionId), verifyReport: (args) => this.verifies.tool(sessionId, args), ...workflowTools(sessionId, { service: this.workflows, runner: this.workflowRunner, suggest: (id, a) => this.suggestions.suggest(id, a), approve: (id, t, l) => this.delegation.approveWorkflow(id, t, l), started: async (id, run) => { const s = (await this.workspace.state()).sessions.find((x) => x.id === id); if (s) await this.foreman.fromSession({ id: s.id, title: s.title }, run); }, factoryNamed: (given) => this.factoryNamed(given) }), ...factoryTools(sessionId, { service: this.factories, known: async () => [...new Set((await this.agentScopes()).flatMap((s) => s.keys))], suggest: (id, a) => this.suggestions.suggest(id, a), foremanSaid: (id) => this.foreman.said(id) }), factoryRequest: (args) => this.workflowRunner.requestFrom(sessionId, { factory: args.factory, words: args.request, project: args.project ?? null, waits: args.wait === true }).then((sent) => ({ text: requestToolAnswer(sent.factoryName, sent.machine.name, args.wait === true) }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), foremanRoute: (args) => this.foreman.route(sessionId, args).then((text) => ({ text }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), factoryDraft: (args) => this.workspace.state().then((st) => this.factoryDrafts.handOver(sessionId, st.sessions.find((x) => x.id === sessionId)?.purpose, args)).then((text) => ({ text }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), ...this.display.hostFor(sessionId), ...this.reviewReplies.hostFor(sessionId), ...this.suggestions.hostFor(sessionId), ...this.ticketTools(sessionId), ...this.followupTools(sessionId), ...this.knowledgeTools(sessionId), ...this.setupTools(sessionId), ...this.importedTools(sessionId), ...this.browser.hostFor(sessionId), ...this.sim.hostFor(sessionId) };
     host.vaultRead = (name) => this.readVault(sessionId, name);
     return this.asideGuard(sessionId, host);
   }
@@ -2104,7 +2643,8 @@ export class SessionRuntime implements McpSessions {
   private asideGuard(sessionId: string, host: KestrelToolHost): KestrelToolHost {
     const guarded = Object.fromEntries(
       Object.entries(host).map(([name, call]) => {
-        if (ASIDE_TOOLS.includes(name) || typeof call !== 'function') return [name, call];
+        // `factoriesOn` is a plain answer, not a tool: it stays as it is.
+        if (ASIDE_TOOLS.includes(name) || name === 'factoriesOn' || typeof call !== 'function') return [name, call];
         const fn = call as (...args: unknown[]) => Promise<unknown>;
         return [name, async (...args: unknown[]) => ((await this.asides.asideOf(sessionId)) ? { text: ASIDE_TOOL_REFUSAL, isError: true } : fn(...args))];
       }),

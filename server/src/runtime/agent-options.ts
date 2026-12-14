@@ -1,6 +1,13 @@
+import { localAgentProject } from '../shared/account-agents.ts';
 // The options a session's agent runs with (runtime/start-options.ts builds the common part): where
 // it works, its Kestrel tools, its sandbox and signing access, and the check every file edit passes
 // first (`editVerdict`). Moved out of runtime.ts as it was (0.0.18).
+import { agentBriefOf, type AgentBrief } from '../shared/agent-brief.ts';
+import { notesAtStart } from '../agent-book/notes.ts';
+import { teachingText } from '../shared/agent-teach.ts';
+import { defaultFactoryOf, factoryForPart, factoryLines } from '../shared/account-factories.ts';
+import { BUILT_IN_ROLES, partLabel, roleNamed } from '../shared/roles.ts';
+import type { RolesBook } from '../agents/instruction.ts';
 import { noWorktreeTail } from '../shared/working-tree.ts';
 import { guestEditRefusal, hostEditRefusal } from '../shared/worktree-guests.ts';
 import { hostSandboxSupport } from '../agents/claude/sandbox-support.ts';
@@ -28,7 +35,7 @@ import { outsideInheritFor } from './outside-inherit.ts';
 /** The file tools whose target is checked before an edit (Claude's names; Codex's changes are asked as Edit). */
 const EDIT_PATH_KEYS: Record<string, string> = { Write: 'file_path', Edit: 'file_path', MultiEdit: 'file_path', NotebookEdit: 'notebook_path' };
 
-export type OptionsHost = Pick<RuntimeHost, 'workspace' | 'dataDir' | 'sessionGitEnv' | 'browser' | 'attachments' | 'projectFiles' | 'sandboxAllow' | 'commitSigning' | 'projectEdits' | 'knowledge' | 'projectEnv' | 'mcpServers' | 'whoDoesWhat' | 'records' | 'mcpAccess' | 'toolHost' | 'checkPlainFolderFree' | 'nodeProjects' | 'nodePushes' | 'accountMaterial' | 'emitLive'>;
+export type OptionsHost = Pick<RuntimeHost, 'workspace' | 'dataDir' | 'sessionGitEnv' | 'browser' | 'attachments' | 'projectFiles' | 'sandboxAllow' | 'commitSigning' | 'projectEdits' | 'knowledge' | 'projectEnv' | 'mcpServers' | 'whoDoesWhat' | 'agentBook' | 'factories' | 'foreman' | 'factoryDrafts' | 'records' | 'mcpAccess' | 'toolHost' | 'checkPlainFolderFree' | 'nodeProjects' | 'nodePushes' | 'accountMaterial' | 'emitLive'>;
 
 /** Why a session whose worktree cannot be opened cannot go on. */
 function cannotContinue(session: Session, guest: boolean): string {
@@ -63,7 +70,10 @@ export async function optionsFor(host: OptionsHost, session: Session, rec: Live,
 /** Options for an agent (runtime/start-options.ts), with this session's Kestrel tools. */
 export async function startOptions(host: OptionsHost, sessionId: string, directory: string, branch: string | null, project: Project | null, folder: ProjectFolder | null, settings: SessionSettings, origin?: ChildOrigin): Promise<StartOptions> {
   const tools = host.toolHost(sessionId);
-  const options = await agentStartOptions(host.workspace, { sessionId, directory, branch, project, folder, settings, origin, tools, browserElement: (ref) => host.browser.elementName(sessionId, ref), attachmentsDir: host.attachments.readableDir(sessionId), ...(project && !project.away ? { projectFilesDir: host.projectFiles.dir(project.id) } : {}), material: host.accountMaterial, onProjectMissing: (missing) => noteProjectMissing(host, sessionId, missing), who: await host.whoDoesWhat.current(), mcpServers: host.mcpServers, knowledge: await host.knowledge.briefFor(project).catch(() => null), notCloned: (await host.nodeProjects()?.rows().catch(() => null)) ?? undefined, nodePushes: await host.nodePushes().catch(() => false) });
+  // Factories switched off (shared/factories-switch.ts): no agent, role, foreman or drafting block, and none of its tools.
+  const factoriesOff = !host.agentBook.switch.on;
+  const told = await agentsTold(host, sessionId, project, project && folder?.isGit ? directory : null);
+  const options = await agentStartOptions(host.workspace, { ...told, ...(factoriesOff ? { factoriesOff } : {}), sessionId, directory, branch, project, folder, settings, origin, tools, browserElement: (ref) => host.browser.elementName(sessionId, ref), attachmentsDir: host.attachments.readableDir(sessionId), ...(project && !project.away ? { projectFilesDir: host.projectFiles.dir(project.id) } : {}), material: host.accountMaterial, onProjectMissing: (missing) => noteProjectMissing(host, sessionId, missing), who: await host.whoDoesWhat.current(), mcpServers: host.mcpServers, knowledge: await host.knowledge.briefFor(project).catch(() => null), notCloned: (await host.nodeProjects()?.rows().catch(() => null)) ?? undefined, nodePushes: await host.nodePushes().catch(() => false) });
   await host.sandboxAllow.entries();
   const signing = options.confineShell ? await host.commitSigning.accessFor(directory) : undefined;
   // On a worker node the agent commits with the identity of its repository's host (runtime/session-git.ts); the
@@ -83,6 +93,41 @@ export async function startOptions(host: OptionsHost, sessionId: string, directo
   const guarded: StartOptions = { ...options, ...(Object.keys(env).length > 0 ? { env } : {}), ...(secrets.length ? { protectedFiles: secrets } : {}), intercept, sandboxAllow: host.sandboxAllow.access(), ...(signing ? { commitSigning: signing } : {}), ...(options.confineShell ? { sandboxSupport: hostSandboxSupport() } : {}), ...(inherit ? { outsideInherit: inherit } : {}) };
   const mcpAccess = host.mcpAccess();
   return mcpAccess ? { ...guarded, kestrelMcp: mcpAccess(sessionId) } : guarded;
+}
+
+/**
+ * The roles that apply to a session's project and who fills each, and the agent that runs the session, at the version
+ * its record says (Factories, design section 3): read from the one copy of the book, the same for every provider.
+ */
+async function agentsTold(host: Pick<OptionsHost, 'agentBook' | 'factories' | 'foreman' | 'factoryDrafts' | 'records' | 'workspace'>, sessionId: string, project: Project | null, gitDirectory: string | null): Promise<{ roles?: RolesBook; agent?: AgentBrief; teaching?: string[]; foreman?: string[]; drafting?: string[] }> {
+  const view = await host.agentBook.inUse();
+  const run = host.records.get(sessionId)?.roleRun ?? null;
+  const ran = run?.agent ? view.agents.find((a) => a.id === run.agent!.id) : undefined;
+  // A session teaching an agent is given that agent as the book holds it now (shared/agent-teach.ts).
+  const teaches = (await host.workspace.state()).sessions.find((s) => s.id === sessionId)?.teaches;
+  const taught = teaches ? view.agents.find((a) => a.id === teaches) : undefined;
+  // A factory's foreman is given its factory's list to route from (factories/foreman.ts), the same for every provider.
+  const session0 = (await host.workspace.state()).sessions.find((s) => s.id === sessionId);
+  const foreman = session0 && host.agentBook.switch.on ? await host.foreman.blockFor(session0).catch(() => null) : null;
+  // A session drafting a factory is given what it may draft from (factories/drafts.ts), the same for every provider.
+  const drafting = session0 && host.agentBook.switch.on ? await host.factoryDrafts.blockFor(session0).catch(() => null) : null;
+  // The repository's notes for the agent's role, when the file is there at the commit its working tree starts from
+  // (agent-book/notes.ts): named in its block by path. A foreman is no agent of the book and gets none.
+  const roleName = ran && run ? roleNamed(ran.def.role, view.roles)?.name ?? partLabel(run) : '';
+  const notes = ran && !foreman ? await notesAtStart(gitDirectory, ran, roleName).catch(() => null) : null;
+  const agent = {
+    ...(foreman ? { foreman } : {}),
+    ...(drafting ? { drafting } : {}),
+    ...(ran && run?.agent ? { agent: { ...agentBriefOf(ran, roleName, run.agent.version), ...(notes ? { notes } : {}) } } : {}),
+    ...(taught ? { teaching: teachingText(taught, roleNamed(taught.def.role, view.roles)?.name ?? taught.def.role) } : {}),
+  };
+  const homes = await host.factories.homes();
+  if (view.agents.length === 0 && view.roles.length === BUILT_IN_ROLES.length && homes.factories.length === 0) return agent;
+  const keys = !project ? [] : project.away ? (project.elsewhere?.repos ?? []) : await host.workspace.repos.ofProject(project);
+  // Who fills each role is resolved where this session's own parts would be: its run's factory, else the project's default.
+  const session = (await host.workspace.state()).sessions.find((s) => s.id === sessionId);
+  const factory = factoryForPart(run?.factory ?? session?.ranBy?.factory ?? null, defaultFactoryOf(keys, homes.factories, homes.defaults));
+  return { ...agent, roles: { roles: view.roles, agents: view.agents, keys, factory, ...(project && !project.away ? { localProject: localAgentProject(project.id) } : {}), factories: factoryLines(keys, homes.factories, homes.defaults) } };
 }
 
 /** What of its project's material a session's agent was not given: kept on its record and said in its header (SessionBar), only when it changed. */

@@ -143,7 +143,7 @@ describe('a delegate with a role', () => {
   it('refuses a role it does not know, and one whose agent is not connected, with what to do', async () => {
     const { runtime, results, delegate } = await world();
     await delegate({ brief: 'x', role: 'marketing' });
-    expect(results[0]!.text).toContain('Unknown role "marketing". Use one of: design, build, review; or leave it out.');
+    expect(results[0]!.text).toContain('Unknown role "marketing". The roles here are: Design (design), Build (build), Review (review); or leave role out.');
     await runtime.whoDoesWhat.set({ ...who, presets: [{ ...who.presets[0]!, agent: 'opencode' }, who.presets[1]!] });
     await delegate({ brief: 'Restyle', role: 'design' });
     expect(results[1]!.text).toContain('Design work is set to run on "Astra" (OpenCode · gpt-6.2-astra · High), but OpenCode is not connected.');

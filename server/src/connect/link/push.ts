@@ -1,3 +1,4 @@
+import { isBuiltInWorkflow } from '../../shared/pr-workflow-definition.ts';
 import { projectOfSession } from '../../shared/project-groups.ts';
 // Push notifications, the desk's side (design doc kestrel-connect.md, sections 9 and 10; the contract is
 // "Phase 6 as built"). The rule for what is news is the window's own (`notificationsOf` in
@@ -16,6 +17,7 @@ import type { PullRequestStore } from '../../pull-requests/store.ts';
 import type { ReviewRequestStore } from '../../review-requests/store.ts';
 import type { TicketStore } from '../../tickets/store.ts';
 import type { Workspace } from '../../workspace.ts';
+import { runIsMine } from '../../shared/account-runs.ts';
 import type { SessionRuntime } from '../../runtime.ts';
 import type { ConnectPush } from '../../shared/connect.ts';
 import { openRecord, sealRecord } from '../account-key.ts';
@@ -99,6 +101,11 @@ export function pushSource(workspace: Workspace, runtime: SessionRuntime, review
         reviewRequests: { alreadyWaiting: reviews?.alreadyWaiting, requests: reviews?.requests.filter((r) => !keptOff(r.projectId)) ?? [], unread: reviews?.unread ?? [] },
         tickets: tickets?.view() ?? { tickets: [], unread: [], sources: [], settings: { on: false, off: [], show: 'page' } },
         // A worker node's refused pushes (runtime/node-push.ts); none in the app.
+        // This computer's own runs: another computer's are that computer's to push.
+        // While Factories is switched off (shared/factories-switch.ts) only the built-in pull request workflow's runs, which are quiet.
+        runs: (await runtime.workflows.view()).runs.filter((w) => runIsMine(w, runtime.workflows.machine()) && !keptOff(w.project) && (runtime.agentBook.switch.on || isBuiltInWorkflow(w.workflow.id))),
+        // This computer's own arrivals that its foreman asked about or declined (factories/foreman.ts).
+        foremen: (await runtime.foreman?.notices().catch(() => undefined)) ?? [],
         ...(runtime.nodePush ? { pushFailures: runtime.nodePush.failures().filter((failure) => shared.has(failure.sessionId)) } : {}),
         // This computer's low disk (worker-nodes.md 17.4).
         ...(state.disk ? { disk: [state.disk] } : {}),
@@ -109,7 +116,7 @@ export function pushSource(workspace: Workspace, runtime: SessionRuntime, review
       return plainCard(sessionId, messages);
     },
     onChange(listener) {
-      const offs = [workspace.onChange(listener), reviewRequests?.onChange(listener), tickets?.onChange(listener), pullRequests?.onChange(() => listener()), runtime.gitPrefs.onAttentionChange(() => listener()), runtime.nodePush?.onChange(listener)];
+      const offs = [workspace.onChange(listener), reviewRequests?.onChange(listener), tickets?.onChange(listener), pullRequests?.onChange(() => listener()), runtime.gitPrefs.onAttentionChange(() => listener()), runtime.nodePush?.onChange(listener), runtime.workflows.onChange(listener), runtime.factories.onChange(listener), runtime.agentBook.switch.onChange(() => listener())];
       return () => offs.forEach((off) => off?.());
     },
   };

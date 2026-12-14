@@ -90,6 +90,7 @@ async function stageServer() {
   const serverDir = join(root, 'server');
   const out = join(resources, 'server');
   await buildServer({ entry: join(serverDir, 'src', 'index.ts'), outfile: join(out, 'index.mjs') });
+  await buildServer({ entry: join(serverDir, 'src', 'store-command.ts'), outfile: join(out, 'store-command.mjs') });
   // The server bundle is an ES module however its folder is named.
   writeFileSync(join(out, 'package.json'), '{ "type": "module", "private": true }\n');
   // What's new: the release notes, read by the server from beside itself (the shell names the folder
@@ -110,6 +111,26 @@ function claudeBinary(sdk) {
 function stageBinaries() {
   const bin = join(resources, 'bin');
   mkdirSync(bin, { recursive: true });
+  const command = join(bin, OS === 'win32' ? 'kestrel.cmd' : 'kestrel');
+  if (OS === 'win32') {
+    writeFileSync(command, '@echo off\r\nsetlocal\r\nset ELECTRON_RUN_AS_NODE=1\r\nset KESTREL_PACKAGED=1\r\n"%~dp0..\\..\\Kestrel.exe" "%~dp0..\\server\\store-command.mjs" %*\r\n');
+  } else {
+    const executable = OS === 'darwin' ? '../../MacOS/Kestrel' : '../../kestrel';
+    writeFileSync(command, `#!/bin/sh
+set -e
+launcher=$0
+while [ -L "$launcher" ]; do
+  target=$(readlink "$launcher")
+  case "$target" in
+    /*) launcher=$target ;;
+    *) launcher=$(dirname "$launcher")/$target ;;
+  esac
+done
+bin=$(CDPATH= cd -- "$(dirname "$launcher")" && pwd -P)
+ELECTRON_RUN_AS_NODE=1 KESTREL_PACKAGED=1 exec "$bin/${executable}" "$bin/../server/store-command.mjs" "$@"
+`, { mode: 0o755 });
+  }
+
   // The SDK resolves its CLI as `@anthropic-ai/claude-agent-sdk-<platform>/claude` next to itself.
   const sdk = packageDir(join(root, 'server'), '@anthropic-ai/claude-agent-sdk');
   cpSync(claudeBinary(sdk), join(bin, `claude${EXE}`));

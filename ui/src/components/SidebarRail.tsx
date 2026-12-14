@@ -1,4 +1,5 @@
-import { CalendarClock } from 'lucide-react';
+import { CalendarClock, Factory } from 'lucide-react';
+import { useFactoriesOn } from '../factoriesSwitch.ts';
 import { FollowupsButton, WorkflowsButton } from './SideColumnLinks.tsx';
 import { FollowupCount } from '../followups/FollowupCount.tsx';
 import { destinationOf, openDestinationMenu } from '../splitNavigation.ts';
@@ -89,6 +90,8 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
   // Right-click: the same menu the item's row has in the full sidebar.
   const sidebarPrefs = useTabs((v) => v.sidebar);
   const menu = useMemo(() => menuOrder(sidebarPrefs), [sidebarPrefs]);
+  // Factories' row only while it is switched on (shared/factories-switch.ts).
+  const factoriesOn = useFactoriesOn();
   const onContextMenu = (event: MouseEvent) => {
     if (isTypedText(event.target)) return;
     event.preventDefault();
@@ -117,6 +120,7 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
         {newReviews > 0 && <span className={`status-dot rail-dot ${reviewLooks.needsYou > 0 ? 'amber' : 'green'}`} aria-hidden />}
       </button>
     ) : null,
+    factories: factoriesOn && <button type="button" className={`rail-button${selectsRow(route?.view ?? null, { kind: 'factories' }) ? ' active' : ''}`} title="Factories" aria-label="Factories" {...opener((newTab) => openView({ kind: 'factories' }, newTab))}><Factory aria-hidden /></button>,
     tickets: <TicketsRailButton active={route?.view.kind === 'tickets' || route?.view.kind === 'ticket'} />,
   };
   return (

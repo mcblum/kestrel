@@ -13,7 +13,7 @@ import { BearingsSettings } from '../bearings/BearingsSettings.tsx';
 import { SaveBar } from '../components/SaveBar.tsx';
 import { thisComputer } from '../platform.ts';
 import { SettingHeading, SettingSection } from '../components/SettingHelp.tsx';
-import { Globe, Compass, Archive, Bot, GitBranch, ListChecks, Plug, SlidersHorizontal, Workflow as Workflow2, FolderGit2, Keyboard, Layers, Palette, Bell, TerminalSquare, Shield, Eye, SwatchBook, Ticket, Gauge } from 'lucide-react';
+import { Factory, Globe, Compass, Archive, Bot, GitBranch, ListChecks, Plug, SlidersHorizontal, Workflow as Workflow2, FolderGit2, Keyboard, Layers, Palette, Bell, TerminalSquare, Shield, Eye, SwatchBook, Ticket, Gauge, FlaskConical } from 'lucide-react';
 import { ArchivedSettings } from './ArchivedSettings.tsx';
 import { SetupSetting } from '../onboarding/SetupSetting.tsx';
 import { CreateProjectPage } from './CreateProjectPage.tsx';
@@ -24,6 +24,13 @@ import { TagSuggestionSettings } from '../components/TagSuggestionSettings.tsx';
 import { ProjectEditsSetting } from '../components/ProjectEditsSetting.tsx';
 import { PRWorkflowSetting } from '../components/PRWorkflowCard.tsx';
 import { CompletionSetting } from '../components/CompletionSetting.tsx';
+import { LearningSetting } from '../factories/LearningSetting.tsx';
+import { ComputersSetting } from '../factories/ComputersSetting.tsx';
+import { ChecksSetting } from '../factories/ChecksSetting.tsx';
+import { FactoriesOff } from '../factories/FactoriesOff.tsx';
+import { ExperimentalSetting } from '../components/ExperimentalSetting.tsx';
+import { useFactoriesOn } from '../factoriesSwitch.ts';
+import { InputsSetting } from '../factories/InputsSetting.tsx';
 import { KnowledgeSetting } from '../components/KnowledgeSetting.tsx';
 import { RemoteStartsSetting } from '../components/RemoteStartsSetting.tsx';
 import { CommandsKeptSetting } from '../components/CommandsKeptSetting.tsx';
@@ -187,6 +194,7 @@ const SECTION_NAV: Record<SettingsSection, { label: string; icon: React.ReactNod
   'presets': { label: 'Models & roles', icon: <Layers aria-hidden /> },
   bearings: { label: 'Bearings', icon: <Compass aria-hidden /> },
   'workflow': { label: 'Workflow', icon: <Workflow2 aria-hidden /> },
+  'factories': { label: 'Factories', icon: <Factory aria-hidden /> },
   'agent-setup': { label: 'Agent Setup (MCP)', icon: <Bot aria-hidden /> },
   'usage': { label: 'Usage', icon: <Gauge aria-hidden /> },
   'environment': { label: 'Environment', icon: <TerminalSquare aria-hidden /> },
@@ -197,6 +205,7 @@ const SECTION_NAV: Record<SettingsSection, { label: string; icon: React.ReactNod
   'vault': { label: 'Vault', icon: <LockKeyhole aria-hidden /> },
   'connections': { label: 'Connections', icon: <Plug aria-hidden /> },
   'worktrees': { label: 'Storage', icon: <FolderGit2 aria-hidden /> },
+  'experimental': { label: 'Experimental', icon: <FlaskConical aria-hidden /> },
   'archived': { label: 'Archived', icon: <Archive aria-hidden /> },
 };
 
@@ -246,6 +255,7 @@ export function SettingsPage({ section: asked = 'general' }: { section?: string 
   // A worker node has no window: a section only a window has falls back to General.
   const section = other?.kind === 'node' && WINDOW_SECTIONS.has(askedSection) ? 'general' : askedSection;
   const setupLeftCount = useSetupLeft();
+  const factoriesOn = useFactoriesOn();
   const item = (id: SettingsSection) => other?.kind === 'node' && WINDOW_SECTIONS.has(id) ? null : (
     <button key={id} className={`side-link${section.split('/')[0] === id ? ' active' : ''}`} aria-current={section.split('/')[0] === id ? 'page' : undefined} {...opener((newTab) => {
       if (id === 'vault' && section === 'vault' && !newTab) {
@@ -280,6 +290,7 @@ export function SettingsPage({ section: asked = 'general' }: { section?: string 
         <div className="settings-nav-group">Agents</div>
         {item('presets')}
         {item('workflow')}
+        {factoriesOn && item('factories')}
         {item('bearings')}
         {item('agent-setup')}
         {item('usage')}
@@ -292,6 +303,7 @@ export function SettingsPage({ section: asked = 'general' }: { section?: string 
         {item('connections')}
         {item('vault')}
         {item('worktrees')}
+        {item('experimental')}
         {item('archived')}
       </nav>
       <div className="settings-main">
@@ -334,6 +346,19 @@ export function SettingsPage({ section: asked = 'general' }: { section?: string 
           <Workflow />
         ) : section === 'vault' ? (
           <VaultSettings key={vaultVisit} />
+        ) : section === 'experimental' ? (
+          <ExperimentalSetting />
+        ) : section === 'factories' && !factoriesOn ? (
+          <FactoriesOff />
+        ) : section === 'factories' ? (
+          <>
+            <h1>Factories</h1>
+            <div className="settings-meta">Account settings · All computers</div>
+            <LearningSetting />
+            <ChecksSetting />
+            <InputsSetting />
+            <ComputersSetting />
+          </>
         ) : section === 'connections' ? (
           <Connections other={other} />
         ) : section === 'connections/recovery' ? (

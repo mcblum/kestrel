@@ -6,7 +6,7 @@ import { ChevronRight, CircleAlert, CircleCheck, X } from 'lucide-react';
 import type { TrailEntry } from '@kestrel/server/model';
 import type { SubAgent } from '@kestrel/server/subagents';
 import { AGENT_LABEL, dotClass, filingMark, statusText, trailStatused, UNSCOPED } from '../labels.ts';
-import { FilingTag } from '../components/FilingTag.tsx';
+import { FilingTag } from './FilingTag.tsx';
 import { opener, openSession } from '../route.ts';
 
 // ---- handoff trail -------------------------------------------------------------------------

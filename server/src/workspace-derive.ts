@@ -2,7 +2,7 @@
 import type { AutopilotRecord } from './shared/autopilot.ts';
 import type { Archived } from './shared/archive.ts';
 import { sessionHidden } from './shared/archive.ts';
-import { fileSession } from './filing.ts';
+import { fileSession, listedNowhere } from './filing.ts';
 import { buildTree } from './tree.ts';
 import { isElsewhereLink } from './shared/delegate-elsewhere.ts';
 import { resolveStartedFolder } from './shared/project-folders.ts';
@@ -55,7 +55,7 @@ export function deriveState(
   const idsByGroup = new Map<string, string[]>();
   for (const s of views) {
     // A sidebar is no row of any list (shared/asides.ts).
-    if (s.aside) continue;
+    if (listedNowhere(s)) continue;
     const key = s.groupId ?? 'ungrouped';
     const list = idsByGroup.get(key);
     if (list) list.push(s.id);
@@ -81,7 +81,7 @@ export function withoutArchived(state: Omit<WorkspaceState, 'archived' | 'pins' 
   const shown = new Set(sessions.map((s) => s.id));
   // A child whose parent runs on another computer (`parentLinks`) keeps its link: that parent is never a session here.
   const links = state.links.filter((l) => shown.has(l.childId) && (shown.has(l.parentId) || isElsewhereLink(l)));
-  const ids = (groupId: string | null) => sessions.filter((s) => s.groupId === groupId && !s.aside).map((s) => s.id);
+  const ids = (groupId: string | null) => sessions.filter((s) => s.groupId === groupId && !listedNowhere(s)).map((s) => s.id);
   const trees: Record<string, TreeNode[]> = { ungrouped: buildTree(ids(null), links) };
   for (const g of groups) trees[g.id] = buildTree(ids(g.id), links);
   return {

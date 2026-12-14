@@ -40,10 +40,11 @@ export function NewSessionTab({ tab }: { tab: Extract<Tab, { kind: 'new' }> }) {
     <div className={`new-session-space${there ? ' has-sent' : ''}`}>
       {there ? <SentThereMessage sent={there} /> : <h1>What are we working on?</h1>}
       {controls.pinned && <p className="new-session-note muted">This session will be pinned.</p>}
+      {controls.teaches && <p className="new-session-note muted">This session teaches an agent: it ends with new instructions on a card, which you save or not.</p>}
       {controls.purpose && controls.projectId === null && <p className="new-session-note muted">From Set up this computer: it may offer to run a step, and you answer each on a card.</p>}
     </div>
   } onCreated={(id) => {
-    const { modelChosen: _chosen, purpose: _purpose, ...sent } = controls;
+    const { modelChosen: _chosen, purpose: _purpose, teaches: _teaches, ...sent } = controls;
     tabActions.becomeSession(tab.id, id, sent);
   }} />;
 }
@@ -119,7 +120,7 @@ export function NewSessionComposer({
       // Smart routing is asked again now: a plan may have reset, or its figures changed, since the draft was last drawn or while the dialog was up.
       const sent = routedNow(controls);
       const permission = sent.permission;
-      const created = await actions.createSession({ prompt, agent: sent.agent, projectId: controls.projectId, groupId, ...(chosen.folder ? { folderId: chosen.folder.id } : {}), model: sent.model || undefined, ...(controls.modelChosen ? { modelChosen: true } : {}), ...(sent.effort ? { effort: sent.effort } : {}), ...(sent.fast !== undefined ? { fast: sent.fast } : {}), ...(controls.purpose && controls.projectId === null ? { purpose: controls.purpose } : {}), permission, ...where, ...refs }, onError);
+      const created = await actions.createSession({ prompt, agent: sent.agent, projectId: controls.projectId, groupId, ...(chosen.folder ? { folderId: chosen.folder.id } : {}), model: sent.model || undefined, ...(controls.modelChosen ? { modelChosen: true } : {}), ...(sent.effort ? { effort: sent.effort } : {}), ...(sent.fast !== undefined ? { fast: sent.fast } : {}), ...(controls.purpose && controls.projectId === null ? { purpose: controls.purpose } : {}), ...(controls.teaches ? { teaches: controls.teaches } : {}), permission, ...where, ...refs }, onError);
       if (!created) return;
       setSentThere(sentKey, null);
       update('');
