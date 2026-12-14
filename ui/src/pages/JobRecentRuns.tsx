@@ -1,3 +1,4 @@
+import { Listing } from '../components/Listing.tsx';
 import { ArrowUpRight } from 'lucide-react';
 import type { JobRunRow } from '@kestrel/server/jobs';
 import { opener, openSession } from '../route.ts';
@@ -15,10 +16,10 @@ export function JobRecentRuns({ runs, zone, name }: { runs: JobRunRow[]; zone: s
   return <section className="job-recent-runs">
     <h2>Recent runs</h2>
     {runs.length === 0 ? <div className="empty job-empty">No runs yet.</div> :
-    <table><thead><tr><th>Started · {zone}</th><th>Outcome</th><th>Computer</th><th>Session</th></tr></thead>
+    <Listing><thead><tr><th>Started · {zone}</th><th>Outcome</th><th>Computer</th><th>Session</th></tr></thead>
       <tbody>{runs.map(run => <tr key={run.occurrence}>
         <td>{formatJobTime(run.at, zone)}</td><td><RunStatus run={run} /></td><td>{run.computer ? name(run.computer) : '—'}</td>
         <td>{run.sessionId ? <button className="link-button" {...opener(newTab => openSession(run.sessionId!, newTab))}>Open session <ArrowUpRight aria-hidden /></button> : '—'}</td>
-      </tr>)}</tbody></table>}
+      </tr>)}</tbody></Listing>}
   </section>;
 }

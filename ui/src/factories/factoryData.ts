@@ -81,4 +81,3 @@ export const startByHand = (id: string, start: { project: string; workflow: stri
 export type ForemanAnswer = { project: string; workflow: string } | { text: string } | { decline: true };
 export const answerArrival = (id: string, arrival: string, answer: ForemanAnswer) => answerOf<ArrivalSummary>(`${factoryPath(id)}/arrivals/${encodeURIComponent(arrival)}/answer`, json('POST', answer));
 export const moveRun = (id: string, run: string, to: { project: string; workflow: string }) => answerOf<{ id: string }>(`${factoryPath(id)}/runs/${encodeURIComponent(run)}/move`, json('POST', to));
-export const pauseRun = (run: string) => answerOf<unknown>(`/api/runs/${encodeURIComponent(run)}/pause`, { method: 'POST' });

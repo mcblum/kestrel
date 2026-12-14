@@ -7,6 +7,9 @@ import { useApp } from '../store.ts';
 
 const NO_SESSIONS: readonly SessionView[] = [];
 
+export const isRunningForAgent = (session: SessionView, agentId: string): boolean =>
+  session.state === 'running' && session.ranBy?.id === agentId;
+
 /** An agent's sessions, most recent first. */
 export function useAgentSessions(agentId: string): readonly SessionView[] {
   const sessions = useApp((s) => s.workspace?.sessions ?? NO_SESSIONS);

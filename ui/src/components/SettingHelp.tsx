@@ -13,9 +13,10 @@ interface SettingHeadingProps {
   level?: Level;
   id?: string;
   className?: string;
+  action?: ReactNode;
 }
 
-export function SettingHeading({ title, label, help, level = 2, id, className }: SettingHeadingProps) {
+export function SettingHeading({ title, label, help, level = 2, id, className, action }: SettingHeadingProps) {
   const [open, setOpen] = useState(false);
   const helpId = useId();
   const Heading = `h${level}` as const;
@@ -29,6 +30,7 @@ export function SettingHeading({ title, label, help, level = 2, id, className }:
         <button type="button" className={`setting-help-toggle${open ? ' open' : ''}`} aria-expanded={open} aria-controls={helpId} aria-label={`Help: ${name}`} title={open ? 'Hide help' : 'Help'} onClick={() => setOpen((was) => !was)}>
           <CircleHelp aria-hidden />
         </button>
+        {action && <div className="setting-heading-action">{action}</div>}
       </div>
       <div id={helpId} className="setting-help-content" hidden={!open}>
         {help}

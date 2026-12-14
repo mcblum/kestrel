@@ -1,18 +1,17 @@
-// The rows of what waits on the user (design/factories-studio 13, 15, 35), and the runs table with its one batch action
-// (35): the shared listing selection (checkbox, Shift-range, select all) drawn as the drawing's table.
-import { memo, useMemo } from 'react';
+import { Listing } from '../components/Listing.tsx';
+// The waiting rows and Runs table share their decision destinations and the app's listing selection.
+import { memo, useMemo, useState } from 'react';
 import { ChevronRight, CircleHelp, Hand, ListChecks, MapPin, PencilRuler } from 'lucide-react';
 import type { Run } from '@kestrel/server/workflow-run';
-import { ListingCheckbox, rangeClick, useListingSelection } from '../components/ListingSelection.tsx';
-import { SelectAll } from '../components/SelectAll.tsx';
-import { useApp } from '../store.ts';
-import { To, Section } from './Floor.tsx';
+import { ListingCheckbox, ListingControls, rangeClick, useListingSelection } from '../components/ListingSelection.tsx';
+import { ListingActionButton } from '../components/ListingActionButton.tsx';
+import { act, useApp } from '../store.ts';
+import { To } from './Floor.tsx';
 import { ProjectById, StateWords } from './Marks.tsx';
-import { ago, isRunFilter, RUN_FILTERS, runShown, runStage, runStatus, type Status, type WaitingItem } from './floorModel.ts';
+import { ago, decisionLabel, isRunFilter, listingControl, RUN_FILTERS, runShown, runStage, runStatus, type Status, type WaitingItem } from './floorModel.ts';
 import { useRunTitle } from './runTitles.ts';
-import { controlRun, isHere, useMachineHere } from './workflowPageData.ts';
-import { isBuiltInWorkflow } from '@kestrel/server/pr-workflow-definition';
-import { pauseRun } from './factoryData.ts';
+import { controlRun, useMachineHere } from './workflowPageData.ts';
+import { RunDecision } from './RunDecision.tsx';
 import { selectionKey, useRemembered } from './remembered.ts';
 
 const ICONS: Partial<Record<Status, typeof MapPin>> = { 'Needs a project': MapPin, 'Design review': PencilRuler, 'QA failure': ListChecks, 'Gate': Hand, 'Agent question': CircleHelp, 'Waiting on you': CircleHelp };
@@ -22,16 +21,25 @@ export const itemView = (item: Pick<WaitingItem, 'kind' | 'id' | 'factory'> & { 
   item.kind === 'arrival' ? { kind: 'factories' as const, factory: item.factory, section: 'arrival' as const, item: item.id } : { kind: 'factories' as const, workflow: item.workflowId ?? '', run: item.id };
 
 const useProjectName = (id: string | null): string => useApp((s) => (id ? s.workspace?.projects.find((p) => p.id === id)?.name : undefined) ?? 'No project');
-const useWorkflowOfRun = (id: string): string => useApp((s) => s.workflows?.runs.find((r) => r.id === id)?.workflow.id ?? '');
+const useListedRun = (id: string) => useApp((s) => s.workflows?.runs.find((r) => r.id === id));
 
 /** One waiting row: its state's symbol, what it is, where, the state, how long ago. */
 export const QueueItem = memo(function QueueItem({ item, factoryName, now }: { item: WaitingItem; factoryName: string | null; now: number }) {
   const Icon = ICONS[item.status] ?? CircleHelp;
   const project = useProjectName(item.project);
-  const workflowId = useWorkflowOfRun(item.id);
-  return <To className="queue-item" view={itemView({ ...item, workflowId })}>
+  const run = useListedRun(item.id);
+  const view = itemView({ ...item, workflowId: run?.workflow.id });
+  const content = <>
     <span className="small-symbol"><Icon aria-hidden /></span>
-    <div><b>{item.title}</b><small>{factoryName ? `${factoryName} · ` : ''}{item.kind === 'run' ? `${project} / ${item.workflow}` : `Foreman · ${item.source}`}</small></div>
+    <div><b title={item.title}>{item.title}</b><small>{factoryName ? `${factoryName} · ` : ''}{item.kind === 'run' ? `${project} · ${item.stage}` : `Foreman · ${item.source}`}</small></div>
+  </>;
+  if (run && decisionLabel(run)) return <div className="queue-item queue-run-decision">
+    <To className="queue-subject" view={view}>{content}</To>
+    <span className="queue-state"><i aria-hidden /></span>
+    <RunDecision run={run} />
+  </div>;
+  return <To className="queue-item" view={view}>
+    {content}
     <span className="queue-state"><StateWords status={item.status} /></span>
     <time>{ago(item.at, now)}</time>
     <ChevronRight aria-hidden />
@@ -46,25 +54,28 @@ const RunRow = memo(function RunRow({ run, factoryName, checked, toggle }: { run
   const title = useRunTitle()(run);
   const project = useProjectName(run.project);
   const machine = useMachineHere();
-  const controls = isHere(run, machine) && !isBuiltInWorkflow(run.workflow.id) && runStatus(run) === 'Stopped';
+  const control = listingControl(run, machine);
+  const view = { kind: 'factories' as const, workflow: run.workflow.id, run: run.id };
+  const stage = runStage(run);
   return <tr className={checked ? 'chosen' : ''}>
     <td><ListingCheckbox id={run.id} label={title} checked={checked} toggle={toggle} /></td>
-    <td><span onClickCapture={(e) => rangeClick(e, run.id, toggle)}><To view={{ kind: 'factories', workflow: run.workflow.id, run: run.id }}><b>{title}</b><small>{factoryName ? `${factoryName} / ` : ''}{run.workflow.name}</small></To></span></td>
-    <td><ProjectById id={run.project} name={project} /></td>
-    <td>{runStage(run)}</td>
+    <td><span onClickCapture={(e) => rangeClick(e, run.id, toggle)}><To view={view} title={title}><b>{title}</b><small>{factoryName ? `${factoryName} / ` : ''}{run.workflow.name}</small></To></span></td>
+    <td title={project}><ProjectById id={run.project} name={project} /></td>
+    <td title={stage}>{stage}</td>
     <td><StateWords status={runStatus(run)} /></td>
-    <td>{controls && <>
-      <button type="button" className="secondary-button small" onClick={() => void controlRun(run.id, 'retry')}>Retry stage</button>
-      {run.inFactory && <To className="secondary-button small" view={{ kind: 'factories', factory: run.inFactory.id, section: 'move', item: run.id }}>Move run</To>}
-      {run.state !== 'stopped' && <button type="button" className="secondary-button small" onClick={() => void controlRun(run.id, 'stop')}>Stop</button>}
-    </>}</td>
+    <td>{decisionLabel(run) ? <RunDecision run={run} /> : control && control !== 'pause'
+      ? <div className="run-row-actions">
+        <button className="secondary-button small" type="button" onClick={() => void controlRun(run.id, control)}>{CONTROL_LABEL[control]}</button>
+        {control === 'retry' && run.inFactory && <To view={{ kind: 'factories', factory: run.inFactory.id, section: 'move', item: run.id }}>Move run</To>}
+        {control === 'retry' && run.state !== 'stopped' && <button type="button" className="secondary-button small" onClick={() => void controlRun(run.id, 'stop')}>Stop</button>}
+      </div>
+      : <To view={view}>View run →</To>}</td>
   </tr>;
 });
 
-/** Pausing is offered only when every run chosen is running and is not a pull request run (its card controls it). */
-export const canPause = (runs: readonly Run[]): boolean => runs.length > 0 && runs.every((r) => runStatus(r) === 'Running' && r.workflow.id !== 'pull-request');
+const CONTROL_LABEL = { pause: 'Pause', resume: 'Resume', retry: 'Retry stage' };
 
-/** The Runs list of a factory (`page` its id) or of every factory (`all`), filtered by status, with Pause runs. */
+/** Runs for one factory or all factories, with per-page filters and selection. */
 export function RunsTable({ page, runs, names }: { page: string; runs: readonly Run[]; names: ((run: Run) => string) | null }) {
   const [chosen, setFilter] = useRemembered(`${page}.runs.filter`, 'All', isRunFilter);
   const filter = isRunFilter(chosen) ? chosen : 'All';
@@ -73,25 +84,37 @@ export function RunsTable({ page, runs, names }: { page: string; runs: readonly 
   const selection = useListingSelection(keys, selectionKey(`${page}.runs`));
   const picked = shown.filter((r) => selection.picked.has(r.id));
   const here = useMachineHere();
-  const retryPicked = picked.length > 0 && picked.every((r) => runStatus(r) === 'Stopped' && isHere(r, here) && !isBuiltInWorkflow(r.workflow.id));
-  const clear = () => selection.selectShown(keys, false);
-  return <Section title="Runs" count={shown.length} action={<select aria-label="Filter runs" value={filter} onChange={(e) => setFilter(e.target.value)}>{RUN_FILTERS.map((x) => <option key={x}>{x}</option>)}</select>}>
+  const titleOf = useRunTitle();
+  const [receipt, setReceipt] = useState('');
+  const pickedKey = JSON.stringify(picked.map((run) => run.id));
+  const control = picked[0] && listingControl(picked[0], here);
+  const batch = control && picked.every((run) => listingControl(run, here) === control) ? control : undefined;
+  return <section className="runs-table" aria-label="Runs">
+    <div className="inbox-toolbar runs-toolbar" role="group" aria-label="Filter runs">
+      <span className="runs-count">{shown.length} {shown.length === 1 ? 'run' : 'runs'}</span>
+      <select aria-label="Filter runs" className="form-control inbox-pick set inbox-sort" value={filter} onChange={(e) => { setFilter(e.target.value); setReceipt(''); }}>{RUN_FILTERS.map((x) => <option key={x} value={x}>{x === 'All' ? 'All statuses' : x === 'Waiting on you' ? 'Needs you' : x}</option>)}</select>
+    </div>
+    {shown.length > 0 && <ListingControls selection={selection}>
+      <span className="runs-receipt" aria-live="polite">{receipt === pickedKey && 'Copied run titles'}</span>
+      <ListingActionButton label="Copy run titles" disabled={!picked.length} onClick={() => void act(async () => {
+        await navigator.clipboard.writeText(picked.map(titleOf).join('\n'));
+        setReceipt(pickedKey);
+      })} menu={{
+        label: 'More actions for selected runs',
+        disabled: !picked.length,
+        items: [{ id: 'control', label: batch ? (batch === 'retry' ? 'Retry stages' : `${CONTROL_LABEL[batch]} runs`) : 'Retry, pause or resume runs', disabled: !batch, ...(batch ? {} : { hint: 'Choose runs that take the same control.' }) }],
+        onPick: () => { if (batch) void Promise.all(picked.map((run) => controlRun(run.id, batch))); },
+      }} />
+    </ListingControls>}
     <div className="table-wrap">
-      {picked.length > 0 && <div className="bulk">
-        <b>{picked.length} selected</b>
-        {retryPicked
-          ? <button type="button" className="secondary-button small" onClick={() => { void Promise.all(picked.map((r) => controlRun(r.id, 'retry'))).then(clear); }}>Retry stages</button>
-          : <button type="button" className="secondary-button small" disabled={!canPause(picked)} onClick={() => { void Promise.all(picked.map((r) => pauseRun(r.id))).then(clear); }}>Pause runs</button>}
-        <button type="button" className="secondary-button small" onClick={clear}>Clear selection</button>
-      </div>}
-      {shown.length > 0 && <table>
+      {shown.length > 0 && <Listing>
         <thead><tr>
-          <td><SelectAll label="Select all shown" selection={{ keys, state: !picked.length ? 'none' : picked.length === shown.length ? 'all' : 'some' }} onChange={selection.selectShown} /></td>
-          <th>Run</th><th>Project</th><th>At stage</th><th>Status</th><th>Actions</th>
+          <th><span className="visually-hidden">Selected</span></th>
+          <th>Run</th><th>Project</th><th>Stage</th><th>Status</th><th aria-label="Actions" />
         </tr></thead>
         <tbody>{shown.map((r) => <RunRow key={r.id} run={r} factoryName={names ? names(r) : null} checked={selection.picked.has(r.id)} toggle={selection.toggle} />)}</tbody>
-      </table>}
+      </Listing>}
     </div>
     {!shown.length && <p className="note">No runs in this view.</p>}
-  </Section>;
+  </section>;
 }

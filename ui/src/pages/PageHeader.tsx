@@ -46,6 +46,7 @@ export function PageHeader({
   title,
   onNewSession,
   newLabel = 'New session',
+  newId,
   line,
   menu,
   actions,
@@ -56,6 +57,8 @@ export function PageHeader({
   /** `newTab` is a shift, Cmd or middle click. */
   onNewSession?: (newTab: boolean) => void;
   newLabel?: string;
+  /** The new button's id, for a page that gives it focus back. */
+  newId?: string;
   line?: ReactNode;
   /** The container whose sidebar menu the … opens. */
   menu?: { kind: RowKind; id: string };
@@ -79,7 +82,7 @@ export function PageHeader({
           <div className="page-head-actions">
             {actions}
             {onNewSession && (
-              <button className="primary-button small" {...opener(onNewSession)}>
+              <button id={newId} className="primary-button small" {...opener(onNewSession)}>
                 <Plus aria-hidden /> {newLabel}
               </button>
             )}

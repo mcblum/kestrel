@@ -6,6 +6,7 @@
 import { memo, useMemo } from 'react';
 import { ArrowUpRight, Check, ChevronRight, Layers } from 'lucide-react';
 import { LESSON_FROM_LABEL, LESSON_MAX, LESSONS_MAX, lessonWaits, pendingLessons, type AccountAgent, type AgentLesson, type LearningMode } from '@kestrel/server/account-agents';
+import { ListingActionButton } from '../components/ListingActionButton.tsx';
 import { ListingCheckbox, ListingControls, rowClick, useListingSelection, type RowSelection } from '../components/ListingSelection.tsx';
 import { openSession, opener } from '../route.ts';
 import { useApp } from '../store.ts';
@@ -66,7 +67,7 @@ export function AgentLessons({ agent, mode, drafts, draft, fold }: Props) {
     {agent.lessons.length === 0
       ? <p className="muted">Lessons appear here when the agent learns from a correction.</p>
       : <>
-        <div className="agent-lesson-tools"><ListingControls selection={selection}>{selection.selected.length > 0 && <div className="agent-bulk-actions"><button type="button" className="secondary-button small" onClick={() => void remove()}>Remove</button></div>}</ListingControls></div>
+        <div className="agent-lesson-tools"><ListingControls selection={selection}><ListingActionButton label="Remove" disabled={!selection.selected.length} onClick={() => void remove()} /></ListingControls></div>
         {shown.map((l) => <LessonRow key={l.key} agentId={agent.id} lesson={l} expanded={open === l.key} toggleOpen={() => setOpen(open === l.key ? '' : l.key)}
           edited={drafts.get(l.key)} draft={draft} checked={selection.picked.has(l.key)} toggle={selection.toggle} />)}
       </>}
@@ -95,20 +96,20 @@ const LessonRow = memo(function LessonRow({ agentId, lesson, expanded, toggleOpe
     <div className="lesson-body">
       <button type="button" className="lesson-title" aria-expanded={expanded} onClick={toggleOpen}><span>{lesson.text}</span><ChevronRight size={15} aria-hidden /></button>
       <small>{state && <span className={`lesson-state ${state}`}>{state} · </span>}{meta}</small>
-      {expanded && <div className="lesson-evidence">
-        {lesson.from.note && <p>{quoted ? `“${lesson.from.note}”` : lesson.from.note}</p>}
-        {lesson.session && <button type="button" className="text-action" {...opener((newTab) => openSession(lesson.session!, newTab))}>{sessionTitle ?? 'The session it came from'}<ArrowUpRight size={13} aria-hidden /></button>}
-        {edited !== undefined && <textarea aria-label="Lesson" autoFocus maxLength={LESSON_MAX} value={edited} onChange={(e) => draft(lesson.key, e.target.value)} />}
-        <div className="lesson-actions">
-          {lesson.state === 'proposed'
-            ? <><button type="button" className="secondary-button small" onClick={() => void changeLesson(agentId, lesson.key, { keep: true })}>Keep</button>
-              <button type="button" className="secondary-button small" onClick={() => void removeWithUndo(agentId, [lesson.key])}>Not now</button></>
-            : <>{!lesson.seen && <button type="button" className="secondary-button small" onClick={() => void changeLesson(agentId, lesson.key, { seen: true })}>Mark seen</button>}
-              <button type="button" className="secondary-button small" onClick={() => void removeWithUndo(agentId, [lesson.key])}>Remove</button></>}
-          {edited === undefined && <button type="button" className="secondary-button small" onClick={() => draft(lesson.key, lesson.text)}>Edit</button>}
-        </div>
-      </div>}
     </div>
+    {expanded && <div className="lesson-evidence">
+      {lesson.from.note && <p>{quoted ? `“${lesson.from.note}”` : lesson.from.note}</p>}
+      {lesson.session && <button type="button" className="text-action" {...opener((newTab) => openSession(lesson.session!, newTab))}>{sessionTitle ?? 'The session it came from'}<ArrowUpRight size={13} aria-hidden /></button>}
+      {edited !== undefined && <textarea aria-label="Lesson" autoFocus maxLength={LESSON_MAX} value={edited} onChange={(e) => draft(lesson.key, e.target.value)} />}
+      <div className="lesson-actions">
+        {lesson.state === 'proposed'
+          ? <><button type="button" className="secondary-button small" onClick={() => void changeLesson(agentId, lesson.key, { keep: true })}>Keep</button>
+            <button type="button" className="secondary-button small" onClick={() => void removeWithUndo(agentId, [lesson.key])}>Not now</button></>
+          : <>{!lesson.seen && <button type="button" className="secondary-button small" onClick={() => void changeLesson(agentId, lesson.key, { seen: true })}>Mark seen</button>}
+            <button type="button" className="secondary-button small" onClick={() => void removeWithUndo(agentId, [lesson.key])}>Remove</button></>}
+        {edited === undefined && <button type="button" className="secondary-button small" onClick={() => draft(lesson.key, lesson.text)}>Edit</button>}
+      </div>
+    </div>}
   </div>;
 });
 

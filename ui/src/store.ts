@@ -1291,14 +1291,13 @@ export const actions = {
     if (kind !== 'session') {
       const done = await actions.sendArchive(kind, id, archived);
       if (done && archived && announce) toasts.show(`Archived ${name ? `“${name}”` : `the ${kind}`}`, () => actions.archive(kind, id, false, false));
-      return;
+      return done;
     }
     // Undo or Restore: the rows are back at once, and the restore goes after this window's archive of it has gone.
     if (!archived) {
       setArchiving(subtreeIds(id, ws?.links ?? []), false);
       await archivesGoing.get(id);
-      await actions.sendArchive(kind, id, false);
-      return;
+      return actions.sendArchive(kind, id, false);
     }
     // A session takes the sessions under it along, and its toast says so; Undo brings them all back.
     const going = actions.sendArchive(kind, id, true);
@@ -1308,6 +1307,7 @@ export const actions = {
     archivesGoing.set(id, going.then(() => undefined));
     const done = await going.finally(() => archivesGoing.delete(id));
     if (!done && toast !== null) toasts.dismiss(toast);
+    return done;
   },
   /**
    * The archive request itself: true when it was stored. A session's archive takes it and the sessions under it out of

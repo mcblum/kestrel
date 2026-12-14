@@ -81,26 +81,23 @@ export function ProjectFilesTab({ project }: { project: Project }) {
   return (
     <div className="project-material project-files" ref={anchor}>
       <section className="settings-block" aria-labelledby={heading}>
-        <div className="settings-block-head">
-          <div><SettingHeading id={heading} title="Files" help={help(project.name)} /></div>
-          {!readOnly && (
-            <button type="button" className="secondary-button small" onClick={() => input.current?.click()}>
-              Add files…
-            </button>
-          )}
-          <input
-            ref={input}
-            type="file"
-            multiple
-            hidden
-            data-testid="project-files-input"
-            onChange={(e) => {
-              const files = [...(e.currentTarget.files ?? [])];
-              e.currentTarget.value = ''; // the same file can be chosen again
-              add(files);
-            }}
-          />
-        </div>
+        <SettingHeading id={heading} title="Files" help={help(project.name)} action={!readOnly && (
+          <button type="button" className="secondary-button small" onClick={() => input.current?.click()}>
+            Add files…
+          </button>
+        )} />
+        <input
+          ref={input}
+          type="file"
+          multiple
+          hidden
+          data-testid="project-files-input"
+          onChange={(e) => {
+            const files = [...(e.currentTarget.files ?? [])];
+            e.currentTarget.value = ''; // the same file can be chosen again
+            add(files);
+          }}
+        />
         {readOnly && <p className="settings-help">{readOnly}</p>}
         {loaded.state !== 'ready' ? (
           <p className="settings-help">{loaded.state === 'loading' ? 'Loading…' : loaded.reason === RESTART_REASON ? OLDER_SERVER : loaded.reason}</p>

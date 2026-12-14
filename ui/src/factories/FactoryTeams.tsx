@@ -1,3 +1,4 @@
+import { Listing } from '../components/Listing.tsx';
 // A factory's Projects & agents (design/factories-studio 28, 37): its projects and its agents; one project opened shows
 // the team that takes its work, role by role, with where each falls back (an agent of the project, the factory's, or the
 // role's preset), as the server's `whoDoes` says it.
@@ -46,14 +47,14 @@ export function FactoryTeams({ f, project }: { f: FactorySummary; project: strin
       <div className="team-title"><ProjectByKey repo={p} scopes={scopes} /></div>
       {others.map((x) => <small key={x.id}>Also in <To view={{ kind: 'factories', factory: x.id, section: 'teams', item: p }}>{x.name} factory ↗</To></small>)}
       <Section title="Project team">
-        <table>
+        <Listing>
           <thead><tr><th>Role</th><th>Who takes the work</th><th>Assignment</th></tr></thead>
           <tbody>{(row?.roles ?? []).map((r) => <tr key={r.role}>
             <td>{r.name}</td>
             <td>{r.agent ? <To view={{ kind: 'factories', agent: r.agent.id }}><Bot aria-hidden />{r.agent.name} ↗</To> : <span>{r.name} model preset</span>}</td>
             <td>{ASSIGNMENT[r.from]}</td>
           </tr>)}</tbody>
-        </table>
+        </Listing>
         <p className="note">A project agent takes the role first. An unassigned role uses the factory agent, then the role’s model preset.</p>
       </Section>
       {own.length > 0 && <Section title="Project agents">

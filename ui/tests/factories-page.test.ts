@@ -5,12 +5,15 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parseViewPath, selectsRow, viewPath } from '@kestrel/server/routes';
 import { parseWorkflow, STORED, workflowText } from '@kestrel/server/workflow';
-import { runStatus } from '../src/factories/floorModel.ts';
-import type { Run } from '@kestrel/server/workflow-run';
+import { decisionLabel, listingControl, runDecisionOwner, runStatus } from '../src/factories/floorModel.ts';
+import { newRun, type Run } from '@kestrel/server/workflow-run';
+import { PR_WORKFLOW_ID } from '@kestrel/server/pr-workflow-definition';
+import { workflowCardKey, type PRWorkflowProgress } from '@kestrel/server/pr-workflow';
+import type { Group, Project, SessionView } from '@kestrel/server/model';
 import { inboundWays, insertStage, removeStage } from '../src/factories/workflowEdits.ts';
 import { MENU_ITEMS } from '@kestrel/server/sidebar';
 import { definitionOf, formChanged, formOf, serversOf } from '../src/factories/agentForm.ts';
-import { runnerChoices, startingRunner } from '../src/factories/runners.ts';
+import { runnerChoices, runnerLabel, startingRunner } from '../src/factories/runners.ts';
 
 const dir = new URL('../src/factories/', import.meta.url);
 const source = (file: string) => readFileSync(new URL(file, dir), 'utf8');
@@ -78,6 +81,8 @@ test('a runner is chosen from the presets, keeping one the definition names that
   // The select's value is the preset's id (the account's); what it shows is the preset's name.
   assert.deepEqual(runnerChoices(who, { preset: 'quick' }).map((c) => [c.value, c.label]), [['q', 'Quick']]);
   assert.deepEqual(runnerChoices(who, { agent: 'codex', model: 'gpt', effort: 'high' } as never).map((c) => [c.value, c.label]), [['codex · gpt · high', 'codex · gpt · high'], ['q', 'Quick']]);
+  assert.equal(runnerLabel(who, { preset: 'quick' }), 'Quick');
+  assert.equal(runnerLabel(who, { preset: '' }), 'Default');
   assert.deepEqual(startingRunner(who, { id: 'design', name: 'Design', kind: 'design', about: '' }), { preset: 'Quick', id: 'q' });
 });
 
@@ -141,8 +146,64 @@ test('stopped and failed runs offer retry and move controls in the table and run
   for (const view of [queue, floor]) {
     assert.match(view, /Retry stage/);
     assert.match(view, /Move run/);
-    assert.match(view, /controlRun\([^\n]+, 'retry'\)/);
   }
+  assert.match(queue, /const control = listingControl\(run, machine\)/);
+  assert.match(queue, /controlRun\(run.id, control\)/);
+  assert.match(floor, /controlRun\(w.id, 'retry'\)/);
+});
+
+function sampleRun(overrides: Partial<Run> = {}): Run {
+  const parsed = parseWorkflow({ name: 'Ship', start: 'review', stages: {
+    review: { name: 'Review', does: { gate: true }, prompt: 'Ready?', to: [{ stage: 'end', when: 'Yes.' }] },
+  } }, { roles: [], agents: [] });
+  if (!parsed.ok) assert.fail(parsed.problem);
+  return { ...newRun({ id: 'run', lead: 'owner', project: null, machine: 'desk', input: { kind: 'you', text: 'Ship', session: null },
+    workflow: { id: 'ship', name: 'Ship', version: 1 }, def: parsed.workflow }, 0), ...overrides };
+}
+
+test('run listing offers controls for local custom runs in the appropriate states', () => {
+  assert.equal(listingControl(sampleRun(), 'desk'), 'pause');
+  assert.equal(listingControl(sampleRun({ state: 'paused' }), 'desk'), 'resume');
+  assert.equal(listingControl(sampleRun({ state: 'stopped' }), 'desk'), 'retry');
+  assert.equal(listingControl(sampleRun({ state: 'waiting', wait: { line: 'Failed', tone: 'failed' } }), 'desk'), 'retry');
+  assert.equal(listingControl(sampleRun({ machine: 'other-desk' }), 'desk'), undefined);
+  assert.equal(listingControl(sampleRun({ workflow: { id: PR_WORKFLOW_ID, name: 'Pull request', version: 1 } }), 'desk'), undefined);
+  assert.equal(listingControl(sampleRun({ state: 'ended' }), 'desk'), undefined);
+});
+
+test('waiting runs are labeled by the decision the user can make', () => {
+  for (const [kind, label] of [['question', 'Answer question'], ['design', 'Review design'], ['verify', 'Review finding']] as const) {
+    assert.equal(decisionLabel(sampleRun({ state: 'waiting', ask: { kind, stage: 'review', session: 'owner', line: 'Ready?', at: 0, left: null } })), label);
+  }
+  assert.equal(decisionLabel(sampleRun({ state: 'waiting', at: 'review' })), 'Answer gate');
+  assert.equal(decisionLabel(sampleRun({ state: 'waiting' })), 'Answer');
+  assert.equal(decisionLabel(sampleRun({ state: 'waiting', startWait: { at: 0, given: {} } })), 'Choose options');
+  assert.equal(decisionLabel(sampleRun()), undefined);
+  const builtIn = sampleRun({ state: 'waiting', workflow: { id: PR_WORKFLOW_ID, name: 'Pull request', version: 1 } });
+  assert.equal(decisionLabel(builtIn), 'Open workflow card');
+  assert.equal(decisionLabel({ ...builtIn, data: { awaitingStart: true } }), 'Choose options');
+});
+
+test('the run decision finds its exact card, or identifies why the owner cannot open it', () => {
+  const run = sampleRun();
+  const flow = { id: run.id } as PRWorkflowProgress;
+  const owner = { id: 'owner', title: 'Owner', groupId: 'group', filing: { projectId: 'project' }, prWorkflows: [flow] } as SessionView;
+  const empty = { sessions: [], groups: [], projects: [] };
+  const open = new Set<string>();
+  const closed = new Set([workflowCardKey(owner.id, flow)]);
+  assert.deepEqual(runDecisionOwner(run, owner, empty, open), { kind: 'card', session: owner });
+  assert.deepEqual(runDecisionOwner(run, owner, empty, closed), { kind: 'unavailable', session: owner });
+  const awaitingStart = { ...owner, prWorkflows: [{ ...flow, awaitingStart: true }] };
+  assert.deepEqual(runDecisionOwner(run, awaitingStart, empty, closed), { kind: 'card', session: awaitingStart });
+  assert.equal(runDecisionOwner({ ...run, id: 'another-run' }, owner, empty, open).kind, 'unavailable');
+  assert.deepEqual(runDecisionOwner(run, undefined, empty, open), { kind: 'missing' });
+
+  const archived = { ...empty, sessions: [owner] };
+  assert.deepEqual(runDecisionOwner(run, undefined, archived, open), { kind: 'archived', session: owner, container: undefined });
+  const group = { id: 'group', name: 'Research' } as Group;
+  assert.deepEqual(runDecisionOwner(run, undefined, { ...archived, groups: [group] }, open), { kind: 'archived', session: owner, container: 'Research' });
+  const project = { id: 'project', name: 'Website' } as Project;
+  assert.deepEqual(runDecisionOwner(run, undefined, { ...archived, projects: [project] }, open), { kind: 'archived', session: owner, container: 'Website' });
 });
 
 test('factory approval preserves its applied receipt and a successful by-hand save clears before leaving', () => {

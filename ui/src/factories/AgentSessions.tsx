@@ -6,7 +6,7 @@ import type { SessionView } from '@kestrel/server/model';
 import { activityAt } from '@kestrel/server/session-order';
 import { statusText } from '../labels.ts';
 import { openSession, opener } from '../route.ts';
-import { useAgentSessions } from './agentSessions.ts';
+import { isRunningForAgent, useAgentSessions } from './agentSessions.ts';
 
 const when = (at: number): string => new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
@@ -19,11 +19,13 @@ const SessionRow = memo(function SessionRow({ session }: { session: SessionView 
 
 export function AgentSessions({ agentId }: { agentId: string }) {
   const sessions = useAgentSessions(agentId);
+  const running = sessions.filter((session) => isRunningForAgent(session, agentId));
+  const history = sessions.filter((session) => !isRunningForAgent(session, agentId));
   return <section aria-label="Recent sessions">
     <div className="agent-section"><h2>Recent sessions</h2></div>
     {sessions.length ? <div className="agent-run-list">
       <div className="agent-run-columns agent-run-labels" aria-hidden="true"><span>Session</span><span>Outcome</span><span>Version</span><span>When</span></div>
-      {sessions.map((s) => <SessionRow key={s.id} session={s} />)}
+      {[...running, ...history].map((s) => <SessionRow key={s.id} session={s} />)}
     </div> : <p className="muted">This agent’s sessions will appear here after its first part.</p>}
   </section>;
 }

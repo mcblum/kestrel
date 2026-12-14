@@ -1,3 +1,4 @@
+import { Listing } from '../components/Listing.tsx';
 import { ListingActionButton } from '../components/ListingActionButton.tsx';
 import { runMenuAction } from '../commands.ts';
 import { ListingCheckbox, ListingControls, rowClick, useListingSelection, type RowSelection } from '../components/ListingSelection.tsx';
@@ -347,11 +348,11 @@ function TicketsList({ which }: { which: TicketList }) {
           <h2>
             Under way <span className="section-count">· {started.length}</span>
           </h2>
-          <ul className="inbox-list">
+          <Listing layout="list">
             {underWay.map((ticket) => (
               <TicketRow checked={selection.picked.has(ticket.key)} toggle={selection.toggle} key={ticket.key} ticket={ticket} dismissed={false} underWay />
             ))}
-          </ul>
+          </Listing>
           {started.length > UNDER_WAY_SHOWN && (
             <button type="button" className="link-button inbox-show-all" onClick={() => setAllUnderWay(!allUnderWay)}>
               {allUnderWay ? `Show the first ${UNDER_WAY_SHOWN}` : `Show all ${started.length}`}
@@ -377,9 +378,9 @@ function TicketsList({ which }: { which: TicketList }) {
                   {group.sprint ?? 'Not in the current sprint'} <span className="section-count">· {group.tickets.length}</span>
                 </h2>
               )}
-              <ul className="inbox-list">
+              <Listing layout="list">
                 {group.tickets.map((ticket) => (closed ? <ClosedRow checked={selection.picked.has(ticket.key)} toggle={selection.toggle} key={ticket.key} ticket={ticket as ClosedTicket} /> : <TicketRow checked={selection.picked.has(ticket.key)} toggle={selection.toggle} key={ticket.key} ticket={ticket} dismissed={dismissed} />))}
-              </ul>
+              </Listing>
             </div>
           ))}
         </section>

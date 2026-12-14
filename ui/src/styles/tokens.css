@@ -10,6 +10,11 @@
   --space-block: 16px;   /* between related blocks */
   --pane-header-height: 34px; /* Document tabs and all adjacent pane headers */
   --space-label: 8px;    /* between a label and its content */
+  /* Listings (tables, inbox lists, their headers and selection bars): content sits this far inside the row's
+     hover, selected and bar backgrounds at both ends (docs/designs/listings.md). */
+  --listing-inset: 12px;
+  --listing-check: 16px; /* the checkbox column, so the bar's Select all sits over the rows' */
+  --listing-gap: var(--space-label); /* between listing controls and the listing */
 }
 @media (max-width: 1100px) { .kestrel { --pad: 24px; } }
 @media (max-width: 760px) { .kestrel { --pad: 16px; } }

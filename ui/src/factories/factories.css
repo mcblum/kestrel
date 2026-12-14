@@ -21,12 +21,15 @@
 .kestrel .factory-page p:last-child, .kestrel .factory-page h3 { margin:0 }
 .kestrel .factory-page textarea { width:100%; min-height:162px; font:inherit; line-height:inherit; background:var(--s-paper); color:var(--s-ink); border:1px solid var(--s-line); padding:8px; border-radius:5px; resize:vertical }
 .kestrel .factory-page input[type="checkbox"] { accent-color:var(--s-muted); margin:0 }
-.kestrel .factory-page .lesson { display:flex; gap:12px; padding:12px 0; align-items:baseline; border-top:1px solid var(--s-line) }
+.kestrel .factory-page .agent-lesson-tools { margin-block:var(--listing-gap); }
+/* A lesson is a listing row: its checkbox under the bar's Select all, its end inside the inset (listings.md). */
+.kestrel .factory-page .agent-lesson-tools ~ .lesson { padding-inline:var(--listing-inset) }
+.kestrel .factory-page .lesson { display:grid; grid-template-columns:var(--listing-check) minmax(0, 1fr); column-gap:var(--listing-gap); padding:12px 0; align-items:center; border-top:1px solid var(--s-line) }
 .kestrel .factory-page .lesson-title, .kestrel .factory-page .text-action { border:0; background:transparent; color:inherit; font:inherit; text-align:left; cursor:pointer; padding:0 }
 .kestrel .factory-page .lesson-title { width:100%; display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:14px }
 .kestrel .factory-page .lesson-title svg { flex:none; color:var(--s-muted) }
 .kestrel .factory-page .lesson-title[aria-expanded=true] svg { transform:rotate(90deg) }
-.kestrel .factory-page .lesson-evidence { margin-top:10px; border-left:2px solid var(--s-line); padding:2px 12px; color:var(--s-muted) }
+.kestrel .factory-page .lesson-evidence { grid-column:2; margin-top:10px; border-left:2px solid var(--s-line); padding:2px 12px; color:var(--s-muted) }
 .kestrel .factory-page .lesson-evidence p { margin:0 0 4px }
 .kestrel .factory-page .lesson-evidence textarea { min-height:65px }
 .kestrel .factory-page .lesson-actions, .kestrel .factory-page .lesson-filters { margin:8px 0 }
@@ -60,10 +63,6 @@
 .kestrel .factory-page .agent-criterion { display:grid; gap:6px; margin-top:16px }
 .kestrel .factory-page .agent-criterion b { font-size:13px; font-weight:550 }
 .kestrel .factory-page .agent-criterion textarea { min-height:54px; padding:9px 12px; font-size:13px; line-height:1.5 }
-.kestrel .factory-page .agent-lesson-tools { margin:12px 0 8px; border-block:1px solid var(--s-line); background:var(--s-side); }
-.kestrel .factory-page .agent-lesson-tools .review-queue-selection { display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding:9px 12px; margin:0; min-height:49px; font-size:12px; color:var(--s-muted) }
-.kestrel .factory-page .agent-bulk-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; margin-left:auto; gap:8px }
-.kestrel .factory-page .agent-lesson-tools ~ .lesson { padding-inline:12px }
 .kestrel .factory-page .agent-history-page { padding-block:28px }
 .kestrel .factory-page .agent-run-list { border:1px solid var(--s-line); border-radius:8px; overflow:hidden; background:var(--s-paper) }
 .kestrel .factory-page .agent-run-columns { display:grid; grid-template-columns:minmax(10rem,1fr) minmax(8rem,.38fr) 64px 64px 16px; align-items:center; gap:16px; padding-inline:18px }

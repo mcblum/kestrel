@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, type ReactNode, type MouseEvent as ReactMouseEvent } from 'react';
 import { SelectAll } from './SelectAll.tsx';
+import { InboxSearch } from './InboxList.tsx';
 import { changeListingSelection, isSelectionSurface } from '../selection.ts';
 
 export function useListingSelection(visible: readonly string[], storageKey?: string) {
@@ -33,13 +34,25 @@ export function useListingSelection(visible: readonly string[], storageKey?: str
 type Selection = ReturnType<typeof useListingSelection>;
 export type RowSelection = { checked: boolean; toggle: Selection['toggle'] };
 
-export function ListingControls({ selection, children }: { selection: Selection; children: ReactNode }) {
+/** Search as the bar holds it: wide, between the count and the action; narrow, on its own row above the bar. */
+export type ListingSearch = { label: string; value: string; onChange: (value: string) => void };
+
+/**
+ * The one bulk selection bar of a listing (Code reviews is the precedent): Select all aligned over the row
+ * checkboxes, the quiet count, then whatever the page puts after it, its ListingActionButton last. A listing
+ * with no filter toolbar of its own passes its search here (the Sessions search drawing,
+ * design/session-search): it stays in the same element whatever the width, so typing, focus and the query
+ * survive the change, and it stays when nothing matches.
+ */
+export function ListingControls({ selection, search, label = 'Select all shown', children }: { selection: Selection; search?: ListingSearch; label?: string; children: ReactNode }) {
   const { visible, selected, selectShown } = selection;
-  return <div className="inbox-selection review-queue-selection">
-    <SelectAll label="Select all shown" selection={{ keys: visible, state: !selected.length ? 'none' : selected.length === visible.length ? 'all' : 'some' }} onChange={selectShown} />
-    <span role="status">{selected.length} selected</span>
+  const bar = <div className={`inbox-selection review-queue-selection listing-bar${search ? ' with-search' : ''}`}>
+    <SelectAll label={label} selection={{ keys: visible, state: !selected.length ? 'none' : selected.length === visible.length ? 'all' : 'some' }} onChange={selectShown} />
+    <span role="status" className="listing-count">{selected.length} selected</span>
+    {search && <span className="inbox-toolbar listing-search" role="group" aria-label={search.label}><InboxSearch {...search} /></span>}
     {children}
   </div>;
+  return search ? <div className="listing-controls">{bar}</div> : bar;
 }
 
 export function rowClick(event: ReactMouseEvent, key: string, { checked, toggle }: RowSelection) {

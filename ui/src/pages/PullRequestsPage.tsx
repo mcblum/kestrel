@@ -1,3 +1,5 @@
+import { Listing } from '../components/Listing.tsx';
+import { ListingActionButton } from '../components/ListingActionButton.tsx';
 import { ListingCheckbox, ListingControls, useListingSelection, type RowSelection } from '../components/ListingSelection.tsx';
 import { runMenuAction } from '../commands.ts';
 import { localOpener, opener, openSession, openView } from '../route.ts';
@@ -131,18 +133,18 @@ function Groups({ groups, workspace, onRefresh }: { groups: ReturnType<typeof gr
   return (
     <>
       <ListingControls selection={selection}>
-        <button className="secondary-button small" disabled={!urls.length} onClick={() => void runMenuAction({ type: 'copy', text: urls.join('\n'), what: 'links' })}>Copy links</button>
+        <ListingActionButton label="Copy links" disabled={!urls.length} onClick={() => void runMenuAction({ type: 'copy', text: urls.join('\n'), what: 'links' })} />
       </ListingControls>
       {groups.map((group) => (
         <section key={group.projectId ?? ''} className="page-section">
           <h2>
             {projectLabel(workspace, group.projectId)} <span className="section-count">· {group.requests.length}</span>
           </h2>
-          <ul className="inbox-list">
+          <Listing layout="list">
             {group.requests.map((entry) => (
               <RequestRow key={requestKey(entry)} checked={selection.picked.has(requestKey(entry))} toggle={selection.toggle} entry={entry} onRefresh={onRefresh} />
             ))}
-          </ul>
+          </Listing>
         </section>
       ))}
     </>

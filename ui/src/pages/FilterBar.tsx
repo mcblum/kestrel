@@ -1,9 +1,8 @@
 import { filterChips, type FilterCounts, type Filters } from '@kestrel/server/status';
-import { InboxSearch } from '../components/InboxList.tsx';
 
 /**
- * The one filter bar of a sessions list: status tabs with their counts, then search. Laid out and
- * styled as the bars on Pull requests, Code reviews and Tickets are (styles/inbox-list.css).
+ * The status tabs of a sessions list, with their counts. Its search is in the selection bar under them
+ * (SessionTable's `search`, design/session-search), as a listing with no filter toolbar has it.
  */
 export function FilterBar({ counts, filters, onChange, showCompleted }: { showCompleted?: boolean; counts: FilterCounts; filters: Filters; onChange: (next: Filters) => void }) {
   return (
@@ -14,9 +13,6 @@ export function FilterBar({ counts, filters, onChange, showCompleted }: { showCo
             {chip.label} <span className="chip-count">{chip.count}</span>
           </button>
         ))}
-      </div>
-      <div className="inbox-toolbar" role="group" aria-label="Search sessions">
-        <InboxSearch label="Search sessions" value={filters.query} onChange={(query) => onChange({ ...filters, query })} />
       </div>
     </div>
   );

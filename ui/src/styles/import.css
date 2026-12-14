@@ -21,8 +21,8 @@
 .kestrel .import-group + :is(.import-group, .import-group-category) { margin-block-start: var(--space-label); }
 .kestrel .import-group-category { margin: 0; font-size: 12px; font-weight: 600; color: var(--s-label); }
 .kestrel .import-group {
-  --inbox-row-start: var(--space-label);
-  --inbox-row-end: var(--space-label);
+  --inbox-row-start: var(--listing-inset);
+  --inbox-row-end: var(--listing-inset);
   min-width: 0;
   border: 1px solid var(--s-line);
   border-radius: 10px;

@@ -1,3 +1,4 @@
+import { Listing } from '../components/Listing.tsx';
 import { SelectAll } from '../components/SelectAll.tsx';
 import terminalArt from '../assets/import/terminal.svg';
 import archiveArt from '../assets/import/archive.svg';
@@ -143,12 +144,12 @@ function FoundGroup({ group, preference, searching, picked, running, importBlock
           </button>
         </div>}
       </div>
-      <ul id={listId} className="inbox-list" hidden={!view.open}>
+      <Listing layout="list" id={listId} hidden={!view.open}>
         {view.rows.map(renderRow)}
         {view.moreLabel && <li className="import-group-more">
           <button type="button" className="link-button" aria-expanded={view.expanded} aria-controls={listId} onClick={() => changeView(group.key, 'expanded')}>{view.moreLabel}</button>
         </li>}
-      </ul>
+      </Listing>
     </section>
   );
 }
@@ -374,7 +375,7 @@ export function ImportPage({ tab, initialProject, refreshKey, run, starting = fa
             </label>
             <span role="status">{chosen.length} selected</span>
           </div>
-          {tab === 'imported' && <ul className="inbox-list">{rows.map(renderRow)}</ul>}
+          {tab === 'imported' && <Listing layout="list">{rows.map(renderRow)}</Listing>}
           {groups.length > 0 && (
             <div className="import-groups">
               {groups.map((group, index) => (

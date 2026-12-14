@@ -24,14 +24,7 @@
 .kestrel .mcp-session-defaults input { accent-color: var(--s-ink); }
 .kestrel .mcp-session-defaults small { margin-left: 4px; color: var(--s-muted); }
 .kestrel .mcp-session-defaults p { margin: 0 0 0 24px; }
-.kestrel .mcp-bulk-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; background: var(--s-soft); border: 1px solid var(--s-line); border-radius: 8px 8px 0 0; }
-.kestrel .mcp-bulk-bar small { display: block; margin-top: 3px; color: var(--s-muted); }
-.kestrel .mcp-split { display: flex; position: relative; }
-.kestrel .mcp-split > button:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
-.kestrel .mcp-split > button:nth-child(2) { border-start-start-radius: 0; border-end-start-radius: 0; border-inline-start: 1px solid var(--s-muted); }
-.kestrel .mcp-action-options { position: absolute; inset-inline-end: 0; top: calc(100% + 5px); z-index: 2; display: grid; min-width: 215px; padding: 5px; background: var(--s-bg); border: 1px solid var(--s-line); border-radius: 8px; box-shadow: 0 4px 15px #0002; }
-.kestrel .mcp-action-options button { justify-content: space-between; border-color: transparent; }
-.kestrel .mcp-action-options small { margin: 0; }
+.kestrel .mcp-action-scope { margin: 6px 0 0; }
 .kestrel .mcp-import-table { width: 100%; border-collapse: collapse; }
 .kestrel .mcp-import-table :is(td, th) { text-align: start; padding: 9px 6px; border-bottom: 1px solid var(--s-line); }
 .kestrel .mcp-import-table th { color: var(--s-muted); font-size: 12px; font-weight: 500; }

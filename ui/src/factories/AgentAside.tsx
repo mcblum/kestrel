@@ -1,3 +1,4 @@
+import { Listing } from '../components/Listing.tsx';
 // The column beside an agent's page: its scorecard and its reference files (design/factory-agent, "mature" and "empty").
 // The scorecard is the server's (shared/agent-parts.ts `scorecardOf`): the headline for the agent's kind, a bar per
 // version with the count behind it, and the table for the version before and the one in use. Only the version in use
@@ -44,10 +45,10 @@ function ScorecardBody({ card, showSessions }: { card: Scorecard; showSessions: 
         </div>)}
       </div>}
     </div>
-    <table className={columns.length === 1 ? 'single' : undefined}>
+    <Listing className={columns.length === 1 ? 'single' : undefined}>
       <thead><tr><th>Measure</th>{columns.map((c) => <th key={c.version}>v{c.version}</th>)}</tr></thead>
       <tbody>{SCORE_ROWS.map((row) => <tr key={row.label}><td>{row.label}</td>{columns.map((c) => <td key={c.version}>{row.value(c)}</td>)}</tr>)}</tbody>
-    </table>
+    </Listing>
     <button type="button" className="text-action" onClick={showSessions}>See recent sessions<ArrowUpRight size={14} aria-hidden /></button>
   </>;
 }

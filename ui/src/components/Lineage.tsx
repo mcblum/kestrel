@@ -7,7 +7,7 @@ import type { ChatMessage, StartedSession } from '@kestrel/server/model';
 import { linksAtEnd, markedStarts } from '@kestrel/server/conversation-ends';
 import { ArrowLeft, ArrowRight, GitFork, Workflow } from 'lucide-react';
 import { cameFromText } from '@kestrel/server/session-card';
-import { dotClass, statusText } from '../labels.ts';
+import { AGENT_LABEL, dotClass, statusText } from '../labels.ts';
 import { useApp } from '../store.ts';
 import { opener, openSession } from '../route.ts';
 
@@ -18,6 +18,7 @@ const STARTED_TEXT: Record<StartedSession['kind'], string> = { handoff: 'Handed 
 const StartedRow = memo(function StartedRow({ sessionId, kind }: StartedSession) {
   const child = useApp((s) => s.sessionsById.get(sessionId));
   const project = useApp((s) => (child ? s.workspace?.projects.find((p) => p.id === (child.landedIn ?? child.startedIn))?.name : undefined));
+  const agentName = useApp((s) => child?.ranBy ? s.agents?.agents.find((agent) => agent.id === child.ranBy?.id)?.def.name : undefined);
   // Deleted since: the row has nothing left to open or report.
   if (!child) return null;
   return (
@@ -28,7 +29,7 @@ const StartedRow = memo(function StartedRow({ sessionId, kind }: StartedSession)
           {STARTED_TEXT[kind]} {child.title}
         </strong>
         <small>
-          in {project ?? 'no project'} · <span className={`status-dot inline ${dotClass(child)}`} /> {statusText(child)}
+          in {project ?? 'no project'}{kind === 'delegate' && <> · {agentName ?? AGENT_LABEL[child.agent]}</>} · <span className={`status-dot inline ${dotClass(child)}`} /> {statusText(child)}
         </small>
       </span>
       <button className="secondary-button" {...opener((newTab) => openSession(child.id, newTab))}>

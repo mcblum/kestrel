@@ -17,7 +17,8 @@ import { useScopes } from './agentsData.ts';
 import { usePushedArrivals } from './factoryData.ts';
 import { Section, To } from './Floor.tsx';
 import { StateWords } from './Marks.tsx';
-import { askedByRun, needsYou, runStatus, sentRequests, stageFlowOf, stagePath, type RunStatus } from './floorModel.ts';
+import { askedByRun, decisionLabel, needsYou, runStage, runStatus, sentRequests, stageFlowOf, stagePath, type RunStatus } from './floorModel.ts';
+import { RunDecision } from './RunDecision.tsx';
 import { useRunTitle } from './runTitles.ts';
 import { useRemembered } from './remembered.ts';
 import { answerGate, answerOptions, controlRun, isHere, useMachineHere, useMachineName, useRun, type RunControl } from './workflowPageData.ts';
@@ -175,11 +176,11 @@ export function RunFloor({ run: w, workflow, factory }: { run: Run; workflow: Wo
       {askedBy && <RunLink id={askedBy} words={(name) => `Asked by ${name}`} />}
       {sentRequests(w).map((r) => <AskedLink key={r.arrival} {...r} />)}
       <RequestLink run={w} />
-      {session && <a role="link" tabIndex={0} {...opener((newTab) => openSession(session, newTab))}>Open session ↗</a>}
+      {session && !(onCard && decisionLabel(w)) && <a role="link" tabIndex={0} {...opener((newTab) => openSession(session, newTab))}>Open session ↗</a>}
       {w.state !== 'ended' && !factory.builtIn && here && <To view={{ kind: 'factories', factory: factory.id, section: 'move', item: w.id }}>Move run</To>}
     </div>
     {here && !over && !onCard && <Controls run={w} />}
-    {onCard && here && !over && <p className="note">{PR_CONTROL_REFUSAL}</p>}
+    {onCard && decisionLabel(w) ? <RunDecision key={w.id} run={w} detail /> : onCard && here && !over && <p className="note">{PR_CONTROL_REFUSAL}</p>}
     {(w.state === 'stopped' || w.state === 'paused') && <div className="notice">{w.state === 'paused' ? <CirclePause aria-hidden /> : <CircleStop aria-hidden />}{w.reason || (w.state === 'paused' ? 'Paused.' : 'Stopped.')}{w.state === 'stopped' && here && !onCard && <button type="button" className="secondary-button small" onClick={() => void controlRun(w.id, 'retry')}>Retry stage</button>}{w.state === 'paused' && here && !onCard && <button type="button" className="secondary-button small" onClick={() => void controlRun(w.id, 'resume')}>Resume</button>}</div>}
     {!onCard && <div className="wa-region"><AskHere run={w} here={here} machine={elsewhere} history={history} /></div>}
     {!onCard && w.state === 'waiting' && w.wait && <p className="note">{w.wait.line}</p>}
@@ -223,7 +224,6 @@ export function useRunHeading(w: Run): { title: string; line: string } {
   const scopes = useScopes();
   const titleOf = useRunTitle();
   const project = w.project ? scopes.find((p) => p.projectId === w.project)?.name : undefined;
-  const at = w.at ?? w.history.at(-1)?.stage;
-  const stage = w.state === 'ended' ? 'Finished' : (at && w.def.stages[at]?.name) || 'Starting';
+  const stage = runStage(w);
   return { title: titleOf(w), line: [project, w.workflow.name, stage].filter(Boolean).join(' / ') };
 }

@@ -1,3 +1,4 @@
+import { Listing } from '../components/Listing.tsx';
 // The designer's Settings → Bearings with sample data (the Lead row, two computers), kept so stage 5's design can
 // still be judged. Shown only from the Demo choice of a development build (BearingsSettings.tsx loads it lazily behind
 // `import.meta.env.DEV`); the built app never includes it.
@@ -95,7 +96,7 @@ function EarlierSessions() {
 function Spending() {
   return (
     <SettingSection title="What it spent" help={<p className="settings-help">Counts are reported by the agent that answered each ask.</p>}>
-      <table>
+      <Listing>
         <thead>
           <tr>
             {['Period', 'Work', 'Asks', 'Tokens in', 'Tokens out', 'What it bought'].map((s) => (
@@ -123,7 +124,7 @@ function Spending() {
             ))}
           </tbody>
         ))}
-      </table>
+      </Listing>
       <p>
         {recentRun.waiting} sessions waiting · Last run {recentRun.last}
       </p>

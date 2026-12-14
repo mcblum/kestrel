@@ -10,7 +10,7 @@ import { useScopes } from './agentsData.ts';
 import { sendRequest, useFactory, useForemanSession, usePushedArrivals } from './factoryData.ts';
 import { Floor, Section, To } from './Floor.tsx';
 import { ProjectByKey } from './Marks.tsx';
-import { ago, runsOf, runStatus, waitingItems } from './floorModel.ts';
+import { ago, runsOf, waitingItems } from './floorModel.ts';
 import { Queue, RunsTable } from './Queue.tsx';
 import { useRemembered } from './remembered.ts';
 import { useMinuteNow as useNow } from '../useNow.ts';
@@ -21,6 +21,8 @@ import { AddressPage, FactoryContext } from './FactoryContext.tsx';
 import { RouteForm } from './RouteForm.tsx';
 import { ChangeFactory, DraftLink } from './ChangeFactory.tsx';
 import { changeTitle, useChangeSection } from './changeSections.ts';
+import { isRunningNow } from '@kestrel/server/workflow-run';
+import { RunningRow } from './FactoryHome.tsx';
 import { useRunTitle } from './runTitles.ts';
 
 type FactoryView = Extract<View, { kind: 'factories' }>;
@@ -68,17 +70,20 @@ function FactoryOverview({ f }: { f: FactorySummary }) {
   const { runs, workflows, all } = useFactoryWork(f.id);
   const titleOf = useRunTitle();
   const waiting = useMemo(() => waitingItems(arrivals, runs, all, f.id, titleOf), [arrivals, runs, all, f.id, titleOf]);
-  const running = runs.filter((r) => runStatus(r) === 'Running').length;
+  const running = useMemo(() => runs.filter(isRunningNow).sort((a, b) => b.updatedAt - a.updatedAt), [runs]);
   const latest = arrivals.find((a) => a.factory === f.id);
   const at = (section?: FactoryView['section']): FactoryView => ({ kind: 'factories', factory: f.id, ...(section ? { section } : {}) });
   const more = (section: FactoryView['section'], label: string) => <To view={at(section)}>{label} <ArrowRight aria-hidden /></To>;
-  const strip: [typeof Folders, number, string, FactoryView['section']][] = [[Folders, f.projects.length, f.projects.length === 1 ? 'project' : 'projects', 'teams'], [WorkflowIcon, workflows.length, workflows.length === 1 ? 'workflow' : 'workflows', 'workflows'], [Rows3, running, 'running', 'runs'], [Hand, waiting.length, 'waiting on you', 'runs']];
+  const strip: [typeof Folders, number, string, FactoryView['section']][] = [[Folders, f.projects.length, f.projects.length === 1 ? 'project' : 'projects', 'teams'], [WorkflowIcon, workflows.length, workflows.length === 1 ? 'workflow' : 'workflows', 'workflows'], [Rows3, running.length, 'running', 'runs'], [Hand, waiting.length, 'waiting on you', 'runs']];
   return <>
     {!f.builtIn && <DraftLink factory={f.id} />}
     <div className="strip">{strip.map(([Icon, n, label, section]) => <To key={label} view={at(section)}><Icon aria-hidden /><strong>{n}</strong>{label}</To>)}</div>
     <div className="overview-grid">
       <div>
         {waiting.length > 0 && <Section title="Waiting on you" count={waiting.length}><Queue items={waiting} names={null} now={now} /></Section>}
+        <Section title="Running now" count={running.length} action={more('runs', 'View runs')}>
+          {running.length ? running.map((run) => <RunningRow key={run.id} run={run} />) : <p className="note">No runs are active.</p>}
+        </Section>
         <Section title="Workflows" count={workflows.length} action={more('workflows', 'View all')}>
           {!workflows.length && <p className="note">Give your foreman a workflow for incoming requests. <AddWorkflow f={f} /></p>}
           {workflows.map((w) => {
@@ -126,7 +131,7 @@ function FactoryRuns({ f }: { f: FactorySummary }) {
   const before = useMemo(() => waitingItems(arrivals, [], all, f.id), [arrivals, all, f.id]);
   return <>
     {before.length > 0 && <Section title="Before a run can start"><Queue items={before} names={null} now={now} /></Section>}
-    <RunsTable page={`factory.${f.id}`} runs={runs} names={null} />
+    <RunsTable key={f.id} page={`factory.${f.id}`} runs={runs} names={null} />
   </>;
 }
 

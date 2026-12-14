@@ -50,11 +50,11 @@
 .kestrel .project-scope-page > .pane-layout > .pane-main { scrollbar-gutter: stable; }
 /* Beside open panes the page can be narrow: the session table drops its Project column first. */
 @container (max-width: 640px) {
-  .kestrel .stable.with-project .thead, .kestrel .stable.with-project .trow { grid-template-columns: minmax(0, 1fr) 110px minmax(90px, 160px) 56px; }
+  .kestrel .stable.with-project .thead, .kestrel .stable.with-project .trow { grid-template-columns: minmax(0, 1fr) 110px minmax(90px, var(--request-column-max)) 56px; }
   .kestrel .stable.with-project .tcell-project { display: none; }
-  .kestrel .stable.with-project.no-status .thead, .kestrel .stable.with-project.no-status .trow { grid-template-columns: minmax(0, 1fr) minmax(90px, 160px) 56px; }
+  .kestrel .stable.with-project.no-status .thead, .kestrel .stable.with-project.no-status .trow { grid-template-columns: minmax(0, 1fr) minmax(90px, var(--request-column-max)) 56px; }
   /* The Group column goes too. */
-  .kestrel .stable.with-group .thead, .kestrel .stable.with-group .trow { grid-template-columns: minmax(0, 1fr) 110px minmax(90px, 160px) 56px; }
+  .kestrel .stable.with-group .thead, .kestrel .stable.with-group .trow { grid-template-columns: minmax(0, 1fr) 110px minmax(90px, var(--request-column-max)) 56px; }
   .kestrel .stable.with-group .tcell-group, .kestrel .stable.with-group .tcell-project { display: none; }
 }
 .kestrel .scope-bar .bar-path { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

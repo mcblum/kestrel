@@ -1,3 +1,4 @@
+import { Listing } from '../components/Listing.tsx';
 import { ListingActionButton } from '../components/ListingActionButton.tsx';
 import { ListingCheckbox, ListingControls, rangeClick, rowClick, useListingSelection } from '../components/ListingSelection.tsx';
 import { accountStorageKey } from '../account-storage.ts';
@@ -266,9 +267,9 @@ export function CodeReviewsPage({ filter }: { filter?: 'dismissed' | 'approved' 
             In review <span>{started.length}</span> {reviewingOpen ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
           </button></h2>
           {reviewingOpen && <>
-            <ul className="inbox-list">
+            <Listing layout="list">
               {reviewing.map((request) => <ReviewRow key={request.key} request={request} checked={picked.has(request.key)} toggle={toggle} onStart={showRequest} dismissed={false} />)}
-            </ul>
+            </Listing>
             {started.length > REVIEWING_SHOWN && (
               <button type="button" className="link-button inbox-show-all" onClick={() => setAllReviewing(!allReviewing)}>
                 {allReviewing ? `Show the first ${REVIEWING_SHOWN}` : `Show all ${started.length}`}
@@ -286,9 +287,9 @@ export function CodeReviewsPage({ filter }: { filter?: 'dismissed' | 'approved' 
       ) : list.length > 0 && (
         <section className="page-section">
           {!filter && <h2 className="review-queue-heading">Not started <span>{list.length}</span></h2>}
-          <ul className="inbox-list">
+          <Listing layout="list">
             {list.map((request) => <ReviewRow key={request.key} request={request} checked={picked.has(request.key)} toggle={toggle} onStart={showRequest} dismissed={dismissed} />)}
-          </ul>
+          </Listing>
         </section>
       )}
     </div>

@@ -1,3 +1,4 @@
+import { Listing } from '../components/Listing.tsx';
 // Settings → Bearings, stage 1 (docs/designs/bearings.md, sections 6 and 9), in the designer's layout: the switch, the
 // Reading choice, the limits, Read earlier sessions, and what it spent (what is about threads, placing and summaries
 // waits for the stage that builds it: liveView.ts, "What stage 1 has"). The switch and
@@ -213,7 +214,7 @@ function Spending({ view }: { view: BearingsView }) {
   return (
     <SettingSection title="What it spent" help={<p className="settings-help">Tokens as the agent that answered each ask reported them, in four numbers kept apart: each agent counts them differently. No cost is shown.</p>}>
       <div className="br-table">
-      <table>
+      <Listing>
         <thead>
           <tr>
             {SPEND_HEADINGS.map((s) => (
@@ -244,7 +245,7 @@ function Spending({ view }: { view: BearingsView }) {
           </tbody>
           );
         })}
-      </table>
+      </Listing>
       </div>
       <p>{waitingText(status)}</p>
       {passedOver && <p className="br-line">{passedOver}</p>}

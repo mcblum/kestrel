@@ -378,23 +378,26 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel .filter-row .session-search { max-width: 190px; border-bottom: 1px solid var(--s-line); padding: 3px 2px; }
 .kestrel .filter-note { font-size: 10px; color: var(--s-muted); padding: 8px 4px; }
 
-.kestrel .stable { display: block; container: session-list / inline-size; }
-.kestrel .thead, .kestrel .trow { display: grid; grid-template-columns: minmax(0, 1fr) 130px minmax(110px, 230px) 64px; align-items: center; gap: 12px; }
-.kestrel .stable.with-project .thead, .kestrel .stable.with-project .trow { grid-template-columns: minmax(0, 1fr) 130px 130px minmax(110px, 230px) 64px; }
+.kestrel { --session-row-inset: var(--listing-inset); }
+.kestrel .stable { --request-column-max: 140px; display: block; container: session-list / inline-size; }
+.kestrel .thead, .kestrel .trow { display: grid; grid-template-columns: minmax(0, 1fr) 130px minmax(110px, var(--request-column-max)) 64px; align-items: center; gap: 12px; }
+.kestrel .stable.with-project .thead, .kestrel .stable.with-project .trow { grid-template-columns: minmax(0, 1fr) 130px 130px minmax(110px, var(--request-column-max)) 64px; }
 /* No Status column (an Overview section whose heading says it): the other columns keep their widths. */
-.kestrel .stable.no-status .thead, .kestrel .stable.no-status .trow { grid-template-columns: minmax(0, 1fr) minmax(110px, 230px) 64px; }
-.kestrel .stable.with-project.no-status .thead, .kestrel .stable.with-project.no-status .trow { grid-template-columns: minmax(0, 1fr) 130px minmax(110px, 230px) 64px; }
-.kestrel .thead { border-bottom: 1px solid var(--s-line); padding: 0 8px; height: 28px; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; color: var(--s-muted); }
+.kestrel .stable.no-status .thead, .kestrel .stable.no-status .trow { grid-template-columns: minmax(0, 1fr) minmax(110px, var(--request-column-max)) 64px; }
+.kestrel .stable.with-project.no-status .thead, .kestrel .stable.with-project.no-status .trow { grid-template-columns: minmax(0, 1fr) 130px minmax(110px, var(--request-column-max)) 64px; }
+.kestrel .thead { border-bottom: 1px solid var(--s-line); padding: 0 var(--session-row-inset); height: 28px; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; color: var(--s-muted); }
 .kestrel .thead-cell { background: none; border: 0; padding: 0; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; text-align: left; display: inline-flex; align-items: center; gap: 3px; }
 .kestrel button.thead-cell { cursor: pointer; }
 .kestrel .thead-cell.sorted { color: var(--s-ink); }
 .kestrel .thead-cell svg { width: 10px; height: 10px; }
 .kestrel .tcell-age { text-align: right; justify-content: flex-end; color: var(--s-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.kestrel .trow { width: 100%; padding: 9px 8px; background: none; border: 0; border-bottom: 1px solid color-mix(in srgb, var(--s-line) 60%, transparent); color: var(--s-ink); font: inherit; text-align: left; cursor: pointer; }
+.kestrel .trow { width: 100%; padding: 9px var(--session-row-inset); background: none; border: 0; border-bottom: 1px solid color-mix(in srgb, var(--s-line) 60%, transparent); color: var(--s-ink); font: inherit; text-align: left; cursor: pointer; }
 .kestrel .trow:hover { background: color-mix(in srgb, var(--s-ink) 4%, transparent); }
 .kestrel .trow-inline-project::before { content: '·'; margin-right: 8px; }
 
 .kestrel .tcell-main { display: grid; gap: 2px; min-width: 0; }
+.kestrel .tcell-main:has(> .listing-check) { grid-template-columns: var(--listing-check) minmax(0, 1fr); column-gap: var(--listing-inset); }
+.kestrel .tcell-main > .listing-check { grid-row: 1 / span 2; align-self: center; }
 .kestrel .trow-title { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kestrel .trow-sub { display: flex; align-items: center; gap: 8px; font-size: 10px; color: var(--s-muted); min-width: 0; overflow: hidden; white-space: nowrap; }
 .kestrel .trow-sub > span { overflow: hidden; text-overflow: ellipsis; }
@@ -402,9 +405,9 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel .tcell-status { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; }
 .kestrel .tcell-project, .kestrel .tcell-group { font-size: 11px; color: var(--s-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A Group column (list pages where some session is in a group), after Project. */
-.kestrel .stable.with-group .thead, .kestrel .stable.with-group .trow { grid-template-columns: minmax(0, 1fr) 130px 130px minmax(110px, 230px) 64px; }
+.kestrel .stable.with-group .thead, .kestrel .stable.with-group .trow { grid-template-columns: minmax(0, 1fr) 130px 130px minmax(110px, var(--request-column-max)) 64px; }
 /* With Project too, the side columns narrow so the title keeps room in a page-wide table (~720px). */
-.kestrel .stable.with-group.with-project .thead, .kestrel .stable.with-group.with-project .trow { grid-template-columns: minmax(180px, 1fr) 110px 100px 100px minmax(80px, 180px) 56px; }
+.kestrel .stable.with-group.with-project .thead, .kestrel .stable.with-group.with-project .trow { grid-template-columns: minmax(180px, 1fr) 110px 100px 100px minmax(80px, var(--request-column-max)) 56px; }
 
 .kestrel .page-section { margin: 0; }
 .kestrel .page-section h2 { font-family: inherit; font-size: 12px; font-weight: 600; margin: 0 0 var(--space-label); }

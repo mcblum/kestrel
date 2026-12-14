@@ -1,3 +1,4 @@
+import { Listing } from './Listing.tsx';
 // Settings → Storage for the computer picked (worker-nodes.md 18.3; design/computer-settings): its disk, its
 // worktrees, and Remove for those chosen that lose nothing, with the shared multiselect (checkbox, Shift-range, select
 // all). This computer's rows come from GET /api/worktrees and its disk from GET /api/computer; another computer's from
@@ -11,8 +12,8 @@ import { useResource } from '../data/resources.ts';
 import { opener, openSession, openView } from '../route.ts';
 import { useApp } from '../store.ts';
 import { SettingHeading } from './SettingHelp.tsx';
-import { ListingCheckbox, rowClick, useListingSelection } from './ListingSelection.tsx';
-import { SelectAll } from './SelectAll.tsx';
+import { ListingCheckbox, ListingControls, rowClick, useListingSelection } from './ListingSelection.tsx';
+import { ListingActionButton } from './ListingActionButton.tsx';
 import { StorageThreshold } from './StorageReminder.tsx';
 import { removeWorktrees, useWorktrees } from './worktrees.ts';
 import { ScopeHeading } from './ScopeMark.tsx';
@@ -97,10 +98,13 @@ function WorktreeTable({ rows, readOnly, here, onRemove }: { rows: readonly Stor
   };
   return (
     <>
-      <table className="storage-table">
+      {!readOnly && <ListingControls selection={selection} label="Select every worktree that is safe to remove">
+        <ListingActionButton label={busy ? 'Removing…' : selected.length > 0 ? `Remove ${selected.length}` : 'Remove'} disabled={busy || selected.length === 0} onClick={() => void remove()} />
+      </ListingControls>}
+      <Listing className="storage-table">
         <thead>
           <tr>
-            <th scope="col">{!readOnly && <SelectAll label="Select every worktree that is safe to remove" selection={{ keys: safe, state: !selected.length ? 'none' : selected.length === safe.length ? 'all' : 'some' }} onChange={selection.selectShown} />}</th>
+            <th scope="col">{!readOnly && <span className="visually-hidden">Selected</span>}</th>
             <th scope="col">Session / branch</th>
             <th scope="col">Project</th>
             <th scope="col">Worktree state</th>
@@ -131,15 +135,10 @@ function WorktreeTable({ rows, readOnly, here, onRemove }: { rows: readonly Stor
             );
           })}
         </tbody>
-      </table>
+      </Listing>
       <div className="storage-footer">
         <span className="storage-count">{rows.length === 1 ? '1 worktree' : `${rows.length} worktrees`}</span>
         <span>{rows.filter((r) => r.safe).length} safe to remove</span>
-        {!readOnly && (
-          <button type="button" className="secondary-button small" disabled={busy || selected.length === 0} onClick={() => void remove()}>
-            {busy ? 'Removing…' : selected.length > 0 ? `Remove ${selected.length}` : 'Remove'}
-          </button>
-        )}
       </div>
     </>
   );

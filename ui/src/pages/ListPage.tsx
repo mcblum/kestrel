@@ -1,4 +1,4 @@
-import { localOpener } from '../route.ts';
+import { localOpener, openView, showLocal } from '../route.ts';
 // Project, group, tag, Sessions and All sessions: one compact header, one filter row, one table, in
 // one column. Project, group and tag pages share the header (title, one quiet line, New session and the
 // … menu at the right) and a narrower column. A project page adds two local tabs under its header,
@@ -27,7 +27,7 @@ import { ProjectFolderLine } from './ProjectFolderLine.tsx';
 import { AWAY_TABS, ProjectPanel, ProjectTabs } from './ProjectTabs.tsx';
 import { ProjectSettingsTab } from './ProjectSettingsTab.tsx';
 import { ProjectInstructionsTab } from './ProjectInstructionsTab.tsx';
-import { ProjectAgentsTab, useProjectAgents } from './ProjectAgentsTab.tsx';
+import { NEW_AGENT_ID, ProjectAgentsTab, projectView, useProjectAgents } from './ProjectAgentsTab.tsx';
 import { ProjectFilesTab } from './ProjectFilesTab.tsx';
 import { projectTabOf } from '@kestrel/server/routes';
 import { ProjectElsewhereAdd, ProjectElsewhereEmpty, ProjectElsewhereLine } from './ProjectElsewhere.tsx';
@@ -81,33 +81,38 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'upd
         <ProjectElsewhereEmpty project={elsewhere} />
       ) : empty && empty !== 'filtered' ? (
         <EmptyState kind={empty} name={title} onNewSession={newSession} onAddProject={() => openCreateProject()} onClearFilters={() => setFilters(NO_FILTERS)} />
-      ) : empty === 'filtered' ? (
-        <EmptyState kind="filtered" onNewSession={newSession} onAddProject={() => undefined} onClearFilters={() => setFilters(NO_FILTERS)} />
       ) : (
-        <SessionTable selectable openConversation={filters.status === 'completed'} sessions={rows} workspace={workspace} showProject={view.kind !== 'project'} showGroup={view.kind !== 'group' && inScope.some((s) => s.groupId !== null)} sort={view.kind === 'all' ? sort : undefined} onSort={view.kind === 'all' ? onSort : undefined} />
+        // Nothing matching keeps the bar and its search, so typing or clearing the query brings the list back.
+        <SessionTable selectable openConversation={filters.status === 'completed'} sessions={rows} workspace={workspace} showProject={view.kind !== 'project'} showGroup={view.kind !== 'group' && inScope.some((s) => s.groupId !== null)} sort={view.kind === 'all' ? sort : undefined} onSort={view.kind === 'all' ? onSort : undefined}
+          search={{ label: 'Search sessions', value: filters.query, onChange: (query) => setFilters({ ...filters, query }) }}
+          empty={<EmptyState kind="filtered" onNewSession={newSession} onAddProject={() => undefined} onClearFilters={() => setFilters(NO_FILTERS)} />} />
       )}
       {hasFilters(filters) && rows.length > 0 && <p className="filter-note">{rows.length} of {inScope.length} shown</p>}
     </>
   );
   const projectAgents = useProjectAgents(project?.id);
-  const agentDetail = project && view.kind === 'project' && view.tab === 'agents' && !!view.agent;
+  // On the Agents tab's landing page the header's action makes an agent, through the same chooser as the empty tile.
+  const agentsLanding = !!project && !elsewhere && view.kind === 'project' && tab === 'agents' && !view.agent;
+  const newAgent = (newTab: boolean) => project && (newTab ? openView(projectView(project.id, 'choose'), true) : showLocal(projectView(project.id, 'choose')));
   const page = (
     <div className={`page column${menu ? ' collection' : ''}`}>
-      {!agentDetail && <PageHeader
+      <PageHeader
         views={(view.kind === 'all' || view.kind === 'unscoped') && <>
           <button className={`local-tab${view.kind === 'all' ? ' selected' : ''}`} {...localOpener({ kind: 'all' })}>All sessions</button>
           <button className={`local-tab${view.kind === 'unscoped' ? ' selected' : ''}`} {...localOpener({ kind: 'unscoped' })}>Sessions</button>
         </>}
         title={title}
-        onNewSession={view.kind === 'unscoped' || tagged ? undefined : newSession}
+        onNewSession={view.kind === 'unscoped' || tagged ? undefined : agentsLanding ? newAgent : newSession}
+        newLabel={agentsLanding ? 'New agent' : undefined}
+        newId={agentsLanding ? NEW_AGENT_ID : undefined}
         line={line}
         menu={menu}
         // A project's, group's or tag's colour, as one circle in the corner (Settings → Colours has the same).
         mark={project && !elsewhere ? <ProjectColourPicker projectId={project.id} name={project.name} /> : tagged ? <TagColourPicker tag={view.id} /> : undefined}
-      />}
+      />
       {project && !elsewhere ? (
         <>
-          {!agentDetail && <ProjectTabs projectId={project.id} tab={tab} agentCount={projectAgents.owned.length} />}
+          <ProjectTabs projectId={project.id} tab={tab} agentCount={projectAgents.owned.length} />
           <ProjectPanel projectId={project.id} tab="sessions" shown={tab === 'sessions'}>
             {sessions}
           </ProjectPanel>
@@ -121,7 +126,7 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'upd
               <ProjectFilesTab project={project} />
             </ProjectPanel>
           )}
-          {tab === 'agents' && view.kind === 'project' && (agentDetail ? <ProjectAgentsTab project={project} view={view} data={projectAgents} /> : <ProjectPanel projectId={project.id} tab="agents" shown><ProjectAgentsTab project={project} view={view} data={projectAgents} /></ProjectPanel>)}
+          {tab === 'agents' && view.kind === 'project' && <ProjectPanel projectId={project.id} tab="agents" shown><ProjectAgentsTab project={project} view={view} data={projectAgents} /></ProjectPanel>}
           {tab === 'settings' && (
             <ProjectPanel projectId={project.id} tab="settings" shown>
               <ProjectSettingsTab project={project} section={view.kind === 'project' ? view.section : undefined} />

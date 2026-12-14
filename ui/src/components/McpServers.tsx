@@ -1,10 +1,11 @@
+import { Listing } from './Listing.tsx';
 // Kestrel's own MCP servers (docs/designs/mcp-servers.md): the list in Settings → Agent setup (the
 // default set, "Default: every session", and those kept to one project) and on a project's Settings tab
 // ("This project"). Each row opens the server's page; Add a server opens a page too, never a panel.
 // The list is held once in the store through useResource; a secret shows only as set or not.
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { McpImportChoice, McpServerInfo, ProjectSetup } from '@kestrel/server/setup';
-import { ChevronDown, Plus, Server } from 'lucide-react';
+import { Plus, Server } from 'lucide-react';
 import type { McpServerView } from '@kestrel/server/mcp-servers';
 import { KIND_LABEL, mcpSourceKey } from '@kestrel/server/mcp-servers';
 import { NO_KEYSTORE_NOTE } from '@kestrel/server/protected-files';
@@ -16,8 +17,8 @@ import { SettingHeading } from './SettingHelp.tsx';
 import '../styles/mcp-servers.css';
 import { useHereProjects } from '../awayProjects.ts';
 import { useConnect } from '../connectStore.ts';
-import { ListingCheckbox, rowClick, useListingSelection } from './ListingSelection.tsx';
-import { SelectAll } from './SelectAll.tsx';
+import { ListingCheckbox, ListingControls, rowClick, useListingSelection } from './ListingSelection.tsx';
+import { ListingActionButton } from './ListingActionButton.tsx';
 import { askDialog } from './askDialog.ts';
 import { availableName, MCP_ACTIONS, runMcpRows, type McpAction } from '../mcpBulk.ts';
 
@@ -136,24 +137,10 @@ function McpDefaults({ list, selectionKey }: { list: McpServerList; selectionKey
     } catch { /* Storage may be unavailable. */ }
     return 'Remove';
   });
-  const [menuOpen, setMenuOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ summary: string; errors: string[] } | null>(null);
-  const controls = useRef<HTMLDivElement>(null);
-  const primary = useRef<HTMLButtonElement>(null);
-  const more = useRef<HTMLButtonElement>(null);
-  const menuId = useId();
   const targets = selected.filter(row => MCP_ACTIONS[action].accepts(row.enabled));
   const skipped = selected.length - targets.length;
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const close = (event: PointerEvent) => {
-      if (event.target instanceof Node && !controls.current?.contains(event.target)) setMenuOpen(false);
-    };
-    document.addEventListener('pointerdown', close);
-    return () => document.removeEventListener('pointerdown', close);
-  }, [menuOpen]);
 
   async function patchDefaults(body: object) {
     const data = await call<Defaults>(setupPath, { method: 'PATCH', body: JSON.stringify(body) });
@@ -174,7 +161,6 @@ function McpDefaults({ list, selectionKey }: { list: McpServerList; selectionKey
 
   async function apply() {
     if (busy || !targets.length) return;
-    setMenuOpen(false);
     setBusy(true);
     try {
       if (action === 'Remove') {
@@ -221,35 +207,25 @@ function McpDefaults({ list, selectionKey }: { list: McpServerList; selectionKey
 
       <SettingHeading title="MCP servers" help={HELP} />
       <p className="settings-help">Manage shared servers and import configurations found on this computer.</p>
-      <div className="mcp-bulk-bar">
-        <div role="status"><strong>{selected.length} selected</strong>
-          <small>{MCP_ACTIONS[action].scope}{skipped > 0 && ` ${skipped} skipped.`}</small>
-        </div>
-        <div ref={controls} className="mcp-split" onKeyDown={event => {
-          if (event.key === 'Escape' && menuOpen) {
-            event.stopPropagation();
-            setMenuOpen(false);
-            more.current?.focus();
-          }
-        }}>
-          <button ref={primary} type="button" className="primary-button small" disabled={busy || !setup || !targets.length} onClick={() => void apply()}>{action} {targets.length}</button>
-          <button ref={more} type="button" className="primary-button small" aria-label="Choose bulk action" aria-controls={menuId} aria-expanded={menuOpen} disabled={busy || !setup || !selected.length} onClick={() => setMenuOpen(!menuOpen)}><ChevronDown aria-hidden /></button>
-          {menuOpen && <div id={menuId} className="mcp-action-options" aria-label="Bulk actions">
-            {(Object.keys(MCP_ACTIONS) as McpAction[]).map(name => {
-              const eligible = selected.filter(row => MCP_ACTIONS[name].accepts(row.enabled)).length;
-              return <button key={name} type="button" className="secondary-button small" disabled={!eligible} onClick={() => {
-                setAction(name);
-                try { localStorage.setItem(actionKey, name); } catch { /* The choice still applies in memory. */ }
-                setMenuOpen(false);
-                requestAnimationFrame(() => primary.current?.focus());
-              }}><strong>{name}</strong><small>{eligible} of {selected.length} eligible</small></button>;
-            })}
-          </div>}
-        </div>
-      </div>
-      <table className="mcp-import-table">
+      <ListingControls selection={selection} label="Select all servers">
+        <ListingActionButton label={`${action} ${targets.length}`} disabled={busy || !setup || !targets.length} onClick={() => void apply()} menu={{
+          label: 'Choose bulk action',
+          disabled: busy || !setup || !selected.length,
+          items: (Object.keys(MCP_ACTIONS) as McpAction[]).map(name => {
+            const eligible = selected.filter(row => MCP_ACTIONS[name].accepts(row.enabled)).length;
+            return { id: name, label: `${name} · ${eligible} of ${selected.length}`, ...(eligible ? {} : { hint: "None of the selected servers can take it." }), disabled: !eligible, checked: name === action };
+          }),
+          onPick: item => {
+            const name = item.id as McpAction;
+            setAction(name);
+            try { localStorage.setItem(actionKey, name); } catch { /* The choice still applies in memory. */ }
+          },
+        }} />
+      </ListingControls>
+      <p className="settings-help mcp-action-scope">{MCP_ACTIONS[action].scope}{skipped > 0 && ` ${skipped} skipped.`}</p>
+      <Listing className="mcp-import-table">
         <thead><tr>
-          <th scope="col"><SelectAll label="Select all servers" selection={{ keys: ids, state: !selected.length ? 'none' : selected.length === ids.length ? 'all' : 'some' }} onChange={selection.selectShown} /></th>
+          <th scope="col"><span className="visually-hidden">Selected</span></th>
           <th scope="col">Server</th><th scope="col">Source</th><th scope="col">By default</th>
         </tr></thead>
         <tbody>{rows.map(row => {
@@ -264,7 +240,7 @@ function McpDefaults({ list, selectionKey }: { list: McpServerList; selectionKey
             <td>{row.enabled === null || !setup ? '—' : row.enabled ? '● Enabled' : '○ Disabled'}</td>
           </tr>;
         })}</tbody>
-      </table>
+      </Listing>
       <div className="mcp-table-footer">
         <small>Shift-click to select a range.</small>
         <button type="button" className="link-button" disabled={busy} onClick={() => void refresh()}>Rescan</button>

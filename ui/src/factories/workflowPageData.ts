@@ -43,7 +43,7 @@ export function useFactoryWork(workflowId: string): FactoryWork {
 export const useMachineHere = (): string => useApp((s) => s.jobComputerHere);
 /** A computer's name, by its id on the account. */
 export const useMachineName = (id: string): string => useApp((s) => s.jobComputers.find((c) => c.id === id)?.name ?? id);
-export const isHere = (w: Pick<Run, 'machine'>, here: string): boolean => w.machine === here || w.machine === 'local' || here === 'local';
+export { isHere } from './floorModel.ts';
 
 // ---- what a stage does, in words ----------------------------------------------------------------------------------------
 

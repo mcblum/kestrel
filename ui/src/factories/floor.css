@@ -772,31 +772,7 @@
   color: var(--s-muted);
 }
 .floor .arrival-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
   margin-bottom: 14px;
-}
-.floor .arrival-filters select {
-  width: auto;
-}
-.floor .arrival-search {
-  flex: 1 1 220px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  position: relative;
-}
-.floor .arrival-search svg {
-  position: absolute;
-  left: 9px;
-  width: 13px;
-  height: 13px;
-  color: var(--s-muted);
-}
-.floor .arrival-search input {
-  padding-left: 28px;
 }
 .floor .arrivals-older {
   margin-top: 14px;
@@ -909,4 +885,116 @@
 }
 .floor .overview-desk > .block:last-child {
   margin-top: 8px;
+}
+
+.floor .queue-run-decision,
+.floor .overview-grid .queue-run-decision {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.floor .queue-subject {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.floor .queue-run-decision .queue-state i {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--s-amber);
+}
+.floor .home-run .state {
+  white-space: nowrap;
+}
+.floor .home-run b,
+.floor .home-run small,
+.floor .queue-subject b,
+.floor .queue-subject small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.floor .runs-table {
+  display: grid;
+  gap: var(--listing-gap);
+  overflow-x: auto;
+}
+.floor .runs-table table {
+  table-layout: fixed;
+}
+.floor .runs-table :is(th, td) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.floor .runs-table :is(th, td):nth-child(3),
+.floor .runs-table :is(th, td):nth-child(4) {
+  width: 16%;
+}
+.floor .runs-table th:nth-child(5) {
+  width: 116px;
+}
+.floor .runs-table th:last-child {
+  width: 166px;
+}
+.floor .runs-table td:nth-child(2) :is(b, small),
+.floor .runs-table td:nth-child(3) .project {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.floor .runs-table td:nth-child(3) svg {
+  vertical-align: middle;
+  margin-right: 4px;
+}
+.floor .run-row-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.floor .heading p {
+  overflow-wrap: anywhere;
+}
+.floor .runs-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.floor .runs-toolbar .runs-count {
+  color: var(--s-muted);
+  font-size: 12px;
+}
+.floor .runs-receipt {
+  font-weight: 400;
+  color: var(--s-muted);
+}
+.floor .run-text-action {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+.floor .run-text-action:hover {
+  text-decoration: underline;
+}
+.floor .run-text-action svg {
+  vertical-align: middle;
+  width: 12px;
+  height: 12px;
+}
+.floor .runs-table td:first-child:has(input) {
+  width: 32px;
+  text-overflow: clip;
+}
+.floor .run-owner-notice {
+  display: grid;
+}
+.floor .state > i {
+  flex: none;
 }

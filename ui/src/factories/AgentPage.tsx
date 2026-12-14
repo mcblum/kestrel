@@ -4,12 +4,13 @@
 // means, the configuration) is one draft under the page's one Save bar; the tab in front and the version read are the
 // user's, remembered for this agent.
 import { useEffect, useState } from 'react';
-import { MessageSquare, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileText, MessageSquare, Trash2 } from 'lucide-react';
 import type { AccountAgent, AgentText } from '@kestrel/server/account-agents';
 import type { Project } from '@kestrel/server/model';
 import { localAgentProject } from '@kestrel/server/account-agents';
 import { defaultNotesPath } from '@kestrel/server/agent-notes';
 import { kindOf } from '@kestrel/server/roles';
+import { projectName } from '../labels.ts';
 import { SaveBar } from '../components/SaveBar.tsx';
 import { askDialog } from '../components/askDialog.ts';
 import { useDraft } from '../unsaved.ts';
@@ -27,11 +28,14 @@ import { useFactory } from './factoryData.ts';
 import { Floor } from './Floor.tsx';
 import { NEST_ID, NEST_NAME } from '@kestrel/server/factory-ids';
 import { useRemembered } from './remembered.ts';
-import { drafts } from '../store.ts';
-import { openView } from '../route.ts';
+import { drafts, useApp } from '../store.ts';
+import { openSession, openView, opener } from '../route.ts';
 import { tabActions } from '../tabsStore.ts';
 import { teachPrompt, type TeachWork } from '@kestrel/server/agent-teach';
 import type { AgentScope } from '@kestrel/server/agent-book-routes';
+import { isRunningForAgent, useAgentSessions } from './agentSessions.ts';
+import { runnerLabel } from './runners.ts';
+import { useWhoDoesWhat } from '../whoDoesWhat.ts';
 import './factories.css';
 
 const AGENT_TABS = ['Overview', 'Knowledge', 'Versions', 'Sessions', 'Configuration'] as const;
@@ -83,10 +87,13 @@ function readAgentDraft(key: string): Partial<StoredAgentDraft> {
   }
 }
 
-export function AgentEditor({ agent, owner, project, onBack }: { agent: AccountAgent; owner: { id: string; name: string }; project?: Project; onBack?: () => void }) {
+export function AgentEditor({ agent, owner, project, projectContext = project, onBack }: { agent: AccountAgent; owner: { id: string; name: string }; project?: Project; projectContext?: Project; onBack?: () => void }) {
   const storageKey = project ? `project-agent:${agent.id}` : null;
   const [initialDraft] = useState(() => storageKey ? readAgentDraft(storageKey) : {});
   const roles = useRoles();
+  const who = useWhoDoesWhat();
+  const projects = useApp((state) => state.workspace?.projects);
+  const running = useAgentSessions(agent.id).filter((session) => isRunningForAgent(session, agent.id));
   const scopes = useScopes();
   const [tab, setTab] = useRemembered(`agent.${agent.id}.tab`, 'Overview', isAgentTab);
   const [shownVersion, showVersion] = useRemembered(`agent.${agent.id}.version`, String(agent.text.version));
@@ -147,18 +154,44 @@ export function AgentEditor({ agent, owner, project, onBack }: { agent: AccountA
   const roleName = role?.name ?? agent.def.role;
   const notesPath = form.notes.trim() || defaultNotesPath(roleName);
   const answer = notes.find((row) => row.repo === agent.def.scope && row.path === notesPath);
+  const notesStatus = answer?.state === 'yes' ? 'Found in repository' : answer?.state === 'no' ? 'No notes file yet' : 'File status unavailable';
   const repositoryNotes = project?.folders.some(({ isGit }) => isGit) ? <section className="project-repository-notes">
     <h3>Repository notes</h3>
     <p>Keep codebase facts here. Anyone who clones the repository can read them and change them by commit.</p>
     <label className="config-field">File in {project.name}<input className="form-control" value={form.notes} placeholder={defaultNotesPath(roleName)} onChange={(event) => change({ notes: event.target.value })} /></label>
-    <p>{answer?.state === 'yes' ? 'Found in repository' : answer?.state === 'no' ? 'No notes file yet' : 'File status unavailable'}</p>
+    <p>{notesStatus}</p>
     {answer?.state === 'no' && <button className="secondary-button small" onClick={() => tabActions.openRepositoryNotes(`Study ${project.name} and draft ${notesPath} for the ${roleName} agent. Document what its role needs to know about this codebase, then open a pull request for review.`, project.id)}>Draft in a session</button>}
   </section> : null;
-  const teach = <button type="button" className="primary-button small" onClick={() => project ? tabActions.openTeach(teachPrompt(agent.def.name, 'teach'), project.id, agent.id) : teachAgent(agent, scopes, 'teach')}><MessageSquare aria-hidden />{project ? 'Describe a change' : 'Teach this agent'}</button>;
+  const runner = runnerLabel(who, agent.def.runner);
+  const excerpt = instructions.trim().replace(/\s+/g, ' ');
+  const overview = <div className="project-agent-overview">
+    <div>
+      <section>
+        <h3>Instructions</h3>
+        <p>{excerpt.length > 300 ? `${excerpt.slice(0, 300).trimEnd()}…` : excerpt || 'No instructions yet.'}</p>
+        <button className="text-button agent-row-action" onClick={() => setTab('Knowledge')}>Read instructions <ChevronRight aria-hidden /></button>
+      </section>
+      {form.done.trim() && <section><h3>What done means</h3><p>{form.done}</p></section>}
+      <section>
+        <h3>Running sessions {running.length > 0 && <span className="local-tab-count">{running.length}</span>}</h3>
+        {running.length ? running.map((session) => <button key={session.id} className="project-agent-session" {...opener((newTab) => openSession(session.id, newTab))}>
+          <MessageSquare size={16} aria-hidden />
+          <span><strong>{session.title}</strong><small>{projectName(session, projects ?? [])} · v{session.ranBy?.version}</small></span>
+          <span className="project-agent-activity"><span className="status-dot working" aria-hidden />Running</span><ChevronRight size={14} aria-hidden />
+        </button>) : <p>No running sessions.</p>}
+      </section>
+    </div>
+    <aside>
+      <h3>Assignment</h3>
+      <dl><dt>Role</dt><dd>{roleName}</dd><dt>Runner</dt><dd>{runner}</dd><dt>Instructions</dt><dd><button className="text-button" onClick={() => setTab('Versions')}>Version {agent.text.version}</button></dd></dl>
+      {repositoryNotes && <section><h3>Repository notes</h3><p className="project-agent-activity project-agent-notes-file"><FileText size={16} aria-hidden /><code>{notesPath}</code></p><small>{notesStatus}</small></section>}
+    </aside>
+  </div>;
+  const teach = <button type="button" className={project ? 'secondary-button small' : 'primary-button small'} onClick={() => project ? tabActions.openTeach(teachPrompt(agent.def.name, 'teach'), project.id, agent.id) : teachAgent(agent, scopes, 'teach')}><MessageSquare aria-hidden />{project ? 'Describe a change' : 'Teach this agent'}</button>;
   const content = <>
     <span ref={anchor} className="draft-anchor" />
-    <nav className={project ? 'local-tabs' : 'detail-tabs'} aria-label="Agent sections">{AGENT_TABS.map((t) => <button type="button" key={t} className={project ? `local-tab${tab === t ? ' selected' : ''}` : undefined} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>{t}</button>)}</nav>
-    {tab === 'Overview' ? (project ? <div className="reading"><h2>{roleName} for {project.name}</h2><h3>What done means</h3><p>{form.done}</p>{repositoryNotes}</div> : <AgentOverview agent={agent} factory={owner} roleName={roleName} scopes={scopes} />)
+    <nav className={projectContext ? 'local-tabs' : 'detail-tabs'} aria-label="Agent sections">{AGENT_TABS.map((t) => <button type="button" key={t} className={projectContext ? `local-tab${tab === t ? ' selected' : ''}` : undefined} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>{t}{projectContext && t === 'Sessions' && running.length > 0 && <span className="local-tab-count"> {running.length}</span>}</button>)}</nav>
+    {tab === 'Overview' ? (projectContext ? overview : <AgentOverview agent={agent} factory={owner} roleName={roleName} scopes={scopes} />)
       : <div className="factory-page agent-tab"><div className={tab === 'Sessions' ? 'agent-history-page' : 'agent-columns'}><div className="agent-work">
         {tab === 'Knowledge' && <AgentKnowledge name={agent.def.name} version={agent.text.version} text={instructions} project={!!project} editing={editing || !!project} edit={() => setEditing(true)} change={setText} done={form.done} changeDone={(done) => change({ done })}
           lessons={<AgentLessons agent={agent} mode={agentLearning(agent, learning)} drafts={lessonDrafts} draft={draftLesson} fold={() => project ? tabActions.openTeach(teachPrompt(agent.def.name, 'fold'), project.id, agent.id) : teachAgent(agent, scopes, 'fold')} />} />}
@@ -170,6 +203,6 @@ export function AgentEditor({ agent, owner, project, onBack }: { agent: AccountA
       </div>{tab !== 'Sessions' && <div><AgentAside showFiles={!project || agent.files.length > 0} agentId={agent.id} version={agent.text.version} files={agent.files} showSessions={() => setTab('Sessions')} />{tab === 'Knowledge' && repositoryNotes}</div>}</div></div>}
     {(editing || changed || lessonDrafts.size > 0 || tab === 'Configuration') && <SaveBar watch={tab} />}
   </>;
-  return project ? <div className="project-agents"><button className="secondary-button small" onClick={onBack}>Project agents</button><p className="project-agent-role">{project.name} · {roleName} agent</p><div className="project-agents-heading"><h2>{agent.def.name}</h2>{teach}</div>{content}</div>
+  return projectContext ? <div className="project-agents project-agent-detail"><button className="text-button agent-row-action" onClick={onBack}><ChevronLeft aria-hidden />Agents</button><div className="project-agents-heading"><div><h2>{agent.def.name}</h2><p>{roleName} agent · {project ? 'This project' : owner.name}</p></div>{teach}</div>{content}</div>
     : <Floor factory={owner} section="teams" crumb={agent.def.name} eyebrow={`${owner.name} factory / agent`} title={agent.def.name} line={`Agent · ${owner.name} factory`} actions={teach}>{content}</Floor>;
 }

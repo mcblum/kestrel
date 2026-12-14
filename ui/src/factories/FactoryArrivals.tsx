@@ -1,9 +1,11 @@
+import { Listing } from '../components/Listing.tsx';
 // A factory's Arrivals (design/factories-studio 18) and one arrival (11, 19, 33): what came in, the foreman's decision,
 // and where it went. An arrival waiting on the user is answered here, whether or not the foreman's card is open (a
 // foreman no runner could start leaves one with no card), by the same route the card's answer takes. Older arrivals than
 // the pushed newest come a page at a time.
 import { useMemo } from 'react';
-import { ArrowRight, Inbox, Search } from 'lucide-react';
+import { ArrowRight, Inbox } from 'lucide-react';
+import { InboxSearch } from '../components/InboxList.tsx';
 import type { FactorySummary } from '@kestrel/server/factories';
 import type { ArrivalSummary } from '@kestrel/server/arrivals';
 import type { AgentScope } from '@kestrel/server/agent-book-routes';
@@ -29,17 +31,18 @@ function useFilter(factory: string): [ArrivalFilter, (change: Partial<ArrivalFil
 }
 
 function Filters({ filter, set, projects, scopes }: { filter: ArrivalFilter; set: (c: Partial<ArrivalFilter>) => void; projects: readonly string[]; scopes: readonly AgentScope[] }) {
-  return <div className="arrival-filters">
-    <label className="arrival-search"><Search aria-hidden /><input aria-label="Search arrivals" placeholder="Search arrivals" value={filter.text} onChange={(e) => set({ text: e.target.value })} /></label>
-    <select aria-label="Source" value={filter.source} onChange={(e) => set({ source: e.target.value as ArrivalFilter['source'] })}>
+  const pick = (set: boolean) => `form-control inbox-pick${set ? ' set' : ''}`;
+  return <div className="inbox-toolbar arrival-filters" role="group" aria-label="Filter arrivals">
+    <InboxSearch label="Search arrivals" value={filter.text} onChange={(text) => set({ text })} />
+    <select aria-label="Source" className={pick(filter.source !== 'all')} value={filter.source} onChange={(e) => set({ source: e.target.value as ArrivalFilter['source'] })}>
       <option value="all">Every source</option>
       {Object.entries(SOURCE_WORDS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
     </select>
-    <select aria-label="Decision" value={filter.status} onChange={(e) => set({ status: e.target.value as ArrivalFilter['status'] })}>
+    <select aria-label="Decision" className={pick(filter.status !== 'all')} value={filter.status} onChange={(e) => set({ status: e.target.value as ArrivalFilter['status'] })}>
       <option value="all">Every decision</option>
       {STATUSES.map((s) => <option key={s}>{s}</option>)}
     </select>
-    <select aria-label="Project" value={filter.project} onChange={(e) => set({ project: e.target.value })}>
+    <select aria-label="Project" className={pick(filter.project !== 'all')} value={filter.project} onChange={(e) => set({ project: e.target.value })}>
       <option value="all">Every project</option>
       {projects.map((p) => <option key={p} value={p}>{projectNameOf(p, scopes)}</option>)}
     </select>
@@ -57,14 +60,14 @@ export function ArrivalsList({ f }: { f: FactorySummary }) {
   const shown = all.filter((a) => arrivalShown(a, filter, name));
   return <>
     {all.length > 0 && <Filters filter={filter} set={set} projects={f.projects} scopes={scopes} />}
-    {shown.length > 0 && <table>
+    {shown.length > 0 && <Listing>
       <thead><tr><th>What arrived</th><th>Foreman decision</th><th>Received</th></tr></thead>
       <tbody>{shown.map((a) => <tr key={a.id}>
         <td><To view={{ kind: 'factories', factory: f.id, section: 'arrival', item: a.id }}><b>{a.firstLine}</b><small>{sourceLine(a)}</small></To></td>
         <td><StateWords status={arrivalStatus(a.decision)} /><small>{decisionLine(a, name)}</small></td>
         <td>{ago(a.at, now)}</td>
       </tr>)}</tbody>
-    </table>}
+    </Listing>}
     {all.length === 0 && <p className="note">Nothing has arrived yet. What comes in through the factory’s inputs, and requests typed on its overview, are listed here.</p>}
     {all.length > 0 && shown.length === 0 && <p className="note">No arrivals match.</p>}
     {more && <button type="button" className="secondary-button small arrivals-older" disabled={loading} onClick={loadMore}>{loading ? 'Loading older arrivals…' : 'Show older arrivals'}</button>}

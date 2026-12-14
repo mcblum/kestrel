@@ -1,8 +1,8 @@
 .kestrel .inbox-page {
-  --inbox-row-start: 4px;
-  --inbox-row-end: 6px;
+  --inbox-row-start: var(--listing-inset);
+  --inbox-row-end: var(--listing-inset);
   --inbox-row-gap: 8px;
-  --inbox-indicator-width: 14px;
+  --inbox-indicator-width: var(--listing-check);
   --inbox-open-padding: 4px;
   --inbox-title-inset: calc(var(--inbox-indicator-width) + var(--inbox-row-gap) + var(--inbox-open-padding));
   gap: 16px;
@@ -102,20 +102,59 @@
    one far down a long list made the whole window scroll. */
 .kestrel .inbox-reference { position: relative; }
 
-.kestrel .review-inbox-page { --inbox-row-start: 12px; --inbox-indicator-width: 16px; gap: 18px; }
-.kestrel .review-inbox-page .inbox-controls { gap: 16px; }
+.kestrel .review-inbox-page { gap: 18px; }
+.kestrel :is(.page, .local-panel, .project-agent-directory, .settings-section):has(> .listing-bar, > .listing-controls),
+.kestrel .inbox-controls { row-gap: var(--listing-gap); }
 .kestrel .review-inbox-page .inbox-search > svg { display: none; }
 .kestrel .review-queue-sort { min-width: min(150px, 100%); justify-content: space-between; }
 .kestrel .review-queue-selection {
   flex-wrap: wrap;
   min-height: 42px;
-  padding: 5px 10px 5px var(--inbox-row-start);
+  padding-block: 5px;
+  padding-inline: calc(var(--inbox-row-start, var(--listing-inset)) - 1px) calc(var(--inbox-row-end, var(--listing-inset)) - 1px);
   border: 1px solid var(--s-line);
   border-radius: 6px;
   background: var(--s-soft);
   color: var(--s-ink);
   font-size: 13px;
   font-weight: 600;
+}
+.kestrel .review-queue-selection:has(+ .stable) { --inbox-row-start: var(--session-row-inset); --inbox-row-end: var(--session-row-inset); }
+.kestrel .listing-controls:has(+ .stable) { --inbox-row-start: var(--session-row-inset); --inbox-row-end: var(--session-row-inset); }
+
+/* Search in the selection bar, for a listing with no filter toolbar of its own (design/session-search).
+   Wide: between the count and the action. Narrow: the compact search row above the bar, the same element. */
+.kestrel .listing-controls { container: listing-controls / inline-size; min-width: 0; }
+.kestrel .listing-bar .listing-count { flex: none; }
+.kestrel .listing-bar .listing-search { display: flex; flex: 0 1 190px; min-width: 120px; font-size: 12px; font-weight: 400; }
+.kestrel .listing-bar .listing-search .inbox-search { flex: 1 1 auto; }
+@container listing-controls (max-width: 559px) {
+  .kestrel .listing-bar.with-search {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(42px, auto);
+    row-gap: var(--listing-gap);
+    padding: 0;
+    border: 0;
+    background: none;
+    position: relative;
+    isolation: isolate;
+  }
+  .kestrel .listing-bar.with-search::before {
+    content: '';
+    grid-row: 2;
+    grid-column: 1 / -1;
+    align-self: stretch;
+    z-index: -1;
+    border: 1px solid var(--s-line);
+    border-radius: 6px;
+    background: var(--s-soft);
+  }
+  .kestrel .listing-bar.with-search > * { grid-row: 2; grid-column: 3; }
+  .kestrel .listing-bar.with-search > :first-child { grid-column: 1; margin-inline-start: var(--inbox-row-start, var(--listing-inset)); }
+  .kestrel .listing-bar.with-search > .listing-count { grid-column: 2; }
+  .kestrel .listing-bar.with-search > .listing-search { grid-row: 1; grid-column: 1 / -1; justify-self: start; width: min(100%, 190px); }
+  .kestrel .listing-bar.with-search > :last-child { grid-column: 4; margin-inline: 0 var(--inbox-row-end, var(--listing-inset)); }
 }
 .kestrel .review-queue-selection > :last-child { margin-inline-start: auto; }
 .kestrel .listing-action-split { display: inline-flex; }
@@ -143,7 +182,8 @@
 .kestrel .review-title-link { align-self: flex-start; max-width: 100%; appearance: none; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: start; }
 .kestrel .review-select-row .inbox-open:hover .review-title-link { text-decoration: none; }
 .kestrel .review-select-row .inbox-open .review-title-link:hover { text-decoration: underline; }
-.kestrel .review-queue-heading {
+.kestrel .review-queue-heading,
+.kestrel .inbox-page :is(.page-section, .tickets-sprint):has(.inbox-list) > h2 {
   padding-inline-start: var(--inbox-row-start);
 }
 .kestrel .review-queue-heading > span { margin-inline-start: 8px; color: inherit; font: inherit; }
@@ -158,3 +198,14 @@
 .kestrel .review-select-row .inbox-meta { font-size: 12px; }
 .kestrel .review-select-row .inbox-meta > .inbox-reference { display: inline-block; }
 .kestrel .review-select-row .inbox-reference svg { display: none; }
+
+/* Native tables in the listing standard (docs/designs/listings.md): the first and last cells keep the
+   listing inset, so content sits as far inside a row's hover and selected background as an inbox row's,
+   and a checkbox column lines up under the selection bar's Select all. */
+.kestrel .listing-table :is(th, td):first-child { padding-inline-start: var(--listing-inset); }
+.kestrel .listing-table :is(th, td):last-child { padding-inline-end: var(--listing-inset); }
+.kestrel .listing-table :is(th, td):first-child:has(> .listing-check),
+.kestrel .listing-table thead :is(th, td):first-child:has(> .visually-hidden:only-child) { width: var(--listing-check); }
+/* Keep the checkbox centered independently of the title's text and its line height. */
+.kestrel .listing-table td:first-child:has(> .listing-check) { overflow: visible; vertical-align: middle; }
+.kestrel .listing-table td:first-child > .listing-check { display: block; }

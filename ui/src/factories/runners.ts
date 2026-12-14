@@ -28,5 +28,9 @@ export function runnerChoices(who: WhoDoesWhat, current: AgentRunner | null): Ru
   return [{ value, label: 'preset' in current ? current.preset : line(current), runner: current }, ...presets];
 }
 
+export function runnerLabel(who: WhoDoesWhat, runner: AgentRunner): string {
+  return runnerChoices(who, runner).find(({ value }) => value === runnerValue(who, runner))?.label || 'Default';
+}
+
 /** The preset a new agent for a role starts on (shared/account-agents.ts, one definition with the server's). */
 export { startingRunner } from '@kestrel/server/account-agents';

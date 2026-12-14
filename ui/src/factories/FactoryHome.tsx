@@ -38,13 +38,13 @@ const useNames = (): ((id: string) => string) => {
   }, [factories]);
 };
 
-function RunningRow({ run, factoryName }: { run: Run; factoryName: string }) {
+export function RunningRow({ run, factoryName }: { run: Run; factoryName?: string }) {
   const project = useApp((s) => (run.project ? s.workspace?.projects.find((p) => p.id === run.project)?.name : undefined) ?? 'No project');
   const titleOf = useRunTitle();
   return <To className="home-run" view={{ kind: 'factories', workflow: run.workflow.id, run: run.id }}>
     <GitBranch aria-hidden />
-    <div><b>{titleOf(run)}</b><small>{factoryName} · {project} / {run.workflow.name}</small></div>
-    <small>{runStage(run)}</small>
+    <div><b>{titleOf(run)}</b><small>{factoryName && `${factoryName} · `}{project} · {runStage(run)}</small></div>
+    <span className="state"><i className="working-pulse" aria-hidden />Running</span>
     <ChevronRight aria-hidden />
   </To>;
 }

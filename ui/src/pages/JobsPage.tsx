@@ -1,3 +1,4 @@
+import { Listing } from '../components/Listing.tsx';
 import { useState } from 'react';
 import { ChevronDown, CircleAlert, Clock, Monitor, Plus, Settings } from 'lucide-react';
 import type { JobsView } from '@kestrel/server/jobs';
@@ -74,7 +75,7 @@ function JobsList({ jobs }: { jobs: JobsView }) {
         }} />
       </ListingControls>
       {ordered.length === 0 && <div className="empty"><h2>No job matches this search</h2></div>}
-      <section className="page-section"><ul className="inbox-list">{ordered.map(job => {
+      <section className="page-section"><Listing layout="list">{ordered.map(job => {
         const checked = selection.picked.has(job.id);
         const last = job.runRows.find(run => !run.test);
         const failed = last && !quietOutcome(last.outcome);
@@ -96,7 +97,7 @@ function JobsList({ jobs }: { jobs: JobsView }) {
               else if (await askDialog(`Delete ${job.def.name}?`, 'Delete')) await changeJobs([job.id], 'delete');
             })} />
         </li>;
-      })}</ul></section>
+      })}</Listing></section>
     </>}
   </>;
 }

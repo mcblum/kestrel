@@ -28,7 +28,7 @@ export const Mark = ({ builtIn }: { builtIn?: boolean }) => (builtIn ? <NestMark
 /** A state as a row says it; one that waits on the user carries the dot. */
 export function StateWords({ status }: { status: Status }) {
   const waiting = needsYou(status);
-  return <span className={`state${waiting ? ' waiting' : ''}`}>{waiting && <i />}{status}</span>;
+  return <span className={`state${waiting ? ' waiting' : ''}`}>{waiting && <i aria-hidden />}{status === 'Running' && <i className="working-pulse" aria-hidden />}{status}</span>;
 }
 
 /** A project by its id on this computer, in its colour. */

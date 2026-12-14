@@ -5,7 +5,9 @@ import { answerWords } from '@kestrel/server/workflow-fields';
 import { ARRIVALS_PUSHED, type ArrivalSummary, type ArrivalDecision, type ArrivalSourceKind } from '@kestrel/server/arrivals';
 import { runFactoryOf } from '@kestrel/server/account-factories';
 import { firstLine, isRunningNow, leftOutLine, runGroup, type Run } from '@kestrel/server/workflow-run';
-import { PR_WORKFLOW_ID } from '@kestrel/server/pr-workflow-definition';
+import { isBuiltInWorkflow, PR_WORKFLOW_ID } from '@kestrel/server/pr-workflow-definition';
+import { sessionWorkflows, workflowCardKey, workflowCardShown } from '@kestrel/server/pr-workflow';
+import type { SessionView, WorkspaceState } from '@kestrel/server/model';
 import type { PullRequestLookup } from '@kestrel/server/details';
 import type { Sourced } from '@kestrel/server/sourced';
 import { isOwnLesson, type AgentLesson } from '@kestrel/server/account-agents';
@@ -41,6 +43,37 @@ export function runStatus(run: Run): RunStatus {
   return 'Waiting on you';
 }
 
+export const isHere = (run: Pick<Run, 'machine'>, here: string): boolean => run.machine === here || run.machine === 'local' || here === 'local';
+
+/** The action available from the Runs listing for a run on this computer. */
+export function listingControl(run: Run, machine: string): 'pause' | 'resume' | 'retry' | undefined {
+  if (!isHere(run, machine) || isBuiltInWorkflow(run.workflow.id)) return;
+  const status = runStatus(run);
+  if (status === 'Running') return 'pause';
+  if (status === 'Paused') return 'resume';
+  if (status === 'Stopped') return 'retry';
+}
+
+export function decisionLabel(run: Run): string | undefined {
+  const status = runStatus(run);
+  if (!needsYou(status)) return;
+  if (isBuiltInWorkflow(run.workflow.id)) return run.data.awaitingStart ? 'Choose options' : 'Open workflow card';
+  return run.startWait ? 'Choose options' : ANSWER_WORDS[status];
+}
+
+/** Resolve the owner of the exact PR workflow card, including why it cannot be opened. */
+export function runDecisionOwner(run: Pick<Run, 'id' | 'lead'>, owner: SessionView | undefined, archived: WorkspaceState['archived'] | undefined, putAway: ReadonlySet<string>) {
+  const flow = owner && sessionWorkflows(owner).find(({ id }) => id === run.id);
+  if (owner && flow && workflowCardShown(flow, putAway.has(workflowCardKey(owner.id, flow)))) return { kind: 'card', session: owner } as const;
+  const session = archived?.sessions.find(({ id }) => id === run.lead);
+  if (archived && session) {
+    const container = archived.groups.find(({ id }) => id === session.groupId)?.name ??
+      archived.projects.find(({ id }) => id === session.filing.projectId)?.name;
+    return { kind: 'archived', session, container } as const;
+  }
+  return owner ? { kind: 'unavailable', session: owner } as const : { kind: 'missing' } as const;
+}
+
 /** The PR store's requests by session, as the store holds them (`pullRequests`). */
 export type RequestLookups = ReadonlyMap<string, Sourced<PullRequestLookup>>;
 
@@ -60,6 +93,7 @@ export function runTitle(run: Pick<Run, 'input' | 'workflow' | 'data' | 'lead'>,
 
 /** The stage a run is at, or last was, by name. */
 export function runStage(run: Run): string {
+  if (run.workflow.id === PR_WORKFLOW_ID && run.data.awaitingStart) return 'Start options';
   const id = run.at ?? run.history.at(-1)?.stage ?? null;
   return (id && run.def.stages[id]?.name) || (run.state === 'ended' ? 'Done' : 'Starting');
 }

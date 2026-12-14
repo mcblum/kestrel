@@ -1,7 +1,9 @@
+import { Listing } from '../components/Listing.tsx';
 import { isOpenWork } from '@kestrel/server/workstreams';
 import { fitsGroup } from '@kestrel/server/project-groups';
 import { subtreeIds } from '@kestrel/server/tree';
-import { ListingCheckbox, ListingControls, useListingSelection, type RowSelection } from '../components/ListingSelection.tsx';
+import { ListingCheckbox, ListingControls, useListingSelection, type ListingSearch, type RowSelection } from '../components/ListingSelection.tsx';
+import { ListingActionButton } from '../components/ListingActionButton.tsx';
 import { actions } from '../store.ts';
 import { destinationOf } from '../splitNavigation.ts';
 import { importedMark } from '@kestrel/server/imported-sessions';
@@ -9,7 +11,7 @@ import { contextMenu } from '../menuState.ts';
 // The one table every session list uses: Session, Status, Updated (Project on lists that span
 // projects; Group when any session in the list is in a group, `showGroup`; Status left out where a section's heading already says it, `showStatus`). Rows are memoized; a push that changes one session re-renders one row.
 import { useMachineName } from '../machines.ts';
-import { memo, useMemo, type CSSProperties, type DragEvent } from 'react';
+import { memo, useMemo, type CSSProperties, type DragEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import type { LinkKind, Project, SessionView, WorkspaceState } from '@kestrel/server/model';
 import { statusOf, type Sort, type SortKey } from '@kestrel/server/status';
@@ -98,8 +100,8 @@ const Row = memo(function Row({ selectable, checked, toggle, session, projects, 
         <span className={`table-branch${branch.last ? ' last' : ''}`} style={{ '--depth': depth } as CSSProperties} />
       </span>}
       <span className="tcell tcell-main" style={depth > 0 ? ({ '--depth': depth } as CSSProperties) : undefined}>
+        {selectable && <ListingCheckbox id={session.id} label={session.title} checked={checked} toggle={toggle} />}
         <span className="trow-title-line">
-          {selectable && <ListingCheckbox id={session.id} label={session.title} checked={checked} toggle={toggle} />}
           <button type="button" className={`trow-title trow-title-button${compact ? ' inbox-title' : ''}`} title={compact ? session.title : undefined} onClick={e => { e.stopPropagation(); opener(open).onClick(e); }}>{session.title}</button>
           {machine && <RowMachine machine={machine} />}
           {machine && dot.className !== 'none' && <span className={`status-dot ${dot.className}`} role="img" aria-label={dot.label} title={dot.label} />}
@@ -152,12 +154,25 @@ interface Props {
   showGroup?: boolean;
   /** Draw the list as a tree: how far each session is indented, by id (a workstream's page). Sessions are drawn in the order given. */
   depths?: ReadonlyMap<string, number>;
+  /** Search, held in the selection bar (needs `selectable`); it stays when nothing matches. */
+  search?: ListingSearch;
+  /** Drawn in place of the table when no session is listed, under the bar so its search can bring them back. */
+  empty?: ReactNode;
 }
 
-export function SessionTable({ selectable = false, sessions, workspace, showProject, sort, onSort, bare, openConversation, showStatus = true, showGroup = false, depths }: Props) {
+export function SessionTable({ selectable = false, sessions, workspace, showProject, sort, onSort, bare, openConversation, showStatus = true, showGroup = false, depths, search, empty }: Props) {
   const selection = useListingSelection(useMemo(() => sessions.map(s => s.id), [sessions]));
   const selectedSessions = sessions.filter(session => selection.picked.has(session.id));
   const groups = workspace.groups.filter(group => selectedSessions.every(session => fitsGroup(group, session)) && selectedSessions.some(session => session.groupId !== group.id));
+  const destinations = [
+    ...(selectedSessions.some(session => session.groupId) ? [{ id: 'no-group', label: 'No group' }] : []),
+    ...groups.map(group => ({ id: `group:${group.id}`, label: group.name })),
+  ];
+  async function moveSelected(destination: string | null) {
+    for (const session of selectedSessions) {
+      if (session.groupId !== destination) await actions.moveSession(session.id, destination);
+    }
+  }
   async function archiveSelected() {
     const descendants = new Set(selection.selected.flatMap(id => subtreeIds(id, workspace.links).slice(1)));
     await actions.archiveSelectedSessions(selection.selected.filter(id => !descendants.has(id)));
@@ -183,20 +198,15 @@ export function SessionTable({ selectable = false, sessions, workspace, showProj
   };
   return (
     <>
-    {selectable && <ListingControls selection={selection}>
-      <select className="form-control inbox-pick" aria-label="Move selected sessions to group" value="" disabled={!selectedSessions.length} onChange={async event => {
-        const destination = event.target.value === 'no-group' ? null : event.target.value;
-        for (const session of selectedSessions) {
-          if (session.groupId !== destination) await actions.moveSession(session.id, destination);
-        }
-      }}>
-        <option value="" disabled>Move to group</option>
-        {selectedSessions.some(session => session.groupId) && <option value="no-group">No group</option>}
-        {groups.map(group => <option value={group.id} key={group.id}>{group.name}</option>)}
-      </select>
-      <button className="secondary-button small" disabled={!selectedSessions.length || selectedSessions.some(isOpenWork)} onClick={archiveSelected}>Archive</button>
+    {selectable && <ListingControls selection={selection} search={search}>
+      <ListingActionButton label="Archive" disabled={!selectedSessions.length || selectedSessions.some(isOpenWork)} onClick={() => void archiveSelected()} menu={{
+        label: 'More actions for selected sessions',
+        disabled: destinations.length === 0,
+        items: [{ id: 'move', label: 'Move to group', children: destinations }],
+        onPick: item => void moveSelected(item.id === 'no-group' ? null : item.id.slice('group:'.length)),
+      }} />
     </ListingControls>}
-    <div className={`stable${showProject ? ' with-project' : ''}${withGroup ? ' with-group' : ''}${showStatus ? '' : ' no-status'}${bare ? ' compact' : ''}`} role="table">
+    {sessions.length === 0 && empty ? empty : <Listing layout="grid" className={`${showProject ? ' with-project' : ''}${withGroup ? ' with-group' : ''}${showStatus ? '' : ' no-status'}${bare ? ' compact' : ''}`.trim()}>
       {!bare && (
         <div className="thead" role="row">
           {head('session', 'Session', 'tcell-main')}
@@ -210,7 +220,7 @@ export function SessionTable({ selectable = false, sessions, workspace, showProj
       {sessions.map((s) => (
         <Row selectable={selectable} checked={selection.picked.has(s.id)} toggle={selection.toggle} key={s.id} session={s} openConversation={openConversation} projects={workspace.projects} origin={originOf(s, workspace)} showProject={showProject} showStatus={showStatus} compact={!!bare} branch={branches.get(s.id)} depth={depths?.get(s.id) ?? 0} {...(withGroup ? { group: groupName(s) } : {})} />
       ))}
-    </div>
+    </Listing>}
     </>
   );
 }

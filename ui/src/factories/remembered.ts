@@ -15,14 +15,18 @@ function read(key: string, fallback: string, valid?: (value: string) => boolean)
   }
 }
 
+export function rememberChoice(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(accountStorageKey(PREFIX + key), value);
+  } catch { /* Storage is unavailable. */ }
+}
+
 /** A remembered choice under `key` (scoped to the account), with `fallback` until one is made. */
 export function useRemembered(key: string, fallback: string, valid?: (value: string) => boolean): [string, (next: string) => void] {
   const [value, setValue] = useState(() => read(key, fallback, valid));
   const choose = useCallback((next: string) => {
     setValue(next);
-    try {
-      window.localStorage.setItem(accountStorageKey(PREFIX + key), next);
-    } catch { /* Not remembered; the choice holds while the page is open. */ }
+    rememberChoice(key, next);
   }, [key]);
   return [value, choose];
 }
