@@ -8,6 +8,8 @@ import { parseWorkflow } from '@kestrel/server/workflow';
 import { workflowStep, newRun, type Run, type RunEvent } from '@kestrel/server/workflow-run';
 import { BUILT_IN_ROLES } from '@kestrel/server/roles';
 import { historyOf, waitedText } from '../src/factories/runHistory.ts';
+import { endedInFailure, traceOf } from '../src/factories/runTrace.ts';
+import { runMatches, runReference, runSpan, updatedText } from '../src/factories/runWords.ts';
 
 const dir = new URL('../src/factories/', import.meta.url);
 const source = (file: string) => readFileSync(new URL(file, dir), 'utf8');
@@ -53,8 +55,9 @@ test('the controls are the runner\'s routes; a gate is answered with its card\'s
   assert.match(page, /Confirm stop/);
   assert.match(source('DefinitionTab.tsx'), /setRaw\(workflowText\(def\)\)/);
   // Another computer's run is read here and its controls replaced by where it is controlled.
-  assert.match(page, /here && !over && !onCard && <Controls/);
-  assert.match(source('WorkflowPage.tsx'), /Open Kestrel on/);
+  assert.match(page, /here && !onCard && <Controls/);
+  assert.match(page, /Control this run on \{elsewhere\}/);
+  assert.match(source('WorkflowPage.tsx'), /Read only here · Control on/);
   // The built-in pull request workflow: its runs are controlled from their card, and the workflow is not changed.
   assert.match(page, /const onCard = isBuiltInWorkflow\(w\.workflow\.id\)/);
   assert.match(page, /PR_CONTROL_REFUSAL/);
@@ -65,7 +68,10 @@ test('the controls are the runner\'s routes; a gate is answered with its card\'s
 test('run setup, active runs, tab, open stage and version are remembered per workflow', () => {
   const flow = source('FlowTab.tsx');
   for (const key of ['setup', 'runs']) assert.ok(flow.includes('`workflow.${workflow.id}.' + key + '`'));
-  for (const key of ['tab', 'stage']) assert.ok(source('WorkflowPage.tsx').includes('`workflow.${workflow.id}.' + key + '`'));
+  assert.ok(source('WorkflowPage.tsx').includes('`workflow.${workflow}.tab`'));
+  assert.ok(source('WorkflowPage.tsx').includes('`workflow.${workflow.id}.stage`'));
+  assert.ok(flow.includes('`workflow.${workflow.id}.expanded`'));
+  for (const key of ['filter', 'search', 'back']) assert.ok(source('WorkflowRuns.tsx').includes('`${page}.runs.' + key + '`'));
   assert.match(source('DefinitionTab.tsx'), /useRemembered\(`factory\.\$\{workflow\.id\}\.version`/);
   assert.match(readFileSync(new URL('../src/components/WorkflowAskCard.tsx', import.meta.url), 'utf8'), /useCardMinimized\(minimizedKey\(gate\)\)/);
   assert.match(source('RunFloor.tsx'), /useRemembered\(`run-history\.\$\{/);
@@ -129,4 +135,59 @@ test('an ask and its answer are part of the stage in the history: asked, answere
   assert.equal(historyOf(w).at(-1)?.text, 'Waiting on you');
   assert.equal(waitedText(30_000), 'within a minute');
   assert.equal(waitedText(3 * 60 * MIN), 'after 3 h');
+});
+
+test("a run's page draws its history oldest first: each visit's attempt, mark, report or that none was recorded, then where it is now", () => {
+  const parsed = parseWorkflow({
+    name: 'Ship',
+    stages: {
+      build: { name: 'Build', does: { role: 'build' }, prompt: 'Build.', retries: 1, to: [{ stage: 'review' }] },
+      review: { name: 'Review', does: { role: 'review' }, prompt: 'Review.', to: [{ stage: 'end', when: 'Passed.' }, { stage: 'build', when: 'Fix.' }] },
+    },
+  }, { roles: BUILT_IN_ROLES, agents: [] });
+  assert.ok(parsed.ok);
+  let w: Run = newRun({ id: 'w', workflow: { id: 'f', version: 1, name: 'Ship' }, def: parsed.workflow, machine: 'm', lead: 'l', project: null, input: { kind: 'session', text: '', session: 'l' } }, 0);
+  const events: [RunEvent, number][] = [
+    [{ type: 'started' }, 0], [{ type: 'session', stage: 'build', session: 'sb' }, 0],
+    [{ type: 'report', stage: 'build', report: { outcome: 'done', to: 'review', summary: 'Built.\nAll 12 tests pass.', evidence: [] } }, 1000],
+    [{ type: 'session', stage: 'review', session: 'sr' }, 1000],
+    [{ type: 'report', stage: 'review', report: { outcome: 'done', to: 'build', summary: '', evidence: [] } }, 2000],
+  ];
+  for (const [e, t] of events) w = workflowStep(w, e, t).run;
+  const trace = traceOf(w);
+  assert.deepEqual(trace.map((e) => [e.title, e.attempt, e.tone, e.live, e.at]), [
+    ['Build', 1, 'done', false, 1000],
+    ['Review', 1, 'done', false, 2000],
+    ['Build', 2, 'live', true, 2000],
+  ]);
+  assert.equal(trace[0]!.line, 'Built.');
+  assert.equal(trace[0]!.report, 'Built.\nAll 12 tests pass.');
+  assert.equal(trace[0]!.next, 'Review');
+  // A visit that reported nothing says so; it never borrows words.
+  assert.equal(trace[1]!.report, null);
+  assert.equal(trace[1]!.next, 'Build');
+  assert.equal(endedInFailure(w), false);
+  // Its last retry fails too: the run stops there, and the page says it failed.
+  for (const t of [3000, 4000]) w = workflowStep(w, { type: 'report', stage: 'build', report: { outcome: 'failed', to: null, summary: 'It broke.', evidence: [] } }, t).run;
+  assert.equal(w.state, 'stopped');
+  assert.equal(endedInFailure(w), true);
+  assert.deepEqual(traceOf(w).map((e) => [e.title, e.tone, e.live]).at(-1), ['Build', 'failed', false]);
+});
+
+test("a workflow's Runs tab finds a run by title, project or request number, and words its times", () => {
+  assert.equal(runMatches('', ['anything']), true);
+  assert.equal(runMatches('sidebar 482', ['Sidebar row marks', 'Kestrel', '!482']), true);
+  assert.equal(runMatches('kestrel ios', ['Sidebar row marks', 'Kestrel', '!482']), false);
+  assert.equal(runReference({ data: { request: { number: 482, host: 'gitlab' } } }), '!482');
+  assert.equal(runReference({ data: { number: 12 } }), '#12');
+  assert.equal(runReference({ data: {} }), '');
+  const day = new Date(2026, 11, 14, 14, 2).getTime();
+  const later = new Date(2026, 11, 14, 14, 14).getTime();
+  const nextDay = new Date(2026, 11, 15, 9, 0).getTime();
+  assert.match(runSpan({ state: 'ended', startedAt: day, updatedAt: later }), / – /);
+  assert.match(runSpan({ state: 'running', startedAt: day, updatedAt: later }), / · Updated /);
+  // Across days the end says its date.
+  assert.equal(runSpan({ state: 'ended', startedAt: day, updatedAt: nextDay }).split('–')[1]!.includes(','), true);
+  assert.equal(updatedText(later, later + 60_000).includes(','), false);
+  assert.equal(updatedText(day, nextDay).includes(','), true);
 });

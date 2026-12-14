@@ -36,7 +36,8 @@ export interface FindingActionsHost {
    * of that review and not the user taking the session back, so Autopilot stays on, as for the review-end card's
    * fix (review-end.ts). Throws `Refused` with the reason.
    */
-  send(sessionId: string, text: string, fix?: boolean, findingIds?: string[], feedback?: boolean): Promise<unknown>;
+  /** `fixIds`: of `findingIds`, those explicitly asked to be fixed (a submission may also answer or comment on others). */
+  send(sessionId: string, text: string, fix?: boolean, findingIds?: string[], feedback?: boolean, fixIds?: string[]): Promise<unknown>;
   /** A rounds card's findings changed: a review-end card about it may have nothing left to decide (review-end.ts `findingsChanged`). */
   findingsChanged?(sessionId: string, cardId: string): Promise<void>;
 }
@@ -212,7 +213,7 @@ export class FindingActions {
         if (answered.has(f.id) && !asking.includes(f)) parts.push(answerMessage(f, numberOf.get(f.id), answered.get(f.id)!));
       }
       await this.markThenSend(sessionId, cardId, [...marked, ...answered.keys()], (f) => (marked.has(f.id) ? { ...withAnswer(f), fixAsked: true } : withAnswer(f)),
-        () => this.host.send(sessionId, parts.join('\n\n'), asking.length > 0, touched, !!(answered.size || commented.size)));
+        () => this.host.send(sessionId, parts.join('\n\n'), asking.length > 0, touched, !!(answered.size || commented.size), [...marked]));
       findings = [...this.current(sessionId, cardId).findings];
     });
     await this.host.findingsChanged?.(sessionId, cardId);

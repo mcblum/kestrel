@@ -1747,7 +1747,7 @@ export class Delegation {
   /** Fixes asked for that were queued behind the author's running turn, by author: the queued messages' ids. */
   private readonly queuedFixes = new Map<string, Set<string>>();
 
-  async sendReviewFix(authorId: string, text: string, ids: string[], feedback = false): Promise<'sent' | 'delivered' | 'queued'> {
+  async sendReviewFix(authorId: string, text: string, ids: string[], feedback = false, fixIds: readonly string[] = []): Promise<'sent' | 'delivered' | 'queued'> {
     const rec = this.rt.recordOf(authorId);
     const pilot = await this.ws.autopilot(authorId);
     const previous = rec?.review;
@@ -1793,12 +1793,14 @@ export class Delegation {
           rec.review = previous;
           throw new Refused('The pull request does not have this session’s latest commit, so the reviewer cannot answer for it yet. Push the branch, then send your answers again.');
         }
-        const verification = { ...rec.review.verification!, head, feedback: text, interpreting: true as const };
+        // The fixes asked for explicitly are kept apart: once the reviewer has read the answers, they go to the author.
+        const explicit = fixIds.filter((id) => ids.includes(id));
+        const verification = { ...rec.review.verification!, head, feedback: text, interpreting: true as const, ...(explicit.length ? { fixIds: explicit } : {}) };
         // Interpreting the decision is separate from the configured rounds for checking a fix.
         rec.review = { ...rec.review, status: 'reviewing', round: review.round + 1, rounds: rec.review.rounds + 1, verification };
         await this.rt.saveRecordNow(authorId);
         const passedOver = passedOverText(this.lastRound(authorId), ids);
-        const prompt = `The user responded to your findings:\n\n${text}\n\nRead the committed tree at ${head}; changes that are not committed do not count.\n\nApply their answers and comments to your review. Hand over with post_review. Withdraw findings resolved by clarification. Mark findings needing edits open and specify the change for the author to make. If their response means a finding cannot be resolved, explain why and put FIX UNAVAILABLE on its own line in the summary.${passedOver && `\n\n${passedOver}`}`;
+        const prompt = `The user responded to your findings:\n\n${text}\n\nRead the committed tree at ${head}; changes that are not committed do not count.\n\nApply their answers and comments to your review. Hand over with post_review. Withdraw findings resolved by clarification. Mark findings needing edits open and specify the change for the author to make. If their response means a finding cannot be resolved, explain why and put FIX UNAVAILABLE on its own line in the summary.${explicit.length ? `\n\nThe user asked for these findings to be fixed: ${explicit.join(', ')}. Keep them open, with the change the author should make, unless their response withdraws them; Kestrel sends them to the author once you hand over.` : ''}${passedOver && `\n\n${passedOver}`}`;
         try {
           await this.pass(authorId, () => this.rt.reply(review.reviewerId, prompt, {}, { fromAgent: true }));
         } catch (error) {
@@ -2497,16 +2499,23 @@ export class Delegation {
       await this.endReview(guest.hostId, 'findings', handed?.summary || said, false);
       return true;
     }
-    const requestedOpen = card?.findings.filter((f) => verification?.ids.includes(f.id) || (verification?.interpreting && !card.earlier?.some((e) => e.id === f.id))) ?? [];
+    const reopened = card?.findings.filter((f) => verification?.ids.includes(f.id) || (verification?.interpreting && !card.earlier?.some((e) => e.id === f.id))) ?? [];
+    // A mixed submission: the fixes the user asked for explicitly go to the author with the feedback, whatever else the
+    // reviewer opened while reading the answers (those wait for the user, as after answers alone). Only those, so the
+    // scope of what was asked for is kept; one the reviewer withdrew on reading the answers is not sent.
+    const explicit = verification?.interpreting ? verification.fixIds : undefined;
+    const asked = explicit?.length ? reopened.filter((f) => explicit.includes(f.id) && !f.dismissed) : [];
+    const explicitFixes = asked.length > 0;
+    const requestedOpen = explicit?.length ? asked : reopened;
     if (verification?.interpreting) {
-      const { interpreting, ...checked } = verification;
+      const { interpreting, fixIds: _asked, ...checked } = verification;
       author.review.verification = { ...checked, ids: requestedOpen.map((f) => f.id) };
     }
     if (review.verification && (!handed || (requestedOpen.length > 0 && review.round >= review.rounds))) {
       await this.endReview(guest.hostId, 'findings', handed ? 'The requested fixes are still open at the review round limit.' : 'The reviewer could not verify the requested fixes.', false);
       return true;
     }
-    if (review.askBeforeFixing && card?.findings.some(f => !f.dismissed) && (!verification || requestedOpen.length > 0)) {
+    if (review.askBeforeFixing && !explicitFixes && card?.findings.some(f => !f.dismissed) && (!verification || requestedOpen.length > 0)) {
       await this.endReview(guest.hostId, verdict, '', !verification);
       return true;
     }
@@ -2517,8 +2526,8 @@ export class Delegation {
     }
     author.review = { ...author.review, status: 'answering' };
     this.fixParts.set(guest.hostId, new Map());
-    // The findings go to the agent as news with the turn the notice starts: the user reads them on the card.
-    if (card) author.inbox = [...author.inbox, roundNews(card)];
+    // An explicit fix request below already gives the author the selected findings and their context.
+    if (card && !explicitFixes) author.inbox = [...author.inbox, roundNews(card)];
     this.rt.saveRecord(guest.hostId);
     if (author.handle?.busy()) this.answerQueued.add(guest.hostId);
     // The turn that answers the findings is about this review: what it asks the user links here.
@@ -2613,8 +2622,17 @@ export class Delegation {
       if (isWanted(pilot) && rec.review.verification.runId === pilot.runId) await this.rt.autopilot?.turnOff(authorId, problem);
     }
     // The last round's findings are the findings: its card is drawn in full from now on.
-    const last = rec.review.lastCard ? rec.messages.find((m) => m.id === rec.review!.lastCard) : undefined;
-    if (last?.roundFindings && !last.roundFindings.final) this.rt.showCard(authorId, { type: 'card', id: last.id!, roundFindings: { ...last.roundFindings, final: true }, ...(last.at !== undefined ? { at: last.at } : {}) });
+    const last = rec.review.lastCard ? rec.messages.find((m) => m.id === rec.review!.lastCard) ?? rec.reviewCards[rec.review.lastCard] : undefined;
+    // A fix that could not be verified (the author made no committed or pushed fix): the findings it was for are open
+    // again, not "Fix requested", so the card says what went wrong and the user can ask for the fix again.
+    const failed = problem && rec.review.verification ? new Set(rec.review.verification.ids) : null;
+    const reopened = last?.roundFindings && failed ? last.roundFindings.findings.map((f) => {
+      if (!failed.has(f.id) || !f.fixAsked) return f;
+      const { fixAsked: _asked, pendingRelay: _relay, ...open } = f;
+      return open;
+    }) : undefined;
+    const changed = !!reopened && reopened.some((f, i) => f !== last!.roundFindings!.findings[i]);
+    if (last?.roundFindings && (!last.roundFindings.final || changed)) this.rt.showCard(authorId, { type: 'card', id: (last.id ?? rec.review.lastCard)!, roundFindings: { ...last.roundFindings, ...(changed ? { findings: reopened! } : {}), final: true }, ...(last.at !== undefined ? { at: last.at } : {}) });
     if (needsDecision) {
       // The card first, and stored, then the comment: what it found is in front of the user before anything else.
       const { reviewer, reviewerId, round, lastCard } = rec.review;

@@ -25,6 +25,7 @@ import { toasts } from '../toasts.ts';
 import { TwoLineMenu } from './controls/TwoLineMenu.tsx';
 import { ReviewEndDock, WorkflowReviewActivity } from './ReviewEndCard.tsx';
 import { useReview } from '../review.ts';
+import { listTitles } from '../workflowTitles.ts';
 import './pr-workflow.css';
 
 /** How each order reads on the card (design/card-source/): a name, and what it does under it. */
@@ -298,7 +299,7 @@ function requestOf(lookup: Sourced<PullRequestLookup> | undefined, number: numbe
 const numberText = (flow: PRWorkflowProgress) => flow.number === undefined ? '' : `#${flow.number}`;
 
 const WORKFLOW_LIST_WIDTH_KEY = 'pr-workflows.listWidthPercent';
-const DEFAULT_LIST_WIDTH = 29;
+const DEFAULT_LIST_WIDTH = 39;
 const MIN_LIST_WIDTH = 22;
 const MAX_LIST_WIDTH = 45;
 const listWidth = (percent: number) => Number.isFinite(percent)
@@ -354,6 +355,10 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
   const [chosen, choose] = useDockChoice(sessionId);
   const viewed = useApp(s => s.seen);
   const [choosing, setChoosing] = useState(false);
+  // The row in front (wide) and in the picker (narrow), and the picker's trigger, which focus returns to.
+  const frontRow = useRef<HTMLButtonElement>(null);
+  const pickerRow = useRef<HTMLButtonElement>(null);
+  const chooser = useRef<HTMLButtonElement>(null);
   // A setup prompt's choices before Start, by workflow: an unsent draft, this window's, kept while its card is turned away from.
   const [drafts, setDrafts] = useState<Readonly<Record<string, PlanDraft>>>({});
   const entries = useMemo(() => {
@@ -387,6 +392,9 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
   }, [open, unread, visibleSession, visibleRef, visibleRevision]);
   // A review under way for one of this session's workflows is drawn on its step in this card, not as a second card.
   const inWorkflow = useMemo(() => new Set(entries.flatMap(entry => entry.sessionId === sessionId && entry.progress.reviewerId ? [entry.progress.reviewerId] : [])), [entries, sessionId]);
+  // The row in front is brought into the list's view on open, restore and selection; a live update does not move it.
+  useEffect(() => { if (open) revealIn(frontRow.current); }, [open, visibleRef]);
+  useEffect(() => { if (choosing) { revealIn(pickerRow.current); pickerRow.current?.focus(); } }, [choosing]);
   const dock = () => <ReviewEndDock sessionId={sessionId} messages={messages} workflowSessionId={selected?.sessionId} workflowReviewerId={selected?.progress.reviewerId} inWorkflow={inWorkflow} besideWorkflow={!!selected} />;
   if (!workspace || !selected) return dock();
   const session = workspace.sessions.find(s => s.id === selected.sessionId)!;
@@ -401,24 +409,47 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
   const base = progress.base ?? request?.baseBranch;
   const branch = request?.headBranch ?? session.branch;
   const close = () => finished ? putAwayCard(key) : void cancelWorkflow(session.id, progress.id);
+  const backToDetail = () => {
+    setChoosing(false);
+    requestAnimationFrame(() => chooser.current?.focus());
+  };
   const pick = (entry: DockWorkflow) => {
     choose(entry.ref);
-    setChoosing(false);
+    if (choosing) backToDetail();
   };
-  const counts = <span className="pr-wfd-counts">
-    {several && <span>{entries.length} requests</span>}
-    {several && groups.length > 1 && <span className="pr-wfd-sessions">· {groups.length} sessions</span>}
-    {unviewed > 0 && <span className="pr-wfd-new">{unviewed} unviewed</span>}
-  </span>;
-  const index = several && <nav className="pr-wfd-index" aria-label="PR workflows grouped by session">
-    <div className="pr-wfd-index-head"><b>PR workflows</b>{unviewed > 0 && <span className="pr-wfd-key"><i className="pr-wfd-dot" aria-hidden /> Unviewed</span>}</div>
+  const titleOf = (entry: DockWorkflow) => requestOf(pullRequests.get(entry.sessionId), entry.progress.number)?.title ?? entry.progress.title ?? entry.sessionTitle;
+  const titles = entries.map(titleOf);
+  const shortTitles = listTitles(titles);
+  const freshOf = (entry: DockWorkflow) => !!viewed && (!open || entry !== selected) && dockUnviewed(entry, viewed);
+  // The unviewed key: blue, said once in the band; the request and session counts are the narrow picker's.
+  const counts = unviewed > 0 && <span className="pr-wfd-counts"><span className="pr-wfd-new">{unviewed} unviewed</span></span>;
+  // Wide: one row per workflow, its owner in the row's name and tooltip (design/workflow-hover/, approved 2026-12-14).
+  const rows = several && <nav className="pr-wfd-index pr-wfd-rows" aria-label="PR workflows">
+    {entries.map((entry, n) => {
+      const fresh = freshOf(entry);
+      const number = numberText(entry.progress);
+      const said = `${titles[n]}${number && ` ${number}`}, ${entry.sessionTitle}, ${standing(entry.progress)}${fresh ? ', unviewed' : ''}`;
+      return <button key={entry.ref} ref={entry === selected ? frontRow : undefined} type="button" className="pr-wfd-item pr-wfd-row"
+        aria-current={entry === selected} title={`${entry.sessionTitle} — ${titles[n]}${number && ` ${number}`} · ${standing(entry.progress)}`}
+        aria-label={said} onClick={() => pick(entry)}>
+        <Mark state={currentState(entry.progress)} />
+        <span className="pr-wfd-clip">{shortTitles[n]}</span>
+        {number && <span className="pr-wfd-num">{number}</span>}
+        {fresh && <i className="pr-wfd-dot" aria-hidden />}
+      </button>;
+    })}
+  </nav>;
+  // Narrow: Choose request opens the list, grouped by session, in place of the workflow.
+  const index = several && <nav className="pr-wfd-index pr-wfd-picker" aria-label="PR workflows grouped by session"
+    onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); backToDetail(); } }}>
+    <div className="pr-wfd-index-head"><b>{entries.length} requests</b>{groups.length > 1 && <span className="pr-wfd-sessions">· {groups.length} sessions</span>}{unviewed > 0 && <span className="pr-wfd-key"><i className="pr-wfd-dot" aria-hidden /> Unviewed</span>}</div>
     <div className="pr-wfd-list">
       {groups.map(group => <div key={group.sessionId} role="group" aria-label={group.title}>
-        <div className="pr-wfd-group">{group.title}</div>
+        <div className="pr-wfd-group" title={group.title}>{group.title}</div>
         {group.workflows.map(entry => {
-          const fresh = viewed && (!open || entry !== selected) && dockUnviewed(entry, viewed);
-          const title = requestOf(pullRequests.get(entry.sessionId), entry.progress.number)?.title ?? entry.progress.title ?? entry.sessionTitle;
-          return <button key={entry.ref} type="button" className="pr-wfd-item" aria-current={entry === selected}
+          const fresh = freshOf(entry);
+          const title = titleOf(entry);
+          return <button key={entry.ref} ref={entry === selected ? pickerRow : undefined} type="button" className="pr-wfd-item" aria-current={entry === selected}
             title={`${title} ${numberText(entry.progress)}`.trim()} aria-label={`${group.title}, ${title} ${numberText(entry.progress)}${fresh ? ', unviewed' : ''}`}
             onClick={() => pick(entry)}>
             <span className="pr-wfd-clip">{title}</span>
@@ -434,7 +465,7 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
     <div className="pr-wfd-source">
       {!elsewhere && <span>{session.title}</span>}
       {several && <span>Request {entries.indexOf(selected) + 1} of {entries.length}</span>}
-      {several && <span className="pr-wfd-choose"><button type="button" className="secondary-button small" onClick={() => setChoosing(true)}>Choose request</button></span>}
+      {several && <span className="pr-wfd-choose"><button ref={chooser} type="button" className="secondary-button small" onClick={() => setChoosing(true)}>Choose request</button></span>}
     </div>
     {branch && <div className="pr-wf-branch pr-wfd-branch">{base ? `${branch} → ${base}` : branch}</div>}
   </header>;
@@ -445,7 +476,7 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
     exitLabel: finished ? 'Dismiss finished workflow' : `Cancel the workflow of ${request?.title ?? progress.title ?? session.title}`, onExit: close,
     resize: { label: 'Open selected workflow in sidebar', icon: PanelRight, onClick: () => setWorkflowSidebar(true, { id: session.id, front: sessionId, workflowId: progress.id }) },
     compact: true, className: 'pr-wfd-card', headerAction: counts,
-    label: several ? 'Pull request workflows' : 'Pull request workflow', heading: requestTitle,
+    label: <><span className="pr-wfd-label-full">{several ? 'Pull request workflows' : 'Pull request workflow'}</span><span className="pr-wfd-label-short">{several ? 'PR workflows' : 'PR workflow'}</span></>, heading: requestTitle,
     minimizedStatus: {
       marker: <Mark state={currentState(progress)} />,
       title: several ? 'Pull request workflows' : 'Pull request workflow',
@@ -454,7 +485,7 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
   };
   const layout = (detail: ReactNode) => {
     const content = <section className="pr-wfd-detail" aria-live="polite">{subject}{detail}</section>;
-    return several ? <WorkflowColumns choosing={choosing}>{index}{content}</WorkflowColumns> : <div className="pr-wfd">{content}</div>;
+    return several ? <WorkflowColumns choosing={choosing}>{rows}{index}{content}</WorkflowColumns> : <div className="pr-wfd">{content}</div>;
   };
   const summary = finished && <span className="pr-wf-summary interaction-outcome" role="status">Workflow complete</span>;
   if (progress.awaitingStart) return <><ExistingPlan key={key} shell={shell} layout={layout} session={session} progress={progress}
@@ -462,6 +493,15 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
   return <><WorkflowCard key={sessionId} {...shell} footer={summary}>
     {layout(<WorkflowSteps sessionId={session.id} progress={progress} compact />)}
   </WorkflowCard>{dock()}</>;
+}
+
+/** Scrolls the list holding `row` just enough to show it, and nothing else on the page. */
+function revealIn(row: HTMLElement | null) {
+  const list = row?.closest<HTMLElement>('.pr-wfd-rows, .pr-wfd-list');
+  if (!row || !list) return;
+  const top = row.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+  if (top < list.scrollTop) list.scrollTop = top;
+  else if (top + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = top + row.offsetHeight - list.clientHeight;
 }
 
 /** The state of the step a workflow is on, for its dot: done once every step is. */

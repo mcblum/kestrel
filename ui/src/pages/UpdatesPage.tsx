@@ -1,14 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowUpFromLine, History, Laptop, PanelsTopLeft, SquareTerminal, Terminal } from 'lucide-react';
 import type { CliRow, UpdatedProvider } from '@kestrel/server/cli-updates';
-import { cliAction, useCliUpdates } from '../cliUpdates.ts';
+import { awaitingRelaunch, cliAction, cliNames as names, useCliUpdates } from '../cliUpdates.ts';
 import { useUpdateState } from '../components/UpdateNotice.tsx';
-import { useApp } from '../store.ts';
 import { openView } from '../route.ts';
 import { PageHeader } from './PageHeader.tsx';
 import './updates-page.css';
-
-const names = { codex: 'Codex', opencode: 'OpenCode', claude: 'Claude Code' };
 
 function Section({ title, children, history = false }: { title: string; children: ReactNode; history?: boolean }) {
   return <section className="cli-update-section">
@@ -26,10 +23,7 @@ function Row({ icon, children, action }: { icon: ReactNode; children: ReactNode;
 }
 
 export function UpdatesPage() {
-  const activityKey = useApp((state) => (state.workspace?.sessions ?? [])
-    .filter((session) => session.state === 'running' || session.pendingInputIds?.length)
-    .map((session) => session.id).join(','));
-  const { value, refresh } = useCliUpdates(activityKey);
+  const { value, refresh } = useCliUpdates();
   const appUpdate = useUpdateState();
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
@@ -39,7 +33,7 @@ export function UpdatesPage() {
     if (startup) void cliAction('shown').catch(() => undefined);
   }, [startup]);
   const claude = view?.rows.find((row) => row.agent === 'claude');
-  const awaiting = view?.rows.filter((row) => row.agent !== 'claude' && row.receipt?.phase === 'relaunch') ?? [];
+  const awaiting = awaitingRelaunch(view);
   const models = view?.rows.filter((row) => row.receipt?.phase === 'models') ?? [];
   const rows = view?.rows.filter(({ agent, receipt }) => receipt
     ? ['queued', 'installing', 'failed', 'checking', 'check-failed'].includes(receipt.phase)
@@ -94,14 +88,15 @@ export function UpdatesPage() {
         {view?.relaunchBlocked && <p>{view.relaunchBlocked}</p>}
       </Row>
     </Section>}
-    {models.length > 0 && <Section title="New models after relaunch">
+    {models.length > 0 && <Section title="Model changes after relaunch">
       {models.map(({ agent, receipt }) => <Row key={agent} icon={<PanelsTopLeft aria-hidden />}
         action={button('Open Models & roles', async () => {
           openView({ kind: 'settings', section: 'presets' });
           await Promise.all(models.map((row) => cliAction('acknowledge', row.agent)));
         }, true)}>
-        <strong>{receipt?.models?.join(', ')}</strong>
-        <p>Kestrel found these models after updating {names[agent]} to {receipt?.to}.</p>
+        <strong>{names[agent]} {receipt?.to}</strong>
+        {!!receipt?.models?.length && <p>Added {receipt.models.join(', ')}</p>}
+        {!!receipt?.removedModels?.length && <p>Removed {receipt.removedModels.join(', ')}</p>}
       </Row>)}
     </Section>}
     {(rows.length > 0 || claude) && <Section title="Available updates">
@@ -116,15 +111,14 @@ export function UpdatesPage() {
       </Row>}
     </Section>}
     {view && !rows.length && !claude && !awaiting.length && !models.length && <p>No CLI updates available.</p>}
-    {view && <Section title="Update history" history>
+    {view && (awaiting.length > 0 || view.history.length > 0) && <Section title="Update history" history>
       {[...awaiting.flatMap((row) => row.receipt ? [row.receipt] : []), ...view.history].map((receipt) => <div className="cli-update-row" key={`${receipt.agent}-${receipt.at}`}>
         <History aria-hidden />
         <div className="cli-update-copy"><strong>{names[receipt.agent]}</strong> <span className="cli-update-version">{receipt.to}</span>
-          <p>{receipt.phase === 'done' ? 'Model check complete · no additions' : 'Installed'}</p>
+          <p>{receipt.phase === 'done' ? 'Model check complete · no changes' : 'Installed'}</p>
         </div>
         <time dateTime={new Date(receipt.at).toISOString()}>{new Date(receipt.at).toLocaleDateString()}</time>
       </div>)}
-      {!awaiting.length && !view.history.length && <p>No CLI updates installed yet.</p>}
     </Section>}
   </div>;
 }

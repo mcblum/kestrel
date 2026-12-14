@@ -1382,6 +1382,53 @@ describe('a pull request the agent opened itself', () => {
       else expect(end()).toBeNull();
     });
 
+    // A mixed Submit review: one finding asked to be fixed, another answered. The reviewer reads the answer first, and the
+    // fix asked for then reaches the author with the feedback (not the decision card again), and is verified on the commit.
+    it('sends an explicitly selected fix to the author after the reviewer reads answers given with it', async () => {
+      const { claude, codex, runtime, workspace, session, card } = await withAutopilot();
+      codex.script = async turn => {
+        if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Two findings.', findings: [
+          { brief: 'Handle the empty list.', priority: 'medium', blocking: true },
+          { brief: 'Check the wording.', question: 'Which wording?', priority: 'low', blocking: false },
+          { brief: 'Rename the helper.', priority: 'low', blocking: false },
+        ] });
+        // Reading the answers: the fix asked for stays open, the answered one is withdrawn, and one more is opened from the answer.
+        else if (turn.n === 2) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Read the answers.', earlier: [
+          { id: 'f1', status: 'open', note: 'Return zero for an empty list.' },
+          { id: 'f2', status: 'withdrawn', note: 'Answered.' },
+          { id: 'f3', status: 'open', note: 'The answer asks for a rename too.' },
+        ], findings: [{ brief: 'Document the upstream wording.', priority: 'medium', blocking: true }] });
+        else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Checked the fix. The documentation is still open.', earlier: [
+          { id: 'f1', status: 'fixed' },
+          { id: 'f4', status: 'open', note: 'The committed guide still uses the old wording.' },
+        ] });
+      };
+      const end = () => shownReviewEnd(runtime.overlay(session.id)?.messages);
+      const review = () => runtime.delegation.reviewOf(session.id);
+      await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['ask-before-fixing']);
+      await quiet(() => !!end(), 'the first round to wait for a decision');
+      const authorTurns = claude.turns.length;
+      await runtime.findingActions.fix(session.id, end()!.end.card!, ['f1'], { f2: 'Use the upstream wording.' });
+      await quiet(() => codex.turns.length === 3 && review()?.status === 'done' && end()?.end.rounds === 3, 'the fix to be verified and the new finding to be shown');
+      // The reviewer was told which fix was asked for while it read the answer.
+      expect(codex.turns[1]?.text).toContain('Use the upstream wording.');
+      expect(codex.turns[1]?.text).toContain('asked for these findings to be fixed: f1');
+      // The author got the fix asked for, with the feedback; the one opened from the answer was not widened into it.
+      expect(claude.turns).toHaveLength(authorTurns + 1);
+      const sent = claude.turns.at(-1)!.text;
+      expect(sent).toContain('Handle the empty list.');
+      expect(sent).toContain('Use the upstream wording.');
+      expect(sent).not.toContain('Rename the helper.');
+      expect(sent).not.toContain('Document the upstream wording.');
+      // Verified on the author's committed tree.
+      const head = await headCommit((await workspace.state()).sessions.find((s) => s.id === session.id)!.worktreePath!);
+      expect(codex.turns[2]?.text).toContain(`Verify the committed tree at ${head}`);
+      expect(review()?.verification?.ids).toEqual(['f1']);
+      expect(review()?.pending).toBe(true);
+      const round = runtime.overlay(session.id)?.messages.find((message) => message.id === end()?.end.card)?.roundFindings;
+      expect(round?.findings).toEqual([expect.objectContaining({ id: 'f4', brief: 'Document the upstream wording.' })]);
+    });
+
     it('asks on the review card; ticked, it is on at once, holds through the review’s rounds, then takes over', async () => {
       const { claude, codex, runtime, workspace, session, card, cards } = await withAutopilot();
       expect(card.buttons[0]!.toggles).toEqual([
@@ -1631,6 +1678,42 @@ describe('a pull request the agent opened itself', () => {
       expect(await runtime.delegation.mayMerge(session.id, 12, 'next-head')).toBe(true);
       expect((await workspace.autopilot(session.id))?.stopped).toBeUndefined();
 
+    });
+
+    // Seen on "Bearings header width inconsistent across views": after the author could not provide a committed fix, the
+    // card came back as it was, with Fix requested on the findings and no way to ask again.
+    it('reopens the findings a failed fix was for, says why, holds the merge and lets the user ask again', async () => {
+      const { runtime, claude, codex, session, card } = await withAutopilot();
+      codex.script = async (turn) => {
+        await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Two findings.', findings: [
+          { brief: 'Improve the error message.', priority: 'medium', blocking: true },
+          { brief: 'Add a test.', priority: 'low', blocking: false },
+        ] });
+      };
+      claude.script = (turn) => turn.emit({ type: 'message', id: 'fix', text: 'The upstream library owns the message.\nFIX UNAVAILABLE', delta: '', done: true });
+      await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'merge']);
+      const end = () => shownReviewEnd(runtime.overlay(session.id)?.messages);
+      await quiet(() => !!end(), 'the decision card');
+      const cardId = end()!.end.card!;
+      const finding = (id: string) => runtime.overlay(session.id)!.messages.find((m) => m.id === cardId)!.roundFindings!.findings.find((f) => f.id === id)!;
+      const turns = claude.turns.length;
+      await runtime.reviewEnds.act(session.id, end()!.id, 'fix', ['f1']);
+      await quiet(() => end()?.end.problem !== undefined, 'the failed fix');
+      // The explanation, the unresolved findings, no stale Fix requested, and the merge held.
+      expect(end()!.end.problem).toContain('could not provide a committed fix');
+      expect(end()!.end.card).toBe(cardId);
+      expect(finding('f1')).toMatchObject({ brief: 'Improve the error message.' });
+      expect(finding('f1').fixAsked).toBeUndefined();
+      expect(finding('f1').dismissed).toBeFalsy();
+      expect(finding('f2').fixAsked).toBeUndefined();
+      expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ status: 'done', pending: true });
+      expect(await runtime.delegation.mayMerge(session.id, 12, 'next-head')).toBe(false);
+      // Asking again reaches the author.
+      claude.script = (turn) => turn.emit({ type: 'message', id: 'fix2', text: 'Fixed the message.', delta: '', done: true });
+      await runtime.findingActions.fix(session.id, cardId, ['f1']);
+      await quiet(() => claude.turns.length === turns + 2, 'the fix asked for again');
+      expect(claude.turns.at(-1)!.text).toContain('Improve the error message.');
+      expect(finding('f1').fixAsked).toBe(true);
     });
 
     it('cancels a workflow’s running repair and preserves unrelated queued work', async () => {

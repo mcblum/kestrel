@@ -6,13 +6,15 @@ import { Runner } from './background/runner.ts';
 import { quitCheckNow } from './quit-check-now.ts';
 import { Refused } from './refused.ts';
 import type { SessionRuntime } from './runtime.ts';
-import type { CliReceipt, CliRow, CliUpdatesView, UpdatableCli, UpdatedProvider } from './shared/cli-updates.ts';
+import type { CliModelChange, CliReceipt, CliRow, CliUpdatesView, UpdatableCli, UpdatedProvider } from './shared/cli-updates.ts';
 import { runsHere } from './shared/quit-check.ts';
 import type { Workspace } from './workspace.ts';
 
 const key = 'desktop-cli-updates';
 const installable = ['codex', 'opencode'] as const;
 type Installation = NonNullable<Awaited<ReturnType<typeof inspectCli>>>;
+type Catalog = [id: string, label: string][];
+type Catalogs = Partial<Record<UpdatableCli, Catalog>>;
 
 /** Only recover a lock belonging to a process that has exited, or a legacy empty lock with an interrupted receipt. */
 export async function recoverCliLock(lock: string, interrupted: boolean) {
@@ -34,6 +36,9 @@ export class CliUpdates {
   private readonly inventory = new Map<UpdatableCli, Installation>();
   private readonly errors = new Map<UpdatableCli, string>();
   private history: CliReceipt[] = [];
+  private catalogs: Catalogs = {};
+  private readonly modelChanges = new Map<UpdatableCli, CliModelChange>();
+  private scanOnLaunch = true;
   private startup = false;
   private openAfterLaunch = false;
   private claudeVersion: string | undefined;
@@ -59,12 +64,14 @@ export class CliUpdates {
     const root = process.env.KESTREL_DESKTOP_ROOT;
     if (!stored) {
       if (root) await recoverCliLock(join(root, 'cli-install.lock'), false);
+      this.runner.later(0, undefined);
       return;
     }
-    const record = JSON.parse(stored) as { receipts: CliReceipt[]; history: CliReceipt[]; openAfterLaunch?: boolean };
+    const record = JSON.parse(stored) as { receipts: CliReceipt[]; history: CliReceipt[]; openAfterLaunch?: boolean; catalogs?: Catalogs };
     if (root) await recoverCliLock(join(root, 'cli-install.lock'), record.receipts.some((receipt) => receipt.phase === 'installing'));
     this.openAfterLaunch = record.openAfterLaunch ?? false;
     this.history = record.history;
+    this.catalogs = record.catalogs ?? {};
     for (const receipt of record.receipts) {
       if (receipt.phase === 'relaunch' || receipt.phase === 'checking') {
         if (receipt.agent !== 'claude' || process.env.KESTREL_APP_VERSION !== receipt.appVersion) {
@@ -91,7 +98,7 @@ export class CliUpdates {
   }
 
   private save() {
-    const record = JSON.stringify({ receipts: [...this.receipts.values()], history: this.history, openAfterLaunch: this.openAfterLaunch });
+    const record = JSON.stringify({ receipts: [...this.receipts.values()], history: this.history, openAfterLaunch: this.openAfterLaunch, catalogs: this.catalogs });
     this.saving = this.saving.catch(() => undefined).then(() => this.workspace.writeSetting(key, record)).then(() => {
       for (const listener of this.listeners) listener();
     });
@@ -154,7 +161,7 @@ export class CliUpdates {
     if (this.claudeVersion && enabled.includes('claude')) {
       rows.push({ agent: 'claude', installed: this.claudeVersion, receipt: this.receipts.get('claude') });
     }
-    return { rows, history: this.history, startup: this.startup, relaunchBlocked: blocker(), computer: hostname(), checkedAt: this.lastProbe };
+    return { rows, history: this.history, startup: this.startup, modelChanges: [...this.modelChanges.values()], relaunchBlocked: blocker(), computer: hostname(), checkedAt: this.lastProbe };
   }
 
   async action(action: unknown, agent: unknown) {
@@ -168,6 +175,12 @@ export class CliUpdates {
     }
     if (agent !== 'codex' && agent !== 'opencode' && agent !== 'claude') throw new Refused('Choose a CLI.');
     const current = this.receipts.get(agent);
+    if (action === 'models-seen' || action === 'acknowledge') {
+      const clearedNotice = agent !== 'claude' && this.modelChanges.delete(agent);
+      const clearedReceipt = action === 'acknowledge' && current?.phase === 'models' && this.receipts.delete(agent);
+      if (clearedNotice || clearedReceipt) await this.save();
+      return;
+    }
     if (action === 'prepare-app' && agent === 'claude') {
       if (current?.phase === 'relaunch') return;
       if (current) throw new Refused('Finish the previous Claude Code model check before updating again.');
@@ -177,8 +190,6 @@ export class CliUpdates {
       const before = (await this.catalog(agent)).map((model) => model.id);
       this.receipts.set(agent, { agent, from, to: from, appVersion, phase: 'relaunch', before, at: Date.now() });
       this.openAfterLaunch = true;
-    } else if (action === 'acknowledge' && current?.phase === 'models') {
-      this.receipts.delete(agent);
     } else if (action === 'cancel' && current?.phase === 'queued') {
       this.receipts.delete(agent);
     } else if (action === 'check-models' && current?.phase === 'check-failed') {
@@ -200,11 +211,41 @@ export class CliUpdates {
 
   private async catalog(agent: UpdatedProvider) {
     const result = await this.runtime.maintenanceModels(agent);
-    if (!result.fromSdk) throw new Error('Kestrel could not read the model catalog.');
-    return result.models.filter((model) => model.id);
+    const models = result.models.filter((model) => model.id);
+    if (!result.fromSdk || !models.length) throw new Error('Kestrel could not read the model catalog.');
+    return models;
+  }
+
+  private recordCatalog(agent: UpdatableCli, models: Awaited<ReturnType<CliUpdates['catalog']>>, beforeInstall?: string[]) {
+    const previous = new Map(this.catalogs[agent]);
+    const next = new Map(models.map(({ id, label }) => [id, label]));
+    const before = beforeInstall ?? (this.catalogs[agent] ? [...previous.keys()] : [...next.keys()]);
+    const ids = new Set(before);
+    const added = [...next].filter(([id]) => !ids.has(id)).map(([, label]) => label);
+    const removed = before.filter((id) => !next.has(id)).map((id) => previous.get(id) ?? id);
+    if (added.length || removed.length) this.modelChanges.set(agent, { agent, added, removed });
+    this.catalogs[agent] = [...next];
+    return { added, removed };
+  }
+
+  private async scanCatalogs() {
+    const enabled = this.runtime.availableAgents();
+    const results = await Promise.all(installable.map(async (agent) => {
+      const phase = this.receipts.get(agent)?.phase;
+      if (!enabled.includes(agent) || phase === 'checking' || phase === 'check-failed') return false;
+      const models = await this.catalog(agent).catch(() => null);
+      if (!models) return false;
+      this.recordCatalog(agent, models);
+      return true;
+    }));
+    if (results.some(Boolean)) await this.save();
   }
 
   private async pass() {
+    if (this.scanOnLaunch) {
+      this.scanOnLaunch = false;
+      await this.scanCatalogs();
+    }
     for (const receipt of this.receipts.values()) {
       if (receipt.agent !== 'claude' && receipt.phase === 'queued') await this.install(receipt, receipt.agent);
       if (receipt.phase === 'checking') {
@@ -217,11 +258,15 @@ export class CliUpdates {
             const found = await this.inspect(receipt.agent, undefined, false);
             if (!found || found.installed !== receipt.to) throw new Error(`Kestrel could not verify version ${receipt.to} after relaunch.`);
           }
-          const models = (await this.catalog(receipt.agent)).filter((model) => !receipt.before.includes(model.id)).map((model) => model.label);
-          receipt.models = models;
-          receipt.phase = models.length ? 'models' : 'done';
+          const models = await this.catalog(receipt.agent);
+          const { added, removed } = receipt.agent === 'claude'
+            ? { added: models.filter((model) => !receipt.before.includes(model.id)).map((model) => model.label), removed: [] }
+            : this.recordCatalog(receipt.agent, models, receipt.before);
+          receipt.models = added;
+          receipt.removedModels = removed;
+          receipt.phase = added.length || removed.length ? 'models' : 'done';
           this.history = [{ ...receipt }, ...this.history].slice(0, 30);
-          if (!models.length) this.receipts.delete(receipt.agent);
+          if (receipt.phase === 'done') this.receipts.delete(receipt.agent);
         } catch (error) {
           receipt.phase = 'check-failed';
           receipt.reason = error instanceof Error ? error.message : 'Model discovery failed.';
@@ -276,7 +321,9 @@ export class CliUpdates {
       const found = await this.inspect(agent);
       if (!found || found.installed !== receipt.from || found.available !== receipt.to) throw new Refused('The installed or available version changed. Check for updates again.');
       try {
-        receipt.before = (await this.catalog(agent)).map((model) => model.id);
+        const models = await this.catalog(agent);
+        receipt.before = models.map((model) => model.id);
+        this.catalogs[agent] = models.map(({ id, label }) => [id, label]);
       } catch {
         throw new Refused('Kestrel could not record the current model catalog. Try again once the CLI can list its models.');
       }

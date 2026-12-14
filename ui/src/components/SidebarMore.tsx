@@ -2,10 +2,12 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Ellipsis, SlidersHorizontal } from 'lucide-react';
 import type { MenuItem } from '@kestrel/server/sidebar';
-import { act } from '../store.ts';
+import { act, useApp } from '../store.ts';
 import { tabActions, useTabs } from '../tabsStore.ts';
 import { useCliUpdates, updateCount } from '../cliUpdates.ts';
 import { useUpdateState } from './UpdateNotice.tsx';
+import { useFollowupCount } from '../followups/FollowupCount.tsx';
+import { useOpenRequestTones } from '../pages/useWorkspaceRequests.ts';
 import './sidebar-more.css';
 
 const labels: Record<MenuItem, string> = {
@@ -35,9 +37,29 @@ export function useSidebarMenu(order: MenuItem[], rows: Record<MenuItem, ReactNo
 export function SidebarMore({ menu, hidden, rows, count, rail = false }: {
   menu: MenuItem[]; hidden: MenuItem[]; rows: Record<MenuItem, ReactNode>; count: number; rail?: boolean;
 }) {
-  const [mode, setMode] = useState<'more' | 'edit' | null>(null);
+  const [mode, setMode] = useState<'hover' | 'more' | 'edit' | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const flyout = useRef<HTMLDivElement>(null);
+  const hoverTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const followups = useFollowupCount();
+  const requests = useOpenRequestTones();
+  const reviews = useApp((s) => s.reviewRequests.requests.length);
+  const tickets = useApp((s) => s.tickets.tickets.length);
+  const counts: Partial<Record<MenuItem, number>> = {
+    bearings: followups,
+    'pull-requests': requests.reduce((total, request) => total + request.count, 0),
+    'code-reviews': reviews,
+    tickets,
+    updates: count,
+  };
+  const moreCount = hidden.reduce((total, id) => total + (counts[id] ?? 0), 0);
+  const countText = hidden.filter((id) => counts[id]).map((id) => `${labels[id]} ${counts[id]}`).join(', ');
+  const cancelHoverClose = () => clearTimeout(hoverTimeout.current);
+  const scheduleHoverClose = () => {
+    cancelHoverClose();
+    hoverTimeout.current = setTimeout(() => setMode((current) => current === 'hover' ? null : current), 200);
+  };
+  useLayoutEffect(() => () => clearTimeout(hoverTimeout.current), []);
   useLayoutEffect(() => {
     if (!mode || !trigger.current || !flyout.current) return;
     const button = trigger.current;
@@ -52,9 +74,12 @@ export function SidebarMore({ menu, hidden, rows, count, rail = false }: {
       panel.style.top = `${Math.max(8, Math.min(anchor.getBoundingClientRect().top, window.innerHeight - panel.offsetHeight - 8))}px`;
     }
     place();
-    panel.querySelector<HTMLElement>('button, input')?.focus();
+    if (mode !== 'hover') panel.querySelector<HTMLElement>('button, input')?.focus();
     const cancel = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { setMode(null); button.focus(); }
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setMode(null);
+      if (mode !== 'hover' || panel.contains(document.activeElement)) button.focus();
     };
     const outside = (event: PointerEvent) => {
       if (event.target instanceof Node && !panel.contains(event.target) && !button.contains(event.target)) setMode(null);
@@ -64,22 +89,29 @@ export function SidebarMore({ menu, hidden, rows, count, rail = false }: {
     resize.observe(panel);
     window.addEventListener('resize', place);
     document.addEventListener('pointerdown', outside);
-    document.addEventListener('keydown', cancel);
+    document.addEventListener('keydown', cancel, true);
     return () => {
       resize.disconnect();
       window.removeEventListener('resize', place);
       document.removeEventListener('pointerdown', outside);
-      document.removeEventListener('keydown', cancel);
+      document.removeEventListener('keydown', cancel, true);
     };
   }, [mode]);
   const portal = trigger.current?.closest('.kestrel');
-  const moreCount = hidden.includes('updates') ? count : 0;
   const close = () => { setMode(null); trigger.current?.focus(); };
   return <>
-    <button ref={trigger} type="button" className={rail ? 'rail-button' : 'side-link'} aria-expanded={mode !== null} aria-label={moreCount ? `More, ${moreCount} updates` : 'More'} title="More" onClick={() => setMode(mode ? null : 'more')}>
-      <Ellipsis aria-hidden />{!rail && <span className="link-label">More</span>}<UpdateCount count={moreCount} />
+    <button ref={trigger} type="button" className={rail ? 'rail-button' : 'side-link'} aria-expanded={mode !== null} aria-label={countText ? `More, ${countText}` : 'More'} title={countText ? `More · ${countText}` : 'More'}
+      onPointerEnter={(event) => {
+        if (event.pointerType !== 'mouse') return;
+        cancelHoverClose();
+        setMode((current) => current ?? 'hover');
+      }}
+      onPointerLeave={scheduleHoverClose}
+      onClick={() => setMode((current) => current === 'more' || current === 'edit' ? null : 'more')}>
+      <Ellipsis aria-hidden />{!rail && <span className="link-label">More</span>}{moreCount > 0 && <span className="link-count sidebar-more-count" aria-hidden>{moreCount > 99 ? '99+' : moreCount}</span>}
     </button>
-    {mode && portal && createPortal(<div className="sidebar-more-flyout" ref={flyout} aria-label={mode === 'edit' ? 'Edit sidebar' : 'More destinations'} role="group">
+    {mode && portal && createPortal(<div className="sidebar-more-flyout" ref={flyout} aria-label={mode === 'edit' ? 'Edit sidebar' : 'More destinations'} role="group"
+      onPointerEnter={cancelHoverClose} onPointerLeave={scheduleHoverClose}>
       {mode === 'edit' ? <>
         <div className="sidebar-more-heading">Pin to sidebar</div>
         {menu.map((id) => <label key={id}><input type="checkbox" checked={!hidden.includes(id)} onChange={(event) => void act(() => tabActions.setMenuHidden(id, !event.currentTarget.checked))} />{labels[id]}</label>)}

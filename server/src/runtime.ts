@@ -515,7 +515,7 @@ export class SessionRuntime implements McpSessions {
       showCard: (id, card) => this.showCard(id, card),
       persist: (id) => this.saveRecordNow(id),
       // Asking for fixes is a step of the review, on this card as on the review-end card: Autopilot stays on.
-      send: (id, text, fix, ids, feedback) => (fix || feedback ? this.delegation.sendReviewFix(id, text, ids ?? [], feedback) : this.reply(id, text, {}, { autopilot: true })),
+      send: (id, text, fix, ids, feedback, fixIds) => (fix || feedback ? this.delegation.sendReviewFix(id, text, ids ?? [], feedback, fixIds) : this.reply(id, text, {}, { autopilot: true })),
       findingsChanged: (id, cardId) => this.reviewEnds.findingsChanged(id, cardId),
     });
     this.reviewEnds = new ReviewEndActions({

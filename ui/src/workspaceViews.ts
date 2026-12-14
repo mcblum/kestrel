@@ -16,11 +16,15 @@ export class WorkspaceViews {
   }
 
   session(state: TabsState, sessionId: string, side = sideOf(state)): string {
+    return JSON.stringify([this.owner(state, sessionId, side), sessionId]);
+  }
+
+  /** The view a session is drawn in on `side`: the tab showing it there, else the pane's, which a new tab takes. */
+  owner(state: TabsState, sessionId: string, side = sideOf(state)): string {
     const pane = paneTabs(state, side);
     const open = pane.tabs.filter(t => t.kind === 'session' && t.sessionId === sessionId);
     const tab = open.find(t => t.id === pane.activeId) ?? open[0];
-    const owner = tab ? this.tab(tab.id, side) : this.pane(side);
-    return JSON.stringify([owner, sessionId]);
+    return tab ? this.tab(tab.id, side) : this.pane(side);
   }
 
   update(before: TabsState, next: TabsState): void {

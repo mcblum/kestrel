@@ -3,7 +3,8 @@ import { CardAttentionContext, CardSourceContext, InteractionCard } from './Inte
 import { useBlockingCard } from '../blockingCards.tsx';
 import { saveCardSetting, useCardMinimized, useCardSetting } from '../cardMinimized.ts';
 import { memo, useEffect, useMemo, useState } from 'react';
-import { Eye } from 'lucide-react';
+import { Eye, Terminal as TerminalIcon } from 'lucide-react';
+import { commandRunning } from '../reviewCommand.ts';
 import type { ChatMessage, LivePatch } from '@kestrel/server/model';
 import { openFindings, reviewEndLine, reviewEndMark, shownReviewEnd, type ReviewEnd, type RoundFindings } from '@kestrel/server/round-findings';
 import { openCardsOf } from '@kestrel/server/open-cards';
@@ -60,6 +61,8 @@ function RunningReview({ sessionId, review, inline, compact }: { sessionId: stri
     const message = s.live.get(speaker)?.messages?.findLast(m => m.author === 'agent' && !m.notice && (m.activity?.length || m.text.trim()));
     return message?.activity?.findLast(step => step.icon === 'terminal' && step.text.trim())?.text;
   });
+  // Inline, on the workflow's step: the command running now, else whether none runs or nothing is known.
+  const running = useApp(s => commandRunning(s.live.get(speaker)?.messages));
   const [stopping, setStopping] = useState(false);
   const stop = async () => {
     setStopping(true);
@@ -72,7 +75,12 @@ function RunningReview({ sessionId, review, inline, compact }: { sessionId: stri
   const status = <div className="review-running-status interaction-context" role="status">
     {!inline && <span className="working-pulse" aria-hidden />}<span>{context} · {phase}</span>
   </div>;
-  const command = (output || !inline) && <div className="review-running-output" role="region" aria-label="Review command" tabIndex={output ? 0 : undefined}>{output}</div>;
+  const command = inline
+    // Mounted the whole review at one size (design/workflow-hover/): only what it says changes.
+    ? <div className="review-running-output review-running-inline" role="region" aria-label="Review command" tabIndex={0}>
+      <TerminalIcon size={14} aria-hidden /><span className={typeof running === 'string' ? undefined : 'review-running-idle'}>{typeof running === 'string' ? running : running === null ? 'No command running' : 'No command to show'}</span>
+    </div>
+    : <div className="review-running-output" role="region" aria-label="Review command" tabIndex={output ? 0 : undefined}>{output}</div>;
   const stopButton = <button type="button" className="secondary-button" disabled={stopping} onClick={stop}>{stopping && inline ? 'Stopping review…' : 'Stop review'}</button>;
   if (inline) return <div className="pr-wf-review-activity">
     {status}{command}

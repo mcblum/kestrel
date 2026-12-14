@@ -4,7 +4,7 @@
 // is its answer, as the engine counts it); a gate with the choices its card gives; a design or a QA failure on its own
 // card, in the session that raised it, which this page opens. A run another computer runs is read here only.
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowUpRight, Bot, Check, ChevronRight, Minus, X, CirclePause, CircleStop, GitBranch, Inbox, Monitor } from 'lucide-react';
+import { ArrowUpRight, Bot, CirclePause, CircleStop, Monitor } from 'lucide-react';
 import { flowStatus } from '@kestrel/server/run-live';
 import type { Run } from '@kestrel/server/workflow-run';
 import type { WorkflowSummary } from '@kestrel/server/workflows';
@@ -16,8 +16,12 @@ import { opener, openSession } from '../route.ts';
 import { useScopes } from './agentsData.ts';
 import { usePushedArrivals } from './factoryData.ts';
 import { Section, To } from './Floor.tsx';
-import { StateWords } from './Marks.tsx';
-import { askedByRun, decisionLabel, needsYou, runStage, runStatus, sentRequests, stageFlowOf, stagePath, type RunStatus } from './floorModel.ts';
+import { askedByRun, decisionLabel, needsYou, runStage, runStatus, sentRequests, type RunStatus } from './floorModel.ts';
+import { RunMark } from './RunMarks.tsx';
+import { RunTrace } from './RunTrace.tsx';
+import { endedInFailure } from './runTrace.ts';
+import { runLine } from './workflowsData.ts';
+import { runReference, runSpan } from './runWords.ts';
 import { RunDecision } from './RunDecision.tsx';
 import { useRunTitle } from './runTitles.ts';
 import { useRemembered } from './remembered.ts';
@@ -25,7 +29,6 @@ import { answerGate, answerOptions, controlRun, isHere, useMachineHere, useMachi
 import { asGatePayload, CONTINUE, gatePayloadOf, optionsPayloadOf } from '@kestrel/server/workflow-gates';
 import { stageKind } from '@kestrel/server/workflow';
 import { AskCard, GateReceipt, PausedAskCard, RemoteAskCard, type HistoryToggle } from '../components/WorkflowAskCard.tsx';
-import { RunHistoryList } from './RunHistoryList.tsx';
 import { DesignReview } from '../components/DesignReview.tsx';
 import { DESIGN_KIND } from '@kestrel/server/design-review';
 import { rootOf } from '@kestrel/server/tree';
@@ -136,16 +139,16 @@ function RunVerification({ run }: { run: Run }) {
   return <Section title="Waiting on you"><CardElsewhere run={run} session={home} label="QA failure" /></Section>;
 }
 
-/** The stage flow of a run that is over: each stage it came to, a left-out one muted with why, its options above. */
-function StageFlow({ run: w }: { run: Run }) {
-  const { flow, options } = stageFlowOf(w);
-  if (!flow.length) return null;
-  return <section className="run-flow" aria-label="Stage flow">
-    <div className="run-flow-title"><h2>Stage flow</h2><small>{[w.state === 'ended' ? 'Finished' : 'Stopped', options].filter(Boolean).join(' · ')}</small></div>
-    <div className="run-flow-list">{flow.map((s) => <div key={s.id} className={s.leftOut ? 'skip' : undefined}>
-      {s.leftOut ? <Minus aria-hidden /> : s.failed ? <X aria-label="Failed" /> : <Check aria-hidden />}<span><b>{s.name}</b><small>{s.text}</small></span>
-    </div>)}</div>
-  </section>;
+/** What the run came to, or where it is, in one box above its history. */
+function Outcome({ run: w, status }: { run: Run; status: RunStatus }) {
+  const failed = endedInFailure(w);
+  const stage = runStage(w);
+  const head = status === 'Finished' ? 'Finished' : failed ? `Failed at ${stage}` : `${status} at ${stage}`;
+  const text = runLine(w);
+  return <div className="run-outcome" role="status">
+    <RunMark status={status} failed={failed} />
+    <div><strong>{head}</strong>{text && text !== head && text !== status && text !== stage && <div>{text}</div>}</div>
+  </div>;
 }
 
 export function RunFloor({ run: w, workflow, factory }: { run: Run; workflow: WorkflowSummary; factory: { id: string; builtIn: boolean } }) {
@@ -161,13 +164,16 @@ export function RunFloor({ run: w, workflow, factory }: { run: Run; workflow: Wo
   const askedBy = askedByRun(w);
   const [shown, show] = useRemembered(`run-history.${w.id}`, '1');
   const history = { shown: shown === '1', toggle: () => show(shown === '1' ? '0' : '1') };
+  // Decisions and controls sit beside the step the run is on, on the computer that runs it; elsewhere, where to act.
+  const live = !over && <div className="trace-live">
+    {!here && <p className="note"><Monitor aria-hidden /> Control this run on {elsewhere}.</p>}
+    {here && !onCard && <Controls run={w} />}
+    {onCard && decisionLabel(w) ? <RunDecision key={w.id} run={w} detail /> : onCard && here && <p className="note">{PR_CONTROL_REFUSAL}</p>}
+  </div>;
   return <div className="reading">
     {!onCard && (w.input.text.trim().length > 100 || w.input.text.trim().includes('\n')) && <details><summary>Full request</summary><p style={{ whiteSpace: 'pre-wrap' }}>{w.input.text}</p></details>}
-    {over ? <StageFlow run={w} /> : <nav className="stage-path" aria-label="Stages">{stagePath(w).map((s, i) => <span key={s.id} className={s.current ? 'on' : ''}>
-      {i > 0 && <ChevronRight className="sep" aria-hidden />}{s.passed && <Check aria-hidden />}{s.name}</span>)}</nav>}
-    {!here && <p className="note"><Monitor aria-hidden /> This run is on {elsewhere}. You can read it here; open Kestrel on {elsewhere} to control it.</p>}
-    <div className="decision">
-      <StateWords status={status} />
+    <Outcome run={w} status={status} />
+    <div className="decision run-links">
       {agent && <span><Bot aria-hidden /> {agent}</span>}
       <span className="end" />
       <To view={{ kind: 'factories', workflow: workflow.id }}>Workflow ↗</To>
@@ -179,15 +185,13 @@ export function RunFloor({ run: w, workflow, factory }: { run: Run; workflow: Wo
       {session && !(onCard && decisionLabel(w)) && <a role="link" tabIndex={0} {...opener((newTab) => openSession(session, newTab))}>Open session ↗</a>}
       {w.state !== 'ended' && !factory.builtIn && here && <To view={{ kind: 'factories', factory: factory.id, section: 'move', item: w.id }}>Move run</To>}
     </div>
-    {here && !over && !onCard && <Controls run={w} />}
-    {onCard && decisionLabel(w) ? <RunDecision key={w.id} run={w} detail /> : onCard && here && !over && <p className="note">{PR_CONTROL_REFUSAL}</p>}
-    {(w.state === 'stopped' || w.state === 'paused') && <div className="notice">{w.state === 'paused' ? <CirclePause aria-hidden /> : <CircleStop aria-hidden />}{w.reason || (w.state === 'paused' ? 'Paused.' : 'Stopped.')}{w.state === 'stopped' && here && !onCard && <button type="button" className="secondary-button small" onClick={() => void controlRun(w.id, 'retry')}>Retry stage</button>}{w.state === 'paused' && here && !onCard && <button type="button" className="secondary-button small" onClick={() => void controlRun(w.id, 'resume')}>Resume</button>}</div>}
+    {here && !onCard && (w.state === 'stopped' || w.state === 'paused') && <div className="notice">{w.state === 'paused' ? <CirclePause aria-hidden /> : <CircleStop aria-hidden />}{w.state === 'paused' ? 'Paused.' : 'Stopped.'}{w.state === 'stopped' && <button type="button" className="secondary-button small" onClick={() => void controlRun(w.id, 'retry')}>Retry stage</button>}{w.state === 'paused' && <button type="button" className="secondary-button small" onClick={() => void controlRun(w.id, 'resume')}>Resume</button>}</div>}
     {!onCard && <div className="wa-region"><AskHere run={w} here={here} machine={elsewhere} history={history} /></div>}
     {!onCard && w.state === 'waiting' && w.wait && <p className="note">{w.wait.line}</p>}
     {w.notes?.map((note) => <p className="note" key={note.id}>From {note.fromTitle}: {note.text}</p>)}
     <Waiting run={w} status={status} here={here && !onCard} />
     {!onCard && <RunVerification run={w} />}
-    {history.shown && w.state !== 'ended' && <RunHistoryList run={w} links />}
+    {history.shown && <RunTrace run={w} live={live} />}
   </div>;
 }
 
@@ -219,11 +223,12 @@ function AskedLink({ arrival, factory, factoryName }: { arrival: string; factory
 }
 const NO_IDS: readonly string[] = [];
 
-/** The title and line of a run's page: its request, then project / workflow / stage. */
+/** The title and line of a run's page: its request, then project and request number, workflow and version, and when. */
 export function useRunHeading(w: Run): { title: string; line: string } {
   const scopes = useScopes();
   const titleOf = useRunTitle();
-  const project = w.project ? scopes.find((p) => p.projectId === w.project)?.name : undefined;
-  const stage = runStage(w);
-  return { title: titleOf(w), line: [project, w.workflow.name, stage].filter(Boolean).join(' / ') };
+  const local = useApp((s) => (w.project ? s.workspace?.projects.find((p) => p.id === w.project)?.name : undefined));
+  const project = local ?? (w.project ? scopes.find((p) => p.projectId === w.project)?.name : undefined);
+  const where = [project, runReference(w)].filter(Boolean).join(' ');
+  return { title: titleOf(w), line: [where, `${w.workflow.name} v${w.workflow.version}`, runSpan(w)].filter(Boolean).join(' · ') };
 }

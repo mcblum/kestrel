@@ -1,17 +1,18 @@
 import { useEffect } from 'react';
 import { ready } from '@kestrel/server/sourced';
 import type { CliUpdatesView, UpdatedProvider } from '@kestrel/server/cli-updates';
-import { fetchResource, useResource } from './data/resources.ts';
+import { askLatest, fetchResource, useResource } from './data/resources.ts';
 import { openView } from './route.ts';
-import { call, cliUpdatesSocket } from './store.ts';
+import { call, cliUpdatesSocket, useApp } from './store.ts';
 import { useTabs } from './tabsStore.ts';
 
 const path = '/api/cli-updates';
 const parse = (value: unknown) => ready(value as CliUpdatesView);
 const shell = () => window.kestrelShell?.app?.packaged && window.kestrelShell.relaunchForCli;
+let refreshVersion = 0;
 
 function refreshUpdates() {
-  if (shell()) void fetchResource(path, parse);
+  if (shell()) return askLatest(path, `updates:${++refreshVersion}`, () => fetchResource(path, parse));
 }
 
 cliUpdatesSocket.register({
@@ -19,9 +20,17 @@ cliUpdatesSocket.register({
   message: refreshUpdates,
 });
 
-export function useCliUpdates(activityKey = '') {
+export function useCliUpdates() {
+  const activityKey = useApp((state) => (state.workspace?.sessions ?? [])
+    .filter((session) => session.state === 'running' || session.pendingInputIds?.length)
+    .map((session) => session.id).join(','));
   return useResource(shell() ? path : null, parse, activityKey, undefined, true);
 }
+
+export const cliNames = { codex: 'Codex', opencode: 'OpenCode', claude: 'Claude Code' };
+
+export const awaitingRelaunch = (view: CliUpdatesView | undefined) =>
+  view?.rows.filter((row) => row.agent !== 'claude' && row.receipt?.phase === 'relaunch') ?? [];
 
 export function useUpdateNavigation() {
   const { value } = useCliUpdates();
@@ -43,5 +52,5 @@ export function updateCount(view: CliUpdatesView | undefined) {
 
 export async function cliAction(action: string, agent?: UpdatedProvider) {
   await call(path, { method: 'POST', body: JSON.stringify({ action, agent }) });
-  await fetchResource(path, parse);
+  await refreshUpdates();
 }

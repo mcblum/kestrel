@@ -51,6 +51,8 @@
 .kestrel .pr-wf-mark i { display: block; width: 8px; height: 8px; border-radius: 50%; }
 .kestrel .pr-wf-mark.not-yet i { border: 1px solid light-dark(var(--s-line), var(--s-muted)); }
 .kestrel .pr-wf-mark.waiting i { background: var(--s-amber); }
+/* Working: a solid neutral ink mark, clearly visible in both appearances (design/workflow-hover/). */
+.kestrel .pr-wf-mark.working i { background: var(--s-ink); }
 .kestrel .pr-wf-mark.failed i { background: light-dark(#b3403a, #e07b74); }
 
 /* The column, as drawn in design/right-column-sections/ (the bar and the title are followups.css's `rc-` rules). */
@@ -119,9 +121,18 @@
 .kestrel .pr-wf-review-activity { margin: 7px 0 4px 28px; font-weight: normal; }
 .kestrel .pr-wfs .pr-wf-review-activity { margin-inline-start: 25px; }
 .kestrel .pr-wf-review-activity .review-running-output {
-  background: light-dark(#f1f4fa, #202834);
-  color: light-dark(#344f75, #c1d2ed);
+  background: var(--s-side);
+  color: var(--s-muted);
 }
+/* On a workflow's step the command region stays mounted at two 18px lines for the whole review, idle or not
+   (design/workflow-hover/); a longer command scrolls inside it. */
+.kestrel .pr-wf-review-activity .review-running-inline {
+  display: flex; align-items: flex-start; gap: 8px;
+  font: 12px/18px var(--mono); block-size: 36px; margin: 8px 0 2px; padding: 9px;
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto;
+}
+.kestrel .review-running-inline svg { flex: none; margin-top: 2px; }
+.kestrel .review-running-inline span { min-width: 0; }
 
 /* The parent dock of several workflows (design/workflow-dock/, approved 2026-12-10): a bounded list grouped by session
    beside the workflow in front; on a narrow card the list is a step of its own (Choose request). Blue marks only what
@@ -143,14 +154,38 @@
 .kestrel .pr-wfd-card .interaction-card-title small { color: var(--s-muted); font-size: 13px; font-weight: 450; }
 .kestrel .pr-wfd-card .interaction-card-body { display: flex; min-height: 0; padding: 0; }
 .kestrel .pr-wfd { flex: 1; min-width: 0; overflow: auto; }
-.kestrel .pr-wfd-several { position: relative; display: grid; grid-template-columns: var(--workflow-list-width) minmax(0, 1fr); overflow: hidden; }
+.kestrel .pr-wfd-several { position: relative; display: grid; grid-template-columns: var(--workflow-list-width) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+/* Wide: the list and the workflow scroll on their own within the card's height. */
+.kestrel .pr-wfd-several > .pr-wfd-detail { grid-column: 2; grid-row: 1; }
+.kestrel .pr-wfd-several > .pr-wfd-index { grid-column: 1; grid-row: 1; }
+.kestrel .pr-wfd-several > .pr-wfd-picker { display: none; }
+.kestrel .pr-wfd-rows { gap: 3px; overflow-y: auto; padding: 8px; }
+.kestrel .pr-wfd-rows .pr-wfd-row {
+  flex: none; display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto; align-items: center;
+  column-gap: 8px; min-height: 54px; padding: 8px 10px; font-size: 13px; scroll-margin: 8px;
+}
+.kestrel .pr-wfd-row .pr-wf-mark { justify-self: center; }
+.kestrel .pr-wfd-row .pr-wfd-clip { font-weight: 500; }
+.kestrel .pr-wfd-row[aria-current="true"] .pr-wfd-clip { font-weight: 600; }
+.kestrel .pr-wfd-row .pr-wfd-num, .kestrel .pr-wfd-row .pr-wfd-dot { margin: 0; }
+.kestrel .pr-wfd-label-short { display: none; }
+.kestrel .pr-wfd-card { container: pr-wfd-card / inline-size; }
+@container pr-wfd-card (max-width: 470px) {
+  .kestrel .pr-wfd-label-full { display: none; }
+  .kestrel .pr-wfd-label-short { display: inline; }
+}
 .kestrel .pr-wf .interaction-card-body .pr-wfd-detail { padding: 8px 14px 12px; min-width: 0; overflow: auto; border-top: 0; }
 .kestrel .pr-wfd-detail > section, .kestrel .pr-wfd-detail .pr-wfd-plan > section { padding: 10px 0 0; border-top: 0; }
 .kestrel .pr-wfd-detail .pr-wf-steps { margin: 10px 0 0; }
 .kestrel .pr-wfd-detail .pr-wf-steps > li { padding: 4px 8px; min-height: 32px; border-radius: 6px; }
 .kestrel .pr-wfd-detail .pr-wf-steps > li.pr-wfs-active:not(.pr-wf-with-review) { background: var(--s-soft); font-weight: 600; }
+/* A review under way: its step is the one in front, with the round and the command region inside its background. */
+.kestrel .pr-wfd-detail .pr-wf-steps > li.pr-wfs-active.pr-wf-with-review { background: var(--s-soft); padding: 8px 10px 10px 8px; }
+.kestrel .pr-wfd-detail .pr-wfs-active.pr-wf-with-review > .pr-wf-step-row { font-weight: 600; }
+.kestrel .pr-wfd-detail .pr-wfs-active.pr-wf-with-review .pr-wf-detail { font-weight: 400; }
 .kestrel .pr-wfd-detail .pr-wf-steps .pr-wf-detail { font-size: 12px; font-weight: 400; }
 .kestrel .pr-wfd-index { min-height: 0; background: var(--s-side); border-right: 1px solid var(--s-line); min-width: 0; display: flex; flex-direction: column; }
+.kestrel .pr-wfd-index-head b { color: var(--s-ink); font-weight: 500; }
 .kestrel .pr-wfd-index-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px 4px; font-size: 12px; color: var(--s-muted); }
 .kestrel .pr-wfd-key { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; }
 .kestrel .pr-wfd-list { max-height: 228px; overflow-y: auto; scrollbar-gutter: stable; padding: 0 5px 8px 7px; }
@@ -179,11 +214,10 @@
   .kestrel .pr-wfd-divider { display: none; }
   .kestrel .pr-wfd-several { display: block; overflow: auto; }
   .kestrel .pr-wfd-several .pr-wfd-index { display: none; border: 0; }
-  .kestrel .pr-wfd-several .pr-wfd-choose { display: block; }
+  .kestrel .pr-wfd-choosing .pr-wfd-picker { display: flex; }
+  .kestrel .pr-wfd-several .pr-wfd-choose { display: block; margin-inline-start: auto; }
   .kestrel .pr-wfd-choosing .pr-wfd-choose { display: none; }
-  .kestrel .pr-wfd-choosing .pr-wfd-index { display: flex; }
   .kestrel .pr-wfd-choosing .pr-wfd-detail { display: none; }
-  .kestrel .pr-wfd-sessions { display: none; }
   .kestrel .pr-wfd-list { max-height: 195px; }
   .kestrel .pr-wf .interaction-card-body .pr-wfd-detail { padding: 10px 12px; }
 }

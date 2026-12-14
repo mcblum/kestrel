@@ -9,7 +9,7 @@ import { memo, useState } from 'react';
 import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
 import { ANSWER_MAX, BRIEF_MAX, findingAsideKey, findingSubject, FINDING_PRIORITIES, PRIORITY_LABEL, priorityMark, START_FINDING_ASIDE, type Finding } from '@kestrel/server/findings';
 import { refText } from '@kestrel/server/diff-anchors';
-import { actOnFinding, useAsideHost } from '../asides.ts';
+import { actOnFinding } from '../asides.ts';
 import { useApp } from '../store.ts';
 import { AsideStart } from './AsideStart.tsx';
 import { openReview } from '../reviewLinks.ts';
@@ -179,7 +179,6 @@ function Actions({ finding, sessionId, cardId, kind, onChange, onEdit, disabled,
 
 export function FindingActionRow(props: Props & { onEdit?: () => void; commentAction?: React.ReactNode }) {
   const { finding, number, sessionId, cardId } = props;
-  const asideHere = useAsideHost()?.sessionId === sessionId;
   if (finding.dismissed) {
     if (props.kind === 'review' && !props.onChange) return null;
     return <button type="button" className="link-button" disabled={props.disabled} onClick={() => props.onChange ? props.onChange({ ...finding, dismissed: false }) : void actOnFinding(sessionId, cardId, finding.id, 'restore')}>Undo dismissal</button>;
@@ -187,7 +186,7 @@ export function FindingActionRow(props: Props & { onEdit?: () => void; commentAc
   return (
     <div className="finding-foot">
       {props.commentAction}
-      {asideHere && !props.readOnly && <AsideStart sessionId={sessionId} at={cardId} asideKey={findingAsideKey(cardId, finding.id)} subject={findingSubject(finding, number)} {...(props.titleInHeader || props.actionsInFooter ? { label: 'Start sidebar', button: true } : { label: START_FINDING_ASIDE })} />}
+      {!props.readOnly && <AsideStart anywhere sessionId={sessionId} at={cardId} asideKey={findingAsideKey(cardId, finding.id)} subject={findingSubject(finding, number)} {...(props.titleInHeader || props.actionsInFooter ? { label: 'Start sidebar', button: true } : { label: START_FINDING_ASIDE })} />}
       {props.review && (
         <button type="button" className="link-button finding-open-review" {...opener(newTab => props.review!.onExpand && !newTab ? props.review!.onExpand() : openReview(props.review!.reviewerId, props.review!.at, newTab), () => openReview(props.review!.reviewerId, props.review!.at))}>
           {props.actionsInFooter ? <>Open review <ExternalLink aria-hidden /></> : (
