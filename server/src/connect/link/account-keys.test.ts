@@ -83,6 +83,30 @@ describe('the account data key', () => {
     expect(mac.keys.ready()!.adk.equals(adk)).toBe(true);
   });
 
+  it('says what a device is from the keyring last accepted until the key is opened again, as it says who is a member', async () => {
+    // Arrange: the key made, and the keyring it accepted kept in the protected store, kinds and all.
+    const service = new FakeHeldService();
+    const mac = desk(service);
+    await mac.keys.sync();
+    const kept = mac.trust()!;
+    expect(kept.devices).toEqual([{ id: 'mac-1', signing: publicIdentity(mac.identity).signing, kind: 'desktop', name: 'mac-1' }]);
+    // Act: the same store read by a computer that has not opened the key yet (restarted, or its key read failed).
+    const restarted = new AccountKeys({ api: () => { throw new Error('not reached'); }, me: () => ({ id: 'mac-1', name: 'mac-1', identity: mac.identity }), trust: () => kept, saveTrust: async () => undefined, changed: () => undefined });
+    // Assert
+    expect(restarted.ready()).toBeNull();
+    expect(restarted.member('mac-1')).toBe(kept.devices[0]!.signing);
+    expect(restarted.device('mac-1')).toEqual({ kind: 'desktop', name: 'mac-1' });
+    expect(restarted.device('phone-9')).toBeNull();
+  });
+
+  it('a store kept before kinds were (no kind) says who is a member but not what it is', () => {
+    const identity = newIdentity();
+    const kept: KeysTrust = { generation: 1, devices: [{ id: 'mac-1', signing: publicIdentity(identity).signing }], wordsPending: false, changedBecause: null };
+    const keys = new AccountKeys({ api: () => { throw new Error('not reached'); }, me: () => ({ id: 'node-1', name: 'node-1', identity: newIdentity() }), trust: () => kept, saveTrust: async () => undefined, changed: () => undefined });
+    expect(keys.member('mac-1')).not.toBeNull();
+    expect(keys.device('mac-1')).toBeNull();
+  });
+
   it('is only made once when two computers start together; the second waits to be let in', async () => {
     const service = new FakeHeldService();
     const a = desk(service, 'mac-1');

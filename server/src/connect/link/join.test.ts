@@ -15,6 +15,8 @@ import { FakeAgents, type Quiescent, until, whenQuiet } from '../../test-agent.t
 import { ServiceRefusal } from './service.ts';
 import { Workspace } from '../../workspace.ts';
 import { ConnectDispatcher } from '../dispatcher.ts';
+import { JobsService } from '../../jobs/service.ts';
+import { NEVER_REMOTE } from '../../shared/connect-ops.ts';
 import { newIdentity, newJoinNonce, publicIdentity, signJoinWelcome, type Identity } from '../keys.ts';
 import { AccountKeys, type KeysTrust } from './account-keys.ts';
 import { connectRoute } from './api.ts';
@@ -117,7 +119,7 @@ async function newDesk(service: FakeService, wires: Relay, name = 'Desk', setup?
     listen: fakeListener().listen,
     here,
     withdrawRetryMs: 20,
-    dispatch: (deviceId, send) => new ConnectDispatcher({ workspace, runtime, deviceId, here, send, keptOff: () => [] }),
+    dispatch: (deviceId, send, desk) => new ConnectDispatcher({ workspace, runtime, deviceId, here, send, keptOff: () => [], ...(desk ? { desk } : {}) }),
     held: { source: heldSource(workspace, runtime, connectLists(runtime.reviewPrefs, null, null)), queue: memoryQueueStore() },
     push: { source: pushSource(workspace, runtime, null, null) },
     ...(setup ? { setup } : {}),
@@ -582,6 +584,94 @@ describe('letting a computer in', () => {
     expect(await route(['requests', 'nope', 'dismiss'])).toMatchObject({ status: 409 });
     expect(await route(['requests', 'nope', 'open'])).toMatchObject({ status: 409, body: { error: expect.stringContaining('has ended') } });
     expect(await route(['requests', 'nope', 'code'], {})).toMatchObject({ status: 400 });
+  });
+});
+
+// A desktop's Try job on a worker node was refused with "Ask for a job test run from a computer.": the node let the
+// desktop's channel in by the keyring it last accepted, but read the desktop's kind only from an open account key.
+describe('a desk-only request while the account key here is not open', () => {
+  async function twoComputers() {
+    const service = new FakeService();
+    const wires = relay(service);
+    const laptop = await newDesk(service, wires, 'Laptop');
+    await quiet(() => laptop.desk.keys.ready() !== null, 'the account key is made');
+    const node = await newDesk(service, wires, 'Worker node');
+    await quiet(() => laptop.desk.view().requests.length === 1, 'the worker asks on its own');
+    const id = laptop.desk.view().requests[0]!.id;
+    await laptop.desk.openRequest(id);
+    await quiet(() => node.desk.view().joining?.state === 'code', 'the worker shows a code');
+    await laptop.desk.typeCode(id, (node.desk.view().joining as { code: string }).code);
+    await quiet(() => node.desk.view().joining?.state === 'confirm', 'the worker asks');
+    await node.desk.confirmJoin(secondOn(laptop.desk.view().requests, id));
+    await quiet(() => node.desk.keys.ready() !== null, 'the worker holds the key');
+    const jobs = new JobsService(node.workspace.jobs, () => node.id());
+    jobs.preflightHere = async (jobId) => [{ check: jobId, ok: true, detail: 'Ready' }];
+    const ran: string[] = [];
+    jobs.runHere = async (jobId, runId) => (ran.push(`${jobId}:${runId}`), { sessionId: 's-1' });
+    node.runtime.jobActions = jobs;
+    return { service, laptop, node, ran };
+  }
+
+  /** The worker as one from before kinds were stored, its key closed, and its next key read held until `open()`. */
+  function heldKeyRead(node: Desk, confirmKindMs: number) {
+    const data = (node.desk as unknown as { data: { keys: KeysTrust } }).data;
+    data.keys = { ...data.keys, devices: data.keys.devices.map(({ id, signing }) => ({ id, signing })) };
+    (node.desk as unknown as { deps: ConnectDeps }).deps.confirmKindMs = confirmKindMs;
+    node.desk.keys.reset();
+    const keys = node.desk.keys;
+    const realSync = keys.sync.bind(keys);
+    let open!: () => void;
+    let asked = false;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    let read: Promise<void> | null = null;
+    keys.sync = () => ((asked = true), (read ??= gate.then(realSync)));
+    return { asked: () => asked, open: async () => { open(); await read; } };
+  }
+
+  it('a desktop of the keyring last accepted is still a computer, by the kinds the protected store kept', async () => {
+    const { laptop, node } = await twoComputers();
+    node.desk.keys.reset();
+    expect(node.desk.keys.ready()).toBeNull();
+    const answer = await laptop.desk.remote.ask(node.id(), 'job.preflight', { jobId: 'health' });
+    expect(answer).toEqual({ ok: true, result: [{ check: 'health', ok: true, detail: 'Ready' }] });
+  });
+
+  it('with a store kept before kinds were, the key is opened again and the desktop is let through, never told it is a phone', async () => {
+    const { laptop, node } = await twoComputers();
+    const data = (node.desk as unknown as { data: { keys: KeysTrust } }).data;
+    data.keys = { ...data.keys, devices: data.keys.devices.map(({ id, signing }) => ({ id, signing })) };
+    node.desk.keys.reset();
+    const answer = await laptop.desk.remote.ask(node.id(), 'job.preflight', { jobId: 'health' });
+    expect(answer).toEqual({ ok: true, result: [{ check: 'health', ok: true, detail: 'Ready' }] });
+    expect(answer).not.toMatchObject({ reason: NEVER_REMOTE['job.preflight'] });
+    expect(node.desk.keys.ready()).not.toBeNull();
+  });
+
+  it('a key read slower than the asker waits is refused in time, and the job never starts after it', async () => {
+    const { laptop, node, ran } = await twoComputers();
+    const held = heldKeyRead(node, 50);
+    const answer = await laptop.desk.remote.ask(node.id(), 'job.run', { jobId: 'health', runId: 'test-1' });
+    expect(answer).toEqual({ ok: false, reached: true, reason: expect.stringContaining('has not opened your account key in time') });
+    await held.open();
+    expect(node.desk.keys.ready()).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(ran).toEqual([]);
+  });
+
+  it('a desktop removed here while the key read is under way is refused, and no job starts', async () => {
+    const { service, laptop, node, ran } = await twoComputers();
+    const held = heldKeyRead(node, 5_000);
+    const asked = laptop.desk.remote.ask(node.id(), 'job.run', { jobId: 'health', runId: 'test-1' });
+    // The request is held on the key read, a tracked wait, so `quiet` would wait for it.
+    await until(() => held.asked(), 'the request waits on the key');
+    // The service cannot be told, so the keyring still lists the desktop: only this computer's removal stops it.
+    service.removeDevice = async () => { throw new Error('Connect is down'); };
+    await expect(node.desk.removeDevice(laptop.id())).rejects.toThrow('can no longer reach this computer');
+    await held.open();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(ran).toEqual([]);
+    // The removed desktop's channel is gone, so it hears nothing back; whatever it ends with, it is not a run.
+    void asked.then((answer) => expect(answer.ok).toBe(false), () => undefined);
   });
 });
 

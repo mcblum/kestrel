@@ -119,6 +119,12 @@ interface StartAnswer {
 export interface DeskOps {
   /** What the keyring this computer accepted says a device is; null when it is not in it. */
   kindOf(device: string): DeviceKind | null;
+  /**
+   * Asked only when `kindOf` knows nothing of a device and its request needs a computer: the key opened again where
+   * the device is in the keyring last accepted, then what that keyring says it is, or why it still cannot tell
+   * (`unconfirmed`), so a computer of the account is never told it is a phone.
+   */
+  confirmKind?(device: string): Promise<{ kind: DeviceKind | null; unconfirmed?: string }>;
   sharePresets?(): boolean;
   values?: Pick<ValueRequests, 'ask' | 'withdraw' | 'dropDevice' | 'close'> | null;
   vault?: Pick<VaultSync, 'answer'> | null;
@@ -234,7 +240,7 @@ export class ConnectDispatcher {
   /** Carries out one decrypted request body for a device. Never throws: a refusal is the answer. */
   async answer(device: string, body: unknown): Promise<ConnectResponse> {
     // Desk-only operations, and a model or mode on a message, only from a computer of this computer's keyring, a desktop or a worker node (onboarding.md 19.6; worker-nodes.md, W2).
-    const request = checkRequestFrom(body, isComputerKind(this.deps.desk?.kindOf(device)));
+    const request = await this.checkFrom(device, body);
     if (!request.ok) return { ok: false, reason: request.reason };
     try {
       return { ok: true, result: await this.run(device, request.value) };
@@ -243,6 +249,21 @@ export class ConnectDispatcher {
       console.error('[kestrel] connect request failed', request.value.op, error);
       return { ok: false, reason: SOMETHING_WENT_WRONG(this.deps.here) };
     }
+  }
+
+  /**
+   * A request as the asking device may make it. A device the keyring says nothing of, asking what only a computer may,
+   * gets its kind confirmed first (`confirmKind`); still unknown, a member of the keyring last accepted is told why
+   * rather than what a phone is told. A phone, and a device in no keyring, are refused as before.
+   */
+  private async checkFrom(device: string, body: unknown): Promise<ReturnType<typeof checkRequestFrom>> {
+    const desk = this.deps.desk;
+    const kind = desk?.kindOf(device) ?? null;
+    const request = checkRequestFrom(body, isComputerKind(kind));
+    if (request.ok || kind !== null || !desk?.confirmKind || checkRequestFrom(body, true).ok === false) return request;
+    const confirmed = await desk.confirmKind(device);
+    if (isComputerKind(confirmed.kind)) return checkRequestFrom(body, true);
+    return confirmed.kind === null && confirmed.unconfirmed ? { ok: false, reason: confirmed.unconfirmed } : request;
   }
 
   /** A device went away: it watches nothing any more. */

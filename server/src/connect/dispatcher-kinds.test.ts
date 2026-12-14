@@ -25,19 +25,22 @@ afterEach(() => {
 });
 
 /** A computer whose keyring lists a desktop, a node and a phone; `withdrawn` records each desk-only call carried out. */
-function computer(removed: ReadonlySet<string> = new Set()) {
+function computer(removed: ReadonlySet<string> = new Set(), opts: { keyring?: Record<string, DeviceKind>; confirmKind?: (id: string) => Promise<{ kind: DeviceKind | null; unconfirmed?: string }> } = {}) {
+  const keyring = opts.keyring ?? KEYRING;
   const workspace = new Workspace(memoryPersistence());
   const fake = new FakeAgents();
   const adapters = Object.fromEntries(SELECTABLE_AGENTS.map((a): [Agent, AgentAdapter] => [a, { ...fake.adapter(), agent: a }])) as Record<Agent, AgentAdapter>;
   const runtime = new SessionRuntime(workspace, adapters, realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-kinds-'))));
   const withdrawn: string[] = [];
   const values = { ask: async () => ({ values: {} }), withdraw: (device: string) => void withdrawn.push(device), dropDevice: () => undefined, close: () => undefined };
-  const kindOf = (id: string): DeviceKind | null => (removed.has(id) ? null : (KEYRING[id] ?? null));
-  const dispatcher = new ConnectDispatcher({ workspace, runtime, deviceId: HERE, here: 'this computer', send: () => undefined, keptOff: () => [], desk: { kindOf, values: values as never } });
+  const kindOf = (id: string): DeviceKind | null => (removed.has(id) ? null : (keyring[id] ?? null));
+  const confirmed: string[] = [];
+  const confirmKind = opts.confirmKind && ((id: string) => (confirmed.push(id), opts.confirmKind!(id)));
+  const dispatcher = new ConnectDispatcher({ workspace, runtime, deviceId: HERE, here: 'this computer', send: () => undefined, keptOff: () => [], desk: { kindOf, values: values as never, ...(confirmKind ? { confirmKind } : {}) } });
   open.push(dispatcher);
   let n = 0;
   const ask = async (from: string, op: string, args: Record<string, unknown>): Promise<ConnectResponse> => (await dispatcher.receive({ v: CONNECT_PROTOCOL_VERSION, from, to: HERE, kind: 'request', id: `q${++n}`, body: { op, args } }))!.body;
-  return { ask, withdrawn, runtime, workspace };
+  return { ask, withdrawn, runtime, workspace, confirmed };
 }
 
 describe('desk-only operations by device kind', () => {
@@ -95,4 +98,61 @@ test('includes account jobs in phone state and allows the phone to pause and res
   expect(await ask('phone-1', 'state.read', {})).toMatchObject({ ok: true, result: { jobs: [{ id: job!.id, paused: true, nextRun: null }] } });
   expect(await ask('phone-1', 'job.pause', { jobId: job!.id, paused: false })).toMatchObject({ ok: true });
   expect((await actions.read(job!.id)).paused).toBe(false);
+});
+
+// A desktop's Try job on a worker node was refused with a phone's words ("Ask for a job test run from a computer.")
+// while the node had not opened the account key: its channel let the desktop in by the keyring it last accepted, but
+// the kind was read only from an open key.
+describe('a desktop asking a job of a node whose account key is not open', () => {
+  const NOT_OPEN: Record<string, DeviceKind> = { 'phone-1': 'phone' };
+
+  function withJobs(confirmKind?: (id: string) => Promise<{ kind: DeviceKind | null; unconfirmed?: string }>) {
+    const here = computer(new Set(), { keyring: NOT_OPEN, ...(confirmKind ? { confirmKind } : {}) });
+    const actions = new JobsService(here.workspace.jobs, () => HERE);
+    const ran: string[] = [];
+    actions.preflightHere = async (id) => [{ check: id, ok: true, detail: 'Ready' }];
+    actions.runHere = async (id, runId) => (ran.push(`${id}:${runId}`), { sessionId: 's-1' });
+    here.runtime.jobActions = actions;
+    return { ...here, ran };
+  }
+
+  test('Try job and pre-flight are carried out once the keyring confirms it is a desktop', async () => {
+    // Arrange
+    const here = withJobs(async (id) => ({ kind: id === 'desk-1' ? 'desktop' : null }));
+    // Act
+    const run = await here.ask('desk-1', 'job.run', { jobId: 'build', runId: 'test-1' });
+    const preflight = await here.ask('desk-1', 'job.preflight', { jobId: 'build' });
+    // Assert
+    expect(run).toEqual({ ok: true, result: { sessionId: 's-1' } });
+    expect(preflight).toEqual({ ok: true, result: [{ check: 'build', ok: true, detail: 'Ready' }] });
+    expect(here.ran).toEqual(['build:test-1']);
+    expect(here.confirmed).toEqual(['desk-1', 'desk-1']);
+  });
+
+  test('a member whose kind still cannot be read is told why, never a phone\'s words', async () => {
+    const here = withJobs(async () => ({ kind: null, unconfirmed: 'this computer has not opened your account key, so it cannot confirm the asking device is one of your computers.' }));
+    const answer = await here.ask('desk-1', 'job.run', { jobId: 'build', runId: 'test-1' });
+    expect(answer).toEqual({ ok: false, reason: expect.stringContaining('has not opened your account key') });
+    expect(here.ran).toEqual([]);
+  });
+
+  test('a phone is refused as before, without opening the key for it', async () => {
+    const here = withJobs(async () => ({ kind: 'desktop' }));
+    expect(await here.ask('phone-1', 'job.run', { jobId: 'build', runId: 'test-1' })).toEqual({ ok: false, reason: NEVER_REMOTE['job.run'] });
+    expect(here.confirmed).toEqual([]);
+    expect(here.ran).toEqual([]);
+  });
+
+  test('a device in no keyring is refused with the same words as before', async () => {
+    const here = withJobs(async () => ({ kind: null }));
+    expect(await here.ask('stranger-1', 'job.run', { jobId: 'build', runId: 'test-1' })).toEqual({ ok: false, reason: NEVER_REMOTE['job.run'] });
+    expect(await here.ask('stranger-1', 'job.preflight', { jobId: 'build' })).toEqual({ ok: false, reason: NEVER_REMOTE['job.preflight'] });
+    expect(here.ran).toEqual([]);
+  });
+
+  test('a request any device may make never asks for the kind', async () => {
+    const here = withJobs(async () => ({ kind: 'desktop' }));
+    await here.ask('desk-1', 'state.read', {});
+    expect(here.confirmed).toEqual([]);
+  });
 });

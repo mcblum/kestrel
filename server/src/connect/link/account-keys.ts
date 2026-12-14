@@ -34,7 +34,12 @@ export interface Keyring {
 /** What the protected store keeps: the devices of the last keyring this computer accepted, and whether new words wait to be put away. */
 export interface KeysTrust {
   generation: number;
-  devices: { id: string; signing: string }[];
+  /**
+   * The devices of that keyring: their signing keys, and their kinds and names (kept since 0.2.0-beta.3; a record
+   * from before has none), so a desk-only request is checked against the keyring last accepted while the key is not
+   * open, as a channel is.
+   */
+  devices: { id: string; signing: string; kind?: DeviceKind; name?: string }[];
   wordsPending: boolean;
   /** The devices whose removal changed the key, for Settings. */
   changedBecause: string[] | null;
@@ -119,12 +124,17 @@ export class AccountKeys {
 
   /**
    * What the current keyring, signed by the device that let it in, says a device is: its kind and its name;
-   * null when it is not in it or the key is not open yet. What a desk-only operation is checked against
-   * (onboarding.md 19.6), never the account's device list or a request.
+   * null when it is not in it. Before the key is opened (again), the keyring last accepted answers, as for `member`,
+   * when the protected store kept the kind. What a desk-only operation is checked against (onboarding.md 19.6),
+   * never the account's device list or a request.
    */
   device(deviceId: string): { kind: DeviceKind; name: string } | null {
-    const found = this.current?.keyring.devices.find((d) => d.id === deviceId);
-    return found ? { kind: found.kind, name: found.name } : null;
+    if (this.current) {
+      const found = this.current.keyring.devices.find((d) => d.id === deviceId);
+      return found ? { kind: found.kind, name: found.name } : null;
+    }
+    const kept = this.deps.trust()?.devices.find((d) => d.id === deviceId);
+    return kept?.kind ? { kind: kept.kind, name: kept.name ?? '' } : null;
   }
 
   /** The ids of the devices in the current keyring. */
@@ -248,7 +258,7 @@ export class AccountKeys {
     this.current = { generation: keyring.generation, adk, idKey: Buffer.from(keyring.idKey, 'base64url'), keyring, keyringVersion: version, previous };
     await this.deps.saveTrust({
       generation: keyring.generation,
-      devices: keyring.devices.map((d) => ({ id: d.id, signing: d.signing })),
+      devices: keyring.devices.map((d) => ({ id: d.id, signing: d.signing, kind: d.kind, name: d.name })),
       wordsPending: words.wordsPending ?? before?.wordsPending ?? false,
       changedBecause: words.changedBecause !== undefined ? words.changedBecause : (before?.changedBecause ?? null),
     });

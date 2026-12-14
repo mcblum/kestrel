@@ -9,11 +9,11 @@ import { SettingsSync, type SettingsSource } from './settings-sync.ts';
 // Kestrel Connect on the desktop: the sign-in, this computer's device identity, the one switch, and
 // the relay link. It owns `ConnectView` (shared/connect.ts), pushes it whole on every change, and
 // dials nothing while the switch is off or nobody is signed in (design doc kestrel-connect.md, 8-9).
-import { CONNECT_OFF, CONNECT_SIGN_IN, deviceKindFor, deviceNameOf, isComputerKind, recoveryWordsRefusal, type ConnectAccount, type ConnectDevice, type ConnectHeld, type ConnectLink, type ConnectView, NO_PUSH } from '../../shared/connect.ts';
+import { CONNECT_OFF, CONNECT_SIGN_IN, deviceKindFor, deviceNameOf, isComputerKind, recoveryWordsRefusal, type ConnectAccount, type ConnectDevice, type ConnectHeld, type ConnectLink, type ConnectView, type DeviceKind, NO_PUSH } from '../../shared/connect.ts';
 import type { Envelope } from '../../shared/connect-ops.ts';
 import { newIdentity, publicIdentity } from '../keys.ts';
 import { DeskChannel } from './channel.ts';
-import { routeFrame, type DeskCaller } from './caller.ts';
+import { CALL_TIMEOUT_MS, routeFrame, type DeskCaller } from './caller.ts';
 import { remoteCalls, type RemoteSessions } from './remote-sessions.ts';
 import { AccountJoin } from './join.ts';
 import { asJoinRequest, JoinApi, type ServiceDevice } from './join-api.ts';
@@ -157,6 +157,8 @@ export interface ConnectDeps {
   callTimeoutMs?: number;
   /** How long after a failed withdrawal of the set-up records the first retry is made; tests make it short. */
   withdrawRetryMs?: number;
+  /** How long a desk-only request waits for the account key to open before its asker is told why (`confirmKind`); tests make it short. */
+  confirmKindMs?: number;
   now?(): number;
   random?(): number;
   /** The server's background registry (workspace.background), which the syncs register with; one of its own when absent. */
@@ -188,10 +190,28 @@ function prefsOf(raw: string | null): { enabled: boolean; held: HeldPrefs } {
   }
 }
 
+/**
+ * Why a device of the keyring this computer last accepted is refused a desk-only operation while the account key here
+ * is not open: never a phone's words to a computer of the account.
+ */
+export const unconfirmedComputer = (here: string, why: string): string =>
+  `${here} has not opened your account key${why}, so it cannot confirm the asking device is one of your computers. Try again in a moment; if it keeps happening, restart Kestrel on ${here}.`;
+
+/** How long a desk-only request waits for the key to open: half the shortest wait an asker gives a request. */
+const CONFIRM_KIND_MS = Math.floor(CALL_TIMEOUT_MS / 2);
+
+/** Strictly one of the kinds (never a default): what the protected store kept of a keyring device's kind. */
+const isDeviceKind = (value: unknown): value is DeviceKind => value === 'desktop' || value === 'phone' || value === 'node';
+
 function trustOf(raw: unknown): KeysTrust | null {
   const t = (typeof raw === 'object' && raw !== null ? raw : null) as Partial<KeysTrust> | null;
   if (!t || typeof t.generation !== 'number' || !Array.isArray(t.devices)) return null;
-  return { generation: t.generation, devices: t.devices.filter((d) => typeof d?.id === 'string' && typeof d.signing === 'string'), wordsPending: t.wordsPending === true, changedBecause: Array.isArray(t.changedBecause) ? t.changedBecause.filter((n): n is string => typeof n === 'string') : null };
+  const devices = t.devices.filter((d) => typeof d?.id === 'string' && typeof d.signing === 'string').map((d) => ({
+    id: d.id, signing: d.signing,
+    ...(isDeviceKind(d.kind) ? { kind: d.kind } : {}),
+    ...(typeof d.name === 'string' ? { name: d.name } : {}),
+  }));
+  return { generation: t.generation, devices, wordsPending: t.wordsPending === true, changedBecause: Array.isArray(t.changedBecause) ? t.changedBecause.filter((n): n is string => typeof n === 'string') : null };
 }
 
 /** The name the user gave this computer, and whether the service still has to be told it. */
@@ -942,12 +962,43 @@ export class KestrelConnect {
     }
   }
 
+  /**
+   * What a device asking for a desk-only operation is, when the keyring here said nothing of it: only a member of the
+   * keyring last accepted (whom the channel let in) has the account key opened again for it, once, and the keyring
+   * read again; never a removed device or one in no keyring, and never the account's device list or the request.
+   */
+  private async confirmKind(id: string): Promise<{ kind: DeviceKind | null; unconfirmed?: string }> {
+    if (this.removedHere.has(id) || this.keys.member(id) === null) return { kind: null };
+    // Within the asker's own wait (a request's is CALL_TIMEOUT_MS unless it asks for longer): a key read that takes longer
+    // goes on in the background, and this request is refused now, so nothing runs here after the asker gave up on it.
+    if (!this.keys.ready() && !(await this.within(this.deps.confirmKindMs ?? CONFIRM_KIND_MS, this.keys.sync()))) {
+      return { kind: null, unconfirmed: unconfirmedComputer(this.deps.here ?? 'This computer', ' in time') };
+    }
+    if (this.removedHere.has(id) || this.keys.member(id) === null) return { kind: null };
+    const kind = this.keys.device(id)?.kind ?? null;
+    if (kind) return { kind };
+    const view = this.keys.view();
+    const why = 'reason' in view && typeof view.reason === 'string' && view.reason ? ` (${view.reason})` : '';
+    return { kind: null, unconfirmed: unconfirmedComputer(this.deps.here ?? 'This computer', why) };
+  }
+
+  /** Whether `work` settles within `ms`; it goes on either way, its failure logged. */
+  private within(ms: number, work: Promise<unknown>): Promise<boolean> {
+    const settled = work.then(() => true, (error: unknown) => {
+      console.error(`[kestrel] Kestrel Connect could not open the account key for a request: ${message(error)}`);
+      return true;
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), ms); });
+    return Promise.race([settled, late]).finally(() => clearTimeout(timer));
+  }
+
   /** The dispatcher for this computer's id, made when first needed and remade if the id changes. */
   private dispatchFor(deviceId: string): Dispatch | null {
     if (!this.isSetupFinished() || !this.deps.dispatch || this.blocked) return null;
     if (this.dispatcher?.deviceId !== deviceId) {
       this.dispatcher?.dispatch.close();
-      const desk: DeskOps = { kindOf: (id) => (this.removedHere.has(id) ? null : (this.keys.device(id)?.kind ?? null)), values: this.values, vault: this.secretSync, sharePresets: () => this.data.syncSettings !== false };
+      const desk: DeskOps = { kindOf: (id) => (this.removedHere.has(id) ? null : (this.keys.device(id)?.kind ?? null)), confirmKind: (id) => this.confirmKind(id), values: this.values, vault: this.secretSync, sharePresets: () => this.data.syncSettings !== false };
       const generation = this.generation;
       this.dispatcher = { deviceId, dispatch: this.deps.dispatch(deviceId, (frame) => {
         if (!this.blocked && this.generation === generation) this.channel.sendSealed(frame);
