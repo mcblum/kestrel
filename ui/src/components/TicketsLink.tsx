@@ -7,7 +7,7 @@ import { hasTicketLink, ticketsOn } from '@kestrel/server/tickets';
 import { useApp } from '../store.ts';
 
 /** Whether the top menu has the Tickets row: tickets on, and shown on their page (`hasTicketLink`). */
-const useTicketLink = (): boolean => useApp((s) => hasTicketLink({ on: ticketsOn(s.tickets), show: s.tickets.settings.show }));
+export const useTicketLink = (): boolean => useApp((s) => hasTicketLink({ on: ticketsOn(s.tickets), show: s.tickets.settings.show }));
 
 export function TicketsLink({ active }: { active: boolean }) {
   const on = useTicketLink();

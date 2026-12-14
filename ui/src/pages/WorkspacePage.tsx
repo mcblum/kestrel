@@ -1,4 +1,5 @@
 // The content of the workspace tab. The sidebar chooses the destination; this renders it.
+import { UpdatesPage } from './UpdatesPage.tsx';
 import { JobsPage } from './JobsPage.tsx';
 import { FactoriesRoute } from '../factories/FactoriesRoute.tsx';
 import { FactoriesOff } from '../factories/FactoriesOff.tsx';
@@ -28,6 +29,7 @@ import { viewTitle } from './viewTitle.ts';
 export function WorkspacePage({ view }: { view: View }) {
   const workspace = useApp((s) => s.workspace);
   if (!workspace) return null;
+  if (view.kind === 'updates') return <UpdatesPage />;
   if (view.kind === 'jobs') return <JobsPage key={`${view.id ?? ''}:${!!view.edit}`} view={view} />;
   if (view.kind === 'factories') return <FactoriesGate view={view} />;
   if (view.kind === 'bearings') return <BearingsPage threadId={view.threadId} />;

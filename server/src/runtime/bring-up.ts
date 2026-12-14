@@ -114,7 +114,7 @@ export type BringUpHost = Pick<
  * this returns, and a failure to start it is thrown too.
  */
 export async function startSession(host: BringUpHost, req: StartRequest): Promise<Session> {
-  const admitted = host.admitTurn();
+  const admitted = host.admitTurn(undefined, req.agent);
   try {
     return await startAdmitted(host, req);
   } finally {
@@ -357,7 +357,7 @@ export async function launchChild(host: BringUpHost, child: Session, project: Pr
   // A guest's start counts against its host's worktree until it is working, so a safe removal cannot take it meanwhile.
   let admitted: () => void;
   try {
-    admitted = hosted ? host.admitTurn(child.id) : () => undefined;
+    admitted = host.admitTurn(hosted ? child.id : undefined, child.agent);
   } catch (error) {
     // Refused before anything began (its host's worktree is being removed): left idle, as for a failed start.
     await host.idle(child.id);

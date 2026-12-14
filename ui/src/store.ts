@@ -91,7 +91,9 @@ declare global {
       /** The updater (packaged app only does anything): its state now, its changes, and restarting into a downloaded update. */
       updateState?(): Promise<UpdateState | null>;
       onUpdate?(listener: (state: UpdateState) => void): () => void;
-      restartToUpdate?(): Promise<boolean>;
+      checkAppUpdate?(): Promise<void>;
+      relaunchForCli?(): Promise<boolean>;
+      restartToUpdate?(requireIdle?: boolean): Promise<boolean>;
     };
   }
 }
@@ -203,6 +205,7 @@ export interface AppState {
   setupValueRequests: readonly ValueRequestView[];
   /** The shell's update channel (Settings → General → Get beta versions; UpdateChannelSetting.tsx owns the writes); null in a browser or an older shell. */
   updateChannel: UpdateChannel | null;
+  appUpdate: UpdateState | null;
   /**
    * The cards at the foot of a conversation put away in this window, by id: a suggestion card's x (by suggestion id;
    * Matt, 2026-11-28: "x should always work on any card"), and a review-end card's Carry on or its last finding
@@ -291,7 +294,7 @@ function readWorkflowSidebar(): Pick<AppState, 'workflowSidebar' | 'workflowPinn
   } catch { return defaults; }
 }
 
-const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, ...readWorkflowSidebar(), sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, computerSettingsRevision: 0, bearings: null, jobs: null, agents: null, workflows: null, factories: null, jobComputers: [], jobComputerHere: 'local', followups: null, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, activeSetupSections: [], runningSetupSection: null, importRuns: [], importStarting: false, setupValueRequests: [], updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
+const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, ...readWorkflowSidebar(), sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, computerSettingsRevision: 0, bearings: null, jobs: null, agents: null, workflows: null, factories: null, jobComputers: [], jobComputerHere: 'local', followups: null, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, activeSetupSections: [], runningSetupSection: null, importRuns: [], importStarting: false, setupValueRequests: [], appUpdate: null, updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
 
 /** The one store (Zustand). Everything the app knows about the server lives here, once. */
 const appStoreApi = createStore<AppState>()(() => initialState);
@@ -303,7 +306,7 @@ function set(patch: Partial<AppState>) {
 }
 
 /** For the modules that own a slice's writes: the tabs (tabsStore.ts), the simulator (simulatorStore.ts) and agent sign-ins (signIn.ts). */
-export function setApp(patch: Pick<Partial<AppState>, 'tabs' | 'simulator' | 'signIn' | 'connect' | 'desktopAccounts' | 'setupRuns' | 'activeSetupSections' | 'runningSetupSection' | 'importRuns' | 'importStarting' | 'setupValueRequests' | 'updateChannel' | 'workflowSidebar' | 'workflowPinned' | 'workflowChosen' | 'workflowFlows'>) {
+export function setApp(patch: Pick<Partial<AppState>, 'tabs' | 'simulator' | 'signIn' | 'connect' | 'desktopAccounts' | 'setupRuns' | 'activeSetupSections' | 'runningSetupSection' | 'importRuns' | 'importStarting' | 'setupValueRequests' | 'updateChannel' | 'appUpdate' | 'workflowSidebar' | 'workflowPinned' | 'workflowChosen' | 'workflowFlows'>) {
   set(patch);
   if ('workflowSidebar' in patch || 'workflowPinned' in patch || 'workflowChosen' in patch || 'workflowFlows' in patch) {
     const { workflowSidebar, workflowPinned, workflowChosen, workflowFlows } = current();
@@ -847,6 +850,7 @@ export const importSocket = featureSocket('import-');
 /** A project's instructions or files changed (`project-material`; data/projectMaterial.ts reads its tabs again). */
 export const projectMaterialSocket = featureSocket('project-material');
 /** The account's sidebar orders, taken from another computer (`sidebar-orders`; tabsStore.ts holds them). */
+export const cliUpdatesSocket = featureSocket('cli-updates-changed');
 export const sidebarOrdersSocket = featureSocket('sidebar-orders');
 /** Settings → Colours, changed here or taken from the account (`colours`; colours.ts holds them). */
 export const coloursSocket = featureSocket('colours');

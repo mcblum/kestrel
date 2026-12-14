@@ -1,0 +1,19 @@
+.sidebar-more-flyout {
+  position: fixed;
+  z-index: 100;
+  width: 220px;
+  max-height: 75vh;
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid var(--s-line);
+  border-radius: 8px;
+  background: var(--s-paper);
+  box-shadow: 0 8px 25px #0002;
+}
+.kestrel .sidebar-more-flyout .side-link { width: 100%; min-height: 28px; padding-inline: 8px; }
+.kestrel .sidebar-more-flyout .side-link > svg:first-child { width: 14px; height: 14px; }
+.sidebar-more-flyout label { display: flex; align-items: center; gap: 8px; padding: 6px; }
+.sidebar-more-flyout input { accent-color: var(--s-ink); }
+.sidebar-more-flyout hr { border: 0; border-top: 1px solid var(--s-line); }
+.sidebar-more-heading { padding: 6px; font-size: 10px; text-transform: uppercase; letter-spacing: .1em; color: var(--s-muted); }
+.rail-button .sidebar-update-count { position: absolute; right: 0; top: 0; font-size: 9px; line-height: 12px; }

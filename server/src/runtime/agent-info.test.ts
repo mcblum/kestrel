@@ -15,13 +15,40 @@ const LISTED: ModelOption[] = [...DEFAULT_ONLY, { id: 'gpt-6.2-sol', label: 'GPT
 
 function world(answers: ModelOption[][]) {
   let asked = 0;
-  const codex = { ...new FakeAgents().adapter(), models: async () => ({ models: answers[Math.min(asked++, answers.length - 1)]!, fromSdk: true }) };
+  const codex = { ...new FakeAgents().adapter(), availability: async () => ({ available: true as const }), models: async () => ({ models: answers[Math.min(asked++, answers.length - 1)]!, fromSdk: true }) };
   const clock = { at: 1_000_000 };
   const runtime = new SessionRuntime(new Workspace(memoryPersistence()), { codex }, realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-agent-info-'))), { now: () => clock.at });
   return { runtime, asked: () => asked, clock };
 }
 
 describe('the models an agent offers', () => {
+  it('keeps availability and model discovery usable while turns are held for restart', async () => {
+    const { runtime } = world([LISTED]);
+    const availability = await runtime.agentAvailability();
+    const release = runtime.holdForRestart();
+    try {
+      expect(await runtime.agentAvailability()).toEqual(availability);
+      expect((await runtime.models('codex')).models).toEqual(LISTED);
+      await expect(runtime.start({ agent: 'codex', projectId: null, prompt: 'Start' })).rejects.toThrow(/restart/i);
+    } finally {
+      release();
+    }
+  });
+
+  it('keeps the last availability while the CLI is being replaced and defers its model probe', async () => {
+    const { runtime, asked } = world([LISTED]);
+    const availability = await runtime.agentAvailability();
+    const release = runtime.holdForCliInstall('codex');
+    expect(release).toBeTypeOf('function');
+    try {
+      expect(await runtime.agentAvailability()).toEqual(availability);
+      await expect(runtime.models('codex')).rejects.toThrow(/installing/i);
+      expect(asked()).toBe(0);
+    } finally {
+      release?.();
+    }
+  });
+
   it('asks again after an answer with only the Default entry, and says the agent has not listed its models', async () => {
     const { runtime, asked } = world([DEFAULT_ONLY, LISTED]);
     // The listing failed or came back empty: one option, and not an answer to hold on to.

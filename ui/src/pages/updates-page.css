@@ -1,0 +1,18 @@
+.kestrel .page.column.cli-updates-page { max-width: 1010px; gap: 0; }
+.cli-update-section { margin-top: 32px; }
+.cli-update-section h2 { font-size: 16px; margin: 0 0 10px; }
+.cli-update-panel { border: 1px solid var(--s-line); border-radius: 9px; background: var(--s-paper); overflow: hidden; }
+.cli-update-history { border-top: 1px solid var(--s-line); }
+.cli-update-row { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; padding: 20px; }
+.cli-update-row + .cli-update-row { border-top: 1px solid var(--s-line); }
+.cli-update-history .cli-update-row { padding: 14px 20px; }
+.cli-update-history .cli-update-row:hover { background: var(--s-soft); }
+.cli-update-history > p { padding-inline: 20px; }
+.cli-update-tile { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-bg); }
+.cli-update-tile svg { width: 19px; height: 19px; }
+.cli-update-copy { flex: 1; min-width: 170px; }
+.cli-update-copy p { margin: 4px 0 0; font-size: 13px; color: var(--s-muted); }
+.cli-update-version { font: 12px/1.6 ui-monospace, monospace; color: var(--s-muted); }
+.cli-update-row time { color: var(--s-muted); font-size: 12px; }
+.cli-update-computer { display: inline-flex; align-items: center; gap: 6px; }
+.cli-update-computer svg, .cli-update-history svg { width: 14px; height: 14px; color: var(--s-muted); }

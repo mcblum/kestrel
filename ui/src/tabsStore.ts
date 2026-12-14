@@ -8,7 +8,7 @@ import { joinWorkspace, showDraftInPane, paneTabs, sideOf, splitWorkspace, type 
 import { rememberPick, rememberPreset, rememberSmart, rememberSent, rememberStartedPin, startControls, startFromOf, storedRemembered, withFixed, withStartFrom, type Remembered, type StartFrom, type StickyPick } from '@kestrel/server/sticky-controls';
 import { clampChangesListHeight } from '@kestrel/server/changes-split';
 import { tagKey } from '@kestrel/server/tags';
-import { clampContextWidth, clampFollowupWidth, clampWorkflowHeight, clampPaneWidth, clampSimWidth, clampWidth, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, type SidebarPrefs } from '@kestrel/server/sidebar';
+import { clampContextWidth, clampFollowupWidth, clampWorkflowHeight, clampPaneWidth, clampSimWidth, clampWidth, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, type SidebarPrefs, type MenuItem } from '@kestrel/server/sidebar';
 import { activityAt, parseSessionOrder, type SessionOrder } from '@kestrel/server/session-order';
 import type { StackWeights } from '@kestrel/server/pane-layout';
 import type { ScopeKind } from '@kestrel/server/scope';
@@ -80,9 +80,10 @@ function update(patch: Partial<TabsView>) {
 // The account's orders, taken from another computer: held as they are, unless this window has a drag of its own on the way.
 sidebarOrdersSocket.register({
   message(message) {
-    if (!tabsView().loaded || ordersChanged) return;
+    if (!tabsView().loaded) return;
     const orders = sanitizeSidebar({ ...tabsView().sidebar, ...(typeof message.orders === 'object' && message.orders !== null ? message.orders : {}) });
-    if (ordersDiffer(orders, tabsView().sidebar)) setView({ ...tabsView(), sidebar: orders });
+    const sidebar = ordersChanged ? sanitizeSidebar({ ...tabsView().sidebar, menuHidden: orders.menuHidden }) : orders;
+    if (ordersDiffer(sidebar, tabsView().sidebar) || JSON.stringify(sidebar.menuHidden) !== JSON.stringify(tabsView().sidebar.menuHidden)) setView({ ...tabsView(), sidebar });
   },
   opened() {},
 });
@@ -477,6 +478,10 @@ export const tabActions = {
   toggleCompletedSessions: () => {
     const { showCompletedSessions, ...sidebar } = tabsView().sidebar;
     update({ sidebar: showCompletedSessions ? sidebar : { ...sidebar, showCompletedSessions: true, collapsed: sidebar.collapsed.filter(id => id !== 'sessions') } });
+  },
+  async setMenuHidden(id: MenuItem, hidden: boolean) {
+    const orders = await call<{ menuHidden?: SidebarPrefs['menuHidden'] }>('/api/sidebar-menu', { method: 'PUT', body: JSON.stringify({ id, hidden }) });
+    setView({ ...tabsView(), sidebar: sanitizeSidebar({ ...tabsView().sidebar, menuHidden: orders.menuHidden }) });
   },
   /** Collapse or expand a sidebar section or group. */
   toggleCollapsed: (key: string) => update({ sidebar: toggleCollapsed(tabsView().sidebar, key) }),

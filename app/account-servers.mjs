@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, readdir } from 'node:fs/promises';
+import { mkdir, readdir, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { askServer, askUpdateRestart } from './quit-guard.mjs';
 
@@ -106,8 +106,21 @@ export function accountServers({ root, start, freePort, fetch = globalThis.fetch
         const signedOut = rows.find(({ view }) => email && view?.accounts?.some((account) => account.email === email && account.expired));
         const unused = rows.find(({ view }) => view && !view.accounts?.length);
         const target = signedOut?.entry ?? unused?.entry ?? await (async () => {
-          const key = randomUUID();
-          return open(key, join(directory, key));
+          const lock = join(root, 'cli-install.lock');
+          try { await mkdir(lock); }
+          catch (error) {
+            if (error.code === 'EEXIST') throw new Error('Wait until CLI maintenance finishes before adding an account.');
+            throw error;
+          }
+          const owner = join(lock, 'owner');
+          try {
+            await writeFile(owner, String(globalThis.process.pid), { flag: 'wx' });
+            const key = randomUUID();
+            return await open(key, join(directory, key));
+          } finally {
+            await unlink(owner).catch((error) => { if (error.code !== 'ENOENT') throw error; });
+            await rmdir(lock);
+          }
         })();
         const answer = await connect(target, '/sign-in/add', { method: 'POST', body: JSON.stringify({ email }) });
         pending = target;
@@ -123,8 +136,19 @@ export function accountServers({ root, start, freePort, fetch = globalThis.fetch
       const checks = (await Promise.all([...servers.values()].map(({ launch }) => askServer(launch)))).filter(Boolean);
       return { working: checks.flatMap((check) => check.working), waiting: checks.flatMap((check) => check.waiting) };
     },
-    async canRestart() {
-      return (await Promise.all([...servers.values()].map(({ launch }) => askUpdateRestart(launch)))).every(Boolean);
+    async cliInstalling() {
+      const checks = await Promise.all([...servers.values()].map(({ launch }) => askUpdateRestart(launch, 'cli-installing')));
+      return checks.some(Boolean);
+    },
+    async canRestart(route) {
+      if (adding || stopping) return false;
+      const launches = [...servers.values()].map(({ launch }) => launch);
+      const checks = await Promise.all(launches.map((launch) => askUpdateRestart(launch, route)));
+      const safe = checks.every(Boolean) && !adding && !stopping && launches.length === servers.size;
+      if (!safe && route === 'cli-restart-check') {
+        await Promise.all(launches.map((launch) => askUpdateRestart(launch, route, 'DELETE')));
+      }
+      return safe;
     },
     async stop() {
       stopping = true;

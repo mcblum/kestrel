@@ -378,6 +378,22 @@ describe('the arrangement, across the account (Matt, 2026-11-29: "one account, o
     expect(laptop.dismissed.value()).toEqual(['github.com/acme/shop/7']);
   });
 
+  it('syncs independently changed sidebar pins and keeps them through a stale window save', async () => {
+    const { service, keys } = await account();
+    const mini = await computer(service, keys, MINI, 'shop-mini');
+    const laptop = await computer(service, keys, LAPTOP, 'shop-laptop');
+    await mini.ws.setUiState(JSON.stringify({ sidebar: { collapsed: ['menu-unpinned:updates'] } }));
+    await both(mini, laptop);
+    expect((await laptop.ws.arrangement.orders()).menuHidden).toEqual({ updates: true });
+
+    await mini.ws.arrangement.setOrders(({ menuHidden }) => ({ menuHidden: { ...menuHidden, updates: false } }));
+    await laptop.ws.arrangement.setOrders(({ menuHidden }) => ({ menuHidden: { ...menuHidden, jobs: true } }));
+    await both(mini, laptop);
+    await laptop.ws.saveWindowState({ tabs: null, remembered: null, sidebar: { order: [], collapsed: [], menuHidden: { updates: true }, width: 300 } }, true);
+    expect((await mini.ws.arrangement.orders()).menuHidden).toEqual({ updates: false, jobs: true });
+    expect((await laptop.ws.arrangement.orders()).menuHidden).toEqual({ updates: false, jobs: true });
+  });
+
   it('a window that saves its width keeps the account’s orders; one that dragged sends its own', async () => {
     const ws = new Workspace(memoryPersistence());
     await ws.setUiState(JSON.stringify({ sidebar: { order: ['b', 'a'] } }));

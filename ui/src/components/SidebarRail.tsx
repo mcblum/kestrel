@@ -1,10 +1,14 @@
+import { Children, cloneElement, isValidElement } from 'react';
+import { Download } from 'lucide-react';
+import { SidebarMore, UpdateCount, useSidebarMenu, useSidebarUpdateCount } from './SidebarMore.tsx';
+import { useTicketLink } from './TicketsLink.tsx';
 import { CalendarClock, Factory } from 'lucide-react';
 import { useFactoriesOn } from '../factoriesSwitch.ts';
 import { FollowupsButton, WorkflowsButton } from './SideColumnLinks.tsx';
 import { FollowupCount } from '../followups/FollowupCount.tsx';
 import { destinationOf, openDestinationMenu } from '../splitNavigation.ts';
 import { SidebarAccount } from './SidebarAccount.tsx';
-import { PullRequestsRailButton } from './PullRequestsLink.tsx';
+import { PullRequestsLink, PullRequestsRailButton } from './PullRequestsLink.tsx';
 // The sidebar as a narrow icon rail, drawn instead of the full sidebar when the window is too narrow
 // for it (sidebarRail.ts). Icons only, each doing what its row in the full sidebar does: Overview,
 // New session, Pull requests, Search, and Settings at the foot. Between them, the sessions that need a look:
@@ -12,7 +16,7 @@ import { PullRequestsRailButton } from './PullRequestsLink.tsx';
 // dot, its open request's icon: RowRequest.tsx); the title is in the tooltip. The rest is one
 // click on the sidebar toggle away (the full sidebar, floating).
 import { useRequestSide } from '../workingTree.ts';
-import { TicketsRailButton } from './TicketsLink.tsx';
+import { TicketsLink, TicketsRailButton } from './TicketsLink.tsx';
 import { useSessionTint } from '../colours.ts';
 import { Fragment, useMemo, type MouseEvent, type ReactNode } from 'react';
 import { menuOrder, type MenuItem } from '@kestrel/server/sidebar';
@@ -89,7 +93,9 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
   const newReviews = reviewLooks.needsYou + reviewLooks.unread;
   // Right-click: the same menu the item's row has in the full sidebar.
   const sidebarPrefs = useTabs((v) => v.sidebar);
-  const menu = useMemo(() => menuOrder(sidebarPrefs), [sidebarPrefs]);
+  const order = useMemo(() => menuOrder(sidebarPrefs), [sidebarPrefs]);
+  const ticketsLink = useTicketLink();
+  const updatesCount = useSidebarUpdateCount();
   // Factories' row only while it is switched on (shared/factories-switch.ts).
   const factoriesOn = useFactoriesOn();
   const onContextMenu = (event: MouseEvent) => {
@@ -121,14 +127,30 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
       </button>
     ) : null,
     factories: factoriesOn && <button type="button" className={`rail-button${selectsRow(route?.view ?? null, { kind: 'factories' }) ? ' active' : ''}`} title="Factories" aria-label="Factories" {...opener((newTab) => openView({ kind: 'factories' }, newTab))}><Factory aria-hidden /></button>,
-    tickets: <TicketsRailButton active={route?.view.kind === 'tickets' || route?.view.kind === 'ticket'} />,
+    updates: <button className={`rail-button${route?.view.kind === 'updates' ? ' active' : ''}`} title="Updates" aria-label="Updates" {...opener((newTab) => openView({ kind: 'updates' }, newTab))}><Download aria-hidden /><UpdateCount count={updatesCount} /></button>,
+    tickets: ticketsLink && <TicketsRailButton active={route?.view.kind === 'tickets' || route?.view.kind === 'ticket'} />,
   };
+  const { menu, hidden, pinned } = useSidebarMenu(order, railRows);
+  const flyoutRows = { ...railRows,
+    'pull-requests': <PullRequestsLink active={requests} />,
+    tickets: <TicketsLink active={route?.view.kind === 'tickets' || route?.view.kind === 'ticket'} />,
+  };
+  const flyoutLabels = { overview: 'Overview', bearings: 'Bearings', 'new-session': 'New session', jobs: 'Scheduled jobs', factories: 'Factories', 'code-reviews': 'Code reviews', updates: 'Updates' } as const;
+  for (const id of Object.keys(flyoutLabels) as (keyof typeof flyoutLabels)[]) {
+    const row = railRows[id];
+    if (isValidElement<{ className: string; children: ReactNode }>(row)) {
+      const [icon, ...accessories] = Children.toArray(row.props.children);
+      flyoutRows[id] = cloneElement(row, { className: row.props.className.replace('rail-button', 'side-link') },
+        icon, <span className="link-label">{flyoutLabels[id]}</span>, ...accessories);
+    }
+  }
   return (
     <aside className="sidebar-rail-bar" aria-label="Sidebar" onContextMenu={onContextMenu}>
       <div className="rail-top">
-        {menu.map((id) => (
+        {pinned.map((id) => (
           <Fragment key={id}>{railRows[id]}</Fragment>
         ))}
+        <SidebarMore menu={menu} hidden={hidden} rows={flyoutRows} count={updatesCount} rail />
         <FollowupsButton className="rail-button" />
         <WorkflowsButton className="rail-button" />
         <button className="rail-button" aria-label="Search" title="Search ⌘K" onClick={onSwitch}>

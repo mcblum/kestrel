@@ -46,7 +46,7 @@ export interface RuntimeHost {
    * `sessionId`: the session the turn is for; it then counts against the worktree it works in (its own, or its host's
    * for a guest), and is refused while a safe removal holds that worktree (`removeSafely`).
    */
-  admitTurn(sessionId?: string): () => void;
+  admitTurn(sessionId?: string, agent?: Agent): () => void;
   readonly workspace: Workspace;
   readonly adapters: Partial<Record<Agent, AgentAdapter>>;
   readonly dataDir: string;

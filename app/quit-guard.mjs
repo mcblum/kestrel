@@ -78,14 +78,14 @@ export function askServer(options) {
   return askShellServer(options, 'quit-check', parseQuitCheck);
 }
 
-export async function askUpdateRestart(options) {
-  return (await askShellServer(options, 'update-restart-check', (body) => body?.restart === true)) === true;
+export async function askUpdateRestart(options, route = 'update-restart-check', method = 'GET') {
+  return (await askShellServer(options, route, (body) => body?.restart === true, method)) === true;
 }
 
-async function askShellServer({ port, token, fetch = globalThis.fetch, timeoutMs = ASK_TIMEOUT_MS }, route, parse) {
+async function askShellServer({ port, token, fetch = globalThis.fetch, timeoutMs = ASK_TIMEOUT_MS }, route, parse, method = 'GET') {
   if (!port || !token) return null;
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/api/${route}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeoutMs) });
+    const res = await fetch(`http://127.0.0.1:${port}/api/${route}`, { ...(method === 'GET' ? {} : { method }), headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeoutMs) });
     return res.ok ? parse(await res.json()) : null;
   } catch {
     return null;

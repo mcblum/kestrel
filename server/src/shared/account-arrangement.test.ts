@@ -253,3 +253,14 @@ describe('a value of the arrangement that is not text', () => {
     expect(sendable('s|s1|archived', [1, { refused: 'Busy.', by: 'Mac mini' }], names)).toBe(true);
   });
 });
+
+
+it('merges sidebar destination visibility independently across computers, including repinning', () => {
+  const left = local({ orders: { menuHidden: { updates: false } } });
+  const right = local({ orders: { menuHidden: { jobs: true } } });
+  const before = stampSet({}, { 'menu|updates|hidden': true }, 1);
+  const fields = (device: LocalArrangement) => stampChanges(before, fieldsOfLocal(device, names), () => false, 2);
+  const merged = mergeFields([fields(left), fields(right)]);
+  expect(arrangementPlan(merged, left, names).orders?.menuHidden).toEqual({ jobs: true, updates: false });
+  expect(arrangementPlan(merged, right, names).orders?.menuHidden).toEqual({ jobs: true, updates: false });
+});

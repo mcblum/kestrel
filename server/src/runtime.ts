@@ -125,7 +125,7 @@ import { KNOWLEDGE_KIND, knowledgeKind } from './suggestions/knowledge-kind.ts';
 import { RemoteStarts } from './remote-starts/prefs.ts';
 import { StartBase } from './start-base/prefs.ts';
 import { CommandsKept } from './commands-kept/prefs.ts';
-import { AgentInfo, type AgentAvailability, type ContextShown, type ModelList } from './runtime/agent-info.ts';
+import { CliProbeDeferred, AgentInfo, type AgentAvailability, type ContextShown, type ModelList } from './runtime/agent-info.ts';
 import type { AgentSignIn } from './agents/sign-in.ts';
 import { editVerdict, optionsFor, startOptions } from './runtime/agent-options.ts';
 import { BackgroundWork } from './runtime/background.ts';
@@ -885,7 +885,10 @@ export class SessionRuntime implements McpSessions {
     this.projectScripts = { scripts: new ProjectScriptsPrefs(opts.projectScripts), run: opts.projectScripts?.run };
     this.openIn = new OpenIn(opts.openIn);
     this.sandboxAllow = new SandboxAllowList({ settings: opts.sandboxAllow?.settings, context: () => folderContext(workspace, dataDir) });
-    this.prWriters = opts.titleProviders ?? [];
+    this.prWriters = (opts.titleProviders ?? []).map((provider) => {
+      const write = provider.pullRequestText;
+      return write ? { ...provider, pullRequestText: (request, model) => this.withAgentActivity(provider.agent, () => write(request, model)) } : provider;
+    });
     this.titler = new Titler(workspace, opts.titleProviders, opts.titleWait, undefined, (id, tags) => this.suggestions.fromTitle(id, tags));
     this.upkeep = new Upkeep(workspace, (id, patch) => this.emitLive(id, patch), (rec, work) => this.queue(rec, work), (id) => this.commands.stored(id), (id) => this.records.get(id));
     this.forks = this.makeForks();
@@ -916,13 +919,13 @@ export class SessionRuntime implements McpSessions {
       urgent: () => this.autoCleanup.now({ ignoreIdle: true, force: false, untilFree: true }),
       publish: (notice) => workspace.setDisk(notice),
     }, sizeText);
-    this.info = new AgentInfo(this.host, opts.window?.kind ?? 'app', opts.window?.name ?? '');
+    this.info = new AgentInfo(this.host, opts.window?.kind ?? 'app', opts.window?.name ?? '', (agent, ask) => this.withAgentProbe(agent, ask));
   }
 
   /** What the runtime's slices share (runtime/host.ts), built once. */
   private makeHost(): RuntimeHost {
     return {
-      admitTurn: (sessionId) => this.admitTurn(sessionId),
+      admitTurn: (sessionId, agent) => this.admitTurn(sessionId, agent),
       workspace: this.workspace,
       adapters: this.adapters,
       dataDir: this.dataDir,
@@ -1062,7 +1065,23 @@ export class SessionRuntime implements McpSessions {
 
   /** The agent's own sign-in, run from Kestrel (agents/sign-in.ts). Refused for an agent Kestrel cannot sign in. */
   agentSignIn(agent: Agent): AgentSignIn {
-    return this.info.signIn(agent);
+    const signIn = this.info.signIn(agent);
+    return {
+      start: async () => {
+        const release = this.admitTurn(undefined, agent);
+        try {
+          const started = await signIn.start();
+          void signIn.wait().finally(release).catch(() => undefined);
+          return started;
+        } catch (error) {
+          release();
+          throw error;
+        }
+      },
+      wait: () => signIn.wait(),
+      code: (text) => signIn.code(text),
+      cancel: () => signIn.cancel(),
+    };
   }
 
   /** The sessions' tickets (tickets/session.ts), set once the ticket store and sync exist; none until then. */
@@ -1174,17 +1193,22 @@ export class SessionRuntime implements McpSessions {
 
   /** The models an agent offers. Cached once it has answered from the SDK (runtime/agent-info.ts). */
   models(agent: Agent): Promise<ModelList> {
-    return this.info.models(agent);
+    return this.withAgentProbe(agent, () => this.info.models(agent));
+  }
+
+  maintenanceModels(agent: Agent): Promise<ModelList> {
+    return this.installingCli === agent ? this.info.models(agent, true)
+      : this.withAgentProbe(agent, () => this.info.models(agent, true));
   }
 
   /** The slash commands a new session in this project would offer, for the new-session box (runtime/agent-info.ts). */
   draftSlashCommands(agent: Agent, projectId: string | null, folderId: string | null): Promise<SlashCommand[]> {
-    return this.info.draftSlashCommands(agent, projectId, folderId);
+    return this.withAgentProbe(agent, () => this.info.draftSlashCommands(agent, projectId, folderId));
   }
 
   /** What an agent offers for the controls under the message box (agents/types.ts, AgentCapabilities). */
   capabilities(agent: Agent): Promise<AgentCapabilities> {
-    return this.info.capabilities(agent);
+    return this.withAgentProbe(agent, () => this.info.capabilities(agent));
   }
 
   /** How full a session's context window is, or null while it cannot be known (runtime/agent-info.ts). */
@@ -1246,17 +1270,60 @@ export class SessionRuntime implements McpSessions {
     return this.records.get(sessionId)?.guest?.hostId ?? sessionId;
   }
 
-  private admitTurn(sessionId?: string): () => void {
+  hasCliBackgroundWork(id: string): boolean {
+    return this.background.list(id).length > 0 || this.commands.list(id).some((command) => command.status === 'running');
+  }
+
+  private installingCli: Agent | undefined;
+  private readonly admittingByAgent = new Map<Agent | undefined, number>();
+
+  get cliInstallHeld(): boolean {
+    return this.installingCli !== undefined;
+  }
+
+  holdForCliInstall(agent: Agent): (() => void) | null {
+    if (this.installingCli || this.admittingByAgent.has(agent) || this.admittingByAgent.has(undefined) || this.restartHeldUntil > this.now()) return null;
+    this.installingCli = agent;
+    return () => { this.installingCli = undefined; };
+  }
+
+  private async withAgentProbe<T>(agent: Agent, work: () => Promise<T>): Promise<T> {
+    if (this.installingCli === agent) throw new CliProbeDeferred();
+    this.admittingByAgent.set(agent, (this.admittingByAgent.get(agent) ?? 0) + 1);
+    try {
+      return await work();
+    } finally {
+      const remaining = (this.admittingByAgent.get(agent) ?? 1) - 1;
+      if (remaining) this.admittingByAgent.set(agent, remaining);
+      else this.admittingByAgent.delete(agent);
+    }
+  }
+
+  private async withAgentActivity<T>(agent: Agent, work: () => Promise<T>): Promise<T> {
+    const release = this.admitTurn(undefined, agent);
+    try {
+      return await work();
+    } finally {
+      release();
+    }
+  }
+
+  private admitTurn(sessionId?: string, agent?: Agent): () => void {
+    if (this.installingCli && (!agent || agent === this.installingCli)) throw new Refused('Kestrel is installing an update for this CLI. Try again when it finishes.');
     if (this.restartHeldUntil > this.now()) throw new Refused(RESTART_HOLD_REFUSAL);
     const owner = sessionId ? this.worktreeOwnerOf(sessionId) : null;
     if (owner && this.beingRemoved.has(owner)) throw new Refused(WORKTREE_BEING_REMOVED);
     this.admitting++;
+    this.admittingByAgent.set(agent, (this.admittingByAgent.get(agent) ?? 0) + 1);
     if (owner) this.admittedInto.set(owner, (this.admittedInto.get(owner) ?? 0) + 1);
     let done = false;
     return () => {
       if (done) return;
       done = true;
       this.admitting--;
+      const forAgent = (this.admittingByAgent.get(agent) ?? 1) - 1;
+      if (forAgent) this.admittingByAgent.set(agent, forAgent);
+      else this.admittingByAgent.delete(agent);
       if (owner) {
         const left = (this.admittedInto.get(owner) ?? 1) - 1;
         if (left > 0) this.admittedInto.set(owner, left);
@@ -1854,7 +1921,7 @@ export class SessionRuntime implements McpSessions {
     await this.planUsage.loaded;
     await Promise.all(
       (Object.entries(this.adapters) as [Agent, AgentAdapter][]).map(async ([agent, adapter]) => {
-        const usage = await adapter.planUsage?.().catch(() => null);
+        const usage = adapter.planUsage ? await this.withAgentProbe(agent, () => adapter.planUsage!()).catch(() => null) : null;
         if (usage) this.planUsage.note(agent, usage);
       }),
     );

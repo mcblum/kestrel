@@ -823,6 +823,48 @@ describe('this computer’s update switch (Settings → General)', () => {
     }
   });
 
+  test('a model request during CLI installation returns a plain refusal', async () => {
+    const data = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-cli-models-')));
+    const w = new Workspace(memoryPersistence());
+    const policy = { token: TOKEN, allowedOrigins: [ORIGIN], port: 0 };
+    const runtime = new SessionRuntime(w, {}, data);
+    const server = createKestrelServer(w, policy, runtime);
+    await server.listen();
+    policy.port = (server.server.address() as AddressInfo).port;
+    const release = runtime.holdForCliInstall('codex');
+    try {
+      expect(release).not.toBeNull();
+      const response = await fetch(`http://127.0.0.1:${policy.port}/api/agents/codex/models`, { headers: auth });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ error: expect.stringMatching(/installing an update/) });
+    } finally {
+      release?.();
+      await server.close();
+    }
+  });
+
+  test('a CLI relaunch reservation blocks new turns until the shell releases it', async () => {
+    const data = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-cli-relaunch-')));
+    const w = new Workspace(memoryPersistence());
+    const policy = { token: TOKEN, allowedOrigins: [ORIGIN], port: 0 };
+    const runtime = new SessionRuntime(w, {}, data);
+    const server = createKestrelServer(w, policy, runtime);
+    await server.listen();
+    policy.port = (server.server.address() as AddressInfo).port;
+    const check = async (method: string) => (await (await fetch(`http://127.0.0.1:${policy.port}/api/cli-restart-check`, {
+      method, headers: { ...auth, Origin: ORIGIN },
+    })).json()).restart;
+    const start = () => runtime.start({ agent: 'codex', projectId: null, prompt: 'Start' });
+    try {
+      expect(await check('GET')).toBe(true);
+      await expect(start()).rejects.toThrow(RESTART_HOLD_REFUSAL);
+      expect(await check('DELETE')).toBe(false);
+      await expect(start()).rejects.not.toThrow(RESTART_HOLD_REFUSAL);
+    } finally {
+      await server.close();
+    }
+  });
+
   test('a turn admitted just before the hold is waited for and seen working: the restart is refused and the hold released', async () => {
     const data = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-restart-race-')));
     const w = new Workspace(memoryPersistence());

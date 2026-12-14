@@ -28,6 +28,10 @@ const DRAFT_SESSION = 'draft';
 /** A session's context window as a device shows it: the measurement, or the words in its place. */
 export type ContextShown = { context: ContextUsage; contextNote?: undefined } | { context: null; contextNote: string };
 
+export class CliProbeDeferred extends Refused {
+  constructor() { super('Kestrel is installing an update for this CLI. Try again when it finishes.'); }
+}
+
 export interface ModelList {
   models: ModelOption[];
   fromSdk: boolean;
@@ -89,6 +93,7 @@ export class AgentInfo {
     private readonly host: AgentInfoHost,
     private readonly kind: KestrelKind = 'app',
     name = '',
+    private readonly useExecutable: <T>(agent: Agent, run: () => Promise<T>) => Promise<T> = (_agent, run) => run(),
   ) {
     this.nameOf = () => name;
   }
@@ -155,11 +160,19 @@ export class AgentInfo {
    * Which agents can start a session now (installed, signed in), and for the others why not.
    * `signIn`: the ones that are not signed in and that Kestrel can sign in from here.
    */
+  private readonly previousAvailability = new Map<Agent, AvailabilityAnswer>();
+
   async availability(): Promise<AgentAvailability> {
     const checked = await Promise.all(
       this.agents().map(async (agent) => {
         const adapter = this.host.adapters[agent]!;
-        const asked: AvailabilityAnswer = adapter.availability ? await adapter.availability().catch((error: unknown) => ({ available: false, reason: error instanceof Error ? error.message : String(error) })) : { available: true };
+        const asked: AvailabilityAnswer = adapter.availability ? await this.useExecutable(agent, async () => {
+          const answer = await adapter.availability!();
+          this.previousAvailability.set(agent, answer);
+          return answer;
+        }).catch((error: unknown) => error instanceof CliProbeDeferred
+          ? this.previousAvailability.get(agent) ?? { available: true }
+          : { available: false, reason: error instanceof Error ? error.message : String(error) }) : { available: true };
         const answer = availabilityHere(agent, asked, this.troubles.of(agent), this.where);
         if (!asked.available) this.logRaw(agent, asked.reason);
         return { agent, available: answer.available, ...(answer.reason !== undefined ? { reason: answer.reason } : {}), ...(answer.nodeProblem ? { nodeProblem: answer.nodeProblem } : {}), signIn: Boolean(answer.signIn && adapter.signIn) };
@@ -182,10 +195,11 @@ export class AgentInfo {
     return adapter.signIn;
   }
 
-  async models(agent: Agent): Promise<ModelList> {
+  async models(agent: Agent, fresh = false): Promise<ModelList> {
     const adapter = this.host.adapters[agent];
     if (!adapter) throw new Refused(`${AGENT_LABEL[agent]} is not available in Kestrel.`);
-    const cached = this.modelCache.get(agent);
+    if (fresh) adapter.recheck?.();
+    const cached = fresh ? undefined : this.modelCache.get(agent);
     if (cached && this.host.now() - cached.at < MODELS_TTL_MS) return cached.list;
     const found = await adapter.models();
     // An agent that answered with nothing but its Default entry did not list its models (the

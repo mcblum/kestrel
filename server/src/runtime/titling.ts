@@ -78,6 +78,10 @@ export class Titler {
     this.track(work.then(then).catch((error) => this.log(`after the title of session ${sessionId}: ${message(error)}`)));
   }
 
+  get working(): boolean {
+    return this.inFlight.size > 0;
+  }
+
   /** Resolves once every titling started so far has finished. For tests and shutdown. */
   async settled(): Promise<void> {
     while (this.inFlight.size > 0) await Promise.all([...this.inFlight]);

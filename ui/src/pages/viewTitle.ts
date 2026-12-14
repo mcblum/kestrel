@@ -10,6 +10,7 @@ import type { View } from '../route.ts';
 export function viewTitle(page: View, ws: (Pick<WorkspaceState, 'projects' | 'groups'> & Partial<Pick<WorkspaceState, 'workstreams' | 'archivedWorkstreams' | 'sessions'>>) | null): string {
   const view = containerOf(page);
   switch (view.kind) {
+    case 'updates': return 'Updates';
     case 'bearings': return 'Bearings';
     case 'factories': return page.kind === 'factories' && page.run ? 'Factory run' : 'Factories';
     case 'jobs': return view.id === 'new' ? 'New job' : view.edit ? 'Edit job' : 'Scheduled jobs';

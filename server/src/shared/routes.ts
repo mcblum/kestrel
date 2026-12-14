@@ -16,6 +16,7 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export const SETTINGS_PAGES = ['connections/recovery', 'connections/setup', 'agent-setup/mcp/new'] as const;
 
 export type View =
+  | { kind: 'updates' }
   | { kind: 'bearings'; threadId?: string }
   | { kind: 'jobs'; id?: string; edit?: true }
   /**
@@ -133,6 +134,7 @@ export function parseViewPath(path: string): View {
   const [, a, b, c, d, e] = path.replace(/^#/, '').split('/');
   const id = b ? decodeURIComponent(b) : '';
   if (a === 'project' && id) return parseProject(id, c, d, e);
+  if (a === 'updates') return { kind: 'updates' };
   if (a === 'bearings') return id ? { kind: 'bearings', threadId: id } : { kind: 'bearings' };
   if (a === 'factories') return parseWorkflows(b, c, d, e);
   if (a === 'jobs') return id ? { kind: 'jobs', id, ...(c === 'edit' ? { edit: true } : {}) } : { kind: 'jobs' };

@@ -93,7 +93,7 @@ async function showShellMessage(options, signal) {
 
 /** Ends the app once the guard agrees: stops the server (and its agents), then exits. */
 async function endApp(purpose) {
-  if (quitting) return;
+  if (quitting || (purpose !== 'system' && await cliInstallPreventsQuit())) return;
   if (!quitApproved && !(await quitGuard.confirm(purpose))) return;
   quitApproved = true;
   if (quitting) return;
@@ -381,7 +381,7 @@ function createWindow() {
   win.on('close', (event) => {
     if (quitting || quitApproved || !server) return;
     event.preventDefault();
-    void quitGuard.confirm('quit').then((go) => {
+    void cliInstallPreventsQuit().then((busy) => !busy && quitGuard.confirm('quit')).then((go) => {
       if (!go) return;
       quitApproved = true;
       win?.close();
@@ -419,10 +419,16 @@ async function capture(path) {
  * Before the updater restarts into the new version: the quit guard asks when sessions are working,
  * and on a yes the server (and the agents it runs) is stopped. False leaves everything running.
  */
+async function cliInstallPreventsQuit() {
+  if (!(await accounts?.cliInstalling())) return false;
+  await showShellMessage({ type: 'info', message: 'Wait for the CLI installation to finish before quitting Kestrel.', buttons: ['OK'] });
+  return true;
+}
+
 async function restartForUpdate(automatic = false) {
-  if (quitting) return false;
+  if (quitting || (!automatic && await cliInstallPreventsQuit())) return false;
   if (automatic) {
-    if (!server || !(await accounts.canRestart())) return false;
+    if (!server || !(await accounts.canRestart(automatic === 'cli' ? 'cli-restart-check' : undefined))) return false;
   } else if (!quitApproved && !(await quitGuard.confirm('update'))) return false;
   if (quitting) return false;
   quitApproved = true;
@@ -533,7 +539,16 @@ async function boot() {
     }
   });
   ipcMain.handle('kestrel:update-state', (event) => (win && event.sender === win.webContents ? updater.state() : null));
-  ipcMain.handle('kestrel:update-restart', (event) => (win && event.sender === win.webContents ? updater.restart() : false));
+  ipcMain.handle('kestrel:check-app-update', (event) => {
+    if (win && event.sender === win.webContents) return updater.checkNow();
+  });
+  ipcMain.handle('kestrel:cli-relaunch', async (event) => {
+    if (!win || event.sender !== win.webContents || !(await restartForUpdate('cli'))) return false;
+    app.relaunch();
+    app.exit(0);
+    return true;
+  });
+  ipcMain.handle('kestrel:update-restart', (event, requireIdle) => (win && event.sender === win.webContents ? updater.restart(requireIdle === true) : false));
   // Every folder chooser in the app comes through here; it reopens where the last pick was made.
   const chooserOptions = () => ({
     file: join(launch?.accountStore ? accounts.current.dataDir : app.getPath('userData'), 'folder-chooser.json'),

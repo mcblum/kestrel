@@ -6,6 +6,7 @@
 //   s|<session>|group        the group it is in, null for none           s|<session>|tags, |title
 //   s|<session>|archived     true archived in its own right, null not, or set back (shared/account-archive.ts)
 //   o|order, o|projects, o|tags, o|workstreams, o|menu, o|mode           the sidebar's orders, each one value
+//   menu|<destination>|hidden                                      each top destination independently
 //   c|p|<project>, c|t|<tag>, c|w|<workstream>, c|ws                    Settings → Colours
 //   d|<request key>          true while a review request is dismissed
 //   p|<kind>:<id>, o|pins    the pins (shared/account-pins.ts)
@@ -28,6 +29,7 @@ import { sanitizeColours, type ColourSettings } from './colours.ts';
 import type { PinRef } from './pins.ts';
 import { holdsKey } from './project-material-record.ts';
 import type { SessionOrder } from './session-order.ts';
+import { MENU_ITEMS, type MenuHidden, type MenuItem } from './sidebar.ts';
 import { parseTag, tagKey } from './tags.ts';
 
 /** The project id a session with none is kept off under (connect/link/held.ts's `NO_PROJECT`). */
@@ -111,9 +113,11 @@ export interface SidebarOrders {
   tagOrder?: string[];
   workstreamOrder?: string[];
   menuOrder?: string[];
+  menuHidden?: MenuHidden;
   sessionOrder?: SessionOrder;
 }
 export const ORDER_FIELDS = { order: 'o|order', projectOrder: 'o|projects', tagOrder: 'o|tags', workstreamOrder: 'o|workstreams', menuOrder: 'o|menu' } as const;
+export const menuHiddenField = (id: MenuItem): string => `menu|${id}|hidden`;
 export const MODE_FIELD = 'o|mode';
 
 /** One group as this computer holds it, with whether it is archived. */
@@ -181,6 +185,10 @@ export function fieldsOfLocal(local: LocalArrangement, names: AccountNames): Rec
     if (o.order) out[ORDER_FIELDS.order] = o.order.filter((id) => !stays(id));
     if (o.projectOrder) out[ORDER_FIELDS.projectOrder] = o.projectOrder.flatMap((id) => names.project(id) ?? []);
     for (const key of ['tagOrder', 'workstreamOrder', 'menuOrder'] as const) if (o[key]) out[ORDER_FIELDS[key]] = [...o[key]!];
+    for (const id of MENU_ITEMS) {
+      const hidden = o.menuHidden?.[id];
+      if (hidden !== undefined) out[menuHiddenField(id)] = hidden;
+    }
     if (o.sessionOrder) out[MODE_FIELD] = o.sessionOrder;
   }
   if (local.colours) {
@@ -367,6 +375,12 @@ function ordersPlan(merged: Fields, local: SidebarOrders | null, names: AccountN
     const list = strings(value(merged, ORDER_FIELDS[key]));
     if (list) next[key] = list;
   }
+  const menuHidden = { ...local.menuHidden };
+  for (const id of MENU_ITEMS) {
+    const hidden = value(merged, menuHiddenField(id));
+    if (typeof hidden === 'boolean') menuHidden[id] = hidden;
+  }
+  if (Object.keys(menuHidden).length) next.menuHidden = menuHidden;
   const mode = value(merged, MODE_FIELD);
   if (mode === 'recent' || mode === 'custom') next.sessionOrder = mode;
   const changed = (Object.keys(next) as (keyof SidebarOrders)[]).filter((k) => !same(next[k], local[k]));

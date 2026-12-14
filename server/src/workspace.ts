@@ -1311,6 +1311,15 @@ export class Workspace {
     for (const listener of this.uiStateListeners) listener();
   }
 
+  async saveWindowState(state: { tabs: unknown; remembered: unknown; sidebar: Parameters<ArrangementStore['sidebarToStore']>[0] }, ordersChanged: boolean): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const sidebar = await this.arrangement.sidebarToStore(state.sidebar, ordersChanged, tx);
+      await tx.putSetting('ui-state', JSON.stringify({ ...state, sidebar }));
+    });
+    for (const listener of this.uiStateListeners) listener();
+    this.arrangement.ordersStored(ordersChanged);
+  }
+
   private readonly uiStateListeners = new Set<() => void>();
   /** Told after each write of the UI state (where the New session box's choices are remembered). Returns the undo. */
   onUiState(listener: () => void): () => void {

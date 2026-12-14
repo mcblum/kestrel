@@ -1,3 +1,6 @@
+import { Download } from 'lucide-react';
+import { SidebarMore, UpdateCount, useSidebarMenu, useSidebarUpdateCount } from './SidebarMore.tsx';
+import { useTicketLink } from './TicketsLink.tsx';
 import { CalendarClock, Factory } from 'lucide-react';
 import { useFactoriesOn } from '../factoriesSwitch.ts';
 import { FollowupCount } from '../followups/FollowupCount.tsx';
@@ -923,7 +926,9 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
   const reviewSettings = useReviewSettings();
   const reviewsSection = hasReviewSection(reviewSettings);
   const sidebarPrefs = useTabs((v) => v.sidebar);
-  const menu = useMemo(() => menuOrder(sidebarPrefs), [sidebarPrefs]);
+  const order = useMemo(() => menuOrder(sidebarPrefs), [sidebarPrefs]);
+  const ticketsLink = useTicketLink();
+  const updatesCount = useSidebarUpdateCount();
   // Factories' row only while it is switched on (shared/factories-switch.ts).
   const factoriesOn = useFactoriesOn();
   // Folded PINNED still shows the open session if it is drawn there.
@@ -965,9 +970,11 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
     'pull-requests': <PullRequestsLink active={isView(route, { kind: 'pull-requests' })} />,
     'code-reviews': hasReviewLink(reviewSettings) ? <ReviewsLink active={isView(route, { kind: 'code-reviews' })} /> : null,
     factories: factoriesOn && <button type="button" className={`side-link${isView(route, { kind: 'factories' }) ? ' active' : ''}`} title="Factories" aria-label="Factories" {...opener((newTab) => openView({ kind: 'factories' }, newTab))}><Factory aria-hidden />Factories</button>,
-    tickets: <TicketsLink active={route?.view.kind === 'tickets' || route?.view.kind === 'ticket'} />,
+    updates: nav({ kind: 'updates' }, 'Updates', <Download aria-hidden />, <UpdateCount count={updatesCount} />),
+    tickets: ticketsLink && <TicketsLink active={route?.view.kind === 'tickets' || route?.view.kind === 'ticket'} />,
   };
 
+  const { menu, hidden, pinned } = useSidebarMenu(order, menuRows);
   return (
     <aside className="studio-sidebar" onContextMenu={onContextMenu}>
       <div className="studio-brand">
@@ -983,11 +990,12 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
       </div>
       {/* The top menu: matching rows, then a gap, then the lists. New session is right below Overview (Matt, 2026-11-21): what is done most is not under the lists of what waits. */}
       <div className="top-menu">
-        {menu.map((id) => (
+        {pinned.map((id) => (
           <MenuSlot key={id} id={id}>
             {menuRows[id]}
           </MenuSlot>
         ))}
+        <SidebarMore menu={menu} hidden={hidden} rows={menuRows} count={updatesCount} />
       </div>
       <nav aria-label="Sessions and projects" className="side-scroll">
         <SidebarPins rows={pinnedRows} render={(row) => <PinnedItem row={row} workspace={workspace} homes={homes} route={route} activeId={activeId} />} keptHolder={keptPin?.kind === 'session' ? keptPin.id : ''} kept={keptPin && activeId ? <PinnedItem row={keptPin} workspace={workspace} homes={homes} route={route} activeId={activeId} only={activeId} /> : null} />

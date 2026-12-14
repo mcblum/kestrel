@@ -98,7 +98,7 @@ export function startUpdater({ send, beforeRestart, showMessage }) {
   };
 
   const restart = async (automatic = false) => {
-    if (state.status !== 'ready' || !(await beforeRestart(automatic))) return false;
+    if (state.status !== 'ready' || (automatic === 'cli' && !installerReady) || !(await beforeRestart(automatic))) return false;
     autoUpdater.quitAndInstall();
     return true;
   };
@@ -192,6 +192,6 @@ export function startUpdater({ send, beforeRestart, showMessage }) {
      * agrees: with sessions working it asks (quit-guard.mjs), and Install later answers false,
      * leaving the update downloaded and the notice up.
      */
-    restart: () => restart(),
+    restart: (requireIdle = false) => restart(requireIdle ? 'cli' : false),
   };
 }

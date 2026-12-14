@@ -1,3 +1,4 @@
+import { useUpdateNavigation } from './cliUpdates.ts';
 import { openDestinationMenu } from './splitNavigation.ts';
 import { useAskDraftSweep } from './components/askDrafts.ts';
 import { UnsavedDialog } from './components/SaveBar.tsx';
@@ -60,6 +61,7 @@ export function App() {
   // A workflow card's draft goes once its card is no longer asked (components/askDrafts.ts).
   useAskDraftSweep();
   const sidebarMode = useSidebarMode();
+  useUpdateNavigation();
   const sidebarHidden = sidebarMode === 'hidden';
   const floatOpen = useSidebarFloating() && sidebarMode === 'rail';
   const fullScreen = useFullScreen();

@@ -7,29 +7,29 @@ import { opener, openView } from '../route.ts';
 // never holds Restart up. Dismissing it only hides it until the
 // next launch; the update is also installed when Kestrel quits. With the sidebar hidden the same
 // toast floats at the window's bottom-left, lifted above the message box when they would meet.
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { RefreshCw, Sparkles, X } from 'lucide-react';
 import { workingHere } from '@kestrel/server/quit-check';
 import { releaseOf } from '@kestrel/server/whats-new';
 import type { UpdateState } from '../store.ts';
-import { useApp } from '../store.ts';
+import { setApp, useApp } from '../store.ts';
 import { useTabs } from '../tabsStore.ts';
 import { applyPlacement } from './usePopupPlacement.ts';
 
-function useUpdateState(): UpdateState | null {
-  const [state, setState] = useState<UpdateState | null>(null);
-  useEffect(() => {
-    const shell = window.kestrelShell;
-    if (!shell?.onUpdate || !shell.updateState) return;
-    let live = true;
-    void shell.updateState().then((s) => live && s && setState(s));
-    const off = shell.onUpdate(setState);
-    return () => {
-      live = false;
-      off();
-    };
-  }, []);
-  return state;
+const updateShell = typeof window === 'undefined' ? undefined : window.kestrelShell;
+if (updateShell?.onUpdate && updateShell.updateState) {
+  let pushed = false;
+  updateShell.onUpdate((appUpdate) => {
+    pushed = true;
+    setApp({ appUpdate });
+  });
+  void updateShell.updateState().then((appUpdate) => {
+    if (!pushed) setApp({ appUpdate });
+  }).catch(() => undefined);
+}
+
+export function useUpdateState(): UpdateState | null {
+  return useApp((state) => state.appUpdate);
 }
 
 // The dismissed version outlives the toast itself: hiding the sidebar moves the toast, and it

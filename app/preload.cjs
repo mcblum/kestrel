@@ -23,7 +23,9 @@ contextBridge.exposeInMainWorld('kestrelShell', {
     return () => ipcRenderer.removeListener('kestrel:update', handler);
   },
   /** Quit and reopen into the downloaded update (the server and its agents are stopped first). */
-  restartToUpdate: () => ipcRenderer.invoke('kestrel:update-restart'),
+  checkAppUpdate: () => ipcRenderer.invoke('kestrel:check-app-update'),
+  relaunchForCli: () => ipcRenderer.invoke('kestrel:cli-relaunch'),
+  restartToUpdate: (requireIdle = false) => ipcRenderer.invoke('kestrel:update-restart', requireIdle === true),
   platform: process.platform,
   initialTheme: process.env.KESTREL_APP_THEME === 'light' ? 'light' : 'dark',
   pickFolder: () => ipcRenderer.invoke('kestrel:pick-folder'),

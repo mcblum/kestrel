@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
+    "./cli-updates": "./src/shared/cli-updates.ts",
     "./vault": "./src/shared/vault.ts",
     "./onboarding": "./src/shared/onboarding.ts",
     "./factories-switch": "./src/shared/factories-switch.ts",

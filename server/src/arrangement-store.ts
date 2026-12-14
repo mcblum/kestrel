@@ -42,6 +42,7 @@ export interface ArrangementPart<T> {
 export function ordersOf(sidebar: SidebarPrefs): SidebarOrders {
   const out: SidebarOrders = { order: sidebar.order };
   for (const key of ['projectOrder', 'tagOrder', 'workstreamOrder', 'menuOrder'] as const) if (sidebar[key]) out[key] = sidebar[key];
+  if (sidebar.menuHidden) out.menuHidden = sidebar.menuHidden;
   if (sidebar.sessionOrder) out.sessionOrder = sidebar.sessionOrder;
   return out;
 }
@@ -360,21 +361,32 @@ export class ArrangementStore {
    * as a window's save would, every window pushed them, and a change of the arrangement made here.
    */
   async setOrders(change: (orders: SidebarOrders) => Partial<SidebarOrders>): Promise<void> {
-    const before = await this.orders();
-    const patch = change(before);
-    if (Object.keys(patch).length === 0) return;
-    await this.takeOrders({ ...before, ...patch });
-    this.ownChange();
+    const taken = await this.saveOrders((sidebar) => {
+      const patch = change(ordersOf(sidebar));
+      return Object.keys(patch).length ? patch : null;
+    });
+    if (taken) this.ownChange();
   }
 
   /** The window's stored sidebar with the account's orders; every window is pushed them. */
   private async takeOrders(orders: SidebarOrders): Promise<void> {
-    const state = uiState(await this.db.getSetting(UI_STATE_KEY));
-    const sidebar = sanitizeSidebar({ ...sanitizeSidebar(state.sidebar), ...orders });
-    await this.db.putSetting(UI_STATE_KEY, JSON.stringify({ ...state, sidebar }));
+    await this.saveOrders(() => orders);
+  }
+
+  private async saveOrders(change: (sidebar: SidebarPrefs) => Partial<SidebarOrders> | null): Promise<boolean> {
+    const taken = await this.db.transaction(async (tx) => {
+      const state = uiState(await tx.getSetting(UI_STATE_KEY));
+      const sidebar = sanitizeSidebar(state.sidebar);
+      const patch = change(sidebar);
+      if (!patch) return null;
+      const next = sanitizeSidebar({ ...sidebar, ...patch });
+      await tx.putSetting(UI_STATE_KEY, JSON.stringify({ ...state, sidebar: next }));
+      return ordersOf(next);
+    });
+    if (!taken) return false;
     this.uiStateWritten();
-    const taken = ordersOf(sidebar);
     for (const listener of this.orderListeners) listener(taken);
+    return true;
   }
 
   /**
@@ -382,13 +394,13 @@ export class ArrangementStore {
    * (`ordersChanged`): a window that saves its width a moment after the account's orders arrived does not put its
    * older orders back.
    */
-  async sidebarToStore(sent: SidebarPrefs, ordersChanged: boolean): Promise<SidebarPrefs> {
-    if (ordersChanged) return sent;
-    const raw = await this.db.getSetting(UI_STATE_KEY);
+  async sidebarToStore(sent: SidebarPrefs, ordersChanged: boolean, db = this.db): Promise<SidebarPrefs> {
+    const raw = await db.getSetting(UI_STATE_KEY);
     if (raw === null) return sent;
     const stored = sanitizeSidebar(uiState(raw).sidebar);
     const kept: Record<string, unknown> = { ...sent };
-    for (const key of [...(Object.keys(ORDER_FIELDS) as (keyof typeof ORDER_FIELDS)[]), 'sessionOrder' as const]) {
+    const keys = ordersChanged ? ['menuHidden' as const] : [...(Object.keys(ORDER_FIELDS) as (keyof typeof ORDER_FIELDS)[]), 'sessionOrder' as const, 'menuHidden' as const];
+    for (const key of keys) {
       if (stored[key] === undefined) delete kept[key];
       else kept[key] = stored[key];
     }

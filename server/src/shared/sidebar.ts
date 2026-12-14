@@ -19,6 +19,8 @@ export interface SidebarPrefs {
   workstreamOrder?: string[];
   /** The top menu's rows (`MENU_ITEMS`), in the order the user dragged them. Absent until one is dragged. */
   menuOrder?: string[];
+  /** Per-destination visibility in the account arrangement. */
+  menuHidden?: MenuHidden;
   /** Collapsed things: `sessions`, `projects`, or a group id. */
   collapsed: string[];
   /** Sidebar width in pixels, when the user has dragged it. */
@@ -52,9 +54,10 @@ export interface SidebarPrefs {
 }
 
 /** The rows of the sidebar's top menu, in the order Kestrel ships them (Matt, 2026-11-22: they can be dragged into another). */
-export const MENU_ITEMS = ['overview', 'bearings', 'new-session', 'pull-requests', 'jobs', 'code-reviews', 'factories', 'tickets'] as const;
+export const MENU_ITEMS = ['overview', 'bearings', 'new-session', 'pull-requests', 'jobs', 'code-reviews', 'factories', 'tickets', 'updates'] as const;
 export type MenuItem = (typeof MENU_ITEMS)[number];
-const isMenuItem = (id: string): id is MenuItem => (MENU_ITEMS as readonly string[]).includes(id);
+export type MenuHidden = Partial<Record<MenuItem, boolean>>;
+export const isMenuItem = (id: string): id is MenuItem => (MENU_ITEMS as readonly string[]).includes(id);
 
 export const EMPTY_SIDEBAR: SidebarPrefs = { order: [], collapsed: [] };
 export const SIDEBAR_WIDTH = { min: 200, max: 520, initial: 252 } as const;
@@ -98,11 +101,20 @@ export function sanitizeSidebar(value: unknown): SidebarPrefs {
   const tagOrder = Array.isArray(v.tagOrder) ? { tagOrder: strings(v.tagOrder) } : {};
   const workstreamOrder = Array.isArray(v.workstreamOrder) ? { workstreamOrder: strings(v.workstreamOrder) } : {};
   const menuOrder = Array.isArray(v.menuOrder) ? { menuOrder: strings(v.menuOrder).filter(isMenuItem) } : {};
+  const collapsed = strings(v.collapsed);
+  const oldPrefix = 'menu-unpinned:';
+  const savedMenu = v.menuHidden && typeof v.menuHidden === 'object' ? v.menuHidden as Record<string, unknown> : {};
+  const menuHidden: MenuHidden = {};
+  for (const id of MENU_ITEMS) {
+    const saved = savedMenu[id];
+    if (typeof saved === 'boolean') menuHidden[id] = saved;
+    else if (collapsed.includes(oldPrefix + id)) menuHidden[id] = true;
+  }
   const hidden = v.hidden === true ? { hidden: true } : {};
   const showCompleted = v.showCompleted === true ? { showCompleted: true } : {};
   // Checked here rather than with session-order.ts's list, which imports this file.
   const sessionOrder = v.sessionOrder === 'recent' || v.sessionOrder === 'custom' ? { sessionOrder: v.sessionOrder as SessionOrder } : {};
-  return { order: strings(v.order), ...projectOrder, ...tagOrder, ...workstreamOrder, ...menuOrder, collapsed: strings(v.collapsed), ...width, ...paneWidth, ...changesWidth, ...contextWidth, ...changesListHeight, ...simWidth, ...followupWidth, ...workflowHeight, ...stack, ...hidden, ...showCompleted, ...(v.showCompletedSessions === true ? { showCompletedSessions: true } : {}), ...sessionOrder };
+  return { order: strings(v.order), ...projectOrder, ...tagOrder, ...workstreamOrder, ...menuOrder, ...(Object.keys(menuHidden).length ? { menuHidden } : {}), collapsed: collapsed.filter((key) => !key.startsWith(oldPrefix)), ...width, ...paneWidth, ...changesWidth, ...contextWidth, ...changesListHeight, ...simWidth, ...followupWidth, ...workflowHeight, ...stack, ...hidden, ...showCompleted, ...(v.showCompletedSessions === true ? { showCompletedSessions: true } : {}), ...sessionOrder };
 }
 
 /** Items in the user's order. Items the order does not know are new: they come first, as given. */

@@ -93,14 +93,15 @@ import { connectRoute } from './connect/link/api.ts';
 import type { KestrelConnect } from './connect/link/connect.ts';
 import { fileOpenRoute, openInDefaultApp, runCommand, type FileOpenDeps } from './file-open-api.ts';
 import { appIcons } from './app-icons.ts';
-import { hostPlatform } from './host.ts';
+import { hostKind, hostPlatform } from './host.ts';
+import { CliUpdates } from './cli-updates.ts';
 import { openersFor, type Openers } from './openers.ts';
 import { isSimMessage, simSocket } from './sim-socket.ts';
 import { userMcpServers } from './claude-config.ts';
 import { isArchiveKind } from './shared/archive.ts';
 import { publicInfo } from './shared/setup.ts';
 import { switchableServers } from './shared/mcp-servers.ts';
-import { sanitizeSidebar } from './shared/sidebar.ts';
+import { isMenuItem, sanitizeSidebar } from './shared/sidebar.ts';
 import { checkPage } from './shared/connect-ops.ts';
 import { pageRefusal, transcriptPage, type PageAsk } from './shared/transcript-page.ts';
 import { RemoteConversations } from './remote-conversation.ts';
@@ -243,7 +244,10 @@ export interface KestrelServerOptions {
 export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPolicy, runtime?: SessionRuntime, options: KestrelServerOptions = {}): KestrelServer {
   // Port 0 asks for any free port: the Host check and the MCP endpoints use the one really bound, so the policy is this server's own copy.
   const policy: AccessPolicy = { ...givenPolicy };
+  const cliUpdates = runtime && hostKind() === 'app' && process.env.KESTREL_PACKAGED === '1' && process.env.KESTREL_FAKE !== '1'
+    ? new CliUpdates(workspace, runtime) : null;
   // A session another computer runs is watched there while some window here watches it (remote-sessions.ts).
+  let releaseCliRestart: (() => void) | undefined;
   const preparingReviews = new Map<string, string>();
   const live = new LiveChannel((id, watched) => void watchElsewhere(id, watched));
   const unsubscribeLive = runtime?.onLive((id, patch) => live.publish(id, patch));
@@ -520,6 +524,34 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // The shell's quit check (app/quit-guard.mjs): what quitting would stop, by the one rule (shared/quit-check.ts).
     if (method === 'GET' && parts[1] === 'quit-check' && parts.length === 2) return send(req, res, 200, await quitCheckNow(workspace, runtime ? (id) => runtime.overlay(id) : null));
 
+    if (cliUpdates && parts[1] === 'cli-updates' && parts.length === 2) {
+      if (method === 'GET') return send(req, res, 200, await cliUpdates.view(url.searchParams.has('refresh')));
+      if (method === 'POST') {
+        const { action, agent } = await readJson(req);
+        await cliUpdates.action(action, agent);
+        return send(req, res, 204);
+      }
+    }
+    if (method === 'GET' && parts[1] === 'cli-installing' && parts.length === 2) {
+      return send(req, res, 200, { restart: cliUpdates?.installing === true });
+    }
+    if (parts[1] === 'cli-restart-check' && parts.length === 2 && runtime) {
+      if (method === 'DELETE') {
+        releaseCliRestart?.();
+        releaseCliRestart = undefined;
+        return send(req, res, 200, { restart: false });
+      }
+      if (method === 'GET') {
+        releaseCliRestart = runtime.holdForRestart();
+        const release = releaseCliRestart;
+        // Match the shell request deadline. A slow answer cannot reserve the runtime after the shell has refused.
+        const settled = await runtime.admittedSettled(1000);
+        const check = await quitCheckNow(workspace, (id) => runtime.overlay(id)).catch(() => null);
+        const restart = releaseCliRestart === release && settled && restartWhenIdle(true, check) && !(await cliUpdates?.blockers());
+        if (!restart) release();
+        return send(req, res, 200, { restart });
+      }
+    }
     if (method === 'GET' && parts[1] === 'update-restart-check' && parts.length === 2) {
       const settings = await runtime?.nodeSettings?.desktopUpdate();
       if (!runtime || !settings?.restartWhenIdle) return send(req, res, 200, { restart: false });
@@ -527,7 +559,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       const release = runtime.holdForRestart();
       // A turn or session admitted just before the hold is still starting: waited for, then seen working, never as idle.
       const settled = await runtime.admittedSettled(ADMITTED_WAIT_MS);
-      const restart = settled && restartWhenIdle(true, await quitCheckNow(workspace, (id) => runtime.overlay(id)).catch(() => null));
+      const restart = settled && restartWhenIdle(true, await quitCheckNow(workspace, (id) => runtime.overlay(id)).catch(() => null)) && !(await cliUpdates?.blockers());
       if (!restart) release();
       return send(req, res, 200, { restart });
     }
@@ -1056,6 +1088,12 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       if (parts.length === 4 && parts[3] === 'slash-commands' && runtime && isSelectableAgent(parts[2])) return send(req, res, 200, { commands: await runtime.draftSlashCommands(parts[2] as Agent, url.searchParams.get('projectId') || null, url.searchParams.get('folderId') || null) });
       return send(req, res, 200, runtime ? await runtime.agentAvailability() : { available: [], notes: {}, signIn: [] });
     }
+    if (parts[1] === 'sidebar-menu' && parts.length === 2 && method === 'PUT') {
+      const { id, hidden } = await readJson(req);
+      if (typeof id !== 'string' || !isMenuItem(id) || typeof hidden !== 'boolean') throw new Refused('Choose a sidebar destination and its visibility.');
+      await workspace.arrangement.setOrders((orders) => ({ menuHidden: { ...orders.menuHidden, [id]: hidden } }));
+      return send(req, res, 200, await workspace.arrangement.orders());
+    }
     if (parts[1] === 'ui-state' && parts.length === 2) {
       if (method === 'GET') {
         const raw = await workspace.getUiState();
@@ -1071,10 +1109,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         // by an older window is moved out before this write, and never kept here again.
         await workspace.seen.view();
         // The sidebar's orders are the account's (arrangement-store.ts): a window's are kept only when it changed them itself.
-        const ordersChanged = body.ordersChanged === true;
-        const sidebar = await workspace.arrangement.sidebarToStore(sanitizeSidebar(body.sidebar), ordersChanged);
-        await workspace.setUiState(JSON.stringify({ tabs, remembered, sidebar }));
-        workspace.arrangement.ordersStored(ordersChanged);
+        await workspace.saveWindowState({ tabs, remembered, sidebar: sanitizeSidebar(body.sidebar) }, body.ordersChanged === true);
         return send(req, res, 204);
       }
     }
@@ -1422,6 +1457,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
   };
   // A project's instructions or files changed, here or on another computer of the account (issue 92): every window
   // reads the tabs it holds again. The text itself is never pushed, and never in the workspace state.
+  const unsubscribeCliUpdates = cliUpdates?.onChange(() => everyone({ type: 'cli-updates-changed' }));
   const unsubscribeMaterial = workspace.projectMaterial.onChange((projectId) => everyone({ type: 'project-material', projectId }));
   const unsubscribeHeldMaterial = workspace.accountProjects.onMaterial(() => everyone({ type: 'project-material', projectId: null }));
 
@@ -1500,6 +1536,8 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
         unsubscribeSimShow?.();
         unsubscribeReplaced?.();
         unsubscribeSimChange?.();
+        unsubscribeCliUpdates?.();
+        cliUpdates?.close();
         runtime?.sim.simulator.close();
         live.close();
         terminals.closeAll();

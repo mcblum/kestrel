@@ -132,12 +132,12 @@ describe('the top menu order', () => {
 
   it('puts a dragged row before or after the row it is dropped on', () => {
     const moved = placeMenuItem(EMPTY_SIDEBAR, 'pull-requests', 'overview');
-    expect(menuOrder(moved)).toEqual(['pull-requests', 'overview', 'bearings', 'new-session', 'jobs', 'code-reviews', 'factories', 'tickets']);
-    expect(menuOrder(placeMenuItem(moved, 'overview', 'tickets', true))).toEqual(['pull-requests', 'bearings', 'new-session', 'jobs', 'code-reviews', 'factories', 'tickets', 'overview']);
+    expect(menuOrder(moved)).toEqual(['pull-requests', 'overview', 'bearings', 'new-session', 'jobs', 'code-reviews', 'factories', 'tickets', 'updates']);
+    expect(menuOrder(placeMenuItem(moved, 'overview', 'tickets', true))).toEqual(['pull-requests', 'bearings', 'new-session', 'jobs', 'code-reviews', 'factories', 'tickets', 'overview', 'updates']);
   });
 
   it('keeps a row the saved order does not know after the ones it does', () => {
-    expect(menuOrder({ ...EMPTY_SIDEBAR, menuOrder: ['new-session', 'overview'] })).toEqual(['new-session', 'overview', 'bearings', 'pull-requests', 'jobs', 'code-reviews', 'factories', 'tickets']);
+    expect(menuOrder({ ...EMPTY_SIDEBAR, menuOrder: ['new-session', 'overview'] })).toEqual(['new-session', 'overview', 'bearings', 'pull-requests', 'jobs', 'code-reviews', 'factories', 'tickets', 'updates']);
   });
 
   it('ignores anything that is not a menu row', () => {
@@ -196,4 +196,12 @@ describe('the workflows under a followup', () => {
     expect(sanitizeSidebar({ order: [], collapsed: [], workflowHeight: 333.4 }).workflowHeight).toBe(333);
     expect(sanitizeSidebar({ order: [], collapsed: [], workflowHeight: 'tall' }).workflowHeight).toBeUndefined();
   });
+});
+
+
+it('migrates old destination folds without overriding explicit account visibility', () => {
+  const sidebar = sanitizeSidebar({ collapsed: ['projects', 'menu-unpinned:updates', 'menu-unpinned:jobs'], menuHidden: { updates: false } });
+  expect(sidebar.collapsed).toEqual(['projects']);
+  expect(sidebar.menuHidden).toEqual({ updates: false, jobs: true });
+  expect(sanitizeSidebar(sidebar)).toEqual(sidebar);
 });
