@@ -16,4 +16,4 @@
 .sidebar-more-flyout input { accent-color: var(--s-ink); }
 .sidebar-more-flyout hr { border: 0; border-top: 1px solid var(--s-line); }
 .sidebar-more-heading { padding: 6px; font-size: 10px; text-transform: uppercase; letter-spacing: .1em; color: var(--s-muted); }
-.rail-button .sidebar-update-count { position: absolute; right: 0; top: 0; font-size: 9px; line-height: 12px; }
+.rail-button :is(.sidebar-update-count, .sidebar-more-count) { position: absolute; right: 0; top: 0; font-size: 9px; line-height: 12px; }

@@ -97,15 +97,22 @@ export interface FloorProps {
   section?: FactoriesView['section'];
   /** The page's own step on the path, after the factory (none for its Overview). */
   crumb?: string;
+  /** A step between the factory and the page's own, with where it opens (a run's workflow). */
+  parent?: { label: string; view: FactoriesView };
   eyebrow: string;
   title: string;
   line?: string | null;
   actions?: ReactNode;
   children: ReactNode;
   className?: string;
+  /**
+   * The page's own header in place of the eyebrow and large title: the shipped PageHeader with its tabs, as a
+   * workflow's pages draw it (design/run-trace). `eyebrow` and `title` are then not drawn.
+   */
+  header?: ReactNode;
 }
 
-export function Floor({ factory, page, section, crumb, eyebrow, title, line, actions, children, className }: FloorProps) {
+export function Floor({ factory, page, section, crumb, parent, eyebrow, title, line, actions, children, className, header }: FloorProps) {
   // Change <factory> belongs to no one section, so none is marked (design/factories-studio 05 to 07).
   const selected = section === 'change' ? null : section && section in SECTION_OF ? SECTION_OF[section] : section;
   return <div className={className ? `floor ${className}` : 'floor'}>
@@ -113,6 +120,7 @@ export function Floor({ factory, page, section, crumb, eyebrow, title, line, act
       <Factory size={16} aria-hidden />
       <To view={{ kind: 'factories' }}>Factories</To>
       {factory && <><ChevronRight aria-hidden /><To view={{ kind: 'factories', factory: factory.id }}>{factory.name}</To></>}
+      {parent && <><ChevronRight aria-hidden /><To view={parent.view}>{parent.label}</To></>}
       {crumb && <><ChevronRight aria-hidden /><span>{crumb}</span></>}
     </header>
     <div className="layout">
@@ -121,14 +129,14 @@ export function Floor({ factory, page, section, crumb, eyebrow, title, line, act
       </Rail>
       <main className="page">
         <div className="paper">
-          <div className="heading">
+          {header ?? <div className="heading">
             <div>
               <div className="eyebrow">{eyebrow}</div>
               <h1>{title}</h1>
               {line ? <p>{line}</p> : null}
             </div>
             {actions && <div className="head-actions">{actions}</div>}
-          </div>
+          </div>}
           {children}
         </div>
       </main>

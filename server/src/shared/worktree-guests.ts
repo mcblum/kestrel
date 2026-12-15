@@ -92,9 +92,11 @@ export interface Review {
   askBeforeFixing?: true;
   /**
    * A user-requested fix under Autopilot, or in a PR workflow's review step (no `runId`; no `request` when the review
-   * comes before the request is opened). The reviewer verifies the author's committed work.
+   * comes before the request is opened). The reviewer verifies the author's committed work. `fixIds`: while the reviewer
+   * interprets the user's answers and comments, the findings the user explicitly asked to be fixed in the same submission,
+   * which go to the author once it has (only those: answers and comments alone ask for no fix).
    */
-  verification?: { runId?: string; request?: number; ids: string[]; head: string; feedback?: string; interpreting?: true };
+  verification?: { runId?: string; request?: number; ids: string[]; head: string; feedback?: string; interpreting?: true; fixIds?: string[] };
   /** How it ended, once it has: the reviewer's last verdict. */
   verdict?: 'clean' | 'findings';
   /** The reviewer's last findings, clipped: what a pull request's description can carry. */
@@ -150,7 +152,8 @@ function sanitizeHanded(value: unknown): HandedRound | null {
 function isVerification(value: unknown): value is NonNullable<Review['verification']> {
   if (!value || typeof value !== 'object') return false;
   const v = value as Record<string, unknown>;
-  return (v.request === undefined || Number.isInteger(v.request)) && typeof v.head === 'string' && Array.isArray(v.ids) && v.ids.every((id) => typeof id === 'string');
+  return (v.request === undefined || Number.isInteger(v.request)) && typeof v.head === 'string' && Array.isArray(v.ids) && v.ids.every((id) => typeof id === 'string')
+    && (v.fixIds === undefined || (Array.isArray(v.fixIds) && v.fixIds.every((id) => typeof id === 'string')));
 }
 
 export function sanitizeReview(value: unknown): Review | null {

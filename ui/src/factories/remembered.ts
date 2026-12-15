@@ -15,6 +15,9 @@ function read(key: string, fallback: string, valid?: (value: string) => boolean)
   }
 }
 
+/** A remembered choice read once, outside a component. */
+export const readChoice = (key: string, fallback = ''): string => read(key, fallback);
+
 export function rememberChoice(key: string, value: string): void {
   try {
     window.localStorage.setItem(accountStorageKey(PREFIX + key), value);

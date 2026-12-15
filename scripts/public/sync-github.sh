@@ -2,7 +2,9 @@
 # The public copy of Kestrel on GitHub: this repository's tree at one commit, without the paths in
 # exclude.txt, as one new commit on top of what GitHub has. GitHub never receives this repository's
 # history, its commit authors or its commit bodies: only the tree, the commit's first line and its
-# short id.
+# short id. A public pull request accepted upstream (pr-bridge) is also named, its accepted head,
+# fetched from GitHub, becomes a second parent so GitHub shows it merged, and its public commits'
+# authors are credited (below, "accepted public pull requests").
 #
 #   scripts/public/sync-github.sh --check          build the public tree and check it; push nothing
 #   scripts/public/sync-github.sh                  the same, then commit it to GitHub and push
@@ -110,13 +112,103 @@ git -C "$pub" remote add origin "$remote"
 if git -C "$pub" fetch -q --depth 1 origin "$branch" 2>/dev/null; then git -C "$pub" reset -q --soft FETCH_HEAD; fi
 # The work tree becomes exactly the public tree: files gone from it are deleted on GitHub too.
 git -C "$pub" --work-tree="$tree" add -A
-if git -C "$pub" diff --cached --quiet 2>/dev/null && git -C "$pub" rev-parse -q --verify HEAD >/dev/null; then
+
+# ---- accepted public pull requests -------------------------------------------------------------
+# A public pull request taken in upstream (pr-bridge) arrives as commits carrying trailers: Public-PR
+# (its address), Public-Commit (each public commit it came from) and, on the last, Public-Head (the
+# head a maintainer accepted). When one of those lands between the last published source commit
+# and this one, and the pull request's head on GitHub is still that exact head, the public commit
+# gets that head as one more parent: GitHub then shows the pull request as merged, and its commits,
+# already public, stay the contributor's. Parents are fetched from GitHub only, never from here, so
+# no commit of this repository ever enters the public graph. Credit (Co-authored-by) is read from
+# those public commits alone. Anything that does not hold (the head moved, a commit is missing, a
+# left-out path in its tree) prevents attaching the parent. The accepted public objects can
+# still supply credit if available. The bridge can close the PR with a link to the publication.
+pr_parents=()
+pr_lines=()
+credits=()
+last_source=""
+if git -C "$pub" rev-parse -q --verify HEAD >/dev/null; then
+  last_source="$(git -C "$pub" log -1 --format=%B HEAD | sed -n 's/^Source commit \([0-9a-f]\{7,40\}\)\.$/\1/p' | tail -1)"
+fi
+range=""
+if [ -n "$last_source" ] && [ -n "${GITHUB_SYNC_REPO:-}" ] \
+  && from="$(git -C "$ROOT" rev-parse -q --verify "$last_source^{commit}")" \
+  && git -C "$ROOT" merge-base --is-ancestor "$from" HEAD; then
+  range="$from..HEAD"
+elif [ -n "$last_source" ] && [ -n "${GITHUB_SYNC_REPO:-}" ]; then
+  echo "==> source commit $last_source is not in this history (is the clone shallow?); no pull request is marked merged"
+fi
+if [ -n "$range" ]; then
+  pr_url_re="^https://github\.com/${GITHUB_SYNC_REPO//./\\.}/pull/([0-9]+)$"
+  seen_prs=" "
+  # Newest first, so a pull request imported twice is judged by the head it was last accepted at.
+  for commit in $(git -C "$ROOT" rev-list "$range"); do
+    url="$(git -C "$ROOT" log -1 --format='%(trailers:key=Public-PR,valueonly)' "$commit" )"
+    accepted="$(git -C "$ROOT" log -1 --format='%(trailers:key=Public-Head,valueonly)' "$commit" )"
+    [[ "$url" =~ $pr_url_re ]] || continue
+    number="${BASH_REMATCH[1]}"
+    [[ "$accepted" =~ ^[0-9a-f]{40}$ ]] || continue
+    git -C "$ROOT" log -1 --format='%(trailers:key=Public-Commit,valueonly)' "$commit" | grep -Fxq "$accepted" || continue
+    case "$seen_prs" in *" $number "*) continue ;; esac
+    seen_prs="$seen_prs$number "
+    # Every public commit the import names, across all of this pull request's commits in the range.
+    publics="$(git -C "$ROOT" log --format='%(trailers:key=Public-Commit,valueonly)' --grep="^Public-PR: $url\$" "$range" | grep -E '^[0-9a-f]{40}$' | sort -u || true)"
+    depth=$(( $(printf '%s\n' "$publics" | grep -c . || true) + 1 ))
+    if ! git -C "$pub" fetch -q --depth "$depth" origin "+refs/pull/$number/head:refs/accepted/$number" 2>/dev/null; then
+      echo "==> #$number: its head could not be read from GitHub; published without it"; continue
+    fi
+    head_now="$(git -C "$pub" rev-parse "refs/accepted/$number")"
+    if [ "$head_now" != "$accepted" ]; then
+      echo "==> #$number: its head on GitHub moved since it was accepted; published without it"
+      if ! git -C "$pub" fetch -q --depth "$depth" origin "+$accepted:refs/credit/$number" 2>/dev/null; then
+        echo "==> #$number: accepted public commits unavailable for attribution"
+        continue
+      fi
+    fi
+    ok=1
+    for sha in $publics; do
+      if ! git -C "$pub" merge-base --is-ancestor "$sha" "$accepted" 2>/dev/null; then ok=0; echo "==> #$number: public commit $sha is not in its head's history; published without it"; break; fi
+      for path in "${excluded[@]}"; do
+        if [ -n "$(git -C "$pub" ls-tree --name-only "$sha" -- "$path")" ]; then ok=0; echo "==> #$number: a public commit holds $path; published without it"; break 2; fi
+      done
+    done
+    [ "$ok" = 1 ] || continue
+    if [ "$head_now" = "$accepted" ]; then
+      pr_parents+=("$accepted")
+      pr_lines+=("Merges public pull request #$number ($url).")
+    fi
+    for sha in $publics; do
+      credits+=("$(git -C "$pub" log -1 --format='%an <%ae>' "$sha")")
+      while IFS= read -r line; do [ -n "$line" ] && credits+=("$line"); done \
+        < <(git -C "$pub" log -1 --format='%(trailers:key=Co-authored-by,valueonly)' "$sha")
+    done
+  done
+fi
+
+if git -C "$pub" diff --cached --quiet 2>/dev/null && git -C "$pub" rev-parse -q --verify HEAD >/dev/null && [ "${#pr_parents[@]}" = 0 ] && [ "${#credits[@]}" = 0 ]; then
   echo "==> GitHub already has this tree; nothing to push"
   exit 0
 fi
 subject="$(git -C "$ROOT" log -1 --format=%s HEAD)"
 [ -n "${GITHUB_SYNC_AUTHOR_NAME:-}" ] && [ -n "${GITHUB_SYNC_AUTHOR_EMAIL:-}" ] || fail "set GITHUB_SYNC_AUTHOR_NAME and GITHUB_SYNC_AUTHOR_EMAIL: the public commit is credited to the GitHub account that address belongs to"
-git -C "$pub" -c user.name="$GITHUB_SYNC_AUTHOR_NAME" -c user.email="$GITHUB_SYNC_AUTHOR_EMAIL" -c commit.gpgsign=false \
-  commit -q -m "$subject" -m "Source commit $(git -C "$ROOT" rev-parse --short HEAD)."
-git -C "$pub" push -q origin "HEAD:$branch"
-echo "==> pushed to ${GITHUB_SYNC_REMOTE:-github.com/$GITHUB_SYNC_REPO} ($branch): $subject"
+message="$work/message"
+{
+  printf '%s\n\nSource commit %s.\n' "$subject" "$(git -C "$ROOT" rev-parse --short HEAD)"
+  if [ "${#pr_lines[@]}" -gt 0 ]; then printf '%s\n' "${pr_lines[@]}"; fi
+  if [ "${#credits[@]}" -gt 0 ]; then
+    printf '\n'
+    # One line a person, never the publishing account itself, and only "Name <address>" shapes.
+    printf '%s\n' "${credits[@]}" | grep -E '^[^<>]+ <[^<> ]+@[^<> ]+>$' | grep -viF "<$GITHUB_SYNC_AUTHOR_EMAIL>" | awk '!seen[tolower($0)]++' | sed 's/^/Co-authored-by: /' || true
+  fi
+} > "$message"
+if grep -nE '(glpat-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{30,}|sk-ant-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16})' "$message" >&2; then fail "the commit message holds what looks like a key"; fi
+if [ -n "${GITHUB_SYNC_DENY:-}" ] && grep -nE -- "$GITHUB_SYNC_DENY" "$message" >&2; then fail "the commit message matches GITHUB_SYNC_DENY"; fi
+parents=()
+if git -C "$pub" rev-parse -q --verify HEAD >/dev/null; then parents+=(-p "$(git -C "$pub" rev-parse HEAD)"); fi
+for parent in ${pr_parents[@]+"${pr_parents[@]}"}; do parents+=(-p "$parent"); done
+new="$(GIT_AUTHOR_NAME="$GITHUB_SYNC_AUTHOR_NAME" GIT_AUTHOR_EMAIL="$GITHUB_SYNC_AUTHOR_EMAIL" \
+  GIT_COMMITTER_NAME="$GITHUB_SYNC_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GITHUB_SYNC_AUTHOR_EMAIL" \
+  git -C "$pub" commit-tree "$(git -C "$pub" write-tree)" ${parents[@]+"${parents[@]}"} -F "$message")"
+git -C "$pub" push -q origin "$new:refs/heads/$branch"
+echo "==> pushed to ${GITHUB_SYNC_REMOTE:-github.com/$GITHUB_SYNC_REPO} ($branch): $subject${pr_lines[0]+ (marks ${#pr_lines[@]} pull request(s) merged)}"

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { dockGroups, dockSelected, dockUnviewed, workflowRef, type DockWorkflow, type PRWorkflowProgress } from './pr-workflow.ts';
+import { dockAttention, dockGroups, dockSelected, dockUnviewed, workflowRef, type DockWorkflow, type PRWorkflowProgress } from './pr-workflow.ts';
 import { workflowSeenKey } from './account-seen.ts';
 
 const progress = (id: string, extra: Partial<PRWorkflowProgress> = {}): PRWorkflowProgress =>
@@ -27,4 +27,21 @@ it('keeps the chosen workflow in front while it is listed, else the first', () =
   expect(dockSelected(list, list[1]!.ref)).toBe(list[1]);
   expect(dockSelected(list, 'gone')).toBe(list[0]);
   expect(dockSelected([], null)).toBeUndefined();
+});
+
+it('surfaces waiting child workflows as the selected workflow starts and as input becomes due', () => {
+  const start = entry('parent', '1', { awaitingStart: true });
+  const running = entry('parent', '1');
+  const sibling = entry('child', '2', { awaitingStart: true });
+  expect(dockAttention([start, sibling])).not.toBe(dockAttention([running, sibling]));
+  expect(dockSelected([start, sibling], start.ref)).toBe(start);
+  expect(dockSelected([running, sibling], start.ref)).toBe(sibling);
+  const review = entry('child', '3', { status: 'needs your input' });
+  const list = [running, sibling, review];
+  expect(dockSelected(list, running.ref)).toBe(review);
+  expect(dockSelected(list, null)).toBe(review);
+  expect(dockSelected(list, sibling.ref)).toBe(review);
+  expect(dockAttention([review, sibling, entry('parent', '1', { index: 1 })])).toBe(dockAttention(list));
+  expect(dockSelected(list, running.ref, false)).toBe(running);
+  expect(dockSelected([running, sibling], review.ref)).toBe(sibling);
 });

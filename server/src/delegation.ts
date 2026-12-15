@@ -43,7 +43,7 @@ import { isWorking, lastAgentTextOf } from './runtime/record.ts';
 import { freshFindings, idNumber } from './shared/findings.ts';
 import { summaryProblem, verdictProblem, type ReviewVerdict } from './shared/review-reply.ts';
 import { shouldFlush, type SessionQueue } from './shared/queue.ts';
-import { fixAllMessage, highestNumber, carryForward, checkEarlier, earlierUnknown, owedFindings, passedOverText, REVIEW_END_NOTE, reviewEndId, roundFindingsText, roundNews, roundNotice, roundVerdict, unstructuredFinding, type ReviewEnd, type RoundFindings } from './shared/round-findings.ts';
+import { fixAllMessage, highestNumber, newFindings, newOpenNotes, carryForward, checkEarlier, earlierUnknown, owedFindings, passedOverText, REVIEW_END_NOTE, reviewEndId, roundFindingsText, roundNews, roundNotice, roundVerdict, unstructuredFinding, type ReviewEnd, type RoundFindings } from './shared/round-findings.ts';
 import type { PermissionLevel } from './shared/permissions.ts';
 import { matchProject, type Match } from './shared/projects.ts';
 import { ALREADY_COMPLETE, completeRefusal, isComplete, isOpenWork, workstreamNotice, workstreamOf } from './shared/workstreams.ts';
@@ -1747,7 +1747,7 @@ export class Delegation {
   /** Fixes asked for that were queued behind the author's running turn, by author: the queued messages' ids. */
   private readonly queuedFixes = new Map<string, Set<string>>();
 
-  async sendReviewFix(authorId: string, text: string, ids: string[], feedback = false): Promise<'sent' | 'delivered' | 'queued'> {
+  async sendReviewFix(authorId: string, text: string, ids: string[], feedback = false, fixIds: readonly string[] = []): Promise<'sent' | 'delivered' | 'queued'> {
     const rec = this.rt.recordOf(authorId);
     const pilot = await this.ws.autopilot(authorId);
     const previous = rec?.review;
@@ -1793,12 +1793,14 @@ export class Delegation {
           rec.review = previous;
           throw new Refused('The pull request does not have this session’s latest commit, so the reviewer cannot answer for it yet. Push the branch, then send your answers again.');
         }
-        const verification = { ...rec.review.verification!, head, feedback: text, interpreting: true as const };
+        // The fixes asked for explicitly are kept apart: once the reviewer has read the answers, they go to the author.
+        const explicit = fixIds.filter((id) => ids.includes(id));
+        const verification = { ...rec.review.verification!, head, feedback: text, interpreting: true as const, ...(explicit.length ? { fixIds: explicit } : {}) };
         // Interpreting the decision is separate from the configured rounds for checking a fix.
         rec.review = { ...rec.review, status: 'reviewing', round: review.round + 1, rounds: rec.review.rounds + 1, verification };
         await this.rt.saveRecordNow(authorId);
         const passedOver = passedOverText(this.lastRound(authorId), ids);
-        const prompt = `The user responded to your findings:\n\n${text}\n\nRead the committed tree at ${head}; changes that are not committed do not count.\n\nApply their answers and comments to your review. Hand over with post_review. Withdraw findings resolved by clarification. Mark findings needing edits open and specify the change for the author to make. If their response means a finding cannot be resolved, explain why and put FIX UNAVAILABLE on its own line in the summary.${passedOver && `\n\n${passedOver}`}`;
+        const prompt = `The user responded to your findings:\n\n${text}\n\nRead the committed tree at ${head}; changes that are not committed do not count.\n\nApply their answers and comments to your review. Hand over with post_review. Withdraw findings resolved by clarification. Mark findings needing edits open and specify the change for the author to make. If their response means a finding cannot be resolved, explain why and put FIX UNAVAILABLE on its own line in the summary.${explicit.length ? `\n\nThe user asked for these findings to be fixed: ${explicit.join(', ')}. Keep them open, with the change the author should make, unless their response withdraws them; Kestrel sends them to the author once you hand over.` : ''}${passedOver && `\n\n${passedOver}`}`;
         try {
           await this.pass(authorId, () => this.rt.reply(review.reviewerId, prompt, {}, { fromAgent: true }));
         } catch (error) {
@@ -2352,12 +2354,14 @@ export class Delegation {
     const said = Array.isArray(args.earlier) ? args.earlier.filter((e: unknown) => !passedOver.has((e as { id?: unknown } | null)?.id as string)) : args.earlier;
     const early = checkEarlier(said, owed);
     if ('problem' in early) throw new Refused(early.problem);
-    const findings = carryForward(previous, early.earlier, checked.findings, this.lastFindingNumber(guest.hostId, reviewerId));
+    const history = this.reviewRounds(guest.hostId, reviewerId);
+    const fresh = newFindings(history, checked.findings);
+    const findings = carryForward(previous, early.earlier, fresh, highestNumber(history));
     const handed = { verdict: roundVerdict(args.verdict as ReviewVerdict, findings), summary: (args.summary as string).trim(), findings, ...(early.earlier.length > 0 ? { earlier: early.earlier } : {}) };
     author.review = { ...author.review, handed };
     this.rt.saveRecord(guest.hostId);
     const n = findings.length;
-    const carried = findings.length - checked.findings.length;
+    const carried = findings.length - fresh.length;
     return { text: `Handed over: ${n} finding${n === 1 ? '' : 's'}${carried > 0 ? ` (${carried} still open from the round before)` : ''} for round ${author.review.round} of ${author.review.rounds}${handed.verdict === 'clean' ? ', nothing that must change' : ''}. Kestrel shows them to the user and gives them to the author when your turn ends. End your turn now and write nothing more.` };
   }
 
@@ -2368,14 +2372,9 @@ export class Delegation {
     return (id && rec?.reviewCards[id]?.roundFindings) || null;
   }
 
-  /**
-   * The highest finding number `reviewerId`'s review of `authorId`'s work has used on any of its round cards: a new
-   * finding is numbered on from there, so one never takes the id of a finding left on an earlier card (passed over,
-   * fixed or withdrawn), which a fix asked for or a verification would then mistake for it.
-   */
-  private lastFindingNumber(authorId: string, reviewerId: string): number {
-    const cards = this.rt.recordOf(authorId)?.messages.flatMap((m) => (m.roundFindings?.reviewerId === reviewerId ? [m.roundFindings] : [])) ?? [];
-    return highestNumber(cards);
+  private reviewRounds(authorId: string, reviewerId: string): RoundFindings[] {
+    const cards = this.rt.recordOf(authorId)?.reviewCards ?? {};
+    return Object.values(cards).flatMap(m => m.roundFindings?.reviewerId === reviewerId ? [m.roundFindings] : []);
   }
 
   /** The id of a session's latest message from its agent: where "Open the review" lands. */
@@ -2497,28 +2496,52 @@ export class Delegation {
       await this.endReview(guest.hostId, 'findings', handed?.summary || said, false);
       return true;
     }
-    const requestedOpen = card?.findings.filter((f) => verification?.ids.includes(f.id) || (verification?.interpreting && !card.earlier?.some((e) => e.id === f.id))) ?? [];
+    const reopened = card?.findings.filter((f) => verification?.ids.includes(f.id) || (verification?.interpreting && !card.earlier?.some((e) => e.id === f.id))) ?? [];
+    // A mixed submission: the fixes the user asked for explicitly go to the author with the feedback, whatever else the
+    // reviewer opened while reading the answers (those wait for the user, as after answers alone). Only those, so the
+    // scope of what was asked for is kept; one the reviewer withdrew on reading the answers is not sent.
+    const explicit = verification?.interpreting ? verification.fixIds : undefined;
+    const asked = explicit?.length ? reopened.filter((f) => explicit.includes(f.id) && !f.dismissed) : [];
+    const explicitFixes = asked.length > 0;
+    const requestedOpen = explicit?.length ? asked : reopened;
     if (verification?.interpreting) {
-      const { interpreting, ...checked } = verification;
+      const { interpreting, fixIds: _asked, ...checked } = verification;
       author.review.verification = { ...checked, ids: requestedOpen.map((f) => f.id) };
     }
     if (review.verification && (!handed || (requestedOpen.length > 0 && review.round >= review.rounds))) {
       await this.endReview(guest.hostId, 'findings', handed ? 'The requested fixes are still open at the review round limit.' : 'The reviewer could not verify the requested fixes.', false);
       return true;
     }
-    if (review.askBeforeFixing && card?.findings.some(f => !f.dismissed) && (!verification || requestedOpen.length > 0)) {
+    if (review.askBeforeFixing && !explicitFixes && card?.findings.some(f => !f.dismissed) && (!verification || requestedOpen.length > 0)) {
       await this.endReview(guest.hostId, verdict, '', !verification);
       return true;
     }
-    const finished = review.verification ? requestedOpen.length === 0 : verdict === 'clean' || review.round >= review.rounds;
+    // Keep the full record for the reviewer and final decision. Only new work wakes the author.
+    const newNotes = card && newOpenNotes(card, this.reviewRounds(guest.hostId, session.id));
+    const fresh = card?.findings.filter(f => !f.dismissed && (!f.since || newNotes?.has(f.id)));
+    const retry = verification && !verification.interpreting
+      ? requestedOpen.filter(f => newNotes?.has(f.id))
+      : requestedOpen;
+    if (requestedOpen.length && !retry.length) {
+      await this.endReview(guest.hostId, 'findings', 'The reviewer repeated the same findings without new evidence.', false);
+      return true;
+    }
+    const finished = verification ? requestedOpen.length === 0
+      : verdict === 'clean' || review.round >= review.rounds || (review.round > 1 && fresh?.length === 0);
     if (finished) {
       await this.endReview(guest.hostId, verdict);
       return true;
     }
     author.review = { ...author.review, status: 'answering' };
     this.fixParts.set(guest.hostId, new Map());
-    // The findings go to the agent as news with the turn the notice starts: the user reads them on the card.
-    if (card) author.inbox = [...author.inbox, roundNews(card)];
+    // An explicit fix request below already gives the author the selected findings and their context.
+    if (card && fresh && !verification) {
+      const news = fresh.length === card.findings.length ? card : {
+        ...card, findings: fresh, summary: '',
+        earlier: card.earlier?.filter(e => e.status !== 'open' || newNotes?.has(e.id)),
+      };
+      author.inbox = [...author.inbox, roundNews(news)];
+    }
     this.rt.saveRecord(guest.hostId);
     if (author.handle?.busy()) this.answerQueued.add(guest.hostId);
     // The turn that answers the findings is about this review: what it asks the user links here.
@@ -2528,11 +2551,11 @@ export class Delegation {
     const answering = author.review;
     let message = card ? roundNotice(card) : findingsText(answering, said);
     if (review.verification) {
-      const fixes = requestedOpen.map((finding) => ({ finding, number: idNumber(finding.id) }));
+      const fixes = retry.map((finding) => ({ finding, number: idNumber(finding.id) }));
       message = [review.verification.feedback, fixAllMessage(fixes, review.reviewer, card?.earlier), fixReportText(review.verification)].filter(Boolean).join('\n\n');
     }
     // The scorecard's findings handed to the part (agent-book/parts.ts): those it is asked to answer, one for findings only in text.
-    await this.ws.agentParts.findings(guest.hostId, review.verification ? requestedOpen.length : card ? card.findings.filter((f) => !f.dismissed).length : 1);
+    await this.ws.agentParts.findings(guest.hostId, review.verification ? retry.length : fresh?.length ?? 1);
     // A correction to a session an agent of the book runs says, once, that it may learn from it (shared/agent-brief.ts).
     message = withLearnText(message, await this.rt.learnTextFor((await this.ws.state()).sessions.find((s) => s.id === guest.hostId), 'finding'));
     await this.pass(guest.hostId, async () => {
@@ -2557,7 +2580,9 @@ export class Delegation {
     const unknown = earlierUnknown(owedFindings(previous, review.verification?.ids));
     const hostId = this.rt.recordOf(reviewerId)!.guest!.hostId;
     const carried = carryForward(previous, unknown.map((e) => ({ ...e, status: 'open' as const })), []);
-    return { ...head, verdict: 'findings', summary: '', findings: [...carried, unstructuredFinding(textOnly, review.reviewer, previous, this.lastFindingNumber(hostId, reviewerId))], ...(unknown.length > 0 ? { earlier: unknown } : {}) };
+    const history = this.reviewRounds(hostId, reviewerId);
+    const fresh = newFindings(history, [unstructuredFinding(textOnly, review.reviewer, previous, highestNumber(history))]);
+    return { ...head, verdict: 'findings', summary: '', findings: [...carried, ...fresh], ...(unknown.length > 0 ? { earlier: unknown } : {}) };
   }
 
   /**
@@ -2613,8 +2638,17 @@ export class Delegation {
       if (isWanted(pilot) && rec.review.verification.runId === pilot.runId) await this.rt.autopilot?.turnOff(authorId, problem);
     }
     // The last round's findings are the findings: its card is drawn in full from now on.
-    const last = rec.review.lastCard ? rec.messages.find((m) => m.id === rec.review!.lastCard) : undefined;
-    if (last?.roundFindings && !last.roundFindings.final) this.rt.showCard(authorId, { type: 'card', id: last.id!, roundFindings: { ...last.roundFindings, final: true }, ...(last.at !== undefined ? { at: last.at } : {}) });
+    const last = rec.review.lastCard ? rec.messages.find((m) => m.id === rec.review!.lastCard) ?? rec.reviewCards[rec.review.lastCard] : undefined;
+    // A fix that could not be verified (the author made no committed or pushed fix): the findings it was for are open
+    // again, not "Fix requested", so the card says what went wrong and the user can ask for the fix again.
+    const failed = problem && rec.review.verification ? new Set(rec.review.verification.ids) : null;
+    const reopened = last?.roundFindings && failed ? last.roundFindings.findings.map((f) => {
+      if (!failed.has(f.id) || !f.fixAsked) return f;
+      const { fixAsked: _asked, pendingRelay: _relay, ...open } = f;
+      return open;
+    }) : undefined;
+    const changed = !!reopened && reopened.some((f, i) => f !== last!.roundFindings!.findings[i]);
+    if (last?.roundFindings && (!last.roundFindings.final || changed)) this.rt.showCard(authorId, { type: 'card', id: (last.id ?? rec.review.lastCard)!, roundFindings: { ...last.roundFindings, ...(changed ? { findings: reopened! } : {}), final: true }, ...(last.at !== undefined ? { at: last.at } : {}) });
     if (needsDecision) {
       // The card first, and stored, then the comment: what it found is in front of the user before anything else.
       const { reviewer, reviewerId, round, lastCard } = rec.review;

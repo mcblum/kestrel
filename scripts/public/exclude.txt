@@ -8,3 +8,5 @@ docs/
 spike/
 design/
 agents/
+# The GitHub pull request bridge: it runs upstream, and no public change may reach it.
+pr-bridge/

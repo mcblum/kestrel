@@ -181,6 +181,9 @@ export interface AppState {
   jobComputerHere: string;
   /** Every session's followups and the pin, as the server pushes them on their own channel (server/src/followups/routes.ts); null until the first push. */
   followups: FollowupsView | null;
+  /** The row visible in this window. Following a tab never writes the account's sidebar selection. */
+  followupShown: string | null;
+  followupLocked: boolean;
   editingFollowup: string | null;
   /** What's new, as the server pushes it (server/src/whats-new/store.ts): the releases with notes, the switch, notes due to open; null until the first push. */
   whatsNew: WhatsNewView | null;
@@ -294,7 +297,7 @@ function readWorkflowSidebar(): Pick<AppState, 'workflowSidebar' | 'workflowPinn
   } catch { return defaults; }
 }
 
-const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, ...readWorkflowSidebar(), sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, computerSettingsRevision: 0, bearings: null, jobs: null, agents: null, workflows: null, factories: null, jobComputers: [], jobComputerHere: 'local', followups: null, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, activeSetupSections: [], runningSetupSection: null, importRuns: [], importStarting: false, setupValueRequests: [], appUpdate: null, updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
+const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, ...readWorkflowSidebar(), sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, computerSettingsRevision: 0, bearings: null, jobs: null, agents: null, workflows: null, factories: null, jobComputers: [], jobComputerHere: 'local', followups: null, followupShown: null, followupLocked: false, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, activeSetupSections: [], runningSetupSection: null, importRuns: [], importStarting: false, setupValueRequests: [], appUpdate: null, updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
 
 /** The one store (Zustand). Everything the app knows about the server lives here, once. */
 const appStoreApi = createStore<AppState>()(() => initialState);
@@ -307,7 +310,10 @@ function set(patch: Partial<AppState>) {
 
 /** For the modules that own a slice's writes: the tabs (tabsStore.ts), the simulator (simulatorStore.ts) and agent sign-ins (signIn.ts). */
 export function setApp(patch: Pick<Partial<AppState>, 'tabs' | 'simulator' | 'signIn' | 'connect' | 'desktopAccounts' | 'setupRuns' | 'activeSetupSections' | 'runningSetupSection' | 'importRuns' | 'importStarting' | 'setupValueRequests' | 'updateChannel' | 'appUpdate' | 'workflowSidebar' | 'workflowPinned' | 'workflowChosen' | 'workflowFlows'>) {
-  set(patch);
+  const before = current();
+  const shown = patch.tabs && before.followups?.pinned && !before.followupLocked &&
+    frontSession(patch.tabs) !== frontSession(before.tabs) && sessionFollowup(before.followups, patch.tabs);
+  set(shown ? { ...patch, followupShown: shown } : patch);
   if ('workflowSidebar' in patch || 'workflowPinned' in patch || 'workflowChosen' in patch || 'workflowFlows' in patch) {
     const { workflowSidebar, workflowPinned, workflowChosen, workflowFlows } = current();
     try {
@@ -880,11 +886,43 @@ export function applyBearings(raw: unknown): void {
   if (next !== prev) set({ bearings: next });
 }
 
+const followupLockKey = accountStorageKey('kestrel.followup-lock');
+
+function savedFollowupLock(): string | null {
+  try { return window.localStorage.getItem(followupLockKey); } catch { return null; }
+}
+
+function rememberFollowupLock(id: string | null) {
+  try {
+    if (id) window.localStorage.setItem(followupLockKey, id);
+    else window.localStorage.removeItem(followupLockKey);
+  } catch { /* The pin still works in this window. */ }
+}
+
+function frontSession(tabs: TabsView) {
+  const tab = tabs.state.tabs.find(t => t.id === tabs.state.activeId);
+  return tab?.kind === 'session' ? tab.sessionId : null;
+}
+
+/** Followups arrive newest first. A page or a session without one leaves the column alone. */
+export function sessionFollowup(view: FollowupsView, tabs = current().tabs): string | undefined {
+  const id = frontSession(tabs);
+  if (id) return view.rows.find(r => !r.followupArchived && r.sessionId === id)?.id;
+}
+
+export function toggleFollowupLock() {
+  const { followups, followupShown, followupLocked } = current();
+  if (!followups || !followupShown) return;
+  rememberFollowupLock(followupLocked ? null : followupShown);
+  const shown = followupLocked ? sessionFollowup(followups) ?? followupShown : followupShown;
+  set({ followupLocked: !followupLocked, followupShown: shown });
+}
+
 /**
  * The followups, pushed whole, answered by a route or changed at a click before the server answers (followups/actions.ts):
  * a row that did not change keeps its identity, so a card that draws the same is not drawn again.
  */
-export function applyFollowups(view: FollowupsView, announce = false): void {
+export function applyFollowups(view: FollowupsView, announce = false, selection?: 'manual'): void {
   const prev = current().followups;
   const byId = new Map(prev?.rows.map((row) => [row.id, row]));
   const rows = view.rows.map((row) => {
@@ -892,10 +930,31 @@ export function applyFollowups(view: FollowupsView, announce = false): void {
     return old && JSON.stringify(old) === JSON.stringify(row) ? old : row;
   });
   const same = prev && prev.pinned === view.pinned && prev.rows.length === rows.length && rows.every((row, i) => row === prev.rows[i]);
-  if (!same) {
-    const editing = current().editingFollowup;
+  if (!same || selection) {
+    const { editingFollowup: editing, followupShown, followupLocked } = current();
+    const valid = (id: string | null) => rows.some(r => r.id === id && !r.followupArchived);
+    const saved = prev ? null : savedFollowupLock();
+    let shown = view.pinned;
+    let locked = followupLocked;
+    if (!shown) locked = false;
+    else if (!prev) {
+      locked = valid(saved);
+      shown = locked ? saved : sessionFollowup(view) ?? shown;
+    } else if (!selection && view.pinned === prev.pinned) {
+      // Keep a manual selection through ordinary checklist updates. Follow a newly created list.
+      const latest = sessionFollowup(view);
+      if (!valid(followupShown)) {
+        locked = false;
+        shown = latest ?? shown;
+      } else {
+        shown = !locked && latest && latest !== sessionFollowup(prev) ? latest : followupShown;
+      }
+    }
+    const previousLock = followupLocked ? followupShown : saved;
+    const nextLock = locked ? shown : null;
+    if (nextLock !== previousLock) rememberFollowupLock(nextLock);
     const keepEditor = editing === NEW_FOLLOWUP || rows.some(row => row.id === editing && !row.followupArchived);
-    set({ followups: { rows, pinned: view.pinned }, editingFollowup: keepEditor ? editing : null });
+    set({ followups: { rows, pinned: view.pinned }, followupShown: shown, followupLocked: locked, editingFollowup: keepEditor ? editing : null });
     if (announce && prev) {
       for (const row of rows) {
         const old = byId.get(row.id);

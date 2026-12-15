@@ -4,7 +4,7 @@
 import { GitPullRequestArrow, ListChecks } from 'lucide-react';
 import type { FollowupRow } from '@kestrel/server/followups';
 import { pinFollowup } from '../followups/actions.ts';
-import { useApp, appStore, openNewFollowup, setEditingFollowup } from '../store.ts';
+import { useApp, appStore, openNewFollowup, sessionFollowup, setEditingFollowup } from '../store.ts';
 import { setWorkflowSidebar } from './PRWorkflowCard.tsx';
 import { sessionWorkflows } from '@kestrel/server/pr-workflow';
 
@@ -20,7 +20,7 @@ export function toggleFollowupColumn(): void {
   if (editingFollowup) return setEditingFollowup(null);
   if (followups?.pinned) return void pinFollowup(null);
   const row = followupToShow(followups?.rows ?? []);
-  if (row) void pinFollowup(row.id);
+  if (row && followups) void pinFollowup(sessionFollowup(followups) ?? row.id);
   else openNewFollowup();
 }
 

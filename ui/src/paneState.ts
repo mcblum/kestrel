@@ -2,7 +2,7 @@
 // life of the page: a tab shows one scope after another, and coming back finds them as they were.
 // Nothing is open until an icon is pressed.
 import { WorkspaceViewContext } from './workspaceSide.ts';
-import { useContext, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import type { ReportCard } from '@kestrel/server/delegation-report';
 import { NO_PANES, togglePane, type OpenPanes, type PaneId } from '@kestrel/server/pane-layout';
 
@@ -19,6 +19,19 @@ export interface PaneState {
 
 const NOTHING: PaneState = { open: NO_PANES, agentId: null, commandId: null, asideId: null, report: null };
 const memory = new Map<string, PaneState>();
+const touched = new Set<(key: string) => void>();
+
+/**
+ * Show `asideId` in the sidebar pane of `sessionId` where it is drawn in the view `owner` (`workspaceViews.owner`): set
+ * before navigating there, as a finding of another session asks (FindingActionRow), so the session opens with it; a
+ * page already showing that session takes it at once.
+ */
+export function presetAside(owner: string, sessionId: string, asideId: string): void {
+  const key = owner + ':' + sessionId;
+  const was = { ...NOTHING, ...memory.get(key) };
+  memory.set(key, { ...was, open: { ...was.open, aside: true }, asideId, report: null });
+  for (const listener of touched) listener(key);
+}
 
 export interface Panes {
   state: PaneState;
@@ -41,6 +54,17 @@ export interface Panes {
 export function usePanes(scopeKey: string): Panes {
   const memoryKey = useContext(WorkspaceViewContext) + ':' + scopeKey;
   const [state, setState] = useState<PaneState>(() => ({ ...NOTHING, ...memory.get(memoryKey) }));
+  // The page shows another scope now (the same tab moved to another session): its panes as they were left there.
+  const [shownKey, setShownKey] = useState(memoryKey);
+  if (shownKey !== memoryKey) {
+    setShownKey(memoryKey);
+    setState({ ...NOTHING, ...memory.get(memoryKey) });
+  }
+  useEffect(() => {
+    const listener = (key: string) => { if (key === memoryKey) setState({ ...NOTHING, ...memory.get(key) }); };
+    touched.add(listener);
+    return () => { touched.delete(listener); };
+  }, [memoryKey]);
   const set = (next: PaneState) => {
     memory.set(memoryKey, next);
     setState(next);

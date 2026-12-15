@@ -56,7 +56,7 @@ export function fetchResource(path: string, parse: Parse, refresh = false): Prom
 }
 
 /** A route asked for by key: a newer key during a question on its way asks once more after it (latest.ts). */
-const askLatest = latestAsker();
+export const askLatest = latestAsker();
 
 /**
  * One route's answer from the store, asked for when the view needs it and whenever `refreshKey`

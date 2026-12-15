@@ -3,7 +3,7 @@
 // Change this workflow; a stage opened (`…/stages/<id>`) or one run followed through (`…/runs/<id>`, RunFloor.tsx). A
 // run another computer runs is read here, and the page says where it is controlled.
 import { useCallback, useEffect } from 'react';
-import { Monitor, ArrowUpRight, Play } from 'lucide-react';
+import { Monitor, ArrowUpRight, ChevronLeft, Play } from 'lucide-react';
 import { NEST_ID, NEST_NAME } from '@kestrel/server/factory-ids';
 import type { WorkflowSummary } from '@kestrel/server/workflows';
 import type { Run } from '@kestrel/server/workflow-run';
@@ -19,11 +19,16 @@ import { RunFloor, useRunHeading } from './RunFloor.tsx';
 import { SaveBar } from '../components/SaveBar.tsx';
 import { FlowTab } from './FlowTab.tsx';
 import { StagePage } from './StagePage.tsx';
-import { useRemembered } from './remembered.ts';
+import { rememberChoice, useRemembered } from './remembered.ts';
+import { PageHeader, PageHeaderTab } from '../pages/PageHeader.tsx';
+import { WorkflowRuns } from './WorkflowRuns.tsx';
+import { runReference } from './runWords.ts';
+import { linkTo } from './links.ts';
 import { focusWorkflowProblem, useWorkflowDraft } from './useWorkflowDraft.ts';
 import './workflow-editor.css';
 import './factories.css';
 import './factory-flow.css';
+import './run-trace.css';
 
 export interface WorkflowPageProps {
   id: string;
@@ -39,12 +44,11 @@ function useOwner(workflow: { factory: string } | undefined): { id: string; name
   return f ? { id: f.id, name: f.name, builtIn: f.builtIn === true } : { id: NEST_ID, name: NEST_NAME, builtIn: true };
 }
 
-/** "Its runs are on Worker 02. You can read them here. Open Kestrel on Worker 02 to control them." */
-function Elsewhere({ machines }: { machines: readonly string[] }) {
+/** "Read only here · Control on Worker 02": where the runs another computer runs are controlled. */
+function ControlledOn({ machines }: { machines: readonly string[] }) {
   const first = useMachineName(machines[0] ?? '');
   if (machines.length === 0) return null;
-  const where = machines.length === 1 ? first : 'other computers of the account';
-  return <p className="ff-notice"><Monitor size={16} aria-hidden />Its runs are on {where}. You can read them here. Open Kestrel on {machines.length === 1 ? first : 'the computer each runs on'} to control them.</p>;
+  return <span><Monitor size={14} aria-hidden />Read only here · Control on {machines.length === 1 ? first : 'the computer each runs on'}</span>;
 }
 
 /** The computers other than this one that run open runs of the workflow. */
@@ -60,11 +64,16 @@ function scopeLine(f: WorkflowSummary, scopes: ReturnType<typeof useScopes>, fac
   return `${f.builtIn ? 'Built-in workflow' : 'Workflow definition'} · ${project}`;
 }
 
+const WORKFLOW_TABS = [{ key: 'runs', label: 'Runs' }, { key: 'flow', label: 'Stage flow' }, { key: 'definition', label: 'Definition & versions' }] as const;
+const isWorkflowTab = (v: string): boolean => WORKFLOW_TABS.some((t) => t.key === v);
+/** The tab a workflow's page opens on: the one last chosen there, Runs until then. */
+const tabKey = (workflow: string) => `workflow.${workflow}.tab`;
+
 function WorkflowTabs({ workflow, tab: initialTab }: { workflow: WorkflowSummary; tab?: 'definition' }) {
   const scopes = useScopes();
   const elsewhere = useElsewhere(workflow.id);
   const owner = useOwner(workflow);
-  const [tab, setTab] = useRemembered(`workflow.${workflow.id}.tab`, initialTab ?? 'flow');
+  const [tab, setTab] = useRemembered(tabKey(workflow.id), initialTab ?? 'runs', isWorkflowTab);
   useEffect(() => { if (initialTab) setTab(initialTab); }, [initialTab, setTab]);
   const [opened, setOpened] = useRemembered(`workflow.${workflow.id}.stage`, '');
   const toggle = useCallback((id: string) => setOpened(opened === id ? '' : id), [opened, setOpened]);
@@ -79,20 +88,28 @@ function WorkflowTabs({ workflow, tab: initialTab }: { workflow: WorkflowSummary
   const draft = useWorkflowDraft(workflow, reveal);
   const stageProblem = tab === 'flow' && /^stages\.([\w-]+)/.exec(draft.error?.path ?? '')?.[1];
   const localProblem = stageProblem && draft.editable.stages[stageProblem];
-  const tabs = [{ key: 'flow', label: 'Stage flow' }, { key: 'definition', label: 'Definition & versions' }];
   const change = !workflow.builtIn && <button type="button" className="secondary-button small" onClick={() => openChangeWorkflow(workflow)}>Ask an agent<ArrowUpRight aria-hidden /></button>;
-  return <Floor className="workflow-page" factory={owner} section="workflows" crumb={workflow.def.name} eyebrow={`${owner.name} factory / workflow`} title={workflow.def.name} line={`Version ${workflow.version} · ${Object.keys(workflow.def.stages).length} stages · ${scopeLine(workflow, scopes, owner.name)}`} actions={<>{change}{!workflow.builtIn && !owner.builtIn && <To className="primary-button small" view={{ kind: 'factories', factory: owner.id, section: 'start', item: workflow.id }}><Play aria-hidden />Start workflow</To>}</>}>
-    <Elsewhere machines={elsewhere} />
+  const start = !workflow.builtIn && !owner.builtIn && <To className="primary-button small" view={{ kind: 'factories', factory: owner.id, section: 'start', item: workflow.id }}><Play aria-hidden />Start workflow</To>;
+  const header = <>
+    <div className="wf-context">
+      <span>{scopeLine(workflow, scopes, owner.name)} · Version {workflow.version} · {Object.keys(workflow.def.stages).length} stages</span>
+      <ControlledOn machines={elsewhere} />
+    </div>
+    <PageHeader title={workflow.def.name} actions={(change || start) && <>{change}{start}</>}
+      views={<div className="local-tabs" role="tablist" aria-label="Workflow sections">{WORKFLOW_TABS.map((t) =>
+        <PageHeaderTab key={t.key} role="tab" aria-selected={tab === t.key} label={t.label} selected={tab === t.key} onClick={() => setTab(t.key)} />)}</div>} />
+  </>;
+  return <Floor className="workflow-page" factory={owner} section="workflows" crumb={workflow.def.name} eyebrow="" title={workflow.def.name} header={header}>
     {workflow.def.quiet && <p className="note">Successful runs finish quietly.</p>}
-    <nav className="detail-tabs" aria-label="Workflow sections">{tabs.map((t) => <button type="button" key={t.label} aria-current={tab === t.key ? 'page' : undefined}
-      onClick={() => setTab(t.key)}>{t.label}</button>)}</nav>
-    {workflow.builtIn && <p className="note">{BUILT_IN_REFUSAL}</p>}
-    <span className="draft-anchor" ref={draft.anchor} />
-    {draft.error && !localProblem && <p className="wf-error" role="alert" tabIndex={-1}>{draft.error.problem}</p>}
-    <div className="factory-flow workflow-editor" inert={draft.saving}>{tab === 'definition'
-      ? <DefinitionTab workflow={workflow} raw={draft.raw} setRaw={draft.setRaw} />
-      : <FlowTab workflow={workflow} def={draft.editable} set={draft.set} opened={opened} toggle={toggle}
-        problem={draft.error?.problem} field={draft.error?.path} locked={draft.locked} />}</div>
+    {tab === 'runs' ? <WorkflowRuns workflowId={workflow.id} /> : <>
+      {workflow.builtIn && <p className="note">{BUILT_IN_REFUSAL}</p>}
+      <span className="draft-anchor" ref={draft.anchor} />
+      {draft.error && !localProblem && <p className="wf-error" role="alert" tabIndex={-1}>{draft.error.problem}</p>}
+      <div className="factory-flow workflow-editor" inert={draft.saving}>{tab === 'definition'
+        ? <DefinitionTab workflow={workflow} raw={draft.raw} setRaw={draft.setRaw} />
+        : <FlowTab workflow={workflow} def={draft.editable} set={draft.set} opened={opened} toggle={toggle}
+          problem={draft.error?.problem} field={draft.error?.path} locked={draft.locked} />}</div>
+    </>}
     {!workflow.builtIn && <SaveBar watch={tab} sticky status={`Draft for version ${workflow.version + 1}. Runs under way stay on their versions.`} />}
   </Floor>;
 }
@@ -116,13 +133,33 @@ function StageView({ workflow, stageId }: { workflow: WorkflowSummary; stageId: 
 function RunView({ workflow, runId }: { workflow: WorkflowSummary; runId: string }) {
   const run = useRun(runId);
   const owner = useOwner(workflow);
-  if (!run) return <Floor factory={owner} section="runs" crumb="Run" eyebrow={`${owner.name} factory / run`} title="Run"><p className="note">This run is not held here any more.</p></Floor>;
+  if (!run) return <Floor factory={owner} section="workflows" parent={{ label: workflow.def.name, view: { kind: 'factories', workflow: workflow.id } }} crumb="Run" eyebrow={`${owner.name} factory / run`} title="Run">
+    <BackToRuns workflow={workflow.id} />
+    <p className="note">This run is not held here any more.</p>
+  </Floor>;
   return <RunShell run={run} workflow={workflow} owner={owner} />;
+}
+
+/** "‹ Workflow runs": back to the workflow's Runs tab, to the row the run was opened from. */
+function BackToRuns({ workflow }: { workflow: string }) {
+  return <a className="wf-back" {...linkTo((newTab) => { rememberChoice(tabKey(workflow), 'runs'); openView({ kind: 'factories', workflow }, newTab); }, { kind: 'factories', workflow })}>
+    <ChevronLeft size={14} aria-hidden />Workflow runs</a>;
 }
 
 function RunShell({ run, workflow, owner }: { run: Run; workflow: WorkflowSummary; owner: { id: string; name: string; builtIn: boolean } }) {
   const { title, line } = useRunHeading(run);
-  return <Floor factory={owner} section="runs" crumb={title} eyebrow={`${owner.name} factory / run`} title={title} line={line}>
+  const here = isHere(run, useMachineHere());
+  const elsewhere = useMachineName(run.machine);
+  const ref = runReference(run);
+  const header = <>
+    <div className="wf-context">
+      <BackToRuns workflow={workflow.id} />
+      {!here && <span><Monitor size={14} aria-hidden />Read only here · Control on {elsewhere}</span>}
+    </div>
+    <PageHeader title={title} line={line} />
+  </>;
+  return <Floor className="workflow-page run-page" factory={owner} section="workflows" parent={{ label: workflow.def.name, view: { kind: 'factories', workflow: workflow.id } }}
+    crumb={ref ? `Run ${ref}` : 'Run'} eyebrow="" title={title} header={header}>
     <RunFloor run={run} workflow={workflow} factory={owner} />
   </Floor>;
 }
@@ -133,5 +170,5 @@ export function WorkflowPage({ id, tab, stage, run }: WorkflowPageProps) {
   if (!workflow) return <Floor factory={null} crumb="Workflow" eyebrow="Factories" title="Workflow"><p className="note">{loaded ? 'This workflow no longer exists.' : 'Loading the workflow…'}</p></Floor>;
   if (stage) return <StageView workflow={workflow} stageId={stage} />;
   if (run) return <RunView workflow={workflow} runId={run} />;
-  return <WorkflowTabs key={`${workflow.id}:${workflow.version}:${tab ?? "flow"}`} workflow={workflow} tab={tab} />;
+  return <WorkflowTabs key={`${workflow.id}:${workflow.version}:${tab ?? 'runs'}`} workflow={workflow} tab={tab} />;
 }

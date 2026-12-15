@@ -1,13 +1,12 @@
 import { WorkflowSplit } from './WorkflowSplit.tsx';
 import { ProjectChoicePicker } from '../components/ProjectPicker.tsx';
 import { Editor } from './EditFollowup.tsx';
-// The pinned followup (design/bearings-followups/): a column at the right of the window, beside whatever page or
-// session is open, until × closes it, which unpins it. Not a panel that slides over the page: it takes its own column
-// of the window's grid (App.tsx), and its left edge drags to resize it like every side column. Each item has a ··· menu, from the keyboard too: Start session, Ask a question.
+// The followup column follows the active session unless its pin is pressed. The editor temporarily
+// occupies the same column. Closing the column also clears the pin.
 import { useRef, useState } from 'react';
-import { ArrowUpRight, Ellipsis, Plus, X } from 'lucide-react';
+import { ArrowUpRight, Ellipsis, Pin, Plus, X } from 'lucide-react';
 import type { FollowupRow } from '@kestrel/server/followups';
-import { appStore, NEW_FOLLOWUP, openNewFollowup, useApp } from '../store.ts';
+import { appStore, NEW_FOLLOWUP, openNewFollowup, toggleFollowupLock, useApp } from '../store.ts';
 import { FOLLOWUP_WIDTH } from '@kestrel/server/sidebar';
 import { ResizeEdge } from '../components/ResizeEdge.tsx';
 import { tabActions } from '../tabsStore.ts';
@@ -23,7 +22,7 @@ const blank: FollowupRow = { id: NEW_FOLLOWUP, sessionId: null, turn: '', replyI
 
 /** Temporarily show the active editor in the same column as the saved pin. */
 export const usePinnedFollowup = (): FollowupRow | null =>
-  useApp(s => s.editingFollowup === NEW_FOLLOWUP ? blank : s.followups?.rows.find(row => row.id === (s.editingFollowup ?? s.followups?.pinned)) ?? null);
+  useApp(s => s.editingFollowup === NEW_FOLLOWUP ? blank : s.followups?.rows.find(row => row.id === (s.editingFollowup ?? s.followupShown)) ?? null);
 
 export function PinnedFollowup({ row, width, children }: { row: FollowupRow; width: number; children?: React.ReactNode }) {
   const editing = useApp(s => s.editingFollowup === row.id);
@@ -78,9 +77,14 @@ function FollowupPicker({ current }: { current: FollowupRow }) {
 }
 
 function PinnedHeader({ onClose, busy = false, editing }: { onClose: () => void; busy?: boolean; editing?: string }) {
+  const locked = useApp(s => s.followupLocked);
+  const tip = locked ? 'Unpin and follow the active session' : 'Pin this followup while switching sessions';
   return <header className="fu-railhead">
       <b>{editing ?? 'Followups'}</b>
       {!editing && <button type="button" className="fu-close fu-new" aria-label="New followup" title="New followup" onClick={openNewFollowup}><Plus size={16} aria-hidden /></button>}
+      {!editing && <button type="button" className="fu-close fu-lock" aria-pressed={locked} aria-label={tip} title={tip} onClick={toggleFollowupLock}>
+        <Pin size={14} aria-hidden />
+      </button>}
       <button type="button" className="fu-close" aria-label={editing ? 'Close editor' : 'Close followups'} title={editing ? 'Close editor' : 'Close'} disabled={busy} onClick={onClose}>
         <X size={16} aria-hidden />
       </button>

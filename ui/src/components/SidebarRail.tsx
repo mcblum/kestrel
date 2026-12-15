@@ -23,7 +23,7 @@ import { menuOrder, type MenuItem } from '@kestrel/server/sidebar';
 import { Eye, Compass, LayoutDashboard, Plus, Search, Settings } from 'lucide-react';
 import { hasReviewLink } from '@kestrel/server/review-settings';
 import { useReviewSettings } from '../reviewSettings.ts';
-import { useReviewsToLookAt } from './SidebarReviews.tsx';
+import { ReviewsLink, useReviewsToLookAt } from './SidebarReviews.tsx';
 import type { SessionView } from '@kestrel/server/model';
 import { item } from '@kestrel/server/menu';
 import { sidebarHomes } from '@kestrel/server/pinned-homes';
@@ -133,9 +133,10 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
   const { menu, hidden, pinned } = useSidebarMenu(order, railRows);
   const flyoutRows = { ...railRows,
     'pull-requests': <PullRequestsLink active={requests} />,
+    'code-reviews': <ReviewsLink active={reviews} />,
     tickets: <TicketsLink active={route?.view.kind === 'tickets' || route?.view.kind === 'ticket'} />,
   };
-  const flyoutLabels = { overview: 'Overview', bearings: 'Bearings', 'new-session': 'New session', jobs: 'Scheduled jobs', factories: 'Factories', 'code-reviews': 'Code reviews', updates: 'Updates' } as const;
+  const flyoutLabels = { overview: 'Overview', bearings: 'Bearings', 'new-session': 'New session', jobs: 'Scheduled jobs', factories: 'Factories', updates: 'Updates' } as const;
   for (const id of Object.keys(flyoutLabels) as (keyof typeof flyoutLabels)[]) {
     const row = railRows[id];
     if (isValidElement<{ className: string; children: ReactNode }>(row)) {

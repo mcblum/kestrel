@@ -111,7 +111,7 @@ export function FollowupActions({ row }: { row: Pick<FollowupRow, 'id' | 'title'
 }
 
 export function PinButton({ row }: { row: Pick<FollowupRow, 'id' | 'title'> }) {
-  const pinned = useApp((s) => s.followups?.pinned === row.id);
+  const pinned = useApp((s) => s.followupShown === row.id);
   return <button type="button" className={`fu-pin${pinned ? ' on' : ''}`} aria-pressed={pinned}
     aria-label={pinned ? `Hide ${row.title} from the sidebar` : `Show ${row.title} in the sidebar`} title={pinned ? 'Hide from the sidebar' : 'Show beside every page'}
     onClick={() => void pinFollowup(pinned ? null : row.id)}>
@@ -171,7 +171,7 @@ function CardPreview({ row }: { row: FollowupRow }) {
 /** The card on the Followups tab. */
 export const FollowupCard = memo(function FollowupCard({ row }: { row: FollowupRow }) {
   const titleId = useId();
-  const selected = useApp(s => (s.editingFollowup ?? s.followups?.pinned) === row.id);
+  const selected = useApp(s => (s.editingFollowup ?? s.followupShown) === row.id);
   function showInSidebar() {
     if (selected) return;
     if (appStore.get().editingFollowup) return reportRefusal('Save or close the current followup editor first.');

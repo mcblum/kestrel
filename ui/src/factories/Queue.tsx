@@ -75,6 +75,29 @@ const RunRow = memo(function RunRow({ run, factoryName, checked, toggle }: { run
 
 const CONTROL_LABEL = { pause: 'Pause', resume: 'Resume', retry: 'Retry stage' };
 
+/** The selection bar over a runs listing: copy the titles, and the one control every chosen run takes on this computer. */
+export function RunsBar({ picked, selection, onAction }: { picked: readonly Run[]; selection: ReturnType<typeof useListingSelection>; onAction?: () => void }) {
+  const here = useMachineHere();
+  const titleOf = useRunTitle();
+  const [receipt, setReceipt] = useState('');
+  const pickedKey = JSON.stringify(picked.map((run) => run.id));
+  const control = picked[0] && listingControl(picked[0], here);
+  const batch = control && picked.every((run) => listingControl(run, here) === control) ? control : undefined;
+  return <ListingControls selection={selection}>
+    <span className="runs-receipt" aria-live="polite">{receipt === pickedKey && 'Copied run titles'}</span>
+    <ListingActionButton label="Copy run titles" disabled={!picked.length} onClick={() => void act(async () => {
+      await navigator.clipboard.writeText(picked.map(titleOf).join('\n'));
+      setReceipt(pickedKey);
+      onAction?.();
+    })} menu={{
+      label: 'More actions for selected runs',
+      disabled: !picked.length,
+      items: [{ id: 'control', label: batch ? (batch === 'retry' ? 'Retry stages' : `${CONTROL_LABEL[batch]} runs`) : 'Retry, pause or resume runs', disabled: !batch, ...(batch ? {} : { hint: 'Choose runs that take the same control.' }) }],
+      onPick: () => { if (batch) void Promise.all(picked.map((run) => controlRun(run.id, batch))); },
+    }} />
+  </ListingControls>;
+}
+
 /** Runs for one factory or all factories, with per-page filters and selection. */
 export function RunsTable({ page, runs, names }: { page: string; runs: readonly Run[]; names: ((run: Run) => string) | null }) {
   const [chosen, setFilter] = useRemembered(`${page}.runs.filter`, 'All', isRunFilter);
@@ -83,29 +106,12 @@ export function RunsTable({ page, runs, names }: { page: string; runs: readonly 
   const keys = useMemo(() => shown.map((r) => r.id), [shown]);
   const selection = useListingSelection(keys, selectionKey(`${page}.runs`));
   const picked = shown.filter((r) => selection.picked.has(r.id));
-  const here = useMachineHere();
-  const titleOf = useRunTitle();
-  const [receipt, setReceipt] = useState('');
-  const pickedKey = JSON.stringify(picked.map((run) => run.id));
-  const control = picked[0] && listingControl(picked[0], here);
-  const batch = control && picked.every((run) => listingControl(run, here) === control) ? control : undefined;
   return <section className="runs-table" aria-label="Runs">
     <div className="inbox-toolbar runs-toolbar" role="group" aria-label="Filter runs">
       <span className="runs-count">{shown.length} {shown.length === 1 ? 'run' : 'runs'}</span>
-      <select aria-label="Filter runs" className="form-control inbox-pick set inbox-sort" value={filter} onChange={(e) => { setFilter(e.target.value); setReceipt(''); }}>{RUN_FILTERS.map((x) => <option key={x} value={x}>{x === 'All' ? 'All statuses' : x === 'Waiting on you' ? 'Needs you' : x}</option>)}</select>
+      <RunFilterPick value={filter} set={setFilter} />
     </div>
-    {shown.length > 0 && <ListingControls selection={selection}>
-      <span className="runs-receipt" aria-live="polite">{receipt === pickedKey && 'Copied run titles'}</span>
-      <ListingActionButton label="Copy run titles" disabled={!picked.length} onClick={() => void act(async () => {
-        await navigator.clipboard.writeText(picked.map(titleOf).join('\n'));
-        setReceipt(pickedKey);
-      })} menu={{
-        label: 'More actions for selected runs',
-        disabled: !picked.length,
-        items: [{ id: 'control', label: batch ? (batch === 'retry' ? 'Retry stages' : `${CONTROL_LABEL[batch]} runs`) : 'Retry, pause or resume runs', disabled: !batch, ...(batch ? {} : { hint: 'Choose runs that take the same control.' }) }],
-        onPick: () => { if (batch) void Promise.all(picked.map((run) => controlRun(run.id, batch))); },
-      }} />
-    </ListingControls>}
+    {shown.length > 0 && <RunsBar picked={picked} selection={selection} />}
     <div className="table-wrap">
       {shown.length > 0 && <Listing>
         <thead><tr>
@@ -117,4 +123,9 @@ export function RunsTable({ page, runs, names }: { page: string; runs: readonly 
     </div>
     {!shown.length && <p className="note">No runs in this view.</p>}
   </section>;
+}
+
+/** The Runs listings' status filter. */
+export function RunFilterPick({ value, set }: { value: string; set: (value: string) => void }) {
+  return <select aria-label="Filter runs" className="form-control inbox-pick set inbox-sort" value={value} onChange={(e) => set(e.target.value)}>{RUN_FILTERS.map((x) => <option key={x} value={x}>{x === 'All' ? 'All statuses' : x === 'Waiting on you' ? 'Needs you' : x}</option>)}</select>;
 }

@@ -20,6 +20,7 @@ function fixture() {
   let installed = '0.160.0';
   let working = false;
   let held = false;
+  let catalog: { id: string; label: string }[] | undefined;
   const background = new Background();
   const install = vi.fn(async () => {
     expect(held).toBe(true);
@@ -45,14 +46,18 @@ function fixture() {
     },
     maintenanceModels: async () => ({
       fromSdk: true,
-      models: [{ id: 'saved', label: 'Saved' }, ...(installed === '0.172.0' ? [{ id: 'new', label: 'New model' }] : [])],
+      models: catalog ?? [{ id: 'saved', label: 'Saved' }, ...(installed === '0.172.0' ? [{ id: 'new', label: 'New model' }] : [])],
     }),
   } as unknown as SessionRuntime;
   const inspect: typeof inspectCli = async (agent) => agent === 'codex' ? {
     binary: '/fixture/codex', installed, available: installed === '0.160.0' ? '0.172.0' : undefined,
     reason: undefined, install, version: async () => installed,
   } : null;
-  return { make: () => new CliUpdates(workspace, runtime, inspect), background, install, working: (value: boolean) => { working = value; } };
+  return {
+    make: () => new CliUpdates(workspace, runtime, inspect), background, install,
+    working: (value: boolean) => { working = value; },
+    setCatalog: (models: typeof catalog) => { catalog = models; },
+  };
 }
 
 it('queues only while busy and can cancel before the installer starts', async () => {
@@ -87,13 +92,44 @@ it('persists a verified install across launch, finds newly discovered models, an
     await background.quiesce();
     expect(await next.view()).toMatchObject({
       startup: true,
+      modelChanges: [{ agent: 'codex', added: ['New model'], removed: [] }],
       rows: [{ receipt: { phase: 'models', models: ['New model'] } }],
     });
     await next.action('shown', undefined);
     await next.action('acknowledge', 'codex');
     expect((await next.view()).rows[0]?.receipt).toBeUndefined();
+    expect((await next.view()).modelChanges).toEqual([]);
     expect((await next.view()).startup).toBe(false);
   } finally { next.close(); }
+});
+
+it('announces catalog additions and removals on relaunch without an install receipt', async () => {
+  const { make, background, setCatalog } = fixture();
+  async function launch(dismiss = false) {
+    const updates = make();
+    try {
+      await updates.view();
+      await background.quiesce();
+      const shown = await updates.view();
+      if (dismiss) {
+        await updates.action('models-seen', 'codex');
+        expect((await updates.view()).modelChanges).toEqual([]);
+      }
+      return shown;
+    } finally { updates.close(); }
+  }
+
+  setCatalog([{ id: 'saved', label: 'Saved' }, { id: 'retired', label: 'Retired model' }]);
+  expect((await launch()).modelChanges).toEqual([]);
+  setCatalog([]);
+  expect((await launch()).modelChanges).toEqual([]);
+  setCatalog([{ id: 'new', label: 'New model' }, { id: 'saved', label: 'Renamed' }]);
+  expect(await launch(true)).toMatchObject({
+    startup: false,
+    history: [],
+    modelChanges: [{ agent: 'codex', added: ['New model'], removed: ['Retired model'] }],
+  });
+  expect((await launch()).modelChanges).toEqual([]);
 });
 
 it('retains a failed install for retry and does not produce an installation receipt until verified', async () => {

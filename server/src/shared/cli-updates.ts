@@ -9,6 +9,7 @@ export interface CliReceipt {
   phase: CliPhase;
   before: string[];
   models?: string[];
+  removedModels?: string[];
   reason?: string;
   at: number;
 }
@@ -24,7 +25,14 @@ export interface CliUpdatesView {
   rows: CliRow[];
   history: CliReceipt[];
   startup: boolean;
+  modelChanges: CliModelChange[];
   relaunchBlocked?: string;
   computer: string;
   checkedAt: number;
+}
+
+export interface CliModelChange {
+  agent: UpdatableCli;
+  added: string[];
+  removed: string[];
 }
