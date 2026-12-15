@@ -7,7 +7,8 @@ import { runFactoryOf } from '@kestrel/server/account-factories';
 import { firstLine, isRunningNow, leftOutLine, runGroup, type Run } from '@kestrel/server/workflow-run';
 import { isBuiltInWorkflow, PR_WORKFLOW_ID } from '@kestrel/server/pr-workflow-definition';
 import { sessionWorkflows, workflowCardKey, workflowCardShown } from '@kestrel/server/pr-workflow';
-import type { SessionView, WorkspaceState } from '@kestrel/server/model';
+import { projectOn } from '@kestrel/server/start-computer';
+import type { Project, SessionView, WorkspaceState } from '@kestrel/server/model';
 import type { PullRequestLookup } from '@kestrel/server/details';
 import type { Sourced } from '@kestrel/server/sourced';
 import { isOwnLesson, type AgentLesson } from '@kestrel/server/account-agents';
@@ -277,3 +278,9 @@ export function sentRequests(w: Pick<Run, 'data'>): { arrival: string; factory: 
 
 /** The run that asked for this one, when another factory's run sent the request it was started for. */
 export const askedByRun = (w: Pick<Run, 'input'>): string | null => (typeof w.input.data?.fromRun === 'string' ? w.input.data.fromRun : null);
+
+/** A run records its project's id on the machine that ran it. */
+export function runProject(projects: readonly Project[] | undefined, run: Pick<Run, 'project' | 'machine'> | undefined) {
+  if (!run?.project) return undefined;
+  return projects?.find(p => projectOn(p, run.machine) === run.project) ?? projects?.find(p => p.id === run.project);
+}

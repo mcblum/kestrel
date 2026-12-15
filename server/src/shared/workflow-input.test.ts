@@ -23,6 +23,13 @@ describe('reading each input kind', () => {
     expect(() => readInput({ kind: 'schedule', schedule: { rule: 'nonsense', zone: 'Europe/London', from: '2026-12-11T09:00' } } as never, 'spec')).toThrow(/^spec\.schedule: /);
   });
 
+  it('keeps the schedule description through a factory input round trip and applies the job limit', () => {
+    const schedule = { rule: 'FREQ=DAILY', zone: 'Europe/London', from: '2026-12-11T09:00', said: 'Every day at 9am' };
+    const spec = { kind: 'schedule' as const, schedule, text: 'Read the report.' };
+    expect(readInput(spec, 'spec')).toEqual(spec);
+    expect(() => readInput({ ...spec, schedule: { ...schedule, said: 'x'.repeat(1001) } }, 'spec')).toThrow(/1,000/);
+  });
+
   it('a ticket input needs assigned, a label, or both', () => {
     expect(() => readInput({ kind: 'ticket' } as never, 'spec')).toThrow('spec: say "assigned": true, a "label", or both.');
     expect(readInput({ kind: 'ticket', label: 'triage', source: 'linear' } as never, 'spec')).toEqual({ kind: 'ticket', source: 'linear', assigned: false, label: 'triage' });

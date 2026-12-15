@@ -29,11 +29,9 @@
 }
 .floor .top,
 .floor .byline,
-.floor .section-title,
 .floor .line,
 .floor .decision,
 .floor .bulk,
-.floor .heading,
 .floor .end,
 .floor .person,
 .floor .chips,
@@ -66,7 +64,7 @@
 }
 .floor select,
 .floor textarea,
-.floor input:not([type='checkbox']) {
+.floor input:not([type='checkbox'], [type='radio'], .inbox-search input) {
   color: var(--s-ink);
   background: var(--s-paper);
   border: 1px solid var(--s-line);
@@ -87,12 +85,11 @@
   border-right: 1px solid var(--s-line);
   overflow: auto;
 }
-.floor .rail-label,
-.floor .eyebrow {
+.floor .rail-label {
   text-transform: uppercase;
   color: var(--s-muted);
   font-size: 10px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: 0.12em;
 }
 .floor .rail-label {
@@ -131,49 +128,43 @@
   border-top: 1px solid var(--s-line);
 }
 .floor .page {
+  container: factory-page / inline-size;
   overflow: auto;
 }
-.floor .paper {
-  max-width: 1240px;
-  margin: auto;
-  padding: 35px clamp(24px, 3.7vw, 60px) 65px;
+/* Factory pages use the same column, headings and section rhythm as other workspace pages. */
+.floor .page-head {
+  margin-bottom: var(--space-section);
 }
-.floor .heading {
-  margin: 0 0 26px;
+.floor .page-head-top, .floor .page-head-actions {
+  flex-wrap: wrap;
 }
-.kestrel .floor h1,
-.floor h1 {
-  font-size: 34px;
-  letter-spacing: -1.55px;
-  font-weight: 650;
-  line-height: 1.2;
-  margin: 6px 0;
+.floor .page-head .page-head-line {
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
-.kestrel .floor h2,
-.floor h2 {
-  font-size: 16px;
-  letter-spacing: -0.4px;
+.floor .page-head .page-head-text {
+  max-width: var(--measure);
 }
-.kestrel .floor h3,
-.floor h3 {
-  font-size: 22px;
-  letter-spacing: -0.8px;
+.floor .block-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.floor .heading p,
+.floor .block-body > .note:first-child {
+  margin-top: 0;
+}
+.floor .page-section-header .num {
+  vertical-align: middle;
+}
 .floor .fac-ident p,
 .floor .note,
 .floor .byline {
   color: var(--s-muted);
 }
-.floor .head-actions {
-  margin-left: auto;
-}
-.floor .block {
-  margin: 0 0 28px;
+.floor .page-section.block {
+  align-content: start;
+  margin: 0 0 var(--space-section);
   min-width: 0;
-}
-.floor .section-title {
-  margin-bottom: 11px;
 }
 .floor .num {
   font:
@@ -273,7 +264,7 @@
   gap: 12px;
   align-items: center;
   border-bottom: 1px solid var(--s-line);
-  padding: 12px 5px;
+  padding: 12px var(--listing-inset);
 }
 .floor .queue-item svg:last-child,
 .floor .directory-row > svg:last-child {
@@ -289,10 +280,9 @@
   display: grid;
   place-items: center;
 }
-.floor .queue-item b,
-.floor .line b,
-.floor table b {
-  font-weight: 600;
+.floor :is(.queue-item, .line, .person, .home-run, .home-decision, .desk, .nf-projects) b,
+.floor .listing-table td b {
+  font-weight: 500;
 }
 .floor .queue-item small,
 .floor .person small {
@@ -303,10 +293,11 @@
   gap: 6px;
 }
 .floor .strip {
+  flex-wrap: wrap;
   border-block: 1px solid var(--s-line);
   margin-bottom: 25px;
   padding: 13px 0;
-  gap: 0;
+  gap: 8px 0;
 }
 .floor .strip > a,
 .floor .strip > span {
@@ -329,8 +320,8 @@
 .floor .context-grid,
 .floor .teams {
   display: grid;
-  grid-template-columns: minmax(0, 1.9fr) minmax(240px, 1fr);
-  gap: 30px;
+  grid-template-columns: minmax(0, 1.6fr) minmax(240px, 1fr);
+  gap: 18px;
 }
 .floor .desk {
   border-left: 1px solid var(--s-line);
@@ -350,42 +341,54 @@
 .floor .line,
 .floor .decision {
   border-bottom: 1px solid var(--s-line);
-  padding: 11px 2px;
+  padding: 11px var(--listing-inset);
 }
 .floor .line .end,
-.floor .section-title a,
-.floor .desk .block > a:last-child {
+.floor .page-section-header a,
+.floor .desk .block-body > a:last-child {
   font-size: 12px;
   color: var(--s-muted);
 }
-.floor .section-title a svg,
-.floor .desk .block > a:last-child svg {
+.floor .page-section-header a svg,
+.floor .desk .block-body > a:last-child svg {
   width: 12px;
   vertical-align: middle;
 }
-.floor .desk .block > a:last-child {
+.floor .desk .block-body > a:last-child {
   display: block;
   margin-top: 8px;
 }
-.floor .composer {
+.floor .foreman-request {
+  display: grid;
+  gap: 8px;
   border: 1px solid var(--s-line);
   border-radius: 7px;
   background: var(--s-paper);
   padding: 8px;
   margin-top: 13px;
-  text-align: right;
+}
+.floor .foreman-request:focus-within {
+  border-color: var(--s-muted);
+}
+.floor .foreman-request button {
+  justify-self: end;
 }
 .kestrel .floor textarea,
 .floor textarea {
   resize: vertical;
   min-height: 60px;
 }
-.kestrel .floor .composer textarea,
-.floor .composer textarea {
+.kestrel .floor .foreman-request textarea {
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  padding: 4px;
+  field-sizing: content;
+  max-height: 12em;
   border: 0;
   width: 100%;
   min-height: 53px;
-  resize: vertical;
+  resize: none;
 }
 .floor .empty {
   margin: 50px auto;
@@ -452,7 +455,7 @@
   width: 12px;
 }
 .floor .team-title {
-  font-size: 21px;
+  font-size: 16px;
   font-weight: 600;
 }
 .floor .teams .block {
@@ -483,6 +486,12 @@
   display: grid;
   gap: 5px;
   font-size: 12px;
+}
+.floor .form label {
+  font-weight: 500;
+}
+.kestrel .floor :is(input, textarea, select) {
+  font-weight: 400;
 }
 .floor .choices {
   margin: 12px 0;
@@ -523,7 +532,7 @@
   background: var(--s-side);
   text-decoration: none;
 }
-@media (max-width: 1000px) {
+@container factory-page (max-width: 760px) {
   .floor .overview-grid,
   .floor .context-grid {
     grid-template-columns: 1fr;
@@ -542,9 +551,6 @@
   .floor .teams {
     grid-template-columns: 150px 1fr;
   }
-}
-.floor .paper {
-  width: 100%;
 }
 .floor .page {
   width: 100%;
@@ -566,22 +572,6 @@
   flex: 1;
   /* One list, the same width at both levels (Matt, 2026-12-11), whatever the window's width. */
   grid-template-columns: 182px minmax(0, 1fr);
-}
-.floor .paper {
-  max-width: 1080px;
-  padding: 30px clamp(20px, 2.7vw, 40px) 44px;
-}
-.floor .eyebrow {
-  margin-bottom: 8px;
-}
-.floor .heading h1 {
-  font:
-    600 34px/1.15 Georgia,
-    serif;
-  letter-spacing: -1.35px;
-}
-.floor .heading p:empty {
-  display: none;
 }
 .floor .rail {
   padding: 23px 10px;
@@ -621,18 +611,15 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 18px;
+  font-size: 15px;
 }
 .floor .fac-ident h3 small {
-  font: 500 11px system-ui;
+  font-size: 11px;
+  font-weight: 400;
   letter-spacing: 0;
   border: 1px solid var(--s-line);
   padding: 2px 6px;
   border-radius: 4px;
-}
-.floor .overview-grid {
-  grid-template-columns: minmax(0, 1.6fr) minmax(200px, 1fr);
-  gap: 18px;
 }
 .floor .team-actions {
   display: flex;
@@ -644,6 +631,11 @@
 }
 .floor tr:hover td,
 .floor a.line:hover,
+.floor .rail a:hover,
+.floor .project-list a:hover,
+.floor a:is(.primary-button, .secondary-button):hover {
+  text-decoration: none;
+}
 .floor .rail a:hover {
   background: var(--s-soft);
 }
@@ -663,17 +655,12 @@
 .floor .top {
   flex: none;
 }
-.floor .desk .composer textarea {
-  width: 100%;
-}
 .floor .first-factory .interaction-card-title {
   display: flex;
   align-items: center;
   gap: 14px;
-  font:
-    600 24px Georgia,
-    serif;
-  letter-spacing: -0.6px;
+  font-size: 16px;
+  font-weight: 600;
 }
 .floor .first-factory .interaction-card-content {
   padding: 0;
@@ -690,21 +677,6 @@
 .floor .rail a {
   white-space: nowrap;
 }
-.floor .detail-tabs {
-  display: flex;
-  gap: 16px;
-  border-bottom: 1px solid var(--s-line);
-  margin: 0 0 22px;
-}
-.floor .detail-tabs button {
-  color: var(--s-muted);
-  background: transparent;
-  padding: 6px 0 9px;
-}
-.floor .detail-tabs button[aria-current] {
-  color: var(--s-ink);
-  box-shadow: inset 0 -2px currentColor;
-}
 .floor .overview-desk .block {
   margin-bottom: 26px;
 }
@@ -713,7 +685,7 @@
   display: grid;
   align-items: center;
   gap: 12px;
-  padding: 10px 6px;
+  padding: 10px var(--listing-inset);
   border-bottom: 1px solid var(--s-line);
 }
 .floor .home-decision {
@@ -741,9 +713,6 @@
 .floor .home-run > svg:first-child {
   width: 15px;
   color: var(--s-muted);
-}
-.floor .overview-desk b {
-  font-weight: 600;
 }
 .floor .project.tinted > svg {
   color: var(--tint);
@@ -815,7 +784,7 @@
 }
 .floor .stage-path > span.on {
   color: var(--s-ink);
-  font-weight: 650;
+  font-weight: 600;
 }
 .floor .stage-path svg {
   width: 13px;
@@ -921,6 +890,9 @@
   gap: var(--listing-gap);
   overflow-x: auto;
 }
+.floor .runs-table:not(.workflow-runs) table {
+  min-width: 650px;
+}
 .floor .runs-table table {
   table-layout: fixed;
 }
@@ -937,13 +909,27 @@
   width: 116px;
 }
 .floor .runs-table th:last-child {
-  width: 166px;
+  width: 132px;
 }
-.floor .runs-table td:nth-child(2) :is(b, small),
+.floor .runs-table:not(.workflow-runs) .table-wrap {
+  min-width: 0;
+  overflow-x: auto;
+}
+.floor .runs-table td:nth-child(2) b {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.floor .runs-table td:nth-child(2) small,
 .floor .runs-table td:nth-child(3) .project {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.floor .runs-table:not(.workflow-runs) td:is(:nth-child(2), :nth-child(3), :nth-child(4), :last-child) {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .floor .runs-table td:nth-child(3) svg {
   vertical-align: middle;
@@ -954,9 +940,6 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px 10px;
-}
-.floor .heading p {
-  overflow-wrap: anywhere;
 }
 .floor .runs-toolbar {
   display: flex;

@@ -161,6 +161,9 @@ test("a run's page draws its history oldest first: each visit's attempt, mark, r
     ['Build', 2, 'live', true, 2000],
   ]);
   assert.equal(trace[0]!.line, 'Built.');
+  const finished = traceOf({ ...w, state: 'ended', at: null, history: w.history.slice(0, 1) });
+  assert.equal(finished[0]!.line, 'Done');
+  assert.equal(finished[0]!.report, trace[0]!.report);
   assert.equal(trace[0]!.report, 'Built.\nAll 12 tests pass.');
   assert.equal(trace[0]!.next, 'Review');
   // A visit that reported nothing says so; it never borrows words.

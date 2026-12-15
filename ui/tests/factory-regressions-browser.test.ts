@@ -85,6 +85,37 @@ for (const theme of ['light', 'dark']) {
         assert.equal(await page.getByText('Unsaved changes', { exact: true }).count(), 0);
         assert.equal(saves, 1);
       }
+      await open({ factory, section: 'change', item: 'inputs' });
+      const picker = page.getByLabel('Input to edit');
+      if (await picker.count()) await picker.selectOption('__new');
+      await page.getByLabel('Input name').fill('Weekly check');
+      await page.getByText('Describe it', { exact: true }).click();
+      const description = page.getByLabel('When should it run?');
+      await description.fill('Every Wednesday at 2pm');
+      const sections = page.getByRole('navigation', { name: 'Factory configuration' });
+      const inputs = sections.getByRole('button', { name: 'Inputs' });
+      assert.deepEqual(await page.locator('.floor .page-head h1').evaluate((el: HTMLElement) => {
+        const style = getComputedStyle(el);
+        return [style.fontSize, style.lineHeight, style.fontWeight];
+      }), ['19px', '26px', '600']);
+      assert.equal(await page.getByLabel('Input name').evaluate((el: HTMLElement) => getComputedStyle(el).fontWeight), '400');
+      await inputs.hover();
+      assert.equal(await inputs.getAttribute('aria-pressed'), 'true');
+      assert.deepEqual(await inputs.evaluate((el: HTMLElement) => [getComputedStyle(el).textDecorationLine, getComputedStyle(el, '::after').height]), ['none', '2px']);
+      await sections.getByRole('button', { name: 'Projects' }).click();
+      await inputs.click();
+      assert.equal(await page.getByLabel('Input name').inputValue(), 'Weekly check');
+      assert.equal(await description.inputValue(), 'Every Wednesday at 2pm');
+      assert.equal(await page.getByRole('button', { name: 'Save changes' }).isDisabled(), true);
+      await page.route(/\/api\/jobs\/schedule-from-words$/, (route: any) => route.fulfill({
+        json: { schedule: { from: '2026-12-16T14:00', zone: 'America/Chicago', rule: 'FREQ=WEEKLY;BYDAY=WE', said: 'Every Wednesday at 2pm' } },
+      }));
+      await page.getByText('Set schedule from text', { exact: true }).click();
+      await page.getByText('Next runs', { exact: true }).waitFor();
+      await page.getByText('Set by hand', { exact: true }).click();
+      assert.equal(await page.getByLabel('Interval unit').inputValue(), 'WEEKLY');
+      assert.equal(await page.getByLabel('Wed', { exact: true }).isChecked(), true);
+      await page.getByRole('button', { name: 'Discard', exact: true }).click();
       assert.deepEqual(errors, []);
     } finally {
       await browser.close();

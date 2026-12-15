@@ -76,7 +76,7 @@ const TITLES: Record<NewFactoryWay | 'choice', string> = { choice: 'New factory'
 
 export function NewFactory({ way }: { way?: NewFactoryWay }) {
   const title = TITLES[way ?? 'choice'];
-  return <Floor factory={null} crumb="New factory" eyebrow={way ? 'New factory' : 'Factories'} title={title}>
+  return <Floor factory={null} crumb="New factory" title={title}>
     <div className="nf">
       {way === 'manual' ? <ByHand /> : way === 'describe' ? <DescribeFactory f={null} /> : <Choice />}
     </div>

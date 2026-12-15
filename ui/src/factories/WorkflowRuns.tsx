@@ -9,11 +9,11 @@ import { InboxSearch } from '../components/InboxList.tsx';
 import { ListingCheckbox, rangeClick, useListingSelection } from '../components/ListingSelection.tsx';
 import { useApp } from '../store.ts';
 import { To } from './Floor.tsx';
-import { isRunFilter, runShown, runStage, runStatus, runsOf } from './floorModel.ts';
+import { isRunFilter, runProject, runShown, runStage, runStatus, runsOf } from './floorModel.ts';
 import { RunFilterPick, RunsBar } from './Queue.tsx';
 import { RunMark } from './RunMarks.tsx';
 import { endedInFailure } from './runTrace.ts';
-import { useRunTitle } from './runTitles.ts';
+import { projectLabel, useRunTitle } from './runTitles.ts';
 import { runMatches, runReference, updatedText } from './runWords.ts';
 import { readChoice, rememberChoice, selectionKey, useRemembered } from './remembered.ts';
 import { useRuns } from './workflowsData.ts';
@@ -50,10 +50,7 @@ export function WorkflowRuns({ workflowId }: { workflowId: string }) {
   const [query, setQuery] = useRemembered(`${page}.runs.search`, '');
   const filter = isRunFilter(chosen) ? chosen : 'All';
   const runs = useMemo(() => runsOf(all.filter((r) => r.workflow.id === workflowId), []), [all, workflowId]);
-  const projectOf = useMemo(() => {
-    const names = new Map(projects?.map((p) => [p.id, p.name]));
-    return (run: Run) => (run.project ? names.get(run.project) : undefined) ?? 'No project';
-  }, [projects]);
+  const projectOf = useMemo(() => (run: Run) => projectLabel(run, runProject(projects, run)), [projects]);
   const shown = useMemo(() => runs.filter((r) => runShown(r, filter) && runMatches(query, [titleOf(r), projectOf(r), runReference(r)])), [runs, filter, query, titleOf, projectOf]);
   const keys = useMemo(() => shown.map((r) => r.id), [shown]);
   const selection = useListingSelection(keys, selectionKey(`${page}.runs`));

@@ -11,6 +11,8 @@ import { linkTo } from './links.ts';
 import { useFactories, usePushedArrivals } from './factoryData.ts';
 import { waitingByFactory } from './floorModel.ts';
 import { lastTopPage, levelOf, saveScroll, savedScroll, type TopPage } from './floorMemory.ts';
+import { PageHeader } from '../pages/PageHeader.tsx';
+import { PageSection } from '../components/PageSection.tsx';
 import { NestMark } from './Marks.tsx';
 import './floor.css';
 
@@ -99,20 +101,17 @@ export interface FloorProps {
   crumb?: string;
   /** A step between the factory and the page's own, with where it opens (a run's workflow). */
   parent?: { label: string; view: FactoriesView };
-  eyebrow: string;
   title: string;
   line?: string | null;
   actions?: ReactNode;
   children: ReactNode;
   className?: string;
-  /**
-   * The page's own header in place of the eyebrow and large title: the shipped PageHeader with its tabs, as a
-   * workflow's pages draw it (design/run-trace). `eyebrow` and `title` are then not drawn.
-   */
+  views?: ReactNode;
+  /** Workflow pages put machine and version context above their PageHeader. */
   header?: ReactNode;
 }
 
-export function Floor({ factory, page, section, crumb, parent, eyebrow, title, line, actions, children, className, header }: FloorProps) {
+export function Floor({ factory, page, section, crumb, parent, title, line, actions, views, children, className, header }: FloorProps) {
   // Change <factory> belongs to no one section, so none is marked (design/factories-studio 05 to 07).
   const selected = section === 'change' ? null : section && section in SECTION_OF ? SECTION_OF[section] : section;
   return <div className={className ? `floor ${className}` : 'floor'}>
@@ -128,15 +127,8 @@ export function Floor({ factory, page, section, crumb, parent, eyebrow, title, l
         {factory ? <FactoryList factory={factory} selected={selected} /> : <TopList page={page ?? null} />}
       </Rail>
       <main className="page">
-        <div className="paper">
-          {header ?? <div className="heading">
-            <div>
-              <div className="eyebrow">{eyebrow}</div>
-              <h1>{title}</h1>
-              {line ? <p>{line}</p> : null}
-            </div>
-            {actions && <div className="head-actions">{actions}</div>}
-          </div>}
+        <div className="paper column">
+          {header ?? <PageHeader title={title} line={line} actions={actions} views={views} />}
           {children}
         </div>
       </main>
@@ -146,12 +138,8 @@ export function Floor({ factory, page, section, crumb, parent, eyebrow, title, l
 
 /** A titled part of a page, with its count and an action at its end. */
 export function Section({ title, count, action, children }: { title: string; count?: number | string; action?: ReactNode; children: ReactNode }) {
-  return <section className="block">
-    <div className="section-title">
-      <h2>{title}</h2>
-      {count != null && <span className="num">{count}</span>}
-      {action && <div className="end">{action}</div>}
-    </div>
-    {children}
-  </section>;
+  return <PageSection className="block" title={<>{title}{count != null && <span className="num">{count}</span>}</>}
+    headingAction={action && <div className="end">{action}</div>}>
+    <div className="block-body">{children}</div>
+  </PageSection>;
 }

@@ -1,12 +1,13 @@
-// The outcome marks of a workflow's runs and of each visit in a run's history (design/run-trace): one Lucide symbol per
+// The outcome marks of a workflow's runs and of each visit in a run's history (design/run-trace): one mark per
 // outcome, coloured only where the colour means something (green done, amber waiting on you, red failed).
-import { CircleCheck, CircleDashed, CircleMinus, CirclePause, CircleStop, CircleX, Clock3, type LucideIcon } from 'lucide-react';
+import { CircleCheck, CircleMinus, CirclePause, CircleStop, CircleX, Clock3, type LucideIcon } from 'lucide-react';
 import { needsYou, type RunStatus } from './floorModel.ts';
 import type { MarkTone } from './runTrace.ts';
 
-const TONE_ICON: Record<MarkTone, LucideIcon> = { done: CircleCheck, failed: CircleX, waiting: Clock3, live: CircleDashed, quiet: CircleMinus };
+const TONE_ICON: Record<Exclude<MarkTone, 'live'>, LucideIcon> = { done: CircleCheck, failed: CircleX, waiting: Clock3, quiet: CircleMinus };
 
 export function ToneMark({ tone, label, size = 17 }: { tone: MarkTone; label: string; size?: number }) {
+  if (tone === 'live') return <span className="run-mark live" style={{ width: size, height: size }} role="img" aria-label={label}><span className="working-pulse" /></span>;
   const Icon = TONE_ICON[tone];
   return <Icon className={`run-mark ${tone}`} size={size} role="img" aria-label={label} />;
 }

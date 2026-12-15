@@ -214,9 +214,9 @@ function ReviewCard({ r }: { r: DraftRecord }) {
 export function DraftPage({ session, review }: { session: string; review: boolean }) {
   const r = useDraft(session);
   const f = useFactory(r?.factory ?? '');
-  if (!r) return <Floor factory={null} crumb="Factory draft" eyebrow="Factories" title="No such draft"><p className="note">This draft is not in the account, or it ended more than a week ago.</p></Floor>;
+  if (!r) return <Floor factory={null} crumb="Factory draft" title="No such draft"><p className="note">This draft is not in the account, or it ended more than a week ago.</p></Floor>;
   const title = review ? (r.factory ? 'Review factory changes' : 'Review the proposal') : r.factory ? 'Drafting changes' : 'Factory draft';
-  return <Floor factory={f ?? null} section={f ? 'change' : undefined} crumb={title} eyebrow={f ? f.name : 'New factory'} title={title}>
+  return <Floor factory={f ?? null} section={f ? 'change' : undefined} crumb={title} title={title}>
     <div className="nf">{review ? <ReviewCard r={r} /> : <SessionCard r={r} />}</div>
   </Floor>;
 }

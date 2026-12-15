@@ -39,7 +39,7 @@ export function NewAgentPage() {
     setBusy(false);
     if (made) openView({ kind: 'factories', agent: made.id });
   }
-  return <Floor factory={null} crumb="New agent" eyebrow="Factories" title="New agent" line="An agent belongs to one factory and serves every project of it, or one.">
+  return <Floor factory={null} crumb="New agent" title="New agent" line="An agent belongs to one factory and serves every project of it, or one.">
     {factories.length === 0 ? <p className="note">Make a factory first: every agent belongs to one.</p> : <section className="reading form">
       <form onSubmit={(e) => void submit(e)}>
         <label>Agent name<input required value={name} onChange={(e) => setName(e.target.value)} /></label>

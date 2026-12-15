@@ -313,19 +313,20 @@ export const tabActions = {
   splitWorkspace: () => apply(splitWorkspace(tabsView().state, newId())),
   joinWorkspace: () => {
     const state = tabsView().state;
-    if (state.split) guardLeave(() => apply(joinWorkspace(tabsView().state)), sideOf(state) === 'left' ? 'right' : 'left');
+    if (state.split) guardDrafts(() => apply(joinWorkspace(tabsView().state)), { pane: sideOf(state) === 'left' ? 'right' : 'left' });
   },
   focusPane(side: WorkspaceSide) {
     const state = tabsView().state;
     if (state.split && sideOf(state) !== side) apply(activate(state, state.split.otherId));
   },
   /** Ask the agent about a Set up this computer step: nothing is sent until the person presses send. */
-  openSetupAsk: (text: string): void => guardLeave(() => openSetupAskNow(text)),
+  openSetupAsk: (text: string): void => openSetupAskNow(text),
   openRepositoryNotes: (text: string, projectId: string): void => openTeachNow(text, projectId, null, false),
-  openTeach: (text: string, projectId: string | null, teaches: string | null): void => guardLeave(() => openTeachNow(text, projectId, teaches)),
+  openTeach: (text: string, projectId: string | null, teaches: string | null): void => openTeachNow(text, projectId, teaches),
   /** Show a session or page: in the tab in front, in the tab already showing it, or in a new tab. */
   open(target: Extract<OpenTarget, { kind: 'session' | 'page' }>, newTab = false): void {
-    guardLeave(() => show(target, newTab));
+    if (placement(tabsView().state, target, { newTab }).how === 'replace') guardLeave(() => show(target, newTab));
+    else show(target, newTab);
   },
   /** A page in a new tab just after the one in front, which keeps its place; brought to the front only when `focus` (What's new after an update). */
   openBeside: (path: string, focus: boolean) => apply(openBeside(tabsView().state, path, newId(), { focus })),
@@ -336,14 +337,18 @@ export const tabActions = {
    * (with `preselect` applied), or (`newTab`) in a tab of its own. Shown in place, it brings back
    * the parked draft if there is one. Nothing is created on the server until the first message.
    */
-  openNew: (prefill: Partial<Controls>, choice: Preselect, newTab: boolean): void => guardLeave(() => openNewNow(prefill, choice, newTab)),
-  activate: (id: string) => (id === tabsView().state.activeId ? undefined : guardLeave(() => apply(activate(tabsView().state, id)))),
-  activateNth: (n: number) => guardLeave(() => apply(activateNth(tabsView().state, n))),
+  openNew: (prefill: Partial<Controls>, choice: Preselect, newTab: boolean): void => {
+    const go = () => openNewNow(prefill, choice, newTab);
+    if (placement(tabsView().state, { kind: 'new', controls: startingControls(tabsView()) }, { newTab }).how === 'replace') guardLeave(go);
+    else go();
+  },
+  activate: (id: string) => (id === tabsView().state.activeId ? undefined : apply(activate(tabsView().state, id))),
+  activateNth: (n: number) => apply(activateNth(tabsView().state, n)),
   /** Step to the next or previous tab, wrapping. */
   step(delta: 1 | -1) {
     const { tabs, activeId } = paneTabs(tabsView().state);
     const i = tabs.findIndex((t) => t.id === activeId);
-    guardLeave(() => apply(activate(tabsView().state, tabs[(i + delta + tabs.length) % tabs.length]!.id)));
+    apply(activate(tabsView().state, tabs[(i + delta + tabs.length) % tabs.length]!.id));
   },
   async close(id: string, confirmDiscard = true): Promise<void> {
     const tab = tabsView().state.tabs.find((t) => t.id === id);
@@ -354,9 +359,7 @@ export const tabActions = {
       if (tab.kind === 'new') drafts.set(`tab:${id}`, '');
       apply(closeTab(tabsView().state, id));
     };
-    // Only closing the tab in front takes the user off a screen with changes not saved.
-    const side = sideOf(tabsView().state, id);
-    return id === paneTabs(tabsView().state, side).activeId ? guardLeave(shut, side) : shut();
+    return guardDrafts(shut, { tab: id });
   },
   closeActive: () => tabActions.close(tabsView().state.activeId),
   move: (id: string, toIndex: number) => apply(moveTab(tabsView().state, id, toIndex)),

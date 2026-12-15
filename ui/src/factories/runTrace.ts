@@ -67,7 +67,8 @@ export function traceOf(run: Run, receipt?: Receipt): TraceEvent[] {
     return {
       key: `${i}:${h.stage}:${h.at}`,
       title: answered?.title ?? name(h.stage),
-      line: text.split('\n')[0] ?? '',
+      // The finished run already displays this report in full above the history.
+      line: run.state === 'ended' && step && step === run.history.at(-1) && step.summary.trim() ? STEP_WORDS[step.outcome] : text.split('\n')[0] ?? '',
       report: step ? step.summary.trim() || null : text || null,
       outcome: step ? STEP_WORDS[step.outcome] : text || 'Now',
       tone: step ? stepTone(step.outcome) : liveTone(run),

@@ -9,7 +9,7 @@ import { act, useApp } from '../store.ts';
 import { To } from './Floor.tsx';
 import { ProjectById, StateWords } from './Marks.tsx';
 import { ago, decisionLabel, isRunFilter, listingControl, RUN_FILTERS, runShown, runStage, runStatus, type Status, type WaitingItem } from './floorModel.ts';
-import { useRunTitle } from './runTitles.ts';
+import { projectLabel, useRunProject, useRunTitle } from './runTitles.ts';
 import { controlRun, useMachineHere } from './workflowPageData.ts';
 import { RunDecision } from './RunDecision.tsx';
 import { selectionKey, useRemembered } from './remembered.ts';
@@ -20,14 +20,13 @@ const ICONS: Partial<Record<Status, typeof MapPin>> = { 'Needs a project': MapPi
 export const itemView = (item: Pick<WaitingItem, 'kind' | 'id' | 'factory'> & { workflowId?: string }) =>
   item.kind === 'arrival' ? { kind: 'factories' as const, factory: item.factory, section: 'arrival' as const, item: item.id } : { kind: 'factories' as const, workflow: item.workflowId ?? '', run: item.id };
 
-const useProjectName = (id: string | null): string => useApp((s) => (id ? s.workspace?.projects.find((p) => p.id === id)?.name : undefined) ?? 'No project');
 const useListedRun = (id: string) => useApp((s) => s.workflows?.runs.find((r) => r.id === id));
 
 /** One waiting row: its state's symbol, what it is, where, the state, how long ago. */
 export const QueueItem = memo(function QueueItem({ item, factoryName, now }: { item: WaitingItem; factoryName: string | null; now: number }) {
   const Icon = ICONS[item.status] ?? CircleHelp;
-  const project = useProjectName(item.project);
   const run = useListedRun(item.id);
+  const project = projectLabel(run, useRunProject(run));
   const view = itemView({ ...item, workflowId: run?.workflow.id });
   const content = <>
     <span className="small-symbol"><Icon aria-hidden /></span>
@@ -52,7 +51,8 @@ export function Queue({ items, names, now }: { items: readonly WaitingItem[]; na
 
 const RunRow = memo(function RunRow({ run, factoryName, checked, toggle }: { run: Run; factoryName: string | null; checked: boolean; toggle: (key: string, checked: boolean, range: boolean) => void }) {
   const title = useRunTitle()(run);
-  const project = useProjectName(run.project);
+  const resolved = useRunProject(run);
+  const project = projectLabel(run, resolved);
   const machine = useMachineHere();
   const control = listingControl(run, machine);
   const view = { kind: 'factories' as const, workflow: run.workflow.id, run: run.id };
@@ -60,7 +60,7 @@ const RunRow = memo(function RunRow({ run, factoryName, checked, toggle }: { run
   return <tr className={checked ? 'chosen' : ''}>
     <td><ListingCheckbox id={run.id} label={title} checked={checked} toggle={toggle} /></td>
     <td><span onClickCapture={(e) => rangeClick(e, run.id, toggle)}><To view={view} title={title}><b>{title}</b><small>{factoryName ? `${factoryName} / ` : ''}{run.workflow.name}</small></To></span></td>
-    <td title={project}><ProjectById id={run.project} name={project} /></td>
+    <td title={project}><ProjectById id={resolved?.id ?? null} name={project} /></td>
     <td title={stage}>{stage}</td>
     <td><StateWords status={runStatus(run)} /></td>
     <td>{decisionLabel(run) ? <RunDecision run={run} /> : control && control !== 'pause'

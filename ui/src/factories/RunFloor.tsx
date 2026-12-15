@@ -13,7 +13,8 @@ import { InteractionCard } from '../components/InteractionCard.tsx';
 import { useCardMinimized } from '../cardMinimized.ts';
 import { actions } from '../store.ts';
 import { opener, openSession } from '../route.ts';
-import { useScopes } from './agentsData.ts';
+import { RunResult } from './RunResult.tsx';
+import { useAgent, useScopes } from './agentsData.ts';
 import { usePushedArrivals } from './factoryData.ts';
 import { Section, To } from './Floor.tsx';
 import { askedByRun, decisionLabel, needsYou, runStage, runStatus, sentRequests, type RunStatus } from './floorModel.ts';
@@ -23,7 +24,7 @@ import { endedInFailure } from './runTrace.ts';
 import { runLine } from './workflowsData.ts';
 import { runReference, runSpan } from './runWords.ts';
 import { RunDecision } from './RunDecision.tsx';
-import { useRunTitle } from './runTitles.ts';
+import { useRunProject, useRunTitle } from './runTitles.ts';
 import { useRemembered } from './remembered.ts';
 import { answerGate, answerOptions, controlRun, isHere, useMachineHere, useMachineName, useRun, type RunControl } from './workflowPageData.ts';
 import { asGatePayload, CONTINUE, gatePayloadOf, optionsPayloadOf } from '@kestrel/server/workflow-gates';
@@ -147,7 +148,7 @@ function Outcome({ run: w, status }: { run: Run; status: RunStatus }) {
   const text = runLine(w);
   return <div className="run-outcome" role="status">
     <RunMark status={status} failed={failed} />
-    <div><strong>{head}</strong>{text && text !== head && text !== status && text !== stage && <div>{text}</div>}</div>
+    <div><strong>{head}</strong>{text && text !== head && text !== status && text !== stage && (status === 'Finished' ? <RunResult text={text} /> : <div>{text}</div>)}</div>
   </div>;
 }
 
@@ -158,7 +159,8 @@ export function RunFloor({ run: w, workflow, factory }: { run: Run; workflow: Wo
   const status = runStatus(w);
   const onCard = isBuiltInWorkflow(w.workflow.id);
   const stageAt = w.at ? w.def.stages[w.at] : undefined;
-  const agent = stageAt && 'agent' in stageAt.does ? stageAt.does.agent : null;
+  const agentId = stageAt && 'agent' in stageAt.does ? stageAt.does.agent : '';
+  const agent = useAgent(agentId)?.def.name ?? (agentId ? 'Unknown agent' : null);
   const session = (w.state === 'waiting' && w.ask?.session) || w.lead;
   const over = w.state === 'ended' || w.state === 'stopped';
   const askedBy = askedByRun(w);
@@ -174,7 +176,7 @@ export function RunFloor({ run: w, workflow, factory }: { run: Run; workflow: Wo
     {!onCard && (w.input.text.trim().length > 100 || w.input.text.trim().includes('\n')) && <details><summary>Full request</summary><p style={{ whiteSpace: 'pre-wrap' }}>{w.input.text}</p></details>}
     <Outcome run={w} status={status} />
     <div className="decision run-links">
-      {agent && <span><Bot aria-hidden /> {agent}</span>}
+      {agent && <span title={agentId}><Bot aria-hidden /> {agent}</span>}
       <span className="end" />
       <To view={{ kind: 'factories', workflow: workflow.id }}>Workflow ↗</To>
       {w.input.chain && w.input.chain.run !== askedBy && <RunLink id={w.input.chain.run} words={(name) => `Started by ${name}`} />}
@@ -227,7 +229,7 @@ const NO_IDS: readonly string[] = [];
 export function useRunHeading(w: Run): { title: string; line: string } {
   const scopes = useScopes();
   const titleOf = useRunTitle();
-  const local = useApp((s) => (w.project ? s.workspace?.projects.find((p) => p.id === w.project)?.name : undefined));
+  const local = useRunProject(w)?.name;
   const project = local ?? (w.project ? scopes.find((p) => p.projectId === w.project)?.name : undefined);
   const where = [project, runReference(w)].filter(Boolean).join(' ');
   return { title: titleOf(w), line: [where, `${w.workflow.name} v${w.workflow.version}`, runSpan(w)].filter(Boolean).join(' · ') };

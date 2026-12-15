@@ -90,16 +90,17 @@ function WorkflowTabs({ workflow, tab: initialTab }: { workflow: WorkflowSummary
   const localProblem = stageProblem && draft.editable.stages[stageProblem];
   const change = !workflow.builtIn && <button type="button" className="secondary-button small" onClick={() => openChangeWorkflow(workflow)}>Ask an agent<ArrowUpRight aria-hidden /></button>;
   const start = !workflow.builtIn && !owner.builtIn && <To className="primary-button small" view={{ kind: 'factories', factory: owner.id, section: 'start', item: workflow.id }}><Play aria-hidden />Start workflow</To>;
+  const stageCount = Object.keys(workflow.def.stages).length;
   const header = <>
     <div className="wf-context">
-      <span>{scopeLine(workflow, scopes, owner.name)} · Version {workflow.version} · {Object.keys(workflow.def.stages).length} stages</span>
+      <span>{scopeLine(workflow, scopes, owner.name)} · Version {workflow.version} · {stageCount} {stageCount === 1 ? 'stage' : 'stages'}</span>
       <ControlledOn machines={elsewhere} />
     </div>
     <PageHeader title={workflow.def.name} actions={(change || start) && <>{change}{start}</>}
       views={<div className="local-tabs" role="tablist" aria-label="Workflow sections">{WORKFLOW_TABS.map((t) =>
         <PageHeaderTab key={t.key} role="tab" aria-selected={tab === t.key} label={t.label} selected={tab === t.key} onClick={() => setTab(t.key)} />)}</div>} />
   </>;
-  return <Floor className="workflow-page" factory={owner} section="workflows" crumb={workflow.def.name} eyebrow="" title={workflow.def.name} header={header}>
+  return <Floor className="workflow-page" factory={owner} section="workflows" crumb={workflow.def.name} title={workflow.def.name} header={header}>
     {workflow.def.quiet && <p className="note">Successful runs finish quietly.</p>}
     {tab === 'runs' ? <WorkflowRuns workflowId={workflow.id} /> : <>
       {workflow.builtIn && <p className="note">{BUILT_IN_REFUSAL}</p>}
@@ -120,7 +121,7 @@ function StageView({ workflow, stageId }: { workflow: WorkflowSummary; stageId: 
   const ids = Object.keys(workflow.def.stages);
   const owner = useOwner(workflow);
   const back = () => openView({ kind: 'factories', workflow: workflow.id });
-  return <Floor factory={owner} section="workflows" crumb={stage?.name ?? 'Stage'} eyebrow={`${owner.name} factory / ${workflow.def.name}`} title={stage?.name ?? 'Stage'}
+  return <Floor factory={owner} section="workflows" crumb={stage?.name ?? 'Stage'} title={stage?.name ?? 'Stage'}
     line={stage ? `Stage ${ids.indexOf(stageId) + 1} of ${ids.length} · ${workflow.def.name} v${workflow.version}` : null}>
     <div className="factory-flow">
       <BackLink label="Stage flow" open={back} />
@@ -133,7 +134,7 @@ function StageView({ workflow, stageId }: { workflow: WorkflowSummary; stageId: 
 function RunView({ workflow, runId }: { workflow: WorkflowSummary; runId: string }) {
   const run = useRun(runId);
   const owner = useOwner(workflow);
-  if (!run) return <Floor factory={owner} section="workflows" parent={{ label: workflow.def.name, view: { kind: 'factories', workflow: workflow.id } }} crumb="Run" eyebrow={`${owner.name} factory / run`} title="Run">
+  if (!run) return <Floor factory={owner} section="workflows" parent={{ label: workflow.def.name, view: { kind: 'factories', workflow: workflow.id } }} crumb="Run" title="Run">
     <BackToRuns workflow={workflow.id} />
     <p className="note">This run is not held here any more.</p>
   </Floor>;
@@ -159,7 +160,7 @@ function RunShell({ run, workflow, owner }: { run: Run; workflow: WorkflowSummar
     <PageHeader title={title} line={line} />
   </>;
   return <Floor className="workflow-page run-page" factory={owner} section="workflows" parent={{ label: workflow.def.name, view: { kind: 'factories', workflow: workflow.id } }}
-    crumb={ref ? `Run ${ref}` : 'Run'} eyebrow="" title={title} header={header}>
+    crumb={ref ? `Run ${ref}` : 'Run'} title={title} header={header}>
     <RunFloor run={run} workflow={workflow} factory={owner} />
   </Floor>;
 }
@@ -167,7 +168,7 @@ function RunShell({ run, workflow, owner }: { run: Run; workflow: WorkflowSummar
 export function WorkflowPage({ id, tab, stage, run }: WorkflowPageProps) {
   const workflow = useWorkflow(id);
   const loaded = useWorkflowsLoaded();
-  if (!workflow) return <Floor factory={null} crumb="Workflow" eyebrow="Factories" title="Workflow"><p className="note">{loaded ? 'This workflow no longer exists.' : 'Loading the workflow…'}</p></Floor>;
+  if (!workflow) return <Floor factory={null} crumb="Workflow" title="Workflow"><p className="note">{loaded ? 'This workflow no longer exists.' : 'Loading the workflow…'}</p></Floor>;
   if (stage) return <StageView workflow={workflow} stageId={stage} />;
   if (run) return <RunView workflow={workflow} runId={run} />;
   return <WorkflowTabs key={`${workflow.id}:${workflow.version}:${tab ?? 'runs'}`} workflow={workflow} tab={tab} />;

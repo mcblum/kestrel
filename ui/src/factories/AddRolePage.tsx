@@ -21,7 +21,7 @@ export function AddRolePage() {
     setBusy(false);
     if (added) { setName(''); setAbout(''); }
   }
-  return <Floor factory={null} crumb="Add a role" eyebrow="Factories" title="Add a role" line="A role of your own is offered in every factory of the account.">
+  return <Floor factory={null} crumb="Add a role" title="Add a role" line="A role of your own is offered in every factory of the account.">
     <section className="reading form">
       <form onSubmit={(e) => void submit(e)}>
         <label>Role name<input required value={name} onChange={(e) => setName(e.target.value)} /></label>

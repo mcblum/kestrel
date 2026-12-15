@@ -6,6 +6,7 @@
 import { useState } from 'react';
 import { ArrowUpRight, Bot, ChevronDown, ChevronRight, Files, Radio } from 'lucide-react';
 import type { FactorySummary } from '@kestrel/server/factories';
+import { scheduleWords } from '@kestrel/server/job-schedule';
 import type { HookState } from '@kestrel/server/workflow-input';
 import { HOOK_DROP_WORDS } from '@kestrel/server/workflow-input';
 import { InteractionCard } from '../components/InteractionCard.tsx';
@@ -76,7 +77,7 @@ export function FactoryContext({ f }: { f: FactorySummary }) {
         const status = state?.inputs.find((x) => x.id === i.id);
         const collected = status?.collected;
         const dropped = Object.entries(status?.dropped ?? {}).filter(([, n]) => (n ?? 0) > 0);
-        const row = <><Radio aria-hidden /><div><b>{i.name}</b><small>{i.words}{i.on ? '' : ' · switched off'}{collected === null ? ' · Waiting for store sync' : collected && ` · ${collected.count} collected`}{collected?.lastAt && ` · Last ${new Date(collected.lastAt).toLocaleString()}`}</small></div>{hook && (shown ? <ChevronDown className="end" aria-hidden /> : <ChevronRight className="end" aria-hidden />)}</>;
+        const row = <><Radio aria-hidden /><div><b>{i.name}</b><small>{i.spec?.kind === 'schedule' ? `${scheduleWords(i.spec.schedule)} · ${i.spec.schedule.zone}` : i.words}{i.on ? '' : ' · switched off'}{collected === null ? ' · Waiting for store sync' : collected && ` · ${collected.count} collected`}{collected?.lastAt && ` · Last ${new Date(collected.lastAt).toLocaleString()}`}</small></div>{hook && (shown ? <ChevronDown className="end" aria-hidden /> : <ChevronRight className="end" aria-hidden />)}</>;
         return <div key={i.id}>
           {hook ? <button type="button" className="line input-row" aria-expanded={shown} onClick={() => setOpen(shown ? '' : i.id)}>{row}</button> : <div className="line">{row}</div>}
           {shown && <AddressSettings f={f} hook={hook} dropped={dropped} refresh={refresh} />}

@@ -2,7 +2,7 @@ import { CalendarDays } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { localMinute, scheduleProblem, scheduleWords, upcoming, type JobOccurrence, type JobSchedule } from '@kestrel/server/job-schedule';
 import { useMinuteNow } from '../useNow.ts';
-import { act, call } from '../store.ts';
+import { act, call, drafts } from '../store.ts';
 import { ProjectChoicePicker } from '../components/ProjectPicker.tsx';
 import { jsonBody } from './jobActions.ts';
 
@@ -31,20 +31,35 @@ interface JobScheduleFieldsProps {
   /** What typed here is not in `value` yet, as the Save bar says it: a description not read, or times of day not taken. Null when nothing. */
   pending: (unread: string | null) => void;
   modeKey: string;
+  /** Factory sections can be left with a description still waiting to be read. */
+  descriptionBase?: string;
 }
 
-export function JobScheduleFields({ value, change, pending, modeKey }: JobScheduleFieldsProps) {
+export function JobScheduleFields({ value, change, pending, modeKey, descriptionBase }: JobScheduleFieldsProps) {
   const now = useMinuteNow();
-  const [text, setText] = useState(value.said ?? '');
-  const [zone, setZone] = useState(value.zone);
+  const [restored] = useState(() => {
+    if (!descriptionBase) return;
+    try {
+      const draft = JSON.parse(drafts.get(modeKey));
+      if (draft.base === descriptionBase) return draft as { text: string; zone: string };
+    } catch { return; }
+  });
+  const [text, setText] = useState(restored?.text ?? value.said ?? '');
+  const [zone, setZone] = useState(restored?.zone ?? value.zone);
   const [busy, setBusy] = useState(false);
-  const [mode, setMode] = useState(() => localStorage.getItem(modeKey) === 'Set by hand' ? 'Set by hand' : 'Describe it');
+  const [mode, setMode] = useState(() => {
+    // Stored factory schedules can predate descriptions. Show their actual times immediately.
+    const choice = localStorage.getItem(modeKey);
+    if (choice === 'Set by hand' || choice === 'Describe it') return choice;
+    return descriptionBase && !value.said && !restored ? 'Set by hand' : 'Describe it';
+  });
   // The inputs follow the draft only while they agree with it: something typed and not read yet is kept when a field
   // set by hand changes the draft under it.
-  const drawn = useRef({ said: value.said ?? '', zone: value.zone });
+  const drawn = useRef({ said: value.said, zone: value.zone });
   useEffect(() => {
     const before = drawn.current;
-    drawn.current = { said: value.said ?? '', zone: value.zone };
+    if (before.said === value.said && before.zone === value.zone) return;
+    drawn.current = { said: value.said, zone: value.zone };
     if (value.said !== undefined) setText(value.said);
     else setText(current => current === before.said ? '' : current);
     setZone(current => value.said !== undefined || current === before.zone ? value.zone : current);
@@ -69,10 +84,13 @@ export function JobScheduleFields({ value, change, pending, modeKey }: JobSchedu
     : subdaily || (!editingTimes && !timeProblem));
   // The description and its zone are kept under either mode, so they stay pending until read or discarded.
   const undescribed = busy || text !== (value.said ?? '') || zone !== value.zone;
+  useEffect(() => {
+    if (descriptionBase) drafts.set(modeKey, undescribed ? JSON.stringify({ base: descriptionBase, text, zone }) : '');
+  }, [descriptionBase, modeKey, undescribed, text, zone]);
   // The times-of-day field counts only while it is on the page.
   const timesOpen = mode === 'Set by hand' && !subdaily && (editingTimes || Boolean(timeProblem));
-  const unread = timesOpen ? timeProblem || 'Finish the times of day on the Schedule tab before saving.'
-    : undescribed ? 'Set the schedule from what you typed under Describe it on the Schedule tab before saving.' : null;
+  const unread = timesOpen ? timeProblem || 'Finish the times of day before saving.'
+    : undescribed ? 'Set the schedule from what you typed under Describe it before saving.' : null;
   useEffect(() => { pending(unread); }, [unread]);
   /** Takes back a description and zone typed and not set, and keeps the rest of the draft. */
   const revert = <button type="button" className="secondary-button" disabled={busy} onClick={() => {
@@ -84,11 +102,18 @@ export function JobScheduleFields({ value, change, pending, modeKey }: JobSchedu
     const rule = Object.entries({ ...parts, ...updates }).filter(([, field]) => field).map(([key, field]) => `${key}=${field}`).join(';');
     change({ ...base, ...patch, rule });
   };
+  // Closing or discarding the editor while a description is being read must not recreate its draft.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const convert = async () => {
     setBusy(true);
     try {
       // What was read is the job's schedule from here on: the Save bar saves it, and leaving asks first.
       const result = await act(() => call<{ schedule: JobSchedule }>('/api/jobs/schedule-from-words', jsonBody('POST', { text, zone })));
+      if (!mounted.current) return;
       if (result) change(result.schedule);
     } finally {
       setBusy(false);
@@ -132,7 +157,7 @@ export function JobScheduleFields({ value, change, pending, modeKey }: JobSchedu
         <ZonePicker label="Time zone" value={zone} change={next => { if (!busy) setZone(next); }} />
       </> : <>
         {undescribed && !busy && <div className="schedule-description" role="status">
-          <p className="settings-help">A description or time zone changed under Describe it has not been set, so the job cannot be saved yet. Set it there, or discard it to keep the schedule below.</p>
+          <p className="settings-help">A description or time zone changed under Describe it has not been set, so you cannot save yet. Set it there, or discard it to keep the schedule below.</p>
           {revert}
         </div>}
         {!hand && <p className="settings-help">This rule needs schedule fields that are unavailable in Set by hand.</p>}
@@ -189,7 +214,7 @@ export function JobScheduleFields({ value, change, pending, modeKey }: JobSchedu
     <aside className="job-schedule-summary" aria-label="Schedule" aria-live="polite">
       {showCurrent ? readBack(scheduleWords(value), upcoming(value, now, 3), value.zone)
         : <p className="settings-help">{busy ? 'Reading the description…'
-          : mode === 'Describe it' ? (text.trim() ? 'Choose Set schedule from text to see the next runs. The schedule is not changed until then.' : 'Describe when the job should run.')
+          : mode === 'Describe it' ? (text.trim() ? 'Choose Set schedule from text to see the next runs. The schedule is not changed until then.' : 'Describe when it should run.')
           : 'Finish the fields to see the next runs.'}</p>}
     </aside>
   </div>;

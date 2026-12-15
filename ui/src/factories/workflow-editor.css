@@ -156,6 +156,5 @@
 .wf-section > .wf-tools { justify-content: flex-end; }
 .wf-way { white-space: normal; overflow-wrap: anywhere; }
 .floor.workflow-page .paper { max-width: 100%; min-width: 0; box-sizing: border-box; }
-.floor.workflow-page .head-actions { display: flex; gap: 8px; }
 .wf-versions > aside { margin-bottom: 8px; }
 .kestrel .floor.workflow-page .page { display: block; min-width: 0; }

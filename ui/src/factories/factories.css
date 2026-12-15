@@ -13,7 +13,7 @@
 .kestrel .factory-page .agent-work { min-width:0 }
 .kestrel .factory-page .agent-work section+section { margin-top:30px }
 .kestrel .factory-page .agent-section { margin-bottom:12px; min-height:28px }
-.kestrel .factory-page .agent-section h2 { margin:0; font-size:17px; font-weight:600; letter-spacing:-.45px; display:flex; align-items:center; gap:8px }
+.kestrel .factory-page .agent-section h2 { margin:0; font-size:16px; font-weight:600; letter-spacing:-.45px; display:flex; align-items:center; gap:8px }
 .kestrel .factory-page .agent-section h2 svg { width:17px; color:var(--s-muted) }
 .kestrel .factory-page .version-tag { font:11px ui-monospace,monospace; color:var(--s-muted); border:1px solid var(--s-line); padding:2px 5px; border-radius:4px }
 .kestrel .factory-page .instruction-paper { padding:17px 20px; background:var(--s-paper); border:1px solid var(--s-line); border-radius:8px; line-height:1.65; font-size:14px }

@@ -1,6 +1,7 @@
 import { useUpdateNavigation } from './cliUpdates.ts';
 import { openDestinationMenu } from './splitNavigation.ts';
 import { useAskDraftSweep } from './components/askDrafts.ts';
+import { TabBodies } from './components/TabBodies.tsx';
 import { UnsavedDialog } from './components/SaveBar.tsx';
 import { FOLLOWUP_WIDTH, SIDEBAR_WIDTH } from '@kestrel/server/sidebar';
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
@@ -176,7 +177,6 @@ export function App() {
             {((state.split ? ['left', 'right'] : ['left']) as WorkspaceSide[]).map(side => {
               const group = paneTabs(state, side);
               const selected = group.tabs.find(t => t.id === group.activeId)!;
-              const page = tabRoute(selected);
               const focus = () => tabActions.focusPane(side);
               return <WorkspaceSideContext.Provider key={workspaceViews.pane(side)} value={side}>
                 <WorkspaceViewContext.Provider value={workspaceViews.tab(selected.id, side)}>
@@ -184,11 +184,12 @@ export function App() {
                     tabIndex={-1} aria-label={state.split ? `${side} workspace${sideOf(state) === side ? ' (active)' : ''}` : 'Workspace'}
                     onPointerDownCapture={focus} onFocusCapture={focus} onClickCapture={focus}>
                     <TabStrip group={group} side={side} split={!!state.split} total={state.tabs.length} />
-                    <div className="tab-body">
-                      {selected.kind === 'session' ? <SessionWorkspace key={selected.id} id={selected.sessionId} />
-                        : selected.kind === 'new' ? <NewSessionTab key={selected.id} tab={selected} />
-                        : page && <WorkspacePage key={selected.id} view={page.view} />}
-                    </div>
+                    <TabBodies group={group} side={side}>{t => {
+                      const page = tabRoute(t);
+                      return t.kind === 'session' ? <SessionWorkspace id={t.sessionId} />
+                        : t.kind === 'new' ? <NewSessionTab tab={t} />
+                        : page && <WorkspacePage view={page.view} />;
+                    }}</TabBodies>
                   </section>
                 </WorkspaceViewContext.Provider>
               </WorkspaceSideContext.Provider>;

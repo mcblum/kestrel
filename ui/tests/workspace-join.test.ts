@@ -106,3 +106,18 @@ test('fresh New Session tabs follow the last successful pin choice across reload
   assert.equal(open().controls.pinned, true);
   assert.equal(reload().pinned, true);
 });
+
+test('a parked editor participates in closing its own tab, never the active tab’s Save bar', async () => {
+  const { inScope } = await import('../src/unsaved.ts');
+  const draft = {
+    tab: 'a', side: 'left' as const, parked: true, what: 'Instructions', changed: true,
+    anchor: { current: null }, problem: null, save: async () => true, discard() {},
+  };
+  assert.equal(inScope(draft, 'left'), false);
+  assert.equal(inScope(draft, { tab: 'b' }), false);
+  assert.equal(inScope(draft, { tab: 'a' }), true);
+  assert.equal(inScope(draft, { pane: 'left' }), true);
+  assert.equal(inScope(draft, 'all'), true);
+  assert.equal(inScope({ ...draft, parked: false }, 'left'), true);
+  assert.equal(inScope({ ...draft, parked: false }, 'right'), false);
+});

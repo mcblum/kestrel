@@ -2,10 +2,18 @@
 import { useCallback } from 'react';
 import type { Run } from '@kestrel/server/workflow-run';
 import { useApp } from '../store.ts';
-import { runTitle } from './floorModel.ts';
+import { runProject, runTitle } from './floorModel.ts';
 
 /** `runTitle` with the PR store's requests, so a pull request workflow's run is named by its request. */
 export function useRunTitle(): (run: Run) => string {
   const requests = useApp((s) => s.pullRequests);
   return useCallback((run: Run) => runTitle(run, requests), [requests]);
+}
+
+export function useRunProject(run: Run | undefined) {
+  return useApp(s => runProject(s.workspace?.projects, run));
+}
+
+export function projectLabel(run: Run | undefined, project: { name: string } | undefined) {
+  return project?.name ?? (run?.project ? 'Unknown project' : 'No project');
 }

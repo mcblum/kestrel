@@ -5,7 +5,7 @@
 // the user has typed and not saved yet, held by the editor that owns it.
 import type { WorkspaceSide } from '@kestrel/server/tabs';
 import { WorkspaceSideContext } from './workspaceSide.ts';
-import { useContext, useEffect, useId, useRef, useSyncExternalStore, type RefObject } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, useSyncExternalStore, type RefObject } from 'react';
 
 export interface Draft {
   /** What it is, for the leave warning: "Models & roles". */
@@ -25,10 +25,13 @@ export interface Draft {
   discard: () => void;
 }
 
-type DraftScope = WorkspaceSide | 'all';
+export const DraftTab = createContext<{ tab: string | null; parked: boolean }>({ tab: null, parked: false });
+type DraftScope = WorkspaceSide | 'all' | { tab: string } | { pane: WorkspaceSide };
 
 interface Entry extends Draft {
   side: WorkspaceSide;
+  tab: string | null;
+  parked: boolean;
   /** An element inside the editor: a draft in a section that is not shown does not count for the bar. */
   anchor: RefObject<HTMLElement | null>;
 }
@@ -50,18 +53,32 @@ const emit = (next: Partial<DraftsView> = {}): void => {
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
 
 export const useDrafts = (): DraftsView => useSyncExternalStore(subscribe, () => view);
-const changedDrafts = (scope: DraftScope = 'all', leaving = false): Entry[] => [...entries.values()].filter(d => d.changed && (!leaving || !d.persistent) && (scope === 'all' || scope === d.side));
+// Only the transition into or out of needing a mounted editor matters to a tab body.
+export function useKeepTabMounted(tab: string): boolean {
+  return useSyncExternalStore(subscribe, () => view.drafts.some(d => d.tab === tab && d.changed && !d.persistent));
+}
+
+// A parked tab still owns its drafts. Only closing that tab, joining its pane or
+// leaving the window should consult them.
+export function inScope(d: Entry, scope: DraftScope): boolean {
+  if (scope === 'all') return true;
+  if (typeof scope === 'object') return 'tab' in scope ? d.tab === scope.tab : d.side === scope.pane;
+  return d.side === scope && !d.parked;
+}
+
+const changedDrafts = (scope: DraftScope = 'all', leaving = false): Entry[] => [...entries.values()].filter(d => d.changed && (!leaving || !d.persistent) && inScope(d, scope));
 
 /** Register an editor's draft while it is on the page. The returned ref goes on an element inside the editor. */
 export function useDraft(draft: Draft): RefObject<HTMLSpanElement | null> {
   const side = useContext(WorkspaceSideContext);
+  const { tab, parked } = useContext(DraftTab);
   const key = useId();
   const anchor = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const before = entries.get(key);
-    entries.set(key, { ...draft, side, anchor });
+    entries.set(key, { ...draft, side, tab, parked, anchor });
     // The functions are new each render; only what the bar draws is news.
-    if (!before || before.side !== side || before.changed !== draft.changed || before.problem !== draft.problem || before.blocked !== draft.blocked || before.what !== draft.what) emit();
+    if (!before || before.side !== side || before.parked !== parked || before.persistent !== draft.persistent || before.changed !== draft.changed || before.problem !== draft.problem || before.blocked !== draft.blocked || before.what !== draft.what) emit();
   });
   useEffect(() => () => {
     entries.delete(key);

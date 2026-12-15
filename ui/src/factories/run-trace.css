@@ -1,11 +1,6 @@
 /* A workflow's pages as design/run-trace drew them: the context line above the shipped PageHeader, the workflow's
    Runs tab, a run's outcome and Run history, and the Stage flow's rows. */
 
-/* The shipped page title (Overview's 19/26), not the factory level's large heading. */
-.kestrel .floor .page-head h1 { font-family: inherit; font-size: 19px; line-height: 26px; font-weight: 600; letter-spacing: -.01em; margin: 0; }
-.floor .page-head { margin-bottom: 20px; }
-.floor .page-head-line { color: var(--s-muted); font-size: 12px; overflow-wrap: anywhere; }
-
 .floor .wf-context {
   display: flex;
   flex-wrap: wrap;
@@ -38,7 +33,7 @@
 .floor .workflow-runs th:last-child { width: 104px; }
 .floor .workflow-runs td { padding-block: 10px; }
 .floor .workflow-runs td:nth-child(2) a { display: block; color: inherit; text-decoration: none; }
-.floor .workflow-runs td:nth-child(2) b { font-weight: 600; }
+.floor .workflow-runs td:nth-child(2) b { font-weight: 500; }
 .floor .workflow-runs td small { display: block; margin-top: 3px; font-size: 12px; color: var(--s-muted); overflow: hidden; text-overflow: ellipsis; }
 .floor .run-result { display: inline-flex; align-items: center; gap: 7px; }
 .floor .workflow-runs .run-compact-stage { display: none; }
@@ -189,3 +184,17 @@
 /* The run's links (its workflow, session, request, the runs it started or was asked by), a quiet row. */
 .floor .decision.run-links { background: none; border: 0; padding: 0; margin-bottom: 4px; font-size: 13px; }
 .floor .wf-sequence .wf-gap { padding: 6px 12px; }
+
+.floor .run-mark.live { display: inline-grid; place-items: center; }
+.floor .trace-summary > .run-mark.live { margin-top: 2px; }
+.floor .run-summary-text {
+  max-width: 80ch;
+  margin-top: 6px;
+  white-space: pre-wrap;
+  line-height: 1.55;
+}
+.floor .run-summary-text > div + div { margin-top: 5px; }
+.floor .run-summary-text ol { margin: 8px 0 0; padding-left: 22px; }
+.floor .run-summary-text li + li { margin-top: 12px; }
+.floor .run-summary-text b, .floor .run-summary-text li::marker { font-weight: 600; }
+.floor .result-closing { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--s-line); }

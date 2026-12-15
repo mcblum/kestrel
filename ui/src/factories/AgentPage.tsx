@@ -3,6 +3,7 @@
 // knowledge, its versions, the sessions it ran and its configuration. Everything typed (the instructions, what done
 // means, the configuration) is one draft under the page's one Save bar; the tab in front and the version read are the
 // user's, remembered for this agent.
+import { PageHeaderTab } from '../pages/PageHeader.tsx';
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, FileText, MessageSquare, Trash2 } from 'lucide-react';
 import type { AccountAgent, AgentText } from '@kestrel/server/account-agents';
@@ -51,7 +52,7 @@ export function AgentPage({ id }: { id: string }) {
   const loaded = useAgentsView() !== null;
   const agent = useAgent(id);
   const owner = useOwner(agent?.def.factory ?? undefined);
-  if (!agent) return <Floor factory={null} crumb="Agent" eyebrow="Factories / agent" title="Agent"><p className="note">{loaded ? 'This agent no longer exists.' : 'Loading the agent…'}</p></Floor>;
+  if (!agent) return <Floor factory={null} crumb="Agent" title="Agent"><p className="note">{loaded ? 'This agent no longer exists.' : 'Loading the agent…'}</p></Floor>;
   return <AgentEditor agent={agent} owner={owner} />;
 }
 
@@ -188,9 +189,14 @@ export function AgentEditor({ agent, owner, project, projectContext = project, o
     </aside>
   </div>;
   const teach = <button type="button" className={project ? 'secondary-button small' : 'primary-button small'} onClick={() => project ? tabActions.openTeach(teachPrompt(agent.def.name, 'teach'), project.id, agent.id) : teachAgent(agent, scopes, 'teach')}><MessageSquare aria-hidden />{project ? 'Describe a change' : 'Teach this agent'}</button>;
+  const sections = <nav className="local-tabs" aria-label="Agent sections">
+    {AGENT_TABS.map(t => <PageHeaderTab key={t} label={t} selected={tab === t} aria-pressed={tab === t} onClick={() => setTab(t)}>
+      {projectContext && t === 'Sessions' && running.length > 0 && <span className="local-tab-count"> {running.length}</span>}
+    </PageHeaderTab>)}
+  </nav>;
   const content = <>
     <span ref={anchor} className="draft-anchor" />
-    <nav className={projectContext ? 'local-tabs' : 'detail-tabs'} aria-label="Agent sections">{AGENT_TABS.map((t) => <button type="button" key={t} className={projectContext ? `local-tab${tab === t ? ' selected' : ''}` : undefined} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>{t}{projectContext && t === 'Sessions' && running.length > 0 && <span className="local-tab-count"> {running.length}</span>}</button>)}</nav>
+    {projectContext && sections}
     {tab === 'Overview' ? (projectContext ? overview : <AgentOverview agent={agent} factory={owner} roleName={roleName} scopes={scopes} />)
       : <div className="factory-page agent-tab"><div className={tab === 'Sessions' ? 'agent-history-page' : 'agent-columns'}><div className="agent-work">
         {tab === 'Knowledge' && <AgentKnowledge name={agent.def.name} version={agent.text.version} text={instructions} project={!!project} editing={editing || !!project} edit={() => setEditing(true)} change={setText} done={form.done} changeDone={(done) => change({ done })}
@@ -204,5 +210,5 @@ export function AgentEditor({ agent, owner, project, projectContext = project, o
     {(editing || changed || lessonDrafts.size > 0 || tab === 'Configuration') && <SaveBar watch={tab} />}
   </>;
   return projectContext ? <div className="project-agents project-agent-detail"><button className="text-button agent-row-action" onClick={onBack}><ChevronLeft aria-hidden />Agents</button><div className="project-agents-heading"><div><h2>{agent.def.name}</h2><p>{roleName} agent · {project ? 'This project' : owner.name}</p></div>{teach}</div>{content}</div>
-    : <Floor factory={owner} section="teams" crumb={agent.def.name} eyebrow={`${owner.name} factory / agent`} title={agent.def.name} line={`Agent · ${owner.name} factory`} actions={teach}>{content}</Floor>;
+    : <Floor factory={owner} section="teams" crumb={agent.def.name} title={agent.def.name} line={`Agent · ${owner.name} factory`} actions={teach} views={sections}>{content}</Floor>;
 }

@@ -9,13 +9,12 @@ import type { FactorySummary } from '@kestrel/server/factories';
 import { isRunningNow, type Run } from '@kestrel/server/workflow-run';
 import { runFactoryOf } from '@kestrel/server/account-factories';
 import { InteractionCard } from '../components/InteractionCard.tsx';
-import { useApp } from '../store.ts';
 import { useScopes } from './agentsData.ts';
 import { useFactories, usePushedArrivals } from './factoryData.ts';
 import { Floor, Section, To } from './Floor.tsx';
 import { FactoryMark, Mark, ProjectByKey } from './Marks.tsx';
 import { ANSWER_WORDS, runsOf, runStage, runStatus, waitingByFactory, waitingItems } from './floorModel.ts';
-import { useRunTitle } from './runTitles.ts';
+import { projectLabel, useRunProject, useRunTitle } from './runTitles.ts';
 import { rememberTopPage } from './floorMemory.ts';
 import { Queue, RunsTable } from './Queue.tsx';
 import { useMinuteNow as useNow } from '../useNow.ts';
@@ -39,7 +38,7 @@ const useNames = (): ((id: string) => string) => {
 };
 
 export function RunningRow({ run, factoryName }: { run: Run; factoryName?: string }) {
-  const project = useApp((s) => (run.project ? s.workspace?.projects.find((p) => p.id === run.project)?.name : undefined) ?? 'No project');
+  const project = projectLabel(run, useRunProject(run));
   const titleOf = useRunTitle();
   return <To className="home-run" view={{ kind: 'factories', workflow: run.workflow.id, run: run.id }}>
     <GitBranch aria-hidden />
@@ -65,7 +64,7 @@ function OverviewDesk() {
     {waiting.length > 0 && <Section title="Waiting on you" count={waiting.length}>
       {waiting.map((item) => <To key={item.key} className="home-decision" view={item.kind === 'arrival' ? { kind: 'factories', factory: item.factory, section: 'arrival', item: item.id } : { kind: 'factories', workflow: runs.find((r) => r.id === item.id)?.workflow.id ?? '', run: item.id }}>
         <i />
-        <div><b>{item.title}</b><small>{names(item.factory)} · {item.kind === 'run' ? <WaitingWhere project={item.project} stage={item.stage} /> : `Foreman / ${item.source}`}</small></div>
+        <div><b>{item.title}</b><small>{names(item.factory)} · {item.kind === 'run' ? <WaitingWhere run={runs.find(r => r.id === item.id)} stage={item.stage} /> : `Foreman / ${item.source}`}</small></div>
         <span>{ANSWER_WORDS[item.status]}</span>
         <ChevronRight aria-hidden />
       </To>)}
@@ -78,8 +77,8 @@ function OverviewDesk() {
   </div>;
 }
 
-function WaitingWhere({ project, stage }: { project: string | null; stage: string | null }) {
-  const name = useApp((s) => (project ? s.workspace?.projects.find((p) => p.id === project)?.name : undefined) ?? 'No project');
+function WaitingWhere({ run, stage }: { run: Run | undefined; stage: string | null }) {
+  const name = projectLabel(run, useRunProject(run));
   return <>{name} / {stage}</>;
 }
 
@@ -159,7 +158,7 @@ export function FactoryHome({ page }: { page: 'all' | undefined }) {
   const newFactory = ownCount(factories) > 0 && top === 'overview'
     ? <To className="primary-button small" view={{ kind: 'factories', page: 'new' }}><Plus aria-hidden />New factory</To>
     : undefined;
-  return <Floor factory={null} page={top} crumb={top === 'all' ? 'All runs' : undefined} eyebrow="Factories" title={heading.title} line={heading.line} actions={newFactory}>
+  return <Floor factory={null} page={top} crumb={top === 'all' ? 'All runs' : undefined} title={heading.title} line={heading.line} actions={newFactory}>
     {top === 'all' ? <AllRuns /> : <OverviewDesk />}
   </Floor>;
 }

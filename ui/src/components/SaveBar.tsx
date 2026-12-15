@@ -5,7 +5,7 @@
 import { WorkspaceSideContext } from '../workspaceSide.ts';
 import { useContext, useLayoutEffect, useState } from 'react';
 import { Save } from 'lucide-react';
-import { discardDrafts, leave, saveDrafts, useDrafts } from '../unsaved.ts';
+import { inScope, discardDrafts, leave, saveDrafts, useDrafts } from '../unsaved.ts';
 import { DialogShell } from './DialogShell.tsx';
 import '../styles/save-bar.css';
 
@@ -16,9 +16,9 @@ export function SaveBar({ watch, sticky = false, status }: { watch?: string; sti
   const [saving, setSaving] = useState(false);
   // Editors in a section that is not shown stay on the page; only the ones in view count.
   const [shown, setShown] = useState(0);
-  useLayoutEffect(() => setShown(drafts.filter((d) => d.side === side && d.anchor.current?.offsetParent != null).length), [drafts, watch, side]);
+  useLayoutEffect(() => setShown(drafts.filter((d) => inScope(d, side) && d.anchor.current?.offsetParent != null).length), [drafts, watch, side]);
   if (shown === 0) return null;
-  const visible = drafts.filter((d) => d.side === side && d.anchor.current?.offsetParent != null);
+  const visible = drafts.filter((d) => inScope(d, side) && d.anchor.current?.offsetParent != null);
   const changed = visible.some((d) => d.changed);
   const blocked = visible.some((d) => d.changed && d.blocked);
   const problem = visible.find((d) => d.changed && d.problem !== null)?.problem ?? null;
@@ -39,7 +39,7 @@ export function UnsavedDialog() {
   const { drafts, leaving, scope } = useDrafts();
   const [busy, setBusy] = useState(false);
   if (!leaving) return null;
-  const changed = drafts.filter(d => d.changed && !d.persistent && (scope === 'all' || d.side === scope));
+  const changed = drafts.filter(d => d.changed && !d.persistent && inScope(d, scope));
   const what = [...new Set(changed.map((d) => d.what))].join(' and ');
   const problem = changed.find((d) => d.problem !== null)?.problem ?? null;
   const blocked = changed.some((d) => d.blocked);

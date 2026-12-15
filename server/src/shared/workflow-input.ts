@@ -111,7 +111,7 @@ export function readInput(raw: WorkflowInput, where: string): ReadInput {
       const s = raw.schedule as JobSchedule;
       const text = typeof raw.text === 'string' ? raw.text.trim() : '';
       if (text.length > SCHEDULE_TEXT_MAX) throw new Error(`${where}.text: at most ${SCHEDULE_TEXT_MAX} characters.`);
-      return { kind: 'schedule', schedule: { rule: s.rule, zone: s.zone, from: s.from }, text };
+      return { kind: 'schedule', schedule: { rule: s.rule, zone: s.zone, from: s.from, ...(s.said !== undefined && { said: s.said }) }, text };
     }
     case 'ticket': {
       const source = raw.source === undefined || raw.source === null ? null : raw.source;

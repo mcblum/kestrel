@@ -9,7 +9,7 @@ import { useFactories } from './factoryData.ts';
 import { useWorkflows } from './workflowsData.ts';
 import { writeWorkflowVersion } from './workflowPageData.ts';
 
-export function useWorkflowDraft(workflow: WorkflowSummary, reveal: (path?: string) => void) {
+export function useWorkflowDraft(workflow: WorkflowSummary, reveal: (path?: string) => void, onSaved?: () => void) {
   const draftId = `workflow:${workflow.id}:${workflow.version}`;
   const subscribe = useCallback((listener: () => void) => drafts.subscribe(draftId, listener), [draftId]);
   const stored = useSyncExternalStore(subscribe, () => drafts.get(draftId));
@@ -67,7 +67,7 @@ export function useWorkflowDraft(workflow: WorkflowSummary, reveal: (path?: stri
   const error = parsed.ok ? refusal : parsed;
   const anchor = useDraft({
     what: workflow.def.name, changed, persistent: true, problem: null,
-    discard,
+    discard, ...(onSaved && { saved: onSaved }),
     save: async () => {
       if (!parsed.ok) {
         reveal(error?.path);

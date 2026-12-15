@@ -1,11 +1,12 @@
 // One factory's pages (design/factories-studio 15, 16, 24, and the sections they open): its Overview with the foreman's
 // request box, Runs, Workflows, and the dispatcher to the rest. The Nest is drawn by the same pages, as built in: no
 // foreman, inputs or changes of the user's.
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import { ArrowRight, ArrowUp, ArrowUpRight, Bot, ChevronRight, Folders, GitBranch, Hand, Play, Rows3, Workflow as WorkflowIcon } from 'lucide-react';
 import type { FactorySummary } from '@kestrel/server/factories';
 import { NEST_ID, NEST_NAME } from '@kestrel/server/factory-ids';
-import { opener, openSession, type View } from '../route.ts';
+import { PageHeaderTab } from '../pages/PageHeader.tsx';
+import { localOpener, opener, openSession, type View } from '../route.ts';
 import { useScopes } from './agentsData.ts';
 import { sendRequest, useFactory, useForemanSession, usePushedArrivals } from './factoryData.ts';
 import { Floor, Section, To } from './Floor.tsx';
@@ -20,7 +21,7 @@ import { FactoryTeams } from './FactoryTeams.tsx';
 import { AddressPage, FactoryContext } from './FactoryContext.tsx';
 import { RouteForm } from './RouteForm.tsx';
 import { ChangeFactory, DraftLink } from './ChangeFactory.tsx';
-import { changeTitle, useChangeSection } from './changeSections.ts';
+import { CHANGE_SECTIONS, type ChangeSection, changeTitle, isSection, useChangeSection } from './changeSections.ts';
 import { isRunningNow } from '@kestrel/server/workflow-run';
 import { RunningRow } from './FactoryHome.tsx';
 import { useRunTitle } from './runTitles.ts';
@@ -55,7 +56,7 @@ function ForemanDesk({ f }: { f: FactorySummary }) {
   const person = <><span className="small-symbol"><Bot aria-hidden /></span><div><b>{f.name} foreman</b><small>Routes work to a project and workflow</small></div></>;
   return <Section title="Foreman">
     {session ? <a className="person" role="link" tabIndex={0} {...opener((newTab) => openSession(session, newTab))}>{person}</a> : <div className="person">{person}</div>}
-    <div className="composer">
+    <div className="foreman-request">
       <textarea aria-label="Request for the foreman" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Give the foreman a request…" />
       <button type="button" className="primary-button small" disabled={!draft.trim()} onClick={() => void send()}>Send <ArrowUp aria-hidden /></button>
     </div>
@@ -118,7 +119,7 @@ function FactoryWorkflows({ f }: { f: FactorySummary }) {
   return <Section title="Workflow definitions" count={workflows.length} action={!f.builtIn && <AddWorkflow f={f} />}>
     {workflows.map((w) => {
       const n = runs.filter((r) => r.workflow.id === w.id).length;
-      return <To className="line" key={w.id} view={{ kind: 'factories', workflow: w.id }}><WorkflowIcon aria-hidden /><b>{w.def.name}</b><small className="stage-count">{Object.keys(w.def.stages).length} stages</small><span className="end">{plural(n, 'run', 'runs')}</span><ChevronRight aria-hidden /></To>;
+      return <To className="line" key={w.id} view={{ kind: 'factories', workflow: w.id }}><WorkflowIcon aria-hidden /><b>{w.def.name}</b><small className="stage-count">{plural(Object.keys(w.def.stages).length, 'stage', 'stages')}</small><span className="end">{plural(n, 'run', 'runs')}</span><ChevronRight aria-hidden /></To>;
     })}
     {!f.builtIn && <p className="note nest-pointer"><To view={{ kind: 'factories', factory: NEST_ID, section: 'workflows' }}>{NEST_POINTER} <ArrowRight aria-hidden /></To></p>}
   </Section>;
@@ -155,16 +156,23 @@ export function FactoryPage({ view }: { view: FactoryView & { factory: string } 
   const { workflows } = useFactoryWork(view.factory);
   const arrivals = usePushedArrivals();
   const section = view.section;
-  const [changing] = useChangeSection(view.factory, view.item);
-  if (!f) return <Floor factory={null} crumb="Factory" eyebrow="Factories" title="No such factory"><p className="note">This factory is not in the account, or it was deleted.</p></Floor>;
+  const [changing, remember] = useChangeSection(view.factory, view.item);
+  useEffect(() => {
+    if (section === 'change' && isSection(view.item)) remember(view.item);
+  }, [section, view.item, remember]);
+  if (!f) return <Floor factory={null} crumb="Factory" title="No such factory"><p className="note">This factory is not in the account, or it was deleted.</p></Floor>;
   const arrival = section === 'arrival' ? arrivals.find((a) => a.id === view.item) : undefined;
   const title = section === 'arrival' ? arrival?.firstLine ?? 'Arrival' : section === 'change' ? (view.item === 'describe' ? 'Describe the change' : changeTitle(changing)) : section ? TITLES[section] ?? f.name : f.name;
   const line = section ? LINES[section] ?? null : f.purpose;
   const actions: ReactNode = !section
     ? f.builtIn ? <span className="num">Built in</span> : <To className="secondary-button small" view={{ kind: 'factories', factory: f.id, section: 'change' }}>Change factory<ArrowUpRight aria-hidden /></To>
     : section === 'runs' || section === 'workflows' ? <StartWorkflow f={f} workflows={workflows.length} /> : undefined;
-  const eyebrow = `${f.name} factory${section === 'arrival' ? ' / arrival' : ''}`;
-  return <Floor factory={f} section={section} crumb={section ? title : undefined} eyebrow={eyebrow} title={title} line={line} actions={actions}>
+  const views = section === 'change' && !f.builtIn && view.item !== 'describe' && <nav className="local-tabs" aria-label="Factory configuration">
+    {(Object.keys(CHANGE_SECTIONS) as ChangeSection[]).map(item =>
+      <PageHeaderTab key={item} label={CHANGE_SECTIONS[item]} selected={changing === item} aria-pressed={changing === item}
+        {...localOpener({ kind: 'factories', factory: f.id, section: 'change', item })} />)}
+  </nav>;
+  return <Floor views={views} factory={f} section={section} crumb={section ? title : undefined} title={title} line={line} actions={actions}>
     {!section ? <FactoryOverview f={f} />
       : section === 'arrivals' ? <ArrivalsList f={f} />
       : section === 'arrival' ? <ArrivalPage f={f} id={view.item ?? ''} />
@@ -173,7 +181,7 @@ export function FactoryPage({ view }: { view: FactoryView & { factory: string } 
       : section === 'workflows' ? <FactoryWorkflows f={f} />
       : section === 'context' ? <FactoryContext f={f} />
       : section === 'address' ? <AddressPage f={f} />
-      : section === 'change' ? <ChangeFactory f={f} item={view.item} />
+      : section === 'change' ? <ChangeFactory f={f} section={view.item === 'describe' ? 'describe' : changing} />
       : <RouteForm f={f} mode={section === 'move' ? 'move' : 'start'} runId={section === 'move' ? view.item ?? null : null} workflowId={section === 'start' ? view.item : undefined} />}
   </Floor>;
 }

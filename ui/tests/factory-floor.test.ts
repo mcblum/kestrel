@@ -9,7 +9,7 @@ import { newRun, workflowStep, type Run, type RunEvent } from '@kestrel/server/w
 import { ARRIVALS_PUSHED, type ArrivalSummary } from '@kestrel/server/arrivals';
 import { parseViewPath, viewPath } from '@kestrel/server/routes';
 import { definitionOf, formOf, notesProblem } from '../src/factories/agentForm.ts';
-import { ago, arrivalShown, arrivalStatus, decisionLine, lessonDestination, mayHaveOlder, mergedArrivals, NO_ARRIVAL_FILTER, runShown, runStatus, runTitle, stagePath, waitingByFactory, waitingItems } from '../src/factories/floorModel.ts';
+import { ago, arrivalShown, arrivalStatus, decisionLine, lessonDestination, mayHaveOlder, mergedArrivals, NO_ARRIVAL_FILTER, runProject, runShown, runStatus, runTitle, stagePath, waitingByFactory, waitingItems } from '../src/factories/floorModel.ts';
 import { lastTopPage, levelOf, rememberTopPage, savedScroll, saveScroll } from '../src/factories/floorMemory.ts';
 
 const dir = new URL('../src/factories/', import.meta.url);
@@ -109,7 +109,7 @@ test('an agent page has the Overview tab first, remembered per agent, and New ag
   const page = source('AgentPage.tsx');
   assert.match(page, /const AGENT_TABS = \['Overview', 'Knowledge', 'Versions', 'Sessions', 'Configuration'\]/);
   assert.match(page, /useRemembered\(`agent\.\$\{agent\.id\}\.tab`, 'Overview'/);
-  assert.match(page, /eyebrow=\{`\$\{owner\.name\} factory \/ agent`\}/);
+  assert.match(page, /line=\{`Agent · \$\{owner\.name\} factory`\} actions=\{teach\} views=\{sections\}/);
   assert.match(source('NewAgentPage.tsx'), /factory: factory\.id/);
   assert.match(source('AgentConfiguration.tsx'), /Notes file in each repository/);
 });
@@ -194,4 +194,16 @@ test('the top-level page is remembered, the old page\'s runs tab carried over on
   assert.equal(savedScroll('top'), 240);
   assert.equal(savedScroll('x.f1'), 30);
   delete (globalThis as { window?: unknown }).window;
+});
+
+test('run project IDs belong to the computer running the workflow', () => {
+  const worker = { id: 'worker', name: 'Worker', projectId: 'there' };
+  const project = { id: 'here', name: 'Configuration Management', folders: [], alsoOn: [worker] };
+  const away = { ...project, away: true as const, alsoOn: undefined, elsewhere: { machines: [worker], repos: [], folders: [] } };
+  const remote = { machine: worker.id, project: worker.projectId };
+  assert.equal(runProject([project], remote), project);
+  assert.equal(runProject([away], remote), away);
+  assert.equal(runProject([project], { ...remote, machine: 'another' }), undefined);
+  assert.equal(runProject([project], { ...remote, project: null }), undefined);
+  assert.equal(runProject([project], { machine: 'local', project: 'here' }), project);
 });
