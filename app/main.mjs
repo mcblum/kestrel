@@ -490,6 +490,7 @@ async function boot() {
   };
   showAccount(await accounts.start());
   const fromWindow = (event) => win && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame;
+  ipcMain.on('kestrel:show-window', (event) => { if (fromWindow(event) && !quitting) showWindow(); });
   ipcMain.handle('kestrel:accounts', async (event) => {
     if (!fromWindow(event)) return { choices: [] };
     const { selected, ...status } = await accounts.status();

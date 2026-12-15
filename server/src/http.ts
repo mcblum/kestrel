@@ -434,6 +434,9 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     return remoteSession(found.session.id);
   }
 
+  // Only registered UI sockets can present a tab. A CLI watcher is never a window.
+  const windows = new Set<WebSocket>();
+
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const parts = url.pathname.split('/').filter(Boolean); // ['api', 'sessions', ':id', 'move']
@@ -444,6 +447,15 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     const windowThing = windowThingOf(parts, method);
     const noScreen = windowThing && runtime ? runtime.noWindow[windowThing] : null;
     if (noScreen) throw new Refused(noScreen);
+
+    if (parts[1] === 'sessions' && method === 'POST' && parts.length === 4 && parts[3] === 'open') {
+      const id = decodedSegment(parts[2]!);
+      if (!(await workspace.state()).sessions.some(s => s.id === id)) return send(req, res, 404, { error: 'No active local session with that id.' });
+      const window = [...windows].find(ws => ws.readyState === ws.OPEN);
+      if (!window) return send(req, res, 409, { error: 'No Kestrel window is connected to this account.' });
+      window.send(JSON.stringify({ type: 'open-session', sessionId: id }));
+      return send(req, res, 202, { id, requested: true });
+    }
 
     if (parts[1] === 'sessions' && method === 'GET' && parts.length === 3) {
       // `?last=N`, or `?before=<message>&limit=N`: one page of the conversation (shared/transcript-page.ts). Without them, all of it, as before.
@@ -1280,6 +1292,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
       buffered: () => ws.bufferedAmount,
     });
     ws.on('close', () => {
+      windows.delete(ws);
       live.forget(ws);
       terminal.close();
       browser?.close();
@@ -1289,6 +1302,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
       try {
         const m = JSON.parse(data.toString()) as { type?: string; sessionId?: unknown };
         if (typeof m !== 'object' || m === null) return;
+        if (m.type === 'session-window') { windows.add(ws); return; }
         if (isBrowserMessage(m.type)) return browser?.message(m as Record<string, unknown>);
         if (isSimMessage(m.type)) return sim?.message(m as Record<string, unknown>);
         if (typeof m.sessionId !== 'string' || m.sessionId.length > 120) return;

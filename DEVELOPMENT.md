@@ -218,6 +218,41 @@ To start again from clean fake data, run with `KESTREL_FAKE=1` and delete
 | `KESTREL_CRASH_DSN` | none | A test address for crash reports. A checkout never reports without it; with it, it reports there as `development` |
 | `KESTREL_TEST_CRASH_REPORT` | off | `1` sends one crash report from the server at launch and prints whether it left |
 
+## Drive local sessions from the command line
+
+Start Kestrel and register a project folder first. In a checkout the launcher is
+`~/.kestrel-dev/bin/kestrel` (or run `node server/src/store-command.ts`).
+On macOS the installed launcher is `/Applications/Kestrel.app/Contents/Resources/bin/kestrel`.
+Use the launcher for the running build. Like `kestrel store`, it connects to the server
+in the default data directory, or the exact account directory in `KESTREL_DATA_DIR`.
+Switching windows does not change that selection. The command never starts a server.
+
+```sh
+kestrel agent create --project "$PWD" --agent codex --prompt "Review the latest changes" --open
+kestrel agent list --project "$PWD"
+# Use the id from create or list.
+kestrel agent status "$id"
+kestrel agent send "$id" "Check the tests too"
+kestrel agent watch "$id"
+kestrel agent logs "$id"
+kestrel agent open "$id"
+kestrel agent stop "$id"
+```
+
+- Choose `claude`, `codex`, or `opencode`. Optional `--model`, `--effort` and
+  `--base current|default` go through the regular session API. Kestrel manages the
+  checkout and provider. A project argument must resolve to one registered folder.
+- Pipe text with `--stdin` instead of `--prompt` or the positional reply. Prefer this
+  for private text. Treat transcripts and live output as private too.
+- Commands return JSON by default. Errors go to stderr with exit code 2.
+  List and status cover unarchived local sessions. Logs returns the saved conversation.
+  Watch prints newline-delimited JSON status changes and live patches for one session.
+  Ctrl-C disconnects the watcher. Stop interrupts the turn and keeps the conversation.
+- Open requests a session tab in a connected window. A successful request is not a
+  rendering receipt. If creation succeeds but the open request fails, the result
+  includes both `id` and `openError`. Retry `open` with that id to avoid a duplicate.
+  Answer interactive permission requests in Kestrel.
+
 ## Test
 
 ```bash
