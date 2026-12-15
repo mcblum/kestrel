@@ -391,7 +391,12 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
   const several = entries.length > 1;
   const { cardRef, sizesRef } = useWorkflowHeight(sessionId, minimized, selected, several);
   // Resized by hand: the choice stands when the findings beside it are submitted (workflowFindings.ts).
-  const setMinimized = (small: boolean) => { workflowResized(sessionId); saveMinimized(small); };
+  const setMinimized = (small: boolean) => {
+    // Restore with the selected detail visible so it participates in batch sizing.
+    if (small) setChoosing(false);
+    workflowResized(sessionId);
+    saveMinimized(small);
+  };
   // What is in front while the card is open is what the user sees: it is viewed as it stands now.
   const open = !minimized && !choosing;
   const visibleSession = selected?.sessionId;
@@ -475,7 +480,7 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
     </div>
   </nav>;
   const heading = (entry: DockWorkflow) => <>{titleOf(entry)} {entry.progress.number !== undefined && <small>{numberText(entry.progress)}</small>}</>;
-  const subject = (entry: DockWorkflow, n: number) => {
+  const subject = (entry: DockWorkflow, n: number, measuring = false) => {
     const pr = requestOf(pullRequests.get(entry.sessionId), entry.progress.number);
     const base = entry.progress.base ?? pr?.baseBranch;
     const branch = pr?.headBranch ?? sessions.get(entry.sessionId)?.branch;
@@ -483,7 +488,7 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
       <div className="pr-wfd-source">
         {entry.sessionId === sessionId && <span>{entry.sessionTitle}</span>}
         {several && <span>Request {n + 1} of {entries.length}</span>}
-        {several && <span className="pr-wfd-choose"><button ref={entry === selected ? chooser : undefined} type="button" className="secondary-button small" onClick={() => setChoosing(true)}>Choose request</button></span>}
+        {several && <span className="pr-wfd-choose"><button ref={measuring ? undefined : chooser} type="button" className="secondary-button small" onClick={() => setChoosing(true)}>Choose request</button></span>}
       </div>
       {branch && <div className="pr-wf-branch pr-wfd-branch" title={base ? `${branch} → ${base}` : branch}>
         <span>{branch}</span>{base && <> → <span>{base}</span></>}
@@ -510,15 +515,19 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
   const sizes = several && !minimized && <div className="pr-wfd-measure" inert aria-hidden>
     <div className="pr-wfd-sizes" ref={sizesRef}>
       {entries.map((entry, n) => {
-        if (entry === selected) return null;
         const flow = entry.progress;
+        // A selected review can still be waiting for its live snapshot on restore.
+        // Include it here so the reserve affects only the shell, never the step list.
+        if (entry === selected && !(flow.reviewerId && workflowStepStates(flow).some(
+          step => step.id === 'review' && step.state === 'working',
+        ))) return null;
         const draft = drafts[workflowCardKey(entry.sessionId, flow)];
         const canReview = flow.canReview ?? !flow.route;
         const footer = flow.awaitingStart ? <PlanActions progress={flow} /> : summary(flow);
         return <div key={entry.ref}>
           <div className="interaction-card-title">{heading(entry)}</div>
           <section className="pr-wfd-detail">
-            {subject(entry, n)}
+            {subject(entry, n, true)}
             {flow.awaitingStart ? <fieldset className="pr-wfd-plan" disabled>
               <WorkflowChoices headed value={draftedWorkflow(flow.choices, draft?.edits ?? NO_WORKFLOW_DRAFT, { canReview, route: flow.route })}
                 canReview={canReview} existing={flow.existing} asked={askedOf(flow)} change={() => {}} setRemember={() => {}} />

@@ -8,7 +8,7 @@
     import { pushFixture, fixtureRequests } from '../../design/card-style-guide/transport.ts';
     import { createElement } from 'react';
     import { createRoot } from 'react-dom/client';
-    import { PRWorkflowCards } from '../src/components/PRWorkflowCard.tsx';
+    import { PRWorkflowCards, WorkflowSidebar } from '../src/components/PRWorkflowCard.tsx';
     import { DEFAULT_PR_WORKFLOW } from '../../server/src/shared/pr-workflow.ts';
     import '../src/styles/appearance.css';
     import '../src/styles/prototype.css';
@@ -37,12 +37,14 @@
     async function pick(index) {
       if (narrow) {
         await click('.pr-wfd-several > .pr-wfd-detail .pr-wfd-choose button');
-        await click('.pr-wfd-picker button:nth-of-type(' + index + ')');
+        host.querySelectorAll('.pr-wfd-picker button')[index - 1].click();
+        await paint();
       } else await click('.pr-wfd-row:nth-child(' + index + ')');
     }
-    async function batch(...prWorkflows) {
+    const batch = (...prWorkflows) => show([{ ...session, prWorkflows }]);
+    async function show(sessions, links = []) {
       pushFixture({ type: 'state', state: {
-        sessions: [{ ...session, prWorkflows }], projects: [], groups: [], links: [], machines: [],
+        sessions, projects: [], groups: [], links, machines: [],
         trees: {}, pins: [], archived: { projects: [], sessions: [], groups: [] }, workstreams: [], archivedWorkstreams: [],
       } });
       await paint();
@@ -82,11 +84,63 @@
       await click('button:has([data-color="yellow"])');
       await click('.review-minimized');
       check(Math.abs(height() - form) <= 1, 'Restore missed the unselected setup form');
+      // Keep all three IDs as their setup forms turn into progress cards.
+      const running = [short, second, tall];
+      const plans = running.map(flow => ({ ...flow, awaitingStart: true, choices: tall.choices }));
+      await batch(...plans);
+      for (let i = 0; i < running.length; i++) {
+        await pick(i + 1);
+        await batch(...running.slice(0, i + 1), ...plans.slice(i + 1));
+        check(Math.abs(height() - form) <= 1, 'Height changed on start ' + (i + 1));
+      }
+      await pick(1);
+      await click('button:has([data-color="yellow"])');
+      await click('.review-minimized');
+      const progress = height();
+      check(progress > restored && progress < form, 'Restore should fit the tallest running workflow: ' + progress);
+      await pick(3);
+      await click('button:has([data-color="yellow"])');
+      await click('.review-minimized');
+      check(Math.abs(height() - progress) <= 1, 'Restore depends on selected workflow: ' + progress + ' vs ' + height());
+      if (narrow) {
+        await click('.pr-wfd-several > .pr-wfd-detail .pr-wfd-choose button');
+        await click('button:has([data-color="yellow"])');
+        await click('.review-minimized');
+        check(Math.abs(height() - progress) <= 1, 'Restore measured the picker instead of the selected workflow');
+      }
       await batch();
       await batch(short);
       check(height() === single, 'Height leaked into a new batch');
+      // A delegate's review snapshot arrives only after selecting its workflow.
+      const child = { ...session, id: crypto.randomUUID(), title: 'Delegate' };
+      const showDelegate = flow => show([{ ...session, prWorkflows: [short] }, { ...child, prWorkflows: [flow] }],
+        [{ id: 'link', parentId: id, childId: child.id, kind: 'delegate' }]);
+      await showDelegate(tall);
+      const beforeReview = height();
+      check(!host.querySelector('.pr-wfd-several > .pr-wfd-detail .pr-wf-with-review'), 'Delegate already selected');
+      await pick(2);
+      const visibleActivity = () => host.querySelector('.pr-wfd-several > .pr-wfd-detail .pr-wf-review-activity');
+      check(!visibleActivity(), 'Blank review block before the delegate snapshot');
+      const sidebar = document.body.appendChild(document.createElement('aside'));
+      const column = createRoot(sidebar);
+      column.render(createElement(WorkflowSidebar, { activeId: child.id }));
+      await paint();
+      check(sidebar.querySelector('.pr-wf-with-review') && !sidebar.querySelector('.pr-wf-review-activity'), 'Unexpected sidebar review block before snapshot');
+      pushFixture({ type: 'live', sessionId: child.id, patch: { activeReview: { phase: 'reviewing', reviewerId: 'critic', round: 1, rounds: 2 } } });
+      await paint();
+      check(host.querySelector('.pr-wfd-several > .pr-wfd-detail [aria-label="Review command"]'), 'Missing delegate review');
+      check(Math.abs(height() - beforeReview) <= 1, 'Jump on delegate review: ' + beforeReview + ' to ' + height());
+      pushFixture({ type: 'live', sessionId: child.id, patch: { activeReview: null } });
+      await paint();
+      check(!visibleActivity(), 'Blank review block after the delegate review cleared');
+      check(!sidebar.querySelector('.pr-wf-review-activity'), 'Blank sidebar block after review cleared');
+      column.unmount();
+      await showDelegate({ ...tall, index: 1 });
+      await click('button:has([data-color="yellow"])');
+      await click('.review-minimized');
+      check(height() < beforeReview, 'Restore retained space after the delegate review ended');
       check(!resizeError, 'Resize loop');
-      output.textContent = 'Passed · single ' + single + ' · batch ' + maximum + ' · restored ' + restored + ' · setup ' + form;
+      output.textContent = 'Passed · single ' + single + ' · batch ' + maximum + ' · restored ' + restored + ' · setup ' + form + ' · running ' + progress;
     } catch (error) {
       output.textContent = String(error);
     }

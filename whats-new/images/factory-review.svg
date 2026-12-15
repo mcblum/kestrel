@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="198" height="88" viewBox="0 0 198 88">
+  <title>Build, review and approve, with a return path for fixes</title>
+  <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="4" y="9" width="52" height="43" rx="6" fill="currentColor" fill-opacity=".06"/>
+    <path d="M4 20h52M11 14.5h1m5 0h1m5 0h1" opacity=".6"/>
+    <path d="m22 30-6 6 6 6m16-12 6 6-6 6m-6-14-4 16"/>
+    <path d="M62 31h14m-5-5 5 5-5 5M127 31h15m-5-5 5 5-5 5"/>
+    <circle cx="98" cy="27" r="16" fill="currentColor" fill-opacity=".06"/>
+    <path d="m110 39 10 10M91 24h14m-14 6h9"/>
+    <circle cx="171" cy="31" r="22" fill="currentColor" fill-opacity=".1"/>
+    <path d="m161 31 7 7 13-15" stroke-width="3"/>
+    <path d="M98 50v14q0 11-11 11H41q-11 0-11-11v-5m-5 5 5-5 5 5"/>
+  </g>
+</svg>

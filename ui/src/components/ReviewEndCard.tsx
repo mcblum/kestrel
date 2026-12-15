@@ -56,15 +56,14 @@ export function WorkflowReviewActivity({ sessionId, reviewerId, compact, measuri
 }) {
   useEffect(() => { if (!measuring) return actions.watch(sessionId); }, [sessionId, measuring]);
   const review = useApp(s => s.live.get(sessionId)?.activeReview);
-  // Inactive workflows reserve the status line and the fixed command region
-  // without watching another session or mounting its interactive review.
+  // The working step is known before an unwatched session's snapshot arrives.
+  // Reserve space only in the dock's hidden measurements.
   if (measuring) return <div className="pr-wf-review-activity">
     <div className="review-running-status interaction-context"><span>{review?.reviewerId === reviewerId ? reviewLabel(review) : 'Reviewing'}</span></div>
     <div className="review-running-output review-running-inline" />
   </div>;
-  return review?.reviewerId === reviewerId
-    ? <RunningReview key={reviewerId} sessionId={sessionId} review={review} inline compact={compact} />
-    : null;
+  if (review?.reviewerId !== reviewerId) return null;
+  return <RunningReview key={reviewerId} sessionId={sessionId} review={review} inline compact={compact} />;
 }
 
 function RunningReview({ sessionId, review, inline, compact }: { sessionId: string; review: ActiveReview; inline?: boolean; compact?: boolean }) {

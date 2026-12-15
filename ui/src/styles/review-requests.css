@@ -383,7 +383,7 @@
    action row on a grey band between two full-width rules above the pager. */
 .kestrel .finding-editorial :is(.interaction-card-header, .interaction-card-body) { padding-inline: var(--finding-inset); }
 .kestrel .finding-pager.finding-editorial .interaction-card-header:has(.finding-page-meta) .interaction-card-title {
-  padding-block: 2px 5px; font-size: 20px; font-weight: 650; line-height: 1.26; letter-spacing: -.45px; text-wrap: pretty;
+  padding-block: 8px 5px; font-size: 20px; font-weight: 650; line-height: 1.26; letter-spacing: -.45px; text-wrap: pretty;
 }
 .kestrel .finding-editorial .finding-round-caption { font-size: 12px; }
 .kestrel .finding-editorial .finding-round-caption + :is(.review-reply-findings, p) { margin-top: 16px; }
