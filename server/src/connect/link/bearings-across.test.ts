@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { scriptedSideAsk, type SideAskRequest } from '../../agents/side-ask.ts';
+import { dailyPeriod } from '../../shared/bearings-status.ts';
 import { startBearings } from '../../bearings/start.ts';
 import { createProject } from '../../project-store.ts';
 import { account, closeDesks, type Desk } from './two-desks.ts';
@@ -71,7 +72,10 @@ describe('Bearings, on two desks of one account', () => {
     expect(await laptop.workspace.storedDetail(session.id)).toBeNull();
     const end = Date.now() + MINUTE;
     const recap = await there.service.dailySessions(end - 2 * MINUTE, end);
-    expect(recap).toEqual([expect.objectContaining({ id: session.id, excerpt: 'When do we ship?' })]);
+    expect(recap).toEqual([{
+      title: session.title,
+      sessions: [{ id: session.id, title: session.title, turns: [expect.any(String)] }],
+    }]);
     expect(await here.service.dailySessions(end - 2 * MINUTE, end)).toEqual(recap);
 
     // Its quiet minutes over: the Mac mini asks nothing; the laptop reads it from its replica.
@@ -99,6 +103,47 @@ describe('Bearings, on two desks of one account', () => {
 
     here.service.close();
     there.service.close();
+  });
+
+  it('shows the lead’s written summary and next step on the desk that owns the session', async () => {
+    const { laptop, mini } = await account();
+    const clock = { offset: 0 };
+    const summary = 'You tested the release build.';
+    const next = 'Check the installer.';
+    const reader = scriptedSideAsk('claude', [
+      { text: JSON.stringify({ moments: [] }), tokens: null },
+      { text: JSON.stringify({ features: [{ title: 'Release', sources: [0], summary, next }] }), tokens: null },
+    ]);
+    const here = bearingsOn(laptop, clock, reader);
+    const there = bearingsOn(mini, clock);
+    try {
+      await here.service.setOn(true);
+      await here.service.settled();
+      await exchange(laptop, mini);
+      mini.fake.script = turn => turn.emit({ type: 'message', id: 'test', text: 'Build passed. Check the installer next.', delta: '', done: true });
+      const project = await createProject(mini.workspace, { name: 'Shop' });
+      const session = await mini.runtime.start({ agent: 'claude', projectId: project.id, byUser: true, prompt: 'Test the release build.' });
+      await mini.settle();
+      await mini.desk.held!.run();
+      await laptop.desk.replica!.run();
+      await laptop.desk.replica!.settled();
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      tomorrow.setHours(9, 0, 0, 0);
+      clock.offset = +tomorrow - Date.now();
+      const { date, end } = dailyPeriod(tomorrow);
+      here.service.startRecaps();
+      await here.service.settled();
+      expect(reader.requests).toHaveLength(2);
+      const recap = await here.service.dailySessions(+date, end);
+      expect(recap).toMatchObject([{ title: 'Release', summary, next, sessions: [{ id: session.id }] }]);
+      await exchange(laptop, mini);
+      expect(await there.service.dailySessions(+date, end)).toEqual(recap);
+      expect(there.asks.requests).toHaveLength(0);
+    } finally {
+      here.service.close();
+      there.service.close();
+    }
   });
 
   it('a lead picked on another computer takes over; Regenerate is refused where it is not', async () => {

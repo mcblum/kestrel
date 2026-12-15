@@ -1,13 +1,14 @@
 import { openSession, opener } from '../route.ts';
-import { useState } from 'react';
-import { ArrowLeft, ArrowRight, ArrowUpRight, Compass, ListChecks } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, Compass, ListChecks } from 'lucide-react';
 import { doneCount, followupForMoment } from '@kestrel/server/followups';
-import type { BearingsMomentRow, BearingsView, DailySession } from '@kestrel/server/bearings-status';
+import type { BearingsMomentRow, BearingsView, DailyFeature } from '@kestrel/server/bearings-status';
+import { menuOpenFrom, openFrom } from '../components/controls/anchor.ts';
 import { DialogShell } from '../components/DialogShell.tsx';
 import { ready } from '@kestrel/server/sourced';
 import { useResource } from '../data/resources.ts';
 import { useApp } from '../store.ts';
-import { briefHeadline, type dailyBrief, type DailyStory } from './briefOutcomes.ts';
+import { briefHeadline, recapSteps, type dailyBrief, type DailyStory } from './briefOutcomes.ts';
 import { toasts } from '../toasts.ts';
 import { bearingsActions } from './actions.ts';
 import { openExchange } from './openExchange.ts';
@@ -44,10 +45,38 @@ function FollowupLink({ row, show }: { row: BearingsMomentRow; show: (id: string
   </button>;
 }
 
-const asDailySessions = (raw: unknown) => ready(raw as DailySession[]);
+const asDailySessions = (raw: unknown) => ready(raw as DailyFeature[]);
 
-function SessionRecap({ start, end, seed, refreshKey }: { start: number; end: number; seed: number; refreshKey: string }) {
-  const { value, refresh } = useResource(`/api/bearings/daily-sessions?start=${start}&end=${end}`, asDailySessions, refreshKey);
+function RecapHeading({ feature }: { feature: DailyFeature }) {
+  const { title, sessions } = feature;
+  const wasOpen = useRef(false);
+  if (sessions.length === 1) {
+    const session = sessions[0]!;
+    return <h4><button type="button" title={session.title} {...opener(newTab => openSession(session.id, newTab))}>
+      {title} <ArrowUpRight size={14} aria-hidden />
+    </button></h4>;
+  }
+  return <h4>
+    <button type="button" className="br-recap-heading" aria-haspopup="menu"
+      onPointerDown={event => { wasOpen.current = menuOpenFrom(event.currentTarget); }}
+      onClick={event => {
+        if (!wasOpen.current || event.detail === 0) {
+          openFrom(event.currentTarget, sessions.map(session => ({ id: session.id, label: session.title })),
+            item => openSession(item.id));
+        }
+        wasOpen.current = false;
+      }}>
+      <span>{title}</span>
+      <span className="br-recap-sessions">{sessions.length} sessions <ChevronDown size={13} aria-hidden /></span>
+    </button>
+  </h4>;
+}
+
+function SessionRecap({ start, end, seed, refreshKey, showFollowup }: {
+  start: number; end: number; seed: number; refreshKey: string; showFollowup: (id: string) => void;
+}) {
+  const followups = useApp(s => s.followups?.rows);
+  const { value, refresh } = useResource(`/api/bearings/daily-sessions?start=${start}&end=${end}`, asDailySessions, refreshKey, undefined, true);
   return <>
     <div className="br-ribbon-layer br-quiet-ribbon"><ThreadDrawing seed={seed} count={1} index={0} /></div>
     <div className="br-session-recap" aria-live="polite">
@@ -55,9 +84,23 @@ function SessionRecap({ start, end, seed, refreshKey }: { start: number; end: nu
         : value.state === 'unavailable' ? <><p>{value.reason}</p><button onClick={() => void refresh()}>Try again</button></>
         : value.value.length ? <>
           <h3>What you worked on</h3>
-          <ul>{value.value.map(session => <li key={session.id}><button {...opener(newTab => openSession(session.id, newTab))}>
-            {session.title} <ArrowUpRight size={14} aria-hidden />
-          </button>{session.excerpt && <blockquote>{session.excerpt}</blockquote>}</li>)}</ul>
+          <ul>{value.value.map(feature => {
+            const { next, lists } = recapSteps(feature, followups ?? []);
+            return <li key={feature.title}>
+              <RecapHeading feature={feature} />
+              {feature.summary && <p>{feature.summary}</p>}
+              {(next || lists.length > 0) && <div className="br-recap-next">
+                <div className="br-recap-actions">
+                  <small>Next up</small>
+                  {lists.map(list => <button key={list.id} type="button" onClick={() => showFollowup(list.id)}
+                    aria-label={`View followup for ${list.title}`} title={list.title}>
+                    <ListChecks size={14} aria-hidden /> {lists.length === 1 ? 'View followup' : list.title}
+                  </button>)}
+                </div>
+                {next && <p>{next}</p>}
+              </div>}
+            </li>;
+          })}</ul>
         </> : <><h3>A quiet stretch</h3><p>No session activity recorded for this period.</p></>}
     </div>
   </>;
@@ -118,7 +161,7 @@ export function DailyBrief({ view, brief: { date, end, heading, stories, open, p
             <button disabled={index + 1 >= stories.length} aria-label="Next story" onClick={() => move(index + 1)}><ArrowRight size={18}/></button>
           </div>
         </footer>
-      </> : <SessionRecap start={+date} end={end} seed={seed} refreshKey={JSON.stringify([view.status.since, view.status.includeImported, view.status.keptOffNote, view.hiddenBearings, view.status.lastRead?.at])} />}
+      </> : <SessionRecap showFollowup={showFollowup} start={+date} end={end} seed={seed} refreshKey={JSON.stringify([view.recapStamp, view.status.since, view.status.includeImported, view.status.keptOffNote, view.hiddenBearings, view.status.lastRead?.at])} />}
     </section>
     {expanded && <DialogShell icon={<Compass size={20} />} eyebrow={heading} title={expanded.title}
       busy={false} dismissOnBackdrop closeLabel="Close" onClose={() => setExpanded('')} actions={null}>

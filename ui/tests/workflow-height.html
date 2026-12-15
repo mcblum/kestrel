@@ -1,0 +1,94 @@
+<!doctype html>
+<title>PR workflow batch height regression</title>
+<body class="kestrel">
+  <output>Waiting</output>
+  <div class="composer-wrap" style="width:760px"></div>
+  <script type="module">
+    // Serve with the workflow gallery's Vite config from the repository root.
+    import { pushFixture, fixtureRequests } from '../../design/card-style-guide/transport.ts';
+    import { createElement } from 'react';
+    import { createRoot } from 'react-dom/client';
+    import { PRWorkflowCards } from '../src/components/PRWorkflowCard.tsx';
+    import { DEFAULT_PR_WORKFLOW } from '../../server/src/shared/pr-workflow.ts';
+    import '../src/styles/appearance.css';
+    import '../src/styles/prototype.css';
+    import '../src/styles/tokens.css';
+    import '../src/styles/app.css';
+    import '../src/styles/review-requests.css';
+
+    const host = document.querySelector('.composer-wrap');
+    const output = document.querySelector('output');
+    const root = createRoot(host);
+    const id = crypto.randomUUID();
+    const narrow = location.search.includes('narrow');
+    if (narrow) host.style.width = '360px';
+    let resizeError = false;
+    window.addEventListener('error', event => { if (event.message.includes('ResizeObserver')) resizeError = true; });
+    const session = { id, title: 'Reports', branch: 'reports', state: 'done', tags: [], createdAt: 1, updatedAt: 1 };
+    const short = { id: 'one', title: 'Short', index: 0, status: 'working', line: '', choices: { ...DEFAULT_PR_WORKFLOW, order: 'skip' } };
+    const tall = { ...short, id: 'review', title: 'Longer review', reviewerId: 'critic',
+      choices: { ...DEFAULT_PR_WORKFLOW, order: 'review', merge: true, pipeline: true, complete: true } };
+    const second = { ...short, id: 'two', title: 'Second' };
+    const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const card = () => host.querySelector('.pr-wfd-card');
+    const height = () => card().offsetHeight;
+    const check = (condition, message) => { if (!condition) throw Error(message); };
+    const click = async selector => { host.querySelector(selector).click(); await paint(); };
+    async function pick(index) {
+      if (narrow) {
+        await click('.pr-wfd-several > .pr-wfd-detail .pr-wfd-choose button');
+        await click('.pr-wfd-picker button:nth-of-type(' + index + ')');
+      } else await click('.pr-wfd-row:nth-child(' + index + ')');
+    }
+    async function batch(...prWorkflows) {
+      pushFixture({ type: 'state', state: {
+        sessions: [{ ...session, prWorkflows }], projects: [], groups: [], links: [], machines: [],
+        trees: {}, pins: [], archived: { projects: [], sessions: [], groups: [] }, workstreams: [], archivedWorkstreams: [],
+      } });
+      await paint();
+    }
+    try {
+      fixtureRequests(() => ({ reviewer: { name: 'Critic' } }));
+      await batch(short);
+      root.render(createElement(PRWorkflowCards, { sessionId: id, messages: [] }));
+      await paint();
+      const single = height();
+      check(single > 80 && single < 300, 'Single workflow should hug its steps: ' + single);
+      pushFixture({ type: 'live', sessionId: id, patch: { activeReview: { phase: 'reviewing', reviewerId: 'critic', round: 1, rounds: 2 } } });
+      await batch(short, second, tall);
+      const maximum = height();
+      check(maximum > single + 50, 'An unselected review must set the height: ' + maximum);
+      await pick(3);
+      check(host.querySelector('.pr-wfd-several > .pr-wfd-detail .review-running-inline'), 'Expected live review');
+      check(Math.abs(height() - maximum) <= 1, 'Jump on selecting review: ' + maximum + ' to ' + height());
+      await pick(1);
+      pushFixture({ type: 'live', sessionId: id, patch: { activeReview: null } });
+      await batch(short, second);
+      check(Math.abs(height() - maximum) <= 1, 'Shrank before minimize');
+      await click('button:has([data-color="yellow"])');
+      check(height() < single, 'Minimize must collapse the card');
+      await click('.review-minimized');
+      check(height() < maximum, 'Restore must measure the remaining batch');
+      const restored = height();
+      await batch(short, { ...second, awaitingStart: true, choices: tall.choices, title: 'Setup' });
+      await paint();
+      const form = height();
+      const cap = Math.min(560, innerHeight * .62);
+      check(form <= cap + 1 && form > restored, 'Setup should grow up to the viewport cap: ' + form);
+      const footer = card().querySelector('.interaction-card-content > .interaction-card-footer');
+      check(footer && footer.getBoundingClientRect().bottom <= card().getBoundingClientRect().bottom, 'Actions clipped');
+      await pick(1);
+      check(Math.abs(height() - form) <= 1, 'Setup height changed on switch: ' + form + ' to ' + height());
+      await click('button:has([data-color="yellow"])');
+      await click('.review-minimized');
+      check(Math.abs(height() - form) <= 1, 'Restore missed the unselected setup form');
+      await batch();
+      await batch(short);
+      check(height() === single, 'Height leaked into a new batch');
+      check(!resizeError, 'Resize loop');
+      output.textContent = 'Passed · single ' + single + ' · batch ' + maximum + ' · restored ' + restored + ' · setup ' + form;
+    } catch (error) {
+      output.textContent = String(error);
+    }
+  </script>
+</body>

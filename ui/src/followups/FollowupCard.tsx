@@ -62,8 +62,9 @@ export function itemMenu(text: string, own?: ItemMenuOf): ItemMenuOf {
 }
 
 /** The items as checkboxes; with `where`, a check is saved (else, a copy with no row yet, they are read only). */
-export function FollowupItems({ followup, where, trailing, menu, editing, className = 'fu-items' }: {
+export function FollowupItems({ followup, where, visible, trailing, menu, editing, className = 'fu-items' }: {
   followup: Followup;
+  visible?: ReadonlySet<number>;
   /** What an item's menu offers besides Copy text (right-click, and the ··· that `trailing` draws). */
   menu?: (item: number, text: string) => ItemMenuOf;
   where: Pick<FollowupRow, 'id' | 'sessionId' | 'turn'> | null;
@@ -76,7 +77,7 @@ export function FollowupItems({ followup, where, trailing, menu, editing, classN
   className?: string;
 }) {
   const Label = editing ? 'div' : 'label';
-  return <FollowupList items={followup.items} className={className} renderItem={(entry, item) => <>
+  return <FollowupList items={followup.items} visible={visible} className={className} renderItem={(entry, item) => <>
       <div className="fu-item-row" onContextMenu={editing ? undefined : (event) => {
         event.preventDefault();
         const { items, onPick } = itemMenu(entry.text, menu?.(item, entry.text));
@@ -144,27 +145,35 @@ function CardDescription({ text }: { text: string }) {
   </div>;
 }
 
-/** Measure the list itself so wrapping, font changes, and edits update the disclosure. */
+/** Preview the next three open steps with their parent labels. Keep indices in the full outline. */
+function previewSteps(items: Followup['items']) {
+  if (items.length <= 3) return undefined;
+  const visible = new Set<number>();
+  const parents: number[] = [];
+  let remaining = 3;
+  for (const [index, item] of items.entries()) {
+    parents.length = item.depth ?? 0;
+    if (!item.checked) {
+      for (const parent of parents) visible.add(parent);
+      visible.add(index);
+      if (--remaining === 0) break;
+    }
+    parents.push(index);
+  }
+  if (!visible.size) return new Set([0, 1, 2]);
+  return visible.size === items.length ? undefined : visible;
+}
+
 function CardPreview({ row }: { row: FollowupRow }) {
-  const content = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
-  const [overflows, setOverflows] = useState(false);
   const id = useId();
-  const limit = 240;
-  useLayoutEffect(() => {
-    const element = content.current!;
-    const measure = () => setOverflows(element.offsetHeight > limit);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+  const preview = previewSteps(row.items);
   return <>
-    <div id={id} className="fu-preview" style={{ maxHeight: expanded ? undefined : limit }}>
-      <div ref={content}><FollowupItems followup={row} where={row.followupArchived ? null : row} /></div>
+    <div id={id}>
+      <FollowupItems followup={row} where={row.followupArchived ? null : row} visible={expanded ? undefined : preview} />
     </div>
-    {overflows && <button className="fu-source fu-more" aria-expanded={expanded} aria-controls={id}
-      onClick={() => setExpanded(!expanded)}>{expanded ? 'See less' : 'See more'}</button>}
+    {preview && <button className="fu-source fu-more" aria-expanded={expanded} aria-controls={id}
+      onClick={() => setExpanded(!expanded)}>{expanded ? 'Show fewer steps' : `Show all ${row.items.length} steps`}</button>}
   </>;
 }
 

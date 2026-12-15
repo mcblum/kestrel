@@ -44,15 +44,30 @@ function Dock({ sessionId, cardId, round, problem, storageKey, optional, exit, w
     onSubmitted={workflowDock ? () => findingsSubmitted(workflowDock, cardId) : undefined} />;
 }
 
-export function WorkflowReviewActivity({ sessionId, reviewerId, compact }: { sessionId: string; reviewerId: string; compact?: boolean }) {
-  useEffect(() => actions.watch(sessionId), [sessionId]);
+type ActiveReview = NonNullable<LivePatch['activeReview']>;
+
+function reviewLabel(review: ActiveReview) {
+  const phase = review.phase === 'answering' ? 'Author responding' : review.verifyingHead ? `Verifying commit ${review.verifyingHead.slice(0, 8)}` : 'Reviewing';
+  return `Round ${review.round} of ${review.rounds} · ${phase}`;
+}
+
+export function WorkflowReviewActivity({ sessionId, reviewerId, compact, measuring }: {
+  sessionId: string; reviewerId: string; compact?: boolean; measuring?: boolean;
+}) {
+  useEffect(() => { if (!measuring) return actions.watch(sessionId); }, [sessionId, measuring]);
   const review = useApp(s => s.live.get(sessionId)?.activeReview);
+  // Inactive workflows reserve the status line and the fixed command region
+  // without watching another session or mounting its interactive review.
+  if (measuring) return <div className="pr-wf-review-activity">
+    <div className="review-running-status interaction-context"><span>{review?.reviewerId === reviewerId ? reviewLabel(review) : 'Reviewing'}</span></div>
+    <div className="review-running-output review-running-inline" />
+  </div>;
   return review?.reviewerId === reviewerId
     ? <RunningReview key={reviewerId} sessionId={sessionId} review={review} inline compact={compact} />
     : null;
 }
 
-function RunningReview({ sessionId, review, inline, compact }: { sessionId: string; review: NonNullable<LivePatch['activeReview']>; inline?: boolean; compact?: boolean }) {
+function RunningReview({ sessionId, review, inline, compact }: { sessionId: string; review: ActiveReview; inline?: boolean; compact?: boolean }) {
   const [minimized, setMinimized] = useCardMinimized(JSON.stringify(['running-review', sessionId, review.reviewerId]));
   const answering = review.phase === 'answering';
   const speaker = answering ? sessionId : review.reviewerId;
@@ -70,10 +85,9 @@ function RunningReview({ sessionId, review, inline, compact }: { sessionId: stri
       await act(() => call(`/api/sessions/${encodeURIComponent(sessionId)}/review/stop`, { method: 'POST', body: JSON.stringify({ reviewerId: review.reviewerId }) }));
     } finally { setStopping(false); }
   };
-  const context = `Round ${review.round} of ${review.rounds}`;
-  const phase = answering ? 'Author responding' : review.verifyingHead ? `Verifying commit ${review.verifyingHead.slice(0, 8)}` : 'Reviewing';
+  const label = reviewLabel(review);
   const status = <div className="review-running-status interaction-context" role="status">
-    {!inline && <span className="working-pulse" aria-hidden />}<span>{context} · {phase}</span>
+    {!inline && <span className="working-pulse" aria-hidden />}<span>{label}</span>
   </div>;
   const command = inline
     // Mounted the whole review at one size (design/workflow-hover/): only what it says changes.
@@ -92,7 +106,7 @@ function RunningReview({ sessionId, review, inline, compact }: { sessionId: stri
     minimizedStatus={{
       marker: <span className="working-pulse" />,
       title: 'Review in progress',
-      preview: <>{context} · {phase}{output && ` · ${output.trim()}`}</>,
+      preview: <>{label}{output && ` · ${output.trim()}`}</>,
     }}
     footer={<div className="interaction-card-actions">{stopButton}</div>}>
     {status}{command}

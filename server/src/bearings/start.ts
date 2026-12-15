@@ -102,6 +102,6 @@ export function startBearings({ workspace, runtime, connect, dataDir, noAsks, si
     },
     registry: workspace.background,
   });
-  if (!noAsks) void service.resumeHistory().catch(() => console.error('[kestrel] Could not resume Bearings history.'));
+  if (!noAsks) void service.resumeHistory().then(() => service.startRecaps()).catch(() => console.error('[kestrel] Could not resume Bearings history.'));
   return service;
 }

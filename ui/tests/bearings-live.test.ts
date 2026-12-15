@@ -187,14 +187,14 @@ test('the tally keeps the four token numbers apart and says "not reported"', () 
   assert.equal(none!.output, NOT_REPORTED);
 });
 
-test('the tally shows only the kinds of ask built so far: reading, not placing or summarising', () => {
-  assert.deepEqual(ASK_KINDS_BUILT, ['read']);
+test('the tally includes the daily summary ask', () => {
+  assert.deepEqual(ASK_KINDS_BUILT, ['read', 'summary']);
   const p = period();
   p.byKind.place = { ...ZERO_TOTALS, asks: 2 };
-  assert.deepEqual(spendRows(p).map((row) => row.label), ['Reading']);
+  assert.deepEqual(spendRows(p).map((row) => row.label), ['Reading', 'Summarising']);
 });
 
-test('Placing and summarising is not offered while nothing places or summarises', () => {
+test('daily summaries use the existing reader choice', () => {
   assert.equal(PLACING_SHOWN, false);
   const settings = readFileSync(new URL('../src/bearings/BearingsSettings.tsx', import.meta.url), 'utf8');
   assert.match(settings, /<SummaryModel status=/);
@@ -348,4 +348,22 @@ test('a day without outcomes uses unfinished work, excluding hidden bearings and
   const recap = dailyBrief({ ...view(rows), hiddenBearings: ['hidden'] }, now);
   assert.ok(recap.progressOnly);
   assert.deepEqual(recap.stories.flatMap(story => story.outcomes.map(row => row.id)), ['investigation', 'pending']);
+});
+
+test('recap changes from the lead reach the brief even if no moments changed', () => {
+  const before = view([]);
+  assert.equal(shareBearingsView(before, { ...before, recapStamp: 23 }).recapStamp, 23);
+});
+
+test('Next up follows unchecked items only from the contributing turns', async () => {
+  const { recapSteps } = await import('../src/bearings/briefOutcomes.ts');
+  const feature = { title: 'Deployment reports', sessions: [{ id: 'a', title: 'Deploy', turns: ['u'] }], next: 'Watch a deployment.' };
+  const list = { id: 'f', sessionId: 'a', turn: 'first', anchors: ['u'], items: [
+    { text: 'Merge the PR', checked: true }, { text: 'Verify a deployment', checked: false },
+  ] } as import('@kestrel/server/followups').FollowupRow;
+  assert.deepEqual(recapSteps(feature, [{ ...list, anchors: [] }, { ...list, sessionId: 'b' }]), { next: feature.next, lists: [] });
+  assert.deepEqual(recapSteps(feature, [list]), { next: 'Verify a deployment', lists: [list] });
+  for (const closed of [{ ...list, followupArchived: true }, { ...list, items: [list.items[0]!] }]) {
+    assert.deepEqual(recapSteps(feature, [closed]), { next: '', lists: [] });
+  }
 });

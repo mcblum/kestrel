@@ -14,7 +14,7 @@ import { activityAt } from '@kestrel/server/session-order';
 import { finishedText } from '@kestrel/server/when';
 import { useMinuteNow } from '../useNow.ts';
 import { act, actions, appStore, bringBackCard, call, putAwayCard, setApp, useApp } from '../store.ts';
-import { useDockChoice } from '../workflowDock.ts';
+import { useDockChoice, useWorkflowHeight } from '../workflowDock.ts';
 import { actionClick, openSession, wantsNewTab } from '../route.ts';
 import { changeCompletionPrefs, useCompletionPrefs } from '../completionPrefs.ts';
 import { workflowChoicesFrom } from '@kestrel/server/completion-prefs';
@@ -192,7 +192,7 @@ function ResumeWorkflow({ sessionId, progress }: { sessionId: string; progress: 
   return <button type="button" className="secondary-button small" disabled={busy} onClick={resume}>Resume workflow</button>;
 }
 
-export function WorkflowSteps({ sessionId, progress, compact, open }: { sessionId: string; progress: PRWorkflowProgress; compact?: boolean; open?: (e: MouseEvent) => void }) {
+export function WorkflowSteps({ sessionId, progress, compact, open, measuring }: { measuring?: boolean; sessionId: string; progress: PRWorkflowProgress; compact?: boolean; open?: (e: MouseEvent) => void }) {
   const resumeAt = resumableStep(progress);
   return <ol className="pr-wf-steps">
     {workflowStepStates(progress).map(({ id, label, state, child }, index) => {
@@ -216,7 +216,7 @@ export function WorkflowSteps({ sessionId, progress, compact, open }: { sessionI
           <ResumeWorkflow key={sessionId} sessionId={sessionId} progress={progress} />
         </div> : reviewer ? <>
           <div className="pr-wf-step-row">{content}</div>
-          <WorkflowReviewActivity sessionId={sessionId} reviewerId={reviewer} compact={compact} />
+          <WorkflowReviewActivity sessionId={sessionId} reviewerId={reviewer} compact={compact} measuring={measuring} />
         </> : content}
       </li>;
     })}
@@ -268,19 +268,25 @@ function ExistingPlan({ session, progress, draft, change, shell, layout }: { she
       setBusy(false);
     }
   };
-  return <WorkflowCard {...shell} footer={<>
-    <fieldset disabled={busy} className="pr-wf-footer-row">
-      <span className="pr-wf-actions interaction-card-actions">
-        <button type="button" className="secondary-button" onClick={() => void submit(true)}>{progress.existing ? 'Skip PR workflow' : 'Cancel request'}</button>
-        <button type="button" className="primary-button" disabled={loading} onClick={() => void submit(false)}>Start workflow</button>
-      </span>
-    </fieldset>
-  </>}>
+  return <WorkflowCard {...shell} footer={<PlanActions progress={progress} busy={busy} loading={loading} submit={submit} />}>
     {layout(<fieldset disabled={busy} className="pr-wfd-plan">
       <WorkflowChoices value={choices} change={setChoices} canReview={!!reviewer} reviewReason={reason} existing={progress.existing} headed
         asked={asked} remember={remember} setRemember={setRemember} />
     </fieldset>)}
   </WorkflowCard>;
+}
+
+function PlanActions({ progress, busy, loading, submit }: {
+  progress: PRWorkflowProgress; busy?: boolean; loading?: boolean; submit?: (skip: boolean) => void;
+}) {
+  return (
+    <fieldset disabled={busy} className="pr-wf-footer-row">
+      <span className="pr-wf-actions interaction-card-actions">
+        <button type="button" className="secondary-button" onClick={() => submit?.(true)}>{progress.existing ? 'Skip PR workflow' : 'Cancel request'}</button>
+        <button type="button" className="primary-button" disabled={loading} onClick={() => submit?.(false)}>Start workflow</button>
+      </span>
+    </fieldset>
+  );
 }
 
 function cancelWorkflow(sessionId: string, workflowId: string | undefined) {
@@ -382,6 +388,8 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
     if (workspace && pickedAt && pickedAt !== attention) saveCardSetting(attentionKey, '');
   }, [workspace, pickedAt, attention, attentionKey]);
   const [minimized, saveMinimized] = useCardMinimized(workflowMinimizedKey(sessionId), false);
+  const several = entries.length > 1;
+  const { cardRef, sizesRef } = useWorkflowHeight(sessionId, minimized, selected, several);
   // Resized by hand: the choice stands when the findings beside it are submitted (workflowFindings.ts).
   const setMinimized = (small: boolean) => { workflowResized(sessionId); saveMinimized(small); };
   // What is in front while the card is open is what the user sees: it is viewed as it stands now.
@@ -404,17 +412,15 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
   useEffect(() => { if (choosing) { revealIn(pickerRow.current); pickerRow.current?.focus(); } }, [choosing]);
   const dock = () => <ReviewEndDock sessionId={sessionId} messages={messages} workflowSessionId={selected?.sessionId} workflowReviewerId={selected?.progress.reviewerId} inWorkflow={inWorkflow} besideWorkflow={!!selected} />;
   if (!workspace || !selected) return dock();
-  const session = workspace.sessions.find(s => s.id === selected.sessionId)!;
+  const sessions = new Map(workspace.sessions.map(s => [s.id, s]));
+  const session = sessions.get(selected.sessionId)!;
   const progress = selected.progress;
-  const several = entries.length > 1;
   const groups = dockGroups(entries);
   const unviewed = viewed ? entries.filter(entry => (!open || entry !== selected) && dockUnviewed(entry, viewed)).length : 0;
   const elsewhere = session.id !== sessionId;
   const key = workflowCardKey(session.id, progress);
   const finished = workflowFinished(progress);
   const request = requestOf(pullRequests.get(session.id), progress.number);
-  const base = progress.base ?? request?.baseBranch;
-  const branch = request?.headBranch ?? session.branch;
   const close = () => finished ? putAwayCard(key) : void cancelWorkflow(session.id, progress.id);
   const backToDetail = () => {
     setChoosing(false);
@@ -468,39 +474,68 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
       </div>)}
     </div>
   </nav>;
-  const requestTitle = <>{request?.title ?? progress.title ?? session.title} {progress.number !== undefined && <small>{numberText(progress)}</small>}</>;
-  const subject = <header className="pr-wfd-subject">
-    <div className="pr-wfd-source">
-      {!elsewhere && <span>{session.title}</span>}
-      {several && <span>Request {entries.indexOf(selected) + 1} of {entries.length}</span>}
-      {several && <span className="pr-wfd-choose"><button ref={chooser} type="button" className="secondary-button small" onClick={() => setChoosing(true)}>Choose request</button></span>}
-    </div>
-    {branch && <div className="pr-wf-branch pr-wfd-branch" title={base ? `${branch} → ${base}` : branch}>
-      <span>{branch}</span>{base && <> → <span>{base}</span></>}
-    </div>}
-  </header>;
+  const heading = (entry: DockWorkflow) => <>{titleOf(entry)} {entry.progress.number !== undefined && <small>{numberText(entry.progress)}</small>}</>;
+  const subject = (entry: DockWorkflow, n: number) => {
+    const pr = requestOf(pullRequests.get(entry.sessionId), entry.progress.number);
+    const base = entry.progress.base ?? pr?.baseBranch;
+    const branch = pr?.headBranch ?? sessions.get(entry.sessionId)?.branch;
+    return <header className="pr-wfd-subject">
+      <div className="pr-wfd-source">
+        {entry.sessionId === sessionId && <span>{entry.sessionTitle}</span>}
+        {several && <span>Request {n + 1} of {entries.length}</span>}
+        {several && <span className="pr-wfd-choose"><button ref={entry === selected ? chooser : undefined} type="button" className="secondary-button small" onClick={() => setChoosing(true)}>Choose request</button></span>}
+      </div>
+      {branch && <div className="pr-wf-branch pr-wfd-branch" title={base ? `${branch} → ${base}` : branch}>
+        <span>{branch}</span>{base && <> → <span>{base}</span></>}
+      </div>}
+    </header>;
+  };
   const shell: WorkflowShell = {
     source: elsewhere ? { title: session.title, open: e => openSession(session.id, wantsNewTab(e)) } : undefined,
     title: several ? 'Pull request workflows' : 'Pull request workflow',
     minimizeKey: workflowMinimizedKey(sessionId), minimized, onMinimize: setMinimized,
     exitLabel: finished ? 'Dismiss finished workflow' : `Cancel the workflow of ${request?.title ?? progress.title ?? session.title}`, onExit: close,
     resize: { label: 'Open selected workflow in sidebar', icon: PanelRight, onClick: () => setWorkflowSidebar(true, { id: session.id, front: sessionId, workflowId: progress.id }) },
-    compact: true, className: 'pr-wfd-card', headerAction: counts,
-    label: <><span className="pr-wfd-label-full">{several ? 'Pull request workflows' : 'Pull request workflow'}</span><span className="pr-wfd-label-short">{several ? 'PR workflows' : 'PR workflow'}</span></>, heading: requestTitle,
+    cardRef, compact: true, className: 'pr-wfd-card', headerAction: counts,
+    label: <><span className="pr-wfd-label-full">{several ? 'Pull request workflows' : 'Pull request workflow'}</span><span className="pr-wfd-label-short">{several ? 'PR workflows' : 'PR workflow'}</span></>, heading: heading(selected),
     minimizedStatus: {
       marker: <Mark state={currentState(progress)} />,
       title: several ? 'Pull request workflows' : 'Pull request workflow',
       preview: <>{`${several || elsewhere ? `${request?.title ?? progress.title ?? session.title} ${numberText(progress)} · ` : ''}${standing(progress)}`}{unviewed > 0 && <span className="pr-wfd-new">{unviewed} unviewed</span>}</>,
     },
   };
+  const summary = (flow: PRWorkflowProgress) => workflowFinished(flow) && <span className="pr-wf-summary interaction-outcome" role="status">Workflow complete</span>;
+  // Measure without subscribing to other reviews, polling availability or marking
+  // requests viewed. Inactive plans use the offered route and any unsent edits.
+  const sizes = several && !minimized && <div className="pr-wfd-measure" inert aria-hidden>
+    <div className="pr-wfd-sizes" ref={sizesRef}>
+      {entries.map((entry, n) => {
+        if (entry === selected) return null;
+        const flow = entry.progress;
+        const draft = drafts[workflowCardKey(entry.sessionId, flow)];
+        const canReview = flow.canReview ?? !flow.route;
+        const footer = flow.awaitingStart ? <PlanActions progress={flow} /> : summary(flow);
+        return <div key={entry.ref}>
+          <div className="interaction-card-title">{heading(entry)}</div>
+          <section className="pr-wfd-detail">
+            {subject(entry, n)}
+            {flow.awaitingStart ? <fieldset className="pr-wfd-plan" disabled>
+              <WorkflowChoices headed value={draftedWorkflow(flow.choices, draft?.edits ?? NO_WORKFLOW_DRAFT, { canReview, route: flow.route })}
+                canReview={canReview} existing={flow.existing} asked={askedOf(flow)} change={() => {}} setRemember={() => {}} />
+            </fieldset> : <WorkflowSteps sessionId={entry.sessionId} progress={flow} compact measuring />}
+          </section>
+          {footer && <footer className="interaction-card-footer">{footer}</footer>}
+        </div>;
+      })}
+    </div>
+  </div>;
   const layout = (detail: ReactNode) => {
-    const content = <section className="pr-wfd-detail" aria-live="polite">{subject}{detail}</section>;
-    return several ? <WorkflowColumns choosing={choosing}>{rows}{index}{content}</WorkflowColumns> : <div className="pr-wfd">{content}</div>;
+    const content = <section className="pr-wfd-detail" aria-live="polite">{subject(selected, entries.indexOf(selected))}{detail}</section>;
+    return several ? <WorkflowColumns choosing={choosing}>{rows}{index}{content}{sizes}</WorkflowColumns> : <div className="pr-wfd">{content}</div>;
   };
-  const summary = finished && <span className="pr-wf-summary interaction-outcome" role="status">Workflow complete</span>;
   if (progress.awaitingStart) return <><ExistingPlan key={key} shell={shell} layout={layout} session={session} progress={progress}
     draft={drafts[key]} change={draft => setDrafts(all => ({ ...all, [key]: draft }))} />{dock()}</>;
-  return <><WorkflowCard key={sessionId} {...shell} footer={summary}>
+  return <><WorkflowCard key={sessionId} {...shell} footer={summary(progress)}>
     {layout(<WorkflowSteps sessionId={session.id} progress={progress} compact />)}
   </WorkflowCard>{dock()}</>;
 }

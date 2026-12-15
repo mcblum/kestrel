@@ -55,8 +55,8 @@ export interface BearingsStatus {
   /** When a pass after `lastRead` last looked and found nothing to read; null when none has since. */
   lastChecked: number | null;
   paused: BearingsPause | null;
-  /** The last ask that failed, with the agent's reason. */
-  lastFailure: { at: number; agent: Agent; reason: string; sessionId: string; title: string } | null;
+  /** The last failed ask. A daily recap spans sessions and has no single session id. */
+  lastFailure: { at: number; agent: Agent; reason: string; sessionId: string | null; title: string } | null;
   reader: BearingsReader;
   /** "Projects kept off Kestrel Connect are not considered." while any is; null otherwise. */
   keptOffNote: string | null;
@@ -70,15 +70,29 @@ export interface BearingsStatus {
   settings: { customModel?: BearingsModel; reading: string | null; placing: string | null; limits: BearingsLimits };
 }
 
-/** One session the user contributed to during the daily brief period. */
 export interface DailySession {
   id: string;
   title: string;
-  at: number;
-  excerpt: string;
+  turns: string[];
+}
+
+export interface DailyFeature {
+  title: string;
+  summary?: string;
+  next?: string;
+  sessions: DailySession[];
+}
+
+export function dailyPeriod(now: Date) {
+  const monday = now.getDay() === 1;
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const date = new Date(end);
+  date.setDate(date.getDate() - (monday ? 3 : 1));
+  return { date, end, monday };
 }
 
 export interface BearingsView {
+  recapStamp?: number;
   status: BearingsStatus;
   /** All retained moments, newest first. The page filters before paginating. */
   moments: BearingsMomentRow[];

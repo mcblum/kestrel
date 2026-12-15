@@ -208,10 +208,173 @@ describe('Bearings: when a session is read', () => {
     await h.add(sessionOf('automatic', T0), turn('automatic', 1, T0).map(m => ({ ...m, composed: true })));
     await h.add(sessionOf('sidebar', T0, { aside: { sessionId: 'ongoing', at: 'opening', key: 'aside', summary: 'Side question' } }), turn('sidebar', 1, T0));
     expect(await h.service.dailySessions(T0, end)).toEqual([
-      { id: 'ongoing', title: 'Session ongoing', at: T0, excerpt: 'Question 1 for ongoing?' },
+      { title: 'Session ongoing', sessions: [{ id: 'ongoing', title: 'Session ongoing', turns: ['ongoing-u1'] }] },
     ]);
     expect(await h.service.dailySessions(T0 + MINUTE, end)).toEqual([]);
     expect(h.claude.requests).toEqual([]);
+  });
+
+  test('startup waits for a late turn to become quiet and reads its outcome before spending on a recap', async () => {
+    const h = harness();
+    await h.service.setOn(true);
+    await h.service.settled();
+    const end = +new Date(2026, 11, 1);
+    h.clock.now = end;
+    await h.add(sessionOf('late', end - MINUTE, { createdAt: end - 2 * MINUTE }), turn('late', 1, end - 2 * MINUTE));
+    h.service.startRecaps();
+    await h.service.settled();
+    expect(h.claude.requests).toHaveLength(0);
+    const wake = h.pending().find(w => w.when === end + 4 * MINUTE)!;
+    h.clock.now = wake.when;
+    wake.run();
+    await h.service.settled();
+    expect(h.claude.requests).toHaveLength(1);
+    expect((await h.view()).moments).toHaveLength(1);
+    expect((await h.view()).spend.today.byKind.summary.asks).toBe(0);
+    h.service.close();
+  });
+
+  async function recapHarness(answers: (SideAskAnswer | SideAskFailed)[]) {
+    const h = harness();
+    await h.service.setOn(true);
+    await h.service.settled();
+    const end = +new Date(2026, 11, 1);
+    const start = +new Date(2026, 10, 30);
+    h.clock.now = end + MINUTE;
+    await h.add(sessionOf('deploy', T0), turn('deploy', 1, T0, 'Smoke test passed.'));
+    await h.db.putMoments('deploy', { mark: 'deploy-a1', through: T0, moments: [] });
+    const reader = scriptedSideAsk('claude', answers);
+    h.sideAsks.claude = reader;
+    await h.service.refresh();
+    await h.service.settled();
+    return { ...h, reader, start, end };
+  }
+
+  const validRecap = { tokens: TOKENS, text: JSON.stringify({ features: [
+    { title: 'Deployment', sources: [0], summary: 'You ran the smoke test.', next: 'Watch a deployment.' },
+  ] }) };
+
+  test.each(['private malformed reply', JSON.stringify({ features: [] })])(
+    'records an invalid recap without exposing it and retries once without a refresh (%s)', async text => {
+      const h = await recapHarness([{ text, tokens: TOKENS }, validRecap]);
+      const view = await h.view();
+      expect(view.status.lastFailure).toMatchObject({ agent: 'claude', title: 'Yesterday recap', sessionId: null,
+        reason: 'The daily recap response was invalid.' });
+      expect(view.status.lastRead).toBeNull();
+      expect(view.status.lastChecked).toBeNull();
+      expect(view.spend.today.byKind.summary).toMatchObject({ asks: 1, failed: 1, input: 100 });
+      expect(h.reader.requests).toHaveLength(1);
+      expect(h.pending()).toHaveLength(1);
+      await h.fire();
+      expect(h.reader.requests).toHaveLength(2);
+      expect(await h.service.dailySessions(h.start, h.end)).toMatchObject([{ summary: 'You ran the smoke test.', next: 'Watch a deployment.' }]);
+      expect((await h.view()).spend.today.byKind.summary).toMatchObject({ asks: 2, failed: 1 });
+      expect(h.pending()).toHaveLength(0);
+      h.service.close();
+    });
+
+  test('a repeated recap failure stops after one retry and a later refresh can recover', async () => {
+    const failed = new SideAskFailed('Reader unavailable.', TOKENS);
+    const h = await recapHarness([failed, failed, validRecap]);
+    await h.fire();
+    expect(h.reader.requests).toHaveLength(2);
+    expect((await h.view()).status.lastFailure?.reason).toBe('Reader unavailable.');
+    expect(h.pending()).toHaveLength(0);
+    await h.service.refresh();
+    await h.service.settled();
+    expect(h.reader.requests).toHaveLength(3);
+    expect((await h.view()).spend.today.byKind.summary).toMatchObject({ asks: 3, failed: 2 });
+    h.service.close();
+  });
+
+  test('a failed daily regeneration keeps the old copy visible until its retry replaces it', async () => {
+    const updated = { ...validRecap, text: validRecap.text.replace('You ran the smoke test.', 'The smoke test passed.') };
+    const h = await recapHarness([validRecap, { text: '{}', tokens: TOKENS }, updated]);
+    await h.service.regenerate({ start: h.start, end: h.end });
+    await h.service.settled();
+    expect(await h.service.dailySessions(h.start, h.end)).toMatchObject([{ summary: 'You ran the smoke test.' }]);
+    await h.fire();
+    expect(await h.service.dailySessions(h.start, h.end)).toMatchObject([{ summary: 'The smoke test passed.' }]);
+    expect(h.reader.requests).toHaveLength(3);
+    h.service.close();
+  });
+
+  test('a refused recap records the reason without spending or scheduling another ask', async () => {
+    const h = await recapHarness([new SideAskFailed('Unsupported reader.', null, true)]);
+    const view = await h.view();
+    expect(view.status.lastFailure?.reason).toBe('Unsupported reader.');
+    expect(view.spend.today.byKind.summary.asks).toBe(0);
+    expect(h.pending()).toHaveLength(0);
+    h.service.close();
+  });
+
+  test.each(['attention', 'running'] as const)('an unmarked %s session cannot hold yesterday’s recap or schedule a quiet wake', async state => {
+    const h = harness();
+    await h.service.setOn(true);
+    await h.service.settled();
+    const end = +new Date(2026, 11, 1);
+    h.clock.now = end;
+    const at = state === 'attention' ? T0 : end - 2 * MINUTE;
+    await h.add(sessionOf('deploy', at, { state }), turn('deploy', 1, at, 'Smoke test passed.'));
+    const reader = scriptedSideAsk('claude', [validRecap]);
+    h.sideAsks.claude = reader;
+    await h.service.refresh();
+    await h.service.settled();
+    expect(await h.service.dailySessions(+new Date(2026, 10, 30), end)).toMatchObject([
+      { summary: 'You ran the smoke test.', sessions: [{ id: 'deploy' }] },
+    ]);
+    expect(reader.requests).toHaveLength(1);
+    expect(h.pending()).toHaveLength(0);
+    h.service.close();
+  });
+
+  test('one background summary combines sessions, survives restart and is discarded when a source leaves scope', async () => {
+    const h = harness();
+    await h.service.setOn(true);
+    await h.service.settled();
+    const end = +new Date(2026, 11, 1);
+    const start = +new Date(2026, 10, 30);
+    h.clock.now = end + MINUTE;
+    await h.add(sessionOf('setup', T0, { state: 'running' }), turn('setup', 1, T0, 'Added reporting. ' + TOKEN));
+    await h.add(sessionOf('deploy', T0 + MINUTE, { state: 'running' }), [
+      ...turn('deploy', 1, T0 + MINUTE, 'Smoke test passed.'),
+      ...turn('deploy', 2, end, 'Outside the period.'),
+    ]);
+    const summary = 'You added reporting and the smoke test passed.';
+    const reader = scriptedSideAsk('claude', [{ tokens: TOKENS, text: JSON.stringify({ features: [
+      { title: 'Deployment versioning service', summary, next: 'Watch a deployment.', sources: [0, 1] },
+    ] }) }]);
+    h.sideAsks.claude = reader;
+    h.service.startRecaps();
+    await h.service.settled();
+    expect(reader.requests[0]?.input).toContain('Added reporting.');
+    expect(reader.requests[0]?.input).toContain('Smoke test passed.');
+    expect(reader.requests[0]?.input).not.toContain(TOKEN);
+    expect(reader.requests[0]?.input).not.toContain('Outside the period.');
+    expect((await h.view()).spend.today.byKind.summary.asks).toBe(1);
+    const recap = await h.service.dailySessions(start, end);
+    expect(recap).toMatchObject([{ title: 'Deployment versioning service', summary, next: 'Watch a deployment.',
+      sessions: [{ id: 'deploy', turns: ['deploy-u1'] }, { id: 'setup', turns: ['setup-u1'] }] }]);
+    h.service.close();
+    const again = h.make();
+    again.startRecaps();
+    await again.settled();
+    expect(await again.dailySessions(start, end)).toEqual(recap);
+    expect(reader.requests).toHaveLength(1);
+    // Leave the recap due, just as a startup with no available reader does.
+    h.source.available = [];
+    again.startRecaps();
+    await again.settled();
+    h.source.available = ['claude'];
+    await again.regenerate();
+    await again.settled();
+    expect(reader.requests).toHaveLength(1);
+    await again.regenerate({ start, end });
+    await again.settled();
+    expect(reader.requests).toHaveLength(2);
+    h.sessions.shift();
+    expect(await again.dailySessions(start, end)).toMatchObject([{ title: 'Session deploy' }]);
+    again.close();
   });
 
   test('switched on, the scope starts now: a session from before is not read; one whose turn ends is read once quiet', async () => {

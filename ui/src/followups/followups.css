@@ -48,19 +48,24 @@
   .kestrel .fu-wall-card.fu-selectable { transition: none; }
 }
 .kestrel .fu-select-title { padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
-.kestrel .fu-wall-card { break-inside: avoid; margin-block-end: 16px; padding: 12px; border: 1px solid var(--s-line); border-radius: 10px; background: var(--s-paper); }
+.kestrel .fu-wall-card { grid-template-columns: minmax(0, 1fr); padding: 18px; border: 1px solid var(--s-line); border-radius: 10px; background: var(--s-paper); }
 .kestrel .fu-card-project { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--s-muted); font-size: 12px; }
 .kestrel .fu-card-description { margin: 0 0 12px; }
 .kestrel .fu-card-description p { margin: 0; line-height: 1.45; }
 .kestrel .fu-card-description p[data-expanded=false] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .kestrel .fu-card-description button { text-decoration: underline; }
 .kestrel :is(.fu-wall-card, .fu-pinned) { --fu-divider: color-mix(in srgb, var(--s-ink) 25%, var(--s-line)); }
-.kestrel .fu-wall-card > .fu-foot { border-color: var(--fu-divider); }
+.kestrel .fu-wall-card > .page-section-header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.kestrel .fu-wall-card .page-section-header h2 { margin: 0; font-size: 15px; }
+.kestrel .fu-wall-card > .fu-card { margin: 0; padding: 0; border: 0; background: none; }
+.kestrel .fu-wall-card > .fu-foot { margin-top: 4px; padding-top: 12px; }
+.kestrel .fu-wall-card .fu-item-row { padding-block: 5px; }
+.kestrel .fu-wall-card .fu-progress-heading { flex-wrap: wrap; margin-bottom: 8px; }
+.kestrel .fu-wall-card .fu-run-actions { min-width: 0; }
 .kestrel :is(.fu-wall-card, .fu-pinned) .fu-progress { height: 2px; margin: 0 0 12px; background: var(--fu-divider); }
-.kestrel .fu-wall-card .fu-progress-heading { margin-bottom: 12px; }
 .kestrel .fu-run-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-inline-start: auto; }
 .kestrel :is(.fu-run-actions, .fu-actions) .secondary-button { color: var(--s-ink); line-height: 1.5; }
-.kestrel .fu-wall { columns: 3 260px; column-gap: 12px; }
+.kestrel .fu-wall { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 20px; align-items: start; }
 
 .kestrel .br-open-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; }
 .kestrel .br-followup-link { display: grid; place-items: center; width: 32px; height: 26px; border: 0; border-radius: 6px; background: var(--s-side); color: var(--s-ink); cursor: pointer; }
@@ -84,8 +89,7 @@
 .kestrel .fu-pinned :focus-visible:not(textarea) { outline: 2px solid var(--s-accent); outline-offset: 1px; }
 
 
-.kestrel .fu-preview { overflow: auto; }
-.kestrel .fu-more { margin-top: 6px; text-decoration: underline; }
+.kestrel .fu-more { margin-top: 6px; color: var(--fu-accent); }
 .kestrel .fu-editor { display: block; border: 0; margin: 0; padding: 0; min-width: 0; }
 .kestrel .fu-editor textarea { display: block; box-sizing: border-box; width: 100%; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; field-sizing: content; resize: none; overflow: hidden; }
 .kestrel .fu-description-editor textarea { margin-top: 4px; color: var(--s-ink); font-size: 14px; }

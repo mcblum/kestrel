@@ -3,13 +3,13 @@
 //
 // What is owed is derived, never queued (owed.ts). Nothing runs on a timer that looks for work, and nothing runs
 // because a page was opened: a pass is started by a turn ending (one wake for that session once its quiet minutes are
-// over, through the injected scheduler), by Refresh, by switching on, and by a backfill. One pass at a time, one ask
+// over, through the injected scheduler), by Refresh, by switching on, by a backfill, or for the recap at startup and local midnight. One pass at a time, one ask
 // at a time, off the turn path. The view is computed once per change, cached, serialized once, and pushed on its own
 // channel, never through the workspace state. No moment, title or request text is ever logged.
 import type { Agent, ChatMessage, Project, WorkspaceState } from '../model.ts';
 import type { Persistence } from '../persistence/types.ts';
 import type { Background, Settles } from '../background/registry.ts';
-import { chooseSideAsk, CODEX_LEFT_OUT, type SideAsk, type SideAskChoice } from '../agents/side-ask.ts';
+import { chooseSideAsk, SideAskFailed, CODEX_LEFT_OUT, type SideAsk, type SideAskChoice } from '../agents/side-ask.ts';
 import type { ModelPreset } from '../shared/who-does-what.ts';
 import { AGENT_LABEL } from '../model.ts';
 import { tightestWindow, type PlanUsageView } from '../shared/plan-usage.ts';
@@ -18,12 +18,11 @@ import { activityAt } from '../shared/session-order.ts';
 import { checkBearingsLimits } from '../shared/bearings-limits.ts';
 import { bearingsModel, sinceOf, type BackfillChoice, type BearingsSettings } from '../shared/bearings-settings.ts';
 import { addAsk, asksOn, lastDays, localDay, SPEND_DAYS_KEPT, spendRowOf, spendSummary, type AskSpent, type SpendRow, type SpendSummary } from '../shared/bearings-spend.ts';
-import { messageKey } from '../shared/transcript-page.ts';
-import { blankKeyShapes } from '../shared/setup-record.ts';
-import { typedByUser } from '../shared/user-said.ts';
+import { contribution, features, parseRecap, recapInput, RECAP_FIELD, RECAP_INSTRUCTION, type Contribution } from './recap.ts';
+import { READ_TIMEOUT_MS } from './reader.ts';
 import { firstInScope, firstPastMark, readingPlan, type MomentMark, type SessionMoments } from '../shared/bearings.ts';
-import { KEPT_OFF_NOTE, type DailySession, type BackfillCount, type BearingsMomentRow, type BearingsPause, type BearingsStatus, type BearingsView } from '../shared/bearings-status.ts';
-import { bearingsActivityAt, readableSessions, hasNew, owedSessions } from './owed.ts';
+import { KEPT_OFF_NOTE, dailyPeriod, type DailyFeature, type BackfillCount, type BearingsMomentRow, type BearingsPause, type BearingsStatus, type BearingsView } from '../shared/bearings-status.ts';
+import { bearingsActivityAt, readableSessions, hasNew, isWorking, owedSessions } from './owed.ts';
 import { bearingsPass, historySessionIds, type ReadingPeriod } from './pass.ts';
 import { bearingAlias, bearingId } from './objectives.ts';
 import type { BearingsBook } from './book.ts';
@@ -274,39 +273,137 @@ export class BearingsService implements Settles {
     await this.deps.book.set({ ...Object.fromEntries(gone.map((old) => [dismissField(old), null])), [dismissField(id)]: dismissed ? true : null });
   }
 
-  /** Sessions with a personal contribution when the brief has no recorded work for its period. */
-  async dailySessions(start: number, end: number): Promise<DailySession[]> {
-    const settings = await this.deps.settings.read();
-    if (!settings.on || settings.since === null) return [];
+  private async recapData(start: number, end: number, settings: BearingsSettings) {
+    if (!settings.on || settings.since === null || settings.since >= end) return null;
     const from = Math.max(start, settings.since);
     const state = await this.deps.source.state();
     const sessions = [...state.sessions, ...state.archived.sessions];
     // A delegated session can still have messages the user typed directly into it.
     const eligible = new Set(readableSessions({ sessions, links: [], keptOff: this.deps.source.keptOff(), includeImported: settings.includeImported }).map(s => s.id));
-    const byId = new Map(sessions.map(session => [session.id, session]));
     const hidden = new Set(await this.deps.book.hidden());
-    const excluded = new Map((await this.storedMoments(byId)).map(({ sessionId, record }) => [
-      sessionId, new Set(record.moments.filter(m => hidden.has(bearingId(m)) || m.brief?.role === 'omit').map(m => m.ref.from)),
-    ]));
-    const result: DailySession[] = [];
+    const excluded = new Map<string, Set<string>>();
+    for (const { sessionId, record } of await this.storedMoments(new Map(sessions.map(s => [s.id, s])))) {
+      const skip = new Set<string>();
+      for (const m of record.moments) {
+        if (hidden.has(bearingId(m)) || m.brief?.role === 'omit') skip.add(m.ref.from);
+        else if (m.at >= start && m.at < end) return null; // The brief already has a story.
+      }
+      excluded.set(sessionId, skip);
+    }
+    const streams = new Map([...state.workstreams, ...state.archivedWorkstreams].flatMap(w => w.sessionIds.map(id => [id, w.name] as const)));
+    const rows: Contribution[] = [];
     for (const session of sessions) {
       if (!eligible.has(session.id) || activityAt(session) < from || session.createdAt >= end) continue;
       const messages = await this.deps.source.messages(session.id);
-      let latest: number | undefined;
-      let excerpt = '';
-      for (const [index, message] of (messages ?? []).entries()) {
-        const at = message.sentAt ?? message.at;
-        if (at === undefined || at < from || at < session.createdAt || at >= end || !typedByUser(message) ||
-          excluded.get(session.id)?.has(messageKey(message, index))) continue;
-        latest = Math.max(latest ?? at, at);
-        if (!excerpt) {
-          const line = blankKeyShapes(message.text).trim().split(/\r?\n/, 1)[0] ?? '';
-          excerpt = line.length > 160 ? line.slice(0, 157).trimEnd() + '…' : line;
-        }
-      }
-      if (latest !== undefined) result.push({ id: session.id, title: session.title, at: latest, excerpt });
+      const row = contribution(session, messages ?? [], from, end, excluded.get(session.id), streams.get(session.id));
+      if (row) rows.push(row);
     }
-    return result.sort((a, b) => b.at - a.at);
+    if (!rows.length) return null;
+    rows.sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));
+    const request = recapInput(rows, settings.limits.charsAnAsk, from, end);
+    const saved = (await this.deps.book.book())[RECAP_FIELD]?.[1];
+    const copy = request && saved && typeof saved === 'object' && 'digest' in saved && saved.digest === request.digest
+      ? parseRecap(saved.features, request.count) : null;
+    return { rows, request, copy };
+  }
+
+  async dailySessions(start: number, end: number): Promise<DailyFeature[]> {
+    const data = await this.recapData(start, end, await this.deps.settings.read());
+    return data ? features(data.rows, data.copy) : [];
+  }
+
+  // A calendar boundary, like a turn end, can make new work due without opening the page.
+  private recapDue = false;
+  private cancelRecap?: () => void;
+  private recapRetry?: { digest: string; ready: boolean; cancel: () => void };
+
+  private clearRecapRetry(): void {
+    this.recapRetry?.cancel();
+    this.recapRetry = undefined;
+  }
+
+  /** One delayed retry per failed input. The next pass still checks the lead, evidence and spend limits. */
+  private retryRecap(digest: string): void {
+    if (this.closed || this.stopAsked || this.recapRetry?.digest === digest) return;
+    this.clearRecapRetry();
+    const cancel = this.deps.scheduler.at(this.deps.now() + 60_000, () => {
+      if (this.recapRetry?.digest !== digest) return;
+      this.recapRetry.ready = true;
+      this.recapDue = true;
+      void this.pass();
+    });
+    this.recapRetry = { digest, ready: false, cancel };
+  }
+
+  startRecaps(): void {
+    if (this.closed) return;
+    this.cancelRecap?.();
+    this.cancelRecap = this.deps.scheduler.at(this.nextDay(this.deps.now()), () => this.startRecaps());
+    this.recapDue = true;
+    void this.pass();
+  }
+
+  private async writeRecap(settings: BearingsSettings, ask: SideAsk, model: string, effort: string | undefined, force: boolean) {
+    const { date, end } = dailyPeriod(new Date(this.deps.now()));
+    const data = await this.recapData(+date, end, settings);
+    if (this.recapRetry?.digest !== data?.request?.digest) this.clearRecapRetry();
+    // A failed explicit regeneration leaves the previous valid copy visible until the retry succeeds.
+    if (!data?.request || (data.copy && !force && !this.recapRetry?.ready) || this.stopAsked || this.closed) return;
+    // Only a finished turn still waiting out its quiet window can defer the recap.
+    // Running and attention sessions need a state change, not a timer.
+    const state = await this.deps.source.state();
+    const marks = await this.momentMarks();
+    const now = this.deps.now();
+    const quietMs = settings.limits.quietMinutes * 60_000;
+    const since = Math.max(+date, settings.since ?? 0);
+    const readable = readableSessions({
+      sessions: [...state.sessions, ...state.archived.sessions], links: state.links,
+      includeImported: settings.includeImported, keptOff: this.deps.source.keptOff(),
+    });
+    for (const session of readable) {
+      const quietAt = activityAt(session) + quietMs;
+      if (isWorking(session) || quietAt <= now) continue;
+      const activity = bearingsActivityAt(session, marks);
+      if (activity < since || activity >= end || !hasNew(session, marks)) continue;
+      this.wake(`session|${session.id}`, quietAt);
+      this.recapDue = true;
+    }
+    if (this.recapDue) return;
+    const held = await this.gate(ask.agent, model, settings);
+    if (held) return { kind: 'held' as const, held };
+    if (this.recapRetry) {
+      this.recapRetry.cancel();
+      this.recapRetry.ready = false;
+    }
+    let reason = 'The daily recap response was invalid.';
+    let tokens = null;
+    let copy = null;
+    try {
+      const answer = await ask.ask({ instruction: RECAP_INSTRUCTION, input: data.request.input, model, effort,
+        timeoutMs: this.deps.timeoutMs ?? READ_TIMEOUT_MS });
+      tokens = answer.tokens;
+      copy = parseRecap(JSON.parse(answer.text)?.features, data.request.count);
+    } catch (error) {
+      // JSON errors can include private response text. Only surface the agent's own failure reason.
+      if (error instanceof SideAskFailed) {
+        if (error.refused) return { kind: 'failed' as const, reason: error.message };
+        reason = error.message;
+        tokens = error.tokens;
+      }
+    }
+    await this.spent({ kind: 'summary', agent: ask.agent, model, tokens, failed: !copy, moments: 0 });
+    if (!copy) {
+      this.retryRecap(data.request.digest);
+      return { kind: 'failed' as const, reason };
+    }
+    this.clearRecapRetry();
+    if (!this.stopAsked && !this.closed) {
+      const current = await this.recapData(+date, end, await this.deps.settings.read());
+      if (current?.request?.digest === data.request.digest) {
+        await this.deps.book.set({ [RECAP_FIELD]: { digest: data.request.digest, features: copy } });
+      }
+    }
+    return { kind: 'written' as const };
   }
 
   private async buildView(): Promise<BearingsView> {
@@ -329,7 +426,7 @@ export class BearingsService implements Settles {
         });
       })
       .sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : Number(a.id !== b.id)));
-    return { status: await this.status(settings, state), moments: rows, hiddenBearings: await this.deps.book.hidden(), spend: await this.spendSummary() };
+    return { recapStamp: (await this.deps.book.book())[RECAP_FIELD]?.[0], status: await this.status(settings, state), moments: rows, hiddenBearings: await this.deps.book.hidden(), spend: await this.spendSummary() };
   }
 
   private async status(settings: BearingsSettings, state: WorkspaceState): Promise<BearingsStatus> {
@@ -499,7 +596,7 @@ export class BearingsService implements Settles {
   }
 
   /** One pass; true when it ended on a failed ask or was held back. */
-  private async passOnce(regroupOnly: boolean, period?: ReadingPeriod): Promise<boolean> {
+  private async passOnce(regroupOnly: boolean, period: ReadingPeriod | undefined): Promise<boolean> {
     let settings = await this.deps.settings.read();
     if (!settings.on) return false;
     // Only the lead asks (section 4); with none recorded yet, this computer becomes it.
@@ -531,12 +628,28 @@ export class BearingsService implements Settles {
       hidden: () => this.deps.book.hidden(),
       ...(this.deps.timeoutMs ? { timeoutMs: this.deps.timeoutMs } : {}),
     }, regroupOnly);
+    const daily = dailyPeriod(new Date(this.deps.now()));
+    const forceRecap = period?.start === +daily.date && period.end === daily.end;
+    let recapFailure: string | undefined;
+    if ((this.recapDue || forceRecap) && !report.failure && !report.held && !this.stopAsked && !this.closed) {
+      this.recapDue = false;
+      const recap = await this.writeRecap(settings, ask, choice.model, choice.effort, forceRecap);
+      if (recap?.kind === 'held') {
+        report.held = recap.held;
+        this.recapDue = true;
+      } else if (recap?.kind === 'failed') recapFailure = recap.reason;
+      else if (recap?.kind === 'written') report.asks++;
+    }
     this.historyHeld = report.historyHeld === true;
     if (report.held === null) this.paused = null;
     const at = this.deps.now();
     if (report.asks > 0 || report.moments > 0) this.lastRead = { at, sessions: report.sessions, moments: report.moments, asks: report.asks };
     // Looked and found nothing to ask about: said apart, so the last pass that read something stays what Settings shows.
-    this.lastChecked = report.asks === 0 && report.moments === 0 && report.held === null && report.failure === null ? at : null;
+    this.lastChecked = report.asks === 0 && report.moments === 0 && report.held === null && report.failure === null && recapFailure === undefined ? at : null;
+    if (recapFailure !== undefined) {
+      this.lastFailure = { at, agent: choice.agent, reason: recapFailure, sessionId: null, title: 'Yesterday recap' };
+      return true;
+    }
     if (report.failure) {
       const state = await this.deps.source.state();
       const title = [...state.sessions, ...state.archived.sessions].find((s) => s.id === report.failure!.sessionId)?.title ?? '';
@@ -589,6 +702,7 @@ export class BearingsService implements Settles {
     const lead = chosen ? before.lead : facts.me;
     await this.deps.settings.write({ ...before, on: true, lead, since: before.on && before.since !== null ? Math.min(before.since, since) : since, onAt: before.on && before.onAt !== null ? before.onAt : now, includeImported: backfill?.includeImported ?? before.includeImported });
     this.changed();
+    this.recapDue = true;
     void this.pass();
   }
 
@@ -598,6 +712,7 @@ export class BearingsService implements Settles {
     if (!before.on || before.since === null) throw new BearingsRefused('Bearings is off: switch it on first.');
     await this.deps.settings.write({ ...before, since: Math.min(before.since, sinceOf(choice, this.deps.now())), includeImported: before.includeImported || includeImported });
     this.changed();
+    this.recapDue = true;
     void this.pass();
   }
 
@@ -605,6 +720,7 @@ export class BearingsService implements Settles {
   async stop(): Promise<void> {
     const before = await this.deps.settings.read();
     await this.deps.settings.write({ ...before, since: before.on ? this.deps.now() : before.since, includeImported: false });
+    this.clearRecapRetry();
     this.stopAsked = this.running !== null;
     this.historyHeld = false;
     this.changed();
@@ -672,6 +788,7 @@ export class BearingsService implements Settles {
   async refresh(): Promise<void> {
     const settings = await this.deps.settings.read();
     if (!settings.on) throw new BearingsRefused('Bearings is off: switch it on first.');
+    this.recapDue = true;
     void this.pass();
   }
 
@@ -710,7 +827,10 @@ export class BearingsService implements Settles {
     await this.deps.settings.write({ ...before, customModel, reading, placing, limits, lead });
     this.changed();
     // Picked as the lead: read what is owed now.
-    if (lead !== before.lead) void this.pass();
+    if (lead !== before.lead) {
+      this.recapDue = true;
+      void this.pass();
+    }
   }
 
   /** What a backfill as far back as `choice` would read: sessions, about how many asks, and the imported sessions in that range. */
@@ -737,6 +857,7 @@ export class BearingsService implements Settles {
   }
 
   private cancelWakes(): void {
+    this.clearRecapRetry();
     for (const cancel of this.wakes.values()) cancel();
     this.wakes.clear();
   }
@@ -757,6 +878,7 @@ export class BearingsService implements Settles {
 
   close(): void {
     this.closed = true;
+    this.cancelRecap?.();
     this.cancelWakes();
     this.unsubscribe();
     // The pass under way ends after its ask (`stopped`); a test's `quiesce()` waits for it until then.

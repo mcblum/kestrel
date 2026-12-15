@@ -1,0 +1,68 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Bearings · Followups</title>
+<body class="kestrel" style="display:block;overflow:auto;padding:16px">
+  <main style="max-width:1024px;margin:auto">
+    <h2>Followups</h2>
+    <div id="wall"></div>
+  </main>
+  <script type="module">
+    // Serve with the workflow gallery's Vite config from the repository root.
+    import { pushFixture, fixtureRequests } from '../../design/card-style-guide/transport.ts';
+    import { createElement } from 'react';
+    import { createRoot } from 'react-dom/client';
+    import { FollowupsWall } from '../src/followups/FollowupsWall.tsx';
+    import '../src/styles/appearance.css';
+    import '../src/styles/prototype.css';
+    import '../src/styles/tokens.css';
+    import '../src/styles/app.css';
+    import '../src/bearings/bearings.css';
+    import '../src/followups/followups.css';
+
+    const host = document.querySelector('#wall');
+    const tasks = ['Review the rollout plan with the team', 'Merge the deployment changes', 'Check the database migration',
+      'Deploy to staging and confirm the service starts successfully', 'Run a smoke test', 'Watch the first production deployment', 'Verify the report'];
+    const rows = ['Land and verify per-service reporting', 'Deploy official rollouts safely', 'Code Graph rollout checklist',
+      'Platform changes report', 'Remaining review actions'].map((title, i) => ({
+        id: String(i), title, sessionId: 'source', sessionTitle: i === 2 ? 'Set up a shared engineering graph and verify indexing in staging' : 'Deployment upgrades',
+        projectId: 'repo', description: i < 2 ? 'The reporting change spans four repositories. Verify the new deployment flow before enabling it for everyone.' : '',
+        items: tasks.slice(0, i === 3 ? 2 : 7).map((text, j) => ({text, depth: j === 3 ? 1 : 0, checked: i === 2 && j < 2})),
+      }));
+
+    if (location.search.includes('stress')) rows[0].title = rows[0].items[0].text = 'a'.repeat(120);
+    pushFixture({type:'state', state:{projects:[{id:'repo',name:'platform-deployment-modules'}], sessions:[], groups:[], links:[], machines:[],
+      trees:{}, pins:[], archived:{projects:[], sessions:[], groups:[]}, workstreams:[], archivedWorkstreams:[]}});
+    pushFixture({type:'followups', view:{rows}});
+    createRoot(host).render(createElement(FollowupsWall, {focus:null}));
+    const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await paint();
+    const cards = [...host.querySelectorAll('.fu-wall-card')];
+    const errors = [];
+    for (const width of [1024, 720, 300]) {
+      host.style.width = width + 'px';
+      await paint();
+      if (cards.length !== 5 || host.scrollWidth > width || cards.some(c => c.scrollWidth > c.clientWidth)) errors.push('overflow at ' + width);
+      const below = cards.find(c => c.offsetTop > cards[0].offsetTop);
+      if (!below || below.offsetTop - cards[0].offsetTop - cards[0].offsetHeight < 16) errors.push('missing gap');
+    }
+    const graph = cards[2];
+    const checks = () => graph.querySelectorAll('input[type=checkbox]');
+    if (checks().length !== 3 || checks()[0].checked || !graph.querySelector('ul ul')) errors.push('preview');
+    graph.querySelector('.fu-more').click();
+    await paint();
+    if (checks().length !== 7 || !checks()[0].checked || host.scrollWidth > 300) errors.push('expanded');
+    graph.querySelector('.fu-more').click();
+    await paint();
+    let patch;
+    fixtureRequests((method, path, body) => {
+      if (method === 'PATCH') patch = JSON.parse(body);
+      return {};
+    });
+    checks()[0].click();
+    await paint();
+    if (patch?.item !== 2 || !patch.checked || patch.outline.length !== 7) errors.push('wrong item');
+    pushFixture({type:'followups', view:{rows}});
+    host.style.width = '';
+    document.title = errors.join(', ') || 'PASS · Bearings Followups';
+  </script>
+</body>

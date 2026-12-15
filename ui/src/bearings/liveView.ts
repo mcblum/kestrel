@@ -38,7 +38,7 @@ export function shareBearingsView(prev: BearingsView | null, next: BearingsView)
   const status = settings === prev.status.settings && sameJson(prev.status, next.status) ? prev.status : { ...next.status, settings };
   const spend = kept(prev.spend, next.spend);
   const hiddenBearings = kept(prev.hiddenBearings, next.hiddenBearings);
-  return hiddenBearings === prev.hiddenBearings && moments === prev.moments && status === prev.status && spend === prev.spend ? prev : { status, moments, spend, hiddenBearings };
+  return next.recapStamp === prev.recapStamp && hiddenBearings === prev.hiddenBearings && moments === prev.moments && status === prev.status && spend === prev.spend ? prev : { ...next, status, moments, spend, hiddenBearings };
 }
 
 /** The view with the switch shown as clicked, before the server answers (optimistic UI). */
@@ -162,14 +162,10 @@ export function placingAgent(placing: string | null, presets: readonly ModelPres
   return preset ? preset.agent : readerAgent;
 }
 
-// What stage 1 has. Threads, placing and summaries come with later stages: Settings leaves out what is about them,
-// while the server's settings, limits and tally keep their whole shape, so a later stage needs no migration.
+export const ASK_KINDS_BUILT: readonly AskKind[] = ['read', 'summary'];
 
-/** The kinds of ask Bearings makes so far, in the tally's order: a later stage adds its word here. */
-export const ASK_KINDS_BUILT: readonly AskKind[] = ['read'];
-
-/** Whether Settings shows the Placing and summarising choice: only once something places or summarises. */
-export const PLACING_SHOWN = ASK_KINDS_BUILT.includes('place') || ASK_KINDS_BUILT.includes('summary');
+/** Daily recaps use the configured reader. There is no separate placing model yet. */
+export const PLACING_SHOWN = ASK_KINDS_BUILT.includes('place');
 
 /** Limits about what stage 1 does not have yet, not shown in Settings. */
 const LIMITS_NOT_BUILT: readonly BearingsLimitKey[] = ['openThreads'];
