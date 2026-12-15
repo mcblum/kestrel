@@ -118,8 +118,6 @@ interface Running {
   run: (PreparedRun & { script: string; carry: string }) | null;
   /** The saved action this terminal was opened for (shared/saved-actions.ts), if any. */
   actionId?: string;
-  /** The local tmux client to bring forward on a second request. */
-  tmux?: string;
 }
 
 export class Terminals {
@@ -220,31 +218,15 @@ export class Terminals {
     if (term?.run && term.exitCode === null) term.pty.write('\x03');
   }
 
-  /** Attach a client only. No shell evaluation, session creation or partial target matches. */
-  attachTmux(sessionId: string, cwd: string, name: unknown, size: { cols?: unknown; rows?: unknown }): string {
-    if (this.platform !== 'mac' || typeof name !== 'string' || !/^[\p{L}\p{N}_][\p{L}\p{N}_-]{0,127}$/u.test(name)) {
-      throw new Refused('Expected a local tmux session name on macOS.');
-    }
-    const existing = this.sessions.get(sessionId)?.find((t) => t.tmux === name && t.exitCode === null);
-    if (existing) return existing.id;
-    return this.start(sessionId, cwd, size, false, undefined, name).id;
-  }
-
-  private start(sessionId: string, cwd: string, size: { cols?: unknown; rows?: unknown }, runner: boolean, action?: { env: Record<string, string>; title: string; actionId: string }, tmux?: string): Running {
+  private start(sessionId: string, cwd: string, size: { cols?: unknown; rows?: unknown }, runner: boolean, action?: { env: Record<string, string>; title: string; actionId: string }): Running {
     const terms = this.sessions.get(sessionId) ?? [];
     if (terms.length >= MAX_TERMINALS_PER_SESSION) throw new Refused(`A session, project or group page can have at most ${MAX_TERMINALS_PER_SESSION} terminals. Close one to open another.`);
     this.spawnPty ??= nodePtySpawn();
     const env = { ...terminalEnv(this.env), ...action?.env };
-    if (tmux) {
-      delete env.TMUX;
-      delete env.TMUX_PANE;
-    }
-    const { file: shell, args } = tmux
-      ? { file: 'tmux', args: ['-N', 'attach-session', '-t', '=' + tmux] }
-      : terminalShell(env, this.platform);
+    const { file: shell, args } = terminalShell(env, this.platform);
     const pty = this.spawnPty(shell, args, { cwd, ...sizeOf(size), env });
     const shellName = basename(shell);
-    const term: Running = { id: randomUUID().slice(0, 8), pty, shellName, scrollback: new Scrollback(), clients: new Set(), ...(tmux ? { tmux } : {}), custom: runner ? RUN_TERMINAL_TITLE : (action?.title ?? tmux ?? null), program: shellName, lastTitleCheck: 0, titleTimer: null, poll: null, exitCode: null, runner, run: null, ...(action ? { actionId: action.actionId } : {}) };
+    const term: Running = { id: randomUUID().slice(0, 8), pty, shellName, scrollback: new Scrollback(), clients: new Set(), custom: runner ? RUN_TERMINAL_TITLE : (action?.title ?? null), program: shellName, lastTitleCheck: 0, titleTimer: null, poll: null, exitCode: null, runner, run: null, ...(action ? { actionId: action.actionId } : {}) };
     this.sessions.set(sessionId, [...terms, term]);
     pty.onData((data) => {
       term.scrollback.add(data);

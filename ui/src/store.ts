@@ -76,8 +76,6 @@ declare global {
       notify?(notification: { title: string; body: string; sessionId: string }): Promise<{ ok: boolean; reason?: string }>;
       /** A system notification was clicked: the session it was for. Absent in older shells. */
       onNotificationClick?(listener: (sessionId: string) => void): () => void;
-      /** Explicit command-line requests for an existing tmux session on this Mac. */
-      onTmux?(listener: (request: { project: string; name: string }) => void): () => void;
       /** Folders opened with Kestrel (dropped on its Dock icon), including any from before the page asked. Absent in older shells. */
       onOpenFolders?(listener: (paths: string[]) => void): () => void;
       /** A PNG (base64) of the visible page in a browser-pane webview, by its webContents id. */

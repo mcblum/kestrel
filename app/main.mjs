@@ -20,7 +20,7 @@ import { setAppIdentity } from './identity.mjs';
 import { createExportChooser, createFolderChooser } from './folder-chooser.mjs';
 import { editMenuItems, editMenuTemplate, spellLanguages } from './edit-menu.mjs';
 import { buildMenu, cleanAccelerators } from './menu.mjs';
-import { createFolderQueue, foldersInArgs, foldersOnly, tmuxRequest } from './open-folders.mjs';
+import { createFolderQueue, foldersInArgs, foldersOnly } from './open-folders.mjs';
 import { isPackaged, preloadPath, uiDist } from './paths.mjs';
 import { createQuitGuard, shellPlatform } from './quit-guard.mjs';
 import { openServerLog } from './server-log.mjs';
@@ -234,15 +234,6 @@ if (!app.requestSingleInstanceLock()) app.quit();
 // packaged Info.plist declares folders (CFBundleDocumentTypes in electron-builder.config.cjs): under
 // `pnpm dev:app` the Dock icon is the stock Electron.app, which does not, so this needs a packaged build.
 const openedFolders = createFolderQueue();
-const tmuxRequests = [];
-function queueTmux(argv) {
-  if (!isPackaged || process.platform !== 'darwin') return;
-  const request = tmuxRequest(argv);
-  if (!request) return;
-  tmuxRequests.push(request);
-  win?.webContents.send('kestrel:tmux');
-}
-queueTmux(process.argv);
 app.on('open-file', (event, path) => {
   event.preventDefault();
   const folders = foldersOnly([path]);
@@ -264,7 +255,6 @@ function takeFolders(folders) {
 // app here. A checkout's arguments are Electron's own, so only an installed app reads them.
 if (isPackaged && process.platform !== 'darwin') takeFolders(foldersInArgs(process.argv, process.cwd()));
 app.on('second-instance', (_event, argv, workingDirectory) => {
-  queueTmux(argv);
   showWindow();
   if (isPackaged && process.platform !== 'darwin') takeFolders(foldersInArgs(argv, workingDirectory));
 });
@@ -572,7 +562,6 @@ async function boot() {
     if (!win || event.sender !== win.webContents) return [];
     return createExportChooser(chooserOptions())();
   });
-  ipcMain.handle('kestrel:take-tmux', (event) => (win && event.sender === win.webContents ? tmuxRequests.splice(0) : []));
   ipcMain.handle('kestrel:take-open-folders', (event) => (win && event.sender === win.webContents ? openedFolders.take() : []));
   ipcMain.handle('kestrel:capture-browser', (event, id) => {
     // Only our window, and only a webview attached to it.

@@ -11,7 +11,6 @@ export type { TerminalInfo };
 export interface SessionTerminals {
   /** False until the server has answered for this session. */
   listed: boolean;
-  tmuxRequest?: number;
   terminals: readonly TerminalInfo[];
   /** Why the last new terminal was refused or failed, until the next one opens. */
   error: string | null;
@@ -79,10 +78,6 @@ function receive(m: Incoming) {
     update(sessionId, { starting: null });
     pendingRuns.get(sessionId)?.failed(String(m.message));
     pendingRuns.delete(sessionId);
-  } else if (m.type === 'term-tmux-started' && terminalId) {
-    update(sessionId, { error: null, front: { id: terminalId, seq: ++frontSeq }, tmuxRequest: frontSeq });
-  } else if (m.type === 'term-tmux-error') {
-    update(sessionId, { error: String(m.message), tmuxRequest: ++frontSeq });
   } else if (m.type === 'term-action-started' && terminalId) {
     pendingActions.delete(sessionId);
     update(sessionId, { front: { id: terminalId, seq: ++frontSeq } });
@@ -129,13 +124,6 @@ export function useTerminals(sessionId: string): SessionTerminals {
 }
 
 export const terminals = {
-  attachTmux(sessionId: string, tmux: string): void {
-    followed.add(sessionId);
-    if (!terminalSocket.send({ type: 'term-tmux', sessionId, tmux, ...DEFAULT_SIZE })) {
-      update(sessionId, { error: 'Not connected to Kestrel. Retry the tmux attachment.' });
-    }
-  },
-
   /** Ask for the session's list now and whenever the socket comes back. */
   follow(sessionId: string): void {
     followed.add(sessionId);

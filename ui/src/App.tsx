@@ -35,11 +35,7 @@ import { openView, tabRoute } from './route.ts';
 import { useCrashReporting } from './components/CrashReportsSetting.tsx';
 import { RAIL_WIDTH } from '@kestrel/server/sidebar-mode';
 import { setSidebarFloating, useSidebarFloating, useSidebarMode } from './sidebarRail.ts';
-import { actions, appStore, useApp } from './store.ts';
-import { openProjectPage } from './projectNav.ts';
-import { terminals } from './terminalStore.ts';
-import { isAwayProjectId } from '@kestrel/server/account-projects';
-import { scopeKey } from '@kestrel/server/scope';
+import { actions, useApp } from './store.ts';
 import { prefetchCapabilities } from './components/controls/useCapabilities.ts';
 import { useAgentStatus } from './components/useAgents.ts';
 import { workspaceViews, activeTab, tabActions, useTabs } from './tabsStore.ts';
@@ -120,20 +116,6 @@ export function App() {
   // a folder, or one dropped during setup, loses nothing.
   const takesFolders = ready && !setupOpen && !accountSetup;
   useEffect(() => (takesFolders ? window.kestrelShell?.onOpenFolders?.(openFoldersInCreateProject) : undefined), [takesFolders]);
-  useEffect(() => {
-    if (!takesFolders || connection !== 'live') return;
-    return window.kestrelShell?.onTmux?.(({ project, name }) => {
-      const matches = appStore.get().workspace?.projects.filter((p) => !isAwayProjectId(p.id) && p.folders.some((f) => f.path === project));
-      if (matches?.length !== 1) {
-        if (!matches?.length) openFoldersInCreateProject([project]);
-        actions.showError('Register this folder in exactly one local project, then retry the tmux attachment.');
-        return;
-      }
-      const id = matches[0]!.id;
-      openProjectPage(id);
-      terminals.attachTmux(scopeKey({ kind: 'project', id }), name);
-    });
-  }, [takesFolders, connection]);
   // What each connected agent offers is asked once at start, so a draft draws its model as itself at once.
   const agents = useAgentStatus(ready)?.available;
   useEffect(() => void (agents && prefetchCapabilities(agents)), [agents]);

@@ -4,7 +4,7 @@
 // launch or handed over by a second launch. They can arrive before the window (or the page in it) exists, so they wait in a queue
 // that the page empties when it is ready (preload's onOpenFolders). Kept free of Electron for tests.
 import { statSync } from 'node:fs';
-import { isAbsolute, resolve } from 'node:path';
+import { resolve } from 'node:path';
 
 const isDirectory = (path) => {
   try {
@@ -50,14 +50,4 @@ export function createFolderQueue() {
       return waiting.length;
     },
   };
-}
-
-/** Only explicit local CLI arguments. Opening a folder or URL never starts a terminal. */
-export function tmuxRequest(argv, isDir = isDirectory) {
-  const options = (prefix) => argv.slice(1).filter((arg) => arg.startsWith(prefix)).map((arg) => arg.slice(prefix.length));
-  const projects = options('--tmux-project=');
-  const names = options('--attach-tmux=');
-  if (projects.length !== 1 || names.length !== 1 || !isAbsolute(projects[0]) || !isDir(projects[0])) return null;
-  if (!/^[\p{L}\p{N}_][\p{L}\p{N}_-]{0,127}$/u.test(names[0])) return null;
-  return { project: resolve(projects[0]), name: names[0] };
 }

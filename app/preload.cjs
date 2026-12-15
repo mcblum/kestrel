@@ -65,12 +65,6 @@ contextBridge.exposeInMainWorld('kestrelShell', {
     take();
     return () => ipcRenderer.removeListener('kestrel:open-folders', take);
   },
-  onTmux(listener) {
-    const take = () => void ipcRenderer.invoke('kestrel:take-tmux').then((requests) => requests.forEach(listener));
-    ipcRenderer.on('kestrel:tmux', take);
-    take();
-    return () => ipcRenderer.removeListener('kestrel:tmux', take);
-  },
   /** The keys the app menu gives Kestrel's commands: {commandId: accelerator}, '' for none (ui/src/shortcuts.ts). */
   setShortcuts: (accelerators) => ipcRenderer.send('kestrel:set-shortcuts', accelerators),
   /** Show a system notification: {title, body, sessionId}. Resolves {ok: true}, or {ok: false, reason} when the system refused it. */
