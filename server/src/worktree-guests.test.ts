@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
+import { openCardsOf } from './shared/open-cards.ts';
 import { shownReviewEnd } from './shared/round-findings.ts';
 import { findingsText, guestEditRefusal, guestIntro, handBackText, reviewEndNotice, reviewForRequest, reviewOutcome, reviewPhase, sanitizeGuest, sanitizeReview, verdictOf, writerRefusal } from './shared/worktree-guests.ts';
 import { designerText } from './shared/design-work.ts';
@@ -351,8 +352,11 @@ describe('a review of a session’s work', () => {
 
     // Carrying on: the card leaves the foot and the session no longer needs the user for it; Undo brings it back.
     await runtime.idle(session.id);
+    const revision = () => runtime.overlay(session.id)!.messages.find(m => m.id === endId)!.reviewRevision;
+    const closedRevision = revision();
     await workspace.setState(session.id, 'attention', 'Needs you · Review findings');
     expect(await runtime.reviewEnds.act(session.id, endId, 'close')).toMatchObject({ state: 'closed' });
+    expect(revision()).toBe(closedRevision);
     expect((await sessions()).find((s) => s.id === session.id)?.state).toBe('done');
     expect(await runtime.reviewEnds.act(session.id, endId, 'reopen')).toMatchObject({ state: 'open' });
     await expect(runtime.reviewEnds.act(session.id, 'nope', 'close')).rejects.toThrow('There is no such review card in this session.');
@@ -427,6 +431,79 @@ describe('a review of a session’s work', () => {
     await runtime.idle(session.id);
     expect(shownReviewEnd(messages())).toBeNull();
     expect(round().findings.filter((f) => !f.fixAsked && !f.dismissed).map((f) => f.id)).toEqual(['f2']);
+  });
+
+  it('resumes an interrupted reviewer after restart without reopening a submitted card or waking the author', async () => {
+    const { claude, codex, runtime, project, workspace, restarted } = await world();
+    await workspace.reviewRounds.set(1);
+    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the average', permission: 'auto' });
+    await runtime.idle(session.id);
+    codex.script = async turn => {
+      if (codex.turns.length === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'One finding.', findings: [
+        { brief: 'Divides by zero.', priority: 'high', blocking: true },
+      ] });
+      else if (codex.turns.length === 2) await new Promise<void>(() => undefined);
+      else await turn.options.tools.postReview({ verdict: 'approve', summary: 'Verified.', earlier: [{ id: 'f1', status: 'fixed' }] });
+    };
+    const review = await runtime.delegation.startReview(session.id, { mergeAfterReview: true });
+    await workspace.setPRWorkflow(session.id, { choices: { order: 'review', ci: false, merge: false, pipeline: false, complete: false },
+      index: 0, status: 'working', line: '', reviewerId: review.reviewerId });
+    await until(() => !!shownReviewEnd(runtime.overlay(session.id)?.messages), 'the decision');
+    const card = shownReviewEnd(runtime.overlay(session.id)?.messages)!.end.card!;
+    await runtime.findingActions.fix(session.id, card, ['f1']);
+    await until(() => codex.turns.length === 2, 'verification to start');
+    await runtime.saveRecordNow(session.id);
+    await runtime.saveRecordNow(review.reviewerId);
+    const turns = claude.turns.length;
+    const next = await restarted();
+    expect(shownReviewEnd(next.overlay(session.id)?.messages)).toBeNull();
+    await expect(next.findingActions.fix(session.id, card, ['f1'])).rejects.toThrow(/already/);
+    next.watchRequestAttention(new PullRequestStore(() => 0));
+    const flow = async () => (await workspace.prWorkflowRecords())[session.id];
+    await until(async () => (await flow())?.status === 'failed', 'the interrupted workflow');
+    await next.resumePRWorkflow(session.id, 0, undefined, (await flow())!.id);
+    await workspace.background.quiesce();
+    expect(codex.turns).toHaveLength(3);
+    expect(codex.turns[2]!.text).toContain('Resume the workflow review');
+    await until(() => codex.turns.length === 3 && !next.reviewUnderWay(session.id), 'the resumed verification');
+    expect(next.delegation.reviewOf(session.id)).toMatchObject({ reviewerId: review.reviewerId, verdict: 'clean' });
+    await until(async () => (await flow())?.index === 1, 'the workflow to advance past review');
+    expect(claude.turns).toHaveLength(turns);
+  });
+
+  it('resumes a failed workflow verification on its own reviewer without replaying the submission', async () => {
+    const { claude, codex, runtime, project, workspace } = await world();
+    const store = new PullRequestStore(() => 0);
+    runtime.watchRequestAttention(store);
+    await workspace.reviewRounds.set(1);
+    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the average', permission: 'auto' });
+    await runtime.idle(session.id);
+    codex.script = async turn => {
+      if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Two findings.', findings: [
+        { brief: 'Divides by zero.', priority: 'high', blocking: true }, { brief: 'No test.', priority: 'low', blocking: false },
+      ] });
+      else await turn.options.tools.postReview({ verdict: 'approve', summary: 'Verified.', earlier: [{ id: 'f1', status: 'fixed' }] });
+    };
+    claude.script = turn => turn.emit({ type: 'message', id: 'fix', text: 'FIX UNAVAILABLE', delta: '', done: true });
+    const review = await runtime.delegation.startReview(session.id, { mergeAfterReview: true });
+    const end = () => shownReviewEnd(runtime.overlay(session.id)?.messages);
+    const flow = async () => (await workspace.prWorkflowRecords())[session.id];
+    await workspace.setPRWorkflow(session.id, { choices: { order: 'review', ci: false, merge: false, pipeline: false, complete: false },
+      index: 0, status: 'working', line: '', reviewerId: review.reviewerId });
+    await until(() => !!end(), 'the first decision');
+    await runtime.findingActions.fix(session.id, end()!.end.card!, ['f1']);
+    await until(async () => !!end()?.end.problem && (await flow())?.status === 'failed', 'the failed verification');
+    const turns = claude.turns.length;
+    await runtime.resumePRWorkflow(session.id, 0, undefined, (await flow())!.id);
+    await workspace.background.quiesce();
+    expect(end()?.end.reviewerId).toBe(review.reviewerId);
+    expect(codex.turns).toHaveLength(1);
+    await runtime.reviewEnds.act(session.id, end()!.id, 'close');
+    await until(async () => (await flow())?.status === 'failed', 'a resumable verification');
+    await runtime.resumePRWorkflow(session.id, 0, undefined, (await flow())!.id);
+    await until(() => codex.turns.length === 2 && !runtime.reviewUnderWay(session.id), 'the same reviewer to sign off');
+    expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ reviewerId: review.reviewerId, round: 2, verdict: 'clean', verification: { ids: ['f1'] } });
+    expect(claude.turns).toHaveLength(turns);
   });
 
   it('keeps a PR workflow on its review step until the reviewer has verified the fix asked for', async () => {
@@ -1073,6 +1150,26 @@ describe('what the delegate parent of a reviewed session hears', () => {
     return { ...w, parent, author, child, orchestrator };
   }
 
+  it('settles a partial delegated submission without a second client request and refuses replay after reload', async () => {
+    const { runtime, workspace, parent, author, child, restarted } = await delegated('findings');
+    await runtime.delegation.startReview(child.id);
+    const messages = () => runtime.overlay(child.id)!.messages;
+    await quiet(() => !!shownReviewEnd(messages()), 'the delegated decision');
+    const id = shownReviewEnd(messages())!.end.card!;
+    expect(openCardsOf(messages())?.reviews?.[0]?.cardId).toBe(id);
+    await runtime.findingActions.fix(child.id, id, ['f1'], {}, { f2: 'Keep this as is.' });
+    await runtime.idle(child.id);
+    expect(shownReviewEnd(messages())).toBeNull();
+    await quiet(() => parent.length === 2, 'a single report to the parent');
+    const saved = (await workspace.storedDetail(child.id))!;
+    expect(openCardsOf(saved.messages, saved.reviewCards)?.reviews).toBeUndefined();
+    const next = await restarted();
+    await next.recordFor(child);
+    expect(shownReviewEnd(next.overlay(child.id)!.messages)).toBeNull();
+    await expect(next.findingActions.fix(child.id, id, ['f1'], {}, { f2: 'Keep this as is.' })).rejects.toThrow(/already/);
+    expect(author).toHaveLength(3);
+  });
+
   it('hears nothing of a two-round review with findings until the user decided on them, then once, after the fixing turn, with the outcome', async () => {
     const { runtime, parent, author, child, orchestrator } = await delegated('findings');
     await runtime.delegation.startReview(child.id);
@@ -1446,7 +1543,7 @@ describe('a pull request the agent opened itself', () => {
       // The author got the fix asked for, with the feedback; the one opened from the answer was not widened into it.
       expect(claude.turns).toHaveLength(authorTurns + 1);
       const sent = claude.turns.at(-1)!.text;
-      expect(sent).toContain('Handle the empty list.');
+      expect(sent.match(/Handle the empty list\./g)).toHaveLength(1);
       expect(sent).toContain('Use the upstream wording.');
       expect(sent).not.toContain('Rename the helper.');
       expect(sent).not.toContain('Document the upstream wording.');
@@ -1673,11 +1770,13 @@ describe('a pull request the agent opened itself', () => {
       merge.mockRestore();
     });
 
-    it.each(['unavailable', 'unpushed', 'limit', 'repeat'])('turns Autopilot off when fix verification reaches %s', async (ending) => {
-      const { runtime, workspace, claude, codex, session, card, store } = await withAutopilot();
-      if (ending === 'limit' || ending === 'repeat') {
+    it.each(['unavailable', 'unpushed', 'limit', 'repeat', 'retry', 'dismiss', 'partial', 'new-only', 'mixed-feedback'])('handles Autopilot when fix verification reaches %s', async (ending) => {
+      const newOnly = ending === 'new-only' || ending === 'mixed-feedback';
+      const repeats = newOnly || ['repeat', 'retry', 'dismiss', 'partial'].includes(ending);
+      const { runtime, workspace, claude, codex, session, card, store, restarted } = await withAutopilot();
+      if (ending === 'limit' || repeats) {
         const headSha = await headCommit((await workspace.state()).sessions.find((s) => s.id === session.id)!.worktreePath!);
-        await store.get(session.id, 'k12', async () => ready({ host: 'github', pullRequests: [{ ...failing(), headSha }] }), true);
+        await store.get(session.id, 'k12', async () => ready({ host: 'github', pullRequests: [{ ...failing(), checks: 'running', failedChecks: [], headSha }] }), true);
       }
       if (ending === 'unpushed') {
         const read = runtime.pushedRequestHead.bind(runtime);
@@ -1692,10 +1791,11 @@ describe('a pull request the agent opened itself', () => {
           return head;
         });
       }
-      await workspace.reviewRounds.set(ending === 'repeat' ? 3 : 1);
+      await workspace.reviewRounds.set(newOnly || ending === 'retry' ? 2 : repeats ? 3 : 1);
       codex.script = async (turn) => {
         if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'approve', summary: 'Optional fix.', findings: [{ brief: 'Improve the error message.', priority: 'low', blocking: false }] });
-        else await turn.options.tools.postReview({ verdict: 'approve', summary: 'Still open.', earlier: [{ id: 'f1', status: 'open', note: 'The error path still uses the old wording.' }] });
+        else await turn.options.tools.postReview({ verdict: 'approve', summary: 'Still open.',
+          ...(turn.n === 3 && (newOnly || ending === 'dismiss' || ending === 'partial') ? { findings: [{ brief: 'Add a test.', priority: 'low', blocking: false }] } : {}), earlier: [{ id: 'f1', status: 'open', note: 'The error path still uses the old wording.' }] });
       };
       claude.script = (turn) => turn.emit({ type: 'message', id: 'fix', text: ending !== 'unavailable' ? 'Fixed the message.' : 'The upstream library owns the message.\nFIX UNAVAILABLE', delta: '', done: true });
       await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'merge']);
@@ -1703,12 +1803,73 @@ describe('a pull request the agent opened itself', () => {
       await quiet(() => !!end(), 'the decision card');
       const before = claude.turns.length;
       await runtime.reviewEnds.act(session.id, end()!.id, 'fix', ['f1']);
-      await quiet(async () => !!(await workspace.autopilot(session.id))?.stopped, 'Autopilot to disengage');
-      expect((await workspace.autopilot(session.id))?.stopped?.why).toContain(ending === 'repeat' ? 'repeated' : ending === 'limit' ? 'round limit' : ending === 'unpushed' ? 'not been pushed' : 'committed fix');
-      expect(codex.turns).toHaveLength(ending === 'repeat' ? 3 : ending === 'limit' ? 2 : 1);
-      if (ending === 'repeat') expect(claude.turns).toHaveLength(before + 2);
-      await runtime.autopilot!.turnOn(session.id, { merge: true, watch: false }, 12);
+      if (repeats) {
+        await quiet(() => end()?.end.rounds === 3, 'the repeated finding to await a decision');
+        expect((await workspace.autopilot(session.id))?.stopped).toBeUndefined();
+        expect(await runtime.delegation.mayMerge(session.id, 12, 'next-head')).toBe(false);
+      } else {
+        await quiet(async () => !!(await workspace.autopilot(session.id))?.stopped, 'Autopilot to disengage');
+        expect((await workspace.autopilot(session.id))?.stopped?.why).toContain(ending === 'limit' ? 'round limit' : ending === 'unpushed' ? 'not been pushed' : 'committed fix');
+      }
+      expect(codex.turns).toHaveLength(repeats ? 3 : ending === 'limit' ? 2 : 1);
+      if (repeats) {
+        expect(claude.turns).toHaveLength(before + 2);
+        const repeated = end()!.end.card!;
+        const round = runtime.overlay(session.id)!.messages.find(m => m.id === repeated)!.roundFindings!;
+        expect(round.repeated).toEqual(['f1']);
+        expect(round.findings[0]?.fixAsked).toBeUndefined();
+        if (newOnly) {
+          // A comment on the repeat is not a request to fix it.
+          const comments: Record<string, string> = ending === 'mixed-feedback' ? { f1: 'Leaving this as is.' } : {};
+          expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ round: 3, rounds: 3 });
+          await runtime.findingActions.fix(session.id, repeated, ['f2'], {}, comments);
+          expect((await workspace.autopilot(session.id))?.stopped?.why).toContain('round limit');
+          expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ round: 3, rounds: 3 });
+          expect(codex.turns).toHaveLength(3);
+          return;
+        }
+        if (ending !== 'repeat') {
+          const id = ending === 'retry' ? 'f1' : 'f2';
+          if (ending === 'dismiss') await runtime.findingActions.act(session.id, repeated, 'f1', 'dismiss');
+          codex.script = async turn => {
+            await turn.options.tools.postReview({ verdict: 'approve', summary: 'Verified.', earlier: [{ id, status: 'fixed' }] });
+          };
+          await runtime.findingActions.fix(session.id, repeated, [id]);
+          await expect(runtime.findingActions.fix(session.id, repeated, [id])).rejects.toThrow(/already/);
+          await quiet(() => runtime.delegation.reviewOf(session.id)?.round === 4 && runtime.delegation.reviewOf(session.id)?.status === 'done', 'verification to finish');
+          expect(claude.turns).toHaveLength(before + 3);
+          const verified = runtime.delegation.reviewOf(session.id)!;
+          if (ending === 'partial') {
+            await quiet(() => end()?.end.rounds === 4, 'the outstanding decision');
+            expect(await runtime.delegation.mayMerge(session.id, 12, verified.verification!.head)).toBe(false);
+            await runtime.reviewEnds.act(session.id, end()!.id, 'close');
+          } else expect(verified.verdict).toBe('clean');
+          await quiet(() => !runtime.reviewUnderWay(session.id), 'the decision to settle');
+          expect(await runtime.delegation.mayMerge(session.id, 12, verified.verification!.head)).toBe(true);
+          return;
+        }
+      }
+      if (!repeats) await runtime.autopilot!.turnOn(session.id, { merge: true, watch: false }, 12);
       await runtime.reviewEnds.act(session.id, end()!.id, 'close');
+      if (ending === 'repeat') {
+        const checked = runtime.delegation.reviewOf(session.id)!;
+        const owner = (await workspace.state()).sessions.find(s => s.id === session.id)!;
+        await expect(runtime.delegation.resumeReview(owner, checked, 12)).rejects.toThrow(/already checked/);
+        expect(codex.turns).toHaveLength(3);
+        expect(await runtime.delegation.mayMerge(session.id, 12, checked.verification!.head)).toBe(true);
+        await runtime.saveRecordNow(session.id);
+        const next = await restarted();
+        await next.recordFor(owner);
+        expect(next.delegation.reviewOf(session.id)?.reviewerId).toBe(checked.reviewerId);
+        expect(await next.delegation.mayMerge(session.id, 12, checked.verification!.head)).toBe(true);
+        codex.script = async turn => {
+          await turn.options.tools.postReview({ verdict: 'approve', summary: 'Verified.' });
+        };
+        await runtime.delegation.startReview(session.id);
+        await quiet(() => !runtime.reviewUnderWay(session.id), 'a fresh review to finish');
+        expect(runtime.delegation.reviewOf(session.id)?.verdict).toBe('clean');
+        await runtime.autopilot!.turnOn(session.id, { merge: true, watch: false }, 12);
+      }
       expect(await runtime.delegation.mayMerge(session.id, 12, 'next-head')).toBe(true);
       expect((await workspace.autopilot(session.id))?.stopped).toBeUndefined();
 

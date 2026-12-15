@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage } from '../model.ts';
 import type { Suggestion } from './suggestions.ts';
-import { mirroredCards, openCardsOf, sameOpenCards } from './open-cards.ts';
+import { mirroredCards, openCardsOf, recoverFindingRelays, sameOpenCards } from './open-cards.ts';
 
 const suggestion = (id: string, sessionId: string, extra: Partial<Suggestion> = {}): Suggestion => ({
   id, sessionId, kind: 'tag', title: 'Tag it', payload: {}, buttons: [], state: 'open', createdAt: 1, ...extra,
@@ -60,4 +60,32 @@ describe('mirroredCards', () => {
   it('shows the owning session a card about it that was placed on the top of its tree, and nothing of an unrelated one', () => {
     expect(mirroredCards('child', sessions, new Set())).toEqual([{ holder: 'lead', owner: 'child', kind: 'suggestion', id: 'placed' }]);
   });
+});
+
+it('uses round order when a late snapshot appends an old result after its closure or a newer clean round', () => {
+  const round = { reviewerId: 'r', reviewer: 'Reviewer', round: 1, rounds: 2, verdict: 'clean' as const, final: true as const,
+    summary: '', findings: [{ id: 'f1', brief: 'Example', priority: 'low' as const, blocking: false, refs: [] }] };
+  const old = msg('first', { roundFindings: round });
+  const closed = msg('end', { reviewEnd: { reviewerId: 'r', reviewer: 'Reviewer', rounds: 1, state: 'closed', card: 'first' } });
+  const clean = msg('second', { roundFindings: { ...round, round: 2, findings: [] } });
+  expect(openCardsOf([closed, old])).toBeUndefined();
+  expect(openCardsOf([clean, old])).toBeUndefined();
+  expect(openCardsOf([old, clean])).toBeUndefined();
+});
+
+it('recovers only previously submitted fixes with the same evidence in a legacy verification', () => {
+  const finding = { id: 'f1', brief: 'Example', priority: 'low' as const, blocking: false, refs: [], since: 1 };
+  const note = { id: 'f1', brief: finding.brief, priority: finding.priority, status: 'open' as const, note: 'The empty path fails.' };
+  const round = { reviewerId: 'r', reviewer: 'Reviewer', round: 2, rounds: 4, verdict: 'findings' as const, final: true as const,
+    summary: '', earlier: [note], findings: [finding] };
+  const original = msg('original', { roundFindings: { ...round, findings: [{ ...finding, fixAsked: true }] } });
+  const repeat = msg('repeat', { roundFindings: { ...round, round: 3 } });
+  const fresh = msg('fresh', { roundFindings: { ...round, round: 4, earlier: [{ ...note, note: 'The new fallback fails.' }] } });
+  const other = msg('other', { roundFindings: { ...round, reviewerId: 'other' } });
+  const recovered = recoverFindingRelays([original, repeat, fresh, other]);
+  expect(recovered[1]?.roundFindings?.repeated).toEqual(['f1']);
+  expect(recovered[1]?.roundFindings?.findings[0]?.fixAsked).toBeUndefined();
+  expect(recovered[2]).toBe(fresh);
+  expect(recovered[3]).toBe(other);
+  expect(recoverFindingRelays(recovered)).toBe(recovered);
 });

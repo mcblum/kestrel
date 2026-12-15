@@ -132,3 +132,30 @@ describe('asking for a fix', () => {
     expect(c.sent).toHaveLength(0);
   });
 });
+
+it('deduplicates accepted comments by round across restarts while allowing new feedback and another review', async () => {
+  const first = conversation({ a: round('r1', [finding('f1'), finding('f2')]) });
+  await new FindingActions(first.host).fix('s', 'a', [], {}, { f1: 'Keep it.' });
+  const after = conversation({ a: JSON.parse(JSON.stringify(first.cardOf('a'))), b: round('r2', [finding('f1')]) });
+  const actions = new FindingActions(after.host);
+  await expect(actions.fix('s', 'a', [], {}, { f1: ' Keep it. ' })).rejects.toThrow(/already/);
+  await actions.fix('s', 'a', ['f2'], {}, { f1: 'Keep it.' });
+  expect(after.sent[0]?.text).not.toContain('Keep it.');
+  await actions.fix('s', 'a', [], {}, { f1: 'New feedback.' });
+  await actions.fix('s', 'b', [], {}, { f1: 'Keep it.' });
+  expect(after.sent).toHaveLength(3);
+});
+
+it('leaves the whole submission retryable if the child refused it', async () => {
+  let refuse = true;
+  const c = conversation({ a: round('r', [finding('f1')]) }, async () => {
+    if (refuse) throw Error('No child');
+  });
+  const submit = () => new FindingActions(c.host).fix('s', 'a', ['f1'], {}, { f1: 'Please check.' });
+  await expect(submit()).rejects.toThrow('No child');
+  expect(c.cardOf('a')?.submitted).toBeUndefined();
+  refuse = false;
+  await submit();
+  expect(c.sent[1]?.text).toContain('Please check.');
+  expect(c.cardOf('a')?.findings[0]?.fixAsked).toBe(true);
+});

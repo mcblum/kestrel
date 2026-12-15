@@ -33,8 +33,8 @@ merge request.
 
 ## A release: raise the version and merge
 
-Bump `version` in `app/package.json` and merge to `main`. Stable releases also need
-`whats-new/<version>.md`. Both channels publish automatically.
+Bump `version` in `app/package.json` and merge to `main`. Stable releases need notes. A patch can reuse
+its minor release’s page. Both channels publish automatically.
 
 | Job | What it does |
 |---|---|
@@ -114,9 +114,10 @@ directly.
 
 ## Release notes
 
-One source: `whats-new/<release>.md` in this repository (`whats-new/0.0.32.md`). The same file is the
-app's What's new page, which opens by itself the first time an updated copy starts, and the release's
-notes on the host. It is public, like the rest of the tree.
+The app and release host use the same public Markdown file. For a patch such as 0.2.1, use
+`whats-new/0.2.1.md` only when the patch needs its own page. Otherwise both use
+`whats-new/0.2.0.md`. A later patch also defaults to 0.2.0 even if 0.2.1 has a page.
+The app remembers the page it showed, so an update that reuses unchanged notes leaves it closed.
 
 - **Shape** (Matt, 2026-11-25: "A headline for the feature, a brief description, and then a link to
   where to enable / configure / use it"). The first line is the title, `# Kestrel 0.0.32`. Then, for the
@@ -166,7 +167,7 @@ notes on the host. It is public, like the rest of the tree.
   (`0.0.32-beta.3`) shows its release's file; each time the file changes, copies on the beta channel
   show it again after they update. A beta with no file publishes as before and shows nothing.
 - **A release must have it.** `preflight.sh` (the first step of `make-release.sh`, so of the `release`
-  job) refuses a release whose file is missing or has no title line, before anything is built:
+  job) refuses a stable release if neither file exists or the selected file is invalid.
 
   ```
   !! preflight: Kestrel 0.0.33 has no release notes: write whats-new/0.0.33.md (…) and commit it before releasing
@@ -199,7 +200,7 @@ job as a release; only the version string differs.
 |---|---|---|
 | Is due when newer than | `latest-mac.yml` | both `latest-mac.yml` and `beta-mac.yml` (a beta never follows its release) |
 | Uploaded to the package registry | zip, blockmap, DMG | the same, as package version `0.0.32-beta.1` |
-| GitLab Release, permanent `Kestrel.dmg` link, release notes | made, and moved to it; the notes are `whats-new/<v>.md`, required | **none**: they stay on the last release; `whats-new/<release>.md` is shown in the app if it is there |
+| GitLab Release, permanent `Kestrel.dmg` link, release notes | made, and moved to it; notes required, inherited from the minor release by default | **none**: they stay on the last release; `whats-new/<release>.md` is shown in the app if it is there |
 | Feeds committed | `latest-mac.yml`, and the same text as `beta-mac.yml` unless that already serves a newer beta | `beta-mac.yml` only |
 | Who gets it | every copy | copies with Get beta versions on |
 | Printed at the end | the feeds and the permanent download | the beta feed and the beta DMG's own address in the registry |

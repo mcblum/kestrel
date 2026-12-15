@@ -6,7 +6,7 @@
 // `isDue`). The window opens them as a tab once and answers `markShown`; until it does, they stay due,
 // so a quit before the window loaded loses nothing. With the switch off nothing opens, and the notes
 // count as shown, so turning it on later does not bring back old notes.
-import { firstRecord, isDue, releaseOf, sanitizeRecord, type CurrentNotes, type WhatsNewRecord, type WhatsNewView } from '../shared/whats-new.ts';
+import { firstRecord, isDue, notesCandidates, releaseOf, sanitizeRecord, type CurrentNotes, type WhatsNewRecord, type WhatsNewView } from '../shared/whats-new.ts';
 import type { SettingStore } from '../suggestions/prefs.ts';
 import type { NotesSource } from './notes.ts';
 
@@ -70,7 +70,7 @@ export class WhatsNew {
 
   private async viewOf(record: WhatsNewRecord): Promise<WhatsNewView> {
     const due = isDue({ packaged: this.deps.packaged, record, notes: this.current }) ? this.current : null;
-    return { release: this.release, due, enabled: record.enabled, releases: await this.deps.notes.list() };
+    return { release: this.current?.release ?? this.release, due, enabled: record.enabled, releases: await this.deps.notes.list() };
   }
 
   private async save(record: WhatsNewRecord): Promise<void> {
@@ -80,8 +80,13 @@ export class WhatsNew {
 
   private async load(): Promise<WhatsNewRecord> {
     if (this.record) return this.record;
-    const notes = this.release ? await this.deps.notes.read(this.release) : null;
-    this.current = notes ? { release: notes.release, hash: notes.hash } : null;
+    for (const candidate of this.release ? notesCandidates(this.release) : []) {
+      const notes = await this.deps.notes.read(candidate);
+      if (!notes) continue;
+      // Remember the file actually shown so installing a patch cannot reopen unchanged notes.
+      this.current = { release: notes.release, hash: notes.hash };
+      break;
+    }
     const raw = await this.deps.settings.getSetting(WHATS_NEW_KEY);
     let stored: WhatsNewRecord | null = null;
     try {

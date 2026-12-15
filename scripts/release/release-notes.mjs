@@ -4,14 +4,14 @@
 //   node scripts/release/release-notes.mjs check <version>   exit 0 when the version may be released, 1 with the reason
 //   node scripts/release/release-notes.mjs body <version>    the notes as the release on the host shows them
 //
-// A release (1.2.3) must have whats-new/1.2.3.md with a title line and something under it: preflight
+// A stable release needs its own notes or its minor release’s .0 page. Preflight
 // asks first, so a release without notes stops before anything is built. A beta (1.2.3-beta.4) shows
 // its release's notes when there are some, and publishes as before when there are none.
 // `--dir <folder>` reads another folder (the tests).
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { hostNotes, notesFileName, parseNotes, releaseOf } from '../../server/src/shared/whats-new.ts';
+import { hostNotes, notesCandidates, notesFileName, parseNotes, releaseOf } from '../../server/src/shared/whats-new.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const args = process.argv.slice(2);
@@ -23,16 +23,19 @@ const [command, version = ''] = args;
 function notesOf(v) {
   const release = releaseOf(v);
   if (!release) return { error: `${v || 'no version'} is not a version that can be released (1.2.3 or 1.2.3-beta.4)` };
-  const file = join(dir, notesFileName(release));
-  const shown = `whats-new/${notesFileName(release)}`;
-  let text;
-  try {
-    text = readFileSync(file, 'utf8');
-  } catch {
-    return { missing: shown, release };
+  for (const candidate of notesCandidates(release)) {
+    const shown = `whats-new/${notesFileName(candidate)}`;
+    let text;
+    try {
+      text = readFileSync(join(dir, notesFileName(candidate)), 'utf8');
+    } catch (error) {
+      if (error.code === 'ENOENT') continue;
+      return { error: `${shown} cannot be read: ${error.message}` };
+    }
+    const parsed = parseNotes(text);
+    return 'error' in parsed ? { error: `${shown} cannot be used: ${parsed.error}` } : { parsed, shown, release };
   }
-  const parsed = parseNotes(text);
-  return 'error' in parsed ? { error: `${shown} cannot be used: ${parsed.error}` } : { parsed, shown, release };
+  return { missing: `whats-new/${notesFileName(release)}`, release };
 }
 
 const beta = /-beta\.\d+$/.test(version);

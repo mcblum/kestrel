@@ -89,6 +89,31 @@ it('waits for review before creating an open request', async () => {
   }
 });
 
+it.each(['missing', 'active', 'saved'])('handles a reviewer change on resume (%s) without discarding prior findings', async mode => {
+  const workspace = new Workspace(memoryPersistence());
+  await workspace.addSession({ id: 'author', agent: 'codex', title: 'Change', state: 'done', note: '', branch: 'change', startedIn: null, landedIn: null, groupId: null });
+  const replacement: Review = { reviewer: 'Reviewer', reviewerId: 'second', round: 1, rounds: 3, status: 'reviewing' };
+  let review = mode === 'missing' ? null : replacement;
+  const start = vi.fn(async () => (review = replacement));
+  const flow = new PRWorkflow({
+    workspace, publish: vi.fn(), ready: vi.fn(), review: start,
+    reviewState: async () => ({ review, held: !!review, savedFindings: mode === 'saved' }),
+    pullRequest: () => undefined, autopilot: vi.fn(), complete: vi.fn(),
+  });
+  try {
+    await workspace.setPRWorkflow('author', { choices: { ...choices, order: 'review' }, index: 0,
+      reviewerId: 'first', terminal: true, status: 'failed', line: 'Interrupted' });
+    await workspace.background.quiesce();
+    await flow.resume('author', 0, undefined);
+    await workspace.background.quiesce();
+    expect(start).toHaveBeenCalledTimes(mode === 'missing' ? 1 : 0);
+    expect((await workspace.prWorkflowRecords()).author).toMatchObject(mode === 'saved'
+      ? { reviewerId: 'first', status: 'failed' } : { reviewerId: 'second', status: 'working' });
+  } finally {
+    await flow.stop();
+  }
+});
+
 it('resumes a saved terminal review failure on its draft and waits for the replacement review', async () => {
   const workspace = new Workspace(memoryPersistence());
   await workspace.addSession({ id: 'author', agent: 'codex', title: 'Change', state: 'attention', note: 'Review ended', branch: 'change', startedIn: null, landedIn: null, groupId: null });

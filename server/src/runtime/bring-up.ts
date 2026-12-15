@@ -416,7 +416,9 @@ export async function loadRecord(host: Pick<RuntimeHost, 'workspace' | 'records'
   const held = host.records.get(session.id);
   if (held) return held;
   const messages = recoverFindingRelays(stored.messages);
-  const reviewCards = messages === stored.messages ? stored.reviewCards ?? reviewCardsOf(messages) : reviewCardsOf(messages);
+  // The transcript holds the decisions. Rebuild the index from that same version,
+  // as startup's open-card projection does, even for a previously cached index.
+  const reviewCards = reviewCardsOf(messages);
   host.workspace.setOpenCards(session.id, openCardsOf(messages, reviewCards));
   const rec = newRecord({ messages, reviewCards, files: stored.files, agentOutput: stored.agentOutput, kestrelTools: stored.kestrelTools, kestrelMissing: stored.kestrelMissing ?? [], projectMissing: stored.projectMissing ?? [], mcpServers: stored.mcpServers ?? [], agentSessionId: stored.agentSessionId, settings: stored.settings ?? { model: '', permission: session.startedIn ? DEFAULT_PERMISSION : 'readonly' }, usage: readUsage(stored.usage),
     // Queued before the server last stopped: the turn they waited for is gone, so they wait for the user.

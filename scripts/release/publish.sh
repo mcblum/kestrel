@@ -108,7 +108,7 @@ source_of() { case "$1" in kestrel-node-*) echo "$NODE_DIR/$1" ;; *) echo "$DIR/
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-# The release's notes on the host are whats-new/<version>.md, the same file the app shows (release-notes.mjs).
+# Use the same page as the app, including the minor release's notes for patches without their own.
 # Read before anything is sent, so a release without them stops here.
 NOTES_BODY=""
 if [ "$CHANNEL" = stable ]; then

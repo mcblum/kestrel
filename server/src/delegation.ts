@@ -43,7 +43,7 @@ import { isWorking, lastAgentTextOf } from './runtime/record.ts';
 import { freshFindings, idNumber } from './shared/findings.ts';
 import { summaryProblem, verdictProblem, type ReviewVerdict } from './shared/review-reply.ts';
 import { shouldFlush, type SessionQueue } from './shared/queue.ts';
-import { fixAllMessage, highestNumber, newFindings, newOpenNotes, carryForward, checkEarlier, earlierUnknown, owedFindings, passedOverText, REVIEW_END_NOTE, reviewEndId, roundFindingsText, roundNews, roundNotice, roundVerdict, unstructuredFinding, type ReviewEnd, type RoundFindings } from './shared/round-findings.ts';
+import { fixAllMessage, highestNumber, newFindings, newOpenNotes, markRepeatedFixes, carryForward, checkEarlier, earlierUnknown, owedFindings, passedOverText, REVIEW_END_NOTE, reviewEndId, roundFindingsText, roundNews, roundNotice, roundVerdict, unstructuredFinding, type ReviewEnd, type RoundFindings } from './shared/round-findings.ts';
 import type { PermissionLevel } from './shared/permissions.ts';
 import { matchProject, type Match } from './shared/projects.ts';
 import { ALREADY_COMPLETE, completeRefusal, isComplete, isOpenWork, workstreamNotice, workstreamOf } from './shared/workstreams.ts';
@@ -103,6 +103,7 @@ const FAILED = 'failed: ';
 /** What `heldFor` holds while an author's answer waits for a design's sign-off. */
 const DESIGN_HOLD = 'design';
 const endIdOf = (review: Review): string => reviewEndId(review.reviewerId, review.verification ? review.round : undefined);
+const REPEAT_HOLD = 'A requested fix is still open. Automatic merge waits for verification.';
 const PUSH_REVIEW_FIX = 'Commit and push the fix to this request’s branch. Report the commit and tests for the reviewer. If the fix cannot be made, explain why and put FIX UNAVAILABLE on its own line.';
 /** The same, for a PR workflow whose review comes before its request is opened: there is no branch to push to yet. */
 const COMMIT_REVIEW_FIX = 'Commit the fix. Report the commit and tests for the reviewer. If the fix cannot be made, explain why and put FIX UNAVAILABLE on its own line.';
@@ -1747,7 +1748,7 @@ export class Delegation {
   /** Fixes asked for that were queued behind the author's running turn, by author: the queued messages' ids. */
   private readonly queuedFixes = new Map<string, Set<string>>();
 
-  async sendReviewFix(authorId: string, text: string, ids: string[], feedback = false, fixIds: readonly string[] = []): Promise<'sent' | 'delivered' | 'queued'> {
+  async sendReviewFix(authorId: string, text: string, ids: string[], feedback?: string, fixIds: readonly string[] = []): Promise<'sent' | 'delivered' | 'queued'> {
     const rec = this.rt.recordOf(authorId);
     const pilot = await this.ws.autopilot(authorId);
     const previous = rec?.review;
@@ -1756,7 +1757,7 @@ export class Delegation {
     const joined = !!previous?.verification && previous.status !== 'done' && ids.length > 0;
     if (previous?.verification && joined) {
       const under = previous.verification;
-      previous.verification = { ...under, ids: [...new Set([...under.ids, ...ids])], ...(feedback ? { feedback: [under.feedback, text].filter(Boolean).join('\n\n') } : {}) };
+      previous.verification = { ...under, ids: [...new Set([...under.ids, ...ids])], ...(feedback ? { feedback: [under.feedback, feedback].filter(Boolean).join('\n\n') } : {}) };
       await this.rt.saveRecordNow(authorId);
       text += `\n\n${fixReportText(previous.verification)}`;
     }
@@ -1764,8 +1765,12 @@ export class Delegation {
     // verified by the reviewer all the same, so the step is not over, and nothing after it starts, until it signs off.
     const flow = isWanted(pilot) || previous?.status !== 'done' ? undefined : await this.workflowReview(authorId, previous.reviewerId);
     const roundsLeft = previous && previous.round < previous.rounds;
-    const verify = rec && previous?.status === 'done' && ((previous.askBeforeFixing && roundsLeft) || (isWanted(pilot) ? pilot.merge || feedback : !!flow));
-    const continuing = isWanted(pilot) && previous?.verification && previous.verification.request === pilot.number && previous.verification.runId === pilot.runId;
+    const verify = rec && previous?.status === 'done' && ((previous.askBeforeFixing && roundsLeft) || (isWanted(pilot) ? pilot.merge || feedback !== undefined : !!flow));
+    // At the limit, a user's explicit choice on a repeat starts a new verification budget.
+    // Mixed submissions also include IDs touched only by comments or answers.
+    const requestedFixes = feedback === undefined ? ids : fixIds.filter(id => ids.includes(id));
+    const retryAtLimit = !roundsLeft && this.lastRound(authorId)?.repeated?.some(id => requestedFixes.includes(id));
+    const continuing = !retryAtLimit && isWanted(pilot) && previous?.verification && previous.verification.request === pilot.number && previous.verification.runId === pilot.runId;
     if (verify && continuing && previous.round >= previous.rounds) {
       await this.rt.autopilot?.turnOff(authorId, 'the review round limit was reached');
     } else if (verify) {
@@ -1780,7 +1785,7 @@ export class Delegation {
           ? { ...(pilot.runId ? { runId: pilot.runId } : {}), request: pilot.number, ids, head: '' }
           : { ...(flow?.number !== undefined ? { request: flow.number } : {}), ids, head: '' },
       };
-      if (feedback) {
+      if (feedback !== undefined) {
         const session = (await this.ws.state()).sessions.find((s) => s.id === authorId);
         const head = session?.worktreePath ? await headCommit(session.worktreePath).catch(() => '') : '';
         if (!head) {
@@ -1794,13 +1799,12 @@ export class Delegation {
           throw new Refused('The pull request does not have this session’s latest commit, so the reviewer cannot answer for it yet. Push the branch, then send your answers again.');
         }
         // The fixes asked for explicitly are kept apart: once the reviewer has read the answers, they go to the author.
-        const explicit = fixIds.filter((id) => ids.includes(id));
-        const verification = { ...rec.review.verification!, head, feedback: text, interpreting: true as const, ...(explicit.length ? { fixIds: explicit } : {}) };
+        const verification = { ...rec.review.verification!, head, feedback, interpreting: true as const, ...(requestedFixes.length ? { fixIds: requestedFixes } : {}) };
         // Interpreting the decision is separate from the configured rounds for checking a fix.
         rec.review = { ...rec.review, status: 'reviewing', round: review.round + 1, rounds: rec.review.rounds + 1, verification };
         await this.rt.saveRecordNow(authorId);
         const passedOver = passedOverText(this.lastRound(authorId), ids);
-        const prompt = `The user responded to your findings:\n\n${text}\n\nRead the committed tree at ${head}; changes that are not committed do not count.\n\nApply their answers and comments to your review. Hand over with post_review. Withdraw findings resolved by clarification. Mark findings needing edits open and specify the change for the author to make. If their response means a finding cannot be resolved, explain why and put FIX UNAVAILABLE on its own line in the summary.${explicit.length ? `\n\nThe user asked for these findings to be fixed: ${explicit.join(', ')}. Keep them open, with the change the author should make, unless their response withdraws them; Kestrel sends them to the author once you hand over.` : ''}${passedOver && `\n\n${passedOver}`}`;
+        const prompt = `The user responded to your findings:\n\n${text}\n\nRead the committed tree at ${head}; changes that are not committed do not count.\n\nApply their answers and comments to your review. Hand over with post_review. Withdraw findings resolved by clarification. Mark findings needing edits open and specify the change for the author to make. If their response means a finding cannot be resolved, explain why and put FIX UNAVAILABLE on its own line in the summary.${requestedFixes.length ? `\n\nThe user asked for these findings to be fixed: ${requestedFixes.join(', ')}. Keep them open, with the change the author should make, unless their response withdraws them; Kestrel sends them to the author once you hand over.` : ''}${passedOver && `\n\n${passedOver}`}`;
         try {
           await this.pass(authorId, () => this.rt.reply(review.reviewerId, prompt, {}, { fromAgent: true }));
         } catch (error) {
@@ -1809,7 +1813,7 @@ export class Delegation {
           throw error;
         }
         const end = rec.messages.find((m) => m.id === endIdOf(previous) && m.reviewEnd?.state === 'open');
-        if (end?.id) await this.rt.reviewEnds.act(authorId, end.id, 'close');
+        if (end?.id) await this.rt.reviewEnds.settleCard(authorId, end.id);
         return 'sent';
       }
       await this.rt.saveRecordNow(authorId);
@@ -2082,6 +2086,43 @@ export class Delegation {
     await this.rt.saveRecordNow(sessionId);
   }
 
+  /** Resume at verification, keeping the reviewer's history and the user's selection.
+   * Resume authorizes a check of the committed work, never another automatic fix. */
+  async resumeReview(session: Pick<Session, 'id' | 'worktreePath'>, review: Review, number?: number): Promise<void> {
+    const rec = this.rt.recordOf(session.id);
+    const previous = this.lastRound(session.id);
+    if (!rec || rec.review !== review || !previous || previous.reviewerId !== review.reviewerId) {
+      throw new Refused('The saved review round is unavailable.');
+    }
+    const check = review.verification;
+    if (check?.request !== undefined && check.request !== number) throw new Refused('The review belongs to another pull request.');
+    const head = session.worktreePath && await headCommit(session.worktreePath).catch(() => '');
+    if (!head) throw new Refused('The review commit could not be read.');
+    if (number !== undefined && await this.rt.pushedRequestHead(session.id, number) !== head) {
+      throw new Refused('Push the current commit before resuming verification.');
+    }
+    if (head === check?.head && previous.round === review.round && previous.earlier?.some(e => e.status === 'open' && check.ids.includes(e.id))) {
+      throw new Refused('This commit was already checked. Request a fix or commit a change before resuming.');
+    }
+    if (rec.review !== review || this.rt.reviewUnderWay(session.id)) return;
+    const ids = check?.ids ?? previous.findings.filter(f => !f.dismissed && (!previous.submitted || f.fixAsked)).map(f => f.id);
+    // The failed round's closed receipt must not become the result of this check.
+    const round = review.round + 1;
+    const { pending, verdict, handed, said, asked, ...saved } = review;
+    const next: Review = { ...saved, status: 'reviewing', round, rounds: round,
+      verification: { ...check, ids, head, request: number } };
+    rec.review = next;
+    await this.rt.saveRecordNow(session.id);
+    if (rec.review !== next) return;
+    const prompt = [
+      `Resume the workflow review at commit ${head}. Verify the committed work for ${ids.join(', ') || 'the previous review'}. Do not repeat submitted findings.`,
+      nextRoundText(next, reportOf(this.rt.lastAgentText(session.id))),
+      check?.feedback, passedOverText(previous, ids),
+    ].filter(Boolean).join('\n\n');
+    await this.pass(session.id, () => this.rt.reply(review.reviewerId, prompt, {}, { fromAgent: true }))
+      .catch(() => this.interruptReview(session.id, 'The reviewer could not resume verification.'));
+  }
+
   /** Check the reviewed commit again at merge time. CI repairs can move the request after sign-off. */
   async mayMerge(sessionId: string, number: number, head: string): Promise<boolean> {
     if (this.rt.reviewUnderWay(sessionId)) return false;
@@ -2093,6 +2134,13 @@ export class Delegation {
     if (!review || !verification || verification.request !== number) return true;
     const pilot = await this.ws.autopilot(sessionId);
     if (!isWanted(pilot)) return false;
+    if (rec.review !== review || this.rt.reviewUnderWay(sessionId)) return false;
+    // A repeat suppresses another delivery, but it is still an open fix. A new run
+    // or verification of a different selection must not count as sign-off.
+    if (this.unresolvedRepeat(sessionId, review.reviewerId)) {
+      await this.rt.autopilot?.turnOff(sessionId, REPEAT_HOLD, pilot.runId);
+      return false;
+    }
     if (verification.runId !== pilot.runId) return true;
     if (head && head === verification.head) return true;
     const session = (await this.ws.state()).sessions.find((s) => s.id === sessionId);
@@ -2138,6 +2186,17 @@ export class Delegation {
     this.rt.reviewEnded(sessionId);
   }
 
+  /** A workflow can resume an interrupted verification. Keep its submission closed
+   * and record the interruption at the workflow step instead of asking twice. */
+  private async interruptReview(id: string, reason: string): Promise<void> {
+    const review = this.rt.recordOf(id)?.review;
+    const last = this.lastRound(id);
+    const submitted = last?.submitted || last?.findings.some(f => f.fixAsked && !f.pendingRelay);
+    const resumable = review?.verification && submitted && await this.workflowReview(id, review.reviewerId);
+    if (this.rt.recordOf(id)?.review !== review) return;
+    await this.endReview(id, 'findings', reason, false, resumable ? { stopAutopilot: true } : undefined);
+  }
+
   /**
    * A review cannot go on because whoever its next step waited on was stopped or failed: `sessionId` is its
    * reviewer while it read, or its author while it answered a round. The review ends there, with the reason on the
@@ -2147,13 +2206,13 @@ export class Delegation {
   private async reviewCutShort(sessionId: string, how: 'stopped' | 'failed'): Promise<void> {
     const own = this.rt.recordOf(sessionId);
     if (own?.review?.status === 'answering' && !this.answerQueued.has(sessionId)) {
-      return this.endReview(sessionId, 'findings', how === 'stopped' ? 'This session was stopped while it answered the findings, so the review ended there.' : 'This session\'s turn answering the findings failed, so the review ended there.', false);
+      return this.interruptReview(sessionId, how === 'stopped' ? 'This session was stopped while it answered the findings, so the review ended there.' : 'This session\'s turn answering the findings failed, so the review ended there.');
     }
     const guest = own?.guest;
     if (!guest || partKind(guest) !== 'review') return;
     const review = this.rt.recordOf(guest.hostId)?.review;
     if (!review || review.reviewerId !== sessionId || review.status !== 'reviewing') return;
-    await this.endReview(guest.hostId, 'findings', `${review.reviewer} ${how === 'stopped' ? 'was stopped' : 'failed'} before it finished, so the review ended there.`, false);
+    await this.interruptReview(guest.hostId, `${review.reviewer} ${how === 'stopped' ? 'was stopped' : 'failed'} before it finished, so the review ended there.`);
   }
 
   /**
@@ -2172,7 +2231,7 @@ export class Delegation {
       if (!stored || (stored.status === 'done' && !stored.pending)) continue;
       const rec = await this.rt.recordFor(session);
       if (!rec?.review) continue;
-      if (rec.review.status !== 'done') await this.endReview(id, 'findings', 'Kestrel restarted before the review finished, so it ended there.', false);
+      if (rec.review.status !== 'done') await this.interruptReview(id, 'Kestrel restarted before the review finished, so it ended there.');
       else if (!rec.messages.some((m) => m.id === endIdOf(rec.review!) && m.reviewEnd)) await this.endReview(id, 'findings', 'Kestrel restarted while the review was being closed.', false);
       else this.reviewDecided(id);
     }
@@ -2372,6 +2431,24 @@ export class Delegation {
     return (id && rec?.reviewCards[id]?.roundFindings) || null;
   }
 
+  private unresolvedRepeat(authorId: string, reviewerId: string): boolean {
+    const cards = this.rt.recordOf(authorId)?.reviewCards ?? {};
+    const resolved = new Map<string, number>();
+    let continuedThrough = 0;
+    // Snapshots may arrive out of order. Only decisions at or after a repeat cover it.
+    for (const { reviewEnd: end, roundFindings: round } of Object.values(cards)) {
+      if (end?.reviewerId === reviewerId && end.state === 'closed' && end.continued) {
+        continuedThrough = Math.max(continuedThrough, end.rounds);
+      }
+      if (round?.reviewerId !== reviewerId) continue;
+      const settle = (id: string) => resolved.set(id, Math.max(resolved.get(id) ?? 0, round.round));
+      for (const f of round.findings) if (f.dismissed) settle(f.id);
+      for (const e of round.earlier ?? []) if (e.status === 'fixed' || e.status === 'withdrawn') settle(e.id);
+    }
+    return this.reviewRounds(authorId, reviewerId).some(card => card.round > continuedThrough &&
+      card.repeated?.some(id => card.round > (resolved.get(id) ?? 0)));
+  }
+
   private reviewRounds(authorId: string, reviewerId: string): RoundFindings[] {
     const cards = this.rt.recordOf(authorId)?.reviewCards ?? {};
     return Object.values(cards).flatMap(m => m.roundFindings?.reviewerId === reviewerId ? [m.roundFindings] : []);
@@ -2485,14 +2562,18 @@ export class Delegation {
       await this.pass(guest.hostId, () => this.rt.reply(session.id, handOverAgainText(review), {}, { fromAgent: true })).catch((error: unknown) => this.endReview(guest.hostId, 'findings', `It could not be asked for its findings: ${error instanceof Error ? error.message : String(error)}`));
       return true;
     }
-    const card = this.roundCard(session.id, review, handed, review.asked === review.round ? (saidBefore ?? said) : null);
+    const result = this.roundCard(session.id, review, handed, review.asked === review.round ? (saidBefore ?? said) : null);
+    const history = this.reviewRounds(guest.hostId, session.id);
+    const newNotes = result && newOpenNotes(result, history);
+    const card = result && newNotes && review.verification && !review.verification.interpreting
+      ? markRepeatedFixes(result, history, newNotes) : result;
     const verdict = card ? card.verdict : verdictOf(said);
     const cardId = `round-findings-${session.id}-${review.round}`;
     const shown = card && (card.findings.length > 0 || card.summary || card.earlier?.length);
     author.review = { ...review, summary: clipSummary(card ? roundFindingsText(card) : said), ...(shown ? { lastCard: cardId } : {}) };
     if (card && shown) this.rt.showCard(guest.hostId, { type: 'card', id: cardId, roundFindings: card });
     const verification = review.verification;
-    if (verification?.feedback && /^FIX UNAVAILABLE\s*$/im.test(handed?.summary ?? said)) {
+    if (verification?.feedback !== undefined && /^FIX UNAVAILABLE\s*$/im.test(handed?.summary ?? said)) {
       await this.endReview(guest.hostId, 'findings', handed?.summary || said, false);
       return true;
     }
@@ -2508,22 +2589,27 @@ export class Delegation {
       const { interpreting, fixIds: _asked, ...checked } = verification;
       author.review.verification = { ...checked, ids: requestedOpen.map((f) => f.id) };
     }
+    // A completed check with unchanged findings waits for a user decision, even
+    // at the round limit. It is not a failed check that should shut down Autopilot.
+    if (handed && requestedOpen.length && requestedOpen.every(f => card?.repeated?.includes(f.id))) {
+      await this.endReview(guest.hostId, 'findings', '', false);
+      return true;
+    }
     if (review.verification && (!handed || (requestedOpen.length > 0 && review.round >= review.rounds))) {
       await this.endReview(guest.hostId, 'findings', handed ? 'The requested fixes are still open at the review round limit.' : 'The reviewer could not verify the requested fixes.', false);
       return true;
     }
-    if (review.askBeforeFixing && !explicitFixes && card?.findings.some(f => !f.dismissed) && (!verification || requestedOpen.length > 0)) {
-      await this.endReview(guest.hostId, verdict, '', !verification);
-      return true;
-    }
     // Keep the full record for the reviewer and final decision. Only new work wakes the author.
-    const newNotes = card && newOpenNotes(card, this.reviewRounds(guest.hostId, session.id));
     const fresh = card?.findings.filter(f => !f.dismissed && (!f.since || newNotes?.has(f.id)));
     const retry = verification && !verification.interpreting
       ? requestedOpen.filter(f => newNotes?.has(f.id))
       : requestedOpen;
     if (requestedOpen.length && !retry.length) {
       await this.endReview(guest.hostId, 'findings', 'The reviewer repeated the same findings without new evidence.', false);
+      return true;
+    }
+    if (review.askBeforeFixing && !explicitFixes && card?.findings.some(f => !f.dismissed) && (!verification || requestedOpen.length > 0)) {
+      await this.endReview(guest.hostId, verdict, '', !verification);
       return true;
     }
     const finished = verification ? requestedOpen.length === 0
@@ -2613,6 +2699,10 @@ export class Delegation {
     if (!rec?.review) return;
     // With findings, "the user has not decided" is stored in the same write as "done", and written out before
     // anything slow (the comment on the request): a restart from here on still holds Autopilot and still owes the card.
+    if (!cancelled && rec.review.verification && this.unresolvedRepeat(authorId, rec.review.reviewerId)) {
+      // A partial submission can leave a repeat undecided. Keep the workflow pending.
+      verdict = 'findings';
+    }
     const askAboutAdvisories = rec.review.askBeforeFixing || rec.review.mergeAfterReview || rec.review.verification;
     const needsDecision = verdict === 'findings' || (askAboutAdvisories && this.lastRound(authorId)?.findings.some((f) => !f.dismissed && !f.fixAsked));
     rec.review = { ...rec.review, status: 'done', verdict, pending: needsDecision && !cancelled ? true : undefined };

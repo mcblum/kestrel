@@ -1,5 +1,5 @@
 // What's new: the rules, pure, for the server, the page and the release scripts alike
-// (docs/designs/kestrel.md, "What's new"). The notes are one Markdown file per release in the
+// (docs/designs/kestrel.md, "What's new"). A patch may reuse its minor release’s Markdown file in the
 // repository's `whats-new/` folder (`whats-new/0.0.32.md`): a title line, then a few sections for a
 // person who uses the app. They ship inside the app, the server serves them by route, and the same
 // file is the release's notes on the host (scripts/release/release-notes.mjs).
@@ -19,6 +19,12 @@ export const isRelease = (value: unknown): value is string => typeof value === '
 /** The release a version's notes are for: `0.0.32-beta.7` → `0.0.32`. Null for anything else. */
 export function releaseOf(version: string): string | null {
   return VERSION.exec(version.trim())?.[1] ?? null;
+}
+
+/** Prefer a dedicated patch page, otherwise use this minor release's original page. */
+export function notesCandidates(release: string): string[] {
+  const minor = release.replace(/\.\d+$/, '.0');
+  return minor === release ? [release] : [release, minor];
 }
 
 /** The notes file of a release, as it is named in `whats-new/`. */
@@ -158,7 +164,7 @@ export interface WhatsNewEntry {
 
 /** What every window is pushed. */
 export interface WhatsNewView {
-  /** The release this copy is (or is a beta of), or null when it cannot be told. */
+  /** The release whose notes this copy shows, or its own release when no page is available. */
   release: string | null;
   /** Notes waiting to be opened by themselves: the window opens them once, then says so. */
   due: { release: string; hash: string } | null;

@@ -14,7 +14,7 @@
 // `findings.act` with `findingIds` alike. One finding asked for alone is the same message for one.
 import type { ChatMessage } from './model.ts';
 import { ANSWER_MAX, numberedFindings, type Finding } from './shared/findings.ts';
-import { answerMessage, fixAllMessage, type EarlierFinding } from './shared/round-findings.ts';
+import { answerMessage, fixAllMessage, reviewEndsOf, type RoundFindings, type EarlierFinding } from './shared/round-findings.ts';
 import type { TranscriptAction } from './transcript.ts';
 import { Refused } from './workspace.ts';
 
@@ -37,9 +37,11 @@ export interface FindingActionsHost {
    * fix (review-end.ts). Throws `Refused` with the reason.
    */
   /** `fixIds`: of `findingIds`, those explicitly asked to be fixed (a submission may also answer or comment on others). */
-  send(sessionId: string, text: string, fix?: boolean, findingIds?: string[], feedback?: boolean, fixIds?: string[]): Promise<unknown>;
+  send(sessionId: string, text: string, fix?: boolean, findingIds?: string[], feedback?: string, fixIds?: string[]): Promise<unknown>;
   /** A rounds card's findings changed: a review-end card about it may have nothing left to decide (review-end.ts `findingsChanged`). */
   findingsChanged?(sessionId: string, cardId: string): Promise<void>;
+  /** A bulk submission settles its own ending even when some findings were passed over. */
+  submitted?(sessionId: string, endId: string): Promise<void>;
 }
 
 /** A card with findings, and how to put it back with changed findings. */
@@ -49,7 +51,8 @@ interface FindingsCard {
   kind: 'review' | 'rounds';
   earlier?: EarlierFinding[];
   reviewer: string;
-  with(findings: Finding[]): Card;
+  submitted?: RoundFindings['submitted'];
+  with(findings: Finding[], submitted?: RoundFindings['submitted']): Card;
 }
 
 function cardOf(message: Pick<ChatMessage, 'id' | 'at' | 'review' | 'roundFindings'> | undefined): FindingsCard | null {
@@ -61,7 +64,7 @@ function cardOf(message: Pick<ChatMessage, 'id' | 'at' | 'review' | 'roundFindin
   }
   if (message.roundFindings) {
     const round = message.roundFindings;
-    return { id, findings: round.findings, kind: 'rounds', reviewer: round.reviewer, earlier: round.earlier, with: (findings) => ({ type: 'card', id, roundFindings: { ...round, findings }, ...(message.at !== undefined ? { at: message.at } : {}) }) };
+    return { id, findings: round.findings, kind: 'rounds', reviewer: round.reviewer, earlier: round.earlier, submitted: round.submitted, with: (findings, submitted = round.submitted) => ({ type: 'card', id, roundFindings: { ...round, findings, submitted }, ...(message.at !== undefined ? { at: message.at } : {}) }) };
   }
   return null;
 }
@@ -102,7 +105,7 @@ export class FindingActions {
    * fix asked for before any message goes, so an answer outlives a restart or a later round, and a second answer from
    * another window or a phone reads it as given and is refused. When the message cannot go, the card is put back.
    */
-  private async markThenSend(sessionId: string, cardId: string, ids: readonly string[], change: (f: Finding) => Finding, send: () => Promise<unknown>): Promise<Finding[]> {
+  private async markThenSend(sessionId: string, cardId: string, ids: readonly string[], change: (f: Finding) => Finding, send: () => Promise<unknown>, submission?: { comments: Map<string, string>; endId?: string }): Promise<Finding[]> {
     const named = new Set(ids);
     const before = new Map(this.current(sessionId, cardId).findings.filter((f) => named.has(f.id)).map((f) => [f.id, f]));
     this.mark(sessionId, cardId, (f) => {
@@ -122,7 +125,17 @@ export class FindingActions {
       if (this.host.persist) await this.host.persist(sessionId);
       throw error;
     }
-    this.mark(sessionId, cardId, (f) => named.has(f.id) ? { ...f, pendingRelay: undefined } : f);
+    const now = this.current(sessionId, cardId);
+    const findings = now.findings.map(f => named.has(f.id) ? clean({ ...f, pendingRelay: undefined }) : f);
+    if (submission) {
+      const comments = { ...now.submitted?.comments };
+      for (const [id, text] of submission.comments) comments[id] = [...(comments[id] ?? []), text];
+      this.host.showCard(sessionId, now.with(findings, { comments }));
+      // Close only the ending we answered. Verification can already have produced another one.
+      if (submission.endId && reviewEndsOf(this.host.messages(sessionId), cardId).some(e => e.id === submission.endId)) {
+        await this.host.submitted?.(sessionId, submission.endId);
+      }
+    } else this.host.showCard(sessionId, now.with(findings));
     if (this.host.persist) await this.host.persist(sessionId);
     return this.current(sessionId, cardId).findings.filter((f) => named.has(f.id));
   }
@@ -160,8 +173,9 @@ export class FindingActions {
     const answer = text.trim();
     if (!answer) throw new Refused('Write an answer first.');
     if (answer.length > ANSWER_MAX) throw new Refused(`An answer can be at most ${ANSWER_MAX} characters.`);
+    const message = answerMessage(finding, number, answer);
     return this.markThenSend(sessionId, card.id, [finding.id], (f) => ({ ...f, answer }),
-      () => this.host.send(sessionId, answerMessage(finding, number, answer), false, [finding.id], card.kind === 'rounds'));
+      () => this.host.send(sessionId, message, false, [finding.id], card.kind === 'rounds' ? message : undefined));
   }
 
   private askFix(sessionId: string, card: FindingsCard, finding: Finding, number: number | undefined): Promise<Finding[]> {
@@ -181,10 +195,12 @@ export class FindingActions {
     if (card.kind === 'review') throw new Refused('Change this review\'s findings on the card itself, before posting it.');
     const ids = [...new Set(findingIds)];
     const answered = new Map(Object.entries(answers).map(([id, text]) => [id, text.trim()]));
-    const commented = new Map(Object.entries(comments).map(([id, text]) => [id, text.trim()]));
-    for (const id of commented.keys()) {
+    const commented = new Map(Object.entries(comments).map(([id, text]) => [id, text.trim()] as const));
+    for (const [id, text] of commented) {
       if (!card.findings.some((f) => f.id === id)) throw new Refused('That card has no such finding.');
+      if (card.submitted?.comments[id]?.includes(text)) commented.delete(id);
     }
+    if (!commented.size && Object.keys(comments).length && !answered.size && !ids.length) throw new Refused('Those comments were sent already.');
     for (const id of answered.keys()) {
       const finding = card.findings.find((f) => f.id === id);
       if (!finding?.question || finding.dismissed || finding.answer) throw new Refused('That question is no longer open.');
@@ -207,16 +223,19 @@ export class FindingActions {
       for (const id of answered.keys()) if (now.findings.find((f) => f.id === id)?.answer) throw new Refused('That question is no longer open.');
       if (now.findings.some((f) => marked.has(f.id) && f.fixAsked)) throw new Refused('A fix was asked for already.');
       const parts: string[] = [];
-      if (asking.length) parts.push(fixAllMessage(asking.map((f) => ({ finding: withAnswer(f), number: numberOf.get(f.id) })), card.reviewer, card.earlier));
       for (const f of card.findings) {
         if (commented.has(f.id)) parts.push(`Comment on ${numberOf.has(f.id) ? "finding " + numberOf.get(f.id) : f.id} ("${f.brief}"):\n${commented.get(f.id)}`);
-        if (answered.has(f.id) && !asking.includes(f)) parts.push(answerMessage(f, numberOf.get(f.id), answered.get(f.id)!));
+        if (answered.has(f.id) && !marked.has(f.id)) parts.push(answerMessage(f, numberOf.get(f.id), answered.get(f.id)!));
       }
+      // The reviewer sees the full submission. The author gets only the fixes still
+      // requested after interpretation, so keep the user's feedback separate.
+      const feedback = answered.size || commented.size ? parts.join('\n\n') : undefined;
+      if (asking.length) parts.unshift(fixAllMessage(asking.map((f) => ({ finding: withAnswer(f), number: numberOf.get(f.id) })), card.reviewer, card.earlier));
+      const endId = reviewEndsOf(this.host.messages(sessionId), cardId).at(-1)?.id;
       await this.markThenSend(sessionId, cardId, [...marked, ...answered.keys()], (f) => (marked.has(f.id) ? { ...withAnswer(f), fixAsked: true } : withAnswer(f)),
-        () => this.host.send(sessionId, parts.join('\n\n'), asking.length > 0, touched, !!(answered.size || commented.size), [...marked]));
+        () => this.host.send(sessionId, parts.join('\n\n'), asking.length > 0, touched, feedback, [...marked]), { comments: commented, endId });
       findings = [...this.current(sessionId, cardId).findings];
     });
-    await this.host.findingsChanged?.(sessionId, cardId);
     return [...new Set([...ids, ...answered.keys(), ...commented.keys()])].flatMap((id) => findings.filter((f) => f.id === id));
   }
 

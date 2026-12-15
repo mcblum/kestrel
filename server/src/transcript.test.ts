@@ -226,3 +226,12 @@ describe('a review is the last thing in its turn', () => {
     expect(answer.removed).toBeUndefined();
   });
 });
+
+it('versions the decision in place over a reload and an explicit reopen', () => {
+  const reviewEnd = { reviewer: 'Reviewer', reviewerId: 'r', rounds: 2, state: 'open' as const };
+  const card = { type: 'card' as const, id: 'end', reviewEnd };
+  const first = run([card]);
+  const closed = run([{ ...card, reviewEnd: { ...reviewEnd, state: 'closed' } }], first);
+  const reopened = run([card], JSON.parse(JSON.stringify(closed)));
+  expect([first, closed, reopened].map(m => m[0]?.reviewRevision)).toEqual([1, 2, 3]);
+});

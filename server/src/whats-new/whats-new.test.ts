@@ -80,6 +80,30 @@ describe('when the notes open by themselves', () => {
     expect(view.releases.map((r) => r.release)).toEqual(['0.0.32', '0.0.31']);
   });
 
+  it('opens the minor release once across patches and prefers a dedicated patch page', async () => {
+    const s = setup({ version: '0.2.1', files: {
+      '0.1.0.md': '# Earlier\n\nEarlier.',
+      '0.2.0.md': '# Factories\n\nMinor.',
+      '0.2.3.md': '# Later\n\nLater.',
+    } });
+    const run = (version: string) => new WhatsNew({ settings: s.settings, notes: s.notes, version, packaged: true });
+    const previous = run('0.1.0');
+    await previous.markShown((await previous.view()).due!);
+    const patch = s.make();
+    const view = await patch.view();
+    expect(view.release).toBe('0.2.0');
+    expect(view.due?.release).toBe('0.2.0');
+    expect(view.releases.map(r => r.release)).toEqual(['0.2.3', '0.2.0', '0.1.0']);
+    await patch.markShown(view.due!);
+    expect((await run('0.2.0').view()).due).toBeNull();
+    expect((await run('0.2.2-beta.1').view()).due).toBeNull();
+    expect((await s.make().view()).due).toBeNull();
+    writeFileSync(join(s.dir, '0.2.1.md'), '# Patch\n\nSpecific.');
+    expect(await s.make().view()).toMatchObject({ release: '0.2.1', due: { release: '0.2.1' } });
+    expect((await run('0.2.2').view()).release).toBe('0.2.0');
+    expect((await run('0.3.1').view()).due).toBeNull();
+  });
+
   it('never on a first install: what it carries counts as shown', async () => {
     const s = setup({ stored: {} });
     expect((await s.make().view()).due).toBeNull();

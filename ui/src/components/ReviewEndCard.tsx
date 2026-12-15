@@ -6,7 +6,7 @@ import { memo, useEffect, useMemo, useState } from 'react';
 import { Eye, Terminal as TerminalIcon } from 'lucide-react';
 import { commandRunning } from '../reviewCommand.ts';
 import type { ChatMessage, LivePatch } from '@kestrel/server/model';
-import { openFindings, reviewEndLine, reviewEndMark, shownReviewEnd, type ReviewEnd, type RoundFindings } from '@kestrel/server/round-findings';
+import { latestReviewCards, openFindings, reviewEndLine, reviewEndMark, shownReviewEnd, type ReviewEnd, type RoundFindings } from '@kestrel/server/round-findings';
 import { openCardsOf } from '@kestrel/server/open-cards';
 import { subtreeIds } from '@kestrel/server/tree';
 import { openSession, wantsNewTab } from '../route.ts';
@@ -17,10 +17,10 @@ import { act, actions, call, putAwayCard, useApp } from '../store.ts';
 import { FinalRound, OpenReviewButton } from './RoundFindingsCard.tsx';
 import { findingsShown, findingsSubmitted } from '../workflowFindings.ts';
 
-function Dock({ sessionId, cardId, round, problem, storageKey, optional, exit, workflowDock }: {
+function Dock({ sessionId, cardId, round, decision, storageKey, optional, exit, workflowDock }: {
   /** The session whose message box this is drawn above, when its pull request workflow card is there too. */
   workflowDock?: string;
-  sessionId: string; cardId?: string; round?: RoundFindings; problem?: string; storageKey: string; optional: boolean; exit: () => void;
+  sessionId: string; cardId?: string; round?: RoundFindings; decision: ReturnType<typeof shownReviewEnd>; storageKey: string; optional: boolean; exit: () => void;
 }) {
   const viewer = useReviewLightbox();
   // Older versions saved the dock's choice under its review-end message.
@@ -36,11 +36,11 @@ function Dock({ sessionId, cardId, round, problem, storageKey, optional, exit, w
   if (!round || !cardId) {
     return <InteractionCard title={title} compact exitLabel="Exit findings" onExit={exit} acknowledge minimizeLabel="Minimize findings"
       restoreLabel="Restore findings" minimized={small} onMinimize={resize}>
-      {problem ?? 'The findings for this review are unavailable.'}
+      {decision?.end.problem ?? 'The findings for this review are unavailable.'}
     </InteractionCard>;
   }
   return <FinalRound key={viewer?.active === cardId ? 'expanded' : 'docked'} sessionId={sessionId} cardId={cardId}
-    round={round} minimized={small} onMinimize={resize} minimizedStatus={{ marker: <Eye />, title }} exit={exit} problem={problem}
+    round={round} minimized={small} onMinimize={resize} minimizedStatus={{ marker: <Eye />, title }} exit={exit} decision={decision}
     onSubmitted={workflowDock ? () => findingsSubmitted(workflowDock, cardId) : undefined} />;
 }
 
@@ -131,7 +131,7 @@ export const ReviewEndDock = memo(function ReviewEndDock({ sessionId, messages, 
     if (!owner) return [];
     const reviews = id === sessionId && messages ? openCardsOf(messages)?.reviews : owner.openCards?.reviews;
     return (reviews ?? []).filter(r => r.endMark ? !putAway.has(r.endMark) : !!r.cardId && !putAway.has(optionalReviewMark(id, r.cardId)))
-      .map(r => ({ owner, reviewerId: r.reviewerId, key: JSON.stringify([id, r.reviewerId]) }));
+      .map(r => ({ owner, ...r, key: JSON.stringify([id, r.reviewerId]) }));
   }), [sessionId, links, byId, putAway, messages]);
   const target = candidates.find(c => c.key === choice)
     ?? candidates.find(c => c.owner.id === workflowSessionId && c.reviewerId === workflowReviewerId)
@@ -140,7 +140,15 @@ export const ReviewEndDock = memo(function ReviewEndDock({ sessionId, messages, 
   const workflowDock = besideWorkflow ? sessionId : undefined;
   const mirrored = source && source.id !== sessionId;
   const remoteMessages = useSessionMessages(source ?? { id: sessionId }, !!mirrored);
-  const result = mirrored && source
+  // The owner's row and its cached conversation arrive separately. A reviewer can
+  // have several endings. Never use the preceding round to fill a newer slot.
+  const remoteReview = useMemo(() => remoteMessages && openCardsOf(remoteMessages)?.reviews
+    ?.find(r => r.reviewerId === target?.reviewerId), [remoteMessages, target?.reviewerId]);
+  const stale = mirrored && (!remoteReview || remoteReview.cardId !== target.cardId || remoteReview.endMark !== target.endMark);
+  useEffect(() => {
+    if (stale && source) actions.loadDetail(source.id, true);
+  }, [stale, source?.id, target?.cardId, target?.endMark]);
+  const result = stale ? null : mirrored && source
     ? <ReviewLightboxContext.Provider value={null}>
         <CardSourceContext.Provider value={{ title: source.title, open: e => openSession(source.id, wantsNewTab(e)) }}>
           <ReviewResultDock sessionId={source.id} messages={remoteMessages} reviewerId={target.reviewerId} workflowDock={workflowDock} />
@@ -163,10 +171,7 @@ function ReviewResultDock({ sessionId, messages, reviewerId, inWorkflow, workflo
   const putAway = useApp(s => s.putAway);
   const includes = useMemo(() => (id: string) => !reviewerId || id === reviewerId, [reviewerId]);
   const shown = useMemo(() => shownReviewEnd(messages, putAway, reviewerId ? includes : undefined), [messages, putAway, reviewerId, includes]);
-  const latest = useMemo(() => messages?.findLast(m => {
-    const id = m.roundFindings?.reviewerId ?? m.reviewEnd?.reviewerId;
-    return id !== undefined && includes(id);
-  }), [messages, includes]);
+  const latest = useMemo(() => messages && reviewerId ? latestReviewCards(messages).get(reviewerId) : undefined, [messages, reviewerId]);
   const active = useApp(s => s.live.get(sessionId)?.activeReview);
   const owner = useApp(s => s.sessionsById.get(sessionId));
   const hidden = !!active && (!reviewerId || active.reviewerId === reviewerId);
@@ -176,8 +181,8 @@ function ReviewResultDock({ sessionId, messages, reviewerId, inWorkflow, workflo
   if (active && active.reviewerId === reviewerId) return null;
   const cardId = shown ? shown.end.card : latest?.id;
   const round = shown ? messages?.find((m) => m.id === cardId)?.roundFindings : latest?.roundFindings;
-  if (!shown && (!cardId || putAway.has(optionalReviewMark(sessionId, cardId)) || !round?.final ||
-    (!reviewerId && !round.findings.some((f) => !f.dismissed && !f.fixAsked)))) return null;
+  if (!shown && (!cardId || putAway.has(optionalReviewMark(sessionId, cardId)) || !round?.final || round.submitted ||
+    !round.findings.some((f) => !f.dismissed && !f.fixAsked))) return null;
   const mark = shown ? reviewEndMark(shown.id, shown.end) : cardId;
   const storageKey = 'kestrel.minimized-review.' + JSON.stringify([sessionId, mark]);
   const exit = () => {
@@ -185,7 +190,7 @@ function ReviewResultDock({ sessionId, messages, reviewerId, inWorkflow, workflo
     else if (cardId) putAwayCard(optionalReviewMark(sessionId, cardId));
   };
   return <CardAttentionContext.Provider value={attention}>
-    <Dock exit={exit} key={storageKey} workflowDock={workflowDock} optional={!shown && !reviewerId} storageKey={storageKey} sessionId={sessionId} cardId={cardId} round={round} problem={shown?.end.problem} />
+    <Dock exit={exit} key={storageKey} workflowDock={workflowDock} optional={!shown && !reviewerId} storageKey={storageKey} sessionId={sessionId} cardId={cardId} round={round} decision={shown} />
   </CardAttentionContext.Provider>;
 }
 

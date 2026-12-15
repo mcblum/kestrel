@@ -31,7 +31,8 @@ export interface PRActionDeps {
   ready(session: SessionView, url: string, host: HostKind): Promise<void>;
   /** Start the session's review for `flow`, with its choices (ask before fixing, merge after). */
   review(session: SessionView, comment: boolean, flow: PRWorkflowRecord): Promise<Review>;
-  reviewState(session: SessionView): Promise<{ review: Review | null; held: boolean; problem?: string }>;
+  reviewState(session: SessionView, savedReviewer?: string): Promise<{ review: Review | null; held: boolean; savedFindings?: boolean; problem?: string }>;
+  resumeReview?(session: SessionView, review: Review, number?: number): Promise<void>;
   closeFailedReview?(session: SessionView, review: Review): Promise<void>;
   pullRequest(id: string, number: number): PullRequest | undefined;
   autopilot(id: string, merge: boolean, watch: boolean, number: number, workflowId?: string): Promise<string | void>;
@@ -218,12 +219,25 @@ export async function advanceStep(deps: PRActionDeps, ctx: StepContext): Promise
         await save({ status: 'working', line: WAIT_REVIEW });
         return;
       }
-      const { review, held, problem } = await deps.reviewState(session);
+      const { review, held, problem, savedFindings } = await deps.reviewState(session, flow.reviewerId);
       if (!(await still())) return;
-      if (flow.retry && review && (review.status !== 'done' || (review.reviewerId === flow.reviewerId && !problem))) {
+      if (flow.retry && savedFindings && flow.reviewerId !== review?.reviewerId) {
+        throw new Error('The workflow review is no longer available.');
+      }
+      if (flow.retry && review && review.reviewerId === flow.reviewerId && problem && (review.verification || review.lastCard)) {
+        // Never dismiss an outstanding choice or start from round one after a submission.
+        if (held) {
+          await save({ status: 'needs your input', line: 'Resolve the review findings to continue.', retry: undefined });
+          return;
+        }
+        if (session.state === 'running' || session.state === 'attention') return;
+        if (!deps.resumeReview) throw new Error(problem);
+        await deps.resumeReview(session, review, flow.number);
+        await save({ status: 'working', line: PR_STEPS.review, retry: undefined });
+      } else if (flow.retry && review && (review.status !== 'done' || (review.reviewerId === flow.reviewerId && !problem))) {
         await save({ reviewerId: review.reviewerId, retry: undefined });
       } else if (!flow.reviewerId || flow.retry) {
-        if (flow.retry && review && problem && held) await deps.closeFailedReview?.(session, review);
+        if (flow.retry && review && review.reviewerId === flow.reviewerId && problem && held) await deps.closeFailedReview?.(session, review);
         if (!(await still()) || session.state === 'running' || session.state === 'attention') return;
         const started = await deps.review(session, flow.number !== undefined, flow);
         await save({ reviewerId: started.reviewerId, retry: undefined });

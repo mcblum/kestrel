@@ -9,7 +9,7 @@ export function mergeMessages(previous: readonly ChatMessage[], incoming: readon
     if (!message) return next;
     const index = message.id === undefined ? -1 : next.findIndex(item => item.id === message.id);
     if (index < 0) next.push(message);
-    else next[index] = message;
+    else if ((next[index]?.reviewRevision ?? 0) <= (message.reviewRevision ?? 0)) next[index] = message;
     return next;
   }
   const positions = new Map<string, number>();
@@ -21,7 +21,7 @@ export function mergeMessages(previous: readonly ChatMessage[], incoming: readon
     if (index === undefined) {
       if (message.id !== undefined) positions.set(message.id, next.length);
       next.push(message);
-    } else next[index] = message;
+    } else if ((next[index]?.reviewRevision ?? 0) <= (message.reviewRevision ?? 0)) next[index] = message;
   }
   return next;
 }

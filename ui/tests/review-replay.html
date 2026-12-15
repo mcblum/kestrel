@@ -1,0 +1,72 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Delegated review replay regression</title>
+<div class="kestrel" style="max-width:760px;margin:40px auto"><output>Checking…</output><div id="root"></div></div>
+<script type="module">
+  import '../src/styles/appearance.css';
+  import '../src/styles/prototype.css';
+  import '../src/styles/tokens.css';
+  import '../src/styles/app.css';
+  import '../src/styles/foot.css';
+  import '../src/styles/suggestions.css';
+  import '../src/styles/colours.css';
+  import React from 'react';
+  import { createRoot } from 'react-dom/client';
+  import { flushSync } from 'react-dom';
+  import { openCardsOf } from '@kestrel/server/open-cards';
+  document.documentElement.style.colorScheme = location.search.includes('dark') ? 'dark' : 'light';
+  window.__KESTREL__ = { port: 1, token: 'test' };
+  const sent = [];
+  window.fetch = async (url, init) => {
+    if (init?.method !== 'POST') return new Promise(() => {});
+    sent.push({ url: String(url), ...JSON.parse(init.body) });
+    return Response.json({ findings: [] });
+  };
+  const { setApp } = await import('../src/store.ts');
+  const { ReviewEndDock } = await import('../src/components/ReviewEndCard.tsx');
+  const root = createRoot(document.querySelector('#root'));
+  const finding = { id: 'f1', brief: 'Previous finding', priority: 'high', blocking: true, refs: [] };
+  const round = { at: crypto.randomUUID(), reviewerId: 'r', reviewer: 'Reviewer', round: 1, rounds: 2, final: true, verdict: 'findings', findings: [finding], summary: 'Original review' };
+  function show(messages, projected = messages) {
+    const child = { id: 'child', title: 'Child', openCards: openCardsOf(projected) };
+    flushSync(() => {
+      setApp({ workspace: { sessions: [child], links: [{parentId: 'parent', childId: 'child', kind: 'delegate'}] },
+        sessionsById: new Map([['child', child]]), details: new Map([['child', { messages }]]) });
+      root.render(React.createElement(ReviewEndDock, { sessionId: 'parent', messages: [] }));
+    });
+    return document.querySelector('#root').textContent;
+  }
+  const first = { id: 'first', roundFindings: round };
+  const receipt = { id: 'first', roundFindings: { ...round, submitted: { comments: {} } } };
+  const result = document.querySelector('output');
+  if (!show([first]).includes('Original review')) throw Error('Missing initial review');
+  if (show([receipt])) throw Error('Submitted review returned');
+  const second = { id: 'second', roundFindings: { ...round, round: 2, summary: 'One new finding', repeated: ['f1'],
+    findings: [{ ...finding, since: 1 }, { ...finding, id: 'f2', brief: 'New finding' }] } };
+  const end = { id: 'end', reviewEnd: { reviewerId: 'r', reviewer: 'Reviewer', rounds: 2, card: 'second', state: 'open' } };
+  if (show([first], [receipt, second, end])) throw Error('Stale child detail shown for new decision');
+  const text = show([receipt, second, end]);
+  if (!text.includes('One new finding') || !text.includes('2 findings')) throw Error(text);
+  const click = label => {
+    const button = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === label);
+    if (!button) throw Error('Missing ' + label);
+    flushSync(() => button.click());
+  };
+  click('View first finding');
+  const retry = document.querySelector('.finding-fix-choice input');
+  if (!retry || retry.checked || !retry.parentElement.textContent.includes('Request this fix again')) throw Error('Missing opt-in retry');
+  flushSync(() => retry.click());
+  if (!retry.checked) throw Error('Cannot request a retry');
+  flushSync(() => retry.click());
+  click('Next finding');
+  if (!document.querySelector('#root').textContent.includes('New finding')) throw Error('Wrong finding');
+  click('Submit review');
+  await new Promise(resolve => setTimeout(resolve, 50));
+  if (sent.length !== 1 || !sent[0].url.endsWith('/sessions/child/findings') ||
+    sent[0].cardId !== 'second' || sent[0].findingIds.join() !== 'f2') throw Error(JSON.stringify(sent));
+  const closed = { ...end, reviewEnd: { ...end.reviewEnd, state: 'closed' } };
+  if (show([receipt, second, closed])) throw Error('Closed decision returned');
+  const next = { id: 'new', roundFindings: { ...round, reviewerId: 'new-reviewer', summary: 'New review' } };
+  if (!show([receipt, second, closed, next]).includes('New review')) throw Error('Missing new review');
+  result.textContent = 'Passed';
+</script>

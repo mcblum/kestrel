@@ -64,6 +64,10 @@ export interface RoundFindings {
    * cards"). Added 2026-11-24.
    */
   final?: true;
+  /** Successful bulk submission on this card. Comments are scoped to this round for replay detection. */
+  submitted?: { comments: Record<string, string[]> };
+  /** Previously requested fixes carried with no new evidence. Only an explicit selection requests another attempt. */
+  repeated?: string[];
 }
 
 export const NOTE_MAX = 600;
@@ -225,6 +229,15 @@ export function newOpenNotes(card: RoundFindings, history: readonly RoundFinding
   ).map(e => e.id));
 }
 
+/** Verification can carry a submitted fix for the record without asking for it again.
+ * An actual failure to verify (unknown status) stays retryable. */
+export function markRepeatedFixes(card: RoundFindings, history: readonly RoundFindings[], fresh = newOpenNotes(card, history)): RoundFindings {
+  const submitted = new Set(history.flatMap(r => r.findings.filter(f => f.fixAsked && !f.pendingRelay).map(f => f.id)));
+  const repeated = (card.earlier ?? []).filter(e => e.status === 'open' && e.note && submitted.has(e.id) && !fresh.has(e.id)).map(e => e.id);
+  if (!repeated.length) return card;
+  return { ...card, repeated };
+}
+
 /**
  * A round's findings: the round before's findings the reviewer still holds, the same findings (same
  * id, same number, marked with the round they were first raised in), then the new ones, numbered on
@@ -268,6 +281,8 @@ export interface ReviewEnd {
   at?: string;
   /** `open`: shown above the message box, and the session needs the user. `closed`: the user asked for fixes from it, carried on, or decided every finding on its round's card. */
   state: 'open' | 'closed';
+  /** The user explicitly chose Continue without fixes. Automatic closure is not consent. */
+  continued?: true;
   /** Why it ended early, when it did (the reviewer could not look again). */
   problem?: string;
 }
@@ -286,11 +301,26 @@ export function sanitizeReviewEnd(value: unknown): ReviewEnd | null {
     ...(typeof v.card === 'string' ? { card: v.card } : {}),
     ...(typeof v.at === 'string' ? { at: v.at } : {}),
     state: v.state === 'closed' ? 'closed' : 'open',
+    ...(v.state === 'closed' && v.continued === true ? { continued: true as const } : {}),
     ...(typeof v.problem === 'string' && v.problem ? { problem: v.problem } : {}),
   };
 }
 
 type Messages = readonly { id?: string; roundFindings?: RoundFindings; reviewEnd?: ReviewEnd }[];
+
+/** Snapshots can fill in an earlier round after a later one arrived live. For a given
+ * reviewer the highest round wins, and its ending outranks the findings it refers to. */
+export function latestReviewCards<T extends Messages[number]>(messages: readonly T[]): Map<string, T> {
+  const latest = new Map<string, T>();
+  const rank = (m: T) => m.reviewEnd ? 2 * m.reviewEnd.rounds + 1 : 2 * m.roundFindings!.round;
+  for (const m of messages) {
+    const reviewer = m.reviewEnd?.reviewerId ?? m.roundFindings?.reviewerId;
+    if (!reviewer || !m.id || (!m.reviewEnd && !m.roundFindings?.final)) continue;
+    const before = latest.get(reviewer);
+    if (!before || rank(m) >= rank(before)) latest.set(reviewer, m);
+  }
+  return latest;
+}
 
 /** The findings a review-end card is about: its last round's kept ones, highest priority first, with their numbers. */
 export function openFindings(messages: Messages, end: Pick<ReviewEnd, 'card'>): { findings: Finding[]; numberOf: Map<string, number>; earlier?: EarlierFinding[] } {
@@ -342,9 +372,12 @@ export const reviewEndMark = (id: string, end: Pick<ReviewEnd, 'card' | 'at'>): 
  * it shows, for the window and a phone; `putAway` is a window's marks (`reviewEndMark`) for cards it put away at a click.
  */
 export function shownReviewEnd(messages: Messages | undefined, putAway?: ReadonlySet<string>, includesReviewer?: (id: string) => boolean): { id: string; end: ReviewEnd } | null {
-  for (let i = (messages?.length ?? 0) - 1; i >= 0; i -= 1) {
-    const m = messages![i]!;
+  if (!messages) return null;
+  const latest = latestReviewCards(messages);
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i]!;
     if (!m.reviewEnd || !m.id || (includesReviewer && !includesReviewer(m.reviewEnd.reviewerId))) continue;
+    if (latest.get(m.reviewEnd.reviewerId) !== m) continue;
     return m.reviewEnd.state === 'open' && !putAway?.has(reviewEndMark(m.id, m.reviewEnd)) ? { id: m.id, end: m.reviewEnd } : null;
   }
   return null;

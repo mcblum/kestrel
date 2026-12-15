@@ -81,9 +81,9 @@ function reviewerCaption(reviewer: string): string {
   return `${agent} ${name}`;
 }
 
-export function FinalRound({ round, sessionId, cardId, readOnly = false, expanded = false, onSubmitted, putAway, exit, problem, minimized, onMinimize, minimizedStatus }: Props & { minimized?: boolean; onMinimize?: (small: boolean) => void; minimizedStatus?: MinimizedStatus; exit?: () => void; putAway?: () => void; problem?: string; readOnly?: boolean; expanded?: boolean; onSubmitted?: () => void }) {
+export function FinalRound({ round, sessionId, cardId, readOnly = false, expanded = false, onSubmitted, putAway, exit, decision, minimized, onMinimize, minimizedStatus }: Props & { minimized?: boolean; onMinimize?: (small: boolean) => void; minimizedStatus?: MinimizedStatus; exit?: () => void; putAway?: () => void; decision?: ReturnType<typeof shownReviewEnd>; readOnly?: boolean; expanded?: boolean; onSubmitted?: () => void }) {
   const { shown, numberOf } = roundNumbered(round.findings);
-  const key = accountStorageKey('kestrel.review-draft.' + JSON.stringify([sessionId, cardId, round.reviewerId, round.round, round.at ?? '']));
+  const key = accountStorageKey('kestrel.review-draft.' + JSON.stringify([sessionId, cardId, round.reviewerId, round.round, round.at ?? '', ...(round.repeated ?? [])]));
   const [storageAvailable, setStorageAvailable] = useState(true);
   const [draft, setDraft] = useState<ReviewDraft>(() => {
     const cached = drafts.get(key);
@@ -97,7 +97,7 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
         }
       }
     } catch { /* The in-memory draft still works when storage is unavailable. */ }
-    return { index: SUMMARY_PAGE, selected: new Set(shown.filter((f) => f.blocking).map((f) => f.id)), answers: {}, comments: {} };
+    return { index: SUMMARY_PAGE, selected: new Set(shown.filter((f) => f.blocking && !round.repeated?.includes(f.id)).map((f) => f.id)), answers: {}, comments: {} };
   });
   const update = (changes: Partial<ReviewDraft>) => {
     const next = { ...draft, ...changes };
@@ -118,7 +118,10 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
   const comments = Object.fromEntries(shown.filter((f) => draft.comments[f.id]?.trim()).map((f) => [f.id, draft.comments[f.id]!.trim()]));
   const commentCount = Object.keys(comments).length;
   const answerCount = Object.keys(answers).length;
-  const dock = shownReviewEnd(useApp((state) => state.details.get(sessionId)?.messages), undefined, id => id === round.reviewerId);
+  // A mirrored dock can have the live ending before its stored detail catches up.
+  const messages = useApp(state => decision === undefined ? state.details.get(sessionId)?.messages : undefined);
+  const dock = decision === undefined ? shownReviewEnd(messages, undefined, id => id === round.reviewerId) : decision;
+  const problem = dock?.end.card === cardId ? dock.end.problem : undefined;
   const noResponses = !picked.length && !answerCount && !commentCount;
   const send = async () => {
     setBusy(true);
@@ -134,9 +137,6 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
       if (dock?.end.card !== cardId) putAwayCard(optionalReviewMark(sessionId, cardId));
       onSubmitted?.();
       try { localStorage.removeItem(key); } catch { /* Storage may be disabled. */ }
-      if (!noResponses && dock?.end.card === cardId && shown.some((f) => !f.dismissed && !f.fixAsked && !picked.includes(f.id))) {
-        await reviewEndActions.close(sessionId, dock.id, dock.end, picked.length ? 'Fixes requested.' : 'Review responses sent.');
-      }
     } finally {
       setBusy(false);
     }
@@ -161,7 +161,7 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
               else selected.delete(current.id);
               update({ selected });
             }} />
-            Request fix for this finding
+            {round.repeated?.includes(current.id) ? 'Request this fix again' : 'Request fix for this finding'}
           </label>
         )}
         {current.fixAsked && <span className="finding-done-note">Fix requested</span>}

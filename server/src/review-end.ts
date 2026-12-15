@@ -61,8 +61,9 @@ export class ReviewEndActions {
         this.sending.delete(cardId);
       }
     }
-    if (action === 'close') return this.close(sessionId, cardId, end);
-    const next: ReviewEnd = { ...end, state: 'open' };
+    if (action === 'close') return this.close(sessionId, cardId, end.state === 'open' ? { ...end, continued: true } : end);
+    const { continued, ...decision } = end;
+    const next: ReviewEnd = { ...decision, state: 'open' };
     this.put(sessionId, cardId, next);
     return next;
   }
@@ -77,13 +78,24 @@ export class ReviewEndActions {
     for (const { id, end } of reviewEndsOf(messages, roundCard)) if (reviewEndDecided(messages, end)) await this.close(sessionId, id, end);
   }
 
+  /** Internal settlement after submission or cancellation must not approve other findings. */
+  async settleCard(sessionId: string, cardId: string): Promise<void> {
+    await this.close(sessionId, cardId, this.endOf(sessionId, cardId));
+  }
+
   /** Carry on: the card leaves the foot of the conversation, and the session no longer needs the user for it. Closing one already closed changes nothing and is not refused. */
   private async close(sessionId: string, cardId: string, end: ReviewEnd): Promise<ReviewEnd> {
     const next: ReviewEnd = { ...end, state: 'closed' };
-    this.put(sessionId, cardId, next);
+    // A late attention update can outlive the card. Repeat settlement, but never
+    // issue another revision for a decision that was already stored.
+    if (end.state !== 'closed') {
+      this.put(sessionId, cardId, next);
+      await this.host.persist?.(sessionId);
+    }
     // Carrying on is the user acting on what they were told to look at: the session no longer needs them for it.
     const now = await this.host.stateOf(sessionId);
-    if (now?.state === 'attention' && now.note === REVIEW_END_NOTE) await this.host.settle(sessionId);
+    if (now?.state === 'attention' && now.note === REVIEW_END_NOTE &&
+        !this.host.messages(sessionId).some(m => m.reviewEnd?.state === 'open')) await this.host.settle(sessionId);
     await this.host.closed?.(sessionId);
     return next;
   }

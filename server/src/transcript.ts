@@ -185,6 +185,7 @@ function applyAction(messages: readonly ChatMessage[], action: TranscriptAction,
       // A card sent again keeps when it first appeared (pictures are grouped by it).
       const at = before?.at ?? action.at;
       const message: ChatMessage = { id: action.id, author: 'agent', time: before ? before.time : time, text: '', ...(at !== undefined ? { at } : {}), ...(action.widget ? { widget: action.widget } : {}), ...(action.file ? { file: action.file } : {}), ...(action.next ? { next: action.next } : {}), ...(action.review ? { review: action.review } : {}), ...(action.roundFindings ? { roundFindings: action.roundFindings } : {}), ...(action.reviewEnd ? { reviewEnd: action.reviewEnd } : {}), ...(action.started ? { started: action.started } : {}), ...(action.imported ? { imported: action.imported } : {}), ...(action.compacted ? { compacted: action.compacted } : {}), ...(action.images ? { images: action.images } : {}), ...(action.suggestion ? { suggestion: action.suggestion } : {}) };
+      if (action.roundFindings || action.reviewEnd) message.reviewRevision = (before?.reviewRevision ?? 0) + 1;
       return { messages: index >= 0 ? replaceAt(messages, index, message) : [...messages, message], changed: [message] };
     }
     case 'note': {

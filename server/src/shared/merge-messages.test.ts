@@ -16,3 +16,13 @@ test('a batch replaces the first matching id and appends unkeyed messages in ord
   expect(merged[2]).toBe(previous[2]);
   expect(previous[0]?.text).toBe('original');
 });
+
+test('late live patches and snapshots cannot undo submission, but an intentional reopen can', () => {
+  const end = { reviewer: 'Reviewer', reviewerId: 'r', rounds: 1, state: 'open' as const };
+  const open = { ...message('', 'end'), reviewEnd: end, reviewRevision: 1 };
+  const closed = { ...open, reviewEnd: { ...end, state: 'closed' as const }, reviewRevision: 2 };
+  const reopened = { ...open, reviewRevision: 3 };
+  expect(mergeMessages([closed], [open])).toEqual([closed]);
+  expect(mergeMessages([closed], [open, message('later')])).toEqual([closed, message('later')]);
+  expect(mergeMessages([closed], [reopened])).toEqual([reopened]);
+});

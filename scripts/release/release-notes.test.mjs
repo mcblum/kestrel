@@ -59,3 +59,13 @@ test('the host gets no links into the app: a link-only line goes, a link in a se
   assert.equal(code, 0);
   assert.equal(out, 'Choose in Settings → Git.\n\nMore.\n');
 });
+
+test('a patch inherits only its own minor release and an explicit patch file wins', () => {
+  const files = { '0.2.0.md': '# Minor\n\nFactories.', '0.2.1.md': '# Patch\n\nFix.' };
+  assert.equal(run('check', '0.2.2', files).code, 0);
+  assert.equal(run('body', '0.2.2', files).out, 'Factories.\n');
+  assert.equal(run('body', '0.2.1', files).out, 'Fix.\n');
+  assert.equal(run('check', '0.3.1', files).code, 1);
+  assert.equal(run('check', '0.3.0', files).code, 1);
+  assert.equal(run('check', '0.2.2', { ...files, '0.2.2.md': '# Missing body' }).code, 1);
+});

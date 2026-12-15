@@ -515,7 +515,8 @@ export class SessionRuntime implements McpSessions {
       showCard: (id, card) => this.showCard(id, card),
       persist: (id) => this.saveRecordNow(id),
       // Asking for fixes is a step of the review, on this card as on the review-end card: Autopilot stays on.
-      send: (id, text, fix, ids, feedback, fixIds) => (fix || feedback ? this.delegation.sendReviewFix(id, text, ids ?? [], feedback, fixIds) : this.reply(id, text, {}, { autopilot: true })),
+      send: (id, text, fix, ids, feedback, fixIds) => (fix || feedback !== undefined ? this.delegation.sendReviewFix(id, text, ids ?? [], feedback, fixIds) : this.reply(id, text, {}, { autopilot: true })),
+      submitted: async (id, endId) => { await this.reviewEnds.settleCard(id, endId); },
       findingsChanged: (id, cardId) => this.reviewEnds.findingsChanged(id, cardId),
     });
     this.reviewEnds = new ReviewEndActions({
@@ -2004,11 +2005,16 @@ export class SessionRuntime implements McpSessions {
           void store.current(session.id).catch(() => undefined);
         },
         review: (session, comment, flow) => this.startOwnReview(session.id, { comment, askBeforeFixing: flow.choices.askBeforeFixing, mergeAfterReview: flow.choices.merge }),
-        reviewState: async (session) => {
+        reviewState: async (session, savedReviewer) => {
           const record = await this.recordFor(session);
           const review = this.delegation.reviewOf(session.id);
           const problem = review?.status === 'done' ? record?.messages.find(message => message.id === reviewEndId(review.reviewerId, review.verification ? review.round : undefined))?.reviewEnd?.problem : undefined;
-          return { review, held: this.reviewUnderWay(session.id), problem };
+          // A manual review can replace the session's current record. Its predecessor's
+          // cards still belong to the workflow and may contain a submitted selection.
+          const savedFindings = !!savedReviewer && savedReviewer !== review?.reviewerId &&
+            Object.values(record?.reviewCards ?? {}).some(({ roundFindings: card }) =>
+              card?.reviewerId === savedReviewer && (card.findings.length > 0 || !!card.submitted));
+          return { review, held: this.reviewUnderWay(session.id), problem, savedFindings };
         },
         cancelOwned: async (id, flow) => {
           const session = (await this.workspace.state()).sessions.find(item => item.id === id);
@@ -2044,12 +2050,13 @@ export class SessionRuntime implements McpSessions {
           else {
             const end = reviewEndId(review.reviewerId, review.verification ? review.round : undefined);
             if (this.recordOf(id)?.messages.some(message => message.id === end && message.reviewEnd?.state === 'open')) {
-              await this.reviewEnds.act(id, end, 'close');
+              await this.reviewEnds.settleCard(id, end);
             }
           }
         },
+        resumeReview: (session, review, number) => this.delegation.resumeReview(session, review, number),
         closeFailedReview: async (session, review) => {
-          await this.reviewEnds.act(session.id, reviewEndId(review.reviewerId, review.verification ? review.round : undefined), 'close');
+          await this.reviewEnds.settleCard(session.id, reviewEndId(review.reviewerId, review.verification ? review.round : undefined));
         },
         pullRequest: (id, number) => {
           const lookup = store.peek(id);

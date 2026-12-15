@@ -4,7 +4,7 @@
 // settlement wherever it is answered. The row carries only ids; the cards themselves are read from the owner's
 // conversation, and only by a view that will draw them. Pure and browser-safe.
 import type { ChatMessage, SessionView } from '../model.ts';
-import { reviewEndMark } from './round-findings.ts';
+import { latestReviewCards, markRepeatedFixes, reviewEndMark, type RoundFindings } from './round-findings.ts';
 import { isOpenNextStep } from './conversation-ends.ts';
 
 /** One open suggestion: its id, and the session it acts on when that is not the one holding it (a placed card). */
@@ -36,7 +36,23 @@ export function reviewCardsOf(messages: readonly Pick<ChatMessage, 'id' | 'at' |
 /** Reopen decisions whose dispatch did not finish before the process stopped. */
 export function recoverFindingRelays(messages: ChatMessage[]): ChatMessage[] {
   let changed = false;
+  const history = new Map<string, RoundFindings[]>();
   const recovered = messages.map((message) => {
+    const round = message.roundFindings;
+    if (round) {
+      const previous = history.get(round.reviewerId) ?? [];
+      // Older versions cleared fixAsked even when verification repeated exactly the
+      // evidence already submitted. Recover only demonstrable repeats within one review.
+      if (!message.reviewRevision && round.final && round.earlier?.length) {
+        const restored = markRepeatedFixes(round, previous);
+        if (restored !== round) {
+          message = { ...message, roundFindings: restored, reviewRevision: 1 };
+          changed = true;
+        }
+      }
+      previous.push(round);
+      history.set(round.reviewerId, previous);
+    }
     const card = message.roundFindings ?? message.review;
     if (!card?.findings.some(finding => finding.pendingRelay)) return message;
     changed = true;
@@ -61,18 +77,16 @@ export function openCardsOf(messages: readonly Held[], reviewsById = reviewCards
   const next = messages.findLast((m) => m.id && isOpenNextStep(m))?.id;
   const list = messages.findLast((m) => m.todos?.length);
   const todos = list?.id && list.todos!.some((t) => t.status !== 'completed') ? list.id : undefined;
-  const byReviewer = new Map<string, NonNullable<OpenCards['reviews']>[number]>();
-  for (const m of Object.values(reviewsById)) {
+  const reviews: NonNullable<OpenCards['reviews']>[number][] = [];
+  for (const m of latestReviewCards(Object.values(reviewsById)).values()) {
     if (!m.id) continue;
     const end = m.reviewEnd;
     const round = m.roundFindings;
-    if (end?.state === 'open') byReviewer.set(end.reviewerId, { reviewerId: end.reviewerId, cardId: end.card, endMark: reviewEndMark(m.id, end) });
-    else if (end) byReviewer.delete(end.reviewerId);
-    else if (round?.final && round.findings.some((f) => !f.dismissed && !f.fixAsked)) {
-      byReviewer.set(round.reviewerId, { reviewerId: round.reviewerId, cardId: m.id });
+    if (end?.state === 'open') reviews.push({ reviewerId: end.reviewerId, cardId: end.card, endMark: reviewEndMark(m.id, end) });
+    else if (round?.final && !round.submitted && round.findings.some((f) => !f.dismissed && !f.fixAsked)) {
+      reviews.push({ reviewerId: round.reviewerId, cardId: m.id });
     }
   }
-  const reviews = [...byReviewer.values()];
   if (!suggestions.length && !next && !todos && !reviews.length) return undefined;
   return { ...(suggestions.length ? { suggestions } : {}), ...(next ? { next } : {}), ...(todos ? { todos } : {}), ...(reviews.length ? { reviews } : {}) };
 }

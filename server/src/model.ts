@@ -594,6 +594,8 @@ export interface ChatMessage {
   review?: ReviewReply;
   /** One round's findings from the review of this session's own work (shared/round-findings.ts). Added 2026-11-24; absent from older servers. */
   roundFindings?: RoundFindings;
+  /** Increases on each change to the same review card, including an explicit reopen. */
+  reviewRevision?: number;
   /** How the review of this session's own work ended with findings still open: a card that stays above the message box until the user carries on (shared/round-findings.ts). Added 2026-11-24; absent from older servers. */
   reviewEnd?: ReviewEnd;
   /** A session this one started, at the point it started it; the row shows that session's state as it is now. */
