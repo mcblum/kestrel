@@ -63,7 +63,7 @@ export async function createFollowup(sessionId: string, turn: string): Promise<F
 /** Pin a followup beside every page, or (null) close the pinned one, which unpins it. */
 export async function pinFollowup(id: string | null): Promise<void> {
   const view = held();
-  if (view) applyFollowups({ ...view, pinned: id });
+  if (view) applyFollowups({ ...view, pinned: id }, false, 'manual');
   try {
     applyFollowups(await call<FollowupsView>('/api/followups/pinned', { method: 'PUT', body: JSON.stringify({ id }) }));
   } catch (error) {

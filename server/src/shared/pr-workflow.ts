@@ -223,6 +223,15 @@ export const workflowViewRevision = (flow: PRWorkflowProgress): number => flow.v
 export const dockUnviewed = (entry: DockWorkflow, viewed: Readonly<Record<string, number>>): boolean =>
   (viewed[workflowSeenKey(entry.ref)] ?? 0) < workflowViewRevision(entry.progress);
 
-/** The workflow in front: the one chosen while it is still listed, else the first. */
-export const dockSelected = (entries: readonly DockWorkflow[], chosen: string | null): DockWorkflow | undefined =>
-  entries.find(entry => entry.ref === chosen) ?? entries[0];
+// A decision on work already running comes before another setup form.
+const needsInput = (e: DockWorkflow) => !e.progress.awaitingStart && e.progress.status === 'needs your input';
+
+/** Only changes to the waiting list can interrupt a manual selection. */
+export const dockAttention = (entries: readonly DockWorkflow[]): string =>
+  JSON.stringify(entries.flatMap(e => needsInput(e) || e.progress.awaitingStart ? [[e.ref, !!e.progress.awaitingStart]] : []).sort());
+
+export function dockSelected(entries: readonly DockWorkflow[], chosen: string | null, prioritize = true): DockWorkflow | undefined {
+  const current = entries.find(entry => entry.ref === chosen);
+  if (current && (!prioritize || needsInput(current))) return current;
+  return entries.find(needsInput) ?? (current?.progress.awaitingStart ? current : entries.find(e => e.progress.awaitingStart)) ?? current ?? entries[0];
+}

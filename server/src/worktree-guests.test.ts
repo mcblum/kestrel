@@ -484,6 +484,36 @@ describe('a review of a session’s work', () => {
   });
 
   // Matt, 2026-12-10: "the original ones are still on there, so I end up going through the whole list again."
+  it('sends new findings and new reasons to retry, ending only when all three repeat', async () => {
+    const { claude, codex, runtime, project, workspace } = await world();
+    await workspace.reviewRounds.set(5);
+    const problems = [1, 2, 3].map(line => ({ brief: 'Missing guard.', priority: 'high' as const, blocking: true, refs: [{ path: 'app.ts', line }] }));
+    codex.script = async (turn) => {
+      const earlier = problems.slice(0, turn.n === 1 ? 0 : turn.n === 2 ? 2 : 3)
+        .map((_, i) => ({ id: 'f' + (i + 1), status: 'open' as const, note: 'Empty inputs still reach line ' + (i + 1) + '.' }));
+      await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Check the guards.', earlier, findings: problems.slice(0, turn.n === 1 ? 2 : 3) });
+      turn.emit({ type: 'message', id: 'r' + turn.n, text: 'Handed over.', delta: '', done: true });
+    };
+    claude.script = turn => turn.emit({ type: 'message', id: 'a' + turn.n, text: 'No new commit.', delta: '', done: true });
+    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the average', permission: 'auto' });
+    await runtime.idle(session.id);
+    await runtime.delegation.startReview(session.id);
+    await quiet(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
+    expect(claude.turns).toHaveLength(4);
+    // Round two mixes a new issue with new evidence on two earlier ones.
+    expect(claude.turns[2]!.text).toContain('Finding 1: still open. Empty inputs still reach line 1.');
+    expect(claude.turns[2]!.text).toContain('Finding 2: still open. Empty inputs still reach line 2.');
+    expect(claude.turns[2]!.text).toContain('Finding 3 ·');
+    // Round three has only one new explanation. Round four repeats everything.
+    expect(claude.turns[3]!.text).toContain('Finding 3: still open. Empty inputs still reach line 3.');
+    expect(claude.turns[3]!.text).toContain('Finding 3 ·');
+    expect(claude.turns[3]!.text).not.toMatch(/^Finding [12](?: ·|: still open)|reach line [12]/m);
+    expect(codex.turns).toHaveLength(4);
+    const messages = runtime.overlay(session.id)!.messages;
+    const last = messages.find(m => m.id === shownReviewEnd(messages)?.end.card)!.roundFindings!;
+    expect(last.findings.map(f => f.id)).toEqual(['f1', 'f2', 'f3']);
+  });
+
   it('does not raise a finding again that the user passed over when they asked for another to be fixed', async () => {
     const { claude, codex, runtime, project, workspace } = await world();
     runtime.watchRequestAttention(new PullRequestStore(() => 0), false, undefined, false);
@@ -493,7 +523,7 @@ describe('a review of a session’s work', () => {
       reviewer.push(turn.text);
       if (reviewer.length === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Two problems.', findings: [{ brief: 'Divides by zero.', priority: 'high', blocking: true }, { brief: 'No test.', priority: 'low', blocking: false }] });
       // It names the passed-over one all the same: its word on it is left out, not refused.
-      else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'One new.', earlier: [{ id: 'f1', status: 'fixed' }, { id: 'f2', status: 'open', note: 'There is still no test for the empty case.' }], findings: [{ brief: 'Rounds the wrong way.', priority: 'medium', blocking: true }] });
+      else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'One new.', earlier: [{ id: 'f1', status: 'fixed' }, { id: 'f2', status: 'open', note: 'There is still no test for the empty case.' }], findings: [{ brief: 'No test.', priority: 'low', blocking: false }, { brief: 'Rounds the wrong way.', priority: 'medium', blocking: true }] });
       turn.emit({ type: 'message', id: `r${turn.n}`, text: 'Handed over.', delta: '', done: true });
     };
     claude.script = async (turn) => {
@@ -1587,7 +1617,7 @@ describe('a pull request the agent opened itself', () => {
         if (turn.n === 4) await verifying;
         if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Two problems.', findings: [{ brief: 'Divides by zero.', priority: 'high', blocking: true }, { brief: 'No test.', priority: 'low', blocking: false }] });
         else if (turn.n === 4) await turn.options.tools.postReview({ verdict: 'approve', summary: 'Verified both fixes.', earlier: [{ id: 'f1', status: 'fixed' }, { id: 'f2', status: 'fixed' }] });
-        else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Still there.', earlier: [{ id: 'f1', status: 'open', note: 'The empty input path still divides by zero.' }, { id: 'f2', status: 'open', note: 'The empty-input regression still lacks a test.' }] });
+        else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Still there.', earlier: [{ id: 'f1', status: 'open', note: turn.n === 3 ? 'The new fallback also divides by zero.' : 'The empty input path still divides by zero.' }, { id: 'f2', status: 'open', note: 'The empty-input regression still lacks a test.' }] });
         turn.emit({ type: 'message', id: `r${turn.n}`, text: 'VERDICT: FIX FIRST', delta: '', done: true });
       };
       claude.script = (turn) => turn.emit({ type: 'message', id: `a${turn.n}`, text: 'Worked on it.', delta: '', done: true });
@@ -1618,6 +1648,8 @@ describe('a pull request the agent opened itself', () => {
       expect(merge).not.toHaveBeenCalled();
       await store.get(session.id, 'k12', async () => ready({ host: 'github', pullRequests: [{ ...failing(), headSha: publishedHead }] }), true);
       await until(() => codex.turns.length === 4, 'the reviewer to inspect the second fix');
+      expect(claude.turns.at(-1)!.text).toContain('The new fallback also divides by zero.');
+      expect(claude.turns.at(-1)!.text).not.toContain('No test.');
       const headSha = runtime.delegation.reviewOf(session.id)!.verification!.head;
       const request: PullRequest = { ...failing(), headSha, readiness: 'ready', failedChecks: [], checks: 'passing' };
       const checks = (state: PullRequest['checks']) => store.get(session.id, 'k12', async () => ready({ host: 'github', pullRequests: [{ ...request, checks: state }] }), true);
@@ -1641,9 +1673,9 @@ describe('a pull request the agent opened itself', () => {
       merge.mockRestore();
     });
 
-    it.each(['unavailable', 'unpushed', 'limit'])('turns Autopilot off when fix verification reaches %s', async (ending) => {
+    it.each(['unavailable', 'unpushed', 'limit', 'repeat'])('turns Autopilot off when fix verification reaches %s', async (ending) => {
       const { runtime, workspace, claude, codex, session, card, store } = await withAutopilot();
-      if (ending === 'limit') {
+      if (ending === 'limit' || ending === 'repeat') {
         const headSha = await headCommit((await workspace.state()).sessions.find((s) => s.id === session.id)!.worktreePath!);
         await store.get(session.id, 'k12', async () => ready({ host: 'github', pullRequests: [{ ...failing(), headSha }] }), true);
       }
@@ -1660,7 +1692,7 @@ describe('a pull request the agent opened itself', () => {
           return head;
         });
       }
-      await workspace.reviewRounds.set(1);
+      await workspace.reviewRounds.set(ending === 'repeat' ? 3 : 1);
       codex.script = async (turn) => {
         if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'approve', summary: 'Optional fix.', findings: [{ brief: 'Improve the error message.', priority: 'low', blocking: false }] });
         else await turn.options.tools.postReview({ verdict: 'approve', summary: 'Still open.', earlier: [{ id: 'f1', status: 'open', note: 'The error path still uses the old wording.' }] });
@@ -1669,10 +1701,12 @@ describe('a pull request the agent opened itself', () => {
       await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'merge']);
       const end = () => shownReviewEnd(runtime.overlay(session.id)?.messages);
       await quiet(() => !!end(), 'the decision card');
+      const before = claude.turns.length;
       await runtime.reviewEnds.act(session.id, end()!.id, 'fix', ['f1']);
       await quiet(async () => !!(await workspace.autopilot(session.id))?.stopped, 'Autopilot to disengage');
-      expect((await workspace.autopilot(session.id))?.stopped?.why).toContain(ending === 'limit' ? 'round limit' : ending === 'unpushed' ? 'not been pushed' : 'committed fix');
-      expect(codex.turns).toHaveLength(ending === 'limit' ? 2 : 1);
+      expect((await workspace.autopilot(session.id))?.stopped?.why).toContain(ending === 'repeat' ? 'repeated' : ending === 'limit' ? 'round limit' : ending === 'unpushed' ? 'not been pushed' : 'committed fix');
+      expect(codex.turns).toHaveLength(ending === 'repeat' ? 3 : ending === 'limit' ? 2 : 1);
+      if (ending === 'repeat') expect(claude.turns).toHaveLength(before + 2);
       await runtime.autopilot!.turnOn(session.id, { merge: true, watch: false }, 12);
       await runtime.reviewEnds.act(session.id, end()!.id, 'close');
       expect(await runtime.delegation.mayMerge(session.id, 12, 'next-head')).toBe(true);

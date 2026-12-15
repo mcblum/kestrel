@@ -43,7 +43,7 @@ import { isWorking, lastAgentTextOf } from './runtime/record.ts';
 import { freshFindings, idNumber } from './shared/findings.ts';
 import { summaryProblem, verdictProblem, type ReviewVerdict } from './shared/review-reply.ts';
 import { shouldFlush, type SessionQueue } from './shared/queue.ts';
-import { fixAllMessage, highestNumber, carryForward, checkEarlier, earlierUnknown, owedFindings, passedOverText, REVIEW_END_NOTE, reviewEndId, roundFindingsText, roundNews, roundNotice, roundVerdict, unstructuredFinding, type ReviewEnd, type RoundFindings } from './shared/round-findings.ts';
+import { fixAllMessage, highestNumber, newFindings, newOpenNotes, carryForward, checkEarlier, earlierUnknown, owedFindings, passedOverText, REVIEW_END_NOTE, reviewEndId, roundFindingsText, roundNews, roundNotice, roundVerdict, unstructuredFinding, type ReviewEnd, type RoundFindings } from './shared/round-findings.ts';
 import type { PermissionLevel } from './shared/permissions.ts';
 import { matchProject, type Match } from './shared/projects.ts';
 import { ALREADY_COMPLETE, completeRefusal, isComplete, isOpenWork, workstreamNotice, workstreamOf } from './shared/workstreams.ts';
@@ -2354,12 +2354,14 @@ export class Delegation {
     const said = Array.isArray(args.earlier) ? args.earlier.filter((e: unknown) => !passedOver.has((e as { id?: unknown } | null)?.id as string)) : args.earlier;
     const early = checkEarlier(said, owed);
     if ('problem' in early) throw new Refused(early.problem);
-    const findings = carryForward(previous, early.earlier, checked.findings, this.lastFindingNumber(guest.hostId, reviewerId));
+    const history = this.reviewRounds(guest.hostId, reviewerId);
+    const fresh = newFindings(history, checked.findings);
+    const findings = carryForward(previous, early.earlier, fresh, highestNumber(history));
     const handed = { verdict: roundVerdict(args.verdict as ReviewVerdict, findings), summary: (args.summary as string).trim(), findings, ...(early.earlier.length > 0 ? { earlier: early.earlier } : {}) };
     author.review = { ...author.review, handed };
     this.rt.saveRecord(guest.hostId);
     const n = findings.length;
-    const carried = findings.length - checked.findings.length;
+    const carried = findings.length - fresh.length;
     return { text: `Handed over: ${n} finding${n === 1 ? '' : 's'}${carried > 0 ? ` (${carried} still open from the round before)` : ''} for round ${author.review.round} of ${author.review.rounds}${handed.verdict === 'clean' ? ', nothing that must change' : ''}. Kestrel shows them to the user and gives them to the author when your turn ends. End your turn now and write nothing more.` };
   }
 
@@ -2370,14 +2372,9 @@ export class Delegation {
     return (id && rec?.reviewCards[id]?.roundFindings) || null;
   }
 
-  /**
-   * The highest finding number `reviewerId`'s review of `authorId`'s work has used on any of its round cards: a new
-   * finding is numbered on from there, so one never takes the id of a finding left on an earlier card (passed over,
-   * fixed or withdrawn), which a fix asked for or a verification would then mistake for it.
-   */
-  private lastFindingNumber(authorId: string, reviewerId: string): number {
-    const cards = this.rt.recordOf(authorId)?.messages.flatMap((m) => (m.roundFindings?.reviewerId === reviewerId ? [m.roundFindings] : [])) ?? [];
-    return highestNumber(cards);
+  private reviewRounds(authorId: string, reviewerId: string): RoundFindings[] {
+    const cards = this.rt.recordOf(authorId)?.reviewCards ?? {};
+    return Object.values(cards).flatMap(m => m.roundFindings?.reviewerId === reviewerId ? [m.roundFindings] : []);
   }
 
   /** The id of a session's latest message from its agent: where "Open the review" lands. */
@@ -2519,7 +2516,18 @@ export class Delegation {
       await this.endReview(guest.hostId, verdict, '', !verification);
       return true;
     }
-    const finished = review.verification ? requestedOpen.length === 0 : verdict === 'clean' || review.round >= review.rounds;
+    // Keep the full record for the reviewer and final decision. Only new work wakes the author.
+    const newNotes = card && newOpenNotes(card, this.reviewRounds(guest.hostId, session.id));
+    const fresh = card?.findings.filter(f => !f.dismissed && (!f.since || newNotes?.has(f.id)));
+    const retry = verification && !verification.interpreting
+      ? requestedOpen.filter(f => newNotes?.has(f.id))
+      : requestedOpen;
+    if (requestedOpen.length && !retry.length) {
+      await this.endReview(guest.hostId, 'findings', 'The reviewer repeated the same findings without new evidence.', false);
+      return true;
+    }
+    const finished = verification ? requestedOpen.length === 0
+      : verdict === 'clean' || review.round >= review.rounds || (review.round > 1 && fresh?.length === 0);
     if (finished) {
       await this.endReview(guest.hostId, verdict);
       return true;
@@ -2527,7 +2535,13 @@ export class Delegation {
     author.review = { ...author.review, status: 'answering' };
     this.fixParts.set(guest.hostId, new Map());
     // An explicit fix request below already gives the author the selected findings and their context.
-    if (card && !explicitFixes) author.inbox = [...author.inbox, roundNews(card)];
+    if (card && fresh && !verification) {
+      const news = fresh.length === card.findings.length ? card : {
+        ...card, findings: fresh, summary: '',
+        earlier: card.earlier?.filter(e => e.status !== 'open' || newNotes?.has(e.id)),
+      };
+      author.inbox = [...author.inbox, roundNews(news)];
+    }
     this.rt.saveRecord(guest.hostId);
     if (author.handle?.busy()) this.answerQueued.add(guest.hostId);
     // The turn that answers the findings is about this review: what it asks the user links here.
@@ -2537,11 +2551,11 @@ export class Delegation {
     const answering = author.review;
     let message = card ? roundNotice(card) : findingsText(answering, said);
     if (review.verification) {
-      const fixes = requestedOpen.map((finding) => ({ finding, number: idNumber(finding.id) }));
+      const fixes = retry.map((finding) => ({ finding, number: idNumber(finding.id) }));
       message = [review.verification.feedback, fixAllMessage(fixes, review.reviewer, card?.earlier), fixReportText(review.verification)].filter(Boolean).join('\n\n');
     }
     // The scorecard's findings handed to the part (agent-book/parts.ts): those it is asked to answer, one for findings only in text.
-    await this.ws.agentParts.findings(guest.hostId, review.verification ? requestedOpen.length : card ? card.findings.filter((f) => !f.dismissed).length : 1);
+    await this.ws.agentParts.findings(guest.hostId, review.verification ? retry.length : fresh?.length ?? 1);
     // A correction to a session an agent of the book runs says, once, that it may learn from it (shared/agent-brief.ts).
     message = withLearnText(message, await this.rt.learnTextFor((await this.ws.state()).sessions.find((s) => s.id === guest.hostId), 'finding'));
     await this.pass(guest.hostId, async () => {
@@ -2566,7 +2580,9 @@ export class Delegation {
     const unknown = earlierUnknown(owedFindings(previous, review.verification?.ids));
     const hostId = this.rt.recordOf(reviewerId)!.guest!.hostId;
     const carried = carryForward(previous, unknown.map((e) => ({ ...e, status: 'open' as const })), []);
-    return { ...head, verdict: 'findings', summary: '', findings: [...carried, unstructuredFinding(textOnly, review.reviewer, previous, this.lastFindingNumber(hostId, reviewerId))], ...(unknown.length > 0 ? { earlier: unknown } : {}) };
+    const history = this.reviewRounds(hostId, reviewerId);
+    const fresh = newFindings(history, [unstructuredFinding(textOnly, review.reviewer, previous, highestNumber(history))]);
+    return { ...head, verdict: 'findings', summary: '', findings: [...carried, ...fresh], ...(unknown.length > 0 ? { earlier: unknown } : {}) };
   }
 
   /**

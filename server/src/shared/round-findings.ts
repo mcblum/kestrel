@@ -200,6 +200,31 @@ export const lastNumber = (card: Pick<RoundFindings, 'findings' | 'earlier'> | n
 /** The highest finding number used on any of a review's round cards. */
 export const highestNumber = (cards: readonly Pick<RoundFindings, 'findings' | 'earlier'>[]): number => Math.max(0, ...cards.map(lastNumber));
 
+// A reviewer can repeat an old finding in the new list, even after the user passed it over.
+// Match the reported issue and location, independent of numbering, priority and proposed remedy.
+export function newFindings(history: readonly RoundFindings[], incoming: readonly Finding[]): Finding[] {
+  const key = (f: Finding) => JSON.stringify([f.brief, f.detail, f.question, f.refs.map(r => [r.path, r.line, r.end]).sort()]);
+  // A resolved id can regress. Keep suppressing copies of any newer occurrence still open or passed over.
+  const resolved = new Set(history.flatMap(card => (card.earlier ?? [])
+    .filter(e => e.status === 'fixed' || e.status === 'withdrawn').map(e => e.id)));
+  const seen = new Set(history.flatMap(card => card.findings.filter(f => !resolved.has(f.id)).map(key)));
+  return incoming.filter(f => {
+    const identity = key(f);
+    if (seen.has(identity)) return false;
+    seen.add(identity);
+    return true;
+  });
+}
+
+// Both automatic rounds and requested fixes can retry a finding when the reviewer explains
+// a new failure. Comparing by id keeps the same explanation useful on a different finding.
+export function newOpenNotes(card: RoundFindings, history: readonly RoundFindings[]): Set<string> {
+  const previous = history.filter(r => r.round < card.round);
+  return new Set((card.earlier ?? []).filter(e => e.status === 'open' && e.note &&
+    !previous.some(r => r.earlier?.some(old => old.id === e.id && old.status === 'open' && old.note === e.note))
+  ).map(e => e.id));
+}
+
 /**
  * A round's findings: the round before's findings the reviewer still holds, the same findings (same
  * id, same number, marked with the round they were first raised in), then the new ones, numbered on

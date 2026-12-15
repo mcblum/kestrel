@@ -153,6 +153,15 @@
 .kestrel .pr-wfd-card .interaction-card-footer { flex: none; }
 .kestrel .pr-wfd-card .interaction-card-title small { color: var(--s-muted); font-size: 13px; font-weight: 450; }
 .kestrel .pr-wfd-card .interaction-card-body { display: flex; min-height: 0; padding: 0; }
+/* Reserve the full workflow, including the live review, across request switches.
+   The composer's viewport cap still wins on short windows. */
+@container pr-wfd-card (width > 600px) {
+  .kestrel .pr-wfd-card > .interaction-card-content:not([hidden]) { height: 560px; }
+  .kestrel .pr-wfd-card .interaction-card-body { flex: 1; }
+  .kestrel .pr-wfd-card .pr-wfd-plan .pr-wf-part { padding-block: 6px; }
+  .kestrel .pr-wfd-card .pr-wfd-plan .pr-wf-choice { padding-block: 4px; }
+  .kestrel .pr-wfd-card .pr-wfd-plan .choice-row { padding-block: 5px; }
+}
 .kestrel .pr-wfd { flex: 1; min-width: 0; overflow: auto; }
 .kestrel .pr-wfd-several { position: relative; display: grid; grid-template-columns: var(--workflow-list-width) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); overflow: hidden; }
 /* Wide: the list and the workflow scroll on their own within the card's height. */
@@ -208,7 +217,9 @@
 .kestrel .pr-wfd-counts .pr-wfd-new { margin: 0; }
 .kestrel .pr-wfd-source { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; color: var(--s-muted); font-size: 12px; overflow-wrap: anywhere; }
 .kestrel .pr-wfd-source > span:first-child { color: var(--s-ink); }
-.kestrel .pr-wfd-branch { font: 11px/18px ui-monospace, Menlo, monospace; color: var(--s-muted); overflow-wrap: anywhere; }
+.kestrel .pr-wfd-branch { display: flex; gap: 1ch; font: 11px/18px ui-monospace, Menlo, monospace; color: var(--s-muted); white-space: nowrap; }
+.kestrel .pr-wfd-branch > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.kestrel .pr-wfd-branch > span + span { flex-shrink: 0; max-width: 45%; }
 .kestrel .pr-wfd .pr-wfd-choose { display: none; margin-inline-start: 6px; }
 @container (max-width: 600px) {
   .kestrel .pr-wfd-divider { display: none; }

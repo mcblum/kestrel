@@ -213,7 +213,8 @@
 /* The section bars and the grip a shade darker than the column (Matt, 2026-12-06), in both modes. */
 .kestrel .fu-pinned { --rc-bar: light-dark(color-mix(in srgb, var(--s-bg), black 3%), color-mix(in srgb, var(--s-bg), black 16%)); }
 .kestrel .fu-railhead { background: var(--rc-bar); }
-/* New followup sits before the close button, at the bar's far right. */
+.kestrel .fu-railhead .fu-lock[aria-pressed="true"] { color: var(--s-ink); }
+.kestrel .fu-railhead .fu-lock[aria-pressed="true"] svg { fill: currentColor; }
 .kestrel .fu-railhead .fu-new { margin-left: auto; }
 /* Run list as text, its tooltip saying what it does. */
 

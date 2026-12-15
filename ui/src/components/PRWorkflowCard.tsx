@@ -9,7 +9,7 @@ import type { PullRequestLookup } from '@kestrel/server/details';
 import type { Sourced } from '@kestrel/server/sourced';
 import { subtreeIds } from '@kestrel/server/tree';
 import { requestCardHome } from '@kestrel/server/request-cards';
-import { PR_ORDERS, childWorkflows, dockGroups, dockSelected, dockUnviewed, resumableStep, sessionWorkflows, workflowCardKey, workflowCardShown, workflowFinished, workflowIssue, workflowRef, workflowShown, workflowsListed, workflowStepStates, workflowViewRevision, type DockWorkflow, type PROrder, type PRStepState, type PRWorkflowChoices, type PRWorkflowProgress } from '@kestrel/server/pr-workflow';
+import { PR_ORDERS, childWorkflows, dockAttention, dockGroups, dockSelected, dockUnviewed, resumableStep, sessionWorkflows, workflowCardKey, workflowCardShown, workflowFinished, workflowIssue, workflowRef, workflowShown, workflowsListed, workflowStepStates, workflowViewRevision, type DockWorkflow, type PROrder, type PRStepState, type PRWorkflowChoices, type PRWorkflowProgress } from '@kestrel/server/pr-workflow';
 import { activityAt } from '@kestrel/server/session-order';
 import { finishedText } from '@kestrel/server/when';
 import { useMinuteNow } from '../useNow.ts';
@@ -373,7 +373,14 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
     // The session's own first, then those of the sessions under it (Matt, 2026-12-07).
     return [...here.filter(session => session.id === sessionId), ...here.filter(session => session.id !== sessionId)].flatMap(listed);
   }, [workspace, putAway, sessionId]);
-  const selected = dockSelected(entries, chosen);
+  // Surface a waiting request temporarily. Only a user pick changes the saved workflow.
+  const attention = dockAttention(entries);
+  const attentionKey = `pr-workflows.picked-at.${sessionId}`;
+  const pickedAt = useCardSetting(attentionKey, '');
+  const selected = dockSelected(entries, chosen, pickedAt !== attention);
+  useEffect(() => {
+    if (workspace && pickedAt && pickedAt !== attention) saveCardSetting(attentionKey, '');
+  }, [workspace, pickedAt, attention, attentionKey]);
   const [minimized, saveMinimized] = useCardMinimized(workflowMinimizedKey(sessionId), false);
   // Resized by hand: the choice stands when the findings beside it are submitted (workflowFindings.ts).
   const setMinimized = (small: boolean) => { workflowResized(sessionId); saveMinimized(small); };
@@ -414,6 +421,7 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
     requestAnimationFrame(() => chooser.current?.focus());
   };
   const pick = (entry: DockWorkflow) => {
+    saveCardSetting(attentionKey, attention);
     choose(entry.ref);
     if (choosing) backToDetail();
   };
@@ -467,7 +475,9 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
       {several && <span>Request {entries.indexOf(selected) + 1} of {entries.length}</span>}
       {several && <span className="pr-wfd-choose"><button ref={chooser} type="button" className="secondary-button small" onClick={() => setChoosing(true)}>Choose request</button></span>}
     </div>
-    {branch && <div className="pr-wf-branch pr-wfd-branch">{base ? `${branch} → ${base}` : branch}</div>}
+    {branch && <div className="pr-wf-branch pr-wfd-branch" title={base ? `${branch} → ${base}` : branch}>
+      <span>{branch}</span>{base && <> → <span>{base}</span></>}
+    </div>}
   </header>;
   const shell: WorkflowShell = {
     source: elsewhere ? { title: session.title, open: e => openSession(session.id, wantsNewTab(e)) } : undefined,

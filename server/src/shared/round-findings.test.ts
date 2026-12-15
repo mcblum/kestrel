@@ -1,7 +1,7 @@
 // A rounds review's findings from round to round, and the card that stays when it ends (round-findings.ts).
 import { describe, expect, it } from 'vitest';
 import type { Finding } from './findings.ts';
-import { carryForward, checkEarlier, highestNumber, owedFindings, passedOverText, earlierText, earlierUnknown, fixAllMessage, openFindings, fixLeftText, reviewEndDecided, reviewEndLine, reviewEndMark, reviewEndsOf, undecidedFindings, roundFindingsText, sanitizeReviewEnd, shownReviewEnd, unstructuredFinding, type ReviewEnd, type RoundFindings } from './round-findings.ts';
+import { newFindings, carryForward, checkEarlier, highestNumber, owedFindings, passedOverText, earlierText, earlierUnknown, fixAllMessage, openFindings, fixLeftText, reviewEndDecided, reviewEndLine, reviewEndMark, reviewEndsOf, undecidedFindings, roundFindingsText, sanitizeReviewEnd, shownReviewEnd, unstructuredFinding, type ReviewEnd, type RoundFindings } from './round-findings.ts';
 
 const finding = (over: Partial<Finding> = {}): Finding => ({ id: 'f1', brief: 'It drops the draft.', priority: 'medium', blocking: false, refs: [], ...over });
 const round1: RoundFindings = {
@@ -13,6 +13,27 @@ const round1: RoundFindings = {
   summary: '',
   findings: [finding({ id: 'f1', priority: 'high', blocking: true, fixAsked: true }), finding({ id: 'f2', brief: 'No test.', priority: 'low' }), finding({ id: 'f3', brief: 'Gone.', dismissed: true })],
 };
+
+it('recognizes repeats from any round while keeping distinct explanations and locations', () => {
+  const refs = [{ path: 'a.ts', line: 1 }, { path: 'b.ts', line: 2 }];
+  const second = { ...round1, round: 2, findings: [finding({ refs })] };
+  const elsewhere = finding({ refs: [refs[0]!] });
+  const distinct = finding({ detail: 'Only when restoring a saved draft.' });
+  expect(newFindings([round1, second], [
+    finding({ brief: 'Gone.', blocking: true }), finding({ refs: [...refs].reverse() }),
+    elsewhere, distinct, distinct,
+  ])).toEqual([elsewhere, distinct]);
+});
+
+it.each(['fixed', 'withdrawn'] as const)('allows a regression after a finding was %s and suppresses a second copy', status => {
+  const resolved = { ...round1, round: 2, findings: [], earlier: [
+    { id: 'f1', brief: 'It drops the draft.', priority: 'high' as const, status },
+  ] };
+  const history = [round1, resolved];
+  const regression = finding({ id: 'f4' });
+  expect(newFindings(history, [regression, finding({ brief: 'No test.' })])).toEqual([regression]);
+  expect(newFindings([...history, { ...round1, round: 3, findings: [regression] }], [regression])).toEqual([]);
+});
 
 describe('what became of the round before’s findings', () => {
   it('takes the reviewer’s word on each kept finding, the open ones first', () => {

@@ -53,3 +53,52 @@ test('the green light opens the selected workflow of its session in the column, 
     assert.deepEqual([...(state.workflowFlows as Map<string, string>)], [['other', 'w-other'], ['child', 'w-3']]);
   }, storage);
 });
+
+test('the followup sidebar follows the active session until pinned and restores the pin on restart', async () => {
+  const storage = new Map<string, string>();
+  const view = { pinned: 'one', rows: [
+    { id: 'archived', sessionId: 'b', followupArchived: true },
+    { id: 'two', sessionId: 'b' },
+    { id: 'older', sessionId: 'b' },
+    { id: 'one', sessionId: 'a' },
+  ] };
+  const front = (sessionId: string) => ({ tabs: { state: { activeId: 'same-tab', tabs: [{ id: 'same-tab', kind: 'session', sessionId }] } } });
+  interface Store {
+    appStore: { get(): { followupShown: string | null; followupLocked: boolean; followups: typeof view } };
+    setApp(patch: ReturnType<typeof front>): void;
+    applyFollowups(value: { pinned: string | null; rows: typeof view.rows }, announce?: boolean, selection?: 'manual'): void;
+    toggleFollowupLock(): void;
+  }
+  await withModules(async mod => {
+    const { appStore, setApp, applyFollowups, toggleFollowupLock } = await mod('/src/store.ts') as unknown as Store;
+    setApp(front('a'));
+    applyFollowups(view);
+    setApp(front('b'));
+    assert.equal(appStore.get().followupShown, 'two');
+    assert.equal(appStore.get().followups.pinned, 'one');
+    setApp(front('no-list'));
+    assert.equal(appStore.get().followupShown, 'two');
+    toggleFollowupLock();
+    setApp(front('a'));
+    assert.equal(appStore.get().followupShown, 'two');
+  }, storage);
+  await withModules(async mod => {
+    const { appStore, setApp, applyFollowups, toggleFollowupLock } = await mod('/src/store.ts') as unknown as Store;
+    setApp(front('a'));
+    applyFollowups(view);
+    assert.equal(appStore.get().followupShown, 'two');
+    assert.equal(appStore.get().followupLocked, true);
+    toggleFollowupLock();
+    assert.equal(appStore.get().followupShown, 'one');
+    setApp(front('b'));
+    applyFollowups(view, false, 'manual');
+    assert.equal(appStore.get().followupShown, 'one');
+    applyFollowups({ ...view, rows: [{ id: 'new', sessionId: 'b' }, ...view.rows] });
+    assert.equal(appStore.get().followupShown, 'new');
+    toggleFollowupLock();
+    applyFollowups({ ...view, pinned: null });
+    setApp(front('a'));
+    assert.equal(appStore.get().followupShown, null);
+    assert.equal(appStore.get().followupLocked, false);
+  }, storage);
+});
