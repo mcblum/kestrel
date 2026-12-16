@@ -35,6 +35,9 @@ import { DESIGN_KIND } from '@kestrel/server/design-review';
 import { rootOf } from '@kestrel/server/tree';
 import { requestCardHome } from '@kestrel/server/request-cards';
 import { VerifyReport } from '../components/VerifyReport.tsx';
+import { DecisionCardView, CardBlocks } from '../components/FactoryCardView.tsx';
+import { decisionPayloadOf, reportPayloadOf } from '@kestrel/server/factory-card-payload';
+import '../styles/factory-card-view.css';
 import { hostTerms, type HostKind } from '@kestrel/server/host-terms';
 import { VERIFY_KIND } from '@kestrel/server/verify-report';
 import { useApp } from '../store.ts';
@@ -61,6 +64,14 @@ function Controls({ run: w }: { run: Run }) {
  */
 function AskHere({ run: w, here, machine, history }: { run: Run; here: boolean; machine: string; history: HistoryToggle }) {
   const gateAt = w.at && w.def.stages[w.at] && stageKind(w.def.stages[w.at]!.does) === 'gate' ? w.at : null;
+  // A card gate (docs/designs/factory-cards.md): its snapshot's card, answered with the revision it shows.
+  const card = gateAt && w.def.stages[gateAt]!.card?.from && w.state === 'waiting' && !w.ask && !w.wait ? decisionPayloadOf(w, gateAt, Date.now()) : null;
+  if (card) {
+    if (!here) return <p className="note"><Monitor aria-hidden /> Open this run on {machine} to decide “{card.title}”.</p>;
+    return <DecisionCardView payload={card} compact={false} busy={false}
+      onDecide={(d, note, answers) => void answerGate(w.id, card.stage, d.id.replace(/^to:/, ''), card.form?.length ? answers : undefined, { revision: card.revision, ...(note ? { note } : {}) })}
+      onExit={() => void controlRun(w.id, 'pause')} />;
+  }
   const payload = w.startWait ? optionsPayloadOf(w) : gateAt && (w.state === 'waiting' || (w.state === 'paused' && w.paused?.from === 'waiting')) ? gatePayloadOf(w, gateAt) : null;
   const gate = payload ? asGatePayload(payload) : null;
   if (gate && w.state === 'waiting' && !w.ask && !w.wait) {
@@ -140,6 +151,23 @@ function RunVerification({ run }: { run: Run }) {
   return <Section title="Waiting on you"><CardElsewhere run={run} session={home} label="QA failure" /></Section>;
 }
 
+/** What the run's stages reported on their cards this visit, drawn from the run's own record (docs/designs/factory-cards.md). */
+function ReportedCards({ run }: { run: Run }) {
+  const cards = Object.keys(run.def.stages).flatMap((stage) => {
+    const payload = run.def.stages[stage]!.card && !run.def.stages[stage]!.card!.from ? reportPayloadOf(run, stage) : null;
+    return payload ? [payload] : [];
+  });
+  if (cards.length === 0) return null;
+  return <Section title="Reported cards" count={cards.length}>
+    {cards.map((c) => <div key={c.stage} className="fc-reported">
+      <h3>{c.title} <small>{c.stageName}</small></h3>
+      {c.plan && <dl className="fc-fact fc-plan"><dt>{c.plan.label}</dt><dd>{c.plan.digest}</dd></dl>}
+      {!c.complete && <p className="fc-held">{c.incomplete ?? 'What this card shows is incomplete.'}</p>}
+      <CardBlocks blocks={c.blocks} />
+    </div>)}
+  </Section>;
+}
+
 /** What the run came to, or where it is, in one box above its history. */
 function Outcome({ run: w, status }: { run: Run; status: RunStatus }) {
   const failed = endedInFailure(w);
@@ -193,6 +221,7 @@ export function RunFloor({ run: w, workflow, factory }: { run: Run; workflow: Wo
     {w.notes?.map((note) => <p className="note" key={note.id}>From {note.fromTitle}: {note.text}</p>)}
     <Waiting run={w} status={status} here={here && !onCard} />
     {!onCard && <RunVerification run={w} />}
+    {!onCard && <ReportedCards run={w} />}
     {history.shown && <RunTrace run={w} live={live} />}
   </div>;
 }

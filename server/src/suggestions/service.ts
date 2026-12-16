@@ -14,7 +14,7 @@ import { cardSession, isPlacedCard, isRequestCard } from '../shared/request-card
 import { choicesOfButton, openSuggestions, suggestionsIn, type Suggestion } from '../shared/suggestions.ts';
 import { Refused } from '../workspace.ts';
 import type { SuggestionPrefs } from './prefs.ts';
-import type { Draft, InterruptedSession, KindContext, Pressed, PressedAfter, SuggestionKind, SuggestionRegistry } from './registry.ts';
+import type { Draft, InterruptedSession, KindContext, Pressed, PressedAfter, PressMeta, SuggestionKind, SuggestionRegistry } from './registry.ts';
 
 /** What the model reads when its suggestion is shown. */
 /** The line of a card whose work was cut off by Kestrel stopping, when its kind has nothing more exact to say. */
@@ -121,13 +121,13 @@ export class Suggestions {
   }
 
   /** The user pressed one of the card's buttons. */
-  answer(sessionId: string, suggestionId: string, button: string, picks?: readonly string[], toggles?: readonly string[], text?: string): Promise<Suggestion> {
+  answer(sessionId: string, suggestionId: string, button: string, picks?: readonly string[], toggles?: readonly string[], text?: string, meta?: PressMeta): Promise<Suggestion> {
     return this.serial(sessionId, async () => {
       const { ctx, suggestion, kind } = await this.open(sessionId, suggestionId);
       const own = kind.refuse?.(suggestion, button, text) ?? null;
       if (own !== null) throw new Refused(own);
       if (text !== undefined && !kind.refuse) throw new Refused('That suggestion takes no text.');
-      const pressed = suggestion.buttons.find((b) => b.id === button);
+      const pressed = suggestion.buttons.find((b) => b.id === button) ?? (kind.acceptsButton?.(suggestion, button) ? { id: button, label: button } : undefined);
       if (!pressed) throw new Refused('That suggestion has no such button.');
       const group = choicesOfButton(suggestion.buttons, pressed);
       if (toggles && !group) throw new Refused('That button has nothing to tick.');
@@ -139,7 +139,7 @@ export class Suggestions {
       if (picks && !suggestion.picks!.buttons.includes(button)) throw new Refused('That button does not take a choice.');
       // The x was pressed on it meanwhile (it does not wait in line): that answer stands.
       if (this.pressed.has(suggestion.id)) throw new Refused('That suggestion has already been answered.');
-      return this.pressing(suggestion.id, () => this.pressAndShow(ctx, kind, suggestion, button, false, undefined, picks, toggles, text));
+      return this.pressing(suggestion.id, () => this.pressAndShow(ctx, kind, suggestion, button, false, undefined, picks, toggles, text, meta));
     });
   }
 
@@ -276,10 +276,10 @@ export class Suggestions {
     return { text: `Done without asking, by the user's standing rule: ${done.line}. Carry on with the work.` };
   }
 
-  private async pressAndShow(ctx: KindContext, kind: SuggestionKind, suggestion: Suggestion, button: string, auto: boolean, force?: 'dismissed', picks?: readonly string[], toggles?: readonly string[], text?: string): Promise<Suggestion> {
+  private async pressAndShow(ctx: KindContext, kind: SuggestionKind, suggestion: Suggestion, button: string, auto: boolean, force?: 'dismissed', picks?: readonly string[], toggles?: readonly string[], text?: string, meta?: PressMeta): Promise<Suggestion> {
     let pressed: Pressed;
     try {
-      pressed = await kind.press(ctx, suggestion, button, picks, toggles, text);
+      pressed = await kind.press(ctx, suggestion, button, picks, toggles, text, meta);
     } catch (error) {
       if (error instanceof Refused) throw error;
       // The kind can no longer do it (the session was archived, say): the card goes, and its line says why, so the

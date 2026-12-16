@@ -57,6 +57,8 @@ export function factoryReadText(f: FactoryWhole, said: ForemanSaid | null = null
     runsUnderWay: f.runList.map((r) => ({ id: r.id, workflow: r.workflow, state: r.state, at: r.at, waitingOnUser: r.waiting })),
     // What comes in, as words (shared/factory-inputs.ts `inputWords`): never an address, its id or a secret.
     inputs: f.inputs.map((i) => i.words),
+    // Its card templates (docs/designs/factory-cards.md): a workflow names one by id, a stage reports its slots.
+    cards: (f.cardList ?? []).map((c) => ({ id: c.id, title: c.template.title, slots: Object.entries(c.template.slots).map(([slot, def]) => `${slot} (${def.kind}${def.required ? ', required' : ''}): ${def.label}`), ...(c.template.plan ? { plan: c.template.plan } : {}), ...(c.template.expires ? { expires: c.template.expires } : {}), usedBy: c.usedBy.map((u) => `${u.name}${u.current ? '' : ' (an older copy: saving it again takes this one)'}`) })),
     // What came in lately: where from, its first line and what was decided, never the rest of what arrived.
     recentArrivals: f.arrivalList.map((a) => ({ from: `${a.source.name}: ${a.source.label}`, firstLine: a.firstLine, at: new Date(a.at).toISOString(), decision: a.decision, ...(a.by ? { by: a.by } : {}), ...(a.routes.length ? { to: a.routes.map((r) => `${r.workflowName} in ${r.project}`) } : {}), ...(a.reason ? { reason: a.reason } : {}) })),
   });

@@ -42,6 +42,10 @@ import { answersLines, checkAnswers, keptAnswers, STAGE_OUTCOME_FIELDS, unanswer
 import { stageRequestLine } from './factory-requests.ts';
 import { NEST_ID } from './factory-ids.ts';
 import { holds, leftOutWords, passThrough, type FlatAnswers } from './workflow-conditions.ts';
+import { CARD_TOO_LARGE, decisionPayloadFits } from './factory-card-payload.ts';
+import { approvalProblem, approvalText, cardSnapshotOf, checkCardAnswer, stageCardRecord, type CardAnswer, type CardApproval, type CardSnapshot, type StageCardRecord } from './factory-card-run.ts';
+import { cardAtDesk, cardSlotsText, checkCardData, resolveCard, type CardData } from './factory-cards.ts';
+import { digestOf } from './sha256.ts';
 
 /** Each stage's history kept on the run. */
 export const HISTORY_MAX = 100;
@@ -62,6 +66,8 @@ export interface StageReport {
   to: string | null;
   summary: string;
   evidence: string[];
+  /** The stage's Factory Card data, checked against its template when it was reported (docs/designs/factory-cards.md). */
+  card?: CardData;
 }
 
 /** What started a run: a session, or an input of section 7 (shared/workflow-input.ts). */
@@ -113,6 +119,10 @@ export interface StageRecord {
   /** A design stage waiting on its card: how many drawings the card shows, and how many were ever sent back. */
   drawings?: number;
   revisedDrawings?: number;
+  /** A session stage's last card data, with the visit it was reported in. */
+  card?: StageCardRecord;
+  /** A card gate: how many times its card was raised. */
+  raises?: number;
 }
 
 /** A line of what happened, newest last. */
@@ -229,6 +239,10 @@ export interface Run {
   answers: Record<string, Answers>;
   /** While it waits on the person for its options before its first stage: what was given, and where on its route it starts. */
   startWait: StartWait | null;
+  /** Each card gate's current snapshot: what its card shows, fixed when it was raised. */
+  cards?: Record<string, CardSnapshot>;
+  /** Each card gate's last decision, against the snapshot it was made on. */
+  approvals?: Record<string, CardApproval>;
 }
 
 export interface StartWait {
@@ -265,7 +279,7 @@ export type RunEvent =
   | { type: 'declined'; stage: string; reason: string }
   | { type: 'exit'; stage: string; code: number; output: string }
   /** A gate answered: its way (none when it picks its own) and its form's answers. */
-  | { type: 'answer'; stage: string; to?: string; answers?: Record<string, unknown> }
+  | { type: 'answer'; stage: string; to?: string; answers?: Record<string, unknown>; card?: CardAnswer }
   /** Time passed: the stage's and the workflow's limits are checked. */
   | { type: 'timeout' }
   | { type: 'stop'; reason: string; data?: RunData }
@@ -452,6 +466,8 @@ export function stageOpening(run: Run, id: string): string {
     '',
     ...whatCameInText(run.input),
     ...answersText(run),
+    ...approvalText(run, id),
+    ...cardText(run, id),
     ...(last ? ['', `The stage before, "${last.stage}", reported (${last.outcome}): ${last.summary || '(no summary)'}`] : []),
     '',
     'When you are finished, choose where the work goes next. Your choices:',
@@ -464,6 +480,14 @@ export function stageOpening(run: Run, id: string): string {
     // A run in a factory of the user's may ask another factory (section 15, "A request to another factory").
     ...(run.inFactory && run.inFactory.id !== NEST_ID ? ['', stageRequestLine('factory_request')] : []),
   ].join('\n');
+}
+
+/** What a stage that reports a card is told it must carry in stage_report's `card`. */
+function cardText(run: Run, id: string): string[] {
+  const card = stageOf(run, id).card;
+  const template = card && !card.from ? run.def.cards?.[card.template] : undefined;
+  if (!template) return [];
+  return ['', `This stage reports the card "${template.title}": give stage_report a "card" object with these slots (plain text only; nothing in it is run, linked or styled, and a value over its bound is refused, never cut short):`, ...cardSlotsText(template)];
 }
 
 /**
@@ -539,13 +563,29 @@ function attempt(run: Run, id: string, now: number, why: string | null): StepRes
   const stage = stageOf(run, id);
   const kind = stageKind(stage.does);
   const deadline = now + stage.timeoutMinutes * MINUTE;
-  if (kind === 'gate') return { run: { ...run, state: 'waiting', deadline: null }, act: gateAct(run, id) };
+  // A stage that runs under a card's approval is entered, retried or resumed only while that approval holds.
+  const unapproved = approvalProblem(run, id, now);
+  if (unapproved) return stopped(withLine(run, { stage: id, at: now, outcome: 'blocked', to: null, summary: unapproved }), `"${stage.name}" did not run: ${unapproved}`);
+  if (kind === 'gate') return raised({ ...run, state: 'waiting', deadline: null }, id, now);
   if (isCarriedOut(kind)) return { run: { ...run, state: 'running', wait: null, deadline }, act: { type: 'run-action', stage: id, action: 'action' in stage.does ? stage.does.action : kind } };
   if (kind === 'command') return { run: { ...run, deadline }, act: { type: 'run-command', stage: id, command: 'command' in stage.does ? stage.does.command : '', timeoutMinutes: stage.timeoutMinutes } };
   const session = sessionOfStage(run, id);
   const text = why ? retryText(run, id, why) : stageOpening(run, id);
   if (session) return { run: { ...run, deadline }, act: { type: 'send-turn', stage: id, session, text } };
   return { run: { ...run, deadline }, act: { type: 'start-session', stage: id, text } };
+}
+
+/** A gate raised: a card gate takes a fresh snapshot first (a new revision every time it is raised). */
+function raised(run: Run, id: string, now: number): StepResult {
+  const stage = stageOf(run, id);
+  if (!stage.card) return { run, act: gateAct(run, id) };
+  const open = openWays(run, id);
+  const first = cardSnapshotOf(run, id, open, now);
+  // The whole payload, with its blocks, form and every decision, must go as it is; one that would not is kept as a card
+  // that offers no approval, so the snapshot and what is drawn agree (docs/designs/factory-cards.md, "Size").
+  const snapshot = decisionPayloadFits({ ...run, cards: { ...run.cards, [id]: first } }, id, now) ? first : cardSnapshotOf(run, id, open, now, CARD_TOO_LARGE);
+  const next = withRecord({ ...run, cards: { ...run.cards, [id]: snapshot } }, id, { raises: snapshot.raise });
+  return { run: next, act: gateAct(next, id) };
 }
 
 /** A gate's card as it is raised: its question, the ways open now, and its form. */
@@ -604,7 +644,8 @@ function onReport(run: Run, stage: string, report: StageReport, now: number, as?
   if (!isAt(run, stage) || !isSessionStage(stageOf(run, stage))) return { run, act: NONE };
   const s = stageOf(run, stage);
   const answered: Run = report.outcome === 'blocked' ? run : { ...run, answers: { ...run.answers, [stage]: stageOutcome(recordOf(run, stage), report, as, failures) } };
-  const noted = withLine(withRecord(answered, stage, { report }), { stage, at: now, outcome: report.outcome, to: report.to, summary: report.summary });
+  const card = reportCard(run, stage, report, now);
+  const noted = withLine(withRecord(answered, stage, { report, ...(card ? { card } : {}) }), { stage, at: now, outcome: report.outcome, to: report.to, summary: report.summary });
   if (report.outcome === 'blocked') return stopped(noted, `The stage "${s.name}" is blocked: ${report.summary || 'it did not say why.'}`);
   if (report.outcome === 'failed') {
     const way = s.to.find((t) => t.on === 'fail');
@@ -613,6 +654,14 @@ function onReport(run: Run, stage: string, report: StageReport, now: number, as?
   }
   if (!report.to || !openWays(noted, stage).some((t) => t.stage === report.to)) return failed(noted, stage, now, `The stage "${s.name}" named no choice open to it.`);
   return leave(noted, report.to, now);
+}
+
+/** A done report's card data, checked again against the stage's template; anything else keeps none. */
+function reportCard(run: Run, stage: string, report: StageReport, now: number): StageCardRecord | null {
+  const template = run.def.stages[stage]?.card ? run.def.cards?.[run.def.stages[stage]!.card!.template] : undefined;
+  if (!template || report.outcome !== 'done' || report.card === undefined) return null;
+  const read = checkCardData(template, report.card);
+  return read.ok ? stageCardRecord(read.value, recordOf(run, stage).runs, now) : null;
 }
 
 function onExit(run: Run, stage: string, code: number, output: string, now: number): StepResult {
@@ -645,7 +694,7 @@ function onUser(run: Run, event: Extract<RunEvent, { type: 'stop' | 'pause' | 'r
       // Waiting on the person at a gate or for its options: their card is raised again (it was put away, or is renewed).
       if (back.state === 'waiting' && !back.ask && !back.wait) {
         if (back.startWait) return { run: { ...back, reason: null }, act: { type: 'raise-options', fields: back.def.options ?? [], given: back.startWait.given } };
-        if (back.at && stageKind(stageOf(back, back.at).does) === 'gate') return { run: { ...back, reason: null }, act: gateAct(back, back.at) };
+        if (back.at && stageKind(stageOf(back, back.at).does) === 'gate') return raised({ ...back, reason: null }, back.at, now);
       }
       return { run: back, act: NONE };
     }
@@ -662,6 +711,12 @@ function onUser(run: Run, event: Extract<RunEvent, { type: 'stop' | 'pause' | 'r
       if (run.state === 'paused') return tell('Resume the run first.');
       const s = stageOf(run, run.at);
       const open = openWays(run, run.at);
+      // A card gate is never approved by skipping it: only a way that does not approve may be named.
+      if (s.card && stageKind(s.does) === 'gate') {
+        const ways = open.filter((t) => t.decision?.role !== 'approve');
+        const way = ways.find((t) => t.stage === event.to);
+        if (!way) return tell(`"${s.name}" is decided on its card, and skipping it never approves. To skip it, name a way that does not approve: ${ways.map((t) => `"${t.stage}"`).join(' or ') || 'it has none open now'}.`);
+      }
       const to = event.to ?? (stageKind(s.does) === 'command' || isCarriedOut(stageKind(s.does)) ? passWay(run, run.at) : open[0]?.stage);
       if (!to || !open.some((t) => t.stage === to)) return tell(`"${s.name}" goes on to ${open.map((t) => `"${t.stage}"`).join(' or ') || 'no way open now'}; say which.`);
       const noted = withLine({ ...run, state: 'running', reason: null, wait: null, ask: null }, { stage: run.at, at: now, outcome: 'skipped', to, summary: 'Skipped by the user.' });
@@ -758,6 +813,14 @@ function onAnswer(run: Run, previous: Run, event: Extract<RunEvent, { type: 'ans
   const tell = (words: string): StepResult => ({ run: previous, act: { type: 'tell', words } });
   if (run.state !== 'waiting' || run.at !== event.stage || run.startWait || stageKind(stageOf(run, event.stage).does) !== 'gate') return tell('That gate is not waiting for an answer any more.');
   const s = stageOf(run, event.stage);
+  let decided: CardApproval | null = null;
+  if (s.card) {
+    const snapshot = run.cards?.[event.stage];
+    const atDesk = snapshot ? cardAtDesk(resolveCard(run.def.cards![s.card.template]!, snapshot.data).blocks, !!s.form) : null;
+    const checked = checkCardAnswer(snapshot && snapshot.visit === run.visits ? snapshot : undefined, event.to, event.card, now, atDesk);
+    if (!checked.ok) return tell(checked.problem);
+    decided = checked.approval;
+  } else if (event.card) return tell(`"${s.name}" shows no card: choose one of its ways.`);
   const given = event.answers && Object.keys(event.answers).length > 0 ? event.answers : null;
   if (!s.form && given) return tell(`"${s.name}" has no form: choose one of its ways.`);
   const read = s.form ? checkAnswers(s.form, given ?? {}, `"${s.name}"`) : null;
@@ -769,8 +832,9 @@ function onAnswer(run: Run, previous: Run, event: Extract<RunEvent, { type: 'ans
   if (!to) return tell(open.length ? `Choose one of ${named(open)}.` : `No way out of "${s.name}" is open for those answers.`);
   const chosen = open.find((t) => t.stage === to);
   if (!chosen) return tell(open.length ? `Choose one of ${named(open)}.` : `No way out of "${s.name}" is open for those answers.`);
-  const summary = chosen.when || (to === END ? 'Finish' : 'Continue');
-  const kept: Run = answers ? { ...run, answers: { ...run.answers, [event.stage]: answers } } : run;
+  const summary = clip(`${chosen.when || (to === END ? 'Finish' : 'Continue')}${decided?.note ? `: ${decided.note}` : ''}`, SUMMARY_MAX);
+  const withAnswers: Run = answers ? { ...run, answers: { ...run.answers, [event.stage]: answers } } : run;
+  const kept: Run = decided ? { ...withAnswers, approvals: { ...withAnswers.approvals, [event.stage]: decided } } : withAnswers;
   const noted = withLine(withRecord({ ...kept, state: 'running' }, event.stage, { report: { outcome: 'done', to, summary, evidence: [] } }), { stage: event.stage, at: now, outcome: 'answered', to, summary });
   return leave(noted, to, now);
 }
@@ -961,7 +1025,7 @@ export function asRun(raw: unknown): Run | null {
   for (const [id, v] of Object.entries(o(r.stages) ?? {})) {
     const s = o(v);
     if (!s || !(id in def.workflow.stages)) continue;
-    stages[id] = { session: strOrNull(s.session), runs: num(s.runs) ?? 0, tries: num(s.tries) ?? 0, report: reportOf(s.report), ...(num(s.asks) !== null ? { asks: num(s.asks)! } : {}), ...(ASK_KINDS.includes(s.askKind as AskKind) ? { askKind: s.askKind as AskKind } : {}), ...(num(s.failures) !== null ? { failures: num(s.failures)! } : {}), ...(num(s.drawings) !== null ? { drawings: num(s.drawings)! } : {}), ...(num(s.revisedDrawings) !== null ? { revisedDrawings: num(s.revisedDrawings)! } : {}) };
+    stages[id] = { session: strOrNull(s.session), runs: num(s.runs) ?? 0, tries: num(s.tries) ?? 0, report: reportOf(s.report), ...(num(s.asks) !== null ? { asks: num(s.asks)! } : {}), ...(ASK_KINDS.includes(s.askKind as AskKind) ? { askKind: s.askKind as AskKind } : {}), ...(num(s.failures) !== null ? { failures: num(s.failures)! } : {}), ...(num(s.drawings) !== null ? { drawings: num(s.drawings)! } : {}), ...(num(s.revisedDrawings) !== null ? { revisedDrawings: num(s.revisedDrawings)! } : {}), ...(num(s.raises) !== null ? { raises: num(s.raises)! } : {}), ...stageCardOf(s.card, def.workflow, id) };
   }
   const paused = o(r.paused);
   const history = (Array.isArray(r.history) ? r.history : []).flatMap((v): RunStep[] => {
@@ -1005,7 +1069,43 @@ export function asRun(raw: unknown): Run | null {
     options: keptAnswers(def.workflow.options ?? [], r.options),
     answers: answersOf(r.answers, def.workflow),
     startWait: startWaitOf(r.startWait, def.workflow),
+    ...cardsOf(r.cards, def.workflow),
+    ...approvalsOf(r.approvals, def.workflow),
   };
+}
+
+/** A stage's card data read back: kept only when it still checks against the run's own template. */
+function stageCardOf(v: unknown, def: Workflow, id: string): { card?: StageCardRecord } {
+  const c = o(v);
+  const template = def.stages[id]?.card && !def.stages[id]!.card!.from ? def.cards?.[def.stages[id]!.card!.template] : undefined;
+  if (!c || !template || num(c.runs) === null || num(c.at) === null) return {};
+  const read = checkCardData(template, c.data);
+  return read.ok ? { card: stageCardRecord(read.value, num(c.runs)!, num(c.at)!) } : {};
+}
+
+/** The card gates' snapshots read back: one whose revision is not the digest of the rest is dropped. */
+function cardsOf(v: unknown, def: Workflow): { cards?: Record<string, CardSnapshot> } {
+  const out: Record<string, CardSnapshot> = {};
+  for (const [id, raw] of Object.entries(o(v) ?? {})) {
+    const snap = o(raw);
+    if (!snap || !def.stages[id]?.card || typeof snap.revision !== 'string') continue;
+    const { revision, ...body } = snap;
+    if (digestOf(body) === revision && body.stage === id) out[id] = snap as unknown as CardSnapshot;
+  }
+  return Object.keys(out).length > 0 ? { cards: out } : {};
+}
+
+function approvalsOf(v: unknown, def: Workflow): { approvals?: Record<string, CardApproval> } {
+  const out: Record<string, CardApproval> = {};
+  for (const [id, raw] of Object.entries(o(v) ?? {})) {
+    const a = o(raw);
+    if (!a || !def.stages[id]?.card || typeof a.decision !== 'string' || typeof a.revision !== 'string' || !['approve', 'revise', 'decline'].includes(a.role as string) || num(a.at) === null) continue;
+    out[id] = {
+      decision: a.decision, role: a.role as CardApproval['role'], revision: a.revision, dataDigest: strOrNull(a.dataDigest), plan: strOrNull(a.plan),
+      visit: num(a.visit) ?? 0, raise: num(a.raise) ?? 0, at: num(a.at)!, expiresAt: num(a.expiresAt), ...(typeof a.note === 'string' ? { note: clip(a.note, 2_000) } : {}),
+    };
+  }
+  return Object.keys(out).length > 0 ? { approvals: out } : {};
 }
 
 /** Each stage's answers read back by its form, or by the outcome fields of a session stage; anything else dropped. */

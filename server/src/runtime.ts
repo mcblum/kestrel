@@ -82,6 +82,7 @@ import { VerifyReports } from './verify-reports.ts';
 import { verifyCounts } from './shared/verify-report.ts';
 import { verifyKind } from './suggestions/verify-kind.ts';
 import { gateKind } from './workflows/gate-kind.ts';
+import { cardKind } from './workflows/card-kind.ts';
 import { foremanKind } from './factories/foreman-kind.ts';
 import { kestrelWorkflowHost } from './workflows/kestrel-host.ts';
 import { WorkflowRunner } from './workflows/runner.ts';
@@ -725,6 +726,11 @@ export class SessionRuntime implements McpSessions {
           options: async (id, answers) => void (await this.workflowRunner.control(id, { type: 'options', answers })),
           stop: async (id, reason) => void (await this.workflowRunner.control(id, { type: 'stop', reason }).catch(() => undefined)),
         }),
+        // A Factory Card: a card gate's decision, or a stage's report (workflows/card-kind.ts).
+        cardKind({
+          answer: async (id, stage, to, answers, card) => void (await this.workflowRunner.control(id, { type: 'answer', stage, to, answers, card })),
+          decline: async (id, stage, reason) => void (await this.workflowRunner.control(id, { type: 'declined', stage, reason }).catch(() => undefined)),
+        }),
         // The foreman's question: what arrived waits on the user (factories/foreman-kind.ts).
         foremanKind({ chosen: (p, r) => this.foreman.chosen(p, r), answered: (p, t) => this.foreman.answered(p, t), declined: (p) => this.foreman.declined(p) }),
         ticketWorkKind({
@@ -844,6 +850,7 @@ export class SessionRuntime implements McpSessions {
     this.workflowRunner.factoriesOn = () => this.agentBook.switch.on;
     this.workflows.factoriesOn = () => this.agentBook.switch.on;
     this.workflows.knownFactories = async () => (await this.factories.own()).map((f) => ({ id: f.id, name: f.name, projects: f.projects }));
+    this.workflows.cardLibrary = (factory) => this.factories.cardLibrary(factory);
     this.workflowRunner.isThisComputer = (name) => name.trim().toLowerCase() === (this.elsewhere?.here()?.name ?? '').trim().toLowerCase();
     this.foreman = new Foreman(this, workspace, workspace.background, kestrelToolName);
     this.factoryRequests = new FactoryRequests({

@@ -3,7 +3,7 @@
 // connect/link/remote-actions.test.ts; here the other computer is a stand-in that records what it was asked.
 import { describe, expect, it } from 'vitest';
 import type { RemoteAnswer } from './connect/link/remote-sessions.ts';
-import { failedRemoteAction, remoteActionRoute } from './remote-actions.ts';
+import { failedRemoteAction, mapRoute, remoteActionRoute } from './remote-actions.ts';
 import { BYPASS_FROM_ELSEWHERE } from './shared/connect-ops.ts';
 
 const MINI = { id: 'mini', name: 'Mac mini' };
@@ -172,5 +172,13 @@ describe('how a failed remote action is worded (item 81: never an empty toast)',
   it('names a computer that could not be reached, with or without the link’s reason', () => {
     expect(failedRemoteAction({ ok: false, reached: false, reason: '' }, 'Mac mini')).toEqual({ status: 503, body: { error: 'Mac mini cannot be reached, so nothing was done there. Try again when it is back.' } });
     expect((failedRemoteAction({ ok: false, reached: false, reason: 'That computer did not answer.' }, 'Mac mini').body as { error: string }).error).toBe('Mac mini cannot be reached, so nothing was done there. That computer did not answer. Try again when it is back.');
+  });
+});
+
+describe("a Factory Card's answer for a session on another computer", () => {
+  it('carries the form answers apart from the note, as the route here takes them', () => {
+    const answers = { why: 'Because.', watch: 'Disk usage.' };
+    const mapped = mapRoute({ parts: ['api', 'sessions', 'remote-1', 'suggestions', 'g1', 'answer'], method: 'POST', body: { button: 'to:execute', revision: 'sha256:x', text: 'Looks right.', answers }, sessionId: 'remote-1' } as never);
+    expect(mapped).toMatchObject({ op: 'suggestion.answer', args: { sessionId: 'remote-1', suggestionId: 'g1', button: 'to:execute', revision: 'sha256:x', text: 'Looks right.', answers } });
   });
 });

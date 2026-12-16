@@ -136,6 +136,24 @@ async function inputsRoute(parts: readonly string[], method: string, body: () =>
   return null;
 }
 
+/**
+ * A factory's card templates (shared/factory-card-library.ts): the list, one saved or removed, and a preview of one
+ * filled with sample data, drawn by the same rules a run's card is (`resolveCard`) and kept nowhere.
+ */
+async function cardsRoute(parts: readonly string[], method: string, body: () => Promise<Record<string, unknown>>, service: FactoriesService): Promise<Answer> {
+  const id = parts[2]!;
+  const template = parts[4];
+  if (parts.length === 4 && method === 'GET') return { status: 200, body: { cards: await service.cards(id) } };
+  if (!template) return null;
+  if (parts.length === 5 && method === 'PUT') return { status: 200, body: { cards: await service.setCard(id, template, (await body()).template) } };
+  if (parts.length === 5 && method === 'DELETE') return { status: 200, body: { cards: await service.removeCard(id, template) } };
+  if (parts.length === 6 && parts[5] === 'preview' && method === 'POST') {
+    const b = await body();
+    return { status: 200, body: await service.previewCard(id, template, b.template, b.data) };
+  }
+  return null;
+}
+
 export async function factoriesRoute(parts: readonly string[], method: string, body: () => Promise<Record<string, unknown>>, service: FactoriesService, inputs?: FactoryInputsApi, foreman?: ForemanApi): Promise<Answer> {
   if (parts[1] === 'factory-defaults') {
     if (parts.length !== 2 || method !== 'PUT') return null;
@@ -158,6 +176,7 @@ export async function factoriesRoute(parts: readonly string[], method: string, b
   }
   if (parts.length === 4 && parts[3] === 'deletion' && method === 'GET') return { status: 200, body: await service.deletion(id) };
   if (parts[3] === 'inputs' || parts[3] === 'hooks') return inputsRoute(parts, method, body, service, inputs);
+  if (parts[3] === 'cards') return cardsRoute(parts, method, body, service);
   if (method === 'POST' && foreman) {
     const factory = await service.named(id);
     if (parts.length === 4 && parts[3] === 'requests') {

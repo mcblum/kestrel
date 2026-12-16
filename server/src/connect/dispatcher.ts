@@ -31,6 +31,7 @@ import { projectOfSession } from '../shared/project-groups.ts';
 import { ASIDE_REFUSAL } from '../shared/connect-ops.ts';
 import { connectCompletionRefusal, shownOverConnect, workflowsShown } from '../shared/connect-visibility.ts';
 import { isComputerKind, type DeviceKind } from '../shared/connect.ts';
+import { asCardPayload, CARD_KEPT_OFF, CARD_KIND, withheldPayload } from '../shared/factory-card-payload.ts';
 import type { Workspace } from '../workspace.ts';
 import type { ValueRequests } from '../setup-values/requests.ts';
 import type { VaultSync } from '../kestrel-vault/sync.ts';
@@ -432,7 +433,7 @@ export class ConnectDispatcher {
       case 'review.post':
         return this.postReview(request.args);
       case 'suggestion.answer':
-        return this.suggestion(request.args.sessionId, request.args.suggestionId, (s) => s.answer(request.args.sessionId, request.args.suggestionId, request.args.button, request.args.picks, request.args.toggles, request.args.text));
+        return this.suggestion(request.args.sessionId, request.args.suggestionId, (s) => s.answer(request.args.sessionId, request.args.suggestionId, request.args.button, request.args.picks, request.args.toggles, request.args.text, { ...(request.args.revision !== undefined ? { revision: request.args.revision } : {}), ...(request.args.answers !== undefined ? { answers: request.args.answers } : {}), phone: !isComputerKind(this.deps.desk?.kindOf(device) ?? null) }));
       case 'suggestion.dismiss':
         return this.suggestion(request.args.sessionId, request.args.suggestionId, (s) => s.dismiss(request.args.sessionId, request.args.suggestionId));
       case 'suggestion.undo':
@@ -590,7 +591,35 @@ export class ConnectDispatcher {
     if (!detail) throw new Refused('That session is no longer in Kestrel.');
     this.deps.runtime.imports?.opened(detail.session);
     const overlay = this.deps.runtime.overlay(sessionId);
-    return { messages: (overlay?.messages ?? detail.messages).filter((message) => !localJobCard(message.suggestion)), queue: overlay?.queue ?? detail.queue };
+    const shown = (overlay?.messages ?? detail.messages).filter((message) => !localJobCard(message.suggestion));
+    return { messages: await this.withheldCards(shown), queue: overlay?.queue ?? detail.queue };
+  }
+
+  /**
+   * A Factory Card about a run in a project kept off Kestrel Connect, shown in a conversation that is not, goes to
+   * another device with nothing of its content and no decision (docs/designs/factory-cards.md, section 4).
+   */
+  private async withheldCards(messages: readonly ChatMessage[]): Promise<ChatMessage[]> {
+    if (!this.deps.projectKeptOff || !messages.some((m) => m.suggestion?.kind === CARD_KIND)) return [...messages];
+    const offRuns = new Map<string, boolean>();
+    const out: ChatMessage[] = [];
+    for (const message of messages) {
+      const card = message.suggestion?.kind === CARD_KIND ? asCardPayload(message.suggestion.payload) : null;
+      if (!card || !message.suggestion) {
+        out.push(message);
+        continue;
+      }
+      if (!offRuns.has(card.runId)) offRuns.set(card.runId, await this.runKeptOff(card.runId));
+      out.push(offRuns.get(card.runId) ? { ...message, suggestion: { ...message.suggestion, payload: { ...withheldPayload(card) } } } : message);
+    }
+    return out;
+  }
+
+  /** Whether a run's cards stay at the desk: its project is kept off Kestrel Connect, or this computer does not hold it (what it is about cannot be known here). */
+  private async runKeptOff(runId: string): Promise<boolean> {
+    if (!this.deps.projectKeptOff) return false;
+    const run = await this.deps.runtime.workflows.runs.get(runId).catch(() => null);
+    return !run || this.deps.projectKeptOff(run.project);
   }
 
   private async read({ sessionId, page }: ConnectOpArgs['session.read']) {
@@ -741,9 +770,12 @@ export class ConnectDispatcher {
   private async suggestion(sessionId: string, suggestionId: string, act: (suggestions: SessionRuntime['suggestions']) => Promise<unknown>) {
     await this.session(sessionId);
     const suggestions = this.deps.runtime.suggestions;
-    if ((await suggestions.cardsIn(sessionId)).some((card) => card.id === suggestionId && localJobCard(card))) {
-      throw new Refused('This job card stays on this computer.');
-    }
+    const card = (await suggestions.cardsIn(sessionId)).find((c) => c.id === suggestionId);
+    if (card && localJobCard(card)) throw new Refused('This job card stays on this computer.');
+    // A Factory Card about a run kept off Kestrel Connect is withheld from every other device, so nothing is done to it
+    // from one, and nothing of it comes back in the answer (docs/designs/factory-cards.md, section 4).
+    const payload = card?.kind === CARD_KIND ? asCardPayload(card.payload) : null;
+    if (payload && (await this.runKeptOff(payload.runId))) throw new Refused(CARD_KEPT_OFF);
     return { suggestion: await act(suggestions) };
   }
 
@@ -1146,6 +1178,14 @@ export class ConnectDispatcher {
     this.timer ??= setTimeout(() => this.flush(), LIVE_FLUSH_MS);
   }
 
+  /** The live batches being filtered and sent, in order (`flush`). */
+  private liveChain: Promise<void> = Promise.resolve();
+
+  /** Settles once every live batch flushed so far was sent; for tests. */
+  livePushed(): Promise<void> {
+    return this.liveChain;
+  }
+
   /** Sends what was gathered now. Called by the timer; tests call it so they need not wait. */
   flush(): void {
     if (this.timer) clearTimeout(this.timer);
@@ -1156,9 +1196,14 @@ export class ConnectDispatcher {
     if (!pending.length) return;
     // With no kept-off check there is no Kestrel Connect sharing to keep anything from (a dispatcher on its own): sent at once.
     if (!this.deps.projectKeptOff) return this.sendLive(pending);
-    void this.deps.workspace.state().then((state) => {
+    // Batches are filtered one after another and sent in the order they were gathered: a batch whose filtering waits (a run
+    // looked up for its cards) never lands after a later one, which a device would apply over it.
+    this.liveChain = this.liveChain.then(async () => {
+      const state = await this.deps.workspace.state();
       const allowed = new Set(state.sessions.filter((s) => !s.jobRun?.private && !this.deps.projectKeptOff?.(projectOfSession(s))).map((s) => s.id));
-      this.sendLive(pending.filter(([id]) => allowed.has(id)));
+      // A shared conversation may show a card about a run kept off: it goes withheld, as a read of the transcript shows it.
+      const shown = await Promise.all(pending.filter(([id]) => allowed.has(id)).map(async ([id, patch]): Promise<[string, LivePatch]> => [id, patch.messages ? { ...patch, messages: await this.withheldCards(patch.messages) } : patch]));
+      this.sendLive(shown);
     }).catch((error) => console.error('[kestrel] connect live push failed', error));
   }
 

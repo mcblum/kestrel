@@ -16,7 +16,8 @@
 //   POST   /api/runs/:id/skip              { to? }: go on past the stage it is at
 //   POST   /api/runs/:id/pause | resume
 //   POST   /api/runs/:id/stop              { reason? }
-//   POST   /api/runs/:id/answer            { stage, to?, answers? }: a gate's answer, with its form's answers
+//   POST   /api/runs/:id/answer            { stage, to?, answers?, revision?, note? }: a gate's answer, with its form's answers
+//                                                (a card gate's also names the card revision and the decision's note)
 //   POST   /api/runs/:id/options           { answers }: the options a run waits for before its first stage
 //
 // A run another computer runs is changed only there; here it is refused with the reason.
@@ -48,7 +49,11 @@ function controlOf(name: string | undefined, body: Record<string, unknown>): Run
       const to = text(body.to);
       if (!stage) throw new Refused('Say the gate\'s stage, and the choice unless the gate picks it.');
       const answers = typeof body.answers === 'object' && body.answers !== null && !Array.isArray(body.answers) ? (body.answers as Record<string, unknown>) : undefined;
-      return { type: 'answer', stage, ...(to ? { to } : {}), ...(answers ? { answers } : {}) };
+      // A card gate's answer names the card revision it was made on, and its note (docs/designs/factory-cards.md).
+      const revision = text(body.revision)?.slice(0, 100);
+      const note = text(body.note)?.slice(0, 4_000);
+      const card = revision || note ? { card: { ...(revision ? { revision } : {}), ...(note ? { note } : {}) } } : {};
+      return { type: 'answer', stage, ...(to ? { to } : {}), ...(answers ? { answers } : {}), ...card };
     }
     case 'options': {
       const answers = body.answers;
@@ -59,6 +64,9 @@ function controlOf(name: string | undefined, body: Record<string, unknown>): Run
       return null;
   }
 }
+
+/** Whether a request is a run's gate answer (`POST /api/runs/:id/answer`), which may carry a whole form. */
+export const isRunAnswer = (parts: readonly string[], method: string): boolean => method === 'POST' && parts.length === 4 && parts[1] === 'runs' && parts[3] === 'answer';
 
 export async function workflowsRoute(parts: readonly string[], method: string, body: () => Promise<Record<string, unknown>>, service: WorkflowsService, runner: WorkflowRunner): Promise<Answer> {
   if (parts[1] === 'workflow-inputs' && parts.length === 3 && method === 'PUT') {

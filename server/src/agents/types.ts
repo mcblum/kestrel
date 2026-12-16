@@ -440,7 +440,7 @@ export interface KestrelToolHost {
   /** `verify_report`: a part whose role is of kind verify hands over what it tried (verify-reports.ts). */
   verifyReport(args: { claims?: unknown; summary?: unknown }): Promise<ToolResult>;
   /** `stage_report` (workflows/runner.ts `report`): a stage of a run under way says how it ended and where the work goes next. */
-  stageReport(args: { outcome: string; to?: string; summary: string; evidence?: string[] }): Promise<ToolResult>;
+  stageReport(args: { outcome: string; to?: string; summary: string; evidence?: string[]; card?: Record<string, unknown> }): Promise<ToolResult>;
   /** `workflow_list`, `workflow_read`: the account's workflows and one whole, with its runs. Read only. */
   workflowList(): Promise<ToolResult>;
   workflowRead(args: { workflow: string }): Promise<ToolResult>;

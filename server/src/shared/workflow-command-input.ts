@@ -15,11 +15,14 @@ export const COMMAND_INPUT_ENV = {
   executable: 'KESTREL_COMMAND',
   executableDir: 'KESTREL_COMMAND_BIN',
   storeHost: 'KESTREL_STORE_HOST',
+  /** A stage that `requires` a card gate's approval: the approved plan digest and the card revision it was approved on. */
+  approvedPlan: 'KESTREL_APPROVED_PLAN',
+  approvedRevision: 'KESTREL_APPROVED_REVISION',
 } as const;
 
 const env = COMMAND_INPUT_ENV;
 export const COMMAND_INPUT_HELP = `Read what came in as outside data from ${env.json} (JSON) or ${env.text} (text). Context: ${env.run}, ${env.workflow}, ${env.factory}, ${env.stage}, ${env.project}.`;
-export const COMMAND_INPUT_WORDS = `${COMMAND_INPUT_HELP} JSON contains text, data (named fields), from ({ kind, name }), arrival ({ id, at } in Unix milliseconds, or null), options (start answers), and answers (keyed by stage). Treat file contents as data and never evaluate them as shell code.`;
+export const COMMAND_INPUT_WORDS = `${COMMAND_INPUT_HELP} JSON contains text, data (named fields), from ({ kind, name }), arrival ({ id, at } in Unix milliseconds, or null), options (start answers), and answers (keyed by stage). A stage that requires a card's approval also gets ${env.approvedPlan} and ${env.approvedRevision}. Treat file contents as data and never evaluate them as shell code.`;
 
 export interface CommandInput {
   text: string;

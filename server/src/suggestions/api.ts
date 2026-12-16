@@ -9,6 +9,8 @@
 //   PATCH /api/suggestion-prefs/tags  { enabled?: boolean, rule?: { key, value } }   200 { enabled, rules }
 //   GET   /api/suggestion-prefs/tickets                                        200 { answers }
 //   PATCH /api/suggestion-prefs/tickets  { change, source, answer: ask | always | never }  200 { answers }
+import { isDecisionButton } from '../shared/factory-card-run.ts';
+import { FORM_FIELDS_MAX, isAnswersShape } from '../shared/workflow-fields.ts';
 import { DESIGN_NOTE_MAX } from '../shared/design-review.ts';
 import { isPicks, isSuggestionId, isToggles } from '../shared/suggestions.ts';
 import { isRuleValue, parseRuleKey, ruleRows, type TagSuggestionPrefs } from '../shared/tag-rules.ts';
@@ -22,6 +24,10 @@ const ACTIONS = new Set(['answer', 'dismiss', 'undo']);
 const MAX_KEY = 120;
 
 const prefsView = (prefs: TagSuggestionPrefs) => ({ enabled: prefs.enabled, rules: ruleRows(prefs) });
+/** Whether a request is a suggestion's answer (`POST /api/sessions/:id/suggestions/:sid/answer`). */
+export const isSuggestionAnswer = (parts: readonly string[], method: string): boolean =>
+  method === 'POST' && parts.length === 6 && parts[1] === 'sessions' && parts[3] === 'suggestions' && parts[5] === 'answer';
+
 const bad = (error: string): SuggestionAnswer => ({ status: 400, body: { error } });
 
 export async function suggestionRoute(parts: readonly string[], method: string, readBody: ReadBody, suggestions: Suggestions): Promise<SuggestionAnswer | null> {
@@ -31,12 +37,16 @@ export async function suggestionRoute(parts: readonly string[], method: string, 
   const [sessionId, suggestionId, action] = [parts[2]!, parts[4]!, parts[5]!];
   if (!isSuggestionId(suggestionId)) return bad('The suggestion id is not valid.');
   if (action === 'answer') {
-    const { button, picks, toggles, text } = await readBody();
-    if (!isSuggestionId(button)) return bad('button must be one of the suggestion\'s button ids.');
+    const { button, picks, toggles, text, revision, answers } = await readBody();
+    // A Factory Card's decision is named by its way (`to:<stage>`), which a plain button id cannot carry.
+    if (!isSuggestionId(button) && !isDecisionButton(button)) return bad('button must be one of the suggestion\'s button ids.');
     if (picks !== undefined && !isPicks(picks)) return bad('picks must be a short list of names.');
     if (toggles !== undefined && !isToggles(toggles)) return bad('toggles must be a short list of the button\'s choices.');
     if (text !== undefined && (typeof text !== 'string' || text.length > DESIGN_NOTE_MAX)) return bad(`text must be at most ${DESIGN_NOTE_MAX} characters.`);
-    return { status: 200, body: { suggestion: await suggestions.answer(sessionId, suggestionId, button, picks, toggles, text as string | undefined) } };
+    if (revision !== undefined && (typeof revision !== 'string' || revision.length > 100)) return bad('revision must be the card\'s revision.');
+    if (answers !== undefined && !isAnswersShape(answers)) return bad(`answers must be an object of at most ${FORM_FIELDS_MAX} answers, each within its field's bound.`);
+    const meta = revision === undefined && answers === undefined ? undefined : { ...(revision !== undefined ? { revision: revision as string } : {}), ...(answers !== undefined ? { answers } : {}) };
+    return { status: 200, body: { suggestion: await suggestions.answer(sessionId, suggestionId, button, picks, toggles, text as string | undefined, meta) } };
   }
   const suggestion = action === 'dismiss' ? await suggestions.dismiss(sessionId, suggestionId) : await suggestions.undo(sessionId, suggestionId);
   return { status: 200, body: { suggestion } };

@@ -13,6 +13,7 @@ import { parseWorkflow, type Workflow } from './workflow.ts';
 import type { Field } from './workflow-fields.ts';
 import type { WhoDoesWhat } from './who-does-what.ts';
 import { draftIsEmpty, type FactoryDraft } from './factory-draft.ts';
+import { CARD_TEMPLATES_MAX, parseTemplates, type CardTemplate } from './factory-cards.ts';
 
 /** The account as a draft is checked against. */
 export interface DraftWorld {
@@ -26,6 +27,8 @@ export interface DraftWorld {
   builtInNames: readonly string[];
   /** The inputs of the factory being changed. */
   inputs: readonly FactoryInput[];
+  /** The card templates of the factory being changed, by id. */
+  cards?: Readonly<Record<string, CardTemplate>>;
   /** The repository keys a factory may name: this computer's projects'. */
   known: readonly string[];
   who: Pick<WhoDoesWhat, 'presets' | 'roles'>;
@@ -67,6 +70,9 @@ export interface DraftPlan {
   removeWorkflows: string[];
   inputs: FactoryInput[];
   removeInputs: string[];
+  /** Card templates saved in its library (each checked), and the ids taken out. */
+  cards: Record<string, CardTemplate>;
+  removeCards: string[];
   /** Incoming addresses, made after the books are written, each answered once. */
   hooks: DraftHook[];
 }
@@ -157,7 +163,24 @@ function agentsPart(draft: FactoryDraft, target: AccountFactory | null, world: D
   return { agents: out, removed };
 }
 
-function workflowsPart(draft: FactoryDraft, target: AccountFactory | null, world: DraftWorld, ids: DraftIds, home: { id: string; name: string; projects: string[] }, roles: readonly RoleDef[], agents: DraftPlan['agents'], removedAgents: readonly string[]): { workflows: DraftPlan['workflows']; removed: string[] } {
+/** The library after the draft: its own templates checked, the removed ones gone, within the bound. */
+function cardsPart(draft: FactoryDraft, target: AccountFactory | null, world: DraftWorld): { cards: Record<string, CardTemplate>; removed: string[]; library: Record<string, CardTemplate> } {
+  const have = target ? { ...(world.cards ?? {}) } : {};
+  const removed = draft.remove.cards ?? [];
+  if (!target && removed.length) refuse('A new factory has no card templates to remove: leave remove_cards out.');
+  for (const id of removed) if (!have[id]) refuse(`Remove card "${id}": the factory has no card template "${id}". Its templates are: ${listed(Object.keys(have))}.`);
+  const read = parseTemplates(draft.cards ?? {}, 'cards');
+  if (!read.ok) return refuse(`Card templates: ${read.problem}`);
+  for (const [id, template] of Object.entries(read.value)) {
+    if (removed.includes(id)) refuse(`Card "${id}": the draft both saves and removes it.`);
+    if (holdsKey(JSON.stringify(template))) refuse(`Card "${id}": it looks like it holds a secret (a key or a token). Templates are shared with every computer of the account.`);
+  }
+  const library = { ...Object.fromEntries(Object.entries(have).filter(([id]) => !removed.includes(id))), ...read.value };
+  if (Object.keys(library).length > CARD_TEMPLATES_MAX) refuse(`Card templates: a factory holds at most ${CARD_TEMPLATES_MAX}; this draft leaves it with ${Object.keys(library).length}.`);
+  return { cards: read.value, removed, library };
+}
+
+function workflowsPart(draft: FactoryDraft, target: AccountFactory | null, world: DraftWorld, ids: DraftIds, home: { id: string; name: string; projects: string[] }, roles: readonly RoleDef[], agents: DraftPlan['agents'], removedAgents: readonly string[], library: Readonly<Record<string, CardTemplate>>): { workflows: DraftPlan['workflows']; removed: string[] } {
   const mine = target ? world.workflows.filter((w) => w.factory === target.id) : [];
   const removed = removals(draft.remove.workflows, mine, 'workflow', home.name);
   const known = {
@@ -166,6 +189,7 @@ function workflowsPart(draft: FactoryDraft, target: AccountFactory | null, world
     // A request stage names another factory of the user's (section 15, "A request to another factory").
     factories: world.factories.filter((f) => f.id !== home.id).map((f) => ({ id: f.id, name: f.name, projects: f.projects })),
     home: { id: home.id, name: home.name },
+    ...(Object.keys(library).length > 0 ? { cards: library } : {}),
   };
   const out: DraftPlan['workflows'] = [];
   for (const w of draft.workflows) {
@@ -240,12 +264,13 @@ export function draftPlan(draft: FactoryDraft, target: AccountFactory | null, wo
     const home = { id: f.id, name: f.name, projects: f.projects };
     const { roles, added } = rolesPart(draft, world, ids);
     const agents = agentsPart(draft, target, world, ids, home, roles);
-    const workflows = workflowsPart(draft, target, world, ids, home, roles, agents.agents, agents.removed);
+    const cards = cardsPart(draft, target, world);
+    const workflows = workflowsPart(draft, target, world, ids, home, roles, agents.agents, agents.removed, cards.library);
     strandedProblem(target, world, f.projects, agents.agents, agents.removed, workflows.workflows, workflows.removed);
     const inputs = inputsPart(draft, target, world, ids, home, workflows.workflows, workflows.removed, now);
     return {
       ok: true,
-      plan: { factoryId: f.id, isNew: !target, factory: f.change, roles: added, agents: agents.agents, removeAgents: agents.removed, workflows: workflows.workflows, removeWorkflows: workflows.removed, inputs: inputs.inputs, removeInputs: inputs.removed, hooks: inputs.hooks },
+      plan: { factoryId: f.id, isNew: !target, factory: f.change, roles: added, agents: agents.agents, removeAgents: agents.removed, workflows: workflows.workflows, removeWorkflows: workflows.removed, inputs: inputs.inputs, removeInputs: inputs.removed, cards: cards.cards, removeCards: cards.removed, hooks: inputs.hooks },
     };
   } catch (error) {
     if (error instanceof Refusal) return { ok: false, problem: error.message };

@@ -1,5 +1,6 @@
 import type { RunNote } from '../shared/notes.ts';
 import { quietFinish } from '../shared/workflow-run.ts';
+import { checkCardData, type CardData } from '../shared/factory-cards.ts';
 // The workflow runner (Factories design, section 6): it only carries out what `workflowStep` (shared/workflow-run.ts)
 // decides. Every event goes through one queue drained by one background runner (background/runner.ts), so two events
 // for a run never interleave and a test waits it out with `quiesce()`. Only this computer's own runs are
@@ -112,6 +113,8 @@ export interface WorkflowHost {
   /** Raise the card asking the person for the options a run waits for before its first stage. */
   raiseOptions(run: Run): Promise<void>;
   closeGates(run: Run, line: string): Promise<void>;
+  /** Show the Factory Card a session stage reported (docs/designs/factory-cards.md). Absent: it is shown on the run's page only. */
+  raiseReportCard?(run: Run, stage: string): Promise<void>;
   /**
    * Whether the card a waiting run asks on (its gate's, or its options') is open where it would be raised; true too when
    * it has nowhere to be raised (it is asked on the run's page). Absent: the host cannot say, and nothing is raised again.
@@ -431,7 +434,7 @@ export class WorkflowRunner {
    * `stage_report`: checked against the stage's choices and held until the stage's turn ends. Refused for a session
    * that is no stage of a running run here, naming the choices when `to` is not one of them.
    */
-  async report(sessionId: string, raw: { outcome?: unknown; to?: unknown; summary?: unknown; evidence?: unknown }): Promise<string> {
+  async report(sessionId: string, raw: { outcome?: unknown; to?: unknown; summary?: unknown; evidence?: unknown; card?: unknown }): Promise<string> {
     const found = await this.stageOf(sessionId);
     if (!found) throw new Refused('stage_report is only for a session that is a stage of a run under way, which this session is not. Say what you did in your reply instead.');
     const { run, id, stage } = found;
@@ -446,7 +449,8 @@ export class WorkflowRunner {
     const summary = typeof raw.summary === 'string' ? raw.summary.trim().slice(0, SUMMARY_MAX) : '';
     if (!summary) throw new Refused('Give a short summary of what the stage did.');
     const evidence = Array.isArray(raw.evidence) ? raw.evidence.filter((e): e is string => typeof e === 'string' && e.length > 0 && e.length < 1000).slice(0, EVIDENCE_MAX) : [];
-    this.reports.set(sessionId, { run: run.id, stage: id, report: { outcome: raw.outcome as StageReport['outcome'], to: raw.outcome === 'done' ? to : null, summary, evidence } });
+    const card = raw.outcome === 'done' ? reportCardOf(run, id, raw.card) : undefined;
+    this.reports.set(sessionId, { run: run.id, stage: id, report: { outcome: raw.outcome as StageReport['outcome'], to: raw.outcome === 'done' ? to : null, summary, evidence, ...(card ? { card } : {}) } });
     return `Recorded: ${raw.outcome}${raw.outcome === 'done' ? `, on to "${to}"` : ''}. End your turn now; the run moves on when it ends.`;
   }
 
@@ -812,7 +816,11 @@ export class WorkflowRunner {
     if (design) return void (await this.step(run.id, { type: 'asking', stage: id, line: design.line, kind: 'design', ...(design.drawings ? { drawings: design.drawings } : {}) }));
     const claims = this.host.takeClaims(sessionId);
     if (claims && (await this.host.isVerify(stage.does))) return this.onClaims(run, id, stage, sessionId, claims);
-    if (held && held.run === run.id && held.stage === id) return void (await this.step(run.id, { type: 'report', stage: id, report: held.report }));
+    if (held && held.run === run.id && held.stage === id) {
+      const result = await this.step(run.id, { type: 'report', stage: id, report: held.report });
+      if (held.report.card && this.host.raiseReportCard) this.behind(this.host.raiseReportCard(result.run, id).catch((error: unknown) => console.error('[kestrel] could not show a stage\'s card', run.id, messageOf(error))));
+      return;
+    }
     if (failedWhy) return void (await this.step(run.id, { type: 'report', stage: id, report: { outcome: 'failed', to: null, summary: `Its turn failed: ${failedWhy}`, evidence: [] } }));
     const asks = await this.host.askOf(sessionId);
     if (asks) return void (await this.step(run.id, { type: 'asking', stage: id, line: asks, kind: 'question' }));
@@ -881,6 +889,25 @@ export class WorkflowRunner {
 }
 
 const NO_SUCH = 'There is no such run.';
+
+/**
+ * A done report's card data checked against its stage's template (docs/designs/factory-cards.md): refused naming the
+ * slot when it does not check, when the stage has no card to report, or when a stage that runs under an approval reports
+ * a plan other than the approved one. Nothing is cut short.
+ */
+function reportCardOf(run: Run, id: string, raw: unknown): CardData | undefined {
+  const stage = run.def.stages[id]!;
+  const template = stage.card && !stage.card.from ? run.def.cards?.[stage.card.template] : undefined;
+  if (!template) {
+    if (raw !== undefined && raw !== null) throw new Refused(`"${stage.name}" reports no card: leave "card" out.`);
+    return undefined;
+  }
+  const read = checkCardData(template, raw ?? null);
+  if (!read.ok) throw new Refused(`The card "${template.title}" does not check: ${read.problem}`);
+  const approved = stage.requires ? run.approvals?.[stage.requires]?.plan : null;
+  if (template.plan && approved && read.value[template.plan] !== approved) throw new Refused(`This stage runs under the approved plan ${approved}; the card reports ${String(read.value[template.plan])}. Report what was approved, or report "failed": a changed plan needs a fresh review.`);
+  return read.value;
+}
 
 /** A start's answers to the options, checked before anything is stored (the required ones may be asked for later). */
 function optionsGiven(fields: Parameters<typeof checkAnswers>[0], options: unknown): { options?: Answers } {

@@ -195,6 +195,40 @@ export const isAnswered = (value: AnswerValue | undefined | null): boolean =>
 /** A field's answer when nobody gave one: its default, a toggle's false, or nothing. */
 export const defaultOf = (field: Field): AnswerValue | undefined => field.default ?? (field.kind === 'toggle' ? false : undefined);
 
+/** A field id as an answers object names it. */
+const ANSWER_KEY_MAX = 40;
+/**
+ * The most a form's answers can take as JSON on the wire, in bytes: every field at its longest text answer (a `choices`
+ * answer is shorter), each character at its widest (`\u0001`, six bytes; three-byte UTF-8 is narrower), with room for
+ * the quotes and separators. A request that carries answers reads at least this much.
+ */
+export const ANSWERS_JSON_BYTES_MAX = FORM_FIELDS_MAX * (ANSWER_KEY_MAX + FIELD_TEXT_MAX + 8) * 6;
+/** The longest note an answer with a form carries (a card's note is less; a design note, sent the same way, is this). */
+const ANSWER_NOTE_ROOM = 4_000;
+/**
+ * How large a request that answers with a form may be, in bytes: its answers and its note at their bounds and at their
+ * widest on the wire, and room for the rest (stage, button, revision). The general 64 KiB a request takes is less than a
+ * valid form can need. Every route that takes such an answer reads up to this: a suggestion's answer (a Factory Card in
+ * the conversation) and a run's gate answer (the run page).
+ */
+export const FORM_ANSWER_BODY_BYTES = ANSWERS_JSON_BYTES_MAX + ANSWER_NOTE_ROOM * 6 + 16 * 1024;
+
+/**
+ * Whether a value is shaped as a form's answers, each within its field kind's bound (at most `FORM_FIELDS_MAX` of them):
+ * what a request may carry at the boundary. What each answer may be for its field is `checkAnswers`'s to say.
+ */
+export function isAnswersShape(value: unknown): value is Record<string, AnswerValue> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const entries = Object.entries(value);
+  if (entries.length > FORM_FIELDS_MAX) return false;
+  return entries.every(([key, v]) => key.length > 0 && key.length <= ANSWER_KEY_MAX && (
+    typeof v === 'boolean' ||
+    (typeof v === 'number' && Number.isFinite(v)) ||
+    (typeof v === 'string' && v.length <= FIELD_TEXT_MAX) ||
+    (Array.isArray(v) && v.length <= FIELD_VALUES_MAX && v.every((x) => typeof x === 'string' && x.length <= FIELD_LABEL_MAX))
+  ));
+}
+
 export type AnswersRead = { ok: true; answers: Answers } | { ok: false; problem: string };
 
 /**

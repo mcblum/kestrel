@@ -189,6 +189,8 @@ describe('the operations', () => {
     ['session.answer', { sessionId: 's1', requestId: 'r1', optionId: 'always-children', confirmed: 'yes' }, /confirmed must be true or false/],
     ['review.post', { sessionId: 's1' }, /cardId must be an id/],
     ['suggestion.answer', { sessionId: 's1', suggestionId: 'g1', button: 'on', toggles: ['no spaces allowed'] }, /toggles must be a short list/],
+    ['suggestion.answer', { sessionId: 's1', suggestionId: 'g1', button: 'to:execute', revision: 'sha256:x', answers: { why: 'x'.repeat(2_001) } }, /answers must be an object/],
+    ['suggestion.answer', { sessionId: 's1', suggestionId: 'g1', button: 'to:execute', revision: 'sha256:x', answers: 'packed' }, /answers must be an object/],
     ['autopilot.set', { sessionId: 's1', on: true, watch: 'yes' }, /watch must be true or false/],
     ['file.read', { sessionId: 's1', messageId: '../etc/hosts' }, /messageId must be an id/],
     ['design.shotRead', { sessionId: 's1', suggestionId: 'g1', index: 12 }, /index must be a screenshot's place on the card, a whole number from 0 to 11/],
@@ -524,3 +526,9 @@ it('validates the arguments to the desk-only job operations', () => {
   expect(checkRequest({ op: 'job.run', args: { jobId: 'build' } })).toMatchObject({ ok: false });
   expect(checkRequest({ op: 'job.run', args: { jobId: 'build', runId: 'test-1' } })).toMatchObject({ ok: true });
 });
+
+it('a Factory Card answer carries its form answers apart from its note, each within its own bound', () => {
+  const answers = { why: `${'a'.repeat(999)}\n${'b'.repeat(1000)}`, watch: `${'c'.repeat(999)}\n${'d'.repeat(1000)}` };
+  expect(checkRequest({ op: 'suggestion.answer', args: { sessionId: 's1', suggestionId: 'g1', button: 'to:execute', revision: 'sha256:x', text: 'Looks right.', answers } })).toMatchObject({ ok: true, value: { args: { answers, text: 'Looks right.' } } });
+});
+

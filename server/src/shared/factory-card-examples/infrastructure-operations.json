@@ -1,0 +1,96 @@
+{
+  "name": "Infrastructure maintenance",
+  "project": "all",
+  "start": "assess",
+  "cards": {
+    "ops-plan": {
+      "title": "Authorize maintenance",
+      "summary": "A dry run of the change, for approval before anything is applied.",
+      "slots": {
+        "summary": { "kind": "text", "label": "What changes", "required": true, "max": 2000 },
+        "targets": { "kind": "table", "label": "Dry-run targets", "required": true, "columns": ["Target", "Action", "Dry-run result"], "maxItems": 200 },
+        "counts": { "kind": "metrics", "label": "Counts", "required": true, "maxItems": 8 },
+        "exclusions": { "kind": "list", "label": "Excluded", "maxItems": 50 },
+        "risk": { "kind": "risk", "label": "Risk", "required": true },
+        "plan": { "kind": "digest", "label": "Plan digest", "required": true },
+        "expiresAt": { "kind": "time", "label": "Plan valid until", "required": true },
+        "verification": { "kind": "list", "label": "How it is verified", "required": true, "maxItems": 20 },
+        "recovery": { "kind": "list", "label": "How it is undone", "required": true, "maxItems": 20 },
+        "changes": { "kind": "diff", "label": "Configuration changes" }
+      },
+      "blocks": [
+        { "type": "text", "from": "summary" },
+        { "type": "fact", "from": "plan" },
+        { "type": "fact", "from": "expiresAt" },
+        { "type": "metrics", "title": "Counts", "from": "counts" },
+        { "type": "table", "title": "Dry-run targets", "from": "targets" },
+        { "type": "scope", "title": "Excluded", "from": "exclusions" },
+        { "type": "risk", "from": "risk" },
+        { "type": "scope", "title": "How it is verified", "from": "verification" },
+        { "type": "scope", "title": "How it is undone", "from": "recovery" },
+        { "type": "diff", "from": "changes" },
+        { "type": "text", "text": "Approving authorizes this plan digest only, until it expires. Any change to the plan needs a fresh review." }
+      ],
+      "plan": "plan",
+      "expires": "expiresAt"
+    },
+    "ops-verify": {
+      "title": "Maintenance verified",
+      "slots": {
+        "summary": { "kind": "text", "label": "Outcome", "required": true },
+        "plan": { "kind": "digest", "label": "Plan digest", "required": true },
+        "checks": { "kind": "table", "label": "Checks", "required": true, "columns": ["Check", "Expected", "Observed", "Result"] },
+        "evidence": { "kind": "evidence", "label": "Evidence" }
+      },
+      "blocks": [
+        { "type": "text", "from": "summary" },
+        { "type": "fact", "from": "plan" },
+        { "type": "table", "title": "Checks", "from": "checks" },
+        { "type": "evidence", "title": "Evidence", "from": "evidence" }
+      ],
+      "plan": "plan"
+    }
+  },
+  "stages": {
+    "assess": {
+      "does": { "role": "review" },
+      "readOnly": true,
+      "prompt": "Assess the maintenance request: which targets it touches and what could go wrong. Change nothing.",
+      "to": [{ "stage": "inspect", "when": "Ready for a dry run" }, { "stage": "end", "when": "Nothing to do" }]
+    },
+    "inspect": {
+      "does": { "role": "build" },
+      "prompt": "Dry-run the maintenance against every target and report the plan card. Apply nothing.",
+      "card": { "template": "ops-plan" },
+      "to": [{ "stage": "authorize", "when": "Plan ready for approval" }]
+    },
+    "authorize": {
+      "does": { "gate": "card" },
+      "prompt": "Authorize this maintenance plan?",
+      "card": { "template": "ops-plan", "from": "inspect", "expiresMinutes": 60 },
+      "to": [
+        { "stage": "execute", "when": "Approve", "decision": { "role": "approve" } },
+        { "stage": "inspect", "when": "Revise", "decision": { "role": "revise", "note": "required" } },
+        { "stage": "end", "when": "Decline", "decision": { "role": "decline", "note": "optional" } }
+      ]
+    },
+    "execute": {
+      "does": { "command": "echo \"Synthetic example: no executor is installed. Approved plan: $KESTREL_APPROVED_PLAN\"" },
+      "requires": "authorize",
+      "to": [{ "stage": "verify", "when": "Applied", "on": "pass" }, { "stage": "recover", "when": "Failed", "on": "fail" }]
+    },
+    "verify": {
+      "does": { "role": "review" },
+      "prompt": "Verify the approved plan was applied, check by check, and report the verify card with the approved plan digest.",
+      "requires": "authorize",
+      "card": { "template": "ops-verify" },
+      "to": [{ "stage": "end", "when": "Verified" }, { "stage": "recover", "when": "A check failed" }]
+    },
+    "recover": {
+      "does": { "role": "build" },
+      "prompt": "Follow the plan's recovery steps only. Report what was undone.",
+      "to": [{ "stage": "end", "when": "Recovered" }]
+    }
+  },
+  "limits": { "stages": 20, "minutes": 480 }
+}

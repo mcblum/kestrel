@@ -18,6 +18,7 @@
 //   f|<id>|v|<n>        an earlier version (its name, purpose, context, foreman and settings), the last FACTORY_VERSIONS_KEPT
 //   fd|<key>            the factory that is this project's default, or null: at most one per project, by construction
 //   f|<id>|i|<input>    one of its inputs (shared/factory-inputs.ts), as JSON text; null once removed
+//   f|<id>|c|<template> one of its card templates (shared/factory-card-library.ts), as JSON text; null once removed
 //
 // A version holds no projects: a project kept off Kestrel Connect is never named off this computer, and a version
 // travels whole. A factory whose every project is kept off, or with a key shape in any of its text, stays on its
@@ -33,6 +34,7 @@ import { isSelectableAgent } from '../model.ts';
 import type { AccountAgent, AgentFile, AgentRunner } from './account-agents.ts';
 import { MY_FACTORY_ID, MY_FACTORY_NAME, NEST_ID, NEST_NAME, NEST_REFUSAL } from './factory-ids.ts';
 import { inputKeyParts, inputOfField } from './factory-inputs.ts';
+import { cardKeyParts, cardOfField } from './factory-card-library.ts';
 
 export { MY_FACTORY_ID, MY_FACTORY_NAME, NEST_ID, NEST_NAME, NEST_REFUSAL };
 
@@ -626,6 +628,7 @@ export function keptFactories(book: Fields, privacy?: FactoryPrivacy, now = 0): 
     if (k === headKey(id) || k === key(id, 'ver') || k === key(id, 'files') || TEXT_PARTS.some((part) => k === key(id, part))) return true;
     if (k.startsWith(`${prefix(id)}p|`)) return isRepositoryKey(k.slice(prefix(id).length + 2)) && (stamped[1] === true || stamped[1] === null);
     if (inputKeyParts(k)) return stamped[1] === null || inputOfField(k, stamped[1]) !== null;
+    if (cardKeyParts(k)) return stamped[1] === null || cardOfField(k, stamped[1]) !== null;
     return f.versions.some((v) => versionKey(id, v.version) === k);
   });
   if (!privacy) return bounded;
@@ -652,6 +655,8 @@ export function travellingFactories(book: Fields, privacy: FactoryPrivacy): Fiel
     // An input pinned to a kept-off project, or with a key shape in it, stays here (shared/factory-inputs.ts).
     const input = inputKeyParts(k) ? inputOfField(k, book[k]?.[1]) : null;
     if (input && ((input.pin?.project && off(input.pin.project)) || holdsKey(input.name) || holdsKey(JSON.stringify(input.spec)))) return false;
+    // A card template with a key shape in it stays here (shared/factory-card-library.ts refuses saving one).
+    if (cardKeyParts(k) && typeof book[k]?.[1] === 'string' && holdsKey(book[k]![1] as string)) return false;
     return !(k.startsWith(`${prefix(id)}p|`) && off(k.slice(prefix(id).length + 2)));
   }));
 }

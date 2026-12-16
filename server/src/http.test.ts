@@ -10,7 +10,9 @@ import { join } from 'node:path';
 import { ReviewRequestStore } from './review-requests/store.ts';
 import { SessionRuntime } from './runtime.ts';
 import { RESTART_HOLD_REFUSAL } from './shared/quit-check.ts';
-import { createKestrelServer, type KestrelServer } from './http.ts';
+import { turnFactoriesOn } from './test-factories.ts';
+import { BODY_TOO_LARGE, createKestrelServer, type KestrelServer } from './http.ts';
+import { FORM_ANSWER_BODY_BYTES } from './shared/workflow-fields.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { Workspace } from './workspace.ts';
 import { Terminals } from './terminals.ts';
@@ -944,4 +946,66 @@ test('a review start replays progress to a late watcher and releases the id afte
     socket.terminate();
     await server.close();
   }
+});
+
+describe("a Factory Card's answer through the HTTP reader", () => {
+  test('takes a valid form past the general 64 KiB limit, and still refuses what no valid form could be', async () => {
+    const w = new Workspace(memoryPersistence());
+    await w.addSession({ id: 's9', title: 'Ops', agent: 'claude', startedIn: null });
+    const data = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-card-body-')));
+    const policy = { token: TOKEN, allowedOrigins: [ORIGIN], port: 0 };
+    const runtime = new SessionRuntime(w, {}, data);
+    // What the card kind is handed is the run's step's to check; here, that the reader let it through whole.
+    const answered = vi.spyOn(runtime.suggestions, 'answer').mockResolvedValue({ id: 'g1' } as never);
+    const cardApp = createKestrelServer(w, policy, runtime);
+    await cardApp.listen();
+    policy.port = (cardApp.server.address() as AddressInfo).port;
+    const post = (body: unknown) => fetch(`http://127.0.0.1:${policy.port}/api/sessions/s9/suggestions/g1/answer`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify(body) });
+    try {
+      // Twelve multiline answers of 2,000 ordinary three-byte characters each: valid, and past 64 KiB as a request.
+      const answers = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`f${i}`, `${'€'.repeat(999)}\n${'€'.repeat(1000)}`]));
+      const body = { button: 'to:execute', revision: `sha256:${'a'.repeat(64)}`, text: 'Looks right.', answers };
+      expect(Buffer.byteLength(JSON.stringify(body))).toBeGreaterThan(64 * 1024);
+      const res = await post(body);
+      expect(res.status).toBe(200);
+      expect(answered).toHaveBeenCalledWith('s9', 'g1', 'to:execute', undefined, undefined, 'Looks right.', { revision: body.revision, answers });
+      // Past what any valid answer could take, the reader refuses before anything is parsed.
+      const huge = await post({ button: 'to:execute', revision: body.revision, padding: 'x'.repeat(FORM_ANSWER_BODY_BYTES) });
+      expect(huge.status).toBe(400);
+      expect((await huge.json()).error).toBe(BODY_TOO_LARGE);
+      expect(answered).toHaveBeenCalledTimes(1);
+    } finally {
+      await cardApp.close();
+    }
+  });
+
+  test('the run page\'s gate answer takes the same valid form past 64 KiB, and refuses what no valid form could be', async () => {
+    const w = new Workspace(memoryPersistence());
+    const data = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-run-body-')));
+    const policy = { token: TOKEN, allowedOrigins: [ORIGIN], port: 0 };
+    const runtime = new SessionRuntime(w, {}, data);
+    // What the gate is handed is the run's step's to check; here, that the reader let it through whole.
+    await turnFactoriesOn(runtime);
+    const control = vi.spyOn(runtime.workflowRunner, 'control').mockResolvedValue({ id: 'r1' } as never);
+    const runApp = createKestrelServer(w, policy, runtime);
+    await runApp.listen();
+    policy.port = (runApp.server.address() as AddressInfo).port;
+    const post = (body: unknown) => fetch(`http://127.0.0.1:${policy.port}/api/runs/r1/answer`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify(body) });
+    try {
+      const answers = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`f${i}`, `${'€'.repeat(999)}\n${'€'.repeat(1000)}`]));
+      const body = { stage: 'authorize', to: 'execute', revision: `sha256:${'a'.repeat(64)}`, note: 'Looks right.', answers };
+      expect(Buffer.byteLength(JSON.stringify(body))).toBeGreaterThan(64 * 1024);
+      const res = await post(body);
+      expect(res.status).toBe(200);
+      expect(control).toHaveBeenCalledWith('r1', { type: 'answer', stage: 'authorize', to: 'execute', answers, card: { revision: body.revision, note: 'Looks right.' } });
+      const huge = await post({ stage: 'authorize', to: 'execute', padding: 'x'.repeat(FORM_ANSWER_BODY_BYTES) });
+      expect(huge.status).toBe(400);
+      expect((await huge.json()).error).toBe(BODY_TOO_LARGE);
+      // Another run control keeps the general limit.
+      const paused = await fetch(`http://127.0.0.1:${policy.port}/api/runs/r1/pause`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify({ padding: 'x'.repeat(70 * 1024) }) });
+      expect(paused.status).toBe(400);
+    } finally {
+      await runApp.close();
+    }
+  });
 });

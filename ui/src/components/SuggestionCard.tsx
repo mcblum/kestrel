@@ -24,6 +24,8 @@ import { DESIGN_KIND } from '@kestrel/server/design-review';
 import { VERIFY_KIND } from '@kestrel/server/verify-report';
 import { WorkflowProposalCard, LessonCard, ProposalCard, ForemanQuestionCard, WorkflowGateCard } from './FactoryCards.tsx';
 import { GATE_KIND } from '@kestrel/server/workflow-gates';
+import { CARD_KIND } from '@kestrel/server/factory-cards';
+import { FactoryCardView } from './FactoryCardView.tsx';
 import { FOREMAN_KIND } from '@kestrel/server/foreman';
 import { WORKFLOW_PROPOSAL_KIND } from '@kestrel/server/account-workflows';
 
@@ -229,6 +231,7 @@ export const SuggestionDock = memo(function SuggestionDock({ sessionId, messages
     : kind === AGENT_PROPOSAL_KIND ? <ProposalCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} />
     : kind === FOREMAN_KIND ? <ForemanQuestionCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} />
     : kind === GATE_KIND ? <WorkflowGateCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} />
+    : kind === CARD_KIND ? <FactoryCardView key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} />
     : kind === WORKFLOW_PROPOSAL_KIND ? <WorkflowProposalCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} />
     : <SuggestionCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} waiting={shown.waiting} />;
   // A card placed here about a session under this one names that session, as a mirrored card does.

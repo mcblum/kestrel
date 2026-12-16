@@ -83,7 +83,7 @@ function itemRoute({ parts, method, body, sessionId }: Asked): Mapped | null {
   const item = decodedSegment(sub);
   if (what === 'suggestions' && method === 'POST') {
     const suggestionId = item;
-    if (action === 'answer') return { op: 'suggestion.answer', args: { sessionId, suggestionId, ...given(body, ['button', 'picks', 'toggles']) }, shape: asIs };
+    if (action === 'answer') return { op: 'suggestion.answer', args: { sessionId, suggestionId, ...given(body, ['button', 'picks', 'toggles', 'text', 'revision', 'answers']) }, shape: asIs };
     if (action === 'dismiss') return { op: 'suggestion.dismiss', args: { sessionId, suggestionId }, shape: asIs };
     if (action === 'undo') return { op: 'suggestion.undo', args: { sessionId, suggestionId }, shape: asIs };
   }

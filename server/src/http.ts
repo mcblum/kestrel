@@ -4,7 +4,7 @@ import { FACTORIES_OFF } from './shared/factories-switch.ts';
 
 /** The first part of every Factories route under /api, refused while the switch is off. */
 const FACTORIES_ROUTES: ReadonlySet<string> = new Set(['workflows', 'runs', 'workflow-inputs', 'factories', 'factory-defaults', 'factory-drafts']);
-import { attachWorkflows, workflowsRoute } from './workflows/routes.ts';
+import { attachWorkflows, isRunAnswer, workflowsRoute } from './workflows/routes.ts';
 import { attachFactories, factoriesRoute, factoryDraftsRoute } from './factories/routes.ts';
 import { ANSWER_TEXT_MAX, ANSWERS_BODY_BYTES, QUESTION_MAX, QUESTIONS_MAX } from './shared/answers.ts';
 import { canonicalHost } from './shared/host-terms.ts';
@@ -38,7 +38,8 @@ import { BrowserBridge, isBrowserMessage } from './browser-bridge.ts';
 import { simRoute } from './sim-api.ts';
 import { windowThingOf } from './window-routes.ts';
 import { organizeRoute } from './organize-api.ts';
-import { suggestionRoute } from './suggestions/api.ts';
+import { isSuggestionAnswer, suggestionRoute } from './suggestions/api.ts';
+import { FORM_ANSWER_BODY_BYTES } from './shared/workflow-fields.ts';
 import { gitSettingsRoute } from './git-settings/api.ts';
 import { projectEditsRoute } from './project-edits/api.ts';
 import { completionPrefsRoute } from './completion-prefs/api.ts';
@@ -169,7 +170,10 @@ function messageText(value: unknown, field: string, hasFiles: boolean): string {
  * that can be answered at its own desk can be answered from any.
  */
 export const sessionBodyBytes = (parts: readonly string[], method: string): number =>
-  method === 'POST' && parts.length === 4 && parts[1] === 'sessions' && parts[3] === 'answer' ? ANSWERS_BODY_BYTES : MAX_BODY_BYTES;
+  method === 'POST' && parts.length === 4 && parts[1] === 'sessions' && parts[3] === 'answer' ? ANSWERS_BODY_BYTES
+    // A suggestion's answer may carry a Factory Card's form (suggestions/api.ts), here or for a session on another computer.
+    : isSuggestionAnswer(parts, method) ? FORM_ANSWER_BODY_BYTES
+    : MAX_BODY_BYTES;
 
 async function readJson(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
@@ -592,7 +596,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     const organized = await organizeRoute(parts, method, () => readJson(req), workspace);
     if (organized) return send(req, res, organized.status, organized.body);
     // Optional actions the agent dropped in, and the user's standing answers to them (suggestions/api.ts).
-    const suggested = runtime ? await suggestionRoute(parts, method, () => readJson(req), runtime.suggestions) : null;
+    const suggested = runtime ? await suggestionRoute(parts, method, () => readJson(req, sessionBodyBytes(parts, method)), runtime.suggestions) : null;
     if (suggested) return send(req, res, suggested.status, suggested.body);
     // Settings → Git: the branch name prefix (git-settings/api.ts).
     const gitSettings = runtime ? await gitSettingsRoute(parts, method, () => readJson(req), runtime.gitPrefs) : null;
@@ -685,7 +689,8 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       }));
     }
     // The account's workflows and the workflows held here (workflows/routes.ts).
-    const workflows = runtime ? await workflowsRoute(parts, method, () => readJson(req), runtime.workflows, runtime.workflowRunner) : null;
+    // A gate's answer from the run page may carry a whole form, as a suggestion's answer may (`FORM_ANSWER_BODY_BYTES`).
+    const workflows = runtime ? await workflowsRoute(parts, method, () => readJson(req, isRunAnswer(parts, method) ? FORM_ANSWER_BODY_BYTES : MAX_BODY_BYTES), runtime.workflows, runtime.workflowRunner) : null;
     if (workflows) return send(req, res, workflows.status, workflows.body);
     // The account's factories (factories/routes.ts).
     const factories = runtime ? await factoriesRoute(parts, method, () => readJson(req), runtime.factories, { hooks: runtime.factoryHooks, counts: (f, i) => runtime.hookCounts(f, i), notes: (f) => runtime.inputNotes(f), collected: async (f) => await runtime.factoryStoreLocation(f) === 'waiting' ? null : workspace.factoryStore.collected(f) }, runtime.foreman) : null;

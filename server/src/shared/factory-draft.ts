@@ -18,6 +18,7 @@ import { AGENT_INSTRUCTIONS_MAX, AGENT_NAME_MAX } from './account-agents.ts';
 import { ROLE_KINDS, ROLE_NAME_MAX, type RoleDef, type RoleKind } from './roles.ts';
 import { WORKFLOW_FORMAT_WORDS, WORKFLOW_TEXT_MAX } from './workflow.ts';
 import { INPUT_NAME_MAX } from './factory-inputs.ts';
+import { CARD_TEMPLATES_MAX } from './factory-cards.ts';
 import { NEST_NAME } from './factory-ids.ts';
 
 /** A drafting session's purpose (Session.purpose): it may hand over a draft with `factory_draft`, and nothing else may. */
@@ -96,7 +97,9 @@ export interface FactoryDraft {
   workflows: DraftWorkflow[];
   /** Added; one with the name of an input of the factory replaces it (never an incoming address). */
   inputs: DraftInput[];
-  remove: { agents: string[]; workflows: string[]; inputs: string[] };
+  /** Card templates added to its library, by id; one with the id of one it has replaces it (docs/designs/factory-cards.md). */
+  cards?: Record<string, unknown>;
+  remove: { agents: string[]; workflows: string[]; inputs: string[]; cards?: string[] };
   /** What the request asked for that the draft leaves out, and why (what the engine cannot express). */
   leftOut: string;
 }
@@ -117,6 +120,8 @@ export interface FactoryDraftArgs {
   remove_agents?: string[];
   remove_workflows?: string[];
   remove_inputs?: string[];
+  cards?: Record<string, unknown>;
+  remove_cards?: string[];
   left_out?: string;
 }
 
@@ -151,6 +156,13 @@ function inputOf(raw: unknown, i: number): DraftInput {
   const workflow = str(v.pin_workflow);
   const collect = v.collect === undefined ? undefined : bounded(v.collect, `${at}.collect`, STORE_NAME_MAX);
   return { name, spec, pin: workflow ? { workflow, project: str(v.pin_project) || null } : null, ...(collect !== undefined ? { collect } : {}) };
+}
+
+/** The draft's card templates: an object of id to template, each checked when the draft is (shared/factory-draft-check.ts). */
+function cardsOfArgs(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('cards: write the card templates as an object, each id with its template.');
+  if (Object.keys(value).length > CARD_TEMPLATES_MAX) throw new Error(`cards: at most ${CARD_TEMPLATES_MAX} card templates.`);
+  return value as Record<string, unknown>;
 }
 
 /** What `factory_draft` was given, read and bounded into a draft; refused with the place and the reason. */
@@ -206,7 +218,8 @@ export function draftOfArgs(raw: unknown): { ok: true; draft: FactoryDraft } | {
         return { name, text: w.trim() };
       }),
       inputs: inputs.map(inputOf),
-      remove: { agents: names(v.remove_agents, 'remove_agents'), workflows: names(v.remove_workflows, 'remove_workflows'), inputs: names(v.remove_inputs, 'remove_inputs') },
+      ...(v.cards !== undefined ? { cards: cardsOfArgs(v.cards) } : {}),
+      remove: { agents: names(v.remove_agents, 'remove_agents'), workflows: names(v.remove_workflows, 'remove_workflows'), inputs: names(v.remove_inputs, 'remove_inputs'), ...(v.remove_cards !== undefined ? { cards: names(v.remove_cards, 'remove_cards') } : {}) },
       leftOut: bounded(v.left_out, 'left_out', DRAFT_LEFT_OUT_MAX),
     };
     if (JSON.stringify(draft).length > DRAFT_TEXT_MAX) throw new Error(`the draft is too long: at most ${DRAFT_TEXT_MAX.toLocaleString('en-US')} characters in all.`);
@@ -218,7 +231,7 @@ export function draftOfArgs(raw: unknown): { ok: true; draft: FactoryDraft } | {
 
 /** Whether a draft adds, changes or removes anything at all. */
 export const draftIsEmpty = (d: FactoryDraft): boolean =>
-  Object.keys(d.factory).length === 0 && d.roles.length === 0 && d.agents.length === 0 && d.workflows.length === 0 && d.inputs.length === 0 && d.remove.agents.length + d.remove.workflows.length + d.remove.inputs.length === 0;
+  Object.keys(d.factory).length === 0 && d.roles.length === 0 && d.agents.length === 0 && d.workflows.length === 0 && d.inputs.length === 0 && Object.keys(d.cards ?? {}).length === 0 && d.remove.agents.length + d.remove.workflows.length + d.remove.inputs.length + (d.remove.cards?.length ?? 0) === 0;
 
 // ---- the record -------------------------------------------------------------------------------------------------------
 

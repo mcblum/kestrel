@@ -20,6 +20,7 @@ import type { Workspace } from '../workspace.ts';
 import { asGatePayload, GATE_KIND, cardAsksNow } from '../shared/workflow-gates.ts';
 import { gatePayloadOf, optionsPayloadOf } from '../shared/workflow-gates.ts';
 import { openOwnCard } from '../runtime/events.ts';
+import { asCardPayload, CARD_KIND, decisionPayloadOf, factoryCardAsksNow, reportPayloadOf } from '../shared/factory-card-payload.ts';
 import { stageAsk } from '../shared/stage-asks.ts';
 import { checksDesigns } from '../shared/who-does-what.ts';
 import { type VerifyResult } from '../shared/verify-report.ts';
@@ -38,6 +39,9 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
     if (!home) return;
     for (const card of await rt.suggestions.cardsIn(home)) {
       if (card.kind === GATE_KIND && card.state === 'open' && asGatePayload(card.payload)?.runId === run.id) rt.suggestions.replace({ ...card, state: 'expired', answeredAt: Date.now(), line });
+      // A decision card of the run's goes too (a report card stays: it says what happened).
+      const factoryCard = card.kind === CARD_KIND && card.state === 'open' ? asCardPayload(card.payload) : null;
+      if (factoryCard?.runId === run.id && factoryCard.mode === 'decision') rt.suggestions.replace({ ...card, state: 'expired', answeredAt: Date.now(), line });
     }
   };
   const workingFolder = async (id: string, checkPlain = false): Promise<string | null> => {
@@ -134,7 +138,10 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
       const home = await homeOf(run);
       if (!home) throw new Refused('The session it started from is gone.');
       await closeOpen(run, 'Asked again');
-      await rt.suggestions.raise(home, run.lead, { kind: GATE_KIND, ...gatePayloadOf(run, stageId) });
+      // A card gate is drawn as its Factory Card, from the snapshot the step took (docs/designs/factory-cards.md).
+      const card = run.def.stages[stageId]?.card ? decisionPayloadOf(run, stageId, Date.now()) : null;
+      if (run.def.stages[stageId]?.card && !card) throw new Refused('The card gate has no snapshot to show.');
+      await rt.suggestions.raise(home, run.lead, card ? { kind: CARD_KIND, ...card } : { kind: GATE_KIND, ...gatePayloadOf(run, stageId) });
     },
     raiseOptions: async (run) => {
       // A run with no session to hang its card on (an input's, before its first stage) is asked on its page.
@@ -144,12 +151,18 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
       await rt.suggestions.raise(home, run.lead, { kind: GATE_KIND, ...optionsPayloadOf(run) });
     },
     closeGates: (run, line) => closeOpen(run, line),
+    raiseReportCard: async (run, stageId) => {
+      const card = reportPayloadOf(run, stageId);
+      const home = await homeOf(run);
+      if (!card || !home || !run.lead) return;
+      await rt.suggestions.raise(home, run.lead, { kind: CARD_KIND, ...card });
+    },
     hasAskCard: async (run) => {
       // With no session to hang it on, the run's page asks: nothing is missing.
       const home = await homeOf(run);
       if (!home || !run.lead) return true;
       // Only the card of what it waits on now counts: one left open from an earlier step is closed when this one is raised.
-      return (await rt.suggestions.cardsIn(home)).some((card) => card.kind === GATE_KIND && card.state === 'open' && cardAsksNow(asGatePayload(card.payload), run));
+      return (await rt.suggestions.cardsIn(home)).some((card) => card.state === 'open' && (card.kind === GATE_KIND ? cardAsksNow(asGatePayload(card.payload), run) : card.kind === CARD_KIND && factoryCardAsksNow(asCardPayload(card.payload), run)));
     },
     tellLead: async (run, text) => {
       // Run notifications cover arrivals and runs that took no stage turn.

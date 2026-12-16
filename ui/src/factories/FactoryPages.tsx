@@ -20,6 +20,7 @@ import { ArrivalPage, ArrivalsList } from './FactoryArrivals.tsx';
 import { FactoryTeams } from './FactoryTeams.tsx';
 import { AddressPage, FactoryContext } from './FactoryContext.tsx';
 import { RouteForm } from './RouteForm.tsx';
+import { FactoryCardTemplates } from './FactoryCardTemplates.tsx';
 import { ChangeFactory, DraftLink } from './ChangeFactory.tsx';
 import { CHANGE_SECTIONS, type ChangeSection, changeTitle, isSection, useChangeSection } from './changeSections.ts';
 import { isRunningNow } from '@kestrel/server/workflow-run';
@@ -178,7 +179,7 @@ export function FactoryPage({ view }: { view: FactoryView & { factory: string } 
       : section === 'arrival' ? <ArrivalPage f={f} id={view.item ?? ''} />
       : section === 'runs' ? <FactoryRuns f={f} />
       : section === 'teams' ? <FactoryTeams f={f} project={view.item ?? null} />
-      : section === 'workflows' ? <FactoryWorkflows f={f} />
+      : section === 'workflows' ? <><FactoryWorkflows f={f} /><FactoryCardTemplates f={f} /></>
       : section === 'context' ? <FactoryContext f={f} />
       : section === 'address' ? <AddressPage f={f} />
       : section === 'change' ? <ChangeFactory f={f} section={view.item === 'describe' ? 'describe' : changing} />

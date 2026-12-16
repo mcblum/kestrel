@@ -7,6 +7,7 @@ import { bookWithInputSwitch, inputSwitchesOf } from '../shared/account-workflow
 import { INPUTS_OFF, isSwitchedKind, SWITCHED_INPUT_KINDS, type InputSwitches, type SwitchedInputKind } from '../shared/workflow-input.ts';
 import { bookWithWorkflow, bookWithoutWorkflow, workflowsOf, workflowOf, workflowVersion, isWorkflowId, LOCAL_WORKFLOW_MACHINE, MAX_WORKFLOWS, type AccountWorkflow } from '../shared/account-workflows.ts';
 import { workflowText, parseWorkflow, startsOf, type KnownFactory, type KnownWorkflow, type Workflow, type WorkflowKnown } from '../shared/workflow.ts';
+import type { CardTemplate } from '../shared/factory-cards.ts';
 import { checkAnswers } from '../shared/workflow-fields.ts';
 import { startedByRefusal } from '../shared/workflow-chain.ts';
 import type { Fields } from '../shared/arrangement.ts';
@@ -148,7 +149,8 @@ export class WorkflowsService {
     const known = await this.known();
     const factories = await this.knownFactories();
     const home = chain ? factories.find((f) => f.id === chain.factory) : undefined;
-    const withFactories: WorkflowKnown = { ...known, factories: factories.filter((f) => f.id !== chain?.factory), ...(home ? { home: { id: home.id, name: home.name } } : {}) };
+    const cards = await this.cardLibrary(chain?.factory ?? null);
+    const withFactories: WorkflowKnown = { ...known, factories: factories.filter((f) => f.id !== chain?.factory), ...(home ? { home: { id: home.id, name: home.name } } : {}), ...(Object.keys(cards).length > 0 ? { cards } : {}) };
     const parsed = parseWorkflow(raw, chain ? { ...withFactories, workflows: knownWorkflows(await this.book.book(), chain.factory, chain.self), ...(chain.self ? { self: chain.self } : {}), builtIn: (id) => !!builtIn(id) } : withFactories);
     if (!parsed.ok) throw new Refused(`The definition cannot be saved. ${parsed.problem}`, parsed.path);
     return parsed.workflow;
@@ -241,6 +243,11 @@ export class WorkflowsService {
   factoriesOn: () => boolean = () => true;
   /** The factories of the user's, for a request stage (set where the runtime is built; none until then). */
   knownFactories: () => Promise<KnownFactory[]> = async () => [];
+  /**
+   * A factory's card templates (shared/factory-card-library.ts), which a definition's card stages are resolved against;
+   * with null, every factory's, for the first reading that only finds where a workflow goes (set in runtime.ts).
+   */
+  cardLibrary: (factory: string | null) => Promise<Record<string, CardTemplate>> = async () => ({});
 
   /** An input kind switched on or off, for every computer of the account. */
   setSwitch(kind: unknown, on: unknown): Promise<{ kind: SwitchedInputKind; on: boolean }> {

@@ -1,0 +1,55 @@
+{
+  "name": "Release notes",
+  "project": "all",
+  "start": "draft",
+  "cards": {
+    "release-notes": {
+      "title": "Release notes for sign-off",
+      "slots": {
+        "version": { "kind": "value", "label": "Version", "required": true },
+        "summary": { "kind": "text", "label": "Summary", "required": true },
+        "highlights": { "kind": "list", "label": "Highlights", "required": true, "maxItems": 12 },
+        "counts": { "kind": "metrics", "label": "Changes" },
+        "areas": { "kind": "chart", "label": "Changes by area", "unit": "changes" },
+        "risk": { "kind": "risk", "label": "Upgrade risk" },
+        "sources": { "kind": "evidence", "label": "Sources" },
+        "notes": { "kind": "digest", "label": "Notes digest", "required": true }
+      },
+      "blocks": [
+        { "type": "heading", "from": "version" },
+        { "type": "text", "from": "summary" },
+        { "type": "scope", "title": "Highlights", "from": "highlights" },
+        { "type": "metrics", "title": "Changes", "from": "counts" },
+        { "type": "chart", "title": "Changes by area", "from": "areas" },
+        { "type": "risk", "from": "risk" },
+        { "type": "evidence", "title": "Sources", "from": "sources" }
+      ],
+      "plan": "notes"
+    }
+  },
+  "stages": {
+    "draft": {
+      "does": { "role": "build" },
+      "prompt": "Draft the release notes from the merged changes since the last tag, and report the card.",
+      "card": { "template": "release-notes" },
+      "to": [{ "stage": "signoff", "when": "Draft ready" }]
+    },
+    "signoff": {
+      "does": { "gate": "card" },
+      "prompt": "Sign off these release notes?",
+      "card": { "template": "release-notes", "from": "draft" },
+      "to": [
+        { "stage": "publish", "when": "Sign off", "decision": { "role": "approve" } },
+        { "stage": "draft", "when": "Revise", "decision": { "role": "revise", "note": "required" } },
+        { "stage": "end", "when": "Not this release", "decision": { "role": "decline" } }
+      ]
+    },
+    "publish": {
+      "does": { "role": "build" },
+      "prompt": "Commit the signed-off notes to the changelog exactly as approved.",
+      "requires": "signoff",
+      "to": [{ "stage": "end", "when": "Committed" }]
+    }
+  },
+  "limits": { "stages": 12, "minutes": 240 }
+}

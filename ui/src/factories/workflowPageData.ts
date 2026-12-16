@@ -108,7 +108,7 @@ const runPath = (id: string, what: string) => `/api/runs/${encodeURIComponent(id
 
 export const controlRun = (id: string, control: RunControl, body: Record<string, unknown> = {}): Promise<Run | undefined> => act(() => call<Run>(runPath(id, control), json('POST', body)));
 /** A gate answered from the page: the same answer its card gives (the gate's choices from `gateChoices`), and the card says so. */
-export const answerGate = (id: string, stage: string, to: string | null, answers?: Record<string, unknown>): Promise<Run | undefined> => act(() => call<Run>(runPath(id, 'answer'), json('POST', { stage, ...(to ? { to } : {}), ...(answers ? { answers } : {}) })));
+export const answerGate = (id: string, stage: string, to: string | null, answers?: Record<string, unknown>, card?: { revision: string; note?: string }): Promise<Run | undefined> => act(() => call<Run>(runPath(id, 'answer'), json('POST', { stage, ...(to ? { to } : {}), ...(answers ? { answers } : {}), ...(card ? { revision: card.revision, ...(card.note ? { note: card.note } : {}) } : {}) })));
 /** The options a run waits for before its first stage, answered from its page. */
 export const answerOptions = (id: string, answers: Record<string, unknown>): Promise<Run | undefined> => act(() => call<Run>(runPath(id, 'options'), json('POST', { answers })));
 

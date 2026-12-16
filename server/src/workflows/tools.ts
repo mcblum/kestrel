@@ -139,7 +139,7 @@ export interface WorkflowTools {
   workflowRead(args: { workflow: string }): Promise<ToolResult>;
   workflowPropose(args: { workflow?: string; definition: string; why?: string; factory?: string }): Promise<ToolResult>;
   workflowStart(args: { workflow: string; text?: string; options?: Record<string, unknown> }): Promise<ToolResult>;
-  stageReport(args: { outcome: string; to?: string; summary: string; evidence?: string[] }): Promise<ToolResult>;
+  stageReport(args: { outcome: string; to?: string; summary: string; evidence?: string[]; card?: Record<string, unknown> }): Promise<ToolResult>;
 }
 
 export function workflowTools(sessionId: string, deps: WorkflowToolDeps): WorkflowTools {

@@ -9,6 +9,16 @@ import type { ChatMessage, WorkspaceState } from '../model.ts';
 import type { Suggestion, SuggestionButton, SuggestionPicks } from '../shared/suggestions.ts';
 import type { SuggestionPrefs } from './prefs.ts';
 
+/**
+ * What an answer carries besides its button: the card revision it was made on, whether a phone gave it, and a Factory
+ * Card's form answers, sent apart from its note (`text`) so each keeps its own bound.
+ */
+export interface PressMeta {
+  revision?: string;
+  phone?: boolean;
+  answers?: Record<string, unknown>;
+}
+
 /** What a kind may read and change while it decides or handles a button. */
 export interface KindContext {
   sessionId: string;
@@ -96,7 +106,12 @@ export interface SuggestionKind {
    * ids of the pressed button's `toggles` that were ticked; absent when the answer sent none (an older client).
    * `text`: what the user typed with the answer (a design card's note), absent when the answer carries none.
    */
-  press(ctx: KindContext, suggestion: Suggestion, button: string, picks?: readonly string[], toggles?: readonly string[], text?: string): Promise<Pressed>;
+  press(ctx: KindContext, suggestion: Suggestion, button: string, picks?: readonly string[], toggles?: readonly string[], text?: string, meta?: PressMeta): Promise<Pressed>;
+  /**
+   * A kind whose answers are not its buttons (a Factory Card's decisions live in its payload, so a phone that draws any
+   * kind's buttons draws none): whether this answer is one it takes. Absent: only its buttons.
+   */
+  acceptsButton?(suggestion: Suggestion, button: string): boolean;
   /**
    * Why this answer cannot be given on this card, before anything else is checked (a design card that could show
    * nothing has no "Looks right", and says so rather than "no such button"); null when it can. Absent: none of its own.

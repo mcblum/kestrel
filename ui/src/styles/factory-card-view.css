@@ -1,0 +1,48 @@
+/* A Factory Card's blocks (FactoryCardView.tsx; docs/designs/factory-cards.md): plain values in the workflow cards' grey
+   chrome. Colour only where it means something: a high or critical risk reads in the error colour. */
+.kestrel .factory-card.fc-wide .interaction-card-body { max-height: 70vh }
+.kestrel .fc-body { display: grid; gap: 10px; min-width: 0 }
+.kestrel .fc-blocks { display: grid; gap: 12px; min-width: 0 }
+.kestrel .fc-summary { color: var(--s-muted) }
+.kestrel .fc-text { white-space: pre-wrap; overflow-wrap: anywhere }
+.kestrel .fc-heading { margin: 0; font-size: 14px; font-weight: 650 }
+.kestrel .fc-block h4 { margin: 0 0 6px; font-size: 12px; font-weight: 625; color: var(--s-muted) }
+.kestrel .fc-block { min-width: 0 }
+.kestrel .fc-fact { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0; font-size: 12px }
+.kestrel .fc-fact dt { color: var(--s-muted) }
+.kestrel .fc-fact dd { margin: 0; overflow-wrap: anywhere }
+.kestrel .fc-plan dd { font-family: var(--s-mono); font-size: 11px }
+.kestrel .fc-held { padding: 8px 10px; border: 1px solid var(--s-line); border-radius: 6px; background: var(--s-paper); color: var(--s-muted); font-size: 12px }
+.kestrel .fc-scope, .kestrel .fc-evidence { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px }
+.kestrel .fc-scope li, .kestrel .fc-evidence li { display: grid; gap: 1px; overflow-wrap: anywhere }
+.kestrel .fc-scope small, .kestrel .fc-evidence small { color: var(--s-muted); font-size: 12px }
+.kestrel .fc-evidence b { font-weight: 600 }
+.kestrel .fc-metrics { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px }
+.kestrel .fc-metric { display: grid; padding: 8px 10px; border: 1px solid var(--s-line); border-radius: 6px; background: var(--s-paper); min-width: 0 }
+.kestrel .fc-metric b { font-size: 16px; font-weight: 650; overflow-wrap: anywhere }
+.kestrel .fc-metric span, .kestrel .fc-metric small { color: var(--s-muted); font-size: 12px }
+.kestrel .fc-table-wrap { overflow: auto; max-height: 320px; border: 1px solid var(--s-line); border-radius: 6px }
+.kestrel .fc-table { width: 100%; border-collapse: collapse; font-size: 12px }
+.kestrel .fc-table th, .kestrel .fc-table td { padding: 5px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--s-line); overflow-wrap: break-word }
+.kestrel .fc-table th { position: sticky; top: 0; background: var(--s-side); color: var(--s-muted); font-weight: 600 }
+.kestrel .fc-table tr:last-child td { border-bottom: 0 }
+.kestrel .fc-risk { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--s-line); border-radius: 6px; background: var(--s-paper) }
+.kestrel .fc-risk b { font-weight: 650 }
+.kestrel .fc-risk-high b, .kestrel .fc-risk-critical b { color: light-dark(#a13930, #ffa49a) }
+.kestrel .fc-diff { margin: 0 0 8px; border: 1px solid var(--s-line); border-radius: 6px; overflow: auto; max-height: 360px }
+.kestrel .fc-diff figcaption { padding: 5px 10px; font-family: var(--s-mono); font-size: 12px; color: var(--s-muted); border-bottom: 1px solid var(--s-line); background: var(--s-side) }
+.kestrel .fc-diff pre { margin: 0; padding: 8px 10px; font-size: 12px; white-space: pre-wrap }
+.kestrel .fc-chart { display: grid; gap: 4px }
+.kestrel .fc-bar { display: grid; grid-template-columns: minmax(60px, 30%) minmax(0, 1fr) max-content; align-items: center; gap: 8px; font-size: 12px }
+.kestrel .fc-bar span { color: var(--s-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.kestrel .fc-bar i { display: block; block-size: 8px; border-radius: 4px; background: var(--s-muted); opacity: .55 }
+.kestrel .fc-note > span { font-size: 13px; font-weight: 625 }
+/* A factory's card templates on its Workflows page (FactoryCardTemplates.tsx). */
+.kestrel .card-template > .line { width: 100%; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer }
+.kestrel .card-template-body { display: grid; gap: 8px; padding: 4px var(--listing-inset, 12px) 12px }
+.kestrel .card-template-uses { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; font-size: 12px }
+.kestrel .card-template-uses small { color: var(--s-muted) }
+/* Cards a run's stages reported, on the run's page (RunFloor.tsx). */
+.kestrel .fc-reported { display: grid; gap: 8px; padding: 12px var(--listing-inset, 12px); border: 1px solid var(--s-line); border-radius: 8px; margin-bottom: 10px }
+.kestrel .fc-reported h3 { margin: 0; font-size: 14px; font-weight: 625 }
+.kestrel .fc-reported h3 small { margin-left: 6px; font-weight: 400; color: var(--s-muted) }

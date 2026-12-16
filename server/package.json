@@ -132,6 +132,9 @@
     "./workflow-conditions": "./src/shared/workflow-conditions.ts",
 
     "./workflow-gates": "./src/shared/workflow-gates.ts",
+    "./factory-cards": "./src/shared/factory-cards.ts",
+    "./factory-card-payload": "./src/shared/factory-card-payload.ts",
+    "./factory-card-library": "./src/shared/factory-card-library.ts",
     "./workflow-input": "./src/shared/workflow-input.ts",
     "./factory-computers": "./src/shared/factory-computers.ts",
     "./workflow-flow": "./src/shared/workflow-flow.ts",

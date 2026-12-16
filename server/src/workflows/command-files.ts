@@ -40,6 +40,15 @@ export async function writeCommandFiles(root: string, run: Run, stage: string, p
       [env.factoryId]: run.inFactory?.id ?? '',
       [env.stage]: stage,
       [env.project]: project,
+      ...approvedVars(run, stage),
     },
   };
+}
+
+/** What a command stage that `requires` a card gate's approval runs under (docs/designs/factory-cards.md, section 4). */
+function approvedVars(run: Run, stage: string): Record<string, string> {
+  const gate = run.def.stages[stage]?.requires;
+  const approval = gate ? run.approvals?.[gate] : undefined;
+  if (!approval || approval.role !== 'approve') return {};
+  return { [env.approvedRevision]: approval.revision, ...(approval.plan ? { [env.approvedPlan]: approval.plan } : {}) };
 }

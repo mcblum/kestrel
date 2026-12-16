@@ -4,6 +4,7 @@ import { validTimeoutMinutes, TIMEOUT_PROBLEM } from './session-timeout.ts';
 // One definition: the dispatcher (connect/dispatcher.ts) carries out only what is named here, and a
 // request for anything else is refused with a reason the phone shows. Adding an operation is a
 // design change, not a code change. Pure: no Node, so a client written from this file can share it.
+import { FORM_FIELDS_MAX, isAnswersShape } from './workflow-fields.ts';
 import { ANSWER_TEXT_MAX, QUESTION_MAX, QUESTIONS_MAX } from './answers.ts';
 import { readReportBody, type ReportBody } from './delegation-report.ts';
 import { DESIGN_NOTE_MAX, DESIGN_RESULTS_MAX, DESIGN_SHOTS_MAX } from './design-review.ts';
@@ -193,7 +194,7 @@ export interface ConnectOpArgs {
   /** `picks`: what was chosen on a card that offers names to choose (`Suggestion.picks`: a tag card's tags). Left out, the card's own choice is taken. */
   /** `toggles`: the ticked choices of the pressed button's `toggles` (Autopilot's offer). Left out, the button's older single `toggle` applies. */
   /** `text`: what the user typed with the answer (a design card's note, sent back with it); a kind that takes none refuses it. */
-  'suggestion.answer': { sessionId: string; suggestionId: string; button: string; picks?: string[]; toggles?: string[]; text?: string };
+  'suggestion.answer': { sessionId: string; suggestionId: string; button: string; picks?: string[]; toggles?: string[]; text?: string; revision?: string; answers?: Record<string, unknown> };
   'suggestion.dismiss': { sessionId: string; suggestionId: string };
   'suggestion.undo': { sessionId: string; suggestionId: string };
   // Toggle the incoming review session’s watch from a connected device.
@@ -527,6 +528,8 @@ const valueNames = (a: Args, field: string): Checked<string[]> => {
 
 /** Runs field checks in order; the first failure is the answer. */
 const picks = (a: Args, field: string): Checked<string[]> => (isPicks(a[field]) ? { ok: true, value: a[field] } : fail(`${field} must be a short list of names.`));
+// A Factory Card's form answers, apart from its note: the shape at the boundary, each field's own check in the run's step.
+const cardAnswers = (a: Args, field: string): Checked<Record<string, unknown>> => (isAnswersShape(a[field]) ? { ok: true, value: a[field] } : fail(`${field} must be an object of at most ${FORM_FIELDS_MAX} answers, each within its field's bound.`));
 const toggles = (a: Args, field: string): Checked<string[]> => (isToggles(a[field]) ? { ok: true, value: a[field] } : fail(`${field} must be a short list of the button's choices.`));
 
 function all(checks: Record<string, Checked<unknown>>): Checked<Args> {
@@ -702,9 +705,9 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   // every kind alike; a kind's own refusals (Kestrel-only, nothing to undo) are the phone's too.
   'suggestion.answer': {
     mapsTo: 'POST /api/sessions/:id/suggestions/:sid/answer',
-    fields: ['sessionId', 'suggestionId', 'button', 'picks', 'toggles', 'text'],
+    fields: ['sessionId', 'suggestionId', 'button', 'picks', 'toggles', 'text', 'revision', 'answers'],
     // Only the shape is checked here, as the route does (`isPicks`): what each name may be is the kind's to say, for the desk and a phone alike.
-    check: (a) => all({ sessionId: id(a, 'sessionId'), suggestionId: id(a, 'suggestionId'), button: id(a, 'button'), picks: optional(a, 'picks', picks), toggles: optional(a, 'toggles', toggles), text: optional(a, 'text', text(DESIGN_NOTE_MAX)) }),
+    check: (a) => all({ sessionId: id(a, 'sessionId'), suggestionId: id(a, 'suggestionId'), button: id(a, 'button'), picks: optional(a, 'picks', picks), toggles: optional(a, 'toggles', toggles), text: optional(a, 'text', text(DESIGN_NOTE_MAX)), revision: optional(a, 'revision', text(100)), answers: optional(a, 'answers', cardAnswers) }),
   },
   'suggestion.dismiss': { mapsTo: 'POST /api/sessions/:id/suggestions/:sid/dismiss', fields: ['sessionId', 'suggestionId'], check: (a) => all({ sessionId: id(a, 'sessionId'), suggestionId: id(a, 'suggestionId') }) },
   'suggestion.undo': { mapsTo: 'POST /api/sessions/:id/suggestions/:sid/undo', fields: ['sessionId', 'suggestionId'], check: (a) => all({ sessionId: id(a, 'sessionId'), suggestionId: id(a, 'suggestionId') }) },

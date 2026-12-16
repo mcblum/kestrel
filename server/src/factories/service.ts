@@ -26,6 +26,18 @@ import type { AgentsService } from '../agent-book/service.ts';
 import type { WorkflowsService, WorkflowSummary } from '../workflows/service.ts';
 import type { FactoriesBook, FactoryDraftsBook } from './book.ts';
 import { draftsOf, type DraftRecord } from '../shared/factory-draft.ts';
+import { bookWithCardTemplate, cardListing, cardTemplateRefusal, factoryCardsOf, type CardTemplateListing } from '../shared/factory-card-library.ts';
+import { cardAtDesk, checkCardData, parseTemplate, resolveCard, type CardBlock, type CardTemplate } from '../shared/factory-cards.ts';
+import { digestOf } from '../shared/sha256.ts';
+
+/** What a template preview answers: the blocks as a card draws them, and why it is not complete. */
+export interface CardPreview {
+  blocks: CardBlock[];
+  complete: boolean;
+  incomplete?: string;
+  path?: string;
+  atDesk: string | null;
+}
 import { Runner } from '../background/runner.ts';
 import type { Background } from '../background/registry.ts';
 
@@ -53,6 +65,8 @@ export interface FactorySummary {
   runs: { underWay: number; running: number; waiting: number; paused: number };
   /** Its inputs, as a page lists them: never a hook's address, id or secret. */
   inputs: FactoryInputSummary[];
+  /** Its card templates (shared/factory-card-library.ts): how many, and a key that changes whenever one does. */
+  cards: { count: number; key: string };
   /** The Nest: built into Kestrel, not changed or deleted. */
   builtIn?: true;
 }
@@ -132,6 +146,8 @@ export interface FactoryWhole extends FactorySummary {
   runList: { id: string; workflow: string; state: Run['state']; at: string | null; waiting: boolean }[];
   /** What came in lately, the newest first, at most ARRIVALS_READ: what `factory_read` tells an agent. */
   arrivalList: ArrivalSummary[];
+  /** Its card templates, each with what fills it and the workflows that name it: what `factory_read` tells an agent. */
+  cardList: CardTemplateListing[];
 }
 
 /** How many of a factory's newest arrivals `factory_read` gives. */
@@ -245,12 +261,12 @@ export class FactoriesService {
       const factories = factoriesOf(book);
       const defaults = defaultsOf(book, factories);
       const ids = new Set(factories.map((f) => f.id));
-      return { factories: withNest(factories).map((f) => this.summaryOf(f, factories, defaults, agents.agents, workflows.workflows, workflows.runs, factoryInputsOf(book, f.id))), defaults, arrivals: withOpenQuestions(newestPerFactory(arrivals.filter((a) => ids.has(a.factory))), arrivals.filter((a) => ids.has(a.factory))), drafts: draftsOf(draftsBook).slice(0, DRAFTS_PUSHED) };
+      return { factories: withNest(factories).map((f) => this.summaryOf(f, factories, defaults, agents.agents, workflows.workflows, workflows.runs, factoryInputsOf(book, f.id), factoryCardsOf(book, f.id))), defaults, arrivals: withOpenQuestions(newestPerFactory(arrivals.filter((a) => ids.has(a.factory))), arrivals.filter((a) => ids.has(a.factory))), drafts: draftsOf(draftsBook).slice(0, DRAFTS_PUSHED) };
     });
     return this.cached;
   }
 
-  private summaryOf(f: AccountFactory, all: readonly AccountFactory[], defaults: Record<string, string>, agents: readonly AccountAgent[], workflows: readonly WorkflowSummary[], runs: readonly Run[], inputs: readonly FactoryInput[]): FactorySummary {
+  private summaryOf(f: AccountFactory, all: readonly AccountFactory[], defaults: Record<string, string>, agents: readonly AccountAgent[], workflows: readonly WorkflowSummary[], runs: readonly Run[], inputs: readonly FactoryInput[], cards: Readonly<Record<string, CardTemplate>> = {}): FactorySummary {
     const mine = runs.filter((r) => runFactoryOf(r, workflows) === f.id && underWay(r));
     return {
       id: f.id, name: f.name, purpose: f.purpose, projects: f.projects,
@@ -260,6 +276,7 @@ export class FactoriesService {
       workflows: workflows.filter((w) => w.factory === f.id).length,
       runs: { underWay: mine.length, running: mine.filter(isRunningNow).length, waiting: mine.filter((r) => runGroup(r) === 'waiting').length, paused: mine.filter((r) => r.state === 'paused').length },
       inputs: inputs.map((i) => inputSummaryOf(i, workflows)),
+      cards: { count: Object.keys(cards).length, key: Object.keys(cards).length ? digestOf(cards) : '' },
       ...(f.builtIn ? { builtIn: true as const } : {}),
     };
   }
@@ -292,6 +309,7 @@ export class FactoriesService {
       workflowList: workflows.workflows.filter((w) => w.factory === f.id).map((w) => ({ id: w.id, name: w.def.name, version: w.version, project: w.def.project, ...(w.builtIn ? { builtIn: true as const } : {}) })),
       runList: mine.map((r) => ({ id: r.id, workflow: r.workflow.name, state: r.state, at: r.at, waiting: runGroup(r) === 'waiting' })),
       arrivalList: view.arrivals.filter((a) => a.factory === f.id).slice(0, ARRIVALS_READ),
+      cardList: id === NEST_ID ? [] : cardListing(factoryCardsOf(book, f.id), workflows.workflows.filter((w) => w.factory === f.id).map((w) => ({ id: w.id, name: w.def.name, ...(w.def.cards ? { cards: w.def.cards } : {}) }))),
     };
   }
 
@@ -335,6 +353,61 @@ export class FactoriesService {
       return { book: bookWithFactoryChange(book, id, change, now), answer: undefined };
     });
     return (await this.view()).factories.find((f) => f.id === id)!;
+  }
+
+  /** The templates a definition is resolved against: one factory's library, or with null every factory's (later ids win). */
+  async cardLibrary(factory: string | null): Promise<Record<string, CardTemplate>> {
+    const book = await this.book.book();
+    if (factory !== null) return factory === NEST_ID ? {} : factoryCardsOf(book, factory);
+    return Object.assign({}, ...factoriesOf(book).map((f) => factoryCardsOf(book, f.id))) as Record<string, CardTemplate>;
+  }
+
+  /** A factory's card templates, each with the workflows of the factory that name it and whether their copy is this one. */
+  async cards(id: string): Promise<CardTemplateListing[]> {
+    if (id === NEST_ID) return [];
+    const book = await this.book.book();
+    if (!factoryOf(book, id)) throw new Refused('There is no such factory.');
+    const workflows = (await this.workflows.view()).workflows.filter((w) => w.factory === id).map((w) => ({ id: w.id, name: w.def.name, ...(w.def.cards ? { cards: w.def.cards } : {}) }));
+    return cardListing(factoryCardsOf(book, id), workflows);
+  }
+
+  /**
+   * A card template saved in a factory's library, new or changed. A workflow naming it keeps the copy it was saved with
+   * until it is saved again (shared/factory-card-library.ts).
+   */
+  async setCard(id: string, template: string, raw: unknown): Promise<CardTemplateListing[]> {
+    await this.book.change((book, now) => {
+      const refusal = cardTemplateRefusal(book, id, template, raw, !!factoryOf(book, id));
+      if (refusal) throw new Refused(refusal.problem, refusal.path);
+      const read = parseTemplate(raw, template);
+      if (!read.ok) throw new Refused(read.problem, read.path);
+      return { book: bookWithCardTemplate(book, id, template, read.value, now), answer: undefined };
+    });
+    return this.cards(id);
+  }
+
+  /**
+   * A template filled with sample data, as a run would draw it: the template given (not saved) or the library's, and the
+   * data checked by the same rule a stage's report is. Kept nowhere.
+   */
+  async previewCard(id: string, template: string, raw: unknown, data: unknown): Promise<CardPreview> {
+    const given = raw === undefined ? (await this.cardLibrary(id))[template] : undefined;
+    const read = given ? { ok: true as const, value: given } : parseTemplate(raw, template);
+    if (!read.ok) throw new Refused(raw === undefined ? `The factory has no card template "${template}".` : read.problem, raw === undefined ? undefined : read.path);
+    const checked = checkCardData(read.value, data ?? {});
+    const resolved = resolveCard(read.value, checked.ok ? checked.value : null);
+    return { blocks: resolved.blocks, complete: checked.ok && resolved.complete, ...(checked.ok ? (resolved.incomplete ? { incomplete: resolved.incomplete } : {}) : { incomplete: checked.problem, path: checked.path }), atDesk: cardAtDesk(resolved.blocks, false) };
+  }
+
+  /** A card template taken out of a factory's library. Workflows holding a copy keep it and go on using it, saved again too. */
+  async removeCard(id: string, template: string): Promise<CardTemplateListing[]> {
+    if (id === NEST_ID) throw new Refused(NEST_REFUSAL);
+    await this.book.change((book, now) => {
+      if (!factoryOf(book, id)) throw new Refused('There is no such factory.');
+      if (!factoryCardsOf(book, id)[template]) throw new Refused(`The factory has no card template "${template}".`);
+      return { book: bookWithCardTemplate(book, id, template, null, now), answer: undefined };
+    });
+    return this.cards(id);
   }
 
   /** Why these projects cannot be the factory's: an agent or workflow of it is scoped to a project taken out. Null when they can. */
@@ -411,6 +484,7 @@ export class FactoriesService {
         workflows: workflows.workflows.filter((w) => !w.builtIn).map((w) => ({ id: w.id, name: w.def.name, factory: w.factory, project: w.def.project, ...(w.def.options ? { options: w.def.options } : {}) })),
         builtInNames: workflows.workflows.filter((w) => w.builtIn).map((w) => w.def.name),
         inputs: factoryId ? factoryInputsOf(book, factoryId) : [],
+        cards: factoryId ? factoryCardsOf(book, factoryId) : {},
         known,
         who,
       },
@@ -439,6 +513,8 @@ export class FactoriesService {
       }
       next = plan.removeInputs.reduce((b, id) => bookWithoutInput(b, plan.factoryId, id, now), next);
       next = plan.inputs.reduce((b, input) => bookWithInput(b, input, now), next);
+      next = (plan.removeCards ?? []).reduce((b, id) => bookWithCardTemplate(b, plan.factoryId, id, null, now), next);
+      next = Object.entries(plan.cards ?? {}).reduce((b, [id, template]) => bookWithCardTemplate(b, plan.factoryId, id, template, now), next);
       tell.push(await this.agents.book.within(tx, (agentsBook) => {
         let b = plan.roles.reduce((acc, r) => bookWithRole(acc, r.id, r.role, now), agentsBook);
         b = plan.removeAgents.reduce((acc, id) => bookWithoutAgent(acc, id, now), b);

@@ -12,8 +12,10 @@ export const suggestionActions = {
   // as every archive this window did not make itself is (`archivedElsewhere`).
   // `picks`: what was chosen on a card that offers names to choose (a tag card's tags).
   // `text`: what was written with the answer (a design card's note when it is sent back).
-  answer: (sessionId: string, suggestionId: string, button: string, picks?: readonly string[], toggles?: readonly string[], text?: string) =>
-    act(() => submitCard(sessionId, 'suggestion', suggestionId, button, () => call<{ suggestion: Suggestion }>(path(sessionId, suggestionId, 'answer'), { method: 'POST', body: JSON.stringify({ button, ...(picks ? { picks } : {}), ...(toggles ? { toggles } : {}), ...(text !== undefined ? { text } : {}) }) }), (result) => {
+  // `card`: a Factory Card's decision, the revision it was made on (server shared/factory-card-run.ts) and its form's
+  // answers, sent apart from the note in `text` so each keeps its own bound.
+  answer: (sessionId: string, suggestionId: string, button: string, picks?: readonly string[], toggles?: readonly string[], text?: string, card?: { revision: string; answers?: Record<string, unknown> }) =>
+    act(() => submitCard(sessionId, 'suggestion', suggestionId, button, () => call<{ suggestion: Suggestion }>(path(sessionId, suggestionId, 'answer'), { method: 'POST', body: JSON.stringify({ button, ...(picks ? { picks } : {}), ...(toggles ? { toggles } : {}), ...(text !== undefined ? { text } : {}), ...(card ? { revision: card.revision, ...(card.answers ? { answers: card.answers } : {}) } : {}) }) }), (result) => {
       if (result.suggestion.state === 'open') return false;
       putAwayCard(suggestionId);
       return true;

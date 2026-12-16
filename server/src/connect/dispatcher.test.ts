@@ -52,6 +52,7 @@ import { NO_REVIEW_REQUESTS, type ReviewRequest, type ReviewRequestsView } from 
 import { REVIEWS_OFF_REASON } from '../shared/review-settings.ts';
 import { NO_TICKETS, TICKETS_OFF_REASON, type Ticket, type TicketsView } from '../shared/tickets.ts';
 import { turnFactoriesOn } from '../test-factories.ts';
+import { CARD_KEPT_OFF } from '../shared/factory-card-payload.ts';
 
 /** Every server and agent of the test: what `quiet` waits out. */
 let quiets: Quiescent[] = [];
@@ -1635,4 +1636,73 @@ it('a kept-off project and its local sessions stay out of phone state and direct
   expect(result.sessions).toEqual([]);
   expect(JSON.stringify(result)).not.toContain(session.id);
   expect(await d.ask('session.read', { sessionId: session.id, last: 10 })).toMatchObject({ ok: false, reason: expect.stringMatching(/kept off/) });
+});
+
+describe('a Factory Card about a run kept off Kestrel Connect, raised in a shared conversation', () => {
+  it('goes to another device withheld, live and when read, and nothing done to it from there is carried out', async () => {
+    const hidden = 'p-private';
+    const d = await desk(() => ({ projectKeptOff: (id) => id === hidden }));
+    await turnFactoriesOn(d.runtime);
+    // The run is in a kept-off project; the conversation its card shows in is shared.
+    const runs = d.runtime.workflows.runs;
+    const realGet = runs.get.bind(runs);
+    runs.get = (async (id: string) => (id === 'run-off' ? ({ id, project: hidden } as never) : realGet(id))) as typeof runs.get;
+    d.fakes.claude.script = (turn) => turn.emit({ type: 'message', id: `a${turn.n}`, text: 'on it', delta: '', done: true });
+    const session = await d.start('claude');
+    await d.settle();
+    await d.ok('session.watch', { sessionId: session.id });
+    const secret = 'synthetic-target-7 would rotate 3 files';
+    const card = await d.runtime.suggestions.raise(session.id, session.id, {
+      kind: 'factory-card', v: 1, mode: 'decision', revision: `sha256:${'c'.repeat(64)}`, complete: true, runId: 'run-off', workflow: 'Ops', stage: 'authorize', stageName: 'Authorize', visit: 1, raise: 1,
+      title: 'Plan', plan: { label: 'Plan', digest: `sha256:${'a'.repeat(64)}` }, expiresAt: null,
+      decisions: [{ id: 'to:execute', label: 'Approve', role: 'approve', note: 'none', primary: true }], blocks: [{ type: 'text', text: secret }],
+    });
+    expect(card).not.toBeNull();
+    d.dispatcher.flush();
+    await until(() => d.pushes().some((p) => p.body.patch.messages?.some((m) => m.suggestion?.id === card!.id)), 'the card pushed');
+    const pushed = JSON.stringify(d.pushes());
+    expect(pushed).not.toContain(secret);
+    expect(pushed).toContain('Kept off Kestrel Connect');
+    const read = await d.ok('session.read', { sessionId: session.id });
+    expect(JSON.stringify(read)).not.toContain(secret);
+    for (const [op, args] of [['suggestion.answer', { button: 'to:execute', revision: `sha256:${'c'.repeat(64)}` }], ['suggestion.dismiss', {}]] as const) {
+      expect(await d.ask(op, { sessionId: session.id, suggestionId: card!.id, ...args })).toEqual({ ok: false, reason: CARD_KEPT_OFF });
+    }
+    expect((await d.runtime.suggestions.cardsIn(session.id)).find((c) => c.id === card!.id)?.state).toBe('open');
+  });
+});
+
+describe('live pushes with Factory Cards, in the order they were gathered', () => {
+  it('a batch whose card lookup is slow is never sent after a newer one', async () => {
+    const d = await desk(() => ({ projectKeptOff: () => false }));
+    await turnFactoriesOn(d.runtime);
+    // The first lookup of the card's run waits until released; later ones answer at once.
+    let release: () => void = () => {};
+    let calls = 0;
+    const runs = d.runtime.workflows.runs;
+    runs.get = (async (id: string) => {
+      calls += 1;
+      if (calls === 1) await new Promise<void>((r) => (release = r));
+      return { id, project: d.project.id } as never;
+    }) as typeof runs.get;
+    d.fakes.claude.script = (turn) => turn.emit({ type: 'message', id: `a${turn.n}`, text: 'on it', delta: '', done: true });
+    const session = await d.start('claude');
+    await d.settle();
+    await d.ok('session.watch', { sessionId: session.id });
+    const card = await d.runtime.suggestions.raise(session.id, session.id, {
+      kind: 'factory-card', v: 1, mode: 'report', revision: `sha256:${'d'.repeat(64)}`, complete: true, runId: 'run-slow', workflow: 'Ops', stage: 'inspect', stageName: 'Inspect', visit: 1, raise: 0,
+      title: 'Plan', plan: null, expiresAt: null, decisions: [], blocks: [{ type: 'text', text: 'Two targets.' }],
+    });
+    d.dispatcher.flush();
+    await until(() => calls === 1, 'the first lookup');
+    // A newer batch: the card put away at the desk.
+    await d.runtime.suggestions.dismiss(session.id, card!.id);
+    d.dispatcher.flush();
+    await new Promise((r) => setTimeout(r, 20));
+    release();
+    await d.dispatcher.livePushed();
+    const states = d.pushes().flatMap((p) => p.body.patch.messages ?? []).filter((m) => m.suggestion?.id === card!.id).map((m) => m.suggestion!.state);
+    expect(states[0]).toBe('open');
+    expect(states.at(-1)).not.toBe('open');
+  });
 });
