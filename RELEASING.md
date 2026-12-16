@@ -20,7 +20,7 @@ Every merge request runs the pipeline in [.gitlab-ci.yml](.gitlab-ci.yml):
 | Job | What it checks |
 |---|---|
 | `typecheck` | `pnpm typecheck` across the workspace |
-| `test` | `pnpm test` (the server's unit and integration tests) |
+| `test` | `pnpm test` (the server's unit and integration tests), and every card of the gallery drawn in a headless Chromium (`ui/tests/cards-layout-browser.test.ts`) |
 | `build-ui` | the production build of the UI |
 
 When the entire merge request changes only the stable or beta version in
