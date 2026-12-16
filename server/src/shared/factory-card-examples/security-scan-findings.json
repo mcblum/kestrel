@@ -1,0 +1,50 @@
+{
+  "dependency": {
+    "title": "Vulnerable parser library on 3 hosts",
+    "summary": "A known flaw in the synthetic parser library; a patched release is available.",
+    "plan": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "expires": "2099-01-01T00:00:00Z",
+    "blocks": [
+      { "type": "risk", "level": "high", "text": "Remote input reaches the vulnerable parser on every affected host." },
+      { "type": "table", "title": "Affected hosts", "columns": ["Host", "Installed", "Fixed in"], "rows": [["synthetic-a", "2.3.1", "2.3.4"], ["synthetic-b", "2.3.1", "2.3.4"], ["synthetic-c", "2.2.9", "2.3.4"]] },
+      { "type": "diff", "files": [{ "path": "deploy/versions.lock", "patch": "@@ -1,1 +1,1 @@\n-parser 2.3.1\n+parser 2.3.4" }] },
+      { "type": "evidence", "title": "Found by", "items": [{ "label": "Advisory", "text": "The vendor's advisory lists 2.3.1 as affected.", "source": "synthetic advisory feed" }, { "label": "Inventory", "text": "Package inventory on each host reports the installed version.", "source": "synthetic inventory" }] }
+    ],
+    "actions": [
+      { "operation": "apply-patch", "label": "Upgrade the parser on 3 hosts", "rationale": "The patched release is a drop-in upgrade with no API change." },
+      { "operation": "isolate-host", "label": "Take synthetic-c off the network", "rationale": "It runs an older branch; isolating it removes exposure until it is upgraded." }
+    ]
+  },
+  "secret": {
+    "title": "Credential committed to a configuration file",
+    "blocks": [
+      { "type": "fact", "label": "Where", "text": "config/service.yml, line 12" },
+      { "type": "risk", "level": "critical", "text": "The credential grants write access to the synthetic queue." },
+      { "type": "scope", "title": "Services that use it", "items": [{ "label": "synthetic-ingest" }, { "label": "synthetic-worker", "detail": "reads it at start" }] },
+      { "type": "evidence", "items": [{ "label": "Commit", "text": "Added in the commit before last; the value is redacted here.", "source": "repository history" }] }
+    ],
+    "actions": [
+      { "operation": "rotate-credential", "label": "Rotate the queue credential now", "rationale": "Anyone with the repository can use it until it is rotated." },
+      { "operation": "file-ticket", "label": "Ask the owners to move it to the vault", "rationale": "Rotating alone leaves the file pattern in place.", "evidence": [{ "label": "Owner", "text": "The service's owners file names the platform team." }] }
+    ]
+  },
+  "clean": {
+    "title": "No findings this week",
+    "summary": "Nothing above the reporting threshold.",
+    "blocks": [
+      { "type": "metrics", "items": [{ "label": "Hosts scanned", "value": "42" }, { "label": "Packages", "value": "3,118" }, { "label": "Findings", "value": "0" }] },
+      { "type": "text", "text": "Two low advisories were checked and do not apply: neither package is reachable from outside." }
+    ]
+  },
+  "weak": {
+    "title": "Possible outdated TLS settings",
+    "blocks": [
+      { "type": "text", "text": "One host may still accept an old protocol version; the probe timed out before it could confirm." },
+      { "type": "evidence", "items": [{ "label": "Probe", "text": "The handshake probe timed out after 10 seconds.", "source": "synthetic probe" }] }
+    ],
+    "actions": [
+      { "operation": "apply-patch", "label": "Turn off the old protocol", "rationale": "Safe to change if the finding holds." },
+      { "operation": "file-ticket", "label": "Ask for a manual check", "rationale": "The probe could not confirm the finding." }
+    ]
+  }
+}

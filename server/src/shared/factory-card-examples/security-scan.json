@@ -1,0 +1,49 @@
+{
+  "name": "Security scan",
+  "project": "all",
+  "start": "scan",
+  "stages": {
+    "scan": {
+      "name": "Scan",
+      "does": { "role": "build" },
+      "prompt": "Scan the synthetic fleet for vulnerable dependencies and exposed credentials. Compose a card that shows what you found, laid out as the findings call for, and propose what should be done.",
+      "card": { "compose": true },
+      "to": [
+        { "stage": "review", "when": "Findings ready" },
+        { "stage": "review", "when": "Scan failed", "on": "fail" }
+      ]
+    },
+    "review": {
+      "name": "Review findings",
+      "does": { "gate": "card" },
+      "prompt": "Decide what to do about these findings.",
+      "card": { "from": "scan", "expiresMinutes": 120 },
+      "to": [
+        { "stage": "patch", "when": "Apply the fix", "decision": { "role": "approve", "operation": "apply-patch", "require": { "plan": true, "evidence": 2, "blocks": { "diff": 1 } } } },
+        { "stage": "rotate", "when": "Rotate the credential", "decision": { "role": "approve", "operation": "rotate-credential", "require": { "evidence": 1, "blocks": { "risk": 1 } } } },
+        { "stage": "ticket", "when": "File a ticket", "decision": { "role": "approve", "operation": "file-ticket" } },
+        { "stage": "scan", "when": "Scan again", "decision": { "role": "revise", "note": "required" } },
+        { "stage": "end", "when": "Dismiss", "decision": { "role": "decline" } }
+      ]
+    },
+    "patch": {
+      "name": "Apply the fix",
+      "does": { "command": "echo \"Synthetic example: nothing is patched. Approved $KESTREL_APPROVED_OPERATION for plan $KESTREL_APPROVED_PLAN\"" },
+      "requires": "review",
+      "to": [{ "stage": "end" }]
+    },
+    "rotate": {
+      "name": "Rotate the credential",
+      "does": { "command": "echo \"Synthetic example: nothing is rotated. Approved $KESTREL_APPROVED_OPERATION\"" },
+      "requires": "review",
+      "to": [{ "stage": "end" }]
+    },
+    "ticket": {
+      "name": "File a ticket",
+      "does": { "command": "echo \"Synthetic example: no ticket is filed. Approved $KESTREL_APPROVED_OPERATION\"" },
+      "requires": "review",
+      "to": [{ "stage": "end" }]
+    }
+  },
+  "limits": { "stages": 20, "minutes": 240 }
+}

@@ -650,3 +650,73 @@ export function checkNote(rule: NoteRule, text: string | undefined, label: strin
   if (holdsKey(note)) return { ok: false, problem: 'The note looks like it holds a secret (a key or a token). Leave it out.' };
   return { ok: true, note: note.length > 0 ? note : null };
 }
+
+// ---- drawn blocks given inline (a composed card, docs/designs/factory-cards.md section 8) -------------------------------
+
+const DRAWN_KEYS: Record<BlockType, readonly string[]> = {
+  heading: ['type', 'text'],
+  text: ['type', 'text'],
+  fact: ['type', 'label', 'text'],
+  scope: ['type', 'title', 'items'],
+  metrics: ['type', 'title', 'items'],
+  table: ['type', 'title', 'columns', 'rows'],
+  risk: ['type', 'level', 'text'],
+  evidence: ['type', 'title', 'items'],
+  diff: ['type', 'files'],
+  chart: ['type', 'title', 'unit', 'bars'],
+};
+
+/**
+ * One block as a card draws it, given whole by a stage (inert data in the wire's own shape, never a slot reference): its
+ * type one of `allowed`, its keys only those its type has, every string plain text within the same bounds a template's
+ * block and a slot's value have. Refused naming the place; never cut short.
+ */
+export function readDrawnBlock(value: unknown, path: string, allowed: readonly BlockType[]): CardBlock {
+  if (!obj(value)) return fail(path, 'write it as { "type", … }.');
+  if (!(BLOCK_TYPES as readonly unknown[]).includes(value.type)) fail(`${path}.type`, `one of ${allowed.join(', ')}.`);
+  const type = value.type as BlockType;
+  if (!allowed.includes(type)) fail(`${path}.type`, `this card does not take a ${type} block. It takes: ${allowed.join(', ')}.`);
+  onlyKeys(value, path, DRAWN_KEYS[type]);
+  const title = optStr(value.title, `${path}.title`, CARD_LABEL_MAX);
+  const titled = title ? { title } : {};
+  switch (type) {
+    case 'heading':
+    case 'text':
+      return { type, text: str(value.text, `${path}.text`, type === 'heading' ? CARD_LABEL_MAX * 2 : CARD_STRING_MAX) };
+    case 'fact':
+      return { type, label: str(value.label, `${path}.label`, CARD_LABEL_MAX), text: str(value.text, `${path}.text`, CARD_VALUE_MAX) };
+    case 'scope':
+      return { type, ...titled, items: scopeItems(value.items, `${path}.items`, CARD_LIST_MAX) };
+    case 'metrics':
+      return { type, ...titled, items: metricItems(value.items, `${path}.items`, CARD_METRICS_MAX) };
+    case 'evidence':
+      return { type, ...titled, items: evidenceItems(value.items, `${path}.items`, CARD_EVIDENCE_MAX) };
+    case 'table': {
+      const columns = columnsOf(value.columns, `${path}.columns`);
+      return { type, ...titled, columns, rows: rows(value.rows ?? [], `${path}.rows`, CARD_ROWS_MAX, columns.length) };
+    }
+    case 'risk':
+      return { type, ...riskOf({ level: value.level, text: value.text }, path) };
+    case 'diff':
+      return { type, files: diffOf({ files: value.files }, path).files };
+    case 'chart': {
+      const unit = optStr(value.unit, `${path}.unit`, 20);
+      return { type, ...titled, ...(unit ? { unit } : {}), bars: chartOf(value.bars, `${path}.bars`, CARD_CHART_BARS_MAX) };
+    }
+  }
+}
+
+/** The checks a composed card's own fields use, shared so every string follows one rule (factory-card-compose.ts). */
+export const cardReads = {
+  attempt,
+  fail,
+  obj,
+  onlyKeys,
+  list,
+  text: str,
+  optText: optStr,
+  evidence: evidenceItems,
+  isDigest: (v: string): boolean => DIGEST.test(v),
+  isTime: (v: string): boolean => ISO_TIME.test(v) && !Number.isNaN(Date.parse(v)),
+};
+export type CardRead<T> = Read<T>;

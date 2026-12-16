@@ -14,12 +14,13 @@ import { createProject } from '../../project-store.ts';
 import { SessionRuntime } from '../../runtime.ts';
 import { FakeAgents, until } from '../../test-agent.ts';
 import { Workspace } from '../../workspace.ts';
+import { turnFactoriesOn } from '../../test-factories.ts';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
 import { newIdentity } from '../keys.ts';
 import { AccountKeys, type KeysTrust } from './account-keys.ts';
 import { FakeHeldService } from './connect-fakes.ts';
 import { HeldApi } from './held-api.ts';
-import { memoryQueueStore, type QueueStore } from './held-queue.ts';
+import { HELD_REDACTION, memoryQueueStore, type QueueStore } from './held-queue.ts';
 import { connectLists, type ConnectLists, type ListKind } from '../lists.ts';
 import { NO_REVIEW_REQUESTS, type ReviewRequest } from '../../shared/review-requests.ts';
 import { REVIEWS_OFF_REASON } from '../../shared/review-settings.ts';
@@ -819,4 +820,173 @@ it('reconciles kept-off records when a saved device returns with a cleared uploa
   held.reconcileSharing();
   await held.run();
   expect(opened(service, keys, 'head|local')).toBeUndefined();
+});
+
+// A chained run can be in a project kept off while its lead's conversation is not (workflows/runner.ts): its cards are
+// raised in that conversation, and the held copy carries them with nothing of their content, by the dispatcher's rule.
+describe('Factory Cards in a held conversation', () => {
+  it('seals a card of a run in a kept-off project, or one not known here, with nothing of its content', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    const d = await desk();
+    await turnFactoriesOn(d.runtime);
+    d.fakes.claude.script = (turn) => turn.emit({ type: 'message', id: `a${turn.n}`, text: 'on it', delta: 'on it', done: true });
+    const session = await d.runtime.start({ agent: 'claude', projectId: d.project.id, prompt: 'run the scan' });
+    await d.settle();
+    const projects: Record<string, string> = { 'run-off': 'p-private', 'run-on': d.project.id };
+    const source: HeldSource = { ...d.source, runProject: async (id) => (id in projects ? { project: projects[id]! } : null) };
+    const raise = (runId: string, title: string, expiresAt = '2099-03-04T05:06:07.000Z') => d.runtime.suggestions.raise(session.id, session.id, {
+      kind: 'factory-card', v: 1, mode: 'decision', revision: `sha256:${'e'.repeat(64)}`, complete: true, runId, workflow: 'Scan', stage: 'review', stageName: 'Review', visit: 1, raise: 1,
+      title, summary: `${title} summary`, plan: null, expiresAt,
+      decisions: [{ id: 'to:end', label: 'Dismiss', role: 'decline', note: 'optional' }], blocks: [{ type: 'text', text: `${title} detail` }],
+    });
+    await raise('run-off', 'Breach on intranet-db-7');
+    await raise('run-gone', 'Unknown run payroll');
+    await raise('run-on', 'Outdated parser', '2098-01-01T00:00:00.000Z');
+    let off = ['p-private'];
+    const held = uploader(service, keys, source, { prefs: () => ({ ...DEFAULT_HELD_PREFS, keptOff: off }) });
+    await held.run();
+
+    const sealed = JSON.stringify(opened(service, keys, `chunk|${MAC}|${session.id}|0`));
+    for (const leak of ['Breach on intranet-db-7', 'Unknown run payroll', '2099-03-04']) expect(sealed).not.toContain(leak);
+    expect(sealed).toContain('Kept off Kestrel Connect');
+    // A card of a run in a project that is held goes as it is.
+    expect(sealed).toContain('Outdated parser detail');
+
+    // The project switched back on: the card's content is held at the next pass.
+    off = [];
+    await held.prefsChanged({ ...DEFAULT_HELD_PREFS, keptOff: ['p-private'] }, { ...DEFAULT_HELD_PREFS, keptOff: off });
+    await held.run();
+    expect(JSON.stringify(opened(service, keys, `chunk|${MAC}|${session.id}|0`))).toContain('Breach on intranet-db-7 detail');
+
+    // And switched off again after it was held: the lead's conversation, in a project still held, is sealed again without it.
+    off = ['p-private'];
+    await held.prefsChanged({ ...DEFAULT_HELD_PREFS, keptOff: [] }, { ...DEFAULT_HELD_PREFS, keptOff: off });
+    await held.run();
+    const again = JSON.stringify(opened(service, keys, `chunk|${MAC}|${session.id}|0`));
+    expect(again).not.toContain('Breach on intranet-db-7');
+    expect(again).toContain('Outdated parser detail');
+  });
+
+  /** A conversation in a held project with a card of `runId`, as the run lookup `projects` says, and the source to read it. */
+  async function withCard(projects: Record<string, string>) {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    const d = await desk();
+    await turnFactoriesOn(d.runtime);
+    d.fakes.claude.script = (turn) => turn.emit({ type: 'message', id: `a${turn.n}`, text: 'on it', delta: 'on it', done: true });
+    const session = await d.runtime.start({ agent: 'claude', projectId: d.project.id, prompt: 'run the scan' });
+    await d.settle();
+    await d.runtime.suggestions.raise(session.id, session.id, {
+      kind: 'factory-card', v: 1, mode: 'decision', revision: `sha256:${'e'.repeat(64)}`, complete: true, runId: 'run-off', workflow: 'Scan', stage: 'review', stageName: 'Review', visit: 1, raise: 1,
+      title: 'Breach on intranet-db-7', plan: null, expiresAt: null, decisions: [{ id: 'to:end', label: 'Dismiss', role: 'decline', note: 'optional' }], blocks: [{ type: 'text', text: 'payroll host detail' }],
+    });
+    const source = (map: Record<string, string>): HeldSource => ({ ...d.source, runProject: async (id) => (id in map ? { project: map[id]! } : null) });
+    const chunk = () => JSON.stringify(opened(service, keys, `chunk|${MAC}|${session.id}|0`));
+    return { service, keys, d, session, source, chunk, projects };
+  }
+
+  it('reads every held conversation again once after an upgrade, with nothing changed, and seals it without the card', async () => {
+    const w = await withCard({ 'run-off': 'p-private' });
+    const queue = memoryQueueStore();
+    const prefs = () => ({ ...DEFAULT_HELD_PREFS, keptOff: ['p-private'] });
+    // As a version before the redaction held it: the card went as it was.
+    const before = uploader(w.service, w.keys, w.source({ 'run-off': w.d.project.id }), { prefs, queue });
+    await before.run();
+    await before.close();
+    expect(w.chunk()).toContain('payroll host detail');
+    const { redaction: _r, ...older } = queue.current();
+    await queue.write(older);
+
+    // The new version starts on that queue: same session, same settings, nothing marked.
+    const after = uploader(w.service, w.keys, w.source(w.projects), { prefs, queue });
+    await after.run();
+    expect(w.chunk()).not.toContain('payroll host detail');
+    expect(w.chunk()).not.toContain('Breach on intranet-db-7');
+    expect(queue.current().redaction).toBe(HELD_REDACTION);
+  });
+
+  it('keeps a conversation owed when its chunk could not be replaced, so a retry with no activity still withholds the card', async () => {
+    const w = await withCard({ 'run-off': 'p-private' });
+    let off: string[] = [];
+    let failPut = false;
+    const held = new HeldConversations({
+      source: w.source(w.projects),
+      api: () => new HeldApi((m, p, b) => {
+        if (failPut && m === 'PUT' && p.startsWith('/held/records/')) throw new Error('The service could not be reached.');
+        return w.service.call(MAC, m, p, b);
+      }),
+      key: () => w.keys.ready(),
+      keyFor: (g) => w.keys.keyFor(g),
+      resync: () => w.keys.sync(),
+      desk: () => ({ id: MAC, name: 'Studio Mac' }),
+      prefs: () => ({ ...DEFAULT_HELD_PREFS, keptOff: off }),
+      queue: memoryQueueStore(),
+      changed: () => undefined,
+      here: 'your Mac',
+      settleMs: 60_000,
+      streamMs: 60_000,
+    });
+    closing.push(() => held.close());
+    await held.run();
+    expect(w.chunk()).toContain('payroll host detail');
+
+    off = ['p-private'];
+    failPut = true;
+    await held.prefsChanged({ ...DEFAULT_HELD_PREFS, keptOff: [] }, { ...DEFAULT_HELD_PREFS, keptOff: off });
+    await held.run().catch(() => undefined);
+    expect(w.chunk()).toContain('payroll host detail');
+
+    failPut = false;
+    await held.run();
+    expect(w.chunk()).not.toContain('payroll host detail');
+  });
+
+  it('reads a first upload again when the run\'s project was switched off while it was sent, with no new activity', async () => {
+    const w = await withCard({ 'run-off': 'p-private' });
+    let off: string[] = [];
+    let pause: Promise<void> | null = null;
+    let paused: () => void = () => undefined;
+    let release: () => void = () => undefined;
+    const reached = new Promise<void>((r) => (paused = r));
+    pause = new Promise<void>((r) => (release = r));
+    const queue = memoryQueueStore();
+    const held = new HeldConversations({
+      source: w.source(w.projects),
+      api: () => new HeldApi(async (m, p, b) => {
+        // The first chunk's write waits: the card in it was read while the run's project was still held.
+        if (pause && m === 'PUT' && p === `/held/records/${encodeURIComponent(tagOf(w.keys.ready()!.idKey, `chunk|${MAC}|${w.session.id}|0`))}`) {
+          const wait = pause;
+          pause = null;
+          paused();
+          await wait;
+        }
+        return w.service.call(MAC, m, p, b);
+      }),
+      key: () => w.keys.ready(),
+      keyFor: (g) => w.keys.keyFor(g),
+      resync: () => w.keys.sync(),
+      desk: () => ({ id: MAC, name: 'Studio Mac' }),
+      prefs: () => ({ ...DEFAULT_HELD_PREFS, keptOff: off }),
+      queue,
+      changed: () => undefined,
+      here: 'your Mac',
+      settleMs: 60_000,
+      streamMs: 60_000,
+    });
+    closing.push(() => held.close());
+    const first = held.run();
+    await reached;
+    off = ['p-private'];
+    await held.prefsChanged({ ...DEFAULT_HELD_PREFS, keptOff: [] }, { ...DEFAULT_HELD_PREFS, keptOff: off });
+    release();
+    await first;
+    // It finished with the card as it was read, and it is still owed, written down.
+    expect(w.chunk()).toContain('payroll host detail');
+    expect(queue.current().dirty).toContain(w.session.id);
+
+    await held.run();
+    expect(w.chunk()).not.toContain('payroll host detail');
+    expect(w.chunk()).not.toContain('Breach on intranet-db-7');
+  });
 });

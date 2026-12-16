@@ -1,4 +1,5 @@
 import { localJobCard } from '../../shared/suggestions.ts';
+import { withheldCardMessages } from '../../shared/factory-card-payload.ts';
 // Held conversations, the desk's side (design doc kestrel-connect.md, section 7; the contract is
 // "Phase 3 as built, part C, and phase 5 as built"). The desk stays the source of truth and keeps an
 // encrypted copy on the service so a phone can read while this computer is asleep, and takes the
@@ -29,7 +30,7 @@ import type { Workspace } from '../../workspace.ts';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi, HeldUsage } from './held-api.ts';
-import { EMPTY_QUEUE, type Delivery, type HeldSession, type QueueState, type QueueStore } from './held-queue.ts';
+import { EMPTY_QUEUE, HELD_REDACTION, type Delivery, type HeldSession, type QueueState, type QueueStore } from './held-queue.ts';
 import type { ProjectMaterialNow, ProjectUploader } from './project-sync.ts';
 import { ServiceRefusal } from './service.ts';
 import type { Background } from '../../background/registry.ts';
@@ -66,6 +67,8 @@ export const DEFAULT_HELD_PREFS: HeldPrefs = { keptOff: [], attachments: false }
 export interface HeldSource {
   state(): Promise<WorkspaceState>;
   messages(sessionId: string): Promise<ChatMessage[] | null>;
+  /** The project of a workflow run, for the Factory Cards a conversation holds; null when the run is not known here (its cards are then withheld). */
+  runProject?(runId: string): Promise<{ project: string | null } | null>;
   /** A session's model, effort, fast mode and mode as they are now, for its head (issue 79); none when left out. */
   settings?(sessionId: string): Promise<SessionSettings | null>;
   attachment(sessionId: string, id: string): { path: string; type: string; name: string } | null;
@@ -101,6 +104,10 @@ export function heldSource(workspace: Workspace, runtime: SessionRuntime, lists:
       const overlay = runtime.overlay(sessionId);
       if (overlay) return overlay.messages;
       return (await workspace.detail(sessionId))?.messages ?? null;
+    },
+    async runProject(runId) {
+      const run = await runtime.workflows.runs.get(runId).catch(() => null);
+      return run ? { project: run.project } : null;
     },
     async settings(sessionId) {
       const overlay = runtime.overlay(sessionId);
@@ -225,6 +232,8 @@ export class HeldConversations {
   /** The service refused a head as a request it does not know (it predates the change feed): not tried again this run. */
   private headsRefused = false;
   private reconcileProjectPrefs = false;
+  /** Raised by every change of what is kept off: an upload that began under an older one is read again (`sendOwed`). */
+  private sharingChanges = 0;
   /** Progress of the pass under way that the queue file does not have yet (`progress`), and when the file was last written or the pass began. */
   private unsaved = false;
   private savedAt = -Infinity;
@@ -249,9 +258,16 @@ export class HeldConversations {
       registry: deps.registry ?? null,
       timers: { ...(deps.timers ?? realTimers), now: () => this.now() },
     });
-    this.loaded = deps.queue.read().then((q) => {
+    this.loaded = deps.queue.read().then(async (q) => {
       this.q = q;
       for (const id of q.dirty) this.dirty.add(id);
+      // Held under an older redaction: every held conversation is read again once, and that is written down with the new
+      // version in one write, so a restart before the pass still owes it. Only a chunk that differs is sent.
+      if ((q.redaction ?? 0) < HELD_REDACTION) {
+        for (const id of Object.keys(q.held)) this.dirty.add(id);
+        this.q = { ...this.q, redaction: HELD_REDACTION };
+        await this.save();
+      }
     });
     this.unsubscribe = [
       // Cheap on purpose: these run as the workspace broadcasts and as an agent streams.
@@ -324,8 +340,11 @@ export class HeldConversations {
 
   /** The settings changed: what is now kept off, or no longer held, is deleted from the service. */
   async prefsChanged(before: HeldPrefs, after: HeldPrefs): Promise<void> {
-    await this.loaded;
     const newlyOff = after.keptOff.filter((p) => !before.keptOff.includes(p));
+    const newlyOn = before.keptOff.filter((p) => !after.keptOff.includes(p));
+    // Before anything waits: an upload under way now finishes under the old preferences and is owed again.
+    if (newlyOff.length > 0 || newlyOn.length > 0) this.sharingChanges++;
+    await this.loaded;
     this.q = { ...this.q, deleteProjects: [...new Set([...this.q.deleteProjects, ...newlyOff])] };
     if (before.attachments && !after.attachments) {
       const files = Object.values(this.q.held).flatMap((h) => h.files);
@@ -337,6 +356,9 @@ export class HeldConversations {
     const held = Object.fromEntries(Object.entries(this.q.held).filter(([, h]) => !newlyOff.some((p) => h.project === this.projectTag(p))));
     // Their heads went from the service with the project's records: sent again with the rest.
     this.q = { ...this.q, held, heads: Object.fromEntries(Object.entries(this.q.heads).filter(([id]) => id in held)) };
+    // A conversation of another project can hold a Factory Card of a run in one switched (a chained run): every held one
+    // is read again, and only a chunk whose redaction changed is sent (docs/designs/factory-cards.md, section 4).
+    if (newlyOff.length > 0 || newlyOn.length > 0) for (const id of Object.keys(held)) this.dirty.add(id);
     await this.save();
     this.kick();
   }
@@ -487,12 +509,17 @@ export class HeldConversations {
       sentAt.set(session.id, this.now());
       const before = this.q.held[session.id];
       this.dirty.delete(session.id);
+      const sharingAt = this.sharingChanges;
       let after: HeldSession;
       try {
         after = await this.uploadSession(api, key, deskId, session, before, tag);
       } catch (error) {
         // Kept off while it was sent: what went is deleted with the project's records; nothing of it is kept as held.
         if (error instanceof KeptOffNow) continue;
+        // Not all of it went: it stays owed (its held entry still has the stamp, so nothing else would say so), and that
+        // is written down. A change raised meanwhile marked it too; marking it again loses nothing.
+        this.dirty.add(session.id);
+        this.unsaved = true;
         throw error;
       }
       // Switched off while it was sent: what it sent goes, and is not kept as held (`prefsChanged` cleared the rest).
@@ -500,11 +527,15 @@ export class HeldConversations {
         this.q = { ...this.q, deleteRecords: [...new Set([...this.q.deleteRecords, ...after.files])] };
         after = { ...after, files: [] };
         this.q = { ...this.q, held: { ...this.q.held, [session.id]: after } };
+        if (this.sharingChanges !== sharingAt) this.dirty.add(session.id);
         // A deletion newly owed is never left to the next write.
         await this.save();
         continue;
       }
       this.q = { ...this.q, held: { ...this.q.held, [session.id]: after } };
+      // What is kept off changed while it was read and sent (a chained run's project, under a lead still held): what went
+      // may carry a card it may no longer, so it stays owed, written down with the progress, for the pass the change asked for.
+      if (this.sharingChanges !== sharingAt) this.dirty.add(session.id);
       await this.progress();
     }
   }
@@ -554,8 +585,18 @@ export class HeldConversations {
     if (this.deps.prefs([projectOfSession(session) ?? NO_PROJECT]).keptOff.includes(projectOfSession(session) ?? NO_PROJECT)) throw new KeptOffNow();
   }
 
+  /** Whether a run's cards stay at the desk, as the dispatcher's rule: its project kept off now, or the run not known here. */
+  private async runKeptOff(runId: string): Promise<boolean> {
+    const run = (await this.deps.source.runProject?.(runId).catch(() => null)) ?? null;
+    if (!run) return true;
+    const project = run.project ?? NO_PROJECT;
+    return this.deps.prefs([project]).keptOff.includes(project);
+  }
+
   private async uploadSession(api: HeldApi, key: ReadyKey, deskId: string, session: SessionView, before: HeldSession | undefined, tag: (label: string) => string): Promise<HeldSession> {
-    const messages = ((await this.deps.source.messages(session.id)) ?? []).filter((message) => !localJobCard(message.suggestion));
+    const shown = ((await this.deps.source.messages(session.id)) ?? []).filter((message) => !localJobCard(message.suggestion));
+    // A card about a run in a project kept off (a chained run can be, under an on lead) is sealed with nothing of its content.
+    const messages = await withheldCardMessages(shown, (runId) => this.runKeptOff(runId));
     const sessionTag = tag(`session|${deskId}|${session.id}`);
     const project = tag(`project|${deskId}|${projectOfSession(session) ?? NO_PROJECT}`);
     const moved = before !== undefined && before.project !== project;

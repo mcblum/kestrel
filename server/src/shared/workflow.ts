@@ -18,7 +18,8 @@ import { checkAnswers, parseForm, STAGE_OUTCOME_FIELDS, type Answers, type Field
 import { conditionJson, parseCondition, refsOf, strandedDetail, type CheckedStage, type Condition } from './workflow-conditions.ts';
 
 import { COMMAND_INPUT_WORDS } from './workflow-command-input.ts';
-import { CARD_EXPIRES_MINUTES_MAX, parseDecision, parseTemplates, type CardTemplate, type WayDecision } from './factory-cards.ts';
+import { CARD_EXPIRES_MINUTES_MAX, isCardId, parseDecision, parseTemplates, type CardTemplate, type WayDecision } from './factory-cards.ts';
+import { parseCompose, parseRequire, type CardRequire, type ComposeRule } from './factory-card-compose.ts';
 export { COMMAND_INPUT_HELP } from './workflow-command-input.ts';
 
 // ---- bounds (design section 14; changed only with the doc) -----------------------------------------------------------
@@ -65,7 +66,7 @@ export const WORKFLOW_STAGE_WORDS = `A workflow stage, {"workflow": "<id or name
 export const FACTORY_REQUEST_WORDS = `A request stage, {"factory": "<id or name of another factory of the account>", "project": "<one of that factory's repository keys, when it is about one>", "waits": true or false}, asks that factory for what the stage's prompt says (required), with what came into this run and where it got to: it arrives there and that factory's foreman routes it to its own workflow, agents and gates; nothing in the request chooses inside it. With waits true (the default) this run waits and passes when that factory's work finished, or fails when it stopped, could not start or was declined; with waits false it asks and goes on. Never The Nest or this run's own factory (use a workflow stage there); one run sends at most ${REQUESTS_PER_RUN} requests, and runs started by other runs, across factories too, go at most ${CHAIN_DEPTH_MAX} deep.`;
 
 /** Factory Cards as an agent is told them, worded once, as part of the format (docs/designs/factory-cards.md). */
-export const CARD_WORDS = 'Optionally cards: { <id>: { title, summary?, slots: { <id>: { kind: text|value|digest|time|number|list|metrics|table|risk|evidence|diff|chart, label, required?, columns (a table\'s) } }, blocks: [{ type: heading|text|fact|scope|metrics|table|risk|evidence|diff|chart, from: <slot> or its own static words }], plan?: <digest slot>, expires?: <time slot> } }, or the name of a template in the factory\'s card library: nothing in a card runs, links or styles, and every string is plain text. A role or agent stage with "card": { "template" } reports that card\'s data with stage_report\'s card. A gate with "card": { "template", "from": <that stage>, "expiresMinutes"? } shows it as a decision card: every way of it takes "decision": { "role": approve|revise|decline, "note": none|optional|required }, and Kestrel itself snapshots what was shown and holds an approval to it. A stage with "requires": <that gate> runs only under an approval of the data shown, unchanged and unexpired.';
+export const CARD_WORDS = 'Optionally cards: { <id>: { title, summary?, slots: { <id>: { kind: text|value|digest|time|number|list|metrics|table|risk|evidence|diff|chart, label, required?, columns (a table\'s) } }, blocks: [{ type: heading|text|fact|scope|metrics|table|risk|evidence|diff|chart, from: <slot> or its own static words }], plan?: <digest slot>, expires?: <time slot> } }, or the name of a template in the factory\'s card library: nothing in a card runs, links or styles, and every string is plain text. A role or agent stage with "card": { "template" } reports that card\'s data with stage_report\'s card. A gate with "card": { "template", "from": <that stage>, "expiresMinutes"? } shows it as a decision card: every way of it takes "decision": { "role": approve|revise|decline, "note": none|optional|required }, and Kestrel itself snapshots what was shown and holds an approval to it. A stage with "requires": <that gate> runs only under an approval of the data shown, unchanged and unexpired. Or, with no template: a role or agent stage with "card": { "compose": true } (or { "compose": { "blocks"?: [types], "maxBlocks"? } }) builds its card when it reports, laying out those native blocks as its findings call for and proposing actions ({ operation, label, rationale, evidence? }); a gate with "card": { "from": <that stage> } shows it, and each way\'s decision may name the "operation" it authorizes (its stage id when not said) and, for a way that approves, "require": { plan?, expires?, evidence?, blocks? } minima. An approving way is offered only when the stage proposed its operation and the minima hold, wherever on the card they are shown; a way that does not approve is always offered; a proposal no way authorizes is shown only as a recommendation, with no control.';
 
 /**
  * The definition format as an agent is told it, worded once: `workflow_propose`'s description and the drafting session's
@@ -141,12 +142,20 @@ export interface StageTo {
    */
   if?: Condition;
   /** On a card gate: what choosing this way decides (docs/designs/factory-cards.md). */
-  decision?: WayDecision;
+  decision?: WayDecision & {
+    /** On a gate showing a composed card: the operation this way authorizes (its stage id when not said). */
+    operation?: string;
+    /** On a gate showing a composed card: what the operation needs on the card before it is offered. */
+    require?: CardRequire;
+  };
 }
 
 /** A stage's card: a report card on a session stage, a decision card (filled from `from`) on a gate. */
 export interface StageCard {
-  template: string;
+  /** The card template it reports or shows; absent when the stage composes its card (or the gate shows a composed one). */
+  template?: string;
+  /** A session stage that composes its card when it reports, from native blocks, with no template (section 8). */
+  compose?: ComposeRule;
   from?: string;
   expiresMinutes?: number;
 }
@@ -385,12 +394,23 @@ function readTo(value: unknown, where: string, kind: StageKind): StageTo[] {
     const id = `${stage}|${raw.on ?? ''}`;
     if (seen.has(id)) fail(`${at}.stage`, `"${stage}" is named twice here.`);
     seen.add(id);
-    let decision: WayDecision | undefined;
+    let decision: StageTo['decision'];
     if (raw.decision !== undefined && raw.decision !== null) {
       if (kind !== 'gate') fail(`${at}.decision`, 'only a gate\'s way decides something.');
-      const read = parseDecision(raw.decision, `${at}.decision`);
+      const { operation, require, ...plain } = obj(raw.decision) ? raw.decision : { operation: undefined, require: undefined };
+      const read = parseDecision(obj(raw.decision) ? plain : raw.decision, `${at}.decision`);
       if (!read.ok) throw new Problem(read.problem, read.path);
       decision = read.value;
+      if (operation !== undefined && operation !== null) {
+        if (!isCardId(operation)) fail(`${at}.decision.operation`, 'an operation id: a letter, then up to 39 letters, digits, - or _.');
+        decision = { ...decision, operation: operation as string };
+      }
+      if (require !== undefined && require !== null) {
+        const req = parseRequire(require, `${at}.decision.require`);
+        if (!req.ok) throw new Problem(req.problem, req.path);
+        if (decision.role !== 'approve') fail(`${at}.decision.require`, 'only a way that approves has minima: a card can always be sent back or declined.');
+        decision = { ...decision, require: req.value };
+      }
     }
     return { stage, when, ...(raw.on === 'pass' || raw.on === 'fail' ? { on: raw.on } : {}), ...(decision ? { decision } : {}) };
   });
@@ -404,7 +424,7 @@ function readStage(id: string, value: unknown, known: WorkflowKnown): WorkflowSt
   const session = kind === 'role' || kind === 'agent';
   const same = value.same === undefined || value.same === null ? null : boundedText(value.same, `${where}.same`, 40, true);
   if (same !== null && !session) fail(`${where}.same`, 'only a role or agent stage carries on in another stage\'s session.');
-  if (obj(value.does) && value.does.gate === 'card' && !(obj(value.card) && value.card.from !== undefined && value.card.from !== null)) fail(`${where}.does.gate`, '{ "gate": "card" } is a gate that shows a decision card: give it "card": { "template", "from" }, or write { "gate": true }.');
+  if (obj(value.does) && value.does.gate === 'card' && !(obj(value.card) && value.card.from !== undefined && value.card.from !== null)) fail(`${where}.does.gate`, '{ "gate": "card" } is a gate that shows a decision card: give it "card": { "from" } (and "template" when it shows a template\'s card), or write { "gate": true }.');
   return {
     name: boundedText(value.name ?? id, `${where}.name`, STAGE_NAME_MAX, true),
     does,
@@ -424,19 +444,28 @@ function readStage(id: string, value: unknown, known: WorkflowKnown): WorkflowSt
 function cardOf(value: unknown, where: string, kind: StageKind): { card?: StageCard } {
   if (value === undefined || value === null) return {};
   const at = `${where}.card`;
-  if (!obj(value)) return fail(at, 'write it as { "template" } (with "from" on a gate).');
-  const extra = Object.keys(value).find((k) => !['template', 'from', 'expiresMinutes'].includes(k));
-  if (extra) fail(`${at}.${extra}`, 'a stage\'s card takes template, from and expiresMinutes.');
-  const template = boundedText(value.template, `${at}.template`, 40, true);
+  if (!obj(value)) return fail(at, 'write it as { "template" } or { "compose": true } (with "from" on a gate).');
+  const extra = Object.keys(value).find((k) => !['template', 'compose', 'from', 'expiresMinutes'].includes(k));
+  if (extra) fail(`${at}.${extra}`, 'a stage\'s card takes template or compose, from and expiresMinutes.');
+  const named = value.template === undefined || value.template === null ? undefined : boundedText(value.template, `${at}.template`, 40, true);
+  const template = named ? { template: named } : {};
   if (kind === 'gate') {
+    if (value.compose !== undefined) fail(`${at}.compose`, 'a gate shows the card its "from" stage composed: give "compose" to that stage.');
     const from = boundedText(value.from, `${at}.from`, 40, true);
     const expires = value.expiresMinutes === undefined || value.expiresMinutes === null ? undefined : wholeIn(value.expiresMinutes, `${at}.expiresMinutes`, 1, CARD_EXPIRES_MINUTES_MAX, 60);
-    return { card: { template, from, ...(expires !== undefined ? { expiresMinutes: expires } : {}) } };
+    return { card: { ...template, from, ...(expires !== undefined ? { expiresMinutes: expires } : {}) } };
   }
   if (kind !== 'role' && kind !== 'agent') return fail(at, 'only a role or agent stage reports a card, and only a gate shows one for a decision.');
   if (value.from !== undefined) fail(`${at}.from`, 'only a gate shows another stage\'s card.');
   if (value.expiresMinutes !== undefined) fail(`${at}.expiresMinutes`, 'only a gate\'s card expires.');
-  return { card: { template } };
+  if (value.compose === undefined || value.compose === null) {
+    if (!named) fail(`${at}.template`, 'name the card template it reports, or write "compose": true for a card it builds when it reports.');
+    return { card: { template: named! } };
+  }
+  if (named) fail(`${at}.compose`, 'a stage reports a template\'s card or composes its own, not both.');
+  const rule = parseCompose(value.compose, `${at}.compose`);
+  if (!rule.ok) throw new Problem(rule.problem, rule.path);
+  return { card: { compose: rule.value } };
 }
 
 /**
@@ -453,13 +482,18 @@ function readCards(raw: unknown, stages: Record<string, WorkflowStage>, known: W
   const used: Record<string, CardTemplate> = {};
   for (const [id, stage] of Object.entries(stages)) {
     const at = `stages.${id}`;
-    if (stage.card) {
-      const name = stage.card.template;
+    if (stage.card && (stage.card.compose || (stage.card.from !== undefined && stage.card.template === undefined))) {
+      checkComposed(id, stage, stages);
+    } else if (stage.card) {
+      const name = stage.card.template!;
       // The factory's library wins over a copy the definition carries: the copy is what an earlier save took from it, so
       // saving again takes the library's version now (docs/designs/factory-cards.md, "A factory's library").
       const template = known.cards?.[name] ?? own[name];
       if (!template) fail(`${at}.card.template`, `there is no card template "${name}". ${[...Object.keys(own), ...Object.keys(known.cards ?? {})].length > 0 ? `The templates are: ${[...new Set([...Object.keys(own), ...Object.keys(known.cards ?? {})])].join(', ')}.` : 'Define it in the workflow\'s "cards" or the factory\'s card library.'}`);
       used[name] = template!;
+      stage.to.forEach((t, i) => {
+        if (t.decision?.operation !== undefined || t.decision?.require !== undefined) fail(`${at}.to[${i}].decision.${t.decision.operation !== undefined ? 'operation' : 'require'}`, 'only a gate showing a composed card offers operations; a template\'s card offers its ways as they are.');
+      });
       if (stage.card.from !== undefined) {
         const source = stages[stage.card.from];
         if (!source) fail(`${at}.card.from`, `there is no stage "${stage.card.from}".`);
@@ -485,6 +519,32 @@ function readCards(raw: unknown, stages: Record<string, WorkflowStage>, known: W
   }
   const all = { ...Object.fromEntries(Object.entries(own).filter(([name]) => !known.cards?.[name])), ...used };
   return Object.keys(all).length > 0 ? all : undefined;
+}
+
+/** A stage that composes its card, or a gate that shows one (docs/designs/factory-cards.md, section 8). */
+function checkComposed(id: string, stage: WorkflowStage, stages: Record<string, WorkflowStage>): void {
+  const at = `stages.${id}`;
+  if (stage.card!.compose) {
+    stage.to.forEach((t, i) => {
+      if (t.decision) fail(`${at}.to[${i}].decision`, 'only a gate that shows a card ("card": { "from" }) has decisions.');
+    });
+    return;
+  }
+  const from = stage.card!.from!;
+  const source = stages[from];
+  if (!source) fail(`${at}.card.from`, `there is no stage "${from}".`);
+  if (!isSessionStage(source!)) fail(`${at}.card.from`, `"${from}" is not a role or agent stage, so it reports no card.`);
+  if (!source!.card?.compose) fail(`${at}.card.from`, `"${from}" does not compose a card: give it "card": { "compose": true }, or name the template both show.`);
+  const ways = stage.to;
+  const missing = ways.findIndex((t) => !t.decision);
+  if (missing >= 0) fail(`${at}.to[${missing}].decision`, 'every way of a card gate says what it decides: { "role": "approve" | "revise" | "decline" }.');
+  if (ways.every((t) => t.decision!.role === 'approve')) fail(`${at}.to`, 'a card gate offers at least one way that does not approve.');
+  const seen = new Map<string, number>();
+  ways.forEach((t, i) => {
+    const op = t.decision!.operation ?? t.stage;
+    if (seen.has(op)) fail(`${at}.to[${i}].decision.operation`, `the operation "${op}" is authorized twice here: each way authorizes its own.`);
+    seen.set(op, i);
+  });
 }
 
 function formOf(value: unknown, where: string, kind: StageKind): { form?: Field[] } {

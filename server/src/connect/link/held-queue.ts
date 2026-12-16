@@ -34,8 +34,17 @@ export interface Delivery {
   at: number;
 }
 
+/**
+ * What a held chunk withholds, as a version: raised when a change means chunks sent before may carry what they no longer
+ * may (1: a Factory Card of a run kept off Kestrel Connect, in any conversation). A queue written under a lower one has
+ * every held conversation read again once (`HeldConversations`).
+ */
+export const HELD_REDACTION = 1;
+
 export interface QueueState {
   v: 1;
+  /** The `HELD_REDACTION` the held chunks were sent under; absent in a queue from before it (0). */
+  redaction?: number;
   /** Which desk and which id key the records below were made for: a change starts over. */
   scope: string | null;
   /** Sessions to read and send again. */
@@ -58,7 +67,7 @@ export interface QueueState {
   listHashes: { reviews?: string; tickets?: string; 'pull-requests'?: string };
 }
 
-export const EMPTY_QUEUE: QueueState = { v: 1, scope: null, dirty: [], deleteSessions: [], deleteProjects: [], deleteRecords: [], held: {}, indexHash: null, heads: {}, taken: [], deliveries: [], contexts: {}, listHashes: {} };
+export const EMPTY_QUEUE: QueueState = { v: 1, redaction: HELD_REDACTION, scope: null, dirty: [], deleteSessions: [], deleteProjects: [], deleteRecords: [], held: {}, indexHash: null, heads: {}, taken: [], deliveries: [], contexts: {}, listHashes: {} };
 
 const ROW_KINDS: readonly ContextRow['kind'][] = ['used', 'free', 'buffer', 'deferred'];
 const count = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
@@ -92,6 +101,7 @@ function asQueue(raw: unknown): QueueState {
   }
   return {
     v: 1,
+    ...(typeof q.redaction === 'number' ? { redaction: q.redaction } : {}),
     scope: typeof q.scope === 'string' ? q.scope : null,
     dirty: strings(q.dirty),
     deleteSessions: strings(q.deleteSessions),

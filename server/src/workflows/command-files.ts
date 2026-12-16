@@ -50,5 +50,5 @@ function approvedVars(run: Run, stage: string): Record<string, string> {
   const gate = run.def.stages[stage]?.requires;
   const approval = gate ? run.approvals?.[gate] : undefined;
   if (!approval || approval.role !== 'approve') return {};
-  return { [env.approvedRevision]: approval.revision, ...(approval.plan ? { [env.approvedPlan]: approval.plan } : {}) };
+  return { [env.approvedRevision]: approval.revision, ...(approval.plan ? { [env.approvedPlan]: approval.plan } : {}), ...(approval.operation ? { [env.approvedOperation]: approval.operation } : {}) };
 }

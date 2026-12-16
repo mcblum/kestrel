@@ -1670,6 +1670,38 @@ describe('a Factory Card about a run kept off Kestrel Connect, raised in a share
     }
     expect((await d.runtime.suggestions.cardsIn(session.id)).find((c) => c.id === card!.id)?.state).toBe('open');
   });
+
+  // A composed card's title, summary and expiry are what a stage reported, as much as its blocks are.
+  it.each(['decision', 'report'] as const)('withholds a composed %s card\'s title, summary, expiry and answered line too', async (mode) => {
+    const hidden = 'p-private';
+    const d = await desk(() => ({ projectKeptOff: (id) => id === hidden }));
+    await turnFactoriesOn(d.runtime);
+    const runs = d.runtime.workflows.runs;
+    const realGet = runs.get.bind(runs);
+    runs.get = (async (id: string) => (id === 'run-off' ? ({ id, project: hidden } as never) : realGet(id))) as typeof runs.get;
+    d.fakes.claude.script = (turn) => turn.emit({ type: 'message', id: `a${turn.n}`, text: 'on it', delta: '', done: true });
+    const session = await d.start('claude');
+    await d.settle();
+    await d.ok('session.watch', { sessionId: session.id });
+    const title = 'Breach on intranet-db-7';
+    const summary = 'Incident 4411 at the payroll host';
+    const card = await d.runtime.suggestions.raise(session.id, session.id, {
+      kind: 'factory-card', v: 1, mode, revision: `sha256:${'e'.repeat(64)}`, complete: true, runId: 'run-off', workflow: 'Scan', stage: mode === 'decision' ? 'review' : 'scan', stageName: 'Review', visit: 1, raise: mode === 'decision' ? 1 : 0,
+      title, summary, plan: null, expiresAt: '2099-03-04T05:06:07.000Z',
+      decisions: mode === 'decision' ? [{ id: 'to:end', label: 'Dismiss', role: 'decline', note: 'optional' }] : [], blocks: [{ type: 'text', text: 'x' }],
+    });
+    d.dispatcher.flush();
+    await until(() => d.pushes().some((p) => p.body.patch.messages?.some((m) => m.suggestion?.id === card!.id)), 'the card pushed');
+    // A report card put away at the desk leaves a line that names its title.
+    if (mode === 'report') {
+      await d.runtime.suggestions.dismiss(session.id, card!.id);
+      d.dispatcher.flush();
+      await d.dispatcher.livePushed();
+    }
+    const seen = JSON.stringify([d.pushes(), await d.ok('session.read', { sessionId: session.id })]);
+    for (const leak of [title, summary, '2099-03-04']) expect(seen).not.toContain(leak);
+    expect(seen).toContain('Kept off Kestrel Connect');
+  });
 });
 
 describe('live pushes with Factory Cards, in the order they were gathered', () => {

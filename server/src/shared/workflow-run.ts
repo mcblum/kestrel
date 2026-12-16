@@ -44,7 +44,8 @@ import { NEST_ID } from './factory-ids.ts';
 import { holds, leftOutWords, passThrough, type FlatAnswers } from './workflow-conditions.ts';
 import { CARD_TOO_LARGE, decisionPayloadFits } from './factory-card-payload.ts';
 import { approvalProblem, approvalText, cardSnapshotOf, checkCardAnswer, stageCardRecord, type CardAnswer, type CardApproval, type CardSnapshot, type StageCardRecord } from './factory-card-run.ts';
-import { cardAtDesk, cardSlotsText, checkCardData, resolveCard, type CardData } from './factory-cards.ts';
+import { cardAtDesk } from './factory-cards.ts';
+import { cardViewOf, checkStageCard, drawnBlocks, gateSourceOf, stageCardWords, type StoredCard } from './factory-card-view.ts';
 import { digestOf } from './sha256.ts';
 
 /** Each stage's history kept on the run. */
@@ -66,8 +67,8 @@ export interface StageReport {
   to: string | null;
   summary: string;
   evidence: string[];
-  /** The stage's Factory Card data, checked against its template when it was reported (docs/designs/factory-cards.md). */
-  card?: CardData;
+  /** The stage's Factory Card data (slot values, or a composed card), checked when it was reported (docs/designs/factory-cards.md). */
+  card?: StoredCard;
 }
 
 /** What started a run: a session, or an input of section 7 (shared/workflow-input.ts). */
@@ -484,10 +485,7 @@ export function stageOpening(run: Run, id: string): string {
 
 /** What a stage that reports a card is told it must carry in stage_report's `card`. */
 function cardText(run: Run, id: string): string[] {
-  const card = stageOf(run, id).card;
-  const template = card && !card.from ? run.def.cards?.[card.template] : undefined;
-  if (!template) return [];
-  return ['', `This stage reports the card "${template.title}": give stage_report a "card" object with these slots (plain text only; nothing in it is run, linked or styled, and a value over its bound is refused, never cut short):`, ...cardSlotsText(template)];
+  return stageCardWords(run.def, id);
 }
 
 /**
@@ -658,10 +656,9 @@ function onReport(run: Run, stage: string, report: StageReport, now: number, as?
 
 /** A done report's card data, checked again against the stage's template; anything else keeps none. */
 function reportCard(run: Run, stage: string, report: StageReport, now: number): StageCardRecord | null {
-  const template = run.def.stages[stage]?.card ? run.def.cards?.[run.def.stages[stage]!.card!.template] : undefined;
-  if (!template || report.outcome !== 'done' || report.card === undefined) return null;
-  const read = checkCardData(template, report.card);
-  return read.ok ? stageCardRecord(read.value, recordOf(run, stage).runs, now) : null;
+  if (report.outcome !== 'done' || report.card === undefined) return null;
+  const read = checkStageCard(run.def, stage, report.card);
+  return read?.ok ? stageCardRecord(read.value, recordOf(run, stage).runs, now) : null;
 }
 
 function onExit(run: Run, stage: string, code: number, output: string, now: number): StepResult {
@@ -816,7 +813,8 @@ function onAnswer(run: Run, previous: Run, event: Extract<RunEvent, { type: 'ans
   let decided: CardApproval | null = null;
   if (s.card) {
     const snapshot = run.cards?.[event.stage];
-    const atDesk = snapshot ? cardAtDesk(resolveCard(run.def.cards![s.card.template]!, snapshot.data).blocks, !!s.form) : null;
+    const view = snapshot ? cardViewOf(gateSourceOf(run.def, event.stage), snapshot.data) : null;
+    const atDesk = snapshot && view ? cardAtDesk(drawnBlocks(view, { decisions: snapshot.decisions, recommended: snapshot.recommended ?? [], ...(snapshot.operations ? { operations: snapshot.operations } : {}) }), !!s.form) : null;
     const checked = checkCardAnswer(snapshot && snapshot.visit === run.visits ? snapshot : undefined, event.to, event.card, now, atDesk);
     if (!checked.ok) return tell(checked.problem);
     decided = checked.approval;
@@ -1077,10 +1075,9 @@ export function asRun(raw: unknown): Run | null {
 /** A stage's card data read back: kept only when it still checks against the run's own template. */
 function stageCardOf(v: unknown, def: Workflow, id: string): { card?: StageCardRecord } {
   const c = o(v);
-  const template = def.stages[id]?.card && !def.stages[id]!.card!.from ? def.cards?.[def.stages[id]!.card!.template] : undefined;
-  if (!c || !template || num(c.runs) === null || num(c.at) === null) return {};
-  const read = checkCardData(template, c.data);
-  return read.ok ? { card: stageCardRecord(read.value, num(c.runs)!, num(c.at)!) } : {};
+  if (!c || num(c.runs) === null || num(c.at) === null) return {};
+  const read = checkStageCard(def, id, c.data);
+  return read?.ok ? { card: stageCardRecord(read.value, num(c.runs)!, num(c.at)!) } : {};
 }
 
 /** The card gates' snapshots read back: one whose revision is not the digest of the rest is dropped. */
@@ -1103,6 +1100,7 @@ function approvalsOf(v: unknown, def: Workflow): { approvals?: Record<string, Ca
     out[id] = {
       decision: a.decision, role: a.role as CardApproval['role'], revision: a.revision, dataDigest: strOrNull(a.dataDigest), plan: strOrNull(a.plan),
       visit: num(a.visit) ?? 0, raise: num(a.raise) ?? 0, at: num(a.at)!, expiresAt: num(a.expiresAt), ...(typeof a.note === 'string' ? { note: clip(a.note, 2_000) } : {}),
+      ...(typeof a.operation === 'string' && typeof a.label === 'string' ? { operation: clip(a.operation, 40), label: clip(a.label, 80) } : {}),
     };
   }
   return Object.keys(out).length > 0 ? { approvals: out } : {};

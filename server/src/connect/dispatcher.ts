@@ -31,7 +31,7 @@ import { projectOfSession } from '../shared/project-groups.ts';
 import { ASIDE_REFUSAL } from '../shared/connect-ops.ts';
 import { connectCompletionRefusal, shownOverConnect, workflowsShown } from '../shared/connect-visibility.ts';
 import { isComputerKind, type DeviceKind } from '../shared/connect.ts';
-import { asCardPayload, CARD_KEPT_OFF, CARD_KIND, withheldPayload } from '../shared/factory-card-payload.ts';
+import { asCardPayload, CARD_KEPT_OFF, CARD_KIND, withheldCardMessages } from '../shared/factory-card-payload.ts';
 import type { Workspace } from '../workspace.ts';
 import type { ValueRequests } from '../setup-values/requests.ts';
 import type { VaultSync } from '../kestrel-vault/sync.ts';
@@ -600,19 +600,8 @@ export class ConnectDispatcher {
    * another device with nothing of its content and no decision (docs/designs/factory-cards.md, section 4).
    */
   private async withheldCards(messages: readonly ChatMessage[]): Promise<ChatMessage[]> {
-    if (!this.deps.projectKeptOff || !messages.some((m) => m.suggestion?.kind === CARD_KIND)) return [...messages];
-    const offRuns = new Map<string, boolean>();
-    const out: ChatMessage[] = [];
-    for (const message of messages) {
-      const card = message.suggestion?.kind === CARD_KIND ? asCardPayload(message.suggestion.payload) : null;
-      if (!card || !message.suggestion) {
-        out.push(message);
-        continue;
-      }
-      if (!offRuns.has(card.runId)) offRuns.set(card.runId, await this.runKeptOff(card.runId));
-      out.push(offRuns.get(card.runId) ? { ...message, suggestion: { ...message.suggestion, payload: { ...withheldPayload(card) } } } : message);
-    }
-    return out;
+    if (!this.deps.projectKeptOff) return [...messages];
+    return withheldCardMessages(messages, (runId) => this.runKeptOff(runId));
   }
 
   /** Whether a run's cards stay at the desk: its project is kept off Kestrel Connect, or this computer does not hold it (what it is about cannot be known here). */
