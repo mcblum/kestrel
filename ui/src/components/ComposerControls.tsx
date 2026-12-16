@@ -25,7 +25,7 @@ import { ProjectPicker } from './ProjectPicker.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import { ProviderControl } from './controls/ProviderControl.tsx';
 import { ModelControl } from './controls/ModelControl.tsx';
-import type { SessionAgent } from '@kestrel/server/agent-book-routes';
+import type { ShownAgent } from '@kestrel/server/agent-book-routes';
 import { PresetControl } from './controls/PresetControl.tsx';
 import { ContextRing } from './controls/ContextRing.tsx';
 import { ComputerControl } from './controls/ComputerControl.tsx';
@@ -56,9 +56,11 @@ const isSettled = () => true;
 export const labelOfModel = (models: readonly { id: string; label: string; resolves?: string }[], id: string) => modelLabel(models, id);
 
 export interface ProjectPickerOptions {
-  choices: SessionAgent[];
-  selected?: SessionAgent;
+  choices: ShownAgent[];
+  selected?: ShownAgent;
   missing: boolean;
+  /** A running session: its agent is shown and ticked, and no other can be chosen. */
+  fixed?: boolean;
   preferredPreset?: string;
   plainPreset: (next: Controls) => Controls;
   choose: (id: string | null) => void;

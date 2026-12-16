@@ -1,4 +1,4 @@
-import { destinationRole, sessionAgents } from '@kestrel/server/agent-book-routes';
+import { destinationRole, sessionAgentOf, sessionAgents, type ShownAgent } from '@kestrel/server/agent-book-routes';
 import { defaultFactoryOf } from '@kestrel/server/account-factories';
 import { kindWrites } from '@kestrel/server/roles';
 import { applyPreset } from '@kestrel/server/who-does-what';
@@ -6,6 +6,8 @@ import { lastModel } from '@kestrel/server/sticky-controls';
 import { tabsView } from '../tabsStore.ts';
 import type { Controls } from '@kestrel/server/tabs';
 import { useAgentsView, useScopes } from '../factories/agentsData.ts';
+import type { Session } from '@kestrel/server/model';
+import type { ProjectPickerOptions } from './ComposerControls.tsx';
 import { useApp } from '../store.ts';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';
 
@@ -46,4 +48,24 @@ export function useSessionAgent(draft: Controls, change: (next: Controls) => voi
     }
   };
   return { controls, readOnly, sessionRole: eligible ? draft.projectRole : undefined, onChange: eligible ? onChange : change, projectAgents: eligible ? { selected, choices, choose, plainPreset, preferredPreset: match?.runner?.id, missing: !!draft.projectAgent && !selected } : undefined };
+}
+
+// A running session keeps the agent it started with (Session.ranBy): the Preset menu lists its project's
+// agents with that one ticked and named on the button; the others are shown and cannot be chosen.
+export function useRunningAgent(session: Pick<Session, 'ranBy' | 'startedIn'> | undefined): ProjectPickerOptions | undefined {
+  const book = useAgentsView();
+  const homes = useApp(s => s.factories);
+  const who = useWhoDoesWhat();
+  const scope = useScopes().find(p => p.projectId === session?.startedIn);
+  if (!session?.ranBy || !book) return undefined;
+  const factory = scope && book.factories && homes ? defaultFactoryOf(scope.keys, homes.factories, homes.defaults) : null;
+  const offered = scope ? sessionAgents(scope, factory, book.agents, book.roles, who.presets) : [];
+  // The agent is the one its record names, wherever it is from: a run's stage may be another factory's agent, and the
+  // project's default factory may have changed since. It is listed first when the project no longer offers it.
+  const ran = book.agents.find(a => a.id === session.ranBy!.id);
+  // Its preset may have been removed since, or its role: it is still the agent that runs the session, named without them.
+  const selected: ShownAgent | undefined = offered.find(a => a.id === session.ranBy!.id) ?? (ran && (sessionAgentOf(ran, book.roles, who.presets) ?? { id: ran.id, name: ran.def.name, role: book.roles.find(r => r.id === ran.def.role) }));
+  if (!selected) return undefined;
+  const choices = offered.some(a => a === selected) ? offered : [selected, ...offered];
+  return { selected, choices, fixed: true, missing: false, plainPreset: next => next, choose: () => undefined };
 }

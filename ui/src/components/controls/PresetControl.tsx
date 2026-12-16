@@ -29,9 +29,13 @@ export function PresetControl({ projectAgents, value, running, presetId, onChang
   const preferred = useTabs(pickedPreset);
   const selected = projectAgents?.selected;
   const choices = projectAgents?.choices ?? [];
-  const assigned = selected || projectAgents?.missing;
+  // A running session keeps its agent: it is named and ticked, the others are listed and cannot be chosen.
+  const kept = projectAgents?.fixed === true;
+  const assigned = !kept && (selected || projectAgents?.missing);
   const offset = choices.length + (assigned ? 1 : 0);
-  const current = assigned ? undefined : presetId === undefined ? matchingPreset(presets, value, projectAgents?.preferredPreset ?? preferred) : presets.find(preset => preset.id === presetId);
+  // Its model may have been changed since: then the preset it is on now is ticked too, a fallback of its own included.
+  const onRunner = kept && selected?.runner !== undefined && matchingPreset([selected.runner], value) !== undefined;
+  const current = assigned || onRunner ? undefined : presetId === undefined ? matchingPreset(presets, value, projectAgents?.preferredPreset ?? preferred) : presets.find(preset => preset.id === presetId);
   const count = offset + presets.length + 1; // every preset, then Edit presets
   /** A running session keeps its agent, so another agent's preset cannot be applied to it. */
   const locked = (preset: ModelPreset): boolean => running && preset.agent !== value.agent;
@@ -52,7 +56,7 @@ export function PresetControl({ projectAgents, value, running, presetId, onChang
   const choose = (preset: ModelPreset) => {
     if (locked(preset)) return;
     close(true);
-    if (!projectAgents && preset.id === current?.id) return;
+    if ((!projectAgents || kept) && preset.id === current?.id) return;
     if (presetId === undefined) tabActions.choosePreset(preset.id);
     onChange(applyPreset(value, preset), preset.id);
   };
@@ -77,7 +81,7 @@ export function PresetControl({ projectAgents, value, running, presetId, onChang
         className="ctl-button"
         aria-haspopup="menu"
         aria-expanded={open}
-        title={selected ? selected.name + ' · ' + describe(selected.runner) : current ? `Preset: ${current.name} (${describe(current)})` : 'Preset: pick a saved agent, model and effort'}
+        title={selected ? [selected.name, ...(current ?? selected.runner ? [describe((current ?? selected.runner)!)] : [])].join(' · ') : current ? `Preset: ${current.name} (${describe(current)})` : 'Preset: pick a saved agent, model and effort'}
         onClick={() => (open ? close(true) : (setFocus(selected ? choices.indexOf(selected) : current ? offset + presets.indexOf(current) : 0), setOpen(true)))}
       >
         <span className="ctl-label">{projectAgents?.missing ? 'Agent unavailable' : selected?.name ?? current?.name ?? presetId ?? 'Preset'}</span>
@@ -86,13 +90,15 @@ export function PresetControl({ projectAgents, value, running, presetId, onChang
         <Popup anchor={button} align="end" className="context-menu preset-menu" role="menu" aria-label="Model presets" onKeyDown={onKeys}>
           {choices.map((choice, i) => (
             <button key={'agent:' + choice.id} ref={el => void (rows.current[i] = el)} type="button"
-              role="menuitemradio" aria-checked={choice.id === selected?.id} className="preset-row-item"
+              role="menuitemradio" aria-checked={choice.id === selected?.id} aria-disabled={kept && choice.id !== selected?.id}
+              className={`preset-row-item${kept && choice.id !== selected?.id ? ' locked' : ''}`}
               tabIndex={focus === i ? 0 : -1} onMouseEnter={() => setFocus(i)}
-              onClick={() => { close(true); projectAgents?.choose(choice.id); }}>
+              onClick={() => { if (kept && choice.id !== selected?.id) return; close(true); projectAgents?.choose(choice.id); }}>
               <span className="preset-tick">{choice.id === selected?.id && <Check aria-hidden />}</span>
               <span className="preset-text">
                 <span className="preset-name">{choice.name}</span>
-                <span className="preset-detail">{choice.role.name} · {describe(choice.runner)}</span>
+                {(choice.role || choice.runner) && <span className="preset-detail">{[choice.role?.name, choice.runner && describe(choice.runner)].filter(Boolean).join(' · ')}</span>}
+                {kept && choice.id !== selected?.id && <span className="preset-detail">This session runs as {selected?.name}, and a session keeps its agent.</span>}
               </span>
             </button>
           ))}

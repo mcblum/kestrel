@@ -47,6 +47,17 @@ export interface SessionAgent {
   factory: string | null;
 }
 
+/** One agent as a session's choice, whatever its scope; undefined when its role or its runner is gone. */
+export function sessionAgentOf(agent: AccountAgent, roles: readonly RoleDef[], presets: readonly ModelPreset[]): SessionAgent | undefined {
+  const { def } = agent;
+  const role = roles.find(r => r.id === def.role);
+  const [runner, ...fallbacks] = agentRunners(agent, presets);
+  return role && runner ? { id: agent.id, name: def.name, role, runner, fallbacks, version: agent.text.version, factory: def.factory } : undefined;
+}
+
+/** An agent as the Preset menu draws it: a running session's own agent is named even when its role or runner is gone. */
+export type ShownAgent = Pick<SessionAgent, 'id' | 'name'> & Partial<Pick<SessionAgent, 'role' | 'runner'>>;
+
 export function sessionAgents(project: AgentScope, factory: string | null, agents: readonly AccountAgent[], roles: readonly RoleDef[], presets: readonly ModelPreset[]): SessionAgent[] {
   const choices: SessionAgent[] = [];
   const rank = new Map<string, number>();
@@ -54,9 +65,8 @@ export function sessionAgents(project: AgentScope, factory: string | null, agent
     const { def } = agent;
     if (!projectOwnsAgent(project, agent) && !(factory && def.factory === factory && (def.scope === 'all' || project.keys.includes(def.scope)))) continue;
     rank.set(agent.id, def.scope === 'all' ? 3 : def.factory ? 2 : def.scope === localAgentProject(project.projectId) ? 1 : 0);
-    const role = roles.find(r => r.id === def.role);
-    const [runner, ...fallbacks] = agentRunners(agent, presets);
-    if (role && runner) choices.push({ id: agent.id, name: def.name, role, runner, fallbacks, version: agent.text.version, factory: def.factory });
+    const choice = sessionAgentOf(agent, roles, presets);
+    if (choice) choices.push(choice);
   }
   // Keep the assignment order within each group, including when several agents fill one role.
   return choices.sort((a, b) => Number(b.role.id === 'orchestrator') - Number(a.role.id === 'orchestrator') || rank.get(a.id)! - rank.get(b.id)!);
