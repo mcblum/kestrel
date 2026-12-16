@@ -94,9 +94,12 @@ export interface Review {
    * A user-requested fix under Autopilot, or in a PR workflow's review step (no `runId`; no `request` when the review
    * comes before the request is opened). The reviewer verifies the author's committed work. `fixIds`: while the reviewer
    * interprets the user's answers and comments, the findings the user explicitly asked to be fixed in the same submission,
-   * which go to the author once it has (only those: answers and comments alone ask for no fix).
+   * which go to the author once it has (only those: answers and comments alone ask for no fix). `base`: the commit the
+   * work was at when the fix was asked for, so a later answer can be told from no commit at all. `unavailable`: the author
+   * committed something and said a requested fix cannot be made; the reviewer checks what was committed, and what it
+   * leaves open goes back to the user, not to the author again.
    */
-  verification?: { runId?: string; request?: number; ids: string[]; head: string; feedback?: string; interpreting?: true; fixIds?: string[] };
+  verification?: { runId?: string; request?: number; ids: string[]; head: string; base?: string; unavailable?: true; feedback?: string; interpreting?: true; fixIds?: string[] };
   /** How it ended, once it has: the reviewer's last verdict. */
   verdict?: 'clean' | 'findings';
   /** The reviewer's last findings, clipped: what a pull request's description can carry. */

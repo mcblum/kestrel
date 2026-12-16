@@ -166,3 +166,20 @@ export function storedRemembered(stored: { remembered?: unknown; lastControls?: 
   if (!isObj(old) || !isSelectableAgent(old.agent)) return DEFAULT_REMEMBERED;
   return { agent: old.agent, projectId: str(old.projectId) || null, byAgent: { [old.agent]: choicesOf(old)! } };
 }
+
+export function remembered(uiState: string | null) {
+  let stored: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = uiState ? JSON.parse(uiState) : {};
+    if (typeof parsed === 'object' && parsed !== null) stored = parsed as Record<string, unknown>;
+  } catch {
+    // Unreadable: what a new session starts with by default.
+  }
+  return storedRemembered(stored);
+}
+
+/** Restore only the manually chosen model controls, never permissions or a project. */
+export function lastModel(r: Remembered, agent = r.agent) {
+  const pick = r.byAgent[agent];
+  return pick && { agent, model: pick.model, effort: pick.effort, fast: pick.fast };
+}

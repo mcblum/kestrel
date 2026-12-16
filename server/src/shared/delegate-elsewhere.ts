@@ -250,6 +250,8 @@ export interface ExpectElsewhere {
   reason?: string;
   /** For a wait: the workstream it is shown in. */
   workstreamId?: string;
+  /** For an asker: the ids of its requests to that session still to be reported on (`withAsk`); absent where the request carried none. */
+  asks?: string[];
   at: number;
 }
 
@@ -265,6 +267,8 @@ export interface HeldReport {
   machine: Machine;
   as: ReportAs;
   text: string;
+  /** To an asker: the ids of its requests this report settles (done in the turn it reports, or removed from the queue). */
+  asks?: string[];
   at: number;
   /** What Design parts drew, riding up with it (design-reviews.ts); their screenshots are files on this computer, sent ahead. */
   design?: DesignResult[];
@@ -343,7 +347,7 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     const as = expected(o.as);
     if (!whoId || !targetId || !machine || !as) return [];
     if (as === 'fold' && num(o.at) < Date.now() - 5 * 60_000) return [];
-    return [{ whoId, targetId, targetTitle: str(o.targetTitle) ?? 'Session', machine, as, ...optional('reason', o.reason), ...optional('workstreamId', o.workstreamId, 200), at: num(o.at) }];
+    return [{ whoId, targetId, targetTitle: str(o.targetTitle) ?? 'Session', machine, as, ...optional('reason', o.reason), ...optional('workstreamId', o.workstreamId, 200), ...(as === 'asker' && idsOf(o.asks).length ? { asks: idsOf(o.asks) } : {}), at: num(o.at) }];
   });
   const outbox = list(r.outbox).flatMap((o): HeldReport[] => {
     const id = str(o.id, 200);
@@ -356,7 +360,7 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     const text = o.text.slice(0, REPORT_TEXT_MAX);
     const body = readReportBody(o.reportBody, o.text);
     const reportBody = body && o.text.length > text.length ? { ...body, truncated: true } : body;
-    return [{ id, fromId, toId, machine, as, text, ...(reportBody ? { reportBody } : {}), ...(o.completion === 'record' ? { completion: 'record' as const } : {}), at: num(o.at), ...(design.length ? { design } : {}) }];
+    return [{ id, fromId, toId, machine, as, text, ...(reportBody ? { reportBody } : {}), ...(o.completion === 'record' ? { completion: 'record' as const } : {}), ...(idsOf(o.asks).length ? { asks: idsOf(o.asks) } : {}), at: num(o.at), ...(design.length ? { design } : {}) }];
   });
   const delivered = (Array.isArray(r.delivered) ? r.delivered : []).filter((d): d is string => typeof d === 'string').slice(-DELIVERED_MAX);
   const releases = list(r.releases).flatMap((v): FoldRelease[] => {
@@ -381,6 +385,32 @@ export const withoutListener = (record: ElsewhereRecord, l: Pick<ListenerElsewhe
 export const withExpect = (record: ElsewhereRecord, e: ExpectElsewhere): ElsewhereRecord => ({ ...record, expects: [...record.expects.filter((x) => !sameExpect(x, e)), e].slice(-ELSEWHERE_MAX) });
 export const withoutExpect = (record: ElsewhereRecord, e: Pick<ExpectElsewhere, 'targetId' | 'whoId' | 'as'>): ElsewhereRecord => ({ ...record, expects: record.expects.filter((x) => !sameExpect(x, e)) });
 
+/** How many request ids one report or expectation may name. */
+export const ASKS_MAX = 50;
+/** Request ids as stored or sent: strings, bounded. */
+export const idsOf = (value: unknown): string[] => (Array.isArray(value) ? value.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 200).slice(0, ASKS_MAX) : []);
+
+/**
+ * One more request to a session on another computer whose report is expected, by its id. Requests to the same session
+ * are kept apart, not merged: a turn there may do one of them or several, and its report names those it settles
+ * (`withoutAsks`), so a report for one request never uses up the expectation of another, and one turn that did several
+ * leaves none behind. With no id (a computer that carries none) there is one expectation, as before.
+ */
+export function withAsk(record: ElsewhereRecord, e: ExpectElsewhere, askId?: string): ElsewhereRecord {
+  const had = record.expects.find((x) => sameExpect(x, e));
+  const asks = [...(had?.asks ?? []), ...(askId ? [askId] : [])].slice(-ASKS_MAX);
+  const { asks: _was, ...rest } = e;
+  return withExpect(record, asks.length ? { ...rest, asks } : rest);
+}
+/** The requests `settled` are no longer expected; with none named, or none listed, the whole expectation goes. */
+export function withoutAsks(record: ElsewhereRecord, e: Pick<ExpectElsewhere, 'targetId' | 'whoId' | 'as'>, settled?: readonly string[]): ElsewhereRecord {
+  const had = record.expects.find((x) => sameExpect(x, e));
+  if (!had) return record;
+  if (!settled?.length || !had.asks?.length) return withoutExpect(record, e);
+  const left = had.asks.filter((id) => !settled.includes(id));
+  return left.length ? withExpect(record, { ...had, asks: left }) : withoutExpect(record, e);
+}
+
 /** A report held for another computer, until it answered. At most `OUTBOX_MAX`: the oldest goes first. */
 export const withHeld = (record: ElsewhereRecord, report: HeldReport): ElsewhereRecord => ({ ...record, outbox: [...record.outbox.filter((x) => x.id !== report.id), report].slice(-OUTBOX_MAX) });
 export const withoutHeld = (record: ElsewhereRecord, reportId: string): ElsewhereRecord => ({ ...record, outbox: record.outbox.filter((x) => x.id !== reportId) });
@@ -397,7 +427,7 @@ export const NOBODY_TO_TELL = 'No session here started, asked or waits on that s
  * (`review`). Each report id is
  * delivered once; an ask or a wait is answered once, so its expectation goes with it. The record after, when it goes.
  */
-export function reportVerdict(record: ElsewhereRecord, device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string }): ReportVerdict {
+export function reportVerdict(record: ElsewhereRecord, device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; asks?: readonly string[] }): ReportVerdict {
   if (record.delivered.includes(a.reportId)) return { deliver: false, already: true };
   const done = (next: ElsewhereRecord): ReportVerdict => ({ deliver: true, record: { ...next, delivered: [...next.delivered, a.reportId].slice(-DELIVERED_MAX) } });
   if (a.as === 'parent') {
@@ -412,8 +442,8 @@ export function reportVerdict(record: ElsewhereRecord, device: string, a: { repo
   const as = a.as === 'factory-note' ? 'factory' : a.as;
   const expect = record.expects.find((e) => e.as === as && e.targetId === a.fromId && e.whoId === a.toId && e.machine.id === device);
   if (!expect) return { deliver: false, refusal: NOBODY_TO_TELL };
-  // A request's notes come before its end, which alone answers it.
-  return done(a.as === 'factory-note' ? record : withoutExpect(record, expect));
+  // A request's notes come before its end, which alone answers it. One of several requests to a session answered: the rest are still expected.
+  return done(a.as === 'factory-note' ? record : a.as === 'asker' ? withoutAsks(record, expect, a.asks) : withoutExpect(record, expect));
 }
 
 /** The id the link to a session on another computer is known by in this computer's links: never a stored link's. */

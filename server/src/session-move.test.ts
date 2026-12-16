@@ -215,6 +215,29 @@ describe('Kestrel’s own offer to move', () => {
   const project = (id: string, ...paths: string[]): Project => ({ id, name: id, folders: paths.map((path, i) => folder(`${id}-${i}`, path)), defaultFolderId: `${id}-0` }) as unknown as Project;
   const projects = [project('config', '/code/configuration-management'), project('app', '/code/app', '/code/app/web'), project('old', '/code/app-old')];
 
+  it('requires an agent to suggest a role on unassigned moves and handoffs, and respects the account opt-out', async () => {
+    const { runtime, config, claude, workspace, other } = await world();
+    const session = await runtime.start({ agent: 'claude', projectId: null, prompt: 'start' });
+    await quiet(() => claude.turns.length === 1);
+    const lead = { id: 'lead', name: 'General lead', agent: 'claude', model: 'lead-model', effort: '', fast: false } as const;
+    const who = { ...await runtime.whoDoesWhat.current(), presets: [lead], orchestrators: [lead.id] };
+    await runtime.whoDoesWhat.set(who);
+    expect(await runtime.assignmentForMove(session, config)).toBeNull();
+    expect(await runtime.assignmentForMove(session, config, undefined, 'claude')).toBeNull();
+    await runtime.agentBook.create({ def: {
+      factory: null, scope: 'local:' + config.id, name: 'Config lead', role: 'orchestrator',
+      runner: { agent: 'claude', model: 'config-model', effort: 'high' }, fallbacks: [], servers: [], done: '', run: null,
+    }, text: 'Use the configuration release checklist.' });
+    expect((await runtime.assignmentForMove(session, config))?.runner?.model).toBe('config-model');
+    const assigned = await runtime.assignmentForMove(session, config);
+    await workspace.setUiState(JSON.stringify({ remembered: { agent: 'claude', byAgent: { claude: { model: 'last-pick' } } } }));
+    const moved = await runtime.assignmentForMove({ ...session, ranBy: assigned!.ranBy }, other);
+    expect(moved?.runner?.model).toBe('last-pick');
+    expect(moved?.ranBy).toBeUndefined();
+    await runtime.whoDoesWhat.set({ ...who, suggestOrchestrator: false });
+    expect(await runtime.assignmentForMove(session, config)).toBeNull();
+  });
+
   it('finds the one project a turn’s work was in, and the folder of it', () => {
     expect(projectWorkedIn(['Run cd /code/configuration-management/home-assistant && ls', 'Read /code/configuration-management/README.md'], projects)?.project.id).toBe('config');
     // A path inside an inner folder counts for the inner one, and a longer name is another folder.
@@ -227,6 +250,10 @@ describe('Kestrel’s own offer to move', () => {
 
   it('is made when a session with no project finishes a turn spent in one project, and moves it on a yes', async () => {
     const { workspace, claude, runtime, config, row } = await world();
+    const lead = await runtime.agentBook.create({ def: {
+      factory: null, scope: 'local:' + config.id, name: 'Config lead', role: 'orchestrator',
+      runner: { agent: 'claude', model: 'lead-model', effort: 'high' }, fallbacks: [], servers: [], done: '', run: null,
+    }, text: 'Use the configuration release checklist.' });
     const path = config.folders[0]!.path;
     claude.script = (turn) => {
       if (turn.text !== 'What trackers do we have?') return;
@@ -249,6 +276,9 @@ describe('Kestrel’s own offer to move', () => {
     expect((await row(session.id))!.startedIn).toBeNull();
     await runtime.suggestions.idle();
     expect((await row(session.id))!.startedIn).toBe(config.id);
+    expect((await row(session.id))!.ranBy).toEqual({ id: lead.id, version: 1 });
+    expect((await workspace.storedDetail(session.id))!.roleRun).toMatchObject({ role: 'orchestrator', agent: { id: lead.id } });
+    expect(runtime.recordOf(session.id)?.settings).toMatchObject({ model: 'lead-model', effort: 'high' });
     expect(offer()!.line).toMatch(/^Moved to configuration-management\./);
     expect(offer()!.working).toBeUndefined();
     await runtime.idle(session.id);
@@ -261,6 +291,7 @@ describe('Kestrel’s own offer to move', () => {
     expect(claude.turns.at(-1)!.text).toContain('the user moved this session to configuration-management');
     expect(claude.turns.at(-1)!.text).toContain('needs no reply or action');
     expect(claude.turns.at(-1)!.text).toContain('Now fix the tracker');
+    expect(claude.resumes.at(-1)!.options.instruction).toContain('Use the configuration release checklist.');
     expect((await workspace.state()).sessions).toHaveLength(1);
   });
 
@@ -317,3 +348,19 @@ describe('Kestrel’s own offer to move', () => {
   });
 });
 
+
+it('moves a Build session onto the destination builder even when an orchestrator is available', async () => {
+  const { runtime, config, other, claude } = await world();
+  const create = (role: string, name: string) => runtime.agentBook.create({ def: {
+    factory: null, scope: 'local:' + other.id, name, role,
+    runner: { agent: 'claude', model: name, effort: '' }, fallbacks: [], servers: [], done: '', run: null,
+  }, text: 'Follow ' + name });
+  await create('orchestrator', 'Lead');
+  const builder = await create('build', 'Builder');
+  const original = await runtime.start({ agent: 'claude', projectId: config.id, prompt: 'start', roleRun: { role: 'build', tried: [], brief: 'start' } });
+  await quiet(() => claude.turns.length === 1);
+  const child = await runtime.delegation.manualMove(original.id, other.id, 'Continue here');
+  expect(child.ranBy?.id).toBe(builder.id);
+  await quiet(() => claude.turns.length === 2);
+  expect(claude.starts.at(-1)!.options.instruction).toContain('Follow Builder');
+});

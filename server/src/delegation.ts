@@ -104,9 +104,32 @@ const FAILED = 'failed: ';
 const DESIGN_HOLD = 'design';
 const endIdOf = (review: Review): string => reviewEndId(review.reviewerId, review.verification ? review.round : undefined);
 const REPEAT_HOLD = 'A requested fix is still open. Automatic merge waits for verification.';
-const PUSH_REVIEW_FIX = 'Commit and push the fix to this request’s branch. Report the commit and tests for the reviewer. If the fix cannot be made, explain why and put FIX UNAVAILABLE on its own line.';
+/**
+ * A requested fix that is not this session's to make is passed on, never dropped: to the session that owns the work, or
+ * to the user in plain words when there is none.
+ */
+const FIX_ELSEWHERE = 'A fix that belongs in another project is not made here and is not unavailable: give it to the session that owns that work with ask_session, or start one there with delegate, and when it reports back say which session made the fix and in which commit. Only when a fix cannot be made by you or by any session you can reach, explain why, say exactly what the user has to do, and put FIX UNAVAILABLE on its own line.';
+/** What a session is told when the user removed the work it asked another session for before that work started. */
+/**
+ * One part of a fix given to another session, still to be reported on: a child the author started (`parent`, settled by
+ * its report), or one request it asked of a session (`asker`, settled by the report or cancellation that names the
+ * request's id; `asker-untracked` on a computer that names none, where any report of a turn the author asked for has to do).
+ */
+interface Given { sessionId: string; how: 'parent' | 'asker' | 'asker-untracked' }
+const removedWorkText = (title: string, id: string): string => `[Kestrel] The user removed the work you asked "${title}" (${id}) to do from its queue before it started: it will not be done there. If it is still needed, ask the user how they want it done.`;
+/** What the reviewer is told when the author answered a requested fix without a new commit here. */
+const NO_COMMIT_CHECK = 'The author made no new commit here. Where it reports that a requested fix was made in another project by another session, weigh that report on its merits: "withdrawn" when the finding no longer applies to this work, "open" with what is still needed here when it does.';
+const PUSH_REVIEW_FIX = `Commit and push the fix to this request’s branch. Report the commit and tests for the reviewer. ${FIX_ELSEWHERE}`;
 /** The same, for a PR workflow whose review comes before its request is opened: there is no branch to push to yet. */
-const COMMIT_REVIEW_FIX = 'Commit the fix. Report the commit and tests for the reviewer. If the fix cannot be made, explain why and put FIX UNAVAILABLE on its own line.';
+const COMMIT_REVIEW_FIX = `Commit the fix. Report the commit and tests for the reviewer. ${FIX_ELSEWHERE}`;
+/** What the reviewer is told when the author committed something and said a requested fix cannot be made. */
+const UNAVAILABLE_CHECK = 'The author says at least one requested fix cannot be made (FIX UNAVAILABLE in its report). Check each requested finding against the committed tree on its own: "fixed" for those the commit really fixes, "open" for those it does not, with the author’s reason in the note.';
+/** Why the findings card is back after the author said a requested fix cannot be made, naming what is still open. */
+const unavailableText = (ids: readonly string[]): string => {
+  const names = ids.map((id) => `Finding ${idNumber(id)}`);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+  return `The author said it cannot fix ${list}. Its last message says why.`;
+};
 const fixReportText = (verification: NonNullable<Review['verification']>): string => (verification.request === undefined ? COMMIT_REVIEW_FIX : PUSH_REVIEW_FIX);
 /** The modes in which delegate and spawn start sessions without an approval card. */
 const NO_CARD_LEVELS: readonly PermissionLevel[] = ['auto', 'bypass'];
@@ -201,7 +224,16 @@ export class Delegation {
   private controlsCache: SessionControls | null = null;
   /** rename_session, restore_session, compact_session, session_commands, take_back_messages (session-controls.ts). */
   get controls(): SessionControls {
-    return (this.controlsCache ??= new SessionControls(this.rt, this.ws, this.away));
+    if (this.controlsCache) return this.controlsCache;
+    const controls = new SessionControls(this.rt, this.ws, this.away);
+    // Requests taken back from a queue on another computer will never report: those that were part of a fix are no
+    // longer owed (one here goes through `workRemoved`). A computer that names none: what was asked there untracked.
+    controls.takenBackThere = (callerId, targetId, asks) => {
+      for (const [key, g] of [...(this.given.get(callerId) ?? [])]) {
+        if (g.sessionId === targetId && (g.how === 'asker-untracked' ? asks === undefined : g.how === 'asker' && !!asks?.includes(key))) this.notGiven(callerId, key);
+      }
+    };
+    return (this.controlsCache = controls);
   }
 
   /** The tools one session is given. Every call runs as that session. */
@@ -239,7 +271,9 @@ export class Delegation {
       restoreSession: (a) => this.guard(callerId, 'restore_session', async () => this.controls.restore(await this.session(callerId), a)),
       compactSession: (a) => this.guard(callerId, 'compact_session', async () => this.controls.compact(await this.session(callerId), a)),
       sessionCommands: (a) => this.guard(callerId, 'session_commands', async () => this.controls.commands(await this.session(callerId), a)),
-      takeBackMessages: (a) => this.guard(callerId, 'take_back_messages', async () => this.controls.takeBack(await this.session(callerId), a)),
+      takeBackMessages: (a) => this.guard(callerId, 'take_back_messages', async () => {
+        return this.controls.takeBack(await this.session(callerId), a);
+      }),
     };
   }
 
@@ -454,6 +488,20 @@ export class Delegation {
       return s.state === 'attention' && rec?.guest?.hostId === hostId && rec.guest.writes && rec.pendingInput.size > 0;
     });
     if (asking) return { key: `asking:${asking.id}`, until: `"${asking.title}", which waits for your answer, has finished in this worktree` };
+    // A session the author gave part of the fix to on this turn (a fix that belongs in another project is made there)
+    // has not reported back: the author hears when it does, and that turn's end is the answer. Owed until its report
+    // has been delivered (`heardFrom`), here or on another computer: a session is a session, wherever it runs. Never
+    // read from that session's state, which says done before its report has arrived. What will never report is taken
+    // off where that is decided (`notGiven`: not started, taken back, removed from its queue); here, only a session
+    // no computer of the account has any more.
+    const owed = this.given.get(hostId);
+    for (const [key, { sessionId: id }] of [...(owed ?? [])]) {
+      const here = sessions.find((s) => s.id === id);
+      if (here && this.rt.recordOf(id)?.guest?.hostId === hostId) continue; // a part in this worktree: the rules above
+      const away = here ? null : await this.away.whereRuns(id);
+      if (here || away) return { key: `given:${id}`, until: `"${here?.title ?? away!.title}"${away ? ` on ${away.machine.name}` : ''} has finished the fix it was given` };
+      owed!.delete(key);
+    }
     // Only a design drawn by a part the author started for this answer: any other is no part of the fix.
     if (await this.rt.designs.holdAmong(hostId, this.fixParts.get(hostId) ?? new Map())) return { key: DESIGN_HOLD, until: 'the design that waits for your answer has been signed off and built on' };
     return null;
@@ -677,9 +725,10 @@ export class Delegation {
       const ask = handoffArchiveAsk(targetName(target), caller.title);
       if (!(await this.approve(caller, 'handoff', ask.title, [ask.detail], 'Hand off and archive', true))) return { text: HANDOFF_ARCHIVE_DECLINED };
     }
-    const child = await this.ws.handoff(callerId, { projectId: project.id, folderId: folder?.id ?? null, summary, agent, title: named ?? titleFrom(summary), markParentDone: false });
+    const assignment = a.agent ? null : await this.rt.assignmentForMove(caller, project, summary);
+    const child = await this.ws.handoff(callerId, { projectId: project.id, folderId: folder?.id ?? null, summary, agent: assignment?.runner?.agent ?? agent, ranBy: assignment?.ranBy, title: named ?? titleFrom(summary), markParentDone: false });
     this.noteStarted(callerId, child.id, 'handoff');
-    const launched = await this.rt.launchChild(child, project, folder, summary, 'handoff', this.modelFor(callerId, caller, agent), await this.rt.permissionOf(callerId), {}, undefined, null, null, carriedOf(await this.userSaidFor(callerId), callerId, null));
+    const launched = await this.rt.launchChild(child, project, folder, summary, 'handoff', assignment?.runner?.model ?? this.modelFor(callerId, caller, agent), await this.rt.permissionOf(callerId), assignment?.runner ?? {}, undefined, assignment?.roleRun ?? null, null, carriedOf(await this.userSaidFor(callerId), callerId, null));
     if (!launched.ok) return { isError: true, text: `The handoff session was created (${child.id}) but could not start: ${launched.reason}` };
     if (a.archive_self) {
       this.setAfterTurn(callerId, { archive: { reason: handedOffReason(targetName(target)), replacement: child.id } });
@@ -938,6 +987,8 @@ export class Delegation {
     const results = await Promise.all(children.map((child, i) => this.rt.launchChild(child, resolved[i]!.project, resolved[i]!.folder, firstMessage(resolved[i]!, said), 'delegate', this.modelOf(callerId, caller, resolved[i]!), permission, speedOf(resolved[i]!), resolved[i]!.hosted ?? undefined, roleRunOf(resolved[i]!, resolved[i]!.brief), null, carriedOf(said, callerId, resolved[i]!.role), resolved[i]!.completion)));
     for (const t of resolved) if (t.passed && t.preset && t.role) this.rt.notice(callerId, fallbackNotice(t.role, t.passed, NOT_CONNECTED, t.preset, false), 'warning');
     for (const t of resolved) if (t.moved && t.preset && t.role) this.rt.notice(callerId, routedNotice(t.role, t.preset, t.moved), 'info');
+    // One that never started will never report: an answer to findings does not wait for it.
+    children.forEach((c, i) => { if (!results[i]!.ok) this.notGiven(callerId, c.id); });
     const report = children.map((c, i) => ({ id: c.id, title: c.title, project: targetName(resolved[i]!), agent: c.agent, ...(results[i]!.ok ? { started: true } : { started: false, error: (results[i] as { reason: string }).reason }) }));
     return { report, workstream: workstream ? { name: workstream.name, created } : null, guestWrites: resolved.some((t) => t.hosted?.guest.writes) };
   }
@@ -1099,7 +1150,19 @@ export class Delegation {
     if (away) {
       const { pair, asks } = await this.asksOf(callerId, away);
       if (!(await this.approve(caller, 'ask_session', `Ask “${away.title}” on ${away.machine.name} to do this`, [message], 'Send'))) return { text: 'The user declined. Nothing was sent. Ask what they would like instead.' };
-      const { queued } = await this.away.ask(caller, away, message, a.completion);
+      // Counted before it is sent, under its own id: its turn there may end, and its report arrive, before the ask is answered here.
+      const askId = randomUUID();
+      this.gave(callerId, askId, away.id, 'asker');
+      // A computer that names no request in its reports: the next report of a turn this session asked for has to do.
+      // Switched before the request is sent that way, since that report may arrive before the send is answered.
+      const untracked = (): void => {
+        const counted = this.given.get(callerId)?.get(askId);
+        if (counted) this.given.get(callerId)!.set(askId, { ...counted, how: 'asker-untracked' });
+      };
+      const { queued } = await this.away.ask(caller, away, message, a.completion, askId, untracked).catch((error: unknown) => {
+        this.notGiven(callerId, askId);
+        throw error;
+      });
       this.askCount.set(pair, asks + 1);
       return { text: askSent(away.title, away.id, queued, away.machine.name, a.completion) };
     }
@@ -1111,7 +1174,13 @@ export class Delegation {
     // the message (`onWorkStarted`), not from now. Taken back while it waited in the queue, it never is.
     // The message itself carries that it is for the fix: another message of this session's to the same one does not.
     const forReview = this.answersFindings(callerId) ? this.rt.recordOf(callerId)?.review?.reviewerId : undefined;
-    const outcome = await this.workFor(target, { sessionId: callerId, title: caller.title }, message, a.completion, forReview);
+    const askId = randomUUID();
+    // Counted before it is sent, under its own id: taken back or removed, it is that request that is no longer owed.
+    if (forReview) this.gave(callerId, askId, target.id, 'asker');
+    const outcome = await this.workFor(target, { sessionId: callerId, title: caller.title }, message, a.completion, forReview, askId).catch((error: unknown) => {
+      this.notGiven(callerId, askId);
+      throw error;
+    });
     this.askCount.set(pair, asks + 1);
     return { text: askSent(target.title, target.id, outcome === 'queued', null, a.completion) };
   }
@@ -1120,20 +1189,23 @@ export class Delegation {
    * Work from another session as a turn of `target`'s, after the one it is on when it is busy; the asker is kept with
    * the turn when it starts, so it still hears after a restart. The asker may be on another computer.
    */
-  private async workFor(target: Session, from: { sessionId: string; title: string }, message: string, completion?: CompletionMode, forReview?: string): Promise<'sent' | 'queued'> {
+  private async workFor(target: Session, from: { sessionId: string; title: string }, message: string, completion?: CompletionMode, forReview?: string, askId?: string): Promise<'sent' | 'queued'> {
     if (target.worktreeRemoved) throw new Refused(`The worktree of "${target.title}" was removed, so it can do no work until it has one again.${noWorktreeTail(target)} Or delegate to its project instead.`);
     if (target.worktreeDiscarded) throw new Refused(`The worktree of "${target.title}" was removed, so it can do no more work. Delegate to its project instead.`);
-    const outcome = await this.rt.reply(target.id, askText(from.title, from.sessionId, message), {}, { fromAgent: true, from: { ...from, body: message, kind: 'work', ...(completion ? { completion } : {}), ...(forReview ? { forReview } : {}) } });
+    const outcome = await this.rt.reply(target.id, askText(from.title, from.sessionId, message), {}, { fromAgent: true, from: { ...from, body: message, kind: 'work', ...(completion ? { completion } : {}), ...(forReview ? { forReview } : {}), ...(askId ? { askId } : {}) } });
+    // Accepted: stored before the asker is answered, not on the record's timer. One that waits in the queue is in the
+    // stored queue; one that started is in the stored turn (runtime/turns.ts), so a crash from here on loses neither.
+    if (outcome === 'queued') await this.rt.saveRecordNow(target.id);
     return outcome === 'queued' ? 'queued' : 'sent';
   }
 
   /** `session.ask` from the computer of a session there (connect/dispatcher.ts): its work, as a turn here; it is told when that turn ends. */
-  async askFrom(device: string, a: { fromId: string; fromTitle: string; toId: string; message: string; completion?: CompletionMode }): Promise<{ queued: boolean }> {
+  async askFrom(device: string, a: { fromId: string; fromTitle: string; toId: string; message: string; completion?: CompletionMode; askId?: string }): Promise<{ queued: boolean }> {
     const target = await this.session(a.toId);
     const machine = this.away.machineOf(device);
     await this.away.listen({ targetId: target.id, whoId: a.fromId, whoTitle: a.fromTitle, machine, as: 'asker' });
     try {
-      return { queued: (await this.workFor(target, { sessionId: a.fromId, title: a.fromTitle }, a.message, a.completion)) === 'queued' };
+      return { queued: (await this.workFor(target, { sessionId: a.fromId, title: a.fromTitle }, a.message, a.completion, undefined, a.askId)) === 'queued' };
     } catch (error) {
       await this.away.unlisten({ targetId: target.id, whoId: a.fromId, as: 'asker' });
       throw error;
@@ -1566,6 +1638,10 @@ export class Delegation {
     if (triedLine) this.setTryFirst(childId, { line: null });
     const recordAskers = new Set(rec?.recordAskers);
     const askers = turn ? await this.rt.takeAskers(child) : [];
+    // The requests done in this turn, by who asked: the report to each names its own, and settles those and no other.
+    const done = turn ? (rec?.asks ?? []) : [];
+    if (turn && rec) rec.asks = [];
+    const settledFor = (who: string): string[] => done.filter((x) => x.who === who).map((x) => x.id);
     // Waits from sessions on other computers end as this computer's own do: when it finished.
     const waits = waitsEnd({ inReview }) ? [...(await this.endWaits(child)), ...(await this.away.takeWaiters(childId, !isOpenWork(child)))] : [];
     const parent = over ? this.reviewParent(childId, state0) : this.parentToTell(childId, state, state0, inReview);
@@ -1582,9 +1658,14 @@ export class Delegation {
     // A Design part's turn: what it drew goes on its card (or up with the report), and whoever it reports to is told to look (issue 145).
     const design = state === 'done' && !stopped && turn && !over ? await this.rt.designs.turnEnded(child, this.rt.recordOf(childId)?.turnByUser === true).catch((error: unknown) => (console.error('[kestrel] could not raise the design card', childId, error), null)) : null;
     const gated = design ? checksDesigns(await this.rt.whoDoesWhat.current()) : false;
+    /** Who gets a turn from this report: an answer held for this session is looked at when that turn ends. */
+    const woken = new Set<string>();
     for (const r of over && !turn ? reviewOverReports({ parent, waiters, askedBy }) : turnReports({ askers: askedBy ? [askedBy, ...askers] : askers, parent, waiters })) {
-      // The session that stopped it knows: its tool said so.
-      if (stopped && r.to === stopped.sessionId) continue;
+      // The session that stopped it knows: its tool said so. An answer to findings that waited on it has heard.
+      if (stopped && r.to === stopped.sessionId) {
+        this.heardFrom(r.to, childId, r.as, settledFor(r.to));
+        continue;
+      }
       const text = reportText(r.as, child, { state, detail, said, where, waitReason: reasons.get(r.to) ?? '', stopped, outcome, reviewAsked: r.to === askedBy });
       // A session on another computer hears the same words, carried there (delegate-elsewhere/reports.ts): its parent,
       // or a session there that asked this one for work or waits on it.
@@ -1605,16 +1686,20 @@ export class Delegation {
       const body = r.to === parent ? bodyOf(child.title, told, answer, said) : undefined;
       if (away) {
         const carried = r.as === 'parent' ? [...(design ? [design.result] : []), ...this.rt.designs.takePassingUp(childId)] : [];
-        void this.away.reportTo(child, away, outgoing, carried, record, body).catch((error: unknown) => console.error('[kestrel] could not hold the report for the other computer', childId, error));
+        void this.away.reportTo(child, away, outgoing, carried, record, body, r.as === 'asker' ? settledFor(r.to) : []).catch((error: unknown) => console.error('[kestrel] could not hold the report for the other computer', childId, error));
         continue;
       }
-      await this.deliver(r.to, outgoing, child.id, record, body ? reportCard(child.id, outgoing, body) : undefined);
+      // With the report in its hands (`deliver`), an answer to review findings that waited on this session is no longer owed it.
+      await this.deliver(r.to, outgoing, child.id, record, body ? reportCard(child.id, outgoing, body) : undefined, { as: r.as, asks: settledFor(r.to) });
+      if (!record) woken.add(r.to);
     }
-    await this.away.askersTold(childId, askers);
+    // An asker on another computer with more of its work still queued here is told of that turn too: its relation stays.
+    await this.away.askersTold(childId, askers.filter((who) => !rec?.queue.items.some((m) => m.from?.sessionId === who && m.from.kind === 'work')));
     if (over) this.reviewReported(childId);
-    // Its host's answer to review findings waited on this part, and the host was not told of this turn: look again now.
-    const hostId = rec?.guest?.writes ? rec.guest.hostId : null;
-    if (turn && hostId && parent !== hostId && !askers.includes(hostId) && this.heldFor.get(hostId)?.endsWith(`:${childId}`)) {
+    // An answer to review findings waited on this session (a part in the author's worktree, or one it gave the fix to),
+    // and its author gets no turn from this one: look again now.
+    for (const [hostId, key] of turn ? [...this.heldFor] : []) {
+      if (!key.endsWith(`:${childId}`) || woken.has(hostId)) continue;
       await this.heldReleased(hostId).catch((error: unknown) => console.error('[kestrel] could not look again at a held review', hostId, error));
     }
   }
@@ -1777,13 +1862,17 @@ export class Delegation {
       const { pending, verdict, ...review } = previous;
       // Parts are counted for this fix only once it has been sent (below): what a turn it waits behind starts is not for it.
       this.fixParts.delete(authorId);
+      this.forgetGiven(authorId);
+      // Where the work stands now: an answer that moved it committed something, even one that says a fix cannot be made.
+      const asked = (await this.ws.state()).sessions.find((s) => s.id === authorId);
+      const base = asked?.worktreePath ? await headCommit(asked.worktreePath).catch(() => '') : '';
       rec.review = {
         ...review,
         status: 'answering',
         rounds: continuing || (review.askBeforeFixing && roundsLeft) ? review.rounds : review.round + await this.ws.reviewRounds.current(),
         verification: isWanted(pilot)
-          ? { ...(pilot.runId ? { runId: pilot.runId } : {}), request: pilot.number, ids, head: '' }
-          : { ...(flow?.number !== undefined ? { request: flow.number } : {}), ids, head: '' },
+          ? { ...(pilot.runId ? { runId: pilot.runId } : {}), request: pilot.number, ids, head: '', ...(base ? { base } : {}) }
+          : { ...(flow?.number !== undefined ? { request: flow.number } : {}), ids, head: '', ...(base ? { base } : {}) },
       };
       if (feedback !== undefined) {
         const session = (await this.ws.state()).sessions.find((s) => s.id === authorId);
@@ -1826,6 +1915,7 @@ export class Delegation {
       if ((verify || joined) && rec?.review?.status === 'answering' && outcome === 'queued') this.answerQueued.add(authorId);
       if (verify && !joined && rec?.review?.status === 'answering') {
         this.fixParts.set(authorId, new Map());
+        this.forgetGiven(authorId);
       }
       this.fixSent(authorId, text, outcome);
       return outcome;
@@ -1995,6 +2085,7 @@ export class Delegation {
   private async partRunners(who: WhoDoesWhat, run: RoleRun): Promise<ModelPreset[]> {
     const agent = run.agent ? (await this.rt.agentBook.inUse()).agents.find((a) => a.id === run.agent!.id) : undefined;
     if (agent) return agentRunners(agent, who.presets);
+    if (run.role === 'orchestrator') return orchestratorsOf(who);
     const presets = partPresets(run);
     return presets ? runnersOf(who, presets) : [];
   }
@@ -2025,6 +2116,96 @@ export class Delegation {
    * In memory: a review in its rounds does not outlive a restart (`recoverReviews`).
    */
   private readonly fixParts = new Map<string, Map<string, number>>();
+
+  /**
+   * What each author gave out of a fix on the turn that answers its findings and has not heard back on, one entry per
+   * assignment: a child it started (by the child's id) or one request it asked of a session (by the request's own id,
+   * so two fixes asked of the same session are two entries), on this computer or another. Its answer is not over until
+   * every one is settled (`fixUnderWay`), each by the report or cancellation that is its own.
+   */
+  private readonly given = new Map<string, Map<string, Given>>();
+  /** Reports that reached an author answering findings before the work they are for was counted (`gave`): `<from>|<as>`. */
+  private readonly early = new Map<string, Set<string>>();
+  /** Authors that gave part of a fix to another session on the answer they are on: a fix may have been made outside their worktree. */
+  private readonly passedOn = new Set<string>();
+
+  /** A new answer to findings begins, or the review is over: nothing given out before counts. */
+  private forgetGiven(authorId: string): void {
+    this.given.delete(authorId);
+    this.early.delete(authorId);
+    this.passedOn.delete(authorId);
+  }
+
+  /**
+   * `authorId` gave `sessionId` work under `key` (the child's id, or the request's) that reports back to it as `how`:
+   * part of its answer when it is on that turn. A child started on another computer is only known once it has
+   * started, and may have reported by then: that report was kept (`heardFrom`), and nothing more is owed.
+   */
+  private gave(authorId: string, key: string, sessionId: string, how: Given['how']): void {
+    if (!this.answersFindings(authorId) || !this.fixParts.has(authorId)) return;
+    this.passedOn.add(authorId);
+    if (how === 'parent' && this.early.get(authorId)?.delete(`${sessionId}|parent`)) return;
+    this.given.set(authorId, new Map(this.given.get(authorId)).set(key, { sessionId, how }));
+  }
+
+  /** The assignment `key` of `authorId`'s never reached its session or was taken back: no report will come for it. */
+  private notGiven(authorId: string, key: string): void {
+    this.given.get(authorId)?.delete(key);
+  }
+
+  /**
+   * `fromId` reported to `authorId` as `as`: what that report settles is no longer owed. A child's report settles the
+   * child. A turn the author asked for settles the requests it names (`asks`: those done in that turn, or the one
+   * removed from the queue) and no other: an earlier request to that session, or the first of two fixes asked of it,
+   * leaves the rest owed. A report that names none (a computer that carries no ids) settles what was asked there
+   * untracked. True when something an answer waited on was settled.
+   */
+  private heardFrom(authorId: string, fromId: string, as: string, asks: readonly string[] = []): boolean {
+    const owed = this.given.get(authorId);
+    let settled = false;
+    for (const [key, g] of [...(owed ?? [])]) {
+      if (g.sessionId !== fromId) continue;
+      const done = g.how === 'parent' ? as === 'parent' : as === 'asker' && (g.how === 'asker-untracked' || asks.includes(key));
+      if (!done) continue;
+      owed!.delete(key);
+      settled = true;
+    }
+    // Not counted yet (a child there that reported before its start was answered here): kept for `gave`.
+    if (!settled && as === 'parent' && this.answersFindings(authorId) && this.fixParts.has(authorId)) this.early.set(authorId, new Set(this.early.get(authorId)).add(`${fromId}|${as}`));
+    return settled;
+  }
+
+  /**
+   * Work `from` asked of `target` was taken out of its queue before it started (runtime/turns.ts `dropQueued`): by the
+   * asker itself (`take_back_messages`), or by the user in that session's window. Nothing will be reported for it, so
+   * an answer to review findings no longer waits on it; and when the user removed it, the asker is told, here or on
+   * its computer, as it is told of a turn's end. Not while more of its work is still queued or under way there.
+   */
+  async workRemoved(target: Session, from: MessageFrom, byAsker: boolean): Promise<void> {
+    const rec = this.rt.recordOf(target.id);
+    const settled = from.askId ? [from.askId] : [];
+    // The asker took it back itself: it knows, and that request is no longer owed at once.
+    if (byAsker) {
+      if (from.askId) this.notGiven(from.sessionId, from.askId);
+      return;
+    }
+    // Whether a turn the asker asked for is still to be reported: its other requests, queued or being done.
+    const workToCome = !!rec?.askers.includes(from.sessionId) || !!rec?.queue.items.some((m) => m.from?.sessionId === from.sessionId && m.from.kind === 'work');
+    // A request with no id (queued before requests had one) cannot be told from the asker's others: said only when nothing else is to come.
+    if (!from.askId && workToCome) return;
+    // The user removed it: the asker is told which request, whatever else of its is under way there, and it stays
+    // owed until then (`deliver` settles it once the news is queued), so a turn of the asker's that ends meanwhile
+    // is not taken as its answer to the findings.
+    const text = removedWorkText(target.title, target.id);
+    const own = new Set((await this.ws.state()).sessions.map((s) => s.id));
+    const away = await this.away.recipient(target.id, from.sessionId, 'asker', own);
+    if (away) {
+      await this.away.reportTo(target, away, text, [], false, undefined, settled);
+      // Its relation goes unless a turn it asked for is still to be reported.
+      return workToCome ? undefined : this.away.askersTold(target.id, [from.sessionId]);
+    }
+    await this.deliver(from.sessionId, text, target.id, false, undefined, { as: 'asker', asks: settled });
+  }
 
   /** Whether `authorId` is on the turn that answers a round of findings: not while the findings still wait behind another turn. */
   private answersFindings(authorId: string): boolean {
@@ -2495,15 +2676,26 @@ export class Delegation {
       }
       this.heldFor.delete(session.id);
       if (own.review?.status !== 'answering') return false;
+      // News reached it while it was on this turn (the report of a session it gave the fix to, say) and is its next
+      // turn (`drainInbox`): it has not read it, so this end is not the answer. That turn's end is.
+      if (own.inbox.length > 0) return false;
+      let before: string | undefined;
       if (own.review.verification) {
         const report = this.rt.lastAgentText(session.id);
-        if (/^FIX UNAVAILABLE\b/im.test(report) || !session.worktreePath) {
+        const unavailable = /^FIX UNAVAILABLE\b/im.test(report);
+        const answeringReview = own.review;
+        const head = session.worktreePath ? await headCommit(session.worktreePath).catch(() => '') : '';
+        if (own.review !== answeringReview) return true;
+        // "Cannot be made" with nothing committed leaves nothing to verify. With a commit since the fix was asked for,
+        // part of what was asked may be done (several findings, one of them out of the author's reach): the reviewer
+        // checks that commit, so what is fixed leaves the card and only what is really open comes back.
+        before = own.review.verification.head || own.review.verification.base;
+        // The same when it gave part of the fix to another session: that fix is in no commit here, and the reviewer weighs its report.
+        const nothingToCheck = !head || !before || (head === before && !this.passedOn.has(session.id));
+        if (!session.worktreePath || (unavailable && nothingToCheck)) {
           await this.endReview(session.id, 'findings', 'The author could not provide a committed fix for verification.', false);
           return true;
         }
-        const answeringReview = own.review;
-        const head = await headCommit(session.worktreePath).catch(() => '');
-        if (own.review !== answeringReview) return true;
         if (!head) {
           await this.endReview(session.id, 'findings', 'The fix commit could not be read.', false);
           return true;
@@ -2523,7 +2715,8 @@ export class Delegation {
           await this.endReview(session.id, 'findings', pushed ? 'The fix commit has not been pushed to the request branch.' : 'The pushed fix commit could not be confirmed.', false);
           return true;
         }
-        own.review.verification = { ...own.review.verification, head };
+        const { unavailable: _before, ...verification } = own.review.verification;
+        own.review.verification = { ...verification, head, ...(unavailable ? { unavailable: true as const } : {}) };
       }
       const review = { ...own.review, round: own.review.round + 1, status: 'reviewing' as const };
       own.review = review;
@@ -2531,6 +2724,8 @@ export class Delegation {
       let prompt = nextRoundText(review, reportOf(this.rt.lastAgentText(session.id)));
       if (review.verification?.feedback) prompt += `\n\nUser feedback to verify against:\n${review.verification.feedback}`;
       if (review.verification) prompt += `\n\nVerify the committed tree at ${review.verification.head}. Mark each requested fix as open if it exists only in uncommitted changes.`;
+      if (review.verification && review.verification.head === before) prompt += `\n\n${NO_COMMIT_CHECK}`;
+      if (review.verification?.unavailable) prompt += `\n\n${UNAVAILABLE_CHECK}`;
       const passedOver = passedOverText(this.lastRound(session.id), review.verification?.ids);
       if (passedOver) prompt += `\n\n${passedOver}`;
       await this.pass(session.id, () => this.rt.reply(review.reviewerId, prompt, {}, { fromAgent: true })).catch((error: unknown) => this.endReview(session.id, 'findings', `It could not look again: ${error instanceof Error ? error.message : String(error)}`));
@@ -2589,6 +2784,12 @@ export class Delegation {
       const { interpreting, fixIds: _asked, ...checked } = verification;
       author.review.verification = { ...checked, ids: requestedOpen.map((f) => f.id) };
     }
+    // The author said a fix cannot be made: what the reviewer still holds open is the user's to decide, with the
+    // reason. Asking the author again would only get the same answer.
+    if (handed && verification?.unavailable && requestedOpen.length) {
+      await this.endReview(guest.hostId, 'findings', unavailableText(requestedOpen.map((f) => f.id)), false);
+      return true;
+    }
     // A completed check with unchanged findings waits for a user decision, even
     // at the round limit. It is not a failed check that should shut down Autopilot.
     if (handed && requestedOpen.length && requestedOpen.every(f => card?.repeated?.includes(f.id))) {
@@ -2620,6 +2821,7 @@ export class Delegation {
     }
     author.review = { ...author.review, status: 'answering' };
     this.fixParts.set(guest.hostId, new Map());
+    this.forgetGiven(guest.hostId);
     // An explicit fix request below already gives the author the selected findings and their context.
     if (card && fresh && !verification) {
       const news = fresh.length === card.findings.length ? card : {
@@ -2709,6 +2911,7 @@ export class Delegation {
     this.answerQueued.delete(authorId);
     this.heldFor.delete(authorId);
     this.fixParts.delete(authorId);
+      this.forgetGiven(authorId);
     this.queuedRoundMessage.delete(authorId);
     if (cancelled) {
       // Publish the closed receipt before clearing activeReview on the wire. No findings decision
@@ -2899,6 +3102,7 @@ export class Delegation {
   private noteStarted(callerId: string, childId: string, kind: ChildOrigin): void {
     // Started on the turn that answers a round of findings: its work is part of that answer (`fixUnderWay`).
     this.fixPart(callerId, childId, 0);
+    if (kind === 'delegate') this.gave(callerId, childId, childId, 'parent');
     this.rt.showCard(callerId, { type: 'card', id: `started-${childId}`, started: { sessionId: childId, kind } });
   }
 
@@ -2906,7 +3110,7 @@ export class Delegation {
    * `session.report` from the computer a child of a session here runs on (connect/dispatcher.ts): delivered as a child's
    * report on this computer is, once per report id; refused unless this computer started that child there.
    */
-  reportFromElsewhere(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; design?: unknown[]; draftId?: string; completion?: CompletionMode; reportBody?: ReportBody }): Promise<{ delivered: boolean }> {
+  reportFromElsewhere(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; design?: unknown[]; draftId?: string; completion?: CompletionMode; reportBody?: ReportBody; asks?: string[] }): Promise<{ delivered: boolean }> {
     return this.away.receive(device, a, async (toId, text, fromId) => {
       // How a request to another factory went (factories/requests.ts): its run or session is told by the requests' rule.
       if (a.as === 'factory' || a.as === 'factory-note') {
@@ -2925,7 +3129,10 @@ export class Delegation {
       if (below) looks.push(below);
       const card = a.reportBody ? reportCard(fromId, text, a.reportBody) : legacyReport({ author: 'agent', notice: 'info', text });
       if (card && looks.length) card.metadata = [card.metadata, ...looks].join('\n');
-      await this.deliver(toId, [text, ...looks].join('\n'), fromId, a.completion === 'record' && design.length === 0, card);
+      const record = a.completion === 'record' && design.length === 0;
+      await this.deliver(toId, [text, ...looks].join('\n'), fromId, record, card, { as: a.as, asks: a.asks ?? [] });
+      // An answer to review findings waited on this session's fix: with no turn from this report, it is looked at now.
+      if (record && this.heldFor.get(toId)?.endsWith(`:${fromId}`)) await this.heldReleased(toId).catch((error: unknown) => console.error('[kestrel] could not look again at a held review', toId, error));
     });
   }
 
@@ -2977,11 +3184,23 @@ export class Delegation {
     }
   }
 
-  async deliver(parentId: string, text: string, fromId?: string, record = false, card?: ReportCard): Promise<void> {
+  /**
+   * `heard`: what the report is to `parentId` (its child's, or a turn it asked for, with the requests of its that
+   * turn did). An answer to review findings that
+   * waited on it (`fixUnderWay`) is no longer owed it from the moment the report is in the session's hands, and before
+   * the turn that reads it can start: that turn's end, however soon, finds nothing owed, and one that ends before the
+   * report arrived still waits.
+   */
+  async deliver(parentId: string, text: string, fromId?: string, record = false, card?: ReportCard, heard?: { as: string; asks?: readonly string[] }): Promise<void> {
     const parent = (await this.ws.state()).sessions.find((s) => s.id === parentId);
     if (!parent) return;
-    if (record) return this.rt.recordCompletion(parent, text, card);
+    if (record) {
+      await this.rt.recordCompletion(parent, text, card);
+      if (fromId && heard) this.heardFrom(parentId, fromId, heard.as, heard.asks);
+      return;
+    }
     const rec = await this.rt.queueNews(parent, text, fromId, card);
+    if (fromId && heard) this.heardFrom(parentId, fromId, heard.as, heard.asks);
     if (!rec) return;
     // No agent process this server run (interrupted, or never opened), or busy: it hears on its next turn.
     const idle = rec.handle !== null && !rec.handle.busy() && rec.pendingInput.size === 0 && parent.state === 'done' && !rec.stopped;
@@ -3089,10 +3308,11 @@ export class Delegation {
     if (project.id === (session.landedIn ?? session.startedIn)) throw new Refused(`This session is already in ${project.name}.`);
     const folder = defaultFolder(project);
     if (folder) this.rt.checkPlainFolderFree(project, folder, state.sessions);
-    const child = await this.ws.handoff(sessionId, { projectId, folderId: folder?.id ?? null, summary: text, title: titleFrom(text), markParentDone: true, ...(groupId === undefined ? {} : { groupId }) });
+    const assignment = await this.rt.assignmentForMove(session, project, text);
+    const child = await this.ws.handoff(sessionId, { projectId, agent: assignment?.runner?.agent, ranBy: assignment?.ranBy, folderId: folder?.id ?? null, summary: text, title: titleFrom(text), markParentDone: true, ...(groupId === undefined ? {} : { groupId }) });
     this.noteStarted(sessionId, child.id, 'handoff');
     // The user typed the summary: it is the newest of their words the new session carries.
-    const launched = await this.rt.launchChild(child, project, folder, text, 'handoff', this.rt.recordOf(sessionId)?.settings.model ?? '', await this.rt.permissionOf(sessionId), {}, undefined, null, null, carriedOf(await this.userSaidFor(sessionId, text), sessionId, null));
+    const launched = await this.rt.launchChild(child, project, folder, text, 'handoff', assignment?.runner?.model ?? this.rt.recordOf(sessionId)?.settings.model ?? '', await this.rt.permissionOf(sessionId), assignment?.runner ?? {}, undefined, assignment?.roleRun ?? null, null, carriedOf(await this.userSaidFor(sessionId, text), sessionId, null));
     this.rt.notice(sessionId, `You moved this work to "${child.title}" in ${project.name}.`, 'info');
     if (!launched.ok) throw new Refused(`The new session was created but could not start: ${launched.reason}`);
     return child;

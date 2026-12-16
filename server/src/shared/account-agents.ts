@@ -303,13 +303,13 @@ export function roleProblem(value: unknown, roles: readonly RoleDef[]): string |
   if (!isRoleKind(v.kind)) return `${name}: choose its kind: design, build, review or verify.`;
   if (v.about !== undefined && (typeof v.about !== 'string' || v.about.length > ROLE_ABOUT_MAX)) return `${name}: say what it is for in at most ${ROLE_ABOUT_MAX} characters.`;
   if (roleNamed(name, roles)) return `There is already a role called "${roleNamed(name, roles)!.name}". Give this one another name.`;
-  if (roles.length - 3 >= MAX_ADDED_ROLES) return `There can be at most ${MAX_ADDED_ROLES} roles of your own.`;
+  if (roles.filter((role) => !isBuiltInRole(role.id)).length >= MAX_ADDED_ROLES) return `There can be at most ${MAX_ADDED_ROLES} roles of your own.`;
   return null;
 }
 
 /** Why a role cannot be removed, or null when it can: a built-in role never, and not while an agent fills it. */
 export function roleRemovalProblem(id: string, book: Fields): string | null {
-  if (isBuiltInRole(id)) return 'Design, Build and Review are built in and cannot be removed.';
+  if (isBuiltInRole(id)) return 'Design, Build, Review and Orchestrator are built in and cannot be removed.';
   const role = addedRolesOf(book).find((r) => r.id === id);
   if (!role) return 'There is no such role.';
   const filling = agentsOf(book).filter((a) => a.def.role === id);
@@ -800,9 +800,9 @@ export function agentRunners(agent: Pick<AccountAgent, 'id' | 'def'>, presets: r
 }
 
 /** The preset a new agent for a role starts on: the role's own in Who does what, else the first there is; null with none. */
-export function startingRunner(who: Pick<WhoDoesWhat, 'presets' | 'roles'>, role: Pick<RoleDef, 'kind'> | undefined | null): AgentRunner | null {
+export function startingRunner(who: Pick<WhoDoesWhat, 'presets' | 'roles' | 'orchestrate' | 'orchestrators'>, role: Pick<RoleDef, 'kind'> & { id?: string } | undefined | null): AgentRunner | null {
   const presetRole = role ? presetRoleOf(role.kind) : null;
-  const id = presetRole ? who.roles[presetRole] : null;
+  const id = role?.id === 'orchestrator' ? who.orchestrators?.[0] ?? who.orchestrate : presetRole ? who.roles[presetRole] : null;
   const preset = who.presets.find((p) => p.id === id) ?? who.presets[0];
   return preset ? { preset: preset.name, id: preset.id } : null;
 }

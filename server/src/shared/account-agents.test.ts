@@ -42,7 +42,7 @@ describe('the agents’ book', () => {
   it('words every refusal of a definition', () => {
     const roles = BUILT_IN_ROLES;
     expect(agentDefinitionProblem({ ...def(), name: ' ' }, roles)).toBe('Give the agent a name.');
-    expect(agentDefinitionProblem({ ...def(), role: 'qa' }, roles)).toBe('Shop Design: choose the role it fills, one of Design, Build, Review.');
+    expect(agentDefinitionProblem({ ...def(), role: 'qa' }, roles)).toBe('Shop Design: choose the role it fills, one of Design, Build, Review, Orchestrator.');
     expect(agentDefinitionProblem({ ...def(), scope: 'Shop' }, roles)).toBe('Shop Design: choose its whole factory, or one project of it by its repository.');
     expect(agentDefinitionProblem({ ...def(), runner: { agent: 'nobody', model: '', effort: '' } }, roles)).toBe('Shop Design: choose the agent it runs on.');
     expect(agentDefinitionProblem({ ...def(), fallbacks: [{}, {}, {}, {}] }, roles)).toBe('Shop Design: list at most 3 fallbacks.');
@@ -88,13 +88,13 @@ describe('the agents’ book', () => {
 
   it('adds roles of the user’s own after the built-in three, refuses a twin, and keeps one filled by an agent', () => {
     let book = bookWithRole(NO_FIELDS, 'r-qa', { name: 'QA', kind: 'verify', about: 'Runs it' }, 1);
-    expect(rolesOf(book).map((r) => `${r.name}:${r.kind}`)).toEqual(['Design:design', 'Build:build', 'Review:review', 'QA:verify']);
+    expect(rolesOf(book).map((r) => `${r.name}:${r.kind}`)).toEqual(['Design:design', 'Build:build', 'Review:review', 'Orchestrator:build', 'QA:verify']);
     expect(roleProblem({ name: 'qa', kind: 'build' }, rolesOf(book))).toBe('There is already a role called "QA". Give this one another name.');
     expect(roleProblem({ name: 'Docs', kind: 'boss' }, rolesOf(book))).toBe('Docs: choose its kind: design, build, review or verify.');
     expect(roleProblem({ name: 'Docs', kind: 'build' }, rolesOf(book))).toBeNull();
     book = withAgent(book, 'a1', def({ name: 'Shop QA', role: 'r-qa' }));
     expect(agentOf(book, 'a1')!.def.role).toBe('r-qa');
-    expect(roleRemovalProblem('design', book)).toBe('Design, Build and Review are built in and cannot be removed.');
+    expect(roleRemovalProblem('design', book)).toBe('Design, Build, Review and Orchestrator are built in and cannot be removed.');
     expect(roleRemovalProblem('r-qa', book)).toBe('QA is filled by "Shop QA". Give that agent another role or delete it first.');
     book = bookWithoutRole(bookWithoutAgent(book, 'a1', 2), 'r-qa', 3);
     expect(rolesOf(book)).toEqual(BUILT_IN_ROLES);

@@ -137,6 +137,12 @@ export function WhoDoesWhatSetting({ value: stored, onChange, onCreate, canCreat
         </div>
         <div className="roles-wide">
           <label className="tag-rule-switch">
+            <input type="checkbox" checked={stored.suggestOrchestrator !== false} onChange={e => onChange({ ...stored, suggestOrchestrator: e.target.checked })} />
+            Use the project’s orchestrator for new sessions, moves and handoffs without an assigned role
+          </label>
+        </div>
+        <div className="roles-wide">
+          <label className="tag-rule-switch">
             {/* Stored only when off (shared/who-does-what.ts, `checksDesigns`): on, a Build part waits for “Looks right” on the design card. */}
             <input type="checkbox" checked={checksDesigns(stored)} onChange={(e) => onChange(e.target.checked ? withoutDesignCheck(stored) : { ...stored, checkDesigns: false })} />
             Check a design before it is built on

@@ -1,13 +1,18 @@
-// The OpenCode SDK's client (v2, @opencode-ai/sdk 1.14.25) for one running server, and a helper that
-// turns its error answers into errors with words a person can read. Every request carries the
-// server's password and the session's folder (OpenCode serves one folder per request).
+// The client for one running server, and a helper that turns its error answers into errors with words a
+// person can read. Every request carries the server's password and the session's folder. An OpenCode 1
+// server gets the OpenCode SDK's client (@opencode-ai/sdk 1.14.25, its "v2" client); an OpenCode 2 server
+// answers only under `/api`, in other shapes, and gets v2/client.ts, which takes the same calls and
+// answers as the SDK's does, so everything above this file is written once.
 import { createOpencodeClient, type OpencodeClient } from '@opencode-ai/sdk/v2';
 import type { OpencodeServer } from './process.ts';
+import { v2Client } from './v2/client.ts';
 
 export type { OpencodeClient };
 
 /** A client for `directory`; with none, one bound to no folder (the SDK sends a client's folder with every request, which filters a list to it). */
-export function clientFor(server: Pick<OpencodeServer, 'url' | 'authorization'>, directory?: string): OpencodeClient {
+export function clientFor(server: Pick<OpencodeServer, 'url' | 'authorization' | 'major'>, directory?: string): OpencodeClient {
+  // The calls Kestrel makes, in the SDK's shapes: held to them by the adapter's tests against both servers.
+  if (server.major === 2) return v2Client(server, directory) as unknown as OpencodeClient;
   return createOpencodeClient({ baseUrl: server.url, headers: { Authorization: server.authorization }, ...(directory === undefined ? {} : { directory }) });
 }
 

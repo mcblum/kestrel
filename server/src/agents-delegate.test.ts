@@ -158,6 +158,6 @@ describe('a role the user added', () => {
     const { runtime, results, delegate } = await world();
     await runtime.agentBook.addRole({ name: 'QA', kind: 'verify', about: '' });
     await delegate({ brief: 'x', role: 'marketing' });
-    expect(results[0]!.text).toContain('Unknown role "marketing". The roles here are: Design (design), Build (build), Review (review), QA (verify); or leave role out.');
+    expect(results[0]!.text).toContain('Unknown role "marketing". The roles here are: Design (design), Build (build), Review (review), Orchestrator (build), QA (verify); or leave role out.');
   });
 });

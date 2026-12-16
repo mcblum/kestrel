@@ -7,7 +7,7 @@
 //                    the id it now is, so a job or an agent that named it is pointed at the one kept
 //   order            the presets' order, by id; a preset not in it (added on two computers at once) comes after, oldest first
 //   row|<row>        one row of the table (orchestrate, design, build, review): { list, mode? }, its presets top first
-//   instruction, checkDesigns, reviewOffer, reviewAuto, whenUnavailable, usageRouting, usageBalance
+//   instruction, checkDesigns, suggestOrchestrator, reviewOffer, reviewAuto, whenUnavailable, usageRouting, usageBalance
 //                    the table's single settings; absent is the default
 //
 // A save stamps only the fields that changed, so two computers editing different presets both keep their edit. The
@@ -26,7 +26,7 @@ const presetKey = (id: string): string => `p|${id}`;
 const movedKey = (id: string): string => `pm|${id}`;
 const rowKey = (row: RoleRow): string => `row|${row}`;
 const ORDER = 'order';
-const SCALARS = ['instruction', 'checkDesigns', 'reviewOffer', 'reviewAuto', 'whenUnavailable', 'usageRouting', 'usageBalance'] as const;
+const SCALARS = ['instruction', 'checkDesigns', 'suggestOrchestrator', 'reviewOffer', 'reviewAuto', 'whenUnavailable', 'usageRouting', 'usageBalance'] as const;
 
 // A preset's id as the table keeps it (`cleanWhoDoesWhat`: any text up to 80 characters); only `|` is the key's own.
 const ID = /^[^|]{1,80}$/;
@@ -55,6 +55,7 @@ export function whoFieldsOf(who: WhoDoesWhat): Record<string, FieldValue> {
   }
   const routed = Object.keys(who.usageRouting ?? {}).filter((r) => who.usageRouting?.[r as keyof typeof who.usageRouting]);
   out.instruction = who.instruction.trim() ? who.instruction : null;
+  out.suggestOrchestrator = who.suggestOrchestrator === false ? false : null;
   out.checkDesigns = who.checkDesigns === false ? false : null;
   out.reviewOffer = who.reviewOffer === false ? false : null;
   out.reviewAuto = who.reviewAuto === true ? true : null;
@@ -129,6 +130,7 @@ function rawOf(book: Fields, presets: readonly ModelPreset[]): Record<string, un
     orchestrators: list('orchestrate'),
     modes: { design: row('design').mode, build: row('build').mode, review: row('review').mode },
     instruction: typeof v('instruction') === 'string' ? v('instruction') : '',
+    ...(v('suggestOrchestrator') === false ? { suggestOrchestrator: false } : {}),
     ...(v('checkDesigns') === false ? { checkDesigns: false } : {}),
     ...(v('reviewOffer') === false ? { reviewOffer: false } : {}),
     ...(v('reviewAuto') === true ? { reviewAuto: true } : {}),

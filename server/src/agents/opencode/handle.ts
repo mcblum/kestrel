@@ -53,6 +53,8 @@ const SESSION_TITLE = 'Kestrel';
 /** How long after `session.summarize` answers its events may still be arriving. */
 const COMPACTION_IDLE_WAIT_MS = 2_000;
 
+export const STREAM_ENDED = "OpenCode's event stream ended, so Kestrel could no longer follow the turn. Send again: OpenCode is started afresh and the conversation resumed.";
+
 class TurnAbandoned extends Error {}
 
 export class OpencodeHandle implements AgentHandle {
@@ -72,6 +74,8 @@ export class OpencodeHandle implements AgentHandle {
   /** Why Kestrel ended the turn itself (a retry hours away), for the failed turn's reason. */
   private gaveUp: string | null = null;
   private planSettle: ((answer: InputAnswer | null) => void) | null = null;
+  /** Clients whose event stream ended before they were in use. */
+  private readonly lostStreams = new WeakSet<OpencodeClient>();
   private readonly desk: AskDesk;
   /** Messages sent into the running turn (`sendNow`) and whether the model read them. */
   private readonly midTurn = new OpencodeMidTurn();
@@ -320,9 +324,13 @@ export class OpencodeHandle implements AgentHandle {
       const session = await this.openSession(client);
       this.sessionId = session;
       this.mapper = new OpencodeMapper(session, this.opts.directory, this.opts.browserElement as ElementLookup | undefined);
+      // A stream that ended while the session was being opened: this client would never hear of a turn.
+      if (this.lostStreams.has(client)) throw new Error(STREAM_ENDED);
       this.server = { process, client, events, instruction };
       this.emit(await startedEvent(client, session, this.opts));
       await this.listCommands(client);
+      // Or since (`onStreamLost` ended the server meanwhile).
+      if (this.server?.client !== client) throw new Error(STREAM_ENDED);
       return client;
     } catch (error) {
       process?.kill();
@@ -358,11 +366,13 @@ export class OpencodeHandle implements AgentHandle {
     const first = await stream.next();
     if (first.done) throw new Error('OpenCode closed its event stream at once.');
     void (async () => {
+      let why = '';
       try {
         for await (const event of stream) if (isObj(event)) await this.onEvent(event);
       } catch (error) {
-        if (!signal.aborted) this.deps.log(`OpenCode's event stream ended: ${error instanceof Error ? error.message : String(error)}`);
+        why = error instanceof Error ? error.message : String(error);
       }
+      if (!signal.aborted) this.onStreamLost(client, why);
     })();
   }
 
@@ -412,6 +422,22 @@ export class OpencodeHandle implements AgentHandle {
     server?.events.abort();
     server?.process.kill();
     server?.instruction.remove();
+  }
+
+  /**
+   * The event stream ended while its process lives: nothing it does could be followed any more, so the process is ended
+   * and a turn that was waiting on it fails with the reason. The next message starts a new one and resumes the session.
+   */
+  private onStreamLost(client: OpencodeClient, why: string): void {
+    this.deps.log(`OpenCode's event stream ended${why ? `: ${why}` : '.'}`);
+    // Not the client in use: one still starting (it is remembered, and its start fails), or one already put away.
+    if (this.server?.client !== client) return void this.lostStreams.add(client);
+    this.endServer();
+    this.desk.forget();
+    const waiter = this.waiter;
+    this.waiter = null;
+    if (this.closed || this.stopping) return waiter?.reject(new TurnAbandoned());
+    waiter?.reject(new Error(STREAM_ENDED));
   }
 
   private onExit(process: OpencodeServer | null, info: ExitInfo): void {

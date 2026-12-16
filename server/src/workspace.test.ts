@@ -1041,7 +1041,7 @@ describe.each([
     test('a move into a project stores the project and the carried conversation together, or neither', async () => {
       await add('s', null);
       await ws.setDetail('s', { agentSessionId: 'before', settings: { model: '', permission: 'readonly' } });
-      const to = { projectId: 'bellbird', folderId: 'f1', worktree: { path: '/wt/s', branch: 'kestrel/s' } };
+      const to = { projectId: 'bellbird', folderId: 'f1', ranBy: { id: 'agent', version: 2 }, worktree: { path: '/wt/s', branch: 'kestrel/s' } };
       const moved = { agentSessionId: 'copied', settings: { model: '', permission: 'ask' as const } };
       // Stopped between the two: the session has not moved, and its stored conversation is the one it had.
       await expect(new Workspace(replacing(db, { putDetail: boom })).moveToProject('s', to, moved)).rejects.toThrow('boom');
@@ -1049,7 +1049,7 @@ describe.each([
       expect((await ws.storedDetail('s'))?.agentSessionId).toBe('before');
       // Done: both are the new ones.
       await ws.moveToProject('s', to, moved);
-      expect(await db.getSession('s')).toMatchObject({ startedIn: 'bellbird', worktreePath: '/wt/s', branch: 'kestrel/s' });
+      expect(await db.getSession('s')).toMatchObject({ startedIn: 'bellbird', ranBy: to.ranBy, worktreePath: '/wt/s', branch: 'kestrel/s' });
       expect(await ws.storedDetail('s')).toMatchObject({ agentSessionId: 'copied', settings: { permission: 'ask' } });
     });
 

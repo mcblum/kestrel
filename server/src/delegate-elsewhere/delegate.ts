@@ -15,7 +15,7 @@ import { cannotStartOn, cloneOn, doesNotHave, projectOn, remoteMode } from '../s
 import { modeOfRole, type WhoDoesWhat } from '../shared/who-does-what.ts';
 import { partLabel, partOf, partPresets, roleNamed, unknownRoleRefusal, type RolePart } from '../shared/roles.ts';
 import { projectComputers, ELSEWHERE_PROJECTS_MAX, type ComputerRow } from '../shared/delegate-computers.ts';
-import { branchLine, childLinks, matchComputer, notAGuest, notReached, olderThere, reportVerdict, shortSha, withExpect, withListener, withoutExpect, withoutListener, type CallerPlan, type ElsewhereFrom, type ElsewhereLink, type ListenerElsewhere, type ReportAs, type AcrossTool } from '../shared/delegate-elsewhere.ts';
+import { branchLine, childLinks, matchComputer, notAGuest, notReached, olderThere, reportVerdict, shortSha, withAsk, withExpect, withListener, withoutAsks, withoutExpect, withoutListener, type CallerPlan, type ElsewhereFrom, type ElsewhereLink, type ListenerElsewhere, type ReportAs, type AcrossTool } from '../shared/delegate-elsewhere.ts';
 import { unknownThere } from '../shared/connect-ops.ts';
 import { DEFAULT_REVIEW_ROUNDS } from '../shared/review-rounds.ts';
 // Starting a review launches its reviewer there, as a start does: it gets a start's wait, not a call's.
@@ -350,14 +350,31 @@ export class ElsewhereDelegation {
   }
 
   /** `ask_session` for a session on another computer: expected here first, so its report is accepted, then sent. */
-  async ask(caller: Pick<Session, 'id' | 'title'>, target: { id: string; title: string; machine: Machine }, message: string, completion?: ElsewhereBrief['completion']): Promise<{ queued: boolean }> {
+  /**
+   * `askId`: this request's own id (shared/notes.ts `MessageFrom.askId`), expected here by it and carried there, so the
+   * report of the turn that does it names it. `tracked` is false when that computer's Kestrel does not know the field:
+   * the work is sent without it, and its report cannot be told from that of another request to the same session;
+   * `untracked` is called before it is sent that way.
+   */
+  async ask(caller: Pick<Session, 'id' | 'title'>, target: { id: string; title: string; machine: Machine }, message: string, completion?: ElsewhereBrief['completion'], askId?: string, untracked?: () => void): Promise<{ queued: boolean; tracked: boolean }> {
     const expect = { whoId: caller.id, targetId: target.id, targetTitle: target.title, machine: target.machine, as: 'asker' as const, at: Date.now() };
-    await this.ws.updateElsewhere((r) => withExpect(r, expect));
+    await this.ws.updateElsewhere((r) => withAsk(r, expect, askId));
+    const args = { fromId: caller.id, fromTitle: caller.title, toId: target.id, message, ...(completion === 'record' ? { completion } : {}) };
     try {
-      const result = (await this.askThere('ask_session', target, 'session.ask', { fromId: caller.id, fromTitle: caller.title, toId: target.id, message, ...(completion === 'record' ? { completion } : {}) })) as { queued?: boolean } | null;
-      return { queued: result?.queued === true };
+      let tracked = !!askId;
+      const result = (await this.askThere('ask_session', target, 'session.ask', askId ? { ...args, askId } : args).catch(async (error: unknown) => {
+        if (!askId || !(error instanceof Refused) || !error.message.includes('session.ask takes no askId.')) throw error;
+        // Its report will name no request: expected as one, as that computer reports it. The caller is told before
+        // the request goes again (`untracked`): that report may arrive before this second send is answered.
+        tracked = false;
+        untracked?.();
+        await this.ws.updateElsewhere((r) => withExpect(withoutAsks(r, expect), expect));
+        return this.askThere('ask_session', target, 'session.ask', args);
+      })) as { queued?: boolean } | null;
+      return { queued: result?.queued === true, tracked };
     } catch (error) {
-      await this.ws.updateElsewhere((r) => withoutExpect(r, expect));
+      // Only this request: another of this session's to that one is still expected.
+      await this.ws.updateElsewhere((r) => withoutAsks(r, expect, askId ? [askId] : undefined));
       throw error;
     }
   }
@@ -423,8 +440,10 @@ export class ElsewhereDelegation {
   }
 
   /** `caller` took back the work it asked of `targetId` there (`take_back_messages`): its report is no longer expected. */
-  async forgetAsk(callerId: string, targetId: string): Promise<void> {
-    await this.ws.updateElsewhere((r) => (r.expects.some((e) => e.whoId === callerId && e.targetId === targetId && e.as === 'asker') ? { ...r, expects: r.expects.filter((e) => !(e.whoId === callerId && e.targetId === targetId && e.as === 'asker')) } : null));
+  async forgetAsk(callerId: string, targetId: string, asks?: readonly string[]): Promise<void> {
+    const e = { whoId: callerId, targetId, as: 'asker' as const };
+    // The requests taken back, by id; from a computer that names none, all of them, as before.
+    await this.ws.updateElsewhere((r) => (r.expects.some((x) => x.whoId === callerId && x.targetId === targetId && x.as === 'asker') ? withoutAsks(r, e, asks) : null));
   }
 
   // ---- the session here that another computer's session asked or waits on ---------------------
@@ -483,7 +502,7 @@ export class ElsewhereDelegation {
    * local one is (`deliver`), once per report id. Refused unless this computer made that relation with that computer:
    * a child it started there, or a session there one of its sessions asked or waits on (`reportVerdict`).
    */
-  async receive(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string }, deliver: (toId: string, text: string, fromId: string) => Promise<void>): Promise<{ delivered: boolean }> {
+  async receive(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; asks?: readonly string[] }, deliver: (toId: string, text: string, fromId: string) => Promise<void>): Promise<{ delivered: boolean }> {
     let refusal: string | null = null;
     let already = false;
     await this.ws.updateElsewhere((r) => {
@@ -523,10 +542,10 @@ export class ElsewhereDelegation {
    * session's branch was pushed when it has commits `origin` lacks, with a line naming the branch and commit. Not
    * awaited by the turn: it is held until delivered.
    */
-  async reportTo(session: Session, to: ReportTo, text: string, design: readonly DesignResult[] = [], record = false, reportBody?: ReportBody): Promise<void> {
+  async reportTo(session: Session, to: ReportTo, text: string, design: readonly DesignResult[] = [], record = false, reportBody?: ReportBody, asks: readonly string[] = []): Promise<void> {
     const branch = to.as !== 'parent' || to.folded ? null : await childBranch(session.worktreeDiscarded ? null : session.worktreePath, session.branch, (worktree, b) => this.pushChild(session, worktree, b)).catch(() => null);
     const line = branch ? branchLine(branch.branch, branch.sha, branch.made && !branch.failed, branch.failed) : null;
-    await this.rt.elsewhereReports.send(session.id, to, line ? `${text}\n${line}` : text, design, record && !branch?.failed, reportBody);
+    await this.rt.elsewhereReports.send(session.id, to, line ? `${text}\n${line}` : text, design, record && !branch?.failed, reportBody, asks);
   }
 
   /** The child's branch pushed as a node pushes a session's (`nodePushStep`, never forced, never a base branch): null, or why not. */

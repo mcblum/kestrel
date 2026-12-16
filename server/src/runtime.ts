@@ -1,7 +1,7 @@
 import { noteRefusal, type RunNoteRequest } from './shared/notes.ts';
 import { runIsMine } from './shared/account-runs.ts';
 import { textHasKey } from './shared/setup-record.ts';
-import { factoriesOfProject, factoryNamed as findFactory } from './shared/account-factories.ts';
+import { defaultFactoryOf, factoriesOfProject, factoryNamed as findFactory } from './shared/account-factories.ts';
 import { storeOperation, type StoreOperation } from './shared/factory-store-operations.ts';
 import { Runner } from './background/runner.ts';
 import { JOB_CARD } from './shared/suggestions.ts';
@@ -246,9 +246,10 @@ import { agentProposeTool, proposalKind } from './agent-book/propose.ts';
 import { workflowProposalKind, workflowTools } from './workflows/tools.ts';
 import { factoryProposalKind, factoryTools } from './factories/tools.ts';
 import { NEST_REFUSAL } from './shared/factory-ids.ts';
-import { projectOwnsAgent, type AgentScope } from './agent-book/scope.ts';
+import { lastModel, remembered } from './shared/sticky-controls.ts';
+import { destinationRole, sessionAgents, sessionRoleRun, projectOwnsAgent, type AgentScope } from './agent-book/scope.ts';
 import { presetRoleOf, roleNamed } from './shared/roles.ts';
-import { presetForRole as rolePreset } from './shared/who-does-what.ts';
+import { orchestratorsOf, presetForRole as rolePreset } from './shared/who-does-what.ts';
 import { agentLearnTool } from './agent-book/learn.ts';
 import { REDRAW_TEXT } from './shared/design-work.ts';
 
@@ -1544,8 +1545,8 @@ export class SessionRuntime implements McpSessions {
   }
 
   /** Drop one queued message before it is sent. */
-  removeQueued(sessionId: string, messageId: string): Promise<void> {
-    return dropQueued(this.host, sessionId, messageId);
+  removeQueued(sessionId: string, messageId: string, byAsker = false): Promise<void> {
+    return dropQueued(this.host, sessionId, messageId, byAsker);
   }
 
   /**
@@ -1615,6 +1616,27 @@ export class SessionRuntime implements McpSessions {
     return moveRefusal(this.host, session, this.records.get(session.id));
   }
 
+  /** Resolve again at acceptance. Only the role crosses the project boundary. */
+  async assignmentForMove(session: Session, project: Project, brief?: string, provider?: Agent) {
+    const run = this.records.get(session.id)?.roleRun ?? (await this.workspace.storedDetail(session.id))?.roleRun;
+    const book = await this.agentBook.inUse();
+    const previous = run?.role ?? book.agents.find(a => a.id === session.ranBy?.id)?.def.role;
+    const who = await this.whoDoesWhat.current();
+    if (!previous && (session.purpose || session.review || session.jobRun || who.suggestOrchestrator === false)) return null;
+    const role = book.roles.find(r => r.id === (previous ?? 'orchestrator'));
+    if (!role) return null;
+    const [keys, homes] = await Promise.all([this.workspace.repos.ofProject(project), this.factories.homes()]);
+    const factory = defaultFactoryOf(keys, homes.factories, homes.defaults);
+    const choices = sessionAgents({ projectId: project.id, name: project.name, keys }, factory, book.agents, book.roles, who.presets);
+    const result = destinationRole(role, choices, who, provider);
+    if (!previous && !result.selected) return null;
+    const roleRun = sessionRoleRun(result, brief ?? run?.brief ?? this.records.get(session.id)?.messages.find(m => m.author === 'you')?.text ?? '');
+    const runner = !result.selected && role.id === 'orchestrator'
+      ? lastModel(remembered(await this.workspace.getUiState()), provider)
+      : result.runner;
+    return { runner, roleRun, ranBy: roleRun.agent };
+  }
+
   /** A session with no project moves into one, keeping its conversation (runtime/move-project.ts). Between turns only. */
   async moveToProject(sessionId: string, project: Project, source: ProjectFolder): Promise<{ directory: string; branch: string | null }> {
     const session = await this.host.sessionOrThrow(sessionId);
@@ -1622,7 +1644,7 @@ export class SessionRuntime implements McpSessions {
     if (!rec) throw new Refused('This session has no conversation to move yet.');
     if (isWorking(rec)) throw new Refused('The session is still working; it moves when its turn has ended.');
     const from = (await this.directoryOf(sessionId)) ?? this.host.scratch();
-    return moveToProject(this.host, session, rec, project, source, from);
+    return moveToProject(this.host, session, rec, project, source, from, await this.assignmentForMove(session, project, undefined, session.agent));
   }
 
   /** Kestrel changes a session's model, effort or fast mode while its turn runs; it takes effect with its next turn (runtime/turns.ts). */
@@ -2571,7 +2593,8 @@ export class SessionRuntime implements McpSessions {
         // A new agent runs on its role's preset in Who does what, by name; with none, on the agent of the session that proposed it.
         runnerFor: async (role) => {
           const kind = presetRoleOf(role.kind);
-          const preset = kind ? rolePreset(await this.whoDoesWhat.current(), kind) : null;
+          const who = await this.whoDoesWhat.current();
+          const preset = role.id === 'orchestrator' ? orchestratorsOf(who)[0] : kind ? rolePreset(who, kind) : null;
           if (preset) return { preset: preset.name };
           const session = (await this.workspace.state()).sessions.find((s) => s.id === sessionId);
           return { agent: session?.agent ?? 'claude', model: '', effort: '' };

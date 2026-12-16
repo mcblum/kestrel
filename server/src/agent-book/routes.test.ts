@@ -33,7 +33,7 @@ describe('the routes', () => {
     expect((await call(service, `api/agent-book/${id}`, 'PATCH', { def: { ...DEF, done: 'Live too.' } }))!.body).toMatchObject({ def: { done: 'Live too.' }, text: { version: 1 } });
     expect((await call(service, `api/agent-book/${id}/instructions`, 'PUT', { text: 'Draw, then write.' }))!.body).toMatchObject({ text: { text: 'Draw, then write.', version: 2 }, versions: [{ version: 1 }] });
     expect((await call(service, `api/agent-book/${id}/restore`, 'POST', { version: 1 }))!.body).toMatchObject({ text: { text: 'Draw first.', version: 3 } });
-    expect((await call(service, 'api/agent-book', 'GET'))!.body).toMatchObject({ agents: [{ id }], roles: [{ id: 'design' }, { id: 'build' }, { id: 'review' }] });
+    expect((await call(service, 'api/agent-book', 'GET'))!.body).toMatchObject({ agents: [{ id }], roles: [{ id: 'design' }, { id: 'build' }, { id: 'review' }, { id: 'orchestrator' }] });
     expect((await call(service, `api/agent-book/${id}`, 'DELETE'))!.body).toEqual({ deleted: id });
     await expect(call(service, `api/agent-book/${id}`, 'GET')).rejects.toThrow('There is no such agent.');
   });
@@ -44,7 +44,7 @@ describe('the routes', () => {
     await expect(call(service, 'api/agent-roles', 'POST', { name: 'qa', kind: 'build' })).rejects.toThrow('There is already a role called "QA".');
     await call(service, 'api/agent-book', 'POST', { def: { ...DEF, name: 'Shop QA', role: 'QA' } });
     await expect(call(service, `api/agent-roles/${role.id}`, 'DELETE')).rejects.toBeInstanceOf(Refused);
-    await expect(call(service, 'api/agent-roles/design', 'DELETE')).rejects.toThrow('Design, Build and Review are built in and cannot be removed.');
+    await expect(call(service, 'api/agent-roles/design', 'DELETE')).rejects.toThrow('Design, Build, Review and Orchestrator are built in and cannot be removed.');
     await expect(call(service, 'api/agent-book', 'POST', { def: { ...DEF, name: 'kestrel design' } })).resolves.toBeTruthy();
     await expect(call(service, 'api/agent-book', 'POST', { def: { ...DEF, name: 'Kestrel Design' } })).rejects.toThrow('There is already an agent called "kestrel design".');
     await expect(call(service, 'api/agent-book', 'POST', { def: DEF, text: 'x'.repeat(12_001) })).rejects.toThrow(/at most 12,000 characters/);
@@ -120,7 +120,7 @@ describe('agent_list and agent_read', () => {
     await runtime.start({ agent: 'claude', projectId: null, prompt: 'go', permission: 'auto' });
     await until(() => answers.length === 3, 'the tool answers');
     expect(JSON.parse(answers[0]!.text)).toEqual({
-      roles: [{ name: 'Design', kind: 'design' }, { name: 'Build', kind: 'build' }, { name: 'Review', kind: 'review' }, { name: 'QA', kind: 'verify' }],
+      roles: [{ name: 'Design', kind: 'design' }, { name: 'Build', kind: 'build' }, { name: 'Review', kind: 'review' }, { name: 'Orchestrator', kind: 'build' }, { name: 'QA', kind: 'verify' }],
       agents: [{ id, name: 'Kestrel Design', factory, owner: factory, role: { name: 'Design', kind: 'design' }, scope: 'its whole factory', runner: 'claude · opus · high', version: 1 }],
     });
     expect(JSON.parse(answers[1]!.text)).toMatchObject({ id, instructions: 'Draw first.', done: 'Screenshots in light and dark.', earlierVersions: [] });

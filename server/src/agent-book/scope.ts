@@ -1,8 +1,9 @@
 // What the agents' pages say of an agent's scope and of the roles no agent fills, from the scopes route
 // (agent-book/routes.ts `AgentScope`), the book and the factories. Pure and browser-safe: the page and its tests use it.
-import { localAgentProject, type AccountAgent } from '../shared/account-agents.ts';
+import { orchestratorsOf, runnersOf, type WhoDoesWhat, type ModelPreset } from '../shared/who-does-what.ts';
+import { agentRunners, localAgentProject, type AccountAgent } from '../shared/account-agents.ts';
 import { defaultFactoryOf, whoDoes, type FactoryCover } from '../shared/account-factories.ts';
-import type { RoleDef } from '../shared/roles.ts';
+import { partOf, presetRoleOf, type RoleDef, type RoleRun } from '../shared/roles.ts';
 
 /** A project as the agents' pages name a scope: an agent is scoped by repository key, the user reads the project's name. */
 export interface AgentScope {
@@ -33,4 +34,44 @@ export function rolesOnPresets(projects: readonly AgentScope[], roles: readonly 
       return { project, roles: roles.filter((r) => !whoDoes(r.id, project.keys, factory, agents, localAgentProject(project.projectId))) };
     })
     .filter((row) => row.roles.length > 0);
+}
+
+/** New sessions can use project definitions and the default factory's eligible definitions. */
+export interface SessionAgent {
+  id: string;
+  name: string;
+  role: RoleDef;
+  runner: ModelPreset;
+  fallbacks: ModelPreset[];
+  version: number;
+  factory: string | null;
+}
+
+export function sessionAgents(project: AgentScope, factory: string | null, agents: readonly AccountAgent[], roles: readonly RoleDef[], presets: readonly ModelPreset[]): SessionAgent[] {
+  const choices: SessionAgent[] = [];
+  const rank = new Map<string, number>();
+  for (const agent of agents) {
+    const { def } = agent;
+    if (!projectOwnsAgent(project, agent) && !(factory && def.factory === factory && (def.scope === 'all' || project.keys.includes(def.scope)))) continue;
+    rank.set(agent.id, def.scope === 'all' ? 3 : def.factory ? 2 : def.scope === localAgentProject(project.projectId) ? 1 : 0);
+    const role = roles.find(r => r.id === def.role);
+    const [runner, ...fallbacks] = agentRunners(agent, presets);
+    if (role && runner) choices.push({ id: agent.id, name: def.name, role, runner, fallbacks, version: agent.text.version, factory: def.factory });
+  }
+  // Keep the assignment order within each group, including when several agents fill one role.
+  return choices.sort((a, b) => Number(b.role.id === 'orchestrator') - Number(a.role.id === 'orchestrator') || rank.get(a.id)! - rank.get(b.id)!);
+}
+
+/** The role follows the work. A conversation fork can only resume on its original provider. */
+export function destinationRole(role: RoleDef, choices: SessionAgent[], who: WhoDoesWhat, provider?: ModelPreset['agent']) {
+  const selected = choices.find(a => a.role.id === role.id);
+  const presetRole = presetRoleOf(role.kind);
+  const defaults = role.id === 'orchestrator' ? (selected ? orchestratorsOf(who) : []) : presetRole ? runnersOf(who, presetRole) : [];
+  const runner = [...(selected ? [selected.runner, ...selected.fallbacks] : []), ...defaults].find(r => !provider || r.agent === provider);
+  return { role, selected, runner };
+}
+
+export function sessionRoleRun({ role, selected, runner }: ReturnType<typeof destinationRole>, brief: string): RoleRun {
+  const agent = selected && { id: selected.id, version: selected.version, ...(selected.factory ? { factory: selected.factory } : {}) };
+  return { ...partOf(role), brief, tried: runner ? [runner.id] : [], ...(agent ? { agent } : {}) };
 }

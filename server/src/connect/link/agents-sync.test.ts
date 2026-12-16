@@ -24,7 +24,7 @@ it('shares agents and roles, merges edits per field, carries versions, and propa
   const role = await here.addRole({ name: 'QA', kind: 'verify', about: 'Runs it and says what it saw' });
   const { id } = await here.create({ def: DEF, text: 'Draw first.' });
   await exchange();
-  expect((await there.view()).roles.map((r) => r.name)).toEqual(['Design', 'Build', 'Review', 'QA']);
+  expect((await there.view()).roles.map((r) => r.name)).toEqual(['Design', 'Build', 'Review', 'Orchestrator', 'QA']);
   expect((await there.agent(id)).text).toMatchObject({ text: 'Draw first.', version: 1 });
 
   // Both change a different field before either hears of the other's.

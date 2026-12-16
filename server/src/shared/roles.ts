@@ -1,7 +1,7 @@
 // Roles are open (Factories, docs/designs/factories.md section 2). A role is a name the user gives a kind of work;
 // its kind carries the behaviour. There are four kinds, closed: design and build write in their host's worktree,
-// review and verify never write. The three built-in roles (Design, Build, Review) are roles of their own kind and
-// cannot be removed; the user adds roles of any kind in the agents' book (`r|<id>`, shared/account-agents.ts).
+// review and verify never write. Built-in roles cannot be removed. The user adds roles of any kind
+// in the agents' book (`r|<id>`, shared/account-agents.ts).
 // Everything Kestrel does differently by role is decided by the kind, through `kindOf`, never by a role's words.
 // Pure and browser-safe.
 import { ROLE_LABEL, ROLES, ROLE_HELP, roleWord, type Role } from './who-does-what.ts';
@@ -19,12 +19,15 @@ export interface RoleDef {
   about: string;
 }
 
-/** The three roles every account has: each its own kind, with the id the Who does what table keys its presets by. */
-export const BUILT_IN_ROLES: readonly RoleDef[] = ROLES.map((r) => ({ id: r, name: ROLE_LABEL[r], kind: r, about: ROLE_HELP[r] }));
-export const isBuiltInRole = (id: string): id is Role => (ROLES as readonly string[]).includes(id);
+/** Orchestration has its own assignment and uses Build's execution rules. */
+export const BUILT_IN_ROLES: readonly RoleDef[] = [
+  ...ROLES.map((r) => ({ id: r, name: ROLE_LABEL[r], kind: r, about: ROLE_HELP[r] })),
+  { id: 'orchestrator', name: 'Orchestrator', kind: 'build', about: 'Coordinate work and start new project sessions' },
+];
+export const isBuiltInRole = (id: string): id is Role | 'orchestrator' => BUILT_IN_ROLES.some((r) => r.id === id);
 export const isRoleKind = (value: unknown): value is RoleKind => (ROLE_KINDS as readonly unknown[]).includes(value);
 
-/** The roles there are: the built-in three, then the user's, in the order given. */
+/** The roles there are: the built-in roles, then the user's, in the order given. */
 export const rolesWith = (added: readonly RoleDef[]): RoleDef[] => [...BUILT_IN_ROLES, ...added.filter((r) => !isBuiltInRole(r.id))];
 
 const fold = (s: string): string => s.trim().toLowerCase();
@@ -51,7 +54,7 @@ export const presetRoleOf = (kind: RoleKind): Role | null => (kind === 'verify' 
 
 /**
  * A role as a part carries it (a guest, a role's run): its id, and for a role the user added its kind and name, so the
- * part is decided and worded the same after the book changes. A built-in role is its id alone, as records were before
+ * part is decided and worded the same after the book changes. An original preset role is its id alone, as records were before
  * roles were opened, so nothing stored then reads differently now.
  */
 export interface RolePart {
@@ -61,7 +64,7 @@ export interface RolePart {
 }
 
 /** A role as a part carries it. */
-export const partOf = (role: RoleDef): RolePart => (isBuiltInRole(role.id) ? { role: role.id } : { role: role.id, kind: role.kind, name: role.name });
+export const partOf = (role: RoleDef): RolePart => (isBuiltInRole(role.id) && role.id !== 'orchestrator' ? { role: role.id } : { role: role.id, kind: role.kind, name: role.name });
 
 /** The kind of the role a part was started for: what every check on a part's role reads. */
 export const partKind = (part: RolePart): RoleKind => part.kind ?? kindOf(part.role) ?? 'build';
@@ -75,7 +78,7 @@ export const partPresets = (part: RolePart): Role | null => presetRoleOf(partKin
 /** A stored part's role, or null when it cannot be read: a built-in id, or an added role with its kind. */
 export function sanitizeRolePart(value: Record<string, unknown>): RolePart | null {
   if (typeof value.role !== 'string' || !value.role) return null;
-  if (isBuiltInRole(value.role)) return { role: value.role };
+  if (isBuiltInRole(value.role)) return partOf(roleNamed(value.role)!);
   if (!isRoleKind(value.kind)) return null;
   return { role: value.role, kind: value.kind, ...(typeof value.name === 'string' && value.name ? { name: value.name } : {}) };
 }

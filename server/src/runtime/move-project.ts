@@ -6,6 +6,8 @@
 // session's row changed, in one write. A failed move leaves the session as it was.
 import { existsSync } from 'node:fs';
 import { AGENT_LABEL, type Project, type ProjectFolder, type Session } from '../model.ts';
+import { kindWrites, partKind } from '../shared/roles.ts';
+import type { SessionRuntime } from '../runtime.ts';
 import { DEFAULT_PERMISSION } from '../shared/permissions.ts';
 import { Refused } from '../workspace.ts';
 import type { BringUpHost } from './bring-up.ts';
@@ -25,7 +27,7 @@ export function moveRefusal(host: Pick<BringUpHost, 'adapters'>, session: Pick<S
  * in now. Returns the folder it works in from here on. Throws `Refused` with the reason, with the
  * session unchanged.
  */
-export async function moveToProject(host: BringUpHost, session: Session, rec: Live, project: Project, source: ProjectFolder, from: string): Promise<{ directory: string; branch: string | null }> {
+export async function moveToProject(host: BringUpHost, session: Session, rec: Live, project: Project, source: ProjectFolder, from: string, assignment: Awaited<ReturnType<SessionRuntime['assignmentForMove']>>): Promise<{ directory: string; branch: string | null }> {
   const refusal = moveRefusal(host, session, rec);
   if (refusal) throw new Refused(refusal);
   const fork = host.adapters[session.agent]!.fork!;
@@ -39,16 +41,23 @@ export async function moveToProject(host: BringUpHost, session: Session, rec: Li
       throw new Refused(`The agent could not carry the conversation over: ${error instanceof Error ? error.message : String(error)}`);
     });
     // With no project it could only read; in one it works as a new session there would.
-    const settings = rec.settings.permission === 'readonly' ? { ...rec.settings, permission: DEFAULT_PERMISSION } : rec.settings;
+    const runner = assignment?.runner;
+    const permission = assignment && !kindWrites(partKind(assignment.roleRun)) ? 'readonly'
+      : rec.settings.permission === 'readonly' ? DEFAULT_PERMISSION : rec.settings.permission;
+    const settings = { ...rec.settings, permission, ...(runner ? { model: runner.model, effort: runner.effort, fast: runner.fast } : {}) };
     // One write: the project, its worktree, and the conversation as copied there. Stopped before it, the session has
     // not moved; after it, it has moved whole, and its next turn resumes the copy in the new folder.
-    await host.workspace.moveToProject(session.id, { projectId: project.id, folderId: source.id, worktree: made ? { path: made.path, branch: made.branch } : null }, { agentSessionId, settings });
+    await host.workspace.moveToProject(session.id, { projectId: project.id, folderId: source.id, ...(assignment ? { ranBy: assignment.ranBy ?? null } : {}), worktree: made ? { path: made.path, branch: made.branch } : null }, { agentSessionId, settings, ...(assignment ? { roleRun: assignment.roleRun, modelChosen: true } : {}) });
     // The agent is started again from the copy, in the new folder, with its next turn.
     void rec.handle?.close?.().catch(() => undefined);
     rec.handle = null;
     rec.agentSessionId = agentSessionId;
     rec.base = made?.base ?? null;
     rec.settings = settings;
+    if (assignment) {
+      rec.roleRun = assignment.roleRun;
+      rec.modelChosen = true;
+    }
     host.endRunning(session.id);
     await host.upkeep.persist(session.id, rec);
     return { directory, branch: made?.branch ?? null };

@@ -126,6 +126,8 @@ export interface Live {
   askers: string[];
   /** Active askers that chose to receive successful completions on their next turn. */
   recordAskers: string[];
+  /** The requests (`MessageFrom.askId`) being done in the turn under way, by who asked: its report to each names them. Stored, so a restart that cuts the turn off can still say which. */
+  asks?: { who: string; id: string }[];
   parentCompletion?: import('../shared/turn-reports.ts').CompletionMode;
   /** Reports to include in the next turn that starts for another reason. */
   recordedReports: string[];

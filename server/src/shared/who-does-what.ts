@@ -41,6 +41,8 @@ export interface WhoDoesWhat {
    * stored only as false.
    */
   checkDesigns?: false;
+  /** Suggest the destination's orchestrator for new sessions and unassigned moves unless disabled. */
+  suggestOrchestrator?: boolean;
   /**
    * Who may review, in order of preference (preset ids). Every one is considered, in this order, and the
    * one used is picked by `pickReviewer` from those who wrote the work: whoever wrote the code does not
@@ -181,7 +183,7 @@ export function cleanWhoDoesWhat(value: unknown, newId: () => string): WhoDoesWh
   const orchestrate = orchestrators[0] ?? null;
   const routed = obj(v.usageRouting);
   const usageRouting = Object.fromEntries(ROLES.filter((r) => routed[r] === true).map((r) => [r, true])) as Partial<Record<Role, boolean>>;
-  return { presets, roles: { design: role('design'), build: role('build'), review: reviewers[0] ?? null }, reviewers, modes: { design: mode('design'), build: mode('build'), review: mode('review') }, fallbacks: { design: after('design'), build: after('build') }, whenUnavailable: v.whenUnavailable === 'auto' ? 'auto' : 'ask', orchestrate, orchestrators, reviewOffer: v.reviewOffer !== false, ...(v.reviewAuto === true ? { reviewAuto: true } : {}), ...(v.checkDesigns === false ? { checkDesigns: false as const } : {}), ...(Object.keys(usageRouting).length > 0 ? { usageRouting } : {}), ...((USAGE_BALANCES as readonly unknown[]).includes(v.usageBalance) ? { usageBalance: v.usageBalance as UsageBalance } : {}), instruction: typeof v.instruction === 'string' ? v.instruction.trim().slice(0, MAX_ROLE_INSTRUCTION) : '' };
+  return { presets, roles: { design: role('design'), build: role('build'), review: reviewers[0] ?? null }, reviewers, modes: { design: mode('design'), build: mode('build'), review: mode('review') }, fallbacks: { design: after('design'), build: after('build') }, whenUnavailable: v.whenUnavailable === 'auto' ? 'auto' : 'ask', orchestrate, orchestrators, reviewOffer: v.reviewOffer !== false, ...(v.reviewAuto === true ? { reviewAuto: true } : {}), ...(v.suggestOrchestrator === false ? { suggestOrchestrator: false } : {}), ...(v.checkDesigns === false ? { checkDesigns: false as const } : {}), ...(Object.keys(usageRouting).length > 0 ? { usageRouting } : {}), ...((USAGE_BALANCES as readonly unknown[]).includes(v.usageBalance) ? { usageBalance: v.usageBalance as UsageBalance } : {}), instruction: typeof v.instruction === 'string' ? v.instruction.trim().slice(0, MAX_ROLE_INSTRUCTION) : '' };
 }
 
 /** The stored record as read back: presets that cannot be read are dropped. */

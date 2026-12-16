@@ -8,7 +8,7 @@ import { AGENT_LABEL, SELECTABLE_AGENTS } from '../model.ts';
 import { fitToModel, menuRows, rowIdFor } from '../shared/model-choice.ts';
 import { Refused } from '../refused.ts';
 import { remoteStartPermission, type PermissionLevel } from '../shared/permissions.ts';
-import { choicesFor, startControls, storedRemembered } from '../shared/sticky-controls.ts';
+import { choicesFor, startControls, storedRemembered, remembered } from '../shared/sticky-controls.ts';
 import type { ModelPreset } from '../shared/who-does-what.ts';
 import type { RemoteStartChoices, RemoteStartModel, RemoteStartProject, RemoteStartProvider } from '../shared/machine-offers.ts';
 
@@ -57,17 +57,6 @@ function providerOf(a: AgentModels, r: ReturnType<typeof storedRemembered>): Rem
   const models = rows.length > 0 ? rows : [DEFAULT_ROW];
   const remembered = rowIdFor(a.models, choicesFor(r, a.agent).model) ?? rowIdFor(a.models, '');
   return { agent: a.agent, name: AGENT_LABEL[a.agent], models, default: models.some((m) => m.id === remembered) ? remembered! : models[0]!.id };
-}
-
-function remembered(uiState: string | null) {
-  let stored: Record<string, unknown> = {};
-  try {
-    const parsed: unknown = uiState ? JSON.parse(uiState) : {};
-    if (typeof parsed === 'object' && parsed !== null) stored = parsed as Record<string, unknown>;
-  } catch {
-    // Unreadable: what a new session starts with by default.
-  }
-  return storedRemembered(stored);
 }
 
 /** What of the UI state the New session box's choices come from, as text: the same for a write that only moved tabs. */

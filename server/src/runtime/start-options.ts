@@ -18,6 +18,7 @@ import { folderName, repositoryLabel, resolveStartedFolder } from '../shared/pro
 import type { NotClonedRow } from '../shared/project-clone.ts';
 import { mostUsedTags } from '../shared/tags.ts';
 import { turnUnderWay } from '../shared/turns.ts';
+import { withHeld, withoutListener, type HeldReport } from '../shared/delegate-elsewhere.ts';
 import { CUT_OFF_STEP, cutOffNews, survives } from '../shared/waiting-steps.ts';
 import { startLinkOf } from '../tree.ts';
 import { toolsOffWhen } from '../shared/factories-switch.ts';
@@ -200,6 +201,9 @@ export function lostRequestNews(request: Pick<InputRequest, 'kind' | 'title' | '
 
 const CUT_OFF_NEWS = '[Kestrel] Kestrel restarted while you were working, so your last turn was cut off. Check what you had finished before you carry on.';
 
+/** The id of the report that a turn of `sessionId` asked for by `askerId` was cut off: the same however often recovery runs for it. */
+const cutOffReportId = (sessionId: string, askerId: string, turn: string): string => `cutoff.${sessionId}.${askerId}.${turn}`.slice(0, 200);
+
 /** What a session hears when a session it asked for work (`ask_session`) was cut off by a restart. */
 export const askCutOffNews = (title: string, id: string): string =>
   `[Kestrel] The session "${title}" (${id}) that you asked was cut off when Kestrel restarted, before it finished the turn you asked it for. The user has to reply to it to resume it; you cannot answer for it. Check its work before relying on it.`;
@@ -245,18 +249,42 @@ export async function interruptAfterRestart(workspace: Workspace): Promise<numbe
     const messages = stored.messages.map((m) => (m.input && !m.input.resolved && !kept.has(m.input.id) ? { ...m, input: { ...m.input, resolved: closing(m.input.id) } } : { ...m, streaming: false }));
     const lost = open.flatMap((i) => (kept.has(i.id) ? [] : [cutOff.has(i.id) ? cutOffNews({ tool: i.tool ?? '', title: i.title, detail: i.detail ?? '' }) : lostRequestNews(i)]));
     const news = lost.length ? lost : s.state === 'running' ? [CUT_OFF_NEWS] : [];
-    await workspace.setDetail(s.id, { messages, steps: steps.filter((st) => kept.has(st.requestId)), ...(news.length ? { inbox: [...(stored.inbox ?? []), ...news] } : {}), askers: [], recordAskers: [] });
+    // Whoever asked it for work (`ask_session`) is waiting to hear how that turn ended: it did not. Nobody is left to
+    // tell them later (the askers go with the turn), so they are told now, also where its own cards are kept; and
+    // before the askers are cleared below, so a recovery that stops part way finds them again and can finish.
+    // A request the cut-off turn was doing may still be in the stored queue too: the turn starts before the queue
+    // without it is written (runtime/turns.ts `sendQueued`). It is reported as cut off here, so its queued copy goes:
+    // left there, it would run again when the session is resumed, after its asker was told it will not be done.
+    const cutOffAsks = new Set((stored.asks ?? []).map((x) => x.id));
+    const queued = (stored.queue?.items ?? []).filter((m) => !(m.from?.askId && cutOffAsks.has(m.from.askId)));
+    for (const askerId of stored.askers ?? []) {
+      const news = askCutOffNews(s.title, s.id);
+      const asker = await workspace.storedDetail(askerId);
+      if (asker) {
+        // Once, though this may run again after a recovery that did not finish.
+        if (!(asker.inbox ?? []).includes(news)) await workspace.setDetail(askerId, { inbox: [...(asker.inbox ?? []), news] });
+        continue;
+      }
+      // An asker on another computer: the same words, held for it as a turn's report is, naming the requests of its
+      // that were being done, so what waits on them there (a review holding for a fix) is settled and it can go on.
+      const asks = (stored.asks ?? []).filter((x) => x.who === askerId).map((x) => x.id);
+      await workspace.updateElsewhere((r) => {
+        const listener = r.listeners.find((l) => l.targetId === s.id && l.whoId === askerId && l.as === 'asker');
+        if (!listener) return null;
+        // The same id each time this turn's cut-off is reported: held once here, and taken once there.
+        const report: HeldReport = { id: cutOffReportId(s.id, askerId, asks[0] ?? String(stored.messages.length)), fromId: s.id, toId: askerId, machine: listener.machine, as: 'asker', text: news, ...(asks.length ? { asks } : {}), at: Date.now() };
+        // Its relation goes unless more of its work still waits in this session's queue, to be done and reported later.
+        const more = queued.some((m) => m.from?.sessionId === askerId && m.from.kind === 'work');
+        return withHeld(more ? r : withoutListener(r, listener), report);
+      });
+    }
+    await workspace.setDetail(s.id, { messages, steps: steps.filter((st) => kept.has(st.requestId)), ...(news.length ? { inbox: [...(stored.inbox ?? []), ...news] } : {}), askers: [], recordAskers: [], asks: [], ...(stored.queue && queued.length !== stored.queue.items.length ? { queue: { ...stored.queue, items: queued } } : {}) });
     workspace.setPendingInputs(s.id, [...kept]);
     // Its cards are still there to answer: it needs the user, as before the restart.
     const first = open.find((i) => kept.has(i.id));
     if (first) {
       await workspace.setState(s.id, 'attention', `Needs you · ${first.title}`);
       continue;
-    }
-    // Whoever asked it for work (`ask_session`) is waiting to hear how that turn ended: it did not.
-    for (const askerId of stored.askers ?? []) {
-      const asker = await workspace.storedDetail(askerId);
-      if (asker) await workspace.setDetail(askerId, { inbox: [...(asker.inbox ?? []), askCutOffNews(s.title, s.id)] });
     }
     await workspace.setState(s.id, 'interrupted', 'Interrupted · server restarted. Reply to resume.');
     n++;

@@ -18,6 +18,7 @@ import { Workspace } from './workspace.ts';
 import { Terminals } from './terminals.ts';
 import { sessionToken } from './security.ts';
 import { fakePty } from './terminal-test-support.ts';
+import { FakeAgents, until } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 
 // Builds real git repositories: room under a loaded machine (test-timeouts.ts).
@@ -944,6 +945,35 @@ test('a review start replays progress to a late watcher and releases the id afte
   } finally {
     finish();
     socket.terminate();
+    await server.close();
+  }
+});
+
+test('new session verifies project ownership and starts with the chosen agent instructions', async () => {
+  const workspace = new Workspace(memoryPersistence());
+  const claude = new FakeAgents();
+  const runtime = new SessionRuntime(workspace, { claude: claude.adapter() }, realpathSync(mkdtempSync(join(tmpdir(), 'agent-start-'))));
+  const project = await runtime.registerProject(makeRepo(), 'Shop');
+  const { id } = await runtime.agentBook.create({ def: {
+    factory: null, name: 'Lead', role: 'orchestrator', scope: 'local:' + project.id,
+    runner: { agent: 'claude', model: 'opus', effort: '' }, fallbacks: [], servers: [], done: '', run: null,
+  }, text: 'Coordinate the shop release.' });
+  const policy = { port: 0, allowedOrigins: [ORIGIN], token: TOKEN };
+  const server = createKestrelServer(workspace, policy, runtime);
+  await server.listen();
+  policy.port = (server.server.address() as AddressInfo).port;
+  const post = (overrides: object) => fetch(`http://127.0.0.1:${policy.port}/api/sessions`, {
+    method: 'POST', headers: { ...auth, Origin: ORIGIN, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt: 'Plan', projectId: project.id, projectAgent: id, agent: 'claude', model: 'opus', ...overrides }),
+  });
+  try {
+    expect((await post({ projectId: null })).ok).toBe(false);
+    expect((await post({ model: 'other' })).ok).toBe(false);
+    const response = await post({});
+    expect(await response.json()).toMatchObject({ ranBy: { id, version: 1 } });
+    await until(() => claude.starts.length === 1, 'project agent');
+    expect(claude.starts[0]!.options.instruction).toContain('Coordinate the shop release.');
+  } finally {
     await server.close();
   }
 });

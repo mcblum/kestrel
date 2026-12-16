@@ -42,6 +42,8 @@ export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutp
   /** Sessions that asked this one for work (`ask_session`) and have not yet heard how its turn ended. */
   askers?: readonly string[];
   recordAskers?: readonly string[];
+  /** The requests (`MessageFrom.askId`) being done in its turn under way, by who asked: named when that turn reports, or is cut off by a restart. */
+  asks?: readonly { who: string; id: string }[];
   parentCompletion?: import('../shared/turn-reports.ts').CompletionMode;
   recordedReports?: readonly string[];
   /** It works in another session's worktree (shared/worktree-guests.ts): whose, for which role, and whether it writes. */
@@ -73,6 +75,7 @@ export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutp
 export type WorkstreamPatch = Partial<Pick<Workstream, 'name' | 'objective' | 'status' | 'archivedAt'>>;
 
 export type SessionPatch = Partial<Pick<Session, 'title' | 'state' | 'note' | 'startedIn' | 'startedFolderId' | 'landedIn' | 'worktreePath' | 'branch' | 'worktreeDiscarded' | 'groupId' | 'updatedAt' | 'lastActivityAt' | 'completedAt' | 'markedComplete' | 'stopped' | 'turnByUser' | 'review' | 'jobRun'>> & {
+  ranBy?: Session['ranBy'] | null;
   /** Where its worktree was before Kestrel removed it (`Session.worktreeRemoved`), or null: it is not removed (any more). */
   worktreeRemoved?: string | null;
   /** An imported session was continued (`ImportedFrom.continuedAt`); ignored on a session that was not imported. */

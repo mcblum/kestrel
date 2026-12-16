@@ -11,6 +11,7 @@ import { SentThereMessage } from './SentThere.tsx';
 import { startThere } from '../startThere.ts';
 import { routedNow } from '../smartRouting.ts';
 import { tabActions, tabsView } from '../tabsStore.ts';
+import { useSessionAgent } from './useSessionAgent.ts';
 import { ComposerControls } from './ComposerControls.tsx';
 import { PinButton } from './PinButton.tsx';
 import { useStartBase } from './StartBaseDialog.tsx';
@@ -66,9 +67,10 @@ interface ComposerProps {
 }
 
 export function NewSessionComposer({
-  controls, onChange, draftKey: sentKey, tabId, heading, initialText, placeholder = 'Describe your task…', label = 'Describe your task',
+  controls: draft, onChange, draftKey: sentKey, tabId, heading, initialText, placeholder = 'Describe your task…', label = 'Describe your task',
   submitLabel = 'Start the session (Enter). Shift Enter adds a new line', beforeCreate, onCreated, onBusy, onError,
 }: ComposerProps) {
+  const { controls, readOnly, sessionRole, projectAgents, onChange: editControls } = useSessionAgent(draft, onChange);
   const chosen = useChosenFolder(controls);
   const allGroups = useApp((s) => s.workspace?.groups) ?? [];
   // Only groups the new session may join: a project's group takes only that project's sessions.
@@ -106,6 +108,10 @@ export function NewSessionComposer({
     const prompt = text.trim() ? text : '';
     const refs = files.refs();
     if ((!prompt && !refs) || busy || files.blocked) return;
+    if (draft.projectAgent && projectAgents && !projectAgents.selected) {
+      (onError ?? reportRefusal)('The selected agent is unavailable. Choose another agent or preset before starting.');
+      return;
+    }
     if (tabId && machine && machineName && sentMode) {
       void startThere({ tabId, controls, machine: { id: machine, name: machineName }, prompt, refs, mode: sentMode.mode,
         ...(there?.startId && there.startKey ? { retry: { startId: there.startId, startKey: there.startKey } } : {}) });
@@ -120,7 +126,7 @@ export function NewSessionComposer({
       // Smart routing is asked again now: a plan may have reset, or its figures changed, since the draft was last drawn or while the dialog was up.
       const sent = routedNow(controls);
       const permission = sent.permission;
-      const created = await actions.createSession({ prompt, agent: sent.agent, projectId: controls.projectId, groupId, ...(chosen.folder ? { folderId: chosen.folder.id } : {}), model: sent.model || undefined, ...(controls.modelChosen ? { modelChosen: true } : {}), ...(sent.effort ? { effort: sent.effort } : {}), ...(sent.fast !== undefined ? { fast: sent.fast } : {}), ...(controls.purpose && controls.projectId === null ? { purpose: controls.purpose } : {}), ...(controls.teaches ? { teaches: controls.teaches } : {}), permission, ...where, ...refs }, onError);
+      const created = await actions.createSession({ prompt, agent: sent.agent, projectAgent: projectAgents?.selected?.id, projectRole: sessionRole, projectId: controls.projectId, groupId, ...(chosen.folder ? { folderId: chosen.folder.id } : {}), model: sent.model || undefined, ...(controls.modelChosen ? { modelChosen: true } : {}), ...(sent.effort ? { effort: sent.effort } : {}), ...(sent.fast !== undefined ? { fast: sent.fast } : {}), ...(controls.purpose && controls.projectId === null ? { purpose: controls.purpose } : {}), ...(controls.teaches ? { teaches: controls.teaches } : {}), permission, ...where, ...refs }, onError);
       if (!created) return;
       setSentThere(sentKey, null);
       update('');
@@ -162,7 +168,7 @@ export function NewSessionComposer({
             }}
           />
           <div className="composer-actions">
-            {tabId && <PinButton pinned={Boolean(controls.pinned)} starting onToggle={() => onChange({ ...controls, pinned: !controls.pinned, pinEdited: true })} />}
+            {tabId && <PinButton pinned={Boolean(controls.pinned)} starting onToggle={() => onChange({ ...draft, pinned: !controls.pinned, pinEdited: true })} />}
             {files.button}
             <button className="send-icon" aria-label={busy ? 'Starting…' : submitLabel} title={files.blocked ?? undefined} disabled={(!text.trim() && !files.hasFiles) || busy || files.blocked !== null} onClick={() => void start()}>
               <CornerDownLeft aria-hidden />
@@ -170,10 +176,10 @@ export function NewSessionComposer({
           </div>
         </div>
         <div className="composer-under" inert={!tabId && busy}>
-          <ComposerControls value={controls} mode="new" onChange={onChange} computers={Boolean(tabId)} showContext />
+          <ComposerControls value={controls} mode="new" projectAgents={projectAgents} readOnly={readOnly} onChange={editControls} computers={Boolean(tabId)} showContext />
           {!machine && groups.length > 0 && (
             <span className="ctl ctl-group" title={`Group: ${groups.find((g) => g.id === groupId)?.name ?? 'none'}. Add the session to a group`}>
-              <select aria-label="Group" value={groupId ?? ''} onChange={(e) => onChange({ ...controls, groupId: e.target.value || null })}>
+              <select aria-label="Group" value={groupId ?? ''} onChange={(e) => onChange({ ...draft, groupId: e.target.value || null })}>
                 <option value="">No group</option>
                 {groups.map((g) => (
                   <option key={g.id} value={g.id}>

@@ -25,6 +25,7 @@ import { ProjectPicker } from './ProjectPicker.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import { ProviderControl } from './controls/ProviderControl.tsx';
 import { ModelControl } from './controls/ModelControl.tsx';
+import type { SessionAgent } from '@kestrel/server/agent-book-routes';
 import { PresetControl } from './controls/PresetControl.tsx';
 import { ContextRing } from './controls/ContextRing.tsx';
 import { ComputerControl } from './controls/ComputerControl.tsx';
@@ -54,7 +55,17 @@ const isSettled = () => true;
 /** What the model picker shows for a model id (the default as the model it resolves to). */
 export const labelOfModel = (models: readonly { id: string; label: string; resolves?: string }[], id: string) => modelLabel(models, id);
 
+export interface ProjectPickerOptions {
+  choices: SessionAgent[];
+  selected?: SessionAgent;
+  missing: boolean;
+  preferredPreset?: string;
+  plainPreset: (next: Controls) => Controls;
+  choose: (id: string | null) => void;
+}
+
 interface Props {
+  projectAgents?: ProjectPickerOptions;
   value: Controls;
   /** `new`: all editable. `running`: agent, project and environment are read-only. */
   mode: 'new' | 'running';
@@ -78,7 +89,7 @@ function modelsThere(status: ComputerStatus, agent: Agent, model: string): reado
   return provider ? modelOptionsOf(provider.models) : [{ id: model, label: model || 'Default' }];
 }
 
-export function ComposerControls({ value, mode, onChange, sessionId, computers = true, showContext = computers, runsOn, choosesAgent = false, readOnly = false }: Props) {
+export function ComposerControls({ projectAgents, value, mode, onChange, sessionId, computers = true, showContext = computers, runsOn, choosesAgent = false, readOnly = false }: Props) {
   const projects = useApp((s) => s.workspace?.projects) ?? [];
   const caps = useCapabilities(value.agent);
   const fixed = mode === 'running';
@@ -180,7 +191,7 @@ export function ComposerControls({ value, mode, onChange, sessionId, computers =
         ) : (
           <>
             {/* Whose agent can still be chosen takes another agent's preset whole (its model, effort and fast mode). */}
-            <PresetControl value={value} running={fixed && !choosesAgent} onChange={pick} />
+            <PresetControl projectAgents={projectAgents} value={value} running={fixed && !choosesAgent} onChange={next => pick(projectAgents ? projectAgents.plainPreset(next) : next)} />
             <ModelControl models={caps.models} value={value} running={fixed} onChange={(s) => pick({ ...value, ...s })} />
           </>
         )}

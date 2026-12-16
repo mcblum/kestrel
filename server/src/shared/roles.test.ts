@@ -10,8 +10,8 @@ const SEC: RoleDef = { id: 'r-sec', name: 'Security review', kind: 'review', abo
 const roles = rolesWith([QA, DOCS, SEC]);
 
 describe('roles by kind', () => {
-  it('gives every built-in role its own kind, and an added role the kind it was given', () => {
-    expect(BUILT_IN_ROLES.map((r) => [r.id, kindOf(r.id)])).toEqual([['design', 'design'], ['build', 'build'], ['review', 'review']]);
+  it('gives every built-in role its execution kind, and an added role the kind it was given', () => {
+    expect(BUILT_IN_ROLES.map((r) => [r.id, kindOf(r.id)])).toEqual([['design', 'design'], ['build', 'build'], ['review', 'review'], ['orchestrator', 'build']]);
     expect(kindOf('QA', roles)).toBe('verify');
     expect(kindOf(' security REVIEW ', roles)).toBe('review');
     expect(kindOf('r-docs', roles)).toBe('build');
@@ -20,7 +20,7 @@ describe('roles by kind', () => {
   });
 
   it('never lets an added role replace a built-in one', () => {
-    expect(rolesWith([{ id: 'design', name: 'Mine', kind: 'build', about: '' }]).map((r) => r.name)).toEqual(['Design', 'Build', 'Review']);
+    expect(rolesWith([{ id: 'design', name: 'Mine', kind: 'build', about: '' }]).map((r) => r.name)).toEqual(['Design', 'Build', 'Review', 'Orchestrator']);
     expect(roleNamed('design', roles)?.kind).toBe('design');
   });
 
@@ -51,7 +51,7 @@ describe('roles by kind', () => {
 
   it('refuses an unknown role naming the roles there are', () => {
     expect(unknownRoleRefusal('QA', roles)).toBeNull();
-    expect(unknownRoleRefusal('Boss', roles)).toBe('Unknown role "Boss". The roles here are: Design (design), Build (build), Review (review), QA (verify), Docs (build), Security review (review); or leave role out.');
+    expect(unknownRoleRefusal('Boss', roles)).toBe('Unknown role "Boss". The roles here are: Design (design), Build (build), Review (review), Orchestrator (build), QA (verify), Docs (build), Security review (review); or leave role out.');
   });
 });
 

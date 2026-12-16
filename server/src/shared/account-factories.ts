@@ -29,7 +29,7 @@ import { repositoryKey } from './knowledge.ts';
 import { holdsKey } from './project-material-record.ts';
 import { PROJECT_INSTRUCTIONS_MAX } from './project-instructions.ts';
 import { presetRoleOf, type RoleDef } from './roles.ts';
-import { MAX_FALLBACKS, presetForRole, type WhoDoesWhat } from './who-does-what.ts';
+import { MAX_FALLBACKS, orchestratorsOf, presetForRole, type WhoDoesWhat } from './who-does-what.ts';
 import { isSelectableAgent } from '../model.ts';
 import type { AccountAgent, AgentFile, AgentRunner } from './account-agents.ts';
 import { MY_FACTORY_ID, MY_FACTORY_NAME, NEST_ID, NEST_NAME, NEST_REFUSAL } from './factory-ids.ts';
@@ -507,7 +507,8 @@ export function projectRoleAssignments(roles: readonly RoleDef[], keys: readonly
   return roles.map((role) => {
     const assigned = roleAssignment(role.id, keys, factory, agents, localProject);
     const presetRole = presetRoleOf(role.kind);
-    return { role, ...assigned, preset: presetRole ? presetForRole(who, presetRole) : null };
+    const preset = role.id === 'orchestrator' ? orchestratorsOf(who)[0] ?? null : presetRole ? presetForRole(who, presetRole) : null;
+    return { role, ...assigned, preset };
   });
 }
 

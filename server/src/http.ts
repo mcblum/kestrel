@@ -119,6 +119,10 @@ import { ASIDE_KEY_MAX, checkSubject } from './shared/asides.ts';
 import { FINDING_ACTIONS, isFindingAction } from './finding-actions.ts';
 import { FINDING_IDS_MAX, findingTargetsProblem } from './shared/findings.ts';
 import { isReviewEndAction, REVIEW_END_ACTIONS } from './review-end.ts';
+import { sessionAgents, sessionRoleRun } from './agent-book/scope.ts';
+import { defaultFactoryOf } from './shared/account-factories.ts';
+import { kindWrites, partOf } from './shared/roles.ts';
+import { matchingPreset } from './shared/who-does-what.ts';
 import type { SessionRuntime } from './runtime.ts';
 import { Refused, type Workspace } from './workspace.ts';
 import { sourceText, BadRequest, decodedSegment, optionalId, str } from './request-fields.ts';
@@ -129,6 +133,25 @@ const MAX_BODY_BYTES = 64 * 1024;
 export const BODY_TOO_LARGE = 'That is more than Kestrel takes in one request. Choose fewer and try again.';
 /** Writes that land within this window go out as one broadcast. */
 const BROADCAST_COALESCE_MS = 15;
+
+async function projectAgentStart(runtime: SessionRuntime, projectId: string | null, id: string | null, roleId: string | null, prompt: string, controls: Parameters<typeof matchingPreset>[1]) {
+  if (!id) {
+    const role = (await runtime.agentBook.inUse()).roles.find(r => r.id === roleId);
+    if (!role) throw new Refused('That role is no longer available.');
+    return { roleRun: { ...partOf(role), tried: [], brief: prompt }, ...(!kindWrites(role.kind) ? { permission: 'readonly' as const } : {}) };
+  }
+  const [scopes, book, homes, who] = await Promise.all([runtime.agentScopes(), runtime.agentBook.inUse(), runtime.factories.homes(), runtime.whoDoesWhat.current()]);
+  const project = scopes.find(p => p.projectId === projectId);
+  if (!project) throw new Refused('Choose a project for this agent.');
+  const factory = defaultFactoryOf(project.keys, homes.factories, homes.defaults);
+  const choice = sessionAgents(project, factory, book.agents, book.roles, who.presets).find(a => a.id === id);
+  if (!choice || !matchingPreset([choice.runner], controls)) throw new Refused('The project agent or its runner changed. Choose the agent again.');
+  const roleRun = sessionRoleRun({ role: choice.role, runner: choice.runner, selected: choice }, prompt);
+  return {
+    ranBy: roleRun.agent, modelChosen: true, roleRun,
+    ...(!kindWrites(choice.role.kind) ? { permission: 'readonly' as const } : {}),
+  };
+}
 
 /** Effort and fast mode from a body (controls-api.ts), a bad value as a 400. */
 /** The agent a new session is to teach (shared/agent-teach.ts), when it is the account's; refused with the reason otherwise. */
@@ -913,6 +936,9 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       }
       if (method === 'POST' && parts.length === 2) {
         const body = await readJson(req);
+        const projectAgent = optionalId(body.projectAgent, 'projectAgent');
+        const projectRole = optionalId(body.projectRole, 'projectRole');
+        if ((projectAgent || projectRole) && (!runtime || body.machine || body.purpose || body.teaches)) throw new BadRequest('Choose a project agent for a regular local session.');
         // The New session box named another computer of the account: started there (remote-start.ts, issue 52).
         if (body.machine !== undefined && body.machine !== null) {
           const answer = await startElsewhere(body);
@@ -929,7 +955,11 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
           if (body.base !== undefined && !isBaseChoice(body.base)) throw new BadRequest('base must be "default" or "current"');
           if (body.rememberBase !== undefined && typeof body.rememberBase !== 'boolean') throw new BadRequest('rememberBase must be true or false');
           const base = body.base === undefined ? {} : { base: body.base as BaseChoice, rememberBase: body.rememberBase === true };
-          const session = await runtime.start({ agent, projectId: optionalId(body.projectId, 'projectId'), folderId: optionalId(body.folderId, 'folderId'), prompt: messageText(body.prompt, 'prompt', draft !== null), draft, model, permission: body.permission as never, ...speed(body), ...(body.modelChosen === true ? { modelChosen: true } : {}), groupId: optionalId(body.groupId, 'groupId'), ...base, ...(body.purpose === 'setup' ? { purpose: 'setup' as const } : {}), ...(typeof body.teaches === 'string' && body.teaches ? { teaches: await teachable(runtime, body.teaches) } : {}), byUser: true });
+          const projectId = optionalId(body.projectId, 'projectId');
+          const prompt = messageText(body.prompt, 'prompt', draft !== null);
+          const speedOptions = speed(body);
+          const assignment = projectAgent || projectRole ? await projectAgentStart(runtime, projectId, projectAgent, projectRole, prompt, { agent, model: model ?? '', ...speedOptions }) : {};
+          const session = await runtime.start({ agent, projectId, folderId: optionalId(body.folderId, 'folderId'), prompt, draft, model, permission: body.permission as never, ...speedOptions, ...assignment, ...(body.modelChosen === true ? { modelChosen: true } : {}), groupId: optionalId(body.groupId, 'groupId'), ...base, ...(body.purpose === 'setup' ? { purpose: 'setup' as const } : {}), ...(typeof body.teaches === 'string' && body.teaches ? { teaches: await teachable(runtime, body.teaches) } : {}), byUser: true });
           return send(req, res, 201, session);
         }
         const session = await workspace.addSession({

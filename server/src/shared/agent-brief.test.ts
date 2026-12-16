@@ -64,7 +64,7 @@ describe('the roles a session is told of', () => {
 
   it('lists at most twelve roles', () => {
     const many = rolesWith(Array.from({ length: 15 }, (_, i) => ({ id: `r-${i}`, name: `Role ${i}`, kind: 'build' as const, about: '' })));
-    expect(rolesText(undefined, t, { roles: many, agents: [], keys: [], factory: null }).split('\n').filter((l) => l.startsWith('- '))).toHaveLength(12 - 3);
+    expect(rolesText(undefined, t, { roles: many, agents: [], keys: [], factory: null }).split('\n').filter((l) => l.startsWith('- '))).toHaveLength(12 - 4);
   });
   it('gives the kept lessons inside the block, bounded and defused, and never a proposed one', () => {
     const lessons = [

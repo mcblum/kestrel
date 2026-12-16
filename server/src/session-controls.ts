@@ -14,7 +14,7 @@ import type { ToolResult } from './agents/types.ts';
 import type { ElsewhereDelegation } from './delegate-elsewhere/delegate.ts';
 import { checkAgentTitle } from './shared/agent-title.ts';
 import { sessionField } from './shared/account-arrangement.ts';
-import { notReached } from './shared/delegate-elsewhere.ts';
+import { idsOf, notReached } from './shared/delegate-elsewhere.ts';
 import { archiveScope, restoredLine as backInTheSidebar } from './shared/session-archive.ts';
 import { archiveElsewhere, archivesOnAccount } from './arrange-elsewhere.ts';
 import { restoredOnAccountTold } from './shared/archive-refusal.ts';
@@ -126,6 +126,9 @@ export class SessionControls {
     return { text: `Stopped that command in ${where}.` };
   }
 
+  /** Set by the delegation: requests taken back on another computer, by id; undefined from a computer that names none. */
+  takenBackThere?: (callerId: string, targetId: string, asks: readonly string[] | undefined) => void;
+
   async takeBack(caller: Session, a: { session?: string }): Promise<ToolResult> {
     const id = (a.session ?? '').trim();
     if (!id) throw new Refused('Name the session: session is the id you sent the message to.');
@@ -133,8 +136,12 @@ export class SessionControls {
     // Its own messages: any session it queued one to, not only its own sessions.
     const away = await this.away.whereRuns(id);
     if (away) {
-      const result = (await this.there('take_back_messages', away, 'session.unqueue', { fromId: caller.id, fromTitle: caller.title, toId: id })) as { taken?: number; work?: boolean };
-      if (result.work) await this.away.forgetAsk(caller.id, id);
+      const result = (await this.there('take_back_messages', away, 'session.unqueue', { fromId: caller.id, fromTitle: caller.title, toId: id })) as { taken?: number; work?: boolean; asks?: unknown };
+      // The requests taken back, by id (from a computer that names none: all of them): none of them will report. One
+      // of this session's still under way there is still expected, and reported on.
+      const asks = Array.isArray(result.asks) ? idsOf(result.asks) : undefined;
+      if (result.work) await this.away.forgetAsk(caller.id, id, asks);
+      if (result.work) this.takenBackThere?.(caller.id, id, asks);
       return { text: takenBackTold(away.title, id, result.taken ?? 0, away.machine.name, result.work === true) };
     }
     const target = (await this.ws.state()).sessions.find((s) => s.id === id);
@@ -185,19 +192,19 @@ export class SessionControls {
   }
 
   /** Take back what `asked` queued in this session, as the queue's remove does, one message at a time. */
-  async takeBackFor(sessionId: string, asked: By): Promise<{ taken: number; work: boolean }> {
+  async takeBackFor(sessionId: string, asked: By): Promise<{ taken: number; work: boolean; asks: string[] }> {
     const session = await this.live(sessionId);
     const rec = await this.rt.recordFor(session);
     const mine = queuedFrom(rec?.queue.items ?? [], asked.sessionId);
     if (mine.length === 0) throw new Refused(nothingQueued(session.title));
-    for (const m of mine) await this.rt.removeQueued(sessionId, m.id);
+    for (const m of mine) await this.rt.removeQueued(sessionId, m.id, true);
     const work = mine.some((m) => m.from?.kind === 'work');
     // A turn it no longer asked for is not its news.
     if (work && !rec?.askers.includes(asked.sessionId)) {
       await this.away.unlisten({ targetId: sessionId, whoId: asked.sessionId, as: 'asker' });
     }
     await this.line(sessionId, takenBackLine(asked.title, mine.length));
-    return { taken: mine.length, work };
+    return { taken: mine.length, work, asks: mine.flatMap((m) => (m.from?.kind === 'work' && m.from.askId ? [m.from.askId] : [])) };
   }
 
   // ---- shared ---------------------------------------------------------------------------------------

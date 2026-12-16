@@ -7,7 +7,7 @@ import { openCardsOf, recoverFindingRelays, reviewCardsOf } from '../shared/open
 import { agentListener, watchTurn } from './turn-watch.ts';
 import { sessionSource } from '../shared/imported-sessions.ts';
 import { sanitizeGuest, sanitizeReview, type Guest } from '../shared/worktree-guests.ts';
-import { sanitizeRoleRun, type RoleRun } from '../shared/roles.ts';
+import { partKind, kindWrites, sanitizeRoleRun, type RoleRun } from '../shared/roles.ts';
 import { keepingImages, sanitizeUserSaid, saidImages, type UserSaid } from '../shared/user-said.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -346,7 +346,7 @@ export interface CarriedSaid {
 export async function launchChild(host: BringUpHost, child: Session, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('../shared/turn-reports.ts').CompletionMode): Promise<{ ok: true } | { ok: false; reason: string }> {
   // `spawnedBy`: the session that spawned it (no link says so), for whether it inherits leaving the sandbox (issue 74).
   // `speed`: the effort and fast mode of the role's preset, when the child was started for a role (shared/who-does-what.ts).
-  const settings: SessionSettings = { model, permission: childPermission(parentPermission), ...(speed.effort ? { effort: speed.effort } : {}), ...(speed.fast ? { fast: true } : {}) };
+  const settings: SessionSettings = { model, permission: origin === 'handoff' && roleRun && !kindWrites(partKind(roleRun)) ? 'readonly' : childPermission(parentPermission), ...(speed.effort ? { effort: speed.effort } : {}), ...(speed.fast ? { fast: true } : {}) };
   // The user's words its starter had (shared/user-said.ts), their images copied to it as they are.
   const userSaid = carried ? keepingImages(carried.said, host.attachments.copy(carried.from, child.id, saidImages(carried.said))) : null;
   const attachments = carried?.show ? saidImages(userSaid) : [];
@@ -448,6 +448,7 @@ export async function loadRecord(host: Pick<RuntimeHost, 'workspace' | 'records'
   rec.modelChosen = stored.modelChosen === true;
   rec.askers = [...(stored.askers ?? [])];
   rec.recordAskers = [...(stored.recordAskers ?? [])];
+  rec.asks = (stored.asks ?? []).map((x) => ({ ...x }));
   rec.recordedReports = [...(stored.recordedReports ?? [])];
   rec.parentCompletion = stored.parentCompletion;
   rec.outsideAllowed = stored.outsideAllowed === true;

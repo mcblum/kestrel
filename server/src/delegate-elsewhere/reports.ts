@@ -53,8 +53,8 @@ export class ElsewhereReports {
   }
 
   /** Holds a report about `fromId` for a session on another computer, then tries to send every held report. */
-  async send(fromId: string, to: ReportTo, text: string, design: readonly DesignResult[] = [], record = false, reportBody?: ReportBody): Promise<void> {
-    const report: HeldReport = { id: randomUUID(), fromId, toId: to.sessionId, machine: to.machine, as: to.as, text, ...(reportBody ? { reportBody } : {}), ...(record ? { completion: 'record' } : {}), at: (this.deps.now ?? Date.now)(), ...(design.length ? { design: [...design] } : {}) };
+  async send(fromId: string, to: ReportTo, text: string, design: readonly DesignResult[] = [], record = false, reportBody?: ReportBody, asks: readonly string[] = []): Promise<void> {
+    const report: HeldReport = { id: randomUUID(), fromId, toId: to.sessionId, machine: to.machine, as: to.as, text, ...(reportBody ? { reportBody } : {}), ...(record ? { completion: 'record' } : {}), ...(asks.length ? { asks: [...asks] } : {}), at: (this.deps.now ?? Date.now)(), ...(design.length ? { design: [...design] } : {}) };
     await this.deps.workspace.updateElsewhere((r) => withHeld(r, report));
     await this.flush();
   }
@@ -125,10 +125,14 @@ export class ElsewhereReports {
         continue;
       }
       const args = { reportId: report.id, fromId: report.fromId, toId: report.toId, as: report.as, text: report.text, ...(report.completion ? { completion: report.completion } : {}), ...(carried ? carried : {}) };
-      let answer = await port.ask(report.machine.id, 'session.report', report.reportBody ? { ...args, reportBody: report.reportBody } : args);
-      // Older computers reject unknown request fields before delivering anything.
-      if (report.reportBody && !answer.ok && answer.reason === 'session.report takes no reportBody.') {
-        answer = await port.ask(report.machine.id, 'session.report', args);
+      const extras: Record<string, unknown> = { ...(report.reportBody ? { reportBody: report.reportBody } : {}), ...(report.asks?.length ? { asks: report.asks } : {}) };
+      let answer = await port.ask(report.machine.id, 'session.report', { ...args, ...extras });
+      // Older computers reject unknown request fields before delivering anything: sent again without each they name.
+      for (let tries = 0; tries < 2 && !answer.ok; tries += 1) {
+        const unknown = Object.keys(extras).find((field) => !answer.ok && answer.reason === `session.report takes no ${field}.`);
+        if (!unknown) break;
+        delete extras[unknown];
+        answer = await port.ask(report.machine.id, 'session.report', { ...args, ...extras });
       }
       // Not reached: kept for the next try, and nothing more is sent to that computer now.
       if (!answer.ok && !answer.reached) {

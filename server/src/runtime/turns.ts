@@ -239,11 +239,14 @@ export async function sendQueued(host: TurnHost, sessionId: string): Promise<voi
 }
 
 /** Drop one queued message before it is sent. */
-export async function dropQueued(host: TurnHost, sessionId: string, messageId: string): Promise<void> {
-  const { rec } = await liveSession(host, sessionId);
+export async function dropQueued(host: TurnHost, sessionId: string, messageId: string, byAsker = false): Promise<void> {
+  const { session, rec } = await liveSession(host, sessionId);
+  const dropped = rec.queue.items.find((m) => m.id === messageId);
   const next = removeQueued(rec.queue, messageId);
   if (next === rec.queue) throw new Refused('That message is no longer queued: it was sent or removed already.');
   host.setQueue(sessionId, rec, next);
+  // Work another session asked for will never run: whoever waits on it is released, and told when the user removed it.
+  if (dropped?.from?.kind === 'work') await host.delegation.workRemoved(session, dropped.from, byAsker);
 }
 
 /** The turn ended normally with messages queued: they are the next turn. A failure leaves them held and says why. */
@@ -285,9 +288,12 @@ async function sendAdmitted(host: TurnHost, session: Session, rec: Live, parts: 
   const sidebarOptions = freshSidebar ? await host.optionsFor(session, rec) : null;
   if (!freshSidebar && !restarting && !rec.handle) rec.handle = await reattach(host, session, rec);
   // Register only work that starts in this turn. Queued work is reported when its own turn ends.
+  let asked = false;
   for (const { from } of parts) {
     if (from?.kind !== 'work') continue;
+    asked = true;
     host.delegation.onWorkStarted(sessionId, from);
+    if (from.askId) rec.asks = [...(rec.asks ?? []), { who: from.sessionId, id: from.askId }];
     if (!rec.askers.includes(from.sessionId)) {
       rec.askers.push(from.sessionId);
       if (from.completion === 'record') rec.recordAskers.push(from.sessionId);
@@ -295,6 +301,10 @@ async function sendAdmitted(host: TurnHost, session: Session, rec: Live, parts: 
       rec.recordAskers = rec.recordAskers.filter((id) => id !== from.sessionId);
     }
   }
+  // Who asked for this turn and which of their requests it does are written out now, not on the record's timer: a
+  // crash from here on must still be able to tell them the turn was cut off (`interruptAfterRestart`), and whoever
+  // sent a request is answered only after this (delegation.ts `workFor`).
+  if (asked) await host.workspace.setDetail(sessionId, { askers: rec.askers, recordAskers: rec.recordAskers, asks: rec.asks ?? [] });
   if (restarting) return restartUnstarted(host, session, rec, parts);
   await host.workspace.setState(sessionId, 'running', 'Working…', { ...ACTIVITY, byUser: rec.turnByUser });
   // Recorded completions ride along with a turn that would happen anyway.

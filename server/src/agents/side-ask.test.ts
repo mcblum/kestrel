@@ -97,7 +97,7 @@ function fakeOpencode(prompt: (body: unknown) => Promise<{ data?: unknown; error
     },
   };
   const deps = {
-    launch: async (options: LaunchOptions) => (log.launches.push(options), { url: 'http://127.0.0.1:1', authorization: 'Basic x', kill: () => void log.killed++ }),
+    launch: async (options: LaunchOptions) => (log.launches.push(options), { url: 'http://127.0.0.1:1', authorization: 'Basic x', major: 1 as const, kill: () => void log.killed++ }),
     env: { HOME: '/home/someone', PATH: '/bin' },
     servers: () => ['github', 'linear'],
     client: () => client,

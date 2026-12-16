@@ -25,6 +25,10 @@ export interface Controls {
   pinEdited?: boolean;
   /** The user picked the model, effort or fast mode for this draft themselves: the session keeps it when it leads (shared/who-does-what.ts). Never remembered. */
   modelChosen?: boolean;
+  /** New draft only. Undefined follows suggestions, null explicitly uses a plain runner. */
+  projectAgent?: string | null;
+  /** Explicit assignment follows the role when the draft changes project. */
+  projectRole?: string;
   /** Opened by Set up this computer's Ask the agent (Session.purpose): sent with no project only. Never remembered. */
   purpose?: 'setup';
   /** Opened by an agent's Teach (Factories): the id of the agent the session teaches (Session.teaches). Never remembered. */
@@ -174,6 +178,7 @@ export function placement(s: TabsState, target: OpenTarget, options: OpenOptions
 export function withScope(controls: Controls, choice: Partial<Controls>): Controls {
   const next = { ...controls, ...choice };
   if (choice.projectId === undefined || choice.projectId === controls.projectId) return next;
+  delete next.projectAgent;
   // Another project named with no computer: it is this computer's (an entry point that means another names it).
   const { machine: _machine, ...here } = next;
   const scoped = 'machine' in choice ? next : here;

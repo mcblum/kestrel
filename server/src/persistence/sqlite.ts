@@ -382,6 +382,7 @@ const PATCH_COLUMNS: Record<keyof SessionPatch, string> = {
   turnByUser: 'turn_by_user',
   review: 'review',
   jobRun: 'job_run',
+  ranBy: 'ran_by',
   worktreeRemoved: 'worktree_removed',
   importContinuedAt: 'import_continued_at',
   importFiledAt: 'import_filed_at',
@@ -562,7 +563,7 @@ class SqliteDriver implements LocalDriver {
   updateSession(id: string, patch: SessionPatch) {
     const keys = (Object.keys(patch) as (keyof SessionPatch)[]).filter((k) => patch[k] !== undefined);
     if (keys.length === 0) return this.getSession(id) !== null;
-    const values = keys.map((k) => k === 'review' || k === 'jobRun' ? JSON.stringify(patch[k]) : (typeof patch[k] === 'boolean' ? (patch[k] ? 1 : 0) : (patch[k] as string | number | null)));
+    const values = keys.map((k) => k === 'review' || k === 'jobRun' || k === 'ranBy' ? (patch[k] === null ? null : JSON.stringify(patch[k])) : (typeof patch[k] === 'boolean' ? (patch[k] ? 1 : 0) : (patch[k] as string | number | null)));
     // Column names come from the fixed map above, never from input.
     const text = `UPDATE sessions SET ${keys.map((k) => `${PATCH_COLUMNS[k]} = ?`).join(', ')} WHERE id = ?`;
     return this.sql(text).run(...values, id).changes > 0;

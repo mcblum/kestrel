@@ -24,6 +24,12 @@ export interface MessageFrom {
    * for it (delegation.ts `onWorkStarted`).
    */
   forReview?: string;
+  /**
+   * This request's own id (`ask_session`): carried from the queue to the turn that does it to that turn's report, and
+   * named when it is taken back or removed, so each request is settled by itself, however many the same sender has
+   * with this session. Absent on older stored queues and from a computer that does not carry it.
+   */
+  askId?: string;
 }
 
 /** How far a note got. */

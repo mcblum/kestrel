@@ -14,6 +14,14 @@ const review = preset('review', 'Review', { agent: 'codex', model: 'gpt-6.2-sol'
 const table = who({ presets: [everyday, deep, review], roles: { design: 'deep', build: 'everyday', review: 'review' }, fallbacks: { design: ['everyday'], build: [] }, reviewers: ['review', 'deep'], modes: { design: 'auto', build: 'ask', review: 'auto' }, instruction: 'Codex reviews.', reviewAuto: true, usageRouting: { build: true }, usageBalance: 'even' });
 
 describe('who does what as fields', () => {
+  it('syncs the orchestrator opt-out independently of presets and restores the default', () => {
+    const laptop = bookWithWho(NO_FIELDS, who({ suggestOrchestrator: false }), 10);
+    const worker = mergeFields([travellingWho(laptop), bookWithWho(NO_FIELDS, table, 20)]);
+    expect(whoOf(worker)).toEqual({ ...table, suggestOrchestrator: false });
+    const enabled = bookWithWho(worker, table, 30);
+    expect(whoOf(mergeFields([laptop, travellingWho(enabled)]))).toEqual(table);
+  });
+
   it('keeps presets whose ids are any text the table accepts, saved now or the old way, with their roles and reviewers', () => {
     const spaced = who({ presets: [preset('Codex X', 'Codex X', { agent: 'codex', model: 'x' }), preset('Claude Opus', 'Claude Opus')], roles: { design: null, build: 'Claude Opus', review: 'Codex X' }, reviewers: ['Codex X'] });
     for (const book of [bookWithWho(NO_FIELDS, spaced, 10), bookWithOldWho(NO_FIELDS, spaced)]) {

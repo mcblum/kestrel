@@ -12,7 +12,7 @@ import { opencodeForeign } from './foreign.ts';
 import { contextWindow, FALLBACK_MODELS } from './models.ts';
 import { OPENCODE_LEVELS } from './policy.ts';
 import { opencodeLocks, startGate } from './one-at-a-time.ts';
-import { launchCommand, launchOpencode, opencodeLauncher, OpencodeUnavailable, serveArgs, type Launch } from './process.ts';
+import { launchCommand, launchOpencode, opencodeLauncher, OpencodeUnavailable, serveArgs, type Launch, type OpencodeMajor } from './process.ts';
 import { configuredServers } from './user-config.ts';
 
 type Env = Record<string, string | undefined>;
@@ -98,6 +98,6 @@ export function opencodeAdapter(options: OpencodeAdapterOptions = {}): AgentAdap
 }
 
 /** A launcher for a program that behaves like `opencode serve`, run with Node: the fake server in tests. */
-export function nodeLauncher(script: string, args: string[] = []): Launch {
-  return (options) => launchCommand(process.execPath, [script, ...args, ...serveArgs(options.pure)], options);
+export function nodeLauncher(script: string, args: string[] = [], major: OpencodeMajor = 1): Launch {
+  return (options) => launchCommand(process.execPath, [script, ...args, ...serveArgs(options.pure, major)], { ...options, major });
 }

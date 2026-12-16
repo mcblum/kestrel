@@ -20,7 +20,7 @@ import { computerSettingRefusal, nodeSettingRefusal, PUBLISHED_WORKTREES_MAX, ty
 import { isSessionIdShape, SESSION_ID_SHAPE_REFUSAL } from './session-id.ts';
 import { MAX_PIN_ID_LENGTH, PIN_KINDS } from './pins.ts';
 import { COMMAND_ACTIONS, CONTROL_REASON_MAX, commandRefusal, type CommandAction } from './session-controls.ts';
-import { BETWEEN_SESSIONS_FROM_PHONE, DELEGATE_FROM_PHONE, REPORT_AS, REPORT_TEXT_MAX, SHA, STOP_REASON_MAX, type ElsewhereFrom, type ElsewhereLink, type ReportAs } from './delegate-elsewhere.ts';
+import { ASKS_MAX, BETWEEN_SESSIONS_FROM_PHONE, DELEGATE_FROM_PHONE, REPORT_AS, REPORT_TEXT_MAX, SHA, STOP_REASON_MAX, type ElsewhereFrom, type ElsewhereLink, type ReportAs } from './delegate-elsewhere.ts';
 import { NOTE_MAX } from './notes.ts';
 import { REQUEST_TEXT_MAX } from './factory-requests.ts';
 import { readPRWorkflow, type PRWorkflowChoices } from './pr-workflow.ts';
@@ -316,7 +316,7 @@ export interface ConnectOpArgs {
    * `design`: what Design parts drew, riding up with the report (design-reviews.ts), each read again by
    * `sanitizeDesignResult` there; their screenshots went ahead into the draft `draftId` by `session.attach`.
    */
-  'session.report': { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; reportBody?: ReportBody; design?: unknown[]; draftId?: string; completion?: import('./turn-reports.ts').CompletionMode };
+  'session.report': { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; reportBody?: ReportBody; design?: unknown[]; draftId?: string; completion?: import('./turn-reports.ts').CompletionMode; asks?: string[] };
   /**
    * Desk only (`ask_session` across computers): work for a session that runs on the computer asked, as a turn from the
    * session `fromId` on the asking computer, which is told when that turn ends (a `session.report` as `asker`).
@@ -324,7 +324,7 @@ export interface ConnectOpArgs {
   'session.fold': { fromId: string; fromTitle: string; toId: string; level: number; foldId: string };
   'session.refold': { parentId: string; childId: string; foldId: string };
   'session.detachFold': { childId: string; foldId: string; side: 'parent' | 'child' | 'owner' };
-  'session.ask': { fromId: string; fromTitle: string; toId: string; message: string; completion?: import('./turn-reports.ts').CompletionMode };
+  'session.ask': { fromId: string; fromTitle: string; toId: string; message: string; completion?: import('./turn-reports.ts').CompletionMode; askId?: string };
   /** Desk only (`send_note` across computers): a note into the session's running turn at its next step, or its next turn. */
   'run.note': import('./notes.ts').RunNoteRequest;
   'session.note': { fromId: string; fromTitle: string; toId: string; note: string };
@@ -861,7 +861,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     mapsTo: 'what a local child\'s turn end does for its delegate parent (Delegation.deliver), from the computer the child runs on',
     who: 'desk',
     never: 'delegate',
-    fields: ['reportId', 'fromId', 'toId', 'as', 'text', 'design', 'draftId', 'completion', 'reportBody'],
+    fields: ['reportId', 'fromId', 'toId', 'as', 'text', 'design', 'draftId', 'completion', 'reportBody', 'asks'],
     check: (a) =>
       all({
         reportId: id(a, 'reportId'),
@@ -869,6 +869,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
         toId: id(a, 'toId'),
         as: oneOf(REPORT_AS)(a, 'as'),
         completion: optional(a, 'completion', oneOf(['wake', 'record'] as const)),
+        asks: optional(a, 'asks', (b, field) => (Array.isArray(b[field]) && (b[field] as unknown[]).length <= ASKS_MAX && (b[field] as unknown[]).every((x) => typeof x === 'string' && KEY.test(x)) ? { ok: true, value: b[field] as string[] } : fail(`${field} must be at most ${ASKS_MAX} ids.`))),
         text: text(REPORT_TEXT_MAX)(a, 'text'),
         reportBody: optional(a, 'reportBody', (b, field) => {
           const body = readReportBody(b[field], typeof b.text === 'string' ? b.text : '');
@@ -900,8 +901,8 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     mapsTo: 'what ask_session does for a session here (Delegation.askFrom), from a session on the asking computer',
     who: 'desk',
     never: 'between-sessions',
-    fields: ['fromId', 'fromTitle', 'toId', 'message', 'completion'],
-    check: (a) => all({ fromId: id(a, 'fromId'), fromTitle: text(200)(a, 'fromTitle'), toId: id(a, 'toId'), message: text(MESSAGE_MAX)(a, 'message'), completion: optional(a, 'completion', oneOf(['wake', 'record'] as const)) }),
+    fields: ['fromId', 'fromTitle', 'toId', 'message', 'completion', 'askId'],
+    check: (a) => all({ fromId: id(a, 'fromId'), fromTitle: text(200)(a, 'fromTitle'), toId: id(a, 'toId'), message: text(MESSAGE_MAX)(a, 'message'), completion: optional(a, 'completion', oneOf(['wake', 'record'] as const)), askId: optional(a, 'askId', id) }),
   },
   'run.note': {
     mapsTo: 'Deliver a note to a run under way on its owning computer',

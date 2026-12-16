@@ -171,6 +171,7 @@ function fillerOf(role: RoleDef, who: WhoDoesWhat | undefined, book: RolesBook |
     const runner = agentRunners(agent, who?.presets ?? [])[0];
     return { text: `the agent "${agent.def.name}"${runner ? `, ${presetSummary(runner)}` : ''}${agent.def.factory === null ? `, notes path \`${notesPathOf(agent.def, role.name)}\`` : ''}`, design: role.kind === 'design' };
   }
+  if (role.id === 'orchestrator') return null;
   const presets = presetRoleOf(role.kind);
   const preset = who && presets ? presetForRole(who, presets) : null;
   if (preset) return { text: `"${preset.name}", ${presetSummary(preset)}`, design: role.kind === 'design' };

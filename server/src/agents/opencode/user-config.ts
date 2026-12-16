@@ -45,7 +45,12 @@ export function serverNames(text: string): string[] {
   try {
     const parsed = JSON.parse(stripJsonc(text)) as unknown;
     const mcp = typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>).mcp : null;
-    return typeof mcp === 'object' && mcp !== null && !Array.isArray(mcp) ? Object.keys(mcp) : [];
+    if (typeof mcp !== 'object' || mcp === null || Array.isArray(mcp)) return [];
+    // OpenCode 2 keeps them under `mcp.servers`; a 1.x file has them directly under `mcp`. Both are read.
+    const nested = (mcp as Record<string, unknown>).servers;
+    const native = typeof nested === 'object' && nested !== null && !Array.isArray(nested) && typeof (nested as Record<string, unknown>).type !== 'string';
+    const flat = Object.keys(mcp).filter((name) => !native || (name !== 'servers' && name !== 'timeout'));
+    return native ? [...flat, ...Object.keys(nested as object)] : flat;
   } catch {
     return [];
   }

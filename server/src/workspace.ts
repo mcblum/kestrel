@@ -1449,13 +1449,13 @@ export class Workspace {
    * a session is never stored in the project with the conversation of the folder it left: stopped part-way, it either
    * moved whole or did not move. Refused for a session already in a project.
    */
-  async moveToProject(id: string, to: { projectId: string; folderId: string; worktree: { path: string; branch: string } | null }, detail?: Partial<StoredDetail>): Promise<void> {
+  async moveToProject(id: string, to: { projectId: string; folderId: string; ranBy?: Session['ranBy'] | null; worktree: { path: string; branch: string } | null }, detail?: Partial<StoredDetail>): Promise<void> {
     const now = this.clock();
     await this.db.transaction(async (tx) => {
       const session = await tx.getSession(id);
       if (!session) throw new Refused(`No such session: ${id}`);
       if (session.startedIn) throw new Refused('This session is already in a project.');
-      await tx.updateSession(id, { startedIn: to.projectId, startedFolderId: to.folderId, ...(to.worktree ? { worktreePath: to.worktree.path, branch: to.worktree.branch, worktreeDiscarded: false } : {}), updatedAt: now });
+      await tx.updateSession(id, { startedIn: to.projectId, startedFolderId: to.folderId, ranBy: to.ranBy, ...(to.worktree ? { worktreePath: to.worktree.path, branch: to.worktree.branch, worktreeDiscarded: false } : {}), updatedAt: now });
       if (detail) await tx.putDetail(id, { ...((await tx.getDetail(id)) ?? EMPTY_DETAIL), ...detail });
     });
     this.changed();
@@ -1531,7 +1531,7 @@ export class Workspace {
    * its parent's group when that group can hold it (not another project's). The parent is kept and
    * shown as done. The manual "move to project" action is this same operation.
    */
-  async handoff(parentId: string, to: { projectId: string; folderId?: string | null; summary: string; agent?: Agent; title?: string; markParentDone?: boolean; groupId?: string | null }): Promise<Session> {
+  async handoff(parentId: string, to: { projectId: string; folderId?: string | null; summary: string; agent?: Agent; ranBy?: Session['ranBy']; title?: string; markParentDone?: boolean; groupId?: string | null }): Promise<Session> {
     const limits = await this.limits.current();
     const child = await this.db.transaction(async (tx) => {
       const [sessions, links, projects, groups] = await Promise.all([tx.listSessions(), tx.listLinks(), tx.listProjects(), tx.listGroups()]);
@@ -1552,7 +1552,7 @@ export class Workspace {
         const group = groups.find((g) => g.id === parent.groupId);
         groupId = group && fitsGroup(group, landing) ? group.id : null;
       }
-      const created = await this.insertSession(tx, { title: to.title ?? to.summary, agent: to.agent ?? parent.agent, startedIn: to.projectId, startedFolderId: to.folderId ?? null, groupId, state: 'running', note: 'Started by handoff' });
+      const created = await this.insertSession(tx, { title: to.title ?? to.summary, agent: to.agent ?? parent.agent, ranBy: to.ranBy, startedIn: to.projectId, startedFolderId: to.folderId ?? null, groupId, state: 'running', note: 'Started by handoff' });
       await tx.insertLink({ id: randomUUID(), parentId, childId: created.id, kind: 'handoff' });
       await copyTags(tx, parentId, [created.id]);
       // A running caller is still finishing its turn: the runtime marks it done when that ends.

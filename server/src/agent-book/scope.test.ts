@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { AccountAgent } from '../shared/account-agents.ts';
 import { BUILT_IN_ROLES } from '../shared/roles.ts';
-import { rolesOnPresets, scopeName } from './scope.ts';
+import { NOBODY } from '../shared/who-does-what.ts';
+import { destinationRole, rolesOnPresets, scopeName, sessionAgents } from './scope.ts';
 
 const agent = (id: string, role: string, scope: string): AccountAgent => ({
   id, head: { at: 1, by: 'local' }, text: { text: '', version: 1 }, versions: [], files: [], learn: null, lessons: [], quiet: false,
@@ -26,10 +27,35 @@ describe('scopes on the agents’ pages', () => {
   it('lists, per project, the roles no agent fills there, by the rule a part is given by', () => {
     const agents = [agent('a', 'design', 'example.org/team/shop'), agent('b', 'review', 'all')];
     expect(rolesOnPresets(projects, BUILT_IN_ROLES, agents, homes).map((r) => [r.project.name, r.roles.map((x) => x.id)])).toEqual([
-      ['Shop', ['build']],
-      ['Notes', ['design', 'build']],
-      ['Loose', ['design', 'build', 'review']],
+      ['Shop', ['build', 'orchestrator']],
+      ['Notes', ['design', 'build', 'orchestrator']],
+      ['Loose', ['design', 'build', 'review', 'orchestrator']],
     ]);
-    expect(rolesOnPresets(projects, BUILT_IN_ROLES, [agent('c', 'design', 'all'), agent('d', 'build', 'all'), agent('e', 'review', 'all')], homes).map((r) => r.project.name)).toEqual(['Loose']);
+    expect(rolesOnPresets(projects, BUILT_IN_ROLES, [agent('c', 'design', 'all'), agent('d', 'build', 'all'), agent('e', 'review', 'all'), agent('f', 'orchestrator', 'all')], homes).map((r) => r.project.name)).toEqual(['Loose']);
   });
+});
+
+it('puts project orchestrators first and keeps identities distinct on a shared runner', () => {
+  const local = agent('coordinator', 'orchestrator', 'local:p1');
+  local.def.factory = null;
+  const agents = [agent('writer', 'build', projects[0]!.keys[0]!), agent('other', 'review', projects[1]!.keys[0]!),
+    agent('wide', 'orchestrator', 'all'), agent('scoped', 'orchestrator', projects[0]!.keys[0]!), local];
+  const preset = { id: 'p', name: 'Quick', agent: 'claude', model: '', effort: '', fast: false } as const;
+  const choices = sessionAgents(projects[0]!, 'f1', agents, BUILT_IN_ROLES, [preset]);
+  expect(choices.map(c => c.id)).toEqual(['coordinator', 'scoped', 'wide', 'writer']);
+  expect(sessionAgents(projects[0]!, null, agents, BUILT_IN_ROLES, [preset]).map(c => c.id)).toEqual(['coordinator']);
+  expect(sessionAgents(projects[0]!, 'f1', agents, BUILT_IN_ROLES, [])).toEqual([]);
+});
+
+it('uses the Orchestrate preference independently of Build and keeps the provider on a fork', () => {
+  const build = { id: 'b', name: 'Build', agent: 'claude', model: '', effort: '', fast: false } as const;
+  const lead = { ...build, id: 'lead', agent: 'codex' } as const;
+  const backup = { ...build, id: 'second' };
+  const who = { ...NOBODY, roles: { ...NOBODY.roles, build: 'b' }, presets: [build, lead, backup], orchestrators: ['lead', 'second'] };
+  const role = BUILT_IN_ROLES.find(r => r.id === 'orchestrator')!;
+  const choices = [{ id: 'lead-agent', name: 'Lead', role, runner: lead, fallbacks: [], version: 1, factory: null }];
+  expect(destinationRole(role, [], who).runner).toBeUndefined();
+  expect(destinationRole(role, choices, who).runner).toBe(lead);
+  expect(destinationRole(role, choices, who, 'claude').runner).toBe(backup);
+  expect(destinationRole(role, choices, who, 'opencode').runner).toBeUndefined();
 });

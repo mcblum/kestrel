@@ -143,7 +143,7 @@ describe('who does a stage', () => {
     const preset = { id: 'quick', name: 'Quick', agent: 'codex', model: '', effort: '', fast: false } as const;
     const rows = projectRoleAssignments(roles, [], null, [], 'local:p', { presets: [preset], roles: { design: null, build: 'quick', review: null }, instruction: '' });
     expect(rows.map((row) => [row.role.id, row.current.source, row.preset?.name])).toEqual([
-      ['design', 'preset', undefined], ['build', 'preset', 'Quick'], ['review', 'preset', undefined], ['research', 'preset', 'Quick'],
+      ['design', 'preset', undefined], ['build', 'preset', 'Quick'], ['review', 'preset', undefined], ['orchestrator', 'preset', undefined], ['research', 'preset', 'Quick'],
     ]);
   });
 
