@@ -62,6 +62,7 @@ declare global {
       /** The operating system, e.g. `darwin`. */
       platform?: string;
       initialTheme?: 'light' | 'dark';
+      showWindow?(): void;
       pickFolder(): Promise<string | null>;
       /** The claude.ai export's zips, or their folder, by path ([] when cancelled). Absent in older shells. */
       pickExport?(): Promise<string[]>;
@@ -1022,6 +1023,12 @@ function connect() {
     if (event.data instanceof ArrayBuffer) return socketHandlers.get('sim-')?.binary?.(event.data);
     const message = JSON.parse(event.data);
     if (message.type === 'state') applyWorkspace(message.state);
+    else if (message.type === 'open-session') {
+      void import('./route.ts').then(({ openSession }) => {
+        openSession(message.sessionId, true);
+        window.kestrelShell?.showWindow?.();
+      });
+    }
     else if (message.type === 'live') applyLive(message.sessionId, message.patch);
     else if (message.type === 'pull-requests') applyPullRequests(message);
     else if (message.type === 'review-requests') applyReviewRequests(message.view);
@@ -1044,6 +1051,7 @@ function connect() {
     else handlerFor(message.type)?.message(message);
   };
   socket.onopen = () => {
+    socket.send(JSON.stringify({ type: 'session-window' }));
     retry = 500;
     for (const id of watched.keys()) sendWatch('watch', id); // a restarted server sends a fresh snapshot
     for (const handler of socketHandlers.values()) handler.opened();

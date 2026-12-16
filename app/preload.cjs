@@ -6,6 +6,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('kestrelShell', {
   launch: ipcRenderer.sendSync('kestrel:launch'),
+  showWindow: () => ipcRenderer.send('kestrel:show-window'),
   accounts: () => ipcRenderer.invoke('kestrel:accounts'),
   cancelAccount: () => ipcRenderer.invoke('kestrel:cancel-account'),
   selectAccount: (id) => ipcRenderer.invoke('kestrel:select-account', id),

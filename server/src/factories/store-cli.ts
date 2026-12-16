@@ -77,13 +77,7 @@ async function request(args: readonly string[], env: NodeJS.ProcessEnv): Promise
 }
 
 async function desktop(dataDir: string, input: StoreOperation, writer: string): Promise<unknown> {
-  let launch: { port: number; token: string };
-  try {
-    launch = JSON.parse(await readFile(join(dataDir, STORE_LAUNCH_FILE), 'utf8'));
-    if (!Number.isSafeInteger(launch.port) || launch.port < 1 || launch.port > 65_535 || typeof launch.token !== 'string') throw new Error();
-  } catch {
-    throw new Error('Kestrel is not running here.');
-  }
+  const launch = await desktopLaunch(dataDir);
   let response: Response;
   try {
     response = await fetch(`http://127.0.0.1:${launch.port}/api/factories/store-command`, {
@@ -119,4 +113,16 @@ export async function storeCli(args: readonly string[], context: { dataDir: stri
     console.error(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
     return 2;
   }
+}
+
+/** The same per-account, per-launch connection for both desktop commands. */
+export async function desktopLaunch(dataDir: string): Promise<{ port: number; token: string }> {
+  let launch: { port: number; token: string };
+  try {
+    launch = JSON.parse(await readFile(join(dataDir, STORE_LAUNCH_FILE), 'utf8'));
+    if (!Number.isSafeInteger(launch.port) || launch.port < 1 || launch.port > 65_535 || typeof launch.token !== 'string' || !launch.token) throw new Error();
+  } catch {
+    throw new Error('Kestrel is not running here.');
+  }
+  return launch;
 }
