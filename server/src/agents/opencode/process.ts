@@ -2,7 +2,7 @@
 // user's own OpenCode, started with a per-process configuration (OPENCODE_CONFIG_CONTENT, which
 // OpenCode merges over the user's files without writing them) and a random password, so only
 // Kestrel can talk to it although it listens on a loopback port. It prints
-// "opencode server listening on http://127.0.0.1:<port>" once it is ready (opencode 1.14.25).
+// "server listening on http://127.0.0.1:<port>" once ready (2.5.1), prefixed with "opencode " in 1.14.25.
 // Every child is killed when the Kestrel server process exits, however it exits.
 import { killAgentProcess, ownProcessGroup } from '../process-group.ts';
 import { spawn } from 'node:child_process';
@@ -61,7 +61,7 @@ export const NOT_SIGNED_IN = 'OpenCode has no model provider it can use. Run `op
 
 /** How long a server may take to say it is listening. */
 export const READY_TIMEOUT_MS = 30_000;
-const READY_LINE = /opencode server listening on (https?:\/\/\S+)/;
+const READY_LINE = /^(?:opencode )?server listening on (https?:\/\/\S+)/m;
 /** The user name OpenCode's server expects with OPENCODE_SERVER_PASSWORD. */
 const SERVER_USER = 'opencode';
 
