@@ -92,7 +92,7 @@ export function useBlobUrl(sessionId: string, kind: BlobKind, name: string, enab
   return state;
 }
 
-/** The object URLs of several pictures at once (a design card's screenshots), null until each is there; released together. */
+/** The object URLs of several pictures at once (a design card's screenshots), null until each is there and '' for one that could not be had; released together. */
 export function useBlobUrls(pictures: readonly PictureRef[], revision: string): (string | null)[] {
   const key = pictures.map((p) => `${p.sessionId}\u0000${p.kind}\u0000${p.name}`).join('\u0001');
   const [urls, setUrls] = useState<Record<string, string | null>>({});
@@ -106,7 +106,8 @@ export function useBlobUrls(pictures: readonly PictureRef[], revision: string): 
       const path = pathFor(p.sessionId, p.kind, p.name);
       // The designer can overwrite a raw file while an older card still holds its object URL.
       const source = p.kind === 'raw' ? `${path}&revision=${encodeURIComponent(revision)}` : path;
-      return hold(source, (state) => setUrls((u) => (u[at] === state.url ? u : { ...u, [at]: state.url })));
+      // A picture that could not be had is '' (null is still on its way), so a caller can say it is unavailable.
+      return hold(source, (state) => { const url = state.failed ? '' : state.url; setUrls((u) => (u[at] === url ? u : { ...u, [at]: url })); });
     });
     return () => releases.forEach((release) => release());
     // `key` says everything `pictures` does.

@@ -3,7 +3,7 @@
 // session whose parent or child is on another computer; the rules (which computer, what the worktree needs, the words)
 // are in shared/delegate-elsewhere.ts and the git in carry.ts. Every agent gets this through the same tool handlers.
 import type { ReportBody } from '../shared/delegation-report.ts';
-import { sanitizeDesignResult, type DesignResult } from '../shared/design-review.ts';
+import { DESIGN_SHOTS_MAX, sanitizeDesignResult, type DesignResult } from '../shared/design-review.ts';
 import { randomUUID } from 'node:crypto';
 import { isSelectableAgent, type Agent, type Project, type Session } from '../model.ts';
 import { Refused } from '../refused.ts';
@@ -502,9 +502,24 @@ export class ElsewhereDelegation {
    * local one is (`deliver`), once per report id. Refused unless this computer made that relation with that computer:
    * a child it started there, or a session there one of its sessions asked or waits on (`reportVerdict`).
    */
-  async receive(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; asks?: readonly string[] }, deliver: (toId: string, text: string, fromId: string) => Promise<void>): Promise<{ delivered: boolean }> {
+  async receive<P = undefined>(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; asks?: readonly string[] }, deliver: (toId: string, text: string, fromId: string, prepared?: P) => Promise<void>, prepare?: () => Promise<P>): Promise<{ delivered: boolean; retry?: true }> {
     let refusal: string | null = null;
     let already = false;
+    // What must be kept before the report counts as delivered (a design's cards): done first, behind a check that would
+    // deliver it, and when it fails the report is not marked delivered and the sender is asked to keep it and try again.
+    let prepared: P | undefined;
+    if (prepare) {
+      const record = await this.ws.elsewhere();
+      const verdict = reportVerdict(record, device, a);
+      if ('refusal' in verdict) throw new Refused(verdict.refusal);
+      if (!verdict.deliver) return { delivered: false };
+      try {
+        prepared = await prepare();
+      } catch (error) {
+        console.error('[kestrel] could not keep what a report from another computer carried; it is asked for again', error);
+        return { delivered: false, retry: true };
+      }
+    }
     await this.ws.updateElsewhere((r) => {
       const verdict = reportVerdict(r, device, a);
       if (verdict.deliver) return verdict.record;
@@ -514,7 +529,7 @@ export class ElsewhereDelegation {
     });
     if (refusal) throw new Refused(refusal);
     if (already) return { delivered: false };
-    await deliver(a.toId, a.text, a.fromId);
+    await deliver(a.toId, a.text, a.fromId, prepared);
     return { delivered: true };
   }
 
@@ -525,16 +540,21 @@ export class ElsewhereDelegation {
    */
   designReceived(a: { design?: unknown[]; draftId?: string }, toId: string): DesignResult[] {
     const results = (a.design ?? []).map(sanitizeDesignResult).filter((d): d is DesignResult => d !== null);
-    const ids = results.flatMap((r) => r.shots.filter((s) => s.kind === 'attachment').map((s) => s.ref));
-    let claimed = false;
-    if (a.draftId && ids.length > 0) {
-      try {
-        claimed = this.rt.attachments.claim(toId, { draftId: a.draftId, ids }).length === ids.length;
-      } catch (error) {
-        console.error('[kestrel] could not take the design screenshots that came with a report', error);
+    // Each result's pictures are claimed on their own, as a card's pictures and not a message's files: a large pass, or
+    // several designs in one report, never loses another's pictures, and one that cannot be had says where they are.
+    return results.map((r) => {
+      const ids = r.shots.filter((s) => s.kind === 'attachment').map((s) => s.ref);
+      let claimed = ids.length > 0 && ids.length === r.shots.length && !!a.draftId;
+      if (claimed) {
+        try {
+          claimed = this.rt.attachments.claimPictures(toId, { draftId: a.draftId!, ids }, DESIGN_SHOTS_MAX).length === ids.length;
+        } catch (error) {
+          claimed = false;
+          console.error('[kestrel] could not take the design screenshots that came with a report', error);
+        }
       }
-    }
-    return results.map((r) => (claimed ? { ...r, shots: r.shots.map((s) => ({ ...s, sessionId: toId, kind: 'attachment' as const })) } : { ...r, shots: [], ...(r.shots.length ? { shotsLeft: (r.shotsLeft ?? 0) + r.shots.length } : {}) }));
+      return claimed ? { ...r, shots: r.shots.map((s) => ({ ...s, sessionId: toId, kind: 'attachment' as const })) } : { ...r, shots: [], ...(r.shots.length ? { shotsLeft: (r.shotsLeft ?? 0) + r.shots.length } : {}) };
+    });
   }
 
   /**

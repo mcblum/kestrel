@@ -34,7 +34,7 @@ function scripted(auto: (sent: Sent) => boolean = () => true, options: V2ClientO
   });
   const client = v2Client({ url: 'http://127.0.0.1:9', authorization: 'Basic x' }, '/work', options);
   const paths = () => sent.map((s) => `${s.method} ${s.path}`);
-  return { client, sent, frame, paths, end: () => stream.close() };
+  return { client, sent, frame, paths, end: () => stream.close(), cut: (error: Error) => stream.error(error) };
 }
 
 /** Lets what is already queued run: the stream's reader, then what it started. */
@@ -212,5 +212,16 @@ describe('OpenCode 2 client: a stream that ends', () => {
     expect(stream.events.slice(-3).map((e) => e.type)).toEqual(['session.error', 'session.status', 'session.idle']);
     expect(stream.events.at(-3)!.properties.error).toMatchObject({ name: 'EventStreamLost' });
     expect(stream.failure()).toMatchObject({ message: STREAM_LOST });
+  });
+
+  it('on a cut connection whose read throws (fetch\'s "fetch failed"), still fails it as the stream ending, with the cause', async () => {
+    const t = scripted();
+    const stream = await open(t);
+    t.frame('session.execution.started', { sessionID: 's1' });
+    await settle();
+    t.cut(new TypeError('fetch failed'));
+    await settle();
+    expect(stream.events.at(-3)!.properties.error).toMatchObject({ name: 'EventStreamLost' });
+    expect(stream.failure()).toMatchObject({ message: `${STREAM_LOST} (fetch failed)` });
   });
 });

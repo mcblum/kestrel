@@ -493,6 +493,8 @@ export interface FileCard {
   name: string;
   caption?: string;
   bytes?: number;
+  /** A designer's reply about the drawing it hands over again: what it changed (`send_file`'s `reply`). */
+  reply?: string;
 }
 
 /** What the agent left the user at the end of a turn: where things stand, and replies to pick from. */

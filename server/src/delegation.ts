@@ -4,7 +4,7 @@
 import { withLearnText } from './shared/agent-brief.ts';
 import { noWorktreeTail } from './shared/working-tree.ts';
 import { reviewComment, sameAgentNote, clipSummary, findingsText, handOverAgainText, guestFor, guestIntro, guestWrites, handBackText, nextRoundText, reviewBrief, reviewEndNotice, verdictOf, writerRefusal, reviewOutcome, reviewPhase, sanitizeReview, type Guest, type Review, type ReviewPhase } from './shared/worktree-guests.ts';
-import { designAnsweredText, lookText, roleOpening, unsignedLine, userSaidPart, verifyBrief, withRoleOpening } from './shared/design-work.ts';
+import { designAnsweredText, lookText, roleOpening, unsignedLine, userSaidPart, verifyBrief, withRoleOpening, designApprovedForStageText } from './shared/design-work.ts';
 import { triedLine, verifyFailedNote, verifyLookText, type VerifyReport } from './shared/verify-report.ts';
 import { NO_TRY_FIRST, notTriedLine, tryFirstStep, type TryFirstRecord } from './shared/try-first.ts';
 import type { VerifyEnd } from './verify-reports.ts';
@@ -3110,17 +3110,22 @@ export class Delegation {
    * `session.report` from the computer a child of a session here runs on (connect/dispatcher.ts): delivered as a child's
    * report on this computer is, once per report id; refused unless this computer started that child there.
    */
-  reportFromElsewhere(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; design?: unknown[]; draftId?: string; completion?: CompletionMode; reportBody?: ReportBody; asks?: string[] }): Promise<{ delivered: boolean }> {
-    return this.away.receive(device, a, async (toId, text, fromId) => {
+  reportFromElsewhere(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; design?: unknown[]; draftId?: string; completion?: CompletionMode; reportBody?: ReportBody; asks?: string[] }): Promise<{ delivered: boolean; retry?: true }> {
+    // What a Design part drew rides with it (design-reviews.ts): its cards are raised, or it goes on up, before the report
+    // counts as delivered, so a card that could not be kept is asked for again, never lost with the report marked done.
+    const prepare = a.design?.length ? async () => {
+      const design = this.away.designReceived(a, a.toId);
+      return { design, raised: design.length > 0 ? await this.rt.designs.received(design, a.toId) : [] };
+    } : undefined;
+    return this.away.receive(device, a, async (toId, text, fromId, prepared) => {
       // How a request to another factory went (factories/requests.ts): its run or session is told by the requests' rule.
       if (a.as === 'factory' || a.as === 'factory-note') {
         const carried = requestCarriedOf(text);
         if (carried) await this.rt.factoryRequests.received(carried, a.as === 'factory');
         return;
       }
-      // What a Design part drew rides with it (design-reviews.ts): its card is raised here, or goes on up.
-      const design = this.away.designReceived(a, toId);
-      const raised = design.length > 0 ? await this.rt.designs.received(design, toId).catch((error: unknown) => (console.error('[kestrel] could not raise the design card', error), [])) : [];
+      const design = prepared?.design ?? [];
+      const raised = prepared?.raised ?? [];
       // The session a Design part reports to is told to look here, at its copies of the screenshots.
       const gated = checksDesigns(await this.rt.whoDoesWhat.current());
       const looks = raised.filter((d) => d.result.designerId === fromId).map((d) => lookText(this.shotsHere(d.result, toId), d.home, gated));
@@ -3133,7 +3138,7 @@ export class Delegation {
       await this.deliver(toId, [text, ...looks].join('\n'), fromId, record, card, { as: a.as, asks: a.asks ?? [] });
       // An answer to review findings waited on this session's fix: with no turn from this report, it is looked at now.
       if (record && this.heldFor.get(toId)?.endsWith(`:${fromId}`)) await this.heldReleased(toId).catch((error: unknown) => console.error('[kestrel] could not look again at a held review', toId, error));
-    });
+    }, prepare);
   }
 
   /** A result whose screenshots were carried into `sessionId`'s attachments, named by where each is on this computer. */
@@ -3163,6 +3168,11 @@ export class Delegation {
     const startedHere = link?.kind === 'delegate' && link.parentId === starterId;
     if (!startedHere && !await this.away.isChildElsewhere(starterId, designer.id)) {
       throw new Refused('That session did not delegate this design.');
+    }
+    // A workflow's design stage here: the designer is told and its run moves, as a stage approved on its own computer is.
+    if (this.rt.workflowRunner.isStage(designer.id)) {
+      await this.rt.reply(designer.id, designApprovedForStageText, {}, { fromAgent: true });
+      return undefined;
     }
     return this.receiveDesignApproval(starterId, designer);
   }

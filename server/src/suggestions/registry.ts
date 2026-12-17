@@ -86,7 +86,12 @@ export interface InterruptedSession {
 /** The part of a press that carries on after the answer (`Pressed.after`). */
 export interface PressedAfter {
   run(): Promise<string>;
-  failed(reason: string): string | Promise<string>;
+  /**
+   * The line when `run` failed. `{ reopen }` puts the card back as it was before the answer, open with that line, when
+   * the answer did nothing at all and must be given again (a design approval that never reached the session to build on
+   * it): an answer is never recorded for work that did not happen.
+   */
+  failed(reason: string): string | { reopen: string } | Promise<string | { reopen: string }>;
 }
 
 export interface SuggestionKind {
@@ -116,7 +121,7 @@ export interface SuggestionKind {
    * Why this answer cannot be given on this card, before anything else is checked (a design card that could show
    * nothing has no "Looks right", and says so rather than "no such button"); null when it can. Absent: none of its own.
    */
-  refuse?(suggestion: Suggestion, button: string, text?: string): string | null;
+  refuse?(suggestion: Suggestion, button: string, text?: string, meta?: PressMeta): string | null;
   /** Reverses what a press did; returns the new line. Absent: the kind has no Undo. */
   undo?(ctx: KindContext, suggestion: Suggestion): Promise<string>;
 }

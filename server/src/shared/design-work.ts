@@ -116,7 +116,7 @@ export function designAnsweredText(answer: 'approved' | 'returned', d: { title: 
 }
 
 /** What the designer is told before the user's note when its pass is sent back: the note itself follows, as the user's own message. */
-export const REDRAW_TEXT = '[Kestrel] The user looked at what you drew and sent it back. Their note follows, in their own words. Redraw it from their words and the intent, not by patching the last pass, and end again by handing over screenshots in light and dark with send_file.';
+export const REDRAW_TEXT = '[Kestrel] The user looked at what you drew and sent it back. Their note follows, in their own words. Redraw it from their words and the intent, not by patching the last pass, and end again by handing over screenshots in light and dark with send_file. With each drawing you hand over again, give send_file a short reply saying what you changed in answer to their comments: it is shown to them beside that drawing. Their earlier comments were sent once and are not repeated.';
 
 /** Why a Build part from S is refused while a design waits (part 4). */
 export function buildWaitsRefusal(card: { title: string; designerId: string }, homeTitle: string): string {

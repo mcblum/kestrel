@@ -335,6 +335,59 @@ describe('delegate naming another computer', () => {
     expect(first.endsWith(`\n\n${designerText()}\n\n${USER_SAID_HEADING}\n${NOTHING_TYPED}\n\nRedraw the checkout page.`)).toBe(true);
   });
 
+  it('a large Design pass there (24 screenshots, past one message’s file limit) comes back with every picture on its card', async () => {
+    const w = await world();
+    const names = Array.from({ length: 12 }, (_, i) => [`screen-${i}-light.png`, `screen-${i}-dark.png`]).flat();
+    w.mini.fake.script = async (turn) => {
+      for (const name of names) {
+        writeFileSync(join(turn.options.directory, name), Buffer.from([0x89, 0x50, 0x4e, 0x47, name.length]));
+        await turn.options.tools.sendFile({ path: name });
+      }
+      turn.emit({ type: 'message', id: 'd1', text: 'Drawn.', delta: 'Drawn.', done: true });
+    };
+    const texts: string[] = [];
+    w.laptop.fake.script = async (turn) => {
+      texts.push(turn.text);
+      if (turn.n === 1) await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Draw every screen.', title: 'All screens', role: 'design', machine: 'mac mini' }] });
+    };
+    const session = await w.laptop.runtime.start({ agent: 'claude', projectId: w.shopHere.id, prompt: 'go', permission: 'auto' });
+    await until(() => texts.some((t) => t.includes('Your delegated session')), 'the caller hears back');
+    const card = suggestionsIn(w.laptop.runtime.overlay(session.id)?.messages ?? []).find((c) => c.kind === 'design')!;
+    const shots = card.payload.shots as { name: string; kind: string; ref: string }[];
+    expect(shots.map((x) => x.name)).toEqual(names);
+    expect(shots.every((x) => x.kind === 'attachment' && w.laptop.runtime.attachments.file(session.id, x.ref) !== null)).toBe(true);
+    expect(card.payload.shotsLeft).toBeUndefined();
+  });
+
+  it('a design card that could not be kept here leaves its report with the sender, which sends it again; the card is raised once', async () => {
+    const w = await world();
+    w.mini.fake.script = async (turn) => {
+      writeFileSync(join(turn.options.directory, 'checkout-light.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 1]));
+      await turn.options.tools.sendFile({ path: 'checkout-light.png' });
+      turn.emit({ type: 'message', id: 'd1', text: 'Drawn.', delta: 'Drawn.', done: true });
+    };
+    const texts: string[] = [];
+    w.laptop.fake.script = async (turn) => {
+      texts.push(turn.text);
+      if (turn.n === 1) await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Draw the checkout.', title: 'Checkout', role: 'design', machine: 'mac mini' }] });
+    };
+    const designs = w.laptop.runtime.designs;
+    const real = designs.received.bind(designs);
+    let failures = 0;
+    designs.received = async (...args) => {
+      if (failures++ === 0) throw new Error('the disk was full');
+      return real(...args);
+    };
+    const session = await w.laptop.runtime.start({ agent: 'claude', projectId: w.shopHere.id, prompt: 'go', permission: 'auto' });
+    await until(() => failures === 1 && w.mini.runtime.recordOf !== undefined, 'the first try is refused');
+    await until(async () => (await w.mini.workspace.elsewhere()).outbox.length === 1, 'the report is still held there');
+    expect(texts.some((t) => t.includes('Your delegated session'))).toBe(false);
+    await w.mini.runtime.elsewhereReports.flush();
+    await until(() => texts.some((t) => t.includes('Your delegated session')), 'the report arrives on the next try');
+    expect(suggestionsIn(w.laptop.runtime.overlay(session.id)?.messages ?? []).filter((c) => c.kind === 'design')).toHaveLength(1);
+    expect((await w.mini.workspace.elsewhere()).outbox).toHaveLength(0);
+  });
+
   it('a Design part there: its screenshots come back with its report, its card is raised here about it, and the caller looks at its copies', async () => {
     const w = await world();
     w.mini.fake.script = async (turn) => {

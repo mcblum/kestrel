@@ -90,6 +90,15 @@ describe('a draft becomes a session’s', () => {
     expect(() => s.claim('sess-1', { draftId: 'd1', ids })).toThrow(/at most 50 MB/);
   });
 
+  it('claims a card’s pictures past the per-message limits, within the bound it is given', () => {
+    const s = store();
+    const ids = Array.from({ length: 24 }, (_, i) => s.saveDraft('d1', { name: `s${i}.png` }, PNG).id);
+    expect(() => s.claim('sess-1', { draftId: 'd1', ids })).toThrow(/At most/);
+    expect(() => s.claimPictures('sess-1', { draftId: 'd1', ids }, 23)).toThrow('At most 23 pictures on one card.');
+    expect(s.claimPictures('sess-1', { draftId: 'd1', ids }, 48)).toHaveLength(24);
+    expect(s.file('sess-1', ids[23]!)).not.toBeNull();
+  });
+
   it('removes orphaned drafts on start and a discarded draft at once, but never a session’s files', () => {
     const s = store();
     const kept = s.saveDraft('d1', { name: 'kept.txt' }, Buffer.from('k'));

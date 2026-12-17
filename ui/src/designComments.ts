@@ -6,6 +6,8 @@ import { DESIGN_NOTE_MAX } from '@kestrel/server/design-review';
 export interface DesignComment {
   screen: string | null;
   body: string;
+  /** The pass of the version on show when it was written: kept when a newer version arrives mid-edit, so it says which. */
+  version?: number;
 }
 
 /** The comment being written: `index` is the saved comment it replaces, or -1 for a new one. */
@@ -13,6 +15,7 @@ export interface CommentEditor {
   index: number;
   screen: string | null;
   body: string;
+  version?: number;
 }
 
 export const WHOLE_DESIGN = 'Whole design';
@@ -39,7 +42,7 @@ export function noteTooLongText(comments: readonly DesignComment[]): string | nu
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 const isComment = (value: unknown): value is DesignComment =>
-  isRecord(value) && typeof value.body === 'string' && (value.screen === null || typeof value.screen === 'string');
+  isRecord(value) && typeof value.body === 'string' && (value.screen === null || typeof value.screen === 'string') && (value.version === undefined || typeof value.version === 'number');
 
 /** Saved comments read back from the card's setting; anything unreadable is no comments. */
 export function readComments(raw: string): DesignComment[] {
@@ -56,7 +59,7 @@ export function readEditor(raw: string): CommentEditor | null {
   try {
     const parsed: unknown = JSON.parse(raw);
     return isRecord(parsed) && typeof parsed.index === 'number' && typeof parsed.body === 'string' && (parsed.screen === null || typeof parsed.screen === 'string')
-      ? { index: parsed.index, screen: parsed.screen, body: parsed.body }
+      ? { index: parsed.index, screen: parsed.screen, body: parsed.body, ...(typeof parsed.version === 'number' ? { version: parsed.version } : {}) }
       : null;
   } catch {
     return null;
@@ -67,7 +70,8 @@ export function readEditor(raw: string): CommentEditor | null {
 export function saveComment(comments: readonly DesignComment[], editor: CommentEditor): DesignComment[] {
   const body = editor.body.trim();
   if (!body) return [...comments];
-  const comment = { screen: editor.screen, body };
+  const version = editor.version ?? comments[editor.index]?.version;
+  const comment: DesignComment = { screen: editor.screen, body, ...(version !== undefined && editor.screen !== null ? { version } : {}) };
   return editor.index >= 0 && editor.index < comments.length
     ? comments.map((c, i) => (i === editor.index ? comment : c))
     : [...comments, comment];
@@ -81,4 +85,17 @@ export function commentSummary(comments: readonly DesignComment[]): string {
 /** "1 comment", "3 comments". */
 export function commentCount(comments: readonly DesignComment[]): string {
   return `${comments.length} ${comments.length === 1 ? 'comment' : 'comments'}`;
+}
+
+/** The comments on a screen the card no longer has (dropped past the card's limit, or renamed by the designer). */
+export function strayComments(comments: readonly DesignComment[], screens: readonly string[]): DesignComment[] {
+  return comments.filter((c) => c.screen !== null && !screens.includes(c.screen));
+}
+
+/** What the card says while a comment is on a screen it no longer has, or null: it cannot be sent beside its drawing. */
+export function strayCommentsText(comments: readonly DesignComment[], screens: readonly string[]): string | null {
+  const names = [...new Set(strayComments(comments, screens).map((c) => c.screen!))];
+  if (!names.length) return null;
+  const quoted = names.map((n) => `“${n}”`).join(', ');
+  return `${names.length === 1 ? 'A comment is' : 'Comments are'} on ${quoted}, which ${names.length === 1 ? 'is' : 'are'} no longer on this card. Edit ${names.length === 1 ? 'it' : 'them'} to another screen or the whole design, or remove ${names.length === 1 ? 'it' : 'them'}, to send.`;
 }

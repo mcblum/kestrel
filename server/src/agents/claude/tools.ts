@@ -12,6 +12,7 @@ import { REVIEW_IS_LAST } from '../../shared/review-reply.ts';
 import { VERIFY_CLAIM_MAX, VERIFY_CLAIMS_MAX, VERIFY_NOTE_MAX, VERIFY_RESULTS, VERIFY_SHOTS_PER_CLAIM, VERIFY_SUMMARY_MAX } from '../../shared/verify-report.ts';
 import { FOLLOWUP_DESCRIPTION_MAX } from '../../shared/followups.ts';
 import { NOTE_MAX } from '../../shared/notes.ts';
+import { DESIGN_REPLY_MAX } from '../../shared/design-review.ts';
 import { WORKFLOW_FORMAT_WORDS } from '../../shared/workflow.ts';
 import { DRAFT_TITLE_MAX } from '../../shared/factory-draft.ts';
 import { SUMMARY_MAX as STAGE_SUMMARY_MAX } from '../../shared/workflow-run.ts';
@@ -276,7 +277,11 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       tool(
         'send_file',
         'Put a file you made for the user in front of them: a document, a report, an export, an image. Call it whenever you wrote a file they asked for, instead of only naming its path. The file must already exist inside your working folder (or a registered project). They can open it from the conversation; a Markdown or PDF file opens inside Kestrel.',
-        { path: z.string().describe('The file, relative to your working folder or absolute.'), caption: z.string().optional().describe('One line saying what it is.') },
+        {
+          path: z.string().describe('The file, relative to your working folder or absolute.'),
+          caption: z.string().optional().describe('One line saying what it is.'),
+          reply: z.string().optional().describe(`Design work only: when you hand a drawing over again after it was sent back, a sentence or two saying what you changed in answer to the comments (at most ${DESIGN_REPLY_MAX} characters). Shown beside the drawing in its history.`),
+        },
         (args) => guarded(() => host.sendFile(args)),
       ),
       tool(

@@ -1,3 +1,4 @@
+import { DESIGN_HOMES_MAX } from '../shared/design-review.ts';
 import { openCardsOf, recoverFindingRelays, reviewCardsOf } from '../shared/open-cards.ts';
 // Bringing a session's agent up: a new session (`startSession`), a child one (`launchChild`), one
 // stopped before its agent started (`restartUnstarted`), and one that predates this server run
@@ -438,6 +439,9 @@ export async function loadRecord(host: Pick<RuntimeHost, 'workspace' | 'records'
   rec.guest = sanitizeGuest(stored.guest);
   rec.review = sanitizeReview(stored.review);
   rec.roleRun = sanitizeRoleRun(stored.roleRun);
+  const pass = stored.designPass;
+  rec.designPass = pass && typeof pass.through === 'string' && pass.through && typeof pass.tokens === 'number' && Number.isFinite(pass.tokens) && pass.tokens >= 0 ? { through: pass.through.slice(0, 200), tokens: Math.floor(pass.tokens) } : null;
+  rec.designHomes = sanitizeDesignHomes(stored.designHomes);
   rec.verifies = typeof stored.verifies === 'string' && stored.verifies ? stored.verifies : null;
   rec.verifyWaits = typeof stored.verifyWaits === 'string' && stored.verifyWaits ? stored.verifyWaits : null;
   rec.tryFirst = asTryFirstRecord(stored.tryFirst);
@@ -470,4 +474,11 @@ export async function reattach(host: BringUpHost, session: Session, rec: Live): 
   host.endRunning(session.id);
   host.agents.set(session.id, session.agent);
   return adapter.resume(rec.agentSessionId, options, agentListener(host, session.id, rec));
+}
+
+/** Where a session's Design parts last had their cards, as stored: strings only, at most `DESIGN_HOMES_MAX`. */
+function sanitizeDesignHomes(raw: unknown): Record<string, string> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const entries = Object.entries(raw as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string' && e[0].length > 0 && e[0].length <= 200 && e[1].length > 0 && e[1].length <= 200).slice(-DESIGN_HOMES_MAX);
+  return entries.length ? Object.fromEntries(entries) : null;
 }

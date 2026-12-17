@@ -53,6 +53,10 @@ export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutp
   reviewCards?: import('../shared/open-cards.ts').ReviewCards;
   /** The role's part it was started for, and who has been tried (shared/who-does-what.ts). */
   roleRun?: RoleRun;
+  /** A Design part: the last message of its last pass and its tokens then, where its next pass begins (design-reviews.ts). */
+  designPass?: { through: string; tokens: number };
+  /** The conversation each Design part it started last had its card raised in, by designer (design-reviews.ts). */
+  designHomes?: Record<string, string>;
   /** A verify part: the session whose work it checks, when that is not its host or starter (verify-reports.ts). */
   verifies?: string;
   /** The verify part waiting for this session's turn to end, to try its failed claims again (verify-reports.ts). */

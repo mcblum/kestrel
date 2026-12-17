@@ -4,6 +4,7 @@ import { checkEnvelope, checkRequest, checkRequestFrom, CONNECT_OP_NAMES, CONNEC
 import { CONTROL_REASON_MAX } from './session-controls.ts';
 import { BETWEEN_SESSIONS_FROM_PHONE, DELEGATE_FROM_PHONE, REPORT_TEXT_MAX, STOP_REASON_MAX } from './delegate-elsewhere.ts';
 import { NOTE_MAX } from './notes.ts';
+import { DESIGN_SHOTS_MAX } from './design-review.ts';
 
 const frame = (over: Record<string, unknown> = {}) => ({ v: CONNECT_PROTOCOL_VERSION, from: 'phone-1', to: 'mac-1', kind: 'request', id: 'f1', body: 'ciphertext', ...over });
 
@@ -193,7 +194,7 @@ describe('the operations', () => {
     ['suggestion.answer', { sessionId: 's1', suggestionId: 'g1', button: 'to:execute', revision: 'sha256:x', answers: 'packed' }, /answers must be an object/],
     ['autopilot.set', { sessionId: 's1', on: true, watch: 'yes' }, /watch must be true or false/],
     ['file.read', { sessionId: 's1', messageId: '../etc/hosts' }, /messageId must be an id/],
-    ['design.shotRead', { sessionId: 's1', suggestionId: 'g1', index: 12 }, /index must be a screenshot's place on the card, a whole number from 0 to 11/],
+    ['design.shotRead', { sessionId: 's1', suggestionId: 'g1', index: DESIGN_SHOTS_MAX }, new RegExp(`index must be a screenshot's place on the card, a whole number from 0 to ${DESIGN_SHOTS_MAX - 1}`)],
     ['design.shotRead', { sessionId: 's1', suggestionId: 'g1', index: '0' }, /index must be a screenshot's place/],
     ['reviews.seen', { keys: [], seen: true }, /keys must be a list of 1 to 200 keys/],
     ['reviews.dismiss', { keys: ['a'], dismissed: 'yes' }, /dismissed must be true or false/],

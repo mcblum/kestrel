@@ -7,6 +7,7 @@
 // child's on the top of its tree, naming the child (`about`), and its kind acts on the child as it would
 // there. Such a card goes by itself once its request is merged or closed (`withdrawGone`), and one found
 // gone when a button is pressed leaves its line instead of acting.
+import { RENEWED_LINE, RENEWED_REFUSAL } from '../shared/design-review.ts';
 import { randomUUID } from 'node:crypto';
 import type { KestrelToolHost, ToolResult } from '../agents/types.ts';
 import type { ChatMessage } from '../model.ts';
@@ -124,7 +125,7 @@ export class Suggestions {
   answer(sessionId: string, suggestionId: string, button: string, picks?: readonly string[], toggles?: readonly string[], text?: string, meta?: PressMeta): Promise<Suggestion> {
     return this.serial(sessionId, async () => {
       const { ctx, suggestion, kind } = await this.open(sessionId, suggestionId);
-      const own = kind.refuse?.(suggestion, button, text) ?? null;
+      const own = kind.refuse?.(suggestion, button, text, meta) ?? null;
       if (own !== null) throw new Refused(own);
       if (text !== undefined && !kind.refuse) throw new Refused('That suggestion takes no text.');
       const pressed = suggestion.buttons.find((b) => b.id === button) ?? (kind.acceptsButton?.(suggestion, button) ? { id: button, label: button } : undefined);
@@ -147,9 +148,10 @@ export class Suggestions {
    * A card Kestrel raises itself in `home`'s conversation about `about` (a Design part's result, shown on the top of its
    * tree: shared/request-cards.ts), where the caller already worked out the home by the one rule. The card shown, or
    * null when its kind did not show it (and why is logged). A refusal is thrown as it is. A draft callback
-   * can read the conversation after earlier answers in the same session have settled.
+   * can read the conversation after earlier answers in the same session have settled. `shown` runs once the card is
+   * shown, still in line: what it replaces is retired only then, so a card that could not be raised leaves the old one.
    */
-  async raise(home: string, about: string, draft: Record<string, unknown> | (() => Promise<Record<string, unknown>>)): Promise<Suggestion | null> {
+  async raise(home: string, about: string, draft: Record<string, unknown> | (() => Promise<Record<string, unknown>>), shown?: (card: Suggestion) => Promise<void>): Promise<Suggestion | null> {
     return this.serial(home, async () => {
       const args = typeof draft === 'function' ? await draft() : draft;
       const kind = this.deps.registry.get(args.kind);
@@ -165,6 +167,7 @@ export class Suggestions {
       }
       const suggestion = await this.newSuggestion(home, ctx, kind, proposal.draft);
       this.host.show(home, suggestion);
+      await shown?.(suggestion);
       return suggestion;
     });
   }
@@ -291,10 +294,16 @@ export class Suggestions {
     }
     // A card about another session links to it from its line, unless the kind named one of its own.
     const opens = pressed.opens ?? suggestion.about;
-    if (pressed.keepOpen) return { ...suggestion, ...(opens ? { opens } : {}) };
+    if (pressed.keepOpen) {
+      if (!pressed.payload) return { ...suggestion, ...(opens ? { opens } : {}) };
+      // A decision kept on the open card (a design screen approved on its own): shown to everyone, the card still open.
+      const kept: Suggestion = { ...suggestion, payload: { ...suggestion.payload, ...pressed.payload } };
+      this.host.show(suggestion.sessionId, kept);
+      return kept;
+    }
     const settled: Suggestion = { ...suggestion, ...(pressed.payload ? { payload: { ...suggestion.payload, ...pressed.payload } } : {}), state: force ?? pressed.state, answer: button, answeredAt: this.now(), line: pressed.line, ...(pressed.undo && kind.undo ? { undo: pressed.undo } : {}), ...(opens ? { opens } : {}), ...(pressed.link ? { link: pressed.link } : {}), ...(auto ? { auto: true } : {}), ...(pressed.after ? { working: true as const } : {}) };
     this.host.show(suggestion.sessionId, settled);
-    if (pressed.after) this.carryOn(kind, settled, pressed.after);
+    if (pressed.after) this.carryOn(kind, settled, pressed.after, suggestion);
     return settled;
   }
 
@@ -302,7 +311,7 @@ export class Suggestions {
    * The part of a press that carries on after the answer, behind it: whatever happens, the card's in-progress line
    * becomes what was done or why not. Never thrown to anyone: the press has already answered.
    */
-  private carryOn(kind: SuggestionKind, settled: Suggestion, after: PressedAfter): void {
+  private carryOn(kind: SuggestionKind, settled: Suggestion, after: PressedAfter, before: Suggestion): void {
     const work = (async () => {
       let line: string;
       try {
@@ -310,10 +319,21 @@ export class Suggestions {
       } catch (error) {
         const reason = message(error);
         if (!(error instanceof Refused)) this.log(`the work of a "${kind.kind}" suggestion in session ${settled.sessionId} failed: ${reason}`);
-        line = await Promise.resolve(after.failed(reason)).catch((again: unknown) => {
-          this.log(`a "${kind.kind}" suggestion in session ${settled.sessionId} could not say why its work failed: ${message(again)}`);
-          return reason;
+        // In the conversation's one line with raising and answering, so what the failure decides (a design card open
+        // again, or not because a newer pass replaced it meanwhile) cannot cross a card being raised there.
+        const reopened = await this.serial(settled.sessionId, async () => {
+          const said = await Promise.resolve(after.failed(reason)).catch((again: unknown) => {
+            this.log(`a "${kind.kind}" suggestion in session ${settled.sessionId} could not say why its work failed: ${message(again)}`);
+            return reason;
+          });
+          if (typeof said === 'string') return said;
+          // The answer did nothing: the card is open again as it was, saying why, to be answered again.
+          this.pressed.delete(settled.id);
+          this.host.show(settled.sessionId, { ...before, state: 'open', line: said.reopen });
+          return null;
         });
+        if (reopened === null) return;
+        line = reopened;
       }
       // As the card is now (a later step may have changed it), without its in-progress mark.
       const now = suggestionsIn((await this.host.messages(settled.sessionId).catch(() => null)) ?? []).find((s) => s.id === settled.id) ?? settled;
@@ -393,7 +413,7 @@ export class Suggestions {
 
   private async open(sessionId: string, suggestionId: string) {
     const found = await this.find(sessionId, suggestionId);
-    if (found.suggestion.state !== 'open') throw new Refused('That suggestion has already been answered.');
+    if (found.suggestion.state !== 'open') throw new Refused(found.suggestion.state === 'expired' && found.suggestion.line?.startsWith(RENEWED_LINE) ? RENEWED_REFUSAL : 'That suggestion has already been answered.');
     const kind = this.deps.registry.get(found.suggestion.kind);
     if ('reason' in kind) throw new Refused(kind.reason);
     return { ...found, kind };

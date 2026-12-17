@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import type { AgentEvent, KestrelToolHost, ToolResult } from './agents/types.ts';
 import { resolveInside } from './files.ts';
+import { DESIGN_REPLY_MAX } from './shared/design-review.ts';
 import type { TranscriptAction } from './transcript.ts';
 import { Refused } from './workspace.ts';
 
@@ -75,10 +76,11 @@ export class Display {
     return { text: 'Shown to the user.' };
   }
 
-  private async sendFile(sessionId: string, args: { path?: string; caption?: string }): Promise<ToolResult> {
+  private async sendFile(sessionId: string, args: { path?: string; caption?: string; reply?: string }): Promise<ToolResult> {
     const { path, size } = await this.fileFor(sessionId, typeof args.path === 'string' ? args.path : '');
     const caption = typeof args.caption === 'string' && args.caption.trim() ? args.caption.trim().slice(0, 500) : undefined;
-    this.host.showCard(sessionId, { type: 'card', id: `file-${randomUUID()}`, file: { path, name: basename(path), ...(caption ? { caption } : {}), bytes: size } });
+    const reply = typeof args.reply === 'string' && args.reply.trim() ? args.reply.trim().slice(0, DESIGN_REPLY_MAX) : undefined;
+    this.host.showCard(sessionId, { type: 'card', id: `file-${randomUUID()}`, file: { path, name: basename(path), ...(caption ? { caption } : {}), ...(reply ? { reply } : {}), bytes: size } });
     return { text: 'Shown to the user.' };
   }
 

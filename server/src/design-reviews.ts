@@ -11,7 +11,7 @@ import { AGENT_LABEL } from './model.ts';
 import type { Suggestions } from './suggestions/service.ts';
 import type { Pressed } from './suggestions/registry.ts';
 import type { Suggestion } from './shared/suggestions.ts';
-import { DESIGN_ANSWER, DESIGN_KIND, DESIGN_SHOTS_MAX, decisionsOfPayload, drawingCount, drawingsOfPayload, isImageName, passDrawings, sanitizeDesignResult, spendOf, tokensOf, type DesignDrawing, type DesignLive, type DesignResult, type DesignShot, type DrawingCount, type PreviousPass } from './shared/design-review.ts';
+import { allApproved, RENEWED_LINE, nextDraftId, DESIGN_HOMES_MAX, DESIGN_ANSWER, DESIGN_KIND, DESIGN_SHOTS_MAX, decisionsOfPayload, drawingCount, drawingsOfPayload, isImageName, passDrawings, passOfPayload, sanitizeDesignResult, shotsWithin, spendOf, tokensOf, type DesignDrawing, type DesignLive, type DesignResult, type DesignShot, type DrawingCount, type PreviousPass } from './shared/design-review.ts';
 import { designFacts, designHold, designHoldAmong, passesStopped, sendBacks, unsignedDesigns, type DesignCardFact } from './shared/design-gate.ts';
 import { buildWaitsRefusal, designAnsweredText, designApprovedForStageText, passesStoppedRefusal, unsignedLine } from './shared/design-work.ts';
 import { requestCardHome } from './shared/request-cards.ts';
@@ -23,6 +23,7 @@ import type { DelegationLimits } from './shared/delegation-limits.ts';
 import type { Live } from './runtime/record.ts';
 import { Refused } from './refused.ts';
 import { existsSync, readFileSync, statSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import type { AttachmentStore } from './attachments/store.ts';
 
 /** A screenshot's bytes on this computer, read as they are (never re-encoded); null when it is gone. */
@@ -43,6 +44,15 @@ export interface DesignReviewsHost {
   state(): Promise<WorkspaceState>;
   /** The session's live record (a stored one is loaded); null when it has none. */
   record(session: Session): Promise<Live | null>;
+  /**
+   * The attachments, to keep each pass's screenshots as the card's own copies: a designer that writes every pass to the
+   * same file would otherwise leave an earlier version showing nothing.
+   */
+  attachments?: Pick<AttachmentStore, 'file' | 'saveDraft' | 'claimPictures'>;
+  /** Store a session's record now (its `designPass`, so a pass's boundary outlives a restart). */
+  saveRecord?(sessionId: string): Promise<void> | void;
+  /** Keeps a session's `designHomes`, whether or not its record is loaded. */
+  saveDesignHomes?(sessionId: string, homes: Record<string, string>): Promise<void>;
   suggestions: Suggestions;
   /** Tell a session here, as a child's report is told (`Delegation.deliver`). */
   deliver(toId: string, text: string, fromId: string): Promise<void>;
@@ -74,7 +84,6 @@ interface PassStart {
 const isDesign = (rec: Pick<Live, 'guest' | 'roleRun'> | null | undefined): boolean => (rec?.guest ? partKind(rec.guest) === 'design' : false) || (rec?.roleRun ? partKind(rec.roleRun) === 'design' : false);
 
 export class DesignReviews {
-  private readonly passStart = new Map<string, PassStart>();
   /** Results waiting to ride up with their starter's next report to a session on another computer, by starter. */
   private readonly passingUp = new Map<string, DesignResult[]>();
   constructor(private readonly host: DesignReviewsHost) {}
@@ -103,9 +112,10 @@ export class DesignReviews {
 
   /** What the designer handed over in this pass, and what it used. */
   private async resultOf(session: Session, rec: Live, starterId: string, own: boolean): Promise<DesignResult> {
-    const start = this.passStart.get(session.id) ?? { index: 0, tokens: 0 };
+    const start = await this.passStartOf(session.id, rec, starterId);
     const messages = rec.messages.slice(Math.min(start.index, rec.messages.length));
-    const shots: DesignShot[] = messages.flatMap((m) => (m.author === 'agent' && m.file && isImageName(m.file.name) ? [{ name: m.file.name, ...(m.file.caption ? { caption: m.file.caption } : {}), sessionId: session.id, kind: 'raw' as const, ref: m.file.path }] : [])).slice(-DESIGN_SHOTS_MAX);
+    const shots: DesignShot[] = shotsWithin(messages.flatMap((m) => (m.author === 'agent' && m.file && isImageName(m.file.name) ? [{ name: m.file.name, ...(m.file.caption ? { caption: m.file.caption } : {}), sessionId: session.id, kind: 'raw' as const, ref: m.file.path, ...(m.file.reply ? { reply: m.file.reply } : {}), ...(m.id ? { handed: m.id } : {}) }] : [])));
+    // Within the card's one cap, the oldest drawings dropped whole, never half a light and dark pair.
     const address = this.host.browserAddress(session.id);
     const widget = messages.findLast((m) => m.widget)?.widget;
     const live: DesignLive | null = address ? { kind: 'browser', url: address } : widget ? { kind: 'widget', title: widget.title } : null;
@@ -125,7 +135,30 @@ export class DesignReviews {
       ...(shots.length === 0 && this.host.noScreen ? { noScreen: this.host.noScreen } : {}),
       spend: spendOf(total, start.tokens),
       ...(own ? { own: true as const } : {}),
+      ...(rec.messages.findLast((m) => m.id)?.id ? { through: rec.messages.findLast((m) => m.id)!.id! } : {}),
     };
+  }
+
+  /**
+   * Where this designer's pass began: just after the last message of its last pass, kept with its own record
+   * (`designPass`, stored, so it holds across a restart and wherever its card was raised, on another computer too).
+   * For a part from before that was kept: the last message its newest card here says it showed (`through`); with no
+   * such card, this turn, from the last message sent to it. Never the whole conversation, which would bring every
+   * earlier pass's drawings back as new.
+   */
+  private async passStartOf(designerId: string, rec: Live, starterId: string): Promise<PassStart> {
+    const kept = rec.designPass ? rec.messages.findIndex((m) => m.id === rec.designPass!.through) : -1;
+    if (kept >= 0) return { index: kept + 1, tokens: rec.designPass!.tokens };
+    const state = await this.host.state();
+    const cards = (await this.cardsAt([...new Set([this.homeOf(designerId, starterId, state), ...this.homesFor(starterId, state)])]))
+      .filter((c) => c.kind === DESIGN_KIND && c.payload.designerId === designerId)
+      .sort((a, b) => a.createdAt - b.createdAt);
+    for (const card of cards.reverse()) {
+      const through = typeof card.payload.through === 'string' ? rec.messages.findIndex((m) => m.id === card.payload.through) : -1;
+      if (through >= 0) return { index: through + 1, tokens: sanitizeDesignResult(card.payload)?.spend?.total ?? 0 };
+    }
+    const sent = rec.messages.findLastIndex((m) => m.author === 'you');
+    return { index: Math.max(0, sent), tokens: 0 };
   }
 
   /**
@@ -140,14 +173,23 @@ export class DesignReviews {
     const starterId = this.starterOf(session, rec, state);
     if (!starterId) return null;
     const result = await this.resultOf(session, rec, starterId, own);
-    this.passStart.set(session.id, { index: rec.messages.length, tokens: result.spend?.total ?? 0 });
+    // The pass ends here only once its screenshots are somewhere: on its card, or riding up with a report. A card that
+    // could not be raised leaves the boundary where it was, so the next turn's card carries these screenshots again.
+    const markPass = async () => {
+      const last = rec.messages.findLast((m) => m.id)?.id;
+      if (!last) return;
+      rec.designPass = { through: last, tokens: result.spend?.total ?? 0 };
+      await this.host.saveRecord?.(session.id);
+    };
     if (!this.topIsHere(starterId, state)) {
       // The top of the tree is on another computer: the result rides up with the next report there. A starter on this
       // computer (a guest's host) carries it with its own report; a starter elsewhere hears it with this part's report.
       if (!own && state.sessions.some((s) => s.id === starterId)) this.passingUp.set(starterId, [...(this.passingUp.get(starterId) ?? []), result]);
+      await markPass();
       return { result, home: null };
     }
-    const { home, drawings } = await this.raiseCounted(result, state);
+    const { home, drawings, raised } = await this.raiseCounted(result, state);
+    if (raised) await markPass();
     return { result, home, drawings };
   }
 
@@ -157,7 +199,12 @@ export class DesignReviews {
     const state = await this.host.state();
     const out: { result: DesignResult; home: { id: string; title: string } | null }[] = [];
     for (const result of results) {
-      if (this.topIsHere(result.starterId, state) || this.topIsHere(toId, state)) out.push({ result, home: (await this.raiseCounted(result, state, toId)).home });
+      if (this.topIsHere(result.starterId, state) || this.topIsHere(toId, state)) {
+        // The same pass carried again (its report was asked for again after its card was kept): that card stands.
+        const homeId = this.homeOf(result.designerId, toId, state);
+        const kept = result.through ? (await this.cardsAt(this.designerHomes(result.designerId, result.starterId, homeId, state))).some((c) => c.kind === DESIGN_KIND && c.payload.designerId === result.designerId && c.payload.through === result.through) : false;
+        out.push({ result, home: kept ? { id: homeId, title: state.sessions.find((s) => s.id === homeId)?.title ?? 'the session the work started in' } : (await this.raiseCounted(result, state, toId)).home });
+      }
       else {
         this.passingUp.set(toId, [...(this.passingUp.get(toId) ?? []), result]);
         out.push({ result, home: null });
@@ -178,35 +225,102 @@ export class DesignReviews {
    * the designer's card before it (`passDrawings`): approved ones carried as they were, redrawn ones marked revised.
    * The home, and the drawings counted.
    */
-  private async raiseCounted(result: DesignResult, state: WorkspaceState, startedBy: string = result.starterId): Promise<{ home: { id: string; title: string }; drawings?: DrawingCount }> {
+  private async raiseCounted(result: DesignResult, state: WorkspaceState, startedBy: string = result.starterId): Promise<{ home: { id: string; title: string }; drawings?: DrawingCount; raised: boolean }> {
     const homeId = this.homeOf(result.designerId, startedBy, state);
     let drawn: DesignDrawing[] = [];
-    await this.host.suggestions.raise(homeId, result.designerId, async () => {
+    // Every conversation an earlier card of this designer can be in: the home now, the starter's, and any holding one
+    // open (the home moves when the tree does, a fold say), so a renewal follows the design wherever its card was.
+    // And where its last card was raised, kept by the session that started it, so a card no longer open (put away) is
+    // found after the tree moved too.
+    const last = await this.lastHome(startedBy, result.designerId, state);
+    const homes = [...new Set([...this.designerHomes(result.designerId, result.starterId, homeId, state), ...(last ? [last] : [])])];
+    result = { ...result, shots: this.keptCopies(result.shots, homeId) };
+    const card = await this.host.suggestions.raise(homeId, result.designerId, async () => {
       const finalPass = !result.own && await this.atLimit(result.starterId, state);
-      const previous = await this.previousPass(homeId, result.designerId);
-      await this.withdrawOpen(homeId, result.designerId);
-      const { drawings, shots } = passDrawings(result.shots, previous);
+      const previous = await this.previousPass(homes, result.designerId);
+      // The draft the window keeps the person's work under: the designer's newest card's, wherever that was (a tree that
+      // moved), when the person's work on it goes on (open, put away, renewed); a new one after an answer.
+      const earlier = (await this.cardsAt(homes)).filter((c) => c.kind === DESIGN_KIND && c.payload.designerId === result.designerId);
+      const draft = nextDraftId(earlier, homeId, result.designerId, randomUUID().slice(0, 8));
+      const { drawings, shots, pass } = passDrawings(result.shots, previous);
       drawn = drawings;
-      return { kind: DESIGN_KIND, ...result, shots, ...(drawings.length ? { drawings } : {}), ...(finalPass ? { finalPass: true } : {}) };
-    });
-    return { home: { id: homeId, title: state.sessions.find((s) => s.id === homeId)?.title ?? 'the session the work started in' }, ...(drawn.length ? { drawings: drawingCount(drawn) } : {}) };
+      return { kind: DESIGN_KIND, ...result, shots, pass, ...(drawings.length ? { drawings } : {}), ...(finalPass ? { finalPass: true } : {}), draft };
+    }, (shown) => this.withdrawOpen(homes, result.designerId, shown.id));
+    if (card) await this.rememberHome(startedBy, result.designerId, homeId, state);
+    return { home: { id: homeId, title: state.sessions.find((s) => s.id === homeId)?.title ?? 'the session the work started in' }, ...(drawn.length ? { drawings: drawingCount(drawn) } : {}), raised: card !== null };
   }
 
-  /** The designer's newest card in `homeId` that showed drawings, with what was decided on it; null when there is none. */
-  private async previousPass(homeId: string, designerId: string): Promise<PreviousPass | null> {
-    const cards = (await this.host.suggestions.cardsIn(homeId)).filter((c) => c.kind === DESIGN_KIND && c.payload.designerId === designerId && c.payload.withdrawn !== true && drawingsOfPayload(c.payload.drawings).length > 0);
+  /** The conversation `startedBy` last saw this designer's card raised in (`designHomes` on its stored record). */
+  private async lastHome(startedBy: string, designerId: string, state: WorkspaceState): Promise<string | null> {
+    const session = state.sessions.find((s) => s.id === startedBy);
+    const home = session ? (await this.host.record(session))?.designHomes?.[designerId] : undefined;
+    return home && state.sessions.some((s) => s.id === home) ? home : null;
+  }
+
+  /** Keeps where this designer's card was raised on `startedBy`'s stored record, the newest last, within `DESIGN_HOMES_MAX`. */
+  private async rememberHome(startedBy: string, designerId: string, homeId: string, state: WorkspaceState): Promise<void> {
+    const session = state.sessions.find((s) => s.id === startedBy);
+    const rec = session ? await this.host.record(session) : null;
+    if (!rec || rec.designHomes?.[designerId] === homeId) return;
+    const others = Object.entries(rec.designHomes ?? {}).filter(([id]) => id !== designerId);
+    const homes = Object.fromEntries([...others, [designerId, homeId]].slice(-DESIGN_HOMES_MAX));
+    rec.designHomes = homes;
+    await this.host.saveDesignHomes?.(startedBy, homes);
+  }
+
+  private designerHomes(designerId: string, starterId: string, homeId: string, state: WorkspaceState): string[] {
+    const holding = state.sessions.filter((s) => s.openCards?.suggestions?.some((r) => r.about === designerId)).map((s) => s.id);
+    return [...new Set([homeId, ...this.homesFor(starterId, state), ...holding])];
+  }
+
+  /**
+   * A pass's screenshots still in the designer's folder, copied byte for byte into the home's attachments, each keeping
+   * the file card it was handed over on: the version keeps its own picture whatever the designer writes over later.
+   * Left as they are (by reference) when there is no store or a copy cannot be made; carried ones are copies already.
+   */
+  private keptCopies(shots: readonly DesignShot[], homeId: string): DesignShot[] {
+    const store = this.host.attachments;
+    if (!store || !shots.some((s) => s.kind === 'raw')) return [...shots];
+    try {
+      const draftId = randomUUID();
+      const copies = shots.map((shot) => {
+        if (shot.kind !== 'raw') return null;
+        const bytes = designShotBytes(shot, store);
+        return bytes ? store.saveDraft(draftId, { name: shot.name }, bytes).id : null;
+      });
+      const ids = copies.filter((id): id is string => id !== null);
+      if (ids.length) store.claimPictures(homeId, { draftId, ids }, DESIGN_SHOTS_MAX);
+      return shots.map((shot, i) => (copies[i] ? { ...shot, sessionId: homeId, kind: 'attachment' as const, ref: copies[i]! } : shot));
+    } catch (error) {
+      console.error('[kestrel] could not keep copies of a design pass’s screenshots; they are shown from the designer’s folder', error);
+      return [...shots];
+    }
+  }
+
+  /** The designer's newest card in `homes` that showed drawings, with what was decided on it; null when there is none. */
+  private async previousPass(homes: readonly string[], designerId: string): Promise<PreviousPass | null> {
+    const cards = (await this.cardsAt(homes)).filter((c) => c.kind === DESIGN_KIND && c.payload.designerId === designerId && c.payload.withdrawn !== true && drawingsOfPayload(c.payload.drawings).length > 0);
     const last = cards.sort((a, b) => a.createdAt - b.createdAt).at(-1);
     if (!last) return null;
-    const sentBack = last.answer === DESIGN_ANSWER.sendBack;
-    const decisions = sentBack ? decisionsOfPayload(last.payload.decisions) : {};
+    const drawings = drawingsOfPayload(last.payload.drawings);
+    const sentBack = last.state === 'answered' && last.answer === DESIGN_ANSWER.sendBack;
+    // An approval still being delivered (`working`) settled nothing yet: if it fails, nothing was approved.
+    const approved = last.state === 'answered' && last.answer === DESIGN_ANSWER.approve && last.working !== true;
+    const decisions = sentBack ? decisionsOfPayload(last.payload.decisions) : approved ? allApproved(drawings) : {};
     const wholeNote = sentBack && Object.keys(decisions).length === 0 && typeof last.payload.note === 'string' ? last.payload.note.trim() : '';
-    return { drawings: drawingsOfPayload(last.payload.drawings), decisions, shots: sanitizeDesignResult(last.payload)?.shots ?? [], ...(wholeNote ? { wholeNote } : {}) };
+    const whole = sentBack && typeof last.payload.whole === 'string' ? last.payload.whole.trim() : '';
+    return { drawings, decisions, shots: sanitizeDesignResult(last.payload)?.shots ?? [], pass: passOfPayload(last.payload), ...(wholeNote ? { wholeNote } : {}), ...(whole ? { whole } : {}), ...(!sentBack && !approved ? { unanswered: true } : {}) };
   }
 
-  /** Open cards of this designer shown in `homeId`, withdrawn: a newer pass replaces them. */
-  private async withdrawOpen(homeId: string, designerId: string): Promise<void> {
-    for (const card of await this.host.suggestions.cardsIn(homeId)) {
-      if (card.kind === DESIGN_KIND && card.state === 'open' && card.payload.designerId === designerId) this.host.suggestions.replace({ ...card, state: 'expired', answeredAt: Date.now(), line: 'Renewed: a newer pass of this design is below', opens: designerId });
+  /** Open cards of this designer shown in `homes`. */
+  private async openCards(homes: readonly string[], designerId: string): Promise<Suggestion[]> {
+    return (await this.cardsAt(homes)).filter((card) => card.kind === DESIGN_KIND && card.state === 'open' && card.payload.designerId === designerId);
+  }
+
+  /** Open cards of this designer shown in `homes`, but the one that replaces them (`keep`), withdrawn. */
+  private async withdrawOpen(homes: readonly string[], designerId: string, keep: string): Promise<void> {
+    for (const card of await this.openCards(homes, designerId)) {
+      if (card.id !== keep) this.host.suggestions.replace({ ...card, state: 'expired', answeredAt: Date.now(), line: RENEWED_LINE, opens: designerId });
     }
   }
 
@@ -230,9 +344,21 @@ export class DesignReviews {
           const deferred = await this.host.wakeForApproval(result.starterId, { title: result.title, id: result.designerId, finalPass });
           return deferred ? `${line}. ${deferred}` : line;
         },
-        failed: (reason) => `${line}. The session that started the design could not be resumed. ${reason}`,
+        // Nothing reached the session that would build on it: the card is open again, so the approval is given again
+        // once it can be, never recorded as given while nobody heard it.
+        // A newer pass replaced the card meanwhile: that one stays the one to answer, and this one only says what happened.
+        failed: async (reason) => (await this.newerPass(card, result)
+          ? `Your “${line}” did not reach the session that started the design: ${reason} A newer pass of this design is below: answer there.`
+          : { reopen: `Your “${line}” did not reach the session that started the design, so nothing was approved: ${reason} Answer again when it can be reached.` }),
       },
     };
+  }
+
+  /** Whether a newer card of this designer than `card` is shown anywhere its cards can be. */
+  private async newerPass(card: Suggestion, result: DesignResult): Promise<boolean> {
+    const state = await this.host.state();
+    const homes = this.designerHomes(result.designerId, result.starterId, card.sessionId, state);
+    return (await this.cardsAt(homes)).some((c) => c.kind === DESIGN_KIND && c.payload.designerId === result.designerId && c.id !== card.id && c.createdAt > card.createdAt);
   }
 
   /** Carry out a send-back or dismissal and return the card's line. */
@@ -390,3 +516,4 @@ export class DesignReviews {
     return typed?.sentAt ?? null;
   }
 }
+

@@ -106,6 +106,13 @@ export interface Live {
   wroteAt: number | null;
   /** It was started for a role: the part it was given and who has been tried, so the part can go to the role's next choice (shared/who-does-what.ts). Stored. */
   roleRun: RoleRun | null;
+  /** A Design part: where its next pass begins, the last message of its last pass and its tokens then (design-reviews.ts). Stored. */
+  designPass: { through: string; tokens: number } | null;
+  /**
+   * The conversation each Design part this session started last had its card raised in, by designer (design-reviews.ts):
+   * a renewal finds that card after the tree moved even when it is no longer open (put away), to keep its draft. Stored.
+   */
+  designHomes: Record<string, string> | null;
   /** A verify part: the session whose work it checks, when that is not its host or starter (verify-reports.ts). Stored. */
   verifies: string | null;
   /** The verify part waiting for this session's turn to end, to try its failed claims again (verify-reports.ts). Stored. */
@@ -193,6 +200,8 @@ export function newRecord(stored: Partial<Live> | null, base: string | null): Li
     guest: null,
     review: null,
     roleRun: null,
+    designPass: null,
+    designHomes: null,
     verifies: null,
     verifyWaits: null,
     tryFirst: null,

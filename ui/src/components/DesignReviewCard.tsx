@@ -1,10 +1,12 @@
 import { InteractionCard } from './InteractionCard.tsx';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, ExternalLink, Image as ImageIcon, Pencil, Plus } from 'lucide-react';
 import { previewWithTheme, variantShown } from '@kestrel/server/design-review';
 import { saveCardSetting, useCardSetting } from '../cardMinimized.ts';
 import { commentCount, commentScope, commentSummary, composeReturnNote, readComments, readEditor, type CommentEditor, type DesignComment } from '../designComments.ts';
 import { CommentForm, commentOpener, DecisionButtons, DesignLightbox, type ReviewDecisions, type ReviewScreen } from './DesignReviewFull.tsx';
+import { nextOpen, primaryAction, progressText, screenGroups, versionShown } from '../designRounds.ts';
+import { RoundsFooter, ScreenHistory, ScreenPicker, type RoundsDrawing, type RoundsModel } from './DesignRounds.tsx';
 import { useStageRatio } from '../designStage.ts';
 import '../styles/design-review.css';
 
@@ -18,6 +20,8 @@ interface Props {
   screens: { name: string; variants: { label: string; url: string }[] }[];
   previewUrl?: string;
   unavailable?: string;
+  /** Why the card is open again (an approval that did not reach the session to build on it). */
+  notice?: string;
   paused?: boolean;
   answer?: DesignAnswer;
   submissionStatus?: string;
@@ -40,6 +44,21 @@ interface Props {
   stateKey?: string;
   /** The appearance shown until one is picked on the card (Settings → Workflow → Design review). */
   first?: 'light' | 'dark';
+  /**
+   * Each screen as a drawing with its history (design/design-review-rounds): given, the card is reviewed screen by screen,
+   * each approved on its own (`onScreen`) or given its own note before the batch is sent back.
+   */
+  drawings?: readonly CardDrawing[];
+  onScreen?: (key: string, decision: 'approve' | 'reopen') => void;
+}
+
+/** A drawing as the card is given it: its versions' pictures by appearance. */
+export interface CardDrawing {
+  key: string;
+  name: string;
+  state: RoundsDrawing['state'];
+  approved?: number;
+  versions: { pass: number; variants: { label: string; url: string }[]; unavailable?: string; sent?: string; whole?: string; reply?: string }[];
 }
 
 /** A choice made on the card: kept for the account when the card is named, the card's own otherwise (the preview page). */
@@ -50,9 +69,14 @@ function useKept(key: string | undefined, initial: string) {
 }
 
 export function DesignReviewCard(p: Props) {
-  const [kept, select] = useKept(p.stateKey && `${p.stateKey}.screen`, '0');
+  // The screen picked, by its name, so a renewed card that adds or drops drawings keeps the same one on show (a number is a
+  // choice kept before, by place).
+  const [kept, keepScreen] = useKept(p.stateKey && `${p.stateKey}.screen`, '');
   const [chosen, choose] = useKept(p.stateKey && `${p.stateKey}.appearance`, p.screens[0]?.variants[p.initialVariant ?? -1]?.label ?? '');
-  const [large, enlarge] = useState(false);
+  // Full screen is kept with the card's other choices, so a newer pass of the design arriving while it is open keeps it open.
+  const [largeKept, keepLarge] = useKept(p.stateKey && `${p.stateKey}.large`, '');
+  const large = largeKept === '1';
+  const enlarge = (open: boolean) => keepLarge(open ? '1' : '');
   // The comments and the one being written: a typed draft of this card's, one copy read and written docked and in full
   // screen alike, kept across switching between them, navigation and reloads.
   const [savedComments, keepComments] = useKept(p.stateKey && `${p.stateKey}.comments`, JSON.stringify(p.initialComments ?? []));
@@ -65,7 +89,9 @@ export function DesignReviewCard(p: Props) {
   useEffect(() => {
     if (answered && (savedComments !== '[]' || savedEditor)) { keepComments('[]'); keepEditor(''); }
   }, [answered, savedComments, savedEditor]); // eslint-disable-line react-hooks/exhaustive-deps
-  const index = p.screens[Number(kept)] ? Number(kept) : 0;
+  const named = p.screens.findIndex((s) => s.name === kept);
+  const index = named >= 0 ? named : /^\d+$/.test(kept) && p.screens[Number(kept)] ? Number(kept) : 0;
+  const select = (i: string) => keepScreen(p.screens[Number(i)]?.name ?? '');
   const screen = p.screens[index];
   const image = screen && variantShown(screen.variants, chosen || null, p.first ?? 'light');
   const ratio = useStageRatio(p.screens.flatMap((s) => s.variants.map((v) => v.url)));
@@ -79,6 +105,9 @@ export function DesignReviewCard(p: Props) {
     </div>
   </>;
   const approvalLabel = p.finalPass ? 'Looks good' : 'Looks right';
+  const [keptVersion, keepVersion] = useKept(p.stateKey && `${p.stateKey}.version`, '');
+  const [approvedOpen, openApproved] = useKept(p.stateKey && `${p.stateKey}.approvedOpen`, '');
+  const roundsOn = !!p.drawings?.length && !p.finalPass && !p.paused;
   const talk = () => { if (!p.answer && !p.finalPass) p.onAnswer({kind:'discuss'}); p.openDesigner(); };
   const outcome = p.answer && <Outcome answer={p.answer} approvalLabel={approvalLabel} />;
   const decisions: ReviewDecisions = {
@@ -88,6 +117,7 @@ export function DesignReviewCard(p: Props) {
     status: { text: p.submissionStatus ?? 'Awaiting review', waiting: !p.submissionStatus },
     ...(p.paused ? { paused: pausedText(p.passes) } : {}),
     canApprove: p.canApprove !== false,
+    screenNames: p.screens.map((s) => s.name),
     seen: !!image,
     finalPass: !!p.finalPass,
     busy: !!p.submissionStatus,
@@ -100,12 +130,20 @@ export function DesignReviewCard(p: Props) {
   const openEditor = commentOpener(p.screens, (i) => select(String(i)), setEditor);
   const commenting = !p.answer && !p.finalPass && !p.paused;
   const busy = !!p.submissionStatus;
+  const m: RoundsModel | null = roundsOn ? roundsModel({
+    p, screen, chosen, comments, editor, setComments, setEditor, openEditor, busy, approvalLabel, talk, outcome,
+    keptVersion, keepVersion, approvedOpen: approvedOpen === '1', openApproved: (open) => openApproved(open ? '1' : ''),
+    selectName: (name) => { keepScreen(name); keepVersion(''); },
+  }) : null;
+  if (m && screen) return <RoundsCard p={p} m={m} index={index} select={(i) => { keepScreen(p.screens[i]?.name ?? ''); keepVersion(''); }} chosen={chosen} choose={choose}
+    large={large} enlarge={enlarge} ratio={ratio} decisions={decisions} />;
   return <InteractionCard compact="wrap" title={p.title} icon={<ImageIcon />} className="design-review" label={<span className="dr-kicker"><ImageIcon/>Design review</span>} exitLabel="Close design review" busy={busy} foldKey="design-review"
     status={p.answer ? { text: p.answer.kind === 'approved' ? approvalLabel : p.answer.kind === 'returned' ? 'Sent back' : 'Talking it through' } : { text: p.submissionStatus ?? 'Awaiting review', waiting: !p.submissionStatus }}
     acknowledge={!!p.answer} onExit={p.answer ? undefined : p.onClose}
       footer={<div className="dr-footer">
         {outcome ? outcome : <>
           {p.paused && <p>{pausedText(p.passes)}</p>}
+          {p.notice && <p className="dr-too-long" role="alert">{p.notice}</p>}
           {editor && commenting
             ? <CommentForm screens={p.screens} comments={comments} setComments={setComments} editor={editor} setEditor={setEditor} openEditor={openEditor}
                 scopeId="dr-docked-comment-scope" autoFocus={!large} disabled={busy} />
@@ -162,3 +200,109 @@ function Outcome({ answer, approvalLabel }: { answer: DesignAnswer; approvalLabe
     {answer.kind === 'returned' && <blockquote>{answer.note}</blockquote>}
   </div>;
 }
+
+interface RoundsInput {
+  p: Props;
+  screen: ReviewScreen | undefined;
+  chosen: string;
+  comments: readonly DesignComment[];
+  editor: CommentEditor | null;
+  setComments: (list: readonly DesignComment[]) => void;
+  setEditor: (e: CommentEditor | null) => void;
+  openEditor: (e: CommentEditor) => void;
+  busy: boolean;
+  approvalLabel: string;
+  talk: () => void;
+  outcome: ReactNode;
+  keptVersion: string;
+  keepVersion: (v: string) => void;
+  approvedOpen: boolean;
+  openApproved: (open: boolean) => void;
+  selectName: (name: string) => void;
+}
+
+/** One model for the docked card and the full-screen review: the screen, the version, the drafts and the decision on offer. */
+function roundsModel(r: RoundsInput): RoundsModel {
+  const { p } = r;
+  const first = p.first ?? 'light';
+  const drawings: RoundsDrawing[] = (p.drawings ?? []).map((d) => ({
+    key: d.key, name: d.name, state: d.state, ...(d.approved ? { approved: d.approved } : {}),
+    versions: d.versions.map((v, i) => ({
+      pass: v.pass, label: `Version ${i + 1}`, url: variantShown(v.variants, r.chosen || null, first)?.url ?? '',
+      ...(v.unavailable ? { unavailable: v.unavailable } : {}), ...(v.sent ? { sent: v.sent } : {}), ...(v.whole ? { whole: v.whole } : {}), ...(v.reply ? { reply: v.reply } : {}),
+    })),
+    thumb: variantShown(d.versions.at(-1)?.variants ?? [], r.chosen || null, first)?.url ?? '',
+  }));
+  const current = drawings.find((d) => d.name === r.screen?.name) ?? drawings[0];
+  const pass = versionShown(current?.versions.map((v) => v.pass) ?? [], /^\d+$/.test(r.keptVersion) ? Number(r.keptVersion) : null);
+  const version = current?.versions.find((v) => v.pass === pass);
+  const latest = !current || version === current.versions.at(-1);
+  const { open, approved } = screenGroups(drawings);
+  const deciding = !p.answer && p.canApprove !== false;
+  const go = (d: RoundsDrawing | undefined) => { if (d) r.selectName(d.name); };
+  return {
+    drawings, current, version, latest, open, approved,
+    select: r.selectName,
+    showVersion: (v) => r.keepVersion(v === null ? '' : String(v)),
+    approvedShown: r.approvedOpen, showApproved: r.openApproved,
+    comments: r.comments, setComments: r.setComments, editor: r.editor, setEditor: r.setEditor, openEditor: r.openEditor,
+    deciding, busy: r.busy,
+    primary: primaryAction({ drawings, current, earlier: !latest, comments: r.comments }),
+    approveScreen: () => {
+      if (!current) return;
+      p.onScreen?.(current.key, 'approve');
+      // Advance at once, counting this one approved: the card's own copy follows when the server shows it.
+      go(nextOpen(drawings.map((d) => (d.key === current.key ? { ...d, state: 'approved' as const } : d)), current.name, r.comments));
+    },
+    reopenScreen: () => { if (current) p.onScreen?.(current.key, 'reopen'); },
+    nextOpen: () => go(nextOpen(drawings, current?.name ?? '', r.comments)),
+    sendBack: () => p.onAnswer({ kind: 'returned', note: composeReturnNote(r.comments), comments: r.comments }),
+    looksRight: () => p.onAnswer({ kind: 'approved' }),
+    talk: r.talk,
+    talkLabel: 'Talk to the designer',
+    approvalLabel: r.approvalLabel,
+    canApprove: p.canApprove !== false,
+    screens: p.screens,
+    ...(r.outcome ? { outcome: r.outcome } : {}),
+  };
+}
+
+/** The docked card reviewed screen by screen: progress beside the credit, the version on show, its history, the decisions. */
+function RoundsCard({ p, m, index, select, chosen, choose, large, enlarge, ratio, decisions }: { p: Props; m: RoundsModel; index: number; select: (i: number) => void; chosen: string; choose: (label: string) => void;
+  large: boolean; enlarge: (open: boolean) => void; ratio: number | null; decisions: ReviewDecisions }) {
+  const screen = p.screens[index]!;
+  const first = p.first ?? 'light';
+  const versionVariants = p.drawings?.find((d) => d.key === m.current?.key)?.versions.find((v) => v.pass === m.version?.pass)?.variants ?? screen.variants;
+  const image = variantShown(versionVariants, chosen || null, first);
+  const appearance = <div className="dr-segments" role="group" aria-label="Screenshot appearance">
+    {(versionVariants.length ? versionVariants : screen.variants).map((v) => <button key={v.label} type="button" aria-pressed={v.label === image?.label} onClick={() => choose(v.label)}>{v.label}</button>)}
+  </div>;
+  const busy = !!p.submissionStatus;
+  const approvalLabel = decisions.approvalLabel;
+  return <InteractionCard compact="wrap" title={p.title} icon={<ImageIcon />} className="design-review dr-rounds" label={<span className="dr-kicker"><ImageIcon/>Design review</span>} exitLabel="Close design review" busy={busy} foldKey="design-review"
+    status={p.answer ? { text: p.answer.kind === 'approved' ? approvalLabel : p.answer.kind === 'returned' ? 'Sent back' : 'Talking it through' } : { text: p.submissionStatus ?? 'Awaiting review', waiting: !p.submissionStatus }}
+    acknowledge={!!p.answer} onExit={p.answer ? undefined : p.onClose}
+    footer={<div className="dr-footer">
+      {!p.answer && p.notice && <p className="dr-too-long" role="alert">{p.notice}</p>}
+      <RoundsFooter m={m} actionsClass="dr-actions interaction-card-actions" scopeId="dr-docked-comment-scope" autoFocus={!large} />
+      {p.submissionStatus && <span role="status">{p.submissionStatus}</span>}
+    </div>}>
+    <div className="dr-credit interaction-context">Drawn by {p.designer} <span>· {p.model}</span><span className="dr-cost">{p.spend ?? `${p.tokens.toLocaleString()} tokens`} · {progressText(m.drawings)}</span></div>
+    <figure>
+      {image?.url
+        ? <button type="button" className="dr-shot" title="View full screen" style={ratio ? { aspectRatio: `1 / ${ratio}` } : undefined} onClick={() => enlarge(true)}><img src={image.url} alt={`${screen.name} in ${image.label}`} /></button>
+        : <div className="dr-missing">{m.version?.unavailable ?? ''}</div>}
+      <figcaption><ScreenPicker m={m} />{m.version?.label}{appearance}
+        {p.previewUrl && <a href={previewWithTheme(p.previewUrl, image?.label)} target="_blank" rel="noreferrer">Live preview <ExternalLink/></a>}</figcaption>
+    </figure>
+    <ScreenHistory m={m} />
+    {large && <DesignLightbox title={p.title} screens={p.screens} index={index} select={select}
+      shotOf={(s) => (s.name === screen.name ? image : variantShown(s.variants, image?.label ?? null, first))} choose={choose}
+      previewHref={p.previewUrl && previewWithTheme(p.previewUrl, image?.label)}
+      {...(p.stateKey ? { zoomKey: `${p.stateKey}.zoom` } : {})}
+      caption={`${screen.name} · ${m.version?.label ?? ''}`} rounds={m}
+      comments={m.comments} setComments={m.setComments} editor={m.editor} setEditor={m.setEditor}
+      decisions={decisions} close={() => enlarge(false)} />}
+  </InteractionCard>;
+}
+

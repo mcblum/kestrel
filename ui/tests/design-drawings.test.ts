@@ -51,12 +51,13 @@ test('a card from before drawings were items is marked so its send-back goes as 
 test('comments each about one screen go as a decision per drawing: those screens to revise, their comments joined', () => {
   const view = designCardView(card(result(), {}, { drawings: DRAWINGS }))!;
   const text = decisionsText(view, [{ screen: 'Marina Pier', body: ' Bigger labels. ' }, { screen: 'Marina Pier', body: 'Keep the legend.' }, { screen: 'Station index', body: 'Sort by name.' }]);
-  assert.deepEqual(JSON.parse(text!), { revise: { 'marina pier': 'Bigger labels.\n\nKeep the legend.', 'station index': 'Sort by name.' } });
+  // The screen approved on the card is named with it, so the server reads every screen as decided.
+  assert.deepEqual(JSON.parse(text!), { revise: { 'marina pier': 'Bigger labels.\n\nKeep the legend.', 'station index': 'Sort by name.' }, approve: ['north beach'] });
 });
 
-test('a comment on the whole design, on a screen that is no drawing, or on a card from before drawings goes as the one note', () => {
+test('a comment on the whole design goes once beside the screens’ notes; one on a screen that is no drawing, or a card from before drawings, goes as the one note', () => {
   const view = designCardView(card(result(), {}, { drawings: DRAWINGS }))!;
-  assert.equal(decisionsText(view, [{ screen: null, body: 'Same names throughout.' }, { screen: 'Marina Pier', body: 'Bigger.' }]), null);
+  assert.deepEqual(JSON.parse(decisionsText(view, [{ screen: null, body: 'Same names throughout.' }, { screen: 'Marina Pier', body: 'Bigger.' }])!), { revise: { 'marina pier': 'Bigger.' }, whole: 'Same names throughout.', approve: ['north beach'] });
   assert.equal(decisionsText(view, [{ screen: 'Harbour', body: 'Bigger.' }]), null);
   assert.equal(decisionsText(view, []), null);
   assert.equal(decisionsText(designCardView(card(result()))!, [{ screen: 'Marina Pier', body: 'Bigger.' }]), null);

@@ -6,9 +6,10 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ExternalLink, MessageSquare, Minus, Pencil, Plus, Send } from 'lucide-react';
-import { noteTooLongText, commentScope, saveComment, WHOLE_DESIGN, type CommentEditor, type DesignComment } from '../designComments.ts';
+import { noteTooLongText, strayCommentsText, commentScope, saveComment, WHOLE_DESIGN, type CommentEditor, type DesignComment } from '../designComments.ts';
 import { saveCardSetting, useCardSetting } from '../cardMinimized.ts';
 import { clampSize, DragDivider } from './DragDivider.tsx';
+import { RoundsFooter, ScreenHistory, ScreenList, type RoundsModel } from './DesignRounds.tsx';
 
 export interface ReviewScreen { name: string; variants: { label: string; url: string }[] }
 type Shot = { label: string; url: string };
@@ -22,6 +23,8 @@ export interface ReviewDecisions {
   /** Sending back is paused until the person talks it through: the words to say so. */
   paused?: string;
   canApprove: boolean;
+  /** The card's screens by name: a comment on one it no longer has holds the send-back (`strayCommentsText`). */
+  screenNames?: readonly string[];
   /** A screenshot is on show. Without one, Talk to the designer is the primary: nobody signs off on what they have not seen (`designButtons`). */
   seen: boolean;
   finalPass: boolean;
@@ -49,6 +52,8 @@ export interface DesignReviewSidebarProps {
   /** The screens list's height once its line has been dragged; null until then. */
   screensHeight?: number | null;
   onScreensHeight?: (px: number | null) => void;
+  /** Reviewed screen by screen (design/design-review-rounds): the screens grouped, the history, and its decisions. */
+  rounds?: RoundsModel;
 }
 
 const WIDTH_KEY = 'design-review.sidebarWidth';
@@ -82,7 +87,7 @@ const onWindowResize = (listener: () => void) => {
 const windowWidth = () => window.innerWidth;
 
 /** The whole-window review: the dialog, the screenshot and the line beside the sidebar. */
-export function DesignLightbox(p: Omit<DesignReviewSidebarProps, 'screensHeight' | 'onScreensHeight'> & { zoomKey?: string }) {
+export function DesignLightbox(p: Omit<DesignReviewSidebarProps, 'screensHeight' | 'onScreensHeight'> & { zoomKey?: string; caption?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const width = sidebarWidth(kept(useCardSetting(WIDTH_KEY, '')), useSyncExternalStore(onWindowResize, windowWidth, windowWidth));
   const screensHeight = kept(useCardSetting(SCREENS_KEY, ''));
@@ -97,7 +102,7 @@ export function DesignLightbox(p: Omit<DesignReviewSidebarProps, 'screensHeight'
   return createPortal(
     <dialog ref={dialog} className="kestrel dr-lightbox" style={{ gridTemplateColumns: `minmax(0,1fr) auto ${width}px` }}
       aria-label={`${p.title}, full screen`} onCancel={(event) => { event.preventDefault(); p.close(); }}>
-      <FullScreenShot shot={shot} name={screen?.name} zoomKey={p.zoomKey} />
+      <FullScreenShot shot={shot} name={screen?.name} zoomKey={p.zoomKey} {...(p.caption ? { caption: p.caption } : {})} />
       <DragDivider orientation="vertical" label="Resize the screenshot and the review sidebar" value={width} nudge={NUDGE_PX}
         onDragStart={() => (moved) => resize(width - moved)} onNudge={(by) => resize(width - by)}
         onReset={() => saveCardSetting(WIDTH_KEY, '')} />
@@ -106,7 +111,7 @@ export function DesignLightbox(p: Omit<DesignReviewSidebarProps, 'screensHeight'
   );
 }
 
-function FullScreenShot({ shot, name, zoomKey }: { shot: Shot | undefined; name: string | undefined; zoomKey: string | undefined }) {
+function FullScreenShot({ shot, name, zoomKey, caption }: { shot: Shot | undefined; name: string | undefined; zoomKey: string | undefined; caption?: string }) {
   const picture = useRef<HTMLImageElement>(null);
   const [localZoom, setLocalZoom] = useState(0);
   const savedZoom = Number(useCardSetting(zoomKey ?? 'design-review.unnamed.zoom', '0'));
@@ -129,14 +134,59 @@ function FullScreenShot({ shot, name, zoomKey }: { shot: Shot | undefined; name:
           disabled={zoom >= MAX_ZOOM} onClick={zoomIn}><Plus aria-hidden /></button>
       </div>
       <figure key={name} className={`dr-full-shot${zoom ? ' zoomed' : ''}`} tabIndex={0} aria-label="Screenshot preview">
-        {shot && <img ref={picture} src={shot.url} alt={`${name} in ${shot.label}`} style={zoom ? { width: `${zoom}%` } : undefined} />}
+        {shot?.url && <img ref={picture} src={shot.url} alt={`${name} in ${shot.label}`} style={zoom ? { width: `${zoom}%` } : undefined} />}
       </figure>
+      {caption && <div className="dr-full-caption">{caption}</div>}
     </div>
   );
 }
 
 /** The sidebar: drawn on its own so it can be read without a dialog (tests). */
 export function DesignReviewSidebar(p: DesignReviewSidebarProps) {
+  if (p.rounds) return <RoundsSidebar {...p} rounds={p.rounds} />;
+  return <PlainSidebar {...p} />;
+}
+
+/** The sidebar reviewed screen by screen: Open and Approved screens, the line to size them, the history, the decisions. */
+function RoundsSidebar(p: DesignReviewSidebarProps & { rounds: RoundsModel }) {
+  const m = p.rounds;
+  const screensBox = useRef<HTMLElement>(null);
+  const historyBox = useRef<HTMLDivElement>(null);
+  const screen = p.screens[p.index];
+  const shot = screen && p.shotOf(screen);
+  const measure = () => {
+    const top = screensBox.current?.getBoundingClientRect();
+    const bottom = historyBox.current?.getBoundingClientRect();
+    return top && bottom ? { now: top.height, room: bottom.bottom - top.top - COMMENTS_MIN_PX } : null;
+  };
+  const sizeScreens = (px: number, room: number) => p.onScreensHeight?.(clampSize(px, SCREENS_MIN_PX, room));
+  return (
+    <aside className="dr-rail" aria-label="Design review">
+      <header className="dr-rail-top">
+        {shot && screen && <div className="dr-segments" role="group" aria-label="Screenshot appearance">
+          {screen.variants.map((v) => <button key={v.label} type="button" aria-pressed={v.label === shot.label} onClick={() => p.choose(v.label)}>{v.label}</button>)}
+        </div>}
+        <button type="button" className="secondary-button small" onClick={p.close}>Close</button>
+      </header>
+      <div className="dr-rail-details">
+        <span className="dr-rail-muted">Design review</span>
+        <h2>{p.title}</h2>
+        {p.previewHref && <a href={p.previewHref} target="_blank" rel="noreferrer">Live preview <ExternalLink /></a>}
+      </div>
+      <section ref={screensBox} className="dr-rail-screens" style={p.screensHeight ? { flex: `0 1 ${p.screensHeight}px`, maxHeight: 'none' } : undefined} aria-label="Screens">
+        <ScreenList m={m} />
+      </section>
+      <DragDivider orientation="horizontal" label="Resize the screens and the history" value={p.screensHeight ?? undefined} nudge={NUDGE_PX}
+        onDragStart={() => { const at = measure(); return at ? (moved) => sizeScreens(at.now + moved, at.room) : null; }}
+        onNudge={(by) => { const at = measure(); if (at) sizeScreens(at.now + by, at.room); }}
+        onReset={() => p.onScreensHeight?.(null)} />
+      <div ref={historyBox} className="dr-rail-history"><ScreenHistory m={m} /></div>
+      <footer className="dr-rail-foot"><div className="dr-footer"><RoundsFooter m={m} actionsClass="dr-rail-actions" scopeId="dr-comment-scope" /></div></footer>
+    </aside>
+  );
+}
+
+function PlainSidebar(p: DesignReviewSidebarProps) {
   const screensBox = useRef<HTMLElement>(null);
   const commentsBox = useRef<HTMLElement>(null);
   const d = p.decisions;
@@ -225,7 +275,7 @@ export function DecisionButtons({ decisions: d, comments, className }: { decisio
   const sendable = !d.finalPass && !d.paused && comments.length > 0;
   const talkFirst = sendable || (approving && d.seen);
   const talk = <button type="button" className={talkFirst ? 'secondary-button' : 'primary-button'} onClick={d.talk}><MessageSquare />{d.talkLabel}</button>;
-  const tooLong = sendable ? noteTooLongText(comments) : null;
+  const tooLong = sendable ? (d.screenNames ? strayCommentsText(comments, d.screenNames) : null) ?? noteTooLongText(comments) : null;
   return (
     <>{tooLong && <p className="dr-too-long" role="alert">{tooLong}</p>}<div className={className}>
       {talkFirst && talk}

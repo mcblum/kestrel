@@ -265,7 +265,10 @@ export function v2Client(server: Pick<OpencodeServer, 'url' | 'authorization'>, 
         for (const watcher of [...watchers]) watcher.gone(why);
         watchers.clear();
         if (lost) for (const event of translator.lost(why)) queue.push(event);
-        queue.end(lost ? (why === STREAM_LOST && failure !== undefined ? failure : new Error(why)) : undefined);
+        // A connection cut can end the stream or make the read throw (fetch's own "fetch failed"), whichever comes first:
+        // either way the reason says the stream ended, with what the read said after it.
+        const cause = failure instanceof Error ? failure.message : failure !== undefined ? String(failure) : '';
+        queue.end(lost ? new Error(why === STREAM_LOST && cause ? `${STREAM_LOST} (${cause})` : why, failure !== undefined ? { cause: failure } : undefined) : undefined);
       }
     })();
     return { stream: queue.read() };

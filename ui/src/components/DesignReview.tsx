@@ -6,14 +6,17 @@
 // A send-back whose comments are each about one screen goes as a decision per drawing (design-review.ts, `readDecisions`):
 // the screens commented on are to revise, each with its comments, and the rest are approved and must not change. With a
 // comment on the whole design, or on a card from before drawings were items, it goes as the one note.
-import { memo, useMemo } from 'react';
+import { memo, useLayoutEffect, useMemo } from 'react';
+import { readCardSetting, saveCardSetting } from '../cardMinimized.ts';
+import { cardKey, DRAFT_PARTS, draftAction, hasOwnDraft, openDesignKey, type DraftCard, type DraftPart } from '../designDraft.ts';
+import { DESIGN_KIND, designDraftId } from '@kestrel/server/design-review';
 import type { Suggestion } from '@kestrel/server/suggestions';
-import { DESIGN_ANSWER } from '@kestrel/server/design-review';
-import { decisionsText, designCardView } from '../designCard.ts';
+import { DESIGN_ANSWER, screenDecisionText } from '@kestrel/server/design-review';
+import { decisionsText, designCardView, PICTURE_GONE } from '../designCard.ts';
 import { openSession } from '../route.ts';
 import { useApp, useCardSubmission } from '../store.ts';
 import { suggestionActions } from '../suggestionsApi.ts';
-import { DesignReviewCard, type DesignAnswer } from './DesignReviewCard.tsx';
+import { DesignReviewCard, type CardDrawing, type DesignAnswer } from './DesignReviewCard.tsx';
 import { SuggestionLine } from './SuggestionCard.tsx';
 import { useBlobUrls, type PictureRef } from './useBlobUrl.ts';
 import { useCompletionPrefs } from '../completionPrefs.ts';
@@ -27,8 +30,22 @@ export const DesignReview = memo(function DesignReview({ sessionId, suggestion }
   // The x puts it away at once, before the server answers (the store's `putAway`).
   const prefs = useCompletionPrefs();
   const closed = useApp((s) => s.putAway.has(suggestion.id));
+  useDesignDraft(sessionId, suggestion, view?.designerId ?? null);
   if (!view || (closed && suggestion.state === 'open')) return <SuggestionLine sessionId={sessionId} suggestion={suggestion} />;
   const screens = view.screens.map((s) => ({ name: s.name, variants: s.variants.map((v) => ({ label: v.label, url: urls[v.picture] ?? '' })) }));
+  // Each drawing's history, its older pictures fetched with the rest; one that could not be had ('') says so and stays readable.
+  const drawings: CardDrawing[] = view.legacy ? [] : view.drawings.map((d) => ({
+    key: d.key, name: d.name, state: d.state, ...(d.approved ? { approved: d.approved } : {}),
+    versions: d.versions.map((v) => {
+      const gone = !v.unavailable && v.variants.length > 0 && v.variants.every((x) => urls[x.picture] === '');
+      return { ...v, variants: gone ? [] : v.variants.map((x) => ({ label: x.label, url: urls[x.picture] ?? '' })), ...(gone ? { unavailable: PICTURE_GONE } : {}) };
+    }),
+  }));
+  // While open, what the person is doing on the card (the screen, full screen, the comments and the one being written)
+  // belongs to the design, not to this pass's card: a newer pass renews the card while they work and carries every
+  // drawing over (server design-reviews.ts), and the work goes on on it. Answered, the card is the record of its own pass.
+  // Cleared when the card that owns the draft is answered, wherever it was answered (designDraft.ts).
+  const stateKey = suggestion.state === 'open' ? openDesignKey(designDraftId(suggestion)) : cardKey(suggestion.id);
   const answer = (a: DesignAnswer) => {
     if (a.kind === 'approved') void suggestionActions.answer(sessionId, suggestion.id, DESIGN_ANSWER.approve);
     else if (a.kind === 'returned') void suggestionActions.answer(sessionId, suggestion.id, DESIGN_ANSWER.sendBack, undefined, undefined, decisionsText(view, a.comments) ?? a.note);
@@ -36,7 +53,7 @@ export const DesignReview = memo(function DesignReview({ sessionId, suggestion }
   return (
     <DesignReviewCard
       title={view.title}
-      stateKey={`design-review.${suggestion.id}`}
+      stateKey={stateKey}
       first={prefs.state === 'ready' ? prefs.value.designFirst : 'light'}
       designer={view.designer}
       model={view.model}
@@ -45,6 +62,7 @@ export const DesignReview = memo(function DesignReview({ sessionId, suggestion }
       screens={screens}
       {...(view.previewUrl ? { previewUrl: view.previewUrl } : {})}
       {...(view.unavailable ? { unavailable: view.unavailable } : {})}
+      {...(view.notice ? { notice: view.notice } : {})}
       paused={view.paused}
       {...(view.passes ? { passes: view.passes } : {})}
       canApprove={view.canApprove}
@@ -52,8 +70,44 @@ export const DesignReview = memo(function DesignReview({ sessionId, suggestion }
       {...(view.answer ? { answer: view.answer } : {})}
       {...(submission ? { submissionStatus: submission.sent ? 'Sent' : 'Sending…' } : {})}
       onAnswer={answer}
+      {...(drawings.length ? { drawings, onScreen: (key: string, decision: 'approve' | 'reopen') => void suggestionActions.answer(sessionId, suggestion.id, DESIGN_ANSWER.screen, undefined, undefined, screenDecisionText(decision === 'approve' ? { approve: key } : { reopen: key })) } : {})}
       onClose={() => void suggestionActions.dismiss(sessionId, suggestion.id)}
       openDesigner={() => openSession(view.designerId)}
     />
   );
 });
+
+
+/** This draft's design cards in the conversation, oldest first, as one string so the selector keeps its identity. */
+function designCardsOf(messages: readonly { suggestion?: Suggestion }[] | undefined, designerId: string | null, draft: string): string {
+  if (!messages || !designerId) return '[]';
+  const cards: DraftCard[] = messages.flatMap(({ suggestion: s }) => (s && s.kind === DESIGN_KIND && s.payload.designerId === designerId && designDraftId(s) === draft ? [draftCardOf(s)] : []));
+  return JSON.stringify(cards);
+}
+
+/** What the draft rule reads of a card, `working` included: an approval still on its way has settled nothing. */
+function draftCardOf(s: Suggestion): DraftCard {
+  return { id: s.id, state: s.state, ...(s.answer ? { answer: s.answer } : {}), ...(s.line ? { line: s.line } : {}), ...(s.working ? { working: true } : {}) };
+}
+
+/** Keeps the design's draft with the card that owns it (designDraft.ts), before the card is drawn. */
+function useDesignDraft(sessionId: string, suggestion: Suggestion, designerId: string | null): void {
+  const draft = designDraftId(suggestion);
+  const cards = useApp((s) => designCardsOf(s.live.get(sessionId)?.messages ?? s.details.get(sessionId)?.messages, designerId, draft));
+  useLayoutEffect(() => {
+    if (!designerId) return;
+    const key = openDesignKey(draft);
+    const ownerKey = `${key}.owner`;
+    const owner = readCardSetting(ownerKey, '') || null;
+    const own = (id: string) => hasOwnDraft(id, readCardSetting);
+    const step = draftAction(draftCardOf(suggestion), owner, JSON.parse(cards) as DraftCard[], own);
+    if (!step) return;
+    const parts = Object.keys(DRAFT_PARTS) as DraftPart[];
+    if (step.clear) for (const part of parts) saveCardSetting(`${key}.${part}`, DRAFT_PARTS[part]);
+    if (step.migrateFrom) for (const part of parts) {
+      const was = readCardSetting(`${cardKey(step.migrateFrom)}.${part}`, DRAFT_PARTS[part]);
+      if (was !== DRAFT_PARTS[part]) saveCardSetting(`${key}.${part}`, was);
+    }
+    saveCardSetting(ownerKey, step.owner ?? '');
+  }, [sessionId, designerId, suggestion.id, suggestion.state, suggestion.answer, suggestion.line, suggestion.working, draft, cards]);
+}

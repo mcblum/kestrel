@@ -134,8 +134,9 @@ export class ElsewhereReports {
         delete extras[unknown];
         answer = await port.ask(report.machine.id, 'session.report', { ...args, ...extras });
       }
-      // Not reached: kept for the next try, and nothing more is sent to that computer now.
-      if (!answer.ok && !answer.reached) {
+      // Not reached, or taken but not yet kept there (a design's card could not be saved): kept for the next try, and
+      // nothing more is sent to that computer now.
+      if ((!answer.ok && !answer.reached) || (answer.ok && (answer.result as { retry?: unknown } | null)?.retry === true)) {
         asleep.add(report.machine.id);
         continue;
       }

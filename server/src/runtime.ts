@@ -744,6 +744,16 @@ export class SessionRuntime implements McpSessions {
     this.designs = new DesignReviews({
       state: () => workspace.state(),
       record: (session) => this.recordFor(session),
+      saveRecord: (id) => this.saveRecordNow(id),
+      // A starter that is not loaded keeps it in its stored detail directly; one loaded keeps it on its record too.
+      saveDesignHomes: async (id, homes) => {
+        const rec = this.records.get(id);
+        if (rec) {
+          rec.designHomes = homes;
+          await this.saveRecordNow(id);
+        } else await this.workspace.setDetail(id, { designHomes: homes });
+      },
+      attachments: this.attachments,
       suggestions: this.suggestions,
       deliver: (to, text, from) => this.delegation.deliver(to, text, from),
       wakeForApproval: (id, designer) => this.delegation.wakeForDesignApproval(id, designer),

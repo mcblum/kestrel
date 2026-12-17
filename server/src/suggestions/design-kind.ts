@@ -3,7 +3,7 @@
 // designer (which opens the designer's session and leaves the card open), offered by what the card has to show (`designButtons`); the x puts it away unanswered. What each answer
 // does is the design reviews' (design-reviews.ts): this kind only checks and words it. A phone answers through
 // `suggestion.answer`, the note as its `text`.
-import { allApproved, DESIGN_ANSWER, DESIGN_KIND, designAnswerRefusal, designButtons, designShows, drawingsOfPayload, readDecisions, sanitizeDesignResult, sendBackText, showingText, spendText, type DesignResult } from '../shared/design-review.ts';
+import { allApproved, decideScreen, DESIGN_ANSWER, DESIGN_KIND, designAnswerRefusal, designButtons, designShows, drawingsOfPayload, passOfPayload, readDecisions, readScreenDecision, draftOfPayload, sanitizeDesignResult, screenDecisionRefusal, sendBackText, showingText, spendText, type DesignResult } from '../shared/design-review.ts';
 import type { Suggestion } from '../shared/suggestions.ts';
 import type { Pressed, Proposal, SuggestionKind } from './registry.ts';
 
@@ -35,11 +35,15 @@ export function designKind(deps: DesignKindDeps): SuggestionKind {
       const finalPass = payload.finalPass === true;
       const { title, reason, buttons } = designDraft(result, paused, finalPass);
       const drawings = drawingsOfPayload(payload.drawings);
-      return { type: 'show', draft: { title, reason, payload: { ...result, ...(drawings.length ? { drawings } : {}), ...(finalPass ? { finalPass: true } : {}), ...(paused ? { paused: true, ...(typeof payload.passes === 'number' ? { passes: payload.passes } : {}) } : {}), ...(typeof payload.note === 'string' ? { note: payload.note } : {}) }, buttons } };
+      const draft = draftOfPayload(payload.draft);
+      return { type: 'show', draft: { title, reason, payload: { ...result, ...(drawings.length ? { drawings } : {}), ...(draft ? { draft } : {}), ...(typeof payload.pass === 'number' ? { pass: passOfPayload(payload) } : {}), ...(finalPass ? { finalPass: true } : {}), ...(paused ? { paused: true, ...(typeof payload.passes === 'number' ? { passes: payload.passes } : {}) } : {}), ...(typeof payload.note === 'string' ? { note: payload.note } : {}) }, buttons } };
     },
-    refuse(card, button, text) {
+    // A screen approved or reopened on its own is no button: the card stays open, with the decision on it.
+    acceptsButton: (card, button) => button === DESIGN_ANSWER.screen && drawingsOfPayload(card.payload.drawings).length > 0,
+    refuse(card, button, text, meta) {
       if (button === DESIGN_ANSWER.later) return null;
-      return designAnswerRefusal(card, button, text);
+      if (button === DESIGN_ANSWER.screen) return screenDecisionRefusal(card, text);
+      return designAnswerRefusal(card, button, text, { phone: meta?.phone === true });
     },
     async press(_ctx, card, button, _picks, _toggles, text): Promise<Pressed> {
       const drawings = drawingsOfPayload(card.payload.drawings);
@@ -51,8 +55,13 @@ export function designKind(deps: DesignKindDeps): SuggestionKind {
         // Decisions per drawing (each to revise with its own note, the rest approved), or one note for the whole design.
         const read = readDecisions(text, drawings);
         if (read && 'problem' in read) throw new Error(read.problem);
-        const note = read ? sendBackText(drawings, read.decisions) : (text ?? '').trim();
-        return { state: 'answered', line: await deps.answered(card, 'return', note), payload: { note, ...(read ? { decisions: read.decisions } : {}) } };
+        const note = read ? sendBackText(drawings, read.decisions, read.whole) : (text ?? '').trim();
+        return { state: 'answered', line: await deps.answered(card, 'return', note), payload: { note, ...(read ? { decisions: read.decisions, ...(read.whole ? { whole: read.whole } : {}) } : {}) } };
+      }
+      if (button === DESIGN_ANSWER.screen) {
+        // Recorded on the open card at once, so another window and a phone see it, and it outlives a renewal and a restart.
+        const decision = readScreenDecision(text)!;
+        return { state: 'answered', line: '', keepOpen: true, payload: { drawings: decideScreen(drawings, decision, passOfPayload(card.payload)) } };
       }
       // It opens the designer's session and answers nothing: the card stays as it is (a phone opens the id it is given).
       if (button === DESIGN_ANSWER.talk) return { state: 'answered', line: '', keepOpen: true, opens: card.payload.designerId as string };

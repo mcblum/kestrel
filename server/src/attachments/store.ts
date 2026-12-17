@@ -122,6 +122,19 @@ export class AttachmentStore {
    * order given. Checks them all before moving any. Refuses a file that is gone or a message over the limits.
    */
   claim(sessionId: string, refs: DraftRefs | null | undefined): Attachment[] {
+    return this.claimWithin(sessionId, refs, messageLimitReason);
+  }
+
+  /**
+   * Move pictures that came ahead of a card (a design pass's screenshots, sent from another computer) to the session
+   * showing it. They are no message's files, so the per-message limits do not apply; `max` bounds how many one claim
+   * takes, and each file was already held to the per-file limit when it was saved.
+   */
+  claimPictures(sessionId: string, refs: DraftRefs | null | undefined, max: number): Attachment[] {
+    return this.claimWithin(sessionId, refs, (found) => (found.length > max ? `At most ${max} pictures on one card.` : null));
+  }
+
+  private claimWithin(sessionId: string, refs: DraftRefs | null | undefined, limit: (found: Attachment[]) => string | null): Attachment[] {
     if (!refs || refs.ids.length === 0) return [];
     const draft = this.draftDir(refs.draftId);
     const found = refs.ids.map((id) => {
@@ -129,7 +142,7 @@ export class AttachmentStore {
       if (!meta || meta.id !== id) throw new Refused(GONE);
       return meta;
     });
-    const tooMuch = messageLimitReason(found);
+    const tooMuch = limit(found);
     if (tooMuch) throw new Refused(tooMuch);
     const target = this.sessionDir(sessionId);
     mkdirSync(target, { recursive: true });

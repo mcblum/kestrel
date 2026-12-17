@@ -413,7 +413,7 @@ export interface KestrelToolHost {
   /** Draw something in the conversation: an SVG picture or a small HTML page. */
   showWidget(args: WidgetCard): Promise<ToolResult>;
   /** Put a file the agent made in front of the user. */
-  sendFile(args: { path: string; caption?: string }): Promise<ToolResult>;
+  sendFile(args: { path: string; caption?: string; reply?: string }): Promise<ToolResult>;
   /** End the turn with where things stand and replies the user can pick. */
   nextStep(args: { recap: string; ask?: string; replies?: string[] }): Promise<ToolResult>;
   /** Hand over a finished review of somebody else's pull request; the user posts it (review-requests/reply.ts). */
