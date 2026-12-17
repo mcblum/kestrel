@@ -14,7 +14,8 @@ import { FORM_NOT_SHOWN, MODELS_SETTLE_MS, v2Client } from './client.ts';
 const FAKE = join(import.meta.dirname, '..', 'fixtures', 'fake-opencode2-serve.mjs');
 const servers: Awaited<ReturnType<Launch>>[] = [];
 const fakeLaunch: Launch = async (options) => {
-  const server = await nodeLauncher(FAKE, [], 2)(options);
+  // The fake lists its models at once: a short quiet time keeps every Default session from waiting MODELS_QUIET_MS.
+  const server = { ...(await nodeLauncher(FAKE, [], 2)(options)), clientOptions: { modelsQuietMs: 50 } };
   servers.push(server);
   return server;
 };
@@ -233,7 +234,7 @@ describe('OpenCode adapter, against a fake OpenCode 2 server', () => {
     const dir = mkdtempSync(join(tmpdir(), 'kestrel-opencode2-'));
     const launch = (scenario: string) => fakeLaunch({ env: { PATH: process.env.PATH, HOME: dir, FAKE_OPENCODE_SCENARIO: scenario }, config: {}, pure: false, onExit: () => undefined });
     const ask = async (scenario: string) => {
-      const client = v2Client(await launch(scenario), dir);
+      const client = v2Client(await launch(scenario), dir, { modelsQuietMs: 50 });
       const session = await client.session.create({ title: 'ask' });
       return client.session.prompt({ sessionID: String(session.data!.id), parts: [{ type: 'text', text: 'hi' }] });
     };

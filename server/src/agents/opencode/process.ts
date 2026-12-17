@@ -21,6 +21,7 @@ import { Tail } from '../codex/process.ts';
 import { findOpencode } from './binary.ts';
 import { startGate, type StartGate } from './one-at-a-time.ts';
 import { v2Config } from './v2/config.ts';
+import type { V2ClientOptions } from './v2/client.ts';
 
 type Env = Record<string, string | undefined>;
 
@@ -40,6 +41,8 @@ export interface OpencodeServer {
   major: OpencodeMajor;
   /** Ends the process (SIGTERM). Safe to call more than once. */
   kill(force?: boolean): void;
+  /** Waits of an OpenCode 2 client of this server other than its defaults (a fake server in tests). */
+  clientOptions?: V2ClientOptions;
 }
 
 /** The generation of OpenCode a program is: its server, client and configuration format go together. */

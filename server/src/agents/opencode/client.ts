@@ -10,9 +10,9 @@ import { v2Client } from './v2/client.ts';
 export type { OpencodeClient };
 
 /** A client for `directory`; with none, one bound to no folder (the SDK sends a client's folder with every request, which filters a list to it). */
-export function clientFor(server: Pick<OpencodeServer, 'url' | 'authorization' | 'major'>, directory?: string): OpencodeClient {
+export function clientFor(server: Pick<OpencodeServer, 'url' | 'authorization' | 'major' | 'clientOptions'>, directory?: string): OpencodeClient {
   // The calls Kestrel makes, in the SDK's shapes: held to them by the adapter's tests against both servers.
-  if (server.major === 2) return v2Client(server, directory) as unknown as OpencodeClient;
+  if (server.major === 2) return v2Client(server, directory, server.clientOptions) as unknown as OpencodeClient;
   return createOpencodeClient({ baseUrl: server.url, headers: { Authorization: server.authorization }, ...(directory === undefined ? {} : { directory }) });
 }
 

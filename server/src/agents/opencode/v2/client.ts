@@ -29,9 +29,18 @@ export const CHILD_RESULT_WAIT_MS = 5_000;
 /** How long Kestrel's own MCP server may be missing from the list or "pending" before the session is told what OpenCode says. */
 const MCP_SETTLE_MS = 10_000;
 const MCP_POLL_MS = 250;
-/** How long the model list may stay empty or keep growing after a start before it is taken as it is. */
-export const MODELS_SETTLE_MS = 8_000;
-const MODELS_POLL_MS = 400;
+/**
+ * OpenCode 2 loads its providers and models after it starts listening, and some providers' lists come from the network
+ * a second or more later (Bedrock, Ollama, an OpenAI-compatible endpoint), with no word when the last has arrived. So
+ * the list counts as loaded once the same models have been listed for this long; until then OpenCode's own default can
+ * be a model of whichever provider happened to load first.
+ */
+export const MODELS_QUIET_MS = 3_000;
+/** How long the model list may stay empty or keep changing after a start before it is taken as it is. */
+export const MODELS_SETTLE_MS = 12_000;
+const MODELS_POLL_MS = 250;
+/** How long the user's configuration is waited for, beside the model list and never in its way (`configuredModel`). */
+export const CONFIG_WAIT_MS = 2_000;
 const DEFAULT_MODEL_WAIT_MS = 4_000;
 const PAGE = 200;
 /** Pages read of one list before giving up on its end: a guard, not a limit anyone should meet. */
@@ -134,7 +143,29 @@ class Queue<T> {
 export interface V2ClientOptions {
   /** How long an interrupt Kestrel sent by itself may go unanswered (INTERRUPT_CONFIRM_MS; shorter in tests). */
   interruptConfirmMs?: number;
+  /** How long the model list must stay the same to count as loaded (MODELS_QUIET_MS; shorter in tests). */
+  modelsQuietMs?: number;
+  /** How long the model list is waited for at most (MODELS_SETTLE_MS; shorter in tests). */
+  modelsSettleMs?: number;
 }
+
+/**
+ * The model the user's OpenCode configuration names, as `provider/model`, from `GET /api/config` (its documents, lowest
+ * priority first; `model` is `provider/model#variant` or `{providerID, model}`); null when none says. Only that field is
+ * read: the documents also carry the user's MCP servers' environment, which is never kept or logged.
+ */
+export function configuredModelOf(documents: unknown): string | null {
+  let found: string | null = null;
+  for (const doc of isObj(documents) ? list(documents.data) : list(documents)) {
+    const model = isObj(doc) && isObj(doc.info) ? doc.info.model : undefined;
+    if (typeof model === 'string' && model.indexOf('/') > 0) found = model.split('#')[0]!;
+    else if (isObj(model) && str(model.providerID) && str(model.model)) found = `${str(model.providerID)}/${str(model.model)}`;
+  }
+  return found;
+}
+
+/** One model of `GET /api/model` as `provider/model`, to tell one list from another. */
+const modelKey = (m: unknown): string => (isObj(m) ? `${str(m.providerID)}/${str(m.id)}` : '');
 
 export function v2Client(server: Pick<OpencodeServer, 'url' | 'authorization'>, directory?: string, options: V2ClientOptions = {}) {
   const http = new Http(server);
@@ -187,12 +218,107 @@ export function v2Client(server: Pick<OpencodeServer, 'url' | 'authorization'>, 
     return null;
   }
 
-  /** Switches the session to the prompt's model and agent when they are not what it was last switched to. */
+  /** A bounded GET of one list (`/api/model`, `/api/provider`): its items, or null when it failed or did not answer by `until`. */
+  async function listBy(listPath: string, until: number): Promise<unknown[] | null> {
+    const signal = AbortSignal.any([life.signal, AbortSignal.timeout(Math.max(1, until - Date.now()))]);
+    const answer = await http.json({ method: 'GET', path: listPath, query: location, signal }).catch(() => null);
+    return answer && answer.error === undefined ? (isObj(answer.data) ? list(answer.data.data) : []) : null;
+  }
+
+  /** The model the user's configuration names (`configuredModelOf`), asked once within `until`; null when none or not answered. */
+  async function configuredModel(until: number): Promise<string | null> {
+    const signal = AbortSignal.any([life.signal, AbortSignal.timeout(Math.max(1, until - Date.now()))]);
+    const answer = await http.json({ method: 'GET', path: '/api/config', query: location, signal }).catch(() => null);
+    return answer && answer.error === undefined ? configuredModelOf(answer.data) : null;
+  }
+
+  /**
+   * One wait per server until OpenCode has loaded its models: the same models listed for `modelsQuietMs` (not merely
+   * the same number twice, which a provider still fetching its list can give), or `modelsSettleMs` is up. The deadline
+   * holds for every request and its answer (one OpenCode never answers is cancelled at it), and the list as it was last
+   * answered is taken then. The session's start and its first prompt share it, so a server that never answers holds
+   * them `modelsSettleMs` once, not once each; only the picker (`again`) asks afresh after one that failed. When the
+   * user's configuration names a model (`configuredModelOf`), the wait also holds until that model is listed: OpenCode's
+   * default is that model once its provider has loaded, and another one until then. Otherwise it is a heuristic:
+   * OpenCode says nothing when its last provider has loaded, so a provider slower than the quiet time can still be
+   * missed here (the picker waits for more, `pickerModels`).
+   */
+  let modelsLoaded: Promise<Answer<unknown[]>> | null = null;
+  let modelsFailed = false;
+  function loadedModels(again = false): Promise<Answer<unknown[]>> {
+    if (modelsLoaded && !(again && modelsFailed)) return modelsLoaded;
+    modelsFailed = false;
+    const quietMs = options.modelsQuietMs ?? MODELS_QUIET_MS;
+    const until = Date.now() + (options.modelsSettleMs ?? MODELS_SETTLE_MS);
+    const loaded = (async (): Promise<Answer<unknown[]>> => {
+      // Asked beside the list, with a deadline of its own: a configuration that is slow to answer never takes the list's time.
+      const configured = configuredModel(Math.min(until, Date.now() + CONFIG_WAIT_MS));
+      let last: unknown[] | null = null;
+      let listed: string | null = null;
+      let since = Date.now();
+      for (;;) {
+        const signal = AbortSignal.any([life.signal, AbortSignal.timeout(Math.max(1, until - Date.now()))]);
+        let answer: Answer<unknown>;
+        try {
+          answer = await http.json({ method: 'GET', path: '/api/model', query: location, signal });
+        } catch (error) {
+          if (last) return { data: last };
+          return failed(signal.aborted ? `OpenCode did not list its models within ${Math.round((options.modelsSettleMs ?? MODELS_SETTLE_MS) / 1000)} seconds.` : `OpenCode could not list its models: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        if (answer.error !== undefined) return last ? { data: last } : { error: answer.error, response: answer.response };
+        const models = isObj(answer.data) ? list(answer.data.data) : [];
+        last = models;
+        const keys = models.map(modelKey);
+        const key = [...keys].sort().join('\n');
+        if (key !== listed) [listed, since] = [key, Date.now()];
+        if (Date.now() >= until) return { data: models };
+        if (models.length > 0 && Date.now() - since >= quietMs) {
+          const meant = await configured;
+          if (meant === null || keys.includes(meant)) return { data: models };
+        }
+        await delay(Math.min(MODELS_POLL_MS, Math.max(0, until - Date.now())));
+      }
+    })();
+    modelsLoaded = loaded;
+    void loaded.then((answer) => void (modelsLoaded === loaded && answer.error !== undefined && (modelsFailed = true)));
+    return loaded;
+  }
+
+  /**
+   * The models and providers for the picker. It runs in the background on a throwaway server, so it can wait longer
+   * than a session's first prompt may: past the quiet time while a provider OpenCode lists (`/api/provider` names every
+   * configured one from the start) has no model yet, within `modelsSettleMs` of being asked. A provider whose models
+   * never come is taken as it is then. The models are read afresh on every call after the first wait, so nothing is
+   * kept from it.
+   */
+  async function pickerModels(): Promise<Answer<{ models: unknown[]; providers: unknown[] }>> {
+    const until = Date.now() + (options.modelsSettleMs ?? MODELS_SETTLE_MS);
+    const waited = !modelsLoaded || modelsFailed;
+    const loaded = await loadedModels(true);
+    if (loaded.error !== undefined) return { error: loaded.error, response: loaded.response };
+    let models = (waited ? loaded.data : await listBy('/api/model', until)) ?? loaded.data ?? [];
+    for (;;) {
+      const providers = (await listBy('/api/provider', until)) ?? [];
+      const withModels = new Set(models.map((m) => (isObj(m) ? str(m.providerID) : '')));
+      const waiting = providers.some((p) => isObj(p) && str(p.id) && !withModels.has(str(p.id)));
+      if (!waiting || Date.now() >= until) return { data: { models, providers } };
+      await delay(Math.min(MODELS_POLL_MS, Math.max(0, until - Date.now())));
+      models = (await listBy('/api/model', until)) ?? models;
+    }
+  }
+
+  /**
+   * Switches the session to the prompt's model and agent when they are not what it was last switched to. A session's
+   * first prompt with no model (the user's Default) waits until OpenCode has loaded its models, so OpenCode's default is
+   * chosen from all of them and not from whichever provider loaded first. When they cannot be listed in time the prompt
+   * still goes, and OpenCode chooses as it would have.
+   */
   async function prepare(body: PromptBody): Promise<Answer<unknown> | null> {
     const over = await resume(body.sessionID);
     if (over) return over;
     const now = applied.get(body.sessionID) ?? {};
     const model = v2Model(body.model, body.variant);
+    if (!model && now.model === undefined) await loadedModels();
     const key = model ? JSON.stringify(model) : undefined;
     if (model && key !== now.model) {
       const answer = await http.json({ method: 'POST', path: path`/api/session/${body.sessionID}/model`, body: { model } });
@@ -380,30 +506,18 @@ export function v2Client(server: Pick<OpencodeServer, 'url' | 'authorization'>, 
   return {
     event: { subscribe: async (input?: unknown, listen?: { signal?: AbortSignal }) => subscribe(input, listen) },
     provider: {
-      /**
-       * OpenCode 2 loads its providers and models after it starts listening: the list is empty at first and grows for a
-       * moment. So it is asked until two answers in a row agree and name a model, or the time is up (nobody is signed in).
-       */
+      /** Every connected provider's models, once OpenCode has loaded them (`pickerModels`). */
       async list(): Promise<Answer<Obj>> {
-        const data = (answer: Answer<unknown>) => (isObj(answer.data) ? list(answer.data.data) : []);
-        const until = Date.now() + MODELS_SETTLE_MS;
-        let before = -1;
-        for (;;) {
-          const models = await http.json({ method: 'GET', path: '/api/model', query: location });
-          if (models.error !== undefined) return { error: models.error, response: models.response };
-          const count = data(models).length;
-          if ((count > 0 && count === before) || Date.now() >= until) {
-            const providers = await http.json({ method: 'GET', path: '/api/provider', query: location });
-            return { data: v1Providers(data(models), data(providers)) };
-          }
-          before = count;
-          await delay(MODELS_POLL_MS);
-        }
+        const listed = await pickerModels();
+        if (listed.error !== undefined) return { error: listed.error, response: listed.response };
+        return { data: v1Providers(listed.data!.models, listed.data!.providers) };
       },
     },
     config: {
-      /** Only what Kestrel reads of it: the model OpenCode would use, as `provider/model`. Asked again for a moment while OpenCode 2 has not loaded its models yet. */
+      /** Only what Kestrel reads of it: the model OpenCode would use, as `provider/model`, once it has loaded its models (before, it names a model of whichever provider loaded first). */
       async get(): Promise<Answer<Obj>> {
+        // Not listed in time: OpenCode's default is still asked, as it would have been.
+        await loadedModels();
         const until = Date.now() + DEFAULT_MODEL_WAIT_MS;
         for (;;) {
           const answer = unwrap(await http.json({ method: 'GET', path: '/api/model/default', query: location }), (model) => (isObj(model) && str(model.providerID) && str(model.id) ? { model: `${str(model.providerID)}/${str(model.id)}` } : {}));
