@@ -199,6 +199,31 @@ const server = createServer((req, res) => {
       for (const stream of streams) stream.destroy();
       return void setTimeout(() => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(routes.find((r) => r[0] === 'POST' && r[1].test('/api/session'))[2]([], body ?? {}, query))), 150);
     }
+    // The event stream is cut while the prompt is being taken, and the prompt is never answered: the adapter ends this
+    // process, so the prompt's request fails too ("fetch failed"), and the turn must still say the stream ended.
+    if (env.FAKE_OPENCODE_DROP === 'prompting' && req.method === 'POST' && /^\/api\/session\/[^/]+\/prompt$/.test(url.pathname)) {
+      for (const stream of streams) stream.destroy();
+      return;
+    }
+    // The compaction request's connection breaks first, and the event stream follows a moment later.
+    if (env.FAKE_OPENCODE_DROP === 'compact-first' && req.method === 'POST' && /^\/api\/session\/[^/]+\/compact$/.test(url.pathname)) {
+      req.socket.destroy();
+      setTimeout(() => { for (const stream of streams) stream.destroy(); }, 50);
+      return;
+    }
+    // A slash command runs its turn at once, and its request is refused only later, after the next turn has begun.
+    const command = /^\/api\/session\/([^/]+)\/command$/.exec(url.pathname);
+    if (env.FAKE_OPENCODE_COMMAND === 'late-refusal' && req.method === 'POST' && command) {
+      void run(sessions.get(command[1]), id('msg'));
+      return void setTimeout(() => res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ _tag: 'BadRequest', message: 'late refusal' })), 300);
+    }
+    // The prompt's own connection breaks first: with 'prompt-first' the event stream follows a moment later (the
+    // reader notices after the request failed), with 'prompt-only' the stream stays up.
+    if ((env.FAKE_OPENCODE_DROP === 'prompt-first' || env.FAKE_OPENCODE_DROP === 'prompt-only') && req.method === 'POST' && /^\/api\/session\/[^/]+\/prompt$/.test(url.pathname)) {
+      req.socket.destroy();
+      if (env.FAKE_OPENCODE_DROP === 'prompt-first') setTimeout(() => { for (const stream of streams) stream.destroy(); }, 50);
+      return;
+    }
     for (const [method, pattern, handle] of routes) {
       const match = method === req.method ? pattern.exec(url.pathname) : null;
       if (!match) continue;

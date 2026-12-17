@@ -10,6 +10,7 @@ import { ArrowLeft, FlaskConical, Plus, Trash2, X } from 'lucide-react';
 import { KIND_LABEL, MCP_KINDS, type McpKind, type McpServerView } from '@kestrel/server/mcp-servers';
 import { fetchResource } from '../data/resources.ts';
 import { useVaultInventory } from '../data/vault.ts';
+import { mcpVaultChoices } from '../data/vault-choices.ts';
 import { asServerList, MCP_SERVERS_PATH, serverSection, useMcpServers } from '../components/McpServers.tsx';
 import { SettingRow } from '../components/SettingRow.tsx';
 import { SettingHeading } from '../components/SettingHelp.tsx';
@@ -86,9 +87,7 @@ function ValueRows({ draft, setDraft }: { draft: Draft; setDraft: (d: Draft) => 
   const local = draft.kind === 'stdio';
   const { value: resource } = useVaultInventory();
   const inventory = resource.state === 'ready' ? resource.value : null;
-  const project = inventory?.projects?.find(({ localId }) => localId === draft.projectId)?.id;
-  const eligible = inventory?.items.filter((item) => inventory.local !== null && item.access.includes(inventory.local) &&
-    (!draft.projectId || !item.projects.length || (project !== undefined && item.projects.includes(project)))) ?? [];
+  const choices = mcpVaultChoices(inventory, draft.projectId || null);
   const scope = (ids: string[]) => ids.length ? ids.map((id) => inventory?.projects?.find((project) => project.id === id)?.name ?? 'Unavailable project').join(', ') : 'App-wide';
   const change = (id: number, patch: Partial<ValueRow>) => setDraft({ ...draft, values: draft.values.map((v) => (v.id === id ? { ...v, ...patch } : v)) });
   return (
@@ -99,12 +98,13 @@ function ValueRows({ draft, setDraft }: { draft: Draft; setDraft: (d: Draft) => 
           <input className="form-control mcp-value-key" aria-label={local ? 'Variable name' : 'Header name'} placeholder={local ? 'API_TOKEN' : 'Authorization'} spellCheck={false} value={v.key} onChange={(e) => change(v.id, { key: e.target.value })} />
           {v.vaultId !== null ? <select className="form-control mcp-value-value" aria-label={`Vault secret for ${v.key || 'this value'}`}
             value={v.vaultId} onChange={(event) => change(v.id, { vaultId: event.target.value })}>
-            <option value="">{eligible.length ? 'Choose a Vault secret' : 'No eligible Vault secrets'}</option>
-            {v.vaultId && !eligible.some(({ id }) => id === v.vaultId) && <option value={v.vaultId}>
+            <option value="">{choices.length ? 'Choose a Vault secret' : 'No eligible Vault secrets'}</option>
+            {v.vaultId && !choices.some(({ item }) => item.id === v.vaultId) && <option value={v.vaultId}>
               {inventory?.items.find(({ id }) => id === v.vaultId)?.name ?? 'Vault secret'} (unavailable)
             </option>}
-            {eligible.map((item) => <option key={item.id} value={item.id}>
+            {choices.map(({ item, here }) => <option key={item.id} value={item.id}>
               {item.displayName && item.displayName !== item.name ? `${item.displayName} (${item.name})` : item.name} · {scope(item.projects)}
+              {here ? '' : ' · not shared with this computer'}
             </option>)}
           </select> : <input
             className="form-control mcp-value-value"
@@ -116,16 +116,19 @@ function ValueRows({ draft, setDraft }: { draft: Draft; setDraft: (d: Draft) => 
             value={v.value}
             onChange={(e) => change(v.id, { value: e.target.value })}
           />}
-          {v.vaultId === null && <label className="mcp-value-secret" title="A secret is sealed on this computer and never shown again">
-            <input type="checkbox" checked={v.secret} onChange={(e) => change(v.id, { secret: e.target.checked, value: e.target.checked ? '' : v.value })} />
-            Secret
-          </label>}
-          {v.vaultId === null && v.secret && v.set && !v.clear && (
-            <button type="button" className="link-button" onClick={() => change(v.id, { clear: true, value: '' })}>
-              Clear
-            </button>
-          )}
-          <button type="button" className="link-button" onClick={() => change(v.id, {
+          {/* Every row keeps the same slots, filled or not, so the columns never move when a row switches to Vault. */}
+          <span className="mcp-value-options">
+            {v.vaultId === null && <label className="mcp-value-secret" title="A secret is sealed on this computer and never shown again">
+              <input type="checkbox" checked={v.secret} onChange={(e) => change(v.id, { secret: e.target.checked, value: e.target.checked ? '' : v.value })} />
+              Secret
+            </label>}
+            {v.vaultId === null && v.secret && v.set && !v.clear && (
+              <button type="button" className="link-button" onClick={() => change(v.id, { clear: true, value: '' })}>
+                Clear
+              </button>
+            )}
+          </span>
+          <button type="button" className="link-button mcp-value-mode" onClick={() => change(v.id, {
             vaultId: v.vaultId === null ? '' : null, secret: true, value: '', clear: false, set: false, vaultTemplate: undefined,
           })}>{v.vaultId === null ? 'Use Vault secret' : 'Enter value'}</button>
           <button type="button" className="icon-button" aria-label={`Remove ${v.key || 'this value'}`} onClick={() => setDraft({ ...draft, values: draft.values.filter((x) => x.id !== v.id) })}>

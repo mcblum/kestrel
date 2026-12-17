@@ -8,8 +8,10 @@
 .kestrel .mcp-servers-actions { display: flex; gap: 8px; margin: 12px 0 4px; }
 .kestrel .mcp-servers .setup-heading:first-of-type { margin-top: 10px; }
 .kestrel .mcp-back { margin-bottom: 14px; }
-.kestrel .mcp-values { display: grid; gap: 8px; }
-.kestrel .mcp-value-row { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(160px, 2fr) auto auto auto auto; align-items: center; gap: 8px; }
+.kestrel .mcp-values { display: grid; gap: 8px; container-type: inline-size; }
+.kestrel .mcp-value-row { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(200px, 1fr) 7.5em 9.5em auto; align-items: center; gap: 8px; }
+.kestrel .mcp-value-options { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.kestrel .mcp-value-mode { justify-self: start; white-space: nowrap; }
 .kestrel .mcp-value-secret { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--s-muted); white-space: nowrap; }
 .kestrel .mcp-value-secret input { margin: 0; accent-color: var(--s-ink); }
 .kestrel .mcp-tools { margin: 6px 0 0; padding-left: 18px; font-size: 12px; color: var(--s-ink); }
@@ -17,7 +19,12 @@
 .kestrel .mcp-tools small { color: var(--s-muted); }
 .kestrel .mcp-test-error { margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--s-line); border-radius: 6px; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--s-red); max-height: 260px; overflow: auto; }
 .kestrel .mcp-remove-heading { margin: 22px 0 8px; font-size: 13px; font-weight: 600; color: var(--s-ink); }
-@media (max-width: 640px) { .kestrel .mcp-value-row { grid-template-columns: 1fr 1fr; } }
+/* The five columns need about 700px; in a narrower pane (Settings beside its list, a small window) the name and value
+   take a line each and the options, mode and remove share the third. Measured on the pane, not the window. */
+@container (max-width: 720px) {
+  .kestrel .mcp-value-row { grid-template-columns: minmax(0, 1fr) 9.5em auto; }
+  .kestrel .mcp-value-row > :is(.mcp-value-key, .mcp-value-value) { grid-column: 1 / -1; min-width: 0; }
+}
 .kestrel .mcp-session-defaults { margin: 0 0 24px; padding: 12px 16px; border: 1px solid var(--s-line); border-radius: 8px; }
 .kestrel .mcp-session-defaults legend { font-weight: 600; padding: 0 5px; }
 .kestrel .mcp-session-defaults label { display: block; margin-bottom: 8px; }

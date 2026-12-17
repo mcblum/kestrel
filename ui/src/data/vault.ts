@@ -1,16 +1,12 @@
 import { useMemo } from 'react';
 import { ready } from '@kestrel/server/sourced';
-import type { VaultItem } from '@kestrel/server/vault';
 import { useApp } from '../store.ts';
 import { useResource } from './resources.ts';
 
+export type { VaultInventory } from './vault-choices.ts';
+import type { VaultInventory } from './vault-choices.ts';
+
 export const VAULT_PATH = '/api/connect/vault';
-export interface VaultInventory {
-  local: string | null;
-  computers: { id: string; name: string }[];
-  items: VaultItem[];
-  projects?: { id: string; name: string; localId?: string }[];
-}
 const parse = (raw: unknown) => ready(raw as VaultInventory);
 
 export function useVaultInventory() {
@@ -22,3 +18,4 @@ export function useVaultInventory() {
   const projectKey = useMemo(() => JSON.stringify(projects?.map(({ id, name, alsoOn, folders }) => [id, name, alsoOn, folders])) ?? '', [projects]);
   return { ...useResource(path, parse, `${revision}:${projectKey}`, undefined, true), account, switching };
 }
+

@@ -193,6 +193,28 @@ describe('OpenCode adapter, against a fake OpenCode 2 server', () => {
     await handle.close!();
   });
 
+  it('says the stream ended, not "fetch failed", when the stream is cut before the prompt is answered', async () => {
+    const t = setup('reply', 'ask', {}, { FAKE_OPENCODE_DROP: 'prompting' });
+    const handle = t.adapter.start(t.options, 'hi', t.emit);
+    expect(await t.next('failed')).toMatchObject({ reason: STREAM_ENDED });
+    expect(handle.busy()).toBe(false);
+    await handle.close!();
+  });
+
+  it('says the stream ended when the prompt\'s connection breaks just before the stream is seen to end', async () => {
+    const t = setup('reply', 'ask', {}, { FAKE_OPENCODE_DROP: 'prompt-first' });
+    const handle = t.adapter.start(t.options, 'hi', t.emit);
+    expect(await t.next('failed')).toMatchObject({ reason: STREAM_ENDED });
+    await handle.close!();
+  });
+
+  it('keeps the request\'s own reason when its connection breaks and the stream stays up', async () => {
+    const t = setup('reply', 'ask', {}, { FAKE_OPENCODE_DROP: 'prompt-only' });
+    const handle = t.adapter.start(t.options, 'hi', t.emit);
+    expect(await t.next('failed')).toMatchObject({ reason: expect.stringMatching(/fetch failed/i) });
+    await handle.close!();
+  });
+
   it('compacts, and a compaction whose stream is cut fails instead of waiting for ever', async () => {
     const t = setup('reply,reply,drop');
     const handle = t.adapter.start(t.options, 'hi', t.emit);
@@ -205,6 +227,33 @@ describe('OpenCode adapter, against a fake OpenCode 2 server', () => {
     handle.compact!();
     expect(await t.next('failed', after)).toMatchObject({ reason: expect.stringContaining("OpenCode's event stream ended") });
     expect(handle.busy()).toBe(false);
+    await handle.close!();
+  });
+
+  it('fails a compaction for the stream ending when its request\'s connection breaks just before the stream is seen to end', async () => {
+    const t = setup('reply', 'ask', {}, { FAKE_OPENCODE_DROP: 'compact-first' });
+    const handle = t.adapter.start(t.options, 'hi', t.emit);
+    await t.next('done');
+    const after = t.events.length;
+    handle.compact!();
+    expect(await t.next('failed', after)).toMatchObject({ reason: STREAM_ENDED });
+    await handle.close!();
+  });
+
+  it('a slash command refused after its turn ended does not fail the next turn', async () => {
+    // The first prompt replies, the command's turn replies, and the next turn keeps working (hang).
+    const t = setup('reply,reply,hang', 'ask', {}, { FAKE_OPENCODE_COMMAND: 'late-refusal' });
+    const handle = t.adapter.start(t.options, 'hi', t.emit);
+    await t.next('done');
+    let after = t.events.length;
+    handle.send('/init');
+    await t.next('done', after);
+    // The next turn is under way when the command's refusal arrives (300 ms after it was sent): it is not this turn's.
+    after = t.events.length;
+    handle.send('hello');
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(t.events.slice(after).filter((e) => e.type === 'failed')).toEqual([]);
+    expect(handle.busy()).toBe(true);
     await handle.close!();
   });
 

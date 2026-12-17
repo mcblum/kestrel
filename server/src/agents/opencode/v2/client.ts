@@ -17,6 +17,7 @@ import { v2SessionRules } from './config.ts';
 /** Kestrel's own MCP server's name (config.ts `KESTREL_SERVER`; not imported, to keep this folder free of the 1.x modules). */
 const KESTREL_SERVER = 'kestrel';
 import { Http, path, type Answer } from './http.ts';
+import { isTransportFailure, withinGrace } from '../transport.ts';
 import { formAnswer, v1Error, v1Message, V2Translator, type V1Event } from './translate.ts';
 
 type Obj = Record<string, unknown>;
@@ -475,7 +476,12 @@ export function v2Client(server: Pick<OpencodeServer, 'url' | 'authorization'>, 
         const over = await resume(body.sessionID);
         if (over) return over;
         return http.json({ method: 'POST', path: path`/api/session/${body.sessionID}/compact`, body: {}, signal: cancel.signal });
-      })().catch((error: unknown) => failed(error instanceof Error ? error.message : String(error)));
+      })().catch((error: unknown) => {
+        const answer = failed(error instanceof Error ? error.message : String(error));
+        // A broken connection: wait a little for the stream's word (the reader may not have noticed yet), so the
+        // compaction fails for the stream ending rather than for "fetch failed" (transport.ts).
+        return isTransportFailure(error) ? withinGrace([lost, ended], () => answer) : answer;
+      });
       // Whichever comes first: OpenCode's answer to the request, the compaction's own end (its events can come before
       // the request is answered, and they settle it: the request is then cancelled), the stream going, or the time
       // running out.

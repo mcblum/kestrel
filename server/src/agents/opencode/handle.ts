@@ -8,6 +8,7 @@ import type { ContextUsage } from '../../shared/context-usage.ts';
 import type { PermissionLevel } from '../../shared/permissions.ts';
 import type { ElementLookup } from '../claude/describe.ts';
 import { setTimeout as delay } from 'node:timers/promises';
+import { isTransportFailure, withinGrace } from './transport.ts';
 import type { AgentAttachment, AgentEvent, AgentHandle, InputAnswer, InputOption, MidTurnMessage, StartOptions } from '../types.ts';
 import { AskDesk } from './asks.ts';
 import { call, clientFor, type OpencodeClient } from './client.ts';
@@ -52,6 +53,16 @@ export const MAX_RETRY_WAIT_MS = 120_000;
 const SESSION_TITLE = 'Kestrel';
 /** How long after `session.summarize` answers its events may still be arriving. */
 const COMPACTION_IDLE_WAIT_MS = 2_000;
+
+/**
+ * A request of a turn failed. When its connection broke, wait a little for what the turn is waiting on (`settled`,
+ * rejected by a lost stream or an exit with the reason): the connection may have broken before the event reader noticed.
+ */
+async function requestFailed(error: unknown, settled: Promise<void>): Promise<never> {
+  if (!isTransportFailure(error)) throw error;
+  await withinGrace([settled], () => undefined);
+  throw error;
+}
 
 export const STREAM_ENDED = "OpenCode's event stream ended, so Kestrel could no longer follow the turn. Send again: OpenCode is started afresh and the conversation resumed.";
 
@@ -181,8 +192,9 @@ export class OpencodeHandle implements AgentHandle {
   // ---- turn ---------------------------------------------------------------------------
 
   private async runTurn(text: string, attachments?: readonly AgentAttachment[]): Promise<AgentEvent> {
+    let client: OpencodeClient | null = null;
     try {
-      const client = await this.ensureServer();
+      client = await this.ensureServer();
       if (this.stopping) return { type: 'done', reason: 'stopped' };
       let message: { text: string; attachments?: readonly AgentAttachment[] } | null = { text, attachments };
       let cost = 0;
@@ -198,16 +210,15 @@ export class OpencodeHandle implements AgentHandle {
       }
       return { type: 'done', reason: 'complete' };
     } catch (error) {
-      if (this.stopping || error instanceof TurnAbandoned) return { type: 'done', reason: 'stopped' };
-      if (error instanceof OpencodeUnavailable) return { type: 'failed', reason: error.message, kind: error.kind === 'auth' ? 'auth' : 'other' };
-      return { type: 'failed', reason: error instanceof Error ? error.message : String(error), kind: 'other' };
+      return this.turnFailure(error, client);
     }
   }
 
   /** A compaction: `session.summarize` answers once OpenCode has compacted; its events stream as a turn's do. Never rejects. */
   private async runCompaction(): Promise<AgentEvent> {
+    let client: OpencodeClient | null = null;
     try {
-      const client = await this.ensureServer();
+      client = await this.ensureServer();
       if (this.stopping) return { type: 'done', reason: 'stopped' };
       const mapper = this.mapper!;
       mapper.beginTurn();
@@ -215,7 +226,8 @@ export class OpencodeHandle implements AgentHandle {
       const model = this.opts.model ? splitModel(this.opts.model) : null;
       const idle = new Promise<void>((resolve, reject) => (this.waiter = { resolve, reject }));
       idle.catch(() => undefined); // observed below
-      await call('compact the conversation', client.session.summarize({ sessionID: this.sessionId!, ...(model ?? {}), auto: false }));
+      await call('compact the conversation', client.session.summarize({ sessionID: this.sessionId!, ...(model ?? {}), auto: false }))
+        .catch((error: unknown) => requestFailed(error, idle));
       // The answer can come before the events that went with it (the summary's tokens, then idle): wait for idle, briefly.
       const late = new AbortController();
       await Promise.race([idle, delay(COMPACTION_IDLE_WAIT_MS, undefined, { signal: late.signal }).catch(() => undefined)]);
@@ -224,10 +236,19 @@ export class OpencodeHandle implements AgentHandle {
       await this.reportContext(mapper);
       return turnEnd({ error: mapper.lastError, text: mapper.lastText, costUsd: mapper.usage.costUsd }, this.stopping, this.gaveUp, mapper.usage.costUsd, mapper.usage.tokens);
     } catch (error) {
-      if (this.stopping || error instanceof TurnAbandoned) return { type: 'done', reason: 'stopped' };
-      if (error instanceof OpencodeUnavailable) return { type: 'failed', reason: error.message, kind: error.kind === 'auth' ? 'auth' : 'other' };
-      return { type: 'failed', reason: error instanceof Error ? error.message : String(error), kind: 'other' };
+      return this.turnFailure(error, client);
     }
+  }
+
+  /**
+   * How a turn or compaction that threw ends. When its stream was lost, that is the reason, whatever request broke first:
+   * ending the process also fails a request still waiting on it ("fetch failed"), and which rejection lands first is a race.
+   */
+  private turnFailure(error: unknown, client: OpencodeClient | null): AgentEvent {
+    if (this.stopping || error instanceof TurnAbandoned) return { type: 'done', reason: 'stopped' };
+    if (client && this.lostStreams.has(client)) return { type: 'failed', reason: STREAM_ENDED, kind: 'other' };
+    if (error instanceof OpencodeUnavailable) return { type: 'failed', reason: error.message, kind: error.kind === 'auth' ? 'auth' : 'other' };
+    return { type: 'failed', reason: error instanceof Error ? error.message : String(error), kind: 'other' };
   }
 
   private async oneTurn(client: OpencodeClient, text: string, attachments?: readonly AgentAttachment[]): Promise<TurnOutcome> {
@@ -246,9 +267,14 @@ export class OpencodeHandle implements AgentHandle {
     this.steerable = !command;
     if (command) {
       // Runs until the turn ends; its answer is not needed, only a refusal.
-      void call('run the command', client.session.command({ sessionID, command: command.command, arguments: command.arguments, agent: policy.agent, ...(this.opts.model ? { model: this.opts.model } : {}), ...variant })).catch((error: Error) => this.waiter?.reject(error));
+      // The command's answer can come after its turn ended and the next began: it fails only the turn it ran in.
+      const failThisTurn = this.waiter!.reject;
+      void call('run the command', client.session.command({ sessionID, command: command.command, arguments: command.arguments, agent: policy.agent, ...(this.opts.model ? { model: this.opts.model } : {}), ...variant }))
+        .catch((error: Error) => requestFailed(error, done))
+        .catch((error: Error) => failThisTurn(error));
     } else {
-      await call('take the message', client.session.promptAsync({ sessionID, agent: policy.agent, parts: promptParts(text, attachments), ...(model ? { model } : {}), ...variant }));
+      await call('take the message', client.session.promptAsync({ sessionID, agent: policy.agent, parts: promptParts(text, attachments), ...(model ? { model } : {}), ...variant }))
+        .catch((error: unknown) => requestFailed(error, done));
     }
     if (this.stopping) await client.session.abort({ sessionID }).catch(() => undefined);
     try {
@@ -430,8 +456,10 @@ export class OpencodeHandle implements AgentHandle {
    */
   private onStreamLost(client: OpencodeClient, why: string): void {
     this.deps.log(`OpenCode's event stream ended${why ? `: ${why}` : '.'}`);
-    // Not the client in use: one still starting (it is remembered, and its start fails), or one already put away.
-    if (this.server?.client !== client) return void this.lostStreams.add(client);
+    // Remembered either way, so what fails after it says why. Not the client in use: one still starting (its start fails),
+    // or one already put away.
+    this.lostStreams.add(client);
+    if (this.server?.client !== client) return;
     this.endServer();
     this.desk.forget();
     const waiter = this.waiter;
