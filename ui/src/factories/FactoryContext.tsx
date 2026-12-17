@@ -1,6 +1,6 @@
-// A factory's Context & inputs (design/factories-studio 30, 10) and New incoming address (08, 09). The factory's
+// A factory's Context & inputs (design/factories-studio 30, 10) and webhook management. The factory's
 // instructions and files, its foreman, and every input in words; an address opened shows whether it is set on this
-// computer, its signature and de-duplication options (drafts under the page's one Save bar), New address and Remove
+// computer, its signature and de-duplication options (drafts under the page's one Save bar), Replace webhook URL and Remove
 // address. An address itself is shown once, on the card that made or rotated it, and is never kept: not in the store,
 // not remembered.
 import { useState } from 'react';
@@ -16,7 +16,8 @@ import { opener, openSession, openView } from '../route.ts';
 import { useForemanSession } from './factoryData.ts';
 import { Section, To } from './Floor.tsx';
 import { HookOptions } from './HookOptions.tsx';
-import { makeHook, removeInput, rotateHook, useFactoryInputList, useFactoryInputs, type HookMade } from './inputsData.ts';
+import { useInputSwitches, removeInput, rotateHook, useFactoryInputList, useFactoryInputs, type HookMade } from './inputsData.ts';
+import { useWorkflows } from './workflowsData.ts';
 import { useRemembered } from './remembered.ts';
 
 /** What the foreman does before it starts work, as the factory's setting says. */
@@ -25,30 +26,32 @@ export const ASKS_WORDS = { unsure: 'Ask before starting when the destination is
 function AddressSettings({ f, hook, dropped, refresh }: { f: FactorySummary; hook: HookState & { input: string; name: string; collect?: string }; dropped: [string, number | undefined][]; refresh: () => Promise<void> }) {
   const [made, setMade] = useState<HookMade | null>(null);
   const rotate = async () => {
-    if (!(await askDialog(`A new address for ${hook.name} replaces the one senders use now, which stops working at once.`, 'New address'))) return;
+    if (!(await askDialog(`A new webhook URL for ${hook.name} replaces the one senders use now, which stops working at once.`, 'Replace webhook URL'))) return;
     const answer = await rotateHook(f.id, hook.input);
     if (answer) setMade(answer);
     await refresh();
   };
   const remove = async () => {
-    if (!(await askDialog(`${hook.name} is removed and its address stops working at once. This cannot be undone.`, 'Remove address'))) return;
+    if (!(await askDialog(`${hook.name} is removed and its webhook URL stops working at once. This cannot be undone.`, 'Remove webhook'))) return;
     await removeInput(f.id, hook.input);
     openView({ kind: 'factories', factory: f.id, section: 'context' });
   };
   return <div className="address-settings">
-    <p className="note">{hook.address ? 'Its address is set on this computer.' : 'Its address is not set on this computer.'}{hook.waiting ? ` ${hook.waiting} waiting.` : ''}</p>
+    <p className="note">{hook.address ? 'The webhook URL is set on this computer.' : 'The webhook URL is not set on this computer.'}{hook.waiting ? ` ${hook.waiting} waiting.` : ''}</p>
     {made && <CopyOnce name={hook.name} address={made.address} done={() => setMade(null)} />}
     {hook.address && <HookOptions factory={f.id} input={hook.input} name={hook.name} hook={hook} saved={refresh} />}
     {dropped.length > 0 && <p className="note">Dropped here: {dropped.map(([why, n]) => `${n} ${HOOK_DROP_WORDS[why] ?? why}`).join(', ')}.</p>}
     <div className="team-actions">
-      <button type="button" className="secondary-button small" onClick={() => void rotate()}>New address</button>
-      <button type="button" className="secondary-button small" onClick={() => void remove()}>Remove address</button>
+      <button type="button" className="secondary-button small" onClick={() => void rotate()}>Replace webhook URL</button>
+      <button type="button" className="secondary-button small" onClick={() => void remove()}>Remove webhook</button>
     </div>
   </div>;
 }
 
 export function FactoryContext({ f }: { f: FactorySummary }) {
   const session = useForemanSession(f.id);
+  const switches = useInputSwitches();
+  const workflows = useWorkflows();
   const list = useFactoryInputList(f.id);
   const { state, refresh } = useFactoryInputs(f.id, list);
   const [open, setOpen] = useRemembered(`context.${f.id}.open`, '');
@@ -69,7 +72,8 @@ export function FactoryContext({ f }: { f: FactorySummary }) {
         </>}
       </Section>
     </div>
-    <Section title="Inputs" count={f.inputs.length + (f.builtIn ? 0 : 1)} action={!f.builtIn && <To className="secondary-button small" view={{ kind: 'factories', factory: f.id, section: 'address' }}>Add address<ArrowUpRight aria-hidden /></To>}>
+    <Section title="Inputs" count={f.inputs.length + (f.builtIn ? 0 : 1)} action={f.inputs.some(i => i.kind !== 'hook') && <To view={{ kind: 'factories', factory: f.id, section: 'change', item: 'inputs' }}>Edit inputs ↗</To>}>
+      {!f.builtIn && <p className="note">Schedules, tickets, pull requests and webhooks can start a workflow directly or go to the foreman.</p>}
       {!f.builtIn && <div className="line"><Radio aria-hidden /><div><b>Direct requests</b><small>Typed on the overview</small></div></div>}
       {f.inputs.map((i) => {
         const hook = i.kind === 'hook' ? state?.hooks.find((h) => h.input === i.id) : undefined;
@@ -77,7 +81,13 @@ export function FactoryContext({ f }: { f: FactorySummary }) {
         const status = state?.inputs.find((x) => x.id === i.id);
         const collected = status?.collected;
         const dropped = Object.entries(status?.dropped ?? {}).filter(([, n]) => (n ?? 0) > 0);
-        const row = <><Radio aria-hidden /><div><b>{i.name}</b><small>{i.spec?.kind === 'schedule' ? `${scheduleWords(i.spec.schedule)} · ${i.spec.schedule.zone}` : i.words}{i.on ? '' : ' · switched off'}{collected === null ? ' · Waiting for store sync' : collected && ` · ${collected.count} collected`}{collected?.lastAt && ` · Last ${new Date(collected.lastAt).toLocaleString()}`}</small></div>{hook && (shown ? <ChevronDown className="end" aria-hidden /> : <ChevronRight className="end" aria-hidden />)}</>;
+        const source = i.spec?.kind === 'schedule' ? `${scheduleWords(i.spec.schedule)} · ${i.spec.schedule.zone}`
+          : i.kind === 'hook' ? 'Webhook' : !i.spec ? i.words : i.spec.kind === 'ticket'
+            ? [i.spec.source === 'jira' ? 'Jira' : i.spec.source === 'linear' ? 'Linear' : 'Tickets', i.spec.assigned && 'Assigned to you', i.spec.label].filter(Boolean).join(' · ')
+            : 'Pull request reviews';
+        const destination = i.pin ? workflows.find(w => w.id === i.pin?.workflow)?.def.name ?? 'Missing workflow'
+          : i.collect ? `Collection · ${i.collect}` : 'Foreman';
+        const row = <><Radio aria-hidden /><div><b>{i.name}</b><small>{source} → {destination}{i.pin?.project && ` · ${i.pin.project}`}{!i.on ? ' · switched off' : !switches[i.kind] ? ' · off in Settings' : ''}{collected === null ? ' · Waiting for store sync' : collected && ` · ${collected.count} collected`}{collected?.lastAt && ` · Last ${new Date(collected.lastAt).toLocaleString()}`}</small></div>{hook && (shown ? <ChevronDown className="end" aria-hidden /> : <ChevronRight className="end" aria-hidden />)}</>;
         return <div key={i.id}>
           {hook ? <button type="button" className="line input-row" aria-expanded={shown} onClick={() => setOpen(shown ? '' : i.id)}>{row}</button> : <div className="line">{row}</div>}
           {shown && <AddressSettings f={f} hook={hook} dropped={dropped} refresh={refresh} />}
@@ -90,35 +100,14 @@ export function FactoryContext({ f }: { f: FactorySummary }) {
   </div>;
 }
 
-function CopyOnce({ name, address, done }: { name: string; address: string; done: () => void }) {
+export function CopyOnce({ name, address, done }: { name: string; address: string; done: () => void }) {
   const [copied, setCopied] = useState(false);
-  return <InteractionCard label="Incoming webhook" title="Copy this address now" minimizable={false} onExit={done}
+  return <InteractionCard label="Incoming webhook" title="Copy the webhook URL now" minimizable={false} onExit={done}
     footer={<div className="interaction-card-actions">
-      <button type="button" className="secondary-button" onClick={() => void navigator.clipboard.writeText(address).then(() => setCopied(true))}>{copied ? 'Copied' : 'Copy address'}</button>
+      <button type="button" className="secondary-button" onClick={() => void navigator.clipboard.writeText(address).then(() => setCopied(true))}>{copied ? 'Copied' : 'Copy URL'}</button>
       <button type="button" className="primary-button" onClick={done}>Done</button>
     </div>}>
-    <p>{name} is ready. The full address is shown once.</p>
+    <p>{name} is ready. This URL is shown only once.</p>
     <code>{address}</code>
   </InteractionCard>;
-}
-
-/** New incoming address: name it, then copy it once. */
-export function AddressPage({ f }: { f: FactorySummary }) {
-  const list = useFactoryInputList(f.id);
-  const [name, setName] = useState('');
-  const [made, setMade] = useState<{ name: string; address: string } | null>(null);
-  const back = () => openView({ kind: 'factories', factory: f.id, section: 'context' });
-  const taken = list.some((i) => i.name.toLowerCase() === name.trim().toLowerCase());
-  const create = async () => {
-    const answer = await makeHook(f.id, { name: name.trim() });
-    if (answer) setMade({ name: name.trim(), address: answer.address });
-  };
-  if (f.builtIn) return <p className="note">The Nest takes no inputs.</p>;
-  return <div className="reading">
-    {made ? <CopyOnce name={made.name} address={made.address} done={back} />
-      : <InteractionCard label="Incoming webhook" title="Name the incoming address" minimizable={false} onExit={back}
-        footer={<div className="interaction-card-actions"><button type="button" className="primary-button" disabled={!name.trim() || taken} onClick={() => void create()}>Create address</button></div>}>
-        <label>Address name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="Support inbox" /></label>
-      </InteractionCard>}
-  </div>;
 }

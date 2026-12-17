@@ -4,7 +4,7 @@
 .kestrel .factory-flow .agent-page { max-width:min(1190px,100%); padding:32px var(--pad) 48px }
 .kestrel .factory-flow .ff-row,.kestrel .factory-flow .ff-workbar,.kestrel .factory-flow .ff-back,.kestrel .factory-flow .ff-status,.kestrel .factory-flow .ff-notice { display:flex; align-items:center; gap:9px }
 .kestrel .factory-flow .ff-back,.kestrel .factory-flow .ff-entry button,.kestrel .factory-flow .ff-event button { border:0; background:transparent; color:inherit; font:inherit; text-align:left; padding:0 }
-.kestrel .factory-flow :is(.ff-back,.ff-entry button,.ff-event button):hover:not(:disabled) { text-decoration:underline; text-underline-offset:3px }
+.kestrel .factory-flow :is(.ff-back,.ff-entry button,.ff-event button):hover:not(:disabled) { color:var(--s-ink) }
 .kestrel .factory-flow .ff-status { display:inline-flex; gap:6px }
 .kestrel .factory-flow .ff-status i { width:7px; height:7px; display:inline-block; border-radius:50%; border:1px solid currentColor }
 .kestrel .factory-flow i.ff-wait { background:var(--s-amber); border-color:transparent }

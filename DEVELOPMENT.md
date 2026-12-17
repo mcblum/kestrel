@@ -232,6 +232,10 @@ pnpm --filter @kestrel/server typecheck
 pnpm --filter @kestrel/ui build
 ```
 
+The server's tests run in as many Vitest workers as the CPUs and memory the process may really use: one per CPU less
+one on a laptop, and in a CI pod the cgroup's CPU quota and memory limit rather than the node's CPU count
+(`server/src/test-workers.ts`; on CI the count is printed as `Test workers: …`).
+
 ### Test temp folders
 
 Tests make their scratch folders with `mkdtemp(join(tmpdir(), …))` or `testTempDir()` (`server/src/test-temp.ts`),

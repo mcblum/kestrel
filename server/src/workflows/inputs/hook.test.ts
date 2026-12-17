@@ -4,6 +4,7 @@
 // run; two addresses of one factory each go their own way, and removing one leaves the other; the service's limit on
 // addresses is read from its config; an address pinned to a project kept off Kestrel Connect is refused, with the reason.
 // The payloads are made up: no sender is named.
+import { pinnedProject } from '../../shared/factory-inputs.ts';
 import { createHmac, randomBytes } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AgentsBook } from '../../agent-book/book.ts';
@@ -31,6 +32,7 @@ import { InputSources } from './sources.ts';
 import { FakeExpectations } from './test-support.ts';
 
 const REPO = 'example.com/app';
+const OTHER = 'example.com/other';
 const shipping = {
   name: 'Triage',
   project: REPO,
@@ -78,7 +80,7 @@ describe('an incoming hook', () => {
     const agents = new AgentsService(new AgentsBook(db), () => `${id}-a${++n}`);
     const service = new WorkflowsService(new WorkflowsBook(db, () => clock.t), new Runs(db), async () => ({ roles: (await agents.view()).roles, agents: [] }), () => `${id}-x${++n}`);
     service.machine = () => id;
-    const factories = new FactoriesService(new FactoriesBook(db), agents, service, async () => [{ projectId: 'p1', name: 'App', keys: [REPO] }], () => (made++ === 0 ? 'shop' : `${id}-i${made}`));
+    const factories = new FactoriesService(new FactoriesBook(db), agents, service, async () => [{ projectId: 'p1', name: 'App', keys: [REPO] }, { projectId: 'p2', name: 'Other', keys: [OTHER] }], () => (made++ === 0 ? 'shop' : `${id}-i${made}`));
     const runner = new WorkflowRunner(service, host, background, () => `${id}-w${++n}`);
     const arrivals = new Arrivals(db);
     const intake = new Intake({
@@ -92,12 +94,13 @@ describe('an incoming hook', () => {
       now: () => clock.t,
     });
     const link = linkFor(id);
+    const workflowProject = (wid: string): Promise<string | null> => service.named(wid).then((w) => w.def.project, () => null);
     // As wiring.ts wires it: the source looks again on the service's notices and when this computer's secrets change.
     const notices = hookNotices(() => () => undefined);
-    const source = hookInputSource({ link, connected: () => true, secrets, keptOff: async (ref) => ref.input.pin?.project ? keptOff.includes(ref.input.pin.project) : false, onNotice: notices.onNotice });
+    const source = hookInputSource({ link, connected: () => true, secrets, keptOff: async (ref) => { const project = ref.input.pin ? pinnedProject(ref.input.pin, await workflowProject(ref.input.pin.workflow)) : null; return project !== null && keptOff.includes(project); }, onNotice: notices.onNotice });
     const reader = { inputs: () => factories.allInputs(), switches: () => service.switches(), onChange: () => () => undefined };
     const sources = new InputSources({ reader, intake, sources: [source], registry: background, now: () => clock.t });
-    const hooks = new FactoryHooks({ factories, link, secrets, address: async (hook, secret) => `https://connect.example.test/h/${hook}/${secret}`, limit: async () => held.hooksPerAccount ?? null, keptOff: async (repo) => (keptOff.includes(repo) ? 'App' : null), secretsChanged: notices.secretsChanged });
+    const hooks = new FactoryHooks({ factories, link, secrets, address: async (hook, secret) => `https://connect.example.test/h/${hook}/${secret}`, limit: async () => held.hooksPerAccount ?? null, keptOff: async (repo) => (keptOff.includes(repo) ? 'App' : null), workflowProject, secretsChanged: notices.secretsChanged });
     /** One pass; a pass that is told to wait sets a debounce, which a test leaves rather than flushing round after round. */
     const pass = async (debounces: 'flush' | 'leave' = 'flush') => {
       sources.kick();
@@ -291,9 +294,44 @@ describe('an incoming hook', () => {
     await off.factories.create({ name: 'Shop', projects: [REPO] });
     const { id } = await off.service.save(null, shipping, 'shop');
     await expect(off.hooks.create('shop', { name: 'Errors', pin: { workflow: id, project: REPO } })).rejects.toThrow(new Refused(hookKeptOffRefusal('App')));
+    // A pin that names no project still goes where its workflow is tied: that project being kept off refuses it too.
+    const { id: tied } = await off.service.save(null, { ...shipping, name: 'Tied', project: REPO }, 'shop');
+    await expect(off.hooks.create('shop', { name: 'Tied errors', pin: { workflow: tied, project: null } })).rejects.toThrow(new Refused(hookKeptOffRefusal('App')));
     await expect(off.hooks.create('shop', { name: 'Inbox' })).rejects.toThrow(new Refused(ALL_KEPT_OFF));
     expect(held.hooksHeld.size).toBe(0);
     expect(await off.factories.inputs('shop')).toEqual([]);
+  });
+
+  it('in a factory with a kept-off project and one that is not, refuses a pin that names its workflow by name and no project', async () => {
+    const mixed = desk('dev-a', 'Studio', memoryHookSecrets(), [REPO]);
+    await mixed.factories.create({ name: 'Shop', projects: [REPO, OTHER] });
+    const { id } = await mixed.service.save(null, shipping, 'shop');
+    // A project sent as an empty string is stored as none, so it is checked as none too.
+    for (const project of [null, '']) {
+      for (const workflow of [id, 'Triage', 'triage']) {
+        await expect(mixed.hooks.create('shop', { name: 'Errors', pin: { workflow, project } })).rejects.toThrow(new Refused(hookKeptOffRefusal('App')));
+      }
+    }
+    expect(held.hooksHeld.size).toBe(0);
+    expect(await mixed.factories.inputs('shop')).toEqual([]);
+    // Changing an address that goes to the foreman so that it names that workflow is refused the same way.
+    const open = await mixed.hooks.create('shop', { name: 'Inbox' });
+    for (const project of [null, '']) await expect(mixed.hooks.configure('shop', open.input, { pin: { workflow: 'triage', project } })).rejects.toThrow(new Refused(hookKeptOffRefusal('App')));
+  });
+
+  it('drops a frame for an address whose workflow’s project was kept off after it was made, though its pin names no project', async () => {
+    const kept: string[] = [];
+    const d = desk('dev-a', 'Studio', memoryHookSecrets(), kept);
+    await d.factories.create({ name: 'Shop', projects: [REPO] });
+    const { id } = await d.service.save(null, shipping, 'shop');
+    const made = await d.hooks.create('shop', { name: 'Errors', pin: { workflow: id, project: null } });
+    await d.service.setSwitch('hook', true);
+    const state = (await d.hooks.state('shop'))[0]!;
+    kept.push(REPO);
+    held.receive(state.id, secretOf(made.address), json, body('i-1'), clock.t);
+    await d.pass();
+    expect(await d.service.runs.list()).toEqual([]);
+    expect(d.source.counts('shop', made.input).dropped.keptOff).toBe(1);
   });
 
   it('a factory has many addresses, each its own; one frame per address goes its own way, and removing one leaves the other', async () => {
@@ -328,7 +366,7 @@ describe('an incoming hook', () => {
   it('is refused with the reason, not an internal error, when Kestrel Connect is not connected', async () => {
     const a = desk('dev-a', 'Studio');
     await a.factories.create({ name: 'Shop', projects: [REPO] });
-    const offline = new FactoryHooks({ factories: a.factories, link: new HookLink({ link: () => null, keyFor: () => adk }), secrets: memoryHookSecrets(), address: async (hook, secret) => `https://connect.example.test/h/${hook}/${secret}`, limit: async () => null, keptOff: async () => null });
+    const offline = new FactoryHooks({ factories: a.factories, link: new HookLink({ link: () => null, keyFor: () => adk }), secrets: memoryHookSecrets(), address: async (hook, secret) => `https://connect.example.test/h/${hook}/${secret}`, limit: async () => null, keptOff: async () => null, workflowProject: async () => null });
     const made = offline.create('shop', { name: 'Support inbox' });
     await expect(made).rejects.toBeInstanceOf(Refused);
     await expect(made).rejects.toThrow(/Kestrel Connect/);

@@ -5,6 +5,7 @@ import { connectRoute } from './api.ts';
 import { FakeIdentity, FakeService, fakeListener, tokensFor } from './connect-fakes.ts';
 import { CONNECT_PREFS_KEY, KestrelConnect } from './connect.ts';
 import { HeldApi } from './held-api.ts';
+import { HeldFeed } from './held-feed.ts';
 import { BACKOFF_MAX_MS, HEARTBEAT_MS, REMOVED_REASON, RENEW_AHEAD_MS } from './relay-link.ts';
 import { ServiceRefusal, type ConnectService } from './service.ts';
 import { memoryVault, type VaultData } from './vault.ts';
@@ -111,6 +112,21 @@ describe('sign-in state', () => {
     expect(service.last().closedWith).toBe(1000);
     expect(connect.view()).toMatchObject({ account: { state: 'signed-out' }, link: { state: 'off' } });
     expect(identity.revoked).toEqual(['refresh-0']);
+  });
+
+  test('an account change forgets what the changed notices and own writes told of the old account; a reconnect does not', async () => {
+    const forgot = vi.spyOn(HeldFeed.prototype, 'forgetAccount');
+    try {
+      const { connect } = setup({ vault: signedIn(), enabled: true });
+      await connect.start();
+      await flush();
+      expect(forgot).not.toHaveBeenCalled();
+      await connect.signOut();
+      await flush();
+      expect(forgot).toHaveBeenCalledTimes(1);
+    } finally {
+      forgot.mockRestore();
+    }
   });
 
   test('a copy with sample data refuses, and says why', async () => {

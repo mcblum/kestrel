@@ -194,3 +194,52 @@ test("a workflow's Runs tab finds a run by title, project or request number, and
   assert.equal(updatedText(later, later + 60_000).includes(','), false);
   assert.equal(updatedText(day, nextDay).includes(','), true);
 });
+
+test('a failed command keeps its output out of the history heading and formats complete JSON only', () => {
+  const parsed = parseWorkflow({
+    name: 'Compatibility',
+    stages: { check: { name: 'Check', retries: 0, does: { command: 'check' }, to: [{ stage: 'end' }] } },
+  }, { roles: BUILT_IN_ROLES, agents: [] });
+  assert.ok(parsed.ok);
+  const run = newRun({ id: 'r', workflow: { id: 'w', version: 1, name: 'Compatibility' }, def: parsed.workflow,
+    machine: 'm', lead: 'l', project: null, input: { kind: 'session', text: '', session: 'l' } }, 0);
+  const started = workflowStep(run, { type: 'started' }, 1).run;
+  const exit = (code: number, output: string) =>
+    traceOf(workflowStep(started, { type: 'exit', stage: 'check', code, output }, 2).run)[0]!;
+  const failure = exit(1, '{"tests":{"failed":2}}');
+  assert.equal(failure.line, 'Command output');
+  assert.deepEqual(failure.command, { code: '1', output: JSON.stringify({ tests: { failed: 2 } }, null, 2) });
+  for (const text of ['plain\noutput', 'tail of log"}]', '{"clipped":…', '']) {
+    assert.equal(exit(1, text).command?.output, text);
+  }
+  assert.equal(exit(0, 'OK').line, 'Command output · Exit code 0');
+});
+
+test('a stopped run is never counted as active on the stage flow', async () => {
+  const { openRunsLabel } = await import('../../server/src/shared/run-live.ts');
+  assert.equal(openRunsLabel({ open: 3, stopped: 3 }), '3 stopped');
+  assert.equal(openRunsLabel({ open: 3, stopped: 1 }), '2 active · 1 stopped');
+  assert.equal(openRunsLabel({ open: 2, stopped: 0 }), '2 active');
+});
+
+test('command output is laid out without changing a value the command printed', async () => {
+  const { indentJson } = await import('../src/factories/indentJson.ts');
+  const text = '{"id":9007199254740993,"big":1e999,"s":"a, \\"b\\": {x}","none":[],"list":[1,{"k":null}]}';
+  const out = indentJson(text);
+  assert.ok(out.includes('"id": 9007199254740993'));
+  assert.ok(out.includes('"big": 1e999'));
+  assert.ok(out.includes('"s": "a, \\"b\\": {x}"'));
+  assert.ok(out.includes('"none": []'));
+  assert.equal(out.replace(/\s+/g, ''), text.replace(/\s+/g, ''));
+  assert.equal(indentJson('{"a":[1,2]}'), '{\n  "a": [\n    1,\n    2\n  ]\n}');
+});
+
+test('a command report keeps the output’s own leading whitespace: only the engine’s one separator space is taken', () => {
+  const trace = readFileSync(new URL('../src/factories/runTrace.ts', import.meta.url), 'utf8');
+  const pattern = /const exit = (\/.+\/)\.exec\(summary\)/.exec(trace)?.[1];
+  assert.ok(pattern);
+  const exit = new RegExp(pattern.slice(1, -1));
+  const summary = 'Exit 1. \n\n    indented line\n  next';
+  assert.equal(summary.slice(exit.exec(summary)![0].length), '\n\n    indented line\n  next');
+  assert.equal('Exit 0.'.slice(exit.exec('Exit 0.')![0].length), '');
+});

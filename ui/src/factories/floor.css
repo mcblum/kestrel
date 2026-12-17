@@ -16,10 +16,6 @@
   color: inherit;
   text-decoration: none;
 }
-.floor a:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 .floor button,
 .floor a {
   cursor: pointer;
@@ -296,20 +292,16 @@
   flex-wrap: wrap;
   border-block: 1px solid var(--s-line);
   margin-bottom: 25px;
-  padding: 13px 0;
-  gap: 8px 0;
+  padding: 6px 0;
+  gap: 4px;
 }
 .floor .strip > a,
 .floor .strip > span {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 18px;
-  border-left: 1px solid var(--s-line);
-}
-.floor .strip > :first-child {
-  padding-left: 0;
-  border: 0;
+  padding: 7px 9px;
+  border-radius: 5px;
 }
 .floor .strip svg,
 .floor .line > svg,
@@ -723,19 +715,6 @@
   margin-top: 7px;
   color: var(--s-muted);
 }
-.floor .nest-pointer {
-  margin-top: 14px;
-}
-.floor .nest-pointer a {
-  color: var(--s-muted);
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.floor .nest-pointer svg {
-  width: 12px;
-  height: 12px;
-}
 .floor .fac-facts {
   display: block;
   color: var(--s-muted);
@@ -963,9 +942,7 @@
   padding: 0;
   cursor: pointer;
 }
-.floor .run-text-action:hover {
-  text-decoration: underline;
-}
+.floor .run-text-action:hover { color: var(--s-ink); }
 .floor .run-text-action svg {
   vertical-align: middle;
   width: 12px;
@@ -981,3 +958,67 @@
 .floor .state > i {
   flex: none;
 }
+
+/* The rail and the page can have very different amounts of room in a split workspace. */
+.floor .top > svg { flex: none; }
+.floor .top > :is(a, span) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.floor .top > a:first-of-type { flex: none; }
+.floor .fac-ident, .floor .overview-grid > * { min-width: 0; }
+.floor .chips .project, .floor .page-head-actions { max-width: 100%; }
+.floor .fac-ident h3 { flex-wrap: wrap; }
+.floor a.person { padding: 7px 9px; border-radius: 5px; }
+.floor :is(.strip > a, a.person):hover { background: var(--s-soft); }
+.floor :is(.top, .end, .desk, .run-links, .trace-links, .wf-route, .wf-kind) a:not([class]),
+.floor .wf-back { color: var(--s-muted); }
+.floor :is(.top, .end, .desk, .run-links, .trace-links, .wf-route, .wf-kind) a:not([class]):hover,
+.floor .wf-back:hover { color: var(--s-ink); }
+
+@container factory-page (max-width: 680px) {
+  .floor .directory-row {
+    grid-template-columns: auto 1fr 14px;
+    gap: 10px 16px;
+    padding: 14px 16px;
+  }
+  .floor .directory-row .stamp { display: none; }
+  .floor .fac-ident { grid-column: 1 / 3; }
+  .floor .directory-row > svg:last-child { grid-column: 3; grid-row: 1; align-self: start; }
+  .floor .directory-row .count {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 5px;
+    border: 0;
+    padding: 0;
+  }
+  .floor .directory-row .count strong { font-size: 15px; letter-spacing: normal; }
+  .floor .directory-row .count small { margin: 0; }
+  .floor .strip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .floor .overview-grid { grid-template-columns: minmax(0, 1fr); }
+  .kestrel .floor .page-head-top h1 { white-space: normal; overflow-wrap: anywhere; }
+}
+@container factory-page (max-width: 340px) {
+  .floor .strip { grid-template-columns: 1fr; }
+  .floor .overview-grid a.queue-item { grid-template-columns: 29px minmax(0, 1fr) 12px; }
+  .floor .overview-grid a.queue-item .queue-state { grid-column: 2; }
+  .floor .overview-grid a.queue-item > svg:last-child { grid-column: 3; grid-row: 1; }
+  .floor .directory-row .count { grid-column: 1 / -1; }
+  .floor .line:has(.stage-count) { display: grid; grid-template-columns: 16px 1fr auto 14px; }
+  .floor .line:has(.stage-count) b { grid-column: 2 / 4; }
+  .floor .line .stage-count { grid-column: 2; }
+  .floor .line:has(.stage-count) > svg:last-child { grid-column: 4; grid-row: 1; }
+}
+.kestrel .floor .page { grid-template-columns: minmax(0, 1fr); }
+.floor .paper { min-width: 0; }
+.floor .rail-label { overflow-wrap: anywhere; }
+
+.floor .overview-grid .page-section-header > .end > a {
+  display: inline-grid;
+  grid-template-columns: 1fr 14px;
+  align-items: center;
+  gap: 6px;
+  min-width: 80px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+.floor .overview-grid .page-section-header > .end > a svg { width: 14px; height: 14px; }

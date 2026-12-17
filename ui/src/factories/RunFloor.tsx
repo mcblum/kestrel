@@ -20,7 +20,7 @@ import { Section, To } from './Floor.tsx';
 import { askedByRun, decisionLabel, needsYou, runStage, runStatus, sentRequests, type RunStatus } from './floorModel.ts';
 import { RunMark } from './RunMarks.tsx';
 import { RunTrace } from './RunTrace.tsx';
-import { endedInFailure } from './runTrace.ts';
+import { commandReport, endedInFailure } from './runTrace.ts';
 import { runLine } from './workflowsData.ts';
 import { runReference, runSpan } from './runWords.ts';
 import { RunDecision } from './RunDecision.tsx';
@@ -173,7 +173,12 @@ function Outcome({ run: w, status }: { run: Run; status: RunStatus }) {
   const failed = endedInFailure(w);
   const stage = runStage(w);
   const head = status === 'Finished' ? 'Finished' : failed ? `Failed at ${stage}` : `${status} at ${stage}`;
-  const text = runLine(w);
+  const command = commandReport(w);
+  let text = runLine(w);
+  if (command && status === 'Finished') text = '';
+  if (command && failed && text.startsWith('The command of ') && text.endsWith('so the run stopped.')) {
+    text = `The command exited with code ${command.code}. No retries remain.`;
+  }
   return <div className="run-outcome" role="status">
     <RunMark status={status} failed={failed} />
     <div><strong>{head}</strong>{text && text !== head && text !== status && text !== stage && (status === 'Finished' ? <RunResult text={text} /> : <div>{text}</div>)}</div>
@@ -192,6 +197,7 @@ export function RunFloor({ run: w, workflow, factory }: { run: Run; workflow: Wo
   const session = (w.state === 'waiting' && w.ask?.session) || w.lead;
   const over = w.state === 'ended' || w.state === 'stopped';
   const askedBy = askedByRun(w);
+  const request = w.input.text.trim();
   const [shown, show] = useRemembered(`run-history.${w.id}`, '1');
   const history = { shown: shown === '1', toggle: () => show(shown === '1' ? '0' : '1') };
   // Decisions and controls sit beside the step the run is on, on the computer that runs it; elsewhere, where to act.
@@ -201,7 +207,10 @@ export function RunFloor({ run: w, workflow, factory }: { run: Run; workflow: Wo
     {onCard && decisionLabel(w) ? <RunDecision key={w.id} run={w} detail /> : onCard && here && <p className="note">{PR_CONTROL_REFUSAL}</p>}
   </div>;
   return <div className="reading">
-    {!onCard && (w.input.text.trim().length > 100 || w.input.text.trim().includes('\n')) && <details><summary>Full request</summary><p style={{ whiteSpace: 'pre-wrap' }}>{w.input.text}</p></details>}
+    {!onCard && (request.length > 100 || request.includes('\n')) && <div className="run-request">
+      <strong>Original request</strong>
+      <blockquote>{request}</blockquote>
+    </div>}
     <Outcome run={w} status={status} />
     <div className="decision run-links">
       {agent && <span title={agentId}><Bot aria-hidden /> {agent}</span>}

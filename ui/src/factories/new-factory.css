@@ -121,3 +121,23 @@
 .kestrel .nf-fields .schedule-readback ul { margin: 8px 0 4px }
 .kestrel .nf-fields .schedule-readback li { padding-block: 5px }
 .kestrel .nf-fields .job-schedule-layout input:is([type=radio], [type=checkbox]) { width: auto }
+
+.kestrel .nf-add-input { max-width: 790px }
+.kestrel .nf-add-input .nf-fields { margin: 0 0 22px }
+.kestrel .nf-input-fields { grid-template-columns: minmax(0, 1fr) }
+.kestrel .nf-input-fields :is(label, input, select, textarea) { min-width: 0; max-width: 100% }
+.kestrel .nf-input-fields .input-sources { display: flex; flex-wrap: wrap; gap: 10px 22px; border: 0; margin: 0; padding: 0; min-width: 0 }
+.kestrel .input-sources legend { padding: 0; font-weight: 600; margin-bottom: 9px }
+.kestrel .input-sources input { margin: 0 }
+.kestrel .input-off { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 12px 14px; border-radius: 7px; background: var(--s-side); border: 1px solid var(--s-line) }
+.kestrel .input-off > div { flex: 1 1 320px }
+.kestrel .input-off small { margin-top: 3px }
+.kestrel .nf-input-fields .nf-pair:has(> :only-child) { grid-template-columns: 1fr }
+@container factory-page (max-width: 620px) {
+  .kestrel .nf-input-fields .nf-pair { grid-template-columns: minmax(0, 1fr) }
+  .kestrel .nf-input-fields .input-sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr)) }
+}
+@container factory-page (max-width: 420px) {
+  .kestrel .nf-add-input + .save-bar { flex-wrap: wrap; justify-content: flex-end }
+  .kestrel .nf-add-input + .save-bar .save-bar-status { flex-basis: 100% }
+}

@@ -4,7 +4,7 @@
 // under the page's one Save bar (unsaved.ts), saved through the routes the factory's own pages use (changeFactory, the
 // agents' book, the workflows' book, the inputs), after which the page returns to the updated factory. Removing an item
 // asks first. The section open is the page's address, remembered per factory.
-import { useCallback, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ArrowRight, Clock3, FilePenLine, GitPullRequest, MessagesSquare } from 'lucide-react';
 import type { FactorySummary, FactoryInputSummary } from '@kestrel/server/factories';
 import type { AgentDraft } from '@kestrel/server/account-agents';
@@ -13,6 +13,7 @@ import type { WorkflowSummary } from '@kestrel/server/workflows';
 import { askDialog } from '../components/askDialog.ts';
 import { SaveBar } from '../components/SaveBar.tsx';
 import { JobScheduleFields, initialJobSchedule } from '../pages/JobScheduleFields.tsx';
+import { INPUT_KIND_LABEL, SWITCHED_INPUT_KINDS, type SwitchedInputKind } from '@kestrel/server/workflow-input';
 import { scheduleProblem, type JobSchedule } from '@kestrel/server/job-schedule';
 import { act, call, drafts } from '../store.ts';
 import { openView } from '../route.ts';
@@ -23,9 +24,9 @@ import { changeFactory, projectNameOf } from './factoryData.ts';
 import { useOpenDraft } from './draftsData.ts';
 import { DescribeFactory } from './DescribeFactory.tsx';
 import { To } from './Floor.tsx';
-import { removeInput } from './inputsData.ts';
+import { makeHook, removeInput, setInputSwitch, useInputSwitches } from './inputsData.ts';
 import { ProjectChecklist } from './ProjectChecklist.tsx';
-import { ASKS_WORDS } from './FactoryContext.tsx';
+import { ASKS_WORDS, CopyOnce } from './FactoryContext.tsx';
 import { useRemembered } from './remembered.ts';
 import type { ChangeSection } from './changeSections.ts';
 import { startingRunner } from './runners.ts';
@@ -61,7 +62,7 @@ function useChangeDraft<T>(f: FactorySummary, field: string, stored: T, base: un
 }
 
 /** One editor's draft under the page's Save bar; a successful save returns to the factory. */
-function useEditor(f: FactorySummary, what: string, changed: boolean, problem: string | null, save: () => Promise<boolean>, discard: () => void) {
+function useEditor(f: FactorySummary, what: string, changed: boolean, problem: string | null, save: () => Promise<boolean>, discard: () => void, navigation: { saved?: () => void } = { saved: () => back(f) }) {
   return useSaveDraft({
     what, changed, persistent: true, problem: changed ? problem : null, discard,
     save: async () => {
@@ -69,7 +70,7 @@ function useEditor(f: FactorySummary, what: string, changed: boolean, problem: s
       discard();
       return true;
     },
-    saved: () => back(f),
+    ...navigation,
   });
 }
 
@@ -184,8 +185,13 @@ function NewWorkflow({ f, children }: { f: FactorySummary; children: ReactNode }
 
 // ---- inputs -----------------------------------------------------------------------------------------------------------
 
-type InputKind = 'schedule' | 'ticket' | 'pull-request';
-interface InputForm { name: string; kind: InputKind; schedule: JobSchedule; text: string; source: string; assigned: boolean; label: string; pin: string; project: string; collection: string }
+const SOURCE_NAMES: Record<SwitchedInputKind, string> = {
+  schedule: 'Schedules', ticket: 'Ticket inputs', 'pull-request': 'Pull request inputs', hook: 'Webhooks',
+};
+const SOURCES: Record<SwitchedInputKind, string> = {
+  schedule: 'On a schedule', ticket: 'From tickets', 'pull-request': 'From pull requests', hook: 'From a webhook',
+};
+interface InputForm { name: string; kind: SwitchedInputKind; schedule: JobSchedule; text: string; source: string; assigned: boolean; label: string; pin: string; project: string; collection: string }
 const formOfInput = (i: FactoryInputSummary | undefined): InputForm => {
   const s = i?.spec;
   return {
@@ -199,13 +205,28 @@ const specOf = (v: InputForm) => v.kind === 'schedule' ? { kind: v.kind, schedul
   : v.kind === 'ticket' ? { kind: v.kind, source: v.source || null, assigned: v.assigned, label: v.label.trim() || null }
     : { kind: v.kind, on: 'review-request', label: null };
 
-function InputsEditor({ f }: { f: FactorySummary }) {
+export function AddInputPage({ f }: { f: FactorySummary }) {
+  if (f.builtIn) return <p className="note">The Nest takes no inputs.</p>;
+  return <div className="nf nf-add-input">
+    <To className="nf-back" view={{ kind: 'factories', factory: f.id, section: 'context' }}>‹ Context &amp; inputs</To>
+    <InputsEditor f={f} adding />
+  </div>;
+}
+
+function InputsEditor({ f, adding = false }: { f: FactorySummary; adding?: boolean }) {
+  const switches = useInputSwitches();
+  const sourceGroup = useId();
+  const [made, setMade] = useState<{ name: string; address: string } | null>(null);
+  const [inactive, setInactive] = useState<SwitchedInputKind | null>(null);
+  const showReceipt = useRef(false);
+  const backToInputs = () => openView({ kind: 'factories', factory: f.id, section: 'context' });
   const editable = f.inputs.filter((i) => i.kind !== 'hook');
   const hooks = f.inputs.filter((i) => i.kind === 'hook');
   const workflows = useWorkflows().filter((w) => w.factory === f.id && !w.builtIn);
   const scopes = useScopes();
   const [chosen, choose] = useRemembered(`change.${f.id}.input`, editable[0]?.id ?? NEW);
-  const input = editable.find((i) => i.id === chosen);
+  // Creating is the Add input page's alone: here an input that exists is edited.
+  const input = adding ? undefined : editable.find((i) => i.id === chosen) ?? editable[0];
   const stored = useMemo(() => formOfInput(input), [input]);
   // Inputs have a creation time, no revision number. Compare the editable fields.
   const base = input ? [input.name, input.spec, input.pin, input.collect, input.on] : NEW;
@@ -215,49 +236,119 @@ function InputsEditor({ f }: { f: FactorySummary }) {
   const set = (change: Partial<InputForm>) => setForm(current => ({ ...current, ...change }));
   const modeKey = `factory.${f.id}.${input?.id ?? NEW}.schedule-mode`;
   const scheduled = form.kind === 'schedule';
-  const problem = !form.name.trim() ? 'Name the input.' : scheduled
-    ? unread ?? scheduleProblem(form.schedule) : null;
+  const workflow = workflows.find(w => w.id === form.pin);
+  const needsProject = workflow?.def.project === 'all';
+  // Only pull requests bring their own repository. Other inputs need a destination project.
+  const needsChoice = needsProject && form.kind !== 'pull-request';
+  const problem = !form.name.trim() ? 'Name the input.'
+    : f.inputs.some(i => i.id !== input?.id && i.name.toLowerCase() === form.name.trim().toLowerCase()) ? 'This input name is already in use.'
+    : needsChoice && !form.project ? 'Choose a project for this workflow.'
+    : scheduled ? unread ?? scheduleProblem(form.schedule) : null;
   const save = async () => {
-    const body = { name: form.name.trim(), on: input?.on ?? true, pin: form.pin && form.pin !== 'collect' ? { workflow: form.pin, project: form.project || null } : null, collect: form.pin === 'collect' ? form.collection.trim() : null, spec: specOf(form) };
-    return !!(await act(() => call(`/api/factories/${encodeURIComponent(f.id)}/inputs${input ? `/${encodeURIComponent(input.id)}` : ''}`, json(input ? 'PUT' : 'POST', body))));
+    const route = {
+      name: form.name.trim(),
+      pin: form.pin && form.pin !== 'collect' ? {
+        workflow: form.pin, project: form.project || null,
+        ...(input?.pin?.workflow === form.pin && input.pin.options ? { options: input.pin.options } : {}),
+      } : null,
+      collect: form.pin === 'collect' ? form.collection.trim() : null,
+    };
+    if (form.kind === 'hook') {
+      const answer = await makeHook(f.id, route);
+      if (!answer) return false;
+      setMade({ name: route.name, address: answer.address });
+    } else {
+      const body = { ...route, on: input?.on ?? true, spec: specOf(form) };
+      const path = `/api/factories/${encodeURIComponent(f.id)}/inputs${input ? `/${encodeURIComponent(input.id)}` : ''}`;
+      if (!(await act(() => call(path, json(input ? 'PUT' : 'POST', body))))) return false;
+    }
+    // Creation is complete. Retry only the account switch if that second request fails.
+    showReceipt.current = form.kind === 'hook';
+    if (!input && !switches[form.kind] && !(await setInputSwitch(form.kind, true))?.[form.kind]) {
+      showReceipt.current = true;
+      setInactive(form.kind);
+    }
+    return true;
   };
+  const finish = adding ? backToInputs : () => back(f);
   const anchor = useEditor(f, input ? input.name : 'New input', !same(form, stored) || (scheduled && !!unread), problem, save, () => {
     setForm(stored);
     drafts.set(modeKey, '');
     setUnread(null);
     redraw(n => n + 1);
-  });
+  }, { saved: () => { if (!showReceipt.current) finish(); } });
   const remove = async () => {
     if (!input || !(await askDialog(`${input.name} is removed: nothing more arrives through it.`, 'Remove input'))) return;
     if (await removeInput(f.id, input.id)) choose(NEW);
   };
-  return <Pane title={input ? 'Edit input' : 'Add an input'} foot={<>{input && <button type="button" className="secondary-button" onClick={() => void remove()}>Remove input</button>}<span ref={anchor} /></>}>
-    <div className="nf-fields">
-      {editable.length > 0 && <label>Input to edit<select value={input ? input.id : NEW} onChange={(e) => choose(e.target.value)}>{editable.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}<option value={NEW}>New input</option></select></label>}
+  if (made || inactive) return <>
+    {inactive && <div className="input-off" role="alert">
+      <div><b>Input saved. {SOURCE_NAMES[inactive]} are still off.</b>
+        <small>Try again or turn them on in Settings → Factories → Inputs.</small></div>
+      <button type="button" className="secondary-button small" onClick={async () => {
+        if ((await setInputSwitch(inactive, true))?.[inactive]) {
+          setInactive(null);
+          if (!made) finish();
+        }
+      }}>Try again</button>
+      {!made && <button type="button" className="secondary-button small" onClick={finish}>Done</button>}
+    </div>}
+    {made && <CopyOnce name={made.name} address={made.address} done={backToInputs} />}
+  </>;
+  const fields = <div className="nf-fields nf-input-fields">
+      {!adding && editable.length > 0 && <label>Input to edit<select value={input ? input.id : NEW} onChange={(e) => choose(e.target.value)}>{editable.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select></label>}
+      {input ? <strong>{SOURCES[form.kind]}</strong> : <fieldset className="input-sources">
+        <legend>What starts the work?</legend>
+        {SWITCHED_INPUT_KINDS.map(kind => <label key={kind} className="nf-check">
+          <input type="radio" name={sourceGroup} checked={form.kind === kind} onChange={() => set({ kind })} />
+          {SOURCES[kind]}
+        </label>)}
+      </fieldset>}
+      {!switches[form.kind] && !input && <p className="note" role="status">
+        {SOURCE_NAMES[form.kind]} are off. Adding this input will turn them on for all factories.
+      </p>}
+      {!switches[form.kind] && input && <div className="input-off" role="status">
+        <div><b>This source is off for all factories.</b>
+          <small>You can save this input now. It won’t run until you turn on “{INPUT_KIND_LABEL[form.kind]}” in Settings → Factories → Inputs.</small></div>
+        <button type="button" className="secondary-button small" onClick={() => openView({ kind: 'settings', section: 'factories' }, true)}>Open settings ↗</button>
+      </div>}
+      {form.kind === 'hook' && <p className="note">When you save, Kestrel creates a webhook URL for the sending service. Copy it when it appears. Kestrel shows it only once.</p>}
+      {form.kind === 'pull-request' && <p className="note">Receive pull requests when someone asks you to review them.</p>}
+      <label>Input name<input value={form.name} onChange={(e) => set({ name: e.target.value })} /></label>
       <div className="nf-pair">
-        <label>Input name<input value={form.name} onChange={(e) => set({ name: e.target.value })} /></label>
-        <label>Kind<select value={form.kind} disabled={!!input} onChange={(e) => set({ kind: e.target.value as InputKind })}><option value="schedule">On a schedule</option><option value="ticket">Tickets</option><option value="pull-request">Reviews you are asked for</option></select></label>
+        <label>Where should it go?<select value={form.pin} onChange={(e) => set({ pin: e.target.value, project: '' })}>
+          <option value="">Let the foreman decide</option>
+          <optgroup label="Start a workflow directly">{workflows.map(w => <option key={w.id} value={w.id}>{w.def.name}</option>)}</optgroup>
+          <option value="collect">Collect without starting a workflow</option>
+        </select></label>
+        {form.pin === 'collect' && <label>Collection<input value={form.collection} onChange={(e) => set({ collection: e.target.value })} /></label>}
+        {needsProject && <label>Project<select value={form.project} onChange={(e) => set({ project: e.target.value })}><option value="">{needsChoice ? 'Choose a project…' : 'Use the incoming project'}</option>{f.projects.map(k => <option key={k} value={k}>{projectNameOf(k, scopes)}</option>)}</select></label>}
       </div>
+      {workflow && <small>Starts {workflow.def.name} directly{!needsProject && ` in ${projectNameOf(workflow.def.project, scopes)}`}. No foreman needed.</small>}
+      {!form.pin && workflows.length > 0 && <small>Choose a workflow above to start it directly, without the foreman.</small>}
+      {!workflows.length && <p className="note">Add a workflow under Workflows to send inputs directly to it.</p>}
       {form.kind === 'schedule' && <>
         <div className="job-settings-body">
           <JobScheduleFields key={JSON.stringify([modeKey, base, reset])} modeKey={modeKey} descriptionBase={JSON.stringify(base)}
             value={form.schedule} change={schedule => set({ schedule })} pending={setUnread} />
         </div>
-        <label>Each run works on<textarea rows={2} value={form.text} onChange={(e) => set({ text: e.target.value })} /></label>
+        <label>What should happen each time?<textarea rows={2} value={form.text} onChange={(e) => set({ text: e.target.value })} /></label>
       </>}
       {form.kind === 'ticket' && <div className="nf-pair">
         <label>Tracker<select value={form.source} onChange={(e) => set({ source: e.target.value })}><option value="">Every tracker switched on</option><option value="jira">Jira</option><option value="linear">Linear</option></select></label>
         <label>With the label<input value={form.label} onChange={(e) => set({ label: e.target.value })} /></label>
       </div>}
       {form.kind === 'ticket' && <label className="nf-check"><input type="checkbox" checked={form.assigned} onChange={(e) => set({ assigned: e.target.checked })} />Only tickets assigned to you</label>}
-      <div className="nf-pair">
-        <label>Goes to<select value={form.pin} onChange={(e) => set({ pin: e.target.value })}><option value="">The foreman routes it</option><option value="collect">Collect into a collection</option>{workflows.map((w) => <option key={w.id} value={w.id}>{w.def.name}</option>)}</select></label>
-        {form.pin === 'collect' && <label>Collection<input value={form.collection} onChange={(e) => set({ collection: e.target.value })} /></label>}
-        {form.pin && form.pin !== 'collect' && <label>In project<select value={form.project} onChange={(e) => set({ project: e.target.value })}><option value="">The workflow’s own</option>{f.projects.map((k) => <option key={k} value={k}>{projectNameOf(k, scopes)}</option>)}</select></label>}
-      </div>
-      {hooks.length > 0 && <p className="note">Incoming addresses ({hooks.map((h) => h.name).join(', ')}) are changed on <To view={{ kind: 'factories', factory: f.id, section: 'context' }}>Context &amp; inputs</To>.</p>}
-      <To className="nf-more" view={{ kind: 'factories', factory: f.id, section: 'address' }}>Add an incoming address ↗</To>
-    </div>
+      {!adding && hooks.length > 0 && <p className="note">Manage webhooks in <To view={{ kind: 'factories', factory: f.id, section: 'context' }}>Context &amp; inputs ↗</To>.</p>}
+    </div>;
+  if (adding) return <>{fields}<span ref={anchor} /></>;
+  const addInput = <To className="secondary-button small" view={{ kind: 'factories', factory: f.id, section: 'address' }}>Add input</To>;
+  if (!input) return <Pane title="Inputs" foot={<span ref={anchor} />}>
+    <p className="note">{hooks.length > 0 ? 'This factory has only webhooks, which are managed in Context & inputs.' : 'This factory has no inputs yet.'}</p>
+    {addInput}
+  </Pane>;
+  return <Pane title="Edit input" foot={<>{addInput}{input && <button type="button" className="secondary-button" onClick={() => void remove()}>Remove input</button>}<span ref={anchor} /></>}>
+    {fields}
   </Pane>;
 }
 

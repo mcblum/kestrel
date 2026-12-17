@@ -50,7 +50,7 @@
 .kestrel .factory-page table th, .kestrel .factory-page table td:nth-child(2) { color:var(--s-muted) }
 .kestrel .factory-page table td:last-child { font-weight:600 }
 .kestrel .factory-page .text-action { display:inline-flex; align-items:center; gap:4px }
-.kestrel .factory-page .text-action:hover, .kestrel .factory-page .lesson-title:hover { text-decoration:underline }
+.kestrel .factory-page .text-action:hover, .kestrel .factory-page .lesson-title:hover { color:var(--s-ink) }
 .kestrel .factory-page .refs { margin-top:28px }
 .kestrel .factory-page .file-row { justify-content:flex-start; font-size:12px; padding:8px 0; border-top:1px solid var(--s-line) }
 .kestrel .factory-page .file-row small { margin-left:auto }

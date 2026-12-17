@@ -95,3 +95,9 @@ export function factoryWork(runs: readonly Run[], workflowId: string): FactoryWo
     byStage,
   };
 }
+
+/** What the open-runs control says: runs under way and stopped runs are counted apart, a stopped run is never called active. */
+export function openRunsLabel(counts: Pick<FactoryWork['counts'], 'open' | 'stopped'>): string {
+  const active = counts.open - counts.stopped;
+  return [active > 0 && `${active} active`, counts.stopped > 0 && `${counts.stopped} stopped`].filter(Boolean).join(' · ');
+}

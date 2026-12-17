@@ -52,6 +52,7 @@ import { HeldProjectFiles } from './project-files-held.ts';
 import { SeenSync, type SeenSource } from './seen-sync.ts';
 import { FollowupsSync, type FollowupsSource } from './followups-sync.ts';
 import { BearingsAcross, type BearingsAcrossSource } from './bearings-sync.ts';
+import { HeldFeed, NOTICE_FEEDS, type NoticeFeed, type NoticePlan } from './held-feed.ts';
 import { ArrangementSync, type ArrangementSource } from './arrangement-sync.ts';
 import { OffersSync, type OffersSyncDeps } from './offers-sync.ts';
 import type { AccountOffers } from '../../account-offers.ts';
@@ -246,7 +247,13 @@ const ATTENTION_LEASE_REFRESH_MS = 30_000;
 
 
 
+/** The readers of the held lists' change feeds, by the name each asks the feed under (held-feed.ts). */
+type HeldReader = 'seen' | 'arrangement' | 'followups' | 'jobs' | 'agents' | 'factoryStores' | 'cleanup' | 'settings' | 'bearings' | 'offers' | 'replica' | 'projects';
+
 export class KestrelConnect {
+  /** What the `changed` notices on this connection carried, served to the readers in place of their feed reads. */
+  private readonly feed = new HeldFeed();
+
   readonly secretSync: VaultSync | null;
   /** Where its background passes register (background/registry.ts): the server's, or one of its own. */
   readonly background: Background;
@@ -458,7 +465,7 @@ export class KestrelConnect {
       ? new SeenSync({
           registry: this.background,
           source: deps.seen,
-          api: () => (this.link.link.state === 'connected' ? this.api() : null),
+          api: () => (this.link.link.state === 'connected' ? this.api('seen') : null),
           key: () => this.isSetupFinished() ? this.keys.ready() : null,
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
@@ -472,7 +479,7 @@ export class KestrelConnect {
       ? new ArrangementSync({
           registry: this.background,
           source: deps.arrangement,
-          api: () => (this.link.link.state === 'connected' ? this.api() : null),
+          api: () => (this.link.link.state === 'connected' ? this.api('arrangement') : null),
           key: () => this.isSetupFinished() ? this.keys.ready() : null,
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
@@ -486,7 +493,7 @@ export class KestrelConnect {
       ? new FollowupsSync({
           registry: this.background,
           source: deps.followups,
-          api: () => (this.link.link.state === 'connected' ? this.api() : null),
+          api: () => (this.link.link.state === 'connected' ? this.api('followups') : null),
           key: () => this.isSetupFinished() ? this.keys.ready() : null,
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
@@ -500,7 +507,7 @@ export class KestrelConnect {
       ? new JobsSync({
           registry: this.background,
           source: deps.jobs,
-          api: () => (this.link.link.state === 'connected' ? this.api() : null),
+          api: () => (this.link.link.state === 'connected' ? this.api('jobs') : null),
           key: () => this.isSetupFinished() ? this.keys.ready() : null,
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
@@ -514,7 +521,7 @@ export class KestrelConnect {
       ? new AgentsSync({
           registry: this.background,
           source: deps.agents,
-          api: () => (this.link.link.state === 'connected' ? this.api() : null),
+          api: () => (this.link.link.state === 'connected' ? this.api('agents') : null),
           key: () => this.isSetupFinished() ? this.keys.ready() : null,
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
@@ -528,7 +535,7 @@ export class KestrelConnect {
       ? new CleanupSync({
           registry: this.background,
           source: deps.cleanup,
-          api: () => (this.link.link.state === 'connected' ? this.api() : null),
+          api: () => (this.link.link.state === 'connected' ? this.api('cleanup') : null),
           key: () => this.isSetupFinished() ? this.keys.ready() : null,
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
@@ -542,7 +549,7 @@ export class KestrelConnect {
       ? new SettingsSync({
           registry: this.background,
           source: deps.accountSettings,
-          api: () => (this.link.link.state === 'connected' ? this.api() : null),
+          api: () => (this.link.link.state === 'connected' ? this.api('settings') : null),
           key: () => this.isSetupFinished() ? this.keys.ready() : null,
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
@@ -561,7 +568,7 @@ export class KestrelConnect {
       pagedChanges: async () => (await this.deps.service.config()).pagedChanges === true,
       link: () => {
         const key = this.keys.ready();
-        return this.link.link.state === 'connected' && this.isSetupFinished() && key ? { api: this.api(), key } : null;
+        return this.link.link.state === 'connected' && this.isSetupFinished() && key ? { api: this.api('factoryStores'), key } : null;
       },
       keyFor: (generation) => this.keys.keyFor(generation),
     }) : null;
@@ -571,7 +578,7 @@ export class KestrelConnect {
       ? new BearingsAcross({
           registry: this.background,
           source: deps.bearings,
-          api: () => (this.link.link.state === 'connected' ? this.api() : null),
+          api: () => (this.link.link.state === 'connected' ? this.api('bearings') : null),
           key: () => this.isSetupFinished() ? this.keys.ready() : null,
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
@@ -606,7 +613,7 @@ export class KestrelConnect {
             const offs = [offers.watch(changed), this.onKeptOff(() => changed(false))];
             return () => offs.forEach((off) => off());
           },
-          api: () => (this.link.link.state === 'connected' ? this.api() : null),
+          api: () => (this.link.link.state === 'connected' ? this.api('offers') : null),
           key: () => this.isSetupFinished() ? this.keys.ready() : null,
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
@@ -619,7 +626,7 @@ export class KestrelConnect {
       ? new ReplicaSync({
           registry: this.background,
           replica: deps.replica,
-          api: () => (this.link.link.state === 'connected' ? this.api() : null),
+          api: () => (this.link.link.state === 'connected' ? this.api('replica') : null),
           key: () => this.isSetupFinished() ? this.keys.ready() : null,
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => this.myDevice(),
@@ -632,7 +639,7 @@ export class KestrelConnect {
       ? new ProjectSync({
           registry: this.background,
           store: deps.projects,
-          api: () => (this.link.link.state === 'connected' ? this.api() : null),
+          api: () => (this.link.link.state === 'connected' ? this.api('projects') : null),
           key: () => this.isSetupFinished() ? this.keys.ready() : null,
           keyFor: (generation) => this.keys.keyFor(generation),
           desk: () => this.myDevice(),
@@ -655,6 +662,7 @@ export class KestrelConnect {
       deviceId: () => this.deviceId(),
       state: (link) => {
         if (link.state !== 'connected') {
+          this.feed.reset();
           this.channel.dropAll();
           this.caller.dropAll();
         } else {
@@ -670,24 +678,13 @@ export class KestrelConnect {
         if (kind === 'push-devices') this.inflight.track(this.push?.refreshPhones(), 'could not read the phones');
         // A device of the account was renamed (or added or removed): read the list again.
         if (kind === 'devices-changed') this.inflight.track(this.refreshDevices(), "could not read the account's devices");
-        // A session head was written or deleted somewhere in the account: read the change feed.
-        if (kind === 'changed') {
-          this.jobNoticed();
-          this.seen?.kick();
-          this.arrangement?.kick();
-          this.followups?.kick();
-          this.jobs?.kick();
-          this.agents?.kick();
-          this.factoryStores?.kick();
-          this.cleanup?.kick();
-          this.settingsSync?.kick();
-          this.bearings?.kick();
-          this.offers?.kick();
-          this.replica?.kick();
-          this.projects?.kick();
-        }
+        // Something in the account changed: apply what the notice carries, and read only the feeds it says to (held-feed.ts).
+        if (kind === 'changed') this.heldNoticed(this.feed.noticed(notice));
         // Another device rotated the key or this one was given a copy: open it now, not at the next reconnect.
-        if (kind === 'key-changed') this.inflight.track(this.linkUp(), 'could not take up the link');
+        if (kind === 'key-changed') {
+          this.feed.reset();
+          this.inflight.track(this.linkUp(), 'could not take up the link');
+        }
         if (kind === 'join') {
           const request = asJoinRequest(notice.join);
           if (request) this.join.noticed(request);
@@ -766,13 +763,38 @@ export class KestrelConnect {
     });
   }
 
-  private readonly jobListeners = new Set<() => void>();
+  private readonly jobListeners = new Set<{ feed: NoticeFeed; listener: () => void }>();
 
-  private jobNoticed(): void { for (const listener of this.jobListeners) listener(); }
+  /** The readers of the expectations' and hooks' feeds: those of `feeds` read theirs (every one when not said). */
+  private jobNoticed(feeds: ReadonlySet<NoticeFeed> = NOTICE_FEEDS): void {
+    for (const { feed, listener } of [...this.jobListeners]) if (feeds.has(feed)) listener();
+  }
 
-  onJobNotice(listener: () => void): () => void {
-    this.jobListeners.add(listener);
-    return () => { this.jobListeners.delete(listener); };
+  /** `feed`: which feed the listener reads, so a notice that names only the other does not wake it. */
+  onJobNotice(listener: () => void, feed: NoticeFeed = 'expectations'): () => void {
+    const entry = { feed, listener };
+    this.jobListeners.add(entry);
+    return () => { this.jobListeners.delete(entry); };
+  }
+
+  /** The `changed` notice's plan carried out: the held readers it names run, and the other feeds it names are read. */
+  private heldNoticed(plan: NoticePlan): void {
+    this.jobNoticed(plan.feeds);
+    const readers: Record<HeldReader, { kick(): void } | null> = {
+      seen: this.seen,
+      arrangement: this.arrangement,
+      followups: this.followups,
+      jobs: this.jobs,
+      agents: this.agents,
+      factoryStores: this.factoryStores,
+      cleanup: this.cleanup,
+      settings: this.settingsSync,
+      bearings: this.bearings,
+      offers: this.offers,
+      replica: this.replica,
+      projects: this.projects,
+    };
+    for (const [name, reader] of Object.entries(readers)) if (plan.held === 'all' || plan.held(name)) reader?.kick();
   }
 
   jobExpectations(now: () => number): JobExpectations {
@@ -821,8 +843,8 @@ export class KestrelConnect {
   }
 
   /** The service's API as this computer's device, the token renewed once when it is refused as expired. */
-  private api(): HeldApi {
-    return new HeldApi(this.call());
+  private api(reader?: HeldReader): HeldApi {
+    return new HeldApi(this.call(), reader ? this.feed.reader(reader) : undefined, this.feed);
   }
 
   /** One call to the service as this computer's device (signedIn). */
@@ -1662,6 +1684,8 @@ export class KestrelConnect {
       await this.inflight.settled();
       await this.clearAccountView();
       await this.writes;
+      // The old account's calls have ended (and a late answer is refused by the call): its numbers go with it.
+      this.feed.forgetAccount();
       if (next.tokens && this.kind === 'app') next = {
         ...next, enabled: next.enabled ?? true, sharing: next.sharing ?? { ...DEFAULT_HELD_PREFS, shared: [] },
       };

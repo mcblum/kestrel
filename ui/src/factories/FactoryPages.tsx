@@ -2,9 +2,10 @@
 // request box, Runs, Workflows, and the dispatcher to the rest. The Nest is drawn by the same pages, as built in: no
 // foreman, inputs or changes of the user's.
 import { useEffect, useMemo, type ReactNode } from 'react';
-import { ArrowRight, ArrowUp, ArrowUpRight, Bot, ChevronRight, Folders, GitBranch, Hand, Play, Rows3, Workflow as WorkflowIcon } from 'lucide-react';
+import { ArrowRight, ArrowUp, ArrowUpRight, Bot, ChevronRight, Folders, GitBranch, Hand, Play, Plus, Rows3, Workflow as WorkflowIcon } from 'lucide-react';
 import type { FactorySummary } from '@kestrel/server/factories';
-import { NEST_ID, NEST_NAME } from '@kestrel/server/factory-ids';
+import { NEST_NAME } from '@kestrel/server/factory-ids';
+import { SaveBar } from '../components/SaveBar.tsx';
 import { PageHeaderTab } from '../pages/PageHeader.tsx';
 import { localOpener, opener, openSession, type View } from '../route.ts';
 import { useScopes } from './agentsData.ts';
@@ -18,10 +19,10 @@ import { useMinuteNow as useNow } from '../useNow.ts';
 import { openNewWorkflow, useRuns, useWorkflows } from './workflowsData.ts';
 import { ArrivalPage, ArrivalsList } from './FactoryArrivals.tsx';
 import { FactoryTeams } from './FactoryTeams.tsx';
-import { AddressPage, FactoryContext } from './FactoryContext.tsx';
+import { FactoryContext } from './FactoryContext.tsx';
 import { RouteForm } from './RouteForm.tsx';
 import { FactoryCardTemplates } from './FactoryCardTemplates.tsx';
-import { ChangeFactory, DraftLink } from './ChangeFactory.tsx';
+import { AddInputPage, ChangeFactory, DraftLink } from './ChangeFactory.tsx';
 import { CHANGE_SECTIONS, type ChangeSection, changeTitle, isSection, useChangeSection } from './changeSections.ts';
 import { isRunningNow } from '@kestrel/server/workflow-run';
 import { RunningRow } from './FactoryHome.tsx';
@@ -31,8 +32,6 @@ type FactoryView = Extract<View, { kind: 'factories' }>;
 
 /** What a factory's Send does, said under its request box (Matt, 2026-12-11). */
 export const SEND_WORDS = 'Send gives this to the foreman, which routes it to a project and workflow or asks you.';
-/** The quiet line on a factory's Workflows pointing to where the pull request workflow lives (Matt, 2026-12-11). */
-export const NEST_POINTER = `The pull request workflow is built in and lives in ${NEST_NAME}; it runs from any session.`;
 
 /** The factory's own runs and workflows, from the store's one copy. */
 function useFactoryWork(id: string) {
@@ -122,7 +121,6 @@ function FactoryWorkflows({ f }: { f: FactorySummary }) {
       const n = runs.filter((r) => r.workflow.id === w.id).length;
       return <To className="line" key={w.id} view={{ kind: 'factories', workflow: w.id }}><WorkflowIcon aria-hidden /><b>{w.def.name}</b><small className="stage-count">{plural(Object.keys(w.def.stages).length, 'stage', 'stages')}</small><span className="end">{plural(n, 'run', 'runs')}</span><ChevronRight aria-hidden /></To>;
     })}
-    {!f.builtIn && <p className="note nest-pointer"><To view={{ kind: 'factories', factory: NEST_ID, section: 'workflows' }}>{NEST_POINTER} <ArrowRight aria-hidden /></To></p>}
   </Section>;
 }
 
@@ -139,7 +137,7 @@ function FactoryRuns({ f }: { f: FactorySummary }) {
 
 const TITLES: Partial<Record<NonNullable<FactoryView['section']>, string>> = {
   arrivals: 'Arrivals', runs: 'Runs', teams: 'Projects & agents', workflows: 'Workflows', context: 'Context & inputs',
-  address: 'New incoming address', start: 'Start a workflow', move: 'Move run',
+  address: 'Add input', start: 'Start a workflow', move: 'Move run',
 };
 const LINES: Partial<Record<NonNullable<FactoryView['section']>, string>> = {
   arrivals: 'What came in and where the foreman sent it.',
@@ -167,6 +165,7 @@ export function FactoryPage({ view }: { view: FactoryView & { factory: string } 
   const line = section ? LINES[section] ?? null : f.purpose;
   const actions: ReactNode = !section
     ? f.builtIn ? <span className="num">Built in</span> : <To className="secondary-button small" view={{ kind: 'factories', factory: f.id, section: 'change' }}>Change factory<ArrowUpRight aria-hidden /></To>
+    : section === 'context' && !f.builtIn ? <To className="primary-button small" view={{ kind: 'factories', factory: f.id, section: 'address' }}><Plus aria-hidden />Add input</To>
     : section === 'runs' || section === 'workflows' ? <StartWorkflow f={f} workflows={workflows.length} /> : undefined;
   const views = section === 'change' && !f.builtIn && view.item !== 'describe' && <nav className="local-tabs" aria-label="Factory configuration">
     {(Object.keys(CHANGE_SECTIONS) as ChangeSection[]).map(item =>
@@ -181,7 +180,7 @@ export function FactoryPage({ view }: { view: FactoryView & { factory: string } 
       : section === 'teams' ? <FactoryTeams f={f} project={view.item ?? null} />
       : section === 'workflows' ? <><FactoryWorkflows f={f} /><FactoryCardTemplates f={f} /></>
       : section === 'context' ? <FactoryContext f={f} />
-      : section === 'address' ? <AddressPage f={f} />
+      : section === 'address' ? <><AddInputPage key={f.id} f={f} /><SaveBar sticky /></>
       : section === 'change' ? <ChangeFactory f={f} section={view.item === 'describe' ? 'describe' : changing} />
       : <RouteForm f={f} mode={section === 'move' ? 'move' : 'start'} runId={section === 'move' ? view.item ?? null : null} workflowId={section === 'start' ? view.item : undefined} />}
   </Floor>;

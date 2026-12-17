@@ -70,7 +70,8 @@ function specOf(raw: unknown): FactoryInputSpec {
   return readInput(v as WorkflowInput, 'the input') as FactoryInputSpec;
 }
 
-const pinOf = (raw: unknown): InputPin | null => {
+/** A pin as it is stored, whatever was sent: a workflow named, an empty or missing project as null; null when it names no workflow. */
+export const pinOf = (raw: unknown): InputPin | null => {
   const v = obj(raw);
   const options = looseAnswers(v.options);
   return typeof v.workflow === 'string' && v.workflow ? { workflow: v.workflow, project: typeof v.project === 'string' && v.project ? v.project : null, ...(Object.keys(options).length ? { options } : {}) } : null;
@@ -203,6 +204,14 @@ export function pinnedRoute(input: Pick<FactoryInput, 'pin'>, arrivalRepository:
   if (!input.pin || !workflow) return null;
   const project = input.pin.project ?? (workflow.project !== 'all' ? workflow.project : arrivalRepository && factoryProjects.includes(arrivalRepository) ? arrivalRepository : null);
   return project ? { workflow: input.pin.workflow, project, ...(input.pin.options ? { options: input.pin.options } : {}) } : null;
+}
+
+/**
+ * The project a pin sends work to whatever arrives: its own, else the one its workflow is tied to; null when the
+ * workflow is for every project and the arrival says which. The one rule for "is this pinned to a kept-off project".
+ */
+export function pinnedProject(pin: InputPin, workflowProject: string | null): string | null {
+  return pin.project || (workflowProject && workflowProject !== 'all' ? workflowProject : null);
 }
 
 /** Why an input starts nothing now (its own switch, or its kind's), or null. */

@@ -161,7 +161,7 @@ function RunShell({ run, workflow, owner }: { run: Run; workflow: WorkflowSummar
   </>;
   return <Floor className="workflow-page run-page" factory={owner} section="workflows" parent={{ label: workflow.def.name, view: { kind: 'factories', workflow: workflow.id } }}
     crumb={ref ? `Run ${ref}` : 'Run'} title={title} header={header}>
-    <RunFloor run={run} workflow={workflow} factory={owner} />
+    <RunFloor key={run.id} run={run} workflow={workflow} factory={owner} />
   </Floor>;
 }
 

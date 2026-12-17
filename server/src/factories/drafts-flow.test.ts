@@ -119,6 +119,7 @@ describe('a factory drafted by an agent', () => {
       address: async (hook, secret) => `https://connect.example.test/h/${hook}/${secret}`,
       limit: async () => null,
       keptOff: async () => null,
+      workflowProject: async () => null,
     });
     w.drafter((turn) => handOver(turn, shopDraft({
       inputs: [{ name: 'Error tracker', kind: 'hook', dedupe: '/id', pin_workflow: 'Bug fix', pin_project: DESKTOP }],

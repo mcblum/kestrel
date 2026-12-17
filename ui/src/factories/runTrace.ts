@@ -1,6 +1,7 @@
 // A run's history as its page draws it (design/run-trace): every visit oldest first with its mark, attempt, recorded
 // time, whole report (or that none was recorded) and where it went, then the step the run is on now. Pure.
 import type { Run, RunStep } from '@kestrel/server/workflow-run';
+import { indentJson } from './indentJson.ts';
 import { END } from '@kestrel/server/workflow';
 import { needsYou, runStatus } from './floorModel.ts';
 import { historyOf } from './runHistory.ts';
@@ -35,6 +36,7 @@ export interface TraceEvent {
   line: string;
   /** The whole report, or null when the visit recorded none. */
   report: string | null;
+  command?: { code: string; output: string };
   outcome: string;
   tone: MarkTone;
   attempt: number;
@@ -54,6 +56,22 @@ function liveTone(run: Run): MarkTone {
 /** An answered gate's title and where it sent the run, as its receipt says them (WorkflowAskCard's `receiptOf`). */
 export type Receipt = (run: Run, step: RunStep) => { title: string; next?: string | null };
 
+// The engine records the exit code and captured output together. A clipped tail may no longer be valid JSON.
+export function commandReport(run: Run, step = run.history.at(-1)) {
+  const stage = step && run.def.stages[step.stage];
+  if (!stage || !('command' in stage.does) || !step) return undefined;
+  const summary = step.summary;
+  // The engine puts one space between the exit code and the output; the output's own leading whitespace is kept.
+  const exit = /^Exit (-?\d+)\. ?/.exec(summary);
+  if (!exit) return undefined;
+  const output = summary.slice(exit[0].length);
+  const code = exit[1]!;
+  if (/^\s*[{[]/.test(output)) {
+    try { JSON.parse(output); return { code, output: indentJson(output) }; } catch { /* Keep the original text. */ }
+  }
+  return { code, output };
+}
+
 /** The events of a run's history, oldest first. */
 export function traceOf(run: Run, receipt?: Receipt): TraceEvent[] {
   const name = (stage: string) => run.def.stages[stage]?.name ?? stage;
@@ -64,11 +82,21 @@ export function traceOf(run: Run, receipt?: Receipt): TraceEvent[] {
     const asks = step && (step.outcome === 'asked' || step.outcome === 'replied' || step.outcome === 'declined');
     const text = (step && !asks && step.summary.trim() ? step.summary : h.text).trim();
     const live = !step;
+    const command = step && commandReport(run, step);
+    const last = step && step === run.history.at(-1);
+    let line = text.split('\n')[0] ?? '';
+    if (command) {
+      line = last && endedInFailure(run) && run.reason?.includes(`(exit ${command.code})`)
+        ? 'Command output' : `Command output · Exit code ${command.code}`;
+    } else if (run.state === 'ended' && last && step.summary.trim()) {
+      // The finished run already displays this report above the history.
+      line = STEP_WORDS[step.outcome];
+    }
     return {
       key: `${i}:${h.stage}:${h.at}`,
       title: answered?.title ?? name(h.stage),
-      // The finished run already displays this report in full above the history.
-      line: run.state === 'ended' && step && step === run.history.at(-1) && step.summary.trim() ? STEP_WORDS[step.outcome] : text.split('\n')[0] ?? '',
+      command,
+      line,
       report: step ? step.summary.trim() || null : text || null,
       outcome: step ? STEP_WORDS[step.outcome] : text || 'Now',
       tone: step ? stepTone(step.outcome) : liveTone(run),

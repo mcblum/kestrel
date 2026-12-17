@@ -1,6 +1,7 @@
 // The factories' input sources as the server builds them (start-server.ts): tickets through the ticket store and its
 // sources, pull requests through the review requests the store holds, and the incoming hook through Kestrel Connect. With
 // fake data none is watched: nothing outside is read, and the hook has no service.
+import { pinnedProject } from '../../shared/factory-inputs.ts';
 import { join } from 'node:path';
 import type { KestrelConnect } from '../../connect/link/connect.ts';
 import type { ReviewRequestStore } from '../../review-requests/store.ts';
@@ -56,12 +57,18 @@ export function workflowInputSources(deps: WorkflowInputWiringDeps): WorkflowInp
     for (const p of [...state.projects, ...state.archived.projects]) if (off.includes(p.id) && (await workspace.repos.ofProject(p)).includes(repository)) return p.name;
     return repository;
   };
-  const notices = hookNotices((listener) => connect.onJobNotice(listener));
+  // By id or by name, as the factory's own check of a pin reads it (`factoryInputProblem`): a pin may still name its workflow.
+  const workflowProject = (id: string): Promise<string | null> => runtime.workflows.named(id).then((w) => w.def.project, () => null);
+  // The hooks' feed only: a `changed` notice that names only the expectations does not wake it.
+  const notices = hookNotices((listener) => connect.onJobNotice(listener, 'hooks'));
   const hook = hookInputSource({
     link,
     connected: () => expectations.link() !== null,
     secrets,
-    keptOff: async (ref) => ref.input.pin?.project != null && (await keptOff(ref.input.pin.project)) !== null,
+    keptOff: async (ref) => {
+      const project = ref.input.pin ? pinnedProject(ref.input.pin, await workflowProject(ref.input.pin.workflow)) : null;
+      return project !== null && (await keptOff(project)) !== null;
+    },
     onNotice: notices.onNotice,
   });
   return {
@@ -70,7 +77,7 @@ export function workflowInputSources(deps: WorkflowInputWiringDeps): WorkflowInp
       pullRequestInputSource(deps.reviewRequests),
       hook,
     ],
-    hooks: new FactoryHooks({ factories: runtime.factories, link, secrets, address: (id, secret) => connect.hookAddress(id, secret), limit: () => connect.hooksPerAccount().catch(() => null), keptOff, secretsChanged: notices.secretsChanged }),
+    hooks: new FactoryHooks({ factories: runtime.factories, link, secrets, address: (id, secret) => connect.hookAddress(id, secret), limit: () => connect.hooksPerAccount().catch(() => null), keptOff, workflowProject, secretsChanged: notices.secretsChanged }),
     hookCounts: (factory, input) => hook.counts(factory, input),
   };
 }

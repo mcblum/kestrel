@@ -53,7 +53,6 @@
   border-left: 1px solid var(--s-line);
 }
 .wf-sequence.locked { gap: 14px; }
-.wf-gap { padding: 5px 0; }
 .wf-summary {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -68,7 +67,6 @@
   padding: 2px 6px;
   font-size: 12px;
 }
-.floor .wf-way a { text-decoration: underline; text-underline-offset: 2px; }
 .wf-run::before {
   content: '';
   display: inline-block;

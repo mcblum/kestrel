@@ -15,7 +15,7 @@ import { newHookId, newHookSecret } from '../../connect/hook-frames.ts';
 import type { HookLink } from '../../connect/link/hooks.ts';
 import { Refused } from '../../refused.ts';
 import { ServiceRefusal } from '../../connect/link/service.ts';
-import type { FactoryInput, InputPin } from '../../shared/factory-inputs.ts';
+import { pinOf, pinnedProject, type FactoryInput, type InputPin } from '../../shared/factory-inputs.ts';
 import type { HookInput, HookState } from '../../shared/workflow-input.ts';
 import type { FactoriesService } from '../../factories/service.ts';
 import type { HookSecretStore } from './hook-secrets.ts';
@@ -36,6 +36,8 @@ export interface FactoryHooksDeps {
   limit(): Promise<number | null>;
   /** The project's name when the repository's project is kept off Kestrel Connect, else null. */
   keptOff(repository: string): Promise<string | null>;
+  /** The project a workflow, given by id or by name as a pin may give it, is tied to (a repository key, or `all`); null when there is no such workflow. */
+  workflowProject(workflow: string): Promise<string | null>;
   /** Told after this computer's hook secrets changed, so frames left for want of one are looked at again. */
   secretsChanged?(): void;
 }
@@ -79,8 +81,12 @@ export class FactoryHooks {
   private async allowed(factoryId: string, pin: InputPin | null | undefined): Promise<void> {
     const found = await this.deps.factories.withInputs(factoryId);
     if (!found) throw new Refused('There is no such factory.');
-    if (pin?.project) {
-      const kept = await this.deps.keptOff(pin.project);
+    // Where the pin really sends work: its own project, else the one its workflow is tied to. Read as it will be stored
+    // (`pinOf`), so what is checked here is what is saved: an empty project is none.
+    const stored = pinOf(pin);
+    const project = stored ? pinnedProject(stored, await this.deps.workflowProject(stored.workflow)) : null;
+    if (project) {
+      const kept = await this.deps.keptOff(project);
       if (kept) throw new Refused(hookKeptOffRefusal(kept));
     }
     const off = await Promise.all(found.factory.projects.map((p) => this.deps.keptOff(p)));

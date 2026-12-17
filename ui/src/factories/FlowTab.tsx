@@ -2,6 +2,7 @@ import { Fragment, memo, useCallback, useMemo, useRef, useState } from 'react';
 import { ArrowRight, ChevronRight, CornerUpLeft, Pencil, Plus } from 'lucide-react';
 import type { WorkflowSummary } from '@kestrel/server/workflows';
 import type { Run } from '@kestrel/server/workflow-run';
+import { scheduleWords } from '@kestrel/server/job-schedule';
 import { END, STAGE_KINDS, WORKFLOW_ACTIONS, type StageKind, type Workflow, type WorkflowStage } from '@kestrel/server/workflow';
 import { Fields, Pick, type Choice } from './WorkflowFields.tsx';
 import { WorkflowStageEditor } from './WorkflowStageEditor.tsx';
@@ -9,14 +10,17 @@ import { useRemembered } from './remembered.ts';
 import { doesLabel, stageIcon, useFactoryWork } from './workflowPageData.ts';
 import { StageKindIcon } from './FlowAtoms.tsx';
 import { useRoles, useAgents } from './agentsData.ts';
+import { useInputSwitches } from './inputsData.ts';
 import { useFactories } from './factoryData.ts';
 import { useWorkflows } from './workflowsData.ts';
 import { useRunTitle } from './runTitles.ts';
-import { flowStatus } from '@kestrel/server/run-live';
+import { flowStatus, openRunsLabel } from '@kestrel/server/run-live';
 import { To } from './Floor.tsx';
 import { insertStage, removeStage } from './workflowEdits.ts';
 
 export const runsOn = (on: readonly string[]): string => on.length ? on.join(', ') : 'Any computer';
+const routeLabel = (way: WorkflowStage['to'][number]) =>
+  way.when || (way.on === 'fail' ? 'On failure' : way.on === 'pass' ? 'On success' : '');
 const NONE: readonly Run[] = [];
 const KIND_LABEL: Record<StageKind, string> = {
   role: 'Session', agent: 'Named agent', command: 'Shell command', gate: 'Gate',
@@ -33,7 +37,7 @@ export const revealStage = (id: string) => requestAnimationFrame(() => {
 });
 
 /**
- * One stage as a row of the Stage flow (design/run-trace, "Stage flow"): its number, name and how many ways lead on,
+ * One stage as a row of the Stage flow (design/run-trace, "Stage flow"): its number, name, task and destinations,
  * folded; opened, what it does, each way's condition and destination in two columns (a destination opens and focuses
  * its stage), the runs at it, and on an editable workflow its editor.
  */
@@ -47,29 +51,30 @@ const StageCard = memo(function StageCard({ id, stage, index, mark, start, expan
   const view = target && ('workflow' in stage.does ? { kind: 'factories' as const, workflow: target }
     : { kind: 'factories' as const, factory: target });
   const ways = JSON.parse(routes) as [string, number][];
+  const next = ways.map(([target], i) => {
+    const when = routeLabel(stage.to[i]!);
+    return when ? `${when} → ${target}` : `→ ${target}`;
+  }).join(' · ');
   const shown = expanded || open;
   return <article className={`wf-stage wf-row${shown ? ' expanded' : ''}`} id={`workflow-stage-${id}`}>
     <button type="button" className="wf-row-toggle" aria-expanded={shown} onClick={() => expand(id)}>
       <span className="wf-num">{index + 1}</span>
-      <b>{stage.name}</b>
-      <span className="wf-row-meta">{start && 'Start · '}{mark && <span className="wf-mark">{mark}</span>}{ways.length} {ways.length === 1 ? 'route' : 'routes'}</span>
+      <span><b>{stage.name}</b>{!shown && <span className="wf-next">{name}{next && ` · ${next}`}</span>}</span>
+      <span className="wf-row-meta">{start && 'First'}{mark && <span className="wf-mark">{mark}</span>}</span>
       <ChevronRight className="wf-chevron" size={14} aria-hidden />
     </button>
     {shown && <div className="wf-row-body">
       <div className="wf-section">
         <small className="wf-kind"><StageKindIcon icon={stageIcon(stage, roles)} size={14} />{view ? <To view={view}>{name}</To> : name}</small>
-        <div className="wf-tools">
-          {here.map(run => <To key={run.id} className={`wf-run ${flowStatus(run)}`} view={{ kind: 'factories', workflow, run: run.id }}>{runTitle(run)} · v{run.workflow.version}</To>)}
-          {!locked && <button type="button" className="secondary-button small" aria-label={open ? undefined : `Edit ${stage.name}`} onClick={() => toggle(id)}>{open ? 'Close editor' : <><Pencil aria-hidden />Edit</>}</button>}
-        </div>
+        {!locked && <button type="button" className="secondary-button small" aria-label={open ? undefined : `Edit ${stage.name}`} onClick={() => toggle(id)}>{open ? 'Close editor' : <><Pencil aria-hidden />Edit</>}</button>}
       </div>
       {open ? children : <>
         {(stage.prompt || 'command' in stage.does) && <p className="wf-summary">{'command' in stage.does ? <code>{stage.does.command}</code> : stage.prompt}</p>}
-        {ways.length > 0 && <div className="wf-routes">{ways.map(([target, number], i) => {
+        {ways.length > 0 && <div className="wf-routes"><strong>Routing</strong>{ways.map(([target, number], i) => {
           const way = stage.to[i]!;
           const Arrow = number && number <= index + 1 ? CornerUpLeft : ArrowRight;
           return <div className="wf-route" key={i}>
-            <span>{way.when || way.on || 'Continue'}</span>
+            <span>{routeLabel(way) || 'Continue'}</span>
             <Arrow size={14} aria-hidden />
             {way.stage === END ? <span>Finish</span> : number
               ? <a href={`#workflow-stage-${way.stage}`} onClick={event => { event.preventDefault(); follow(way.stage); }}>{number}. {target}</a>
@@ -77,6 +82,9 @@ const StageCard = memo(function StageCard({ id, stage, index, mark, start, expan
           </div>;
         })}</div>}
       </>}
+      {here.length > 0 && <div className="wf-tools">
+        {here.map(run => <To key={run.id} className={`wf-run ${flowStatus(run)}`} view={{ kind: 'factories', workflow, run: run.id }}>{runTitle(run)} · v{run.workflow.version}</To>)}
+      </div>}
     </div>}
     {problem && <p className="wf-error" role="alert" tabIndex={-1}>{problem}</p>}
   </article>;
@@ -94,7 +102,9 @@ export function FlowTab({ workflow, def, set, problem, field, opened, toggle, lo
   const work = useFactoryWork(workflow.id);
   const runTitle = useRunTitle();
   const [setup, setSetup] = useRemembered(`workflow.${workflow.id}.setup`, '');
-  const [gap, setGap] = useState('');
+  const [gap, setGap] = useRemembered(`workflow.${workflow.id}.gap`, '');
+  const switches = useInputSwitches();
+  const inputs = factories.find(f => f.id === workflow.factory)?.inputs.filter(i => i.on && i.pin?.workflow === workflow.id) ?? [];
   const [edge, setEdge] = useState(0);
   const [showRuns, setShowRuns] = useRemembered(`workflow.${workflow.id}.runs`, '');
   const [expandedRaw, setExpanded] = useRemembered(`workflow.${workflow.id}.expanded`, '[]');
@@ -137,25 +147,63 @@ export function FlowTab({ workflow, def, set, problem, field, opened, toggle, lo
     toggle(id);
     follow(id);
   };
-  const chooser = (id: string, stage?: WorkflowStage) => <>
-    <div className="wf-gap"><button type="button" className="secondary-button small" aria-label={stage && `Add stage after ${stage.name}`} onClick={() => { setGap(gap === id ? '' : id); setEdge(0); }}><Plus aria-hidden />Add stage</button></div>
-    {gap === id && <div className="wf-setup">
-      <strong>{stage ? `Add a stage after ${stage.name}` : 'Add a stage'}</strong>
-      {stage && stage.to.length > 1 && <Pick label="Insert on this way" value={String(edge)} choices={stage.to.map((way, index) => [String(index), `${way.when} → ${name(way.stage)}`])} set={value => setEdge(Number(value))} />}
+  const addButton = useRef<HTMLButtonElement>(null);
+  const insertPanel = useRef<HTMLDivElement>(null);
+  const picking = gap === ':position' && entries.length > 0;
+  const choosePosition = (id: string) => {
+    setGap(id);
+    setEdge(0);
+    if (id) requestAnimationFrame(() => {
+      const panel = insertPanel.current;
+      panel?.scrollIntoView({ block: 'nearest' });
+      panel?.querySelector<HTMLElement>('select, button')?.focus({ preventScroll: true });
+    });
+    else addButton.current?.focus();
+  };
+  const chooser = (id: string, stage?: WorkflowStage) => gap === id && (
+    <div className="wf-setup" ref={insertPanel}>
+      <div className="wf-section">
+        <strong>{stage ? `Add a stage after ${stage.name}` : 'Add a stage'}</strong>
+        <button type="button" className="secondary-button small" onClick={() => choosePosition('')}>Cancel</button>
+      </div>
+      {stage && stage.to.length > 1 && <Pick label="Which path should include the new stage?" value={String(edge)} choices={stage.to.map((way, index) => [String(index), `${routeLabel(way) || 'Continue'} → ${name(way.stage)}`])} set={value => setEdge(Number(value))} />}
       <div className="wf-tools">{STAGE_KINDS.filter(kind => kind !== 'agent').map(kind => <button key={kind} type="button" className="secondary-button small" onClick={() => add(id, kind)}>{KIND_LABEL[kind]}</button>)}</div>
-    </div>}
-  </>;
+    </div>
+  );
   return <>
-    {!locked && <div className="wf-setup">
-      <div className="wf-section"><div><strong>Run setup</strong><small>Starts at {name(def.start)} · {def.options?.length ?? 0} start options</small></div>
-        <button type="button" className="secondary-button small" onClick={() => { setSetup(setup ? '' : 'open'); }}>{setup ? 'Close setup' : 'Edit setup'}</button></div>
-      {setup && <div className="wf-form"><Pick label="Start stage" value={def.start} choices={choices} set={start => set({ ...def, start })} />
-        <strong>Options asked at start</strong><Fields fields={def.options ?? []} set={options => set({ ...def, options: options.length ? options : undefined })} /></div>}
-    </div>}
+    <div className="wf-setup">
+      <div className="wf-section"><strong>How this workflow starts</strong>
+        {!locked && <button type="button" className="secondary-button small" aria-expanded={!!setup}
+          onClick={() => setSetup(setup ? '' : 'open')}>{setup ? 'Close editor' : 'Edit first stage & questions'}</button>}
+      </div>
+      <dl className="wf-start">
+        <dt>Started by</dt><dd>{workflow.builtIn ? 'A session' : 'You or a session'}
+          {inputs.map(input => <div key={input.id}>{input.spec?.kind === 'schedule'
+            ? `${scheduleWords(input.spec.schedule)} · ${input.spec.schedule.zone}` : input.name}{!switches[input.kind] && ' · off in Settings'}</div>)}</dd>
+        <dt>Runs on</dt><dd>{runsOn(def.on)}</dd>
+        {(!setup || locked) && <>
+          <dt>First stage</dt><dd>{name(def.start)}</dd>
+          <dt>Questions</dt><dd>{def.options?.length ? def.options.map(field => <div key={field.id}>{field.label}</div>) : 'None before the first stage'}</dd>
+        </>}
+      </dl>
+      {!locked && setup && <div className="wf-form">
+        <Pick label="First stage" value={def.start} choices={choices} set={start => set({ ...def, start })} />
+        <strong>Questions before the first stage</strong>
+        <small>Ask for details the workflow needs, like which version to check. A run waits for any required answers.</small>
+        <Fields fields={def.options ?? []} set={options => set({ ...def, options: options.length ? options : undefined })} />
+      </div>}
+    </div>
     <div className="wf-section"><h2>Stages <em>{entries.length}</em></h2><div className="wf-tools">
-      {work.open.length > 0 && <button type="button" className="secondary-button small" aria-expanded={!!showRuns} onClick={() => setShowRuns(showRuns ? '' : 'open')}>{work.open.length} active runs</button>}
+      {work.open.length > 0 && <button type="button" className="secondary-button small" aria-expanded={!!showRuns} onClick={() => setShowRuns(showRuns ? '' : 'open')}>{openRunsLabel(work.counts)}</button>}
       <select aria-label="Jump to stage" value="" onChange={e => follow(e.target.value)}><option value="">Jump to stage…</option>{choices.map(([id, label], i) => <option key={id} value={id}>{i + 1}. {label}</option>)}</select>
+      {!locked && <button ref={addButton} type="button" className="secondary-button small" aria-expanded={picking || (entries.length === 0 && gap === 'new')}
+        onClick={() => choosePosition(picking ? '' : entries.length ? ':position' : 'new')}>
+        {picking ? 'Cancel' : <><Plus aria-hidden />Add stage</>}
+      </button>}
     </div></div>
+    {!locked && picking && <div className="wf-setup" ref={insertPanel}>
+      <Pick label="Where should the new stage go?" value="" choices={[['', 'Choose a position…'], ...choices.map(([id, label], i): Choice => [id, `After ${i + 1}. ${label}`])]} set={choosePosition} />
+    </div>}
     {showRuns && <ul>{work.open.map(run => <li key={run.id}><To view={{ kind: 'factories', workflow: workflow.id, run: run.id }}>{runTitle(run)} · v{run.workflow.version}</To></li>)}</ul>}
     <div className={locked ? 'wf-sequence locked' : 'wf-sequence'}>
       {entries.map(([id, stage], index) => <Fragment key={id}>

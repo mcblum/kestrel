@@ -108,7 +108,18 @@ export interface FakeSocket extends RelaySocket {
   closedWith: number | null;
   /** The service answers pings (a pong) unless this is turned off. */
   answersPings: boolean;
+  /** The `seq` of the last `changed` notice with entries sent on this socket (the next one's `after`). */
+  lastChanged?: number;
 }
+
+/** What one write or delete adds to the next `changed` notice: a held entry, or a feed to read. */
+export interface FakeChange {
+  held?: { list: string; id: string; seq: number; version: number | null; writer: string | null; deleted: boolean };
+  read?: 'held' | 'expectations' | 'hooks';
+}
+
+/** A notice carries at most this many held entries; past it, it says to read the held lists. */
+const NOTICE_ENTRIES_MAX = 100;
 
 export class FakeService implements ConnectService {
   sockets: FakeSocket[] = [];
@@ -169,13 +180,35 @@ export class FakeService implements ConnectService {
     return answer;
   }
 
-  /** What the service says on the sockets after a call (join, join-ended, key-changed), to the devices connected. */
-  private tell(): void {
-    for (const notice of this.held.notices.splice(0)) {
+  /**
+   * What the service says on the sockets after a call (join, join-ended, key-changed, changed), to the devices
+   * connected. The `changed` notices of one call go as one per socket: the old notice (`seq` only), or, with
+   * `held.changeNotices`, the new one with `after`, the held entries and the feeds to read.
+   */
+  tell(): void {
+    const pending = this.held.notices.splice(0);
+    for (const notice of pending.filter((n) => !n.change)) {
       for (const socket of this.sockets) {
         if (socket.closedWith !== null || !notice.to.includes(socket.deviceId)) continue;
         queueMicrotask(() => socket.events.message(JSON.stringify(notice.message)));
       }
+    }
+    const changes = pending.filter((n) => n.change);
+    if (changes.length === 0) return;
+    for (const socket of this.sockets) {
+      const mine = changes.filter((n) => socket.closedWith === null && n.to.includes(socket.deviceId));
+      if (mine.length === 0) continue;
+      const seq = Math.max(...mine.map((n) => Number(n.message.seq)));
+      let message: Record<string, unknown> = { service: 'changed', seq };
+      if (this.held.changeNotices) {
+        const held = mine.flatMap((n) => (n.change?.held ? [n.change.held] : []));
+        const read = new Set(mine.flatMap((n) => (n.change?.read ? [n.change.read] : [])));
+        if (held.length > NOTICE_ENTRIES_MAX) read.add('held');
+        message = { ...message, after: socket.lastChanged ?? null, held: held.slice(0, NOTICE_ENTRIES_MAX), read: [...read] };
+        socket.lastChanged = seq;
+      }
+      const sent = this.held.noticeOverride?.(message, socket.deviceId) ?? message;
+      queueMicrotask(() => socket.events.message(JSON.stringify(sent)));
     }
   }
 
@@ -233,8 +266,12 @@ export class FakeHeldService {
   /** Requests to be let in (account stage 1). */
   joins = new Map<string, { id: string; device: string; commitment: string; createdAt: number; expiresAt: number }>();
   private joinCount = 0;
-  /** What the service would say on the socket after the last call: `to` the device ids. */
-  notices: { to: string[]; message: Record<string, unknown> }[] = [];
+  /** What the service would say on the socket after the last call: `to` the device ids; `change` for a `changed` notice. */
+  notices: { to: string[]; message: Record<string, unknown>; change?: FakeChange }[] = [];
+  /** Sends the `changed` notice with the entries (the service after 2026-12-16); off, the old one with `seq` only. */
+  changeNotices = true;
+  /** Changes a `changed` notice before it is sent (a test of a broken chain or a notice that says to read). */
+  noticeOverride: ((message: Record<string, unknown>, deviceId: string) => Record<string, unknown>) | null = null;
   generation: number | null = null;
   keyring: { version: number; text: string } | null = null;
   copies = new Map<string, { generation: number; wrapped: string }>();
@@ -322,17 +359,18 @@ export class FakeHeldService {
 
   /** What a phone does when it registers for notifications, with its choices sealed (or none). */
   /** Deletes a record; a listed one leaves a tombstone with a number of its own, and the other devices are told. */
-  private forget(id: string, by: string): void {
+  private forget(id: string, by: string, bulk = false): void {
     const record = this.records.get(id);
     this.records.delete(id);
     if (!record?.list) return;
-    this.tombstones.set(id, { list: record.list, seq: ++this.seq });
-    this.changed(by);
+    const seq = ++this.seq;
+    this.tombstones.set(id, { list: record.list, seq });
+    this.changed(by, bulk ? { read: 'held' } : { held: { list: record.list, id, seq, version: null, writer: null, deleted: true } });
   }
 
   /** The `changed` notice, to every device of the account but the writer. */
-  private changed(by: string): void {
-    this.notices.push({ to: [...this.devices.keys()].filter((d) => d !== by), message: { service: 'changed', seq: this.seq } });
+  private changed(by: string, change: FakeChange): void {
+    this.notices.push({ to: [...this.devices.keys()].filter((d) => d !== by), message: { service: 'changed', seq: this.seq }, change });
   }
 
   registerPhone(deviceId: string, token: string, prefs: { generation: number; body: string } | null = null): void {
@@ -349,7 +387,7 @@ export class FakeHeldService {
     if (row) this.expectations.set(id, row);
     else this.expectations.delete(id);
     this.expectationChanges.push({ seq: ++this.seq, id, expectation: row });
-    this.notices.push({ to: [...this.devices.keys()], message: { service: 'changed', seq: this.seq } });
+    this.notices.push({ to: [...this.devices.keys()], message: { service: 'changed', seq: this.seq }, change: { read: 'expectations' } });
     return { expectation: row };
   }
 
@@ -425,7 +463,7 @@ export class FakeHeldService {
     const id = `frame${String(++this.frameCount).padStart(17, '0')}`;
     const sealed = sealHookFrame(Buffer.from(this.hookKey.publicKey, 'base64url'), this.hookKey.keyId, hookId, id, { receivedAt: now, headers: headers.map(([n, v]) => [n.toLowerCase(), v]), body });
     this.frames.set(id, { id, hook: hookId, keyId: this.hookKey.keyId, bytes: sealed.length, seq: ++this.hookSeq, receivedAt: now, expiresAt: now + 7 * 86_400_000, sealed });
-    this.notices.push({ to: [...this.devices.keys()], message: { service: 'changed', seq: this.hookSeq } });
+    this.notices.push({ to: [...this.devices.keys()], message: { service: 'changed', seq: this.hookSeq }, change: { read: 'hooks' } });
     return 202;
   }
 
@@ -589,7 +627,7 @@ export class FakeHeldService {
         const record = { id, generation: b.generation as number, session: (b.session as string | null) ?? null, project: (b.project as string | null) ?? null, body: b.body as string, bytes, seq: ++this.seq, version: (before?.version ?? 0) + 1, writer: deviceId, list };
         this.records.set(id, record);
         this.tombstones.delete(id);
-        if (list) this.changed(deviceId);
+        if (list) this.changed(deviceId, { held: { list, id, seq: record.seq, version: record.version, writer: deviceId, deleted: false } });
         return { record: { id, generation: b.generation, bytes, seq: record.seq, version: record.version, list }, usage: { bytes: this.used(), limit: this.limit } };
       }
       case 'GET /held/changes': {
@@ -619,7 +657,7 @@ export class FakeHeldService {
         let deleted = 0;
         for (const [id, r] of this.records) {
           if ((session && r.session === session) || (project && r.project === project)) {
-            this.forget(id, deviceId);
+            this.forget(id, deviceId, true);
             deleted += 1;
           }
         }

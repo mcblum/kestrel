@@ -3,6 +3,7 @@
 // sealed string here is opaque to the service; nothing is opened in this file.
 import type { ServiceMethod } from './service.ts';
 import { deviceKindOf, type DeviceKind } from '../../shared/connect.ts';
+import type { FeedPage, FeedReader, WriteLog } from './held-feed.ts';
 
 /** One call, with the token and this computer's device id already bound (connect.ts). */
 export type ServiceCall = (method: ServiceMethod, path: string, body?: unknown) => Promise<unknown>;
@@ -74,7 +75,12 @@ function asRecord(raw: unknown, includeVersion = false): HeldRecord | null {
 }
 
 export class HeldApi {
-  constructor(private readonly call: ServiceCall) {}
+  /**
+   * `feed`: a named reader's view of the `changed` notices (held-feed.ts), which answers a feed read without a request
+   * when it can. `writes`: where this computer's own writes are noted, so an older entry about a record it has since
+   * written is not applied over it.
+   */
+  constructor(private readonly call: ServiceCall, private readonly feed?: FeedReader, private readonly writes?: WriteLog) {}
 
   async keys(): Promise<KeysAnswer> {
     const a = obj(await this.call('GET', '/keys'));
@@ -131,7 +137,10 @@ export class HeldApi {
 
   /** `list`: the list the record is in (only a listed record is in the change feed). `ifVersion`: write only over that version (null: only when there is none). */
   async putRecord(id: string, body: { generation: number; session: string | null; project: string | null; list?: string | null; ifVersion?: number | null; body: string }): Promise<HeldUsage | null> {
-    const usage = obj(obj(await this.call('PUT', `/held/records/${q(id)}`, body)).usage);
+    const answer = obj(await this.call('PUT', `/held/records/${q(id)}`, body));
+    const seq = num(obj(answer.record).seq);
+    if (body.list && seq !== null) this.writes?.wrote(body.list, id, seq);
+    const usage = obj(answer.usage);
     return num(usage.bytes) !== null && num(usage.limit) !== null ? { bytes: usage.bytes as number, limit: usage.limit as number } : null;
   }
 
@@ -140,18 +149,30 @@ export class HeldApi {
    * numbers, no bodies. `next` is the number to ask from next time.
    */
   async changes(listTag: string, since: number): Promise<{ changes: HeldChange[]; next: number }> {
+    const real = () => this.allChanges(listTag, since);
+    const { changes, next } = this.feed ? await this.feed.read(listTag, since, undefined, real) : await real();
+    return { changes, next };
+  }
+
+  async changePage(listTag: string, since: number, limit?: number, paged = false): Promise<FeedPage> {
+    const real = () => this.servicePage(listTag, since, limit, paged);
+    return this.feed ? this.feed.read(listTag, since, limit, real) : real();
+  }
+
+  /** Every page from the service; `more` when it stopped at `MAX_FEED_PAGES` with more left. */
+  private async allChanges(listTag: string, since: number): Promise<FeedPage> {
     const changes: HeldChange[] = [];
     let from = since;
     for (let page = 0; page < MAX_FEED_PAGES; page++) {
-      const answer = await this.changePage(listTag, from);
+      const answer = await this.servicePage(listTag, from);
       changes.push(...answer.changes);
-      if (!answer.more || answer.next <= from) return { changes, next: Math.max(answer.next, from) };
+      if (!answer.more || answer.next <= from) return { changes, next: Math.max(answer.next, from), more: false };
       from = answer.next;
     }
-    return { changes, next: from };
+    return { changes, next: from, more: true };
   }
 
-  async changePage(listTag: string, since: number, limit?: number, paged = false): Promise<{ changes: HeldChange[]; next: number; more: boolean }> {
+  private async servicePage(listTag: string, since: number, limit?: number, paged = false): Promise<FeedPage> {
     const answer = obj(await this.call('GET', `/held/changes?list=${q(listTag)}&since=${since}${limit === undefined ? '' : `&limit=${limit}`}${paged ? '&paged=1' : ''}`));
     const changes = list(answer.changes).flatMap((raw): HeldChange[] => {
       const row = obj(raw);
